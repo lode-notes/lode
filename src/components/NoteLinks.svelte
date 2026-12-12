@@ -1,0 +1,183 @@
+<script lang="ts">
+  import { onDestroy, untrack } from 'svelte';
+  import ArrowRight from '@lucide/svelte/icons/arrow-right';
+  import Link from '@lucide/svelte/icons/link';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import { fileName, noteTitle, parentPath } from '../lib/paths';
+  import type { VaultLink } from '../lib/paths';
+  import { message } from '../lib/workspace.svelte';
+  import type { Workspace } from '../lib/workspace.svelte';
+  import type { NoteOccurrence, OccurrenceScan, OutgoingOccurrence } from '../lib/note-links';
+  import type { ContextAction } from '../lib/context-menu';
+
+  let { model, path, mode, contextRow, onjump, onnavigate, onlocalgraph, oncontextmenu }: {
+    model: Workspace;
+    path: string;
+    mode: 'backlinks' | 'outgoing';
+    contextRow?: string;
+    onjump: (entry: NoteOccurrence) => void;
+    onnavigate: (link: VaultLink) => void;
+    onlocalgraph: () => void;
+    oncontextmenu: (event: MouseEvent, actions: ContextAction[], entry?: NoteOccurrence | OutgoingOccurrence) => void;
+  } = $props();
+
+  const pageSize = 30;
+  let limits = $state({ incoming: pageSize, outgoing: pageSize, unresolved: pageSize, mentions: pageSize });
+  let refresh = $state(0);
+  let loading = $state(true);
+  let error = $state('');
+  let incoming = $state.raw<OccurrenceScan<NoteOccurrence>>({ results: [], skipped: 0 });
+  let outgoing = $state.raw<OutgoingOccurrence[]>([]);
+  const resolved = $derived(outgoing.filter(({ destination, external }) => destination || external));
+  const unresolved = $derived(outgoing.filter(({ destination, external }) => !destination && !external));
+  let mentionResult = $state.raw<OccurrenceScan<NoteOccurrence>>();
+  let searching = $state(false);
+  let mentionError = $state('');
+  let converting = $state(false);
+  let mentionRun: AbortController | undefined;
+  const mentionsLabel = $derived(searching ? 'Cancel mention search' : mentionResult ? 'Find mentions again' : 'Find unlinked mentions');
+  const mentionsDisabled = $derived(converting || !searching && (model.busy || model.indexing));
+  const refreshDisabled = $derived(model.busy || loading);
+
+  $effect(() => {
+    refresh;
+    const selected = path;
+    const view = mode;
+    loading = true;
+    error = '';
+    if (model.indexing) return;
+    const run = new AbortController();
+    untrack(() => { void loadLinks(selected, view, run.signal); });
+    return () => run.abort();
+  });
+
+  async function loadLinks(selected: string, view: typeof mode, signal: AbortSignal) {
+    try {
+      if (view === 'backlinks') {
+        const result = await model.incomingLinks(selected, signal);
+        if (!signal.aborted) incoming = result;
+      } else {
+        const result = await model.outgoingLinks(selected, signal);
+        if (!signal.aborted) outgoing = result;
+      }
+    } catch (failure) {
+      if (!signal.aborted) error = message(failure);
+    } finally {
+      if (!signal.aborted) loading = false;
+    }
+  }
+
+  async function findMentions() {
+    if (searching) { mentionRun?.abort(); return; }
+    if (model.busy || model.indexing) return;
+    const run = new AbortController();
+    mentionRun = run;
+    searching = true;
+    mentionError = '';
+    try {
+      const result = await model.unlinkedMentions(path, run.signal);
+      if (!run.signal.aborted) {
+        limits.mentions = pageSize;
+        mentionResult = result;
+      }
+    } catch (failure) {
+      if (!run.signal.aborted) mentionError = message(failure);
+    } finally { searching = false; }
+  }
+
+  function refreshLinks() {
+    refresh++;
+  }
+
+  async function convert(entry: NoteOccurrence) {
+    if (converting || searching || model.busy) return;
+    converting = true;
+    mentionError = '';
+    try {
+      await model.convertMention(path, entry);
+      mentionResult = mentionResult && { ...mentionResult, results: mentionResult.results.filter((result) => result !== entry) };
+      refreshLinks();
+      await findMentions();
+    } catch (failure) { mentionError = message(failure); }
+    finally { converting = false; }
+  }
+
+  function openContextMenu(event: MouseEvent, entry?: NoteOccurrence | OutgoingOccurrence) {
+    const actions: ContextAction[] = [
+      { label: 'Refresh links', disabled: refreshDisabled, run: refreshLinks },
+      { label: 'Open local graph', disabled: model.busy, run: onlocalgraph },
+    ];
+    if (mode === 'backlinks') actions.unshift({ label: mentionsLabel, disabled: mentionsDisabled, run: findMentions });
+    oncontextmenu(event, actions, entry);
+  }
+
+  onDestroy(() => mentionRun?.abort());
+</script>
+
+{#snippet rows(entries: readonly (NoteOccurrence | OutgoingOccurrence)[], group: keyof typeof limits)}
+  <div class="backlink-list">
+    {#each entries.slice(0, limits[group]) as entry (JSON.stringify([entry.path, entry.from]))}
+      {@const target = 'external' in entry ? entry : undefined}
+      {@const title = target ? target.link.target : noteTitle(entry.path)}
+      <div class="link-result" data-context-target={contextRow === JSON.stringify([entry.path, entry.from]) ? '' : undefined}>
+        <button class="backlink link-occurrence" disabled={model.busy} title={`Jump to occurrence in ${entry.path}`} onclick={() => onjump(entry)}
+          oncontextmenu={(event) => openContextMenu(event, entry)}>
+          <span>
+            <strong>{title}</strong>
+            {#if !target}<small>{parentPath(entry.path) || 'Project root'}</small>
+            {:else if target.external}<small>External link</small>
+            {:else if target.destination}<small>{target.destination}</small>{/if}
+            <span class="occurrence-excerpt">{entry.before}<mark>{entry.match}</mark>{entry.after}</span>
+          </span>
+        </button>
+        {#if group === 'mentions'}
+          <button class="icon-button small" disabled={model.busy || converting || searching} aria-label={`Link mention in ${entry.path}`}
+            title="Link mention" onclick={() => convert(entry)}><Link size={15} /></button>
+        {:else if target && (target.destination || target.external)}
+          <button class="icon-button small" disabled={model.busy} aria-label={`Open ${target.destination ? fileName(target.destination) : title}`}
+            title="Open link target" onclick={() => onnavigate({ ...target.link, from: entry.path })}
+            oncontextmenu={(event) => openContextMenu(event, entry)}><ArrowRight size={15} /></button>
+        {/if}
+      </div>
+    {/each}
+    {#if entries.length > limits[group]}
+      <button class="secondary link-more" onclick={() => limits[group] += pageSize}>Show more ({entries.length - limits[group]})</button>
+    {/if}
+  </div>
+{/snippet}
+
+<div class="note-links-toolbar" role="group" aria-label="Link actions" oncontextmenu={(event) => openContextMenu(event)}>
+  {#if mode === 'backlinks'}
+    <button class="secondary" disabled={mentionsDisabled} onclick={findMentions}>
+      {mentionsLabel}
+    </button>
+  {:else}
+    <button class="secondary" onclick={onlocalgraph}>Local graph</button>
+  {/if}
+  <button class="icon-button small" aria-label="Refresh links" title="Refresh links" disabled={refreshDisabled} onclick={refreshLinks}><RefreshCw size={15} /></button>
+</div>
+{#if searching}<p class="panel-empty" role="status">Looking for mentions…</p>{/if}
+{#if mentionError}<p class="panel-empty" role="alert">{mentionError}</p>{/if}
+{#if mentionResult}
+  <h3 class="link-group-title">Unlinked mentions</h3>
+  {#if mentionResult.results.length}{@render rows(mentionResult.results, 'mentions')}
+  {:else}<p class="panel-empty">No unlinked mentions.</p>{/if}
+  {#if mentionResult.skipped}<p class="panel-empty">Some project items could not be searched.</p>{/if}
+{/if}
+{#if loading}
+  <p class="panel-empty" role="status">{model.indexing ? 'Indexing project…' : 'Loading links…'}</p>
+{:else if error}
+  <p class="panel-empty" role="alert">{error}</p>
+{:else if mode === 'backlinks'}
+  {#if mentionResult}<h3 class="link-group-title">Backlinks</h3>{/if}
+  {#if incoming.results.length}{@render rows(incoming.results, 'incoming')}
+  {:else}<p class="panel-empty">No backlinks.</p>{/if}
+  {#if incoming.skipped}<p class="panel-empty">Some project items could not be checked.</p>{/if}
+{:else}
+  <h3 class="link-group-title">Outgoing links</h3>
+  {#if resolved.length}{@render rows(resolved, 'outgoing')}
+  {:else}<p class="panel-empty">No resolved links.</p>{/if}
+  <h3 class="link-group-title">Unresolved links</h3>
+  {#if unresolved.length}{@render rows(unresolved, 'unresolved')}
+  {:else}<p class="panel-empty">No unresolved links.</p>{/if}
+{/if}

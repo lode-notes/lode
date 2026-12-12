@@ -1,0 +1,25 @@
+name: Plugin change
+description: Propose a change to a Lode plugin.
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Desired behavior
+      description: What should a user be able to do, and what should stay unchanged?
+      placeholder: Describe the command or paste transform and give a sample input and expected result.
+    validations:
+      required: true
+  - type: textarea
+    id: permissions-settings
+    attributes:
+      label: Permissions and settings
+      description: Does this need to read, open, or create notes? List any preferences and defaults. Paste transforms cannot access notes.
+      placeholder: No vault access. Add a toggle that defaults to off.
+  - type: textarea
+    id: verification
+    attributes:
+      label: How to verify it
+      description: List the checks a reviewer should run, including any edge cases or desktop steps.
+      placeholder: Include exact Markdown to paste or a sample note path. Use examples without private data.
+    validations:
+      required: true

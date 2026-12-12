@@ -1,0 +1,137 @@
+export const fileName = (path: string) => path.split('/').at(-1) ?? path;
+export const parentPath = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+export const noteTitle = (path: string) => fileName(path).replace(/\.md$/i, '');
+export const isMarkdown = (path: string) => /\.md$/i.test(path);
+export const isBase = (path: string) => /\.base$/i.test(path);
+export const isCanvas = (path: string) => /\.canvas$/i.test(path);
+
+export function newCanvasPath(input: string, folder = '') {
+  const name = input.trim().replace(/\.canvas$/i, '').trim();
+  if (!validName(name)) throw new Error('Enter a file name that works on Windows, macOS, and Linux.');
+  return `${folder ? `${folder}/` : ''}${name}.canvas`;
+}
+
+export function newBasePath(input: string, folder = '') {
+  const name = input.trim().replace(/\.base$/i, '').trim();
+  if (!validName(name)) throw new Error('Enter a file name that works on Windows, macOS, and Linux.');
+  return (folder ? folder + '/' : '') + name + '.base';
+}
+
+export function safeRelative(path: string) {
+  return path.length > 0 && !/[\\:\0]/.test(path) &&
+    path.split('/').every((part) => part && part !== '.' && part !== '..');
+}
+
+export function newNotePath(input: string, folder = '') {
+  const name = input.trim().replace(/\.md$/i, '').trim();
+  if (!validName(name)) throw new Error('Enter a file name that works on Windows, macOS, and Linux.');
+  return `${folder ? `${folder}/` : ''}${name}.md`;
+}
+
+function validName(name: string) {
+  return name && !/[<>:"/\\|?*\x00-\x1f]|[. ]$|^\.|^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(name);
+}
+
+export function isProjectCsvPath(path: string) {
+  return /\.csv$/i.test(path) && path.split('/').every(validName);
+}
+
+export function newFolderPath(input: string, parent = '') {
+  const name = input.trim();
+  if (!validName(name)) throw new Error('Enter a folder name that works on Windows, macOS, and Linux.');
+  return parent ? `${parent}/${name}` : name;
+}
+
+export function pathInFolder(path: string, folder: string) {
+  return path.startsWith(`${folder}/`);
+}
+
+function decoded(value: string) {
+  try { return decodeURIComponent(value); } catch { return value; }
+}
+
+function relativeTo(folder: string, target: string) {
+  const segments = folder ? folder.split('/') : [];
+  for (const part of target.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      if (!segments.length) return '';
+      segments.pop();
+    } else {
+      segments.push(part);
+    }
+  }
+  return segments.join('/');
+}
+
+export interface VaultLink {
+  target: string;
+  wiki: boolean;
+  from?: string;
+  tag?: true;
+}
+
+export function linkFragment(target: string) {
+  const hash = target.indexOf('#');
+  return hash === -1 ? '' : decoded(target.slice(hash + 1));
+}
+
+export function externalUrl(target: string) {
+  return /^(https?:\/\/|mailto:)/i.test(target);
+}
+
+export class LinkResolver {
+  private exact: Set<string>;
+  private paths = new Map<string, string | null>();
+  private names = new Map<string, string | null>();
+  private aliases = new Map<string, string | null>();
+
+  constructor(paths: readonly string[], aliases: Iterable<readonly [string, readonly string[]]> = []) {
+    this.exact = new Set(paths);
+    for (const path of paths) {
+      this.add(this.paths, path, path);
+      this.add(this.names, fileName(path), path);
+      if (isMarkdown(path)) this.add(this.names, noteTitle(path), path);
+    }
+    for (const [path, names] of aliases) {
+      if (!this.exact.has(path) || !isMarkdown(path)) continue;
+      for (const name of names) this.add(this.aliases, name, path);
+    }
+  }
+
+  private add(index: Map<string, string | null>, key: string, path: string) {
+    key = key.normalize('NFC').toLowerCase();
+    const existing = index.get(key);
+    index.set(key, existing === undefined || existing === path ? path : null);
+  }
+
+  wikiTarget(from: string, path: string) {
+    return [noteTitle(path), `/${path.slice(0, -3)}`, `/${path}`].find((target) =>
+      !/[\]#|\r\n]/.test(target) && this.resolve(from, { target, wiki: true }) === path);
+  }
+
+  resolve(from: string, { target, wiki, tag }: VaultLink) {
+    if (tag) return;
+    const raw = target.split('#', 1)[0];
+    if (!raw) return target.startsWith('#') ? from : undefined;
+    if (raw.startsWith('//') || /[\\:\0]/.test(raw)) return undefined;
+    const name = wiki ? raw.trim() : decoded(raw);
+    if (/[\\:\0]/.test(name)) return undefined;
+    const candidates = name.startsWith('/') ? [relativeTo('', name)] : [relativeTo(parentPath(from), name)];
+    if (wiki && !name.startsWith('/')) {
+      const root = relativeTo('', name);
+      if (name.includes('/')) candidates.unshift(root);
+      else candidates.push(root);
+    }
+    for (const candidate of candidates.filter(Boolean)) {
+      for (const path of [candidate, `${candidate}.md`]) {
+        const match = this.exact.has(path) ? path : this.paths.get(path.normalize('NFC').toLowerCase());
+        if (match) return match;
+      }
+    }
+    if (!wiki) return;
+    const normalized = name.normalize('NFC').toLowerCase();
+    if (!name.includes('/') && this.names.has(normalized)) return this.names.get(normalized) ?? undefined;
+    return this.aliases.get(normalized) ?? undefined;
+  }
+}

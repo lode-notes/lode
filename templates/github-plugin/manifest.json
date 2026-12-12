@@ -1,0 +1,15 @@
+{
+  "id": "example.greeting",
+  "name": "Lode Greeting",
+  "author": "Your name",
+  "description": "Show a greeting and trim trailing whitespace while keeping Markdown hard line breaks.",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "permissions": [],
+  "commands": [{ "id": "hello", "title": "Say hello from Lode Greeting" }],
+  "pasteTransform": true,
+  "settings": [
+    { "id": "greeting", "type": "text", "label": "Greeting", "default": "Hello from a Lode community plugin!" },
+    { "id": "trim-paste", "type": "toggle", "label": "Trim trailing space on paste", "default": true }
+  ]
+}

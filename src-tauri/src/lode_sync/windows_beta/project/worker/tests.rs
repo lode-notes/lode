@@ -1,0 +1,704 @@
+use super::*;
+use crate::lode_sync::windows_beta::ApiError;
+use reqwest::{Client, Url};
+
+fn binding(project: Uuid) -> Binding {
+    Binding {
+        version: 1,
+        origin: String::new(),
+        account: Uuid::nil(),
+        project,
+        envelope: String::new(),
+        selection: Selection {
+            folders: vec![".".into()],
+            excluded_notes: vec![],
+            attachments: false,
+        },
+        confirmed: true,
+        linked: false,
+        consent: Default::default(),
+    }
+}
+
+fn open(root: &Path, dir: &Path, binding: &Binding) -> Worker {
+    Worker::open(dunce::canonicalize(root).unwrap(), dir, binding.project).unwrap()
+}
+
+fn note(path: &str, text: &str) -> Record {
+    Record {
+        path: path.into(),
+        text: Some(text.into()),
+    }
+}
+
+// Match DesktopVault.save and moveNote: replace the source with a staged file,
+// then replace a destination reservation. Don't scan between save and move.
+fn replace_note(root: &Path, path: &str, text: &str) -> io::Result<()> {
+    let staged = root.join(format!("lode-save-{}.tmp", Uuid::new_v4()));
+    fs::write(&staged, text)?;
+    fs::rename(staged, root.join(path))
+}
+
+fn move_replacing_reservation(root: &Path, from: &str, to: &str) -> io::Result<()> {
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(root.join(to))?
+        .write_all(b"Lode file move fixture\n")?;
+    fs::rename(root.join(from), root.join(to))
+}
+
+fn row(project: Uuid, id: Uuid, revision: u64, key: &crypto::Key, record: Option<Record>) -> Value {
+    let operation = Uuid::new_v4();
+    let ciphertext = record.map(|r| {
+        STANDARD.encode(
+            crypto::Content::Record {
+                project,
+                item: id,
+                operation,
+                kind: crypto::Kind::Note,
+                attachment: None,
+            }
+            .encrypt_granted(
+                crypto::EncryptionGrant::fixture(project),
+                key,
+                &r.encode().unwrap(),
+            )
+            .unwrap(),
+        )
+    });
+    json!({"item_id": id, "operation_id": operation, "revision": revision.to_string(), "kind": "note", "ciphertext": ciphertext, "attachment_id": null})
+}
+
+#[test]
+fn capture_keeps_identity_and_latest_offline_bytes_across_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let state = dir.path().join("state");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("Old.md"), "first").unwrap();
+    let binding = binding(Uuid::new_v4());
+    let mut worker = open(&root, &state, &binding);
+    worker.capture(scan(&root).unwrap(), &binding).unwrap();
+    let id = *worker.journal.items.keys().next().unwrap();
+    let mut worker = open(&root, &state, &binding);
+    assert!(worker.journal.items[&id].due > now_ms());
+    fs::rename(root.join("Old.md"), root.join("New.md")).unwrap();
+    fs::write(root.join("New.md"), "outside edit").unwrap();
+    worker.capture(scan(&root).unwrap(), &binding).unwrap();
+    let worker = open(&root, &state, &binding);
+    assert_eq!(worker.journal.items.len(), 1);
+    assert_eq!(
+        worker.journal.items[&id].pending.as_ref().unwrap().record,
+        Some(note("New.md", "outside edit"))
+    );
+}
+
+#[test]
+fn editor_move_retains_synced_item_after_an_atomic_save_and_restart() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().join("vault");
+    let binding_path = fixture.path().join("binding.json");
+    fs::create_dir(&root).unwrap();
+    let binding = binding(Uuid::new_v4());
+    let state = journal_dir(&binding_path, binding.project);
+    let id = Uuid::new_v4();
+    let mut worker = open(&root, &state, &binding);
+    let key = zeroize::Zeroizing::new([18; 32]);
+    worker
+        .apply(
+            row(binding.project, id, 1, &key, Some(note("Old.md", "original"))),
+            &key,
+            &binding,
+            false,
+        )
+        .unwrap();
+    replace_note(&root, "Old.md", "offline save\r\n").unwrap();
+    let root = worker.root.clone();
+    let replacement = vault::note_identity(&root, "Old.md").unwrap();
+    assert_ne!(worker.journal.items[&id].identity, Some(replacement));
+    track_note_move(root.clone(), &binding_path, &binding, "Old.md", "New.md").unwrap();
+    drop(worker);
+
+    move_replacing_reservation(&root, "Old.md", "New.md").unwrap();
+    assert_eq!(vault::note_identity(&root, "New.md").unwrap(), replacement);
+    let mut worker = open(&root, &state, &binding);
+    worker.capture(scan(&root).unwrap(), &binding).unwrap();
+    let reopened = open(&root, &state, &binding);
+    assert_eq!(reopened.journal.items.len(), 1);
+    let item = &reopened.journal.items[&id];
+    assert_eq!(item.revision, 1);
+    assert_eq!(item.baseline, Some(note("Old.md", "original").stamp()));
+    assert_eq!(
+        item.pending.as_ref().unwrap().record,
+        Some(note("New.md", "offline save\r\n"))
+    );
+}
+
+#[test]
+fn pull_replay_and_both_directions_of_delete_conflict_preserve_local_data() {
+    let root = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let binding = binding(Uuid::new_v4());
+    let key = zeroize::Zeroizing::new([17; 32]);
+    let id = Uuid::new_v4();
+    let mut worker = open(root.path(), state.path(), &binding);
+    worker
+        .apply(
+            row(
+                binding.project,
+                id,
+                1,
+                &key,
+                Some(note("a.md", "remote original")),
+            ),
+            &key,
+            &binding,
+            false,
+        )
+        .unwrap();
+    fs::write(root.path().join("a.md"), "local edit").unwrap();
+    let delete = row(binding.project, id, 2, &key, None);
+    worker.apply(delete.clone(), &key, &binding, false).unwrap();
+    let mut worker = open(root.path(), state.path(), &binding);
+    worker.apply(delete, &key, &binding, false).unwrap();
+    assert!(!root.path().join("a.md").exists());
+    let files = fs::read_dir(root.path())
+        .unwrap()
+        .collect::<io::Result<Vec<_>>>()
+        .unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(fs::read_to_string(files[0].path()).unwrap(), "local edit");
+
+    worker
+        .apply(
+            row(binding.project, id, 3, &key, Some(note("a.md", "restored"))),
+            &key,
+            &binding,
+            false,
+        )
+        .unwrap();
+    fs::remove_file(root.path().join("a.md")).unwrap();
+    worker
+        .capture(scan(root.path()).unwrap(), &binding)
+        .unwrap();
+    worker
+        .apply(
+            row(
+                binding.project,
+                id,
+                4,
+                &key,
+                Some(note("a.md", "remote edit")),
+            ),
+            &key,
+            &binding,
+            false,
+        )
+        .unwrap();
+    assert!(!root.path().join("a.md").exists());
+    let stamp = worker.journal.items[&id].baseline.as_ref().unwrap();
+    assert_eq!(
+        fs::read_to_string(root.path().join(&stamp.path)).unwrap(),
+        "remote edit"
+    );
+}
+
+#[test]
+fn unsafe_windows_paths_are_rejected_and_journal_replays_after_retirement() {
+    for path in [
+        "../note.md",
+        "C:/note.md",
+        "NUL.md",
+        "COM¹.md",
+        "folder /a.md",
+        "folder\\a.md",
+        "Lode Trash/a.md",
+        "a.md:stream",
+    ] {
+        assert!(!vault::path_ok(path, FileKind::Note), "{path}");
+    }
+    let root = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let binding = binding(Uuid::new_v4());
+    let mut worker = open(root.path(), state.path(), &binding);
+    let id = Uuid::new_v4();
+    let before = note("old.md", "old");
+    let after = note("new.md", "new");
+    vault::create(&worker.root, &before).unwrap();
+    worker.journal.applying = Some(Apply {
+        item: id,
+        revision: 3,
+        kind: FileKind::Note,
+        retire: Some(before.stamp()),
+        write: Some(after.clone()),
+        preserve: vec![],
+        policy_paths: vec![before.path.clone(), after.path.clone()],
+        last_path: Some(after.path.clone()),
+    });
+    worker.save().unwrap();
+    vault::retire(&worker.root, &before.stamp(), FileKind::Note).unwrap();
+    let mut worker = open(root.path(), state.path(), &binding);
+    worker.finish_apply().unwrap();
+    assert_eq!(
+        fs::read_to_string(root.path().join(after.path)).unwrap(),
+        "new"
+    );
+    assert_eq!(worker.journal.items[&id].revision, 3);
+}
+
+#[test]
+fn folder_move_does_not_remove_unsynced_children() {
+    let root = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let binding = binding(Uuid::new_v4());
+    let mut worker = open(root.path(), state.path(), &binding);
+    let previous = Record {
+        path: "old".into(),
+        text: None,
+    };
+    let next = Record {
+        path: "new".into(),
+        text: None,
+    };
+    vault::create(&worker.root, &previous).unwrap();
+    fs::write(root.path().join("old/local.pdf"), "not synced").unwrap();
+    worker.journal.applying = Some(Apply {
+        item: Uuid::new_v4(),
+        revision: 1,
+        kind: FileKind::Folder,
+        retire: Some(previous.stamp()),
+        write: Some(next),
+        preserve: vec![],
+        policy_paths: vec!["old".into(), "new".into()],
+        last_path: None,
+    });
+    worker.save().unwrap();
+    worker.finish_apply().unwrap();
+    worker.clean_retired_folders(&binding).unwrap();
+    assert!(root.path().join("new").is_dir());
+    assert_eq!(
+        fs::read_to_string(root.path().join("old/local.pdf")).unwrap(),
+        "not synced"
+    );
+    fs::remove_file(root.path().join("old/local.pdf")).unwrap();
+    worker.clean_retired_folders(&binding).unwrap();
+    assert!(!root.path().join("old").exists());
+}
+
+async fn sweep(
+    root: &Path,
+    dir: &Path,
+    binding: &Binding,
+    api: &Api,
+    session: &Session,
+    key: &crypto::Key,
+) -> Result<()> {
+    let mut worker = open(root, dir, binding);
+    if binding.consent.paused() {
+        return Ok(());
+    }
+    worker.finish_apply().map_err(local_error)?;
+    let capture = worker.capture(scan(root)?, binding).map_err(local_error)?;
+    // No fake clocks for the debounce unit test. Here, make queued work due
+    // immediately so the test can use the actual PostgREST worker round.
+    for item in worker.journal.items.values_mut() {
+        item.due = 0;
+    }
+    round(&mut worker, dir, api, session, key, binding, &capture).await?;
+    Ok(())
+}
+
+pub(in crate::lode_sync::windows_beta::project) enum CursorFixture<'a> {
+    Local(&'a Path),
+    Staging,
+}
+
+pub(in crate::lode_sync::windows_beta::project) async fn verify_two_vaults(
+    api: &Api,
+    session: &Session,
+    cursor_fixture: Option<CursorFixture<'_>>,
+) -> Result<()> {
+    let id = Uuid::new_v4();
+    let (key, envelope, _) = crypto::new_project(id, "two disposable windows vaults")?;
+    api.post::<Value>(
+        "rest/v1/rpc/lode_sync_create_project",
+        Some(&session.access),
+        json!({"p_project_id": id, "p_key_envelope": STANDARD.encode(envelope)}),
+    )
+    .await
+    .map_err(|e| e.message())?;
+    let result = async {
+        let dir = tempfile::tempdir().map_err(local_error)?;
+        let a = dir.path().join("a");
+        let b = dir.path().join("b");
+        let pa = dir.path().join("a.json");
+        let pb = dir.path().join("b.json");
+        let sa = journal_dir(&pa, id);
+        let sb = journal_dir(&pb, id);
+        fs::create_dir(&a).map_err(local_error)?;
+        fs::create_dir(&b).map_err(local_error)?;
+        fs::write(a.join("a.md"), "start").map_err(local_error)?;
+        let a0 = binding(id);
+        let sel = a0.selection.clone();
+        let a_policy = consent::confirm(&a, consent::prepare(&a, pa.clone(), a0, sel.clone())?)?;
+        let mut b0 = binding(id);
+        b0.linked = true;
+        b0.selection.folders.clear();
+        // Hold a loopback port without serving HTTP to force a transport failure.
+        // Both the first upload and a later rename must survive worker restarts.
+        let disconnected =
+            std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).map_err(local_error)?;
+        let address = disconnected.local_addr().map_err(local_error)?;
+        let offline = Api {
+            url: Url::parse(&format!("http://{address}/")).map_err(|e| e.to_string())?,
+            key: String::new(),
+            client: Client::builder()
+                .timeout(Duration::from_millis(500))
+                .no_proxy()
+                .build()
+                .map_err(|e| e.to_string())?,
+        };
+        let offline_session = Session {
+            access: "test-placeholder".into(),
+            id: session.id,
+            email: String::new(),
+            expires_at: Instant::now(),
+        };
+        let failure = sweep(&a, &sa, &a_policy, &offline, &offline_session, &key).await;
+        let offline_error = ApiError::Offline.message();
+        if failure.err().as_deref() != Some(offline_error.as_str())
+            || !open(&a, &sa, &a_policy)
+                .journal
+                .items
+                .values()
+                .any(|item| {
+                    item.pending.as_ref().and_then(|op| op.record.as_ref())
+                        == Some(&note("a.md", "start"))
+                })
+        {
+            return Err("Transport failure did not preserve the queued edit across restart".into());
+        }
+        sweep(&a, &sa, &a_policy, api, session, &key).await?;
+        sweep(&b, &sb, &b0, api, session, &key).await?;
+        if fs::read_to_string(b.join("a.md")).map_err(local_error)? != "start" {
+            return Err("Initial pull mismatch".into());
+        }
+        let mut b_policy = consent::confirm(&b, consent::prepare(&b, pb.clone(), b0, sel)?)?;
+        let original_item = open(&a, &sa, &a_policy)
+            .journal
+            .items
+            .into_keys()
+            .next()
+            .ok_or("Missing original synced note")?;
+        let edited = "edited in Lode while offline\r\n";
+        replace_note(&a, "a.md", edited).map_err(local_error)?;
+        track_note_move(
+            dunce::canonicalize(&a).map_err(local_error)?,
+            &pa,
+            &a_policy,
+            "a.md",
+            "moved.md",
+        )?;
+        move_replacing_reservation(&a, "a.md", "moved.md").map_err(local_error)?;
+        let failure = sweep(&a, &sa, &a_policy, &offline, &offline_session, &key).await;
+        drop(disconnected);
+        let reopened = open(&a, &sa, &a_policy);
+        if failure.err().as_deref() != Some(offline_error.as_str())
+            || reopened.journal.items.len() != 1
+            || reopened
+                .journal
+                .items
+                .get(&original_item)
+                .and_then(|item| item.pending.as_ref().and_then(|op| op.record.as_ref()))
+                != Some(&note("moved.md", edited))
+        {
+            return Err("Offline rename and edit did not survive restart as one item".into());
+        }
+        sweep(&a, &sa, &a_policy, api, session, &key).await?;
+        sweep(&b, &sb, &b_policy, api, session, &key).await?;
+        if fs::read_dir(&b).map_err(local_error)?.count() != 1
+            || fs::read_to_string(b.join("moved.md")).map_err(local_error)? != edited
+        {
+            return Err("Peer did not receive exactly one renamed note with the latest bytes".into());
+        }
+        let history = history::history_page(
+            dunce::canonicalize(&b).map_err(local_error)?,
+            &pb,
+            &b_policy,
+            &key,
+            api,
+            session,
+            &original_item.to_string(),
+            None,
+        )
+        .await?;
+        let versions = history["versions"].as_array().ok_or("Missing note history")?;
+        if versions.len() != 2
+            || versions[0]["path"] != "moved.md"
+            || versions[0]["preview"] != edited
+            || versions[1]["path"] != "a.md"
+            || versions[1]["preview"] != "start"
+        {
+            return Err("The original sync item did not retain both note versions".into());
+        }
+        // Refresh B's still-unused first-upload review after the incoming rename.
+        fs::write(b.join("moved.md"), "edit on B").map_err(local_error)?;
+        let sel = b_policy.selection.clone();
+        b_policy = consent::confirm(&b, consent::prepare(&b, pb.clone(), b_policy, sel)?)?;
+        fs::write(a.join("moved.md"), "edit on A").map_err(local_error)?;
+        let mut writer = open(&a, &sa, &a_policy);
+        writer.capture(scan(&a)?, &a_policy).map_err(local_error)?;
+        let (&item, queued) = writer
+            .journal
+            .items
+            .iter()
+            .find(|(_, item)| item.pending.is_some())
+            .ok_or("Missing queued edit on A")?;
+        let kind = queued.kind;
+        let source = queued.pending.clone().unwrap();
+        let claim = writer.claim(api, session, &key, item, source).await?;
+        let committed: Value = api
+            .post(
+                "rest/v1/rpc/lode_sync_push",
+                Some(&session.access),
+                claim.body(id, item, kind),
+            )
+            .await
+            .map_err(|e| e.message())?;
+        // Lose the acknowledgment and reopen the worker. Its retry must use
+        // the same operation ID and must not append another server revision.
+        drop(writer);
+        sweep(&a, &sa, &a_policy, api, session, &key).await?;
+        let recovered = open(&a, &sa, &a_policy);
+        let saved = &recovered.journal.items[&item];
+        if saved.claimed.is_some()
+            || saved.revision != revision(&committed["revision"]).map_err(local_error)?
+        {
+            return Err("Committed edit did not replay against its original revision".into());
+        }
+        sweep(&b, &sb, &b_policy, api, session, &key).await?;
+        let b_contents = fs::read_dir(&b)
+            .map_err(local_error)?
+            .map(|entry| fs::read_to_string(entry?.path()))
+            .collect::<io::Result<HashSet<_>>>()
+            .map_err(local_error)?;
+        if b_contents != HashSet::from(["edit on A".into(), "edit on B".into()]) {
+            return Err("Competing notes were not both preserved".into());
+        }
+
+        // Exercise the actual worker and server in both orderings: the device
+        // that reconnects second has either a pending delete or a pending edit.
+        for (name, local_delete) in [("local-delete.md", true), ("local-edit.md", false)] {
+            fs::write(a.join(name), "common baseline").map_err(local_error)?;
+            sweep(&a, &sa, &a_policy, api, session, &key).await?;
+            sweep(&b, &sb, &b_policy, api, session, &key).await?;
+            if fs::read_to_string(b.join(name)).map_err(local_error)? != "common baseline" {
+                return Err(format!("Missing shared baseline for {name}"));
+            }
+            let expected = if local_delete {
+                fs::remove_file(b.join(name)).map_err(local_error)?;
+                fs::write(a.join(name), "remote edit versus local delete").map_err(local_error)?;
+                "remote edit versus local delete"
+            } else {
+                fs::write(b.join(name), "pending edit versus tombstone").map_err(local_error)?;
+                fs::remove_file(a.join(name)).map_err(local_error)?;
+                "pending edit versus tombstone"
+            };
+            open(&b, &sb, &b_policy)
+                .capture(scan(&b)?, &b_policy)
+                .map_err(local_error)?;
+            sweep(&a, &sa, &a_policy, api, session, &key).await?;
+            let before = Checkpoint::open(&sb, id).map_err(local_error)?.cursor();
+            if let (false, Some(fixture)) = (local_delete, &cursor_fixture) {
+                expire_fixture_cursor(fixture, api, session, id, before).await?;
+            }
+            sweep(&b, &sb, &b_policy, api, session, &key).await?;
+            let recovered = fs::read_dir(&b)
+                .map_err(local_error)?
+                .filter_map(|entry| entry.ok())
+                .find(|entry| {
+                    entry.file_name().to_string_lossy().starts_with(&format!(
+                        "{} (sync conflict ",
+                        name.trim_end_matches(".md")
+                    ))
+                })
+                .ok_or_else(|| format!("No recovery copy for {name}"))?;
+            let checkpoint = Checkpoint::open(&sb, id).map_err(local_error)?.cursor();
+            if b.join(name).exists()
+                || fs::read_to_string(recovered.path()).map_err(local_error)? != expected
+                || checkpoint <= before
+            {
+                return Err(format!("The delete or edited bytes did not survive for {name}"));
+            }
+            if !local_delete {
+                sweep(&b, &sb, &b_policy, api, session, &key).await?;
+                sweep(&a, &sa, &a_policy, api, session, &key).await?;
+                if fs::read_to_string(a.join(recovered.file_name())).map_err(local_error)?
+                    != expected
+                {
+                    return Err("Recovered pending edit did not sync back to the peer".into());
+                }
+            }
+        }
+
+        fs::create_dir(a.join("kept")).map_err(local_error)?;
+        sweep(&a, &sa, &a_policy, api, session, &key).await?;
+        sweep(&b, &sb, &b_policy, api, session, &key).await?;
+        if !b.join("kept").is_dir() {
+            return Err("The included folder did not sync to the peer".into());
+        }
+        // Pause and narrowing must both fence an existing durable upload.
+        let cloud = |after: String| {
+            api.post::<Value>(
+                "rest/v1/rpc/lode_sync_pull",
+                Some(&session.access),
+                json!({"p_project_id": id, "p_after": after}),
+            )
+        };
+        let after = Checkpoint::open(&sb, id).map_err(local_error)?.cursor().to_string();
+        fs::write(b.join("moved.md"), "queued on B").map_err(local_error)?;
+        let has_queued_edit = |policy: &Binding| {
+            open(&b, &sb, policy).journal.items.values().any(|item| {
+                item.pending.as_ref().and_then(|op| op.record.as_ref())
+                    == Some(&note("moved.md", "queued on B"))
+            })
+        };
+        open(&b, &sb, &b_policy)
+            .capture(scan(&b)?, &b_policy)
+            .map_err(local_error)?;
+        consent::set_paused(&pb, &mut b_policy, true)?;
+        sweep(&b, &sb, &b_policy, api, session, &key).await?;
+        if !has_queued_edit(&b_policy)
+            || cloud(after.clone()).await.map_err(|e| e.message())?["changes"] != json!([])
+        {
+            return Err("Pause sent or discarded a queued edit".into());
+        }
+        consent::set_paused(&pb, &mut b_policy, false)?;
+
+        // A narrower approval neither emits a deletion nor sends the queued
+        // edit. Later edits to the now-excluded note also stay local.
+        let mut narrow = b_policy.selection.clone();
+        narrow.excluded_notes.push("moved.md".into());
+        b_policy = consent::confirm(&b, consent::prepare(&b, pb.clone(), b_policy, narrow)?)?;
+        sweep(&b, &sb, &b_policy, api, session, &key).await?;
+        if !has_queued_edit(&b_policy) {
+            return Err("Excluding the note discarded its queued edit".into());
+        }
+        fs::write(b.join("moved.md"), "excluded local edit").map_err(local_error)?;
+        sweep(&b, &sb, &b_policy, api, session, &key).await?;
+        let later = cloud(after).await.map_err(|e| e.message())?;
+        if later["changes"].as_array().is_none_or(|rows| {
+            rows.iter()
+                .any(|row| row["item_id"] == json!(item) || row["ciphertext"].is_null())
+        }) || fs::read_to_string(b.join("moved.md")).map_err(local_error)? != "excluded local edit"
+        {
+            return Err("Narrowing the selection removed a local or cloud note".into());
+        }
+        let after = later["next_cursor"].as_str().ok_or("Missing scope cursor")?;
+        let mut narrow = b_policy.selection.clone();
+        narrow.folders = vec!["kept".into()];
+        narrow.excluded_notes.clear();
+        b_policy = consent::confirm(&b, consent::prepare(&b, pb.clone(), b_policy, narrow)?)?;
+        sweep(&b, &sb, &b_policy, api, session, &key).await?;
+        sweep(&a, &sa, &a_policy, api, session, &key).await?;
+        if cloud(after.into()).await.map_err(|e| e.message())?["changes"] != json!([])
+            || fs::read_to_string(a.join("moved.md")).map_err(local_error)? != "edit on A"
+            || fs::read_to_string(b.join("moved.md")).map_err(local_error)? != "excluded local edit"
+        {
+            return Err("Narrowing folder scope changed local or cloud notes".into());
+        }
+        consent::set_paused(&pb, &mut b_policy, true)?;
+        fs::remove_file(a.join("moved.md")).map_err(local_error)?;
+        sweep(&a, &sa, &a_policy, api, session, &key).await?;
+        sweep(&b, &sb, &b_policy, api, session, &key).await?;
+        if fs::read_to_string(b.join("moved.md")).map_err(local_error)? != "excluded local edit" {
+            return Err("Pause applied an incoming tombstone".into());
+        }
+        let a_root = dunce::canonicalize(&a).map_err(local_error)?;
+        let items = history::history_items(a_root.clone(), &pa, &a_policy, &key)?;
+        if !items.as_array().is_some_and(|items| items.iter().any(|entry| {
+            entry["itemId"] == json!(item) && entry["deleted"] == true && entry["path"] == "moved.md"
+        })) {
+            return Err("History omitted a synced note after its deletion".into());
+        }
+        let item_id = item.to_string();
+        let page = history::history_page(a_root.clone(), &pa, &a_policy, &key, api, session, &item_id, None).await?;
+        let current = page["currentRevision"].as_str().ok_or("Missing tombstone revision")?;
+        let prior = page["versions"].as_array().and_then(|versions| versions.iter().find(|version| {
+            version["path"] == "a.md" && version["preview"] == "start"
+        })).and_then(|version| version["revision"].as_str()).ok_or("Missing original note version")?;
+        history::restore_revision(a_root, &pa, &a_policy, &key, api, session, &item_id, prior, current).await?;
+        sweep(&a, &sa, &a_policy, api, session, &key).await?;
+        if a.join("moved.md").exists() || fs::read_to_string(a.join("a.md")).map_err(local_error)? != "start" {
+            return Err("Restoring a deleted note did not recreate its historical path and contents".into());
+        }
+        Ok(())
+    }
+    .await;
+    let cleanup = api
+        .post::<Value>(
+            "rest/v1/rpc/lode_sync_delete_project",
+            Some(&session.access),
+            json!({"p_project_id": id}),
+        )
+        .await;
+    result.and_then(|_| cleanup.map(|_| ()).map_err(|e| e.message()))
+}
+
+async fn expire_fixture_cursor(
+    fixture: &CursorFixture<'_>,
+    api: &Api,
+    session: &Session,
+    project: Uuid,
+    cursor: u64,
+) -> Result<()> {
+    let owner = session.id;
+    let mut query = std::process::Command::new("supabase");
+    let fixture_guard = match fixture {
+        CursorFixture::Local(backend) if api.url.as_str() == "http://127.0.0.1:54321/" => {
+            query
+                .arg("--workdir")
+                .arg(backend)
+                .args(["db", "query", "--local"]);
+            ""
+        }
+        CursorFixture::Staging if api.url.as_str() == "https://aelsjqprekkxsbwlwewy.supabase.co/" => {
+            query.args([
+                "db", "query", "--linked", "--project-ref", "aelsjqprekkxsbwlwewy",
+            ]);
+            "and exists (select 1 from auth.users u where u.id = p.owner_id
+                         and u.email ~ '^lode-staging-smoke-[a-f0-9-]+@example[.]invalid$'
+                         and u.created_at > now() - interval '1 hour')"
+        }
+        _ => return Err("Cursor expiry requires the configured fixture stack".into()),
+    };
+    // Advance only the fresh test project's floor, and only when the head is
+    // a current note tombstone. The UPDATE leaves the tombstone intact.
+    let sql = format!("update lode_sync.projects p set floor = p.head
+        where p.id = '{project}' and p.owner_id = '{owner}' and p.deleted_at is null
+        and p.floor <= {cursor} and p.head > {cursor} {fixture_guard}
+        and exists (select 1 from lode_sync.items i
+            join lode_sync.versions v on v.project_id = i.project_id and v.revision = i.revision
+            where i.project_id = p.id and i.revision = p.head
+            and v.kind = 'note' and v.ciphertext is null and v.attachment_id is null)");
+    let query = query.arg(sql).output().map_err(local_error)?;
+    if !query.status.success() {
+        return Err(format!(
+            "Could not expire the fixture cursor: {}",
+            String::from_utf8_lossy(&query.stderr).trim()
+        ));
+    }
+    let response: Value = api
+        .post(
+            "rest/v1/rpc/lode_sync_pull",
+            Some(&session.access),
+            json!({"p_project_id": project, "p_after": cursor.to_string()}),
+        )
+        .await
+        .map_err(|e| e.message())?;
+    if response["status"] != "snapshot_required" {
+        return Err("The test server did not expire the fixture cursor".into());
+    }
+    Ok(())
+}

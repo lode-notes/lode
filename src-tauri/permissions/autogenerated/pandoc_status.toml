@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pandoc-status"
+description = "Enables the pandoc_status command without any pre-configured scope."
+commands.allow = ["pandoc_status"]
+
+[[permission]]
+identifier = "deny-pandoc-status"
+description = "Denies the pandoc_status command without any pre-configured scope."
+commands.deny = ["pandoc_status"]

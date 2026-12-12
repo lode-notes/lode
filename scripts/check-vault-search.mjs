@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { createServer } from 'vite';
+
+const server = await createServer({
+  configFile: false,
+  optimizeDeps: { noDiscovery: true, include: [] },
+  server: { middlewareMode: true, ws: false, watch: null },
+});
+after(() => server.close());
+const { parseSearch } = await server.ssrLoadModule('/src/lib/search-query.ts');
+const { IndexedSearchDocument, locateSearchMatch, searchMatchLabel } = await server.ssrLoadModule('/src/lib/vault-search.ts');
+const { bookmarkId, normalizeBookmarks } = await server.ssrLoadModule('/src/lib/bookmarks.ts');
+const { transcriptPassages, transcriptMedia } = await server.ssrLoadModule('/src/lib/search-transcripts.ts');
+const { SemanticVaultSearch } = await server.ssrLoadModule('/src/lib/search-semantic.ts');
+
+function search(query, documents, matchCase = false) {
+  const parsed = parseSearch(query);
+  return documents.flatMap((entry) => {
+    const doc = new IndexedSearchDocument(entry);
+    const hit = parsed && doc.search(parsed, matchCase);
+    return hit ? [doc.result(hit)] : [];
+  });
+}
+
+const docs = [
+  { path: 'Projects/Atlas.md', aliases: ['Blue map'], tags: ['work/atlas'],
+    source: '---\nstatus: Active\ndue: 2026-04-12\neffort: 4\nowner:\nslots: []\nlabels: [client, review]\n---\n# Plan\nReview the launch schedule.\n\n- [ ] Send invoice\n- [x] Call sponsor\n\n## Summary\nAtlas rocks. NASA data.\n' },
+  { path: 'Projects/Draft.md', tags: ['workshop'],
+    source: '# Draft\nLaunch notes from an old review.\n\nArchive plan.\n' },
+  { path: 'Reference/Atlas notes.md', source: '# Atlas\nNew review for next month\n' },
+  { path: 'Projects/Reference.pdf' },
+];
+const paths = (query, matchCase = false) => search(query, docs, matchCase).map(({ path }) => path);
+
+test('combines Boolean expressions, phrases, glob and scope filters', () => {
+  assert.deepEqual(paths('path:Projects/ file:*.md (launch OR "new review") -old'), ['Projects/Atlas.md']);
+  assert.deepEqual(paths('path:Projects/ ext:pdf'), ['Projects/Reference.pdf']);
+  assert.deepEqual(paths('tag:#work alias:"Blue map"'), ['Projects/Atlas.md']);
+  assert.deepEqual(paths('tag:"#work"'), []);
+  assert.deepEqual(paths('launch AND NOT (archive OR "new review")'), ['Projects/Atlas.md']);
+  assert.deepEqual(paths('ignore-case:nasa', true), ['Projects/Atlas.md']);
+  assert.deepEqual(paths('match-case:nasa'), []);
+  assert.deepEqual(paths('content:/nasa/i', true), ['Projects/Atlas.md']);
+});
+
+test('scopes text to Markdown structure and ignores checkbox syntax inside code', () => {
+  assert.deepEqual(paths('section:(launch invoice) task-todo:invoice -task-done:invoice'), ['Projects/Atlas.md']);
+  assert.deepEqual(paths('section:(invoice NASA)'), []);
+  assert.deepEqual(paths('line:(review launch)'), ['Projects/Atlas.md', 'Projects/Draft.md']);
+  assert.deepEqual(paths('block:(launch archive)'), []);
+  assert.deepEqual(paths('heading:Summary task-done:sponsor'), ['Projects/Atlas.md']);
+  const source = '> - [ ] Real task\n>   second line\n\n    - [ ] Indented example\n\n~~~md\n- [ ] Fenced example\n~~~\n';
+  const fixture = [{ path: 'Tasks.md', source }];
+  assert.equal(search('task-todo:(Real second)', fixture)[0].matches.length, 2);
+  assert.deepEqual(search('task-todo:example', fixture), []);
+});
+
+test('looks up YAML presence, null, arrays, values and ordered comparisons', () => {
+  assert.deepEqual(paths('[status:(Draft OR Active)] [effort:<5 >=4] [due:>=2026-01-01] [owner:null] [labels:client review]'), ['Projects/Atlas.md']);
+  assert.deepEqual(paths('[owner:""] OR [slots:null] OR [missing:null]'), []);
+  assert.deepEqual(paths('[slots] [status:!=Draft]'), ['Projects/Atlas.md']);
+  assert.deepEqual(paths('[due:>5] OR [effort:<2026-01-01]'), []);
+  const fixture = [{ path: 'Props.md', source: '---\n"due date": 2026-04-12\nmixed: [11, true, word]\n---\nBody\n' }];
+  assert.equal(search('["due date":<2027-01-01] [mixed:11 true]', fixture).length, 1);
+});
+
+test('returns Unicode editor offsets and verifies stale snippets before jumping', () => {
+  const original = '😀 start\nA+B a+b, done.';
+  const [hit] = search('a+b', [{ path: 'Book.md', source: original }]);
+  assert.deepEqual(hit.matches.map(({ from, to, text, line }) => ({ from, to, text, line })), [
+    { from: 9, to: 12, text: 'A+B', line: 2 },
+    { from: 13, to: 16, text: 'a+b', line: 2 },
+  ]);
+  assert.deepEqual(locateSearchMatch('new\n' + original, hit.matches[0]), { from: 13, to: 16 });
+  assert.equal(locateSearchMatch(original.replace('A+B', 'other'), hit.matches[0]), undefined);
+});
+
+test('returns attachment matches on their original pages and respects passage boundaries', () => {
+  const fixture = [{ path: 'Reference.pdf', passages: [
+    { text: 'First page ends with river', location: { kind: 'pdf', page: 1 } },
+    { text: 'delta begins the scanned page', location: { kind: 'pdf', page: 4 } },
+  ] }];
+  const [hit] = search('ext:pdf content:(river delta)', fixture);
+  assert.deepEqual(hit.matches.map(({ location, text }) => [location.page, text]), [[1, 'river'], [4, 'delta']]);
+  assert.equal(hit.matches[0].after, '');
+  assert.deepEqual(search('content:/river\\s+delta/', fixture), []);
+  assert.deepEqual(search('block:delta', fixture), []);
+});
+
+test('searches transcript cues with their precise timestamps and pairs only unambiguous recordings', () => {
+  const vtt = '\uFEFFWEBVTT\r\n\r\nNOTE private marker\r\n\r\nsecond\r\n01:03.125 --> 01:05.000 align:start\r\n<v Speaker>Map &amp; compass\r\n';
+  const srt = '1\n01:02:03,500 --> 01:02:06,000\n<i>Trail report</i>\n\n2\n01:03:07,000 --> 01:03:01,000\nInvalid cue';
+  const entries = [{ path: 'Audio/Interview.vtt', passages: transcriptPassages(vtt) },
+    { path: 'Trail.wav.srt', passages: transcriptPassages(srt) }];
+  const [interview] = search('"map & compass"', entries);
+  assert.equal(interview.matches[0].location.seconds, 63.125);
+  assert.equal(searchMatchLabel(interview.matches[0]), '1:03.125');
+  assert.equal(searchMatchLabel(search('report', entries)[0].matches[0]), '1:02:03.500');
+  assert.deepEqual(search('content:(invalid OR speaker OR private)', entries), []);
+  assert.equal(transcriptMedia('Audio/Interview.vtt', ['Interview.wav', 'Audio/Interview.m4a']), 'Audio/Interview.m4a');
+  assert.equal(transcriptMedia('Trail.wav.srt', ['Trail.wav', 'Trail.ogg']), 'Trail.wav');
+  assert.equal(transcriptMedia('Trail.srt', ['Trail.wav', 'Trail.ogg']), undefined);
+});
+
+test('semantic search ranks passages without exact keywords and reuses only current visible vectors', async () => {
+  const calls = [];
+  let digest = 'first';
+  const client = new SemanticVaultSearch(async (model, inputs) => {
+    calls.push({ model, inputs });
+    return { digest, embeddings: inputs.map((text) => /expired|replace|elephant/u.test(text) ? [0, 1] : [1, 0]) };
+  });
+  const fixture = [{ path: 'Note.md', source: 'Old elephant notes.' }, { path: 'Manual.pdf', passages: [
+    { text: 'Find the correct thread settings.', location: { kind: 'pdf', page: 6 } },
+    { text: 'These notes are expired.', location: { kind: 'pdf', page: 9 } },
+  ] }, { path: 'Hidden/Personal.md', source: 'Secret text' }];
+  const run = (docs = fixture) => client.run(docs, 'local', 'configure sewing', 20, ['Hidden'], new AbortController().signal, () => {});
+  const first = await run();
+  assert.deepEqual(first.paths, ['Manual.pdf']);
+  assert.equal(first.results[0].matches[0].location.page, 6);
+  assert.equal(first.results[0].matches[0].text, 'Find the correct thread settings.');
+  assert.deepEqual(calls.map(({ inputs }) => inputs), [['configure sewing'], [
+    'Old elephant notes.', 'Find the correct thread settings.', 'These notes are expired.',
+  ]]);
+  assert.deepEqual(await run(), first);
+  assert.equal(calls.length, 3);
+  const edited = [{ ...fixture[0], source: 'Reference for needles.' }, ...fixture.slice(1)];
+  assert.deepEqual((await run(edited)).paths, ['Manual.pdf', 'Note.md']);
+  assert.deepEqual(calls.at(-1).inputs, ['Reference for needles.']);
+  digest = 'second';
+  await run(edited);
+  assert.equal(calls.at(-1).inputs.length, 3);
+});
+
+test('diagnoses incomplete syntax and bounds zero-width or very broad regex results', () => {
+  for (const query of ['alpha OR', '(alpha', '[status:]', '/[a-z/', '"alpha', 'power:atlas', 'one )']) {
+    assert.throws(() => parseSearch(query), Error, query);
+  }
+  const [hit] = search('/(?=a)/', [{ path: 'Broad.md', source: 'a'.repeat(150) }]);
+  assert.equal(hit.matches.length, 100);
+  assert.equal(hit.moreMatches, true);
+  assert.equal(hit.matches[1].from, 1);
+});
+
+test('advanced bookmarks preserve case without colliding with old quick-switcher bookmarks', () => {
+  const old = { kind: 'search', query: 'NASA', vault: null };
+  const advanced = { ...old, mode: 'vault', matchCase: true };
+  assert.notEqual(bookmarkId(old), bookmarkId(advanced));
+  assert.notEqual(bookmarkId(advanced), bookmarkId({ ...advanced, query: 'nasa' }));
+  assert.deepEqual(normalizeBookmarks([old, advanced]), [old, advanced]);
+});

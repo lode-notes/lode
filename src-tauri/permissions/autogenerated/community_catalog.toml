@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-community-catalog"
+description = "Enables the community_catalog command without any pre-configured scope."
+commands.allow = ["community_catalog"]
+
+[[permission]]
+identifier = "deny-community-catalog"
+description = "Denies the community_catalog command without any pre-configured scope."
+commands.deny = ["community_catalog"]

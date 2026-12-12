@@ -1,0 +1,60 @@
+:root[data-theme='light'] {
+  --paper: #f8f0df;
+  --sidebar: #eae0cb;
+  --panel: #eee4d1;
+  --rail: #e2d4b9;
+  --chrome: #f0e6d4;
+  --surface: #fff8ed;
+  --field: #f8f1e4;
+  --line: #d9c9ac;
+  --text: #372d24;
+  --muted: #69564a;
+  --accent: #8e442d;
+  --accent-ink: #fff9ef;
+  --highlight: #e7d8bf;
+  --selection: #ebceb4;
+  --link: #8e442d;
+  --quote: #f0e4d2;
+  --h1: #452c23;
+  --h2: #633d2e;
+}
+:root[data-theme='dark'] {
+  --paper: #27221e;
+  --sidebar: #332920;
+  --panel: #332b23;
+  --rail: #1e1a16;
+  --chrome: #2c231d;
+  --surface: #3a2f25;
+  --field: #28211b;
+  --line: #594735;
+  --text: #f3e5d0;
+  --muted: #c5ae93;
+  --accent: #f2ab85;
+  --accent-ink: #3d2017;
+  --highlight: #47362a;
+  --selection: #634734;
+  --link: #ffc4a6;
+  --quote: #362b22;
+  --h1: #fbe4c8;
+  --h2: #efc9a8;
+}
+:root { --font-note: Georgia, serif; --font-heading: Georgia, serif; --reading-size: 19px; --note-leading: 1.78; --title-scale: 1.45; }
+[data-lode-part='workspace-bar'], [data-lode-part='status-bar'] { border-color: transparent; }
+[data-lode-part='tool-rail'] { align-items: center; margin: 8px 3px; border: 1px solid var(--line); border-radius: 22px; }
+[data-lode-part='explorer'], [data-lode-part='note-sidebar'] { border-color: transparent; }
+[data-lode-part='note-tabs'] { justify-content: center; border: 0; padding-block: 7px; }
+[data-lode-part='note-tab'] { border-radius: 999px; padding-inline: 12px; }
+[data-lode-part='note-tab'][aria-selected='true'] { box-shadow: inset 0 0 0 1px var(--line); }
+[data-lode-part='note'][data-note-view='read'] [data-lode-part='reading-pane'],
+[data-lode-part='note'][data-note-view='live'] [data-lode-part='editor-pane'] {
+  margin: clamp(4px, 1.15vw, 18px);
+  border: 1px solid var(--line);
+  border-radius: 5px 5px 16px 16px;
+  background: color-mix(in srgb, var(--paper), var(--surface) 65%);
+  box-shadow: 0 12px 25px -20px color-mix(in srgb, var(--text), transparent 30%);
+  overflow: hidden;
+}
+[data-lode-part='note'][data-note-view='read'] [data-lode-part='reading-pane'] { overflow: auto; }
+[data-lode-part='note-title'] { letter-spacing: -.05em; }
+[data-note-path^='Daily/'] [data-lode-part='note-title'] { border-block-end: 1px dashed var(--line); padding-block-end: .45em; }
+[data-lode-part='markdown'] blockquote { border-inline-start-width: 1px; font-style: italic; }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-export-with-pandoc"
+description = "Enables the export_with_pandoc command without any pre-configured scope."
+commands.allow = ["export_with_pandoc"]
+
+[[permission]]
+identifier = "deny-export-with-pandoc"
+description = "Denies the export_with_pandoc command without any pre-configured scope."
+commands.deny = ["export_with_pandoc"]

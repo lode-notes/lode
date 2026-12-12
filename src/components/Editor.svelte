@@ -1,0 +1,875 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { Compartment, EditorState, Prec, StateEffect, StateField, Transaction, findClusterBreak } from '@codemirror/state';
+  import { Decoration, EditorView, WidgetType, drawSelection, keymap, lineNumbers } from '@codemirror/view';
+  import { defaultKeymap, deleteLine, history, historyKeymap, isolateHistory, redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
+  import { openSearchPanel, searchKeymap } from '@codemirror/search';
+  import { foldAll, foldCode, foldGutter, foldKeymap, foldedRanges, HighlightStyle, syntaxHighlighting, syntaxTree, unfoldAll, unfoldCode, unfoldEffect } from '@codemirror/language';
+  import { tags } from '@lezer/highlight';
+  import ClipboardPaste from '@lucide/svelte/icons/clipboard-paste';
+  import CodeXml from '@lucide/svelte/icons/code-xml';
+  import Bold from '@lucide/svelte/icons/bold';
+  import Heading from '@lucide/svelte/icons/heading';
+  import Heading1 from '@lucide/svelte/icons/heading-1';
+  import Heading2 from '@lucide/svelte/icons/heading-2';
+  import Highlighter from '@lucide/svelte/icons/highlighter';
+  import Italic from '@lucide/svelte/icons/italic';
+  import FileText from '@lucide/svelte/icons/file-text';
+  import Link2 from '@lucide/svelte/icons/link-2';
+  import ListChecks from '@lucide/svelte/icons/list-checks';
+  import List from '@lucide/svelte/icons/list';
+  import ListOrdered from '@lucide/svelte/icons/list-ordered';
+  import MessageSquareText from '@lucide/svelte/icons/message-square-text';
+  import Quote from '@lucide/svelte/icons/quote';
+  import Strikethrough from '@lucide/svelte/icons/strikethrough';
+  import Table2 from '@lucide/svelte/icons/table-2';
+  import Type from '@lucide/svelte/icons/type';
+  import type { PasteContext, PluginModule } from '@lode/plugin-sdk';
+  import PdfProgressIndicator from './PdfProgress.svelte';
+  import { attachmentBlock } from '../lib/attachments';
+  import type { AttachmentInput } from '../lib/attachments';
+  import { characterCount } from '../lib/backup-settings';
+  import type { PaletteEntry } from '../lib/commands';
+  import { isStandaloneImage, preparePaste, readClipboard, transferClipboard } from '../lib/paste';
+  import type { ClipboardContent, PasteMode } from '../lib/paste';
+  import { importPdfFile, isPdfFile, noPdfText } from '../lib/pdf-file';
+  import type { PdfImportDetails, PdfProgress } from '../lib/pdf-file';
+  import type { PdfOcrOptions } from '../lib/ocr-settings';
+  import { contextLink, pointerContext } from '../lib/context-menu';
+  import type { ContextAction, ContextMenuMode } from '../lib/context-menu';
+  import type { CaretPreferences } from '../lib/editor-caret';
+  import { pasteShortcuts, shortcutLabel } from '../lib/keyboard';
+  import type { EditorShortcutId, KeyboardSettings } from '../lib/keyboard';
+  import { listSubtreeActions, listSubtreeEdit } from '../lib/list-subtree';
+  import type { ListSubtreeAction } from '../lib/list-subtree';
+  import type { Visibility } from '../lib/layout';
+  import { formatMarkdownLines, insertCommandTable, insertMarkdownAction, markdownActions } from '../lib/editor-commands';
+  import { liveHeadingColors, livePreview, markdownEditor, renderedTablePosition, setEditorTask } from '../lib/live-editor';
+  import { lintMarkdown } from '../lib/markdown-quality';
+  import type { MarkdownIssue } from '../lib/markdown-quality';
+  import { leaveTable, navigateTable, runTableCommand, tableAt, tableCommands } from '../lib/markdown-tables';
+  import type { TableCommand } from '../lib/markdown-tables';
+  import { wikiSyntax } from '../lib/markdown';
+  import { MarkdownEmbeds } from '../lib/markdown-embeds';
+  import type { ReadMarkdownNote } from '../lib/markdown-embeds';
+  import { MarkdownAttachments } from '../lib/markdown-attachments';
+  import { hydrateMermaid } from '../lib/mermaid';
+  import { hydrateSearchEmbeds } from '../lib/search-embed';
+  import type { SearchEmbedContext } from '../lib/search-embed';
+  import { hydrateBaseEmbeds } from '../lib/base-embed';
+  import type { BaseEmbedContext } from '../lib/base-embed';
+  import { hydrateCanvasEmbeds } from '../plugins/visual-workspace/canvas-embeds';
+  import type { CanvasEmbedContext } from '../plugins/visual-workspace/canvas-embeds';
+  import type { TaskCheckboxHandler } from '../plugins/tasks-planning/tasks';
+  import { chartHydrator } from '../plugins/offline-charts';
+  import type { ChartEdit } from '../plugins/offline-charts/data';
+  import { noteTitle } from '../lib/paths';
+  import type { LinkResolver, VaultLink } from '../lib/paths';
+  import type { DesktopVault } from '../lib/vault';
+  import type { HeadingJump, SectionChange } from '../lib/outline';
+  import { editorMenu, matchesSlashQuery } from '../lib/slash-menu';
+  import type { EditorPaletteEntry, SlashQuery } from '../lib/slash-menu';
+  import type { WikiSuggestion } from '../lib/wiki-completion';
+  import { selectionCounts } from '../lib/writing-metrics';
+  import { applySmartReplacement, smartReplacement, smartTypography } from '../lib/smart-typography';
+  import type { TypingPreferences } from '../lib/theme';
+  import { vimKeys } from '../lib/vim-keys';
+  import type { VimMode } from '../lib/vim-keys';
+
+  let { value, readonly = false, fileChangePending, live, showLineNumbers, toolbar, path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr, offlineCharts = false, markdownLint = false, searchEmbeds, baseEmbeds, canvasEmbeds, planningCheckbox, onchange, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite, oncommanderror, oncopy, oninserttemplate, transform }: {
+    value: string;
+    readonly?: boolean;
+    fileChangePending: boolean;
+    live: boolean;
+    showLineNumbers: boolean;
+    toolbar: Visibility;
+    path: string;
+    resolver: LinkResolver;
+    vault: DesktopVault | null;
+    readNote?: ReadMarkdownNote;
+    heading?: HeadingJump;
+    headingColors?: ReadonlyMap<number, string>;
+    caret: CaretPreferences;
+    typography: TypingPreferences;
+    keyboard: KeyboardSettings;
+    pdfOcr?: PdfOcrOptions;
+    offlineCharts?: boolean;
+    markdownLint?: boolean;
+    searchEmbeds?: SearchEmbedContext;
+    baseEmbeds?: BaseEmbedContext;
+    canvasEmbeds?: CanvasEmbedContext;
+    planningCheckbox?: TaskCheckboxHandler;
+    onchange: (text: string, changedCharacters: number) => void;
+    onselection: (position: number, counts: ReturnType<typeof selectionCounts>) => void;
+    onnavigate: (link: VaultLink) => void;
+    onwikisuggestions: (query: string) => WikiSuggestion[];
+    oncreatelink: (path: string) => Promise<void>;
+    onpaste: (source: PasteContext['source'] | 'pdf', details?: PdfImportDetails) => void;
+    onattach: (files: AttachmentInput[], insert: (markdown: string) => boolean) => Promise<void>;
+    ontoggleoverwrite: () => void;
+    oncommanderror: (error: unknown) => void;
+    oncopy: (value: string) => Promise<void>;
+    oninserttemplate: (slash?: SlashQuery) => void | Promise<void>;
+    transform?: PluginModule['paste'];
+  } = $props();
+
+  let parent: HTMLDivElement;
+  let editor = $state.raw<EditorView>();
+  let tableState = $state.raw<EditorState>();
+  let lintResult = $state.raw<{ source: string; issues: (MarkdownIssue & { line: number })[] }>();
+  let showWarnings = $state(false);
+  const updateWarnings = StateEffect.define<readonly MarkdownIssue[]>();
+  const warnings = StateField.define({
+    create: () => Decoration.none,
+    update(previous, transaction) {
+      const effect = transaction.effects.find((candidate) => candidate.is(updateWarnings));
+      if (!effect) return previous.map(transaction.changes);
+      return Decoration.set(effect.value.map(({ from, to, message }) => Decoration.mark({
+        class: 'cm-markdown-warning', attributes: { title: message },
+      }).range(from, to)), true);
+    },
+    provide: (field) => EditorView.decorations.from(field),
+  });
+  let displayedText = '';
+  let syncing = false;
+  type PasteRange = { from: number; to: number };
+  const pending = new Set<PasteRange>();
+  let pdfJob: AbortController | undefined;
+  let pdfProgress = $state.raw<PdfProgress>();
+  const display = new Compartment();
+  const colors = new Compartment();
+  const vim = new Compartment();
+  const vimEnabled = $derived(keyboard.vim && !readonly);
+  let vimMode = $state<VimMode>();
+  const numbers = new Compartment();
+  const numbering = lineNumbers();
+  const folding = foldGutter({ markerDOM(open) {
+    const marker = document.createElement('span');
+    marker.className = open ? 'fold-marker' : 'fold-marker is-folded';
+    marker.title = open ? 'Fold line' : 'Unfold line';
+    return marker;
+  } });
+  const editorShortcuts = { find: openSearchPanel, undo, redo, fold: foldCode, unfold: unfoldCode, 'fold-all': foldAll, 'unfold-all': unfoldAll, 'delete-line': deleteLine };
+  const remappedCommands = new Set(Object.values(editorShortcuts));
+  const standardKeys = [...defaultKeymap, ...historyKeymap, ...searchKeymap, ...foldKeymap]
+    .filter(({ run }) => !run || !remappedCommands.has(run));
+  const attachments = new MarkdownAttachments();
+  let hydrateLive: ((element: HTMLElement) => void) | undefined;
+  const actionIcons = { Heading, Callout: MessageSquareText, List: ListChecks, Link: Link2, Block: CodeXml, Formatting: Type };
+  const toolbarGroups = [
+    { 'insert-heading-1': Heading1, 'insert-heading-2': Heading2 },
+    { 'insert-bold': Bold, 'insert-italic': Italic, 'insert-strikethrough': Strikethrough, 'insert-highlight': Highlighter, 'insert-inline-code': CodeXml },
+    { 'insert-bulleted-list': List, 'insert-numbered-list': ListOrdered, 'insert-task': ListChecks, 'insert-quote': Quote },
+    { 'insert-link': Link2, 'table-insert': Table2 },
+  ].map((group) => Object.entries(group).map(([id, icon]) => ({ id, icon, action: markdownActions.find((action) => action.id === id) })));
+  const preview = livePreview(
+    (element) => { if (element.isConnected) hydrateLive?.(element); },
+    (link) => onnavigate(link),
+    applyCheckbox,
+  );
+
+  $effect(() => {
+    const view = editor;
+    const extension = live ? preview : [];
+    view?.dispatch({ effects: display.reconfigure(extension) });
+  });
+
+  $effect(() => {
+    const view = editor;
+    if (!view) return;
+    const enabled = vimEnabled;
+    vimMode = enabled ? 'Normal' : undefined;
+    view.dispatch({ effects: vim.reconfigure(enabled ? vimKeys((mode) => vimMode = mode) : []) });
+  });
+
+  $effect(() => {
+    const extension = showLineNumbers ? numbering : [];
+    editor?.dispatch({ effects: numbers.reconfigure(extension) });
+  });
+
+  $effect(() => {
+    const view = editor;
+    if (!live || !view) return;
+    const origin = path;
+    const links = resolver;
+    const currentVault = vault;
+    const queries = searchEmbeds;
+    const bases = baseEmbeds;
+    const canvases = canvasEmbeds;
+    const loadNote = readNote ?? vault?.readNote.bind(vault);
+    const source = value;
+    const controller = new AbortController();
+    const embeds = new MarkdownEmbeds(origin, links, (target) => target === origin ? source : loadNote?.(target), controller.signal);
+    const measure = () => view.requestMeasure();
+    const charts = chartHydrator(offlineCharts, currentVault, controller.signal, measure);
+    const hydrate = (root: HTMLElement, markdown: string) => {
+      attachments.hydrate(root, origin, links, currentVault, measure);
+      hydrateMermaid(root, measure);
+      charts(root, markdown);
+      hydrateSearchEmbeds(root, origin, queries, controller.signal, measure);
+      hydrateBaseEmbeds(root, origin, links, bases, controller.signal, measure);
+      hydrateCanvasEmbeds(root, origin, links, canvases, controller.signal, measure);
+    };
+    hydrateLive = (root) => {
+      hydrate(root, source);
+      void embeds.expand(root, (content, markdown) => { hydrate(content, markdown); view.requestMeasure(); });
+    };
+    for (const block of view.dom.querySelectorAll<HTMLElement>('.cm-live-block, .cm-live-asset')) hydrateLive(block);
+    return () => { controller.abort(); hydrateLive = undefined; };
+  });
+
+  $effect(() => {
+    const values = headingColors;
+    editor?.dispatch({ effects: colors.reconfigure(values ? liveHeadingColors.of(values) : []) });
+  });
+
+  $effect(() => {
+    if (fileChangePending || readonly) cancelPdf();
+  });
+
+  $effect(() => {
+    const view = editor;
+    const next = value;
+    if (!view || displayedText === next) return;
+    let from = 0;
+    let to = displayedText.length;
+    let end = next.length;
+    while (from < to && from < end && displayedText[from] === next[from]) from++;
+    while (to > from && end > from && displayedText[to - 1] === next[end - 1]) { to--; end--; }
+    syncing = true;
+    try {
+      view.dispatch({ changes: { from, to, insert: next.slice(from, end) }, annotations: Transaction.addToHistory.of(false) });
+      displayedText = next;
+    } finally { syncing = false; }
+  });
+
+  $effect(() => {
+    if (!heading || !editor) return;
+    const anchor = Math.min(editor.state.doc.length, heading.from);
+    revealRange(editor, anchor, heading.to);
+  });
+
+  $effect(() => {
+    const view = editor;
+    if (!view) return;
+    if (!markdownLint || readonly) {
+      lintResult = undefined;
+      view.dispatch({ effects: updateWarnings.of([]) });
+      return;
+    }
+    const source = value;
+    const timer = setTimeout(() => {
+      if (displayedText !== source) return;
+      const issues = lintMarkdown(source).map((issue) => ({ ...issue, line: view.state.doc.lineAt(issue.from).number }));
+      lintResult = { source, issues };
+      view.dispatch({ effects: updateWarnings.of(issues) });
+    }, 300);
+    return () => clearTimeout(timer);
+  });
+
+  function revealRange(view: EditorView, anchor: number, to?: number) {
+    const effects = [EditorView.scrollIntoView(anchor, { y: 'start', yMargin: 32 })];
+    foldedRanges(view.state).between(anchor, anchor, (from, to) => {
+      if (from < anchor && anchor <= to) effects.push(unfoldEffect.of({ from, to }));
+    });
+    const head = Math.min(view.state.doc.length, to ?? anchor);
+    view.dispatch({ selection: { anchor, head }, effects });
+    if (to !== undefined) view.focus();
+  }
+
+  function openWarning(issue: MarkdownIssue) {
+    if (!editor || fileChangePending || lintResult?.source !== displayedText) return;
+    // Reveal Live Preview syntax before selecting the exact warning range.
+    editor.focus();
+    revealRange(editor, issue.from, issue.to);
+  }
+
+  export function applySourceChange(change: SectionChange, source: string) {
+    if (!editor || readonly || fileChangePending || editor.compositionStarted || editor.state.doc.toString() !== source) return false;
+    const { anchor, ...changes } = change;
+    editor.dispatch({ changes, selection: { anchor }, annotations: isolateHistory.of('full'), scrollIntoView: true });
+    return true;
+  }
+
+  export function sourceSelection() {
+    if (!editor || readonly || fileChangePending || editor.compositionStarted || editor.state.selection.ranges.length !== 1) return;
+    const { from, to } = editor.state.selection.main;
+    return { note: editor.state.doc.toString(), selection: { from, to } };
+  }
+
+  export function insertChart(changes: ChartEdit[], source: string) {
+    if (!editor || readonly || fileChangePending || editor.compositionStarted || editor.state.doc.toString() !== source) return false;
+    editor.dispatch({ changes, annotations: isolateHistory.of('full') });
+    return true;
+  }
+
+  export function restoreOrder(redoChange: boolean) {
+    return editor ? (redoChange ? redo : undo)(editor) : false;
+  }
+
+  export function shortcutTarget(id: EditorShortcutId, target: Element) {
+    const view = editor;
+    return Boolean(view && view.dom.contains(target) &&
+      (id === 'find' || (view.contentDOM.contains(target) && !target.closest('input, button'))));
+  }
+
+  export function runShortcut(id: EditorShortcutId, target: Element, repeat: boolean) {
+    const view = editor;
+    if (!view || view.compositionStarted || !shortcutTarget(id, target)) return false;
+    switch (id) {
+      case 'overwrite':
+        if (!repeat && !readonly && !fileChangePending) ontoggleoverwrite();
+        break;
+      case 'insert-bold':
+      case 'insert-italic':
+      case 'insert-highlight': {
+        const item = toolbarGroups.flat().find((item) => item.id === id);
+        if (item) useToolbar(item);
+        break;
+      }
+      case 'paste-plain':
+      case 'paste-table':
+      case 'paste-code-block':
+      case 'paste-quote':
+      case 'paste-attachment': {
+        const action = pasteShortcuts.find((shortcut) => shortcut.id === id);
+        if (!repeat && action) void paste(view, action.mode).catch(oncommanderror);
+        break;
+      }
+      default:
+        editorShortcuts[id](view);
+    }
+    return true;
+  }
+
+  export function remeasure() {
+    editor?.requestMeasure();
+  }
+
+  export function focus() {
+    editor?.focus();
+  }
+
+  export function selectedRange() {
+    const selection = editor?.state.selection;
+    if (selection?.ranges.length === 1 && !selection.main.empty) {
+      const { from, to } = selection.main;
+      return { from, to };
+    }
+  }
+
+  export function aiTarget() {
+    const state = editor?.state;
+    if (!state || state.selection.ranges.length !== 1) return;
+    const { from, to } = state.selection.main;
+    return { document: state.doc, offset: to, selection: state.sliceDoc(from, to) };
+  }
+
+  export function insertAiResult(target: NonNullable<ReturnType<typeof aiTarget>>, markdown: string) {
+    const view = editor;
+    if (!view?.dom.isConnected || readonly || fileChangePending || view.state.doc !== target.document) return false;
+    const insert = view.state.toText(markdown);
+    view.dispatch({ changes: { from: target.offset, insert }, selection: { anchor: target.offset + insert.length },
+      annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.ai' });
+    return true;
+  }
+
+  export function setTask(source: string, offset: number, checked: boolean) {
+    const view = editor;
+    return Boolean(view && view.state.doc.toString() === source && applyCheckbox(view, offset, checked));
+  }
+
+  function applyCheckbox(view: EditorView, offset: number, checked: boolean) {
+    if (editor !== view || readonly || fileChangePending) return false;
+    try { return setEditorTask(view, offset, checked, planningCheckbox); }
+    catch (error) { oncommanderror(error); return false; }
+  }
+
+  export function insertionCommands(): EditorPaletteEntry[] {
+    return tableState ? editorCommands(tableState) : [];
+  }
+
+  export function pasteCommands(): PaletteEntry[] {
+    const view = editor;
+    if (!view || readonly || fileChangePending) return [];
+    return pasteShortcuts.filter(({ mode }) => mode !== 'attachment' || vault).map(({ mode, id, title, keywords }) => ({
+      id, title, keywords, detail: 'Clipboard', icon: ClipboardPaste, run: () => {
+        view.focus();
+        return paste(view, mode);
+      },
+    }));
+  }
+
+  function editorCommands(state: EditorState): EditorPaletteEntry[] {
+    if (readonly || fileChangePending || state.selection.ranges.length !== 1) return [];
+    const entries = markdownActions.map((action): EditorPaletteEntry => ({
+      id: action.id, title: action.title, detail: action.detail, keywords: action.keywords, icon: actionIcons[action.detail],
+      run(slash) {
+        const view = editor;
+        if (!view || readonly || fileChangePending) return;
+        const change = insertMarkdownAction(view.state, action, slash);
+        if (change) {
+          view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.command' });
+          view.focus();
+        }
+      },
+    }));
+    const table = tableEntries(state).find(({ id }) => id === 'table-insert');
+    if (table) {
+      entries.splice(3, 0, table);
+      entries.push(...[3, 4].map((columns): EditorPaletteEntry => ({
+        id: `insert-table-${columns}`, title: `Insert ${columns}-column table`, detail: 'Markdown table', icon: Table2,
+        keywords: `grid ${columns} columns`, run: (slash) => editTable('insert', slash, columns),
+      })));
+    }
+    if (vault) entries.splice(5, 0, { id: 'insert-template', title: 'Insert template', detail: 'Templates', icon: FileText,
+      keywords: 'reuse markdown snippet', run: (slash) => oninserttemplate(slash) });
+    return entries;
+  }
+
+  export function insertTemplate(markdown: string, slash?: SlashQuery) {
+    const view = editor;
+    if (!view?.dom.isConnected || readonly || fileChangePending || (slash && !matchesSlashQuery(view.state, slash))) return false;
+    if (!markdown && !slash) return true;
+    const { from, to } = slash ?? view.state.selection.main;
+    const insert = view.state.toText(markdown);
+    view.dispatch({
+      changes: { from, to, insert }, selection: { anchor: from + insert.length },
+      annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.template',
+    });
+    return true;
+  }
+
+  export function tableActions() {
+    return tableState ? tableEntries(tableState) : [];
+  }
+
+  function tableEntries(state: EditorState): EditorPaletteEntry[] {
+    if (readonly || fileChangePending) return [];
+    return tableCommands(state).map(({ id, label }) => ({
+      id: `table-${id}`, title: label, detail: 'Markdown table', icon: Table2, run: (slash) => editTable(id, slash),
+    }));
+  }
+
+  function editTable(command: TableCommand, slash?: SlashQuery, columns = 2) {
+    const view = editor;
+    if (!view || readonly || fileChangePending) return;
+    const change = command === 'insert' ? insertCommandTable(view.state, columns, slash) : runTableCommand(view.state, command);
+    if (change === undefined) return;
+    view.focus();
+    if (typeof change === 'string') return oncopy(change);
+    view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.table' });
+  }
+
+  function tableNavigation(direction: Parameters<typeof navigateTable>[1] | 'leave') {
+    return (view: EditorView) => {
+      if (fileChangePending || view.compositionStarted) return false;
+      const change = direction === 'leave' ? leaveTable(view.state) : navigateTable(view.state, direction);
+      if (!change) return false;
+      view.dispatch({ ...change, userEvent: 'input.table' });
+      return true;
+    };
+  }
+
+  function canPaste(view: EditorView, range?: PasteRange) {
+    return editor === view && view.dom.isConnected && !readonly && !fileChangePending && (!range || pending.has(range));
+  }
+
+  function insertPaste(view: EditorView, range: PasteRange, markdown: string, block: boolean, userEvent = 'input.paste') {
+    if (!markdown || editor !== view || !view.dom.isConnected || readonly || !pending.has(range)) return false;
+    const { from, to } = range;
+    if (block) markdown = attachmentBlock(markdown, view.state.sliceDoc(Math.max(0, from - 2), from),
+      view.state.sliceDoc(to, Math.min(view.state.doc.length, to + 2)));
+    const insert = view.state.toText(markdown);
+    view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length },
+      annotations: userEvent === 'input.attach' ? isolateHistory.of('full') : undefined, scrollIntoView: true, userEvent });
+    return true;
+  }
+
+  async function pasteAttachments(view: EditorView, range: PasteRange, files: AttachmentInput[]) {
+    const restoreFocus = view.hasFocus;
+    await onattach(files, (markdown) => insertPaste(view, range, markdown, true));
+    // The editor becomes inert during the file write. Return focus so undo works right away.
+    if (restoreFocus && canPaste(view, range) && view.dom.ownerDocument.activeElement === view.dom.ownerDocument.body) view.focus();
+  }
+
+  async function paste(view: EditorView, mode: PasteMode, input?: ClipboardContent) {
+    if (!canPaste(view)) return;
+    const { from, to } = view.state.selection.main;
+    const range = { from, to };
+    pending.add(range);
+    try {
+      const clipboard = input ?? await readClipboard(mode);
+      if (!canPaste(view, range)) return;
+      if (mode === 'attachment') {
+        if (!vault) throw new Error('Open a local project to save an attachment.');
+        if (!clipboard.files.length) throw new Error('No files or images on the clipboard.');
+        await pasteAttachments(view, range, clipboard.files);
+        return;
+      }
+      const result = preparePaste(mode, clipboard, view.state.sliceDoc(range.from, range.to));
+      if (mode === 'smart' && clipboard.files.length && !result?.preferText) {
+        // Preserve a rich selection even if the clipboard also supplies a file representation.
+        const richSelection = result?.data.source === 'html' && !isStandaloneImage(result.data.markdown);
+        if (!richSelection) {
+          const [{ file }] = clipboard.files;
+          if (clipboard.files.length === 1 && isPdfFile(file)) return await pastePdf(view, file, range);
+          if (vault) {
+            await pasteAttachments(view, range, clipboard.files);
+            return;
+          }
+        }
+      }
+      if (!result?.data.markdown) {
+        if (mode === 'table') throw new Error('No rectangular table on the clipboard.');
+        return;
+      }
+      const { data } = result;
+      let markdown = data.markdown;
+      if (mode === 'smart' && transform && !result.preferText) {
+        try { markdown = await transform(data); }
+        catch { /* Keep the original Markdown if the transform fails. */ }
+      }
+      if (!canPaste(view, range)) return;
+      const block = result.block || (data.source === 'html' && /^(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s?|```|~~~|\|.+\|$|<table\b)/m.test(markdown));
+      if (insertPaste(view, range, markdown, block)) onpaste(data.source);
+    } finally {
+      pending.delete(range);
+    }
+  }
+
+  function cancelPdf() {
+    pdfJob?.abort();
+    pdfJob = undefined;
+    pdfProgress = undefined;
+  }
+
+  async function pastePdf(view: EditorView, file: File, range: PasteRange) {
+    cancelPdf();
+    const job = new AbortController();
+    pdfJob = job;
+    pdfProgress = { phase: 'open' };
+    const ocr = pdfOcr;
+    try {
+      const { text, ...details } = await importPdfFile(file, job.signal, (progress) => {
+        if (pdfJob === job) pdfProgress = progress;
+      }, { ocr });
+      if (pdfJob !== job || !canPaste(view, range)) return;
+      if (!text) throw new Error(noPdfText(ocr));
+      if (insertPaste(view, range, text, true)) onpaste('pdf', details);
+    } catch (error) {
+      if (pdfJob === job) oncommanderror(error);
+    } finally {
+      if (pdfJob === job) cancelPdf();
+    }
+  }
+
+  export function attachFiles(files: AttachmentInput[], position?: { x: number; y: number }) {
+    const view = editor;
+    if (!vault || readonly || fileChangePending || !view?.dom.isConnected) return false;
+    const at = position && view.posAtCoords(position, false);
+    const { from, to } = view.state.selection.main;
+    const range = typeof at === 'number' ? { from: at, to: at } : { from, to };
+    pending.add(range);
+    void onattach(files, (markdown) => insertPaste(view, range, markdown, true, 'input.attach'))
+      .finally(() => pending.delete(range));
+    return true;
+  }
+
+  function sourceLink(view: EditorView, position: number): VaultLink | undefined {
+    const { state } = view;
+    const tree = syntaxTree(state);
+    for (let node: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(position, -1); node; node = node.parent) {
+      if (node.name === 'WikiLink') {
+        const match = wikiSyntax.exec(state.sliceDoc(node.from, node.to));
+        if (match) return { target: match[2].trim(), wiki: true };
+      }
+      if (node.name === 'Link' || node.name === 'Autolink') {
+        const url = node.getChild('URL');
+        if (url) return { target: state.sliceDoc(url.from, url.to).replace(/^<|>$/g, ''), wiki: false };
+      }
+    }
+  }
+
+  function formatSelection(view: EditorView, marker: string, placeholder: string) {
+    const { from, to } = view.state.selection.main;
+    const selected = view.state.sliceDoc(from, to);
+    const text = selected.trim() || placeholder;
+    const leading = selected.length - selected.trimStart().length;
+    const start = from + leading;
+    let delimiter = marker;
+    if (marker === '`') {
+      const length = [...text.matchAll(/`+/g)].reduce((max, [run]) => Math.max(max, run.length + 1), 1);
+      delimiter = '`'.repeat(length);
+    }
+    const padding = marker === '`' && /^`|`$/.test(text) ? ' ' : '';
+    const prefix = delimiter + padding;
+    view.dispatch({
+      changes: { from: start, to: Math.max(start, from + selected.trimEnd().length), insert: prefix + text + padding + delimiter },
+      selection: { anchor: start + prefix.length, head: start + prefix.length + text.length },
+      annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.format',
+    });
+  }
+
+  function useToolbar({ id, action }: (typeof toolbarGroups)[number][number]) {
+    const view = editor;
+    if (!view || view.state.readOnly || readonly || fileChangePending || view.compositionStarted || view.state.selection.ranges.length !== 1) return;
+    if (id === 'table-insert') return editTable('insert');
+    if (!action) return;
+    if (action.detail === 'Formatting') {
+      const { from, to } = view.state.selection.main;
+      if (id === 'insert-inline-code' && view.state.doc.lineAt(from).number !== view.state.doc.lineAt(to).number) return;
+      formatSelection(view, action.prefix, action.placeholder ?? '');
+    } else {
+      const change = action.block ? formatMarkdownLines(view.state, action) : insertMarkdownAction(view.state, action);
+      if (change) view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.format' });
+    }
+    view.focus();
+  }
+
+  function editListSubtree(view: EditorView, action: ListSubtreeAction) {
+    if (readonly || fileChangePending || view.compositionStarted || vimMode === 'Normal') return false;
+    const change = listSubtreeEdit(view.state, markdownEditor.language.parser, action);
+    if (!change) return false;
+    view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.list' });
+    return true;
+  }
+
+  export function contextActions(event: MouseEvent, modKey: string, mode: ContextMenuMode) {
+    const view = editor;
+    if (!view) return;
+    const pointer = pointerContext(event);
+    const position = pointer
+      ? renderedTablePosition(view, event.target) ?? view.posAtCoords({ x: event.clientX, y: event.clientY }, false)
+      : null;
+    const original = view.state.selection.main;
+    if (position !== null && (position < original.from || position > original.to)) {
+      view.dispatch({ selection: { anchor: position } });
+    }
+    const { from, to, head } = view.state.selection.main;
+    const selection = view.state.sliceDoc(from, to);
+    const doc = view.state.doc;
+    const groups: ContextAction[][] = [
+      [
+        { label: 'Undo', shortcut: shortcutLabel(keyboard, 'undo'), disabled: readonly || !undoDepth(view.state), run: () => undo(view) },
+        { label: 'Redo', shortcut: shortcutLabel(keyboard, 'redo'), disabled: readonly || !redoDepth(view.state), run: () => redo(view) },
+      ],
+      [
+        { label: 'Cut', shortcut: `${modKey}X`, disabled: readonly || from === to, run: async () => {
+          await navigator.clipboard.writeText(selection);
+          if (editor === view && view.dom.isConnected && !readonly && !fileChangePending && view.state.doc === doc) {
+            view.dispatch({ changes: { from, to }, selection: { anchor: from }, userEvent: 'delete.cut' });
+          }
+        } },
+        { label: 'Copy', shortcut: `${modKey}C`, disabled: from === to, run: () => navigator.clipboard.writeText(selection) },
+        { label: 'Paste', shortcut: `${modKey}V`, disabled: readonly || fileChangePending, run: () => paste(view, 'smart') },
+        { label: 'Select all', shortcut: `${modKey}A`, disabled: !doc.length, run: () => selectAll(view) },
+      ],
+      pasteShortcuts.map(({ id, title, mode }) => ({ label: title, shortcut: shortcutLabel(keyboard, id),
+        disabled: readonly || fileChangePending || (mode === 'attachment' && !vault), run: () => paste(view, mode) })),
+    ];
+    if (mode === 'advanced') groups.push([
+      { label: 'Bold', shortcut: shortcutLabel(keyboard, 'insert-bold'), disabled: readonly, run: () => formatSelection(view, '**', 'bold') },
+      { label: 'Italic', shortcut: shortcutLabel(keyboard, 'insert-italic'), disabled: readonly, run: () => formatSelection(view, '*', 'italic') },
+      { label: 'Inline code', disabled: readonly || selection.includes('\n'), run: () => formatSelection(view, '`', 'code') },
+      { label: 'Find in note', shortcut: shortcutLabel(keyboard, 'find'), run: () => openSearchPanel(view) },
+    ]);
+    const subtree = listSubtreeActions.map(([action, label]) => ({ label,
+      disabled: !listSubtreeEdit(view.state, markdownEditor.language.parser, action),
+      run: () => editListSubtree(view, action),
+    }));
+    if (subtree.some(({ disabled }) => !disabled)) groups.push(subtree);
+    const link = contextLink(event.target) ?? ((!pointer || position !== null) ? sourceLink(view, position ?? head) : undefined);
+    const bounds = pointer ? null : view.coordsAtPos(head);
+    return {
+      groups, link, caret: bounds, position: position ?? head, table: !readonly && !fileChangePending && Boolean(tableAt(view.state)),
+      restoreFocus: () => { if (editor === view) view.focus(); },
+    };
+  }
+
+  const typingInput = EditorView.inputHandler.of((view, from, to, text, insert) => {
+    const { state } = view;
+    const { main, ranges } = state.selection;
+    if (state.readOnly || fileChangePending || view.compositionStarted || ranges.length !== 1 || !text || /[\r\n]/.test(text)) return false;
+
+    let end = to;
+    if (caret.overwrite && from === to && main.empty && from === main.head) {
+      const line = state.doc.lineAt(from);
+      let offset = from - line.from;
+      for (let start = 0; start < text.length && offset < line.length; start = findClusterBreak(text, start)) {
+        offset = findClusterBreak(line.text, offset);
+      }
+      end = line.from + offset;
+    }
+    const replacement = from === main.from && to === main.to ? smartReplacement(state, from, end, text, typography) : undefined;
+    if ((!replacement && end === to) || insert().isUserEvent('input.type.compose')) return false;
+    if (replacement) {
+      applySmartReplacement(view, replacement, end);
+      return true;
+    }
+    view.dispatch({
+      changes: { from, to: end, insert: text },
+      selection: { anchor: from + text.length }, scrollIntoView: true, userEvent: 'input.type',
+    });
+    return true;
+  });
+
+  function linkSuggestions(view: EditorView, match: SlashQuery) {
+    if (fileChangePending) return [];
+    return onwikisuggestions(match.query).map(({ title, detail, target, create }) => ({
+      title, detail,
+      run() {
+        if (fileChangePending) return;
+        const content = tableAt(view.state, match.from) ? target.replaceAll('|', '\\|') : target;
+        const insert = `[[${content}]]`;
+        view.dispatch({ changes: { from: match.from, to: match.to, insert }, selection: { anchor: match.from + insert.length }, userEvent: 'input.complete' });
+        if (create) return oncreatelink(create);
+      },
+    }));
+  }
+
+  class DocumentTitle extends WidgetType {
+    readonly title: string;
+
+    constructor(title: string) {
+      super();
+      this.title = title;
+    }
+
+    toDOM() {
+      const element = document.createElement('h1');
+      element.className = 'note-title';
+      element.dataset.lodePart = 'note-title';
+      element.dir = 'auto';
+      element.textContent = this.title;
+      return element;
+    }
+  }
+
+  onMount(() => {
+    displayedText = value;
+    const title = Decoration.widget({ widget: new DocumentTitle(noteTitle(path)), block: true, side: -1 });
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({ doc: value, extensions: [
+        EditorState.readOnly.of(readonly), EditorView.editable.of(!readonly),
+        EditorView.contentAttributes.of({ 'aria-label': 'Markdown editor', 'spellcheck': 'true' }),
+        EditorView.decorations.of(Decoration.set(title.range(0))),
+        EditorView.lineWrapping, markdownEditor, warnings, drawSelection({ cursorBlinkRate: 1000 }), history(),
+        EditorState.transactionExtender.of((transaction) => transaction.docChanged && transaction.isUserEvent('input.paste')
+          ? { annotations: isolateHistory.of('full') } : null),
+        display.of([]), colors.of([]), numbers.of(showLineNumbers ? numbering : []), vim.of([]), folding, typingInput, smartTypography,
+        editorMenu(editorCommands, linkSuggestions, (error) => oncommanderror(error)),
+        Prec.highest(keymap.of([
+          { key: 'Tab', run: (view) => tableNavigation('next')(view) || editListSubtree(view, 'indent'),
+            shift: (view) => tableNavigation('previous')(view) || editListSubtree(view, 'outdent') },
+          { key: 'Enter', run: tableNavigation('row'), shift: tableNavigation('leave') },
+          { key: 'Mod-Shift-ArrowUp', run: (view) => editListSubtree(view, 'up') },
+          { key: 'Mod-Shift-ArrowDown', run: (view) => editListSubtree(view, 'down') },
+        ])),
+        keymap.of(standardKeys),
+        syntaxHighlighting(HighlightStyle.define([
+          { tag: [tags.heading1, tags.heading2, tags.heading3, tags.heading4, tags.heading5, tags.heading6], color: 'var(--heading-override, var(--heading-color, var(--accent)))', fontWeight: '650' },
+          { tag: [tags.link, tags.url], color: 'var(--link)' },
+          { tag: tags.emphasis, fontStyle: 'italic' },
+          { tag: tags.strong, fontWeight: '700' },
+          { tag: tags.strikethrough, textDecoration: 'line-through' },
+          { tag: tags.monospace, class: 'editor-inline-code' },
+          { tag: [tags.processingInstruction, tags.meta], color: 'var(--muted)' },
+        ])),
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged || update.selectionSet) {
+            tableState = update.state;
+            const { selection } = update.state;
+            const selected = selection.ranges.filter(({ empty }) => !empty).map(({ from, to }) => update.state.sliceDoc(from, to));
+            onselection(selection.main.head, selectionCounts(selected));
+          }
+          if (!update.docChanged) return;
+          for (const range of pending) {
+            const collapsed = range.from === range.to;
+            range.from = update.changes.mapPos(range.from, 1);
+            range.to = collapsed ? range.from : Math.max(range.from, update.changes.mapPos(range.to, -1));
+          }
+          if (syncing) return;
+          let changedCharacters = 0;
+          update.changes.iterChanges((from, to, _fromNew, _toNew, inserted) => {
+            changedCharacters += characterCount(update.startState.sliceDoc(from, to)) + characterCount(inserted.toString());
+          });
+          displayedText = update.state.doc.toString();
+          onchange(displayedText, changedCharacters);
+        }),
+        EditorView.domEventHandlers({
+          paste(event, view) {
+            const clipboard = event.clipboardData;
+            if (readonly || fileChangePending) return true;
+            if (!clipboard) return false;
+            const contents = transferClipboard(clipboard);
+            if (!contents.html && !contents.text && !contents.files.length) return false;
+            event.preventDefault();
+            void paste(view, 'smart', contents).catch(oncommanderror);
+            return true;
+          },
+        }),
+      ] }),
+    });
+    editor = view;
+    tableState = view.state;
+    onselection(view.state.selection.main.head, undefined);
+    return () => {
+      cancelPdf();
+      pending.clear();
+      view.destroy();
+      attachments.destroy();
+    };
+  });
+</script>
+
+{#if toolbar !== 'hidden' && !readonly}
+  <div class="format-toolbar" class:auto-hide={toolbar === 'auto'} data-lode-part="format-toolbar" role="group" aria-label="Markdown formatting">
+    {#each toolbarGroups as group}
+      <div class="format-group">
+        {#each group as item (item.id)}
+          <button class="icon-button small" type="button" title={item.action?.title ?? 'Insert table'}
+            aria-label={item.action?.title ?? 'Insert table'} disabled={fileChangePending || !tableState}
+            onclick={() => useToolbar(item)}><item.icon size={16} /></button>
+        {/each}
+      </div>
+    {/each}
+  </div>
+{/if}
+{#if pdfProgress}
+  <div class="editor-pdf-progress">
+    <PdfProgressIndicator progress={pdfProgress} />
+    <button type="button" class="secondary" onclick={() => { cancelPdf(); editor?.focus(); }}>Cancel import</button>
+  </div>
+{/if}
+<div class="source-editor" data-lode-part={live ? 'live-editor' : 'source-editor'} class:live-editor={live} class:steady-caret={!caret.blink}
+  data-caret-shape={vimMode === 'Normal' || caret.overwrite ? 'block' : caret.shape} bind:this={parent}></div>
+{#if markdownLint && !readonly}
+  <details class="markdown-lint" bind:open={showWarnings}>
+    <summary>Markdown lint · {lintResult ? `${lintResult.issues.length} ${lintResult.issues.length === 1 ? 'issue' : 'issues'}` : 'Checking…'}</summary>
+    {#if showWarnings && lintResult?.issues.length}
+      <ul aria-label="Markdown issues">
+        {#each lintResult.issues as issue (issue.from)}
+          <li><button type="button" disabled={fileChangePending || lintResult.source !== value} onclick={() => openWarning(issue)}>
+            <span>Line {issue.line}</span> {issue.message}
+          </button></li>
+        {/each}
+      </ul>
+    {:else if showWarnings && lintResult}
+      <p class="muted">No Markdown issues.</p>
+    {/if}
+  </details>
+{/if}
+{#if vimMode}<output class="vim-mode" aria-label="Vim editing mode">{vimMode}</output>{/if}
+
+<style>
+  :global(.cm-markdown-warning) { text-decoration: underline wavy var(--warning); text-underline-offset: .2em; }
+  .markdown-lint { border-top: 1px solid var(--line); padding: 4px 10px; font-size: .85rem; }
+  summary { cursor: pointer; color: var(--muted); }
+  .markdown-lint p { margin: .25rem 0; }
+  .markdown-lint ul { max-height: 9rem; overflow: auto; padding: 0; margin: .25rem 0 0; list-style: none; }
+  .markdown-lint button { width: 100%; text-align: start; padding: 3px 6px; }
+  .markdown-lint button:hover { background: var(--highlight); }
+  .markdown-lint button span { color: var(--warning); margin-inline-end: .35em; }
+</style>

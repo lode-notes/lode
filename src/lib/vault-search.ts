@@ -1,0 +1,382 @@
+import { parser, Table, TaskList } from '@lezer/markdown';
+import { frontmatter, searchProperties } from './frontmatter';
+import type { SearchProperty } from './frontmatter';
+import { fileName, noteTitle } from './paths';
+import { literalPattern } from './search-query';
+import type { SearchExpression, SearchScope, SearchTerm } from './search-query';
+
+export interface SearchDocument {
+  path: string;
+  source?: string;
+  passages?: readonly SearchPassage[];
+  tags?: string[];
+  aliases?: string[];
+  canvas?: boolean;
+  modifiedAt?: number;
+  createdAt?: number;
+}
+
+interface Range { from: number; to: number }
+export interface ScoredMatch { score: number; ranges: Range[]; limited?: boolean }
+
+export type SearchLocation = { kind: 'pdf'; page: number } | { kind: 'image' }
+  | { kind: 'transcript'; seconds: number };
+export type SearchPassage = { text: string; location: SearchLocation };
+
+export interface SearchMatch extends Range {
+  line: number;
+  before: string;
+  text: string;
+  after: string;
+  anchor: string;
+  anchorOffset: number;
+  endAnchor?: string;
+  location?: SearchLocation;
+}
+
+export function searchMatchLabel({ location, line }: SearchMatch) {
+  if (!location) return String(line);
+  if (location.kind === 'pdf') return `Page ${location.page}`;
+  if (location.kind === 'image') return 'OCR';
+  const milliseconds = Math.round(location.seconds * 1000);
+  const total = Math.floor(milliseconds / 1000);
+  const minutes = Math.floor(total / 60);
+  const fraction = milliseconds % 1000;
+  const seconds = String(total % 60).padStart(2, '0') + (fraction ? '.' + String(fraction).padStart(3, '0') : '');
+  return minutes < 60 ? `${minutes}:${seconds}`
+    : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${seconds}`;
+}
+
+export interface VaultSearchResult {
+  path: string;
+  score: number;
+  matches: SearchMatch[];
+  moreMatches: boolean;
+}
+
+type Region = Extract<SearchScope, 'line' | 'block' | 'section' | 'heading' | 'task' | 'task-todo' | 'task-done'>;
+type Field = Extract<SearchScope, 'file' | 'path' | 'ext' | 'tag' | 'alias' | 'content'>;
+type Context = { range?: Range; field?: Field; values?: SearchProperty[]; matchCase: boolean };
+type Found = ScoredMatch;
+
+const matchLimit = 100;
+const filterMatch: Found = { score: 0, ranges: [] };
+const regionTypes = new Set<string>(['line', 'block', 'section', 'heading', 'task', 'task-todo', 'task-done']);
+const blockTypes = new Set(['Paragraph', 'FencedCode', 'CodeBlock', 'HTMLBlock', 'Table', 'LinkReference', 'Task']);
+const patterns = new WeakMap<SearchTerm, Map<string, RegExp>>();
+const markdownParser = parser.configure([Table, TaskList]);
+
+function getPattern(term: SearchTerm, matchCase: boolean, glob: boolean) {
+  const key = String(matchCase) + String(glob);
+  const cached = patterns.get(term) ?? new Map<string, RegExp>();
+  const existing = cached.get(key);
+  if (existing) return existing;
+  const flags = term.kind === 'regex' ? term.flags : '';
+  let source = term.kind === 'regex' ? term.value : literalPattern(term.value);
+  if (glob && term.kind === 'word' && /[*?]/u.test(term.value)) {
+    source = '^' + source.replace(/\\\*/g, '.*').replace(/\\\?/g, '.') + '$';
+  }
+  // Explicit regex flags retain JavaScript semantics. Unflagged expressions follow Match case.
+  const pattern = new RegExp(source, 'g' + flags + (!matchCase && !flags.includes('i') ? 'i' : '') + (term.kind !== 'regex' ? 'u' : ''));
+  cached.set(key, pattern);
+  patterns.set(term, cached);
+  return pattern;
+}
+
+function test(pattern: RegExp, text: string) {
+  pattern.lastIndex = 0;
+  return pattern.test(text);
+}
+
+function mergeMatches(items: Found[]) {
+  const ranges = items.flatMap((item) => item.ranges).sort((left, right) => left.from - right.from || right.to - left.to);
+  const distinct: Range[] = [];
+  for (const range of ranges) {
+    const last = distinct.at(-1);
+    if (last && last.from === range.from && last.to === range.to) continue;
+    if (last && last.to > range.from) last.to = Math.max(last.to, range.to);
+    else distinct.push({ ...range });
+    if (distinct.length > matchLimit) break;
+  }
+  return {
+    score: items.reduce((score, item) => score + item.score, 0),
+    ranges: distinct.slice(0, matchLimit),
+    limited: distinct.length > matchLimit || items.some((item) => item.limited),
+  };
+}
+
+function comparable(value: SearchProperty) {
+  if (typeof value === 'number') return { value, kind: 'number' };
+  if (typeof value !== 'string') return;
+  if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu.test(value)) {
+    const number = Number(value);
+    if (Number.isFinite(number)) return { value: number, kind: 'number' };
+  }
+  if (/^\d{4}-\d{2}-\d{2}(?:[T ][\d:.+-]+Z?)?$/iu.test(value)) {
+    const date = Date.parse(value);
+    if (Number.isFinite(date)) return { value: date, kind: 'date' };
+  }
+}
+
+function matchesValue(value: SearchProperty, term: SearchTerm, matchCase: boolean) {
+  if (term.kind === 'word' && term.value.toLowerCase() === 'null') return value === null;
+  if (value === null) return false;
+  if (term.kind === 'regex') return test(getPattern(term, matchCase, false), String(value));
+  return sameText(String(value), term.value, matchCase);
+}
+
+function sameText(left: string, right: string, matchCase: boolean) {
+  return matchCase ? left === right : left.toLowerCase() === right.toLowerCase();
+}
+
+export class IndexedSearchDocument {
+  private properties?: ReturnType<typeof searchProperties>;
+  private structure?: Map<Region, Range[]>;
+  private lines?: Range[];
+  private lineStarts?: number[];
+  private readonly source?: string;
+  private readonly passages?: readonly (Range & { location: SearchLocation })[];
+
+  constructor(readonly document: SearchDocument) {
+    this.source = document.source;
+    if (document.passages?.length) {
+      let from = 0;
+      this.passages = document.passages.map(({ text, location }) => {
+        const range = { from, to: from + text.length, location };
+        from = range.to + 1;
+        return range;
+      });
+      this.source = document.passages.map(({ text }) => text).join('\n');
+    }
+  }
+
+  private regions(type: Region) {
+    const source = this.source;
+    if (source === undefined) return [];
+    if (type === 'line') {
+      if (!this.lines) {
+        this.lines = this.starts().map((from, index, starts) => ({ from, to: (starts[index + 1] ?? source.length + 1) - 1 }));
+      }
+      return this.lines;
+    }
+    if (this.passages) return [];
+    if (!this.structure) {
+      const start = this.document.canvas ? 0 : (frontmatter(source)?.end ?? 0);
+      const tree = markdownParser.parse(source.slice(start));
+      const headings: Range[] = [];
+      const sections: Range[] = [];
+      const blocks: Range[] = [];
+      const todo: Range[] = [];
+      const done: Range[] = [];
+      tree.iterate({ enter: (node) => {
+        const from = start + node.from;
+        const to = start + node.to;
+        const range = { from, to };
+        if (/^(ATX|Setext)Heading\d$/u.test(node.name)) {
+          headings.push(range);
+          blocks.push(range);
+          if (node.node.parent?.name === 'Document') sections.push(range);
+        } else if (blockTypes.has(node.name)) {
+          blocks.push(range);
+        }
+        if (node.name === 'Task') {
+          const marker = node.node.getChild('TaskMarker');
+          if (!marker) return;
+          (source[start + marker.from + 1] === ' ' ? todo : done).push({ from: start + marker.to, to });
+        }
+      } });
+      const sectionStarts = [start, ...sections.map(({ from }) => from)].filter((from, index, all) => !index || all[index - 1] !== from);
+      this.structure = new Map([
+        ['heading', headings], ['block', blocks], ['task-todo', todo], ['task-done', done],
+        ['task', [...todo, ...done].sort((left, right) => left.from - right.from)],
+        ['section', sectionStarts.map((from, index) => ({ from, to: sectionStarts[index + 1] ?? source.length }))],
+      ]);
+    }
+    return this.structure.get(type) ?? [];
+  }
+
+  private starts() {
+    if (!this.lineStarts) {
+      this.lineStarts = [0];
+      const source = this.source ?? '';
+      for (let at = source.indexOf('\n'); at !== -1; at = source.indexOf('\n', at + 1)) this.lineStarts.push(at + 1);
+    }
+    return this.lineStarts;
+  }
+
+  private snippet({ from, to }: Range): SearchMatch {
+    const source = this.source!;
+    const location = this.passages?.[floorIndex(this.passages, from, (passage) => passage.from)];
+    const starts = this.starts();
+    const low = floorIndex(starts, from, (start) => start);
+    const anchorOffset = Math.min(32, from);
+    const start = Math.max(starts[low], from - 96);
+    const tail = source.slice(to, Math.min(to + 97, location?.to ?? source.length)).split('\n', 1)[0];
+    const text = source.slice(from, Math.min(to, from + 160));
+    const endAnchor = to - from > 160 ? source.slice(to - 32, to + 32) : undefined;
+    return {
+      from, to, line: low + 1, before: (start > starts[low] ? '…' : '') + source.slice(start, from),
+      text: text + (text.length < to - from ? '…' : ''),
+      after: tail.length > 96 ? tail.slice(0, 96) + '…' : tail,
+      anchor: source.slice(from - anchorOffset, Math.min(to + 32, from + 192)), anchorOffset, endAnchor,
+      ...(location && { location: location.location }),
+    };
+  }
+
+  private term(term: SearchTerm, { range, field, values, matchCase }: Context): Found | undefined {
+    if (values) return values.some((value) => matchesValue(value, term, matchCase)) ? filterMatch : undefined;
+    const { path, aliases, tags } = this.document;
+    const source = this.source;
+    const name = fileName(path);
+    const pattern = getPattern(term, matchCase, field === 'file' || field === 'path');
+    if (field === 'tag') {
+      const needle = term.value.replace(/^#/u, '').normalize('NFC');
+      const hasTag = tags?.some((tag) => term.kind === 'regex' ? test(pattern, '#' + tag)
+        : sameText(tag, needle, matchCase) || (term.kind === 'word' && sameText(tag.slice(0, needle.length + 1), needle + '/', matchCase)));
+      return hasTag ? filterMatch : undefined;
+    }
+    if (field === 'ext') {
+      const dot = name.lastIndexOf('.');
+      return dot > 0 && (term.kind === 'regex' ? test(pattern, name.slice(dot + 1))
+        : sameText(name.slice(dot + 1), term.value.replace(/^\./u, ''), matchCase)) ? filterMatch : undefined;
+    }
+    if (field === 'file') return test(pattern, name) ? { score: 16, ranges: [] } : undefined;
+    if (field === 'path') return test(pattern, path) ? { score: 5, ranges: [] } : undefined;
+    if (field === 'alias') return aliases?.some((alias) => test(pattern, alias)) ? { score: 12, ranges: [] } : undefined;
+    let score = 0;
+    if (!field && !range) {
+      score = term.kind !== 'regex' && sameText(noteTitle(path), term.value, matchCase) ? 30
+        : test(pattern, name) ? 16 : aliases?.some((alias) => test(pattern, alias)) ? 12 : test(pattern, path) ? 5 : 0;
+    }
+    const ranges: Range[] = [];
+    let limited = false;
+    if (source !== undefined) {
+      for (const { from, to } of range ? [range] : this.passages ?? [{ from: 0, to: source.length }]) {
+        const input = from === 0 && to === source.length ? source : source.slice(from, to);
+        pattern.lastIndex = 0;
+        for (const match of input.matchAll(pattern)) {
+          if (ranges.length === matchLimit) { limited = true; break; }
+          ranges.push({ from: from + match.index, to: from + match.index + match[0].length });
+        }
+        if (limited) break;
+      }
+    }
+    if (score || ranges.length) return { score: score + Math.min(8, ranges.length), ranges, limited };
+  }
+
+  private evaluate(expression: SearchExpression, context: Context): Found | undefined {
+    switch (expression.kind) {
+      case 'term': return this.term(expression.term, context);
+      case 'not': return this.evaluate(expression.child, context) ? undefined : filterMatch;
+      case 'and': case 'or': {
+        const matches: Found[] = [];
+        for (const item of expression.items) {
+          const found = this.evaluate(item, context);
+          if (found) matches.push(found);
+          else if (expression.kind === 'and') return;
+        }
+        if (matches.length) return mergeMatches(matches);
+        return;
+      }
+      case 'scope': {
+        const { scope, child } = expression;
+        if (scope === 'match-case' || scope === 'ignore-case') return this.evaluate(child, { ...context, matchCase: scope === 'match-case' });
+        if (!regionTypes.has(scope)) return this.evaluate(child, { ...context, field: scope as Field });
+        const matches: Found[] = [];
+        let rangeCount = 0;
+        for (const range of this.regions(scope as Region)) {
+          if (context.range && (range.from < context.range.from || range.to > context.range.to)) continue;
+          const result = this.evaluate(child, { matchCase: context.matchCase, range });
+          if (!result) continue;
+          matches.push(result);
+          rangeCount += result.ranges.length;
+          if (rangeCount > matchLimit) break;
+          if (!result.ranges.length && !result.score) return result;
+        }
+        if (matches.length) return mergeMatches(matches);
+        return;
+      }
+      case 'property': {
+        this.properties ??= searchProperties(this.document.canvas ? '' : (this.document.source ?? ''));
+        const values = [...this.properties].find(([name]) => sameText(name, expression.name, context.matchCase))?.[1];
+        if (!values) return;
+        return expression.child ? this.evaluate(expression.child, { ...context, values }) : filterMatch;
+      }
+      case 'comparison': {
+        if (!context.values?.length) return;
+        const { operator, value } = expression;
+        if (operator === '=' || operator === '!=') {
+          const equals = context.values.some((item) => matchesValue(item, { kind: 'word', value }, context.matchCase));
+          return equals === (operator === '=') ? filterMatch : undefined;
+        }
+        const target = comparable(value);
+        if (target === undefined) return;
+        return context.values.some((item) => {
+          const actual = comparable(item);
+          if (!actual || actual.kind !== target.kind) return false;
+          if (operator === '<') return actual.value < target.value;
+          if (operator === '<=') return actual.value <= target.value;
+          if (operator === '>') return actual.value > target.value;
+          return actual.value >= target.value;
+        }) ? filterMatch : undefined;
+      }
+    }
+  }
+
+  search(expression: SearchExpression, matchCase: boolean) {
+    return this.evaluate(expression, { matchCase });
+  }
+
+  *semanticChunks() {
+    const source = this.source;
+    if (!source) return;
+    for (const passage of this.passages ?? [{ from: 0, to: source.length }]) {
+      for (let from = passage.from; from < passage.to;) {
+        let to = Math.min(from + 640, passage.to);
+        if (to < passage.to) {
+          const candidate = source.slice(from, to);
+          const paragraph = candidate.lastIndexOf('\n\n');
+          const space = Math.max(candidate.lastIndexOf(' '), candidate.lastIndexOf('\n'));
+          if (paragraph >= 160) to = from + paragraph + 2;
+          else if (space >= 480) to = from + space + 1;
+          else if (/[\uD800-\uDBFF]/u.test(source[to - 1])) to--;
+        }
+        const chunk = source.slice(from, to);
+        const text = chunk.trim();
+        if (text) {
+          const start = from + chunk.length - chunk.trimStart().length;
+          yield { text, from: start, to: start + text.length };
+        }
+        from = to;
+      }
+    }
+  }
+
+  result(hit: ScoredMatch): VaultSearchResult {
+    return {
+      path: this.document.path, score: hit.score, matches: hit.ranges.map((range) => this.snippet(range)),
+      moreMatches: Boolean(hit.limited),
+    };
+  }
+}
+
+function floorIndex<T>(items: readonly T[], position: number, start: (item: T) => number) {
+  let low = 0;
+  let high = items.length;
+  while (low + 1 < high) {
+    const mid = (low + high) >>> 1;
+    if (start(items[mid]) <= position) low = mid;
+    else high = mid;
+  }
+  return low;
+}
+
+export function locateSearchMatch(source: string, match: SearchMatch) {
+  const { from, to, anchor, anchorOffset, endAnchor } = match;
+  const valid = (start: number) => start >= 0 && start + to - from <= source.length &&
+    (!endAnchor || source.slice(start + to - from - 32, start + to - from + 32) === endAnchor);
+  if (source.startsWith(anchor, from - anchorOffset) && valid(from)) return { from, to };
+  const position = source.indexOf(anchor);
+  if (position < 0 || source.indexOf(anchor, position + 1) !== -1 || !valid(position + anchorOffset)) return;
+  return { from: position + anchorOffset, to: position + anchorOffset + to - from };
+}

@@ -1,0 +1,259 @@
+import { isMap, isScalar, isSeq, parseDocument, Scalar } from 'yaml';
+import type { Node } from 'yaml';
+import { tagKey, tagName } from './note-tags';
+
+export function frontmatter(source: string) {
+  const open = /^\uFEFF?---[ \t]*\r?\n/.exec(source);
+  if (!open) return;
+  const start = open[0].length;
+  const close = /^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/m.exec(source.slice(start));
+  if (!close) return;
+  const text = source.slice(start, start + close.index);
+  // A slide deck can also start with a horizontal rule.
+  if (text.trim() && !/^[ \t]*\{/m.test(text) && !/^[ \t]*(?:"(?:\\.|[^"\\\r\n])+"|'(?:''|[^'\r\n])+'|[\p{L}\p{N}_-][^:\r\n]*):(?:[ \t]|\r?$)/mu.test(text)) return;
+  return { text, start, end: start + close.index + close[0].length };
+}
+
+function readMapping(header: string, keepSourceTokens = false) {
+  const doc = parseDocument(header, { keepSourceTokens, logLevel: 'silent' });
+  if (doc.errors.length || (doc.contents && !isMap(doc.contents) && !(isScalar(doc.contents) && doc.contents.value === null))) {
+    throw new Error('Fix the YAML frontmatter in the source editor to edit its properties.');
+  }
+  return isMap(doc.contents) ? doc.contents : undefined;
+}
+
+type StringNode = Scalar.Parsed & { value: string };
+
+function plainString(node: unknown): node is StringNode {
+  return isScalar(node) && !node.tag && !node.anchor && typeof node.value === 'string' && Boolean(node.range);
+}
+
+function stringNodes(node: unknown) {
+  if (plainString(node)) return [node];
+  return isSeq(node) && !node.tag ? node.items.filter(plainString) : [];
+}
+
+const tagProperties = ['tags', 'tag'];
+
+function matchingStrings(map: ReturnType<typeof readMapping>, keys: readonly string[]) {
+  return map?.items.flatMap(({ key, value }) => plainString(key) && keys.includes(key.value) ? stringNodes(value) : []) ?? [];
+}
+
+function mappingTags(map: ReturnType<typeof readMapping>) {
+  return matchingStrings(map, tagProperties).flatMap(({ value }) => tagName(value) ?? []);
+}
+
+export function frontmatterMetadata(header: string) {
+  try {
+    const map = readMapping(header);
+    const aliases = matchingStrings(map, ['aliases', 'alias']).map(({ value }) => value.trim())
+      .filter((alias) => alias && !/[\[\]#|\r\n]/.test(alias));
+    return { aliases: [...new Set(aliases)], tags: mappingTags(map) };
+  } catch { return { aliases: [], tags: [] }; }
+}
+
+export function renameFrontmatterTag(header: string, from: string, to: string) {
+  const map = readMapping(header);
+  const scalar = parseDocument(to).contents;
+  const canUsePlain = isScalar(scalar) && scalar.value === to;
+  let next = header;
+  // Replacing scalar ranges keeps spacing, comments, and unrelated keys in the original YAML.
+  for (const node of matchingStrings(map, tagProperties).reverse()) {
+    const name = tagName(node.value);
+    if (!name || tagKey(name) !== from || name === to) continue;
+    const [start, end] = node.range;
+    const prefix = node.value.trim().startsWith('#') ? '#' : '';
+    const value = node.type === Scalar.PLAIN && !prefix && canUsePlain ? to
+      : node.type === Scalar.QUOTE_SINGLE ? `'${prefix}${to}'` : JSON.stringify(prefix + to);
+    const newline = /\r?\n$/.exec(header.slice(start, end))?.[0] ?? '';
+    next = next.slice(0, start) + value + newline + next.slice(end);
+  }
+  return next;
+}
+
+export const propertyTypes = ['text', 'number', 'checkbox', 'date', 'list'] as const;
+export type PropertyType = typeof propertyTypes[number];
+export interface PropertyValue { type: PropertyType; input: string }
+
+const date = /^\d{4}-\d{2}-\d{2}$/;
+
+function propertyValue(value: Node | null): PropertyValue | undefined {
+  if (!value) return;
+  if (value.tag || ('anchor' in value && value.anchor)) return;
+  if (isSeq(value)) {
+    const items = value.items.filter(plainString);
+    if (items.length === value.items.length && items.every(({ value }) => value && !/[\r\n]/.test(value))) {
+      return { type: 'list', input: items.map((item) => item.value).join('\n') };
+    }
+  }
+  if (!isScalar(value)) return;
+  if (typeof value.value === 'boolean') return { type: 'checkbox', input: String(value.value) };
+  if (typeof value.value === 'number' && Number.isFinite(value.value)) return { type: 'number', input: String(value.value) };
+  if (typeof value.value === 'string') return { type: value.type === Scalar.PLAIN && date.test(value.value) ? 'date' : 'text', input: value.value };
+  if (value.value === null) return { type: 'text', input: '' };
+}
+
+export type SearchProperty = string | number | boolean | null;
+
+function scalarProperty(node: unknown): SearchProperty[] {
+  if (node === null) return [null];
+  if (!isScalar(node) || node.tag) return [];
+  const value = node.value;
+  return value === null || typeof value === 'string' || typeof value === 'boolean' ||
+    (typeof value === 'number' && Number.isFinite(value)) ? [value] : [];
+}
+
+export function noteProperties(source: string) {
+  const header = frontmatter(source);
+  try {
+    const map = header ? readMapping(header.text) : undefined;
+    const fields = map?.items.flatMap(({ key, value }) => !plainString(key) ? [] : [{
+      name: key.value, value: propertyValue(value), data: isSeq(value) ? value.items.flatMap(scalarProperty) : scalarProperty(value)[0] ?? null,
+    }]) ?? [];
+    return { fields, tags: mappingTags(map), error: '' };
+  } catch (error) {
+    return { fields: [], tags: [], error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+export function searchProperties(source: string) {
+  const fields = new Map<string, SearchProperty[]>();
+  const header = frontmatter(source);
+  if (!header) return fields;
+  try {
+    const map = readMapping(header.text);
+    for (const { key, value } of map?.items ?? []) {
+      if (!plainString(key)) continue;
+      const nodes = isSeq(value) ? value.items : [value];
+      fields.set(key.value, nodes.flatMap(scalarProperty));
+    }
+  } catch { /* Malformed frontmatter can still be searched as note text. */ }
+  return fields;
+}
+
+export function renameNoteProperty(source: string, from: string, to: string) {
+  const header = frontmatter(source);
+  if (!header || from === to) return { source, invalid: false, conflict: false };
+  let map: ReturnType<typeof readMapping>;
+  try { map = readMapping(header.text); }
+  catch { return { source, invalid: true, conflict: false }; }
+  const key = map?.items.find(({ key }) => plainString(key) && key.value === from)?.key;
+  if (!plainString(key)) return { source, invalid: false, conflict: false };
+  if (map?.items.some(({ key }) => isScalar(key) && key.value === to)) return { source, invalid: false, conflict: true };
+  const [start, end] = key.range;
+  const plain = /^[\p{L}\p{N}_][\p{L}\p{N}_. -]*$/u.test(to) && parseDocument(to).toJS() === to;
+  const replacement = key.type === Scalar.QUOTE_SINGLE ? "'" + to.replace(/'/g, "''") + "'"
+    : key.type === Scalar.PLAIN && plain ? to : JSON.stringify(to);
+  const next = header.text.slice(0, start) + replacement + header.text.slice(end);
+  readMapping(next);
+  return { source: source.slice(0, header.start) + next + source.slice(header.start + header.text.length), invalid: false, conflict: false };
+}
+
+function encodeProperty({ type, input }: PropertyValue) {
+  if (type === 'number') {
+    if (!input.trim() || !Number.isFinite(Number(input))) throw new Error('Enter a valid number.');
+    return String(Number(input));
+  }
+  if (type === 'date') {
+    const time = Date.parse(input);
+    if (!date.test(input) || !Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== input) throw new Error('Enter a valid date.');
+    return input;
+  }
+  if (type === 'checkbox') return input === 'true' ? 'true' : 'false';
+  if (type === 'list') return JSON.stringify(input.split(/\r?\n/).map((item) => item.trim()).filter(Boolean));
+  return JSON.stringify(input);
+}
+
+function propertyPair(map: ReturnType<typeof readMapping>, name: string) {
+  return map?.items.find((item): item is typeof item & { key: StringNode } => plainString(item.key) && item.key.value === name);
+}
+
+export function setNoteProperty(source: string, name: string, property: PropertyValue, editing = false) {
+  if (!editing) name = name.trim();
+  if (!name || /[\r\n]/.test(name)) throw new Error('Enter a property name.');
+  const header = frontmatter(source);
+  const newline = /\r?\n/.exec(source)?.[0] ?? '\n';
+  const encoded = encodeProperty(property);
+  const field = `${JSON.stringify(name)}: ${encoded}`;
+  if (!header) {
+    const bom = source.startsWith('\ufeff') ? 1 : 0;
+    return source.slice(0, bom) + ['---', field, '---', '', ''].join(newline) + source.slice(bom);
+  }
+
+  const map = readMapping(header.text, true);
+  const item = propertyPair(map, name);
+  if (editing !== Boolean(item)) throw new Error(item ? 'A property with that name already exists.' : 'This property has changed.');
+  const text = header.text;
+  let next: string;
+  if (item) {
+    const { key, value: entry } = item;
+    const range = entry?.range;
+    if (!propertyValue(entry) || !range) throw new Error('Edit this property in the source editor.');
+    const [from, to] = range;
+    const keyLine = text.lastIndexOf('\n', key.range[0] - 1) + 1;
+    const valueLine = text.lastIndexOf('\n', from - 1) + 1;
+    const indent = key.range[0] - keyLine;
+    const padding = !map?.flow && valueLine > keyLine ? ' '.repeat(Math.max(0, indent + 2 - (from - valueLine))) : '';
+    const space = text[from - 1] === ':' ? ' ' : '';
+    const trailing = from === to && text[from] === '#' ? ' ' : from < to && text[to - 1] === '\n' ? newline : '';
+    next = text.slice(0, from) + space + padding + encoded + trailing + text.slice(to);
+  } else if (map?.flow && map.range) {
+    const at = map.range[0] + 1;
+    next = text.slice(0, at) + field + (map.items.length ? ', ' : '') + text.slice(at);
+  } else {
+    const indent = map?.srcToken?.type === 'block-map' ? map.srcToken.indent : 0;
+    next = text + ' '.repeat(indent) + field + newline;
+  }
+  readMapping(next);
+  return source.slice(0, header.start) + next + source.slice(header.start + text.length);
+}
+
+export function convertNoteProperty(source: string, name: string, type: PropertyType) {
+  const { fields, error } = noteProperties(source);
+  if (error) return { source, invalid: true, conflict: false };
+  const field = fields.find((field) => field.name === name);
+  if (!field || field.value?.type === type && field.data !== null) return { source, invalid: false, conflict: false };
+  const incompatible = { source, invalid: false, conflict: true };
+  if (!field.value || field.data === null) return incompatible;
+  if (field.value.type === 'list' && type !== 'text') return incompatible;
+  let input = field.value.input;
+  if (type === 'checkbox') {
+    input = input.trim().toLowerCase();
+    if (input !== 'true' && input !== 'false') return incompatible;
+  } else if (type === 'number') {
+    input = input.trim();
+    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu.test(input) ||
+      (Number.isInteger(Number(input)) && !Number.isSafeInteger(Number(input)))) return incompatible;
+  } else if (type === 'date') input = input.trim();
+  if (type === 'list' && input.split(/\r?\n/u).some((line) => !line.trim())) return incompatible;
+  try { return { source: setNoteProperty(source, name, { type, input }, true), invalid: false, conflict: false }; }
+  catch { return incompatible; }
+}
+
+export function removeNoteProperty(source: string, name: string) {
+  const header = frontmatter(source);
+  const map = header && readMapping(header.text, true);
+  const item = map && propertyPair(map, name);
+  if (!header || !map || !item || !propertyValue(item.value) || !item.value?.range) throw new Error('Edit this property in the source editor.');
+  const { text } = header;
+  const [keyStart] = item.key.range;
+  const [, valueEnd, nodeEnd] = item.value.range;
+  let next: string;
+  if (map.flow) {
+    const index = map.items.indexOf(item);
+    const following = map.items[index + 1];
+    const comma = item.srcToken?.start.find(({ type }) => type === 'comma')
+      ?? following?.srcToken?.start.find(({ type }) => type === 'comma');
+    const position = comma?.offset ?? (text.slice(valueEnd).match(/^\s*,/) ? text.indexOf(',', valueEnd) : -1);
+    next = position < 0 ? text.slice(0, keyStart) + text.slice(valueEnd)
+      : position < keyStart ? text.slice(0, position) + text.slice(position + 1, keyStart) + text.slice(valueEnd)
+      : text.slice(0, keyStart) + text.slice(valueEnd, position) + text.slice(position + 1);
+  } else {
+    const start = text.lastIndexOf('\n', keyStart - 1) + 1;
+    if (text.slice(start, keyStart).trim()) throw new Error('Edit this property in the source editor.');
+    next = text.slice(0, start) + text.slice(nodeEnd);
+    if (map.items.length === 1 && next.trim()) next += text.includes('\r\n') ? '{}\r\n' : '{}\n';
+  }
+  readMapping(next);
+  return source.slice(0, header.start) + next + source.slice(header.start + text.length);
+}

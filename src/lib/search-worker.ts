@@ -1,0 +1,75 @@
+import { parseSearch } from './search-query';
+import { IndexedSearchDocument } from './vault-search';
+import type { ScoredMatch } from './vault-search';
+import type { SearchRequest, SearchResponse } from './search-client';
+import { fileName } from './paths';
+
+const documents = new Map<string, IndexedSearchDocument>();
+const running = new Set<number>();
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+function send(response: SearchResponse) { globalThis.postMessage(response); }
+
+async function search(request: Extract<SearchRequest, { type: 'search' }>) {
+  const { id, query, matchCase, limit, offset, sort, excludedFolders, excludePath } = request;
+  running.add(id);
+  try {
+    const expression = parseSearch(query);
+    if (!expression) {
+      send({ id, type: 'result', page: { paths: [], results: [] } });
+      return;
+    }
+    const hits: { document: IndexedSearchDocument; hit: ScoredMatch }[] = [];
+    const index = [...documents.values()];
+    let sliceStarted = performance.now();
+    for (const document of index) {
+      const { path } = document.document;
+      if (path !== excludePath && !excludedFolders.some((folder) => path.startsWith(folder + '/'))) {
+        const hit = document.search(expression, matchCase);
+        if (hit) hits.push({ document, hit });
+      }
+      if (performance.now() - sliceStarted > 14) {
+        send({ id, type: 'progress' });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (!running.has(id)) return;
+        sliceStarted = performance.now();
+      }
+    }
+    hits.sort((left, right) => {
+      const a = left.document.document.path;
+      const b = right.document.document.path;
+      const name = byName.compare(fileName(a), fileName(b));
+      const path = byName.compare(a, b) || (a < b ? -1 : Number(a > b));
+      if (sort === 'name-desc') return -name || path;
+      if (sort === 'name') return name || path;
+      if (sort === 'path') return path;
+      if (sort === 'matches') return right.hit.ranges.length - left.hit.ranges.length || name || path;
+      if (sort.startsWith('modified-') || sort.startsWith('created-')) {
+        const field = sort.startsWith('modified-') ? 'modifiedAt' : 'createdAt';
+        const first = left.document.document[field];
+        const second = right.document.document[field];
+        if (first === undefined || second === undefined) return Number(first === undefined) - Number(second === undefined) || name || path;
+        return (first - second) * (sort.endsWith('-new') ? -1 : 1) || name || path;
+      }
+      return right.hit.score - left.hit.score || name || path;
+    });
+    send({ id, type: 'result', page: {
+      paths: hits.map(({ document }) => document.document.path),
+      results: hits.slice(offset, offset + limit).map(({ document, hit }) => document.result(hit)),
+    } });
+  } catch (error) {
+    send({ id, type: 'error', message: error instanceof Error ? error.message : String(error) });
+  } finally {
+    running.delete(id);
+  }
+}
+
+globalThis.addEventListener('message', (event: MessageEvent<SearchRequest>) => {
+  const request = event.data;
+  if (request.type === 'sync') {
+    for (const path of request.remove) documents.delete(path);
+    for (const document of request.upsert) documents.set(document.path, new IndexedSearchDocument(document));
+  } else if (request.type === 'cancel') {
+    running.delete(request.id);
+  } else void search(request);
+});

@@ -1,0 +1,7 @@
+{
+  "name": "lode-ai-plugin",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": { "build": "node build.mjs", "test": "node --test" }
+}

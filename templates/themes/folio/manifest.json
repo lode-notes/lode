@@ -1,0 +1,9 @@
+{
+  "id": "lode.folio",
+  "name": "Folio",
+  "author": "Lode",
+  "description": "A spacious editorial workspace. Notes appear as pages, with serif typography, a floating tool rail, and quiet margins.",
+  "version": "1.0.0",
+  "modes": ["light", "dark"],
+  "layout": "Focus"
+}

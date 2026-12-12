@@ -1,0 +1,95 @@
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { wikiSyntax } from './markdown';
+import { displayMathDelimiter, inlineMathAt, singleLineMath } from './markdown-math';
+import { highlightSyntax, inlineCommentSyntax } from './markdown-obsidian';
+import { inlineTagAt } from './note-tags';
+
+export const markdownEditor = markdown({
+  base: markdownLanguage,
+  extensions: [{
+    defineNodes: ['WikiLink', 'WikiImage', 'NoteTag', 'ObsidianHighlight', 'ObsidianInlineComment', 'InlineMath',
+      { name: 'ObsidianBlockComment', block: true }, { name: 'DisplayMath', block: true }],
+    parseBlock: [{
+      name: 'ObsidianBlockComment',
+      endLeaf: (context, line) => context.depth === 1 && line.indent < 4 && line.text.startsWith('%%', line.pos),
+      parse(context, line) {
+        if (context.depth !== 1 || line.indent >= 4 || !line.text.startsWith('%%', line.pos)) return false;
+        const from = context.lineStart + line.pos;
+        let closing = line.text.indexOf('%%', line.pos + 2);
+        let end = context.lineStart + line.text.length;
+        while (closing === -1 && context.nextLine()) {
+          closing = line.text.indexOf('%%');
+          end = context.lineStart + line.text.length;
+        }
+        if (closing !== -1) {
+          const to = context.lineStart + closing + 2;
+          const tail = line.text.slice(closing + 2);
+          const tailNode = tail.trim() ? context.elt('Paragraph', to, end, context.parser.parseInline(tail, to)) : undefined;
+          context.nextLine();
+          context.addElement(context.elt('ObsidianBlockComment', from, to));
+          if (tailNode) context.addElement(tailNode);
+        } else {
+          context.addElement(context.elt('ObsidianBlockComment', from, end));
+        }
+        return true;
+      },
+    }, {
+      name: 'DisplayMath',
+      endLeaf: (context, line) => context.depth === 1 && (displayMathDelimiter.test(line.text) || singleLineMath.test(line.text)),
+      parse(context, line) {
+        if (context.depth !== 1) return false;
+        const single = singleLineMath.test(line.text);
+        if (!single && !displayMathDelimiter.test(line.text)) return false;
+        const from = context.lineStart + line.pos;
+        let to = context.lineStart + line.text.length;
+        if (!single) {
+          while (context.nextLine()) {
+            to = context.lineStart + line.text.length;
+            if (displayMathDelimiter.test(line.text)) break;
+          }
+        }
+        context.nextLine();
+        context.addElement(context.elt('DisplayMath', from, to));
+        return true;
+      },
+    }],
+    parseInline: [{
+      name: 'WikiLink', before: 'Link',
+      parse(context, next, from) {
+        const bracket = next === 33 ? from + 1 : from;
+        if (context.char(bracket) !== 91 || context.char(bracket + 1) !== 91) return -1;
+        const match = wikiSyntax.exec(context.slice(from, context.end));
+        if (!match || !match[2].trim()) return -1;
+        return context.addElement(context.elt(match[1] ? 'WikiImage' : 'WikiLink', from, from + match[0].length));
+      },
+    }, {
+      name: 'NoteTag',
+      parse(context, next, from) {
+        if (next !== 35 || context.hasOpenLink) return -1;
+        const tag = inlineTagAt(context.slice(from, context.end), context.slice(Math.max(context.offset, from - 1), from));
+        return tag ? context.addElement(context.elt('NoteTag', from, from + tag.raw.length)) : -1;
+      },
+    }, {
+      name: 'ObsidianHighlight',
+      parse(context, next, from) {
+        if (next !== 61 || context.char(from + 1) !== 61) return -1;
+        const match = highlightSyntax.exec(context.slice(from, context.end));
+        return match ? context.addElement(context.elt('ObsidianHighlight', from, from + match[0].length, context.parser.parseInline(match[1], from + 2))) : -1;
+      },
+    }, {
+      name: 'ObsidianInlineComment',
+      parse(context, next, from) {
+        if (next !== 37 || context.char(from + 1) !== 37) return -1;
+        const match = inlineCommentSyntax.exec(context.slice(from, context.end));
+        return match ? context.addElement(context.elt('ObsidianInlineComment', from, from + match[0].length)) : -1;
+      },
+    }, {
+      name: 'InlineMath',
+      parse(context, next, from) {
+        if (next !== 36) return -1;
+        const expression = inlineMathAt(context.slice(from, context.end), context.slice(Math.max(context.offset, from - 1), from));
+        return expression ? context.addElement(context.elt('InlineMath', from, from + expression.raw.length)) : -1;
+      },
+    }],
+  }],
+});

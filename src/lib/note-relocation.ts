@@ -1,0 +1,146 @@
+import { markdownEditor } from './markdown-syntax';
+import { wikiSyntax } from './markdown';
+import { fileName, isMarkdown, linkFragment, noteTitle } from './paths';
+import type { LinkResolver, VaultLink } from './paths';
+import { encodePath, escapeMarkdownLabel, markdownFileLink, relativePath } from './markdown-file-link';
+export { markdownFileLink } from './markdown-file-link';
+
+interface Edit {
+  from: number;
+  to: number;
+  insert: string;
+}
+
+function fragmentOf(target: string) {
+  const hash = target.indexOf('#');
+  return hash === -1 ? '' : target.slice(hash);
+}
+
+export function markdownNoteLink(from: string, to: string) {
+  return markdownFileLink(from, to, noteTitle(to));
+}
+
+const referenceKey = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase();
+
+export function markdownReferences(source: string) {
+  const references = new Map<string, string>();
+  markdownEditor.language.parser.parse(source).iterate({ enter(node) {
+    if (node.name !== 'LinkReference') return;
+    const label = node.node.getChild('LinkLabel');
+    const url = node.node.getChild('URL');
+    const title = node.node.getChild('LinkTitle');
+    if (!label || !url) return false;
+    const key = referenceKey(source.slice(label.from + 1, label.to - 1));
+    if (!references.has(key)) references.set(key, source.slice(url.from, url.to) + (title ? ' ' + source.slice(title.from, title.to) : ''));
+    return false;
+  } });
+  return references;
+}
+
+export function preserveReferenceLinks(source: string, original: ReadonlyMap<string, string>, competing?: ReadonlyMap<string, string>) {
+  if (!original.size) return source;
+  const local = competing ? original : markdownReferences(source);
+  const edits: Edit[] = [];
+  markdownEditor.language.parser.parse(source).iterate({ enter(node) {
+    if ((node.name !== 'Link' && node.name !== 'Image') || node.node.getChild('URL')) return;
+    const [open, close] = node.node.getChildren('LinkMark');
+    const label = node.node.getChild('LinkLabel');
+    if (!close || (!label && node.to !== close.to)) return;
+    const name = label && label.to - label.from > 2 ? source.slice(label.from + 1, label.to - 1) : source.slice(open.to, close.from);
+    const key = referenceKey(name);
+    const target = original.get(key);
+    if (target !== undefined && (local.get(key) !== target || competing?.has(key))) {
+      edits.push({ from: close.to, to: node.to, insert: `(${target})` });
+    }
+  } });
+  return applyEdits(source, edits.sort((a, b) => a.from - b.from));
+}
+
+function applyEdits(source: string, edits: readonly Edit[]) {
+  let result = '';
+  let offset = 0;
+  for (const edit of edits) {
+    result += source.slice(offset, edit.from) + edit.insert;
+    offset = edit.to;
+  }
+  return result + source.slice(offset);
+}
+
+export interface LinkDestination {
+  path: string;
+  fragment: string;
+}
+
+export function resolvedLinkRewriter(before: LinkResolver, after: LinkResolver,
+  retarget: (path: string, fragment: string) => LinkDestination | undefined,
+  repair?: (path: string, link: VaultLink) => LinkDestination | undefined) {
+  return (source: string, path: string, nextPath = path) => {
+    const bom = source.startsWith('\ufeff') ? 1 : 0;
+    const markdown = source.slice(bom);
+    const edits: Edit[] = [];
+
+    function newTarget(target: string, wiki: boolean) {
+      if (!target) return;
+      const link = { target, wiki };
+      const repaired = repair?.(path, link);
+      if (repaired) return repaired;
+      const resolved = before.resolve(path, link);
+      if (!resolved) return;
+      const fragment = fragmentOf(target);
+      const replacement = retarget(resolved, fragment);
+      if (!replacement && after.resolve(nextPath, link) === resolved) return;
+      if (target.startsWith('#') && (replacement?.path ?? resolved) === nextPath && (replacement?.fragment ?? fragment) === fragment) return;
+      return replacement ?? { path: resolved, fragment };
+    }
+
+    markdownEditor.language.parser.parse(markdown).iterate({ enter(node) {
+      if (node.name === 'WikiLink' || node.name === 'WikiImage') {
+        const raw = markdown.slice(node.from, node.to);
+        const match = wikiSyntax.exec(raw);
+        if (!match) return;
+        const [, embed, original, label] = match;
+        const target = original.trim();
+        const changed = newTarget(target, true);
+        if (!changed) return;
+        const { path: wanted, fragment } = changed;
+        const pathname = target.slice(0, target.length - fragmentOf(target).length);
+        const name = isMarkdown(wanted) && !isMarkdown(pathname) ? wanted.slice(0, -3) : wanted;
+        const preferred = pathname.startsWith('/') ? `/${name}` : pathname.includes('/') ? name : fileName(name);
+        const replacement = [...(!pathname && wanted === nextPath && fragment ? [''] : []), preferred, `/${name}`, `/${wanted}`].find((candidate) =>
+          !/[\]#|\r\n]/.test(candidate) && after.resolve(nextPath, { target: candidate + fragment, wiki: true }) === wanted);
+        if (replacement !== undefined) {
+          const from = node.from + embed.length + 2 + original.length - original.trimStart().length;
+          if (replacement + fragment !== target) edits.push({ from, to: from + target.length, insert: replacement + fragment });
+        } else {
+          const display = escapeMarkdownLabel(label?.trim() || noteTitle(wanted));
+          const anchor = fragment ? `#${encodeURIComponent(linkFragment(fragment))}` : '';
+          edits.push({ from: node.from, to: node.to, insert: `${embed}[${display}](</${encodePath(wanted)}${anchor}>)` });
+        }
+        return false;
+      }
+
+      if (node.name !== 'URL' || !['Link', 'Image', 'LinkReference'].includes(node.node.parent?.name ?? '')) return;
+      const raw = markdown.slice(node.from, node.to);
+      const wrapped = raw.startsWith('<') && raw.endsWith('>');
+      const inner = wrapped ? raw.slice(1, -1) : raw;
+      const target = inner.replace(/\\([!-/:-@\[-`{-~])/g, '$1');
+      const changed = newTarget(target, false);
+      if (!changed) return;
+      const { path: wanted, fragment } = changed;
+      const targetPath = target.startsWith('#') && wanted === nextPath && fragment ? ''
+        : target.startsWith('/') ? `/${wanted}` : relativePath(nextPath, wanted);
+      const insert = encodePath(targetPath) + (fragment === fragmentOf(target) ? fragmentOf(inner) : fragment);
+      if (insert !== inner) edits.push({ from: node.from + Number(wrapped), to: node.to - Number(wrapped), insert });
+    } });
+
+    return source.slice(0, bom) + applyEdits(markdown, edits);
+  };
+}
+
+export function noteLinkRewriter(before: LinkResolver, after: LinkResolver, moves: ReadonlyMap<string, string>) {
+  const rewrite = resolvedLinkRewriter(before, after, (path, fragment) => {
+    const destination = moves.get(path);
+    if (destination) return { path: destination, fragment };
+  });
+  return (source: string, path: string) => rewrite(source, path, moves.get(path));
+}

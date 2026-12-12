@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-search-embeddings"
+description = "Enables the search_embeddings command without any pre-configured scope."
+commands.allow = ["search_embeddings"]
+
+[[permission]]
+identifier = "deny-search-embeddings"
+description = "Denies the search_embeddings command without any pre-configured scope."
+commands.deny = ["search_embeddings"]

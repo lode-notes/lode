@@ -1,0 +1,161 @@
+<script lang="ts">
+  import { invoke } from '@tauri-apps/api/core';
+  import { onMount, tick } from 'svelte';
+  import type { DesktopVault } from '../lib/vault';
+  import LodeSyncProjects from './LodeSyncProjects.svelte';
+
+  let { vault, issue = '' }: { vault?: DesktopVault | null; issue?: string } = $props();
+
+  type Usage = {
+    can_write: boolean;
+    paid_until: string | null;
+    bytes_used: number;
+    bytes_limit: number;
+    attachment_bytes_limit: number;
+  };
+  type Account = { signedIn: boolean; email: string | null; usage: Usage | null };
+  type Action =
+    | { type: 'account' | 'refresh' | 'checkout' | 'portal' | 'sign_out' }
+    | { type: 'send_code'; email: string }
+    | { type: 'verify_code'; email: string; code: string };
+
+  let account = $state.raw<Account>();
+  let email = $state('');
+  let sentTo = $state('');
+  let code = $state('');
+  let busy = $state(false);
+  let error = $state('');
+  let notice = $state('');
+  let codeInput = $state<HTMLInputElement>();
+  let emailInput = $state<HTMLInputElement>();
+
+  const units = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+  function size(bytes: number) {
+    if (bytes >= 1024 ** 3) return `${units.format(bytes / 1024 ** 3)} GiB`;
+    if (bytes >= 1024 ** 2) return `${units.format(bytes / 1024 ** 2)} MiB`;
+    if (bytes >= 1024) return `${units.format(bytes / 1024)} KiB`;
+    return `${units.format(bytes)} B`;
+  }
+
+  function request(action: Action) {
+    return invoke<Account>('lode_sync_account', { action });
+  }
+
+  async function run(task: () => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    error = notice = '';
+    try { await task(); }
+    catch (failure) { error = typeof failure === 'string' ? failure : 'Lode Sync could not complete the request.'; }
+    finally { busy = false; }
+  }
+
+  async function refresh() {
+    account = await request({ type: 'refresh' });
+    if (!account.signedIn) notice = 'Session ended. Sign in again.';
+  }
+
+  function openAccount() {
+    return run(async () => {
+      account = await request({ type: 'account' });
+      if (account.signedIn) await refresh();
+    });
+  }
+
+  onMount(() => { void openAccount(); });
+
+  async function sendCode() {
+    const address = sentTo || email.trim();
+    await run(async () => {
+      await request({ type: 'send_code', email: address });
+      sentTo = address;
+      code = '';
+      notice = `If ${address} can sign in, it’ll receive a code.`;
+    });
+    if (!error) { await tick(); codeInput?.focus(); }
+  }
+
+  async function changeEmail() {
+    sentTo = code = error = notice = '';
+    await tick();
+    emailInput?.focus();
+  }
+
+  function verifyCode() {
+    return run(async () => {
+      account = await request({ type: 'verify_code', email: sentTo, code });
+      sentTo = code = email = '';
+      await refresh();
+    });
+  }
+
+  function billing(type: 'checkout' | 'portal') {
+    return run(async () => {
+      account = await request({ type });
+      notice = account.signedIn
+        ? 'Finish in your browser, then refresh subscription status here.'
+        : 'Session ended. Sign in again.';
+    });
+  }
+
+  async function signOut() {
+    await run(async () => { account = await request({ type: 'sign_out' }); });
+    if (!error) { await tick(); emailInput?.focus(); }
+  }
+</script>
+
+<div class="modal-form" aria-busy={busy}>
+  <p class="muted">The Windows beta syncs notes and folders while the project is open. Upload or download attachments on demand. Edit, save, search, and export offline without an account.</p>
+  {#if issue}<p role="status">{issue}</p>{/if}
+
+  {#if account?.signedIn}
+    <p>{account.email ? `Signed in as ${account.email}` : 'Account saved on this device.'}</p>
+    {#if account.usage}
+      <p>{account.usage.can_write ? 'Subscription active.' : 'Cloud access is read-only.'}
+        {#if account.usage.paid_until} Access paid through {new Date(account.usage.paid_until).toLocaleString()}.{/if}</p>
+      <p class="muted">Cloud usage: {size(account.usage.bytes_used)} of {size(account.usage.bytes_limit)}. Encrypted attachment limit: {size(account.usage.attachment_bytes_limit)}.</p>
+    {/if}
+    <p class="muted">During beta, cloud copies stay read-only after paid access ends, until you delete them. You can still open and export local files.</p>
+    <div class="sync-actions">
+      {#if !account.usage?.can_write}<button class="primary" disabled={busy} onclick={() => billing('checkout')}>Open checkout</button>{/if}
+      <button class="secondary" disabled={busy} onclick={() => billing('portal')}>Manage subscription</button>
+      <button class="secondary" disabled={busy} onclick={() => run(refresh)}>Refresh subscription status</button>
+      <button class="secondary" disabled={busy} onclick={signOut}>Sign out on this device</button>
+    </div>
+    {#key vault?.root}
+      <LodeSyncProjects {vault} disabled={busy} canEnroll={account.usage?.can_write ?? false} />
+    {/key}
+  {:else if account && sentTo}
+    <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void verifyCode(); }}>
+      <label>Six-digit code
+        <input bind:this={codeInput} bind:value={code} type="text" inputmode="numeric" autocomplete="one-time-code" pattern={'[0-9]{6}'} maxlength="6" required disabled={busy} />
+      </label>
+      <div class="sync-actions">
+        <button type="submit" class="primary" disabled={busy}>Verify and sign in</button>
+        <button type="button" class="secondary" disabled={busy} onclick={sendCode}>Send a new code</button>
+        <button type="button" class="secondary" disabled={busy} onclick={changeEmail}>Use a different email</button>
+      </div>
+    </form>
+  {:else if account}
+    <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void sendCode(); }}>
+      <label>Email address
+        <input bind:this={emailInput} bind:value={email} type="email" autocomplete="email" maxlength="254" required disabled={busy} />
+      </label>
+      <div class="sync-actions"><button type="submit" class="primary" disabled={busy}>Email a sign-in code</button></div>
+    </form>
+  {:else if busy}
+    <p role="status">Checking this device…</p>
+  {:else if error}
+    <div class="sync-actions">
+      <button class="secondary" onclick={openAccount}>Retry</button>
+      <button class="secondary" onclick={signOut}>Clear sign-in on this device</button>
+    </div>
+  {/if}
+
+  {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
+  {#if notice}<p class="muted" role="status">{notice}</p>{/if}
+</div>
+
+<style>
+  .sync-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+</style>

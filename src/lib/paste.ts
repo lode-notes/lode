@@ -1,0 +1,113 @@
+import TurndownService from 'turndown';
+import { gfm } from 'turndown-plugin-gfm';
+import DOMPurify from 'dompurify';
+import type { PasteContext } from '@lode/plugin-sdk';
+import { attachmentInput, transferAttachments } from './attachments';
+import type { AttachmentInput } from './attachments';
+import { normalizeClipboardHtml, simpleClipboardTable } from './clipboard-html';
+import { clipboardTextTable, clipboardUrl, fencedClipboardText, pasteLink, quotedClipboardText } from './paste-text';
+
+export type PasteMode = 'smart' | 'plain' | 'table' | 'code-block' | 'attachment' | 'quote';
+export interface ClipboardContent {
+  html: string;
+  text: string;
+  files: AttachmentInput[];
+}
+
+type PreparedPaste = { data: PasteContext; block?: boolean; preferText?: boolean };
+
+const converter = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' });
+converter.use(gfm);
+converter.remove(['style', 'script', 'iframe', 'object', 'embed', 'head']);
+converter.addRule('clipboardComplexTables', {
+  filter: (node) => node.nodeName === 'TABLE' && !simpleClipboardTable(node as HTMLTableElement),
+  replacement: (_, node) => `\n\n${(node as HTMLElement).outerHTML}\n\n`,
+});
+converter.addRule('clipboardTableCells', {
+  filter: ['th', 'td'],
+  replacement: (content, node) => `${node.previousElementSibling ? ' ' : '| '}${content.trim().replace(/(?<!\\)\|/g, '\\|').replace(/\s*\n\s*/g, '<br>')} |`,
+});
+converter.addRule('clipboardStrikethrough', {
+  filter: (node) => node.matches('del, s, strike'),
+  replacement: (content) => `~~${content}~~`,
+});
+
+export function transferClipboard(clipboard: DataTransfer): ClipboardContent {
+  return { html: clipboard.getData('text/html'), text: clipboard.getData('text/plain'), files: transferAttachments(clipboard, true) };
+}
+
+export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> {
+  const content: ClipboardContent = { html: '', text: '', files: [] };
+  const clipboard = navigator.clipboard;
+  try {
+    if (mode === 'plain' || mode === 'code-block' || mode === 'quote' || !clipboard?.read) {
+      if (mode === 'attachment') throw new Error('File clipboard access is unavailable.');
+      return { ...content, text: await clipboard.readText() };
+    }
+    const items = await clipboard.read();
+    const readText = async (type: string) => {
+      const item = items.find((item) => item.types.includes(type));
+      return item ? (await item.getType(type)).text() : '';
+    };
+    const readFiles = async () => (await Promise.all(items.map(async (item) => {
+      // Several image types may represent the same image. Take only one per item.
+      const type = item.types.find((type) => type.startsWith('image/')) ?? item.types.find((type) => type === 'application/pdf');
+      if (!type) return [];
+      const blob = await item.getType(type);
+      const file = blob instanceof File ? blob : new File([blob], type === 'application/pdf' ? 'Pasted PDF.pdf' : '', { type });
+      return [attachmentInput(file, true)];
+    }))).flat();
+    const [html, text, files] = await Promise.all([
+      mode === 'attachment' ? '' : readText('text/html'),
+      mode === 'attachment' ? '' : readText('text/plain'),
+      mode === 'table' ? [] : readFiles(),
+    ]);
+    return { html, text, files };
+  } catch {
+    throw new Error('Clipboard access is unavailable. Check clipboard permissions or try standard paste in the editor.');
+  }
+}
+
+export function preparePaste(mode: Exclude<PasteMode, 'attachment'>, { html, text }: ClipboardContent, selection: string): PreparedPaste | undefined {
+  if (mode === 'plain') return { data: { source: 'text', markdown: text } };
+  if (mode === 'code-block' || mode === 'quote') {
+    if (!text) return;
+    const markdown = (mode === 'code-block' ? fencedClipboardText : quotedClipboardText)(text);
+    return { data: { source: 'text', markdown }, block: true };
+  }
+  if (mode === 'table') {
+    const table = convertClipboard(html, '', true);
+    if (table.markdown) return { data: table, block: true };
+    const markdown = clipboardTextTable(text, true);
+    if (markdown) return { data: { source: 'text', markdown }, block: true };
+    return;
+  }
+
+  const data = convertClipboard(html, text);
+  const url = clipboardUrl(text);
+  if (url && !/<table\b/i.test(html) && !(data.source === 'html' && isStandaloneImage(data.markdown))) {
+    return { data: { source: 'text', markdown: selection.trim() ? pasteLink(url, selection) : text }, preferText: true };
+  }
+  if (!html.trim() && data.source === 'text') {
+    const markdown = clipboardTextTable(text);
+    if (markdown) return { data: { source: 'text', markdown }, block: true, preferText: true };
+  }
+  return { data };
+}
+
+export function isStandaloneImage(markdown: string) {
+  return /^!\[[^\n]*\]\([^\n]*\)$/.test(markdown.trim());
+}
+
+export function convertClipboard(html: string, text: string, tablesOnly = false): PasteContext {
+  if (!html.trim()) return { source: 'text', markdown: text };
+  const clean = DOMPurify.sanitize(html, { USE_PROFILES: { html: true }, RETURN_DOM: true });
+  if (!(clean instanceof HTMLElement)) return { source: 'text', markdown: text };
+  normalizeClipboardHtml(clean);
+  if (tablesOnly) {
+    const tables = [...clean.querySelectorAll('table')].filter((table) => !table.parentElement?.closest('table'));
+    clean.replaceChildren(...tables);
+  }
+  const markdown = converter.turndown(clean);
+  return markdown.trim() ? { source: 'html', markdown } : { source: 'text', markdown: text };
+}

@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { createServer } from 'vite';
+
+const server = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true, include: [] },
+  server: { middlewareMode: true, ws: false, watch: null } });
+after(() => server.close());
+const { writeVaultChange, sameVaultChange } = await server.ssrLoadModule('/src/lib/vault-change.ts');
+const { planMerge } = await server.ssrLoadModule('/src/lib/note-composition.ts');
+const { rewriteCanvasLinks, brokenProjectLinks, repairProjectLinks, retargetProjectAttachments } = await server.ssrLoadModule('/src/lib/vault-change-links.ts');
+const { convertNoteProperty } = await server.ssrLoadModule('/src/lib/frontmatter.ts');
+const { findAttachmentCopies, verifyAttachmentCopies } = await server.ssrLoadModule('/src/lib/vault-change-attachments.ts');
+
+const note = { path: 'Index.md', previous: '[[Duplicate]]', markdown: '[[Kept]]' };
+const archive = { path: 'Duplicate.md', text: '# Duplicate', stored: 'Lode Trash/id/Duplicate.md' };
+const merge = { title: 'Merge notes', updates: [note], archives: [archive] };
+
+function fixture() {
+  const files = new Map([[note.path, note.previous], [archive.path, archive.text]]);
+  let fail = false;
+  const vault = {
+    readChangeText: async (path) => files.get(path),
+    saveChangeText: async (path, expected, text) => { assert.equal(files.get(path), expected); files.set(path, text); },
+    changeFileExists: async (path) => files.has(path),
+    attachmentIdentity: async (path) => files.get(path),
+    moveChangeArchive: async (path, stored, restore, verify) => {
+      const [from, to] = restore ? [stored, path] : [path, stored];
+      await verify();
+      if (fail) throw new Error('Simulated archive failure');
+      files.set(to, files.get(from));
+      files.delete(from);
+    },
+  };
+  return { files, vault, rejectMoves: () => { fail = true; } };
+}
+
+test('writes and undoes note and archive changes together, guarding every file before undo', async () => {
+  const { files, vault } = fixture();
+  await writeVaultChange(vault, merge, false);
+  assert.equal(files.get(note.path), note.markdown);
+  assert.equal(files.get(archive.stored), archive.text);
+  assert.equal(files.has(archive.path), false);
+
+  files.set(note.path, 'an outside edit');
+  await assert.rejects(writeVaultChange(vault, merge, true), /Index\.md.*changed/u);
+  assert.equal(files.has(archive.path), false);
+  assert.equal(files.get(note.path), 'an outside edit');
+
+  files.set(note.path, note.markdown);
+  await writeVaultChange(vault, merge, true);
+  assert.equal(files.get(note.path), note.previous);
+  assert.equal(files.get(archive.path), archive.text);
+  assert.equal(files.has(archive.stored), false);
+});
+
+test('rolls back writes on failure and recovers a partially applied change', async () => {
+  const { files, vault, rejectMoves } = fixture();
+  rejectMoves();
+  await assert.rejects(writeVaultChange(vault, merge, false), { restored: true, message: 'Simulated archive failure' });
+  assert.equal(files.get(note.path), note.previous);
+  files.set(note.path, note.markdown);
+  await writeVaultChange(vault, merge, true, true);
+  assert.equal(files.get(note.path), note.previous);
+  assert.equal(files.get(archive.path), archive.text);
+});
+
+test('rejects stale previews with additional edits, removed links, or different after text', () => {
+  assert.equal(sameVaultChange(merge, structuredClone(merge)), true);
+  assert.equal(sameVaultChange(merge, { ...merge, updates: [] }), false);
+  assert.equal(sameVaultChange(merge, { ...merge, updates: [{ ...note, markdown: 'different result' }] }), false);
+});
+
+test('merges duplicate content once and retargets Markdown aliases and Canvas file cards', () => {
+  const files = ['Old.md', 'Kept.md', 'Other.md', 'Board.canvas'];
+  const source = '# Heading\n\nA paragraph.\n';
+  const plan = planMerge(files, 'Old.md', source, 'Kept.md', source, 'append', [['Old.md', ['Old alias']]]);
+  assert.equal(plan.markdown, source);
+  assert.equal(plan.rewrite('[[Old alias#Heading]]', 'Other.md'), '[[Kept#Heading]]');
+  const board = '{ "nodes": [{"type":"file", "file":"Old.md", "subpath":"#Heading"}, {"type":"text", "text":"[[Old alias]]"}], "edges": [] }';
+  assert.equal(rewriteCanvasLinks(board, 'Board.canvas', plan.rewrite, plan.retarget), board.replace('Old.md', 'Kept.md').replace('Old alias', 'Kept'));
+});
+
+test('normalizes compatible property types while retaining comments and rejecting ambiguous values', () => {
+  const source = '\ufeff---\r\npriority: "4" # keep\r\n---\r\nNote\r\n';
+  assert.equal(convertNoteProperty(source, 'priority', 'number').source, source.replace('"4"', '4'));
+  assert.equal(convertNoteProperty(source, 'priority', 'checkbox').conflict, true);
+  assert.equal(convertNoteProperty('---\npriority: "9007199254740993"\n---\n', 'priority', 'number').conflict, true);
+});
+
+test('repairs the selected broken link while preserving valid links, labels, code, and Canvas layout', () => {
+  const broken = { path: 'Outside.md', previous: '[[Gone#Old|Label]]\n`[[Gone#Old]]`\n' };
+  const working = { path: 'Local/Note.md', previous: '[[Gone#Old]]' };
+  const board = { path: 'Board.canvas', previous: '{"nodes":[{"type":"file", "file":"missing.png", "x":1}],"edges":[]}' };
+  const snapshot = { files: ['Outside.md', 'Local/Note.md', 'Local/Gone.md', 'Other/Gone.md', 'Kept.md', 'Board.canvas', 'real.png'],
+    notes: [broken, working, { path: 'Local/Gone.md', previous: '# Old' }, { path: 'Other/Gone.md', previous: '# Other' },
+      { path: 'Kept.md', previous: '# New heading' }], canvases: [board] };
+  assert.deepEqual(brokenProjectLinks(snapshot), [
+    { target: '/missing.png', wiki: false, count: 1 }, { target: 'Gone#Old', wiki: true, count: 1 },
+  ]);
+  assert.deepEqual(repairProjectLinks(snapshot, { target: 'Gone#Old', wiki: true }, 'Kept.md', 'New heading'), [
+    { ...broken, markdown: '[[Kept#New%20heading|Label]]\n`[[Gone#Old]]`\n' },
+  ]);
+  assert.deepEqual(repairProjectLinks(snapshot, { target: '/missing.png', wiki: false }, 'real.png', ''), [
+    { ...board, markdown: board.previous.replace('missing.png', 'real.png') },
+  ]);
+});
+
+test('consolidates only matching file bytes and rewrites Markdown and Canvas references', async () => {
+  const entries = ['a.png', 'assets/b.png', 'other.png', 'voice.wav', 'voice.vtt', 'copy.wav'].map((path) => ({ path, kind: 'attachment' }));
+  const vault = { attachmentSize: async () => 20, attachmentIdentity: async (path) => path === 'other.png' ? 'different' : 'same' };
+  assert.deepEqual(await findAttachmentCopies(vault, entries, new AbortController().signal), [{ size: 20, paths: ['a.png', 'assets/b.png'] }]);
+  assert.equal(await verifyAttachmentCopies(vault, entries, 'a.png', ['assets/b.png']), 'same');
+  await assert.rejects(verifyAttachmentCopies(vault, entries, 'a.png', ['other.png']), /no longer an eligible identical copy/u);
+  const note = { path: 'Guide.md', previous: '![Photo](assets/b.png) and ![[assets/b.png]]' };
+  const board = { path: 'Board.canvas', previous: '{"nodes":[{"type":"file","file":"assets/b.png"}],"edges":[]}' };
+  assert.deepEqual(retargetProjectAttachments({ files: ['Guide.md', 'Board.canvas', 'assets/b.png', 'a.png'], notes: [note], canvases: [board] },
+    new Map([['assets/b.png', 'a.png']])), [
+    { ...note, markdown: '![Photo](a.png) and ![[a.png]]' }, { ...board, markdown: board.previous.replace('assets/b.png', 'a.png') },
+  ]);
+});

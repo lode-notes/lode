@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-style-catalog"
+description = "Enables the style_catalog command without any pre-configured scope."
+commands.allow = ["style_catalog"]
+
+[[permission]]
+identifier = "deny-style-catalog"
+description = "Denies the style_catalog command without any pre-configured scope."
+commands.deny = ["style_catalog"]

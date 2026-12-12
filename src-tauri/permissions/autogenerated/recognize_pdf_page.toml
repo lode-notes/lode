@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-recognize-pdf-page"
+description = "Enables the recognize_pdf_page command without any pre-configured scope."
+commands.allow = ["recognize_pdf_page"]
+
+[[permission]]
+identifier = "deny-recognize-pdf-page"
+description = "Denies the recognize_pdf_page command without any pre-configured scope."
+commands.deny = ["recognize_pdf_page"]

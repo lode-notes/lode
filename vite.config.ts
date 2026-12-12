@@ -1,0 +1,52 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { defineConfig } from 'vite';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { atRule } from 'postcss';
+
+const require = createRequire(import.meta.url);
+
+export default defineConfig({
+  plugins: [svelte(), {
+    name: 'on-demand-engines',
+    apply: 'build',
+    generateBundle(_, bundle) {
+      for (const file of Object.values(bundle)) {
+        if (file.fileName.includes('pdf.worker') || file.fileName === 'mermaid.min.js' || (file.type === 'chunk' &&
+          Object.keys(file.modules).some((id) => /\/(?:pdfjs-dist|mermaid|@mermaid-js|elkjs)\//.test(id)))) {
+          this.error(`An on-demand engine was bundled in ${file.fileName}.`);
+        }
+      }
+      this.emitFile({ type: 'asset', fileName: 'licenses/pdfjs.txt', source: readFileSync(require.resolve('pdfjs-dist/LICENSE')) });
+      this.emitFile({ type: 'asset', fileName: 'licenses/mermaid.txt', source: readFileSync(new URL('./docs/licenses/mermaid.txt', import.meta.url)) });
+      this.emitFile({ type: 'asset', fileName: 'licenses/temml.txt', source: readFileSync(require.resolve('temml/LICENSE')) });
+      this.emitFile({ type: 'asset', fileName: 'licenses/noto-sans-math.txt', source: readFileSync(require.resolve('@fontsource/noto-sans-math/LICENSE')) });
+    },
+  }],
+  clearScreen: false,
+  optimizeDeps: { include: ['@lezer/markdown'] },
+  css: { postcss: { plugins: [{
+    postcssPlugin: 'lode-base-layer',
+    OnceExit(root) {
+      // Preserve top-level imports and namespaces; all ordinary app and Svelte CSS is themeable.
+      const layer = atRule({ name: 'layer', params: 'lode-app' });
+      for (const node of [...root.nodes]) {
+        if (node.type === 'atrule' && /^(charset|import|namespace)$/i.test(node.name)) continue;
+        layer.append(node);
+      }
+      if (layer.nodes?.length) root.append(layer);
+    },
+  }] } },
+  server: {
+    host: '127.0.0.1',
+    port: 1420,
+    strictPort: true,
+    watch: { ignored: ['**/src-tauri/**', '**/.local/**'] },
+  },
+  build: {
+    // Markdown uses regular expression lookbehind, which WebKit added in Safari 16.4.
+    target: ['chrome105', 'safari16.4'],
+    assetsInlineLimit: (path) => path.endsWith('/Temml.woff2') || undefined,
+    rollupOptions: { output: { manualChunks: (id) => id.includes('/temml/dist/temml.mjs') ? 'math-engine' : undefined } },
+  },
+});

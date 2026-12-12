@@ -1,0 +1,239 @@
+import type { ColorKey, ThemeMode } from './theme';
+
+interface ThemePreset {
+  name: string;
+  mode: ThemeMode;
+  colors: Record<ColorKey, string>;
+}
+
+// Fill in the quiet surfaces and heading hierarchy from each variant's core colors.
+function coordinatedPalette({ paper, sidebar, line, text, muted, accent, link = accent, code, warning }: {
+  paper: string; sidebar: string; line: string; text: string; muted: string; accent: string; link?: string; code: string; warning: string;
+}): Record<ColorKey, string> {
+  function mix(first: string, second: string, amount: number) {
+    return '#' + [1, 3, 5].map((offset) => {
+      const a = parseInt(first.slice(offset, offset + 2), 16);
+      const b = parseInt(second.slice(offset, offset + 2), 16);
+      return Math.round(a + (b - a) * amount).toString(16).padStart(2, '0');
+    }).join('');
+  }
+  return {
+    paper, sidebar, line, text, muted, accent, link, code, warning,
+    rail: mix(sidebar, line, .21), panel: mix(paper, sidebar, .58), chrome: sidebar,
+    surface: mix(paper, line, .18), field: paper, 'accent-ink': paper,
+    highlight: mix(sidebar, accent, .13), selection: mix(paper, accent, .26), quote: mix(paper, accent, .07),
+    h1: text, h2: mix(text, accent, .32), h3: mix(text, accent, .52), h4: mix(text, accent, .68),
+    h5: mix(text, muted, .50), h6: muted,
+  };
+}
+
+export const themePresets = {
+  'lode-green-dark': {
+    name: 'Lode Green', mode: 'dark',
+    colors: {
+      paper: '#171c19', sidebar: '#1d2420', rail: '#161e19', panel: '#1b221e',
+      chrome: '#1e2621', surface: '#242d27', field: '#151a17', line: '#344038',
+      text: '#e5eae2', muted: '#a7b5a9', accent: '#a8d6a6', 'accent-ink': '#15271a',
+      highlight: '#303e33', selection: '#3a5745', link: '#acd6b5', quote: '#242e27',
+      code: '#e2c8a3', warning: '#e4b784',
+      h1: '#eef3e7', h2: '#d4e7d1', h3: '#c6dec9', h4: '#b6d1bc', h5: '#a9c5b0', h6: '#9ab8a3',
+    },
+  },
+  'lode-green-light': {
+    name: 'Lode Green', mode: 'light',
+    colors: {
+      paper: '#fbfaf5', sidebar: '#f1f3eb', rail: '#e7eee3', panel: '#f5f7ee',
+      chrome: '#f1f3eb', surface: '#f7f8f1', field: '#fffef9', line: '#dce2d6',
+      text: '#25362b', muted: '#58675c', accent: '#315c44', 'accent-ink': '#f7fbf2',
+      highlight: '#e0eadd', selection: '#d2e5cd', link: '#326548', quote: '#edf1e8',
+      code: '#755c40', warning: '#815238',
+      h1: '#203b2b', h2: '#284735', h3: '#30503d', h4: '#375542', h5: '#3e5e4b', h6: '#486554',
+    },
+  },
+  nord: {
+    name: 'Nord', mode: 'dark',
+    colors: {
+      paper: '#2e3440', sidebar: '#3b4252', rail: '#262c36', panel: '#353c4a',
+      chrome: '#3b4252', surface: '#434c5e', field: '#2e3440', line: '#566378',
+      text: '#eceff4', muted: '#c7d2e2', accent: '#a5d6e3', 'accent-ink': '#2e3440',
+      highlight: '#4c566a', selection: '#475b77', link: '#9dcae2', quote: '#3b4252',
+      code: '#ebcb8b', warning: '#ebcb8b',
+      h1: '#eceff4', h2: '#88c0d0', h3: '#8fbcbb', h4: '#a3be8c', h5: '#c9abce', h6: '#d8dee9',
+    },
+  },
+  dracula: {
+    name: 'Dracula', mode: 'dark',
+    colors: {
+      paper: '#282a36', sidebar: '#21222c', rail: '#191a21', panel: '#252631',
+      chrome: '#21222c', surface: '#343746', field: '#21222c', line: '#535772',
+      text: '#f8f8f2', muted: '#b9bad0', accent: '#bd93f9', 'accent-ink': '#21222c',
+      highlight: '#37394b', selection: '#44475a', link: '#8be9fd', quote: '#303241',
+      code: '#ffb86c', warning: '#ffb86c',
+      h1: '#f8f8f2', h2: '#bd93f9', h3: '#ff79c6', h4: '#8be9fd', h5: '#50fa7b', h6: '#f1fa8c',
+    },
+  },
+  'tokyo-night': {
+    name: 'Tokyo Night Storm', mode: 'dark',
+    colors: {
+      paper: '#24283b', sidebar: '#1f2335', rail: '#1b1e2d', panel: '#202437',
+      chrome: '#1f2335', surface: '#292e42', field: '#1b1e2d', line: '#444d69',
+      text: '#c0caf5', muted: '#a9b1d6', accent: '#7aa2f7', 'accent-ink': '#1a1b26',
+      highlight: '#2e344a', selection: '#2e3c64', link: '#89ddff', quote: '#292e42',
+      code: '#e0af68', warning: '#ff9e64',
+      h1: '#cdd6fa', h2: '#7aa2f7', h3: '#bb9af7', h4: '#7dcfff', h5: '#9ece6a', h6: '#c0caf5',
+    },
+  },
+  'catppuccin-mocha': {
+    name: 'Catppuccin Mocha', mode: 'dark',
+    colors: {
+      paper: '#1e1e2e', sidebar: '#181825', rail: '#11111b', panel: '#181825',
+      chrome: '#181825', surface: '#313244', field: '#11111b', line: '#45475a',
+      text: '#cdd6f4', muted: '#a6adc8', accent: '#cba6f7', 'accent-ink': '#1e1e2e',
+      highlight: '#313244', selection: '#45475a', link: '#89b4fa', quote: '#292a3c',
+      code: '#fab387', warning: '#f9e2af',
+      h1: '#f5e0dc', h2: '#cba6f7', h3: '#89b4fa', h4: '#94e2d5', h5: '#a6e3a1', h6: '#bac2de',
+    },
+  },
+  'oled-black': {
+    name: 'OLED Black', mode: 'dark',
+    colors: {
+      paper: '#000000', sidebar: '#000000', rail: '#000000', panel: '#000000',
+      chrome: '#000000', surface: '#151515', field: '#090909', line: '#383838',
+      text: '#f1f1f1', muted: '#b6b6b6', accent: '#b8edc8', 'accent-ink': '#000000',
+      highlight: '#1a201c', selection: '#284135', link: '#b8edc8', quote: '#111111',
+      code: '#e0d2b9', warning: '#ffc689',
+      h1: '#ffffff', h2: '#eeeeee', h3: '#e2e2e2', h4: '#d6d6d6', h5: '#c9c9c9', h6: '#bfbfbf',
+    },
+  },
+  'solarized-light': {
+    name: 'Solarized Light', mode: 'light',
+    colors: {
+      paper: '#fdf6e3', sidebar: '#eee8d5', rail: '#e9e0c9', panel: '#f4edd9',
+      chrome: '#eee8d5', surface: '#fff8e8', field: '#fffbef', line: '#c9c1aa',
+      text: '#314950', muted: '#4e6267', accent: '#00668c', 'accent-ink': '#fff8e8',
+      highlight: '#ebe2ca', selection: '#d7e6da', link: '#006894', quote: '#eee8d5',
+      code: '#82530e', warning: '#9b400e',
+      h1: '#073642', h2: '#0d5d71', h3: '#15685e', h4: '#565596', h5: '#7b5b12', h6: '#586e75',
+    },
+  },
+  'rose-pine-dawn': {
+    name: 'Rosé Pine Dawn', mode: 'light',
+    colors: {
+      paper: '#faf4ed', sidebar: '#f2e9e1', rail: '#ece0d7', panel: '#f5ede7',
+      chrome: '#f2e9e1', surface: '#fffaf3', field: '#fffcf8', line: '#cfc0c3',
+      text: '#575279', muted: '#635c76', accent: '#844860', 'accent-ink': '#fffaf3',
+      highlight: '#ece1e2', selection: '#e7d9e5', link: '#286983', quote: '#f1e7e6',
+      code: '#855154', warning: '#8b4d26',
+      h1: '#575279', h2: '#844860', h3: '#286983', h4: '#3d6871', h5: '#73598f', h6: '#67607f',
+    },
+  },
+  'gruvbox-light': {
+    name: 'Gruvbox Light', mode: 'light',
+    colors: {
+      paper: '#fbf1c7', sidebar: '#ebdbb2', rail: '#e2d1a8', panel: '#f2e5bc',
+      chrome: '#ebdbb2', surface: '#f9f5d7', field: '#fff9df', line: '#c6b38b',
+      text: '#3c3836', muted: '#5c5143', accent: '#85390e', 'accent-ink': '#fff9df',
+      highlight: '#ebdbb2', selection: '#e0d1a6', link: '#076678', quote: '#ebdbb2',
+      code: '#754316', warning: '#9d0006',
+      h1: '#3c3836', h2: '#85390e', h3: '#076678', h4: '#38634a', h5: '#8f3f71', h6: '#665c54',
+    },
+  },
+  'cloud-blue': {
+    name: 'Cloud Blue', mode: 'light',
+    colors: {
+      paper: '#edf7ff', sidebar: '#dfedfa', rail: '#d1e6f9', panel: '#e5f1fb',
+      chrome: '#dfedfa', surface: '#f5faff', field: '#fbfdff', line: '#afc5da',
+      text: '#203a56', muted: '#45617a', accent: '#285995', 'accent-ink': '#f7fbff',
+      highlight: '#d8e9f9', selection: '#c9e2fa', link: '#1c5790', quote: '#e1effb',
+      code: '#425286', warning: '#864018',
+      h1: '#1b3657', h2: '#245487', h3: '#2e6198', h4: '#326678', h5: '#4b5791', h6: '#4b637d',
+    },
+  },
+  'mint-green': {
+    name: 'Mint Green', mode: 'light',
+    colors: {
+      paper: '#eff9f0', sidebar: '#e0efe2', rail: '#d4e8d8', panel: '#e7f3e8',
+      chrome: '#e0efe2', surface: '#f6fbf6', field: '#fcfefb', line: '#b1c9b7',
+      text: '#254432', muted: '#4a6251', accent: '#245d42', 'accent-ink': '#f6fbf6',
+      highlight: '#dceee0', selection: '#cce6d2', link: '#24624c', quote: '#e1f0e4',
+      code: '#435d2b', warning: '#854623',
+      h1: '#1d442e', h2: '#245d42', h3: '#2f674f', h4: '#426237', h5: '#37646a', h6: '#486653',
+    },
+  },
+  'nord-light': {
+    name: 'Nord Light', mode: 'light', colors: coordinatedPalette({ paper: '#f2f5fa', sidebar: '#e5e9f0', line: '#bbc7d8', text: '#2e3440', muted: '#4c566a', accent: '#35657b', code: '#715127', warning: '#8f412a' }),
+  },
+  'dracula-light': {
+    name: 'Dracula Light', mode: 'light', colors: coordinatedPalette({ paper: '#faf7ff', sidebar: '#eee8f8', line: '#d3c6e4', text: '#282438', muted: '#5f5372', accent: '#65439b', link: '#225c80', code: '#8a481b', warning: '#9b3d48' }),
+  },
+  'tokyo-day': {
+    name: 'Tokyo Night Day', mode: 'light', colors: coordinatedPalette({ paper: '#f2f3fb', sidebar: '#e4e7f5', line: '#b4bdd8', text: '#292e45', muted: '#505978', accent: '#28539a', link: '#256074', code: '#7c5224', warning: '#8a432b' }),
+  },
+  'catppuccin-latte': {
+    name: 'Catppuccin Latte', mode: 'light', colors: coordinatedPalette({ paper: '#eff1f5', sidebar: '#e6e9ef', line: '#bcc0cc', text: '#4c4f69', muted: '#5c5f77', accent: '#8334ae', link: '#2355a9', code: '#854512', warning: '#913648' }),
+  },
+  'terminal-light': {
+    name: 'Terminal Light', mode: 'light', colors: coordinatedPalette({ paper: '#f5f8f4', sidebar: '#e6ece6', line: '#b7c4bb', text: '#18241d', muted: '#4a5c50', accent: '#22613c', code: '#6a542a', warning: '#8a4727' }),
+  },
+  'solarized-dark': {
+    name: 'Solarized Dark', mode: 'dark', colors: coordinatedPalette({ paper: '#002b36', sidebar: '#073642', line: '#36535b', text: '#d2dbd8', muted: '#a1b4b5', accent: '#74c8e9', link: '#6ecac0', code: '#dbb977', warning: '#f1a982' }),
+  },
+  'rose-pine': {
+    name: 'Rosé Pine', mode: 'dark', colors: coordinatedPalette({ paper: '#191724', sidebar: '#211e30', line: '#434057', text: '#e0def4', muted: '#aba7c4', accent: '#ebbcba', link: '#a8d1df', code: '#f6c177', warning: '#f6c177' }),
+  },
+  'gruvbox-dark': {
+    name: 'Gruvbox Dark', mode: 'dark', colors: coordinatedPalette({ paper: '#282421', sidebar: '#32302b', line: '#534b40', text: '#ebdbb2', muted: '#bdae93', accent: '#fabd69', link: '#a2c8b1', code: '#e5b875', warning: '#f4a383' }),
+  },
+  'cloud-blue-dark': {
+    name: 'Cloud Blue Dark', mode: 'dark', colors: coordinatedPalette({ paper: '#172536', sidebar: '#1c2d41', line: '#3d556d', text: '#dbeaf7', muted: '#a6bfd7', accent: '#99cbf9', link: '#aeddfb', code: '#e4c2a0', warning: '#efb097' }),
+  },
+  'mint-green-dark': {
+    name: 'Mint Green Dark', mode: 'dark', colors: coordinatedPalette({ paper: '#14231d', sidebar: '#1a2c24', line: '#3a5547', text: '#e0efe4', muted: '#abc5b6', accent: '#a0dfba', code: '#d3cb95', warning: '#ebb49a' }),
+  },
+  'blueprint-dark': {
+    name: 'Blueprint', mode: 'dark', colors: coordinatedPalette({ paper: '#132130', sidebar: '#162b40', line: '#36566e', text: '#dfedf7', muted: '#9fb8cf', accent: '#8edbf2', link: '#9ccffa', code: '#eab985', warning: '#f3b195' }),
+  },
+  'blueprint-light': {
+    name: 'Blueprint', mode: 'light', colors: coordinatedPalette({ paper: '#f1f6fc', sidebar: '#dae8f7', line: '#acc5db', text: '#193851', muted: '#47647d', accent: '#175e89', link: '#175e89', code: '#7b532e', warning: '#904532' }),
+  },
+  'newsprint-dark': {
+    name: 'Newsprint', mode: 'dark', colors: coordinatedPalette({ paper: '#22201e', sidebar: '#2b2824', line: '#575048', text: '#eee8dd', muted: '#bfb4a4', accent: '#f3a995', link: '#efbda4', code: '#e2be96', warning: '#f3a995' }),
+  },
+  'newsprint-light': {
+    name: 'Newsprint', mode: 'light', colors: coordinatedPalette({ paper: '#faf5e9', sidebar: '#ece5d7', line: '#c9bfae', text: '#24201c', muted: '#61584c', accent: '#a1392d', link: '#803827', code: '#64482f', warning: '#913d2d' }),
+  },
+  'nocturne-dark': {
+    name: 'Nocturne', mode: 'dark', colors: coordinatedPalette({ paper: '#211a2a', sidebar: '#2c2138', line: '#584564', text: '#f5ebf7', muted: '#c2adc9', accent: '#f3aee0', link: '#d9c0ff', code: '#efc0a3', warning: '#ffb39d' }),
+  },
+  'nocturne-light': {
+    name: 'Nocturne', mode: 'light', colors: coordinatedPalette({ paper: '#fff8fc', sidebar: '#f4e6f3', line: '#d9bfd8', text: '#3d2444', muted: '#705773', accent: '#8a3e79', link: '#66449a', code: '#855334', warning: '#963f4a' }),
+  },
+} as const satisfies Record<string, ThemePreset>;
+
+export type ThemePresetId = keyof typeof themePresets;
+export const themePresetIds = Object.keys(themePresets) as ThemePresetId[];
+
+export const themeFamilies = {
+  classic: { dark: undefined, light: undefined },
+  terminal: { dark: 'oled-black', light: 'terminal-light' },
+  blueprint: { dark: 'blueprint-dark', light: 'blueprint-light' },
+  newsprint: { dark: 'newsprint-dark', light: 'newsprint-light' },
+  nocturne: { dark: 'nocturne-dark', light: 'nocturne-light' },
+  'lode-green': { dark: 'lode-green-dark', light: 'lode-green-light' },
+  nord: { dark: 'nord', light: 'nord-light' },
+  dracula: { dark: 'dracula', light: 'dracula-light' },
+  tokyo: { dark: 'tokyo-night', light: 'tokyo-day' },
+  catppuccin: { dark: 'catppuccin-mocha', light: 'catppuccin-latte' },
+  solarized: { dark: 'solarized-dark', light: 'solarized-light' },
+  'rose-pine': { dark: 'rose-pine', light: 'rose-pine-dawn' },
+  gruvbox: { dark: 'gruvbox-dark', light: 'gruvbox-light' },
+  'cloud-blue': { dark: 'cloud-blue-dark', light: 'cloud-blue' },
+  'mint-green': { dark: 'mint-green-dark', light: 'mint-green' },
+} as const satisfies Record<string, Record<ThemeMode, ThemePresetId | undefined>>;
+
+export type ThemeFamilyId = keyof typeof themeFamilies;
+export const themeFamilyIds = Object.keys(themeFamilies) as ThemeFamilyId[];
+
+export function themeFamily(preset?: ThemePresetId): ThemeFamilyId {
+  return themeFamilyIds.find((id) => themeFamilies[id].dark === preset || themeFamilies[id].light === preset) ?? 'classic';
+}

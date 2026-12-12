@@ -1,0 +1,349 @@
+import { themeFamilies, themeFamily, themePresetIds, themePresets } from './theme-presets';
+import type { ThemeFamilyId, ThemePresetId } from './theme-presets';
+import { StyleModule } from 'style-mod';
+import { isStyleId } from './theme-manifest.mjs';
+
+export const palette = [
+  { label: 'Surfaces', colors: [
+    ['paper', 'Editor', '#1c1d20', '#fcfaf6'],
+    ['sidebar', 'File explorer', '#18191c', '#f2efe9'],
+    ['rail', 'Tool rail', '#151619', '#ebe7df'],
+    ['panel', 'Right panel', '#18191c', '#f6f3ed'],
+    ['chrome', 'Toolbar and status', '#18191c', '#f2efe9'],
+    ['surface', 'Cards and menus', '#24252a', '#f9f6ef'],
+    ['field', 'Input fields', '#151619', '#fffdf8'],
+    ['line', 'Borders', '#33343b', '#ded9cf'],
+  ] },
+  { label: 'Text and accents', colors: [
+    ['text', 'Text', '#e4e3e7', '#2e2b29'],
+    ['muted', 'Secondary text', '#a9a8b2', '#625c55'],
+    ['accent', 'Accent', '#bca8ee', '#64488f'],
+    ['accent-ink', 'Text on accent', '#241a35', '#fffdf8'],
+    ['highlight', 'Hover and active items', '#37363e', '#eae4ee'],
+    ['selection', 'Text selection', '#4a415b', '#e3d8f2'],
+    ['link', 'Links', '#c2aff3', '#644891'],
+    ['quote', 'Quotes and code background', '#29292d', '#f1ede5'],
+    ['code', 'Inline code', '#dfc29f', '#735137'],
+    ['warning', 'Warnings and broken links', '#e6b184', '#86502e'],
+  ] },
+  { label: 'Headings', colors: [
+    ['h1', 'Heading 1', '#f0eef3', '#282529'],
+    ['h2', 'Heading 2', '#ddd9e6', '#37313a'],
+    ['h3', 'Heading 3', '#d0cadc', '#433a48'],
+    ['h4', 'Heading 4', '#c7c0d4', '#4c4252'],
+    ['h5', 'Heading 5', '#bbb4c9', '#564b5e'],
+    ['h6', 'Heading 6', '#afa8be', '#60576a'],
+  ] },
+] as const;
+
+type ColorEntry = (typeof palette)[number]['colors'][number];
+export type ColorKey = ColorEntry[0];
+export type ThemeMode = 'dark' | 'light';
+type PaletteColors = Partial<Record<ColorKey, string>>;
+
+export const fontFields = [
+  ['interfaceFont', 'Interface font', '--font-ui', 'System UI'],
+  ['bodyFont', 'Note font', '--font-note', 'System UI'],
+  ['headingFont', 'Heading font', '--font-heading', 'Theme default'],
+  ['sourceFont', 'Code and source font', '--font-source', 'System monospace'],
+] as const;
+
+export const sizeFields = [
+  ['interfaceSize', 'Interface size', '--ui-size', 12, 20, 1, 14, 'px'],
+  ['bodySize', 'Note text size', '--reading-size', 12, 28, 1, 16, 'px'],
+  ['titleScale', 'Title size', '--title-scale', 110, 170, 5, 130, '%'],
+  ['headingScale', 'Heading size', '--heading-scale', 75, 150, 5, 100, '%'],
+  ['sourceSize', 'Code and source size', '--source-size', 11, 24, 1, 13, 'px'],
+  ['lineHeight', 'Note line height', '--note-leading', 1.35, 2.1, .05, 1.7, ''],
+] as const;
+
+export const typingOptions = [
+  ['smartQuotes', 'Curly quotes and apostrophes', true],
+  ['smartDashes', 'En and em dashes (-- and ---)', true],
+  ['smartEllipses', 'Ellipses (...)', true],
+  ['smartArrows', 'Arrows (-> and <-)', false],
+] as const;
+
+export type TypingPreferences = Partial<Record<(typeof typingOptions)[number][0], boolean>>;
+export type Typography = Partial<Record<(typeof fontFields)[number][0], string> &
+  Record<(typeof sizeFields)[number][0], number>> & TypingPreferences;
+
+export type ThemePreferences = {
+  mode: ThemeMode;
+  colors: Record<ThemeMode, PaletteColors>;
+  presets: Partial<Record<ThemeMode, ThemePresetId>>;
+  presetColors: Partial<Record<ThemePresetId, PaletteColors>>;
+  headings: Record<string, Record<string, string>>;
+  typography: Typography;
+  styles: Partial<Record<ThemeMode, string>>;
+  styleColors: Record<string, Partial<Record<ThemeMode, PaletteColors>>>;
+  styleTypography: Record<string, Typography>;
+};
+
+export const themeStorageKey = 'lode.appearance.v1';
+const colors = palette.flatMap<ColorEntry>(({ colors }) => colors);
+export const styleTokens = new Set([...colors.map(([key]) => `--${key}`), ...fontFields.map(([, , key]) => key), ...sizeFields.map(([, , key]) => key)]);
+
+function cleanFont(value: unknown) {
+  return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 200) : '';
+}
+
+export function isHexColor(value: unknown): value is string {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+}
+
+export function paletteOverrides(theme: ThemePreferences, mode = theme.mode) {
+  const id = theme.styles[mode];
+  if (id) return theme.styleColors[id]?.[mode];
+  const preset = theme.presets[mode];
+  return preset ? theme.presetColors[preset] : theme.colors[mode];
+}
+
+export function setPaletteOverrides(theme: ThemePreferences, overrides: PaletteColors): ThemePreferences {
+  const id = theme.styles[theme.mode];
+  if (id) return { ...theme, styleColors: { ...theme.styleColors, [id]: { ...theme.styleColors[id], [theme.mode]: overrides } } };
+  const preset = theme.presets[theme.mode];
+  return preset ? { ...theme, presetColors: { ...theme.presetColors, [preset]: overrides } }
+    : { ...theme, colors: { ...theme.colors, [theme.mode]: overrides } };
+}
+
+export function selectThemeFamily(theme: ThemePreferences, family: ThemeFamilyId): ThemePreferences {
+  return { ...theme, styles: {}, presets: { ...themeFamilies[family] } };
+}
+
+export function switchThemeMode(theme: ThemePreferences, mode: ThemeMode, installed?: { id: string; modes: readonly ThemeMode[] }): ThemePreferences {
+  if (mode === theme.mode) return theme;
+  const selected = theme.styles[theme.mode];
+  if (selected && installed?.id === selected) {
+    return installed.modes.includes(mode) ? { ...theme, mode, styles: { ...theme.styles, [mode]: selected } } : { ...theme, mode };
+  }
+  return selectThemeFamily({ ...theme, mode }, themeFamily(theme.presets[theme.mode]));
+}
+
+export function builtInPreset(theme: ThemePreferences) {
+  return theme.presets[theme.mode] ?? (theme.mode === 'dark' ? 'graphite' : 'paper');
+}
+
+export function colorValue(theme: ThemePreferences, key: ColorKey, mode = theme.mode, defaults?: ThemeDefaults) {
+  const color = paletteOverrides(theme, mode)?.[key];
+  if (isHexColor(color)) return color;
+  return defaults?.colors[key] ?? baseColor(theme, key, mode, !!theme.styles[mode]);
+}
+
+function baseColor(theme: ThemePreferences, key: ColorKey, mode: ThemeMode, custom: boolean) {
+  const preset = custom ? undefined : theme.presets[mode];
+  if (preset) return themePresets[preset].colors[key];
+  const entry = colors.find(([name]) => name === key);
+  return entry?.[mode === 'dark' ? 2 : 3] ?? '#000000';
+}
+
+export function appearanceTypography(theme: ThemePreferences) {
+  const id = theme.styles[theme.mode];
+  return id ? theme.styleTypography[id] ?? {} : theme.typography;
+}
+
+export function setAppearanceTypography(theme: ThemePreferences, typography: Typography): ThemePreferences {
+  const id = theme.styles[theme.mode];
+  if (!id) return { ...theme, typography };
+  const visual = { ...typography };
+  for (const [key] of typingOptions) delete visual[key];
+  return { ...theme, styleTypography: { ...theme.styleTypography, [id]: visual } };
+}
+
+function normalizeColors(saved?: PaletteColors): PaletteColors {
+  const normalized: PaletteColors = {};
+  for (const [key] of colors) {
+    const value = saved?.[key];
+    if (isHexColor(value)) normalized[key] = value;
+  }
+  return normalized;
+}
+
+function normalizeTypography(saved?: Typography, typing = true): Typography {
+  const result: Typography = {};
+  for (const [key] of fontFields) {
+    const value = cleanFont(saved?.[key]);
+    if (value) result[key] = value;
+  }
+  for (const [key, , , min, max] of sizeFields) {
+    const value = saved?.[key];
+    if (typeof value === 'number' && value >= min && value <= max) result[key] = value;
+  }
+  if (typing) for (const [key] of typingOptions) {
+    const value = saved?.[key];
+    if (typeof value === 'boolean') result[key] = value;
+  }
+  return result;
+}
+
+export function normalizeTheme(value: unknown): ThemePreferences {
+  const saved = value as Partial<ThemePreferences> | null;
+  const theme: ThemePreferences = {
+    mode: 'dark', colors: { dark: {}, light: {} }, presets: {}, presetColors: {}, headings: {}, typography: {},
+    styles: {}, styleColors: {}, styleTypography: {},
+  };
+  if (!saved) return theme;
+  if (saved.mode === 'light') theme.mode = 'light';
+  for (const mode of ['dark', 'light'] as const) {
+    theme.colors[mode] = normalizeColors(saved.colors?.[mode]);
+    const id = themePresetIds.find((preset) => preset === saved.presets?.[mode] && themePresets[preset].mode === mode);
+    if (id) theme.presets[mode] = id;
+    const style = saved.styles?.[mode];
+    if (isStyleId(style)) theme.styles[mode] = style;
+  }
+  for (const id of themePresetIds) {
+    const overrides = normalizeColors(saved.presetColors?.[id]);
+    if (Object.keys(overrides).length) theme.presetColors[id] = overrides;
+  }
+  for (const [id, values] of Object.entries(saved.styleColors ?? {})) {
+    if (isStyleId(id)) theme.styleColors[id] = { dark: normalizeColors(values?.dark), light: normalizeColors(values?.light) };
+  }
+  for (const [id, values] of Object.entries(saved.styleTypography ?? {})) {
+    if (isStyleId(id)) theme.styleTypography[id] = normalizeTypography(values, false);
+  }
+  for (const [note, values] of Object.entries(saved.headings ?? {})) {
+    if (!note.startsWith('[') || !values || typeof values !== 'object') continue;
+    theme.headings[note] = Object.fromEntries(Object.entries(values).filter(([key, value]) => key.startsWith('[') && isHexColor(value)));
+  }
+  theme.typography = normalizeTypography(saved.typography);
+  return theme;
+}
+
+export function loadTheme(): ThemePreferences {
+  try { return normalizeTheme(JSON.parse(localStorage.getItem(themeStorageKey) ?? 'null')); }
+  catch { return normalizeTheme(null); }
+}
+
+export const layerOrder = 'lode-editor, lode-app, lode-defaults, lode-theme, lode-personal, lode-snippets';
+
+export function initThemeLayers() {
+  const order = document.createElement('style');
+  order.textContent = `@layer ${layerOrder};`;
+  document.head.prepend(order);
+  // CodeMirror's generated stylesheet otherwise outranks all named layers.
+  const rules = StyleModule.prototype.getRules;
+  StyleModule.prototype.getRules = function () { return `@layer lode-editor {\n${rules.call(this)}\n}`; };
+}
+
+export type ActiveStyle = { id: string; css: string };
+export type ThemeDefaults = { colors: PaletteColors; rawColors: PaletteColors; typography: Typography; rawSizes: Partial<Record<(typeof sizeFields)[number][0], string>> };
+let slots: Record<'defaults' | 'theme' | 'personal' | 'snippets', HTMLStyleElement> | undefined;
+let cached: { key: string; value: ThemeDefaults } | undefined;
+
+function setStyle(style: HTMLStyleElement, css: string) {
+  if (style.textContent !== css) style.textContent = css;
+}
+
+function tokenRules(style: HTMLStyleElement, layer: string, values: Map<string, string>) {
+  // Use CSSOM for user-entered font family names rather than interpolating a stylesheet.
+  const sheet = style.sheet!;
+  if (!sheet.cssRules.length) sheet.insertRule(`@layer ${layer} { :root {} }`);
+  const rule = (sheet.cssRules[0] as CSSGroupingRule).cssRules[0] as CSSStyleRule;
+  for (const token of styleTokens) {
+    const value = values.get(token);
+    if (value !== undefined) rule.style.setProperty(token, value);
+    else rule.style.removeProperty(token);
+  }
+}
+
+function readDefaults(theme: ThemePreferences): ThemeDefaults {
+  const probe = document.createElement('span');
+  probe.hidden = true;
+  document.body.append(probe);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const style = getComputedStyle(document.documentElement);
+  const result: ThemeDefaults = { colors: {}, rawColors: {}, typography: {}, rawSizes: {} };
+  for (const [key] of colors) {
+    const raw = style.getPropertyValue(`--${key}`).trim();
+    if (raw) result.rawColors[key] = raw;
+    if (isHexColor(raw)) result.colors[key] = raw;
+    else if (ctx && CSS.supports('color', raw)) {
+      probe.style.color = raw;
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = getComputedStyle(probe).color;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      if (a) result.colors[key] = '#' + [r, g, b].map((n) => n.toString(16).padStart(2, '0')).join('');
+    }
+    result.colors[key] ??= baseColor(theme, key, theme.mode, true);
+  }
+  for (const [key, , token] of fontFields) {
+    const value = style.getPropertyValue(token).trim();
+    if (value) result.typography[key] = value;
+  }
+  for (const [key, , token, , , , , unit] of sizeFields) {
+    const raw = style.getPropertyValue(token).trim();
+    if (raw) result.rawSizes[key] = raw;
+    if (/^(?:\d+\.?\d*|\.\d+)(?:px)?$/.test(raw) && (unit === 'px') === raw.endsWith('px')) {
+      result.typography[key] = Number.parseFloat(raw) * (unit === '%' ? 100 : 1);
+    }
+  }
+  probe.remove();
+  return result;
+}
+
+export function applyTheme(theme: ThemePreferences, active?: ActiveStyle, snippets: readonly string[] = [], viewport?: number): ThemeDefaults | undefined {
+  slots ??= Object.fromEntries(['defaults', 'theme', 'personal', 'snippets'].map((key) => {
+    const style = document.createElement('style');
+    style.dataset.lodeStylesheet = key;
+    document.head.append(style);
+    return [key, style];
+  })) as NonNullable<typeof slots>;
+  const root = document.documentElement;
+  root.dataset.theme = theme.mode;
+  if (active) {
+    root.dataset.lodeTheme = active.id;
+    delete root.dataset.lodePreset;
+    delete root.dataset.lodeFamily;
+  } else {
+    delete root.dataset.lodeTheme;
+    root.dataset.lodePreset = builtInPreset(theme);
+    root.dataset.lodeFamily = themeFamily(theme.presets[theme.mode]);
+  }
+  const defaults = new Map<string, string>(colors.map(([key]) => [`--${key}`, baseColor(theme, key, theme.mode, !!active)]));
+  const personal = new Map<string, string>();
+  const effective = active ? { ...theme, styles: { ...theme.styles, [theme.mode]: active.id } }
+    : { ...theme, styles: {} };
+  const typography = appearanceTypography(effective);
+  for (const [key, value] of Object.entries(paletteOverrides(effective) ?? {})) {
+    if (isHexColor(value)) personal.set(`--${key}`, value);
+  }
+  for (const [key, , variable] of fontFields) {
+    const font = cleanFont(typography[key]);
+    if (font) personal.set(variable, `"${font.replace(/["\\]/g, '\\$&')}"`);
+  }
+  for (const [key, , variable, min, max, , fallback, unit] of sizeFields) {
+    defaults.set(variable, unit === '%' ? String(fallback / 100) : `${fallback}${unit}`);
+    const value = typography[key];
+    if (value !== undefined) {
+      const size = Math.min(max, Math.max(min, value));
+      personal.set(variable, unit === '%' ? String(size / 100) : `${size}${unit}`);
+    }
+  }
+  tokenRules(slots.defaults, 'lode-defaults', defaults);
+  setStyle(slots.theme, active?.css ? `@layer lode-theme {\n${active.css}\n}` : '');
+  const key = active && `${theme.mode}\0${viewport}\0${active.id}\0${active.css}`;
+  if (key && cached?.key !== key) {
+    slots.personal.disabled = slots.snippets.disabled = true;
+    try { cached = { key, value: readDefaults(theme) }; }
+    finally { slots.personal.disabled = slots.snippets.disabled = false; }
+  }
+  tokenRules(slots.personal, 'lode-personal', personal);
+  // Give each snippet its own sublayer so reordering wins over specificity, and
+  // a snippet's nested layers cannot accidentally spill into its neighbors.
+  setStyle(slots.snippets, snippets.length ? `@layer lode-snippets {\n${snippets.map((css, i) => `@layer snippet-${i} {\n${css}\n}`).join('\n')}\n}` : '');
+  const result = key && cached?.key === key ? cached.value : undefined;
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', colorValue(effective, 'paper', theme.mode, result));
+  return result;
+}
+
+export function saveTheme(theme: ThemePreferences) {
+  try { localStorage.setItem(themeStorageKey, JSON.stringify(theme)); }
+  catch { /* Allow appearance changes for the current session. */ }
+}
+
+export function headingColorKey(level: number) {
+  return `h${level}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
+}

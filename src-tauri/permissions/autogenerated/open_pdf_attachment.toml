@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-pdf-attachment"
+description = "Enables the open_pdf_attachment command without any pre-configured scope."
+commands.allow = ["open_pdf_attachment"]
+
+[[permission]]
+identifier = "deny-open-pdf-attachment"
+description = "Denies the open_pdf_attachment command without any pre-configured scope."
+commands.deny = ["open_pdf_attachment"]

@@ -1,0 +1,64 @@
+:root[data-theme='dark'] {
+  --paper: #141b25;
+  --sidebar: #1a2533;
+  --panel: #192331;
+  --rail: #101722;
+  --chrome: #172131;
+  --surface: #23334a;
+  --field: #101722;
+  --line: #354963;
+  --text: #e1ebf8;
+  --muted: #adc1dc;
+  --accent: #6beacb;
+  --accent-ink: #0e281f;
+  --highlight: #25435b;
+  --selection: #2a5070;
+  --link: #83d8fe;
+  --quote: #212e42;
+  --h1: #e1ebf8;
+  --h2: #b9dcff;
+  --h3: #a6cea0;
+}
+:root[data-theme='light'] {
+  --paper: #fafcff;
+  --sidebar: #e8eff8;
+  --panel: #edf3fa;
+  --rail: #d8e4f3;
+  --chrome: #e4edf8;
+  --surface: #eff5fd;
+  --field: #f8fbff;
+  --line: #c0d0e4;
+  --text: #172c45;
+  --muted: #48627d;
+  --accent: #006857;
+  --accent-ink: #f5fffd;
+  --highlight: #d3e9ec;
+  --selection: #c9e3f6;
+  --link: #155fa1;
+  --quote: #e6eff7;
+  --h1: #172c45;
+  --h2: #214f78;
+  --h3: #355851;
+}
+:root {
+  --font-ui: 'Segoe UI', system-ui, sans-serif;
+  --font-heading: var(--font-ui);
+  --ui-size: 13px;
+  --reading-size: 15px;
+  --heading-scale: .84;
+  --title-scale: 1.15;
+}
+[data-lode-part='workspace'] { --workspace-bar-height: 31px; --status-bar-height: 24px; }
+[data-lode-part='workspace'][data-status-bar='off'] { --status-bar-height: 0px; }
+[data-lode-part='tool-rail'] { gap: 3px; padding-block: 5px; }
+[data-lode-part='tool-rail'] button { border-radius: 0; }
+[data-lode-part='file-tree'] { gap: 0; padding-inline: 4px; }
+[data-lode-part='tree-row'] { min-height: 25px; border-radius: 0; border-inline-start: 2px solid transparent; }
+[data-lode-part='tree-row'][data-active], [data-lode-part='tree-row'][data-selected] { border-inline-start-color: var(--accent); }
+[data-lode-part='tree-row'][data-kind='folder'] { font-weight: 650; }
+[data-lode-part='note-tabs'] { padding: 0; background: var(--chrome); }
+[data-lode-part='note-tab'] { min-height: 32px; border-radius: 0; border-inline-end: 1px solid var(--line); padding-inline: 12px; }
+[data-lode-part='note-tab'][aria-selected='true'] { background: var(--paper); box-shadow: inset 0 2px var(--accent); }
+[data-lode-part='status-bar'] { background: var(--accent); color: var(--accent-ink); font-family: var(--mono); }
+[data-lode-part='status-bar'] * { color: inherit; }
+[data-lode-part='dialog'] { border-radius: 3px; box-shadow: 7px 7px 0 color-mix(in srgb, var(--rail), transparent 35%); }

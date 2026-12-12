@@ -1,0 +1,47 @@
+import { mount, unmount } from 'svelte';
+import SearchEmbed from '../components/SearchEmbed.svelte';
+import type { VaultSearchClient } from './search-client';
+import type { SearchDocument, SearchMatch } from './vault-search';
+
+export interface SearchEmbedContext {
+  client: VaultSearchClient;
+  corpus: () => readonly SearchDocument[];
+  indexAttachments: () => void;
+  excludedFolders: () => readonly string[];
+  open: (path: string, match?: SearchMatch) => void;
+  showSearch: (query: string) => void;
+}
+
+const hydrated = new WeakMap<HTMLElement, () => void>();
+
+export function hydrateSearchEmbeds(root: HTMLElement, path: string, context: SearchEmbedContext | undefined,
+  signal: AbortSignal, onresize?: () => void) {
+  if (!context || signal.aborted) return;
+  for (const code of root.querySelectorAll<HTMLElement>('pre > code.language-query')) {
+    const pre = code.parentElement!;
+    if (hydrated.has(pre)) continue;
+    const query = code.textContent?.trim();
+    if (!query) continue;
+    const origin = code.closest<HTMLElement>('[data-embed-path]')?.dataset.embedPath ?? path;
+    const target = document.createElement('div');
+    target.className = 'query-output';
+    pre.after(target);
+    pre.hidden = true;
+    const component = mount(SearchEmbed, { target, props: { context, origin, query, onresize } });
+    const cleanup = () => {
+      hydrated.delete(pre);
+      signal.removeEventListener('abort', cleanup);
+      void unmount(component);
+      target.remove();
+      pre.hidden = false;
+    };
+    hydrated.set(pre, cleanup);
+    signal.addEventListener('abort', cleanup, { once: true });
+  }
+}
+
+export function destroySearchEmbeds(root: HTMLElement) {
+  for (const code of root.querySelectorAll<HTMLElement>('pre > code.language-query')) {
+    if (code.parentElement) hydrated.get(code.parentElement)?.();
+  }
+}

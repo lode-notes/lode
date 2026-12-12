@@ -1,0 +1,10 @@
+{
+  "name": "@lode/plugin-sdk",
+  "version": "0.1.0",
+  "description": "TypeScript contracts for the Lode desktop Markdown editor",
+  "license": "MIT",
+  "type": "module",
+  "types": "./index.d.ts",
+  "exports": { ".": { "types": "./index.d.ts" } },
+  "files": ["index.d.ts"]
+}

@@ -1,0 +1,172 @@
+type Platform = 'mac' | 'linux' | 'windows';
+const platformName = typeof navigator === 'undefined' ? '' : navigator.platform;
+export const keyboardPlatform: Platform = /Mac|iPhone|iPad/.test(platformName) ? 'mac' : /Linux/.test(platformName) ? 'linux' : 'windows';
+
+export const pasteShortcuts = [
+  { id: 'paste-plain', title: 'Paste as plain text', group: 'Editor', mode: 'plain', keys: ['Mod+Shift+v'], keywords: 'unformatted literal raw text' },
+  { id: 'paste-table', title: 'Paste as table', group: 'Editor', mode: 'table', keywords: 'spreadsheet excel sheets grid tsv csv' },
+  { id: 'paste-code-block', title: 'Paste as code block', group: 'Editor', mode: 'code-block', keywords: 'fenced snippet preserve indentation tabs spaces' },
+  { id: 'paste-attachment', title: 'Paste as attachment', group: 'Editor', mode: 'attachment', keywords: 'save local file image screenshot pdf' },
+  { id: 'paste-quote', title: 'Paste as quote', group: 'Editor', mode: 'quote', keywords: 'blockquote quotation' },
+] as const;
+
+export const shortcutCatalog = [
+  { id: 'palette', title: 'Open command palette', group: 'App', keys: ['Mod+k'] },
+  { id: 'commands', title: 'Search commands', group: 'App', keys: ['Mod+p', 'Mod+Shift+p'] },
+  { id: 'search-notes', title: 'Search notes', group: 'App' },
+  { id: 'vault-search', title: 'Search vault', group: 'App', keys: ['Mod+Shift+f'] },
+  { id: 'keyboard', title: 'Open keyboard shortcuts', group: 'App' },
+  { id: 'settings', title: 'Open settings', group: 'App' },
+  { id: 'layout', title: 'Customize layout', group: 'App' },
+  { id: 'fullscreen', title: 'Toggle fullscreen', group: 'App', keys: ['F11'] },
+  { id: 'open-folder', title: 'Open project', group: 'App' },
+  { id: 'new', title: 'New note', group: 'App' },
+  { id: 'quick-capture', title: 'Quick capture', group: 'App', keys: ['Mod+Shift+Enter'] },
+  { id: 'timestamped-note', title: 'New timestamped note', group: 'App' },
+  { id: 'save', title: 'Save note', group: 'App', keys: ['Mod+s'] },
+  { id: 'reopen-tab', title: 'Reopen closed tab', group: 'App', keys: ['Mod+Shift+t'] },
+  { id: 'close-tab', title: 'Close current tab', group: 'App' },
+  { id: 'switch-tab', title: 'Switch note tab', group: 'App', keys: ['Mod+Tab'], mac: ['Ctrl+Tab'] },
+  { id: 'next-tab', title: 'Next note tab', group: 'App', keys: ['Mod+PageDown'] },
+  { id: 'previous-tab', title: 'Previous note tab', group: 'App', keys: ['Mod+Shift+Tab', 'Mod+PageUp'], mac: ['Ctrl+Shift+Tab', 'Mod+PageUp'] },
+  { id: 'focus-other-pane', title: 'Focus other note pane', group: 'App', keys: ['Alt+q'] },
+  { id: 'split-notes', title: 'Split or join note panes', group: 'App' },
+  { id: 'note-page-down', title: 'Scroll note down a page', group: 'App', keys: ['Alt+PageDown'] },
+  { id: 'note-page-up', title: 'Scroll note up a page', group: 'App', keys: ['Alt+PageUp'] },
+  { id: 'note-top', title: 'Scroll to top of note', group: 'App', keys: ['Alt+Home'] },
+  { id: 'note-bottom', title: 'Scroll to bottom of note', group: 'App', keys: ['Alt+End'] },
+  { id: 'outline', title: 'Show outline', group: 'App' },
+  { id: 'explorer', title: 'Toggle project sidebar', group: 'App' },
+  { id: 'sidebar', title: 'Toggle note sidebar', group: 'App' },
+  { id: 'present-slides', title: 'Present slides', group: 'App' },
+  { id: 'find', title: 'Find in note', group: 'Editor', keys: ['Mod+f'] },
+  { id: 'undo', title: 'Undo', group: 'Editor', keys: ['Mod+z'] },
+  { id: 'redo', title: 'Redo', group: 'Editor', keys: ['Mod+y', 'Mod+Shift+z'], mac: ['Mod+Shift+z', 'Mod+y'] },
+  { id: 'fold', title: 'Fold section', group: 'Editor', keys: ['Mod+Shift+['], mac: ['Mod+Alt+['] },
+  { id: 'unfold', title: 'Unfold section', group: 'Editor', keys: ['Mod+Shift+]'], mac: ['Mod+Alt+]'] },
+  { id: 'fold-all', title: 'Fold all sections', group: 'Editor', keys: ['Mod+Alt+['], mac: ['Ctrl+Alt+['] },
+  { id: 'unfold-all', title: 'Unfold all sections', group: 'Editor', keys: ['Mod+Alt+]'], mac: ['Ctrl+Alt+]'] },
+  { id: 'delete-line', title: 'Delete line', group: 'Editor', keys: ['Mod+Shift+k'] },
+  ...pasteShortcuts,
+  { id: 'overwrite', title: 'Toggle overwrite', group: 'Editor', keys: ['Insert'] },
+  { id: 'insert-bold', title: 'Bold', group: 'Editor' },
+  { id: 'insert-italic', title: 'Italic', group: 'Editor' },
+  { id: 'insert-highlight', title: 'Highlight', group: 'Editor' },
+] as const;
+
+type Shortcut = (typeof shortcutCatalog)[number];
+export type ShortcutId = Shortcut['id'];
+export type EditorShortcutId = Extract<Shortcut, { group: 'Editor' }>['id'];
+export interface KeyboardSettings {
+  overrides: Partial<Record<ShortcutId, string | null>>;
+  vim: boolean;
+  tabSwitch: 'recent' | 'cycle';
+}
+
+const modifiers = ['Mod', 'Ctrl', 'Meta', 'Alt', 'Shift'] as const;
+const namedKeys = ['Tab', 'Enter', 'Insert', 'Delete', 'Backspace', 'Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  'Space', 'Plus', ...Array.from({ length: 12 }, (_, index) => `F${index + 1}`)];
+const shiftedKeys: Record<string, string> = { '{': '[', '}': ']', '<': ',', '>': '.', '?': '/', ':': ';', '"': "'", '|': '\\', '~': '`', '_': '-', '+': '=' };
+const punctuationCodes: Record<string, string> = { BracketLeft: '[', BracketRight: ']', Comma: ',', Period: '.', Slash: '/',
+  Semicolon: ';', Quote: "'", Backslash: '\\', Backquote: '`', Minus: '-', Equal: '=' };
+const storageKey = 'lode.keyboard.v1';
+export { storageKey as keyboardStorageKey };
+
+export function normalizeChord(value: string, platform = keyboardPlatform) {
+  const parts = value.split('+');
+  const raw = parts.pop();
+  if (!raw) return;
+  const key = /^[a-z0-9\[\],./;'\\`=_-]$/i.test(raw) ? raw.toLowerCase()
+    : namedKeys.find((name) => name.toLowerCase() === raw.toLowerCase());
+  if (!key) return;
+  const primary = platform === 'mac' ? 'Meta' : 'Ctrl';
+  const flags = new Set<string>();
+  for (const part of parts) {
+    const modifier = modifiers.find((name) => name.toLowerCase() === part.toLowerCase());
+    if (!modifier) return;
+    flags.add(modifier === primary ? 'Mod' : modifier);
+  }
+  if (!flags.has('Mod') && !flags.has('Ctrl') && !flags.has('Meta') && !flags.has('Alt') &&
+      !(flags.size === 0 && /^(F\d+|Insert)$/.test(key))) return;
+  if (flags.size === 1 && flags.has('Mod') && /^[acvx]$/.test(key)) return;
+  return [...modifiers.filter((name) => flags.has(name)), key].join('+');
+}
+
+export function eventChord(event: KeyboardEvent, platform = keyboardPlatform) {
+  if (event.isComposing || event.getModifierState('AltGraph') || event.key === 'Process') return;
+  let key = event.key === ' ' ? 'Space' : event.key === '+' ? 'Plus' : event.key;
+  if (event.shiftKey && !event.code.startsWith('Numpad')) {
+    key = /^Digit\d$/.test(event.code) ? event.code.slice(-1) : shiftedKeys[event.key] ?? key;
+  }
+  if (platform === 'mac' && event.altKey) {
+    key = /^(?:Key[A-Z]|Digit\d)$/.test(event.code) ? event.code.slice(-1) : punctuationCodes[event.code] ?? key;
+  }
+  const flags = [event.ctrlKey && 'Ctrl', event.metaKey && 'Meta', event.altKey && 'Alt', event.shiftKey && 'Shift'];
+  return normalizeChord([...flags.filter(Boolean), key].join('+'), platform);
+}
+
+export function bindingsFor(settings: KeyboardSettings, id: string, platform = keyboardPlatform): readonly string[] {
+  const item = shortcutCatalog.find((entry) => entry.id === id);
+  if (!item) return [];
+  const override = settings.overrides[item.id];
+  if (override !== undefined) return override ? [override] : [];
+  if (platform === 'mac' && 'mac' in item) return item.mac;
+  return 'keys' in item ? item.keys : [];
+}
+
+export function shortcutConflict(settings: KeyboardSettings, id: ShortcutId, keys: readonly string[], platform = keyboardPlatform) {
+  return shortcutCatalog.find((item) => item.id !== id && bindingsFor(settings, item.id, platform).some((key) => keys.includes(key)));
+}
+
+export function shortcutMap(settings: KeyboardSettings = { overrides: {}, vim: false, tabSwitch: 'recent' }) {
+  const map = new Map<string, Shortcut>();
+  for (const item of shortcutCatalog) for (const key of bindingsFor(settings, item.id)) map.set(key, item);
+  return map;
+}
+
+export function formatChord(chord: string, platform = keyboardPlatform) {
+  return chord.split('+').map((part) => {
+    if (part === 'Mod') return platform === 'mac' ? 'Cmd' : 'Ctrl';
+    if (part === 'Meta') return platform === 'mac' ? 'Cmd' : 'Meta';
+    return part.length === 1 ? part.toUpperCase() : part;
+  }).join('+');
+}
+
+export function shortcutLabel(settings: KeyboardSettings, id: string) {
+  return bindingsFor(settings, id).map((key) => formatChord(key)).join(' / ') || undefined;
+}
+
+export function normalizeKeyboard(value: unknown, platform = keyboardPlatform): KeyboardSettings {
+  const candidate = value as Partial<KeyboardSettings> | undefined;
+  const settings: KeyboardSettings = { vim: candidate?.vim === true, tabSwitch: candidate?.tabSwitch === 'cycle' ? 'cycle' : 'recent', overrides: {} };
+  for (const { id } of shortcutCatalog) {
+    const value = candidate?.overrides?.[id];
+    if (value === null) settings.overrides[id] = null;
+    if (typeof value === 'string') {
+      const key = normalizeChord(value, platform);
+      if (key) settings.overrides[id] = key;
+    }
+  }
+  let changed: boolean;
+  do {
+    changed = false;
+    for (const { id } of shortcutCatalog) {
+      const key = settings.overrides[id];
+      if (key && shortcutConflict(settings, id, [key], platform)) {
+        delete settings.overrides[id];
+        changed = true;
+      }
+    }
+  } while (changed);
+  return settings;
+}
+
+export function loadKeyboard() {
+  try { return normalizeKeyboard(JSON.parse(localStorage.getItem(storageKey) ?? 'null')); }
+  catch { return normalizeKeyboard(null); }
+}
+
+export function saveKeyboard(settings: KeyboardSettings) {
+  try { localStorage.setItem(storageKey, JSON.stringify(settings)); }
+  catch { /* Bindings still apply for this session. */ }
+}

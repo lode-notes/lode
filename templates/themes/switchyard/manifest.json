@@ -1,0 +1,8 @@
+{
+  "id": "lode.switchyard",
+  "name": "Switchyard",
+  "author": "Lode",
+  "description": "A compact, square-edged workspace inspired by code editors, with a terminal-style status bar and vertical file guides.",
+  "version": "1.0.0",
+  "modes": ["dark", "light"]
+}

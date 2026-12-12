@@ -1,0 +1,45 @@
+fn main() {
+    println!("cargo:rerun-if-env-changed=LODE_PLUGIN_CATALOG_REPO");
+    println!("cargo:rerun-if-env-changed=LODE_THEME_CATALOG_REPO");
+    println!("cargo:rerun-if-env-changed=LODE_SYNC_URL");
+    println!("cargo:rerun-if-env-changed=LODE_SYNC_PUBLISHABLE_KEY");
+    tauri_build::try_build(
+        tauri_build::Attributes::new()
+            .app_manifest(tauri_build::AppManifest::new().commands(&[
+                "open_detached_note",
+                "take_capture_request",
+                "save_capture_shortcut",
+                "system_font_families",
+                "open_pdf_attachment",
+                "save_print_pdf",
+                "pandoc_status",
+                "locate_pandoc",
+                "export_with_pandoc",
+                "prepare_pdf_engine",
+                "prepare_mermaid_engine",
+                "start_pdf_ocr",
+                "recognize_pdf_page",
+                "search_embeddings",
+                "vault_git",
+                "lode_sync_beta_available",
+                "lode_sync_account",
+                "lode_sync_project",
+                "community_settings",
+                "community_opt_in",
+                "community_plugins",
+                "community_catalog",
+                "community_plugin_image",
+                "style_catalog",
+                "style_download",
+                "community_install",
+                "community_manage",
+                "community_save_plugin_settings",
+                "community_run",
+                "community_reply",
+                "community_ai_key",
+                "community_ai_ask",
+                "community_ai_cancel",
+            ])),
+    )
+    .expect("could not build Lode's app manifest");
+}

@@ -1,0 +1,346 @@
+use super::*;
+use reqwest::{header, redirect, Client, Response, StatusCode};
+use std::time::Duration;
+
+pub(crate) mod themes;
+
+const MAX_CATALOG: usize = 1024 * 1024;
+const MAX_IMAGE: usize = 1024 * 1024;
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Entry {
+    pub id: String,
+    pub version: String,
+    pub repository: String,
+    pub sha256: String,
+    name: String,
+    author: String,
+    description: String,
+    api_version: u32,
+    tag: String,
+    asset: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    image: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Catalog {
+    format: u32,
+    plugins: Vec<Entry>,
+    #[serde(default)]
+    blocked: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Cache {
+    etag: Option<String>,
+    catalog: Catalog,
+}
+
+#[derive(Serialize)]
+pub struct View {
+    plugins: Vec<Entry>,
+    stale: bool,
+}
+
+fn token(value: &str, limit: usize) -> bool {
+    value.len() <= limit
+        && value
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        && value
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+}
+
+pub(super) fn repository(value: &str) -> Result<String> {
+    let value = value.trim();
+    let (owner, repo) = value
+        .split_once('/')
+        .ok_or("Enter a public GitHub repository as owner/repo.")?;
+    if owner.len() > 39
+        || !slug(&owner.to_ascii_lowercase(), 39)
+        || !token(repo, 100)
+        || repo.ends_with('.')
+    {
+        return Err("Enter a public GitHub repository as owner/repo.".into());
+    }
+    Ok(value.to_ascii_lowercase())
+}
+
+impl Catalog {
+    fn validate(&mut self) -> Result<()> {
+        if self.format != 1
+            || self.plugins.len() > 2000
+            || self.blocked.len() > 2000
+            || !self.blocked.iter().all(|value| checksum(value))
+        {
+            return Err("Unsupported or invalid Lode catalog.".into());
+        }
+        let mut ids = HashSet::new();
+        for item in &mut self.plugins {
+            if !plugin_id(&item.id)
+                || !ids.insert(item.id.clone())
+                || !valid_version(&item.version)
+                || !text(&item.name, 80)
+                || !text(&item.author, 80)
+                || !text(&item.description, 360)
+                || !token(&item.tag, 96)
+                || !token(&item.asset, 160)
+                || !item.asset.ends_with(".lode-plugin")
+                || item.image.as_deref().is_some_and(|name| {
+                    !matches!(
+                        name,
+                        "gallery.png" | "gallery.jpg" | "gallery.jpeg" | "gallery.webp"
+                    )
+                })
+                || !checksum(&item.sha256)
+                || item.api_version == 0
+            {
+                return Err(format!("Invalid or duplicate catalog entry: {}", item.id));
+            }
+            item.repository = repository(&item.repository)?;
+        }
+        Ok(())
+    }
+}
+
+fn cache_path(root: &Path, repo: &str) -> PathBuf {
+    root.join("catalogs")
+        .join(format!("{}.json", digest(repo.as_bytes())))
+}
+
+fn cached(root: &Path, repo: &str) -> Option<Cache> {
+    let bytes = read_limited(File::open(cache_path(root, repo)).ok()?, MAX_CATALOG + 4096).ok()?;
+    let mut entry: Cache = serde_json::from_slice(&bytes).ok()?;
+    entry.catalog.validate().ok()?;
+    Some(entry)
+}
+
+fn client() -> Result<Client> {
+    Client::builder()
+        .https_only(true)
+        .timeout(Duration::from_secs(15))
+        .user_agent("Lode-Plugin-Manager")
+        .redirect(redirect::Policy::custom(|attempt| {
+            let url = attempt.url();
+            let trusted = matches!(
+                url.host_str(),
+                Some(
+                    "github.com"
+                        | "raw.githubusercontent.com"
+                        | "release-assets.githubusercontent.com"
+                        | "objects.githubusercontent.com"
+                )
+            );
+            if !trusted
+                || url.scheme() != "https"
+                || url.port().is_some()
+                || attempt.previous().len() >= 4
+            {
+                attempt.error("Unexpected GitHub redirect")
+            } else {
+                attempt.follow()
+            }
+        }))
+        .build()
+        .map_err(error)
+}
+
+async fn body(mut response: Response, limit: usize) -> Result<Vec<u8>> {
+    if response
+        .content_length()
+        .is_some_and(|size| size > limit as u64)
+    {
+        return Err("The GitHub response exceeds Lode's download limit.".into());
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(error)? {
+        if bytes.len() + chunk.len() > limit {
+            return Err("The GitHub response exceeds Lode's download limit.".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
+async fn refresh(root: &Path, repo: &str, previous: Option<&Cache>) -> Result<Option<Cache>> {
+    let client = client()?;
+    let mut request = client.get(format!(
+        "https://raw.githubusercontent.com/{repo}/refs/heads/main/catalog.json"
+    ));
+    if let Some(etag) = previous.and_then(|cache| cache.etag.as_deref()) {
+        request = request.header(header::IF_NONE_MATCH, etag);
+    }
+    let response = request.send().await.map_err(error)?;
+    if response.status() == StatusCode::NOT_MODIFIED && previous.is_some() {
+        return Ok(None);
+    }
+    let response = response.error_for_status().map_err(error)?;
+    let etag = response
+        .headers()
+        .get(header::ETAG)
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| value.len() <= 256)
+        .map(str::to_owned);
+    let bytes = body(response, MAX_CATALOG).await?;
+    let mut catalog: Catalog = serde_json::from_slice(&bytes).map_err(error)?;
+    catalog.validate()?;
+    let cache = Cache { etag, catalog };
+    let bytes = serde_json::to_vec(&cache).map_err(error)?;
+    if bytes.len() > MAX_CATALOG + 4096 {
+        return Err("The catalog exceeds Lode's cache limit.".into());
+    }
+    atomic_write(&cache_path(root, repo), &bytes)?;
+    Ok(Some(cache))
+}
+
+#[tauri::command]
+pub async fn community_catalog(app: AppHandle, repository_name: String) -> Result<View> {
+    let root = root(&app)?;
+    let repo = repository(&repository_name)?;
+    let previous = cached(&root, &repo);
+    let (cache, stale) = match refresh(&root, &repo, previous.as_ref()).await {
+        Ok(Some(entry)) => (entry, false),
+        Ok(None) => (previous.ok_or("The catalog cache is missing.")?, false),
+        Err(err) => (
+            previous.ok_or_else(|| format!("Could not load the community catalog: {err}"))?,
+            true,
+        ),
+    };
+    let Catalog {
+        plugins, blocked, ..
+    } = cache.catalog;
+    Ok(View {
+        plugins: plugins
+            .into_iter()
+            .filter(|entry| !blocked.contains(&entry.sha256))
+            .collect(),
+        stale,
+    })
+}
+
+fn listing(root: &Path, repo: &str, id: &str, sha256: &str) -> Result<Entry> {
+    let cache = cached(root, repo).ok_or("Open the Community catalog first.")?;
+    if cache.catalog.blocked.iter().any(|hash| hash == sha256) {
+        return Err("The catalog blocks this release.".into());
+    }
+    cache
+        .catalog
+        .plugins
+        .into_iter()
+        .find(|entry| entry.id == id && entry.sha256 == sha256)
+        .ok_or_else(|| "This listing changed. Refresh the Community catalog.".into())
+}
+
+pub(super) fn find(root: &Path, repo: &str, id: &str, sha256: &str) -> Result<Entry> {
+    let entry = listing(root, repo, id, sha256)?;
+    if entry.api_version != 1 {
+        return Err("This release requires a different Lode plugin API.".into());
+    }
+    Ok(entry)
+}
+
+#[tauri::command]
+pub async fn community_plugin_image(
+    app: AppHandle,
+    repository_name: String,
+    id: String,
+    sha256: String,
+) -> Result<tauri::ipc::Response> {
+    let repo = repository(&repository_name)?;
+    let item = listing(&root(&app)?, &repo, &id, &sha256)?;
+    let filename = item.image.ok_or("No image is listed for this plugin.")?;
+    let response = client()?
+        .get(format!(
+            "https://raw.githubusercontent.com/{}/refs/tags/{}/{}",
+            item.repository, item.tag, filename
+        ))
+        .send()
+        .await
+        .map_err(error)?
+        .error_for_status()
+        .map_err(error)?;
+    Ok(tauri::ipc::Response::new(body(response, MAX_IMAGE).await?))
+}
+
+pub(super) fn blocked(root: &Path, release: &Release) -> bool {
+    release
+        .catalog
+        .as_deref()
+        .and_then(|repo| cached(root, repo))
+        .is_some_and(|cache| cache.catalog.blocked.contains(&release.sha256))
+}
+
+pub(super) async fn download(item: &Entry) -> Result<Vec<u8>> {
+    let url = format!(
+        "https://github.com/{}/releases/download/{}/{}",
+        item.repository, item.tag, item.asset
+    );
+    let response = client()?
+        .get(url)
+        .send()
+        .await
+        .map_err(error)?
+        .error_for_status()
+        .map_err(error)?;
+    let bytes = body(response, MAX_PACKAGE).await?;
+    if digest(&bytes) != item.sha256 {
+        return Err("The download does not match the catalog checksum.".into());
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn catalog_pins_a_github_asset_and_can_block_a_cached_release() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let repo = repository("Lode/Catalog").unwrap();
+        for input in [
+            "evil.test/repo",
+            "https://github.com/user/repo",
+            "maker/../other",
+            "user/repo%20name",
+        ] {
+            assert!(repository(input).is_err(), "{input}");
+        }
+        let hash = digest(b"known release");
+        let mut catalog: Catalog = serde_json::from_value(json!({ "format": 1, "plugins": [{
+            "id": "maker.test", "version": "1.0.0", "repository": "Maker/Plugin", "sha256": hash, "name": "Test", "author": "Maker",
+            "description": "Example", "apiVersion": 1, "tag": "v1.0.0", "asset": "test.lode-plugin",
+        }]})).unwrap();
+        catalog.validate().unwrap();
+        assert!(catalog.plugins[0].image.is_none());
+        catalog.plugins[0].image = Some("https://example.com/gallery.png".into());
+        assert!(catalog.validate().is_err());
+        catalog.plugins[0].image = Some("gallery.webp".into());
+        catalog.validate().unwrap();
+        let mut cache = Cache {
+            etag: Some("etag".into()),
+            catalog,
+        };
+        let path = cache_path(root, &repo);
+        atomic_write(&path, &serde_json::to_vec(&cache).unwrap()).unwrap();
+        assert!(find(root, &repo, "maker.test", &hash).is_ok());
+        assert!(find(root, &repo, "maker.test", &digest(b"different bytes")).is_err());
+        cache.catalog.blocked.push(hash.clone());
+        atomic_write(&path, &serde_json::to_vec(&cache).unwrap()).unwrap();
+        assert!(find(root, &repo, "maker.test", &hash).is_err());
+        assert!(blocked(
+            root,
+            &Release {
+                sha256: hash,
+                catalog: Some(repo),
+                repository: Some("maker/plugin".into())
+            }
+        ));
+    }
+}

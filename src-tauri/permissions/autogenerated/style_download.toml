@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-style-download"
+description = "Enables the style_download command without any pre-configured scope."
+commands.allow = ["style_download"]
+
+[[permission]]
+identifier = "deny-style-download"
+description = "Denies the style_download command without any pre-configured scope."
+commands.deny = ["style_download"]

@@ -1,0 +1,271 @@
+/* Built-in presets vary the shape and typography, independently of palette overrides. */
+[data-lode-preset='graphite'] {
+  --lode-heading-font: var(--font-ui, 'Segoe UI', system-ui), sans-serif;
+  --lode-heading-tracking: -.045em;
+}
+
+[data-lode-preset='paper'] {
+  --lode-heading-font: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+  --lode-title-weight: 500;
+  --lode-title-rule: 52px;
+  --lode-vault-font: var(--font-heading, var(--lode-heading-font));
+  --lode-vault-size: 1.35rem;
+  --lode-tabs-surface: var(--sidebar);
+  --lode-tab-indicator: inset 0 -2px var(--accent);
+}
+
+[data-lode-family='terminal'] {
+  --lode-control-radius: 0px;
+  --lode-panel-radius: 0px;
+  --lode-menu-radius: 0px;
+  --lode-heading-font: var(--mono);
+  --lode-meta-font: var(--mono);
+  --lode-meta-tracking: .05em;
+  --lode-heading-tracking: -.06em;
+  --lode-title-rule: 24px;
+  --lode-title-rule-height: 3px;
+  --lode-toolbar-height: 34px;
+  --lode-status-height: 23px;
+  --lode-tab-height: 29px;
+  --lode-tree-row-height: 24px;
+  --lode-tree-inset: 0px;
+  --lode-tree-gap: 0px;
+  --lode-vault-font: var(--mono);
+  --lode-tab-active: var(--highlight);
+  --lode-tab-indicator: inset 2px 0 var(--accent);
+  --lode-section-indicator: inset 0 -1px var(--accent);
+  --lode-menu-shadow: 5px 5px 0 var(--line);
+}
+
+[data-lode-family='lode-green'] {
+  --lode-control-radius: 5px;
+  --lode-heading-font: 'Optima', 'Candara', var(--font-ui, 'Segoe UI', system-ui), sans-serif;
+  --lode-title-rule: 40px;
+  --lode-vault-font: var(--font-heading, var(--lode-heading-font));
+  --lode-vault-size: 1.3rem;
+  --lode-toolbar-surface: var(--rail);
+  --lode-tab-indicator: inset 0 -2px var(--accent);
+}
+
+[data-lode-family='nord'] {
+  --lode-control-radius: 4px;
+  --lode-panel-radius: 6px;
+  --lode-menu-radius: 8px;
+  --lode-heading-font: var(--font-ui, 'Segoe UI', system-ui), sans-serif;
+  --lode-heading-tracking: -.025em;
+  --lode-title-rule: 22px;
+  --lode-tree-inset: 0px;
+  --lode-tree-gap: 0px;
+  --lode-section-active: var(--highlight);
+  --lode-section-indicator: inset 0 -1px var(--accent);
+}
+
+[data-lode-family='dracula'] {
+  --lode-heading-font: var(--font-ui, 'Segoe UI', system-ui), sans-serif;
+  --lode-title-weight: 700;
+  --lode-toolbar-surface: var(--rail);
+  --lode-tabs-surface: var(--panel);
+  --lode-tab-active: var(--highlight);
+  --lode-tab-indicator: inset 0 -2px var(--accent);
+}
+
+[data-lode-family='tokyo'] {
+  --lode-control-radius: 3px;
+  --lode-panel-radius: 6px;
+  --lode-meta-font: var(--mono);
+  --lode-heading-font: var(--font-ui, 'Segoe UI', system-ui), sans-serif;
+  --lode-toolbar-height: 36px;
+  --lode-tabs-surface: var(--rail);
+  --lode-tabs-padding: 3px 6px;
+  --lode-tab-height: 27px;
+  --lode-tab-gap: 4px;
+  --lode-tab-divider: transparent;
+  --lode-tab-active: var(--highlight);
+  --lode-tab-indicator: inset 2px 0 var(--accent);
+}
+
+[data-lode-family='catppuccin'], [data-lode-family='rose-pine'],
+[data-lode-family='cloud-blue'], [data-lode-family='mint-green'] {
+  --lode-control-radius: 7px;
+  --lode-panel-radius: 9px;
+  --lode-menu-radius: 11px;
+  --lode-tree-inset: 7px;
+  --lode-tab-indicator: inset 0 0 0 1px var(--lode-edge);
+  --lode-tabs-padding: 4px 7px;
+  --lode-tab-height: 27px;
+  --lode-tab-gap: 4px;
+  --lode-tab-divider: transparent;
+  --lode-tab-radius: var(--lode-control-radius);
+}
+
+[data-lode-family='catppuccin'] {
+  --lode-heading-font: var(--font-ui, 'Segoe UI', system-ui), sans-serif;
+  --lode-title-rule: 26px;
+  --lode-toolbar-surface: var(--rail);
+  --lode-tab-active: var(--highlight);
+}
+
+[data-lode-family='rose-pine'] {
+  --lode-heading-font: 'Palatino Linotype', Palatino, Georgia, serif;
+  --lode-title-weight: 500;
+  --lode-title-rule: 56px;
+  --lode-vault-font: var(--font-heading, var(--lode-heading-font));
+  --lode-vault-size: 1.45rem;
+  --lode-vault-padding: 18px 14px 8px;
+  --lode-tab-height: 30px;
+  --lode-meta-font: var(--font-heading, var(--lode-heading-font));
+}
+
+[data-lode-family='cloud-blue'] {
+  --lode-heading-font: var(--font-ui, 'Segoe UI', system-ui), sans-serif;
+  --lode-title-rule: 44px;
+  --lode-toolbar-surface: var(--surface);
+  --lode-tabs-surface: var(--sidebar);
+  --lode-tab-radius: 6px 6px 0 0;
+  --lode-tabs-padding: 5px 7px 0;
+  --lode-tab-height: 30px;
+}
+
+[data-lode-family='mint-green'] {
+  --lode-heading-font: 'Optima', 'Candara', var(--font-ui, 'Segoe UI', system-ui), sans-serif;
+  --lode-title-rule: 34px;
+  --lode-title-rule-height: 2px;
+  --lode-toolbar-surface: var(--panel);
+  --lode-vault-font: var(--font-heading, var(--lode-heading-font));
+  --lode-vault-size: 1.32rem;
+  --lode-tab-active: var(--highlight);
+  --lode-tab-indicator: inset 0 -2px var(--accent);
+}
+
+[data-lode-family='solarized'] {
+  --lode-control-radius: 4px;
+  --lode-meta-font: var(--mono);
+  --lode-title-rule: 48px;
+  --lode-toolbar-surface: var(--panel);
+  --lode-tabs-surface: var(--sidebar);
+  --lode-tab-indicator: inset 0 -1px var(--accent);
+}
+
+/* Layer translucent chrome over a theme-tinted workspace without changing note contrast. */
+@supports (color: color-mix(in srgb, black, transparent)) {
+  :root:is([data-lode-family='solarized'], [data-lode-family='rose-pine']) .workspace {
+    background: radial-gradient(ellipse at top left, color-mix(in srgb, var(--accent) 24%, var(--paper)), transparent 70%),
+      radial-gradient(ellipse at bottom right, color-mix(in srgb, var(--link) 20%, var(--paper)), var(--paper) 70%);
+  }
+  :root:is([data-lode-family='solarized'], [data-lode-family='rose-pine']) :is(.workspace-bar, .status-bar) {
+    background: color-mix(in srgb, var(--lode-toolbar-surface, var(--chrome)) 68%, transparent);
+  }
+  :root:is([data-lode-family='solarized'], [data-lode-family='rose-pine']) .rail {
+    background: color-mix(in srgb, var(--rail) 60%, transparent);
+  }
+  :root:is([data-lode-family='solarized'], [data-lode-family='rose-pine']) .dock-panel:not(.drawer) {
+    background: color-mix(in srgb, var(--sidebar) 64%, transparent);
+  }
+}
+
+[data-lode-family='gruvbox'] {
+  --lode-control-radius: 3px;
+  --lode-menu-radius: 5px;
+  --lode-title-weight: 700;
+  --lode-title-rule-height: 3px;
+  --lode-toolbar-surface: var(--rail);
+  --lode-tab-active: var(--surface);
+  --lode-tab-indicator: inset 0 -3px var(--accent);
+  --lode-section-active: var(--surface);
+}
+
+[data-lode-family='blueprint'] {
+  --lode-control-radius: 2px;
+  --lode-panel-radius: 4px;
+  --lode-menu-radius: 6px;
+  --lode-heading-font: var(--mono);
+  --lode-meta-font: var(--mono);
+  --lode-heading-tracking: -.055em;
+  --lode-title-rule: 60px;
+  --lode-title-rule-height: 2px;
+  --lode-toolbar-height: 42px;
+  --lode-vault-font: var(--mono);
+  --lode-vault-tracking: -.04em;
+  --lode-tabs-padding: 4px 7px;
+  --lode-tab-gap: 4px;
+  --lode-tab-height: 28px;
+  --lode-tab-divider: transparent;
+  --lode-tab-indicator: inset 0 0 0 1px var(--accent);
+  --lode-section-indicator: inset 0 -1px var(--accent);
+}
+
+:root[data-lode-family='blueprint'] .workspace-bar {
+  --grid-line: color-mix(in srgb, var(--line) 34%, transparent);
+  background-image: linear-gradient(to right, var(--grid-line) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 12px 12px;
+}
+
+:root[data-lode-family='blueprint'] .note-title::after {
+  background: repeating-linear-gradient(to right, var(--accent) 0 7px, transparent 7px 10px);
+}
+
+:root[data-lode-family='blueprint'] :is(.vault-heading, .status-bar) {
+  border-block-end: 1px dashed var(--line);
+}
+
+[data-lode-family='newsprint'] {
+  --lode-control-radius: 2px;
+  --lode-panel-radius: 3px;
+  --lode-menu-radius: 4px;
+  --lode-heading-font: Georgia, 'Times New Roman', serif;
+  --lode-title-weight: 700;
+  --lode-title-rule: 100%;
+  --lode-title-rule-height: 4px;
+  --lode-toolbar-height: 42px;
+  --lode-toolbar-surface: var(--sidebar);
+  --lode-tabs-surface: var(--paper);
+  --lode-vault-font: var(--font-heading, var(--lode-heading-font));
+  --lode-vault-size: 1.65rem;
+  --lode-vault-padding: 17px 13px 10px;
+  --lode-meta-font: var(--font-heading, var(--lode-heading-font));
+  --lode-tab-indicator: inset 0 -1px var(--accent);
+  --lode-section-indicator: inset 0 -1px var(--accent);
+}
+
+:root[data-lode-family='newsprint'] .workspace-brand {
+  font-family: var(--font-heading, var(--lode-heading-font));
+}
+
+:root[data-lode-family='newsprint'] .vault-heading {
+  border-block-end: 3px double var(--accent);
+  margin-block-end: 5px;
+}
+
+:root[data-lode-family='newsprint'] .note-title::after {
+  background: none;
+  border-block: 1px solid var(--accent);
+}
+
+[data-lode-family='nocturne'] {
+  --lode-control-radius: 10px;
+  --lode-panel-radius: 12px;
+  --lode-menu-radius: 14px;
+  --lode-heading-font: 'Aptos Display', var(--font-ui, 'Segoe UI', system-ui), sans-serif;
+  --lode-title-weight: 500;
+  --lode-title-rule: 72px;
+  --lode-title-rule-height: 3px;
+  --lode-toolbar-height: 42px;
+  --lode-tree-row-height: 30px;
+  --lode-tree-inset: 8px;
+  --lode-tabs-padding: 5px 8px;
+  --lode-tab-height: 28px;
+  --lode-tab-gap: 5px;
+  --lode-tab-divider: transparent;
+  --lode-tab-radius: 14px;
+  --lode-tab-active: var(--highlight);
+  --lode-tab-indicator: inset 0 0 0 1px var(--lode-edge);
+}
+
+:root[data-lode-family='nocturne'] .workspace-bar {
+  background-image: linear-gradient(110deg, color-mix(in srgb, var(--accent) 10%, transparent), transparent 36%, color-mix(in srgb, var(--link) 9%, transparent));
+}
+
+:root[data-lode-family='nocturne'] .note-title::after {
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--accent), var(--link));
+}

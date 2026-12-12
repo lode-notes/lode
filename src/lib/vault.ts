@@ -1,0 +1,659 @@
+import { join } from '@tauri-apps/api/path';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { open as dialogOpen, save as dialogSave } from '@tauri-apps/plugin-dialog';
+import { copyFile, exists, lstat, mkdir, open, readDir, readFile, remove, rename, stat } from '@tauri-apps/plugin-fs';
+import type { NoteInfo } from '@lode/plugin-sdk';
+import { mediaKind } from './attachments';
+import { fileName, isBase, isCanvas, isMarkdown, isProjectCsvPath, noteTitle, parentPath, safeRelative } from './paths';
+import { fingerprintFile } from './file-fingerprint';
+
+export type VaultEntry = { path: string; kind: 'folder' | 'note' | 'attachment' };
+export type InboxFile = { path: string; size: number; stamp: string; modified?: number };
+
+const markdownDecoder = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true });
+const saveTemporary = /^lode-save-[\da-f-]{36}\.tmp$/i;
+const linuxMediaLimit = 32 * 1024 * 1024;
+export const trashFolder = 'Lode Trash';
+const trashMarker = 'lode-trash-marker.v1';
+let syncAvailable: Promise<boolean> | undefined;
+
+async function writeBytes(file: Awaited<ReturnType<typeof open>>, bytes: Uint8Array) {
+  let offset = 0;
+  while (offset < bytes.length) {
+    const count = await file.write(bytes.subarray(offset));
+    if (count === 0) throw new Error('The file could not be written.');
+    offset += count;
+  }
+}
+
+export class OutsideEdit extends Error {
+  constructor(readonly text: string) {
+    super('This note also changed outside Lode.');
+  }
+}
+
+export class DesktopVault {
+  readonly name: string;
+  private readonly writes = new EventTarget();
+
+  onLocalWrite(listener: () => void) {
+    this.writes.addEventListener('write', listener);
+    return () => this.writes.removeEventListener('write', listener);
+  }
+
+  private wrote() { this.writes.dispatchEvent(new Event('write')); }
+
+  constructor(readonly root: string) {
+    this.name = root.split(/[\\/]/).filter(Boolean).at(-1) ?? root;
+  }
+
+  static async pick(defaultPath?: string) {
+    const root = await dialogOpen({ directory: true, recursive: true, title: 'Open project', defaultPath });
+    return root ? new DesktopVault(root) : null;
+  }
+
+  private absolute(path: string) {
+    if (!safeRelative(path)) throw new Error('This path is outside the project.');
+    return join(this.root, ...path.split('/'));
+  }
+
+  async list(signal?: AbortSignal) {
+    const entries: VaultEntry[] = [];
+    const pending = [''];
+    const unreadableFolders: string[] = [];
+    for (const folder of pending) {
+      signal?.throwIfAborted();
+      const directory = folder ? await this.absolute(folder) : this.root;
+      const children = await readDir(directory).catch((error: unknown) => {
+        if (!folder) throw error;
+        unreadableFolders.push(folder);
+        return [];
+      });
+      for (const entry of children) {
+        signal?.throwIfAborted();
+        if (entry.isSymlink || entry.name.startsWith('.') || saveTemporary.test(entry.name)) continue;
+        const path = folder ? `${folder}/${entry.name}` : entry.name;
+        if (!safeRelative(path)) continue;
+        if (entry.isDirectory) {
+          if (path === trashFolder && await this.hasTrashMarker(await this.absolute(path))) continue;
+          entries.push({ path, kind: 'folder' });
+          pending.push(path);
+        } else if (entry.isFile) {
+          entries.push({ path, kind: isMarkdown(path) ? 'note' : 'attachment' });
+        }
+      }
+    }
+    return { entries, skippedFolders: unreadableFolders.length, unreadableFolders };
+  }
+
+  async readNote(path: string) {
+    if (!isMarkdown(path)) throw new Error('Select a Markdown note.');
+    return markdownDecoder.decode(await readFile(await this.absolute(path)));
+  }
+
+  async findFolderNote(name: string, folder = '') {
+    const siblings = await readDir(await this.directory(folder));
+    const entry = siblings.find((file) => file.name === name)
+      ?? siblings.find((file) => file.name.normalize('NFC').toLowerCase() === name.normalize('NFC').toLowerCase());
+    if (!entry) return;
+    if (!entry.isFile || entry.isSymlink) throw new Error(`“${name}” is already in use in ${folder || 'the project root'}.`);
+    return folder ? `${folder}/${entry.name}` : entry.name;
+  }
+
+  async readNoteWithin(path: string, maxBytes: number, signal: AbortSignal) {
+    if (!isMarkdown(path) || signal.aborted) return;
+    const absolute = await this.absolute(path);
+    if (signal.aborted) return;
+    const { size } = await stat(absolute);
+    if (size > maxBytes || signal.aborted) return;
+    const bytes = await readFile(absolute);
+    if (!signal.aborted && bytes.byteLength <= maxBytes) return markdownDecoder.decode(bytes);
+  }
+
+  async checkPluginNotePath(path: string, allowMissing: boolean, active: () => boolean) {
+    const parts = path.split('/');
+    if (!safeRelative(path) || !isMarkdown(path) || parts[0].toLowerCase() === trashFolder.toLowerCase()
+      || parts.some((part) => /^\.|[ .]$|[<>"|?*\x00-\x1f]|^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(part))) {
+      throw new Error('Use a regular project-relative Markdown path.');
+    }
+    let directory = '';
+    for (const [index, part] of parts.entries()) {
+      if (!active()) throw new Error('Project access is no longer active.');
+      const entries = await readDir(await this.directory(directory));
+      const entry = entries.find(({ name }) => name === part);
+      if (!entry && allowMissing && !entries.some(({ name }) => name.toLowerCase() === part.toLowerCase())) return;
+      if (!entry || entry.isSymlink || (index === parts.length - 1 ? !entry.isFile : !entry.isDirectory)) {
+        throw new Error('The plugin cannot use that path. Check the spelling and avoid symbolic links.');
+      }
+      directory = directory ? `${directory}/${part}` : part;
+    }
+  }
+
+  async noteStamp(path: string) {
+    const { size, mtime, birthtime } = await stat(await this.absolute(path));
+    const modifiedAt = mtime?.getTime();
+    if (modifiedAt !== undefined) return { key: `${size}:${modifiedAt}:${birthtime?.getTime() ?? ''}`, modifiedAt, createdAt: birthtime?.getTime() };
+  }
+
+  private async writeNew(absolute: string, content: string | Blob) {
+    const file = await open(absolute, { write: true, createNew: true });
+    try {
+      try {
+        if (typeof content === 'string') await writeBytes(file, new TextEncoder().encode(content));
+        else {
+          const chunkSize = 512 * 1024;
+          for (let offset = 0; offset < content.size; offset += chunkSize) {
+            const chunk = await content.slice(offset, offset + chunkSize).arrayBuffer();
+            await writeBytes(file, new Uint8Array(chunk));
+          }
+        }
+      } finally {
+        await file.close();
+      }
+    } catch (error) {
+      await remove(absolute).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async create(path: string, markdown: string): Promise<NoteInfo> {
+    if (!isMarkdown(path)) throw new Error('Notes need an .md extension.');
+    const absolute = await this.absolute(path);
+    const folder = parentPath(path);
+    if (folder) {
+      const directory = await this.absolute(folder);
+      if (!(await exists(directory))) await mkdir(directory, { recursive: true });
+    }
+    if (await exists(absolute)) throw new Error('A note with this name already exists.');
+    await this.writeNew(absolute, markdown);
+    this.wrote();
+    return { path, title: noteTitle(path) };
+  }
+
+  async createFolder(path: string) {
+    await mkdir(await this.absolute(path));
+    this.wrote();
+  }
+
+  async createBase(path: string, text: string) {
+    if (!isBase(path) || !safeRelative(path)) throw new Error('Choose a .base file inside the project.');
+    return this.createProjectAttachment(path, text);
+  }
+
+  async createCanvas(path: string, text: string) {
+    if (!isCanvas(path) || !safeRelative(path)) throw new Error('Choose a .canvas file inside the project.');
+    return this.createProjectAttachment(path, text);
+  }
+
+  private async createProjectAttachment(path: string, text: string) {
+    const folder = await this.prepareAttachmentFolder(parentPath(path));
+    const destination = (folder ? folder + '/' : '') + fileName(path);
+    await this.writeNew(await this.absolute(destination), text);
+    return destination;
+  }
+
+  async readBase(path: string) {
+    if (!isBase(path)) throw new Error('Choose a .base file.');
+    return markdownDecoder.decode(await this.readAttachmentWithin(path, 512 * 1024));
+  }
+
+  async readCanvas(path: string, maxBytes: number, signal?: AbortSignal) {
+    if (!isCanvas(path)) throw new Error('Choose a .canvas file.');
+    return markdownDecoder.decode(await this.readAttachmentWithin(path, maxBytes, signal));
+  }
+
+  async prepareAttachmentFolder(folder: string) {
+    if (!folder) return '';
+    if (!safeRelative(folder)) throw new Error('Choose an attachment folder in the project.');
+    let current = '';
+    for (const segment of folder.split('/')) {
+      const entries = await readDir(await this.directory(current));
+      const entry = entries.find(({ name }) => name === segment)
+        ?? entries.find(({ name }) => name.toLowerCase() === segment.toLowerCase());
+      if (entry && (!entry.isDirectory || entry.isSymlink)) throw new Error(`“${segment}” is already in use. Choose a different attachment folder.`);
+      current = current ? `${current}/${entry?.name ?? segment}` : entry?.name ?? segment;
+      if (!entry) await mkdir(await this.absolute(current), { recursive: true });
+    }
+    return current;
+  }
+
+  async importAttachment(folder: string, name: string, contents: Blob) {
+    const entries = await readDir(await this.directory(folder));
+    const taken = new Set(entries.map(({ name }) => name.normalize('NFC').toLowerCase()));
+    const dot = name.lastIndexOf('.');
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    const ext = dot > 0 ? name.slice(dot) : '';
+    let candidate = name;
+    for (let copy = 2; taken.has(candidate.normalize('NFC').toLowerCase()); copy++) candidate = `${stem} (${copy})${ext}`;
+    const path = folder ? `${folder}/${candidate}` : candidate;
+    const temporary = await this.absolute(`${folder ? `${folder}/` : ''}lode-save-${crypto.randomUUID()}.tmp`);
+    await this.writeNew(temporary, contents);
+    try {
+      await this.renameToNewPath(temporary, await this.absolute(path));
+      return path;
+    } catch (error) {
+      await remove(temporary).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async save(path: string, previous: string, markdown: string) {
+    const absolute = await this.absolute(path);
+    const folder = parentPath(path);
+    const temporary = await this.absolute(`${folder ? `${folder}/` : ''}lode-save-${crypto.randomUUID()}.tmp`);
+    await this.writeNew(temporary, markdown);
+    try {
+      const current = markdownDecoder.decode(await readFile(absolute));
+      if (current !== previous) throw new OutsideEdit(current);
+      await rename(temporary, absolute);
+      this.wrote();
+    } catch (error) {
+      await remove(temporary).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  private directory(path: string) {
+    return path ? this.absolute(path) : Promise.resolve(this.root);
+  }
+
+  private async hasTrashMarker(directory: string) {
+    const entries = await readDir(directory).catch(() => []);
+    return entries.some((entry) => entry.name === trashMarker && entry.isFile && !entry.isSymlink);
+  }
+
+  private async checkedNote(path: string) {
+    if (!isMarkdown(path)) throw new Error('Select a Markdown note.');
+    return this.checkedEntry(path, 'file');
+  }
+
+  private async checkedEntry(path: string, kind: 'file' | 'folder') {
+    const absolute = await this.absolute(path);
+    const siblings = await readDir(await this.directory(parentPath(path)));
+    const entry = siblings.find(({ name }) => name === fileName(path));
+    if (!entry || entry.isSymlink || !(kind === 'file' ? entry.isFile : entry.isDirectory)) {
+      throw new Error(`“${path}” is no longer available.`);
+    }
+    return absolute;
+  }
+
+  private async checkNoteContents(path: string, previous: string) {
+    if (markdownDecoder.decode(await readFile(path)) !== previous) throw new Error('This note changed on disk. Refresh the project and try again.');
+  }
+
+  private async renameToNewPath(source: string, destination: string, previous?: string, verify?: () => Promise<void>) {
+    const reservation = `Lode file move ${crypto.randomUUID()}\n`;
+    const ownsDestination = async () => markdownDecoder.decode(await readFile(destination)) === reservation;
+    try {
+      await this.writeNew(destination, reservation);
+    } catch (error) {
+      if (await exists(destination)) throw new Error('A file or folder with that name already exists.');
+      throw error;
+    }
+    try {
+      if (previous !== undefined) await this.checkNoteContents(source, previous);
+      await verify?.();
+      if (!(await ownsDestination())) throw new Error('The destination file changed on disk.');
+      await rename(source, destination);
+    } catch (error) {
+      if (await ownsDestination().catch(() => false)) await remove(destination).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async moveNote(path: string, destination: string, previous: string) {
+    if (path === destination) return;
+    const source = await this.checkedNote(path);
+    const target = await this.absolute(destination);
+    if (!isMarkdown(destination)) throw new Error('Notes need an .md extension.');
+    if (parentPath(path) === parentPath(destination) && path.toLowerCase() === destination.toLowerCase() && await exists(target)) {
+      const siblings = await readDir(await this.directory(parentPath(path)));
+      const aliases = siblings.filter(({ name }) => name.toLowerCase() === fileName(destination).toLowerCase());
+      if (aliases.length === 1 && aliases[0].name === fileName(path)) {
+        await this.checkNoteContents(source, previous);
+        await rename(source, target);
+        this.wrote();
+        return;
+      }
+    }
+    // The sync worker may not have seen the file ID created by the last save.
+    // Give it a local move hint without making ordinary file moves depend on sync.
+    syncAvailable ??= invoke<boolean>('lode_sync_beta_available').catch(() => false);
+    if (await syncAvailable) {
+      await invoke('lode_sync_project', {
+        action: { type: 'track_note_move', root: this.root, from: path, to: destination },
+      }).catch(() => undefined);
+    }
+    await this.renameToNewPath(source, target, previous);
+    this.wrote();
+  }
+
+  async moveAttachment(path: string, destination: string) {
+    await this.renameToNewPath(await this.checkedEntry(path, 'file'), await this.absolute(destination));
+  }
+
+  async renameFolder(path: string, destination: string) {
+    const source = await this.checkedEntry(path, 'folder');
+    const target = await this.absolute(destination);
+    if (await exists(target)) {
+      const siblings = await readDir(await this.directory(parentPath(destination)));
+      const aliases = siblings.filter(({ name }) => name.toLowerCase() === fileName(destination).toLowerCase());
+      if (parentPath(path) !== parentPath(destination) || aliases.length !== 1 || aliases[0].name !== fileName(path)) {
+        throw new Error('A file or folder with that name already exists.');
+      }
+    }
+    await rename(source, target);
+    this.wrote();
+  }
+
+  private async prepareTrash() {
+    const trash = await this.absolute(trashFolder);
+    const entries = await readDir(this.root);
+    const entry = entries.find(({ name }) => name === trashFolder);
+    if (!entry) {
+      await mkdir(trash);
+      try {
+        await this.writeNew(await this.absolute(`${trashFolder}/${trashMarker}`), 'Deleted notes are stored in this folder.\n');
+      } catch (error) {
+        await remove(trash).catch(() => undefined);
+        throw error;
+      }
+    } else if (!entry.isDirectory || entry.isSymlink || !(await this.hasTrashMarker(trash))) {
+      throw new Error(`“${trashFolder}” is already in use. Rename that item to make room for the project trash.`);
+    }
+  }
+
+  async trashNote(path: string, previous: string) {
+    const source = await this.checkedNote(path);
+    await this.prepareTrash();
+    const backup = `${trashFolder}/${crypto.randomUUID()}`;
+    const directory = await this.absolute(backup);
+    await mkdir(directory);
+    try {
+      await this.renameToNewPath(source, await this.absolute(`${backup}/${fileName(path)}`), previous);
+      this.wrote();
+    } catch (error) {
+      await remove(directory).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async changeFileExists(path: string) {
+    const absolute = await this.absolute(path);
+    let directory = '';
+    for (const part of path.split('/').slice(0, -1)) {
+      directory = directory ? `${directory}/${part}` : part;
+      const parent = await this.absolute(directory);
+      if (!await exists(parent)) return false;
+      const info = await lstat(parent);
+      if (info.isSymlink || !info.isDirectory) throw new Error(`“${directory}” is no longer a regular project folder.`);
+    }
+    if (!await exists(absolute)) return false;
+    const info = await lstat(absolute);
+    if (info.isSymlink || !info.isFile) throw new Error(`“${path}” is no longer a regular project file.`);
+    return true;
+  }
+
+  async readChangeText(path: string) {
+    if (!await this.changeFileExists(path)) throw new Error(`“${path}” is no longer available.`);
+    return markdownDecoder.decode(await readFile(await this.absolute(path)));
+  }
+
+  async saveChangeText(path: string, expected: string, markdown: string) {
+    if (!await this.changeFileExists(path)) throw new Error(`“${path}” is no longer available.`);
+    return this.save(path, expected, markdown);
+  }
+
+  async attachmentIdentity(path: string, signal = new AbortController().signal) {
+    if (!await this.changeFileExists(path)) throw new Error(`“${path}” is no longer available.`);
+    const file = await this.openAttachmentReadOnly(path);
+    try {
+      const before = await file.stat();
+      const digest = await fingerprintFile(before.size, (buffer) => file.read(buffer), signal);
+      const after = await file.stat();
+      if (after.size !== before.size || after.mtime?.getTime() !== before.mtime?.getTime()) throw new Error(`“${path}” changed while reading it.`);
+      return `${before.size}:${digest}`;
+    } finally { await file.close(); }
+  }
+
+  async moveChangeArchive(path: string, stored: string, restore: boolean, verify: () => Promise<void>) {
+    const [trash, id, name, ...rest] = stored.split('/');
+    if (trash !== trashFolder || !/^[0-9a-f-]{36}$/u.test(id ?? '') || name !== fileName(path) || rest.length ||
+        path.split('/')[0].toLowerCase() === trashFolder.toLowerCase()) throw new Error('Invalid project trash path.');
+    const from = restore ? stored : path;
+    const to = restore ? path : stored;
+    if (!await this.changeFileExists(from) || await this.changeFileExists(to)) throw new Error(`Could not move “${from}” to “${to}”.`);
+    if (restore) {
+      if (!await this.hasTrashMarker(await this.absolute(trashFolder))) throw new Error('The project trash marker is missing.');
+    } else {
+      await this.prepareTrash();
+      const directory = await this.absolute(parentPath(stored));
+      if (!await exists(directory)) await mkdir(directory);
+      const info = await lstat(directory);
+      if (!info.isDirectory || info.isSymlink) throw new Error('The project trash folder is unavailable.');
+    }
+    await this.renameToNewPath(await this.absolute(from), await this.absolute(to), undefined, verify);
+  }
+
+  async image(path: string) {
+    const blob = await this.readImage(path);
+    return blob ? URL.createObjectURL(blob) : '';
+  }
+
+  async media(path: string) {
+    const absolute = await this.checkedEntry(path, 'file');
+    if (!/\bLinux\b/.test(navigator.userAgent)) return convertFileSrc(absolute, 'vault-media');
+
+    // WebKitGTK's GStreamer loader accepts Blob URLs, but not custom URI schemes.
+    const type = linuxMediaType(path);
+    if (!type) throw new Error('This file type cannot be played in Lode.');
+    const file = await open(absolute, { read: true });
+    let blob: Blob;
+    try {
+      const before = await file.stat();
+      if (before.size > linuxMediaLimit) throw new Error('Media previews on Linux are limited to 32 MiB. Use Save a copy to play this file outside Lode.');
+      const bytes = new Uint8Array(before.size);
+      for (let offset = 0; offset < bytes.length;) {
+        const count = await file.read(bytes.subarray(offset, offset + 1024 * 1024));
+        if (!count) throw new Error('This file changed while loading its preview.');
+        offset += count;
+      }
+      const after = await file.stat();
+      if (after.size !== before.size || after.mtime?.getTime() !== before.mtime?.getTime()) {
+        throw new Error('This file changed while loading its preview.');
+      }
+      blob = new Blob([bytes], { type });
+    } finally { await file.close(); }
+    return URL.createObjectURL(blob);
+  }
+
+  async createRecording(extension: 'webm' | 'm4a' | 'ogg', folder: string) {
+    const destinationFolder = await this.prepareAttachmentFolder(folder);
+    const prefix = destinationFolder ? `${destinationFolder}/` : '';
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    const name = `Recording-${stamp}-${crypto.randomUUID()}`;
+    const path = `${prefix}${name}.${extension}`;
+    const partial = `${prefix}.${name}.${extension}.partial`;
+    const temporary = await this.absolute(partial);
+    const destination = await this.absolute(path);
+    const file = await open(temporary, { write: true, createNew: true });
+    let hasAudio = false;
+    return {
+      async write(chunk: Blob) {
+        const bytes = new Uint8Array(await chunk.arrayBuffer());
+        hasAudio = true;
+        await writeBytes(file, bytes);
+      },
+      finish: async (error?: string) => {
+        try {
+          await file.close();
+          if (!hasAudio) {
+            await remove(temporary);
+            throw new Error(error || 'The microphone produced no audio.');
+          }
+          if (error) throw new Error(error);
+          await this.renameToNewPath(temporary, destination);
+          return path;
+        } catch (failure) {
+          if (!hasAudio) throw failure;
+          throw new Error(`${failure instanceof Error ? failure.message : String(failure)} Partial recording in the project: ${partial}`);
+        }
+      },
+    };
+  }
+
+  async readImage(path: string) {
+    const type = imageType(path);
+    if (!type) return;
+    const bytes = await readFile(await this.absolute(path));
+    return new Blob([bytes.slice().buffer], { type });
+  }
+
+  private async regularFile(path: string) {
+    const absolute = await this.absolute(path);
+    const info = await lstat(absolute);
+    if (!info.isFile || info.isSymlink) throw new Error(`“${path}” is no longer a regular file.`);
+    return { absolute, info };
+  }
+
+  async attachmentSize(path: string) {
+    return (await this.regularFile(path)).info.size;
+  }
+
+  async openAttachmentReadOnly(path: string) {
+    return open((await this.regularFile(path)).absolute, { read: true });
+  }
+
+  async importInboxStamp(path: string): Promise<InboxFile> {
+    const { info } = await this.regularFile(path);
+    const modified = info.mtime?.getTime();
+    return { path, size: info.size, modified, stamp: [info.size, modified, info.birthtime?.getTime()].join(':') };
+  }
+
+  async listImportInbox(folder: string, signal: AbortSignal, accepts: (name: string) => boolean = () => true) {
+    if (!folder || !safeRelative(folder)) throw new Error('Choose a project folder to watch.');
+    let path = '';
+    for (const segment of folder.split('/')) {
+      signal.throwIfAborted();
+      path = path ? path + '/' + segment : segment;
+      const info = await lstat(await this.absolute(path));
+      if (!info.isDirectory || info.isSymlink) throw new Error('Choose a regular folder without symbolic links.');
+    }
+    const directory = await this.absolute(folder);
+    const files = (await readDir(directory)).filter((entry) => entry.isFile && !entry.isSymlink &&
+      !entry.name.startsWith('.') && !/\.(?:tmp|part|partial|crdownload|download)$/iu.test(entry.name) && accepts(entry.name));
+    const listed: InboxFile[] = [];
+    for (let offset = 0; offset < files.length; offset += 16) {
+      signal.throwIfAborted();
+      const batch = await Promise.allSettled(files.slice(offset, offset + 16)
+        .map(({ name }) => this.importInboxStamp(folder + '/' + name)));
+      for (const result of batch) if (result.status === 'fulfilled') listed.push(result.value);
+    }
+    signal.throwIfAborted();
+    return listed.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  async readAttachmentWithin(path: string, maxBytes: number, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    if (!safeRelative(path)) throw new Error('This path is outside the project.');
+    let parent = '';
+    for (const part of path.split('/').slice(0, -1)) {
+      parent = parent ? `${parent}/${part}` : part;
+      const info = await lstat(await this.absolute(parent));
+      if (!info.isDirectory || info.isSymlink) throw new Error('Use a project path without symbolic links.');
+    }
+    const { absolute, info } = await this.regularFile(path);
+    if (info.size > maxBytes) throw new Error(`This file exceeds the ${maxBytes / (1024 * 1024)} MiB preview limit.`);
+    const file = await open(absolute, { read: true });
+    try {
+      const before = await file.stat();
+      if (!before.isFile || before.size > maxBytes) throw new Error('This file is too large or is no longer available.');
+      const bytes = new Uint8Array(before.size + 1);
+      let length = 0;
+      while (length < bytes.length) {
+        signal?.throwIfAborted();
+        const count = await file.read(bytes.subarray(length, length + 512 * 1024));
+        if (!count) break;
+        length += count;
+      }
+      const after = await file.stat();
+      if (length !== before.size || before.mtime?.getTime() !== after.mtime?.getTime()) throw new Error('The file changed while being read.');
+      return bytes.subarray(0, length);
+    } finally { await file.close(); }
+  }
+
+  async readChartCsv(path: string, previous?: string) {
+    if (!isProjectCsvPath(path) || path.split('/')[0].toLowerCase() === trashFolder.toLowerCase()) {
+      throw new Error('Choose a CSV inside this project.');
+    }
+    // The path comes from a note. Check every component, including the final file.
+    let current = '';
+    for (const part of path.split('/').slice(0, -1)) {
+      current = current ? `${current}/${part}` : part;
+      const info = await lstat(await this.absolute(current));
+      if (!info.isDirectory || info.isSymlink) throw new Error('Use a CSV path without symbolic links.');
+    }
+    const { absolute, info } = await this.regularFile(path);
+    const stampFor = ({ size, mtime, birthtime }: typeof info) =>
+      mtime ? `${size}:${mtime.getTime()}:${birthtime?.getTime() ?? ''}` : undefined;
+    if (previous !== undefined && previous === stampFor(info)) return;
+    const maxBytes = 2 * 1024 * 1024;
+    if (info.size > maxBytes) throw new Error('This CSV exceeds the 2 MiB chart limit.');
+    const file = await open(absolute, { read: true });
+    try {
+      const before = await file.stat();
+      if (!before.isFile || before.size > maxBytes) throw new Error('Choose a regular CSV file no larger than 2 MiB.');
+      const bytes = new Uint8Array(before.size + 1);
+      let length = 0;
+      while (length < bytes.length) {
+        const count = await file.read(bytes.subarray(length));
+        if (!count) break;
+        length += count;
+      }
+      const after = await file.stat();
+      if (length !== before.size || stampFor(before) !== stampFor(after)) throw new Error('The CSV changed while being read.');
+      return { stamp: stampFor(after), text: new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length)) };
+    } finally {
+      await file.close();
+    }
+  }
+
+  async exportAttachment(path: string) {
+    const source = await this.absolute(path);
+    const dest = await dialogSave({ title: 'Save a copy', defaultPath: fileName(path) });
+    if (dest && dest !== source) await copyFile(source, dest);
+  }
+
+  async openPdfAttachment(path: string) {
+    if (!isPdf(path)) throw new Error('Select a PDF attachment.');
+    await invoke('open_pdf_attachment', { path: await this.checkedEntry(path, 'file') });
+  }
+}
+
+export function isPdf(path: string) {
+  return /\.pdf$/i.test(path);
+}
+
+const imageTypes: Record<string, string> = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
+  webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', svg: 'image/svg+xml',
+};
+
+function linuxMediaType(path: string) {
+  switch (path.slice(path.lastIndexOf('.') + 1).toLowerCase()) {
+    case 'mp3': return 'audio/mpeg';
+    case 'wav': return 'audio/wav';
+    case 'flac': return 'audio/flac';
+    case 'm4a': return 'audio/mp4';
+    case 'ogg': case 'oga': case 'opus': return 'audio/ogg';
+    case 'mp4': case 'm4v': return 'video/mp4';
+    case 'webm': return mediaKind(path) === 'audio' ? 'audio/webm' : 'video/webm';
+    case 'ogv': return 'video/ogg';
+    case 'mov': return 'video/quicktime';
+  }
+}
+
+export function imageType(path: string) {
+  const extension = /\.([a-z]+)$/i.exec(fileName(path))?.[1].toLowerCase() ?? '';
+  return Object.prototype.hasOwnProperty.call(imageTypes, extension) ? imageTypes[extension] : undefined;
+}

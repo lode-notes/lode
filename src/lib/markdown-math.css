@@ -1,0 +1,9 @@
+@font-face {
+  font-family: 'Noto Sans Math';
+  src: url('@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2') format('woff2');
+  font-display: swap;
+}
+
+:is(.markdown-body, .cm-live-math, .export-content) math {
+  font-family: 'Noto Sans Math', 'Cambria Math', math;
+}

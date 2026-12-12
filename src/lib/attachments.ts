@@ -1,0 +1,59 @@
+import { timestampedName } from './journal';
+import { fileName, parentPath, safeRelative } from './paths';
+
+export type AttachmentLocation = { mode: 'note' | 'subfolder' } | { mode: 'shared'; folder: string };
+export type AttachmentInput = { file: File; name: string };
+
+export function normalizeAttachmentLocation(value: unknown): AttachmentLocation {
+  const location = value as { mode?: unknown; folder?: unknown } | null;
+  if (location?.mode === 'shared' && typeof location.folder === 'string' && safeRelative(location.folder)) {
+    return { mode: 'shared', folder: location.folder };
+  }
+  return { mode: location?.mode === 'subfolder' ? 'subfolder' : 'note' };
+}
+
+export function attachmentFolder(note: string, location: AttachmentLocation) {
+  if (location.mode === 'shared') return location.folder;
+  const parent = parentPath(note);
+  if (location.mode === 'note') return parent;
+  return parent ? `${parent}/Attachments` : 'Attachments';
+}
+
+export function attachmentName(input: string) {
+  const name = fileName(input.replaceAll('\\', '/')).replace(/[<>:"|?*\x00-\x1f]/g, '_').trim().replace(/^[. ]+|[. ]+$/g, '') || 'Attachment';
+  const [, stem = name, extension = ''] = /^(.*?)(\.[a-z0-9]{1,15})$/i.exec(name) ?? [];
+  const shortened = Array.from(stem).slice(0, 145).join('').replace(/[. ]+$/g, '') + extension;
+  return /^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:[. ]|$)/i.test(shortened) ? '_' + shortened : shortened;
+}
+
+export function transferAttachments(transfer: DataTransfer, pasted = false): AttachmentInput[] {
+  const items = Array.from(transfer.items).filter((item) => item.kind === 'file');
+  const files = items.length
+    ? items.flatMap((item) => {
+      const file = item.webkitGetAsEntry?.()?.isDirectory ? null : item.getAsFile();
+      return file ? [file] : [];
+    })
+    : Array.from(transfer.files);
+  return files.map((file) => attachmentInput(file, pasted));
+}
+
+export function attachmentInput(file: File, pasted: boolean): AttachmentInput {
+  let name = file.name;
+  if (pasted && file.type.startsWith('image/') && (!name || /^(blob|image\.[a-z0-9]+)$/i.test(name))) {
+    const extension = file.type.slice(6).replace('jpeg', 'jpg').replace('+xml', '');
+    name = `Screenshot ${timestampedName(new Date())}.${extension}`;
+  }
+  return { file, name: attachmentName(name) };
+}
+
+export function attachmentBlock(markdown: string, before: string, after: string) {
+  const prefix = !before || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+  const suffix = after.startsWith('\n\n') ? '' : !after || after.startsWith('\n') ? '\n' : '\n\n';
+  return prefix + markdown + suffix;
+}
+
+export function mediaKind(path: string) {
+  if (/^Recording-\d{4}(?:-\d{2}){5}-[\da-f-]{36}\.webm$/i.test(fileName(path))) return 'audio';
+  if (/\.(mp3|wav|flac|m4a|ogg|oga|opus)$/i.test(path)) return 'audio';
+  if (/\.(mp4|m4v|webm|ogv|mov)$/i.test(path)) return 'video';
+}

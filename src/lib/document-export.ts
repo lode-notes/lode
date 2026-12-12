@@ -1,0 +1,188 @@
+import { save } from '@tauri-apps/plugin-dialog';
+import { writeTextFile } from '@tauri-apps/plugin-fs';
+import { headingId, renderMarkdown, renderMarkdownSlides } from './markdown';
+import { MarkdownEmbeds } from './markdown-embeds';
+import type { ReadMarkdownNote } from './markdown-embeds';
+import { attachmentImage } from './markdown-attachments';
+import { exportMermaid } from './mermaid';
+import temmlStylesheet from 'temml/dist/Temml-Local.css?inline';
+import { externalUrl, isMarkdown, linkFragment } from './paths';
+import type { LinkResolver } from './paths';
+import type { DesktopVault } from './vault';
+import stylesheet from './document-export.css?raw';
+
+export interface ExportSource {
+  title: string;
+  path: string;
+  markdown: string;
+  vault: DesktopVault | null;
+  resolver: LinkResolver;
+  readNote?: ReadMarkdownNote;
+}
+
+export type ExportLayout = 'note' | 'slides';
+
+export interface PandocFormat {
+  writer: string;
+  label: string;
+  extension: string;
+}
+
+export interface PandocInfo {
+  version: string;
+  formats: PandocFormat[];
+}
+
+function encodeImage(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+export function exportFileName(title: string) {
+  return title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^[. ]+|[. ]+$/g, '').slice(0, 160) || 'Note';
+}
+
+async function prepareExportContent(source: ExportSource, layout: ExportLayout, standalone: boolean) {
+  const content = document.createElement('main');
+  content.className = layout === 'slides' ? 'export-content slides' : 'export-content';
+  if (layout === 'slides') {
+    for (const markup of renderMarkdownSlides(source.markdown)) {
+      const slide = document.createElement('section');
+      slide.className = 'export-slide';
+      slide.innerHTML = markup;
+      content.append(slide);
+    }
+  } else {
+    content.innerHTML = renderMarkdown(source.markdown);
+  }
+  await new MarkdownEmbeds(source.path, source.resolver, source.readNote ?? source.vault?.readNote.bind(source.vault)).expand(content);
+  const first = layout === 'slides' ? content.firstElementChild! : content;
+  if (!first.firstElementChild?.matches(layout === 'slides' ? 'h1, h2' : 'h1')) {
+    const title = document.createElement('h1');
+    title.textContent = source.title;
+    first.prepend(title);
+  }
+
+  const anchors = new Map<HTMLElement, Map<string, string>>();
+  const ids = new Set<string>();
+  for (const anchor of content.querySelectorAll<HTMLElement>('[data-heading], [data-block]')) {
+    const scope = anchor.closest<HTMLElement>('[data-embed-path]') ?? content;
+    const slug = anchor.dataset.block ? `^${anchor.dataset.block}` : anchor.dataset.heading || 'heading';
+    let id = `export-${slug}`;
+    for (let suffix = 2; ids.has(id); suffix++) id = `export-${slug}-${suffix}`;
+    ids.add(id);
+    if (!anchors.has(scope)) anchors.set(scope, new Map());
+    const scopeAnchors = anchors.get(scope)!;
+    if (!scopeAnchors.has(slug)) scopeAnchors.set(slug, id);
+    anchor.id = id;
+    anchor.removeAttribute('data-heading');
+    anchor.removeAttribute('data-block');
+  }
+  for (const link of content.querySelectorAll<HTMLAnchorElement>('a[data-target]')) {
+    const target = link.dataset.target ?? '';
+    if (!externalUrl(target)) {
+      const scope = link.closest<HTMLElement>('[data-embed-path]') ?? content;
+      const origin = scope.dataset.embedPath ?? source.path;
+      const local = source.resolver.resolve(origin, { target, wiki: link.dataset.kind === 'wiki' }) === origin;
+      const fragment = linkFragment(target);
+      const scopeAnchors = anchors.get(scope);
+      const anchor = local ? scopeAnchors?.get(fragment) ?? scopeAnchors?.get(headingId(fragment)) : undefined;
+      if (anchor) link.setAttribute('href', `#${encodeURIComponent(anchor)}`);
+      else if (link.classList.contains('note-embed-title')) {
+        const title = document.createElement('span');
+        title.className = link.className;
+        title.replaceChildren(...link.childNodes);
+        link.replaceWith(title);
+        continue;
+      } else { link.replaceWith(...link.childNodes); continue; }
+    }
+    link.removeAttribute('data-target');
+    link.removeAttribute('data-kind');
+  }
+
+  const images = new Map<string, Promise<string | undefined>>();
+  const urls: string[] = [];
+  const load = async (path: string) => {
+    const blob = await source.vault?.readImage(path);
+    if (!blob) return;
+    if (standalone) return encodeImage(blob);
+    const url = URL.createObjectURL(blob);
+    urls.push(url);
+    return url;
+  };
+  await Promise.all([...content.querySelectorAll<HTMLElement>('[data-kind="image"], [data-kind="wiki-embed"]:not(.note-embed)')].map(async (placeholder) => {
+    const origin = placeholder.closest<HTMLElement>('[data-embed-path]')?.dataset.embedPath ?? source.path;
+    const path = source.resolver.resolve(origin, { target: placeholder.dataset.target ?? '', wiki: placeholder.dataset.kind === 'wiki-embed' });
+    if (path && !isMarkdown(path) && !images.has(path)) images.set(path, load(path).catch(() => undefined));
+    const url = path ? await images.get(path) : undefined;
+    if (!path || !url) { placeholder.replaceWith(placeholder.textContent ?? ''); return; }
+    placeholder.replaceWith(attachmentImage(placeholder, path, url));
+  }));
+
+  await exportMermaid(content);
+  return { content, dispose: () => urls.forEach((url) => URL.revokeObjectURL(url)) };
+}
+
+export async function prepareExport(source: ExportSource, layout: ExportLayout, standalone: boolean) {
+  const { content, dispose } = await prepareExportContent(source, layout, standalone);
+  return { markup: content.outerHTML, dispose };
+}
+
+export async function preparePandocHtml(source: ExportSource, writer: string) {
+  const slides = writer === 'pptx';
+  const { content } = await prepareExportContent(source, slides ? 'slides' : 'note', true);
+  // Hand Pandoc exactly one level-one heading per Lode slide. Nested headings
+  // and ordinary horizontal rules must not become implicit slide boundaries.
+  if (slides) {
+    for (const slide of [...content.children]) {
+      const first = slide.firstElementChild;
+      const heading = document.createElement('h1');
+      if (first?.matches('h1, h2, h3, h4, h5, h6')) {
+        heading.id = first.id;
+        heading.replaceChildren(...first.childNodes);
+        first.remove();
+      }
+      for (const element of slide.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+        const paragraph = document.createElement('p');
+        if (element.id) paragraph.id = element.id;
+        const strong = document.createElement('strong');
+        strong.replaceChildren(...element.childNodes);
+        paragraph.append(strong);
+        element.replaceWith(paragraph);
+      }
+      for (const rule of slide.querySelectorAll('hr')) rule.remove();
+      slide.replaceWith(heading, ...slide.childNodes);
+    }
+  }
+  const title = document.createElement('title');
+  title.textContent = source.title;
+  return `<!doctype html><html><head><meta charset="utf-8">${writer === 'epub3' ? title.outerHTML : ''}</head><body>${content.innerHTML}</body></html>`;
+}
+
+export async function saveStandaloneHtml(source: ExportSource, layout: ExportLayout, desktop: boolean) {
+  const name = `${exportFileName(source.title)}.html`;
+  const destination = desktop ? await save({ title: 'Export HTML', defaultPath: name, filters: [{ name: 'HTML', extensions: ['html'] }] }) : null;
+  if (desktop && !destination) return false;
+  const { markup } = await prepareExport(source, layout, true);
+  const title = document.createElement('title');
+  title.textContent = source.title;
+  const mathStylesheet = markup.includes('<math') ? temmlStylesheet : '';
+  const html = `<!doctype html>
+<html lang="${navigator.language.replace(/[^\w-]/g, '') || 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">
+${title.outerHTML}<style>${stylesheet}\n${mathStylesheet}</style></head><body class="standalone-export">${markup}</body></html>`;
+  if (destination) await writeTextFile(destination, html);
+  else {
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return true;
+}

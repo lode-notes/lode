@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-community-install"
+description = "Enables the community_install command without any pre-configured scope."
+commands.allow = ["community_install"]
+
+[[permission]]
+identifier = "deny-community-install"
+description = "Denies the community_install command without any pre-configured scope."
+commands.deny = ["community_install"]

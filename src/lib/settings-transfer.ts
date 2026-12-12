@@ -1,0 +1,188 @@
+import { isTauri } from '@tauri-apps/api/core';
+import { open, save } from '@tauri-apps/plugin-dialog';
+import { readFile, writeTextFile } from '@tauri-apps/plugin-fs';
+import { backupStorageKey, normalizeBackupSettings } from './backup-settings';
+import type { BackupSettings } from './backup-settings';
+import { bookmarksStorageKey, normalizeBookmarks } from './bookmarks';
+import type { BookmarkEntry } from './bookmarks';
+import { contextMenuStorageKey } from './context-menu';
+import type { ContextMenuMode } from './context-menu';
+import { caretStorageKey, normalizeCaretPreferences } from './editor-caret';
+import type { CaretPreferences } from './editor-caret';
+import { layoutStorageKey, normalizeLayout } from './layout';
+import type { Layout } from './layout';
+import { keyboardStorageKey, normalizeKeyboard } from './keyboard';
+import type { KeyboardSettings } from './keyboard';
+import { normalizePerformanceSettings, performanceStorageKeys } from './performance-settings';
+import type { PerformanceSetting, PerformanceSettings } from './performance-settings';
+import { normalizeSavedWorkspaces, workspacesStorageKey } from './saved-workspaces';
+import type { SavedWorkspace } from './saved-workspaces';
+import { appearanceTypography, colorValue, normalizeTheme, palette, themeStorageKey } from './theme';
+import type { ThemeDefaults, ThemePreferences } from './theme';
+import { normalizeRecentVaults, normalizeTreePreferences, recentVaultsStorageKey, storedTreeVaults, treeStorageKey } from './vault-organization';
+import type { TreePreferences } from './vault-organization';
+
+export interface SettingsSnapshot extends PerformanceSettings {
+  appearance: ThemePreferences;
+  layout: Layout;
+  caret: CaretPreferences;
+  keyboard: KeyboardSettings;
+  contextMenu: ContextMenuMode;
+  backups: BackupSettings;
+  fileTrees: { vault: string | null; preferences: TreePreferences }[];
+  bookmarks: BookmarkEntry[];
+  workspaces: SavedWorkspace[];
+  recentVaults: string[];
+}
+
+export type SettingsFileKind = 'settings' | 'theme';
+type ShareableTheme = Pick<ThemePreferences, 'mode' | 'colors' | 'typography'>;
+const version = 1;
+const filters = [{ name: 'JSON', extensions: ['json'] }];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function readPayload(text: string, kind: SettingsFileKind) {
+  let file: unknown;
+  try { file = JSON.parse(text); }
+  catch { throw new Error('The selected file is not valid JSON.'); }
+  if (!isRecord(file) || file.format !== `lode-${kind}`) throw new Error(`Choose a Lode ${kind} export file.`);
+  if (file.version !== version) throw new Error(`This Lode ${kind} file uses an unsupported version.`);
+  if (!isRecord(file[kind])) throw new Error(`The Lode ${kind} file is incomplete.`);
+  return file[kind];
+}
+
+function hasAppearance(value: unknown): value is Record<string, unknown> {
+  return isRecord(value) && (value.mode === 'dark' || value.mode === 'light') && isRecord(value.colors) &&
+    isRecord(value.colors.dark) && isRecord(value.colors.light) && isRecord(value.typography);
+}
+
+export function encodeSettings(settings: SettingsSnapshot) {
+  return JSON.stringify({ format: 'lode-settings', version, settings }, null, 2) + '\n';
+}
+
+export function encodeTheme(theme: ThemePreferences, defaults?: ThemeDefaults) {
+  const { mode } = theme;
+  const typography = defaults ? { ...defaults.typography, ...appearanceTypography(theme) } : theme.typography;
+  // Imported palette snapshots accept one font name per field, not CSS font stacks.
+  if (defaults) for (const key of ['interfaceFont', 'bodyFont', 'headingFont', 'sourceFont'] as const) {
+    typography[key] = appearanceTypography(theme)[key];
+  }
+  const colors = { ...theme.colors };
+  for (const variant of ['dark', 'light'] as const) {
+    const variantDefaults = variant === mode ? defaults : undefined;
+    if (!variantDefaults && !theme.presets[variant]) continue;
+    const effective = variantDefaults ? theme : { ...theme, styles: {} };
+    colors[variant] = Object.fromEntries(palette.flatMap((group) =>
+      group.colors.map(([key]) => [key, colorValue(effective, key, variant, variantDefaults)]),
+    ));
+  }
+  return JSON.stringify({ format: 'lode-theme', version, theme: { mode, colors, typography } }, null, 2) + '\n';
+}
+
+export function decodeTheme(text: string): ShareableTheme {
+  const theme = readPayload(text, 'theme');
+  if (!hasAppearance(theme)) throw new Error('The Lode theme file is incomplete or contains invalid appearance settings.');
+  const { mode, colors, typography } = normalizeTheme({ mode: theme.mode, colors: theme.colors, typography: theme.typography });
+  return { mode, colors, typography };
+}
+
+export function storeImportedTheme(current: ThemePreferences, imported: ShareableTheme): ThemePreferences {
+  const theme = { ...current, ...imported, presets: {}, styles: {} };
+  localStorage.setItem(themeStorageKey, JSON.stringify(theme));
+  return theme;
+}
+
+export function decodeSettings(text: string): SettingsSnapshot {
+  const payload = readPayload(text, 'settings');
+  const { appearance, layout, caret, keyboard, contextMenu, backups, fileTrees, bookmarks, workspaces, recentVaults } = payload;
+  if (!hasAppearance(appearance) || !isRecord(appearance.headings) || !isRecord(layout) || !isRecord(layout.panels) ||
+    !isRecord(caret) || (contextMenu !== 'simple' && contextMenu !== 'advanced') ||
+    !isRecord(backups) || !isRecord(backups.small) || !isRecord(backups.large) ||
+    !Array.isArray(fileTrees) || !Array.isArray(bookmarks) || !Array.isArray(workspaces) || !Array.isArray(recentVaults)) {
+    throw new Error('The Lode settings file is incomplete or contains invalid settings.');
+  }
+  const trees = new Map<string | null, TreePreferences>();
+  for (const tree of fileTrees) {
+    if (!isRecord(tree) || (tree.vault !== null && typeof tree.vault !== 'string') || !isRecord(tree.preferences)) {
+      throw new Error('The Lode settings file contains invalid file tree preferences.');
+    }
+    trees.set(tree.vault, normalizeTreePreferences(tree.preferences));
+  }
+  return {
+    appearance: normalizeTheme(appearance), layout: normalizeLayout(layout), caret: normalizeCaretPreferences(caret),
+    keyboard: normalizeKeyboard(keyboard), contextMenu, ...normalizePerformanceSettings(payload),
+    backups: normalizeBackupSettings(backups), fileTrees: [...trees].map(([vault, preferences]) => ({ vault, preferences })),
+    bookmarks: normalizeBookmarks(bookmarks), workspaces: normalizeSavedWorkspaces(workspaces), recentVaults: normalizeRecentVaults(recentVaults),
+  };
+}
+
+export function storeSettings(settings: SettingsSnapshot) {
+  const trees = new Map(settings.fileTrees.map(({ vault, preferences }) => [treeStorageKey(vault), JSON.stringify(preferences)]));
+  const writes = new Map<string, string | null>(storedTreeVaults().map((vault) => [treeStorageKey(vault), null]));
+  for (const [key, value] of trees) writes.set(key, value);
+  writes.set(themeStorageKey, JSON.stringify(settings.appearance));
+  writes.set(layoutStorageKey, JSON.stringify(settings.layout));
+  writes.set(caretStorageKey, JSON.stringify(settings.caret));
+  writes.set(keyboardStorageKey, JSON.stringify(settings.keyboard));
+  writes.set(contextMenuStorageKey, settings.contextMenu);
+  for (const setting of Object.keys(performanceStorageKeys) as PerformanceSetting[]) {
+    writes.set(performanceStorageKeys[setting], String(settings[setting]));
+  }
+  writes.set(backupStorageKey, JSON.stringify(settings.backups));
+  writes.set(bookmarksStorageKey, JSON.stringify(settings.bookmarks));
+  writes.set(workspacesStorageKey, JSON.stringify(settings.workspaces));
+  writes.set(recentVaultsStorageKey, JSON.stringify(settings.recentVaults));
+
+  const applied = new Map<string, string | null>();
+  try {
+    for (const [key, value] of writes) {
+      const previous = localStorage.getItem(key);
+      if (previous === value) continue;
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+      applied.set(key, previous);
+    }
+  } catch (error) {
+    // Free space occupied by successful writes before restoring the old values.
+    for (const key of applied.keys()) localStorage.removeItem(key);
+    for (const [key, value] of applied) if (value !== null) localStorage.setItem(key, value);
+    throw error;
+  }
+}
+
+export async function exportSettingsFile(kind: SettingsFileKind, text: string) {
+  const name = `lode-${kind}.json`;
+  if (isTauri()) {
+    const path = await save({ title: `Export ${kind}`, defaultPath: name, filters });
+    if (!path) return false;
+    await writeTextFile(path, text);
+  } else {
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return true;
+}
+
+export async function importSettingsFile(kind: SettingsFileKind) {
+  if (isTauri()) {
+    const path = await open({ title: `Import ${kind}`, filters });
+    if (path) return new TextDecoder('utf-8', { fatal: true }).decode(await readFile(path));
+    return;
+  }
+  const file = await new Promise<File | undefined>((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.addEventListener('change', () => resolve(input.files?.[0]), { once: true });
+    input.addEventListener('cancel', () => resolve(undefined), { once: true });
+    input.click();
+  });
+  return file?.text();
+}

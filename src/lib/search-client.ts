@@ -1,0 +1,126 @@
+import type { SearchDocument, VaultSearchResult } from './vault-search';
+import type { SemanticVaultSearch } from './search-semantic';
+
+export type SearchSort = 'relevance' | 'name' | 'name-desc' | 'path' | 'matches' |
+  'modified-new' | 'modified-old' | 'created-new' | 'created-old';
+
+export const dateSearchSort = (sort: SearchSort) => sort.startsWith('modified-') || sort.startsWith('created-');
+
+interface SearchOptions {
+  query: string;
+  matchCase: boolean;
+  limit: number;
+  offset: number;
+  sort: SearchSort;
+  excludedFolders: readonly string[];
+  excludePath?: string;
+}
+
+export interface SearchPage {
+  paths: string[];
+  results: VaultSearchResult[];
+}
+
+export type SearchRequest = { type: 'sync'; remove: string[]; upsert: SearchDocument[] }
+  | { type: 'cancel'; id: number }
+  | ({ type: 'search'; id: number } & SearchOptions);
+export type SearchResponse = { id: number; type: 'progress' }
+  | { id: number; type: 'result'; page: SearchPage }
+  | { id: number; type: 'error'; message: string };
+
+interface PendingSearch {
+  finish: (error: unknown, page?: SearchPage) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+export class VaultSearchClient {
+  private worker?: Worker;
+  private documents = new Map<string, SearchDocument>();
+  private pending = new Map<number, PendingSearch>();
+  private serial = 0;
+  private semantic?: SemanticVaultSearch;
+
+  private start() {
+    const worker = new Worker(new URL('./search-worker.ts', import.meta.url), { type: 'module' });
+    worker.addEventListener('message', ({ data }: MessageEvent<SearchResponse>) => {
+      if (worker !== this.worker) return;
+      const job = this.pending.get(data.id);
+      if (!job) return;
+      if (data.type === 'progress') {
+        clearTimeout(job.timer);
+        job.timer = this.watchdog();
+      } else if (data.type === 'result') job.finish(undefined, data.page);
+      else job.finish(new Error(data.message));
+    });
+    worker.addEventListener('error', (event) => {
+      if (worker === this.worker) this.reset(new Error(event.message || 'The vault search worker could not start.'));
+    });
+    this.worker = worker;
+    return worker;
+  }
+
+  private watchdog() {
+    return setTimeout(() => this.reset(new Error('Search stopped taking too long. Narrow the query or simplify its regular expression.')), 4_000);
+  }
+
+  private reset(error: Error) {
+    this.worker?.terminate();
+    this.worker = undefined;
+    this.documents.clear();
+    for (const job of this.pending.values()) job.finish(error);
+  }
+
+  destroy() {
+    this.reset(new DOMException('Search closed', 'AbortError'));
+    this.semantic = undefined;
+  }
+
+  async runSemantic(documents: Iterable<SearchDocument>, model: string, query: string, limit: number,
+    excludedFolders: readonly string[], signal: AbortSignal, onprogress: (completed: number, total: number) => void) {
+    const { SemanticVaultSearch } = await import('./search-semantic');
+    signal.throwIfAborted();
+    return (this.semantic ??= new SemanticVaultSearch()).run(documents, model, query, limit, excludedFolders, signal, onprogress);
+  }
+
+  async run(documents: Iterable<SearchDocument>, options: SearchOptions, signal: AbortSignal): Promise<SearchPage> {
+    signal.throwIfAborted();
+    const worker = this.worker ?? this.start();
+    const next = new Map<string, SearchDocument>();
+    const upsert: SearchDocument[] = [];
+    for (const document of documents) {
+      next.set(document.path, document);
+      const previous = this.documents.get(document.path);
+      if (!previous || previous.source !== document.source || previous.passages !== document.passages || previous.canvas !== document.canvas ||
+        previous.modifiedAt !== document.modifiedAt || previous.createdAt !== document.createdAt) upsert.push(document);
+    }
+    const remove = [...this.documents.keys()].filter((path) => !next.has(path));
+    if (remove.length || upsert.length) {
+      worker.postMessage({ type: 'sync', remove, upsert } satisfies SearchRequest);
+      this.documents = next;
+    }
+    const id = ++this.serial;
+    return new Promise((resolve, reject) => {
+      const abort = () => {
+        worker.postMessage({ type: 'cancel', id } satisfies SearchRequest);
+        const job = this.pending.get(id);
+        if (!job) return;
+        this.pending.delete(id);
+        clearTimeout(job.timer);
+        reject(signal.reason);
+      };
+      const finish = (error: unknown, page?: SearchPage) => {
+        const job = this.pending.get(id);
+        if (!job) return;
+        this.pending.delete(id);
+        signal.removeEventListener('abort', abort);
+        clearTimeout(job.timer);
+        if (page) resolve(page);
+        else reject(error);
+      };
+      signal.addEventListener('abort', abort, { once: true });
+      this.pending.set(id, { finish, timer: this.watchdog() });
+      try { worker.postMessage({ type: 'search', id, ...options } satisfies SearchRequest); }
+      catch (error) { finish(error); }
+    });
+  }
+}

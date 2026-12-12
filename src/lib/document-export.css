@@ -1,0 +1,65 @@
+.print-surface { display: none; }
+
+.export-content {
+  color-scheme: light;
+  color: #202522;
+  background: white;
+  font: 11pt/1.55 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.export-content :is(h1, h2, h3, h4, h5, h6) { line-height: 1.19; margin: 1.4em 0 .55em; }
+.export-content :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+.export-content h1 { font-size: 26pt; }
+.export-content h2 { font-size: 17pt; }
+.export-content :is(p, ul, ol) { margin: .55em 0 .85em; }
+.export-content li > p { margin: .3em 0; }
+.export-content li > :is(ul, ol) { margin-block: .2em; }
+.export-content pre { white-space: pre-wrap; background: #f3f5f2; padding: .7em .9em; }
+.export-content code { font: .9em ui-monospace, Consolas, monospace; }
+.export-content blockquote { border-inline-start: 3px solid #a4b2a8; margin: 1em 0; padding-inline: .9em; color: #495a4e; }
+.export-content mark { color: inherit; background: #ffe49c; }
+.export-content .callout, .export-content .note-embed { margin: .85em 0; padding: .55em .85em; border-inline-start: 3px solid #659983; background: #f1f6f3; }
+.export-content .callout-title, .export-content .note-embed-title, .export-content .footnotes-title { font-weight: 700; }
+.export-content .note-embed { display: block; }
+.export-content .note-embed-status { display: block; font-size: .88em; }
+.export-content .note-embed-content { margin-top: .45em; }
+.export-content .footnotes { border-top: 1px solid #ced7d0; margin-top: 1.5em; padding-top: .55em; font-size: .88em; }
+.export-content .footnotes li p:last-of-type { display: inline; }
+.export-content .block-anchor { display: inline-block; width: 0; height: 0; }
+.export-content .block-anchor:not(p *, li *) { display: block; }
+.export-content a { color: #205c79; }
+.export-content hr { border: 0; border-top: 1px solid #ced7d0; margin-block: 1.3em; }
+.export-content img { display: inline-block; max-width: 100%; max-height: 8in; object-fit: contain; vertical-align: middle; }
+.export-content .mermaid-block { text-align: center; }
+.export-content .mermaid-block img { background: #fff; }
+.math-block { text-align: center; overflow-x: auto; margin-block: .8em; }
+.export-content table { border-collapse: collapse; width: 100%; margin-block: 1em; }
+.export-content th, .export-content td { border: 1px solid #c5cfc8; padding: .32em .55em; }
+.export-content th { background: #eef3ee; }
+.export-slide { font-size: 17pt; }
+.export-slide h1 { font-size: 34pt; }
+.export-slide h2 { font-size: 26pt; }
+.export-slide img { max-height: 3.3in; }
+
+@media screen {
+  .standalone-export { background: #edf1ed; margin: 0; }
+  .standalone-export .export-content { max-width: 51rem; margin: 2rem auto; padding: clamp(1rem, 5vw, 3rem); }
+  .standalone-export .export-content.slides { max-width: 60rem; background: transparent; padding: 0 1rem; }
+  .standalone-export .export-slide { background: white; margin: 0 0 1rem; padding: clamp(1.5rem, 5vw, 3.5rem); min-height: min(25rem, 55vw); }
+}
+
+@media print {
+  @page lode-note { margin: 16mm; }
+  @page lode-slide { size: 10in 5.625in; margin: 0; }
+  html:has(body > #app > .print-surface), html:has(> body.standalone-export) { background: white; color-scheme: light; }
+  body:has(#app > .print-surface), .standalone-export { margin: 0; background: white; }
+  #app:has(> .print-surface) > :not(.print-surface) { display: none !important; }
+  .print-surface { display: block; }
+  .export-content { page: lode-note; print-color-adjust: exact; }
+  .export-content.slides { page: lode-slide; }
+  .export-slide { box-sizing: border-box; padding: .55in .65in; break-after: page; }
+  .export-slide:last-child { break-after: auto; }
+  .export-content :is(h1, h2, h3, h4, h5, h6) { break-after: avoid; }
+  .export-content :is(img, tr) { break-inside: avoid; }
+  .export-content :is(p, li) { widows: 2; orphans: 2; }
+}

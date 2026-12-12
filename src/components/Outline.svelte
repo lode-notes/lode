@@ -1,0 +1,123 @@
+<script lang="ts">
+  import GripVertical from '@lucide/svelte/icons/grip-vertical';
+  import BookmarkIcon from '@lucide/svelte/icons/bookmark';
+  import Palette from '@lucide/svelte/icons/palette';
+  import Scissors from '@lucide/svelte/icons/scissors';
+  import type { Section } from '../lib/outline';
+
+  let { sections, colors, readonly, selected, bookmarked, contextRow, onjump, onmove, oncolor, onbookmark, onextract, oncontextmenu }: {
+    sections: Section[];
+    colors?: ReadonlyMap<number, string>;
+    readonly: boolean;
+    selected?: number;
+    bookmarked: ReadonlySet<string>;
+    contextRow?: string;
+    onjump: (section: Section, index: number) => void;
+    onmove: (source: Section, target: Section, side: 'before' | 'after') => void;
+    oncolor: (section: Section) => void;
+    onbookmark: (section: Section) => void;
+    onextract?: (section: Section) => void;
+    oncontextmenu: (event: MouseEvent, section: Section, index: number) => void;
+  } = $props();
+
+  let dragging = $state.raw<{ section: Section; snapshot: Section[]; pointer: number; x: number; y: number }>();
+  let target = $state<{ from: number; indicator: number; side: 'before' | 'after' }>();
+  const siblings = $derived.by(() => {
+    const counts = new Map<string, number>();
+    for (const { parent, level } of sections) {
+      const key = `${parent}:${level}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  });
+
+  function resetDrag() {
+    dragging = undefined;
+    target = undefined;
+  }
+
+  function begin(event: PointerEvent, section: Section) {
+    if (readonly || event.button !== 0 || dragging) return;
+    event.preventDefault();
+    (event.currentTarget as HTMLButtonElement).setPointerCapture(event.pointerId);
+    dragging = { section, snapshot: sections, pointer: event.pointerId, x: event.clientX, y: event.clientY };
+  }
+
+  function position(event: PointerEvent) {
+    const drag = dragging;
+    if (!drag || drag.pointer !== event.pointerId) return;
+    target = undefined;
+    if (readonly || drag.snapshot !== sections || Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5) return;
+    const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-outline-line]');
+    const section = row && sections[Number(row.dataset.outlineLine)];
+    const source = drag.section;
+    if (!row || !section || source.from === section.from || source.level !== section.level || source.parent !== section.parent) return;
+    const rect = row.getBoundingClientRect();
+    const side = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+    const next = sections.findIndex(({ from }) => from >= section.to);
+    const indicator = side === 'before' ? section.from : sections[(next === -1 ? sections.length : next) - 1].from;
+    target = { from: section.from, indicator, side };
+  }
+
+  function drop(event: PointerEvent) {
+    if (dragging?.pointer !== event.pointerId) return;
+    position(event);
+    const dragged = dragging.section;
+    const destination = target;
+    resetDrag();
+    const section = destination && sections.find(({ from }) => from === destination.from);
+    if (section && destination) onmove(dragged, section, destination.side);
+  }
+
+  function keyboardMove(event: KeyboardEvent, section: Section) {
+    if (readonly || !event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+    event.preventDefault();
+    const siblings = sections.filter(({ level, parent }) => level === section.level && parent === section.parent);
+    const above = event.key === 'ArrowUp';
+    const next = siblings[siblings.indexOf(section) + (above ? -1 : 1)];
+    if (next) onmove(section, next, above ? 'before' : 'after');
+  }
+</script>
+
+<nav class="outline" data-lode-part="outline" aria-label="Table of contents">
+  {#if sections.length}
+    <ul class="outline-list" aria-label="Document headings">
+      {#each sections as section, index (section.id)}
+        <li class="outline-row" class:drop-before={target?.indicator === section.from && target.side === 'before'}
+          class:drop-after={target?.indicator === section.from && target.side === 'after'}
+          class:dragging={dragging?.section.from === section.from}
+          data-outline-line={index} data-context-target={contextRow === section.id ? '' : undefined}
+          oncontextmenu={(event) => oncontextmenu(event, section, index)}
+          style:--indent={section.indent} style:--heading-override={colors?.get(index)}>
+          {#if !readonly && (siblings.get(`${section.parent}:${section.level}`) ?? 0) > 1}
+            <button class="outline-grip" tabindex="-1" aria-label={`Drag ${section.title}`}
+              title="Drag to reorder, or focus the heading and press Alt+↑/↓."
+              onpointerdown={(event) => begin(event, section)} onpointermove={position} onpointerup={drop}
+              onpointercancel={resetDrag} onlostpointercapture={resetDrag}><GripVertical size={14} /></button>
+          {:else if !readonly}
+            <span class="outline-grip-space" aria-hidden="true"></span>
+          {/if}
+          <button class="outline-jump" aria-current={selected === index ? 'location' : undefined}
+            title={section.title} onclick={() => onjump(section, index)} onkeydown={(event) => keyboardMove(event, section)}>
+            <span class="outline-level heading-{section.level}" aria-label="Heading level {section.level}">H{section.level}</span>
+            <span>{section.title}</span>
+          </button>
+          <button class="outline-color outline-bookmark" aria-label={`Bookmark ${section.title}`} aria-pressed={bookmarked.has(section.id)}
+            title={bookmarked.has(section.id) ? 'Remove heading bookmark' : 'Bookmark heading'} onclick={() => onbookmark(section)}>
+            <BookmarkIcon size={13} fill={bookmarked.has(section.id) ? 'currentColor' : 'none'} />
+          </button>
+          <button class="outline-color" aria-label={`Change color for ${section.title}`} title="Heading color" onclick={() => oncolor(section)}>
+            <Palette size={13} />
+          </button>
+          {#if onextract}
+            <button class="outline-color" aria-label={`Extract ${section.title}`} title="Extract section to a new note" disabled={readonly} onclick={() => onextract?.(section)}>
+              <Scissors size={13} />
+            </button>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  {:else}
+    <p class="panel-empty">No headings.</p>
+  {/if}
+</nav>

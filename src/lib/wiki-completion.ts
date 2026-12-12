@@ -1,0 +1,88 @@
+import { fileName, newFolderPath, newNotePath, noteTitle, parentPath } from './paths';
+import type { LinkResolver } from './paths';
+
+export interface WikiSuggestion {
+  title: string;
+  detail?: string;
+  target: string;
+  create?: string;
+}
+
+interface WikiIndexEntry {
+  aliases: readonly string[];
+  headings: readonly string[];
+}
+
+interface WikiContext {
+  from: string;
+  notes: readonly { path: string }[];
+  resolver: LinkResolver;
+  index: ReadonlyMap<string, WikiIndexEntry>;
+  headings: (path: string) => readonly string[];
+  canCreate: boolean;
+}
+
+const fold = (text: string) => text.normalize('NFC').toLowerCase();
+const suggestionLimit = 8;
+
+export function missingWikiNote(from: string, target: string, notes: WikiContext['notes'], resolver: LinkResolver) {
+  target = target.trim();
+  if (!target || /[\[\]#|\r\n]/.test(target) || resolver.resolve(from, { target, wiki: true })) return;
+  const pieces = target.replace(/^\//, '').split('/');
+  const name = pieces.pop()!;
+  if (!target.includes('/') && notes.some(({ path }) => fold(noteTitle(path)) === fold(name) || fold(fileName(path)) === fold(name))) return;
+  try {
+    const folder = target.includes('/') ? pieces.reduce((parent, part) => {
+      if (part.trim() !== part) throw new Error('Invalid folder name');
+      return newFolderPath(part, parent);
+    }, '') : parentPath(from);
+    return newNotePath(name, folder);
+  } catch { return; }
+}
+
+export function wikiSuggestions(query: string, { from, notes, resolver, index, headings, canCreate }: WikiContext): WikiSuggestion[] {
+  const separator = query.indexOf('|');
+  const raw = (separator < 0 ? query : query.slice(0, separator).replace(/\\$/, '')).trim();
+  const alias = separator < 0 ? '' : query.slice(separator);
+  const hash = raw.indexOf('#');
+  if (hash >= 0) {
+    const name = raw.slice(0, hash);
+    const path = resolver.resolve(from, { target: name || '#', wiki: true });
+    if (!path) return [];
+    const term = fold(raw.slice(hash + 1).trim());
+    return [...new Set(headings(path))].filter((title) => !/[\]|\r\n]/.test(title) && fold(title).includes(term))
+      .slice(0, suggestionLimit).map((title) => ({ title, detail: noteTitle(path), target: `${name}#${title}${alias}` }));
+  }
+
+  const term = fold(raw.replace(/^\//, ''));
+  const matches: WikiSuggestion[][] = [[], [], []];
+  function rank(value: string, path = '') {
+    const text = fold(value);
+    if (text === term || path === term) return 0;
+    if (text.startsWith(term) || path.startsWith(term)) return 1;
+    return text.includes(term) || path.includes(term) ? 2 : -1;
+  }
+  for (const { path } of notes) {
+    const title = noteTitle(path);
+    const rankForNote = rank(title, fold(path));
+    const aliases = term ? index.get(path)?.aliases : undefined;
+    if (rankForNote < 0 && !aliases?.some((name) => rank(name) >= 0)) continue;
+    const target = resolver.wikiTarget(from, path);
+    if (!target) continue;
+    const folder = parentPath(path) || 'Project root';
+    if (rankForNote >= 0 && matches[rankForNote].length < suggestionLimit) {
+      matches[rankForNote].push({ title, detail: folder, target: target + alias });
+    }
+    for (const name of aliases ?? []) {
+      const match = rank(name);
+      if (match >= 0 && matches[match].length < suggestionLimit) {
+        matches[match].push({ title: name, detail: `${title} · ${folder}`, target: target + (alias || `|${name}`) });
+      }
+    }
+    if ((!term && matches[1].length >= suggestionLimit) || matches[0].length >= suggestionLimit) break;
+  }
+  const choices = matches.flat().slice(0, suggestionLimit);
+  const create = canCreate && !matches[0].length && missingWikiNote(from, raw, notes, resolver);
+  if (create) choices.push({ title: `Create ${noteTitle(create)}`, detail: create, target: raw + alias, create });
+  return choices;
+}

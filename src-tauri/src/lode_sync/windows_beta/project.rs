@@ -1,0 +1,880 @@
+use super::{configured, credentials, crypto, Api, Session, STATE};
+use crate::lode_sync::ProjectAction;
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashSet,
+    fs,
+    io::{ErrorKind, Write},
+    os::windows::fs::MetadataExt,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+use tauri::{async_runtime, Manager, WebviewWindow};
+use tauri_plugin_fs::FsExt;
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+mod consent;
+mod worker;
+
+type Result<T> = std::result::Result<T, String>;
+const MAX_ENTRIES: usize = 20_000;
+const REPARSE_POINT: u32 = 0x400;
+const HIDDEN_OR_SYSTEM: u32 = 0x2 | 0x4;
+const GIT_PROJECT: &str =
+    "Choose a project without Git. Lode Sync cannot share a project with another sync service.";
+const ONEDRIVE_PROJECT: &str = "Choose a project outside OneDrive or other cloud-synced folders.";
+const PREVIEW_FAILED: &str =
+    "Could not inspect the project for the upload preview. Check its permissions and try again.";
+static DRAFT: async_runtime::Mutex<Option<Draft>> = async_runtime::Mutex::const_new(None);
+
+pub(super) async fn clear_draft() {
+    *DRAFT.lock().await = None;
+    consent::clear(None).await;
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Entry {
+    path: String,
+    kind: Kind,
+    bytes: u64,
+    // Used for freshness checks, not exposed to the UI. For folders, ignore
+    // directory timestamps so changes to excluded children don't affect review.
+    #[serde(skip)]
+    modified: u64,
+    #[serde(skip)]
+    created: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Kind {
+    Folder,
+    Note,
+    Attachment,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Selection {
+    // A literal '.' means the whole project. Other paths are exact, '/'-separated
+    // names from the catalog. Do not normalize unknown/external paths into scope.
+    folders: Vec<String>,
+    excluded_notes: Vec<String>,
+    attachments: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
+struct Binding {
+    version: u8,
+    origin: String,
+    account: Uuid,
+    project: Uuid,
+    envelope: String,
+    selection: Selection,
+    confirmed: bool,
+    #[serde(default)]
+    linked: bool,
+    #[serde(default)]
+    consent: consent::Consent,
+}
+
+impl Binding {
+    fn matches(&self, api: &Api, session: &Session) -> bool {
+        self.origin == origin(api) && self.account == session.id
+    }
+
+    fn view(&self, api: &Api, session: &Session) -> Value {
+        if !self.matches(api, session) {
+            return json!({"state": "other_account"});
+        }
+        let state = match (self.confirmed, self.linked) {
+            (false, _) => "pending",
+            (true, false) => "enrolled",
+            (true, true) => "linked",
+        };
+        json!({
+            "state": state, "projectId": self.project,
+            "paused": self.consent.paused(), "uploadApproved": self.consent.approved(),
+        })
+    }
+}
+
+struct Draft {
+    id: Uuid,
+    path: PathBuf,
+    expires: Instant,
+    binding: Binding,
+    preview: Vec<Entry>,
+    key: crypto::Key,
+}
+
+#[derive(Deserialize)]
+struct RemoteProject {
+    project_id: Uuid,
+    key_envelope: String,
+}
+
+fn origin(api: &Api) -> String {
+    api.url.origin().ascii_serialization()
+}
+
+fn load(path: &Path) -> Result<Option<Binding>> {
+    match fs::read(path) {
+        Ok(data) => {
+            let binding: Binding =
+                serde_json::from_slice(&data).map_err(|_| "The saved enrollment is unreadable.")?;
+            if binding.version != 1 {
+                return Err(
+                    "The saved Lode Sync enrollment is from an unsupported version.".into(),
+                );
+            }
+            Ok(Some(binding))
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(_) => Err("Could not read the Lode Sync enrollment on this device.".into()),
+    }
+}
+
+fn save(path: &Path, binding: &Binding, new: bool) -> Result<()> {
+    let write = || -> std::io::Result<()> {
+        let parent = path.parent().expect("binding has a parent directory");
+        fs::create_dir_all(parent)?;
+        let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+        serde_json::to_writer(&mut temp, binding)?;
+        temp.flush()?;
+        temp.as_file().sync_all()?;
+        if new {
+            temp.persist_noclobber(path)?;
+        } else {
+            temp.persist(path)?;
+        }
+        Ok(())
+    };
+    write().map_err(|_| "Could not save the Lode Sync enrollment on this device.".into())
+}
+
+fn stage(path: &Path, binding: &Binding, target: &[u16], key: &crypto::Key) -> Result<()> {
+    // Persist the key and exact request before starting a network write. A lost response must
+    // never create a new project. A crash between these two writes can only orphan a local key.
+    credentials::write_project(target, Some(key))?;
+    if let Err(error) = save(path, binding, true) {
+        let _ = credentials::write_project(target, None);
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn project_paths(window: &WebviewWindow, path: &str) -> Result<(PathBuf, PathBuf)> {
+    let scope = window.fs_scope();
+    let requested = Path::new(path);
+    let outside = "Open the project folder in Lode before setting up sync.";
+    if !requested.is_absolute() || !scope.is_allowed(requested) {
+        return Err(outside.into());
+    }
+    let root = dunce::canonicalize(requested).map_err(|_| outside)?;
+    if !root.is_dir() || !scope.is_allowed(&root) || root.to_str().is_none() {
+        return Err(outside.into());
+    }
+    let key = root.to_string_lossy().to_lowercase();
+    let binding = window
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| "Could not find Lode's local data folder.")?
+        .join("lode-sync")
+        .join(format!("{:x}.json", Sha256::digest(key.as_bytes())));
+    Ok((root, binding))
+}
+
+fn folder_service_check(root: &Path) -> Result<()> {
+    for ancestor in root.ancestors() {
+        match fs::symlink_metadata(ancestor.join(".git")) {
+            Ok(_) => return Err(GIT_PROJECT.into()),
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(_) => return Err(PREVIEW_FAILED.into()),
+        }
+    }
+    let one_drive_roots = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"]
+        .into_iter()
+        .filter_map(std::env::var_os);
+    check_one_drive_roots(root, one_drive_roots)
+}
+
+fn check_one_drive_roots(
+    root: &Path,
+    one_drive_roots: impl IntoIterator<Item = impl AsRef<Path>>,
+) -> Result<()> {
+    let root = root.to_string_lossy().to_lowercase();
+    if one_drive_roots
+        .into_iter()
+        .filter_map(|path| dunce::canonicalize(path).ok())
+        .any(|path| Path::new(&root).starts_with(path.to_string_lossy().to_lowercase()))
+    {
+        return Err(ONEDRIVE_PROJECT.into());
+    }
+    Ok(())
+}
+
+// The preview cannot reconcile a pre-existing vault with cloud contents. Even
+// unsupported or hidden files make this a nonempty destination.
+fn check_link_destination(root: &Path) -> Result<()> {
+    folder_service_check(root)?;
+    let root_info = fs::symlink_metadata(root).map_err(|_| PREVIEW_FAILED)?;
+    if !root_info.is_dir() || root_info.file_attributes() & REPARSE_POINT != 0 {
+        return Err(PREVIEW_FAILED.into());
+    }
+    if fs::read_dir(root)
+        .map_err(|_| PREVIEW_FAILED)?
+        .next()
+        .transpose()
+        .map_err(|_| PREVIEW_FAILED)?
+        .is_some()
+    {
+        return Err("Open a new, empty vault to link this cloud project.".into());
+    }
+    Ok(())
+}
+
+fn scan(root: &Path) -> Result<Vec<Entry>> {
+    folder_service_check(root)?;
+    let root_info = fs::symlink_metadata(root).map_err(|_| PREVIEW_FAILED)?;
+    if !root_info.is_dir() || root_info.file_attributes() & REPARSE_POINT != 0 {
+        return Err(PREVIEW_FAILED.into());
+    }
+    let mut entries = Vec::new();
+    let mut pending = vec![(root.to_owned(), String::new())];
+    let mut visited = 0;
+    while let Some((dir, relative)) = pending.pop() {
+        for child in fs::read_dir(dir).map_err(|_| PREVIEW_FAILED)? {
+            visited += 1;
+            if visited > MAX_ENTRIES {
+                return Err(
+                    "The project is too large for this beta preview. Choose a smaller project."
+                        .into(),
+                );
+            }
+            let child = child.map_err(|_| PREVIEW_FAILED)?;
+            let name = child
+                .file_name()
+                .into_string()
+                .map_err(|_| "A project path cannot be represented as UTF-8.")?;
+            if name.eq_ignore_ascii_case(".git") {
+                return Err(GIT_PROJECT.into());
+            }
+            if name.starts_with('.') || name.eq_ignore_ascii_case("Lode Trash") {
+                continue;
+            }
+            let path = child.path();
+            let info = fs::symlink_metadata(&path).map_err(|_| PREVIEW_FAILED)?;
+            if info.file_attributes() & (REPARSE_POINT | HIDDEN_OR_SYSTEM) != 0 {
+                continue;
+            }
+            let relative = if relative.is_empty() {
+                name
+            } else {
+                format!("{relative}/{name}")
+            };
+            let kind = if info.is_dir() {
+                pending.push((path, relative.clone()));
+                Kind::Folder
+            } else if !info.is_file() {
+                continue;
+            } else {
+                let Some(kind) = file_kind(&relative) else { continue };
+                kind
+            };
+            entries.push(Entry {
+                path: relative,
+                kind,
+                bytes: if kind == Kind::Folder { 0 } else { info.len() },
+                modified: if kind == Kind::Folder {
+                    0
+                } else {
+                    info.last_write_time()
+                },
+                created: if kind == Kind::Folder {
+                    0
+                } else {
+                    info.creation_time()
+                },
+            });
+        }
+    }
+    entries.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+    Ok(entries)
+}
+
+fn file_kind(path: &str) -> Option<Kind> {
+    match Path::new(path)
+        .extension()?
+        .to_str()?
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "md" => Some(Kind::Note),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "avif" | "bmp" | "ico" | "pdf"
+        | "mp3" | "wav" | "ogg" | "m4a" | "flac" | "mp4" | "webm" | "mov" => Some(Kind::Attachment),
+        _ => None,
+    }
+}
+
+fn preview(entries: Vec<Entry>, selection: &Selection) -> Result<Vec<Entry>> {
+    let folders: HashSet<&str> = selection.folders.iter().map(String::as_str).collect();
+    let excluded: HashSet<&str> = selection
+        .excluded_notes
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let candidates: HashSet<&str> = entries
+        .iter()
+        .filter(|e| e.kind == Kind::Folder)
+        .map(|e| e.path.as_str())
+        .collect();
+    if folders.is_empty()
+        || folders
+            .iter()
+            .any(|path| *path != "." && !candidates.contains(path))
+    {
+        return Err("Select at least one folder from the current project preview.".into());
+    }
+    let selected = |path: &str| {
+        folders.contains(".")
+            || folders.contains(path)
+            || path
+                .match_indices('/')
+                .any(|(index, _)| folders.contains(&path[..index]))
+    };
+    let notes: HashSet<_> = entries
+        .iter()
+        .filter(|e| e.kind == Kind::Note && selected(&e.path))
+        .map(|e| e.path.as_str())
+        .collect();
+    if !excluded.is_subset(&notes) {
+        return Err("An excluded note changed or moved. Refresh the project preview.".into());
+    }
+    // Include the ancestors needed to reconstruct selected folders, but never their unrelated files.
+    let parents: HashSet<String> = selection
+        .folders
+        .iter()
+        .flat_map(|path| {
+            path.match_indices('/')
+                .map(|(index, _)| path[..index].to_owned())
+        })
+        .collect();
+    Ok(entries
+        .into_iter()
+        .filter(|entry| match entry.kind {
+            Kind::Folder => selected(&entry.path) || parents.contains(&entry.path),
+            Kind::Note => selected(&entry.path) && !excluded.contains(entry.path.as_str()),
+            Kind::Attachment => selected(&entry.path) && selection.attachments,
+        })
+        .collect())
+}
+
+async fn local<T: Send + 'static>(task: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|_| "Could not complete the local Lode Sync action.")?
+}
+
+async fn list(api: &Api, session: &Session) -> Result<Vec<RemoteProject>> {
+    api.post(
+        "rest/v1/rpc/lode_sync_list_projects",
+        Some(&session.access),
+        json!({}),
+    )
+    .await
+    .map_err(|err| err.message())
+}
+
+async fn delete_cloud_project(
+    api: &Api,
+    session: &Session,
+    project_id: &str,
+    confirmation: &str,
+) -> Result<()> {
+    let id = Uuid::parse_str(project_id).map_err(|_| "Invalid Lode Sync project ID.")?;
+    if confirmation.trim() != id.to_string() {
+        return Err("Enter the exact cloud project ID to confirm deletion.".into());
+    }
+    // This owner-scoped RPC is idempotent, including when the first response was lost.
+    api.post::<()>(
+        "rest/v1/rpc/lode_sync_delete_project",
+        Some(&session.access),
+        json!({"p_project_id": id}),
+    )
+    .await
+    .map_err(|err| err.message())
+}
+
+async fn disconnect_missing_project(
+    api: &Api,
+    session: &Session,
+    path: &Path,
+    expected: Uuid,
+) -> Result<()> {
+    let binding = consent::load_bound(path, api, session)?;
+    if binding.project != expected {
+        return Err("This vault's Lode Sync project changed. Refresh settings and try again.".into());
+    }
+    if list(api, session).await?.iter().any(|p| p.project_id == expected) {
+        return Err("This project is still available in the cloud. Its local link was kept.".into());
+    }
+    // Remove only the app-private association. Preserve the vault, key and recovery journal.
+    fs::remove_file(path).map_err(|_| "Could not disconnect this vault on this device.".into())
+}
+
+async fn create(api: &Api, session: &Session, path: &Path, mut binding: Binding) -> Result<Value> {
+    if !binding.matches(api, session) {
+        return Err(
+            "This project is enrolled with a different Lode Sync account or service.".into(),
+        );
+    }
+    if binding.confirmed {
+        return Ok(binding.view(api, session));
+    }
+    let remote: RemoteProject = api
+        .post(
+            "rest/v1/rpc/lode_sync_create_project",
+            Some(&session.access),
+            json!({"p_project_id": binding.project, "p_key_envelope": binding.envelope}),
+        )
+        .await
+        .map_err(|err| err.message())?;
+    if remote.project_id != binding.project || remote.key_envelope != binding.envelope {
+        return Err("The server returned a different project key. No files were uploaded.".into());
+    }
+    binding.confirmed = true;
+    save(path, &binding, false)?;
+    Ok(binding.view(api, session))
+}
+
+fn unlock_remote(remote: RemoteProject, via: crypto::Unlock<'_>, target: &[u16]) -> Result<Value> {
+    if remote.key_envelope.len() != crypto::ENVELOPE_LEN.div_ceil(3) * 4 {
+        return Err("Unsupported Lode Sync project key envelope.".into());
+    }
+    let envelope = STANDARD
+        .decode(remote.key_envelope)
+        .map_err(|_| "Invalid Lode Sync project key envelope.")?;
+    let key = crypto::unlock(remote.project_id, &envelope, via)?;
+    if credentials::read_project(target)?.is_some_and(|saved| *saved != *key) {
+        return Err(
+            "The unlocked key does not match this device's saved key. No key was replaced.".into(),
+        );
+    }
+    credentials::write_project(target, Some(&key))?;
+    Ok(json!({"projectId": remote.project_id, "unlocked": true}))
+}
+
+// Runs under the same setup lock as enrollment and sign-out. This only writes
+// app-private binding data, never the destination or any cloud project data.
+fn link(
+    root: &Path,
+    path: &Path,
+    api: &Api,
+    session: &Session,
+    remote: RemoteProject,
+    target: &[u16],
+) -> Result<Value> {
+    if let Some(binding) = load(path)? {
+        if binding.linked && binding.project == remote.project_id && binding.matches(api, session) {
+            return Ok(binding.view(api, session));
+        }
+        return Err("This folder already has a Lode Sync enrollment.".into());
+    }
+    if credentials::read_project(target)?.is_none() {
+        return Err("Unlock the cloud project key on this device before linking it.".into());
+    }
+    let profile = path.parent().expect("binding has a parent directory");
+    match fs::read_dir(profile) {
+        Ok(entries) => {
+            for entry in entries {
+                let other = entry.map_err(|_| PREVIEW_FAILED)?.path();
+                if other
+                    .extension()
+                    .is_some_and(|extension| extension == "json")
+                    && load(&other)?.is_some_and(|binding| {
+                        binding.project == remote.project_id && binding.matches(api, session)
+                    })
+                {
+                    return Err(
+                        "This cloud project is already set up in another vault on this device."
+                            .into(),
+                    );
+                }
+            }
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(_) => return Err(PREVIEW_FAILED.into()),
+    }
+    check_link_destination(root)?;
+    let binding = Binding {
+        version: 1,
+        origin: origin(api),
+        account: session.id,
+        project: remote.project_id,
+        envelope: remote.key_envelope,
+        // Linking is not consent to upload anything from this device.
+        selection: Selection {
+            folders: vec![],
+            excluded_notes: vec![],
+            attachments: false,
+        },
+        confirmed: true,
+        linked: true,
+        consent: Default::default(),
+    };
+    save(path, &binding, true)?;
+    Ok(binding.view(api, session))
+}
+
+pub(in crate::lode_sync) async fn dispatch(
+    window: WebviewWindow,
+    action: ProjectAction,
+) -> Result<Value> {
+    let api = configured().ok_or("Lode Sync project setup is not enabled in this build.")?;
+    if let ProjectAction::Tick { root } = action {
+        return worker::tick(window, root, api).await;
+    }
+    if let ProjectAction::TrackNoteMove { root, from, to } = action {
+        let (root, path) = project_paths(&window, &root)?;
+        if let Some(binding) = load(&path)?.filter(|b| b.confirmed && b.origin == origin(api)) {
+            local(move || worker::track_note_move(root, &path, &binding, &from, &to)).await?;
+        }
+        return Ok(Value::Null);
+    }
+    if let ProjectAction::Discard { draft_id } = &action {
+        let Ok(id) = Uuid::parse_str(draft_id) else {
+            return Ok(Value::Null);
+        };
+        let mut slot = DRAFT.lock().await;
+        if slot.as_ref().is_some_and(|draft| id == draft.id) {
+            *slot = None;
+        }
+        drop(slot);
+        consent::clear(Some(id)).await;
+        return Ok(Value::Null);
+    }
+    let app_id = &window.config().identifier;
+    let account = credentials::target(app_id, &api.url);
+    // Serialize setup with sign-out and account changes so keys are saved only to the intended account.
+    let mut state = STATE.lock().await;
+    let local_policy = matches!(
+        &action,
+        ProjectAction::Catalog { .. }
+            | ProjectAction::UploadCatalog { .. }
+            | ProjectAction::PreviewUpload { .. }
+            | ProjectAction::ConfirmUpload { .. }
+            | ProjectAction::SetPaused { .. }
+            | ProjectAction::ListAttachments { .. }
+            | ProjectAction::AttachmentUploadCatalog { .. }
+            | ProjectAction::CancelAttachmentUpload { .. }
+            | ProjectAction::HistoryItems { .. }
+    );
+    // Settings for an already identified account must still work offline when
+    // its token has expired. Network operations always refresh as usual.
+    if !(local_policy && state.session.is_some()) && !state.restore(api, &account).await? {
+        return Err("Sign in to Lode Sync to continue.".into());
+    }
+    let session = state.session.as_ref().expect("restored session");
+    let key_target = |project| credentials::project_target(app_id, &api.url, session.id, project);
+    match action {
+        ProjectAction::Catalog { root } => {
+            let (root, path) = project_paths(&window, &root)?;
+            if let Some(binding) = load(&path)? {
+                return Ok(binding.view(api, session));
+            }
+            let entries = local(move || scan(&root)).await?;
+            Ok(json!({"state": "available", "entries": entries}))
+        }
+        ProjectAction::Prepare {
+            root,
+            folders,
+            excluded_notes,
+            attachments,
+            passphrase,
+            exclusive,
+        } => {
+            let passphrase = Zeroizing::new(passphrase);
+            if !exclusive {
+                return Err("Confirm this project is not synced by another service.".into());
+            }
+            let (root, path) = project_paths(&window, &root)?;
+            if load(&path)?.is_some() {
+                return Err("This folder already has a Lode Sync enrollment.".into());
+            }
+            let selection = Selection {
+                folders,
+                excluded_notes,
+                attachments,
+            };
+            let (selection, preview, project, key, envelope, recovery) = local(move || {
+                let preview = preview(scan(&root)?, &selection)?;
+                let project = Uuid::new_v4();
+                let (key, envelope, recovery) = crypto::new_project(project, &passphrase)?;
+                Ok((selection, preview, project, key, envelope, recovery))
+            })
+            .await?;
+            let id = Uuid::new_v4();
+            let response = json!({"draftId": id, "entries": preview, "recoveryKey": recovery});
+            *DRAFT.lock().await = Some(Draft {
+                id,
+                path,
+                preview,
+                key,
+                expires: Instant::now() + Duration::from_secs(15 * 60),
+                binding: Binding {
+                    version: 1,
+                    origin: origin(api),
+                    account: session.id,
+                    project,
+                    envelope: STANDARD.encode(envelope),
+                    selection,
+                    confirmed: false,
+                    linked: false,
+                    consent: Default::default(),
+                },
+            });
+            Ok(response)
+        }
+        ProjectAction::Confirm {
+            root,
+            draft_id,
+            recovery_saved,
+        } => {
+            if !recovery_saved {
+                return Err("Save the recovery key before enrolling this project.".into());
+            }
+            let (root, path) = project_paths(&window, &root)?;
+            if load(&path)?.is_some() {
+                return Err("This folder already has a Lode Sync enrollment. Reopen the project setup to continue.".into());
+            }
+            if !api.status(&session.access).await?.can_write {
+                return Err(
+                    "An active Lode Sync subscription is required to enroll a project.".into(),
+                );
+            }
+            let mut slot = DRAFT.lock().await;
+            let expected = Uuid::parse_str(&draft_id).ok();
+            if slot
+                .as_ref()
+                .is_some_and(|draft| Instant::now() > draft.expires)
+            {
+                *slot = None;
+            }
+            if !slot.as_ref().is_some_and(|draft| {
+                expected == Some(draft.id)
+                    && draft.path == path
+                    && draft.binding.matches(api, session)
+            }) {
+                return Err(
+                    "This preview expired or changed. Create a new preview and recovery key."
+                        .into(),
+                );
+            }
+            let draft = slot.take().expect("checked draft");
+            drop(slot);
+            let (draft, fresh) = local(move || {
+                let fresh = preview(scan(&root)?, &draft.binding.selection)?;
+                Ok((draft, fresh))
+            })
+            .await?;
+            if fresh != draft.preview {
+                return Err(
+                    "Files in the preview changed. Review a new preview before enrolling.".into(),
+                );
+            }
+            stage(
+                &path,
+                &draft.binding,
+                &key_target(draft.binding.project),
+                &draft.key,
+            )?;
+            create(api, session, &path, draft.binding).await
+        }
+        ProjectAction::Retry { root } => {
+            let (root, path) = project_paths(&window, &root)?;
+            folder_service_check(&root)?;
+            let binding = load(&path)?.ok_or("There is no pending enrollment for this project.")?;
+            if !binding.matches(api, session) {
+                return Err(
+                    "This project is enrolled with a different Lode Sync account or service."
+                        .into(),
+                );
+            }
+            if credentials::read_project(&key_target(binding.project))?.is_none() {
+                return Err("The project key is missing from Windows Credential Manager.".into());
+            }
+            create(api, session, &path, binding).await
+        }
+        ProjectAction::List => {
+            let projects = list(api, session)
+                .await?
+                .into_iter()
+                .map(|project| {
+                    let unlocked =
+                        credentials::read_project(&key_target(project.project_id))?.is_some();
+                    Ok(json!({"projectId": project.project_id, "unlocked": unlocked}))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            Ok(json!(projects))
+        }
+        ProjectAction::DeleteCloudProject { project_id, confirmation } => {
+            delete_cloud_project(api, session, &project_id, &confirmation).await?;
+            Ok(Value::Null)
+        }
+        ProjectAction::DisconnectMissingProject { root, project_id } => {
+            let (_, path) = project_paths(&window, &root)?;
+            let id = Uuid::parse_str(&project_id).map_err(|_| "Invalid Lode Sync project ID.")?;
+            disconnect_missing_project(api, session, &path, id).await?;
+            consent::clear(None).await;
+            Ok(Value::Null)
+        }
+        ProjectAction::Unlock {
+            project_id,
+            secret,
+            recovery,
+        } => {
+            let secret = Zeroizing::new(secret);
+            let id = Uuid::parse_str(&project_id).map_err(|_| "Invalid Lode Sync project ID.")?;
+            let remote = list(api, session)
+                .await?
+                .into_iter()
+                .find(|p| p.project_id == id)
+                .ok_or("That project is not available in this account.")?;
+            let target = key_target(id);
+            local(move || {
+                let via = if recovery {
+                    crypto::Unlock::Recovery(&secret)
+                } else {
+                    crypto::Unlock::Passphrase(&secret)
+                };
+                unlock_remote(remote, via, &target)
+            })
+            .await
+        }
+        ProjectAction::Link {
+            root,
+            project_id,
+            exclusive,
+        } => {
+            if !exclusive {
+                return Err("Confirm this vault is not synced by another service.".into());
+            }
+            let (root, path) = project_paths(&window, &root)?;
+            let id = Uuid::parse_str(&project_id).map_err(|_| "Invalid Lode Sync project ID.")?;
+            let remote = list(api, session)
+                .await?
+                .into_iter()
+                .find(|project| project.project_id == id)
+                .ok_or("That project is not available in this account.")?;
+            let target = key_target(id);
+            // Keep STATE held until the local binding is saved, as in enrollment.
+            link(&root, &path, api, session, remote, &target)
+        }
+        ProjectAction::UploadCatalog { root } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = consent::load_bound(&path, api, session)?;
+            let entries = local(move || scan(&root)).await?;
+            Ok(json!({"entries": entries, "selection": binding.selection}))
+        }
+        ProjectAction::PreviewUpload {
+            root,
+            folders,
+            excluded_notes,
+            attachments,
+            exclusive,
+        } => {
+            if !exclusive {
+                return Err("Confirm this project is not synced by another service.".into());
+            }
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = consent::load_bound(&path, api, session)?;
+            let selection = Selection {
+                folders,
+                excluded_notes,
+                attachments,
+            };
+            let draft = local(move || consent::prepare(&root, path, binding, selection)).await?;
+            Ok(consent::offer(draft).await)
+        }
+        ProjectAction::ConfirmUpload { root, draft_id } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = consent::load_bound(&path, api, session)?;
+            let review = consent::take(&path, &binding, &draft_id).await?;
+            let binding = local(move || consent::confirm(&root, review)).await?;
+            Ok(binding.view(api, session))
+        }
+        ProjectAction::SetPaused { root, paused } => {
+            let (_, path) = project_paths(&window, &root)?;
+            let mut binding = consent::load_bound(&path, api, session)?;
+            consent::set_paused(&path, &mut binding, paused)?;
+            consent::clear(None).await;
+            Ok(binding.view(api, session))
+        }
+        ProjectAction::ListAttachments { root } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = consent::load_bound(&path, api, session)?;
+            let key = credentials::read_project(&key_target(binding.project))?
+                .ok_or("Unlock this project's Lode Sync key on this device.")?;
+            local(move || worker::list_attachments(root, &path, &binding, &key)).await
+        }
+        ProjectAction::DownloadAttachment { root, item_id, revision } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = consent::load_bound(&path, api, session)?;
+            let key = credentials::read_project(&key_target(binding.project))?
+                .ok_or("Unlock this project's Lode Sync key on this device.")?;
+            worker::download_attachment(root, &path, &binding, &key, api, session, &item_id, &revision).await
+        }
+        ProjectAction::AttachmentUploadCatalog { root } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = consent::load_bound(&path, api, session)?;
+            let key = credentials::read_project(&key_target(binding.project))?
+                .ok_or("Unlock this project's Lode Sync key on this device.")?;
+            local(move || worker::attachment_upload_catalog(root, &path, &binding, &key)).await
+        }
+        ProjectAction::QueueAttachment { root, path: relative } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = consent::load_bound(&path, api, session)?;
+            let key = credentials::read_project(&key_target(binding.project))?
+                .ok_or("Unlock this project's Lode Sync key on this device.")?;
+            worker::queue_attachment(root, &path, &binding, &key, api, session, relative).await
+        }
+        ProjectAction::CancelAttachmentUpload { root, operation_id } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = consent::load_bound(&path, api, session)?;
+            local(move || worker::cancel_attachment_upload(root, &path, &binding, &operation_id)).await
+        }
+        ProjectAction::HistoryItems { root } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = consent::load_bound(&path, api, session)?;
+            let key = credentials::read_project(&key_target(binding.project))?
+                .ok_or("Unlock this project's Lode Sync key on this device.")?;
+            local(move || worker::history_items(root, &path, &binding, &key)).await
+        }
+        ProjectAction::HistoryPage { root, item_id, before } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = consent::load_bound(&path, api, session)?;
+            let key = credentials::read_project(&key_target(binding.project))?
+                .ok_or("Unlock this project's Lode Sync key on this device.")?;
+            worker::history_page(root, &path, &binding, &key, api, session, &item_id, before.as_deref()).await
+        }
+        ProjectAction::RestoreRevision { root, item_id, revision, current_revision } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = consent::load_bound(&path, api, session)?;
+            let key = credentials::read_project(&key_target(binding.project))?
+                .ok_or("Unlock this project's Lode Sync key on this device.")?;
+            worker::restore_revision(root, &path, &binding, &key, api, session, &item_id, &revision, &current_revision).await
+        }
+        ProjectAction::Discard { .. }
+        | ProjectAction::Tick { .. }
+        | ProjectAction::TrackNoteMove { .. } => unreachable!(),
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests;

@@ -1,0 +1,137 @@
+<script lang="ts">
+  import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import ArrowRight from '@lucide/svelte/icons/arrow-right';
+  import Check from '@lucide/svelte/icons/check';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import ExternalLink from '@lucide/svelte/icons/external-link';
+  import History from '@lucide/svelte/icons/history';
+  import Layers from '@lucide/svelte/icons/layers';
+  import Pin from '@lucide/svelte/icons/pin';
+  import X from '@lucide/svelte/icons/x';
+  import { isMarkdown, fileName, noteTitle } from '../lib/paths';
+  import type { NotePane } from '../lib/note-tabs';
+
+  let { pane, id, label, emptyLabel, focused, disabled, onfocuspane, onopen, onclose, onpin, onstep, onreopen, onstack, ondetach }: {
+    pane: NotePane;
+    id: string;
+    label: string;
+    emptyLabel: string;
+    focused: boolean;
+    disabled: boolean;
+    onfocuspane: () => void;
+    onopen: (path: string) => void;
+    onclose: (path: string) => void;
+    onpin: (path: string) => void;
+    onstep: (direction: -1 | 1) => void;
+    onreopen: () => void;
+    onstack: () => void;
+    ondetach: (path: string) => void;
+  } = $props();
+
+  let strip = $state<HTMLDivElement>();
+  let trigger: HTMLButtonElement;
+  let menu: HTMLDivElement;
+  let menuOpen = $state(false);
+
+  $effect(() => {
+    if (pane.active) revealActiveTab();
+  });
+
+  function revealActiveTab() {
+    strip?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  function tabKeys(event: KeyboardEvent, index: number) {
+    const count = pane.tabs.length;
+    const positions: Record<string, number> = { ArrowLeft: (index + count - 1) % count, ArrowRight: (index + 1) % count, Home: 0, End: count - 1 };
+    const position = positions[event.key];
+    if (position === undefined) return;
+    event.preventDefault();
+    strip?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[position]?.focus();
+  }
+
+  function toggleMenu() {
+    if (menuOpen) { menuOpen = false; return; }
+    const { top, bottom, right } = trigger.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - bottom;
+    const above = spaceBelow < 340 && top > spaceBelow;
+    menu.style.top = above ? 'auto' : `${bottom + 4}px`;
+    menu.style.bottom = above ? `${window.innerHeight - top + 4}px` : 'auto';
+    menu.style.setProperty('--note-menu-right', `${window.innerWidth - right}px`);
+    menu.style.maxHeight = `${(above ? top : spaceBelow) - 12}px`;
+    menuOpen = true;
+  }
+
+  function dismissMenu(event: PointerEvent) {
+    if (menuOpen && event.target instanceof Node && !menu.contains(event.target) && !trigger.contains(event.target)) menuOpen = false;
+  }
+
+  function closeMenu(action?: () => void) {
+    menuOpen = false;
+    trigger.focus();
+    action?.();
+  }
+</script>
+
+<svelte:window onpointerdown={dismissMenu} onresize={() => { menuOpen = false; revealActiveTab(); }}
+  onkeydowncapture={(event) => {
+    if (menuOpen && event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu();
+    }
+  }} />
+
+<div class="note-tabs" id={`${id}-tabs`} data-lode-part="note-tabs" data-active={focused ? '' : undefined}
+  role="group" aria-label={pane.tabs.length ? undefined : label} onfocusin={onfocuspane} onpointerdown={onfocuspane}>
+  {#if pane.stacked && pane.active}
+    <span class="note-tabs-empty note-stack-name" title={pane.active}>{isMarkdown(pane.active) ? noteTitle(pane.active) : fileName(pane.active)}</span>
+  {:else}
+  <div class="note-tab-strip" role={pane.tabs.length ? 'tablist' : undefined} aria-label={pane.tabs.length ? label : undefined} bind:this={strip}>
+    {#each pane.tabs as tab, index (tab.path)}
+      {@const title = isMarkdown(tab.path) ? noteTitle(tab.path) : fileName(tab.path)}
+      <button class="note-tab" data-lode-part="note-tab" data-pinned={tab.pinned ? '' : undefined} role="tab" aria-selected={pane.active === tab.path} aria-controls={`${id}-content`}
+        id={`${id}-tab-${index}`} tabindex={pane.active === tab.path ? 0 : -1} title={tab.path} {disabled}
+        onclick={() => onopen(tab.path)} onkeydown={(event) => tabKeys(event, index)}>
+        {#if tab.pinned}<Pin size={12} aria-hidden="true" />{/if}<span>{title}</span>
+      </button>
+    {:else}
+      <span class="note-tabs-empty" title={emptyLabel}>{emptyLabel}</span>
+    {/each}
+  </div>
+  {/if}
+  <button class="icon-button small note-tabs-trigger" aria-label="Open files and tab actions" title="Open files and tab actions"
+    aria-expanded={menuOpen} aria-controls={`${id}-tabs-menu`} bind:this={trigger} onclick={toggleMenu}
+    disabled={!pane.tabs.length && !pane.closed.length}>
+    <ChevronDown size={17} />
+  </button>
+  <div class="note-tabs-menu" id={`${id}-tabs-menu`} hidden={!menuOpen} role="group" aria-label="Open files and tab actions" bind:this={menu}>
+    {#if pane.tabs.length}
+      <ul class="note-menu-files" aria-label="Open files">
+        {#each pane.tabs as tab (tab.path)}
+          {@const title = isMarkdown(tab.path) ? noteTitle(tab.path) : fileName(tab.path)}
+          <li class="note-menu-row">
+            <button class="note-menu-file" aria-current={pane.active === tab.path ? 'true' : undefined}
+              title={tab.path} {disabled} onclick={() => closeMenu(() => onopen(tab.path))}>
+              <Check size={14} aria-hidden="true" /><span>{title}</span>
+            </button>
+            <button class="icon-button small" aria-label={`${tab.pinned ? 'Unpin' : 'Pin'} ${title}`} aria-pressed={tab.pinned}
+              title={tab.pinned ? 'Unpin tab' : 'Pin tab'} {disabled} onclick={() => onpin(tab.path)}><Pin size={14} /></button>
+            <button class="icon-button small" aria-label={`Move ${title} to new window`} title="Move tab to new window" {disabled}
+              onclick={() => closeMenu(() => ondetach(tab.path))}><ExternalLink size={14} /></button>
+            <button class="icon-button small" aria-label={`Close ${title}`} title="Close tab" {disabled}
+              onclick={() => closeMenu(() => onclose(tab.path))}><X size={15} /></button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <div class="note-menu-history" role="group" aria-label="File history">
+      <button disabled={disabled || !pane.tabs.length} aria-pressed={Boolean(pane.stacked)} onclick={() => closeMenu(onstack)}>
+        <Layers size={15} /> {pane.stacked ? 'Unstack tabs' : 'Stack tabs'}
+      </button>
+      <button disabled={disabled || pane.position <= 0} onclick={() => closeMenu(() => onstep(-1))}><ArrowLeft size={15} /> Previous file</button>
+      <button disabled={disabled || pane.position >= pane.history.length - 1} onclick={() => closeMenu(() => onstep(1))}><ArrowRight size={15} /> Next file</button>
+      <button disabled={disabled || !pane.closed.length} onclick={() => closeMenu(onreopen)}><History size={15} /> Reopen closed file</button>
+    </div>
+  </div>
+</div>

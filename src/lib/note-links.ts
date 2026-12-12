@@ -1,0 +1,123 @@
+import { frontmatter } from './frontmatter';
+import { markdownEditor } from './live-editor';
+import { linkTokenKey, noteLinkTokens } from './markdown';
+import { markdownFileLink } from './markdown-file-link';
+import type { VaultLink } from './paths';
+
+interface Range { from: number; to: number }
+
+export interface NoteOccurrence extends Range {
+  path: string;
+  before: string;
+  match: string;
+  after: string;
+  anchor: string;
+  anchorOffset: number;
+}
+
+export interface LinkOccurrence extends NoteOccurrence {
+  link: VaultLink;
+}
+
+export interface OutgoingOccurrence extends LinkOccurrence {
+  destination?: string;
+  external: boolean;
+}
+
+export interface OccurrenceScan<T> { results: T[]; skipped: number }
+
+const linkNodes = new Set(['WikiLink', 'WikiImage', 'Link', 'Image', 'Autolink', 'URL']);
+const nonProseNodes = new Set(['FencedCode', 'CodeBlock', 'InlineCode', 'HTMLBlock', 'HTMLTag', 'CommentBlock',
+  'Comment', 'ProcessingInstructionBlock', 'LinkReference', 'ObsidianBlockComment', 'ObsidianInlineComment', 'InlineMath', 'DisplayMath', 'NoteTag', 'URL']);
+
+function documentRanges(raw: string) {
+  // CodeMirror uses BOM-free, LF-normalized offsets.
+  const source = raw.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
+  const start = frontmatter(source)?.end ?? 0;
+  const tokens = noteLinkTokens(source);
+  const links: (Range & { link: VaultLink; label: string })[] = [];
+  const ignored: Range[] = [];
+  markdownEditor.language.parser.parse(source.slice(start)).iterate({ enter(node) {
+    const from = start + node.from;
+    const to = start + node.to;
+    if (linkNodes.has(node.name)) {
+      const link = tokens.get(linkTokenKey(source.slice(from, to)));
+      if (link) {
+        const { target, wiki, label } = link;
+        links.push({ from, to, link: { target, wiki }, label });
+        ignored.push({ from, to });
+        return false;
+      }
+    }
+    if (nonProseNodes.has(node.name)) {
+      ignored.push({ from, to });
+      return false;
+    }
+  } });
+  return { source, start, links, ignored };
+}
+
+const sentences = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'sentence' }) : undefined;
+
+function excerpt(source: string, from: number, to: number) {
+  const left = source.slice(Math.max(0, from - 240), from).split(/\n[ \t]*\n/).at(-1) ?? '';
+  const right = source.slice(to, to + 240).split(/\n[ \t]*\n/, 1)[0];
+  // Mask the occurrence so punctuation in a link destination cannot split the snippet.
+  const context = left + '\ufffc' + right;
+  const sentence = sentences?.segment(context).containing(left.length);
+  const before = (sentence ? context.slice(sentence.index, left.length) : left.split(/[.!?]\s+/).at(-1) ?? '').replace(/\s+/g, ' ').trimStart();
+  const after = (sentence ? context.slice(left.length + 1, sentence.index + sentence.segment.length)
+    : right.match(/^.*?[.!?](?=\s|$)/s)?.[0] ?? right).replace(/\s+/g, ' ').trimEnd();
+  return { before: before.length > 110 ? '…' + before.slice(-110) : before, after: after.length > 110 ? after.slice(0, 110) + '…' : after };
+}
+
+function occurrence(path: string, source: string, { from, to }: Range, label: string): NoteOccurrence {
+  const anchorOffset = Math.min(from, 32);
+  const anchor = source.slice(from - anchorOffset, to + 32);
+  return { path, from, to, ...excerpt(source, from, to), match: label.replace(/\s+/g, ' ').trim(), anchor, anchorOffset };
+}
+
+export function linkOccurrences(path: string, raw: string, include: (link: VaultLink) => boolean = () => true): LinkOccurrence[] {
+  const { source, links } = documentRanges(raw);
+  return links.filter(({ link }) => include(link)).map(({ link, label, ...range }) =>
+    ({ ...occurrence(path, source, range, label.trim() || link.target), link }));
+}
+
+export function mentionPattern(names: readonly string[]) {
+  const forms = names.filter(Boolean).flatMap((name) => [name.normalize('NFC'), name.normalize('NFD')]);
+  const alternatives = [...new Set(forms)].sort((a, b) => b.length - a.length)
+    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  if (!alternatives) return /(?!)/gu;
+  return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])(?:${alternatives})(?![\\p{L}\\p{M}\\p{N}_])`, 'giu');
+}
+
+export function mentionOccurrences(path: string, raw: string, pattern: RegExp) {
+  const { source, start, ignored } = documentRanges(raw);
+  const results: NoteOccurrence[] = [];
+  let skipped = 0;
+  for (const match of source.slice(start).matchAll(pattern)) {
+    const from = start + match.index;
+    const to = from + match[0].length;
+    while (skipped < ignored.length && ignored[skipped].to <= from) skipped++;
+    if (ignored[skipped]?.from < to) continue;
+    results.push(occurrence(path, source, { from, to }, match[0]));
+  }
+  return results;
+}
+
+export function locateOccurrence(source: string, location: NoteOccurrence): Range | undefined {
+  const { from, to, anchor, anchorOffset } = location;
+  if (source.startsWith(anchor, from - anchorOffset)) return { from, to };
+  const position = source.indexOf(anchor);
+  if (position < 0 || source.indexOf(anchor, position + 1) !== -1) return;
+  return { from: position + anchorOffset, to: position + anchorOffset + to - from };
+}
+
+export function linkMention(source: string, entry: NoteOccurrence, destination: string, names: readonly string[]) {
+  const range = locateOccurrence(source, entry);
+  if (!range || !mentionOccurrences(entry.path, source, mentionPattern(names))
+    .some(({ from, to }) => from === range.from && to === range.to)) return;
+  const label = source.slice(range.from, range.to);
+  const link = markdownFileLink(entry.path, destination, label).replaceAll('|', '\\|');
+  return source.slice(0, range.from) + link + source.slice(range.to);
+}

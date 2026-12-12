@@ -1,0 +1,406 @@
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import type { EditorState, TransactionSpec } from '@codemirror/state';
+import { calculateTableFormulas, numericTableValue, summarizeTableValues, tableFormulaComment } from './markdown-table-formulas';
+
+type Alignment = '' | 'left' | 'center' | 'right';
+
+interface Cell {
+  value: string;
+  start: number;
+  from: number;
+  to: number;
+}
+
+interface Row {
+  from: number;
+  to: number;
+  cells: Cell[];
+}
+
+interface Table {
+  rows: Row[];
+  alignments: Alignment[];
+  headerPrefix: string;
+  continuation: string;
+  from: number;
+  to: number;
+  row: number;
+  column: number;
+  formulas: string[];
+  end: number;
+}
+
+function readRow(text: string, from: number): Row {
+  const cells: Cell[] = [];
+  let start = 0;
+  function addCell(end: number) {
+    const raw = text.slice(start, end);
+    const value = raw.replace(/^[ \t]+|[ \t]+$/g, '');
+    const offset = value ? raw.match(/^[ \t]*/)?.[0].length ?? 0 : Math.min(1, raw.length);
+    cells.push({ value, start: from + start, from: from + start + offset, to: from + start + offset + value.length });
+  }
+  for (let index = 0; index < text.length; index++) {
+    if (text[index] === '\\') {
+      index++;
+    } else if (text[index] === '|') {
+      if (index !== 0) addCell(index);
+      start = index + 1;
+    }
+  }
+  if (/[^ \t]/.test(text.slice(start)) || !cells.length) addCell(text.length);
+  return { from, to: from + text.length, cells };
+}
+
+function tableNodeAt(state: EditorState, position: number) {
+  const tree = ensureSyntaxTree(state, state.doc.lineAt(position).to, 15) ?? syntaxTree(state);
+  for (const side of [1, -1] as const) {
+    for (let node: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(position, side); node; node = node.parent) {
+      if (node.name === 'Table') return node;
+    }
+  }
+}
+
+function formulasAfter(state: EditorState, to: number, continuation: string) {
+  const formulas: string[] = [];
+  let end = to;
+  let number = state.doc.lineAt(to).number + 1;
+  if (number <= state.doc.lines) {
+    const { text } = state.doc.line(number);
+    if (!text.trim() || text.startsWith(continuation) && !text.slice(continuation.length).trim()) number++;
+  }
+  for (; number <= state.doc.lines; number++) {
+    const line = state.doc.line(number);
+    if (!line.text.startsWith(continuation)) break;
+    const match = tableFormulaComment.exec(line.text.slice(continuation.length).trim());
+    if (!match) break;
+    formulas.push(match[1]);
+    end = line.to;
+  }
+  return { formulas, end };
+}
+
+export function tableAt(state: EditorState, position = state.selection.main.head): Table | undefined {
+  const line = state.doc.lineAt(position);
+  const node = tableNodeAt(state, line.to);
+  if (!node) return;
+  const header = node.getChild('TableHeader');
+  const separator = node.getChild('TableDelimiter');
+  if (!header || !separator) return;
+  const rows = [header, ...node.getChildren('TableRow')].map(({ from, to }) => readRow(state.sliceDoc(from, to), from));
+  const separatorCells = readRow(state.sliceDoc(separator.from, separator.to), separator.from).cells;
+  const alignments = separatorCells.map(({ value }): Alignment => {
+    if (value.startsWith(':')) return value.endsWith(':') ? 'center' : 'left';
+    return value.endsWith(':') ? 'right' : '';
+  });
+  if (alignments.length !== rows[0].cells.length) return;
+  const row = rows.findIndex(({ from, to }) => from <= position && position <= to);
+  if (row < 0 && (position < separator.from || position > separator.to)) return;
+  const cells = row < 0 ? separatorCells : rows[row].cells;
+  const next = cells.findIndex((cell) => position < cell.start);
+  const continuation = state.sliceDoc(state.doc.lineAt(separator.from).from, separator.from);
+  return {
+    rows, alignments, row, column: next < 0 ? cells.length - 1 : Math.max(0, next - 1),
+    from: state.doc.lineAt(header.from).from, to: node.to,
+    headerPrefix: state.sliceDoc(state.doc.lineAt(header.from).from, header.from),
+    continuation, ...formulasAfter(state, node.to, continuation),
+  };
+}
+
+export function tableCellPosition(state: EditorState, position: number, row: number, column: number) {
+  const table = tableAt(state, position);
+  const line = table?.rows[row];
+  return line?.cells[column]?.to ?? line?.cells.at(-1)?.to ?? position;
+}
+
+function tableValues(table: Table) {
+  return table.rows.map(({ cells }) => {
+    const values = cells.map(({ value }) => value);
+    while (values.length < table.alignments.length) values.push('');
+    return values;
+  });
+}
+
+const emptyRow = (columns: number): string[] => Array.from({ length: columns }, () => '');
+
+function renderTable(rows: string[][], alignments: Alignment[], headerPrefix = '', continuation = '') {
+  const widths = alignments.map((alignment) => 3 + Number(alignment !== '') + Number(alignment === 'center'));
+  for (const row of rows) {
+    row.forEach((value, index) => { widths[index] = Math.max(widths[index] ?? 3, value.length); });
+  }
+  const lines = rows.map((row, index) => (index ? continuation : headerPrefix) + '| ' + row.map((value, column) => {
+    const padding = widths[column] - value.length;
+    const left = alignments[column] === 'right' ? padding : alignments[column] === 'center' ? Math.floor(padding / 2) : 0;
+    return ' '.repeat(left) + value + ' '.repeat(padding - left);
+  }).join(' | ') + ' |');
+  const separators = alignments.map((alignment, index) => {
+    const left = alignment === 'left' || alignment === 'center' ? ':' : '';
+    const right = alignment === 'right' || alignment === 'center' ? ':' : '';
+    return left + '-'.repeat(widths[index] - left.length - right.length) + right;
+  });
+  const divider = continuation + '| ' + separators.join(' | ') + ' |';
+  const text = [lines[0], divider, ...lines.slice(1)].join('\n');
+  return {
+    text,
+    position(row: number, column: number, offset?: number) {
+      const prefix = row ? continuation : headerPrefix;
+      const start = prefix.length + (row ? divider.length + 1 +
+        lines.slice(0, row).reduce((length, line) => length + line.length + 1, 0) : 0);
+      const cell = readRow(lines[row].slice(prefix.length), 0).cells[column];
+      return start + (offset === undefined ? cell.to : Math.min(cell.from + offset, cell.to));
+    },
+  };
+}
+
+function replaceTable(state: EditorState, table: Table, rows: string[][], alignments: Alignment[], row: number, column: number, offset?: number): TransactionSpec {
+  const rendered = renderTable(rows, alignments, table.headerPrefix, table.continuation);
+  const original = state.sliceDoc(table.from, table.to);
+  let start = 0;
+  while (start < original.length && original[start] === rendered.text[start]) start++;
+  let end = 0;
+  while (end < Math.min(original.length, rendered.text.length) - start &&
+    original[original.length - end - 1] === rendered.text[rendered.text.length - end - 1]) end++;
+  return {
+    changes: start === original.length && start === rendered.text.length ? undefined : {
+      from: table.from + start, to: table.to - end, insert: rendered.text.slice(start, rendered.text.length - end),
+    },
+    selection: { anchor: table.from + rendered.position(row, column, offset) },
+    scrollIntoView: true,
+  };
+}
+
+export function insertTable(state: EditorState, columns = 2): TransactionSpec | undefined {
+  if (state.readOnly || state.selection.ranges.length !== 1) return;
+  const line = state.doc.lineAt(state.selection.main.to);
+  const tree = ensureSyntaxTree(state, line.to, 15) ?? syntaxTree(state);
+  for (let node: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(line.to, -1); node; node = node.parent) {
+    if (['Table', 'FencedCode', 'CodeBlock', 'HTMLBlock'].includes(node.name)) return;
+  }
+  const blank = !line.text.trim();
+  const from = blank ? line.from : line.to;
+  const before = blank ? (line.number > 1 && state.doc.line(line.number - 1).text.trim() ? '\n' : '') : '\n\n';
+  const after = line.number < state.doc.lines && state.doc.line(line.number + 1).text.trim() ? '\n' : '';
+  const rendered = renderTable([emptyRow(columns), emptyRow(columns)], Array<Alignment>(columns).fill(''));
+  return {
+    changes: { from, to: line.to, insert: before + rendered.text + after },
+    selection: { anchor: from + before.length + rendered.position(0, 0) },
+    scrollIntoView: true,
+  };
+}
+
+export function navigateTable(state: EditorState, direction: 'next' | 'previous' | 'row'): TransactionSpec | undefined {
+  if (state.readOnly || state.selection.ranges.length !== 1) return;
+  const table = tableAt(state);
+  if (!table) return;
+  const selection = state.selection.main;
+  let { row, column } = table;
+  if (state.doc.lineAt(selection.from).number !== state.doc.lineAt(selection.to).number) return;
+  const rows = tableValues(table);
+  if (direction === 'previous') {
+    if (row < 0) row = 0;
+    else if (column > 0) column--;
+    else if (row > 0) column = rows[--row].length - 1;
+    else return;
+  } else if (row >= 0 && direction === 'next' && column < rows[row].length - 1) {
+    column++;
+  } else {
+    row = row < 0 ? 1 : row + 1;
+    column = 0;
+  }
+  if (row === rows.length) rows.push(emptyRow(table.alignments.length));
+  return replaceTable(state, table, rows, table.alignments, row, column);
+}
+
+export function leaveTable(state: EditorState): TransactionSpec | undefined {
+  if (state.readOnly || state.selection.ranges.length !== 1) return;
+  const table = tableAt(state);
+  if (!table || state.doc.lineAt(state.selection.main.from).number !== state.doc.lineAt(state.selection.main.to).number) return;
+  const last = state.doc.lineAt(table.end);
+  const next = last.number < state.doc.lines ? state.doc.line(last.number + 1) : undefined;
+  if (next && !next.text.trim()) {
+    const following = next.number < state.doc.lines ? state.doc.line(next.number + 1) : undefined;
+    if (following && !following.text.trim()) return { selection: { anchor: following.from }, scrollIntoView: true };
+    return { changes: { from: next.from, insert: '\n' }, selection: { anchor: next.from + 1 }, scrollIntoView: true };
+  }
+  return {
+    changes: { from: last.to, insert: '\n\n' },
+    selection: { anchor: last.to + 2 },
+    scrollIntoView: true,
+  };
+}
+
+function formatTable(state: EditorState, table: Table) {
+  const row = Math.max(0, table.row);
+  const cell = table.rows[row].cells[table.column];
+  const offset = table.row >= 0 && cell ? Math.max(0, state.selection.main.head - cell.from) : undefined;
+  return replaceTable(state, table, tableValues(table), table.alignments, row, table.column, offset);
+}
+
+const labels = {
+  insert: 'Insert table',
+  format: 'Format table',
+  'add-row-above': 'Insert row above',
+  'add-row-below': 'Insert row below',
+  'move-row-up': 'Move row up',
+  'move-row-down': 'Move row down',
+  'delete-row': 'Delete row',
+  'add-column-left': 'Insert column to the left',
+  'add-column-right': 'Insert column to the right',
+  'move-column-left': 'Move column left',
+  'move-column-right': 'Move column right',
+  'delete-column': 'Delete column',
+  'align-left': 'Align column left',
+  'align-center': 'Align column center',
+  'align-right': 'Align column right',
+  'sort-ascending': 'Sort by column (ascending)',
+  'sort-descending': 'Sort by column (descending)',
+  transpose: 'Transpose table',
+  csv: 'Copy table as CSV',
+  'column-sum': 'Fill cell with sum from above',
+  'column-average': 'Fill cell with average from above',
+  'calculate-formulas': 'Recalculate table formulas',
+} as const;
+
+export type TableCommand = keyof typeof labels;
+
+function commandsForTable(table: Table): TableCommand[] {
+  const { row, column, rows, alignments } = table;
+  const commands: TableCommand[] = ['format'];
+  if (row >= 0) {
+    if (row > 0) commands.push('add-row-above');
+    commands.push('add-row-below');
+    if (row > 1) commands.push('move-row-up');
+    if (row > 0 && row < rows.length - 1) commands.push('move-row-down');
+    if (row > 0) commands.push('delete-row');
+  }
+  if (column < alignments.length) {
+    commands.push('add-column-left', 'add-column-right');
+    if (column > 0) commands.push('move-column-left');
+    if (column < alignments.length - 1) commands.push('move-column-right');
+    if (alignments.length > 1) commands.push('delete-column');
+    commands.push('align-left', 'align-center', 'align-right');
+    if (rows.length > 2) commands.push('sort-ascending', 'sort-descending');
+    if (row > 1 && !rows[row].cells[column]?.value && rows.slice(1, row).some(({ cells }) =>
+      Number.isFinite(numericTableValue(cells[column]?.value ?? '')))) {
+      commands.push('column-sum', 'column-average');
+    }
+  }
+  commands.push('transpose', 'csv');
+  if (table.formulas.length) commands.push('calculate-formulas');
+  return commands;
+}
+
+export function tableCommands(state: EditorState) {
+  if (state.readOnly || state.selection.ranges.length !== 1) return [];
+  const table = tableAt(state);
+  const commands = table ? commandsForTable(table) : insertTable(state) ? ['insert' as const] : [];
+  return commands.map((id) => ({ id, label: labels[id] }));
+}
+
+function swap<T>(items: T[], first: number, second: number) {
+  [items[first], items[second]] = [items[second], items[first]];
+}
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+function sortRows(rows: string[][], column: number, direction: number) {
+  const other = rows.slice(1);
+  const numeric = other.every((row) => !row[column] || Number.isFinite(numericTableValue(row[column])));
+  other.sort((a, b) => {
+    const first = a[column];
+    const second = b[column];
+    if (!first || !second) return Number(!first) - Number(!second);
+    return direction * (numeric ? numericTableValue(first) - numericTableValue(second) : collator.compare(first, second));
+  });
+  return [rows[0], ...other];
+}
+
+function rowWidth(rows: string[][]) {
+  return rows.reduce((width, row) => Math.max(width, row.length), 0);
+}
+
+function csv(rows: string[][]) {
+  const width = rowWidth(rows);
+  return rows.map((row) => Array.from({ length: width }, (_, column) => {
+    const value = (row[column] ?? '').replace(/(\\*)\\\|/g, '$1|');
+    return /[",\r\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
+  }).join(',')).join('\r\n');
+}
+
+export function runTableCommand(state: EditorState, command: TableCommand): TransactionSpec | string | undefined {
+  if (state.readOnly || state.selection.ranges.length !== 1) return;
+  if (command === 'insert') return insertTable(state);
+  const table = tableAt(state);
+  if (!table || !commandsForTable(table).includes(command)) return;
+  if (command === 'format') return formatTable(state, table);
+  let rows = tableValues(table);
+  if (command === 'csv') return csv(rows);
+  let alignments = [...table.alignments];
+  let row = Math.max(0, table.row);
+  let column = table.column;
+
+  switch (command) {
+    case 'add-row-above':
+    case 'add-row-below':
+      row += Number(command === 'add-row-below');
+      rows.splice(row, 0, emptyRow(alignments.length));
+      break;
+    case 'delete-row':
+      rows.splice(row, 1);
+      row = Math.min(row, rows.length - 1);
+      break;
+    case 'move-row-up':
+    case 'move-row-down': {
+      const destination = row + (command === 'move-row-up' ? -1 : 1);
+      swap(rows, row, destination);
+      row = destination;
+      break;
+    }
+    case 'add-column-left':
+    case 'add-column-right':
+      column += Number(command === 'add-column-right');
+      for (const cells of rows) cells.splice(column, 0, '');
+      alignments.splice(column, 0, '');
+      break;
+    case 'delete-column':
+      for (const cells of rows) cells.splice(column, 1);
+      alignments.splice(column, 1);
+      column = Math.min(column, alignments.length - 1);
+      break;
+    case 'move-column-left':
+    case 'move-column-right': {
+      const destination = column + (command === 'move-column-left' ? -1 : 1);
+      for (const cells of rows) swap(cells, column, destination);
+      swap(alignments, column, destination);
+      column = destination;
+      break;
+    }
+    case 'align-left': alignments[column] = 'left'; break;
+    case 'align-center': alignments[column] = 'center'; break;
+    case 'align-right': alignments[column] = 'right'; break;
+    case 'column-sum':
+    case 'column-average': {
+      const result = summarizeTableValues(rows.slice(1, row).map((cells) => cells[column]), command === 'column-sum' ? 'sum' : 'mean');
+      if (result === undefined) throw new Error('The selected column does not have a finite result.');
+      rows[row][column] = result;
+      break;
+    }
+    case 'calculate-formulas':
+      calculateTableFormulas(rows, alignments.length, table.formulas);
+      break;
+    case 'sort-ascending':
+    case 'sort-descending': {
+      const selected = rows[row];
+      rows = sortRows(rows, column, command === 'sort-ascending' ? 1 : -1);
+      row = rows.indexOf(selected);
+      break;
+    }
+    case 'transpose': {
+      const original = rows;
+      rows = Array.from({ length: rowWidth(original) }, (_, index) => original.map((cells) => cells[index] ?? ''));
+      alignments = Array.from({ length: original.length }, () => '');
+      [row, column] = [column, row];
+      break;
+    }
+  }
+  return replaceTable(state, table, rows, alignments, row, Math.min(column, rows[row].length - 1));
+}

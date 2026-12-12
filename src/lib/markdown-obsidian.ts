@@ -1,0 +1,164 @@
+import { Parser } from 'marked';
+import type { MarkedExtension, MarkedOptions, Token, Tokens } from 'marked';
+
+export function escape(value: string) {
+  return value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
+}
+
+export const calloutHeader = /^ {0,3}>[ \t]?\[!([\w-]+)\]([+-]?)[ \t]*([^\n]*)/;
+export const highlightSyntax = /^==(?=\S)((?:\\.|[^=\n\\]|=(?!=))+?)(?<=\S)==(?!=)/;
+export const inlineCommentSyntax = /^%%[^\n]*?%%/;
+export const blockCommentSyntax = /^ {0,3}%%[\s\S]*?(?:%%|$)/;
+
+export const obsidianFormatting: MarkedExtension = {
+  extensions: [
+    {
+      name: 'obsidianBlockComment',
+      level: 'block',
+      start: (source) => source.search(/\n {0,3}%%/),
+      tokenizer(source) {
+        const match = blockCommentSyntax.exec(source);
+        if (match) return { type: 'obsidianBlockComment', raw: match[0], text: '' };
+      },
+      renderer: () => '',
+    },
+    {
+      name: 'obsidianInlineComment',
+      level: 'inline',
+      start: (source) => source.indexOf('%%'),
+      tokenizer(source) {
+        const match = inlineCommentSyntax.exec(source);
+        if (match) return { type: 'obsidianInlineComment', raw: match[0], text: '' };
+      },
+      renderer: () => '',
+    },
+    {
+      name: 'obsidianHighlight',
+      level: 'inline',
+      start: (source) => source.indexOf('=='),
+      tokenizer(source) {
+        const match = highlightSyntax.exec(source);
+        if (match) return { type: 'obsidianHighlight', raw: match[0], tokens: this.lexer.inlineTokens(match[1]) };
+      },
+      renderer(token) { return `<mark>${this.parser.parseInline(token.tokens ?? [])}</mark>`; },
+    },
+  ],
+  hooks: {
+    emStrongMask: (source) => source.replace(/%%[^\n]*?%%/g, (comment) => 'a'.repeat(comment.length)),
+  },
+};
+
+export function calloutTitle(type: string) {
+  return type.split('-').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+}
+
+export interface Callout extends Tokens.Blockquote {
+  callout: { type: string; fold: string };
+}
+
+const definitionStart = /^ {0,3}\[\^([^\]\s]+)\]:[ \t]*([^\n]*)/;
+export const footnoteReferenceSyntax = /^\[\^([^\]\s]+)\]/;
+function inlineFootnote(source: string) {
+  if (!source.startsWith('^[')) return;
+  let depth = 1;
+  for (let index = 2; index < source.length && source[index] !== '\n'; index++) {
+    const char = source[index];
+    if (char === '\\' && source[index + 1] !== '\n') index++;
+    else if (char === '[') depth++;
+    else if (char === ']' && --depth === 0) {
+      if (index > 2) return { raw: source.slice(0, index + 1), text: source.slice(2, index) };
+      return;
+    }
+  }
+}
+
+interface FootnoteDefinition extends Tokens.Generic {
+  type: 'obsidianFootnoteDefinition';
+  label: string;
+  text: string;
+  tokens: Token[];
+}
+
+export const obsidianFootnotes: MarkedExtension = {
+  extensions: [
+    {
+      name: 'obsidianFootnoteDefinition',
+      level: 'block',
+      start: (source) => source.search(/\n {0,3}\[\^[^\]\s]+\]:/),
+      tokenizer(source): FootnoteDefinition | undefined {
+        const match = definitionStart.exec(source);
+        if (!match) return;
+        const continuation = /^(?:\n(?:[ \t]*\n)*(?: {2,4}|\t)[^\n]+)*/.exec(source.slice(match[0].length))![0];
+        const body = match[2] + continuation.replace(/\n(?: {2,4}|\t)/g, '\n');
+        const top = this.lexer.state.top;
+        this.lexer.state.top = true;
+        const tokens = this.lexer.blockTokens(body);
+        this.lexer.state.top = top;
+        return { type: 'obsidianFootnoteDefinition', raw: match[0] + continuation, label: match[1].toLowerCase(), text: body, tokens };
+      },
+      renderer: () => '',
+    },
+    {
+      name: 'obsidianFootnoteReference',
+      level: 'inline',
+      start: (source) => source.search(/\[\^|\^\[/),
+      tokenizer(source) {
+        const named = footnoteReferenceSyntax.exec(source);
+        if (named) return { type: 'obsidianFootnoteReference', raw: named[0], label: named[1].toLowerCase() };
+        const inline = inlineFootnote(source);
+        if (inline) return { type: 'obsidianFootnoteReference', raw: inline.raw, tokens: this.lexer.inlineTokens(inline.text) };
+      },
+    },
+  ],
+};
+
+export function footnoteDefinitions(tokens: Token[], walk: (tokens: Token[], visit: (token: Token) => void) => void) {
+  const definitions = new Map<string, FootnoteDefinition>();
+  walk(tokens, (token) => {
+    if (token.type === 'obsidianFootnoteDefinition' && !definitions.has(token.label)) {
+      definitions.set(token.label, token as FootnoteDefinition);
+    }
+  });
+  return definitions;
+}
+
+let footnoteScope = 0;
+
+export function renderWithFootnotes(tokens: Token[], definitions: ReadonlyMap<string, FootnoteDefinition>, options: MarkedOptions) {
+  const scope = `lode-fn-${++footnoteScope}`;
+  const entries = new Map<FootnoteDefinition | Tokens.Generic, { number: number; references: number; body?: string }>();
+  const extensions = options.extensions!;
+  const parser = new Parser({
+    ...options,
+    extensions: {
+      ...extensions,
+      renderers: {
+        ...extensions.renderers,
+        obsidianFootnoteReference(token) {
+          const definition = token.label === undefined ? token : definitions.get(token.label);
+          if (!definition) return escape(token.raw);
+          let entry = entries.get(definition);
+          if (!entry) {
+            entry = { number: entries.size + 1, references: 0 };
+            entries.set(definition, entry);
+          }
+          const id = `${scope}-${entry.number}`;
+          return `<sup><a class="footnote-ref" id="${id}-ref-${++entry.references}" href="#${id}" aria-label="Footnote ${entry.number}">${entry.number}</a></sup>`;
+        },
+      },
+    },
+  });
+  const html = parser.parse(tokens);
+  if (!entries.size) return html;
+  for (const [definition, entry] of entries) {
+    const body = definition.tokens ?? [];
+    entry.body = definition.type === 'obsidianFootnoteDefinition' ? parser.parse(body) : parser.parseInline(body);
+  }
+  const items = [...entries.values()].map(({ number, references, body }) => {
+    const id = `${scope}-${number}`;
+    const links = Array.from({ length: references }, (_, index) =>
+      `<a href="#${id}-ref-${index + 1}" aria-label="Back to reference ${index + 1} for footnote ${number}">↩${references > 1 ? index + 1 : ''}</a>`);
+    return `<li id="${id}">${body} <span class="footnote-backlinks">${links.join(' ')}</span></li>`;
+  });
+  return `${html}<section class="footnotes" aria-label="Footnotes"><div class="footnotes-title">Footnotes</div><ol>${items.join('')}</ol></section>\n`;
+}

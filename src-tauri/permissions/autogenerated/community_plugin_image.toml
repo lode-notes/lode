@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-community-plugin-image"
+description = "Enables the community_plugin_image command without any pre-configured scope."
+commands.allow = ["community_plugin_image"]
+
+[[permission]]
+identifier = "deny-community-plugin-image"
+description = "Denies the community_plugin_image command without any pre-configured scope."
+commands.deny = ["community_plugin_image"]

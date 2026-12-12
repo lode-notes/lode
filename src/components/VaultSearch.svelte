@@ -1,0 +1,353 @@
+<script lang="ts">
+  import { tick } from 'svelte';
+  import Bookmark from '@lucide/svelte/icons/bookmark';
+  import Check from '@lucide/svelte/icons/check';
+  import Copy from '@lucide/svelte/icons/copy';
+  import { bookmarkId } from '../lib/bookmarks';
+  import type { BookmarkTarget } from '../lib/bookmarks';
+  import { message } from '../lib/workspace.svelte';
+  import type { Workspace } from '../lib/workspace.svelte';
+  import type { SearchMatch } from '../lib/vault-search';
+  import { searchMatchLabel } from '../lib/vault-search';
+  import { explainSearch, parseSearch } from '../lib/search-query';
+  import { dateSearchSort } from '../lib/search-client';
+  import type { SearchPage, SearchSort, VaultSearchClient } from '../lib/search-client';
+  import { fileName, parentPath } from '../lib/paths';
+
+  let { model, client, vaultKey, hiddenFolders, bookmarkIds, query = $bindable(), matchCase = $bindable(), onopen, onbookmark, oncopy, onrefresh, onocrsetup }: {
+    model: Workspace;
+    client: VaultSearchClient;
+    vaultKey: string | null;
+    hiddenFolders: readonly string[];
+    bookmarkIds: ReadonlySet<string>;
+    query: string;
+    matchCase: boolean;
+    onopen: (path: string, match?: SearchMatch) => void;
+    onbookmark: (target: BookmarkTarget) => void;
+    oncopy: (text: string) => void;
+    onrefresh: () => void;
+    onocrsetup: () => void;
+  } = $props();
+
+  const historyPrefix = 'lode.vault-search.v1.';
+  const pageSize = 40;
+  const empty: SearchPage = { paths: [], results: [] };
+  let input: HTMLInputElement;
+  let resultsNode = $state<HTMLUListElement>();
+  let history = $state.raw<string[]>([]);
+  let page = $state.raw(empty);
+  let sort = $state<SearchSort>('relevance');
+  let limit = $state(pageSize);
+  let pending = $state(false);
+  let workerError = $state('');
+  let collapsed = $state(false);
+  let includeHidden = $state(false);
+  let expanded = $state.raw(new Set<string>());
+  let embeddingModel = $state('nomic-embed-text');
+  let meaningRequest = $state.raw<{ query: string; model: string }>();
+  let meaningProgress = $state.raw<{ completed: number; total: number }>();
+  const meaningSearch = $derived(meaningRequest?.query === query.trim() ? meaningRequest : undefined);
+  let displayedQuery = '';
+  const search = $derived.by(() => {
+    if (meaningSearch) return { explanation: '', error: '' };
+    try {
+      const parsed = parseSearch(query.trim());
+      return { explanation: parsed ? explainSearch(parsed) : '', error: '' };
+    } catch (error) { return { explanation: '', error: message(error) }; }
+  });
+  const target = $derived({ kind: 'search', mode: 'vault', query: query.trim(), matchCase } satisfies BookmarkTarget);
+  const bookmarked = $derived(bookmarkIds.has(bookmarkId(target)));
+  const historyKey = $derived(historyPrefix + JSON.stringify(vaultKey));
+  const loadingIndex = $derived(model.indexing || model.searchAttachmentsPending);
+
+  $effect(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(historyKey) ?? '[]');
+      history = Array.isArray(saved) ? saved.filter((item): item is string => typeof item === 'string').slice(0, 12) : [];
+    } catch { history = []; }
+  });
+
+  $effect(() => {
+    query;
+    vaultKey;
+    matchCase;
+    sort;
+    includeHidden;
+    meaningSearch;
+    limit = pageSize;
+    expanded = new Set();
+  });
+
+  $effect(() => {
+    if (meaningRequest && meaningRequest.query !== query.trim()) meaningRequest = undefined;
+  });
+
+  $effect(() => {
+    const text = query.trim();
+    const project = vaultKey;
+    const meaning = meaningSearch;
+    const displayKey = JSON.stringify([project, text, matchCase, sort, includeHidden, meaning?.model]);
+    if (displayedQuery !== displayKey) {
+      displayedQuery = displayKey;
+      page = empty;
+    }
+    meaningProgress = undefined;
+    workerError = '';
+    if (!text || search.error) { pending = false; return; }
+    if (meaning && loadingIndex) { pending = true; return; }
+    const options = { query: text, matchCase, sort, limit, offset: 0, excludedFolders: includeHidden ? [] : hiddenFolders };
+    const documents = model.searchCorpus;
+    const controller = new AbortController();
+    pending = true;
+    const timer = setTimeout(async () => {
+      try {
+        let next: SearchPage;
+        if (meaning) {
+          next = await client.runSemantic(documents, meaning.model, text, limit, options.excludedFolders, controller.signal,
+            (completed, total) => { meaningProgress = { completed, total }; });
+        } else {
+          const dated = dateSearchSort(options.sort) ? await model.searchDatedCorpus(documents, controller.signal) : documents;
+          next = await client.run(dated, options, controller.signal);
+        }
+        if (!controller.signal.aborted) page = next;
+      } catch (error) {
+        if (!controller.signal.aborted) workerError = message(error);
+      } finally {
+        if (!controller.signal.aborted) pending = false;
+      }
+    }, 140);
+    return () => { clearTimeout(timer); controller.abort(); };
+  });
+
+  function remember() {
+    const text = query.trim();
+    if (!text || meaningSearch || search.error || workerError) return;
+    history = [text, ...history.filter((item) => item !== text)].slice(0, 12);
+    try { localStorage.setItem(historyKey, JSON.stringify(history)); }
+    catch { /* Recent searches remain available for this session. */ }
+  }
+
+  function searchByMeaning() {
+    const text = query.trim();
+    const model = embeddingModel.trim();
+    if (!text || !model) return;
+    meaningRequest = { query: text, model };
+  }
+
+  function open(path: string, match?: SearchMatch) {
+    remember();
+    onopen(path, match);
+  }
+
+  function inputKeys(event: KeyboardEvent) {
+    if (event.isComposing) return;
+    if (event.key === 'ArrowDown') {
+      const first = resultsNode?.querySelector<HTMLButtonElement>('button');
+      if (!first) return;
+      event.preventDefault();
+      first.focus();
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      remember();
+      const result = !pending && !search.error && !workerError && page.results[0];
+      if (result) onopen(result.path, result.matches[0]);
+    } else if (event.key === 'Escape' && query) {
+      event.preventDefault();
+      event.stopPropagation();
+      query = '';
+    }
+  }
+
+  function resultKeys(event: KeyboardEvent) {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const buttons = Array.from(resultsNode?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
+    const position = buttons.indexOf(event.currentTarget as HTMLButtonElement);
+    if (position < 0) return;
+    event.preventDefault();
+    const next = buttons[position + (event.key === 'ArrowDown' ? 1 : -1)];
+    if (!next && event.key === 'ArrowUp') input.focus();
+    else next?.focus();
+  }
+
+  async function addFilter(prefix: string) {
+    if (!prefix) return;
+    const position = input.selectionStart ?? query.length;
+    const before = query.slice(0, position);
+    const chosen = query.slice(position, input.selectionEnd ?? position);
+    const after = query.slice(position + chosen.length);
+    const leading = before && !/\s$/u.test(before) ? before + ' ' : before;
+    const field = chosen ? prefix.replace('""', JSON.stringify(chosen)) : prefix;
+    query = leading + field + (after && !/^\s/u.test(after) ? ' ' : '') + after;
+    await tick();
+    input.focus();
+    const caret = leading.length + (chosen ? field.length : field.indexOf('"') + 1);
+    input.setSelectionRange(caret, caret);
+  }
+
+  function toggleMatches(path: string) {
+    const next = new Set(expanded);
+    if (next.has(path)) next.delete(path);
+    else next.add(path);
+    expanded = next;
+  }
+
+  function copyResults() {
+    remember();
+    oncopy(page.paths.map((path) => '- [[' + path.replace(/\.md$/iu, '') + ']]').join('\n'));
+  }
+</script>
+
+<div class="vault-search">
+  <div class="search-input">
+    <input id="vault-search-query" type="text" inputmode="search" placeholder="Search vault" aria-label="Search vault"
+      maxlength="2000" spellcheck="false" autocomplete="off" bind:this={input} bind:value={query}
+      aria-invalid={Boolean(search.error)} aria-describedby={search.error ? 'vault-search-error' : undefined} onkeydown={inputKeys} />
+    <button class="icon-button small" type="button" aria-label="Match case" title="Match case" aria-pressed={matchCase}
+      disabled={Boolean(meaningSearch)} onclick={() => matchCase = !matchCase}>Aa</button>
+    <button class="icon-button small" type="button" aria-label={bookmarked ? 'Remove search bookmark' : 'Bookmark search'}
+      title={bookmarked ? 'Remove search bookmark' : 'Bookmark search'} aria-pressed={bookmarked}
+      disabled={!target.query || Boolean(meaningSearch) || Boolean(search.error)} onclick={() => { remember(); onbookmark(target); }}>
+      {#if bookmarked}<Check size={15} />{:else}<Bookmark size={15} />{/if}
+    </button>
+  </div>
+  <div class="search-options">
+    <select aria-label="Insert search filter" value="" disabled={Boolean(meaningSearch)} onchange={(event) => {
+      void addFilter(event.currentTarget.value);
+      event.currentTarget.value = '';
+    }}>
+      <option value="">Add filter</option>
+      <option value={'path:""'}>Folder or path</option>
+      <option value={'file:""'}>File name</option>
+      <option value={'tag:""'}>Tag</option>
+      <option value={'heading:""'}>Heading</option>
+      <option value={'[property:""]'}>Property</option>
+      <option value={'task-todo:""'}>Open task</option>
+      <option value={'ext:""'}>File type</option>
+    </select>
+    <select aria-label="Sort search results" bind:value={sort} disabled={Boolean(meaningSearch)}>
+      <option value="relevance">Relevance</option>
+      <option value="name">Name A–Z</option>
+      <option value="name-desc">Name Z–A</option>
+      <option value="path">Path</option>
+      <option value="matches">Most matches</option>
+      {#if vaultKey}
+        <option value="modified-new">Updated newest</option>
+        <option value="modified-old">Updated oldest</option>
+        <option value="created-new">Created newest</option>
+        <option value="created-old">Created oldest</option>
+      {/if}
+    </select>
+  </div>
+  <details class="search-help">
+    <summary>Search syntax and options</summary>
+    <ul>
+      <li><code>"exact phrase"</code>, <code>one OR two</code>, <code>-(draft OR old)</code></li>
+      <li><code>path:Projects/ file:*.md</code>, <code>tag:#work</code>, <code>ext:pdf</code>, <code>alias:Plan</code></li>
+      <li><code>heading:Roadmap</code>, <code>section:(due review)</code>, <code>block:(one two)</code></li>
+      <li><code>line:(/2026-\d+/)</code>, <code>task-todo:call</code>, <code>task-done:review</code></li>
+      <li><code>[status:Active OR Draft]</code>, <code>[due:&gt;=2026-01-01]</code>, <code>[effort:&lt;5]</code></li>
+      <li><code>match-case:NASA</code>, <code>ignore-case:nasa</code>, <code>content:/hello/i</code></li>
+    </ul>
+    {#if search.explanation}<p class="explanation"><strong>Interpreted as</strong> {search.explanation}</p>{/if}
+    <label><input type="checkbox" bind:checked={collapsed} /> Hide match excerpts</label>
+    <label><input type="checkbox" bind:checked={includeHidden} /> Search hidden folders</label>
+    {#if vaultKey}<button class="secondary" disabled={model.busy} onclick={onrefresh}>Refresh search index</button>{/if}
+  </details>
+  {#if vaultKey}
+    <details class="search-help">
+      <summary>Local semantic search</summary>
+      <label class="embedding-model">Ollama model <input bind:value={embeddingModel} maxlength="120" spellcheck="false" /></label>
+      <div class="semantic-actions">
+        <button class="secondary" disabled={!query.trim() || !embeddingModel.trim() || Boolean(meaningSearch && pending)}
+          onclick={searchByMeaning}>Search by meaning</button>
+        {#if meaningSearch}<button class="secondary" onclick={() => meaningRequest = undefined}>Return to keywords</button>{/if}
+      </div>
+    </details>
+  {/if}
+
+  {#if search.error}
+    <p id="vault-search-error" role="status" class="summary">{search.error}</p>
+  {:else if workerError}
+    <p role="status" class="summary">{workerError}</p>
+  {:else if query.trim()}
+    <div class="search-summary">
+      <p class="muted summary" role="status">
+        {#if pending && meaningProgress}Embedding {meaningProgress.completed} of {meaningProgress.total} passages…
+        {:else if pending && !page.paths.length}{meaningSearch ? 'Searching by meaning…' : 'Searching…'}
+        {:else}{page.paths.length} {page.paths.length === 1 ? 'file' : 'files'}{#if meaningSearch} by similarity{/if}{/if}
+        {#if loadingIndex} · Indexing…{/if}
+      </p>
+      {#if page.paths.length}
+        <button class="icon-button small" aria-label="Copy matching file links" title="Copy matching file links"
+          disabled={pending} onclick={copyResults}><Copy size={15} /></button>
+      {/if}
+    </div>
+    {#if model.searchIndexMisses}<p class="muted summary">Index skipped {model.searchIndexMisses} {model.searchIndexMisses === 1 ? 'path' : 'paths'}.</p>{/if}
+    {#if model.searchAttachmentsNeedOcr}
+      <p class="muted summary">Scanned pages and screenshots need OCR.</p>
+      <button class="secondary search-ocr" onclick={onocrsetup}>Set up OCR</button>
+    {/if}
+    <ul class="results" aria-label="Search results" bind:this={resultsNode}>
+      {#each page.results as { path, matches, moreMatches } (path)}
+        <li>
+          <button class="file" onclick={() => open(path, matches[0]?.location ? matches[0] : undefined)} onkeydown={resultKeys} disabled={model.busy} title={path}>
+            <strong>{fileName(path)}</strong>
+            {#if parentPath(path)}<small class="muted">{parentPath(path)}</small>{/if}
+          </button>
+          {#if !collapsed}
+            {#each matches.slice(0, expanded.has(path) ? matches.length : 4) as match (match.from + ':' + match.to)}
+              <button class="hit" onclick={() => open(path, match)} onkeydown={resultKeys} disabled={model.busy}>
+                <small class="muted">{searchMatchLabel(match)}</small><span>{match.before}<mark>{match.text}</mark>{match.after}</span>
+              </button>
+            {/each}
+            {#if matches.length > 4}
+              <button class="more" onclick={() => toggleMatches(path)} onkeydown={resultKeys}>
+                {expanded.has(path) ? 'Show fewer matches' : moreMatches ? 'Show first ' + matches.length + ' matches' : 'Show ' + (matches.length - 4) + ' more'}
+              </button>
+            {/if}
+          {/if}
+        </li>
+      {/each}
+    </ul>
+    {#if page.results.length < page.paths.length}
+      <button class="secondary show-more" disabled={pending} onclick={() => limit += pageSize}>Show more files</button>
+    {/if}
+  {:else if history.length}
+    <p class="muted summary">Recent searches</p>
+    <ul class="results" aria-label="Recent vault searches" bind:this={resultsNode}>
+      {#each history as text (text)}
+        <li><button class="file" onkeydown={resultKeys} onclick={() => { query = text; input.focus(); }}>{text}</button></li>
+      {/each}
+    </ul>
+  {/if}
+</div>
+
+<style>
+  .vault-search { padding: 6px; }
+  .search-input, .search-options, .search-summary { display: flex; align-items: center; gap: 4px; }
+  .search-input > input { flex: 1; min-width: 0; width: 100%; }
+  .search-input > button[aria-pressed='true'] { color: var(--accent); background: var(--highlight); }
+  .search-options { margin-top: 5px; }
+  select { width: 50%; min-width: 0; font-size: .75rem; }
+  .search-summary { justify-content: space-between; }
+  .summary { font-size: .78rem; margin: 8px 4px; }
+  .search-help { font-size: .75rem; color: var(--muted); margin: 7px 4px; }
+  .search-help summary { cursor: pointer; }
+  .search-help ul { padding-inline-start: 16px; overflow-wrap: anywhere; }
+  .search-help label { display: flex; gap: 5px; align-items: center; }
+  .embedding-model, .semantic-actions { margin-top: 5px; }
+  .embedding-model input { flex: 1; min-width: 0; }
+  .semantic-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+  .explanation { overflow-wrap: anywhere; }
+  .results { list-style: none; padding: 0; margin: 0; }
+  .results li + li { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
+  .results button { width: 100%; text-align: start; border-radius: var(--lode-control-radius); padding: 4px; overflow-wrap: anywhere; }
+  .results button:hover { background: var(--highlight); }
+  .file { display: grid; gap: 2px; font-size: .83rem; }
+  .hit { display: grid; grid-template-columns: minmax(2ch, auto) minmax(0, 1fr); gap: 6px; font-size: .78rem; }
+  .hit span { white-space: pre-wrap; }
+  .more { color: var(--muted); font-size: .74rem; }
+  .show-more { margin: 5px 3px; font-size: .78rem; }
+  .search-ocr { margin: 0 4px 5px; font-size: .75rem; }
+  mark { background: var(--highlight-mark, #e9b84e70); color: var(--text); }
+</style>

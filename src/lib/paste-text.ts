@@ -1,0 +1,83 @@
+export function clipboardUrl(text: string) {
+  const url = text.trim();
+  if (!/^https?:\/\/[^\s<>\u0000-\u001f\u007f\\]+$/i.test(url)) return;
+  try { if (new URL(url).hostname) return url; }
+  catch { /* Not a standalone web URL. */ }
+}
+
+export function pasteLink(url: string, selection: string) {
+  if (!selection.trim()) return url;
+  const label = selection.trim().replace(/\s*[\r\n]+\s*/g, ' ')
+    .replace(/[&<>|]/g, (character) => `&#${character.charCodeAt(0)};`)
+    .replace(/[\\[\]`*_~]/g, '\\$&');
+  const destination = url.replace(/&(?=(?:#[\da-fx]+|[a-z][a-z\d]*);)/gi, '&amp;')
+    .replace(/[()]/g, '\\$&').replaceAll('|', '%7C');
+  return selection.slice(0, selection.length - selection.trimStart().length) +
+    `[${label}](${destination})` + selection.slice(selection.trimEnd().length);
+}
+
+export function fencedClipboardText(text: string) {
+  const delimiter = '`'.repeat([...text.matchAll(/`{3,}/g)].reduce((size, [run]) => Math.max(size, run.length + 1), 3));
+  return `${delimiter}\n${text}${/[\r\n]$/.test(text) ? '' : '\n'}${delimiter}`;
+}
+
+export function quotedClipboardText(text: string) {
+  return text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map((line) => line ? `> ${line}` : '>').join('\n');
+}
+
+// Spreadsheet exports can quote cells that contain delimiters, line breaks or doubled quotes.
+export function delimitedRows(text: string, delimiter: string) {
+  const rows: string[][] = [];
+  const quotedCell = /"(?:[^"]|"")*"/y;
+  let row: string[] = [];
+  let start = 0;
+  for (let index = 0; start < text.length || row.length; index = start) {
+    let value: string;
+    if (text[index] === '"') {
+      quotedCell.lastIndex = index;
+      const match = quotedCell.exec(text);
+      if (!match) return;
+      index = quotedCell.lastIndex;
+      value = match[0].slice(1, -1).replaceAll('""', '"');
+    } else {
+      while (index < text.length && text[index] !== delimiter && text[index] !== '\n') index++;
+      value = text.slice(start, index);
+    }
+    row.push(value);
+    if (text[index] === delimiter) {
+      start = index + 1;
+      continue;
+    }
+    if (index < text.length && text[index] !== '\n') return;
+    rows.push(row);
+    row = [];
+    start = index + 1;
+  }
+  return rows;
+}
+
+function tableCell(text: string) {
+  return text.trim().replace(/[&<>\\]/g, (character) => `&#${character.charCodeAt(0)};`)
+    .replace(/[|`*_~[\]]/g, '\\$&').replace(/\n/g, '<br>');
+}
+
+export function clipboardTextTable(input: string, explicit = false) {
+  if (!explicit && !input.includes('\t')) return;
+  const text = input.replace(/\r\n?/g, '\n');
+  if (!text.trim() || (!explicit && !text.includes('\n'))) return;
+  let rows = delimitedRows(text, '\t');
+  if (!explicit) {
+    // One line, tab indentation, and Markdown source are too ambiguous to reinterpret.
+    if (!rows || rows.length < 2 || rows[0].length < 2 || !rows[0][0].trim() ||
+        rows.some(([first]) => /^(?:[ \t]|(?:[-*+]|\d+[.)]|#{1,6})[ \t]|>|`{3,}|~{3,})/.test(first)) ||
+        !rows.some((row) => row.at(-1)?.trim())) return;
+  } else if (!rows?.some((row) => row.length > 1)) {
+    const csv = delimitedRows(text, ',');
+    if (csv?.some((row) => row.length > 1)) rows = csv;
+    else if (!rows && !text.includes('\t')) rows = text.replace(/\n$/, '').split('\n').map((line) => [line]);
+  }
+  if (!rows?.length || !rows.every((row) => row.length === rows[0].length)) return;
+  const [header, ...body] = rows;
+  const line = (cells: string[]) => `| ${cells.join(' | ')} |`;
+  return [line(header.map(tableCell)), line(header.map(() => '---')), ...body.map((row) => line(row.map(tableCell)))].join('\n');
+}
