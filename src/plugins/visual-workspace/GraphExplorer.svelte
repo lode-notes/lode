@@ -10,8 +10,9 @@
   import { graphColors, readColorGroups, writeColorGroups } from './graph-groups';
   import type { ColorGroup } from './graph-groups';
 
-  let { model, project, initialCenter, onopen, ontag, onrefresh }: {
+  let { model, project, initialCenter, hardwareAcceleration, onopen, ontag, onrefresh }: {
     model: Workspace; project: string | null; initialCenter?: string;
+    hardwareAcceleration: boolean;
     onopen: (path: string) => void; ontag: (tag: string) => void; onrefresh: () => Promise<void>;
   } = $props();
 
@@ -141,7 +142,7 @@
     {#if local}<p class="scope">Near <strong>{graph.nodes.get(local)?.label}</strong></p>{/if}
     {#if view.nodes.length}
       <div class="graph-layout">
-        <SpatialView label={local ? 'Local graph' : 'Vault graph'} nodes={view.nodes} edges={view.edges} {focusNode}
+        <SpatialView label={local ? 'Local graph' : 'Vault graph'} nodes={view.nodes} edges={view.edges} {focusNode} {hardwareAcceleration}
           graph={{ colors, selected: active?.id, onselect: (id) => selectNode(id, true) }}>
           {#snippet card(id)}
             {@const node = graph?.nodes.get(id)}

@@ -1,13 +1,60 @@
+import { ensureSyntaxTree } from '@codemirror/language';
+import type { EditorState } from '@codemirror/state';
 import type { Token, Tokens } from 'marked';
+import { frontmatter } from './frontmatter';
 
 type PositionedCheckbox = Tokens.Checkbox & { taskOffset?: number };
 
 const taskPrefix = /^[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+\[[ xX]\]/;
 export const taskPlanningComment = /^<!--\s*lode-(?:task:doing|repeat)\s*-->$/u;
+export const doingTaskComment = '<!-- lode-task:doing -->';
+export type TaskStatus = 'todo' | 'doing' | 'done';
+
+export function nextTaskStatus(status: TaskStatus): TaskStatus {
+  return status === 'todo' ? 'doing' : status === 'doing' ? 'done' : 'todo';
+}
 
 export function taskMarkerChange(marker: string, offset: number, checked: boolean) {
   if (!/^\[[ xX]\]$/.test(marker) || (marker[1] !== ' ') === checked) return;
   return { from: offset, to: offset + 1, insert: checked ? 'x' : ' ' };
+}
+
+export function editorTaskTarget(state: EditorState, position = state.selection.main.head) {
+  const line = state.doc.lineAt(position);
+  if (!/^[\s>]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/.test(line.text)) return;
+  if (/^\uFEFF?---[ \t]*$/.test(state.doc.line(1).text) && line.from < (frontmatter(state.doc.toString())?.end ?? 0)) return;
+  const tree = ensureSyntaxTree(state, line.to, 20);
+  let item = tree?.resolveInner(line.to, -1);
+  while (item && item.name !== 'ListItem') item = item.parent ?? undefined;
+  const mark = item?.getChild('ListMark');
+  if (!mark || mark.from < line.from) return;
+
+  const content = mark.to + (/^[ \t]+/.exec(state.sliceDoc(mark.to, line.to))?.[0].length ?? 0);
+  const task = item?.getChild('Task');
+  const marker = task?.getChild('TaskMarker');
+  const checkbox = marker?.from === content || /^\[[ xX]\][ \t]*$/.test(state.sliceDoc(content, line.to));
+  const doing = task?.getChildren('Comment').find(({ from, to }) => to <= line.to && /^<!--\s*lode-task:doing\s*-->$/u.test(state.sliceDoc(from, to)));
+  const checked = checkbox && state.sliceDoc(content + 1, content + 2) !== ' ';
+  const status: TaskStatus = checked ? 'done' : doing ? 'doing' : 'todo';
+  return { line, content, checkbox, status, doing, hasListSpacing: content > mark.to };
+}
+
+export function editBasicTaskStatus(state: EditorState, target: NonNullable<ReturnType<typeof editorTaskTarget>>, status: TaskStatus) {
+  const { line, content, doing } = target;
+  const marker = taskMarkerChange(state.sliceDoc(content, content + 3), content + 1, status === 'done');
+  const changes = marker ? [marker] : [];
+  if (status === 'doing' && !doing) {
+    const blockId = /[ \t]+\^[\w-]+[ \t]*$/.exec(line.text);
+    const end = line.from + (blockId?.index ?? line.text.trimEnd().length);
+    changes.push({ from: end, to: end, insert: ` ${doingTaskComment}` });
+  } else if (status !== 'doing' && doing) {
+    const before = state.sliceDoc(content + 3, doing.from);
+    const from = content + 3 + before.trimEnd().length;
+    // Keep a space between the checkbox and any text after a leading status comment.
+    const insert = (from < doing.from || from === content + 3) && /^\S/.test(state.sliceDoc(doing.to, line.to)) ? ' ' : '';
+    changes.push({ from, to: doing.to, insert });
+  }
+  return changes;
 }
 
 export function positionTaskCheckboxes(tokens: Token[], source: string, sourceOffset: (position: number) => number) {

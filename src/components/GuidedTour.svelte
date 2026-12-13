@@ -17,7 +17,7 @@
   } = $props();
 
   const chapters = [
-    { name: 'Files', title: 'Open a sample note', scene: 'folder', icon: FolderOpen, tip: 'Browse the samples' },
+    { name: 'Files', title: 'Open a note', scene: 'folder', icon: FolderOpen, tip: 'Browse project files' },
     { name: 'Editing', title: 'Try Live Preview', scene: 'writing', icon: PenLine, tip: 'Insert formatting' },
     { name: 'Links', title: 'Link two notes', scene: 'links', icon: Link2, tip: 'Check backlinks' },
     { name: 'Commands', title: 'Use the Command palette', scene: 'compass', icon: Compass, tip: 'Open your own notes' },
@@ -74,9 +74,9 @@
       <h2 id="tour-heading" tabindex="-1" bind:this={heading}>{chapter.title}</h2>
       <p id="tour-description">
         {#if chapter.scene === 'folder'}
-          <strong>Start here</strong> is a sample note you can edit.
+          Each project is a folder of Markdown notes and attachments. Open any note to start editing.
         {:else if chapter.scene === 'writing'}
-          Write a line in a sample note. <strong>Live Preview</strong> formats Markdown as you type. Changes save automatically.
+          <strong>Live Preview</strong> formats Markdown as you type. Changes save automatically.
         {:else if chapter.scene === 'links'}
           Type <code>[[</code>, then pick a note to link to.
         {:else}

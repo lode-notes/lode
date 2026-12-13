@@ -26,7 +26,7 @@ impl Kind {
                 vault::path_ok(path, FileKind::Note) && scope(binding, path, FileKind::Note, true)
             }
             Self::Attachment => {
-                vault::attachment_path_ok(path) && folder_scope(binding, &folded(path), false, true)
+                vault::attachment_path_ok(path) && folder_scope(binding, path, false, true)
             }
         }
     }

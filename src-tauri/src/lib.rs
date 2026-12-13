@@ -1,0 +1,242 @@
+mod capture;
+#[cfg(windows)]
+mod clipboard;
+mod community;
+#[cfg(desktop)]
+mod document_export;
+mod fonts;
+#[cfg(windows)]
+mod graphics;
+mod http;
+mod lode_sync;
+mod media;
+mod mermaid_engine;
+#[cfg(target_os = "android")]
+mod mobile_print;
+#[cfg(mobile)]
+mod mobile_projects;
+#[cfg(desktop)]
+mod pandoc;
+mod pdf_engine;
+#[cfg(desktop)]
+mod pdf_ocr;
+mod project_archive;
+#[cfg(desktop)]
+mod project_file_manager;
+mod sample_project;
+mod search_embeddings;
+#[cfg(any(mobile, test))]
+mod site_archive;
+#[cfg(desktop)]
+mod vault_git;
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn open_detached_note(app: tauri::AppHandle, token: String) -> Result<(), String> {
+    open_workspace_window(app, token, false)
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn open_project_window(app: tauri::AppHandle, token: String) -> Result<(), String> {
+    open_workspace_window(app, token, true)
+}
+
+#[cfg(desktop)]
+fn open_workspace_window(
+    app: tauri::AppHandle,
+    token: String,
+    project: bool,
+) -> Result<(), String> {
+    if token.len() != 36
+        || !token.bytes().enumerate().all(|(index, byte)| {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        })
+    {
+        return Err("Invalid window transfer token.".into());
+    }
+    let (fragment, label, title, width, height, min_width, min_height) = if project {
+        (
+            "project",
+            "project",
+            "Opening project — Lode",
+            1320.0,
+            880.0,
+            760.0,
+            520.0,
+        )
+    } else {
+        (
+            "detached",
+            "note",
+            "Opening note — Lode",
+            950.0,
+            740.0,
+            560.0,
+            420.0,
+        )
+    };
+    let url = tauri::WebviewUrl::App(format!("index.html#{fragment}={token}").into());
+    let window = tauri::WebviewWindowBuilder::new(&app, format!("{label}-{token}"), url)
+        .title(title)
+        .inner_size(width, height)
+        .min_inner_size(min_width, min_height)
+        .disable_drag_drop_handler()
+        .build()
+        .map_err(|error| error.to_string())?;
+    #[cfg(windows)]
+    if project {
+        let _ = clipboard::allow_app_paste(&window);
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let context = tauri::generate_context!();
+    #[cfg(windows)]
+    let (context, graphics) = {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        use tauri::utils::config::AppDirectoriesOverride;
+
+        let mut context = context;
+        let config = context.config_mut();
+        let portable = capture::portable_profile();
+        if let Some(profile) = &portable {
+            // Each portable vault profile can have its own running instance.
+            let mut hash = DefaultHasher::new();
+            profile.to_string_lossy().to_lowercase().hash(&mut hash);
+            config.identifier = format!("{}.portable-{:016x}", config.identifier, hash.finish());
+            config.app.app_directories_override = Some(AppDirectoriesOverride::Root(profile.clone()));
+        }
+        let graphics = graphics::Graphics::configure(&config.identifier, portable.as_deref());
+        (context, graphics)
+    };
+
+    let builder = tauri::Builder::default()
+        .manage(capture::CaptureRequest::from_arguments())
+        .manage(community::Community::new());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(mobile_print::init());
+    #[cfg(windows)]
+    let builder = builder
+        .manage(graphics)
+        .plugin(tauri_plugin_single_instance::init(capture::forward_launch))
+        .setup(|app| {
+            use tauri::Manager;
+            if let Some(window) = app.get_webview_window("main") {
+                clipboard::allow_app_paste(&window)?;
+            }
+            Ok(())
+        });
+
+    builder
+        .register_asynchronous_uri_scheme_protocol("vault-media", |context, request, responder| {
+            let scope = tauri_plugin_fs::FsExt::try_fs_scope(context.app_handle());
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(media::serve(scope, request));
+            });
+        })
+        .register_asynchronous_uri_scheme_protocol("pdf-engine", |_context, request, responder| {
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(pdf_engine::serve(request));
+            });
+        })
+        .register_asynchronous_uri_scheme_protocol(
+            "mermaid-engine",
+            |context, request, responder| {
+                let app = context.app_handle().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    responder.respond(mermaid_engine::serve(&app, request));
+                });
+            },
+        )
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
+        .invoke_handler(tauri::generate_handler![
+            sample_project::open_sample_project,
+            #[cfg(mobile)]
+            mobile_projects::mobile_projects,
+            #[cfg(mobile)]
+            mobile_projects::mobile_export,
+            #[cfg(target_os = "android")]
+            mobile_print::mobile_print_document,
+            #[cfg(desktop)]
+            open_detached_note,
+            #[cfg(desktop)]
+            open_project_window,
+            capture::take_capture_request,
+            #[cfg(windows)]
+            graphics::graphics_settings,
+            #[cfg(desktop)]
+            capture::save_capture_shortcut,
+            fonts::system_font_families,
+            #[cfg(desktop)]
+            document_export::open_pdf_attachment,
+            #[cfg(desktop)]
+            project_file_manager::show_project_in_file_manager,
+            #[cfg(desktop)]
+            project_archive::export_project_archive,
+            #[cfg(desktop)]
+            document_export::save_print_pdf,
+            #[cfg(desktop)]
+            pandoc::pandoc_status,
+            #[cfg(desktop)]
+            pandoc::locate_pandoc,
+            #[cfg(desktop)]
+            pandoc::export_with_pandoc,
+            pdf_engine::prepare_pdf_engine,
+            mermaid_engine::prepare_mermaid_engine,
+            #[cfg(desktop)]
+            pdf_ocr::start_pdf_ocr,
+            #[cfg(desktop)]
+            pdf_ocr::recognize_pdf_page,
+            search_embeddings::search_embeddings,
+            #[cfg(desktop)]
+            vault_git::vault_git,
+            lode_sync::lode_sync_beta_available,
+            lode_sync::lode_sync_account,
+            lode_sync::lode_sync_project,
+            community::catalog::themes::style_catalog,
+            community::catalog::themes::style_download,
+            #[cfg(desktop)]
+            community::community_settings,
+            #[cfg(desktop)]
+            community::community_opt_in,
+            #[cfg(desktop)]
+            community::community_plugins,
+            #[cfg(desktop)]
+            community::catalog::community_catalog,
+            #[cfg(desktop)]
+            community::catalog::community_plugin_image,
+            #[cfg(desktop)]
+            community::community_install,
+            #[cfg(desktop)]
+            community::community_manage,
+            #[cfg(desktop)]
+            community::settings::community_save_plugin_settings,
+            #[cfg(desktop)]
+            community::runtime::community_run,
+            #[cfg(desktop)]
+            community::runtime::community_reply,
+            #[cfg(desktop)]
+            community::ai::community_ai_key,
+            #[cfg(desktop)]
+            community::ai::community_ai_ask,
+            #[cfg(desktop)]
+            community::ai::community_ai_cancel,
+        ])
+        .run(context)
+        .expect("could not run Lode");
+}

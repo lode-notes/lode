@@ -9,7 +9,7 @@ use std::{
 
 #[cfg(test)]
 pub(super) mod tests;
-mod vault;
+pub(super) mod vault;
 mod downloads;
 mod history;
 mod note_moves;
@@ -217,7 +217,20 @@ fn digest(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 fn folded(path: &str) -> String {
-    path.to_lowercase()
+    let lower = path.to_lowercase();
+    #[cfg(windows)]
+    return lower;
+    #[cfg(target_os = "macos")]
+    return macos::nfc(&lower);
+}
+
+fn scope_key(path: &str) -> String {
+    #[cfg(windows)]
+    return folded(path);
+    // The worker blocks portable-name collisions on all volumes, but consent
+    // must not include differently cased siblings on case-sensitive APFS.
+    #[cfg(target_os = "macos")]
+    return macos::nfc(path);
 }
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -227,29 +240,30 @@ fn now_ms() -> u64 {
 }
 
 fn scope(binding: &Binding, path: &str, kind: FileKind, incoming: bool) -> bool {
-    let path = folded(path);
+    let folded_path = folded(path);
     if kind == FileKind::Note
         && binding
             .selection
             .excluded_notes
             .iter()
-            .any(|p| folded(p) == path)
+            .any(|p| folded(p) == folded_path)
     {
         return false;
     }
-    folder_scope(binding, &path, kind == FileKind::Folder, incoming)
+    folder_scope(binding, path, kind == FileKind::Folder, incoming)
 }
 
 fn folder_scope(binding: &Binding, path: &str, ancestors: bool, incoming: bool) -> bool {
     if incoming && binding.linked && binding.selection.folders.is_empty() {
         return true;
     }
+    let path = scope_key(path);
     binding.selection.folders.iter().any(|p| {
-        let p = folded(p);
+        let p = scope_key(p);
         p == "."
             || p == path
             || path.strip_prefix(&p).is_some_and(|v| v.starts_with('/'))
-            || (ancestors && p.strip_prefix(path).is_some_and(|v| v.starts_with('/')))
+            || (ancestors && p.strip_prefix(&path).is_some_and(|v| v.starts_with('/')))
     })
 }
 
@@ -978,7 +992,7 @@ fn local_error(error: io::Error) -> String {
 pub(super) async fn tick(window: WebviewWindow, requested: String, api: &Api) -> Result<Value> {
     let (root, path) = project_paths(&window, &requested)?;
     // Same lock as enrollment, opt-in and sign-out. The UI only starts another
-    // tick once the preceding one returns. One process per Windows profile.
+    // tick once the preceding one returns. One process per profile.
     let mut state = STATE.lock().await;
     let Some(binding) = load(&path)? else {
         return Ok(Value::Null);

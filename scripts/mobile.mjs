@@ -1,0 +1,58 @@
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const cli = require.resolve('@tauri-apps/cli/tauri.js');
+const [platform, command, ...args] = process.argv.slice(2);
+const supported = ['android', 'ios'];
+if (!supported.includes(platform) || !['init', 'build', 'dev'].includes(command)) {
+  throw new Error('Usage: node scripts/mobile.mjs <android|ios> <init|build|dev> [Tauri options]');
+}
+if (platform === 'ios' && process.platform !== 'darwin') throw new Error('iOS builds require macOS and Xcode.');
+
+function runCli(...options) {
+  const result = spawnSync(process.execPath, [cli, ...options], { stdio: 'inherit' });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`Tauri ${options.slice(0, 2).join(' ')} failed (exit ${result.status ?? 1}).`);
+}
+const tauri = (...options) => runCli(platform, ...options);
+
+const project = new URL(`../src-tauri/gen/${platform === 'ios' ? 'apple' : 'android'}/`, import.meta.url);
+if (command === 'init') tauri('init', '--ci', ...args);
+else if (!existsSync(project)) tauri('init', '--ci');
+
+const icons = mkdtempSync(fileURLToPath(new URL('../src-tauri/gen/mobile-icons-', import.meta.url)));
+try {
+  runCli('icon', fileURLToPath(new URL('../src-tauri/icons/source.png', import.meta.url)), '--output', icons, '--ios-color', '#305442');
+  const assets = new URL(platform === 'android' ? 'app/src/main/res/' : 'Assets.xcassets/AppIcon.appiconset/', project);
+  if (!existsSync(assets)) throw new Error(`The generated ${platform} project is missing its launcher icon directory.`);
+  cpSync(join(icons, platform), assets, { recursive: true });
+} finally {
+  rmSync(icons, { recursive: true, force: true });
+}
+
+if (platform === 'android') {
+  const config = JSON.parse(readFileSync(new URL('../src-tauri/tauri.android.conf.json', import.meta.url), 'utf8'));
+  for (const name of ['MainActivity.kt', 'PrintPlugin.kt']) {
+    copyFileSync(new URL(`../src-tauri/mobile/${name}`, import.meta.url),
+      new URL(`app/src/main/java/${config.identifier.replaceAll('.', '/')}/${name}`, project));
+  }
+  const manifest = new URL('app/src/main/AndroidManifest.xml', project);
+  const xml = readFileSync(manifest, 'utf8');
+  const recording = ['RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS']
+    .filter((name) => !xml.includes(`android.permission.${name}"`))
+    .map((name) => `\n    <uses-permission android:name="android.permission.${name}" />`);
+  if (!xml.includes('android.hardware.microphone"')) {
+    recording.push('\n    <uses-feature android:name="android.hardware.microphone" android:required="false" />');
+  }
+  if (recording.length) writeFileSync(manifest, xml.replace(/<manifest\b[^>]*>/, (tag) => tag + recording.join('')));
+  // Pin a stable Android SDK level rather than inherit the CLI template's moving default.
+  const gradle = new URL('app/build.gradle.kts', project);
+  const original = readFileSync(gradle, 'utf8');
+  const patched = original.replace(/\b(compileSdk|targetSdk) = \d+/g, '$1 = 36');
+  if (patched !== original) writeFileSync(gradle, patched);
+}
+if (command !== 'init') tauri(command, ...args);

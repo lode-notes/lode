@@ -2,13 +2,16 @@
   import { invoke } from '@tauri-apps/api/core';
   import { onMount, tick } from 'svelte';
   import type { DesktopVault } from '../lib/vault';
+  import DocsLink from './DocsLink.svelte';
   import LodeSyncProjects from './LodeSyncProjects.svelte';
 
-  let { vault, issue = '' }: { vault?: DesktopVault | null; issue?: string } = $props();
+  let { vault, issue = '', inspectProject = false }: { vault?: DesktopVault | null; issue?: string; inspectProject?: boolean } = $props();
 
   type Usage = {
     can_write: boolean;
     paid_until: string | null;
+    trial_until?: string | null;
+    retain_until?: string | null;
     bytes_used: number;
     bytes_limit: number;
     attachment_bytes_limit: number;
@@ -31,6 +34,7 @@
 
   const units = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
   function size(bytes: number) {
+    if (bytes === 250_000_000) return '250 MB';
     if (bytes >= 1024 ** 3) return `${units.format(bytes / 1024 ** 3)} GiB`;
     if (bytes >= 1024 ** 2) return `${units.format(bytes / 1024 ** 2)} MiB`;
     if (bytes >= 1024) return `${units.format(bytes / 1024)} KiB`;
@@ -105,17 +109,20 @@
 </script>
 
 <div class="modal-form" aria-busy={busy}>
-  <p class="muted">The Windows beta syncs notes and folders while the project is open. Upload or download attachments on demand. Edit, save, search, and export offline without an account.</p>
+  <p class="muted">Sync runs while the project is open, with attachments on demand. Work offline without an account. See how to <DocsLink path="/settings/sync/#sync-a-project-and-link-a-second-device">link a second device</DocsLink>.</p>
   {#if issue}<p role="status">{issue}</p>{/if}
 
   {#if account?.signedIn}
     <p>{account.email ? `Signed in as ${account.email}` : 'Account saved on this device.'}</p>
     {#if account.usage}
-      <p>{account.usage.can_write ? 'Subscription active.' : 'Cloud access is read-only.'}
-        {#if account.usage.paid_until} Access paid through {new Date(account.usage.paid_until).toLocaleString()}.{/if}</p>
+      <p>{account.usage.can_write ? (account.usage.paid_until ? 'Subscription active.' : 'Free trial active.') : 'No active Sync subscription.'}
+        {#if account.usage.can_write && account.usage.paid_until} Access paid through {new Date(account.usage.paid_until).toLocaleString()}.
+        {:else if account.usage.can_write && account.usage.trial_until} Trial ends {new Date(account.usage.trial_until).toLocaleString()}.
+        {:else if account.usage.retain_until && Date.parse(account.usage.retain_until) > Date.now()} Cloud copies are read-only until {new Date(account.usage.retain_until).toLocaleString()}.
+        {/if}</p>
       <p class="muted">Cloud usage: {size(account.usage.bytes_used)} of {size(account.usage.bytes_limit)}. Encrypted attachment limit: {size(account.usage.attachment_bytes_limit)}.</p>
     {/if}
-    <p class="muted">During beta, cloud copies stay read-only after paid access ends, until you delete them. You can still open and export local files.</p>
+    <p class="muted">Cloud copies expire after a trial or paid access ends. Local notes and attachments stay on this device. Read the <DocsLink path="/settings/sync/#understand-encryption-pausing-and-cancellation">cloud retention policy</DocsLink>.</p>
     <div class="sync-actions">
       {#if !account.usage?.can_write}<button class="primary" disabled={busy} onclick={() => billing('checkout')}>Open checkout</button>{/if}
       <button class="secondary" disabled={busy} onclick={() => billing('portal')}>Manage subscription</button>
@@ -123,7 +130,7 @@
       <button class="secondary" disabled={busy} onclick={signOut}>Sign out on this device</button>
     </div>
     {#key vault?.root}
-      <LodeSyncProjects {vault} disabled={busy} canEnroll={account.usage?.can_write ?? false} />
+      <LodeSyncProjects {vault} disabled={busy} canEnroll={account.usage?.can_write ?? false} {inspectProject} />
     {/key}
   {:else if account && sentTo}
     <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void verifyCode(); }}>
@@ -131,17 +138,18 @@
         <input bind:this={codeInput} bind:value={code} type="text" inputmode="numeric" autocomplete="one-time-code" pattern={'[0-9]{6}'} maxlength="6" required disabled={busy} />
       </label>
       <div class="sync-actions">
-        <button type="submit" class="primary" disabled={busy}>Verify and sign in</button>
+        <button type="submit" class="primary" disabled={busy}>Verify and continue</button>
         <button type="button" class="secondary" disabled={busy} onclick={sendCode}>Send a new code</button>
         <button type="button" class="secondary" disabled={busy} onclick={changeEmail}>Use a different email</button>
       </div>
     </form>
   {:else if account}
     <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void sendCode(); }}>
+      <strong>Sign in or create an account</strong>
       <label>Email address
         <input bind:this={emailInput} bind:value={email} type="email" autocomplete="email" maxlength="254" required disabled={busy} />
       </label>
-      <div class="sync-actions"><button type="submit" class="primary" disabled={busy}>Email a sign-in code</button></div>
+      <div class="sync-actions"><button type="submit" class="primary" disabled={busy}>Email me a code</button></div>
     </form>
   {:else if busy}
     <p role="status">Checking this device…</p>

@@ -2,7 +2,8 @@ import { parseSearch } from './search-query';
 import { IndexedSearchDocument } from './vault-search';
 import type { ScoredMatch } from './vault-search';
 import type { SearchRequest, SearchResponse } from './search-client';
-import { fileName } from './paths';
+import { fileName, LinkResolver } from './paths';
+import type { VaultLink } from './paths';
 
 const documents = new Map<string, IndexedSearchDocument>();
 const running = new Set<number>();
@@ -21,11 +22,17 @@ async function search(request: Extract<SearchRequest, { type: 'search' }>) {
     }
     const hits: { document: IndexedSearchDocument; hit: ScoredMatch }[] = [];
     const index = [...documents.values()];
+    let resolver: LinkResolver | undefined;
+    const resolveLink = (from: string, link: VaultLink) => {
+      resolver ??= new LinkResolver(index.map(({ document }) => document.path),
+        index.flatMap(({ document: { path, aliases } }) => aliases ? [[path, aliases] as const] : []));
+      return resolver.resolve(from, link);
+    };
     let sliceStarted = performance.now();
     for (const document of index) {
       const { path } = document.document;
       if (path !== excludePath && !excludedFolders.some((folder) => path.startsWith(folder + '/'))) {
-        const hit = document.search(expression, matchCase);
+        const hit = document.search(expression, matchCase, resolveLink);
         if (hit) hits.push({ document, hit });
       }
       if (performance.now() - sliceStarted > 14) {

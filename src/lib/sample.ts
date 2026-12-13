@@ -1,3 +1,6 @@
+import { safeRelative } from './paths';
+
+export const firstSampleNote = 'Start here.md';
 const sampleNotes: Record<string, string> = {
   'Start here.md': `# Start here
 
@@ -56,18 +59,75 @@ Back to [[Start here]].
 };
 
 export const sampleNoteStoragePrefix = 'lode.sample-notes.v1.';
+export const sampleProjectStorageKey = 'lode.sample-project.v1';
+export const sampleProjectRootKey = 'lode.sample-project-root.v1';
+const sampleDateStoragePrefix = 'lode.sample-note-dates.v1.';
+
+export type SampleEntry = { id: string; path: string } & (
+  { kind: 'folder' } | { kind: 'note'; markdown: string; modifiedAt?: number }
+);
+
+export function loadSampleProject(useSavedNotes = true): SampleEntry[] {
+  const defaults: SampleEntry[] = [
+    ...['Writing', 'Archive'].map((path): SampleEntry => ({ id: path, path, kind: 'folder' })),
+    ...Object.entries(sampleNotes).map(([path, markdown]): SampleEntry => ({ id: path, path, kind: 'note', markdown })),
+  ];
+  if (!useSavedNotes) return defaults;
+  try {
+    const saved = JSON.parse(localStorage.getItem(sampleProjectStorageKey) ?? 'null') as SampleEntry[] | null;
+    if (Array.isArray(saved)) {
+      const byId = new Map(saved.map((entry) => [entry?.id, entry]));
+      const entries = defaults.map((original) => {
+        const entry = byId.get(original.id);
+        if (!entry || typeof entry.path !== 'string' || !safeRelative(entry.path)) return original;
+        if (original.kind === 'folder') return { ...original, path: entry.path };
+        if (entry.kind !== 'note' || typeof entry.markdown !== 'string') return original;
+        return { ...original, path: entry.path, markdown: entry.markdown,
+          modifiedAt: Number.isFinite(entry.modifiedAt) ? entry.modifiedAt : undefined };
+      });
+      const paths = new Set(entries.map(({ path }) => path.toLowerCase()));
+      if (paths.size === entries.length) return entries;
+    }
+    return defaults.map((entry) => {
+      if (entry.kind === 'folder') return entry;
+      const modifiedAt = Number(localStorage.getItem(sampleDateStoragePrefix + entry.path));
+      return { ...entry, markdown: localStorage.getItem(sampleNoteStoragePrefix + entry.path) ?? entry.markdown,
+        modifiedAt: modifiedAt > 0 && Number.isFinite(modifiedAt) ? modifiedAt : undefined };
+    });
+  } catch { return defaults; }
+}
 
 export function hasSavedSampleNotes() {
-  return Object.keys(sampleNotes).some((path) => localStorage.getItem(sampleNoteStoragePrefix + path) !== null);
+  return localStorage.getItem(sampleProjectStorageKey) !== null ||
+    Object.keys(sampleNotes).some((path) => localStorage.getItem(sampleNoteStoragePrefix + path) !== null);
+}
+
+export function loadSampleProjectRoot() {
+  try { return localStorage.getItem(sampleProjectRootKey); }
+  catch { return null; }
 }
 
 export function loadSampleNotes() {
-  return new Map(Object.entries(sampleNotes).map(([path, markdown]) => {
-    try { return [path, localStorage.getItem(sampleNoteStoragePrefix + path) ?? markdown]; }
-    catch { return [path, markdown]; }
-  }));
+  return new Map(loadSampleProject().flatMap((entry) => entry.kind === 'note' ? [[entry.path, entry.markdown] as const] : []));
+}
+
+export function saveSampleProject(entries: SampleEntry[]) {
+  localStorage.setItem(sampleProjectStorageKey, JSON.stringify(entries));
 }
 
 export function saveSampleNote(path: string, markdown: string) {
-  localStorage.setItem(sampleNoteStoragePrefix + path, markdown);
+  const entries = loadSampleProject();
+  const note = entries.find((entry) => entry.path === path);
+  if (note?.kind !== 'note') throw new Error('This sample note moved in another window.');
+  const modifiedAt = Date.now();
+  if (localStorage.getItem(sampleProjectStorageKey) === null) {
+    localStorage.setItem(sampleNoteStoragePrefix + path, markdown);
+    try { localStorage.setItem(sampleDateStoragePrefix + path, String(modifiedAt)); }
+    catch { /* The note was saved even if there is no room for its sort timestamp. */ }
+  } else {
+    note.markdown = markdown;
+    note.modifiedAt = modifiedAt;
+    saveSampleProject(entries);
+  }
+  return modifiedAt;
 }

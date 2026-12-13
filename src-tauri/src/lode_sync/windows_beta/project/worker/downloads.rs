@@ -17,7 +17,7 @@ pub(super) fn scoped_attachment(
     Ok(
         Metadata::from_row(binding.project, item, row, key)?.filter(|(metadata, _)| {
             vault::attachment_path_ok(&metadata.path)
-                && folder_scope(binding, &folded(&metadata.path), false, true)
+                && folder_scope(binding, &metadata.path, false, true)
         }),
     )
 }

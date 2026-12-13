@@ -1,12 +1,42 @@
 # Plugin development
 
-1. Work from the plugin repository root. Read `sdk/index.d.ts`, `manifest.json`, and `src/index.ts`. Make the smallest API surface that solves the task. Do not invent editor, Node, network, Tauri, DOM, or filesystem methods.
-2. Replace `example.greeting` with a stable, lowercase `publisher.plugin-name` ID (segments ≤48 characters, total ≤96, `lode.` reserved). Use unique lowercase command slugs, a `major.minor.patch` version, `apiVersion: 1`, a name, author, and short description. Keep manifest command IDs matched to the default export's `commands` keys. Set `pasteTransform: true` only if the module exports `paste`. For paste only, omit `commands` and use `permissions: []`.
-3. Commands use `CommunityCommandContext`. `notice(text)` needs no permission and shows plain text (300 UTF-8 bytes). `notes.list/read/open` require `vault:read`; `notes.create(path, markdown)` requires `vault:write` and never replaces a file. Use normal project-relative `.md` paths with `/`, not absolute, hidden, linked or trash paths. Use `await` for host calls and handle expected rejections; never retain context between calls. Access applies only to the project that enabled the plugin.
-4. For preferences, declare an optional `settings` array in `manifest.json` (up to 16 fields). Give each field a unique, stable lowercase slug ID (max 48 characters), a `label` (max 80), and optionally a `description` (max 240). Use `type: "text"` with a single-line string `default` up to 256 UTF-16 code units, `"toggle"` with a boolean `default`, or `"select"` with up to 16 distinct nonempty string `options` (max 80 characters each) and a `default` matching one option. Lode owns the settings UI and stores preferences in the app profile. Both hooks receive a read-only `settings` snapshot with defaults, keyed by ID. Keep IDs and choices stable across versions so user preferences carry over.
-5. A paste transform receives `{ markdown, source, settings }` and returns Markdown. There is no project context, even when the same plugin also supplies commands. Don’t store paste content. Return unchanged input for cases you don’t handle. Each invocation starts fresh. Stay well below the 150 ms paste budget or 5 s command budget. Paste input/output and note text are limited to 256 KiB, and commands may make up to 64 host requests.
-6. Replace the greeting-specific assertions in `tests/plugin.test.mjs` with tests for the actual hooks. Keep `tests/package.test.mjs`, which checks that the package and catalog entry agree and verifies the declared exports. With Node.js 22.13+, run `npm ci` if dependencies aren't installed, then `npm run check` and `npm test`. `npm test` builds `dist/*.lode-plugin` and `dist/catalog-entry.json` before running the tests.
-7. In the PR, report the automated checks and give steps for a Lode desktop smoke test. A maintainer can download the `lode-plugin` Actions artifact, extract it, and use **Settings → Community plugins → Install from file** in a disposable project. Test permission denial, changed settings, and Markdown formatting where relevant. Do not report desktop tests as passed unless you ran them.
-8. If a gallery screenshot is requested, commit one file named `gallery.png`, `gallery.jpg`, `gallery.jpeg`, or `gallery.webp` (max 1 MiB) at the repository root before the release is tagged. The build adds `image` to the catalog entry. For release preparation, bump `manifest.json` and leave the tag push and catalog submission to a maintainer. The tag workflow publishes the tested files; submit the release's `catalog-entry.json` as generated, with its SHA-256 intact.
+Start with the [README](README.md) to build and install the starter. Use [`sdk/index.d.ts`](sdk/index.d.ts) as the API reference while editing [`manifest.json`](manifest.json) and [`src/index.ts`](src/index.ts). Plugin hooks run in Lode’s sandbox, not in Node.js or the app’s web page. There is no direct filesystem, network, browser DOM, editor, or Tauri API.
 
-For custom panels, declare up to 16 `{ id, title }` entries in `manifest.json` and match their IDs in the default export’s `panels` object. Return a `PluginPanelView` using the host’s heading, text, and button blocks. Each opening starts with `action` and `state` set to `null`. On a button click Lode calls the handler again with the button’s action and the previous view’s optional state string (up to 16 KiB of UTF-8). The same note permissions and invocation budgets as commands apply. After enabling the plugin for a project, test the panel by title from the command palette.
+## Match the manifest to your code
+
+Replace `example.greeting` with a stable, lowercase `publisher.plugin-name` ID (segments up to 48 characters, total up to 96; `lode.` is reserved). Use a `major.minor.patch` version, `apiVersion: 1`, a name, author, and short description. In your module’s default export:
+
+| Hook | In `manifest.json` | In `src/index.ts` |
+| --- | --- | --- |
+| Command | `"commands": [{ "id": "hello", "title": "Say hello" }]` | A `hello` handler in `commands`, keyed by the same lowercase slug. Commands can show notices or work with notes. |
+| Panel | `"panels": [{ "id": "review", "title": "Review notes" }]` | A `review` handler in `panels` that returns a `PluginPanelView` with headings, text, and buttons. |
+| Paste transform | `"pasteTransform": true` | A `paste` handler that receives `{ markdown, source, settings }` and returns Markdown. |
+
+Remove declarations and handlers you don’t use. A paste-only plugin can omit `commands` and `panels` and use `"permissions": []`. Return the input Markdown unchanged for paste cases you don’t handle, and don’t retain pasted text.
+
+Panel titles appear in the command palette. You can declare up to 16 panels. A panel opens with `action` and `state` set to `null`. Clicking a button calls the handler again with its `action` and the optional state string from the previous view (up to 16 KiB of UTF-8). See the [working panel example in the SDK guide](https://github.com/lode-notes/lode/tree/main/packages/plugin-sdk#custom-panels).
+
+## Request the permissions you need
+
+| In your hook | Manifest permission |
+| --- | --- |
+| `notice(text)` in a command (plain text, up to 300 UTF-8 bytes) | None |
+| `notes.list()`, `notes.read(path)`, `notes.open(path)` | `vault:read` |
+| `notes.create(path, markdown)` (never overwrites an existing note) | `vault:write` |
+| `ai.open(scope)` in a command, in builds with AI support | `ai:ask`; opens Lode’s own dialog without returning note text, credentials, or model output to the plugin |
+
+Note access is limited to the project that enabled the plugin. Use project-relative `.md` paths with `/`; absolute paths, hidden files, links, and trash paths aren’t supported. `await` host calls and handle expected rejections. Paste transforms have no note access even if the same plugin has commands with note permissions.
+
+Every invocation starts fresh. Don’t keep a context between calls. Stay well below 150 ms for paste or 5 s for commands and panels. Paste input/output and note text are limited to 256 KiB, and commands and panels may make up to 64 host requests per invocation.
+
+## Add settings if users need them
+
+Declare up to 16 fields in the optional `settings` array. Use a stable, unique lowercase slug ID (max 48 characters), a `label` (max 80), and an optional `description` (max 240). Choose `text` with a single-line default up to 256 UTF-16 code units, `toggle` with a boolean default, or `select` with up to 16 distinct nonempty options (max 80 characters each) and a default that matches an option. See the [settings examples](README.md#plugin-settings).
+
+Lode renders the settings screen and stores the values in the app profile. Commands, panels, and paste transforms get a read-only snapshot keyed by ID. Keep IDs and options stable so saved preferences carry over.
+
+## Check your work
+
+Update `tests/plugin.test.mjs` for your behavior and keep `tests/package.test.mjs` to verify the bundle, catalog entry, checksum, and exports. Run `npm run check` and `npm test`. Install the rebuilt `dist/*.lode-plugin` in a disposable desktop project and exercise the relevant hook. Where it applies, try denying permissions, changing settings, or pasting Markdown with formatting. In your PR, list the tests you ran and give desktop verification steps for anything you couldn’t test.
+
+For release steps and an optional gallery screenshot, see the [starter README](README.md#publish-a-plugin). Submit the catalog entry from the release with its SHA-256 intact.

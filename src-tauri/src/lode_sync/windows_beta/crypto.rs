@@ -19,7 +19,7 @@ const RECOVERY_PREFIX: &str = "lode1-";
 
 fn random<const N: usize>() -> Result<[u8; N]> {
     let mut bytes = [0; N];
-    getrandom::fill(&mut bytes).map_err(|_| "Could not get secure randomness from Windows.")?;
+    getrandom::fill(&mut bytes).map_err(|_| "Could not get secure randomness from the OS.")?;
     Ok(bytes)
 }
 

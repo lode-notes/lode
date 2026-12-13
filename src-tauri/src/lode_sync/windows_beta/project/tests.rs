@@ -64,6 +64,8 @@ fn preview_limits_scope_and_rejects_competing_git() {
 #[test]
 fn link_requires_an_empty_vault_and_leaves_existing_content_alone() {
     let vault = tempfile::tempdir().unwrap();
+    #[cfg(target_os = "macos")]
+    fs::write(vault.path().join(".DS_Store"), b"Finder metadata").unwrap();
     assert!(check_link_destination(vault.path()).is_ok());
     let private = vault.path().join(".private");
     fs::write(&private, b"unchanged").unwrap();
@@ -95,6 +97,7 @@ fn one_drive_detection_blocks_descendants_but_not_siblings() {
 }
 
 #[test]
+#[cfg(windows)]
 #[ignore = "requires Git and a OneDrive root configured on this Windows host"]
 fn lode_sync_windows_competing_services() {
     let scratch = tempfile::tempdir().unwrap();
@@ -133,15 +136,34 @@ fn lode_sync_windows_competing_services() {
         .unwrap();
     let vault = dunce::canonicalize(vault.path()).unwrap();
     assert_eq!(scan(&vault).err().as_deref(), Some(ONEDRIVE_PROJECT));
-    assert_eq!(check_link_destination(&vault).unwrap_err(), ONEDRIVE_PROJECT);
+    assert_eq!(
+        check_link_destination(&vault).unwrap_err(),
+        ONEDRIVE_PROJECT
+    );
 }
 
 #[test]
+#[cfg(windows)]
 #[ignore = "requires hosted staging and a disposable paid account's access token"]
 fn lode_sync_staging_windows_two_vaults() {
+    staging_two_vaults();
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+#[ignore = "requires hosted staging and a disposable paid account's access token"]
+fn lode_sync_staging_macos_two_vaults() {
+    staging_two_vaults();
+}
+
+fn staging_two_vaults() {
     async_runtime::block_on(async {
-        let api = configured().expect("configure the staging URL and publishable key at build time");
-        assert_eq!(api.url.as_str(), "https://aelsjqprekkxsbwlwewy.supabase.co/");
+        let api =
+            configured().expect("configure the staging URL and publishable key at build time");
+        assert_eq!(
+            api.url.as_str(),
+            "https://aelsjqprekkxsbwlwewy.supabase.co/"
+        );
         let access = std::env::var("LODE_SYNC_STAGING_TEST_TOKEN")
             .expect("disposable account token required");
         let body = api
@@ -158,15 +180,22 @@ fn lode_sync_staging_windows_two_vaults() {
             .await
             .expect("read staging account response");
         let user: super::super::User = serde_json::from_slice(&body).expect("read staging account");
-        assert!(user.email.starts_with("lode-staging-smoke-")
-            && user.email.ends_with("@example.invalid"));
-        assert!(api
-            .status(&access)
-            .await
-            .expect("read staging entitlement")
-            .can_write);
+        assert!(
+            user.email.starts_with("lode-staging-smoke-")
+                && user.email.ends_with("@example.invalid")
+        );
+        assert!(
+            api.status(&access)
+                .await
+                .expect("read staging entitlement")
+                .can_write
+        );
         let projects: Vec<Value> = api
-            .post("rest/v1/rpc/lode_sync_list_projects", Some(&access), json!({}))
+            .post(
+                "rest/v1/rpc/lode_sync_list_projects",
+                Some(&access),
+                json!({}),
+            )
             .await
             .map_err(|e| e.message())
             .expect("list staging projects");
@@ -355,16 +384,26 @@ fn upload_review_cannot_be_reused_or_confirmed_for_a_different_binding() {
         let offered = consent::offer(review).await;
         let id = offered["draftId"].as_str().unwrap();
         let other_path = profile.path().join("different.json");
+        let other_review = consent::prepare(
+            vault.path(),
+            other_path.clone(),
+            binding.clone(),
+            selection(),
+        )
+        .unwrap();
+        let other_offer = consent::offer(other_review).await;
+        let other_id = other_offer["draftId"].as_str().unwrap();
         assert!(consent::take(&other_path, &binding, id).await.is_err());
         let mut other_account = binding.clone();
         other_account.account = Uuid::new_v4();
         assert!(consent::take(&path, &other_account, id).await.is_err());
         assert!(consent::take(&path, &binding, id).await.is_ok());
         assert!(consent::take(&path, &binding, id).await.is_err());
+        assert!(consent::take(&other_path, &binding, other_id).await.is_ok());
     });
 }
 
-struct TemporaryKeys(Vec<Vec<u16>>);
+struct TemporaryKeys(Vec<String>);
 
 impl Drop for TemporaryKeys {
     fn drop(&mut self) {
@@ -568,7 +607,7 @@ pub(in crate::lode_sync::windows_beta) async fn verify_enrollment(
         }
         for target in &keys.0 {
             if !credentials::read_project(target)?.is_some_and(|saved| *saved == *key) {
-                return Err("Windows did not store the expected project key.".into());
+                return Err("The OS did not store the expected project key.".into());
             }
         }
         let linked = link(destination.path(), &second, api, session, remote(), &keys.0[1])?;
@@ -635,15 +674,15 @@ pub(in crate::lode_sync::windows_beta) async fn verify_enrollment(
         .await;
     if !attachments.is_empty() {
         let removed = api
-        .client
-        .delete(api.url.join("storage/v1/object/lode-sync").unwrap())
-        .header("apikey", admin)
-        .bearer_auth(admin)
-        .header("Content-Type", "application/json")
-        .body(json!({"prefixes": attachments}).to_string())
-        .send()
-        .await
-        .and_then(|r| r.error_for_status());
+            .client
+            .delete(api.url.join("storage/v1/object/lode-sync").unwrap())
+            .header("apikey", admin)
+            .bearer_auth(admin)
+            .header("Content-Type", "application/json")
+            .body(json!({"prefixes": attachments}).to_string())
+            .send()
+            .await
+            .and_then(|r| r.error_for_status());
         if result.is_ok() {
             removed.map_err(|e| format!("Could not remove local attachment fixture: {e}"))?;
         }

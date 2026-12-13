@@ -1,5 +1,6 @@
 <script lang="ts">
   import { isTauri } from '@tauri-apps/api/core';
+  import { mobileApp } from '../lib/mobile';
   import { referenceThemes } from '../lib/reference-themes';
   import { browseStyleCatalog, compareStyleVersions, decodeLocalStyle, downloadStyle, libraryLimit, makeSnippet, pickStyleFile } from '../lib/style-library';
   import type { CatalogView, CssSnippet, InstalledStyle, StylePackage } from '../lib/style-library';
@@ -177,7 +178,7 @@
 <fieldset class="palette-group">
   <legend>Theme development</legend>
   <p class="muted">Watch a local stylesheet for live updates. Press <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>F12</kbd> to pause custom styles.</p>
-  {#if desktop}
+  {#if desktop && !mobileApp}
     <div class="style-actions">
       <button class="secondary" disabled={!manager.ready || manager.busy || manager.safe} onclick={() => manager.action(() => manager.startWatch())}>Watch CSS or theme package</button>
       {#if manager.watch}

@@ -15,8 +15,8 @@
     keyboard: { title: 'Keyboard shortcuts', icon: Keyboard, description: 'Key bindings, tab switching, and Vim mode' },
     advanced: { title: 'Backups', icon: History, description: 'Backup frequency and copy limits' },
     'lode-sync': { title: 'Lode Sync (beta)', icon: Cloud, description: 'Account, subscription, and projects' },
-    plugins: { title: 'Built-in plugins', icon: Puzzle, description: 'Optional tools that ship with Lode' },
-    'community-plugins': { title: 'Community plugins', icon: Compass, description: 'Browse and manage third-party plugins' },
+    plugins: { title: 'Official plugins', icon: Puzzle, description: 'Bundled tools and downloads maintained by Lode' },
+    'community-plugins': { title: 'Community plugins', icon: Compass, description: 'Browse the community store and manage third-party plugins' },
   } as const;
 
   export type SettingsPage = keyof typeof pages;
@@ -30,10 +30,10 @@
   import X from '@lucide/svelte/icons/x';
   import type { Snippet } from 'svelte';
 
-  let { page, desktop, syncBeta, disabled, children, onpage, onclose }: {
+  let { page, desktop, showSync, disabled, children, onpage, onclose }: {
     page: SettingsPage;
     desktop: boolean;
-    syncBeta: boolean;
+    showSync: boolean;
     disabled: boolean;
     children: Snippet;
     onpage: (page: SettingsPage) => void;
@@ -61,7 +61,7 @@
     <div class="settings-nav-group" role="group" aria-label="Preferences">
       <span class="settings-eyebrow" aria-hidden="true">Preferences</span>
       {#each workspace as id (id)}{@render navItem(id)}{/each}
-      {#if syncBeta}{@render navItem('lode-sync')}{/if}
+      {#if showSync}{@render navItem('lode-sync')}{/if}
     </div>
     <div class="settings-nav-group" role="group" aria-label="Extensions">
       <span class="settings-eyebrow" aria-hidden="true">Extensions</span>

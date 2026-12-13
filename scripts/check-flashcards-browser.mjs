@@ -20,7 +20,7 @@ test('on-demand flashcards capture note lines and remember review schedules acro
     await page.addInitScript(() => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       const note = 'lode.sample-notes.v1.Start here.md';
-      if (!localStorage.getItem(note)) localStorage.setItem(note, '# Study notes\n\nCapital of France? :: Paris\n\nEarth orbits the Sun.\n');
+      if (!localStorage.getItem(note)) localStorage.setItem(note, '# Study notes\n\nCapital of France? :: Paris\n\nEarth orbits the Sun.\n\n#revision\n');
       const timeKey = 'fixture.flashcards.time';
       if (!localStorage.getItem(timeKey)) localStorage.setItem(timeKey, '1800000000000');
       Date.now = () => Number(localStorage.getItem(timeKey));
@@ -30,7 +30,7 @@ test('on-demand flashcards capture note lines and remember review schedules acro
     const run = async (name) => {
       await page.keyboard.press('Control+Shift+P');
       await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
-      await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
+      await page.getByRole('option').filter({ has: page.locator('strong').and(page.getByText(name, { exact: true })) }).click();
     };
     const editorLine = (text) => page.locator('.cm-line').filter({ hasText: text });
     const note = () => page.evaluate(() => localStorage.getItem('lode.sample-notes.v1.Start here.md'));
@@ -82,7 +82,8 @@ test('on-demand flashcards capture note lines and remember review schedules acro
     await form.getByRole('button', { name: 'Save flashcard' }).click();
     await countCards(2);
 
-    await run('Review flashcards');
+    await run('Review flashcards · #revision');
+    assert.equal(await review.getByLabel('Review tag').inputValue(), 'revision');
     await review.getByText('2 due · 2 cards').waitFor();
     await review.getByRole('heading', { name: 'Capital of France?' }).waitFor();
     assert.equal(await review.getByText('Paris', { exact: true }).count(), 0);

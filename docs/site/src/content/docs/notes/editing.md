@@ -1,0 +1,73 @@
+---
+title: Markdown editor views and formatting
+description: Switch between Live Preview, Source, Split, and Read. Insert Markdown with slash commands or format existing notes.
+sidebar:
+  label: Editing and Markdown
+---
+
+Switch views in **Layout** or from the command palette. Each view uses the same `.md` file.
+
+| View | Use it to |
+| --- | --- |
+| **Live Preview** | Edit formatted Markdown. The active line shows its source. Click a formatted block to edit it. |
+| **Source** | Edit raw Markdown, including frontmatter and comments. |
+| **Split** | See source and preview side by side or stacked. |
+| **Read** | Read the rendered note. Task checkboxes still work. |
+
+![Split view: raw Markdown on the left and the same heading, bold text, and checkboxes rendered on the right.](../../../assets/screenshots/split-view.webp)
+
+## Insert Markdown with slash commands
+
+Type `/` at the start of a line to insert a heading, table, callout, or other Markdown. Type to filter, use the arrow keys to select, and press **Enter**. **Esc** closes the menu without removing what you typed.
+
+```markdown
+## Meeting notes
+
+- [ ] Send the summary
+- [x] Share the agenda
+
+> [!tip]- Background
+> This callout starts collapsed.
+
+Mark something with ==highlighting== or add a %%hidden comment%%.
+```
+
+Add `+` after a callout type to make it collapsible and initially open. Use `[^name]` with a `[^name]: Footnote text` definition, or type `^[Inline footnote text]` for an inline footnote.
+
+## Edit text, headings, and tasks from the palette
+
+Press **Ctrl+K** (**⌘K** on macOS) while editing a note. Use **Undo** to reverse each edit in one step.
+
+- Run **Insert local date**, **Insert local time**, or **Insert local timestamp** at the cursor or over the selection. Set their patterns with **Configure date and time formats**. Use `YYYY`, `MM`, `DD`, `HH`, `mm`, `ss`, and `Z` for the local UTC offset. Put literal text in brackets, as in `YYYY-MM-DD[T]HH:mm:ssZ`.
+- Run **Insert or refresh table of contents** to add a nested list of links to the note's headings after its YAML properties. Keep the two Markdown comments around the list so the same command can update it in place.
+- Run **Insert named footnote** to add a reference at the cursor or after the selection. Enter a name and definition, or leave the definition empty to reuse an existing one. With the cursor on the reference or definition, run **Jump between footnote reference and definition**. A definition with several references takes you to the first one.
+- Select text and run **Uppercase selection**, **Lowercase selection**, **Title case selection**, **Slugify selection**, **Strip Markdown formatting**, or **Normalize punctuation**. Stripping formatting preserves text and link labels. Normalizing punctuation uses straight quotes and ASCII equivalents for dashes and ellipses.
+- Select lines and run **Sort selected lines A–Z**, **Sort selected lines Z–A**, **Deduplicate selected lines**, **Join selected lines**, or **Remove blank lines**. A partial selection includes each line it touches. Deduplication keeps the first identical line, and joining trims each line and uses spaces between them.
+- Put the cursor in a heading section and run **Promote heading section** or **Demote heading section** to change the level of its heading and all its descendants by one. **Move heading section up** and **Move heading section down** move the entire section among siblings at the same level.
+- Put the cursor on a task to run **Toggle task status** or **Cycle task status**. The cycle is **To do**, **In progress**, **Done**, then **To do** again. **Convert list item to task** adds an unchecked box to the current list item. These commands also work with the planner disabled.
+
+## Copy selected Markdown to another note
+
+Select Markdown in the active editor and run **Copy selection to another note**, **Append selection to another note**, or **Prepend selection to another note**. Choose an existing note by name, alias, or path and confirm. **Copy selection** lets you choose the placement. Prepending inserts below the destination’s YAML frontmatter. The source note stays open.
+
+## Reorder headings and edit tables
+
+- In **Outline**, drag a heading by its grip or press **Alt+↑** or **Alt+↓** with it focused. The whole section moves among sibling headings.
+- In a Live Preview table, **Tab** and **Shift+Tab** move between cells. **Enter** advances or adds a row; **Shift+Enter** leaves the table. Right-click to align, sort, transpose, or copy as CSV.
+
+## Lint and format Markdown
+
+Run **Enable Markdown linting** to flag skipped heading levels and inconsistent list markers. Click a finding to jump to it. Run **Format Markdown** for the current note or use **Files → Select files → Format selected** for several. Review the changes before applying them. Formatting preserves code, YAML frontmatter, and hard line breaks. [File Recovery](file-recovery.md) keeps earlier versions.
+
+## Add math or a diagram
+
+Use `$x^2$` for inline math or `$$\frac{a}{b}$$` for a display equation. Math works offline. For a `mermaid` block, select **Download Mermaid** once in Lode Desktop. Later renders use the local copy.
+
+Run **Insert math block** or **Insert Mermaid block** to add the delimiters at the cursor or wrap a selection. Both insertion commands work offline.
+
+````markdown
+```mermaid
+flowchart LR
+  Draft --> Review --> Publish
+```
+````

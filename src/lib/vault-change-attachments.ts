@@ -18,14 +18,24 @@ export function consolidatableAttachments(entries: readonly VaultEntry[]) {
 }
 
 export async function findAttachmentCopies(vault: Pick<DesktopVault, 'attachmentSize' | 'attachmentIdentity'>,
-  entries: readonly VaultEntry[], signal: AbortSignal) {
-  const candidates = consolidatableAttachments(entries);
+  entries: readonly VaultEntry[], signal: AbortSignal, { includeAll = false, onUnreadable }: {
+    includeAll?: boolean; onUnreadable?: (path: string) => void;
+  } = {}) {
+  const candidates = includeAll ? entries.filter(({ kind }) => kind === 'attachment').map(({ path }) => path) : consolidatableAttachments(entries);
   const matchingSize = new Map<string, AttachmentCopies>();
   for (let offset = 0; offset < candidates.length; offset += 8) {
     signal.throwIfAborted();
-    const batch = await Promise.all(candidates.slice(offset, offset + 8).map(async (path) => ({ path, size: await vault.attachmentSize(path) })));
-    for (const { path, size } of batch) {
-      const key = JSON.stringify([extension(path), size]);
+    const batch = await Promise.all(candidates.slice(offset, offset + 8).map(async (path) => {
+      try { return { path, size: await vault.attachmentSize(path) }; }
+      catch (failure) {
+        if (!onUnreadable) throw failure;
+        onUnreadable(path);
+      }
+    }));
+    for (const item of batch) {
+      if (!item) continue;
+      const { path, size } = item;
+      const key = includeAll ? String(size) : JSON.stringify([extension(path), size]);
       const group = matchingSize.get(key);
       if (group) group.paths.push(path);
       else matchingSize.set(key, { size, paths: [path] });
@@ -36,7 +46,14 @@ export async function findAttachmentCopies(vault: Pick<DesktopVault, 'attachment
     if (paths.length < 2) continue;
     const matchingBytes = new Map<string, string[]>();
     for (const path of paths) {
-      const identity = await vault.attachmentIdentity(path, signal);
+      let identity: string;
+      try { identity = await vault.attachmentIdentity(path, signal); }
+      catch (failure) {
+        signal.throwIfAborted();
+        if (!onUnreadable) throw failure;
+        onUnreadable(path);
+        continue;
+      }
       const group = matchingBytes.get(identity);
       if (group) group.push(path);
       else matchingBytes.set(identity, [path]);
@@ -45,6 +62,17 @@ export async function findAttachmentCopies(vault: Pick<DesktopVault, 'attachment
   }
   signal.throwIfAborted();
   return copies.sort((a, b) => b.size - a.size || a.paths[0].localeCompare(b.paths[0]));
+}
+
+export function duplicateConsolidationTarget(paths: readonly string[], eligible: ReadonlySet<string>) {
+  const byExtension = new Map<string, string>();
+  for (const path of paths) {
+    if (!eligible.has(path)) continue;
+    const ext = extension(path);
+    const matching = byExtension.get(ext);
+    if (matching) return matching;
+    byExtension.set(ext, path);
+  }
 }
 
 export async function verifyAttachmentCopies(vault: Pick<DesktopVault, 'attachmentIdentity'>, entries: readonly VaultEntry[],

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { noteTitle } from '../../lib/paths';
   import type { Workspace } from '../../lib/workspace.svelte';
   import { FlashcardIndex } from './cards';
@@ -8,10 +8,19 @@
   import { dueFlashcards, intervalLabel, ratings, reviewInterval } from './schedule';
   import type { Rating, Review } from './schedule';
 
-  let { model, project, onopen }: { model: Workspace; project: string | null; onopen: (card: Flashcard) => void } = $props();
+  let { model, project, initialTag, onopen }: {
+    model: Workspace; project: string | null; initialTag?: string; onopen: (card: Flashcard) => void;
+  } = $props();
   const index = new FlashcardIndex();
   const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const deck = $derived(index.read(model.searchCorpus));
+  let tag = $state(untrack(() => initialTag ?? ''));
+  const tags = $derived([...model.tagIndex].sort(([, a], [, b]) => a.name.localeCompare(b.name)));
+  const cards = $derived.by(() => {
+    if (!tag) return deck.cards;
+    const paths = new Set(model.tagIndex.get(tag)?.paths);
+    return deck.cards.filter((card) => paths.has(card.path));
+  });
   let reviews = $state.raw(new Map<string, Review>());
   let now = $state(Date.now());
   let loading = $state(true);
@@ -24,12 +33,12 @@
   let gradeButtons = $state<HTMLDivElement>();
   let mounted = false;
 
-  const due = $derived(dueFlashcards(deck.cards, reviews, now));
+  const due = $derived(dueFlashcards(cards, reviews, now));
   const card = $derived(due.find(({ id }) => id === revealed?.id) ?? due[0]);
   const showingAnswer = $derived(Boolean(card && revealed?.id === card.id && revealed.question === card.question && revealed.answer === card.answer));
   const nextDue = $derived.by(() => {
     let earliest = Infinity;
-    for (const { id } of deck.cards) {
+    for (const { id } of cards) {
       const review = reviews.get(id);
       if (review && review.dueAt > now) earliest = Math.min(earliest, review.dueAt);
     }
@@ -98,7 +107,12 @@
     <p class="modal-error" role="alert">{error}</p>
     <button class="secondary" onclick={load}>Retry</button>
   {:else}
-    <p class="muted" role="status">{due.length} due · {deck.cards.length} {deck.cards.length === 1 ? 'card' : 'cards'}{model.indexing ? ' · Indexing notes…' : ''}</p>
+    <label for="flashcard-tag">Review tag</label>
+    <select id="flashcard-tag" bind:value={tag} disabled={saving} onchange={() => { revealed = undefined; notice = ''; }}>
+      <option value="">All tags</option>
+      {#each tags as [key, { name }] (key)}<option value={key}>#{name}</option>{/each}
+    </select>
+    <p class="muted" role="status">{due.length} due · {cards.length} {cards.length === 1 ? 'card' : 'cards'}{model.indexing ? ' · Indexing notes…' : ''}</p>
     {#if deck.conflicts}
       <p class="muted">{deck.conflicts} {deck.conflicts === 1 ? 'card ID has' : 'card IDs have'} conflicting copies. Remove the copied marker to save a separate card.</p>
     {/if}

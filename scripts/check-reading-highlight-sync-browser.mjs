@@ -103,7 +103,10 @@ test('loads on demand, syncs in the background, and remembers completed highligh
       await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
       await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
     };
-    const openProject = () => page.locator('.vault-footer').getByRole('button', { name: 'Open project' }).click();
+    const openProject = async () => {
+      await page.getByRole('button', { name: 'Open project', exact: true }).click();
+      await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
+    };
     const dialog = page.getByRole('dialog', { name: 'Reading Highlight Sync' });
     const book = { title: 'A Book', author: 'A Reader', entries: [{ sort: 'highlight', text: 'An original quote', page: 9, time: 1555555555 }] };
     const update = { ...book, entries: [...book.entries, { sort: 'highlight', text: 'A later quote', page: 12, time: 1666666666 }] };

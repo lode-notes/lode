@@ -1,6 +1,7 @@
 import { join } from '@tauri-apps/api/path';
 import { open as chooseFolder } from '@tauri-apps/plugin-dialog';
 import { exists, mkdir, open, remove } from '@tauri-apps/plugin-fs';
+import { mobileApp, saveMobileExport } from '../../lib/mobile';
 import type { DesktopVault } from '../../lib/vault';
 import type { PublishedSite } from './site';
 
@@ -22,6 +23,8 @@ async function createSiteFolder(parent: string, signal: AbortSignal) {
 }
 
 export async function saveSite(site: PublishedSite, vault: DesktopVault, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (mobileApp) return saveMobileExport({ type: 'site', project: vault.name, files: [...site.files], images: [...site.images] });
   const parent = await chooseFolder({ title: 'Choose where to export the website', directory: true, recursive: true });
   if (!parent) return;
   const destination = await createSiteFolder(parent, signal);

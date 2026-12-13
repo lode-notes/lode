@@ -1,0 +1,4 @@
+{
+  "identifier": "app.lode.mobile",
+  "bundle": { "android": { "minSdkVersion": 26 } }
+}

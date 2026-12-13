@@ -9,9 +9,9 @@
   import Pin from '@lucide/svelte/icons/pin';
   import X from '@lucide/svelte/icons/x';
   import { isMarkdown, fileName, noteTitle } from '../lib/paths';
-  import type { NotePane } from '../lib/note-tabs';
+  import type { NotePane, NoteTab } from '../lib/note-tabs';
 
-  let { pane, id, label, emptyLabel, focused, disabled, onfocuspane, onopen, onclose, onpin, onstep, onreopen, onstack, ondetach }: {
+  let { pane, id, label, emptyLabel, focused, disabled, onfocuspane, onopen, onclose, onpin, onstep, onreopen, onstack, ondetach, oncontextmenu }: {
     pane: NotePane;
     id: string;
     label: string;
@@ -25,7 +25,8 @@
     onstep: (direction: -1 | 1) => void;
     onreopen: () => void;
     onstack: () => void;
-    ondetach: (path: string) => void;
+    ondetach?: (path: string) => void;
+    oncontextmenu: (event: MouseEvent, tab: NoteTab) => void;
   } = $props();
 
   let strip = $state<HTMLDivElement>();
@@ -92,7 +93,7 @@
       {@const title = isMarkdown(tab.path) ? noteTitle(tab.path) : fileName(tab.path)}
       <button class="note-tab" data-lode-part="note-tab" data-pinned={tab.pinned ? '' : undefined} role="tab" aria-selected={pane.active === tab.path} aria-controls={`${id}-content`}
         id={`${id}-tab-${index}`} tabindex={pane.active === tab.path ? 0 : -1} title={tab.path} {disabled}
-        onclick={() => onopen(tab.path)} onkeydown={(event) => tabKeys(event, index)}>
+        onclick={() => onopen(tab.path)} onkeydown={(event) => tabKeys(event, index)} oncontextmenu={(event) => oncontextmenu(event, tab)}>
         {#if tab.pinned}<Pin size={12} aria-hidden="true" />{/if}<span>{title}</span>
       </button>
     {:else}
@@ -117,8 +118,10 @@
             </button>
             <button class="icon-button small" aria-label={`${tab.pinned ? 'Unpin' : 'Pin'} ${title}`} aria-pressed={tab.pinned}
               title={tab.pinned ? 'Unpin tab' : 'Pin tab'} {disabled} onclick={() => onpin(tab.path)}><Pin size={14} /></button>
-            <button class="icon-button small" aria-label={`Move ${title} to new window`} title="Move tab to new window" {disabled}
-              onclick={() => closeMenu(() => ondetach(tab.path))}><ExternalLink size={14} /></button>
+            {#if ondetach}
+              <button class="icon-button small" aria-label={`Move ${title} to new window`} title="Move tab to new window" {disabled}
+                onclick={() => closeMenu(() => ondetach?.(tab.path))}><ExternalLink size={14} /></button>
+            {/if}
             <button class="icon-button small" aria-label={`Close ${title}`} title="Close tab" {disabled}
               onclick={() => closeMenu(() => onclose(tab.path))}><X size={15} /></button>
           </li>

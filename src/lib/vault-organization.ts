@@ -1,6 +1,6 @@
 import { normalizeAttachmentLocation } from './attachments';
 import type { AttachmentLocation } from './attachments';
-import { fileName, parentPath, pathInFolder, safeRelative } from './paths';
+import { fileName, parentPath, pathInFolder, projectFileDestination, safeRelative } from './paths';
 import type { VaultEntry } from './vault';
 
 export interface VaultMove {
@@ -10,6 +10,19 @@ export interface VaultMove {
 }
 
 const pathKey = (path: string) => path.normalize('NFC').toLowerCase();
+export const projectArchiveFolder = 'Archive';
+
+export function planPatternRename(paths: readonly string[], pattern: string) {
+  if (!pattern.trim()) throw new Error('Enter a filename pattern.');
+  return new Map(paths.map((path, index) => {
+    const file = fileName(path);
+    const extension = /\.[^.]+$/u.exec(file)?.[0] ?? '';
+    const stem = extension ? file.slice(0, -extension.length) : file;
+    const name = pattern.replace(/\{name\}|\{n\}/gu, (token) => token === '{name}' ? stem : String(index + 1));
+    if (!name.trim()) throw new Error('The pattern must produce a filename.');
+    return [path, projectFileDestination(path, name + extension, parentPath(path))];
+  }));
+}
 
 export function folderContains(folder: string, path: string) {
   const root = pathKey(folder);
@@ -66,8 +79,17 @@ export class RelocationError extends Error {
   constructor(message: string, readonly paths: ReadonlyMap<string, string>) { super(message); }
 }
 
-export const treeSorts = ['name-asc', 'name-desc', 'folders-first'] as const;
-export type TreeSort = typeof treeSorts[number];
+export const treeSortLabels = {
+  'name-asc': 'Name A–Z',
+  'name-desc': 'Name Z–A',
+  'folders-first': 'Folders first',
+  'modified-desc': 'Last edited (newest)',
+  'modified-asc': 'Last edited (oldest)',
+  'created-desc': 'Date created (newest)',
+  'created-asc': 'Date created (oldest)',
+  type: 'File type',
+} as const;
+export type TreeSort = keyof typeof treeSortLabels;
 export const attachmentCheckIntervals = [0, 1, 5, 15, 30, 60] as const;
 export type AttachmentCheckInterval = typeof attachmentCheckIntervals[number];
 
@@ -82,6 +104,7 @@ export interface TreePreferences {
 const treeKeyPrefix = 'lode.file-tree.v1.';
 export const treeStorageKey = (vault: string | null) => treeKeyPrefix + JSON.stringify(vault);
 export const recentVaultsStorageKey = 'lode.recent-vaults.v1';
+export const favoriteVaultsStorageKey = 'lode.favorite-vaults.v1';
 
 export function storedTreeVaults(): (string | null)[] {
   const vaults: (string | null)[] = [];
@@ -99,7 +122,7 @@ export function storedTreeVaults(): (string | null)[] {
 export function normalizeTreePreferences(value: unknown): TreePreferences {
   const saved = value as Partial<TreePreferences> | null;
   return {
-    sort: saved?.sort && treeSorts.includes(saved.sort) ? saved.sort : 'name-asc',
+    sort: saved?.sort && Object.hasOwn(treeSortLabels, saved.sort) ? saved.sort : 'name-asc',
     hidden: Array.isArray(saved?.hidden) ? saved.hidden.filter((path) => typeof path === 'string' && safeRelative(path)) : [],
     attachments: normalizeAttachmentLocation(saved?.attachments),
     attachmentCheckMinutes: attachmentCheckIntervals.find((minutes) => minutes === saved?.attachmentCheckMinutes) ?? 0,
@@ -117,8 +140,12 @@ export function writeTreePreferences(vault: string | null, preferences: TreePref
   catch { /* Preferences still apply for this session. */ }
 }
 
+function normalizeVaultPaths(value: unknown): string[] {
+  return Array.isArray(value) ? [...new Set(value.filter((root): root is string => typeof root === 'string' && root.length > 0))] : [];
+}
+
 export function normalizeRecentVaults(value: unknown): string[] {
-  return Array.isArray(value) ? [...new Set(value.filter((root): root is string => typeof root === 'string' && root.length > 0))].slice(0, 8) : [];
+  return normalizeVaultPaths(value).slice(0, 8);
 }
 
 export function loadRecentVaults(): string[] {
@@ -126,7 +153,23 @@ export function loadRecentVaults(): string[] {
   catch { return []; }
 }
 
+export function loadFavoriteVaults(): string[] {
+  try { return normalizeVaultPaths(JSON.parse(localStorage.getItem(favoriteVaultsStorageKey) ?? '[]')); }
+  catch { return []; }
+}
+
+export function toggleFavoriteVault(root: string) {
+  const favorites = loadFavoriteVaults();
+  const updated = favorites.includes(root) ? favorites.filter((path) => path !== root) : [...favorites, root];
+  localStorage.setItem(favoriteVaultsStorageKey, JSON.stringify(updated));
+  return updated;
+}
+
 export function rememberVault(recent: string[], root: string) {
+  try {
+    const stored = localStorage.getItem(recentVaultsStorageKey);
+    if (stored !== null) recent = normalizeRecentVaults(JSON.parse(stored));
+  } catch { /* Fall back to the current window's recent vaults. */ }
   const updated = [root, ...recent.filter((path) => path !== root)].slice(0, 8);
   try { localStorage.setItem(recentVaultsStorageKey, JSON.stringify(updated)); }
   catch { /* The current session keeps its recent vaults. */ }

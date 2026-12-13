@@ -7,7 +7,7 @@ import { arrangeSections } from './outline';
 import { tableFormulaComment } from './markdown-table-formulas';
 import { indexMarkdownBlocks, obsidianBlocks } from './markdown-blocks';
 import { positionTaskCheckboxes, taskPlanningComment } from './markdown-tasks';
-import type { HeadingJump } from './outline';
+import type { HeadingJump, Section, SectionChange } from './outline';
 import { calloutHeader, calloutTitle, escape, footnoteDefinitions, obsidianFootnotes, obsidianFormatting, renderWithFootnotes } from './markdown-obsidian';
 import type { Callout } from './markdown-obsidian';
 import { frontmatter, frontmatterMetadata } from './frontmatter';
@@ -29,6 +29,24 @@ function imagePlaceholder(target: string, label: string, tag = 'span') {
 
 export function headingId(value: string) {
   return value.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s+/g, '-');
+}
+
+export function headingLinkFragments(headings: readonly { title: string }[]) {
+  const slugs = headings.map(({ title }) => headingId(title));
+  const reserved = new Set(slugs);
+  const used = new Set<string>();
+  const counters = new Map<string, number>();
+  return slugs.map((slug) => {
+    let fragment = slug || 'section';
+    if (used.has(fragment) || (!slug && reserved.has(fragment))) {
+      let count = counters.get(fragment) ?? 0;
+      const base = fragment;
+      do { fragment = `${base}-${++count}`; } while (reserved.has(fragment) || used.has(fragment));
+      counters.set(base, count);
+    }
+    used.add(fragment);
+    return fragment;
+  });
 }
 
 export const wikiSyntax = /^(!?)\[\[([^\]|\r\n]+?)(?:\\?\|([^\]\r\n]+))?\]\]/;
@@ -84,7 +102,7 @@ const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, o
     },
   },
   renderer: {
-    html: ({ text }) => tableFormulaComment.test(text.trim()) || chartTableMarker.test(text.trim()) || taskPlanningComment.test(text.trim())
+    html: ({ text }) => tableFormulaComment.test(text.trim()) || chartTableMarker.test(text.trim()) || taskPlanningComment.test(text.trim()) || tocMarkers.includes(text.trim())
       ? '' : escape(text),
     code({ lang, text }) {
       const language = lang?.trim().toLowerCase();
@@ -125,18 +143,24 @@ const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, o
 
 const walkTokens = markdown.walkTokens.bind(markdown);
 
-export function renderMarkdown(source: string, { interactiveTasks = false } = {}) {
+export function renderMarkdown(source: string, options?: { interactiveTasks?: boolean }) {
+  return sanitizeMarkdown(renderMarkdownMarkup(source, options));
+}
+
+// Workers generate markup without a DOM. Sanitize it on the UI thread before inserting it.
+export function renderMarkdownMarkup(source: string, { interactiveTasks = false } = {}) {
   const note = interactiveTasks ? noteSourceOffsets(source) : undefined;
   const tokens = note ? markdown.lexer(note.text) : lexNote(source);
   if (note) positionTaskCheckboxes(tokens, note.text, note.offset);
-  return renderNoteTokens(tokens).render() ?? '';
+  indexMarkdownBlocks(tokens);
+  return renderWithFootnotes(tokens, footnoteDefinitions(tokens, walkTokens), markdown.defaults);
 }
 
 export function renderMarkdownInline(source: string) {
-  return sanitize(markdown.parseInline(source, { async: false }));
+  return sanitizeMarkdown(markdown.parseInline(source, { async: false }));
 }
 
-function sanitize(html: string) {
+export function sanitizeMarkdown(html: string) {
   return DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true, mathMl: true },
   });
@@ -156,7 +180,7 @@ export function markdownSlideTokens(source: string) {
 export function renderMarkdownSlides(source: string) {
   const slides = markdownSlideTokens(source);
   const definitions = footnoteDefinitions(slides.flat(), walkTokens);
-  const rendered = slides.map((tokens) => sanitize(renderWithFootnotes(tokens, definitions, markdown.defaults))).filter((html) => html.trim());
+  const rendered = slides.map((tokens) => sanitizeMarkdown(renderWithFootnotes(tokens, definitions, markdown.defaults))).filter((html) => html.trim());
   return rendered.length ? rendered : [''];
 }
 
@@ -206,6 +230,10 @@ export function noteLinkTokens(source: string) {
 export function noteMetadata(source: string) {
   const header = frontmatter(source);
   const tokens = markdown.lexer(source.slice(header?.end ?? 0));
+  return metadataFromTokens(header, tokens);
+}
+
+function metadataFromTokens(header: ReturnType<typeof frontmatter>, tokens: Token[]) {
   const links: VaultLink[] = [];
   const metadata = header ? frontmatterMetadata(header.text) : { aliases: [], tags: [] };
   markdown.walkTokens(tokens, (token) => {
@@ -226,13 +254,50 @@ export function noteMetadata(source: string) {
   return { links, headings, aliases: metadata.aliases, tags: [...tags.values()] };
 }
 
-function inlineText(tokens: Token[]): string {
+// The workspace indexes editor text (LF line endings and no BOM), so outline offsets
+// can reuse the same tokens as the link, tag, and alias index.
+export function analyzeNote(source: string) {
+  const header = frontmatter(source);
+  const start = header?.end ?? 0;
+  const text = source.slice(start);
+  const tokens = markdown.lexer(text);
+  const metadata = metadataFromTokens(header, tokens);
+  const headings = metadata.headings.length ? headingsInTokens(source, tokens, text, (position) => start + position) : [];
+  return { ...metadata, outline: outlineFromHeadings(source, headings) };
+}
+
+function inlineText(tokens: Token[], plain = false): string {
   return tokens.map((token) => {
     if (token.type === 'obsidianFootnoteReference' || token.type === 'obsidianBlockAnchor') return '';
-    if ('tokens' in token && Array.isArray(token.tokens)) return inlineText(token.tokens);
+    if (plain) {
+      if (token.type === 'br') return '\n';
+      if (token.type === 'checkbox' || token.type === 'html' && taskPlanningComment.test(token.raw.trim())) return '';
+    }
+    if ('tokens' in token && Array.isArray(token.tokens)) return inlineText(token.tokens, plain);
     if ('text' in token && typeof token.text === 'string') return token.text;
     return token.raw;
   }).join('');
+}
+
+function plainMarkdownBlock(token: Token): string {
+  if (token.type === 'space') return token.raw;
+  if (token.type === 'checkbox' || token.type === 'hr') return '';
+  let value: string;
+  if (token.type === 'list') {
+    value = (token as Tokens.List).items.map(({ tokens }) => tokens.map(plainMarkdownBlock).join('').replace(/\n+$/, '')).join('\n');
+  } else if (token.type === 'blockquote') {
+    value = (token as Tokens.Blockquote).tokens.map(plainMarkdownBlock).join('');
+  } else if (token.type === 'table') {
+    const { header, rows } = token as Tokens.Table;
+    value = [header, ...rows].map((row) => row.map(({ tokens }) => inlineText(tokens, true)).join('\t')).join('\n');
+  } else {
+    value = inlineText([token], true);
+  }
+  return value.replace(/\n+$/, '') + (token.raw.match(/\n+$/)?.[0] ?? '');
+}
+
+export function stripMarkdownFormatting(source: string) {
+  return markdown.lexer(source).map(plainMarkdownBlock).join('');
 }
 
 function tokenHeading(token: Token) {
@@ -245,12 +310,13 @@ function findHeading(headings: readonly { title: string; level: number }[], frag
   const target = fragment.split('#').map(headingId).filter(Boolean);
   if (!target.length) return -1;
   const headingsInPath: { level: number; id: string }[] = [];
-  return headings.findIndex(({ title, level }) => {
+  const index = headings.findIndex(({ title, level }) => {
     while (headingsInPath.length && headingsInPath.at(-1)!.level >= level) headingsInPath.pop();
     headingsInPath.push({ level, id: headingId(title) });
     const start = headingsInPath.length - target.length;
     return start >= 0 && target.every((id, index) => headingsInPath[start + index].id === id);
   });
+  return index >= 0 || target.length !== 1 ? index : headingLinkFragments(headings).indexOf(target[0]);
 }
 
 export const hoverPreviewSourceLimit = 128 * 1024;
@@ -331,7 +397,7 @@ function renderNoteTokens(tokens: Token[]) {
         const next = headings.slice(index + 1).find(({ level }) => level <= heading.level);
         content = tokens.slice(heading.index, next?.index);
       }
-      return sanitize(renderWithFootnotes(content, definitions, markdown.defaults));
+      return sanitizeMarkdown(renderWithFootnotes(content, definitions, markdown.defaults));
     },
   };
 }
@@ -448,6 +514,30 @@ export function noteBlockAt(source: string, cursor: number, newId: () => string)
   }
 }
 
+export function noteBlocks(source: string) {
+  const { text, offset } = noteSourceOffsets(source);
+  return [...indexMarkdownBlocks(markdown.lexer(text), text)].map(([id, { from }]) => ({
+    id, text: source.slice(offset(from)).split(/\r\n?|\n/, 1)[0].trim().replace(/\s+\^[a-z\d-]+$/i, '').slice(0, 120),
+  }));
+}
+
+export const tocMarkers = ['<!-- lode:toc -->', '<!-- /lode:toc -->'];
+
+export function noteTocRange(source: string) {
+  const { text, offset } = noteSourceOffsets(source);
+  let position = 0;
+  let start: number | undefined;
+  for (const token of markdown.lexer(text)) {
+    const from = text.indexOf(token.raw, position);
+    if (from < 0) continue;
+    position = from + token.raw.length;
+    if (token.type !== 'html') continue;
+    const marker = token.raw.trim();
+    if (marker === tocMarkers[0]) start = from;
+    if (marker === tocMarkers[1] && start !== undefined) return { from: offset(start), to: offset(from + token.raw.trimEnd().length) };
+  }
+}
+
 function noteSourceOffsets(source: string) {
   const start = frontmatter(source)?.end ?? 0;
   const crlf: number[] = [];
@@ -471,10 +561,14 @@ function noteSourceOffsets(source: string) {
 }
 
 export function noteHeadings(source: string) {
-  const headings: { from: number; end: number; level: number; title: string; markdown: string }[] = [];
   const { text, offset } = noteSourceOffsets(source);
+  return headingsInTokens(source, markdown.lexer(text), text, offset);
+}
+
+function headingsInTokens(source: string, tokens: Token[], text: string, offset: (position: number) => number) {
+  const headings: { from: number; end: number; level: number; title: string; markdown: string }[] = [];
   let position = 0;
-  for (const token of markdown.lexer(text)) {
+  for (const token of tokens) {
     const from = text.indexOf(token.raw, position);
     if (from === -1) continue;
     position = from + token.raw.length;
@@ -489,5 +583,41 @@ export function noteHeadings(source: string) {
 }
 
 export function noteOutline(source: string) {
-  return arrangeSections(noteHeadings(source).map(({ from, level, title }) => ({ from, level, title })), source.length);
+  return outlineFromHeadings(source, noteHeadings(source));
+}
+
+function outlineFromHeadings(source: string, headings: ReturnType<typeof noteHeadings>) {
+  return arrangeSections(headings.map(({ from, level, title }) => ({ from, level, title })), source.length);
+}
+
+export function shiftSectionHeadingLevels(source: string, section: Section, shift: -1 | 1): SectionChange | undefined {
+  const headings = noteHeadings(source);
+  const subtree = headings.filter(({ from }) => from >= section.from && from < section.to);
+  if (!subtree.length || subtree.some(({ level }) => level + shift < 1 || level + shift > 6)) return;
+
+  let insert = '';
+  let to = section.from;
+  for (const heading of subtree) {
+    const level = heading.level + shift;
+    const atx = /^( {0,3})#{1,6}(?=[ \t]|$)/.exec(heading.markdown);
+    insert += source.slice(to, heading.from);
+    if (atx) {
+      insert += atx[1] + '#'.repeat(level) + heading.markdown.slice(atx[0].length);
+    } else if (level <= 2) {
+      insert += heading.markdown.replace(/([=-]+)$/, (rule) => (level === 1 ? '=' : '-').repeat(rule.length));
+    } else {
+      // Setext headings only support levels 1 and 2. Preserve a literal trailing hash as title text.
+      const title = heading.markdown.replace(/\r?\n {0,3}-+$/, '').trim().replace(/[ \t]*\r?\n[ \t]*/g, ' ');
+      insert += `${'#'.repeat(level)} ${title}${/(^|\s)#+$/.test(title) ? ' ###' : ''}`;
+    }
+    to = heading.end;
+  }
+
+  const changed = noteHeadings(source.slice(0, section.from) + insert + source.slice(to));
+  if (changed.length !== headings.length || changed.some(({ title, level }, index) => {
+    const before = headings[index];
+    const expected = before.level + (before.from >= section.from && before.from < section.to ? shift : 0);
+    return level !== expected || title.replace(/\s+/g, ' ') !== before.title.replace(/\s+/g, ' ');
+  })) return;
+  return { from: section.from, to, insert, anchor: section.from };
 }

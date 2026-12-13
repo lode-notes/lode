@@ -136,6 +136,108 @@ fn editor_move_retains_synced_item_after_an_atomic_save_and_restart() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn macos_case_rename_and_unicode_preserve_worker_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("vault");
+    let state = dir.path().join("state");
+    fs::create_dir(&root).unwrap();
+    let binding = binding(Uuid::new_v4());
+    let before = "Réunion 🗒.md";
+    let after = "re\u{301}union 🗒.md";
+    let bytes = "original bytes\r\n";
+    let mut worker = open(&root, &state, &binding);
+    let id = Uuid::new_v4();
+    let key = Zeroizing::new([19; 32]);
+    worker
+        .apply(
+            row(binding.project, id, 1, &key, Some(note(before, bytes))),
+            &key,
+            &binding,
+            false,
+        )
+        .unwrap();
+    fs::rename(root.join(before), root.join("intermediate.md")).unwrap();
+    fs::rename(root.join("intermediate.md"), root.join(after)).unwrap();
+    let mut worker = open(&root, &state, &binding);
+    worker.capture(scan(&root).unwrap(), &binding).unwrap();
+    assert_eq!(worker.journal.items.len(), 1);
+    let item = &worker.journal.items[&id];
+    assert_eq!(item.revision, 1);
+    let record = item.pending.as_ref().unwrap().record.as_ref().unwrap();
+    assert_eq!(macos::nfc(&record.path), "réunion 🗒.md");
+    assert_eq!(record.text.as_deref(), Some(bytes));
+    assert_eq!(folded(before), folded(after));
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn macos_case_sensitive_volume_keeps_bindings_and_upload_scope_separate() {
+    let base = std::env::var_os("LODE_SYNC_CASE_SENSITIVE_TEST_DIR");
+    let root = match &base {
+        Some(path) => tempfile::tempdir_in(path),
+        None => tempfile::tempdir(),
+    }.unwrap();
+    fs::create_dir(root.path().join("Ideas")).unwrap();
+    let other = root.path().join("ideas");
+    match fs::create_dir(&other) {
+        Err(error) if base.is_none() && error.kind() == ErrorKind::AlreadyExists => return,
+        result => result.unwrap(),
+    }
+    assert_ne!(macos::binding_root(&root.path().join("Ideas")).unwrap().1, macos::binding_root(&other).unwrap().1);
+    fs::write(other.join("private.md"), "outside selection").unwrap();
+    fs::write(root.path().join("Ideas/approved.md"), "inside selection").unwrap();
+    let mut binding = binding(Uuid::new_v4());
+    binding.selection.folders = vec!["Ideas".into()];
+    let state = tempfile::tempdir().unwrap();
+    let mut worker = open(root.path(), state.path(), &binding);
+    worker.capture(scan(root.path()).unwrap(), &binding).unwrap();
+    let pending = worker.journal.items.values().filter_map(|item| item.pending.as_ref()).map(|change| change.path.as_str()).collect::<Vec<_>>();
+    assert_eq!(pending, ["Ideas/approved.md"]);
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn macos_vault_refuses_links_and_attachment_collisions() {
+    use std::os::unix::fs::symlink;
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let secret = outside.path().join("private.md");
+    fs::write(&secret, "external").unwrap();
+    symlink(outside.path(), root.path().join("alias")).unwrap();
+    symlink(&secret, root.path().join("link.md")).unwrap();
+    assert!(vault::observe(root.path(), "link.md", FileKind::Note).is_err());
+    assert!(vault::observe(root.path(), "alias/private.md", FileKind::Note).is_err());
+    assert!(vault::create(root.path(), &note("alias/new.md", "cloud")).is_err());
+    assert!(vault::retire(root.path(), &note("alias/private.md", "external").stamp(), FileKind::Note).is_err());
+    assert_eq!(fs::read_to_string(secret).unwrap(), "external");
+    assert!(!outside.path().join("new.md").exists());
+    assert!(scan(root.path()).unwrap().is_empty());
+
+    let path = "Documents/Imagem é.png";
+    vault::create_attachment(root.path(), path, b"downloaded").unwrap();
+    assert_eq!(vault::read_attachment(root.path(), path, 10).unwrap().as_slice(), b"downloaded");
+    assert_eq!(vault::create_attachment(root.path(), path, b"must not replace").unwrap_err().kind(), ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(root.path().join(path)).unwrap(), b"downloaded");
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn macos_retirement_recovers_writes_through_an_already_open_file() {
+    let root = tempfile::tempdir().unwrap();
+    let previous = note("note.md", "old");
+    vault::create(root.path(), &previous).unwrap();
+    let mut writer = fs::OpenOptions::new().append(true).open(root.path().join(&previous.path)).unwrap();
+    vault::retire(root.path(), &previous.stamp(), FileKind::Note).unwrap();
+    vault::create(root.path(), &note("note.md", "cloud")).unwrap();
+    writer.write_all(b" with a late local edit").unwrap();
+    let recovery = fs::read_dir(root.path().join(vault::RECOVERY)).unwrap().next().unwrap().unwrap();
+    assert_eq!(fs::read_to_string(recovery.path().join("note.md")).unwrap(), "old with a late local edit");
+    assert_eq!(fs::read_to_string(root.path().join("note.md")).unwrap(), "cloud");
+    assert_eq!(scan(root.path()).unwrap().len(), 1);
+}
+
+#[test]
 fn pull_replay_and_both_directions_of_delete_conflict_preserve_local_data() {
     let root = tempfile::tempdir().unwrap();
     let state = tempfile::tempdir().unwrap();
@@ -163,12 +265,9 @@ fn pull_replay_and_both_directions_of_delete_conflict_preserve_local_data() {
     let mut worker = open(root.path(), state.path(), &binding);
     worker.apply(delete, &key, &binding, false).unwrap();
     assert!(!root.path().join("a.md").exists());
-    let files = fs::read_dir(root.path())
-        .unwrap()
-        .collect::<io::Result<Vec<_>>>()
-        .unwrap();
+    let files = scan(root.path()).unwrap();
     assert_eq!(files.len(), 1);
-    assert_eq!(fs::read_to_string(files[0].path()).unwrap(), "local edit");
+    assert_eq!(fs::read_to_string(root.path().join(&files[0].path)).unwrap(), "local edit");
 
     worker
         .apply(
@@ -417,7 +516,7 @@ pub(in crate::lode_sync::windows_beta::project) async fn verify_two_vaults(
         }
         sweep(&a, &sa, &a_policy, api, session, &key).await?;
         sweep(&b, &sb, &b_policy, api, session, &key).await?;
-        if fs::read_dir(&b).map_err(local_error)?.count() != 1
+        if scan(&b)?.len() != 1
             || fs::read_to_string(b.join("moved.md")).map_err(local_error)? != edited
         {
             return Err("Peer did not receive exactly one renamed note with the latest bytes".into());
@@ -478,9 +577,10 @@ pub(in crate::lode_sync::windows_beta::project) async fn verify_two_vaults(
             return Err("Committed edit did not replay against its original revision".into());
         }
         sweep(&b, &sb, &b_policy, api, session, &key).await?;
-        let b_contents = fs::read_dir(&b)
-            .map_err(local_error)?
-            .map(|entry| fs::read_to_string(entry?.path()))
+        let b_contents = scan(&b)?
+            .into_iter()
+            .filter(|entry| entry.kind == Kind::Note)
+            .map(|entry| fs::read_to_string(b.join(entry.path)))
             .collect::<io::Result<HashSet<_>>>()
             .map_err(local_error)?;
         if b_contents != HashSet::from(["edit on A".into(), "edit on B".into()]) {
@@ -632,6 +732,41 @@ pub(in crate::lode_sync::windows_beta::project) async fn verify_two_vaults(
         sweep(&a, &sa, &a_policy, api, session, &key).await?;
         if a.join("moved.md").exists() || fs::read_to_string(a.join("a.md")).map_err(local_error)? != "start" {
             return Err("Restoring a deleted note did not recreate its historical path and contents".into());
+        }
+        // Local only: expire access with both vaults open, then run another
+        // worker pass. Deadline denial must never be interpreted as deletions.
+        if let Some(CursorFixture::Local(backend)) = cursor_fixture.as_ref() {
+            let owner = session.id;
+            let set_access = |access: &str| {
+                let sql = format!(
+                    "update lode_sync.accounts set {access}
+                     where user_id = '{owner}' and exists (select 1 from lode_sync.projects
+                     where id = '{id}' and owner_id = '{owner}')"
+                );
+                std::process::Command::new("supabase").arg("--workdir").arg(backend)
+                    .args(["db", "query", "--local", &sql]).output().map_err(local_error)
+                    .and_then(|out| out.status.success().then_some(()).ok_or("Could not set local expiry fixture.".into()))
+            };
+            consent::set_paused(&pb, &mut b_policy, false)?;
+            for root in [&a, &b] {
+                fs::write(root.join("kept.pdf"), b"local attachment\0").map_err(local_error)?;
+            }
+            set_access("retain_until = now(), paid_until = null")?;
+            let swept_a = sweep(&a, &sa, &a_policy, api, session, &key).await;
+            let swept_b = sweep(&b, &sb, &b_policy, api, session, &key).await;
+            let missing = cloud("0".into()).await;
+            set_access("retain_until = null, paid_until = '2099-01-01T00:00:00Z'")?;
+            if swept_a.is_ok() || swept_b.is_ok() || !missing.is_err_and(|error| error.project_missing())
+                || fs::read(a.join("a.md")).map_err(local_error)? != b"start"
+                || fs::read(b.join("moved.md")).map_err(local_error)? != b"excluded local edit"
+            {
+                return Err("Cloud expiry did not preserve worker notes on both vaults".into());
+            }
+            for root in [&a, &b] {
+                if fs::read(root.join("kept.pdf")).map_err(local_error)? != b"local attachment\0" {
+                    return Err("Cloud expiry did not preserve a local attachment".into());
+                }
+            }
         }
         Ok(())
     }

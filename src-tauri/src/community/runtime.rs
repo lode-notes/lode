@@ -181,26 +181,27 @@ pub async fn community_run(
     let root = root(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<Community>();
-        if !state.is_enabled() {
-            return Err("Community plugins are off.".into());
-        }
         let runner = &state.runtime;
         if runner.busy.swap(true, Ordering::AcqRel) {
-            return Err("Another community plugin is running.".into());
+            return Err("Another plugin is running.".into());
         }
         let _busy = Busy(runner);
-        let (bundle, values) = {
+        let (bundle, values, official) = {
             let _guard = state.store.lock().map_err(error)?;
             let folder = plugin_folder(&root, &id)?;
             let active = selection(&folder)?
                 .ok_or("Plugin is not installed.")?
                 .active;
+            let official = active.official();
+            if !state.is_enabled(official) {
+                return Err("This plugin is off.".into());
+            }
             if active.sha256 != sha256 || catalog::blocked(&root, &active) {
                 return Err("This plugin release is not active or is blocked.".into());
             }
             let bundle = load_bundle(&folder, &active)?;
             let values = settings::load(&folder, &bundle.manifest.settings);
-            (bundle, values)
+            (bundle, values, official)
         };
         if bundle.manifest.id != id {
             return Err("Installed plugin ID does not match its manifest.".into());
@@ -220,7 +221,9 @@ pub async fn community_run(
             };
         let stop: Arc<dyn Fn() -> bool + Send + Sync> = {
             let app = app.clone();
-            Arc::new(move || Instant::now() >= deadline || !app.state::<Community>().is_enabled())
+            Arc::new(move || {
+                Instant::now() >= deadline || !app.state::<Community>().is_enabled(official)
+            })
         };
         let permissions = bundle.manifest.permissions.clone();
         let request_app = app.clone();
@@ -235,7 +238,7 @@ pub async fn community_run(
                 if is_paste
                     || (is_panel && !operation.starts_with("notes."))
                     || !allowed(&permissions, &operation)
-                    || !state.is_enabled()
+                    || !state.is_enabled(official)
                 {
                     return reject("This plugin action does not have that permission.");
                 }
@@ -268,7 +271,7 @@ pub async fn community_run(
                 }
                 loop {
                     let remaining = deadline.saturating_duration_since(Instant::now());
-                    if remaining.is_zero() || !state.is_enabled() {
+                    if remaining.is_zero() || !state.is_enabled(official) {
                         return reject("The plugin stopped or timed out.");
                     }
                     match response.recv_timeout(remaining.min(Duration::from_millis(50))) {

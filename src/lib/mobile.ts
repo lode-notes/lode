@@ -1,0 +1,27 @@
+import { invoke, isTauri } from '@tauri-apps/api/core';
+
+// iPadOS can report a desktop Safari user agent.
+const platform = import.meta.env?.TAURI_ENV_PLATFORM;
+export const mobileApp = isTauri() && (platform === 'android' || platform === 'ios' ||
+  /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1));
+export const mobilePrintAvailable = mobileApp && (platform === 'android' || /Android/.test(navigator.userAgent));
+
+export function listMobileProjects() {
+  return invoke<string[]>('mobile_projects', { action: { type: 'list' } });
+}
+
+export function mobileProject(type: 'create' | 'open' | 'import' | 'export', name: string) {
+  return invoke<string | null>('mobile_projects', { action: { type, name } });
+}
+
+type MobileExport = { type: 'text'; name: string; text: string }
+  | { type: 'attachment'; project: string; path: string }
+  | { type: 'site'; project: string; files: [string, string][]; images: [string, string][] };
+
+export function saveMobileExport(source: MobileExport) {
+  return invoke<string | null>('mobile_export', { source });
+}
+
+export function printMobileDocument(name: string, html: string, slides: boolean) {
+  return invoke<void>('mobile_print_document', { name, html, slides });
+}

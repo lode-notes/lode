@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
   import { headingId, renderMarkdown } from '../lib/markdown';
+  import { backgroundNoteLength } from '../lib/note-analysis-client';
   import { contextLink } from '../lib/context-menu';
   import { MarkdownEmbeds } from '../lib/markdown-embeds';
   import type { ReadMarkdownNote } from '../lib/markdown-embeds';
@@ -19,7 +20,8 @@
   import type { DesktopVault } from '../lib/vault';
 
   let { source = '', sanitizedMarkup, title, path, vault, resolver, readNote, heading, headingColors, onselection, onnavigate,
-    ontoggletask, tasksDisabled = false, offlineCharts = false, searchEmbeds, baseEmbeds, canvasEmbeds, oncontextmenu }: {
+    ontoggletask, tasksDisabled = false, offlineCharts = false, searchEmbeds, baseEmbeds, canvasEmbeds, oncontextmenu,
+    renderInBackground, afterEditor }: {
     source?: string;
     sanitizedMarkup?: string;
     title?: string;
@@ -38,12 +40,19 @@
     baseEmbeds?: BaseEmbedContext;
     canvasEmbeds?: CanvasEmbedContext;
     oncontextmenu?: (event: MouseEvent) => void;
+    renderInBackground?: (source: string, interactiveTasks: boolean, signal: AbortSignal) => Promise<string>;
+    afterEditor?: Promise<unknown>;
   } = $props();
 
   let node: HTMLElement;
-  let renderedText = untrack(() => source);
-  let renderedSource = $state(untrack(() =>
-    sanitizedMarkup === undefined ? renderMarkdown(source, { interactiveTasks: Boolean(ontoggletask) }) : ''));
+  const initial = untrack(() => {
+    if (sanitizedMarkup !== undefined) return { source };
+    if (renderInBackground && source.length >= backgroundNoteLength) return {};
+    return { source, markup: renderMarkdown(source, { interactiveTasks: Boolean(ontoggletask) }) };
+  });
+  let renderedText = initial.source;
+  let renderedSource = $state(initial.markup);
+  let renderFailed = $state(false);
   const html = $derived(sanitizedMarkup ?? renderedSource);
   const attachments = new MarkdownAttachments();
 
@@ -51,9 +60,15 @@
     if (sanitizedMarkup !== undefined) return;
     const value = source;
     const interactiveTasks = Boolean(ontoggletask);
+    const background = value.length >= backgroundNoteLength ? renderInBackground : undefined;
+    const editorReady = background && afterEditor;
     if (value === renderedText) return;
-    const timer = setTimeout(() => {
-      const markup = renderMarkdown(value, { interactiveTasks });
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    renderFailed = false;
+    async function render() {
+      const markup = background ? await background(value, interactiveTasks, controller.signal) : renderMarkdown(value, { interactiveTasks });
+      if (controller.signal.aborted) return;
       // Undo can restore the same markup string while a task input has been updated in place.
       if (interactiveTasks && markup === renderedSource) {
         for (const input of node.querySelectorAll<HTMLInputElement>('input[data-task-offset]')) {
@@ -63,18 +78,26 @@
       }
       renderedText = value;
       renderedSource = markup;
-    }, 90);
-    return () => clearTimeout(timer);
+    }
+    function schedule() {
+      if (controller.signal.aborted) return;
+      timer = setTimeout(() => {
+        void render().catch(() => { if (!controller.signal.aborted) renderFailed = true; });
+      }, 90);
+    }
+    if (editorReady) void editorReady.then(schedule, schedule);
+    else schedule();
+    return () => { clearTimeout(timer); controller.abort(); };
   });
 
   $effect(() => {
-    html;
+    if (html === undefined) return;
     const disabled = tasksDisabled;
     for (const input of node.querySelectorAll<HTMLInputElement>('input[data-task-offset]')) input.disabled = disabled;
   });
 
   $effect(() => {
-    html;
+    if (html === undefined) return;
     const origin = path;
     const links = resolver;
     const currentVault = vault;
@@ -92,7 +115,7 @@
       hydrateBaseEmbeds(root, origin, links, bases, controller.signal);
       hydrateCanvasEmbeds(root, origin, links, canvases, controller.signal);
     };
-    hydrate(node, renderedText);
+    hydrate(node, renderedText ?? '');
     const timer = setTimeout(() => { void new MarkdownEmbeds(origin, links, loadNote, controller.signal).expand(node, hydrate); }, 90);
     return () => { clearTimeout(timer); controller.abort(); };
   });
@@ -148,7 +171,7 @@
   function taskChanged(event: Event) {
     const input = event.target;
     const offset = taskCheckboxOffset(input);
-    if (offset === undefined || !(input instanceof HTMLInputElement)) return;
+    if (offset === undefined || renderedText === undefined || !(input instanceof HTMLInputElement)) return;
     const checked = input.checked;
     const change = taskMarkerChange(renderedText.slice(offset - 1, offset + 2), offset, checked);
     if (change && !tasksDisabled && source === renderedText && ontoggletask?.(renderedText, offset, checked)) {
@@ -164,8 +187,13 @@
   <div class="reading-content">
     {#if title}<h1 class="note-title" data-lode-part="note-title" dir="auto">{title}</h1>{/if}
     <article class="markdown-body" data-lode-part="markdown" aria-label="Markdown preview" bind:this={node} onchange={taskChanged}>
-      {@html html}
-      {#if !(sanitizedMarkup ?? source).trim()}<p class="muted">Empty note.</p>{/if}
+      {#if html !== undefined}
+        {@html html}
+        {#if !(sanitizedMarkup ?? source).trim()}<p class="muted">Empty note.</p>{/if}
+      {:else if !renderFailed}
+        <p class="muted" role="status">Rendering preview…</p>
+      {/if}
+      {#if renderFailed}<p class="muted" role="alert">Could not render this note.</p>{/if}
     </article>
   </div>
 </div>

@@ -177,7 +177,7 @@ fn permit(binding: &Binding, path: &str) -> Result<()> {
     if !binding.consent.approved() || !binding.selection.attachments {
         return Err("Approve a sync selection that includes attachment uploads first.".into());
     }
-    if !vault::attachment_path_ok(path) || !folder_scope(binding, &folded(path), false, false) {
+    if !vault::attachment_path_ok(path) || !folder_scope(binding, path, false, false) {
         return Err("This attachment is outside the approved Lode Sync selection.".into());
     }
     Ok(())
@@ -606,7 +606,7 @@ async fn verify_quota(
         return Err("Quota checks require a disposable local account.".into());
     }
     let usage = api.status(&session.access).await?;
-    if usage.bytes_limit != 5 * 1024 * 1024 * 1024
+    if usage.bytes_limit != 250_000_000
         || usage.attachment_bytes_limit != 25 * 1024 * 1024
     {
         return Err("The local fixture returned unexpected Lode Sync limits.".into());

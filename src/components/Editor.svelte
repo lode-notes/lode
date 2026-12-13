@@ -21,6 +21,7 @@
   import ListOrdered from '@lucide/svelte/icons/list-ordered';
   import MessageSquareText from '@lucide/svelte/icons/message-square-text';
   import Quote from '@lucide/svelte/icons/quote';
+  import Search from '@lucide/svelte/icons/search';
   import Strikethrough from '@lucide/svelte/icons/strikethrough';
   import Table2 from '@lucide/svelte/icons/table-2';
   import Type from '@lucide/svelte/icons/type';
@@ -38,7 +39,7 @@
   import { contextLink, pointerContext } from '../lib/context-menu';
   import type { ContextAction, ContextMenuMode } from '../lib/context-menu';
   import type { CaretPreferences } from '../lib/editor-caret';
-  import { pasteShortcuts, shortcutLabel } from '../lib/keyboard';
+  import { pasteShortcuts, shortcutCatalog, shortcutLabel } from '../lib/keyboard';
   import type { EditorShortcutId, KeyboardSettings } from '../lib/keyboard';
   import { listSubtreeActions, listSubtreeEdit } from '../lib/list-subtree';
   import type { ListSubtreeAction } from '../lib/list-subtree';
@@ -47,6 +48,7 @@
   import { liveHeadingColors, livePreview, markdownEditor, renderedTablePosition, setEditorTask } from '../lib/live-editor';
   import { lintMarkdown } from '../lib/markdown-quality';
   import type { MarkdownIssue } from '../lib/markdown-quality';
+  import { editBasicTaskStatus, editorTaskTarget, nextTaskStatus } from '../lib/markdown-tasks';
   import { leaveTable, navigateTable, runTableCommand, tableAt, tableCommands } from '../lib/markdown-tables';
   import type { TableCommand } from '../lib/markdown-tables';
   import { wikiSyntax } from '../lib/markdown';
@@ -60,7 +62,7 @@
   import type { BaseEmbedContext } from '../lib/base-embed';
   import { hydrateCanvasEmbeds } from '../plugins/visual-workspace/canvas-embeds';
   import type { CanvasEmbedContext } from '../plugins/visual-workspace/canvas-embeds';
-  import type { TaskCheckboxHandler } from '../plugins/tasks-planning/tasks';
+  import type { planTaskCycle, TaskCheckboxHandler } from '../plugins/tasks-planning/tasks';
   import { chartHydrator } from '../plugins/offline-charts';
   import type { ChartEdit } from '../plugins/offline-charts/data';
   import { noteTitle } from '../lib/paths';
@@ -71,12 +73,13 @@
   import type { EditorPaletteEntry, SlashQuery } from '../lib/slash-menu';
   import type { WikiSuggestion } from '../lib/wiki-completion';
   import { selectionCounts } from '../lib/writing-metrics';
+  import type { selectionEditCommands } from '../lib/selection-transforms';
   import { applySmartReplacement, smartReplacement, smartTypography } from '../lib/smart-typography';
   import type { TypingPreferences } from '../lib/theme';
   import { vimKeys } from '../lib/vim-keys';
   import type { VimMode } from '../lib/vim-keys';
 
-  let { value, readonly = false, fileChangePending, live, showLineNumbers, toolbar, path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr, offlineCharts = false, markdownLint = false, searchEmbeds, baseEmbeds, canvasEmbeds, planningCheckbox, onchange, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite, oncommanderror, oncopy, oninserttemplate, transform }: {
+  let { value, readonly = false, fileChangePending, live, showLineNumbers, toolbar, path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr, offlineCharts = false, markdownLint = false, searchEmbeds, baseEmbeds, canvasEmbeds, planningCheckbox, planningCycle, onchange, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite, oncommanderror, oncopy, oninserttemplate, onprojectreplace, transform }: {
     value: string;
     readonly?: boolean;
     fileChangePending: boolean;
@@ -99,6 +102,7 @@
     baseEmbeds?: BaseEmbedContext;
     canvasEmbeds?: CanvasEmbedContext;
     planningCheckbox?: TaskCheckboxHandler;
+    planningCycle?: typeof planTaskCycle;
     onchange: (text: string, changedCharacters: number) => void;
     onselection: (position: number, counts: ReturnType<typeof selectionCounts>) => void;
     onnavigate: (link: VaultLink) => void;
@@ -108,6 +112,7 @@
     onattach: (files: AttachmentInput[], insert: (markdown: string) => boolean) => Promise<void>;
     ontoggleoverwrite: () => void;
     oncommanderror: (error: unknown) => void;
+    onprojectreplace?: () => void;
     oncopy: (value: string) => Promise<void>;
     oninserttemplate: (slash?: SlashQuery) => void | Promise<void>;
     transform?: PluginModule['paste'];
@@ -285,10 +290,8 @@
   }
 
   export function applySourceChange(change: SectionChange, source: string) {
-    if (!editor || readonly || fileChangePending || editor.compositionStarted || editor.state.doc.toString() !== source) return false;
     const { anchor, ...changes } = change;
-    editor.dispatch({ changes, selection: { anchor }, annotations: isolateHistory.of('full'), scrollIntoView: true });
-    return true;
+    return applySourceEdits([changes], source, anchor);
   }
 
   export function sourceSelection() {
@@ -298,8 +301,13 @@
   }
 
   export function insertChart(changes: ChartEdit[], source: string) {
-    if (!editor || readonly || fileChangePending || editor.compositionStarted || editor.state.doc.toString() !== source) return false;
-    editor.dispatch({ changes, annotations: isolateHistory.of('full') });
+    return applySourceEdits(changes, source);
+  }
+
+  export function applySourceEdits(changes: { from: number; to?: number; insert: string }[], source: string, anchor?: number) {
+    if (!editor?.dom.isConnected || readonly || fileChangePending || editor.compositionStarted || editor.state.doc.toString() !== source) return false;
+    editor.dispatch({ changes, selection: anchor === undefined ? undefined : { anchor },
+      annotations: isolateHistory.of('full'), scrollIntoView: anchor !== undefined });
     return true;
   }
 
@@ -385,8 +393,59 @@
     catch (error) { oncommanderror(error); return false; }
   }
 
+  export function taskCommandTarget() {
+    return tableState?.selection.ranges.length === 1 ? editorTaskTarget(tableState) : undefined;
+  }
+
+  export function editTask(action: 'toggle' | 'cycle' | 'convert') {
+    const view = editor;
+    if (!view || readonly || fileChangePending || view.state.readOnly || view.compositionStarted || view.state.selection.ranges.length !== 1) return;
+    const state = view.state;
+    const target = editorTaskTarget(state);
+    if (!target || target.checkbox === (action === 'convert')) return;
+    try {
+      const { content, status } = target;
+      const next = action === 'cycle' ? nextTaskStatus(status) : action === 'toggle' && status !== 'done' ? 'done' : 'todo';
+      let changes;
+      if (action === 'convert') changes = [{ from: content, insert: `${target.hasListSpacing ? '' : ' '}[ ] ` }];
+      else {
+        const source = state.doc.toString();
+        const planned = action === 'cycle' ? planningCycle?.(source, content + 1) : planningCheckbox?.(source, content + 1, next === 'done');
+        changes = planned ?? editBasicTaskStatus(state, target, next);
+      }
+      if (!changes.length) return;
+      view.dispatch({ changes, annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.task' });
+      view.focus();
+      return next;
+    } catch (error) { oncommanderror(error); }
+  }
+
   export function insertionCommands(): EditorPaletteEntry[] {
     return tableState ? editorCommands(tableState) : [];
+  }
+
+  export function editingCommands(): PaletteEntry[] {
+    const view = editor;
+    const state = tableState;
+    if (!view || !state || readonly || fileChangePending) return [];
+    return shortcutCatalog.flatMap(({ id, title, group }) => {
+      if (group !== 'Editor' || (id !== 'overwrite' && !(id in editorShortcuts))) return [];
+      const unavailable = id === 'undo' && !undoDepth(state) ? 'No edits to undo in the active note.'
+        : id === 'redo' && !redoDepth(state) ? 'No edits to redo in the active note.' : undefined;
+      return [{ id, title, detail: 'Editor', unavailable, icon: id === 'find' ? Search : FileText, run: () => {
+        if (view !== editor || view.compositionStarted || readonly || fileChangePending) return;
+        view.focus();
+        runShortcut(id, view.contentDOM, false);
+      } }];
+    });
+  }
+
+  export function transformSelection(edit: (typeof selectionEditCommands)[number]['edit']) {
+    const view = editor;
+    if (!view || readonly || fileChangePending || view.state.readOnly || view.compositionStarted) return;
+    const change = edit(view.state);
+    if (change) view.dispatch({ ...change, annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.command' });
+    view.focus();
   }
 
   export function pasteCommands(): PaletteEntry[] {
@@ -835,6 +894,13 @@
         {/each}
       </div>
     {/each}
+    {#if onprojectreplace}
+      <div class="format-group">
+        <button class="secondary project-replace-button" type="button" disabled={fileChangePending} onclick={onprojectreplace}>
+          <Search size={16} /> Replace Across Project
+        </button>
+      </div>
+    {/if}
   </div>
 {/if}
 {#if pdfProgress}

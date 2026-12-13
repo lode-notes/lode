@@ -12,7 +12,7 @@ fn hint_path(journal: &Path, item: Uuid) -> PathBuf {
     journal.with_file_name(format!("note-move-{item}.json"))
 }
 
-// An atomic editor save replaces the Windows file ID. Before the editor moves
+// An atomic editor save replaces the file identity. Before the editor moves
 // the replacement, record its identity separately from the worker journal so
 // the move never has to wait on the worker's session lock or a network request.
 pub(in crate::lode_sync::windows_beta::project) fn track_note_move(

@@ -24,6 +24,7 @@ export default defineConfig({
     },
   }],
   clearScreen: false,
+  envPrefix: ['VITE_', 'TAURI_ENV_PLATFORM'],
   optimizeDeps: { include: ['@lezer/markdown'] },
   css: { postcss: { plugins: [{
     postcssPlugin: 'lode-base-layer',
@@ -38,7 +39,7 @@ export default defineConfig({
     },
   }] } },
   server: {
-    host: '127.0.0.1',
+    host: process.env.TAURI_DEV_HOST || '127.0.0.1',
     port: 1420,
     strictPort: true,
     watch: { ignored: ['**/src-tauri/**', '**/.local/**'] },

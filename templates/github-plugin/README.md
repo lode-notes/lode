@@ -1,15 +1,56 @@
 # Lode Plugin Starter
 
-Use this template to build a command, custom panel, or paste transform for Lode. The example shows a notice from the command palette and trims trailing whitespace on smart paste while preserving Markdown's two-space hard line breaks.
+Build a command, custom panel, or paste transform for Lode on desktop. The starter adds a greeting to the command palette and trims trailing whitespace on smart paste while preserving Markdown's two-space hard line breaks.
 
-1. Use **Use this template** on the template repo, or copy this folder's contents (including `.github/`) to the root of your own repository. Change the ID, name, author, and version in `manifest.json`.
-2. With Node.js 22.13+, run `npm ci`, `npm run check`, and `npm test`. Replace the example in `src/index.ts` and its behavior tests in `tests/plugin.test.mjs`. Keep `tests/package.test.mjs`, which checks the built package, catalog metadata and checksum, and manifest-declared hooks. `npm test` builds the package into `dist/` before testing.
-3. In Lode desktop, open a test project. Go to **Settings → Community plugins**, turn on community plugins, choose **Install from file**, and pick the `.lode-plugin` from `dist/`. Use the toggle to enable it for the project. Open its **Settings** to customize the greeting shown by **Say hello from Lode Greeting** or turn off whitespace cleanup on paste.
-4. After review and a desktop smoke test, push a `v<version>` tag matching the version in `manifest.json`. The tag workflow publishes the files from that run's successful test job as GitHub Release assets. To list it, send the release's `catalog-entry.json` to the catalog maintainer. You can also attach the files manually; set the catalog entry's `repository` to your real `owner/repo` if you built locally.
+## Try the starter
 
-`sdk/index.d.ts` is a copy of Lode's Plugin API v1 types, so no separately published SDK is required. Add your own license if you want to grant others rights to your source; Lode itself doesn't require plugin source to be public.
+1. Copy this folder’s contents (including `.github/` and `AGENTS.md`) into your own folder or repository. If using a standalone GitHub template repo, choose **Use this template**.
+2. Install Node.js 22.13 or later and run these from the plugin folder:
 
-To build a panel, declare its `id` and `title` in `manifest.json` under `panels` and export a handler for that ID under `panels` in `src/index.ts`. Return a `PluginPanelView` with heading, text, and button blocks. The handler receives the clicked button’s `action` and optional state from the previous view. Enable the plugin for a project and open the panel by title from the command palette. See [the SDK types](sdk/index.d.ts).
+   ```sh
+   npm ci
+   npm run check
+   npm test
+   ```
+
+   `npm test` builds the `.lode-plugin` file and `catalog-entry.json` into `dist/` before running the tests.
+3. In Lode desktop, open a disposable project. Go to **Settings → Community plugins**, turn on community plugins, choose **Install from file**, and pick the `.lode-plugin` from `dist/`. Enable it for the project. Open the command palette and run **Say hello from Lode Greeting** to confirm the example works.
+
+## Make it your own
+
+| File | What it does |
+| --- | --- |
+| [`manifest.json`](manifest.json) | Gives the plugin its ID, name, version, hooks, permissions, and settings. Replace the example identity with your own. |
+| [`src/index.ts`](src/index.ts) | Implements the declared hooks. Keep command and panel IDs identical to the manifest. |
+| [`sdk/index.d.ts`](sdk/index.d.ts) | Lists what Lode lets your plugin do. This bundled Plugin API v1 reference is all you need. |
+| [`tests/plugin.test.mjs`](tests/plugin.test.mjs) | Tests plugin behavior. Replace the greeting-specific tests with tests for your plugin. |
+| [`tests/package.test.mjs`](tests/package.test.mjs) | Checks that the built package, catalog metadata, and declared hooks match. Keep this check. |
+
+Use a **command** for a single action, a **panel** for a view with buttons, or a **paste transform** for Markdown cleanup. See [DEVELOPMENT.md](DEVELOPMENT.md) for permissions, limits, and links to examples. After changing the plugin, rerun `npm run check` and `npm test`, then install the rebuilt file and exercise the hook in Lode.
+
+## Use an AI coding assistant
+
+Open your copy of the starter as the assistant’s workspace and give it a specific example of what should happen. For example:
+
+```text
+Turn this starter into a Lode plugin called Meeting Note. From the command
+palette, create Meeting Template.md with headings for Agenda and Actions.
+If the note already exists, show a message and leave it unchanged.
+
+Read AGENTS.md, DEVELOPMENT.md, and sdk/index.d.ts first. Use only the Lode
+Plugin API v1 methods defined in the SDK. Ask for only the permissions the
+command needs. Update the manifest, implementation, and behavior tests.
+Run npm run check and npm test. Tell me which file to install in Lode and how
+to check creation and the existing-note case in a test project.
+```
+
+For your own request, swap in the feature you want, an example input and result, and what should happen if the input is missing or the action can’t complete.
+
+## Publish a plugin
+
+After a desktop smoke test, push a `v<version>` tag matching `manifest.json` **in your plugin’s own repository**. The tag workflow publishes the tested `.lode-plugin` and `catalog-entry.json` as GitHub Release assets. To appear in Lode’s community store, [submit that release’s catalog entry](https://github.com/lode-notes/community-plugins#submit-a-plugin). You can also attach the files manually; use your actual `owner/repo` in the catalog entry if you built locally.
+
+Add your own license if you want to grant others rights to your source; Lode doesn’t require plugin source to be public.
 
 ## Contributing
 

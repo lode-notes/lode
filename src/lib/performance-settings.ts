@@ -2,6 +2,9 @@ export interface PerformanceSettings {
   animations: boolean;
   popupBlur: boolean;
   hoverPreviews: boolean;
+  smoothScrolling: boolean;
+  graphAcceleration: boolean;
+  canvasAcceleration: boolean;
 }
 
 export type PerformanceSetting = keyof PerformanceSettings;
@@ -10,6 +13,9 @@ export const performanceStorageKeys: Record<PerformanceSetting, string> = {
   animations: 'lode.animations.v1',
   popupBlur: 'lode.popup-blur.v1',
   hoverPreviews: 'lode.hover-previews.v1',
+  smoothScrolling: 'lode.smooth-navigation-scrolling.v1',
+  graphAcceleration: 'lode.graph-acceleration.v1',
+  canvasAcceleration: 'lode.canvas-acceleration.v1',
 };
 
 export function normalizePerformanceSettings(settings: Partial<Record<PerformanceSetting, unknown>>): PerformanceSettings {
@@ -17,6 +23,9 @@ export function normalizePerformanceSettings(settings: Partial<Record<Performanc
     animations: settings.animations !== false,
     popupBlur: settings.popupBlur !== false,
     hoverPreviews: settings.hoverPreviews === true,
+    smoothScrolling: settings.smoothScrolling === true,
+    graphAcceleration: settings.graphAcceleration !== false,
+    canvasAcceleration: settings.canvasAcceleration !== false,
   };
 }
 
@@ -26,7 +35,8 @@ export function loadPerformanceSettings(): PerformanceSettings {
     return value === 'true' ? true : value === 'false' ? false : undefined;
   }
   try {
-    return normalizePerformanceSettings({ animations: read('animations'), popupBlur: read('popupBlur'), hoverPreviews: read('hoverPreviews') });
+    const settings = Object.keys(performanceStorageKeys) as PerformanceSetting[];
+    return normalizePerformanceSettings(Object.fromEntries(settings.map((setting) => [setting, read(setting)])));
   } catch { return normalizePerformanceSettings({}); }
 }
 

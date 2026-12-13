@@ -1,6 +1,31 @@
 import type Search from '@lucide/svelte/icons/search';
 
-export type PaletteScope = 'all' | 'commands' | 'notes' | 'headings' | 'bookmarks';
+export const paletteScopes = [
+  ['all', 'All'], ['commands', 'Commands'], ['notes', 'Notes'], ['headings', 'Headings'], ['bookmarks', 'Bookmarks'],
+  ['open-tabs', 'Open tabs'], ['closed-tabs', 'Recently closed tabs'], ['recent-files', 'Recent files'], ['recent-edits', 'Recently edited'], ['folders', 'Folders'], ['attachments', 'Attachments'],
+  ['tags', 'Tags'], ['saved-searches', 'Saved searches'], ['projects', 'Projects'],
+] as const;
+export type PaletteScope = (typeof paletteScopes)[number][0] | 'new-tab' | 'rename-tag' | 'note-results';
+export type ProjectPaletteScope = Exclude<PaletteScope, 'all' | 'commands' | 'notes' | 'headings' | 'bookmarks' | 'rename-tag' | 'note-results'>;
+
+export interface PaletteSearch {
+  scope: PaletteScope;
+  query: string;
+}
+
+export const resultDestinations = [
+  ['current', 'Current tab'], ['new-tab', 'New tab'], ['background', 'Background tab'],
+  ['other-pane', 'Other pane'], ['new-window', 'New window'],
+] as const;
+export type ResultDestination = (typeof resultDestinations)[number][0];
+export type ResultLocation = { kind: 'heading' | 'block'; id: string };
+export interface ResultFile {
+  path: string;
+  location?: ResultLocation;
+  pane?: number;
+}
+
+export type ResultPreview = { kind: 'text'; text: string } | { kind: 'image' | 'audio' | 'video'; url: string };
 
 export interface PaletteEntry {
   id: string;
@@ -10,6 +35,85 @@ export interface PaletteEntry {
   run: () => void | Promise<void>;
   shortcut?: string;
   keywords?: string;
+  category?: string;
+  unavailable?: string;
+  editorOnly?: boolean;
+  shortcutEligible?: boolean;
+  nameable?: 'project' | 'profile';
+  file?: ResultFile;
+  folder?: string;
+  searchPath?: string;
+  aliases?: readonly string[];
+  recency?: number;
+}
+
+export interface PaletteNoteResults {
+  title: string;
+  entries: PaletteEntry[];
+  empty: string;
+  notice?: string;
+}
+
+export type CommandReference = Pick<PaletteEntry, 'id' | 'title'>;
+export interface NamedCommand extends CommandReference {
+  source: CommandReference;
+  project?: string | null;
+}
+
+export const namedCommandsStorageKey = 'lode.named-commands.v1';
+
+export function loadNamedCommands(): NamedCommand[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(namedCommandsStorageKey) ?? '[]');
+    if (!Array.isArray(stored)) return [];
+    const commands = new Map<string, NamedCommand>();
+    for (const item of stored) {
+      if (!item || typeof item.id !== 'string' || !/^named-[\da-f-]{36}$/.test(item.id) ||
+        typeof item.title !== 'string' || !item.title.trim() || typeof item.source?.id !== 'string' ||
+        typeof item.source.title !== 'string' || item.project != null && typeof item.project !== 'string') continue;
+      commands.set(item.id, item);
+    }
+    return [...commands.values()];
+  } catch { return []; }
+}
+
+export function saveNamedCommands(commands: NamedCommand[]) {
+  localStorage.setItem(namedCommandsStorageKey, JSON.stringify(commands));
+}
+
+export interface CommandActivity {
+  pinned: CommandReference[];
+  recent: CommandReference[];
+}
+
+export const commandActivityStorageKey = 'lode.command-activity.v1';
+const recentLimit = 8;
+
+function readReferences(value: unknown, limit = Infinity): CommandReference[] {
+  if (!Array.isArray(value)) return [];
+  const entries = new Map<string, CommandReference>();
+  for (const item of value) {
+    if (!item || typeof item.id !== 'string' || typeof item.title !== 'string' || entries.has(item.id)) continue;
+    entries.set(item.id, { id: item.id, title: item.title });
+    if (entries.size >= limit) break;
+  }
+  return [...entries.values()];
+}
+
+export function loadCommandActivity(): CommandActivity {
+  try {
+    const stored = JSON.parse(localStorage.getItem(commandActivityStorageKey) ?? 'null');
+    return { pinned: readReferences(stored?.pinned), recent: readReferences(stored?.recent, recentLimit) };
+  } catch { return { pinned: [], recent: [] }; }
+}
+
+export function saveCommandActivity(activity: CommandActivity) {
+  try { localStorage.setItem(commandActivityStorageKey, JSON.stringify(activity)); }
+  catch { /* Keep command activity available for the current session. */ }
+}
+
+export function recordCommand(recent: CommandReference[], { id, title }: CommandReference) {
+  return [{ id, title }, ...recent.filter((entry) => entry.id !== id)].slice(0, recentLimit);
 }
 
 function matchWord(text: string, word: string) {
@@ -41,4 +145,40 @@ export function rankEntries<Entry extends Pick<PaletteEntry, 'title' | 'detail' 
     }
     return [{ entry, score }];
   }).sort((a, b) => b.score - a.score).map(({ entry }) => entry);
+}
+
+const searchText = (value: string) => value.toLocaleLowerCase().normalize('NFC');
+
+export function paletteMatchScore(entry: PaletteEntry, term: string) {
+  const query = searchText(term.trim());
+  if (!query) return 0;
+  const title = searchText(entry.title);
+  const path = searchText(entry.file?.path ?? entry.folder ?? entry.searchPath ?? '');
+  const aliases = (entry.aliases ?? []).map(searchText);
+  if (title === query) return 1200;
+  if (path === query || path.replace(/\.md$/, '') === query) return 1100;
+  if (aliases.includes(query)) return 1000;
+
+  const segments = path.split('/').filter(Boolean);
+  const context = searchText(`${entry.detail} ${entry.keywords ?? ''}`);
+  const words = query.split(/[\s/]+/).filter(Boolean);
+  if (!words.length) return 0;
+  let total = 0;
+  for (const word of words) {
+    let score = Math.max(0, matchWord(title, word)) * 4;
+    for (const alias of aliases) score = Math.max(score, matchWord(alias, word) * 3);
+    for (const segment of segments) score = Math.max(score, segment === word ? 195 : matchWord(segment, word) * 2);
+    if (!score && context.includes(word)) score = 12;
+    if (!score) return 0;
+    total += score;
+  }
+  return total / words.length + (title.startsWith(query) ? 400 : path.includes(query) ? 280 : 0);
+}
+
+export function rankPaletteEntries(entries: readonly PaletteEntry[], term: string, matchesText?: (entry: PaletteEntry) => boolean) {
+  return entries.flatMap((entry) => {
+    const score = paletteMatchScore(entry, term);
+    return !term || score ? [{ entry, score }]
+      : matchesText?.(entry) ? [{ entry: { ...entry, detail: `Text match · ${entry.detail}` }, score: 1 }] : [];
+  }).sort((a, b) => b.score - a.score || (b.entry.recency ?? 0) - (a.entry.recency ?? 0)).map(({ entry }) => entry);
 }

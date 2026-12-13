@@ -1,0 +1,42 @@
+---
+title: Open, move, and back up projects
+description: Where Lode stores Markdown notes, attachments, and settings, and what to copy when moving or backing up a project.
+sidebar:
+  label: Projects and local files
+---
+
+A project (or vault) is a local folder. Lode stores notes as `.md` files and keeps attachments in the same folder tree.
+
+## Open or switch projects
+
+In Lode Desktop, choose **Open project** on the left. Reopen a recent project or choose **Open folder…** to select an existing notes folder or an empty one. Star any project to keep it in **Favorites**. After a restart, Lode may ask you to confirm folder access.
+
+Choose **Open in new window…** to select another folder while you keep working in your current project. Recent and favorite projects also have an **Open in new window** button beside their names.
+
+Press **Ctrl+K** (**⌘K** on macOS) and type the name of a recent desktop project, a project stored on your phone, or a saved workspace. Choose the **Projects** filter to narrow the results. Choosing a workspace opens its project and restores its saved tabs, panes, note views, and sidebar settings. Use **Save current workspace** to name a layout.
+
+Rename or move notes from the **Files** context menu to update links. After changes outside Lode, run **Refresh project**. To fix links left behind, use [Repair broken links](../notes/links.md#repair-broken-links).
+
+Run **Reveal active file in project tree** in the [command palette](../settings/keyboard-shortcuts.md) to locate the focused pane’s file in **Files**. **Go to parent folder** takes you to its containing folder or the project root. In Lode Desktop, **Reveal active file in system file manager** finds the file outside Lode, and **Open project folder** opens the project root.
+
+## Move, rename, or archive selected files
+
+Use **Select files** in the Files sidebar, then run **Move selected files**, **Rename files by pattern**, or **Archive files** from Ctrl+K. With no selection, the commands use the file in the focused pane. You can also select file results directly in the palette and use its batch actions.
+
+For a move, choose a destination folder. For a pattern rename, use `{name}` for the original name and `{n}` for the number in path order, as in `{n} - {name}`. Lode keeps the extension. Archiving moves the files into the project’s **Archive** folder and creates it when needed. Review the destination paths and any collisions before applying.
+
+## Move a project to another computer
+
+1. Let Lode finish saving, then copy the entire folder or run **Export project archive** in the installed app to save it as a ZIP. Both preserve relative paths.
+2. Unzip the archive if you made one. On the new computer, select the project folder with **Open project**.
+3. To transfer preferences, run **Export settings** from Ctrl+K or Settings, then **Import settings** on the new computer. Import replaces settings after confirmation. Check saved project paths afterward.
+
+## Back up notes and preferences separately
+
+| Data | Backup |
+| --- | --- |
+| Markdown notes, templates, and attachments | **Export project archive** or a copy of the whole project folder |
+| Preferences, project paths, bookmarks, and saved workspaces | **Export settings** |
+| Previous versions and drafts | Recover a copy in [File Recovery](../notes/file-recovery.md) |
+
+A settings export doesn't include notes or attachments.

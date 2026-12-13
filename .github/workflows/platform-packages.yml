@@ -1,0 +1,74 @@
+name: Linux and Android packages
+
+on:
+  push:
+    branches: [cross-platform-beta, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install Tauri build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb
+      - run: rustup update stable --no-self-update
+      - run: npm ci
+      - run: npm run tauri -- build --bundles deb -- --locked
+      - name: Install and launch the package
+        run: |
+          deb=(src-tauri/target/release/bundle/deb/*.deb)
+          test "${#deb[@]}" = 1
+          test "$(dpkg-deb -f "${deb[0]}" Architecture)" = amd64
+          test "$(dpkg-deb -f "${deb[0]}" Version)" = "$(node -p 'require("./package.json").version')"
+          sudo apt-get install -y "./${deb[0]}"
+          status=0
+          xvfb-run -a timeout 10s lode || status=$?
+          test "$status" = 124
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: lode-linux-amd64
+          path: src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      NDK_VERSION: '28.2.13676358'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Select JDK 21 and Android SDK
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;$NDK_VERSION"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - run: rustup update stable --no-self-update
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - run: npm ci
+      - run: npm run build:android -- --apk --target aarch64 x86_64 --ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: lode-android-unsigned
+          path: src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
+          if-no-files-found: error

@@ -1,12 +1,29 @@
 # Lode
 
-Lode is a desktop editor for Markdown notes. Open a folder and start writing. Notes and attachments stay in that folder. Editing, search, and export work offline without an account.
+Lode is an offline editor for Markdown notes. Open a folder on desktop or create or import a project on your phone. Notes and attachments stay in the project. Editing, search, and export work without an account.
 
 - Edit in Live Preview, Markdown source, or split view.
 - Link notes with `[[wiki links]]`, find backlinks, and search notes and attachments locally.
 - Import PDFs, paste rich text as Markdown, and export notes to PDF or HTML.
+- Use [GPU acceleration](docs/site/src/content/docs/settings/appearance-and-layout.md#gpu-acceleration) by default on supported devices for the interface, note graphs, and Canvas navigation.
 
-[User guide](docs/user-guide.md) · [Platform compatibility](docs/platform-compatibility.md) · [Optional Lode Sync beta](docs/lode-sync.md)
+[Lode documentation](docs/site/src/content/docs/index.md) · [Platform compatibility](docs/platform-compatibility.md) · [Optional Lode Sync beta](docs/site/src/content/docs/settings/sync.md)
+
+## Downloads and release stages
+
+| Platform | Stage | Install or build |
+| --- | --- | --- |
+| Windows | Alpha | [Installer or portable build](#run-on-windows) |
+| Linux | Alpha | [Debian/Ubuntu build and desktop setup](docs/platform-compatibility.md#desktop-builds) |
+| macOS | Beta preview | [macOS build and desktop setup](docs/platform-compatibility.md#desktop-builds) |
+| Android | Beta preview | [Android build instructions](docs/mobile.md#android) |
+| iPhone | Beta preview | [iPhone build instructions](docs/mobile.md#iphone) |
+
+These are prerelease stages, and builds may not be available for every platform yet. Check [GitHub Releases](https://github.com/lode-notes/lode/releases) for published packages. See [release builds](docs/release-builds.md) for packaging instructions.
+
+## Run on Android or iPhone
+
+Lode has native mobile targets. Phone projects are saved on-device and can be transferred as ZIPs containing ordinary Markdown files and attachments. See [mobile setup, builds, and feature limits](docs/mobile.md).
 
 ## Run on Windows
 
@@ -23,7 +40,11 @@ Run `Lode-portable.exe` from a writable folder. It keeps its app settings in `Lo
 
 ## Contributing
 
-Run `npm run check` for TypeScript and Svelte checks. See the [repository guide](AGENTS.md), [plugin starter](templates/github-plugin), and [theme authoring guide](docs/theme-authoring.md).
+**We’re looking for contributors.** Bug fixes, clearer docs, platform testing, and plugins are all welcome. Browse [GitHub Issues](https://github.com/lode-notes/lode/issues) or read [how to contribute](CONTRIBUTING.md) before opening a pull request. For core changes, we prefer small, focused commits so each change is easy to review. A complete standalone plugin can be developed and shared in its own repository.
+
+To make a plugin, start with the [TypeScript plugin starter](templates/github-plugin), which includes a working example and a prompt for AI coding assistants. For themes, see the [theme authoring guide](docs/theme-authoring.md).
+
+The [Starlight docs site](docs/site/README.md) lives in `docs/site/` and builds separately from the app. The [original user guide](docs/user-guide.md) remains available as a feature reference and desktop test checklist.
 
 ### Windows smoke check
 

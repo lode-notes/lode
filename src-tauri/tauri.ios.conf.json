@@ -1,0 +1,4 @@
+{
+  "identifier": "app.lode.mobile",
+  "bundle": { "iOS": { "minimumSystemVersion": "16.4" } }
+}

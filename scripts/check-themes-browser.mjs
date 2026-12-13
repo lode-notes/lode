@@ -21,6 +21,17 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     const appearance = page.getByRole('button', { name: 'Appearance', exact: true });
     await appearance.click();
     const builtIn = page.getByRole('group', { name: 'Built-in themes' });
+    assert.equal(await builtIn.getByRole('button', { name: 'Graphite', exact: true }).getAttribute('aria-pressed'), 'true');
+    await expectValue('--paper', '#262624');
+    assert.equal(await token('--accent'), '#b8cc8e');
+    assert.match(await token('--lode-heading-font'), /Georgia, serif$/);
+    const activeTab = page.locator('.note-tab[aria-selected="true"]').first();
+    assert.equal(await activeTab.evaluate((el) => getComputedStyle(el).borderRadius), '5px 5px 0px 0px');
+    await page.getByRole('button', { name: 'Light', exact: true }).click();
+    await expectValue('--paper', '#faf5e9');
+    assert.equal(await token('--accent'), '#4d643e');
+    assert.equal(await builtIn.getByRole('button', { name: 'Paper', exact: true }).getAttribute('aria-pressed'), 'true');
+    await page.getByRole('button', { name: 'Dark', exact: true }).click();
     await builtIn.getByRole('button', { name: 'Folio', exact: true }).click();
     await page.getByRole('button', { name: 'Apply Focus layout' }).waitFor();
     await builtIn.getByRole('button', { name: 'Switchyard', exact: true }).click();
@@ -78,7 +89,7 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     await page.waitForFunction(() => getComputedStyle(document.body).display !== 'none');
     await page.reload();
     await appearance.waitFor();
-    assert.equal(await token('--accent'), '#bca8ee');
+    assert.equal(await token('--accent'), '#b8cc8e');
     assert.deepEqual(errors, []);
   } finally { await browser?.close(); await server.close(); }
 });

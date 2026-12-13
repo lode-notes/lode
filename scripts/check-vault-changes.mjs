@@ -6,7 +6,8 @@ const server = await createServer({ configFile: false, optimizeDeps: { noDiscove
   server: { middlewareMode: true, ws: false, watch: null } });
 after(() => server.close());
 const { writeVaultChange, sameVaultChange } = await server.ssrLoadModule('/src/lib/vault-change.ts');
-const { planMerge } = await server.ssrLoadModule('/src/lib/note-composition.ts');
+const { insertNoteSelection, planMerge } = await server.ssrLoadModule('/src/lib/note-composition.ts');
+const { LinkResolver } = await server.ssrLoadModule('/src/lib/paths.ts');
 const { rewriteCanvasLinks, brokenProjectLinks, repairProjectLinks, retargetProjectAttachments } = await server.ssrLoadModule('/src/lib/vault-change-links.ts');
 const { convertNoteProperty } = await server.ssrLoadModule('/src/lib/frontmatter.ts');
 const { findAttachmentCopies, verifyAttachmentCopies } = await server.ssrLoadModule('/src/lib/vault-change-attachments.ts');
@@ -14,6 +15,14 @@ const { findAttachmentCopies, verifyAttachmentCopies } = await server.ssrLoadMod
 const note = { path: 'Index.md', previous: '[[Duplicate]]', markdown: '[[Kept]]' };
 const archive = { path: 'Duplicate.md', text: '# Duplicate', stored: 'Lode Trash/id/Duplicate.md' };
 const merge = { title: 'Merge notes', updates: [note], archives: [archive] };
+
+test('prepending a selection protects frontmatter and keeps both reference link destinations', () => {
+  const source = '[Source][ref]\n\n[ref]: source.md';
+  const target = '---\nstatus: Current\n---\n[Target][ref]\n\n[ref]: target.md';
+  const resolver = new LinkResolver(['Origin.md', 'source.md', 'Writing/Target.md', 'Writing/target.md']);
+  const result = insertNoteSelection(resolver, 'Origin.md', source, { from: 0, to: source.length }, 'Writing/Target.md', target, 'prepend');
+  assert.equal(result, '---\nstatus: Current\n---\n[Source](../source.md)\n\n[Target][ref]\n\n[ref]: target.md');
+});
 
 function fixture() {
   const files = new Map([[note.path, note.previous], [archive.path, archive.text]]);

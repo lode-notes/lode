@@ -114,7 +114,7 @@ pub async fn search_embeddings(
     static CLIENT: OnceLock<Result<Client, reqwest::Error>> = OnceLock::new();
     let client = CLIENT
         .get_or_init(|| {
-            Client::builder()
+            crate::http::client_builder()
                 .no_proxy()
                 .redirect(Policy::none())
                 .connect_timeout(Duration::from_secs(3))

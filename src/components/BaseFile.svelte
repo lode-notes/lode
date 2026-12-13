@@ -7,8 +7,8 @@
   import BaseResults from './BaseResults.svelte';
   import BaseViewSettings from './BaseViewSettings.svelte';
 
-  let { model, path, initialView, onopen, oncopy }: {
-    model: Workspace; path: string; initialView?: string; onopen: (path: string) => void; oncopy: (text: string) => void;
+  let { model, path, viewRequest, onopen, oncopy }: {
+    model: Workspace; path: string; viewRequest?: { name: string }; onopen: (path: string) => void; oncopy: (text: string) => void;
   } = $props();
 
   let source = $state<string>();
@@ -26,7 +26,7 @@
   });
   const view = $derived(parsed?.base?.views.find((item) => item.name === selected) ?? parsed?.base?.views[0]);
 
-  $effect(() => { selected = initialView ?? ''; });
+  $effect(() => { selected = viewRequest?.name ?? ''; });
 
   $effect(() => {
     const vault = model.vault;

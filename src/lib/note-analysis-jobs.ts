@@ -1,0 +1,18 @@
+import { analyzeNote, renderMarkdownMarkup } from './markdown';
+import { writingMetrics } from './writing-metrics';
+
+export type NoteJob = { kind: 'analyze'; source: string }
+  | { kind: 'measure'; source: string; detailed: boolean }
+  | { kind: 'render'; source: string; interactiveTasks: boolean };
+
+export function runNoteJob(job: NoteJob) {
+  switch (job.kind) {
+    case 'analyze': return { kind: job.kind, analysis: analyzeNote(job.source) };
+    case 'measure': return { kind: job.kind, metrics: writingMetrics(job.source, job.detailed) };
+    case 'render': return { kind: job.kind, markup: renderMarkdownMarkup(job.source, job) };
+  }
+}
+
+export type NoteJobResult = ReturnType<typeof runNoteJob>;
+export type NoteJobRequest = { id: number; job: NoteJob };
+export type NoteJobResponse = { id: number } & ({ result: NoteJobResult } | { error: string });

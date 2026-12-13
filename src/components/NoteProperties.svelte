@@ -84,7 +84,7 @@
     {/if}
     <form class="property-form" onsubmit={(event) => { event.preventDefault(); apply(); }}>
       <div class="property-fields">
-        <label>Name<input bind:this={nameField} bind:value={name} required readonly={!!editing} {disabled} /></label>
+        <label>Name<input bind:this={nameField} bind:value={name} required readonly={!!editing} {disabled} data-property-name /></label>
         <label>Type<select bind:value={type} {disabled}>
           {#each propertyTypes as kind (kind)}<option value={kind}>{labels[kind]}</option>{/each}
         </select></label>

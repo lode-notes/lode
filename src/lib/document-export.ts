@@ -1,5 +1,6 @@
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeTextFile } from '@tauri-apps/plugin-fs';
+import { mobileApp, saveMobileExport } from './mobile';
 import { headingId, renderMarkdown, renderMarkdownSlides } from './markdown';
 import { MarkdownEmbeds } from './markdown-embeds';
 import type { ReadMarkdownNote } from './markdown-embeds';
@@ -163,18 +164,23 @@ export async function preparePandocHtml(source: ExportSource, writer: string) {
   return `<!doctype html><html><head><meta charset="utf-8">${writer === 'epub3' ? title.outerHTML : ''}</head><body>${content.innerHTML}</body></html>`;
 }
 
-export async function saveStandaloneHtml(source: ExportSource, layout: ExportLayout, desktop: boolean) {
-  const name = `${exportFileName(source.title)}.html`;
-  const destination = desktop ? await save({ title: 'Export HTML', defaultPath: name, filters: [{ name: 'HTML', extensions: ['html'] }] }) : null;
-  if (desktop && !destination) return false;
+export async function standaloneHtml(source: ExportSource, layout: ExportLayout) {
   const { markup } = await prepareExport(source, layout, true);
   const title = document.createElement('title');
   title.textContent = source.title;
   const mathStylesheet = markup.includes('<math') ? temmlStylesheet : '';
-  const html = `<!doctype html>
+  return `<!doctype html>
 <html lang="${navigator.language.replace(/[^\w-]/g, '') || 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">
 ${title.outerHTML}<style>${stylesheet}\n${mathStylesheet}</style></head><body class="standalone-export">${markup}</body></html>`;
+}
+
+export async function saveStandaloneHtml(source: ExportSource, layout: ExportLayout, desktop: boolean) {
+  const name = `${exportFileName(source.title)}.html`;
+  const destination = desktop && !mobileApp ? await save({ title: 'Export HTML', defaultPath: name, filters: [{ name: 'HTML', extensions: ['html'] }] }) : null;
+  if (desktop && !mobileApp && !destination) return false;
+  const html = await standaloneHtml(source, layout);
+  if (mobileApp) return saveMobileExport({ type: 'text', name, text: html });
   if (destination) await writeTextFile(destination, html);
   else {
     const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));

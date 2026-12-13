@@ -2,31 +2,63 @@
   import { tick } from 'svelte';
   import ArrowLeft from '@lucide/svelte/icons/corner-down-left';
   import BookmarkIcon from '@lucide/svelte/icons/bookmark';
+  import Check from '@lucide/svelte/icons/check';
   import Command from '@lucide/svelte/icons/command';
+  import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import Search from '@lucide/svelte/icons/search';
+  import Square from '@lucide/svelte/icons/square';
   import X from '@lucide/svelte/icons/x';
-  import { rankEntries } from '../lib/commands';
-  import type { PaletteEntry, PaletteScope } from '../lib/commands';
+  import { paletteMatchScore, paletteScopes, rankPaletteEntries, resultDestinations } from '../lib/commands';
+  import type { CommandReference, PaletteEntry, PaletteNoteResults, PaletteScope, PaletteSearch, ProjectPaletteScope, ResultDestination, ResultFile, ResultPreview } from '../lib/commands';
+  import type { ContextAction } from '../lib/context-menu';
+  import PalettePreview from './PalettePreview.svelte';
+  import ShortcutCapture from './ShortcutCapture.svelte';
 
-  let { initialScope, initialQuery, commands, headings, bookmarks, notes, hasSearchBookmark, ontogglebookmark, onchoose, onclose }: {
+  let { initialScope, initialQuery, commands, headings, bookmarks, tagRenames, noteResults, projectEntries, notes, hasSearchBookmark, ontogglebookmark,
+    pinned, recent, onpinchange, cansetshortcut, onsetshortcut, destinationReason, actionsFor, bulkActions, previewFor, feedback, recentEditStatus, onscope, onchoose, onclose }: {
     initialScope: PaletteScope;
     initialQuery: string;
     commands: PaletteEntry[];
     headings: PaletteEntry[];
     bookmarks: PaletteEntry[];
+    tagRenames: PaletteEntry[];
+    noteResults?: PaletteNoteResults;
+    projectEntries: Record<ProjectPaletteScope, PaletteEntry[]>;
     notes: (query: string) => PaletteEntry[];
     hasSearchBookmark: (query: string) => boolean;
     ontogglebookmark: (query: string) => void;
-    onchoose: (result: PaletteEntry) => void;
+    pinned: CommandReference[];
+    recent: CommandReference[];
+    onpinchange: (pinned: CommandReference[]) => void;
+    cansetshortcut: (entry: PaletteEntry) => boolean;
+    onsetshortcut: (entry: PaletteEntry, binding: string) => string | undefined;
+    destinationReason: (file: ResultFile, destination: ResultDestination) => string | undefined;
+    actionsFor: (entry: PaletteEntry, search: PaletteSearch) => ContextAction[];
+    bulkActions: (entries: PaletteEntry[], search: PaletteSearch) => ContextAction[];
+    previewFor: (file: ResultFile, query: string, signal: AbortSignal) => Promise<ResultPreview | undefined>;
+    feedback: string;
+    recentEditStatus: string;
+    onscope: (scope: PaletteScope) => void;
+    onchoose: (result: PaletteEntry, destination?: ResultDestination) => void;
     onclose: () => void;
   } = $props();
 
-  const scopes = [ ['all', 'All'], ['commands', 'Commands'], ['notes', 'Notes'], ['headings', 'Headings'], ['bookmarks', 'Bookmarks'] ] as const;
-  const placeholders: Record<PaletteScope, string> = { all: 'Search commands, notes, and headings…', commands: 'Type a command…',
-    notes: 'Search notes…', headings: 'Jump to a heading…', bookmarks: 'Search bookmarks…' };
+  const placeholders: Record<PaletteScope, string> = { all: 'Search the project or run a command…', commands: 'Type a command…',
+    notes: 'Search notes…', headings: 'Jump to a heading…', bookmarks: 'Search bookmarks…', tags: 'Search tags…',
+    'new-tab': 'Choose a file for the new tab…', 'open-tabs': 'Search open tabs…', 'closed-tabs': 'Search recently closed tabs…',
+    'recent-files': 'Search recently opened files…', 'recent-edits': 'Search recently edited files…', folders: 'Search folders…',
+    attachments: 'Search attachments…', 'saved-searches': 'Find a saved search…', projects: 'Search projects and saved workspaces…',
+    'rename-tag': 'Search tags to rename…', 'note-results': 'Filter notes…' };
   let mode = $state<PaletteScope>('all');
   let query = $state('');
   let index = $state(0);
+  let category = $state('');
+  let recording = $state<string>();
+  let destination = $state<ResultDestination>('new-tab');
+  let actionError = $state('');
+  let actionPending = $state(false);
+  let selecting = $state(false);
+  let chosen = $state.raw(new Map<string, PaletteEntry>());
   let input: HTMLInputElement;
   let list: HTMLDivElement;
 
@@ -34,26 +66,79 @@
     mode = initialScope;
     query = initialQuery;
     index = 0;
+    category = '';
+    recording = undefined;
+    destination = 'new-tab';
+    selecting = false;
+    chosen = new Map();
   });
 
-  const scope = $derived(query.startsWith('>') ? 'commands' : query.startsWith('#') ? 'headings' : mode);
-  const term = $derived(query.replace(/^[>#]/, '').trim());
+  const scope = $derived(mode === 'rename-tag' || mode === 'new-tab' || mode === 'note-results' || mode === 'tags' || mode === 'saved-searches' || mode === 'projects' ? mode
+    : query.startsWith('>') ? 'commands' : query.startsWith('#') ? 'headings' : mode);
+  $effect(() => onscope(scope));
+  const term = $derived((mode === 'saved-searches' || mode === 'projects' || mode === 'note-results' ? query : query.replace(/^[>#]/, '')).trim());
   const canBookmark = $derived(Boolean(term) && (scope === 'notes' || scope === 'all'));
   const searchBookmarked = $derived(canBookmark && hasSearchBookmark(term));
+  const commandsById = $derived(new Map(commands.map((entry) => [entry.id, entry])));
+  const categories = $derived([...new Set(commands.flatMap((entry) => entry.category ? [entry.category] : []))]
+    .sort((a, b) => a.localeCompare(b)));
+  const pinnedIds = $derived(new Set(pinned.map(({ id }) => id)));
+  function commandReference(reference: CommandReference): PaletteEntry {
+    return commandsById.get(reference.id) ?? {
+      ...reference, detail: 'Command palette', category: 'Command palette', icon: Command,
+      unavailable: 'This command is unavailable in the current project or context.', run: () => {},
+    };
+  }
   const groups = $derived.by(() => {
-    const matchingCommands = scope === 'all' || scope === 'commands' ? rankEntries(commands, term) : [];
+    if (scope === 'note-results') {
+      const entries = rankPaletteEntries(noteResults?.entries ?? [], term);
+      return entries.length ? [{ title: noteResults?.title ?? 'Notes', entries, start: 0 }] : [];
+    }
+    if (scope === 'new-tab') {
+      const entries = rankPaletteEntries(projectEntries['new-tab'], term).slice(0, 40);
+      return entries.length ? [{ title: 'New tab', entries, start: 0 }] : [];
+    }
+    if (scope === 'rename-tag') {
+      const entries = rankPaletteEntries(tagRenames, term).slice(0, 40);
+      return entries.length ? [{ title: 'Tags', entries, start: 0 }] : [];
+    }
+    const showCommands = scope === 'all' || scope === 'commands';
+    const browse = scope === 'commands' && categories.includes(category) ? category : '';
+    const favorites = showCommands && !term && !browse ? pinned.map(commandReference) : [];
+    const usedRecently = showCommands && !term && !browse ? recent.filter(({ id }) => !pinnedIds.has(id)).map(commandReference) : [];
+    const featured = new Set([...favorites, ...usedRecently].map(({ id }) => id));
+    const commandRecency = new Map(recent.map(({ id }, index) => [id, recent.length - index]));
+    const matchingCommands = showCommands ? rankPaletteEntries(commands.filter((entry) =>
+      !featured.has(entry.id) && (!browse || entry.category === browse) &&
+      (scope !== 'all' || term || (!entry.unavailable && entry.category !== 'Command palette'))
+    ).map((entry) => ({ ...entry, recency: term ? commandRecency.get(entry.id) : undefined })), term) : [];
     const matchingNotes = scope === 'all' || scope === 'notes' ? notes(term) : [];
-    const matchingHeadings = scope === 'headings' || (scope === 'all' && term) ? rankEntries(headings, term) : [];
-    const matchingBookmarks = scope === 'bookmarks' || (scope === 'all' && term) ? rankEntries(bookmarks, term) : [];
+    const matchingHeadings = scope === 'headings' || (scope === 'all' && term) ? rankPaletteEntries(headings, term) : [];
+    const matchingBookmarks = scope === 'bookmarks' || (scope === 'all' && term)
+      ? rankPaletteEntries(scope === 'all' ? bookmarks.filter(({ file }) => file) : bookmarks, term) : [];
     const result = [
-      { title: 'Commands', entries: matchingCommands.slice(0, scope === 'all' ? (term ? 8 : 5) : 40) },
+      { title: 'Commands', entries: matchingCommands.slice(0, term ? 8 : 5) },
       { title: 'Notes', entries: matchingNotes.slice(0, scope === 'all' ? (term ? 7 : 4) : 30) },
       { title: 'Headings', entries: matchingHeadings.slice(0, scope === 'all' ? 5 : 40) },
       { title: 'Bookmarks', entries: matchingBookmarks.slice(0, scope === 'all' ? 5 : 40) },
     ];
-    if (scope === 'all' && term && !matchingCommands[0]?.title.toLocaleLowerCase().startsWith(term.toLocaleLowerCase())) {
-      result.splice(0, 2, result[1], result[0]);
+    for (const [value, title] of paletteScopes) {
+      if (value in projectEntries && (scope === value || (scope === 'all' && term && value !== 'recent-files' && value !== 'recent-edits' && value !== 'open-tabs' && value !== 'closed-tabs'))) {
+        result.push({ title, entries: rankPaletteEntries(projectEntries[value as ProjectPaletteScope], term).slice(0, scope === 'all' ? 5 : 40) });
+      }
     }
+    if (scope === 'all' && term) {
+      const best = (entries: PaletteEntry[]) => entries[0] ? paletteMatchScore(entries[0], term) : -1;
+      result.sort((a, b) => best(b.entries) - best(a.entries));
+    }
+    if (scope === 'commands') {
+      const commandGroups = term && !browse ? [{ title: 'Commands', entries: matchingCommands }]
+        : (browse ? [browse] : categories).map((title) => ({
+          title, entries: matchingCommands.filter(({ category }) => category === title),
+        }));
+      result.splice(0, 1, ...commandGroups);
+    }
+    result.unshift({ title: 'Pinned commands', entries: favorites }, { title: 'Recent commands', entries: usedRecently });
     let offset = 0;
     return result.filter(({ entries }) => entries.length).map((group) => {
       const start = offset;
@@ -63,31 +148,102 @@
   });
   const results = $derived(groups.flatMap(({ entries }) => entries));
   const active = $derived(Math.min(index, Math.max(results.length - 1, 0)));
+  const selected = $derived(results[active]);
+  const openDestination = $derived(selected?.file && !destinationReason(selected.file, destination) ? destination : 'new-tab');
+  const shortcutEntry = $derived(recording === undefined ? undefined : commandsById.get(recording));
+  const pinIndex = $derived(pinned.findIndex(({ id }) => id === selected?.id));
+  const actions = $derived(selected ? actionsFor(selected, { scope: mode, query }) : []);
+  const selectionActions = $derived(selecting && chosen.size ? bulkActions([...chosen.values()], { scope: mode, query }) : []);
+  const canSelect = $derived(results.some((entry) => entry.file && !entry.unavailable));
+
+  async function runAction(action: ContextAction) {
+    if (actionPending) return;
+    actionError = '';
+    actionPending = true;
+    try { await action.run(); }
+    catch (error) { actionError = error instanceof Error ? error.message : String(error); }
+    finally {
+      actionPending = false;
+      if (input?.isConnected) input.focus();
+    }
+  }
+
+  function selectionKey(file: ResultFile) {
+    return JSON.stringify([file.path, file.location?.kind, file.location?.id]);
+  }
+
+  function toggleSelected(entry: PaletteEntry) {
+    if (!entry.file || entry.unavailable || actionPending) return;
+    actionError = '';
+    selecting = true;
+    const key = selectionKey(entry.file);
+    const next = new Map(chosen);
+    if (!next.delete(key)) next.set(key, entry);
+    chosen = next;
+  }
+
+  function stopSelecting() {
+    selecting = false;
+    chosen = new Map();
+    actionError = '';
+    input.focus();
+  }
+
+  function choose(entry: PaletteEntry) {
+    if (!entry.unavailable) onchoose(entry, entry === selected ? openDestination : 'new-tab');
+  }
+
+  async function finishShortcut() {
+    recording = undefined;
+    await tick();
+    input.focus();
+  }
+
+  async function changePins(entry: PaletteEntry, direction?: -1 | 1) {
+    const position = pinned.findIndex(({ id }) => id === entry.id);
+    const next = [...pinned];
+    if (direction && position >= 0) {
+      const destination = position + direction;
+      if (destination < 0 || destination >= next.length) return;
+      [next[position], next[destination]] = [next[destination], next[position]];
+    } else if (position >= 0) next.splice(position, 1);
+    else next.push({ id: entry.id, title: entry.title });
+    onpinchange(next);
+    await tick();
+    const nextIndex = results.findIndex(({ id }) => id === entry.id);
+    if (nextIndex >= 0) index = nextIndex;
+    input.focus();
+  }
 
   function selectScope(next: PaletteScope) {
     query = term;
     mode = next;
     index = 0;
+    category = '';
+    recording = undefined;
+    actionError = '';
     input.focus();
   }
 
   function keys(event: KeyboardEvent) {
-    if (event.isComposing || !results.length) return;
+    if (event.isComposing || actionPending || !results.length) return;
     if (event.key === 'Enter') {
       event.preventDefault();
-      onchoose(results[active]);
+      if (selecting || event.shiftKey) toggleSelected(results[active]);
+      else choose(results[active]);
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       index = (active + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length;
-      void tick().then(() => list.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }));
+      actionError = '';
+      void tick().then(() => list.querySelector('[data-highlighted]')?.scrollIntoView({ block: 'nearest' }));
     }
   }
 </script>
 
-<h2 id="modal-title" class="visually-hidden">Command palette</h2>
+<h2 id="modal-title" class="visually-hidden">{scope === 'note-results' ? noteResults?.title : scope === 'rename-tag' ? 'Choose a tag to rename' : 'Command palette'}</h2>
 <div class="palette-input-row">
   {#if scope === 'commands'}<Command size={20} />{:else}<Search size={20} />{/if}
-  <input data-palette-input bind:this={input} bind:value={query} oninput={() => index = 0} onkeydown={keys}
+  <input data-palette-input bind:this={input} bind:value={query} oninput={() => { index = 0; actionError = ''; }} onkeydown={keys}
     role="combobox" aria-label="Search the command palette" aria-controls="palette-results" aria-expanded="true"
     aria-autocomplete="list" aria-activedescendant={results.length ? `palette-choice-${active}` : undefined}
     placeholder={placeholders[scope]}
@@ -95,10 +251,18 @@
   <button class="icon-button small" aria-label="Close command palette" onclick={onclose}><X size={17} /></button>
 </div>
 
+{#if scope !== 'rename-tag' && scope !== 'new-tab' && scope !== 'note-results'}
 <div class="palette-filters" aria-label="Search scope">
-  {#each scopes as [value, label] (value)}
+  {#each paletteScopes as [value, label] (value)}
     <button aria-pressed={scope === value} onclick={() => selectScope(value)}>{label}</button>
   {/each}
+  {#if scope === 'commands'}
+    <select class="secondary palette-category" aria-label="Command category" value={categories.includes(category) ? category : ''}
+      onchange={(event) => { category = event.currentTarget.value; index = 0; }}>
+      <option value="">All categories</option>
+      {#each categories as name (name)}<option value={name}>{name}</option>{/each}
+    </select>
+  {/if}
   {#if canBookmark}
     <button class="palette-bookmark" aria-pressed={searchBookmarked} aria-label="Bookmark note search"
       title={searchBookmarked ? 'Remove search bookmark' : 'Bookmark note search'} onclick={() => ontogglebookmark(term)}>
@@ -106,25 +270,111 @@
     </button>
   {/if}
 </div>
+{/if}
 
-<div id="palette-results" class="palette-results" role="listbox" aria-label="Search results" bind:this={list}>
+<div class="palette-content" class:with-preview={selected?.file && !selected.unavailable}>
+<div id="palette-results" class="palette-results" role="listbox" aria-label="Search results" aria-multiselectable={selecting || undefined} bind:this={list}>
   {#each groups as group (group.title)}
     <div role="group" aria-label={group.title}>
       <div class="palette-group-title" aria-hidden="true">{group.title}</div>
       {#each group.entries as entry, i (entry.id)}
         {@const option = group.start + i}
+        {@const checked = entry.file && chosen.has(selectionKey(entry.file))}
         <button class="palette-option" id={`palette-choice-${option}`} role="option" tabindex="-1"
-          aria-selected={active === option} onclick={() => onchoose(entry)}>
+          aria-selected={selecting ? Boolean(checked) : active === option} aria-disabled={entry.unavailable || selecting && !entry.file ? 'true' : undefined}
+          data-highlighted={active === option ? '' : undefined} data-picked={checked ? '' : undefined}
+          onclick={(event) => {
+            if (actionPending) return;
+            if (selecting || event.ctrlKey || event.metaKey) {
+              index = option;
+              toggleSelected(entry);
+              input.focus();
+            } else if (event.target instanceof Element && event.target.closest('.palette-result-options')) {
+              index = option;
+              actionError = '';
+              input.focus();
+            }
+            else choose(entry);
+          }}>
           <entry.icon size={17} />
-          <span><strong>{entry.title}</strong><small>{entry.detail}</small></span>
-          {#if entry.shortcut}<kbd>{entry.shortcut}</kbd>{:else if active === option}<ArrowLeft size={15} />{/if}
+          <span><strong>{entry.title}</strong><small>{entry.unavailable ?? entry.detail}</small></span>
+          {#if entry.shortcut}<kbd>{entry.shortcut}</kbd>{/if}
+          {#if selecting && entry.file && !entry.unavailable}
+            {#if checked}<Check size={16} />{:else}<Square size={16} />{/if}
+          {:else if entry.file || entry.folder || entry.category || entry.nameable}
+            <span class="palette-result-options" title="Result options" aria-hidden="true"><Ellipsis size={17} /></span>
+          {:else if active === option && !entry.shortcut}
+            <ArrowLeft size={15} />
+          {/if}
         </button>
       {/each}
     </div>
   {/each}
-  {#if !results.length}<p class="palette-empty" role="status">{scope === 'headings' && !term ? 'No headings.' : 'No matches.'}</p>{/if}
+  {#if !results.length}
+    <p class="palette-empty" role="status">{scope === 'recent-edits' && recentEditStatus ? recentEditStatus : !term && scope === 'note-results' ? noteResults?.empty : scope === 'headings' && !term ? 'No headings.' : 'No matches.'}</p>
+  {/if}
+</div>
+{#if selected?.file && !selected.unavailable}
+  <PalettePreview file={selected.file} query={term} {previewFor} />
+{/if}
 </div>
 
 <footer class="palette-footer">
-  <span><kbd>↑</kbd><kbd>↓</kbd> select</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span>
+  {#if scope === 'note-results' && noteResults?.notice}<span role="status">{noteResults.notice}</span>{/if}
+  {#if selecting}
+    <div class="palette-actions" role="group" aria-label="Selected result actions">
+      <span>{chosen.size} selected</span>
+      {#each selectionActions as action (action.label)}
+        <button class="secondary" disabled={actionPending || action.disabled} onclick={() => runAction(action)}>{action.label}</button>
+      {/each}
+      <button class="secondary" disabled={actionPending} onclick={stopSelecting}>Clear selection</button>
+    </div>
+  {:else if shortcutEntry}
+    <div class="palette-actions">
+      <ShortcutCapture title={shortcutEntry.title} oncancel={finishShortcut} onbinding={(binding) => {
+        const error = onsetshortcut(shortcutEntry, binding);
+        if (!error) void finishShortcut();
+        return error;
+      }} />
+    </div>
+  {:else if selected?.category}
+    <div class="palette-actions" role="group" aria-label={`Actions for ${selected.title}`}>
+      <button class="secondary" onclick={() => changePins(selected)}>{pinIndex < 0 ? 'Pin command' : 'Unpin command'}</button>
+      {#if pinIndex >= 0 && pinned.length > 1}
+        <button class="secondary" disabled={pinIndex === 0} onclick={() => changePins(selected, -1)}>Move up</button>
+        <button class="secondary" disabled={pinIndex === pinned.length - 1} onclick={() => changePins(selected, 1)}>Move down</button>
+      {/if}
+      {#if cansetshortcut(selected)}
+        <button class="secondary" onclick={() => recording = selected.id}>{selected.shortcut ? 'Change shortcut' : 'Assign shortcut'}</button>
+      {/if}
+      {#each actions as action (action.label)}
+        <button class="secondary" disabled={actionPending || action.disabled} onclick={() => runAction(action)}>{action.label}</button>
+      {/each}
+    </div>
+  {:else if selected && !selected.unavailable && (selected.file || actions.length)}
+    <div class="palette-actions" role="group" aria-label={`Actions for ${selected.title}`}>
+      {#if selected.file}
+      {@const file = selected.file}
+      <label for="palette-destination">Open in</label>
+      <select class="secondary" id="palette-destination" value={openDestination}
+        onchange={(event) => destination = event.currentTarget.value as ResultDestination}>
+        {#each resultDestinations as [value, label] (value)}
+          {@const reason = destinationReason(file, value)}
+          <option {value} disabled={!!reason}>{reason ? `${label} · ${reason}` : label}</option>
+        {/each}
+      </select>
+      <button class="secondary" disabled={!!destinationReason(file, openDestination)} onclick={() => choose(selected)}>Open</button>
+      {/if}
+      {#each actions as action (action.label)}
+        <button class="secondary" disabled={actionPending || action.disabled} onclick={() => runAction(action)}>{action.label}</button>
+      {/each}
+    </div>
+  {/if}
+  {#if actionError}<span role="alert">{actionError}</span>{:else if feedback}<span role="status">{feedback}</span>{/if}
+  <div class="palette-keys">
+    <span><kbd>↑</kbd><kbd>↓</kbd> highlight</span><span><kbd>Enter</kbd> {selecting ? 'toggle selection' : scope === 'rename-tag' ? 'choose tag' : scope === 'note-results' && !selected?.file ? 'choose note' : 'open'}</span><span><kbd>Esc</kbd> close</span>
+    {#if canSelect && !selecting && !shortcutEntry}
+      <button class="secondary" disabled={actionPending} title="Shift+Enter selects the highlighted file" onclick={() => { selecting = true; input.focus(); }}>Select results</button>
+    {/if}
+  </div>
 </footer>

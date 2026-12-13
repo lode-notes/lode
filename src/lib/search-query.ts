@@ -1,4 +1,4 @@
-export const searchScopes = ['file', 'path', 'ext', 'alias', 'content', 'tag', 'line', 'block', 'section', 'heading',
+export const searchScopes = ['file', 'path', 'ext', 'alias', 'content', 'tag', 'linksto', 'line', 'block', 'section', 'heading',
   'task', 'task-todo', 'task-done', 'match-case', 'ignore-case'] as const;
 export type SearchScope = typeof searchScopes[number];
 
@@ -14,6 +14,10 @@ export type SearchExpression = { kind: 'term'; term: SearchTerm }
 
 export function literalPattern(text: string) {
   return text.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
+}
+
+export function quoteSearchTerm(text: string) {
+  return '"' + text.replace(/["\\]/gu, '\\$&') + '"';
 }
 
 type Group = 'and' | 'or';

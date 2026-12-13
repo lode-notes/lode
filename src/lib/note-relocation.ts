@@ -37,11 +37,19 @@ export function markdownReferences(source: string) {
   return references;
 }
 
-export function preserveReferenceLinks(source: string, original: ReadonlyMap<string, string>, competing?: ReadonlyMap<string, string>) {
+export function preserveReferenceLinks(source: string, original: ReadonlyMap<string, string>, competing?: ReadonlyMap<string, string>,
+  dropConflictingDefinitions = false) {
   if (!original.size) return source;
   const local = competing ? original : markdownReferences(source);
   const edits: Edit[] = [];
   markdownEditor.language.parser.parse(source).iterate({ enter(node) {
+    if (dropConflictingDefinitions && node.name === 'LinkReference') {
+      const label = node.node.getChild('LinkLabel');
+      if (label && competing?.has(referenceKey(source.slice(label.from + 1, label.to - 1)))) {
+        edits.push({ from: node.from, to: node.to + Number(source[node.to] === '\n'), insert: '' });
+      }
+      return false;
+    }
     if ((node.name !== 'Link' && node.name !== 'Image') || node.node.getChild('URL')) return;
     const [open, close] = node.node.getChildren('LinkMark');
     const label = node.node.getChild('LinkLabel');

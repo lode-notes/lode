@@ -1,6 +1,7 @@
 <script lang="ts">
   import { backupIntervals } from '../lib/backup-settings';
   import type { BackupRule, BackupSettings, BackupTier } from '../lib/backup-settings';
+  import DocsLink from './DocsLink.svelte';
 
   let { settings, onchange }: { settings: BackupSettings; onchange: (settings: BackupSettings) => void } = $props();
 
@@ -48,5 +49,5 @@
       </div>
     </fieldset>
   {/each}
-  <p class="muted setting-description">Set a group’s limit to 0 to turn off its automatic backups. Lower limits delete the oldest backups first. Draft and external-edit recovery copies are separate.</p>
+  <p class="muted setting-description">Set the limit to 0 to turn off automatic backups for that group. Lower limits delete the oldest backups first. See <DocsLink path="/notes/file-recovery/#set-an-automatic-backup-schedule">backup and recovery details</DocsLink>.</p>
 </div>

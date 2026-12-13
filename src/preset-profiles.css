@@ -1,17 +1,40 @@
 /* Built-in presets vary the shape and typography, independently of palette overrides. */
-[data-lode-preset='graphite'] {
-  --lode-heading-font: var(--font-ui, 'Segoe UI', system-ui), sans-serif;
-  --lode-heading-tracking: -.045em;
+[data-lode-family='classic'] {
+  --lode-heading-font: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+  --lode-heading-tracking: -.03em;
+  --lode-title-weight: 500;
+  --lode-title-rule: 44px;
+  --lode-vault-font: var(--font-heading, var(--lode-heading-font));
+  --lode-vault-size: 1.3rem;
+  --lode-tab-height: 32px;
+  --lode-tab-gap: 2px;
+  --lode-tab-radius: 5px 5px 0 0;
+  --lode-tab-indicator: inset 0 1px var(--accent);
 }
 
-[data-lode-preset='paper'] {
-  --lode-heading-font: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
-  --lode-title-weight: 500;
-  --lode-title-rule: 52px;
-  --lode-vault-font: var(--font-heading, var(--lode-heading-font));
-  --lode-vault-size: 1.35rem;
-  --lode-tabs-surface: var(--sidebar);
-  --lode-tab-indicator: inset 0 -2px var(--accent);
+:where([data-lode-family='classic']) .workspace-bar {
+  background-image: linear-gradient(to bottom, color-mix(in srgb, var(--chrome) 78%, var(--line)), var(--chrome));
+}
+
+:where([data-lode-family='classic']) .note-tab-strip {
+  align-self: end;
+}
+
+:where([data-lode-family='classic']) .note-tab {
+  border: 1px solid transparent;
+  border-block-end: 0;
+}
+
+:where([data-lode-family='classic']) .note-tab[aria-selected='true'] {
+  border-color: var(--line);
+}
+
+:where([data-lode-family='classic']) .note-tabs[data-active] {
+  box-shadow: none;
+}
+
+:where([data-lode-family='classic']) .workspace-tabs:has(> .note-tabs + .note-tabs) > .note-tabs[data-active] {
+  box-shadow: inset 0 -1px var(--accent);
 }
 
 [data-lode-family='terminal'] {

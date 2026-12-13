@@ -3,7 +3,9 @@
   import { onDestroy } from 'svelte';
   import type { DesktopVault } from '../lib/vault';
 
-  let { vault, canEnroll, disabled }: { vault?: DesktopVault | null; canEnroll: boolean; disabled: boolean } = $props();
+  let { vault, canEnroll, disabled, inspectProject }: {
+    vault?: DesktopVault | null; canEnroll: boolean; disabled: boolean; inspectProject?: boolean;
+  } = $props();
 
   type Entry = { path: string; kind: 'note' | 'folder' | 'attachment'; bytes: number };
   type Selection = { folders: string[]; excludedNotes: string[]; attachments: boolean };
@@ -67,6 +69,7 @@
   let error = $state('');
   let notice = $state('');
   let mounted = true;
+  let inspected = false;
   let blocked = $derived(disabled || busy);
   let selectedCloud = $derived(cloud?.find((project) => project.projectId === selectedProject));
   let boundProjectId = $derived(catalog?.state === 'enrolled' || catalog?.state === 'linked' ? catalog.projectId : null);
@@ -116,6 +119,13 @@
       attachments = exclusive = false;
     });
   }
+
+  $effect(() => {
+    if (inspectProject && vault && !disabled && !inspected) {
+      inspected = true;
+      void inspect();
+    }
+  });
 
   function toggleFolder(path: string, enabled: boolean) {
     folders = path === '.' ? (enabled ? ['.'] : []) : enabled ? [...folders, path] : folders.filter((folder) => folder !== path);
@@ -206,7 +216,7 @@
       try {
         const project = await request<CloudProject>({ type: 'unlock', projectId: selectedProject, secret, recovery });
         cloud = cloud?.map((entry) => entry.projectId === project.projectId ? project : entry);
-        notice = 'Project key saved in Windows Credential Manager.';
+        notice = 'Project key saved securely on this device.';
       } finally {
         secret = '';
       }

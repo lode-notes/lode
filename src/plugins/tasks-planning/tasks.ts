@@ -1,5 +1,6 @@
 import { parser, GFM } from '@lezer/markdown';
 import { frontmatter } from '../../lib/frontmatter';
+import { nextTaskStatus } from '../../lib/markdown-tasks';
 import { isMarkdown } from '../../lib/paths';
 import { templateDate } from '../../lib/templates';
 import type { SearchDocument } from '../../lib/vault-search';
@@ -157,3 +158,8 @@ export const planCheckbox: TaskCheckboxHandler = (source, offset, checked) => {
   const task = scanTasks('', source).find((item) => item.marker === offset);
   return task ? changeTaskStatus(task, checked ? 'done' : 'todo') : undefined;
 };
+
+export function planTaskCycle(source: string, offset: number) {
+  const task = scanTasks('', source).find((item) => item.marker === offset);
+  return task ? changeTaskStatus(task, nextTaskStatus(task.status)) : undefined;
+}

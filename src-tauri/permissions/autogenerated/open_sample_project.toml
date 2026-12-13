@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-sample-project"
+description = "Enables the open_sample_project command without any pre-configured scope."
+commands.allow = ["open_sample_project"]
+
+[[permission]]
+identifier = "deny-open-sample-project"
+description = "Denies the open_sample_project command without any pre-configured scope."
+commands.deny = ["open_sample_project"]

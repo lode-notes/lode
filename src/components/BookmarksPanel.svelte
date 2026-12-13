@@ -10,7 +10,7 @@
   import { bookmarkId, bookmarkLabel } from '../lib/bookmarks';
   import type { Bookmark, BookmarkGroup } from '../lib/bookmarks';
 
-  let { bookmarks, groups, disabled, onopen, onremove, ongroup, onremovegroup, onmove }: {
+  let { bookmarks, groups, disabled, onopen, onremove, ongroup, onremovegroup, onmove, oncontextmenu }: {
     bookmarks: Bookmark[];
     groups: BookmarkGroup[];
     disabled: boolean;
@@ -19,6 +19,7 @@
     ongroup: (title: string, group?: BookmarkGroup) => void;
     onremovegroup: (group: BookmarkGroup) => void;
     onmove: (bookmark: Bookmark, group?: string) => void;
+    oncontextmenu: (event: MouseEvent, bookmark: Bookmark) => void;
   } = $props();
 
   const icons = { file: FileText, heading: ListTree, block: Hash, search: Search };
@@ -44,7 +45,8 @@
       {@const label = bookmarkLabel(bookmark)}
       {@const Icon = icons[bookmark.kind]}
       <li class="bookmark-row">
-        <button class="bookmark-open" {disabled} title={label.detail} onclick={() => onopen(bookmark)}>
+        <button class="bookmark-open" {disabled} title={label.detail} onclick={() => onopen(bookmark)}
+          oncontextmenu={(event) => oncontextmenu(event, bookmark)}>
           <Icon size={16} /><span><strong>{label.title}</strong><small>{label.detail}</small></span>
         </button>
         {#if groups.length}

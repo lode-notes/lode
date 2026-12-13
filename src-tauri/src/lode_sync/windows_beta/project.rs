@@ -5,10 +5,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     fs,
     io::{ErrorKind, Write},
-    os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -18,21 +17,29 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 mod consent;
+#[cfg(target_os = "macos")]
+pub(super) mod macos;
 mod worker;
+
+#[cfg(windows)]
+use std::os::windows::fs::MetadataExt;
 
 type Result<T> = std::result::Result<T, String>;
 const MAX_ENTRIES: usize = 20_000;
+#[cfg(windows)]
 const REPARSE_POINT: u32 = 0x400;
+#[cfg(windows)]
 const HIDDEN_OR_SYSTEM: u32 = 0x2 | 0x4;
 const GIT_PROJECT: &str =
     "Choose a project without Git. Lode Sync cannot share a project with another sync service.";
 const ONEDRIVE_PROJECT: &str = "Choose a project outside OneDrive or other cloud-synced folders.";
 const PREVIEW_FAILED: &str =
     "Could not inspect the project for the upload preview. Check its permissions and try again.";
-static DRAFT: async_runtime::Mutex<Option<Draft>> = async_runtime::Mutex::const_new(None);
+static DRAFTS: async_runtime::Mutex<BTreeMap<PathBuf, Draft>> =
+    async_runtime::Mutex::const_new(BTreeMap::new());
 
 pub(super) async fn clear_draft() {
-    *DRAFT.lock().await = None;
+    DRAFTS.lock().await.clear();
     consent::clear(None).await;
 }
 
@@ -106,7 +113,6 @@ impl Binding {
 
 struct Draft {
     id: Uuid,
-    path: PathBuf,
     expires: Instant,
     binding: Binding,
     preview: Vec<Entry>,
@@ -158,7 +164,12 @@ fn save(path: &Path, binding: &Binding, new: bool) -> Result<()> {
     write().map_err(|_| "Could not save the Lode Sync enrollment on this device.".into())
 }
 
-fn stage(path: &Path, binding: &Binding, target: &[u16], key: &crypto::Key) -> Result<()> {
+fn stage(
+    path: &Path,
+    binding: &Binding,
+    target: &credentials::Target,
+    key: &crypto::Key,
+) -> Result<()> {
     // Persist the key and exact request before starting a network write. A lost response must
     // never create a new project. A crash between these two writes can only orphan a local key.
     credentials::write_project(target, Some(key))?;
@@ -180,14 +191,29 @@ fn project_paths(window: &WebviewWindow, path: &str) -> Result<(PathBuf, PathBuf
     if !root.is_dir() || !scope.is_allowed(&root) || root.to_str().is_none() {
         return Err(outside.into());
     }
+    #[cfg(windows)]
     let key = root.to_string_lossy().to_lowercase();
-    let binding = window
+    #[cfg(target_os = "macos")]
+    let (root, key) = macos::binding_root(&root).map_err(|_| outside)?;
+    #[cfg(target_os = "macos")]
+    if !scope.is_allowed(&root) {
+        return Err(outside.into());
+    }
+    let profile = window
         .path()
         .app_local_data_dir()
-        .map_err(|_| "Could not find Lode's local data folder.")?
-        .join("lode-sync")
+        .map_err(|_| "Could not find Lode's local data folder.")?;
+    let binding = sync_state_dir(&profile)
+        .map_err(|_| "Could not open Lode Sync's local data folder.")?
         .join(format!("{:x}.json", Sha256::digest(key.as_bytes())));
     Ok((root, binding))
+}
+
+fn sync_state_dir(profile: &Path) -> std::io::Result<PathBuf> {
+    let dir = profile.join("lode-sync");
+    fs::create_dir_all(&dir)?;
+    // Preserve the verbatim path required by Win32 when persisting a deep profile.
+    fs::canonicalize(dir)
 }
 
 fn folder_service_check(root: &Path) -> Result<()> {
@@ -201,7 +227,10 @@ fn folder_service_check(root: &Path) -> Result<()> {
     let one_drive_roots = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"]
         .into_iter()
         .filter_map(std::env::var_os);
-    check_one_drive_roots(root, one_drive_roots)
+    check_one_drive_roots(root, one_drive_roots)?;
+    #[cfg(target_os = "macos")]
+    macos::check_cloud_folders(root)?;
+    Ok(())
 }
 
 fn check_one_drive_roots(
@@ -219,21 +248,40 @@ fn check_one_drive_roots(
     Ok(())
 }
 
-// The preview cannot reconcile a pre-existing vault with cloud contents. Even
-// unsupported or hidden files make this a nonempty destination.
+fn excluded_metadata(info: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    return info.file_attributes() & (REPARSE_POINT | HIDDEN_OR_SYSTEM) != 0;
+    #[cfg(target_os = "macos")]
+    return macos::excluded_metadata(info);
+}
+
+fn file_times(info: &fs::Metadata) -> (u64, u64) {
+    #[cfg(windows)]
+    return (info.last_write_time(), info.creation_time());
+    #[cfg(target_os = "macos")]
+    return macos::file_times(info);
+}
+
+// The preview cannot reconcile a pre-existing vault with cloud contents. Finder
+// metadata alone does not make a new macOS vault nonempty.
 fn check_link_destination(root: &Path) -> Result<()> {
     folder_service_check(root)?;
     let root_info = fs::symlink_metadata(root).map_err(|_| PREVIEW_FAILED)?;
-    if !root_info.is_dir() || root_info.file_attributes() & REPARSE_POINT != 0 {
+    if !root_info.is_dir() || excluded_metadata(&root_info) {
         return Err(PREVIEW_FAILED.into());
     }
-    if fs::read_dir(root)
+    let content = fs::read_dir(root)
         .map_err(|_| PREVIEW_FAILED)?
-        .next()
+        .find(|child| {
+            !(cfg!(target_os = "macos")
+                && child.as_ref().is_ok_and(|child| {
+                    child.file_name() == ".DS_Store"
+                        && child.file_type().is_ok_and(|ty| ty.is_file())
+                }))
+        })
         .transpose()
-        .map_err(|_| PREVIEW_FAILED)?
-        .is_some()
-    {
+        .map_err(|_| PREVIEW_FAILED)?;
+    if content.is_some() {
         return Err("Open a new, empty vault to link this cloud project.".into());
     }
     Ok(())
@@ -242,7 +290,7 @@ fn check_link_destination(root: &Path) -> Result<()> {
 fn scan(root: &Path) -> Result<Vec<Entry>> {
     folder_service_check(root)?;
     let root_info = fs::symlink_metadata(root).map_err(|_| PREVIEW_FAILED)?;
-    if !root_info.is_dir() || root_info.file_attributes() & REPARSE_POINT != 0 {
+    if !root_info.is_dir() || excluded_metadata(&root_info) {
         return Err(PREVIEW_FAILED.into());
     }
     let mut entries = Vec::new();
@@ -270,7 +318,7 @@ fn scan(root: &Path) -> Result<Vec<Entry>> {
             }
             let path = child.path();
             let info = fs::symlink_metadata(&path).map_err(|_| PREVIEW_FAILED)?;
-            if info.file_attributes() & (REPARSE_POINT | HIDDEN_OR_SYSTEM) != 0 {
+            if excluded_metadata(&info) {
                 continue;
             }
             let relative = if relative.is_empty() {
@@ -284,23 +332,22 @@ fn scan(root: &Path) -> Result<Vec<Entry>> {
             } else if !info.is_file() {
                 continue;
             } else {
-                let Some(kind) = file_kind(&relative) else { continue };
+                let Some(kind) = file_kind(&relative) else {
+                    continue;
+                };
                 kind
+            };
+            let (modified, created) = if kind == Kind::Folder {
+                (0, 0)
+            } else {
+                file_times(&info)
             };
             entries.push(Entry {
                 path: relative,
                 kind,
                 bytes: if kind == Kind::Folder { 0 } else { info.len() },
-                modified: if kind == Kind::Folder {
-                    0
-                } else {
-                    info.last_write_time()
-                },
-                created: if kind == Kind::Folder {
-                    0
-                } else {
-                    info.creation_time()
-                },
+                modified,
+                created,
             });
         }
     }
@@ -419,10 +466,18 @@ async fn disconnect_missing_project(
 ) -> Result<()> {
     let binding = consent::load_bound(path, api, session)?;
     if binding.project != expected {
-        return Err("This vault's Lode Sync project changed. Refresh settings and try again.".into());
+        return Err(
+            "This vault's Lode Sync project changed. Refresh settings and try again.".into(),
+        );
     }
-    if list(api, session).await?.iter().any(|p| p.project_id == expected) {
-        return Err("This project is still available in the cloud. Its local link was kept.".into());
+    if list(api, session)
+        .await?
+        .iter()
+        .any(|p| p.project_id == expected)
+    {
+        return Err(
+            "This project is still available in the cloud. Its local link was kept.".into(),
+        );
     }
     // Remove only the app-private association. Preserve the vault, key and recovery journal.
     fs::remove_file(path).map_err(|_| "Could not disconnect this vault on this device.".into())
@@ -453,7 +508,11 @@ async fn create(api: &Api, session: &Session, path: &Path, mut binding: Binding)
     Ok(binding.view(api, session))
 }
 
-fn unlock_remote(remote: RemoteProject, via: crypto::Unlock<'_>, target: &[u16]) -> Result<Value> {
+fn unlock_remote(
+    remote: RemoteProject,
+    via: crypto::Unlock<'_>,
+    target: &credentials::Target,
+) -> Result<Value> {
     if remote.key_envelope.len() != crypto::ENVELOPE_LEN.div_ceil(3) * 4 {
         return Err("Unsupported Lode Sync project key envelope.".into());
     }
@@ -478,7 +537,7 @@ fn link(
     api: &Api,
     session: &Session,
     remote: RemoteProject,
-    target: &[u16],
+    target: &credentials::Target,
 ) -> Result<Value> {
     if let Some(binding) = load(path)? {
         if binding.linked && binding.project == remote.project_id && binding.matches(api, session) {
@@ -537,6 +596,8 @@ pub(in crate::lode_sync) async fn dispatch(
     action: ProjectAction,
 ) -> Result<Value> {
     let api = configured().ok_or("Lode Sync project setup is not enabled in this build.")?;
+    #[cfg(target_os = "macos")]
+    macos::lock_profile(window.app_handle())?;
     if let ProjectAction::Tick { root } = action {
         return worker::tick(window, root, api).await;
     }
@@ -551,11 +612,7 @@ pub(in crate::lode_sync) async fn dispatch(
         let Ok(id) = Uuid::parse_str(draft_id) else {
             return Ok(Value::Null);
         };
-        let mut slot = DRAFT.lock().await;
-        if slot.as_ref().is_some_and(|draft| id == draft.id) {
-            *slot = None;
-        }
-        drop(slot);
+        DRAFTS.lock().await.retain(|_, draft| draft.id != id);
         consent::clear(Some(id)).await;
         return Ok(Value::Null);
     }
@@ -621,24 +678,29 @@ pub(in crate::lode_sync) async fn dispatch(
             .await?;
             let id = Uuid::new_v4();
             let response = json!({"draftId": id, "entries": preview, "recoveryKey": recovery});
-            *DRAFT.lock().await = Some(Draft {
-                id,
+            let mut drafts = DRAFTS.lock().await;
+            let now = Instant::now();
+            drafts.retain(|_, draft| draft.expires > now);
+            drafts.insert(
                 path,
-                preview,
-                key,
-                expires: Instant::now() + Duration::from_secs(15 * 60),
-                binding: Binding {
-                    version: 1,
-                    origin: origin(api),
-                    account: session.id,
-                    project,
-                    envelope: STANDARD.encode(envelope),
-                    selection,
-                    confirmed: false,
-                    linked: false,
-                    consent: Default::default(),
+                Draft {
+                    id,
+                    preview,
+                    key,
+                    expires: now + Duration::from_secs(15 * 60),
+                    binding: Binding {
+                        version: 1,
+                        origin: origin(api),
+                        account: session.id,
+                        project,
+                        envelope: STANDARD.encode(envelope),
+                        selection,
+                        confirmed: false,
+                        linked: false,
+                        consent: Default::default(),
+                    },
                 },
-            });
+            );
             Ok(response)
         }
         ProjectAction::Confirm {
@@ -658,26 +720,20 @@ pub(in crate::lode_sync) async fn dispatch(
                     "An active Lode Sync subscription is required to enroll a project.".into(),
                 );
             }
-            let mut slot = DRAFT.lock().await;
+            let mut drafts = DRAFTS.lock().await;
             let expected = Uuid::parse_str(&draft_id).ok();
-            if slot
-                .as_ref()
-                .is_some_and(|draft| Instant::now() > draft.expires)
-            {
-                *slot = None;
-            }
-            if !slot.as_ref().is_some_and(|draft| {
-                expected == Some(draft.id)
-                    && draft.path == path
-                    && draft.binding.matches(api, session)
+            let now = Instant::now();
+            drafts.retain(|_, draft| draft.expires > now);
+            if !drafts.get(&path).is_some_and(|draft| {
+                expected == Some(draft.id) && draft.binding.matches(api, session)
             }) {
                 return Err(
                     "This preview expired or changed. Create a new preview and recovery key."
                         .into(),
                 );
             }
-            let draft = slot.take().expect("checked draft");
-            drop(slot);
+            let draft = drafts.remove(&path).expect("checked draft");
+            drop(drafts);
             let (draft, fresh) = local(move || {
                 let fresh = preview(scan(&root)?, &draft.binding.selection)?;
                 Ok((draft, fresh))
@@ -707,7 +763,7 @@ pub(in crate::lode_sync) async fn dispatch(
                 );
             }
             if credentials::read_project(&key_target(binding.project))?.is_none() {
-                return Err("The project key is missing from Windows Credential Manager.".into());
+                return Err("The saved project key is missing. Unlock the project again.".into());
             }
             create(api, session, &path, binding).await
         }
@@ -723,7 +779,10 @@ pub(in crate::lode_sync) async fn dispatch(
                 .collect::<Result<Vec<_>>>()?;
             Ok(json!(projects))
         }
-        ProjectAction::DeleteCloudProject { project_id, confirmation } => {
+        ProjectAction::DeleteCloudProject {
+            project_id,
+            confirmation,
+        } => {
             delete_cloud_project(api, session, &project_id, &confirmation).await?;
             Ok(Value::Null)
         }
@@ -731,7 +790,7 @@ pub(in crate::lode_sync) async fn dispatch(
             let (_, path) = project_paths(&window, &root)?;
             let id = Uuid::parse_str(&project_id).map_err(|_| "Invalid Lode Sync project ID.")?;
             disconnect_missing_project(api, session, &path, id).await?;
-            consent::clear(None).await;
+            consent::clear_project(&path).await;
             Ok(Value::Null)
         }
         ProjectAction::Unlock {
@@ -813,7 +872,7 @@ pub(in crate::lode_sync) async fn dispatch(
             let (_, path) = project_paths(&window, &root)?;
             let mut binding = consent::load_bound(&path, api, session)?;
             consent::set_paused(&path, &mut binding, paused)?;
-            consent::clear(None).await;
+            consent::clear_project(&path).await;
             Ok(binding.view(api, session))
         }
         ProjectAction::ListAttachments { root } => {
@@ -823,12 +882,19 @@ pub(in crate::lode_sync) async fn dispatch(
                 .ok_or("Unlock this project's Lode Sync key on this device.")?;
             local(move || worker::list_attachments(root, &path, &binding, &key)).await
         }
-        ProjectAction::DownloadAttachment { root, item_id, revision } => {
+        ProjectAction::DownloadAttachment {
+            root,
+            item_id,
+            revision,
+        } => {
             let (root, path) = project_paths(&window, &root)?;
             let binding = consent::load_bound(&path, api, session)?;
             let key = credentials::read_project(&key_target(binding.project))?
                 .ok_or("Unlock this project's Lode Sync key on this device.")?;
-            worker::download_attachment(root, &path, &binding, &key, api, session, &item_id, &revision).await
+            worker::download_attachment(
+                root, &path, &binding, &key, api, session, &item_id, &revision,
+            )
+            .await
         }
         ProjectAction::AttachmentUploadCatalog { root } => {
             let (root, path) = project_paths(&window, &root)?;
@@ -837,7 +903,10 @@ pub(in crate::lode_sync) async fn dispatch(
                 .ok_or("Unlock this project's Lode Sync key on this device.")?;
             local(move || worker::attachment_upload_catalog(root, &path, &binding, &key)).await
         }
-        ProjectAction::QueueAttachment { root, path: relative } => {
+        ProjectAction::QueueAttachment {
+            root,
+            path: relative,
+        } => {
             let (root, path) = project_paths(&window, &root)?;
             let binding = consent::load_bound(&path, api, session)?;
             let key = credentials::read_project(&key_target(binding.project))?
@@ -847,7 +916,8 @@ pub(in crate::lode_sync) async fn dispatch(
         ProjectAction::CancelAttachmentUpload { root, operation_id } => {
             let (root, path) = project_paths(&window, &root)?;
             let binding = consent::load_bound(&path, api, session)?;
-            local(move || worker::cancel_attachment_upload(root, &path, &binding, &operation_id)).await
+            local(move || worker::cancel_attachment_upload(root, &path, &binding, &operation_id))
+                .await
         }
         ProjectAction::HistoryItems { root } => {
             let (root, path) = project_paths(&window, &root)?;
@@ -856,19 +926,49 @@ pub(in crate::lode_sync) async fn dispatch(
                 .ok_or("Unlock this project's Lode Sync key on this device.")?;
             local(move || worker::history_items(root, &path, &binding, &key)).await
         }
-        ProjectAction::HistoryPage { root, item_id, before } => {
+        ProjectAction::HistoryPage {
+            root,
+            item_id,
+            before,
+        } => {
             let (root, path) = project_paths(&window, &root)?;
             let binding = consent::load_bound(&path, api, session)?;
             let key = credentials::read_project(&key_target(binding.project))?
                 .ok_or("Unlock this project's Lode Sync key on this device.")?;
-            worker::history_page(root, &path, &binding, &key, api, session, &item_id, before.as_deref()).await
+            worker::history_page(
+                root,
+                &path,
+                &binding,
+                &key,
+                api,
+                session,
+                &item_id,
+                before.as_deref(),
+            )
+            .await
         }
-        ProjectAction::RestoreRevision { root, item_id, revision, current_revision } => {
+        ProjectAction::RestoreRevision {
+            root,
+            item_id,
+            revision,
+            current_revision,
+        } => {
             let (root, path) = project_paths(&window, &root)?;
             let binding = consent::load_bound(&path, api, session)?;
             let key = credentials::read_project(&key_target(binding.project))?
                 .ok_or("Unlock this project's Lode Sync key on this device.")?;
-            worker::restore_revision(root, &path, &binding, &key, api, session, &item_id, &revision, &current_revision).await
+            worker::restore_revision(
+                root,
+                &path,
+                &binding,
+                &key,
+                api,
+                session,
+                &item_id,
+                &revision,
+                &current_revision,
+            )
+            .await
         }
         ProjectAction::Discard { .. }
         | ProjectAction::Tick { .. }

@@ -1,6 +1,6 @@
 use super::*;
 
-struct CredentialCleanup(Vec<u16>);
+struct CredentialCleanup(String);
 
 impl Drop for CredentialCleanup {
     fn drop(&mut self) {
@@ -125,7 +125,7 @@ fn lode_sync_local_windows_account() {
             if session.email != email
                 || usage.can_write
                 || usage.bytes_used != 0
-                || usage.bytes_limit != 5 * 1024_u64.pow(3)
+                || usage.bytes_limit != 250_000_000
             {
                 return Err("unexpected account or entitlement after restore".into());
             }

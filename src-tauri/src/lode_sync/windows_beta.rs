@@ -222,6 +222,7 @@ impl ApiError {
                 "manage_existing_subscription" => {
                     "Manage your existing subscription in the billing portal.".into()
                 }
+                "pilot_invite_required" => "Checkout isn't open for this account right now.".into(),
                 "billing_account_not_found" => {
                     "There is no billing account yet. Start with Checkout.".into()
                 }
@@ -287,7 +288,7 @@ impl State {
         }
     }
 
-    fn remember(&mut self, target: &[u16], tokens: Tokens) -> Result<(), String> {
+    fn remember(&mut self, target: &credentials::Target, tokens: Tokens) -> Result<(), String> {
         // Store every rotated token before exposing the new access token to later requests.
         credentials::write(target, Some(tokens.refresh_token))?;
         self.session = Some(Session {
@@ -300,7 +301,7 @@ impl State {
         Ok(())
     }
 
-    async fn restore(&mut self, api: &Api, target: &[u16]) -> Result<bool, String> {
+    async fn restore(&mut self, api: &Api, target: &credentials::Target) -> Result<bool, String> {
         if self.session.as_ref().is_some_and(|session| {
             session
                 .expires_at
@@ -331,7 +332,7 @@ impl State {
         }
     }
 
-    fn sign_out(&mut self, target: &[u16]) -> Result<(), String> {
+    fn sign_out(&mut self, target: &credentials::Target) -> Result<(), String> {
         credentials::write(target, None)?;
         self.session = None;
         self.usage = None;
@@ -380,6 +381,8 @@ fn billing_url(value: &str, action: &str) -> Result<Url, String> {
 
 pub(super) async fn account(app: AppHandle, action: Action) -> Result<Account, String> {
     let api = configured().ok_or("Lode Sync account setup is not enabled in this build.")?;
+    #[cfg(target_os = "macos")]
+    project::macos::lock_profile(&app)?;
     let target = credentials::target(&app.config().identifier, &api.url);
     let mut state = STATE.lock().await;
     match action {

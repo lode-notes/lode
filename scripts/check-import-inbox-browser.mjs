@@ -136,7 +136,8 @@ test('imports watched files with saved rules, editable metadata, per-file retry,
       await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
     };
     await page.goto(server.resolvedUrls.local[0]);
-    await page.locator('.vault-footer').getByRole('button', { name: 'Open project' }).click();
+    await page.getByRole('button', { name: 'Open project', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
     await page.locator('.cm-content').filter({ hasText: 'Home' }).first().waitFor();
     await run('Manage plugins');
     assert.equal(moduleRequests.length, 0);

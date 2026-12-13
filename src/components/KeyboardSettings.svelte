@@ -2,61 +2,49 @@
   import { tick } from 'svelte';
   import Search from '@lucide/svelte/icons/search';
   import { rankEntries } from '../lib/commands';
-  import { bindingsFor, eventChord, formatChord, shortcutCatalog, shortcutConflict } from '../lib/keyboard';
-  import type { KeyboardSettings, ShortcutId } from '../lib/keyboard';
+  import { bindingsFor, changeShortcut, formatChord, shortcutCatalog } from '../lib/keyboard';
+  import type { CommandShortcut, KeyboardSettings } from '../lib/keyboard';
+  import ShortcutCapture from './ShortcutCapture.svelte';
 
-  let { settings, onchange }: { settings: KeyboardSettings; onchange: (settings: KeyboardSettings) => void } = $props();
+  let { settings, additional, commandTitles, onchange }: {
+    settings: KeyboardSettings;
+    additional: CommandShortcut[];
+    commandTitles: ReadonlyMap<string, string>;
+    onchange: (settings: KeyboardSettings) => void;
+  } = $props();
   let query = $state('');
-  let recording = $state<ShortcutId>();
+  let recording = $state<string>();
   let feedback = $state('');
-  let capture: HTMLInputElement | undefined = $state();
   let search: HTMLInputElement;
   let list: HTMLUListElement | undefined = $state();
-  const rows = $derived(rankEntries(shortcutCatalog.map((item) => {
-    const keys = bindingsFor(settings, item.id).map((key) => formatChord(key));
-    return { ...item, keys, detail: item.group, keywords: keys.join(' ') };
-  }), query));
+  const rows = $derived.by(() => {
+    const available = new Map([...shortcutCatalog, ...additional].map(({ id, title, group }) =>
+      [id, { id, title, group, canChange: true }]));
+    const inactive = Object.keys(settings.overrides).filter((id) => !available.has(id)).map((id) =>
+      ({ id, title: commandTitles.get(id) ?? id, group: 'Unavailable commands', canChange: false }));
+    return rankEntries([...available.values(), ...inactive].map((item) => {
+      const keys = bindingsFor(settings, item.id).map((key) => formatChord(key));
+      return { ...item, keys, detail: item.group, keywords: keys.join(' ') };
+    }), query);
+  });
 
-  async function record(id: ShortcutId) {
+  function record(id: string) {
     recording = id;
     feedback = '';
-    await tick();
-    capture?.focus();
   }
 
-  async function finish(id: ShortcutId) {
+  async function finish(id: string) {
     recording = undefined;
     await tick();
-    (list?.querySelector<HTMLButtonElement>(`[data-shortcut-edit="${id}"]`) ?? search)?.focus();
+    (list?.querySelector<HTMLButtonElement>(`[data-shortcut-edit="${CSS.escape(id)}"]`) ?? search)?.focus();
   }
 
-  function change(id: ShortcutId, binding: string | null | undefined) {
-    const overrides = { ...settings.overrides };
-    if (binding === undefined) delete overrides[id];
-    else overrides[id] = binding;
-    const next = { ...settings, overrides };
-    const conflict = shortcutConflict(next, id, bindingsFor(next, id));
-    if (conflict) {
-      feedback = `That shortcut is assigned to ${conflict.title}.`;
-      return;
-    }
+  function change(id: string, binding: string | null | undefined) {
+    const result = changeShortcut(settings, id, binding, additional);
+    if (!result.settings) return result.error;
     feedback = '';
-    onchange(next);
+    onchange(result.settings);
     void finish(id);
-  }
-
-  function captureKey(event: KeyboardEvent, id: ShortcutId) {
-    if (event.isComposing || (event.key === 'Tab' && !(event.ctrlKey || event.metaKey || event.altKey))) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.key === 'Escape') {
-      feedback = '';
-      void finish(id);
-    } else if (!event.repeat && !['Alt', 'Control', 'Meta', 'Shift', 'AltGraph'].includes(event.key)) {
-      const binding = eventChord(event);
-      if (binding) change(id, binding);
-      else feedback = 'Choose an available key with Ctrl, Alt, or Command, or press a function key.';
-    }
   }
 </script>
 
@@ -96,20 +84,20 @@
         <li>
           <div class="shortcut-label"><strong>{row.title}</strong><small>{row.group}</small></div>
           {#if recording === row.id}
-            <input class="shortcut-capture" readonly bind:this={capture} onkeydown={(event) => captureKey(event, row.id)}
-              aria-label={`New shortcut for ${row.title}`} placeholder="Press a shortcut" />
-            <button class="secondary" onclick={() => { feedback = ''; void finish(row.id); }}>Cancel</button>
+            <ShortcutCapture title={row.title} onbinding={(binding) => change(row.id, binding)} oncancel={() => finish(row.id)} />
           {:else}
             <div class="shortcut-keys">
               {#each row.keys as key}<kbd>{key}</kbd>{:else}<small>Unassigned</small>{/each}
             </div>
             <div class="shortcut-actions">
-              <button class="secondary" data-shortcut-edit={row.id} aria-label={`Change shortcut for ${row.title}`} onclick={() => record(row.id)}>Change</button>
+              {#if row.canChange}
+                <button class="secondary" data-shortcut-edit={row.id} aria-label={`Change shortcut for ${row.title}`} onclick={() => record(row.id)}>Change</button>
+              {/if}
               {#if row.keys.length}
-                <button class="secondary" aria-label={`Clear shortcut for ${row.title}`} onclick={() => change(row.id, null)}>Clear</button>
+                <button class="secondary" aria-label={`Clear shortcut for ${row.title}`} onclick={() => { feedback = change(row.id, null) ?? ''; }}>Clear</button>
               {/if}
               {#if Object.hasOwn(settings.overrides, row.id)}
-                <button class="secondary" aria-label={`Reset shortcut for ${row.title}`} onclick={() => change(row.id, undefined)}>Reset</button>
+                <button class="secondary" aria-label={`Reset shortcut for ${row.title}`} onclick={() => { feedback = change(row.id, undefined) ?? ''; }}>Reset</button>
               {/if}
             </div>
           {/if}

@@ -1,0 +1,6 @@
+# Working on this Lode plugin
+
+- Start with [README.md](README.md) for the local install loop and [DEVELOPMENT.md](DEVELOPMENT.md) for the hook contract. Use [`sdk/index.d.ts`](sdk/index.d.ts) as the source of truth for Plugin API v1. This is a standalone plugin; you do not need the Lode host checkout to build it.
+- Choose the smallest hook that does the job: a command, panel, or paste transform. Match command and panel IDs in `manifest.json` with the keys in the default export of `src/index.ts`. Remove unused starter hooks, permissions, and settings. Keep `apiVersion: 1` and use only host methods and permissions declared by the SDK. If the SDK can't do something, explain the limitation.
+- Use only the permissions the feature needs. Paste transforms receive Markdown, clipboard source, and read-only settings; they have no note access. Note writes can create a file but cannot overwrite it. Handle expected failures, such as denied permission or an existing note.
+- Update `tests/plugin.test.mjs` for the feature and keep `tests/package.test.mjs`. Run `npm ci` if needed, then `npm run check` and `npm test`. Report the `.lode-plugin` path under `dist/` and give steps to verify it in a disposable Lode desktop project. Report desktop testing only if you actually ran it.

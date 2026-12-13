@@ -2,13 +2,14 @@
   import { templateFields, templatesFolder } from '../lib/templates';
   import { message } from '../lib/workspace.svelte';
 
-  let { paths = [], read, busy, folder, name = '', dailySource, apply }: {
+  let { paths = [], read, busy, folder, name = '', fixedSource, submitLabel = folder === undefined ? 'Insert template' : 'Create note', apply }: {
     paths?: readonly string[];
     read?: (path: string) => Promise<string>;
     busy: boolean;
     folder?: string;
     name?: string;
-    dailySource?: string;
+    fixedSource?: string;
+    submitLabel?: string;
     apply: (markdown: string, answers: ReadonlyMap<string, string>, name: string) => void | Promise<void>;
   } = $props();
 
@@ -17,7 +18,7 @@
   let readError = $state('');
   let loading = $state(false);
   let request = 0;
-  const markdown = $derived(dailySource ?? source);
+  const markdown = $derived(fixedSource ?? source);
   const fields = $derived(templateFields(markdown ?? ''));
 
   async function choose(path: string) {
@@ -46,9 +47,9 @@
   }
 </script>
 
-{#if paths.length || dailySource !== undefined}
+{#if paths.length || fixedSource !== undefined}
   <form class="modal-form" onsubmit={submit}>
-    {#if dailySource === undefined}
+    {#if fixedSource === undefined}
       <label for="template-path">Template</label>
       <select id="template-path" data-template-focus value={selected} onchange={(event) => choose(event.currentTarget.value)} disabled={busy} required>
         <option value="">Choose a template</option>
@@ -66,9 +67,9 @@
     {#if readError}<p class="modal-error" role="alert">{readError}</p>{/if}
     {#each fields as label, index (label)}
       <label for={'template-field-' + index}>{label}</label>
-      <input id={'template-field-' + index} name="answer" autocomplete="off" disabled={busy} data-template-focus={dailySource !== undefined && index === 0 ? '' : undefined} />
+      <input id={'template-field-' + index} name="answer" autocomplete="off" disabled={busy} data-template-focus={fixedSource !== undefined && index === 0 ? '' : undefined} />
     {/each}
-    <button class="primary" type="submit" disabled={markdown === undefined || busy}>{folder === undefined && dailySource === undefined ? 'Insert template' : 'Create note'}</button>
+    <button class="primary" type="submit" disabled={markdown === undefined || busy}>{submitLabel}</button>
   </form>
 {:else}
   <p class="modal-form muted">Run <strong>Create template</strong> or add a Markdown file to {templatesFolder}/.</p>
