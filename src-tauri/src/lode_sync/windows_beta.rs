@@ -222,6 +222,7 @@ impl ApiError {
                 "manage_existing_subscription" => {
                     "Manage your existing subscription in the billing portal.".into()
                 }
+                "pilot_invite_required" => "Checkout isn't open for this account right now.".into(),
                 "billing_account_not_found" => {
                     "There is no billing account yet. Start with Checkout.".into()
                 }
