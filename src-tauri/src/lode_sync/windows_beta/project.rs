@@ -1,4 +1,4 @@
-use super::{configured, credentials, crypto, Api, Session, STATE};
+use super::{configured, credentials, crypto, Api, RemoteProject, Session, STATE};
 use crate::lode_sync::ProjectAction;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,9 @@ use zeroize::Zeroizing;
 
 mod consent;
 #[cfg(target_os = "macos")]
-pub(super) mod macos;
+mod macos;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) mod unix;
 mod worker;
 
 #[cfg(windows)]
@@ -119,12 +121,6 @@ struct Draft {
     key: crypto::Key,
 }
 
-#[derive(Deserialize)]
-struct RemoteProject {
-    project_id: Uuid,
-    key_envelope: String,
-}
-
 fn origin(api: &Api) -> String {
     api.url.origin().ascii_serialization()
 }
@@ -195,25 +191,19 @@ fn project_paths(window: &WebviewWindow, path: &str) -> Result<(PathBuf, PathBuf
     let key = root.to_string_lossy().to_lowercase();
     #[cfg(target_os = "macos")]
     let (root, key) = macos::binding_root(&root).map_err(|_| outside)?;
+    #[cfg(target_os = "linux")]
+    let key = root.to_str().ok_or(outside)?;
     #[cfg(target_os = "macos")]
     if !scope.is_allowed(&root) {
         return Err(outside.into());
     }
-    let profile = window
+    let binding = window
         .path()
         .app_local_data_dir()
-        .map_err(|_| "Could not find Lode's local data folder.")?;
-    let binding = sync_state_dir(&profile)
-        .map_err(|_| "Could not open Lode Sync's local data folder.")?
+        .map_err(|_| "Could not find Lode's local data folder.")?
+        .join("lode-sync")
         .join(format!("{:x}.json", Sha256::digest(key.as_bytes())));
     Ok((root, binding))
-}
-
-fn sync_state_dir(profile: &Path) -> std::io::Result<PathBuf> {
-    let dir = profile.join("lode-sync");
-    fs::create_dir_all(&dir)?;
-    // Preserve the verbatim path required by Win32 when persisting a deep profile.
-    fs::canonicalize(dir)
 }
 
 fn folder_service_check(root: &Path) -> Result<()> {
@@ -253,13 +243,15 @@ fn excluded_metadata(info: &fs::Metadata) -> bool {
     return info.file_attributes() & (REPARSE_POINT | HIDDEN_OR_SYSTEM) != 0;
     #[cfg(target_os = "macos")]
     return macos::excluded_metadata(info);
+    #[cfg(target_os = "linux")]
+    return info.file_type().is_symlink();
 }
 
 fn file_times(info: &fs::Metadata) -> (u64, u64) {
     #[cfg(windows)]
     return (info.last_write_time(), info.creation_time());
-    #[cfg(target_os = "macos")]
-    return macos::file_times(info);
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    return unix::file_times(info);
 }
 
 // The preview cannot reconcile a pre-existing vault with cloud contents. Finder
@@ -270,6 +262,10 @@ fn check_link_destination(root: &Path) -> Result<()> {
     if !root_info.is_dir() || excluded_metadata(&root_info) {
         return Err(PREVIEW_FAILED.into());
     }
+    #[cfg(target_os = "linux")]
+    let opened = unix::open_root(root).map_err(|_| PREVIEW_FAILED)?;
+    #[cfg(target_os = "linux")]
+    let root = unix::catalog_path(&opened);
     let content = fs::read_dir(root)
         .map_err(|_| PREVIEW_FAILED)?
         .find(|child| {
@@ -293,10 +289,28 @@ fn scan(root: &Path) -> Result<Vec<Entry>> {
     if !root_info.is_dir() || excluded_metadata(&root_info) {
         return Err(PREVIEW_FAILED.into());
     }
+    #[cfg(target_os = "linux")]
+    let opened_root = unix::open_root(root).map_err(|_| PREVIEW_FAILED)?;
     let mut entries = Vec::new();
-    let mut pending = vec![(root.to_owned(), String::new())];
+    let mut pending = vec![String::new()];
     let mut visited = 0;
-    while let Some((dir, relative)) = pending.pop() {
+    while let Some(relative) = pending.pop() {
+        #[cfg(not(target_os = "linux"))]
+        let dir = if relative.is_empty() {
+            root.to_owned()
+        } else {
+            root.join(&relative)
+        };
+        #[cfg(target_os = "linux")]
+        let opened = unix::open_catalog_dir(&opened_root, &relative).map_err(|error| {
+            if error.raw_os_error() == Some(rustix::io::Errno::XDEV.raw_os_error()) {
+                "Choose a project without nested mounts for Lode Sync."
+            } else {
+                PREVIEW_FAILED
+            }
+        })?;
+        #[cfg(target_os = "linux")]
+        let dir = unix::catalog_path(&opened);
         for child in fs::read_dir(dir).map_err(|_| PREVIEW_FAILED)? {
             visited += 1;
             if visited > MAX_ENTRIES {
@@ -316,8 +330,7 @@ fn scan(root: &Path) -> Result<Vec<Entry>> {
             if name.starts_with('.') || name.eq_ignore_ascii_case("Lode Trash") {
                 continue;
             }
-            let path = child.path();
-            let info = fs::symlink_metadata(&path).map_err(|_| PREVIEW_FAILED)?;
+            let info = fs::symlink_metadata(child.path()).map_err(|_| PREVIEW_FAILED)?;
             if excluded_metadata(&info) {
                 continue;
             }
@@ -327,7 +340,7 @@ fn scan(root: &Path) -> Result<Vec<Entry>> {
                 format!("{relative}/{name}")
             };
             let kind = if info.is_dir() {
-                pending.push((path, relative.clone()));
+                pending.push(relative.clone());
                 Kind::Folder
             } else if !info.is_file() {
                 continue;
@@ -429,13 +442,7 @@ async fn local<T: Send + 'static>(task: impl FnOnce() -> Result<T> + Send + 'sta
 }
 
 async fn list(api: &Api, session: &Session) -> Result<Vec<RemoteProject>> {
-    api.post(
-        "rest/v1/rpc/lode_sync_list_projects",
-        Some(&session.access),
-        json!({}),
-    )
-    .await
-    .map_err(|err| err.message())
+    api.list_projects(session).await
 }
 
 async fn delete_cloud_project(
@@ -513,13 +520,7 @@ fn unlock_remote(
     via: crypto::Unlock<'_>,
     target: &credentials::Target,
 ) -> Result<Value> {
-    if remote.key_envelope.len() != crypto::ENVELOPE_LEN.div_ceil(3) * 4 {
-        return Err("Unsupported Lode Sync project key envelope.".into());
-    }
-    let envelope = STANDARD
-        .decode(remote.key_envelope)
-        .map_err(|_| "Invalid Lode Sync project key envelope.")?;
-    let key = crypto::unlock(remote.project_id, &envelope, via)?;
+    let key = remote.unlock(via)?;
     if credentials::read_project(target)?.is_some_and(|saved| *saved != *key) {
         return Err(
             "The unlocked key does not match this device's saved key. No key was replaced.".into(),
@@ -596,8 +597,8 @@ pub(in crate::lode_sync) async fn dispatch(
     action: ProjectAction,
 ) -> Result<Value> {
     let api = configured().ok_or("Lode Sync project setup is not enabled in this build.")?;
-    #[cfg(target_os = "macos")]
-    macos::lock_profile(window.app_handle())?;
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    unix::lock_profile(window.app_handle())?;
     if let ProjectAction::Tick { root } = action {
         return worker::tick(window, root, api).await;
     }

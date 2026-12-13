@@ -1,15 +1,15 @@
 ---
-title: Lode Sync beta for Windows
-description: Sync selected Markdown notes and attachments, link a second Windows device, and manage cloud copies.
+title: Lode Sync beta
+description: Sync selected Markdown notes and attachments, link a second device, and manage cloud copies.
 sidebar:
   label: Lode Sync beta
 ---
 
-Lode Sync is an optional paid service. The client ships with Windows and macOS builds. A build configured for the service can sync selected notes and folders, with attachments on demand. App settings and plugin data stay local.
+Lode Sync is an optional paid service. Configured Windows, macOS, and Linux builds can sync selected notes and folders, with attachments on demand. App settings and plugin data stay local.
 
-Choose **Lode Sync** above **Settings** to sign in or create an account using an emailed code. Return to the same button to inspect the open project's Sync status. You can also [start a trial or manage billing on the web](https://lodenotes.com/sync/). New subscribers get 30 days free, then $2.49 USD per month.
+Choose **Lode Sync** above **Settings** to sign in or create an account using an emailed code. Return to the same button to inspect the open project's Sync status. See the [billing and trial page](https://lodenotes.com/sync/) for current availability.
 
-macOS preview builds are for [validation](https://github.com/lode-notes/lode/blob/main/docs/lode-sync.md#macos-preview-validation). Lode Sync is not available on Linux, Android, or iPhone.
+See the [macOS preview checks](https://github.com/lode-notes/lode/blob/v1.1.1/docs/lode-sync.md#macos-preview-validation) and [Linux beta requirements](https://github.com/lode-notes/lode/blob/v1.1.1/docs/lode-sync.md#linux-beta-preview) for test builds. Configured Android builds support [offline reading and Inbox capture](https://github.com/lode-notes/lode/blob/v1.1.1/docs/lode-sync.md#android-sync-preview). Lode Sync is not available on iPhone.
 
 ## Sync a project and link a second device
 
@@ -25,4 +25,4 @@ Include attachments in the upload selection and queue a file under **Attachment 
 
 Lode encrypts names, paths, and contents before upload. The service can see account information, opaque IDs, item types, sizes, and timing. Local notes stay readable on disk. Resetting sign-in doesn't recover encrypted copies.
 
-Pausing clears upload approval. After trial or paid access ends, uploads stop. In the beta, cloud copies are read-only for 15 days after an unpaid trial ends or 60 days after paid access ends. Download anything you want to keep before the deadline. Expiration does not touch notes or attachments already on your device, and local editing and export still work. **Delete cloud project…** revokes cloud access and queues removal from live storage sooner. See the [cloud retention policy](https://lodenotes.com/sync/retention/).
+Pausing clears upload approval. After trial or paid access ends, uploads stop. In the pilot, cloud copies are read-only for 15 days after an unpaid trial ends or 60 days after paid access ends. Download anything you want to keep before the deadline. Expiration does not touch notes or attachments already on your device, and local editing and export still work. **Delete cloud project…** revokes cloud access and queues removal from live storage sooner. See the [cloud retention policy](https://lodenotes.com/sync/retention/).

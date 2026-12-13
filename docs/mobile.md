@@ -16,7 +16,7 @@ Export a copy outside the app before uninstalling or clearing app storage. The Z
 
 | Feature | Mobile behavior |
 | --- | --- |
-| Local folders and sync | Projects live in the app's storage. Android document providers, iCloud Drive, and other external folders are not opened in place. Lode Sync beta is not available on phones. |
+| Local folders and sync | Local projects live in the app's storage. Android document providers, iCloud Drive, and other external folders are not opened in place. Configured Android builds support [offline reading and Inbox capture with Lode Sync](lode-sync.md#android-sync-preview). Lode Sync is not available on iPhone. |
 | Bundled plugins | Daily Notes, Clean Paste, Tasks and Planning, Flashcard Review, Offline Charts, Visual Workspace, Import Inbox, and Reading Highlight Sync use the same project data. Vault Publish exports selected notes as a searchable website ZIP. Folder-based imports work within the local project; they don't monitor an external folder or run while the app is suspended. |
 | Downloadable plugins and desktop tools | Downloadable plugins (including Lode AI), Vault Git, local Ollama semantic search, installed Tesseract, and Pandoc are desktop-only. Themes and CSS snippets can be imported as copies; live source-file watching is desktop-only. |
 | Document export | HTML, attachment copies, and ZIP export are available on both platforms. On Android, run **Print and export → Print or save as PDF**, then choose a printer or **Save as PDF** in the system dialog. Printing and PDF export are not available on iPhone. PDF attachments show the first page in Lode unless opened to a specific search result. |

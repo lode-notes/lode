@@ -1,6 +1,6 @@
 [package]
 name = "lode"
-version = "1.1.0"
+version = "1.1.1"
 description = "An offline Markdown workspace"
 license = "AGPL-3.0-only"
 edition = "2021"
@@ -40,7 +40,7 @@ webpki-roots = "1"
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 rquickjs = "0.15"
 
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+[target.'cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android"))'.dependencies]
 aes-gcm = { version = "0.10", features = ["zeroize"] }
 argon2 = { version = "0.5", features = ["zeroize"] }
 base64 = "0.22"
@@ -48,9 +48,14 @@ getrandom = "0.3"
 uuid = { version = "1", features = ["serde", "v4"] }
 zeroize = { version = "1", features = ["serde"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service = { version = "6", features = ["crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
 
 [target.'cfg(windows)'.dependencies]

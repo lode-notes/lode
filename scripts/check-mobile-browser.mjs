@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { chromium, devices } from 'playwright-core';
 import { createServer } from 'vite';
 
-test('phone workspace saves, prints, publishes and records in managed projects', { timeout: 60_000 }, async () => {
+async function withMobile(check, syncEnabled = false) {
   const server = await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
@@ -16,9 +16,16 @@ test('phone workspace saves, prints, publishes and records in managed projects',
     page.setDefaultTimeout(10_000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.addInitScript(() => {
+    await page.addInitScript((syncEnabled) => {
       const projects = new Set(JSON.parse(sessionStorage.getItem('projects') ?? '[]'));
       const files = new Map(JSON.parse(sessionStorage.getItem('files') ?? '[]'));
+      const syncProject = 'c50ccc91-b310-4ed4-916e-6f60cce596b8';
+      const remoteNote = { item: 'remote', path: 'Notes/Cloud.md', state: 'synced', text: '# Read offline\n\nCached on Android.' };
+      const captures = JSON.parse(sessionStorage.getItem('sync-captures') ?? '[]');
+      if (syncEnabled) {
+        Object.defineProperty(navigator, 'onLine', { get: () => sessionStorage.getItem('sync-offline') !== 'true' });
+        localStorage.setItem('lode.guided-tour.v1', 'seen');
+      }
       const handles = new Map();
       const encoder = new TextEncoder();
       let handle = 0;
@@ -88,13 +95,49 @@ test('phone workspace saves, prints, publishes and records in managed projects',
           case 'plugin:fs|rename': files.set(newPath, files.get(oldPath)); files.delete(oldPath); save(); return;
           case 'plugin:fs|remove': files.delete(path); save(); return;
           case 'plugin:resources|close': handles.delete(rid); return;
-          case 'lode_sync_beta_available': return false;
+          case 'lode_sync_beta_available': return syncEnabled;
+          case 'lode_sync_account':
+            if (action.type === 'verify_code') sessionStorage.setItem('sync-email', action.email);
+            if (action.type === 'sign_out') sessionStorage.removeItem('sync-email');
+            return { signedIn: sessionStorage.getItem('sync-email') !== null, email: sessionStorage.getItem('sync-email'), usage: null };
+          case 'lode_sync_android':
+            switch (action.type) {
+              case 'local_projects': return sessionStorage.getItem('sync-unlocked') ? [syncProject] : [];
+              case 'cloud_projects': return [syncProject];
+              case 'unlock': sessionStorage.setItem('sync-unlocked', 'true'); return;
+              case 'notes': return [remoteNote, ...captures].map(({ item, path, state }) => ({ item, path, state }));
+              case 'read': return [remoteNote, ...captures].find(({ item }) => item === action.item) ?? null;
+              case 'capture': {
+                const item = `capture-${captures.length + 1}`;
+                captures.push({ item, path: `Inbox/${item}.md`, text: action.text, state: 'queued' });
+                sessionStorage.setItem('sync-captures', JSON.stringify(captures));
+                return item;
+              }
+              case 'tick': {
+                if (!navigator.onLine) throw new Error('Attempted an offline tick.');
+                const changed = captures.some(({ state }) => state === 'queued');
+                for (const capture of captures) capture.state = 'synced';
+                sessionStorage.setItem('sync-captures', JSON.stringify(captures));
+                return { changed, more: false, sessionEnded: false, issue: null };
+              }
+            }
+            throw new Error(`Unexpected Android Sync action: ${action.type}`);
           default: throw new Error(`Unexpected native command: ${command}`);
         }
       } };
-    });
+    }, syncEnabled);
     await page.goto(server.resolvedUrls.local[0]);
     const tools = page.getByRole('navigation', { name: 'Workspace tools' });
+    await check(page, tools);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+}
+
+test('phone workspace saves, prints, publishes and records in managed projects', { timeout: 60_000 }, () =>
+  withMobile(async (page, tools) => {
     assert.ok(await tools.evaluate((el) => el.getBoundingClientRect().bottom > innerHeight - 10));
     const tour = page.getByRole('dialog', { name: 'Lode guided tour' });
     const editor = page.locator('.cm-content');
@@ -184,9 +227,44 @@ test('phone workspace saves, prints, publishes and records in managed projects',
       const recording = files.find(([path, data]) => /\/Recording-[^/]+\.(webm|m4a|ogg)$/.test(path) && data);
       return note?.includes('Audio recording') && recording && note.includes(recording[0].split('/').at(-1));
     });
-    assert.deepEqual(errors, []);
-  } finally {
-    await browser?.close();
-    await server.close();
-  }
-});
+  }));
+
+test('Android Sync keeps cached notes read-only and queues captures across an offline reopen', { timeout: 60_000 }, () =>
+  withMobile(async (page, tools) => {
+    const sync = page.getByRole('dialog', { name: 'Lode Sync (beta)' });
+    const openSync = () => tools.getByRole('button', { name: 'Lode Sync', exact: true }).tap();
+    await openSync();
+    await sync.getByLabel('Email address').fill('fixture@example.com');
+    await sync.getByRole('button', { name: 'Email me a code' }).tap();
+    await sync.getByLabel('Six-digit code').fill('123456');
+    await sync.getByRole('button', { name: 'Verify and continue' }).tap();
+    await sync.getByRole('button', { name: 'List cloud projects' }).tap();
+    await sync.getByLabel('Cloud project').selectOption({ index: 1 });
+    await sync.getByLabel('Sync passphrase').fill('fixture passphrase');
+    await sync.getByRole('button', { name: 'Unlock project' }).tap();
+    await sync.getByRole('button', { name: 'Notes/Cloud.md', exact: true }).waitFor();
+    await page.evaluate(() => {
+      sessionStorage.setItem('sync-offline', 'true');
+      window.dispatchEvent(new Event('offline'));
+    });
+    await sync.getByRole('button', { name: 'Quick capture to Inbox' }).tap();
+    await sync.getByLabel('New Inbox capture').fill('# An offline idea\n\nRead this after restarting.');
+    await sync.getByRole('button', { name: 'Save to Inbox' }).tap();
+    await sync.getByRole('button', { name: 'Inbox/capture-1.md · Queued' }).waitFor();
+    await page.reload();
+    await openSync();
+    await sync.getByRole('button', { name: 'Notes/Cloud.md', exact: true }).tap();
+    const reader = sync.getByRole('article', { name: 'Read-only Markdown note' });
+    await reader.getByText('Cached on Android.').waitFor();
+    assert.equal(await reader.locator('[contenteditable], textarea').count(), 0);
+    await sync.getByRole('button', { name: 'Back to synced notes' }).tap();
+    await sync.getByRole('button', { name: 'Inbox/capture-1.md · Queued' }).tap();
+    await reader.getByText('Read this after restarting.').waitFor();
+    await sync.getByRole('button', { name: 'Back to synced notes' }).tap();
+    await page.evaluate(() => {
+      sessionStorage.removeItem('sync-offline');
+      window.dispatchEvent(new Event('online'));
+    });
+    await sync.getByRole('button', { name: 'Inbox/capture-1.md', exact: true }).waitFor();
+    assert.equal(await sync.getByRole('button', { name: /^Inbox\// }).count(), 1);
+  }, true));

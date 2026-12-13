@@ -32,6 +32,7 @@ fn main() {
                 "lode_sync_beta_available",
                 "lode_sync_account",
                 "lode_sync_project",
+                "lode_sync_android",
                 "community_settings",
                 "community_opt_in",
                 "community_plugins",

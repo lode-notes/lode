@@ -78,6 +78,7 @@
   import type { VaultChange } from './lib/vault-change';
   import BackupSettings from './components/BackupSettings.svelte';
   import LodeSyncSettings from './components/LodeSyncSettings.svelte';
+  import AndroidSyncProjects from './components/AndroidSyncProjects.svelte';
   import LayoutSettings from './components/LayoutSettings.svelte';
   import KeyboardSettingsPanel from './components/KeyboardSettings.svelte';
   import SettingsWindow, { isSettingsPage } from './components/SettingsWindow.svelte';
@@ -183,7 +184,8 @@
   import { readingWordsPerMinute, selectionCounts, writingMetrics } from './lib/writing-metrics';
   import { tagName } from './lib/note-tags';
   import { firstSampleNote, hasSavedSampleNotes, loadSampleProject, loadSampleProjectRoot, sampleNoteStoragePrefix, sampleProjectRootKey, sampleProjectStorageKey } from './lib/sample';
-  import { listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, printMobileDocument } from './lib/mobile';
+  import { androidApp, listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, printMobileDocument } from './lib/mobile';
+  import { startAndroidSync } from './lib/android-sync';
 
   const desktop = isTauri();
   const desktopWindow = desktop && !mobileApp;
@@ -194,6 +196,10 @@
   const windowsDesktop = desktop && /Win/.test(navigator.platform);
   let syncBeta = $state<boolean>();
   let syncIssue = $state('');
+  let androidSyncIssue = $state('');
+  let androidSyncGeneration = $state(0);
+  let androidSessionGeneration = $state(0);
+  let wakeAndroidSync = () => {};
   const modKey = keyboardPlatform === 'mac' ? '⌘' : 'Ctrl+';
   const defaultShortcuts = shortcutMap();
   const builtInShortcuts = new Set<string>(shortcutCatalog.map(({ id }) => id));
@@ -1041,7 +1047,7 @@
   $effect(() => {
     const vault = model.vault;
     syncIssue = '';
-    if (!syncBeta || !vault) return;
+    if (!desktopWindow || !syncBeta || !vault) return;
     let stopped = false;
     let running = false;
     let changed = false;
@@ -1075,6 +1081,17 @@
     return () => { stopped = true; unsubscribe(); clearTimeout(timer); };
   });
 
+  $effect(() => {
+    if (!androidApp || !syncBeta) return;
+    const sync = startAndroidSync((round) => {
+      androidSyncIssue = round.issue ?? '';
+      if (round.changed) androidSyncGeneration += 1;
+      if (round.sessionEnded) androidSessionGeneration += 1;
+    });
+    wakeAndroidSync = sync.wake;
+    return sync.stop;
+  });
+
   function updateHeadingColor(value?: string) {
     if (!colorHeading) return;
     const colors = { ...noteColors };
@@ -1092,7 +1109,7 @@
     const transferToken = projectToken ?? detachedToken;
     if (transferToken) void openTransferredWorkspace(transferToken, !!projectToken);
     let disposed = false;
-    if (showSync && desktopWindow) {
+    if (showSync && (desktopWindow || androidApp)) {
       void invoke<boolean>('lode_sync_beta_available').then((available) => {
         if (!disposed) syncBeta = available === true;
       }).catch(() => { if (!disposed) syncBeta = false; });
@@ -6345,12 +6362,18 @@
   {:else if currentModal === 'advanced'}
     <BackupSettings settings={model.backupSettings} onchange={(settings) => model.updateBackupSettings(settings)} />
   {:else if currentModal === 'lode-sync'}
-    {#if syncBeta}
+    {#if syncBeta && androidApp}
+      {#key androidSessionGeneration}
+        <LodeSyncSettings android issue={androidSessionGeneration ? 'Sign in again to access your synced projects on this device.' : ''}>
+          <AndroidSyncProjects generation={androidSyncGeneration} issue={androidSyncIssue} onsync={() => wakeAndroidSync()} />
+        </LodeSyncSettings>
+      {/key}
+    {:else if syncBeta}
       <LodeSyncSettings vault={model.vault} issue={syncIssue} inspectProject />
-    {:else if desktopWindow && syncBeta === undefined}
+    {:else if (desktopWindow || androidApp) && syncBeta === undefined}
       <div class="modal-form"><p role="status">Checking Sync availability…</p></div>
     {:else}
-      <div class="modal-form"><p class="muted">Sign-in is available in Windows and macOS builds configured for the Lode Sync service.</p></div>
+      <div class="modal-form"><p class="muted">Sign-in is available in Windows, macOS, Linux, and Android builds configured for the Lode Sync service.</p></div>
     {/if}
   {:else if currentModal === 'heading-color' && colorHeading}
     <div class="modal-form">

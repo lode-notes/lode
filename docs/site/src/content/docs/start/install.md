@@ -5,7 +5,7 @@ sidebar:
   label: Install and platform support
 ---
 
-Windows is in **public beta**, Linux is in **alpha**, and macOS, Android, and iPhone are **beta previews**. See the [download page](https://lodenotes.com/#download) for direct links to available packages or [GitHub Releases](https://github.com/lode-notes/lode/releases) for release notes and checksums.
+Windows is in **public beta**, Linux is in **alpha**, and macOS, Android, and iPhone are **beta previews**. The [v1.1.1 release](https://github.com/lode-notes/lode/releases/tag/v1.1.1) has Windows, Linux, and Android packages, release notes, and checksums. See the [download page](https://lodenotes.com/#download) for current platform packages.
 
 ## Install on Windows
 
@@ -20,7 +20,7 @@ To move notes and attachments, [copy the project folder](projects.md#move-a-proj
 | --- | --- | --- |
 | Linux | Alpha | Debian x86-64 packages have been tested locally. Media support depends on WebKitGTK and installed codecs. |
 | macOS | Beta preview | Targets macOS 13.3 or later. Public packages still need verification. |
-| Android | Beta preview | Android 8.0 or later with an up-to-date Android System WebView. See the [Android build instructions](https://github.com/lode-notes/lode/blob/main/docs/mobile.md#android). |
-| iPhone | Beta preview | iOS 16.4 or later. Building requires macOS with Xcode. See the [iPhone build instructions](https://github.com/lode-notes/lode/blob/main/docs/mobile.md#iphone). |
+| Android | Beta preview | Android 8.0 or later with an up-to-date Android System WebView. See the [Android build instructions](https://github.com/lode-notes/lode/blob/v1.1.1/docs/mobile.md#android). |
+| iPhone | Beta preview | iOS 16.4 or later. Building requires macOS with Xcode. See the [iPhone build instructions](https://github.com/lode-notes/lode/blob/v1.1.1/docs/mobile.md#iphone). |
 
 See [plugin platform support](../settings/plugins.md#plugin-platform-support) and the [platform compatibility notes](https://github.com/lode-notes/lode/blob/main/docs/platform-compatibility.md) for prerequisites and test results.

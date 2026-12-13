@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+env:
+  LODE_SYNC_URL: ${{ vars.LODE_SYNC_URL }}
+  LODE_SYNC_PUBLISHABLE_KEY: ${{ vars.LODE_SYNC_PUBLISHABLE_KEY }}
+
 jobs:
   linux:
     runs-on: ubuntu-22.04

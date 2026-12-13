@@ -123,7 +123,9 @@ pub fn run() {
         .manage(capture::CaptureRequest::from_arguments())
         .manage(community::Community::new());
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(mobile_print::init());
+    let builder = builder
+        .plugin(mobile_print::init())
+        .plugin(lode_sync::android_credentials_plugin());
     #[cfg(windows)]
     let builder = builder
         .manage(graphics)
@@ -208,6 +210,8 @@ pub fn run() {
             lode_sync::lode_sync_beta_available,
             lode_sync::lode_sync_account,
             lode_sync::lode_sync_project,
+            #[cfg(target_os = "android")]
+            lode_sync::lode_sync_android,
             community::catalog::themes::style_catalog,
             community::catalog::themes::style_download,
             #[cfg(desktop)]

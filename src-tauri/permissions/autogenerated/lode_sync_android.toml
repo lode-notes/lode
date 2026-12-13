@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-lode-sync-android"
+description = "Enables the lode_sync_android command without any pre-configured scope."
+commands.allow = ["lode_sync_android"]
+
+[[permission]]
+identifier = "deny-lode-sync-android"
+description = "Denies the lode_sync_android command without any pre-configured scope."
+commands.deny = ["lode_sync_android"]

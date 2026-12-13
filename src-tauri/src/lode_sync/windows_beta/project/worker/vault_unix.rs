@@ -15,18 +15,21 @@ pub(super) fn identity(handle: &fs::File) -> io::Result<Identity> {
 
 fn entry(dir: &fs::File, name: &str, folder: bool) -> io::Result<fs::File> {
     // NONBLOCK prevents a FIFO swapped in before open from hanging the worker.
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let file = fs::File::from(at::openat(
+    let mut flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    if folder {
+        flags |= OFlags::DIRECTORY;
+    }
+    #[cfg(target_os = "macos")]
+    let fd = at::openat(dir, name, flags, Mode::empty())?;
+    #[cfg(target_os = "linux")]
+    let fd = at::openat2(
         dir,
         name,
-        flags
-            | if folder {
-                OFlags::DIRECTORY
-            } else {
-                OFlags::empty()
-            },
+        flags,
         Mode::empty(),
-    )?);
+        at::ResolveFlags::NO_SYMLINKS | at::ResolveFlags::NO_XDEV | at::ResolveFlags::BENEATH,
+    )?;
+    let file = fs::File::from(fd);
     let info = file.metadata()?;
     if excluded_metadata(&info)
         || !(if folder {
@@ -55,7 +58,7 @@ fn parent<'a>(
     if !relative_path_ok(relative) {
         return Err(invalid("Unsafe Lode Sync vault path"));
     }
-    let root = macos::open_root(root)?;
+    let root = unix::open_root(root)?;
     let device = root.metadata()?.dev();
     let mut dir = root.try_clone()?;
     let mut parts = relative.split('/').peekable();
@@ -177,7 +180,7 @@ pub(in crate::lode_sync::windows_beta::project::worker) fn retire(
         if digest(read(&file)?.as_bytes()) != previous.hash {
             return Err(late_edit());
         }
-        // Darwin cannot deny other writers like Windows. Save the displaced inode
+        // POSIX cannot deny other writers like Windows. Save the displaced inode
         // intact, including writes through handles already open in another editor.
         mkdir(&root, RECOVERY, Mode::RWXU)?;
         let recovery = entry(&root, RECOVERY, true)?;

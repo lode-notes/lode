@@ -136,8 +136,8 @@ fn editor_move_retains_synced_item_after_an_atomic_save_and_restart() {
 }
 
 #[test]
-#[cfg(target_os = "macos")]
-fn macos_case_rename_and_unicode_preserve_worker_identity() {
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn posix_case_rename_and_unicode_preserve_worker_identity() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("vault");
     let state = dir.path().join("state");
@@ -165,7 +165,7 @@ fn macos_case_rename_and_unicode_preserve_worker_identity() {
     let item = &worker.journal.items[&id];
     assert_eq!(item.revision, 1);
     let record = item.pending.as_ref().unwrap().record.as_ref().unwrap();
-    assert_eq!(macos::nfc(&record.path), "réunion 🗒.md");
+    assert_eq!(unix::nfc(&record.path), "réunion 🗒.md");
     assert_eq!(record.text.as_deref(), Some(bytes));
     assert_eq!(folded(before), folded(after));
 }
@@ -197,8 +197,18 @@ fn macos_case_sensitive_volume_keeps_bindings_and_upload_scope_separate() {
 }
 
 #[test]
-#[cfg(target_os = "macos")]
-fn macos_vault_refuses_links_and_attachment_collisions() {
+#[cfg(target_os = "linux")]
+fn linux_upload_scope_keeps_local_spellings_separate() {
+    let mut binding = binding(Uuid::new_v4());
+    binding.selection.folders = vec!["Idées".into()];
+    assert!(scope(&binding, "Idées/approved.md", FileKind::Note, false));
+    assert!(!scope(&binding, "idées/private.md", FileKind::Note, false));
+    assert!(!scope(&binding, "Ide\u{301}es/private.md", FileKind::Note, false));
+}
+
+#[test]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn posix_vault_refuses_links_and_attachment_collisions() {
     use std::os::unix::fs::symlink;
     let root = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
@@ -208,6 +218,8 @@ fn macos_vault_refuses_links_and_attachment_collisions() {
     symlink(&secret, root.path().join("link.md")).unwrap();
     assert!(vault::observe(root.path(), "link.md", FileKind::Note).is_err());
     assert!(vault::observe(root.path(), "alias/private.md", FileKind::Note).is_err());
+    let aliased_root = root.path().join("alias");
+    assert!(vault::observe(&aliased_root, "private.md", FileKind::Note).is_err());
     assert!(vault::create(root.path(), &note("alias/new.md", "cloud")).is_err());
     assert!(vault::retire(root.path(), &note("alias/private.md", "external").stamp(), FileKind::Note).is_err());
     assert_eq!(fs::read_to_string(secret).unwrap(), "external");
@@ -222,8 +234,8 @@ fn macos_vault_refuses_links_and_attachment_collisions() {
 }
 
 #[test]
-#[cfg(target_os = "macos")]
-fn macos_retirement_recovers_writes_through_an_already_open_file() {
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn posix_retirement_recovers_writes_through_an_already_open_file() {
     let root = tempfile::tempdir().unwrap();
     let previous = note("note.md", "old");
     vault::create(root.path(), &previous).unwrap();

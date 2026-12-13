@@ -36,19 +36,19 @@ try {
 
 if (platform === 'android') {
   const config = JSON.parse(readFileSync(new URL('../src-tauri/tauri.android.conf.json', import.meta.url), 'utf8'));
-  for (const name of ['MainActivity.kt', 'PrintPlugin.kt']) {
+  for (const name of ['MainActivity.kt', 'PrintPlugin.kt', 'SyncCredentialsPlugin.kt']) {
     copyFileSync(new URL(`../src-tauri/mobile/${name}`, import.meta.url),
       new URL(`app/src/main/java/${config.identifier.replaceAll('.', '/')}/${name}`, project));
   }
   const manifest = new URL('app/src/main/AndroidManifest.xml', project);
   const xml = readFileSync(manifest, 'utf8');
-  const recording = ['RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS']
+  const manifestEntries = ['RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS', 'ACCESS_NETWORK_STATE']
     .filter((name) => !xml.includes(`android.permission.${name}"`))
     .map((name) => `\n    <uses-permission android:name="android.permission.${name}" />`);
   if (!xml.includes('android.hardware.microphone"')) {
-    recording.push('\n    <uses-feature android:name="android.hardware.microphone" android:required="false" />');
+    manifestEntries.push('\n    <uses-feature android:name="android.hardware.microphone" android:required="false" />');
   }
-  if (recording.length) writeFileSync(manifest, xml.replace(/<manifest\b[^>]*>/, (tag) => tag + recording.join('')));
+  if (manifestEntries.length) writeFileSync(manifest, xml.replace(/<manifest\b[^>]*>/, (tag) => tag + manifestEntries.join('')));
   // Pin a stable Android SDK level rather than inherit the CLI template's moving default.
   const gradle = new URL('app/build.gradle.kts', project);
   const original = readFileSync(gradle, 'utf8');

@@ -4,7 +4,8 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 const platform = import.meta.env?.TAURI_ENV_PLATFORM;
 export const mobileApp = isTauri() && (platform === 'android' || platform === 'ios' ||
   /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1));
-export const mobilePrintAvailable = mobileApp && (platform === 'android' || /Android/.test(navigator.userAgent));
+export const androidApp = mobileApp && (platform === 'android' || /Android/.test(navigator.userAgent));
+export const mobilePrintAvailable = androidApp;
 
 export function listMobileProjects() {
   return invoke<string[]>('mobile_projects', { action: { type: 'list' } });

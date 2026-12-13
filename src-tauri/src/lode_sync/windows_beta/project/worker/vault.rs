@@ -1,4 +1,6 @@
 use super::*;
+use crate::lode_sync::windows_beta::record::relative_path_ok;
+pub(super) use crate::lode_sync::windows_beta::record::{path_ok, MAX_NOTE};
 use std::io::{self, Read};
 #[cfg(windows)]
 use std::{
@@ -14,7 +16,6 @@ use windows::Win32::{
     },
 };
 
-pub(super) const MAX_NOTE: usize = 360 * 1024;
 #[cfg(windows)]
 const DELETE_ACCESS: u32 = 0x10000;
 
@@ -22,54 +23,17 @@ const DELETE_ACCESS: u32 = 0x10000;
 #[cfg(windows)]
 pub(super) struct Identity(u32, u32, u32, u64);
 
-#[cfg(target_os = "macos")]
-#[path = "vault_macos.rs"]
-mod mac;
-#[cfg(target_os = "macos")]
-pub(super) use mac::{create, create_attachment, retire, Identity};
-#[cfg(all(target_os = "macos", test))]
-pub(super) use mac::RECOVERY;
-#[cfg(target_os = "macos")]
-pub(in crate::lode_sync) use mac::open_entry;
-#[cfg(target_os = "macos")]
-use mac::identity;
-
-fn relative_path_ok(path: &str) -> bool {
-    !path.is_empty()
-        && path.encode_utf16().count() <= 4000
-        && path.split('/').all(|part| {
-            let device = part
-                .split('.')
-                .next()
-                .unwrap_or_default()
-                .trim_end()
-                .to_ascii_uppercase();
-            !part.is_empty()
-                && part.encode_utf16().count() <= 255
-                && !part.starts_with('.')
-                && !part.ends_with(['.', ' '])
-                && !part.eq_ignore_ascii_case("Lode Trash")
-                && !part
-                    .chars()
-                    .any(|c| c.is_control() || r#"<>:"\|?*"#.contains(c))
-                && !matches!(
-                    device.as_str(),
-                    "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
-                )
-                && !["COM", "LPT"].iter().any(|prefix| {
-                    device.strip_prefix(prefix).is_some_and(|n| {
-                        [
-                            "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³",
-                        ]
-                        .contains(&n)
-                    })
-                })
-        })
-}
-
-pub(super) fn path_ok(path: &str, kind: FileKind) -> bool {
-    relative_path_ok(path) && (kind == FileKind::Folder || file_kind(path) == Some(Kind::Note))
-}
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[path = "vault_unix.rs"]
+mod posix;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) use posix::{create, create_attachment, retire, Identity};
+#[cfg(all(any(target_os = "macos", target_os = "linux"), test))]
+pub(super) use posix::RECOVERY;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(in crate::lode_sync) use posix::open_entry;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use posix::identity;
 
 pub(super) fn attachment_path_ok(path: &str) -> bool {
     relative_path_ok(path) && file_kind(path) == Some(Kind::Attachment)
@@ -115,7 +79,7 @@ pub(super) fn read_attachment(
 }
 
 pub(in crate::lode_sync) fn changed(before: &fs::Metadata, after: &fs::Metadata) -> bool {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         use std::os::unix::fs::MetadataExt;
         if (before.ctime(), before.ctime_nsec()) != (after.ctime(), after.ctime_nsec()) {

@@ -156,6 +156,13 @@ fn lode_sync_staging_macos_two_vaults() {
     staging_two_vaults();
 }
 
+#[test]
+#[cfg(target_os = "linux")]
+#[ignore = "requires hosted staging and a disposable paid account's access token"]
+fn lode_sync_staging_linux_two_vaults() {
+    staging_two_vaults();
+}
+
 fn staging_two_vaults() {
     async_runtime::block_on(async {
         let api =
@@ -498,7 +505,7 @@ async fn verify_upload_replay(
         let recovery = tempfile::tempdir()?;
         fs::remove_file(&file)?;
         let mut recovered = Checkpoint::open(recovery.path(), project)?;
-        if recovered.recover_snapshot(api, session, save_note).await?
+        if recovered.recover_snapshot(api, session, || Ok(()), save_note).await?
             != (Outcome::Applied { has_more: true })
             || Checkpoint::open(recovery.path(), project)?.cursor() != 1
             || fs::read(&file)? != b"disposable note"

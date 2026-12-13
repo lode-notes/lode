@@ -4,6 +4,12 @@ use zeroize::Zeroizing;
 
 use super::crypto::Key;
 
+#[cfg(target_os = "linux")]
+#[path = "credentials_linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux::{read_blob, write_blob};
+
 pub(super) type Target = str;
 
 pub(super) fn target(app_id: &str, url: &Url) -> String {
@@ -104,10 +110,8 @@ fn write_blob(target: &Target, name: &str, bytes: Option<Zeroizing<Vec<u8>>>) ->
     }
 }
 
-#[test]
-#[cfg(target_os = "macos")]
-#[ignore = "writes disposable items to the active macOS Keychain"]
-fn lode_sync_macos_keychain_round_trip() {
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+fn keyring_round_trip() {
     let id = format!("app.lode.test.{}", Uuid::new_v4());
     let staging = Url::parse("https://staging.supabase.co").unwrap();
     let other = Url::parse("https://other.supabase.co").unwrap();
@@ -139,6 +143,20 @@ fn lode_sync_macos_keychain_round_trip() {
     assert!(read_project(&key_target).unwrap().is_some());
     write_project(&key_target, None).unwrap();
     assert!(read_project(&key_target).unwrap().is_none());
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+#[ignore = "writes disposable items to the active macOS Keychain"]
+fn lode_sync_macos_keychain_round_trip() {
+    keyring_round_trip();
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+#[ignore = "requires an unlocked Secret Service keyring and writes disposable items"]
+fn lode_sync_linux_keyring_round_trip() {
+    keyring_round_trip();
 }
 
 pub(super) fn project_target(app_id: &str, url: &Url, user: Uuid, project: Uuid) -> String {
