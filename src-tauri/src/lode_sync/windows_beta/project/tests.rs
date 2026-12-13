@@ -286,6 +286,24 @@ fn upload_review_is_separate_and_rechecks_selected_files_and_competing_services(
 }
 
 #[test]
+fn sync_state_persists_under_a_long_portable_profile_path() {
+    let temp = tempfile::tempdir().unwrap();
+    let profile = temp
+        .path()
+        .join("portable".repeat(16))
+        .join("nested".repeat(16))
+        .join("Lode-data");
+    let binding = enrolled_binding();
+    let path = sync_state_dir(&profile)
+        .unwrap()
+        .join(format!("{}.json", "a".repeat(64)));
+    assert!(path.as_os_str().len() > 260);
+    save(&path, &binding, true).unwrap();
+    save(&path, &binding, false).unwrap();
+    assert!(load(&path).unwrap().is_some_and(|saved| saved == binding));
+}
+
+#[test]
 fn pause_resume_and_narrowing_scope_preserve_vault_and_outbox() {
     let vault_dir = tempfile::tempdir().unwrap();
     let vault = dunce::canonicalize(vault_dir.path()).unwrap();

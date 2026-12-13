@@ -181,13 +181,22 @@ fn project_paths(window: &WebviewWindow, path: &str) -> Result<(PathBuf, PathBuf
         return Err(outside.into());
     }
     let key = root.to_string_lossy().to_lowercase();
-    let binding = window
+    let profile = window
         .path()
         .app_local_data_dir()
-        .map_err(|_| "Could not find Lode's local data folder.")?
-        .join("lode-sync")
+        .map_err(|_| "Could not find Lode's local data folder.")?;
+    let binding = sync_state_dir(&profile)
+        .map_err(|_| "Could not open Lode Sync's local data folder.")?
         .join(format!("{:x}.json", Sha256::digest(key.as_bytes())));
     Ok((root, binding))
+}
+
+fn sync_state_dir(profile: &Path) -> std::io::Result<PathBuf> {
+    let dir = profile.join("lode-sync");
+    fs::create_dir_all(&dir)?;
+    // Keep the Windows verbatim prefix. tempfile persists through Win32 APIs
+    // that otherwise reject deep portable profile paths.
+    fs::canonicalize(dir)
 }
 
 fn folder_service_check(root: &Path) -> Result<()> {
