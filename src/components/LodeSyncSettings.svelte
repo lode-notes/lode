@@ -115,7 +115,7 @@
         {#if account.usage.paid_until} Access paid through {new Date(account.usage.paid_until).toLocaleString()}.{/if}</p>
       <p class="muted">Cloud usage: {size(account.usage.bytes_used)} of {size(account.usage.bytes_limit)}. Encrypted attachment limit: {size(account.usage.attachment_bytes_limit)}.</p>
     {/if}
-    <p class="muted">During beta, cloud copies stay read-only after paid access ends, until you delete them. You can still open and export local files.</p>
+    <p class="muted">Cloud copies remain read-only for 15 days after an unpaid trial or 60 days after paid access ends. Local files stay on this device.</p>
     <div class="sync-actions">
       {#if !account.usage?.can_write}<button class="primary" disabled={busy} onclick={() => billing('checkout')}>Open checkout</button>{/if}
       <button class="secondary" disabled={busy} onclick={() => billing('portal')}>Manage subscription</button>
