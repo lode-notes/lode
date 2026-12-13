@@ -78,7 +78,7 @@ jobs:
           app='src-tauri/target/release/bundle/macos/Lode.app'
           exe="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")"
           binary="$app/Contents/MacOS/$exe"
-          lipo -verify_arch "$EXPECTED_ARCH" "$binary"
+          lipo "$binary" -verify_arch "$EXPECTED_ARCH"
           "$binary" > "$RUNNER_TEMP/lode-launch.log" 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
