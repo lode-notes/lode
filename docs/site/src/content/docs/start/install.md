@@ -5,7 +5,7 @@ sidebar:
   label: Install and platform support
 ---
 
-Windows and Linux are **alpha**. macOS, Android, and iPhone are **beta previews**. Both are prerelease stages; a stage does not mean a download is available. Check [GitHub Releases](https://github.com/lode-notes/lode/releases) for published packages and [the platform notes](https://github.com/lode-notes/lode/blob/main/docs/platform-compatibility.md) for build instructions.
+Windows is in **public beta**, Linux is in **alpha**, and macOS, Android, and iPhone are **beta previews**. See the [download page](https://lodenotes.com/#download) for direct links to available packages or [GitHub Releases](https://github.com/lode-notes/lode/releases) for release notes and checksums.
 
 ## Install on Windows
 

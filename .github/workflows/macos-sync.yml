@@ -44,7 +44,7 @@ jobs:
           mount="$RUNNER_TEMP/lode-case-sensitive"
           hdiutil create -quiet -size 128m -fs 'Case-sensitive APFS' -volname 'Lode Sync Tests' "$image"
           hdiutil attach -quiet -nobrowse -owners off -mountpoint "$mount" "$image"
-          trap 'hdiutil detach -quiet "$mount"' EXIT
+          trap 'hdiutil detach -quiet "$mount" || hdiutil detach -force -quiet "$mount"' EXIT
           LODE_SYNC_CASE_SENSITIVE_TEST_DIR="$mount" \
             cargo test --locked --manifest-path src-tauri/Cargo.toml lode_sync
       - name: Test local Keychain storage and rotation

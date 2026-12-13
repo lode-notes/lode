@@ -1,6 +1,6 @@
 # Cross-platform tester handoff
 
-Windows and Linux are **alpha**. macOS, Android, and iPhone are **beta previews**. See [GitHub Releases](https://github.com/lode-notes/lode/releases) for any published packages. Testing on real devices and reporting results are welcome; see [how to contribute](../CONTRIBUTING.md).
+Windows is in **public beta**, Linux is in **alpha**, and macOS, Android, and iPhone are **beta previews**. See the [download page](https://lodenotes.com/#download) for available packages and [GitHub Releases](https://github.com/lode-notes/lode/releases) for release notes. Testing on real devices and reporting results are welcome; see [how to contribute](../CONTRIBUTING.md).
 
 On 2026-12-11 UTC, the Debian 12 (x86-64) `.deb` built with Node 22.24.0, Rust 1.93.0, and WebKitGTK 2.50.6. The installed app passed an offline GTK/WebKit smoke in a disconnected container: open a disposable folder, read two Markdown files whose names differ only by case, autosave an edit to just one file, preserve the exact bytes through a rename with accents and spaces, preview a local PNG, and reopen the renamed note after relaunch. The full checklist below still needs a Linux desktop test. No macOS package or mobile app was tested.
 

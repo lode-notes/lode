@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      NDK_VERSION: '28.2.13676358'
+      NDK_VERSION: '29.0.14206865'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -58,10 +58,11 @@ jobs:
           cache: npm
       - name: Select JDK 21 and Android SDK
         run: |
-          export JAVA_HOME="$JAVA_HOME_21_X64"
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          test -f "$ANDROID_HOME/ndk/$NDK_VERSION/source.properties"
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;$NDK_VERSION"
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
       - run: rustup update stable --no-self-update
       - run: rustup target add aarch64-linux-android x86_64-linux-android
