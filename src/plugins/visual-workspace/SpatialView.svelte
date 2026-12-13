@@ -4,19 +4,23 @@
   import { boundsFor, edgeGeometry, fitView } from './scene';
   import type { SceneEdge, SceneNode } from './scene';
   import { drawGraph, graphSegments, intersectsGraphArea, visibleGraphArea } from './graph-drawing';
+  import { createGraphRenderer } from './graph-webgl';
 
-  let { label, nodes, edges, card, graph, focusNode, fitOnChange = true, wheelZoom = true, connector }: {
+  let { label, nodes, edges, card, graph, focusNode, fitOnChange = true, wheelZoom = true, connector, hardwareAcceleration = false }: {
     label: string; nodes: readonly SceneNode[]; edges: readonly SceneEdge[]; card: Snippet<[string, number]>;
     graph?: { colors: ReadonlyMap<string, string>; selected?: string; onselect: (id: string) => void };
     focusNode?: { id: string };
     fitOnChange?: boolean;
     wheelZoom?: boolean;
     connector?: { selected?: string; onselect: (id: string) => void };
+    hardwareAcceleration?: boolean;
   } = $props();
 
   const arrow = $props.id();
   let frame = $state<HTMLDivElement>();
   let canvas = $state<HTMLCanvasElement>();
+  let graphRenderer = $state.raw<ReturnType<typeof createGraphRenderer>>();
+  let gpuUnavailable = $state(false);
   let width = $state(0);
   let height = $state(0);
   let camera = $state.raw({ x: 0, y: 0, scale: 1 });
@@ -33,6 +37,7 @@
     });
   });
   const segments = $derived(graphMode ? graphSegments(nodes, edges) : []);
+  const noMarks: readonly SceneNode[] = [];
   const inFrame = $derived.by(() => {
     if (!graphMode) return nodes;
     const visible = visibleGraphArea(camera, width, height);
@@ -62,12 +67,40 @@
   });
 
   $effect(() => {
+    if (!hardwareAcceleration) gpuUnavailable = false;
+  });
+
+  function mountGraphRenderer(surface: HTMLCanvasElement) {
+    try {
+      const renderer = createGraphRenderer(surface);
+      if (renderer) {
+        const lost = () => { gpuUnavailable = true; };
+        graphRenderer = renderer;
+        surface.addEventListener('webglcontextlost', lost);
+        return { destroy() {
+          surface.removeEventListener('webglcontextlost', lost);
+          graphRenderer = undefined;
+          renderer.destroy();
+        } };
+      }
+    } catch {
+      // Some webviews reject context creation instead of returning null.
+    }
+    gpuUnavailable = true;
+  }
+
+  $effect(() => {
     const surface = canvas;
+    const renderer = hardwareAcceleration && !gpuUnavailable ? graphRenderer : undefined;
     const options = graph;
-    if (!surface || !options) return;
-    const view = camera, w = width, h = height, lines = segments, marks = showGraphCards ? [] : inFrame;
+    if ((!surface && !renderer) || !options) return;
+    const view = camera, w = width, h = height, lines = segments;
+    const marks = showGraphCards ? noMarks : renderer ? nodes : inFrame;
     const { colors, selected } = options;
-    const paint = requestAnimationFrame(() => drawGraph(surface, view, w, h, lines, marks, colors, selected));
+    const paint = requestAnimationFrame(() => {
+      if (renderer) renderer.draw(view, w, h, lines, marks, colors, selected);
+      else if (surface) drawGraph(surface, view, w, h, lines, marks, colors, selected);
+    });
     return () => cancelAnimationFrame(paint);
   });
 
@@ -144,13 +177,22 @@
     <button class="secondary" aria-label="Zoom in" onclick={() => zoom(1.25)}>+</button>
     <button class="secondary" onclick={fit}>Fit</button>
     <span class="muted">{wheelZoom ? 'Drag to pan · Scroll to zoom' : 'Drag to pan'}</span>
+    {#if graph}<span class="muted">{hardwareAcceleration && !gpuUnavailable && graphRenderer ? 'WebGL' : 'Canvas 2D'}</span>{/if}
   </div>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (The canvas region has keyboard pan and zoom and contains interactive cards.) -->
   <div class="frame" class:dragging={!!drag} role="region" aria-label={`${label}. Arrow keys pan; plus and minus zoom; zero fits.`}
     tabindex="0" bind:this={frame} bind:clientWidth={width} bind:clientHeight={height}
     onpointerdown={begin} onpointermove={pan} onpointerup={end} onlostpointercapture={end} onkeydown={keys}>
-    {#if graph}<canvas class="graph-drawing" bind:this={canvas} aria-hidden="true"></canvas>{/if}
-    <div class="scene" style:transform={`translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})`}>
+    {#if graph}
+      {#if hardwareAcceleration && !gpuUnavailable}
+        <canvas class="graph-drawing" data-graph-renderer="webgl" use:mountGraphRenderer aria-hidden="true"></canvas>
+      {/if}
+      {#if !hardwareAcceleration || gpuUnavailable || !graphRenderer}
+        <canvas class="graph-drawing" data-graph-renderer="canvas" bind:this={canvas} aria-hidden="true"></canvas>
+      {/if}
+    {/if}
+    <div class="scene" class:canvas-compositing={!graph && wheelZoom}
+      style:--camera-x={`${camera.x}px`} style:--camera-y={`${camera.y}px`} style:--camera-scale={camera.scale}>
       {#if !graph}
       <svg class="connections" aria-hidden="true" width="1" height="1">
         <defs>
@@ -186,7 +228,11 @@
     background: radial-gradient(circle, var(--line) 1px, transparent 1px) 0 0 / 20px 20px var(--paper);
     cursor: grab; touch-action: none; user-select: none; }
   .dragging { cursor: grabbing; }
-  .scene { position: absolute; inset: 0; transform-origin: 0 0; }
+  .scene { position: absolute; inset: 0; transform-origin: 0 0; transform: translate(var(--camera-x), var(--camera-y)) scale(var(--camera-scale)); }
+  :global(:root[data-canvas-acceleration]) .canvas-compositing {
+    transform: translate3d(var(--camera-x), var(--camera-y), 0) scale(var(--camera-scale));
+    will-change: transform;
+  }
   .graph-drawing { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .connections { position: absolute; z-index: 1; overflow: visible; pointer-events: none; }
   .connector-hit { pointer-events: stroke; cursor: pointer; }

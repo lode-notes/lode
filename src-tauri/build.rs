@@ -6,11 +6,19 @@ fn main() {
     tauri_build::try_build(
         tauri_build::Attributes::new()
             .app_manifest(tauri_build::AppManifest::new().commands(&[
+                "mobile_projects",
+                "mobile_export",
+                "mobile_print_document",
                 "open_detached_note",
+                "open_project_window",
+                "open_sample_project",
                 "take_capture_request",
+                "graphics_settings",
                 "save_capture_shortcut",
                 "system_font_families",
                 "open_pdf_attachment",
+                "show_project_in_file_manager",
+                "export_project_archive",
                 "save_print_pdf",
                 "pandoc_status",
                 "locate_pandoc",
@@ -24,6 +32,7 @@ fn main() {
                 "lode_sync_beta_available",
                 "lode_sync_account",
                 "lode_sync_project",
+                "lode_sync_android",
                 "community_settings",
                 "community_opt_in",
                 "community_plugins",

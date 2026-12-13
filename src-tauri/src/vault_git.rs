@@ -30,7 +30,7 @@ static GIT_OPERATION: Mutex<()> = Mutex::new(());
 pub enum Action {
     Status,
     Init,
-    History { skip: u32, anchor: Option<String> },
+    History { skip: u32, anchor: Option<String>, path: Option<String> },
     CommitFiles { id: String },
     Diff { source: DiffSource, path: String },
     Stage { path: String },
@@ -133,8 +133,8 @@ fn dispatch(root: &Path, action: Action) -> Result<serde_json::Value> {
     let value = match action {
         Action::Status => serde_json::to_value(repo.status()?),
         Action::Init => return Err("The project already has a Git repository.".into()),
-        Action::History { skip, anchor } => {
-            serde_json::to_value(repo.history(skip, anchor.as_deref())?)
+        Action::History { skip, anchor, path } => {
+            serde_json::to_value(repo.history(skip, anchor.as_deref(), path.as_deref())?)
         }
         Action::CommitFiles { id } => serde_json::to_value(repo.commit_files(&id)?),
         Action::Diff { source, path } => serde_json::to_value(repo.diff(source, &path)?),
@@ -371,7 +371,10 @@ impl<'a> Repo<'a> {
         Ok(status)
     }
 
-    fn history(&self, skip: u32, anchor: Option<&str>) -> Result<Vec<Commit>> {
+    fn history(&self, skip: u32, anchor: Option<&str>, path: Option<&str>) -> Result<Vec<Commit>> {
+        if let Some(path) = path {
+            check_path(path)?;
+        }
         let head = match anchor {
             Some(id) => {
                 check_oid(id)?;
@@ -382,18 +385,22 @@ impl<'a> Repo<'a> {
                 None => return Ok(Vec::new()),
             },
         };
-        let text = utf8(self.read(&[
+        let count = format!("--max-count={PAGE_SIZE}");
+        let skip = format!("--skip={skip}");
+        let mut args = vec![
             "log",
             "-z",
             "--topo-order",
             "--no-show-signature",
             "--encoding=UTF-8",
             "--format=%H%x00%h%x00%an%x00%aI%x00%s",
-            &format!("--max-count={PAGE_SIZE}"),
-            &format!("--skip={skip}"),
+            &count,
+            &skip,
             &head,
             "--",
-        ])?)?;
+        ];
+        args.extend(path);
+        let text = utf8(self.read(&args)?)?;
         let mut records = text.split_terminator('\0');
         let mut commits = Vec::new();
         while let Some(id) = records.next() {
@@ -675,7 +682,7 @@ mod tests {
         assert!(status.head.is_none());
         assert_eq!(status.changes[0].path, path);
         assert_eq!(status.changes[0].worktree, '?');
-        assert!(repo.history(0, None).unwrap().is_empty());
+        assert!(repo.history(0, None, None).unwrap().is_empty());
         assert!(repo
             .diff(DiffSource::Untracked, path)
             .unwrap()
@@ -700,7 +707,7 @@ mod tests {
             .contains("+# Second draft"));
         let status = repo.status().unwrap();
         assert_eq!(status.changes[0].worktree, 'M');
-        let history = repo.history(0, None).unwrap();
+        let history = repo.history(0, None, None).unwrap();
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].subject, "Start writing");
         assert_eq!(repo.commit_files(&history[0].id).unwrap()[0].path, path);
@@ -724,7 +731,7 @@ mod tests {
         repo.stage(path, true).unwrap();
         repo.commit("Continue writing", &repo.status().unwrap().index_key)
             .unwrap();
-        assert_eq!(repo.history(0, Some(&history[0].id)).unwrap().len(), 1);
+        assert_eq!(repo.history(0, Some(&history[0].id), None).unwrap().len(), 1);
 
         let branch = repo.status().unwrap().branch;
         git(&root, &["switch", "-c", "side", &history[0].id]);
@@ -738,7 +745,15 @@ mod tests {
             &root,
             &["merge", "--no-ff", "--no-edit", "--no-gpg-sign", "side"],
         );
-        let merge = repo.history(0, None).unwrap().remove(0);
+        let merge = repo.history(0, None, None).unwrap().remove(0);
+        let note_history = repo.history(0, None, Some(path)).unwrap();
+        assert_eq!(note_history.len(), 2);
+        assert_eq!(note_history[0].subject, "Continue writing");
+        assert_eq!(
+            repo.history(1, None, Some(path)).unwrap()[0].id,
+            history[0].id
+        );
+        assert!(repo.history(0, None, Some("../outside.md")).is_err());
         let files = repo.commit_files(&merge.id).unwrap();
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].path, added);

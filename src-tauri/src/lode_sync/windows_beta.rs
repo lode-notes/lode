@@ -4,20 +4,30 @@ use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 use std::{sync::OnceLock, time::Duration};
 use tauri::{async_runtime::Mutex, AppHandle};
+#[cfg(not(target_os = "android"))]
 use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
 // Called on demand by the file worker once it can validate paths and exclusions.
 #[allow(dead_code)]
 mod attachment;
+#[cfg(target_os = "android")]
+pub(super) mod android;
+#[cfg(any(target_os = "android", test))]
+mod android_store;
+#[cfg_attr(target_os = "android", path = "windows_beta/android_credentials.rs")]
 mod credentials;
+#[cfg(target_os = "android")]
+pub(crate) use credentials::plugin as android_credentials_plugin;
 mod crypto;
 // Protocol fixture for the initial journal prototype. The running worker
 // commits claims and the revision index in the same file instead.
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "android")))]
 mod outbox;
+#[cfg(not(target_os = "android"))]
 pub(super) mod project;
 mod pull;
+mod record;
 
 static API: OnceLock<Option<Api>> = OnceLock::new();
 static STATE: Mutex<State> = Mutex::const_new(State {
@@ -73,7 +83,7 @@ impl Api {
         {
             return None;
         }
-        let client = Client::builder()
+        let client = crate::http::client_builder()
             .timeout(Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::none())
             .build()
@@ -141,6 +151,35 @@ impl Api {
             .await
             .map_err(|error| error.message())
     }
+
+    async fn list_projects(&self, session: &Session) -> Result<Vec<RemoteProject>, String> {
+        self.post(
+            "rest/v1/rpc/lode_sync_list_projects",
+            Some(&session.access),
+            json!({}),
+        )
+        .await
+        .map_err(|error| error.message())
+    }
+}
+
+#[derive(Deserialize)]
+struct RemoteProject {
+    project_id: Uuid,
+    key_envelope: String,
+}
+
+impl RemoteProject {
+    fn unlock(&self, via: crypto::Unlock<'_>) -> Result<crypto::Key, String> {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        if self.key_envelope.len() != crypto::ENVELOPE_LEN.div_ceil(3) * 4 {
+            return Err("Unsupported Lode Sync project key envelope.".into());
+        }
+        let envelope = STANDARD
+            .decode(&self.key_envelope)
+            .map_err(|_| "Invalid Lode Sync project key envelope.")?;
+        Ok(crypto::unlock(self.project_id, &envelope, via)?)
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -164,6 +203,7 @@ impl ApiError {
             && body.code.as_deref() == Some(code) && body.message.as_deref() == Some(message))
     }
 
+    #[cfg(not(target_os = "android"))]
     fn write_blocked(&self) -> bool {
         self.postgres("P0001", "storage quota exceeded")
             || self.postgres("42501", "active subscription required")
@@ -222,6 +262,7 @@ impl ApiError {
                 "manage_existing_subscription" => {
                     "Manage your existing subscription in the billing portal.".into()
                 }
+                "pilot_invite_required" => "Checkout isn't open for this account right now.".into(),
                 "billing_account_not_found" => {
                     "There is no billing account yet. Start with Checkout.".into()
                 }
@@ -260,7 +301,7 @@ struct Tokens {
     user: User,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 struct User {
     id: Uuid,
     email: String,
@@ -287,8 +328,11 @@ impl State {
         }
     }
 
-    fn remember(&mut self, target: &[u16], tokens: Tokens) -> Result<(), String> {
+    fn remember(&mut self, target: &credentials::Target, tokens: Tokens) -> Result<(), String> {
         // Store every rotated token before exposing the new access token to later requests.
+        #[cfg(target_os = "android")]
+        credentials::remember(target, &tokens)?;
+        #[cfg(not(target_os = "android"))]
         credentials::write(target, Some(tokens.refresh_token))?;
         self.session = Some(Session {
             access: tokens.access_token,
@@ -300,7 +344,7 @@ impl State {
         Ok(())
     }
 
-    async fn restore(&mut self, api: &Api, target: &[u16]) -> Result<bool, String> {
+    async fn restore(&mut self, api: &Api, target: &credentials::Target) -> Result<bool, String> {
         if self.session.as_ref().is_some_and(|session| {
             session
                 .expires_at
@@ -318,7 +362,7 @@ impl State {
             .post(
                 "auth/v1/token?grant_type=refresh_token",
                 None,
-                json!({"refresh_token": refresh}),
+                json!({"refresh_token": refresh.as_str()}),
             )
             .await
         {
@@ -331,7 +375,10 @@ impl State {
         }
     }
 
-    fn sign_out(&mut self, target: &[u16]) -> Result<(), String> {
+    fn sign_out(&mut self, target: &credentials::Target) -> Result<(), String> {
+        #[cfg(target_os = "android")]
+        credentials::clear(target)?;
+        #[cfg(not(target_os = "android"))]
         credentials::write(target, None)?;
         self.session = None;
         self.usage = None;
@@ -360,6 +407,7 @@ fn otp(input: &str) -> Result<&str, String> {
     Err("Enter the six-digit code from your email.".into())
 }
 
+#[cfg(not(target_os = "android"))]
 fn billing_url(value: &str, action: &str) -> Result<Url, String> {
     let host = if action == "checkout" {
         "checkout.stripe.com"
@@ -380,10 +428,25 @@ fn billing_url(value: &str, action: &str) -> Result<Url, String> {
 
 pub(super) async fn account(app: AppHandle, action: Action) -> Result<Account, String> {
     let api = configured().ok_or("Lode Sync account setup is not enabled in this build.")?;
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    project::unix::lock_profile(&app)?;
+    #[cfg(target_os = "android")]
+    let target = credentials::target(&app, &api.url);
+    #[cfg(not(target_os = "android"))]
     let target = credentials::target(&app.config().identifier, &api.url);
+    #[cfg(target_os = "android")]
+    if matches!(action, Action::Account) {
+        return Ok(match credentials::identity(&target)? {
+            Some(user) => Account { signed_in: true, email: Some(user.email), usage: None },
+            None => Account::default(),
+        });
+    }
     let mut state = STATE.lock().await;
     match action {
         Action::Account => {
+            #[cfg(target_os = "android")]
+            unreachable!("Android account view does not wait for network");
+            #[cfg(not(target_os = "android"))]
             Ok(state.view(state.session.is_some() || credentials::read(&target)?.is_some()))
         }
         Action::SendCode { email } => {
@@ -409,6 +472,9 @@ pub(super) async fn account(app: AppHandle, action: Action) -> Result<Account, S
             state.usage = Some(api.status(access).await?);
             Ok(state.view(true))
         }
+        #[cfg(target_os = "android")]
+        Action::Checkout | Action::Portal => Err("Manage your Lode Sync subscription on desktop.".into()),
+        #[cfg(not(target_os = "android"))]
         Action::Checkout | Action::Portal => {
             if !state.restore(api, &target).await? {
                 return Ok(Account::default());
@@ -439,13 +505,14 @@ pub(super) async fn account(app: AppHandle, action: Action) -> Result<Account, S
         }
         Action::SignOut => {
             state.sign_out(&target)?;
+            #[cfg(not(target_os = "android"))]
             project::clear_draft().await;
             Ok(Account::default())
         }
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "android")))]
 mod local_check;
 
 #[cfg(test)]
@@ -469,6 +536,7 @@ mod tests {
         assert!(Api::new("https://staging.supabase.co", "sb_secret_not_for_desktop").is_none());
     }
 
+    #[cfg(not(target_os = "android"))]
     #[test]
     fn validates_otp_and_stripe_destinations() {
         assert_eq!(otp("012345").unwrap(), "012345");

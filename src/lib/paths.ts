@@ -28,6 +28,18 @@ export function newNotePath(input: string, folder = '') {
   return `${folder ? `${folder}/` : ''}${name}.md`;
 }
 
+export function renameAttachmentPath(path: string, input: string) {
+  const name = input.trim();
+  if (!validName(name) || isMarkdown(name)) throw new Error('Enter a valid attachment file name.');
+  const folder = parentPath(path);
+  return folder ? `${folder}/${name}` : name;
+}
+
+export function projectFileDestination(path: string, name: string, folder: string) {
+  if (!validName(name) || isMarkdown(path) !== isMarkdown(name)) throw new Error('Enter a valid file name and keep its file type.');
+  return folder ? `${folder}/${name}` : name;
+}
+
 function validName(name: string) {
   return name && !/[<>:"/\\|?*\x00-\x1f]|[. ]$|^\.|^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(name);
 }

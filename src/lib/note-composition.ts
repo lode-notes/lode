@@ -1,3 +1,4 @@
+import { frontmatter } from './frontmatter';
 import { headingId, noteHeadings } from './markdown';
 import { markdownNoteLink, markdownReferences, preserveReferenceLinks, resolvedLinkRewriter } from './note-relocation';
 import { LinkResolver, linkFragment } from './paths';
@@ -17,6 +18,20 @@ export interface NoteComposition {
   destination: string;
   markdown: string;
   rewrite: (text: string, path: string) => string;
+}
+
+export function appendMarkdown(source: string, content: string, heading?: number) {
+  let to = source.length;
+  if (heading !== undefined) {
+    const headings = noteHeadings(source);
+    if (!headings[heading]) throw new Error('The selected heading is no longer available.');
+    to = headings[heading + 1]?.from ?? to;
+  }
+  const before = source.slice(0, to);
+  const after = source.slice(to);
+  const separator = !before || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+  const entry = content.replace(/^\n+|\n+$/g, '');
+  return before + separator + entry + (after ? '\n\n' + after : '\n');
 }
 
 function replacementLink(source: string, range: NoteRange, link: string) {
@@ -103,6 +118,22 @@ function joinNotes(first: string, second: string) {
   if (!first || !second) return first + second;
   const newlines = (first.match(/\n+$/)?.[0].length ?? 0) + (second.match(/^\n+/)?.[0].length ?? 0);
   return first + '\n'.repeat(Math.max(0, 2 - newlines)) + second;
+}
+
+export function insertNoteSelection(resolver: LinkResolver, origin: string, source: string, range: NoteRange,
+  destination: string, destinationText: string, placement: MergePlacement) {
+  const selected = source.slice(range.from, range.to);
+  if (!selected.trim()) throw new Error('Select Markdown text to copy.');
+  const rewrite = resolvedLinkRewriter(resolver, resolver, () => undefined);
+  const references = markdownReferences(source);
+  const retainedReferences = markdownReferences(destinationText);
+  const withDefinitions = preserveReferenceLinks(selected, references);
+  const incoming = rewrite(preserveReferenceLinks(withDefinitions, references, retainedReferences, true), origin, destination);
+  const end = frontmatter(destinationText)?.end ?? 0;
+  const body = destinationText.slice(end);
+  const next = placement === 'prepend' ? joinNotes(incoming, body) : joinNotes(body, incoming);
+  const header = destinationText.slice(0, end);
+  return header + (header && !header.endsWith('\n') ? '\n' : '') + next;
 }
 
 export function planMerge(files: readonly string[], source: string, sourceText: string, destination: string, destinationText: string,

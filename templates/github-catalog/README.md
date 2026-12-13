@@ -6,7 +6,7 @@ Make a public GitHub repository under your personal account or organization. Put
 
 1. Build a package in `templates/github-plugin`. Sideloading works without publishing anything.
 2. For the full download flow, publish the package as a public GitHub Release asset and copy its generated `dist/catalog-entry.json` object into this catalog's `plugins` array. Make sure `repository` names the asset's actual `owner/repo`. Commit the catalog change to `main`.
-3. In **Settings → Community plugins → Browse community**, open **Catalog source**, enter the **catalog** `owner/repository`, and click **Refresh catalog**. A release build can prefill this field with `LODE_PLUGIN_CATALOG_REPO=owner/repository`; set the repository variable of that name for Lode's Windows workflow.
+3. In **Settings → Community plugins → Browse community**, open **Catalog source**, enter the **catalog** `owner/repository`, and click **Load source**. Lode defaults to [`lode-notes/community-plugins`](https://github.com/lode-notes/community-plugins); a custom build can override that default with `LODE_PLUGIN_CATALOG_REPO=owner/repository`.
 
 ## Catalog entries
 

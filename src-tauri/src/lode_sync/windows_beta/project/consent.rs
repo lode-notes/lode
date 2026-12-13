@@ -1,22 +1,13 @@
 //! Local file-upload consent. Enrollment and linking never grant it.
 use super::*;
-use std::{
-    ffi::OsString,
-    io::{self, Read},
-    os::windows::{ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle},
-};
-use windows::Win32::{
-    Foundation::HANDLE,
-    Storage::FileSystem::{
-        GetFinalPathNameByHandleW, FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED,
-        FILE_SHARE_READ,
-    },
-};
+use std::io::{self, Read};
+use worker::vault;
 
 const REVIEW_CHANGED: &str =
     "The upload preview expired or the selection changed. Review a new preview.";
 const PAUSED: &str = "Resume this project's sync before approving a file upload.";
-static DRAFT: async_runtime::Mutex<Option<Review>> = async_runtime::Mutex::const_new(None);
+static DRAFTS: async_runtime::Mutex<BTreeMap<PathBuf, Review>> =
+    async_runtime::Mutex::const_new(BTreeMap::new());
 
 #[derive(Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub(super) struct Consent {
@@ -115,33 +106,36 @@ pub(super) async fn offer(review: Review) -> Value {
         .map(|reviewed| &reviewed.entry)
         .collect();
     let view = json!({"draftId": review.id, "entries": entries});
-    *DRAFT.lock().await = Some(review);
+    let mut drafts = DRAFTS.lock().await;
+    let now = Instant::now();
+    drafts.retain(|_, review| review.expires > now);
+    drafts.insert(review.path.clone(), review);
     view
 }
 
 pub(super) async fn clear(id: Option<Uuid>) {
-    let mut slot = DRAFT.lock().await;
-    if id.is_none() || slot.as_ref().is_some_and(|review| Some(review.id) == id) {
-        *slot = None;
-    }
+    DRAFTS
+        .lock()
+        .await
+        .retain(|_, review| id.is_some_and(|id| id != review.id));
+}
+
+pub(super) async fn clear_project(path: &Path) {
+    DRAFTS.lock().await.remove(path);
 }
 
 pub(super) async fn take(path: &Path, binding: &Binding, id: &str) -> Result<Review> {
     let id = Uuid::parse_str(id).map_err(|_| REVIEW_CHANGED)?;
-    let mut slot = DRAFT.lock().await;
-    if slot
-        .as_ref()
-        .is_some_and(|review| Instant::now() >= review.expires)
-    {
-        *slot = None;
-    }
-    if !slot
-        .as_ref()
-        .is_some_and(|review| review.id == id && review.path == path && review.binding == *binding)
+    let mut drafts = DRAFTS.lock().await;
+    let now = Instant::now();
+    drafts.retain(|_, review| review.expires > now);
+    if !drafts
+        .get(path)
+        .is_some_and(|review| review.id == id && review.binding == *binding)
     {
         return Err(REVIEW_CHANGED.into());
     }
-    Ok(slot.take().expect("checked review"))
+    Ok(drafts.remove(path).expect("checked review"))
 }
 
 pub(super) fn confirm(root: &Path, review: Review) -> Result<Binding> {
@@ -207,48 +201,17 @@ fn reviewed_entries(root: &Path, selection: &Selection) -> Result<Vec<ReviewedEn
 }
 
 fn hash_file(root: &Path, entry: &Entry) -> io::Result<[u8; 32]> {
-    let path = root.join(entry.path.replace('/', "\\"));
-    // Share only reads while hashing so a save cannot rewrite or replace this
-    // file mid-read. Open the leaf without following reparse points and check the
-    // handle's actual path before reading, in case a parent changed since scan.
-    let mut file = fs::File::options()
-        .read(true)
-        .share_mode(FILE_SHARE_READ.0)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
-        .open(&path)?;
+    let (mut file, _pins) = vault::open_entry(root, &entry.path, false)?;
     let info = file.metadata()?;
-    if !info.is_file()
-        || info.file_attributes() & (REPARSE_POINT | HIDDEN_OR_SYSTEM) != 0
-        || info.len() != entry.bytes
-        || info.creation_time() != entry.created
-        || info.last_write_time() != entry.modified
-        || dunce::simplified(&final_path(&file)?) != dunce::simplified(&path)
-    {
+    if info.len() != entry.bytes || file_times(&info) != (entry.modified, entry.created) {
         return Err(io::Error::other(REVIEW_CHANGED));
     }
     let mut digest = Sha256::new();
     let read = io::copy(&mut (&mut file).take(entry.bytes), &mut digest)?;
-    if read != entry.bytes {
+    if read != entry.bytes || vault::changed(&info, &file.metadata()?) {
         return Err(io::Error::other(REVIEW_CHANGED));
     }
     Ok(digest.finalize().into())
-}
-
-pub(super) fn final_path(file: &fs::File) -> io::Result<PathBuf> {
-    let handle = HANDLE(file.as_raw_handle());
-    let mut buffer = vec![0; 512];
-    loop {
-        // The borrowed file keeps the handle valid for the call.
-        let count = unsafe { GetFinalPathNameByHandleW(handle, &mut buffer, FILE_NAME_NORMALIZED) };
-        if count == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let count = count as usize;
-        if count < buffer.len() {
-            return Ok(PathBuf::from(OsString::from_wide(&buffer[..count])));
-        }
-        buffer.resize(count + 1, 0);
-    }
 }
 
 fn fingerprint(entries: &[ReviewedEntry]) -> [u8; 32] {

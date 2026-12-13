@@ -1,8 +1,10 @@
 import type { NoteView } from './layout';
+import type { ResultLocation } from './commands';
 
 export interface NoteTab {
   path: string;
   pinned: boolean;
+  pendingLocation?: ResultLocation;
 }
 
 export interface NotePane {
@@ -47,12 +49,29 @@ export function toggleRecentTab(pane: NotePane): NotePane {
   return previous ? openTab(pane, previous) : cycleTab(pane, 1);
 }
 
-export function openTabInPanes(panes: NotePane[], index: number, path: string): NotePane[] | undefined {
+export function replaceActiveTab(pane: NotePane, path: string) {
+  if (!pane.active || pane.active === path) return openTab(pane, path);
+  if (pane.tabs.some((tab) => tab.path === pane.active && tab.pinned)) return;
+  const next = closeTab(openTab(pane, path), pane.active);
+  if (pane.tabs.some((tab) => tab.path === path)) return next;
+  const tab = next.tabs.find((tab) => tab.path === path);
+  if (!tab || tab.pinned) return next;
+  const tabs = next.tabs.filter((tab) => tab.path !== path);
+  tabs.splice(pane.tabs.findIndex((tab) => tab.path === pane.active), 0, tab);
+  return { ...next, tabs };
+}
+
+export function openTabInPanes(panes: NotePane[], index: number, path: string, background = false): NotePane[] | undefined {
+  function open(pane: NotePane) {
+    if (background && pane.tabs.some((tab) => tab.path === path)) return pane;
+    const next = openTab(pane, path);
+    return background ? { ...pane, tabs: next.tabs, closed: next.closed } : next;
+  }
   const pane = panes[index];
   const existing = pane.tabs.some((tab) => tab.path === path);
   const count = panes.reduce((total, current) => total + current.tabs.length, 0);
   if (existing || count < openTabLimit) {
-    return panes.map((current, position) => position === index ? openTab(current, path) : current);
+    return panes.map((current, position) => position === index ? open(current) : current);
   }
 
   let replacement: { index: number; path: string } | undefined;
@@ -66,7 +85,7 @@ export function openTabInPanes(panes: NotePane[], index: number, path: string): 
     replacement = { index: position, path: candidates[0].path };
     break;
   }
-  if (!replacement && pane.tabs.some((tab) => !tab.pinned && tab.path === pane.active)) {
+  if (!background && !replacement && pane.tabs.some((tab) => !tab.pinned && tab.path === pane.active)) {
     replacement = { index, path: pane.active };
   }
   if (!replacement) return;
@@ -74,7 +93,7 @@ export function openTabInPanes(panes: NotePane[], index: number, path: string): 
   const { index: replacedPane, path: replacedPath } = replacement;
   return panes.map((current, position) => {
     if (position === replacedPane) current = closeTab(current, replacedPath);
-    return position === index ? openTab(current, path) : current;
+    return position === index ? open(current) : current;
   });
 }
 
@@ -97,6 +116,35 @@ export function stepTab(pane: NotePane, direction: -1 | 1): NotePane {
 
 export function pinTab(pane: NotePane, path: string): NotePane {
   return { ...pane, tabs: pinnedFirst(pane.tabs.map((tab) => tab.path === path ? { ...tab, pinned: !tab.pinned } : tab)) };
+}
+
+export function reorderTab(pane: NotePane, direction: -1 | 1): NotePane {
+  const index = pane.tabs.findIndex(({ path }) => path === pane.active);
+  if (index < 0) return pane;
+  const next = index + direction;
+  if (pane.tabs[next]?.pinned !== pane.tabs[index].pinned) return pane;
+  const tabs = [...pane.tabs];
+  [tabs[index], tabs[next]] = [tabs[next], tabs[index]];
+  return { ...pane, tabs };
+}
+
+export function closeTabs(pane: NotePane, mode: 'other' | 'right' | 'unpinned'): NotePane {
+  const active = pane.tabs.findIndex(({ path }) => path === pane.active);
+  const tabs = mode === 'right' ? (active < 0 ? [] : pane.tabs.slice(active + 1)) : pane.tabs;
+  return tabs.reduce((next, { path, pinned }) => pinned || (mode === 'other' && path === pane.active) ? next : closeTab(next, path), pane);
+}
+
+export function transferTab(source: NotePane, target: NotePane, path: string): [NotePane, NotePane] | undefined {
+  const tab = source.tabs.find((tab) => tab.path === path);
+  if (!tab) return;
+  const opened = openTab(target, path);
+  const destination = target.tabs.find((current) => current.path === path);
+  const tabs = opened.tabs.map((current) => current.path === path ? {
+    ...current, pinned: tab.pinned || destination?.pinned === true,
+    pendingLocation: current.pendingLocation ?? tab.pendingLocation,
+  } : current);
+  const remaining = closeTab(source, path);
+  return [{ ...remaining, closed: remaining.closed.filter((tab) => tab.path !== path) }, { ...opened, tabs: pinnedFirst(tabs) }];
 }
 
 function pinnedFirst(tabs: NoteTab[]) {

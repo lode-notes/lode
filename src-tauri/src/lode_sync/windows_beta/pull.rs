@@ -115,6 +115,7 @@ impl Checkpoint {
         &mut self,
         api: &Api,
         session: &Session,
+        before_page: impl Fn() -> io::Result<()>,
         apply: impl FnMut(Value) -> io::Result<()>,
     ) -> io::Result<Outcome> {
         let dir = self
@@ -124,6 +125,7 @@ impl Checkpoint {
         fs::create_dir_all(dir)?;
         let mut scan = Snapshot::new(tempfile::tempfile_in(dir)?);
         loop {
+            before_page()?;
             let response = api
                 .post(
                     "rest/v1/rpc/lode_sync_snapshot",
@@ -275,7 +277,7 @@ impl Snapshot {
     }
 }
 
-fn counter(value: &str) -> io::Result<u64> {
+pub(super) fn counter(value: &str) -> io::Result<u64> {
     value
         .parse::<u64>()
         .ok()

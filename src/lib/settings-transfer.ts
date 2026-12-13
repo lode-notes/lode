@@ -1,6 +1,7 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { readFile, writeTextFile } from '@tauri-apps/plugin-fs';
+import { mobileApp, saveMobileExport } from './mobile';
 import { backupStorageKey, normalizeBackupSettings } from './backup-settings';
 import type { BackupSettings } from './backup-settings';
 import { bookmarksStorageKey, normalizeBookmarks } from './bookmarks';
@@ -155,6 +156,7 @@ export function storeSettings(settings: SettingsSnapshot) {
 
 export async function exportSettingsFile(kind: SettingsFileKind, text: string) {
   const name = `lode-${kind}.json`;
+  if (mobileApp) return saveMobileExport({ type: 'text', name, text });
   if (isTauri()) {
     const path = await save({ title: `Export ${kind}`, defaultPath: name, filters });
     if (!path) return false;
@@ -171,7 +173,7 @@ export async function exportSettingsFile(kind: SettingsFileKind, text: string) {
 }
 
 export async function importSettingsFile(kind: SettingsFileKind) {
-  if (isTauri()) {
+  if (isTauri() && !mobileApp) {
     const path = await open({ title: `Import ${kind}`, filters });
     if (path) return new TextDecoder('utf-8', { fatal: true }).decode(await readFile(path));
     return;

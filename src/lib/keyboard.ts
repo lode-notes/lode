@@ -57,8 +57,13 @@ export const shortcutCatalog = [
 type Shortcut = (typeof shortcutCatalog)[number];
 export type ShortcutId = Shortcut['id'];
 export type EditorShortcutId = Extract<Shortcut, { group: 'Editor' }>['id'];
+export interface CommandShortcut {
+  id: string;
+  title: string;
+  group: 'Commands' | 'Editor commands' | 'Official plugins' | 'Community plugins';
+}
 export interface KeyboardSettings {
-  overrides: Partial<Record<ShortcutId, string | null>>;
+  overrides: Partial<Record<string, string | null>>;
   vim: boolean;
   tabSwitch: 'recent' | 'cycle';
 }
@@ -71,6 +76,10 @@ const punctuationCodes: Record<string, string> = { BracketLeft: '[', BracketRigh
   Semicolon: ';', Quote: "'", Backslash: '\\', Backquote: '`', Minus: '-', Equal: '=' };
 const storageKey = 'lode.keyboard.v1';
 export { storageKey as keyboardStorageKey };
+
+export function canBindCommand(id: string) {
+  return /^(?:[a-z][a-z\d-]{0,95}|community:[a-z\d][a-z\d.-]{0,95}:[a-z\d][a-z\d-]{0,47})$/.test(id);
+}
 
 export function normalizeChord(value: string, platform = keyboardPlatform) {
   const parts = value.split('+');
@@ -106,21 +115,37 @@ export function eventChord(event: KeyboardEvent, platform = keyboardPlatform) {
 }
 
 export function bindingsFor(settings: KeyboardSettings, id: string, platform = keyboardPlatform): readonly string[] {
+  const override = Object.hasOwn(settings.overrides, id) ? settings.overrides[id] : undefined;
+  if (override !== undefined) return override ? [override] : [];
   const item = shortcutCatalog.find((entry) => entry.id === id);
   if (!item) return [];
-  const override = settings.overrides[item.id];
-  if (override !== undefined) return override ? [override] : [];
   if (platform === 'mac' && 'mac' in item) return item.mac;
   return 'keys' in item ? item.keys : [];
 }
 
-export function shortcutConflict(settings: KeyboardSettings, id: ShortcutId, keys: readonly string[], platform = keyboardPlatform) {
-  return shortcutCatalog.find((item) => item.id !== id && bindingsFor(settings, item.id, platform).some((key) => keys.includes(key)));
+function shortcutConflict(settings: KeyboardSettings, id: string, keys: readonly string[], additional: CommandShortcut[], platform: Platform) {
+  if (keys.some((key) => ['Mod+Shift+F12', 'Ctrl+Shift+F12', 'Meta+Shift+F12'].includes(key))) return 'Pause community themes and CSS snippets';
+  const known = [...shortcutCatalog, ...additional];
+  const assigned = new Set([...known.map((item) => item.id), ...Object.keys(settings.overrides)]);
+  for (const other of assigned) {
+    if (other !== id && bindingsFor(settings, other, platform).some((key) => keys.includes(key))) {
+      return known.find((item) => item.id === other)?.title ?? 'another command';
+    }
+  }
 }
 
-export function shortcutMap(settings: KeyboardSettings = { overrides: {}, vim: false, tabSwitch: 'recent' }) {
-  const map = new Map<string, Shortcut>();
-  for (const item of shortcutCatalog) for (const key of bindingsFor(settings, item.id)) map.set(key, item);
+export function changeShortcut(settings: KeyboardSettings, id: string, binding: string | null | undefined, additional: CommandShortcut[]) {
+  const overrides = { ...settings.overrides };
+  if (binding === undefined) delete overrides[id];
+  else overrides[id] = binding;
+  const next = { ...settings, overrides };
+  const conflict = shortcutConflict(next, id, bindingsFor(next, id), additional, keyboardPlatform);
+  return conflict ? { error: `That shortcut is assigned to ${conflict}.` } : { settings: next };
+}
+
+export function shortcutMap(settings: KeyboardSettings = { overrides: {}, vim: false, tabSwitch: 'recent' }, additional: CommandShortcut[] = []) {
+  const map = new Map<string, Shortcut | CommandShortcut>();
+  for (const item of [...shortcutCatalog, ...additional]) for (const key of bindingsFor(settings, item.id)) map.set(key, item);
   return map;
 }
 
@@ -139,8 +164,8 @@ export function shortcutLabel(settings: KeyboardSettings, id: string) {
 export function normalizeKeyboard(value: unknown, platform = keyboardPlatform): KeyboardSettings {
   const candidate = value as Partial<KeyboardSettings> | undefined;
   const settings: KeyboardSettings = { vim: candidate?.vim === true, tabSwitch: candidate?.tabSwitch === 'cycle' ? 'cycle' : 'recent', overrides: {} };
-  for (const { id } of shortcutCatalog) {
-    const value = candidate?.overrides?.[id];
+  for (const [id, value] of Object.entries(candidate?.overrides ?? {})) {
+    if (!canBindCommand(id)) continue;
     if (value === null) settings.overrides[id] = null;
     if (typeof value === 'string') {
       const key = normalizeChord(value, platform);
@@ -150,9 +175,9 @@ export function normalizeKeyboard(value: unknown, platform = keyboardPlatform): 
   let changed: boolean;
   do {
     changed = false;
-    for (const { id } of shortcutCatalog) {
+    for (const id of Object.keys(settings.overrides)) {
       const key = settings.overrides[id];
-      if (key && shortcutConflict(settings, id, [key], platform)) {
+      if (key && shortcutConflict(settings, id, [key], [], platform)) {
         delete settings.overrides[id];
         changed = true;
       }

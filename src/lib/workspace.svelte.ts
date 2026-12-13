@@ -1,3 +1,4 @@
+import { isTauri } from '@tauri-apps/api/core';
 import type { CommandContext, NoteInfo, PluginPermission, VaultPermission } from '@lode/plugin-sdk';
 import { SvelteMap } from 'svelte/reactivity';
 import { backupDue, backupTier, charactersChanged, loadBackupSettings, saveBackupSettings } from './backup-settings';
@@ -7,7 +8,8 @@ import type { AttachmentInput } from './attachments';
 import { timestampedName } from './journal';
 import type { MergePlacement, MergePreview, NoteComposition, NoteRange } from './note-composition';
 import { writeNoteComposition } from './note-composition-write';
-import { noteMetadata } from './markdown';
+import { analyzeNote, noteMetadata, noteOutline } from './markdown';
+import { backgroundNoteLength, NoteAnalysisClient } from './note-analysis-client';
 import { convertNoteProperty, frontmatter, frontmatterMetadata, noteProperties, removeNoteProperty, renameNoteProperty, setNoteProperty } from './frontmatter';
 import type { PropertyType, PropertyValue } from './frontmatter';
 import type { MarkdownFormatOptions, MarkdownLineChange } from './markdown-quality';
@@ -17,10 +19,10 @@ import { externalUrl, fileName, isBase, isCanvas, isMarkdown, LinkResolver, newB
 import type { VaultLink } from './paths';
 import { FileRecovery } from './recovery';
 import type { RecoveryDraft, RecoveryItem, RecoveryVersion } from './recovery';
-import { loadSampleNotes, saveSampleNote } from './sample';
+import { firstSampleNote, loadSampleNotes, loadSampleProject, saveSampleNote, saveSampleProject } from './sample';
 import { DesktopVault, imageType, OutsideEdit, trashFolder } from './vault';
 import type { VaultEntry } from './vault';
-import { planRelocation, RelocationError } from './vault-organization';
+import { planRelocation, projectArchiveFolder, RelocationError } from './vault-organization';
 import type { VaultMove } from './vault-organization';
 import { missingWikiNote, wikiSuggestions } from './wiki-completion';
 import { attachmentSearchKey, extractSearchAttachment, searchableAttachment } from './search-attachments';
@@ -34,16 +36,14 @@ import type { ProjectText, RepairTarget } from './vault-change-links';
 
 export const quickCapturePath = 'Quick Capture.md';
 
-interface IndexedNote {
+interface IndexedNote extends Omit<ReturnType<typeof analyzeNote>, 'outline'> {
   text: string;
   source: string;
-  links: VaultLink[];
-  aliases: string[];
-  headings: string[];
-  tags: string[];
+  outline?: ReturnType<typeof noteOutline>;
 }
 
 export interface IndexedTag { name: string; paths: string[] }
+export type NoteAudit = 'orphans' | 'no-outgoing' | 'duplicate-titles';
 
 export interface LocalGraphSnapshot {
   neighbors: { path: string; direction: 'incoming' | 'outgoing' | 'both' }[];
@@ -103,6 +103,12 @@ export class NoteDocument {
   recoveryError = $state('');
   outsideVersion = $state<string>();
   recoveredDraft = $state(false);
+  private draftOutline = $state.raw<{ source: string; sections: ReturnType<typeof noteOutline> }>();
+  readonly outline = $derived.by(() => this.draftOutline?.source === this.draft
+    ? this.draftOutline.sections : this.workspace.outlineFor(this.active, this.draft));
+  readonly outlineUpdating = $derived.by(() => this.outline === undefined && (this.dirty || this.workspace.indexing));
+  private outlineTimer?: ReturnType<typeof setTimeout>;
+  private draftAnalysis?: { source: string; result: Promise<ReturnType<typeof analyzeNote>>; running: boolean };
   private raw = '';
   private saved = '';
   private timer?: ReturnType<typeof setTimeout>;
@@ -133,6 +139,7 @@ export class NoteDocument {
   dispose() {
     this.disposed = true;
     clearTimeout(this.timer);
+    clearTimeout(this.outlineTimer);
     clearTimeout(this.checkpointTimer);
   }
 
@@ -141,6 +148,8 @@ export class NoteDocument {
     this.raw = raw;
     this.saved = editorText(raw);
     this.draft = this.saved;
+    this.draftOutline = this.draftAnalysis = undefined;
+    clearTimeout(this.outlineTimer);
     this.dirty = false;
     this.saveError = '';
     this.recoveryError = '';
@@ -212,6 +221,7 @@ export class NoteDocument {
         this.saved = editorText(savedDraft.base);
         this.draft = savedDraft.text;
         this.dirty = true;
+        this.scheduleDraftOutline();
         await this.receiveOutsideEdit(vault, path, raw);
       } else {
         await this.workspace.saveRecovery(vault, path, [{ kind: 'edits', text: savedDraft.text }], null);
@@ -280,11 +290,33 @@ export class NoteDocument {
     this.backupChanges += changes;
     this.draft = value;
     this.dirty = value !== this.saved;
+    this.scheduleDraftOutline();
     if (!this.dirty && !this.saving) this.backupChanges = 0;
     if (!this.vault && !this.dirty) this.saveError = '';
     clearTimeout(this.timer);
     if (this.dirty && !this.saveError && this.outsideVersion === undefined) this.timer = setTimeout(() => void this.flush(), 550);
     this.scheduleCheckpoint();
+  }
+
+  private scheduleDraftOutline() {
+    clearTimeout(this.outlineTimer);
+    const source = this.draft;
+    if (this.disposed || !this.dirty || source.length < backgroundNoteLength ||
+      this.draftOutline?.source === source || this.draftAnalysis?.running) return;
+    this.outlineTimer = setTimeout(() => {
+      const job = { source, result: this.workspace.noteAnalysis.analyze(source), running: true };
+      this.draftAnalysis = job;
+      void job.result.then(({ outline }) => {
+        if (!this.disposed && this.draftAnalysis === job && this.draft === source) {
+          this.draftOutline = { source, sections: outline };
+        }
+      }).catch(() => {
+        if (this.draftAnalysis === job) this.draftAnalysis = undefined;
+      }).finally(() => {
+        job.running = false;
+        if (this.draft !== source && (!this.draftAnalysis || this.draftAnalysis === job)) this.scheduleDraftOutline();
+      });
+    }, 150);
   }
 
   async flush() {
@@ -298,12 +330,12 @@ export class NoteDocument {
         if (current !== undefined && editorText(current) !== this.saved && editorText(current) !== this.draft) {
           throw new Error('This sample note changed in another window. Copy your draft before reloading.');
         }
-        saveSampleNote(this.active, this.draft);
-        this.workspace.sampleSaved(this.active, this.draft);
+        const modifiedAt = saveSampleNote(this.active, this.draft);
+        this.workspace.sampleSaved(this.active, this.draft, modifiedAt);
         this.saved = this.draft;
         this.dirty = false;
         this.saveError = '';
-        this.lastSavedAt = Date.now();
+        this.lastSavedAt = modifiedAt;
       } catch (error) {
         this.saveError = `Could not save the sample note. ${message(error)}`;
       }
@@ -326,7 +358,8 @@ export class NoteDocument {
             this.backupChanges = Math.max(0, this.backupChanges - changes);
             this.raw = raw;
             this.saved = value;
-            this.workspace.indexNote(path, value);
+            const analysis = this.draftAnalysis?.source === value ? this.draftAnalysis.result : undefined;
+            this.workspace.indexNote(path, value, analysis);
             await this.workspace.trackBackupEdit(this, vault, path, raw, changes);
           }
           if (this.checkpointed) {
@@ -426,7 +459,7 @@ export class NoteDocument {
   }
 
   async reloadDraft() {
-    if (!this.active || this.workspace.busy) return;
+    if (this.disposed || !this.active || this.workspace.busy) return false;
     this.workspace.busy = this.workspace.managingFiles = true;
     this.workspace.error = '';
     try {
@@ -435,20 +468,25 @@ export class NoteDocument {
       await this.pendingSave;
       const vault = this.vault;
       if (!vault) {
-        const raw = loadSampleNotes().get(this.active);
-        if (raw === undefined) throw new Error('This sample note is unavailable.');
-        this.workspace.sampleSaved(this.active, raw);
-        this.replaceFromDisk(raw);
-        return;
+        const note = loadSampleProject().find((entry) => entry.path === this.active);
+        if (note?.kind !== 'note') throw new Error('This sample note is unavailable.');
+        this.workspace.sampleSaved(this.active, note.markdown, note.modifiedAt);
+        this.replaceFromDisk(note.markdown, note.modifiedAt);
+        return true;
       }
       const raw = await vault.readNote(this.active);
       const versions: RecoveryVersion[] = [];
       if (this.dirty) versions.push({ kind: 'edits', text: this.draft });
       if (raw !== this.raw) versions.push({ kind: 'previous', text: this.raw });
-      if (versions.length) await this.workspace.saveRecovery(vault, this.active, versions, null);
+      clearTimeout(this.checkpointTimer);
+      this.checkpointTimer = undefined;
+      if (versions.length || this.checkpointed) await this.workspace.saveRecovery(vault, this.active, versions, null);
       this.replaceFromDisk(raw);
+      return true;
     } catch (error) {
       this.workspace.error = message(error);
+      this.scheduleCheckpoint();
+      return false;
     } finally {
       this.workspace.busy = this.workspace.managingFiles = false;
     }
@@ -456,16 +494,16 @@ export class NoteDocument {
 }
 
 export class Workspace {
-  private readonly samples = loadSampleNotes();
+  private samples = isTauri() ? [] : loadSampleProject();
+  get sampleStartPath() { return this.samples.find(({ id }) => id === firstSampleNote)?.path; }
   vault = $state.raw<DesktopVault | null>(null);
-  entries = $state.raw<VaultEntry[]>([
-    { path: 'Writing', kind: 'folder' },
-    ...Array.from(this.samples.keys(), (path): VaultEntry => ({ path, kind: 'note' })),
-  ]);
+  entries = $state.raw<VaultEntry[]>(this.sampleTreeEntries());
   busy = $state(false);
   managingFiles = $state(false);
   error = $state('');
-  indexing = $state(false);
+  private scanningIndex = $state(false);
+  private pendingNoteAnalysis = $state(0);
+  readonly indexing = $derived(this.scanningIndex || this.pendingNoteAnalysis > 0);
   indexMisses = $state(0);
   private canvasIndexMisses = $state(0);
   private attachmentIndexMisses = $state(0);
@@ -479,13 +517,20 @@ export class Workspace {
   readonly searchCorpus = $derived.by(() => [...this.searchDocuments()]);
   readonly baseRevisions = new SvelteMap<string, number>();
 
-  readonly documents = new SvelteMap<string, NoteDocument>([
-    ['Start here.md', new NoteDocument(this, 'Start here.md', this.samples.get('Start here.md') ?? '')],
-  ]);
+  readonly documents = new SvelteMap<string, NoteDocument>(
+    this.sampleStartPath ? [[this.sampleStartPath, new NoteDocument(this, this.sampleStartPath, this.sampleText(this.sampleStartPath) ?? '')]] : [],
+  );
 
   private index = new SvelteMap<string, IndexedNote>(
-    Array.from(this.samples, ([path, text]) => [path, { text: text.toLowerCase(), source: editorText(text), ...noteMetadata(text) }]),
+    this.samples.flatMap((entry) => {
+      if (entry.kind !== 'note') return [];
+      const source = editorText(entry.markdown);
+      return [[entry.path, { text: source.toLowerCase(), source, ...analyzeNote(source) }]];
+    }),
   );
+  readonly noteAnalysis = new NoteAnalysisClient();
+  private readonly noteReads = new WeakMap<DesktopVault, Map<string, Promise<string>>>();
+  private noteNavigation?: Promise<void>;
   private canvasIndex = new SvelteMap<string, Pick<IndexedNote, 'source' | 'tags' | 'aliases'>>();
   canvasChange = $state(0);
   private attachmentIndexVault = $state.raw<DesktopVault>();
@@ -620,14 +665,19 @@ export class Workspace {
     }
   }
 
-  async openFolder(recent?: string, detachedPath?: string) {
+  async selectProjectFolder(recent?: string) {
+    return recent && this.grantedRoots.has(recent) ? new DesktopVault(recent) : DesktopVault.pick(recent);
+  }
+
+  async openFolder(recent?: string, detachedPath?: string, grantedRoot?: string, preferredNote?: string) {
     if (this.busy) return;
     this.busy = this.managingFiles = true;
     this.error = '';
     try {
       if (!(await this.prepareToLeave())) return;
       // The native file scope already includes the folder selected by the originating window.
-      const vault = recent && (detachedPath || this.grantedRoots.has(recent)) ? new DesktopVault(recent) : await DesktopVault.pick(recent);
+      const root = grantedRoot ?? (detachedPath ? recent : undefined);
+      const vault = root ? new DesktopVault(root) : await this.selectProjectFolder(recent);
       if (!vault) return;
       if (vault.root === this.vault?.root) return;
       const { entries, skippedFolders } = await vault.list();
@@ -638,11 +688,12 @@ export class Workspace {
       this.clearDocuments();
       this.vault = vault;
       this.entries = entries;
+      this.noteAnalysis.stop();
       this.index.clear();
       this.canvasIndex.clear();
       this.searchDates.clear();
       this.baseRevisions.clear();
-      const document = detachedPath ? (isMarkdown(detachedPath) ? await this.readDocument(detachedPath) : undefined) : await this.openFirstNote();
+      const document = detachedPath ? (isMarkdown(detachedPath) ? await this.readDocument(detachedPath) : undefined) : await this.openFirstNote(preferredNote);
       if (document) this.documents.set(document.active, document);
       this.startIndex(vault, skippedFolders);
       void this.runScheduledBackups(true);
@@ -653,19 +704,39 @@ export class Workspace {
     }
   }
 
+  private readNoteForWorkspace(vault: DesktopVault, path: string) {
+    let reads = this.noteReads.get(vault);
+    if (!reads) {
+      reads = new Map();
+      this.noteReads.set(vault, reads);
+    }
+    const inFlight = reads.get(path);
+    if (inFlight) return inFlight;
+    // Share only pending I/O. A later open must still read the current file from disk.
+    const read = vault.readNote(path).finally(() => reads.delete(path));
+    reads.set(path, read);
+    return read;
+  }
+
   private async readDocument(path: string) {
     const vault = this.vault;
-    const [raw, stamp] = await Promise.all([vault ? vault.readNote(path) : this.samples.get(path), vault?.noteStamp(path).catch(() => undefined)]);
+    const [raw, stamp] = await Promise.all([vault ? this.readNoteForWorkspace(vault, path) : this.sampleText(path), vault?.noteStamp(path).catch(() => undefined)]);
     if (raw === undefined) throw new Error('This note could not be found.');
     const document = new NoteDocument(this, path, raw, stamp?.modifiedAt);
+    const source = document.draft;
     if (vault) await document.restoreDraft(vault);
-    this.indexNote(path, raw);
+    this.indexSource(path, source);
     return document;
   }
 
-  previewNote(path: string, vault: DesktopVault | null) {
+  previewNote(path: string, vault: DesktopVault | null, signal?: AbortSignal) {
     if (vault !== this.vault) return;
-    return this.documents.get(path)?.draft ?? (vault ? vault.readNote(path) : this.samples.get(path));
+    return this.documents.get(path)?.draft ?? (signal ? this.index.get(path)?.source : undefined)
+      ?? (vault ? (signal ? vault.readNoteWithin(path, 512 * 1024, signal) : vault.readNote(path)) : this.sampleText(path));
+  }
+
+  indexedAttachmentPassages(path: string) {
+    return this.attachmentIndexVault === this.vault ? this.attachmentIndex.get(path)?.passages : undefined;
   }
 
   async showNotes(paths: string[]) {
@@ -673,6 +744,8 @@ export class Workspace {
     const visible = new Set(paths);
     const leaving = [...this.documents.values()].filter((document) => !visible.has(document.active));
     this.busy = this.managingFiles = true;
+    let finishNavigation!: () => void;
+    this.noteNavigation = new Promise<void>((resolve) => { finishNavigation = resolve; });
     this.error = '';
     const opened: NoteDocument[] = [];
     try {
@@ -689,6 +762,8 @@ export class Workspace {
       return false;
     } finally {
       this.busy = this.managingFiles = false;
+      this.noteNavigation = undefined;
+      finishNavigation();
     }
   }
 
@@ -777,59 +852,147 @@ export class Workspace {
     }
   }
 
-  sampleSaved(path: string, text: string) {
-    this.samples.set(path, text);
+  private sampleTreeEntries(): VaultEntry[] {
+    return this.samples.map((entry) => ({ path: entry.path, kind: entry.kind, modifiedAt: entry.kind === 'note' ? entry.modifiedAt : undefined }));
+  }
+
+  private sampleText(path: string) {
+    const entry = this.samples.find((entry) => entry.path === path);
+    return entry?.kind === 'note' ? entry.markdown : undefined;
+  }
+
+  sampleSaved(path: string, text: string, modifiedAt?: number) {
+    this.samples = this.samples.map((entry) => entry.kind === 'note' && entry.path === path ? { ...entry, markdown: text, modifiedAt } : entry);
+    this.entries = this.sampleTreeEntries();
     this.indexNote(path, text);
   }
 
   syncSamples() {
-    if (this.vault) return;
-    for (const [path, text] of loadSampleNotes()) {
-      if (this.samples.get(path) === text) continue;
-      this.sampleSaved(path, text);
-      const document = this.documents.get(path);
-      if (document && !document.dirty && document.draft !== editorText(text)) document.replaceFromDisk(text);
+    if (this.vault || isTauri()) return new Map<string, string>();
+    const previous = new Map(this.samples.map((entry) => [entry.id, entry]));
+    this.samples = loadSampleProject();
+    this.entries = this.sampleTreeEntries();
+    const paths = new Map<string, string>();
+    for (const entry of this.samples) {
+      const old = previous.get(entry.id);
+      if (old && old.path !== entry.path) {
+        paths.set(old.path, entry.path);
+        this.index.delete(old.path);
+      }
     }
+    for (const entry of this.samples) {
+      if (entry.kind !== 'note') continue;
+      const { path, markdown, modifiedAt } = entry;
+      const old = previous.get(entry.id);
+      const document = this.documents.get(old?.path ?? path);
+      if (old?.kind === 'note' && old.path !== path) {
+        const pending = document?.dirty ? document.draft : undefined;
+        this.retargetDocument(old.path, path, pending === undefined ? markdown : old.markdown);
+        if (pending !== undefined) document?.change(pending);
+      } else if (document && !document.dirty && document.draft !== editorText(markdown)) {
+        document.replaceFromDisk(markdown, modifiedAt);
+      }
+      this.indexNote(path, markdown);
+    }
+    return paths;
   }
 
   private startIndex(vault: DesktopVault, skippedFolders: number) {
     const run = ++this.indexRun;
-    const files = this.entries.filter(({ path, kind }) => kind === 'note' ? !this.index.has(path)
+    const current = () => run === this.indexRun && this.vault === vault;
+    let listed = this.entries;
+    let paths: Set<string> | undefined;
+    const stillListed = (path: string) => {
+      if (listed !== this.entries) {
+        listed = this.entries;
+        paths = new Set(listed.map((entry) => entry.path));
+      }
+      return !paths || paths.has(path);
+    };
+    const files = listed.filter(({ path, kind }) => kind === 'note' ? !this.index.has(path)
       : kind === 'attachment' && isCanvas(path) && !this.canvasIndex.has(path));
-    this.indexing = true;
+    this.scanningIndex = true;
     this.indexMisses = skippedFolders;
     this.canvasIndexMisses = 0;
     void (async () => {
+      // Let the workspace mount the editor before starting background file reads.
+      await new Promise((resolve) => setTimeout(resolve, 0));
       for (let offset = 0; offset < files.length; offset += 6) {
-        const batch = await Promise.allSettled(files.slice(offset, offset + 6).map(async ({ path, kind }) => {
-          if (kind === 'note') return { path, kind, text: await vault.readNote(path) };
-          const { canvasByteLimit, parseCanvas } = await import('../plugins/visual-workspace/scene');
-          const bytes = await vault.readAttachmentWithin(path, canvasByteLimit);
-          const { nodes, edges } = parseCanvas(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-          return { path, kind, text: editorText([...nodes, ...edges].map((item) => 'text' in item ? item.text : item.label).filter(Boolean).join('\n\n')) };
-        }));
-        if (run !== this.indexRun || this.vault !== vault) return;
-        for (const [index, result] of batch.entries()) {
-          if (result.status === 'fulfilled') {
-            const { path, kind, text } = result.value;
-            if (kind === 'note' && !this.index.has(path)) this.indexNote(path, text);
-            if (kind === 'attachment') this.canvasIndex.set(path, { source: text, tags: noteMetadata(text).tags, aliases: [] });
-          } else {
-            if (files[offset + index].kind === 'note') this.indexMisses++;
-            else this.canvasIndexMisses++;
+        const notes: [string, IndexedNote][] = [];
+        const canvases: [string, Pick<IndexedNote, 'source' | 'tags' | 'aliases'>][] = [];
+        let noteMisses = 0;
+        let canvasMisses = 0;
+        for (const { path, kind } of files.slice(offset, offset + 6)) {
+          // Leave disk and worker capacity available for navigation, and never queue a
+          // vault's worth of reads behind a note the user is trying to open.
+          while (this.noteNavigation) await this.noteNavigation;
+          if (!current()) return;
+          if (!stillListed(path) || (kind === 'note' ? this.index.has(path) : this.canvasIndex.has(path))) continue;
+          try {
+            let text: string;
+            if (kind === 'note') text = await this.readNoteForWorkspace(vault, path);
+            else {
+              const { canvasByteLimit, parseCanvas } = await import('../plugins/visual-workspace/scene');
+              if (!current()) return;
+              const bytes = await vault.readAttachmentWithin(path, canvasByteLimit);
+              if (!current()) return;
+              const { nodes, edges } = parseCanvas(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+              text = [...nodes, ...edges].map((item) => 'text' in item ? item.text : item.label).filter(Boolean).join('\n\n');
+            }
+            while (this.noteNavigation) await this.noteNavigation;
+            if (!current()) return;
+            if (kind === 'note' && this.index.has(path)) continue;
+            const source = editorText(text);
+            const analysis = await this.noteAnalysis.analyze(source);
+            if (!current()) return;
+            if (kind === 'note') notes.push([path, { source, text: source.toLowerCase(), ...analysis }]);
+            else canvases.push([path, { source, tags: analysis.tags, aliases: [] }]);
+          } catch {
+            if (!current()) return;
+            if (kind === 'note') noteMisses++;
+            else canvasMisses++;
           }
         }
+        for (const [path, entry] of notes) if (stillListed(path) && !this.index.has(path)) this.index.set(path, entry);
+        for (const [path, entry] of canvases) if (stillListed(path) && !this.canvasIndex.has(path)) this.canvasIndex.set(path, entry);
+        this.indexMisses += noteMisses;
+        this.canvasIndexMisses += canvasMisses;
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
-      if (run === this.indexRun) this.indexing = false;
+      if (run === this.indexRun) this.scanningIndex = false;
     })();
   }
 
-  indexNote(path: string, text: string) {
-    const source = editorText(text);
+  indexNote(path: string, text: string, analysis?: Promise<ReturnType<typeof analyzeNote>>) {
+    this.indexSource(path, editorText(text), analysis);
+  }
+
+  private indexSource(path: string, source: string, analysis?: Promise<ReturnType<typeof analyzeNote>>) {
     const previous = this.index.get(path)?.source;
-    if (previous !== undefined && previous !== source) this.searchDates.delete(path);
-    this.index.set(path, { text: text.toLowerCase(), source, ...noteMetadata(text) });
+    if (previous === source) return;
+    if (previous !== undefined) this.searchDates.delete(path);
+    const entry = { source, text: source.toLowerCase() };
+    if (!this.vault || source.length < backgroundNoteLength) {
+      this.index.set(path, { ...entry, ...analyzeNote(source) });
+      return;
+    }
+    const pending: IndexedNote = { ...entry, aliases: [], tags: [], headings: [], links: [] };
+    this.index.set(path, pending);
+    this.pendingNoteAnalysis++;
+    void (analysis ?? this.noteAnalysis.analyze(source)).then((analysis) => {
+      if (this.index.get(path) === pending) this.index.set(path, { ...entry, ...analysis });
+    }).catch(() => {
+      if (this.index.get(path) !== pending) return;
+      this.index.delete(path);
+      this.indexMisses++;
+    }).finally(() => this.pendingNoteAnalysis--);
+  }
+
+  outlineFor(path: string, source: string) {
+    const indexed = this.index.get(path);
+    if (indexed?.source === source) return indexed.outline;
+    if (source.length >= backgroundNoteLength) return;
+    return noteOutline(source);
   }
 
   async indexSearchAttachments(vault: DesktopVault, entries: readonly VaultEntry[], ocr: PdfOcrOptions | undefined, signal: AbortSignal) {
@@ -881,17 +1044,18 @@ export class Workspace {
     for (const { path, kind } of this.entries) {
       if (kind === 'folder') continue;
       const canvas = kind === 'attachment' && isCanvas(path);
-      const indexed = canvas ? this.canvasIndex.get(path) : this.index.get(path);
+      const indexed = kind === 'note' ? this.index.get(path) : undefined;
+      const indexedCanvas = canvas ? this.canvasIndex.get(path) : undefined;
       const document = kind === 'note' ? this.documents.get(path) : undefined;
-      const source = document?.draft ?? indexed?.source;
-      const metadata = source === undefined || source === indexed?.source ? indexed : noteMetadata(source);
-      const passages = kind === 'attachment' && this.attachmentIndexVault === this.vault ? this.attachmentIndex.get(path)?.passages : undefined;
-      yield { path, source, passages, tags: metadata?.tags, aliases: canvas ? undefined : metadata?.aliases, canvas,
-        modifiedAt: this.vault ? document?.lastSavedAt : undefined };
+      const source = document?.draft ?? indexed?.source ?? indexedCanvas?.source;
+      const metadata = !document || source === indexed?.source ? (indexed?.outline ? indexed : undefined) : noteMetadata(document.draft);
+      const passages = kind === 'attachment' ? this.indexedAttachmentPassages(path) : undefined;
+      yield { path, source, passages, tags: indexedCanvas?.tags ?? metadata?.tags, aliases: canvas ? undefined : metadata?.aliases, canvas,
+        links: kind === 'note' ? metadata?.links : undefined, modifiedAt: this.vault ? document?.lastSavedAt : undefined };
     }
   }
 
-  async searchDatedCorpus(corpus: readonly SearchDocument[], signal: AbortSignal) {
+  async searchDatedCorpus(corpus: readonly SearchDocument[], signal: AbortSignal, useCache = true) {
     const vault = this.vault;
     if (!vault) return corpus;
     const documents: SearchDocument[] = [];
@@ -900,7 +1064,7 @@ export class Workspace {
       if (vault !== this.vault) return corpus;
       const batch = await Promise.all(corpus.slice(offset, offset + 16).map(async (document) => {
         const { path } = document;
-        const cached = this.searchDates.get(path);
+        const cached = useCache ? this.searchDates.get(path) : undefined;
         const dates = cached ?? await vault.noteStamp(path).catch(() => undefined);
         if (dates && !signal.aborted && vault === this.vault && !cached) this.searchDates.set(path, dates);
         return { ...document, modifiedAt: document.modifiedAt ?? dates?.modifiedAt, createdAt: dates?.createdAt };
@@ -921,8 +1085,13 @@ export class Workspace {
     if (this.vault && !this.busy) return missingWikiNote(from, target, this.notes, this.resolver);
   }
 
-  private async openFirstNote() {
+  private async openFirstNote(preferred?: string) {
+    if (preferred && this.notes.some(({ path }) => path === preferred)) {
+      try { return await this.readDocument(preferred); }
+      catch { /* Try the other notes. */ }
+    }
     for (const { path } of this.notes) {
+      if (path === preferred) continue;
       try { return await this.readDocument(path); }
       catch { /* Try the next note. */ }
     }
@@ -946,6 +1115,11 @@ export class Workspace {
     return [...titles, ...bodies].slice(0, 30);
   }
 
+  matchesNoteText(path: string, lowerCaseQuery: string) {
+    const text = this.documents.get(path)?.draft.toLowerCase() ?? this.index.get(path)?.text;
+    return text?.includes(lowerCaseQuery) ?? false;
+  }
+
   indexedLinks(path: string) {
     const document = this.documents.get(path);
     return document?.dirty ? noteMetadata(document.draft).links : this.index.get(path)?.links ?? [];
@@ -957,6 +1131,34 @@ export class Workspace {
       const metadata = document?.dirty ? noteMetadata(document.draft) : this.index.get(path);
       return { path, links: metadata?.links ?? [], tags: metadata?.tags, aliases: metadata?.aliases };
     });
+  }
+
+  auditNotes(kind: NoteAudit) {
+    const notes = this.notes;
+    if (kind === 'duplicate-titles') {
+      const groups = new Map<string, string[]>();
+      for (const { path } of notes) {
+        const key = noteTitle(path).normalize('NFC').toLowerCase();
+        const group = groups.get(key);
+        if (group) group.push(path);
+        else groups.set(key, [path]);
+      }
+      return { paths: [...groups.values()].filter((group) => group.length > 1).flat(), skipped: this.indexMisses };
+    }
+    const outgoing = new Set<string>();
+    const incoming = new Set<string>();
+    const resolver = this.resolver;
+    for (const { path } of notes) {
+      for (const link of this.indexedLinks(path)) {
+        const target = resolver.resolve(path, link);
+        if (!target || target === path || !isMarkdown(target)) continue;
+        outgoing.add(path);
+        incoming.add(target);
+      }
+    }
+    const paths = notes.map(({ path }) => path).filter((path) =>
+      (this.documents.has(path) || this.index.has(path)) && !outgoing.has(path) && (kind !== 'orphans' || !incoming.has(path)));
+    return { paths, skipped: this.indexMisses };
   }
 
   async localGraph(path: string, signal: AbortSignal): Promise<LocalGraphSnapshot> {
@@ -1007,16 +1209,15 @@ export class Workspace {
     }));
   }
 
-  private mentionNames(path: string) {
+  noteAliases(path: string) {
     const document = this.documents.get(path);
     const header = document?.dirty ? frontmatter(document.draft) : undefined;
-    const aliases = document?.dirty ? (header ? frontmatterMetadata(header.text).aliases : []) : this.index.get(path)?.aliases ?? [];
-    return [noteTitle(path), ...aliases];
+    return document?.dirty ? (header ? frontmatterMetadata(header.text).aliases : []) : this.index.get(path)?.aliases ?? [];
   }
 
   async unlinkedMentions(path: string, signal: AbortSignal): Promise<OccurrenceScan<NoteOccurrence>> {
     const { mentionOccurrences, mentionPattern } = await import('./note-links');
-    const names = this.mentionNames(path);
+    const names = [noteTitle(path), ...this.noteAliases(path)];
     const pattern = mentionPattern(names);
     const prefilter = new RegExp(mentionPattern(names.map((name) => name.toLowerCase())).source, 'iu');
     return this.scanOccurrences(path, signal, (_, indexed, draft) => prefilter.test(draft?.toLowerCase() ?? indexed?.text ?? ''),
@@ -1030,7 +1231,7 @@ export class Workspace {
       throw new Error('The target note is unavailable. Reopen Backlinks and try again.');
     }
     await this.editStoredNote(entry.path, (raw) => {
-      const source = linkMention(editorText(raw), entry, path, this.mentionNames(path));
+      const source = linkMention(editorText(raw), entry, path, [noteTitle(path), ...this.noteAliases(path)]);
       if (source === undefined) throw new Error('This mention changed. Find unlinked mentions again.');
       return diskText(source, raw);
     });
@@ -1071,6 +1272,28 @@ export class Workspace {
 
   async createNote(path: string, markdown: string) {
     return this.manageFiles((vault) => this.createInVault(vault, path, markdown));
+  }
+
+  async appendToNote(expected: DesktopVault, path: string, content: string, options: { initial?: string; heading?: { index: number; source: string } } = {}) {
+    const { appendMarkdown } = await import('./note-composition');
+    return this.manageFiles(async (vault) => {
+      if (vault !== expected) throw new Error('The active project changed.');
+      const entry = editorText(content);
+      if (!entry.trim()) throw new Error('Enter Markdown to append.');
+      const { initial, heading } = options;
+      const append = (raw: string) => {
+        const source = editorText(raw);
+        if (heading && source !== editorText(heading.source)) {
+          throw new Error('The destination note changed. Refresh the headings and choose one again.');
+        }
+        return diskText(appendMarkdown(source, entry, heading?.index), raw);
+      };
+      if (initial !== undefined) await this.createInVault(vault, path, append(initial));
+      else {
+        if (!this.notes.some((note) => note.path === path)) throw new Error('The destination note is no longer available.');
+        await this.writeStoredNote(vault, path, append);
+      }
+    });
   }
 
   async prepareWatchedFolder(expected: DesktopVault, folder: string) {
@@ -1233,6 +1456,17 @@ export class Workspace {
     });
   }
 
+  async copyNoteSelection(origin: string, source: string, range: NoteRange, destination: string, placement: MergePlacement) {
+    const vault = this.vault;
+    const { insertNoteSelection } = await import('./note-composition');
+    if (vault !== this.vault || origin === destination || !this.notes.some(({ path }) => path === origin)) {
+      throw new Error('Choose another note in the current project.');
+    }
+    const resolver = this.resolver;
+    return this.editStoredNote(destination, (raw) => diskText(
+      insertNoteSelection(resolver, origin, source, range, destination, editorText(raw), placement), raw));
+  }
+
   private async editStoredNote(path: string, update: (raw: string) => string) {
     if (!this.vault) {
       const document = this.documents.get(path);
@@ -1241,9 +1475,9 @@ export class Workspace {
       if (raw === undefined) throw new Error('The note is no longer available.');
       const source = update(raw);
       if (source === raw) return;
-      saveSampleNote(path, source);
-      this.sampleSaved(path, source);
-      document?.replaceFromDisk(source, Date.now());
+      const modifiedAt = saveSampleNote(path, source);
+      this.sampleSaved(path, source, modifiedAt);
+      document?.replaceFromDisk(source, modifiedAt);
       return;
     }
     return this.manageNote(path, (vault) => this.writeStoredNote(vault, path, update));
@@ -1317,7 +1551,8 @@ export class Workspace {
       const separator = !source || source.endsWith('\n\n') ? '' : source.endsWith('\n') ? '\n' : '\n\n';
       return diskText(source + separator + line + '\n', raw);
     };
-    if (path || !this.vault) return this.editStoredNote(path || 'Start here.md', append);
+    const destination = path || (!this.vault ? this.sampleStartPath : undefined);
+    if (destination) return this.editStoredNote(destination, append);
     return this.manageFiles(async (vault) => {
       const inbox = 'Task Inbox.md';
       const existing = await vault.findFolderNote(inbox);
@@ -1373,6 +1608,29 @@ export class Workspace {
     const raw = await vault.readChangeText(path);
     const document = this.documents.get(path);
     return document?.dirty ? diskText(document.draft, raw) : raw;
+  }
+
+  async previewProjectReplacement(find: string, replacement: string, signal: AbortSignal) {
+    const vault = this.vault;
+    if (!vault || this.busy || !find) throw new Error('Open a local project and enter text to find.');
+    const entries = await this.compositionEntries(vault, signal);
+    const updates: LinkUpdate[] = [];
+    for (const { path, kind } of entries) {
+      signal.throwIfAborted();
+      if (kind !== 'note') continue;
+      const previous = await this.vaultChangeNote(vault, path);
+      const markdown = previous.replaceAll(find, () => replacement);
+      if (previous !== markdown) updates.push({ path, previous, markdown });
+    }
+    if (this.vault !== vault) throw new Error('The active project changed. Preview the replacement again.');
+    return { vault, title: 'Replace Across Project', updates };
+  }
+
+  async applyProjectReplacement(change: VaultChange & { vault: DesktopVault }) {
+    return this.manageVaultChange(async (vault) => {
+      if (vault !== change.vault) throw new Error('The active project changed. Preview the replacement again.');
+      if (change.updates.length) await this.commitVaultChange(vault, change);
+    });
   }
 
   private manageVaultChange<T>(action: (vault: DesktopVault) => Promise<T>): Promise<T> {
@@ -1609,8 +1867,10 @@ export class Workspace {
     return { title: 'Merge notes', vault, source, destination, placement, updates, archives: [{ path: source, text: origin.previous }] };
   }
 
-  private async vaultLinkSnapshot(vault: DesktopVault, signal?: AbortSignal) {
-    const entries = await this.compositionEntries(vault, signal);
+  private async vaultLinkSnapshot(vault: DesktopVault, signal?: AbortSignal, skipped?: Set<string>) {
+    const current = skipped ? await vault.list(signal) : undefined;
+    const entries = current?.entries ?? await this.compositionEntries(vault, signal);
+    if (skipped && current) for (const path of current.unreadableFolders) skipped.add(path);
     const notes: ProjectText[] = [];
     const canvases: ProjectText[] = [];
     const text = entries.filter(({ path, kind }) => kind === 'note' || kind === 'attachment' && isCanvas(path));
@@ -1618,9 +1878,12 @@ export class Workspace {
       signal?.throwIfAborted();
       const batch = await Promise.all(text.slice(offset, offset + 8).map(async ({ path }) => {
         try { return { path, previous: await this.vaultChangeNote(vault, path) }; }
-        catch (error) { throw new Error(`Could not check links in “${path}”. ${message(error)}`); }
+        catch (error) {
+          if (!skipped) throw new Error(`Could not check links in “${path}”. ${message(error)}`);
+          skipped.add(path);
+        }
       }));
-      for (const entry of batch) (isCanvas(entry.path) ? canvases : notes).push(entry);
+      for (const entry of batch) if (entry) (isCanvas(entry.path) ? canvases : notes).push(entry);
     }
     signal?.throwIfAborted();
     if (this.vault !== vault) throw new Error('The project changed while loading the preview.');
@@ -1642,6 +1905,25 @@ export class Workspace {
     const entries = await this.compositionEntries(vault, signal);
     const { findAttachmentCopies } = await import('./vault-change-attachments');
     return findAttachmentCopies(vault, entries, signal);
+  }
+
+  async checkProjectHealth(signal: AbortSignal) {
+    const vault = this.vault;
+    if (!vault) throw new Error('Open a local project to check its health.');
+    const missingLinks = new Set<string>();
+    const unreadableAttachments = new Set<string>();
+    const [snapshot, links, attachments] = await Promise.all([
+      this.vaultLinkSnapshot(vault, signal, missingLinks), import('./vault-change-links'), import('./vault-change-attachments'),
+    ]);
+    signal.throwIfAborted();
+    const { broken, referenced } = links.inspectProjectLinks(snapshot, (path) => missingLinks.add(path));
+    const copies = await attachments.findAttachmentCopies(vault, snapshot.entries, signal,
+      { includeAll: true, onUnreadable: (path) => unreadableAttachments.add(path) });
+    if (this.vault !== vault) throw new Error('The active project changed. Run the health check again.');
+    const eligible = new Set(attachments.consolidatableAttachments(snapshot.entries));
+    const duplicates = copies.map((group) => ({ ...group, keep: attachments.duplicateConsolidationTarget(group.paths, eligible) }));
+    const unused = [...eligible].filter((path) => !referenced.has(path)).sort((a, b) => a.localeCompare(b));
+    return { broken, duplicates, unused, missingLinks: [...missingLinks].sort(), unreadableAttachments: [...unreadableAttachments].sort() };
   }
 
   async previewMaintenance(request: MaintenanceRequest, signal?: AbortSignal) {
@@ -1726,9 +2008,40 @@ export class Workspace {
     this.startIndex(vault, 0);
   }
 
-  async relocateFiles(requested: ReadonlyMap<string, string>) {
+  async relocateFiles(requested: ReadonlyMap<string, string>, createArchive = false) {
+    if (!this.vault) {
+      if (this.busy) throw new Error('Wait for the current project operation to finish.');
+      this.busy = this.managingFiles = true;
+      try {
+        if (!(await this.flush())) throw new Error('Save your sample notes before moving files.');
+        const { noteLinkRewriter } = await import('./note-relocation');
+        const entries = loadSampleProject();
+        const { paths } = planRelocation(entries, requested);
+        if (!paths.size) return { paths, updated: 0 };
+        const notes = entries.filter(({ kind }) => kind === 'note').map(({ path }) => path);
+        const rewrite = noteLinkRewriter(new LinkResolver(notes), new LinkResolver(notes.map((path) => paths.get(path) ?? path)), paths);
+        let updated = 0;
+        saveSampleProject(entries.map((entry) => {
+          const path = paths.get(entry.path) ?? entry.path;
+          if (entry.kind === 'folder') return { ...entry, path };
+          const markdown = rewrite(entry.markdown, entry.path);
+          if (markdown === entry.markdown) return { ...entry, path };
+          updated++;
+          return { ...entry, path, markdown, modifiedAt: Date.now() };
+        }));
+        return { paths: this.syncSamples(), updated };
+      } finally {
+        this.busy = this.managingFiles = false;
+      }
+    }
     return this.manageFiles(async (vault) => {
       const { entries, skippedFolders } = await vault.list();
+      if (createArchive) {
+        if (entries.some(({ path }) => path.toLowerCase() === projectArchiveFolder.toLowerCase())) {
+          throw new Error('The Archive path changed. Review the destinations again.');
+        }
+        entries.push({ path: projectArchiveFolder, kind: 'folder' });
+      }
       const { moves, paths } = planRelocation(entries, requested);
       if (!moves.length) return { paths, updated: 0 };
       if (skippedFolders) throw new Error('Some folders could not be read. Restore access to them so Lode can update links across the project.');
@@ -1767,7 +2080,12 @@ export class Workspace {
       };
       const moved = new Set<VaultMove>();
       const applied: LinkUpdate[] = [];
+      let archiveCreated = false;
       try {
+        if (createArchive) {
+          await vault.createFolder(projectArchiveFolder);
+          archiveCreated = true;
+        }
         for (const move of moves) {
           await moveEntry(move);
           moved.add(move);
@@ -1788,6 +2106,10 @@ export class Workspace {
             await moveEntry(move, true);
             moved.delete(move);
           } catch { restoreErrors.add(move.to); }
+        }
+        if (archiveCreated && !moved.size) {
+          try { await vault.removeEmptyFolder(projectArchiveFolder); }
+          catch { restoreErrors.add(projectArchiveFolder); }
         }
         if (!restoreErrors.size) {
           const explanation = changedFiles ? 'The move was rolled back.' : 'Could not complete the move.';
@@ -1851,6 +2173,17 @@ export class Workspace {
       this.index.delete(path);
       this.removeDocument(path);
       if (this.indexing) this.startIndex(vault, this.indexMisses);
+    });
+  }
+
+  async restoreFromTrash(expected: DesktopVault, stored: string, destination: string) {
+    return this.manageVaultChange(async (vault) => {
+      if (vault !== expected) throw new Error('The active project changed. Reopen Lode Trash.');
+      const history = await this.recovery.vaultChanges(vault.root);
+      if (history.pending) throw new Error('Use Undo last vault change to recover the interrupted operation first.');
+      await vault.restoreTrash(stored, destination);
+      this.addImportedFile(destination);
+      this.startIndex(vault, this.indexMisses);
     });
   }
 

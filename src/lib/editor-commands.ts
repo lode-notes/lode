@@ -46,6 +46,8 @@ export const markdownActions: readonly MarkdownAction[] = [
   { id: 'insert-image-link', title: 'Image link', detail: 'Link', keywords: 'photo picture attachment', prefix: '![', placeholder: 'Image description', suffix: '](image.png)' },
   { id: 'insert-image-embed', title: 'Embed project image', detail: 'Link', keywords: 'wiki photo picture attachment', prefix: '![[', placeholder: 'image.png', suffix: ']]' },
   { id: 'insert-code-block', title: 'Code block', detail: 'Block', keywords: 'fence snippet preformatted', prefix: '```\n', suffix: '\n```', block: true },
+  { id: 'insert-mermaid-block', title: 'Insert Mermaid block', detail: 'Block', keywords: 'diagram flowchart fence', prefix: '```mermaid\n', suffix: '\n```', block: true },
+  { id: 'insert-math-block', title: 'Insert math block', detail: 'Block', keywords: 'equation display latex tex', prefix: '$$\n', suffix: '\n$$', block: true },
   { id: 'insert-divider', title: 'Horizontal divider', detail: 'Block', keywords: 'line horizontal rule separator', prefix: '---', standalone: true, block: true },
   { id: 'insert-bold', title: 'Bold', detail: 'Formatting', keywords: 'strong emphasis', prefix: '**', placeholder: 'Bold text', suffix: '**' },
   { id: 'insert-italic', title: 'Italic', detail: 'Formatting', keywords: 'emphasis', prefix: '*', placeholder: 'Italic text', suffix: '*' },

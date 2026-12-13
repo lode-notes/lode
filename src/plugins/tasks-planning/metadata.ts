@@ -1,4 +1,5 @@
 import { taskDate } from './recurrence';
+import { doingTaskComment } from '../../lib/markdown-tasks';
 
 export const taskStatuses = [
   { id: 'todo', label: 'To do' }, { id: 'doing', label: 'In progress' }, { id: 'done', label: 'Done' },
@@ -73,7 +74,7 @@ export type TaskFieldUpdates = Partial<Record<Field, string | null>>;
 
 function writeToken(key: Field, value: string | null, format: TaskField['format']) {
   if (!value) return '';
-  if (key === 'status') return '<!-- lode-task:doing -->';
+  if (key === 'status') return doingTaskComment;
   if (key === 'spawned') return '<!-- lode-repeat -->';
   if (key === 'priority') {
     if (value === 'normal') return '';

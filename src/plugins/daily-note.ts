@@ -4,17 +4,25 @@ import type { JournalKind } from '../lib/journal';
 
 type JournalTemplate = (read: NoteOperations['read'], title: string, date: Date) => Promise<string | undefined>;
 
-export async function openJournalNote({ notes }: CommandContext, kind: JournalKind, day: Date, template?: JournalTemplate) {
+export async function prepareJournalNote(notes: NoteOperations, kind: JournalKind, day: Date, template?: JournalTemplate) {
   const { path, title, date, markdown } = journalNote(kind, day);
-  const find = async () => (await notes.list()).find((note) => note.path === path);
+  const find = async () => {
+    const entries = await notes.list();
+    return entries.find((note) => note.path === path) ?? entries.find((note) => note.path.toLowerCase() === path.toLowerCase());
+  };
   let existing = await find();
-  if (!existing) {
-    const content = template ? await template(notes.read.bind(notes), title, date) : markdown;
-    if (content === undefined) return false;
-    if (template) existing = await find();
-    if (!existing) await notes.create(path, content);
-  }
-  await notes.open(existing?.path ?? path);
+  if (existing) return { path: existing.path };
+  const content = template ? await template(notes.read.bind(notes), title, date) : markdown;
+  if (content === undefined) return;
+  if (template) existing = await find();
+  return existing ? { path: existing.path } : { path, markdown: content };
+}
+
+export async function openJournalNote({ notes }: CommandContext, kind: JournalKind, day: Date, template?: JournalTemplate) {
+  const target = await prepareJournalNote(notes, kind, day, template);
+  if (!target) return false;
+  if (target.markdown !== undefined) await notes.create(target.path, target.markdown);
+  await notes.open(target.path);
   return true;
 }
 

@@ -29,8 +29,11 @@ jobs:
       - run: npm run check:pdf-engine
       - run: 'cargo test --locked --manifest-path src-tauri/Cargo.toml community::'
       - name: Test Sync client and encryption offline
-        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --features lode-sync-beta lode_sync
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml lode_sync
       - run: npm run build:windows
+        env:
+          LODE_SYNC_URL: ${{ vars.LODE_SYNC_URL }}
+          LODE_SYNC_PUBLISHABLE_KEY: ${{ vars.LODE_SYNC_PUBLISHABLE_KEY }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lode-windows-nsis

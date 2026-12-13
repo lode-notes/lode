@@ -1,23 +1,29 @@
 use reqwest::Url;
 use uuid::Uuid;
-use windows::{
-    core::{HRESULT, PCWSTR, PWSTR},
-    Win32::{Foundation::ERROR_NOT_FOUND, Security::Credentials::*},
-};
 use zeroize::Zeroizing;
 
 use super::crypto::Key;
 
-pub(super) fn target(app_id: &str, url: &Url) -> Vec<u16> {
+#[cfg(target_os = "linux")]
+#[path = "credentials_linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux::{read_blob, write_blob};
+
+pub(super) type Target = str;
+
+pub(super) fn target(app_id: &str, url: &Url) -> String {
     // Portable profiles have distinct app identifiers. Different Supabase origins
     // must never read each other's tokens, even when they share a profile.
     format!("{app_id}/lode-sync/{}", url.origin().ascii_serialization())
-        .encode_utf16()
-        .chain([0])
-        .collect()
 }
 
-pub(super) fn read(target: &[u16]) -> Result<Option<String>, String> {
+#[cfg(windows)]
+use windows::{
+    core::{HRESULT, PCWSTR, PWSTR},
+    Win32::{Foundation::ERROR_NOT_FOUND, Security::Credentials::*},
+};
+pub(super) fn read(target: &Target) -> Result<Option<String>, String> {
     read_blob(target, "session", |blob| {
         std::str::from_utf8(blob)
             .ok()
@@ -27,11 +33,13 @@ pub(super) fn read(target: &[u16]) -> Result<Option<String>, String> {
     })
 }
 
+#[cfg(windows)]
 fn read_blob<T>(
-    target: &[u16],
+    target: &Target,
     name: &str,
     decode: impl FnOnce(&[u8]) -> Result<T, String>,
 ) -> Result<Option<T>, String> {
+    let target = target.encode_utf16().chain([0]).collect::<Vec<_>>();
     let mut pointer = std::ptr::null_mut();
     match unsafe {
         CredReadW(
@@ -67,7 +75,7 @@ fn read_blob<T>(
     }
 }
 
-pub(super) fn write(target: &[u16], token: Option<String>) -> Result<(), String> {
+pub(super) fn write(target: &Target, token: Option<String>) -> Result<(), String> {
     write_blob(
         target,
         "session",
@@ -75,9 +83,10 @@ pub(super) fn write(target: &[u16], token: Option<String>) -> Result<(), String>
     )
 }
 
-fn write_blob(target: &[u16], name: &str, bytes: Option<Zeroizing<Vec<u8>>>) -> Result<(), String> {
+#[cfg(windows)]
+fn write_blob(target: &Target, name: &str, bytes: Option<Zeroizing<Vec<u8>>>) -> Result<(), String> {
+    let mut target = target.encode_utf16().chain([0]).collect::<Vec<_>>();
     if let Some(mut bytes) = bytes {
-        let mut target = target.to_vec();
         let credential = CREDENTIALW {
             Type: CRED_TYPE_GENERIC,
             TargetName: PWSTR(target.as_mut_ptr()),
@@ -101,17 +110,60 @@ fn write_blob(target: &[u16], name: &str, bytes: Option<Zeroizing<Vec<u8>>>) -> 
     }
 }
 
-pub(super) fn project_target(app_id: &str, url: &Url, user: Uuid, project: Uuid) -> Vec<u16> {
-    format!(
-        "{app_id}/lode-sync/{}/key/{user}/{project}",
-        url.origin().ascii_serialization()
-    )
-    .encode_utf16()
-    .chain([0])
-    .collect()
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+fn keyring_round_trip() {
+    let id = format!("app.lode.test.{}", Uuid::new_v4());
+    let staging = Url::parse("https://staging.supabase.co").unwrap();
+    let other = Url::parse("https://other.supabase.co").unwrap();
+    let session = target(&id, &staging);
+    let user = Uuid::new_v4();
+    let project = Uuid::new_v4();
+    let key_target = project_target(&id, &staging, user, project);
+    struct Cleanup<'a>(&'a Target, &'a Target);
+    impl Drop for Cleanup<'_> {
+        fn drop(&mut self) {
+            let _ = write(self.0, None);
+            let _ = write_project(self.1, None);
+        }
+    }
+    let _cleanup = Cleanup(&session, &key_target);
+    assert_eq!(read(&session).unwrap(), None);
+    write(&session, Some("fixture-token".into())).unwrap();
+    assert_eq!(read(&session).unwrap().as_deref(), Some("fixture-token"));
+    write(&session, Some("rotated-token".into())).unwrap();
+    assert_eq!(read(&session).unwrap().as_deref(), Some("rotated-token"));
+    assert_eq!(read(&target(&id, &other)).unwrap(), None);
+    let key = Zeroizing::new([b'k'; 32]);
+    write_project(&key_target, Some(&key)).unwrap();
+    assert_eq!(*read_project(&key_target).unwrap().unwrap(), *key);
+    let unrelated = project_target(&id, &staging, Uuid::new_v4(), project);
+    assert!(read_project(&unrelated).unwrap().is_none());
+    write(&session, None).unwrap();
+    assert_eq!(read(&session).unwrap(), None);
+    assert!(read_project(&key_target).unwrap().is_some());
+    write_project(&key_target, None).unwrap();
+    assert!(read_project(&key_target).unwrap().is_none());
 }
 
-pub(super) fn read_project(target: &[u16]) -> Result<Option<Key>, String> {
+#[test]
+#[cfg(target_os = "macos")]
+#[ignore = "writes disposable items to the active macOS Keychain"]
+fn lode_sync_macos_keychain_round_trip() {
+    keyring_round_trip();
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+#[ignore = "requires an unlocked Secret Service keyring and writes disposable items"]
+fn lode_sync_linux_keyring_round_trip() {
+    keyring_round_trip();
+}
+
+pub(super) fn project_target(app_id: &str, url: &Url, user: Uuid, project: Uuid) -> String {
+    format!("{}/key/{user}/{project}", target(app_id, url))
+}
+
+pub(super) fn read_project(target: &Target) -> Result<Option<Key>, String> {
     read_blob(target, "project key", |blob| {
         Ok(Zeroizing::new(
             blob.try_into()
@@ -120,10 +172,46 @@ pub(super) fn read_project(target: &[u16]) -> Result<Option<Key>, String> {
     })
 }
 
-pub(super) fn write_project(target: &[u16], key: Option<&Key>) -> Result<(), String> {
+pub(super) fn write_project(target: &Target, key: Option<&Key>) -> Result<(), String> {
     write_blob(
         target,
         "project key",
         key.map(|key| Zeroizing::new(key.to_vec())),
     )
+}
+
+#[cfg(target_os = "macos")]
+const SERVICE: &str = "app.lode.desktop.sync";
+// errSecItemNotFound. Locked or denied Keychain access is an error, not sign-out.
+#[cfg(target_os = "macos")]
+const ITEM_NOT_FOUND: i32 = -25300;
+
+#[cfg(target_os = "macos")]
+fn read_blob<T>(
+    target: &Target,
+    name: &str,
+    decode: impl FnOnce(&[u8]) -> Result<T, String>,
+) -> Result<Option<T>, String> {
+    use security_framework::passwords::{generic_password, PasswordOptions};
+    match generic_password(PasswordOptions::new_generic_password(SERVICE, target)) {
+        Ok(bytes) => decode(&Zeroizing::new(bytes)).map(Some),
+        Err(error) if error.code() == ITEM_NOT_FOUND => Ok(None),
+        Err(_) => Err(format!("Could not read the Lode Sync {name} from macOS Keychain.")),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn write_blob(target: &Target, name: &str, bytes: Option<Zeroizing<Vec<u8>>>) -> Result<(), String> {
+    use security_framework::passwords::{delete_generic_password, set_generic_password};
+    // Use the local login Keychain, not a synchronizable item or a file fallback.
+    if let Some(bytes) = bytes {
+        set_generic_password(SERVICE, target, &bytes)
+            .map_err(|_| format!("Could not save the Lode Sync {name} to macOS Keychain."))
+    } else {
+        match delete_generic_password(SERVICE, target) {
+            Ok(()) => Ok(()),
+            Err(error) if error.code() == ITEM_NOT_FOUND => Ok(()),
+            Err(_) => Err(format!("Could not remove the Lode Sync {name} from macOS Keychain.")),
+        }
+    }
 }

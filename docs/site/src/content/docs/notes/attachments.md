@@ -1,0 +1,33 @@
+---
+title: Images, media, and attachments
+description: Embed images and media in Markdown, choose an attachment folder, or find missing and duplicate files.
+sidebar:
+  label: Images and attachments
+---
+
+Paste a screenshot or drop files into a project note. Lode copies them into the project and inserts relative links. **Live Preview** and **Read** show playback controls for standalone links to supported audio and video. Media support depends on your WebView and codecs.
+
+While editing, run **Attach local file** to copy one or more selected files into the configured attachment folder. Run **Insert existing attachment** to search files already in the project and insert a relative link. Images are embedded.
+
+Open an attachment in the focused pane and run **Save a copy of attachment** from the command palette. On desktop, use **Open attachment in system viewer** to open a PDF in the default viewer.
+
+## Embed a local image
+
+```markdown
+![Map of the venue](Attachments/venue.png)
+![[diagram.svg|400]]
+```
+
+Paths are relative to the note. `|400` requests a width of 400 pixels. To attach a recording, run **Record audio** and allow microphone access. **Stop recording** saves the file and adds a playback link.
+
+## Choose where attachments are saved
+
+In **Settings → Attachments**, choose **Beside the note**, **In an Attachments subfolder beside the note**, or **In one shared project folder**. This changes where new files go in the current project. Existing files stay put.
+
+## Find missing or duplicate attachments
+
+Run **Attachment inspector → Check now** to find broken embeds, byte-identical images, and files with no resolved links from scanned notes. Click a result to open the note or file. The scan is read-only, works offline, and can run on a schedule while the project is open.
+
+Choose **Run project health check** from Ctrl+K to check local Markdown and Canvas links and find byte-identical or potentially unused attachments. Open files directly from the report. For eligible duplicates, choose **Review consolidation**. For a file with no references in the scan, check how it is used and choose **Preview archive** if you want to move it to **Archive**. The unused report excludes Canvas, Bases, CSV, transcripts, and recordings with paired transcripts. [Repair broken links](links.md#repair-broken-links)
+
+Run **Consolidate duplicate attachments** to keep one copy. Review affected files first. Lode updates references and moves duplicates to **Lode Trash**. Consolidation skips Canvas, Bases, CSV, and paired recordings and transcripts. An unlinked file can still be in use elsewhere.

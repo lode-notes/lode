@@ -21,6 +21,7 @@ export interface Layout {
   panels: Record<Panel, Dock>;
   view: NoteView;
   splitDirection: SplitDirection;
+  noteSplitDirection: SplitDirection | 'auto';
   splitShare: number;
   readingWidth: ReadingWidth;
   statusBar: StatusBarMode;
@@ -38,7 +39,7 @@ export const splitLimits = { min: 25, max: 75 };
 
 const base: Layout = {
   panels: { explorer: { visible: true, autoHide: false, side: 'left', width: 235 }, details: { visible: true, autoHide: false, side: 'right', width: 260 } },
-  view: 'live', splitDirection: 'columns', splitShare: 50, readingWidth: 'standard', statusBar: 'simple', statusBarAutoHide: false,
+  view: 'live', splitDirection: 'columns', noteSplitDirection: 'auto', splitShare: 50, readingWidth: 'standard', statusBar: 'simple', statusBarAutoHide: false,
   lineNumbers: true, toolRail: 'shown', formattingToolbar: 'shown', explorerTab: 'files', detailsTab: 'outline',
 };
 
@@ -112,6 +113,7 @@ export function normalizeLayout(value: unknown): Layout {
     panels: { explorer: dock(saved?.panels?.explorer, base.panels.explorer), details: dock(saved?.panels?.details, base.panels.details) },
     view: choice(saved?.view, noteViews, base.view),
     splitDirection: choice(saved?.splitDirection, ['columns', 'rows'], base.splitDirection),
+    noteSplitDirection: choice(saved?.noteSplitDirection, ['auto', 'columns', 'rows'], base.noteSplitDirection),
     splitShare: bounded(saved?.splitShare, splitLimits.min, splitLimits.max, base.splitShare),
     readingWidth: choice(saved?.readingWidth, ['narrow', 'standard', 'wide'], base.readingWidth),
     statusBar: choice(saved?.statusBar, ['off', 'simple', 'detailed'], base.statusBar),

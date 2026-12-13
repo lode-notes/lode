@@ -19,7 +19,7 @@ const RECOVERY_PREFIX: &str = "lode1-";
 
 fn random<const N: usize>() -> Result<[u8; N]> {
     let mut bytes = [0; N];
-    getrandom::fill(&mut bytes).map_err(|_| "Could not get secure randomness from Windows.")?;
+    getrandom::fill(&mut bytes).map_err(|_| "Could not get secure randomness from the OS.")?;
     Ok(bytes)
 }
 
@@ -75,6 +75,7 @@ fn wrapper_aad(project: Uuid, header: &[u8], slot: u8) -> Vec<u8> {
     [header, project.as_bytes(), &[slot]].concat()
 }
 
+#[cfg(any(not(target_os = "android"), test))]
 fn wrap(
     project: Uuid,
     passphrase: &str,
@@ -103,6 +104,7 @@ fn wrap(
     Ok(envelope)
 }
 
+#[cfg(any(not(target_os = "android"), test))]
 pub(super) fn new_project(
     project: Uuid,
     passphrase: &str,

@@ -3,19 +3,45 @@
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Paperclip from '@lucide/svelte/icons/paperclip';
   import { mediaKind } from '../lib/attachments';
+  import type { ContextAction } from '../lib/context-menu';
   import { fileName } from '../lib/paths';
   import { imageType, isPdf } from '../lib/vault';
   import type { DesktopVault } from '../lib/vault';
   import { searchMatchLabel } from '../lib/vault-search';
   import type { SearchMatch } from '../lib/vault-search';
   import { message } from '../lib/workspace.svelte';
+  import { mobileApp } from '../lib/mobile';
 
-  let { path, vault, match }: { path: string; vault: DesktopVault; match?: SearchMatch } = $props();
+  let { path, vault, match, oncontextmenu }: {
+    path: string;
+    vault: DesktopVault;
+    match?: SearchMatch;
+    oncontextmenu: (event: MouseEvent, actions: ContextAction[]) => void;
+  } = $props();
   let url = $state('');
   let error = $state('');
   let loading = $state(false);
+  let exportStatus = $state('');
   let player = $state<HTMLMediaElement>();
   const media = $derived(mediaKind(path));
+  const canOpenSystemViewer = $derived(isPdf(path) && !mobileApp);
+
+  async function openSystemViewer() {
+    try { await vault.openPdfAttachment(path); }
+    catch (failure) { error = message(failure); }
+  }
+
+  async function saveCopy() {
+    try { exportStatus = await vault.exportAttachment(path) ?? ''; }
+    catch (failure) { error = message(failure); }
+  }
+
+  function attachmentContextMenu(event: MouseEvent) {
+    oncontextmenu(event, [
+      ...(canOpenSystemViewer ? [{ label: 'Open in system viewer', run: openSystemViewer }] : []),
+      { label: 'Save a copy', run: saveCopy },
+    ]);
+  }
 
   function seek(element: HTMLMediaElement) {
     if (match?.location?.kind === 'transcript' && element.readyState >= 1) {
@@ -31,6 +57,7 @@
     const load = playable ? vault.media(file) : imageType(file) ? vault.image(file) : undefined;
     url = '';
     error = '';
+    exportStatus = '';
     loading = Boolean(load);
     if (!load) return;
     let stale = false;
@@ -51,13 +78,13 @@
   });
 </script>
 
-<div class="attachment-pane">
+<div class="attachment-pane" role="presentation" tabindex="-1" oncontextmenu={attachmentContextMenu}>
   {#if match?.location}
     <p class="search-passage"><strong>{searchMatchLabel(match)}</strong> {match.before}<mark>{match.text}</mark>{match.after}</p>
   {/if}
-  {#if match?.location?.kind === 'pdf'}
-    {@const number = match.location.page}
-    {#key match}
+  {#if match?.location?.kind === 'pdf' || (mobileApp && isPdf(path))}
+    {@const number = match?.location?.kind === 'pdf' ? match.location.page : 1}
+    {#key `${path}:${number}`}
       {#await import('./PdfSearchPage.svelte')}
         <p role="status">Opening page {number}…</p>
       {:then { default: PdfSearchPage }}
@@ -83,11 +110,12 @@
   {:else if url}<img src={url} alt={fileName(path)} />
   {:else}<div class="empty-state"><Paperclip size={30} /><h1>{fileName(path)}</h1><p>{loading ? 'Loading attachment…' : 'Project attachment'}</p></div>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
+  {#if exportStatus}<p role="status">{exportStatus}</p>{/if}
   <div class="recovery-actions">
-    {#if isPdf(path)}
-      <button class="primary" onclick={() => vault.openPdfAttachment(path).catch((failure) => { error = message(failure); })}><ExternalLink size={16} /> Open in system viewer</button>
+    {#if canOpenSystemViewer}
+      <button class="primary" onclick={openSystemViewer}><ExternalLink size={16} /> Open in system viewer</button>
     {/if}
-    <button class="secondary" onclick={() => vault.exportAttachment(path).catch((failure) => { error = message(failure); })}><ArrowDownToLine size={16} /> Save a copy</button>
+    <button class="secondary" onclick={saveCopy}><ArrowDownToLine size={16} /> Save a copy</button>
   </div>
 </div>
 

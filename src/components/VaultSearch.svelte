@@ -13,8 +13,10 @@
   import { dateSearchSort } from '../lib/search-client';
   import type { SearchPage, SearchSort, VaultSearchClient } from '../lib/search-client';
   import { fileName, parentPath } from '../lib/paths';
+  import DocsLink from './DocsLink.svelte';
+  import { mobileApp } from '../lib/mobile';
 
-  let { model, client, vaultKey, hiddenFolders, bookmarkIds, query = $bindable(), matchCase = $bindable(), onopen, onbookmark, oncopy, onrefresh, onocrsetup }: {
+  let { model, client, vaultKey, hiddenFolders, bookmarkIds, query = $bindable(), matchCase = $bindable(), onopen, oncontextmenu, onbookmark, oncopy, onrefresh, onocrsetup }: {
     model: Workspace;
     client: VaultSearchClient;
     vaultKey: string | null;
@@ -23,6 +25,7 @@
     query: string;
     matchCase: boolean;
     onopen: (path: string, match?: SearchMatch) => void;
+    oncontextmenu: (event: MouseEvent, path: string, openResult: () => void, match?: SearchMatch) => void;
     onbookmark: (target: BookmarkTarget) => void;
     oncopy: (text: string) => void;
     onrefresh: () => void;
@@ -59,6 +62,12 @@
   const bookmarked = $derived(bookmarkIds.has(bookmarkId(target)));
   const historyKey = $derived(historyPrefix + JSON.stringify(vaultKey));
   const loadingIndex = $derived(model.indexing || model.searchAttachmentsPending);
+
+  export function focusQuery(edit?: [number, number]) {
+    if (edit) meaningRequest = undefined;
+    input?.focus();
+    if (edit) input?.setSelectionRange(...edit);
+  }
 
   $effect(() => {
     try {
@@ -137,6 +146,10 @@
   function open(path: string, match?: SearchMatch) {
     remember();
     onopen(path, match);
+  }
+
+  function resultContextMenu(event: MouseEvent, path: string, match?: SearchMatch) {
+    oncontextmenu(event, path, () => open(path, match), match);
   }
 
   function inputKeys(event: KeyboardEvent) {
@@ -242,20 +255,21 @@
     <summary>Search syntax and options</summary>
     <ul>
       <li><code>"exact phrase"</code>, <code>one OR two</code>, <code>-(draft OR old)</code></li>
-      <li><code>path:Projects/ file:*.md</code>, <code>tag:#work</code>, <code>ext:pdf</code>, <code>alias:Plan</code></li>
-      <li><code>heading:Roadmap</code>, <code>section:(due review)</code>, <code>block:(one two)</code></li>
+      <li><code>path:Projects/ tag:#work</code>, <code>section:(due review)</code></li>
+      <li><code>linksto:"Projects/Roadmap.md"</code> finds notes that link to that file.</li>
       <li><code>line:(/2026-\d+/)</code>, <code>task-todo:call</code>, <code>task-done:review</code></li>
-      <li><code>[status:Active OR Draft]</code>, <code>[due:&gt;=2026-01-01]</code>, <code>[effort:&lt;5]</code></li>
-      <li><code>match-case:NASA</code>, <code>ignore-case:nasa</code>, <code>content:/hello/i</code></li>
+      <li><code>[status:Active OR Draft]</code>, <code>[due:&gt;=2026-01-01]</code></li>
+      <li><code>match-case:NASA</code>, <code>ignore-case:nasa</code></li>
     </ul>
+    <p>See <DocsLink path="/notes/search/#search-syntax-by-example">more search examples</DocsLink>.</p>
     {#if search.explanation}<p class="explanation"><strong>Interpreted as</strong> {search.explanation}</p>{/if}
     <label><input type="checkbox" bind:checked={collapsed} /> Hide match excerpts</label>
     <label><input type="checkbox" bind:checked={includeHidden} /> Search hidden folders</label>
     {#if vaultKey}<button class="secondary" disabled={model.busy} onclick={onrefresh}>Refresh search index</button>{/if}
   </details>
-  {#if vaultKey}
-    <details class="search-help">
-      <summary>Local semantic search</summary>
+   {#if vaultKey && !mobileApp}
+     <details class="search-help">
+       <summary>Local semantic search</summary>
       <label class="embedding-model">Ollama model <input bind:value={embeddingModel} maxlength="120" spellcheck="false" /></label>
       <div class="semantic-actions">
         <button class="secondary" disabled={!query.trim() || !embeddingModel.trim() || Boolean(meaningSearch && pending)}
@@ -289,14 +303,17 @@
     {/if}
     <ul class="results" aria-label="Search results" bind:this={resultsNode}>
       {#each page.results as { path, matches, moreMatches } (path)}
+        {@const fileMatch = matches[0]?.location ? matches[0] : undefined}
         <li>
-          <button class="file" onclick={() => open(path, matches[0]?.location ? matches[0] : undefined)} onkeydown={resultKeys} disabled={model.busy} title={path}>
+          <button class="file" onclick={() => open(path, fileMatch)} onkeydown={resultKeys} disabled={model.busy} title={path}
+            oncontextmenu={(event) => resultContextMenu(event, path, fileMatch)}>
             <strong>{fileName(path)}</strong>
             {#if parentPath(path)}<small class="muted">{parentPath(path)}</small>{/if}
           </button>
           {#if !collapsed}
             {#each matches.slice(0, expanded.has(path) ? matches.length : 4) as match (match.from + ':' + match.to)}
-              <button class="hit" onclick={() => open(path, match)} onkeydown={resultKeys} disabled={model.busy}>
+              <button class="hit" onclick={() => open(path, match)} onkeydown={resultKeys} disabled={model.busy}
+                oncontextmenu={(event) => resultContextMenu(event, path, match)}>
                 <small class="muted">{searchMatchLabel(match)}</small><span>{match.before}<mark>{match.text}</mark>{match.after}</span>
               </button>
             {/each}

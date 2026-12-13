@@ -55,7 +55,7 @@ function request<T>(root: string, action: Record<string, unknown>) {
 export const git = {
   status: (root: string) => request<GitStatus | null>(root, { kind: 'status' }),
   init: (root: string) => request<null>(root, { kind: 'init' }),
-  history: (root: string, skip: number, anchor?: string) => request<Commit[]>(root, { kind: 'history', skip, anchor }),
+  history: (root: string, skip: number, anchor?: string, path?: string) => request<Commit[]>(root, { kind: 'history', skip, anchor, path }),
   commitFiles: (root: string, id: string) => request<CommitFile[]>(root, { kind: 'commitFiles', id }),
   diff: (root: string, source: DiffSource, path: string) => request<Diff>(root, { kind: 'diff', source, path }),
   stage: (root: string, path: string, add: boolean) => request<null>(root, { kind: add ? 'stage' : 'unstage', path }),

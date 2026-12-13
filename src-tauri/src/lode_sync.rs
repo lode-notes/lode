@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[cfg_attr(not(all(windows, feature = "lode-sync-beta")), allow(dead_code))]
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 pub(crate) enum Action {
     Account,
     SendCode { email: String },
@@ -25,6 +25,8 @@ pub(crate) struct Account {
 struct Usage {
     can_write: bool,
     paid_until: Option<String>,
+    trial_until: Option<String>,
+    retain_until: Option<String>,
     bytes_used: u64,
     bytes_limit: u64,
     attachment_bytes_limit: u64,
@@ -32,9 +34,9 @@ struct Usage {
 
 #[tauri::command]
 pub(crate) fn lode_sync_beta_available() -> bool {
-    #[cfg(all(windows, feature = "lode-sync-beta"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android"))]
     return windows_beta::configured().is_some();
-    #[cfg(not(all(windows, feature = "lode-sync-beta")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux", target_os = "android")))]
     false
 }
 
@@ -43,9 +45,9 @@ pub(crate) async fn lode_sync_account(
     app: tauri::AppHandle,
     action: Action,
 ) -> Result<Account, String> {
-    #[cfg(all(windows, feature = "lode-sync-beta"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android"))]
     return windows_beta::account(app, action).await;
-    #[cfg(not(all(windows, feature = "lode-sync-beta")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux", target_os = "android")))]
     {
         let _ = (app, action);
         Err("Lode Sync account setup is not enabled in this build.".into())
@@ -58,7 +60,7 @@ pub(crate) async fn lode_sync_account(
     rename_all = "snake_case",
     rename_all_fields = "camelCase"
 )]
-#[cfg_attr(not(all(windows, feature = "lode-sync-beta")), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), allow(dead_code))]
 pub(crate) enum ProjectAction {
     Tick {
         root: String,
@@ -167,14 +169,26 @@ pub(crate) async fn lode_sync_project(
     window: tauri::WebviewWindow,
     action: ProjectAction,
 ) -> Result<serde_json::Value, String> {
-    #[cfg(all(windows, feature = "lode-sync-beta"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     return windows_beta::project::dispatch(window, action).await;
-    #[cfg(not(all(windows, feature = "lode-sync-beta")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = (window, action);
         Err("Lode Sync project setup is not enabled in this build.".into())
     }
 }
 
-#[cfg(all(windows, feature = "lode-sync-beta"))]
+#[cfg(target_os = "android")]
+pub(crate) use windows_beta::android_credentials_plugin;
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub(crate) async fn lode_sync_android(
+    app: tauri::AppHandle,
+    action: windows_beta::android::Action,
+) -> Result<serde_json::Value, String> {
+    windows_beta::android::dispatch(app, action).await
+}
+
+#[cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android"))]
 mod windows_beta;

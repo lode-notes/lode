@@ -31,19 +31,26 @@ struct Jobs {
 
 struct Pending {
     plugin: String,
+    official: bool,
     request: String,
     stop: Box<dyn Fn() + Send>,
 }
 
 impl Service {
-    pub(super) fn cancel(&self, plugin: Option<&str>) {
+    pub(super) fn cancel(&self, plugin: &str) {
+        self.cancel_if(|item| item.plugin == plugin);
+    }
+
+    pub(super) fn cancel_community(&self) {
+        self.cancel_if(|item| !item.official);
+    }
+
+    fn cancel_if(&self, matches: impl FnOnce(&Pending) -> bool) {
         if let Ok(jobs) = self.jobs.lock() {
-            if let Some(item) = jobs
-                .pending
-                .as_ref()
-                .filter(|item| plugin.is_none_or(|id| id == item.plugin))
-            {
-                (item.stop)();
+            if let Some(item) = &jobs.pending {
+                if matches(item) {
+                    (item.stop)();
+                }
             }
         }
     }
@@ -61,20 +68,21 @@ impl Provider {
     }
 }
 
-fn authorize(app: &AppHandle, state: &Community, id: &str, sha256: &str) -> Result<()> {
+fn authorize(app: &AppHandle, state: &Community, id: &str, sha256: &str) -> Result<bool> {
     let root = root(app)?;
     let folder = plugin_folder(&root, id)?;
     let active = selection(&folder)?
         .ok_or("Plugin is not installed.")?
         .active;
-    if !state.is_enabled() || active.sha256 != sha256 || catalog::blocked(&root, &active) {
+    let official = active.official();
+    if !state.is_enabled(official) || active.sha256 != sha256 || catalog::blocked(&root, &active) {
         return Err("This plugin release is off, inactive or blocked.".into());
     }
     let manifest = load_bundle(&folder, &active)?.manifest;
     if manifest.id != id || !manifest.permissions.contains(&Permission::AskAi) {
         return Err("This plugin cannot open the AI dialog.".into());
     }
-    Ok(())
+    Ok(official)
 }
 
 #[derive(Deserialize)]
@@ -460,9 +468,9 @@ pub async fn community_ai_ask(
         return Err("Invalid AI request ID.".into());
     }
     let (url, body) = prepare(&ask)?;
-    let job: JoinHandle<Result<String>> = {
+    let (job, official): (JoinHandle<Result<String>>, bool) = {
         let _guard = state.store.lock().map_err(error)?;
-        authorize(&app, &state, &id, &sha256)?;
+        let official = authorize(&app, &state, &id, &sha256)?;
         let key = keys::read(&app, &state.ai, ask.provider)?;
         if key.is_none() && ask.provider != Provider::Local {
             return Err("Save an API key or token for this provider first.".into());
@@ -471,22 +479,23 @@ pub async fn community_ai_ask(
         if jobs.cancelled.contains(&request) {
             return Err("AI request cancelled.".into());
         }
-        if !state.is_enabled() || jobs.pending.is_some() {
-            return Err("Another model request is running or plugins are off.".into());
+        if jobs.pending.is_some() {
+            return Err("Another model request is running.".into());
         }
         let job = tauri::async_runtime::spawn(send(ask.provider, url, body, key));
         let abort = job.inner().abort_handle();
         jobs.pending = Some(Pending {
             plugin: id,
+            official,
             request,
             stop: Box::new(move || abort.abort()),
         });
-        job
+        (job, official)
     };
     let result = job.await;
     state.ai.jobs.lock().map_err(error)?.pending = None;
-    if !state.is_enabled() {
-        return Err("Community plugins are off.".into());
+    if !state.is_enabled(official) {
+        return Err("This plugin is off.".into());
     }
     result.map_err(|_| "AI request cancelled.".to_owned())?
 }

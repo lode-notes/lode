@@ -1,0 +1,36 @@
+---
+title: Themes, typography, and layout
+description: Change themes and fonts, arrange editor panes and sidebars, and save project workspaces.
+sidebar:
+  label: Appearance and layout
+---
+
+Choose a theme in **Appearance → Themes**. **Colors** saves adjustments per theme. **Typography** sets fonts, sizes, and line spacing. Set smart punctuation under **As you type**. Press **Backspace** right after a substitution to keep the original characters.
+
+## Arrange the editor and sidebars
+
+Open **Layout** on the tool rail to dock or hide sidebars, set reading width, or stack source and preview. Resize a divider by dragging it or using the arrow keys while it's focused. **Status bar** sets how much detail to show. **Writing controls** toggles line numbers and the formatting toolbar.
+
+In the command palette, highlight a note, heading, or file bookmark and use **Open in → Other pane** to compare it with the current note. Choose **Open in → Background tab** to keep reading while you queue up another file, or **Open in → New window** to open the result separately on desktop.
+
+Run **Split right** to put two note panes side by side or **Split down** to stack them. **Move current tab to other pane** transfers the tab and its pin. **Duplicate tab into split** keeps both copies open. Either action can create the second pane.
+
+Run **Toggle focus mode** to show the active note pane and hide the sidebars, formatting toolbar, tool rail, and status bar. Run it again or choose **Leave focus mode** to restore the layout. **Toggle reading width** cycles through narrow, standard, and wide for Live Preview and Read. Run **Focus editor** from an editing view, **Focus project tree** to reach **Files**, or **Focus note sidebar** to reach its current tab.
+
+## Save a workspace for the project
+
+Run **Save current workspace** from the command palette and enter a name to save tabs, panes, views, and sidebar settings. Save under the same name to update it. Search for **Load workspace** and the saved name to reopen the layout for this project. **Split notes** creates two tab groups, and **Swap note panes** reverses their positions. To move layouts to another computer, [export your settings](../start/projects.md#move-a-project-to-another-computer).
+
+## GPU acceleration
+
+Lode uses GPU acceleration by default when your device and system webview support it. Open **Settings → General → Performance** to change these options:
+
+- **Hardware acceleration** (Windows) lets WebView2 use the GPU for the interface and scrolling. Turn it off to use software rendering, then restart Lode to apply the change. On other platforms, the system webview manages interface acceleration.
+- **Accelerate graph rendering** uses WebGL for [Visual Workspace graphs](../workflows/visual-workspace.md#explore-connections-with-the-graph). The graph switches to Canvas 2D if WebGL is unavailable or stops working.
+- **Accelerate Canvas pan and zoom** lets the webview composite the board as a layer. Canvas cards and connections remain editable on devices without GPU acceleration.
+
+Markdown parsing and editing run on the CPU. The optional **Smooth navigation scrolling** setting animates jumps in Reading view and sidebars and respects the system’s reduced-motion setting.
+
+## Pause custom CSS
+
+Press **Ctrl+Shift+F12** (**⌘⇧F12** on macOS) to pause custom themes and snippets. To build a theme, see the [theme authoring guide](https://github.com/lode-notes/lode/blob/main/docs/theme-authoring.md).

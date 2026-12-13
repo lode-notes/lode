@@ -1,5 +1,9 @@
+#![cfg_attr(mobile, allow(dead_code))]
+
+#[cfg(desktop)]
 pub(crate) mod ai;
 pub(crate) mod catalog;
+#[cfg(desktop)]
 pub(crate) mod runtime;
 pub(crate) mod settings;
 
@@ -20,12 +24,16 @@ use tauri::{AppHandle, Manager, State};
 type Result<T> = std::result::Result<T, String>;
 const MAX_PACKAGE: usize = 2 * 1024 * 1024;
 const MAX_PLUGINS: usize = 128;
+const OFFICIAL_REPOSITORY: &str = "lode-notes/official-plugins";
+const COMMUNITY_REPOSITORY: &str = "lode-notes/community-plugins";
 
 pub struct Community {
     safe_mode: bool,
     enabled: AtomicBool,
     store: Mutex<()>,
+    #[cfg(desktop)]
     runtime: runtime::Runner,
+    #[cfg(desktop)]
     ai: ai::Service,
 }
 
@@ -35,13 +43,15 @@ impl Community {
             safe_mode: std::env::args_os().any(|arg| arg == "--safe-mode"),
             enabled: AtomicBool::new(false),
             store: Mutex::new(()),
+            #[cfg(desktop)]
             runtime: runtime::Runner::default(),
+            #[cfg(desktop)]
             ai: ai::Service::default(),
         }
     }
 
-    fn is_enabled(&self) -> bool {
-        !self.safe_mode && self.enabled.load(Ordering::Acquire)
+    fn is_enabled(&self, official: bool) -> bool {
+        !self.safe_mode && (official || self.enabled.load(Ordering::Acquire))
     }
 }
 
@@ -50,31 +60,39 @@ impl Community {
 pub struct Settings {
     enabled: bool,
     safe_mode: bool,
-    default_repository: Option<&'static str>,
+    default_repository: &'static str,
+    official_repository: &'static str,
 }
 
 #[tauri::command]
 pub fn community_settings(app: AppHandle, state: State<'_, Community>) -> Result<Settings> {
+    let _guard = state.store.lock().map_err(error)?;
     let enabled = !state.safe_mode && root(&app)?.join("community-enabled").is_file();
     state.enabled.store(enabled, Ordering::Release);
     Ok(Settings {
         enabled,
         safe_mode: state.safe_mode,
-        default_repository: option_env!("LODE_PLUGIN_CATALOG_REPO"),
+        default_repository: option_env!("LODE_PLUGIN_CATALOG_REPO")
+            .map(str::trim)
+            .filter(|repo| !repo.is_empty() && !repo.eq_ignore_ascii_case(OFFICIAL_REPOSITORY))
+            .unwrap_or(COMMUNITY_REPOSITORY),
+        official_repository: OFFICIAL_REPOSITORY,
     })
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub fn community_opt_in(app: AppHandle, state: State<'_, Community>, enabled: bool) -> Result<()> {
     if enabled && state.safe_mode {
         return Err("Community plugins are disabled in safe mode.".into());
     }
+    let _guard = state.store.lock().map_err(error)?;
     let path = root(&app)?.join("community-enabled");
     if enabled {
         atomic_write(&path, b"enabled\n")?;
     } else {
         state.enabled.store(false, Ordering::Release);
-        state.ai.cancel(None);
+        state.ai.cancel_community();
         remove_if_present(&path)?;
     }
     state.enabled.store(enabled, Ordering::Release);
@@ -292,6 +310,13 @@ struct Release {
     catalog: Option<String>,
 }
 
+impl Release {
+    fn official(&self) -> bool {
+        self.repository.as_deref() == Some(OFFICIAL_REPOSITORY)
+            && self.catalog.as_deref() == Some(OFFICIAL_REPOSITORY)
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct Selection {
     active: Release,
@@ -306,6 +331,7 @@ pub struct Installed {
     release: Release,
     previous_version: Option<String>,
     blocked: bool,
+    official: bool,
     settings: settings::Values,
 }
 
@@ -350,6 +376,7 @@ fn installed(root: &Path, folder: &Path, selected: Selection) -> Result<Installe
         settings: settings::load(folder, &manifest.settings),
         manifest,
         blocked: catalog::blocked(root, &selected.active),
+        official: selected.active.official(),
         release: selected.active,
         previous_version: selected
             .previous
@@ -424,28 +451,40 @@ pub async fn community_install(
     state: State<'_, Community>,
     source: InstallSource,
 ) -> Result<Installed> {
-    if !state.is_enabled() {
-        return Err("Turn on community plugins before installing a package.".into());
-    }
     let root = root(&app)?;
     let (bytes, listing) = match source {
-        InstallSource::File { package } => (package.into_bytes(), None),
+        InstallSource::File { package } => {
+            check_install_enabled(&state, false)?;
+            (package.into_bytes(), None)
+        }
         InstallSource::Catalog {
             repository,
             id,
             sha256,
         } => {
             let repo = catalog::repository(&repository)?;
+            check_install_enabled(&state, repo == OFFICIAL_REPOSITORY)?;
             let item = catalog::find(&root, &repo, &id, &sha256)?;
             let bytes = catalog::download(&item).await?;
             (bytes, Some((repo, item)))
         }
     };
     let _guard = state.store.lock().map_err(error)?;
-    if !state.is_enabled() {
-        return Err("Community plugins were turned off.".into());
-    }
+    let official = listing.as_ref().is_some_and(|(repo, item)| {
+        repo == OFFICIAL_REPOSITORY && item.repository == OFFICIAL_REPOSITORY
+    });
+    check_install_enabled(&state, official)?;
     install(&root, &bytes, listing)
+}
+
+fn check_install_enabled(state: &Community, official: bool) -> Result<()> {
+    if state.safe_mode {
+        return Err("Downloaded plugins cannot be installed in safe mode.".into());
+    }
+    if !state.is_enabled(official) {
+        return Err("Turn on community plugins before installing a package.".into());
+    }
+    Ok(())
 }
 
 fn install(
@@ -479,7 +518,8 @@ fn install(
     let folder = plugin_folder(root, &bundle.manifest.id)?;
     let selected = selection(&folder)?;
     if let Some(old) = &selected {
-        if old.active.repository != release.repository {
+        if old.active.repository != release.repository || old.active.official() != release.official()
+        {
             return Err("This ID is installed from a different source. Uninstall it before switching sources.".into());
         }
         if old.active.sha256 == release.sha256 && old.active.catalog == release.catalog {
@@ -499,7 +539,7 @@ fn install(
         .count()
         >= MAX_PLUGINS
     {
-        return Err("This profile already has the maximum of 128 community plugins.".into());
+        return Err("This profile already has the maximum of 128 downloaded plugins.".into());
     }
     atomic_write(&package_path(&folder, &release.sha256)?, bytes)?;
     let previous = selected.map(|old| old.active);
@@ -546,6 +586,7 @@ pub enum Manage {
     Rollback,
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub fn community_manage(
     app: AppHandle,
@@ -558,13 +599,13 @@ pub fn community_manage(
     let folder = plugin_folder(&root, &id)?;
     match action {
         Manage::Remove => {
-            state.ai.cancel(Some(&id));
+            state.ai.cancel(&id);
             if folder.exists() {
                 fs::remove_dir_all(folder).map_err(error)?;
             }
         }
         Manage::Rollback => {
-            state.ai.cancel(Some(&id));
+            state.ai.cancel(&id);
             let Selection { active, previous } =
                 selection(&folder)?.ok_or("Plugin is not installed.")?;
             let previous = previous.ok_or("No previous version is stored.")?;
@@ -594,6 +635,31 @@ mod tests {
             "id": "maker.test", "name": "Test", "author": "Maker", "description": "Example package", "version": version,
             "apiVersion": 1, "permissions": [], "commands": [{ "id": "hello", "title": "Hello" }],
         }})).unwrap()
+    }
+
+    #[test]
+    fn only_the_official_catalog_and_publisher_bypass_community_opt_in() {
+        let mut state = Community::new();
+        state.safe_mode = false;
+        for (catalog, publisher, official) in [
+            (Some(OFFICIAL_REPOSITORY), Some(OFFICIAL_REPOSITORY), true),
+            (Some(COMMUNITY_REPOSITORY), Some(OFFICIAL_REPOSITORY), false),
+            (Some(OFFICIAL_REPOSITORY), Some("example/plugin"), false),
+            (None, None, false),
+        ] {
+            let release = Release {
+                sha256: digest(b"plugin"),
+                repository: publisher.map(str::to_owned),
+                catalog: catalog.map(str::to_owned),
+            };
+            assert_eq!(release.official(), official);
+            assert_eq!(state.is_enabled(official), official);
+        }
+        state.enabled.store(true, Ordering::Release);
+        assert!(state.is_enabled(false));
+        state.safe_mode = true;
+        assert!(!state.is_enabled(false));
+        assert!(!state.is_enabled(true));
     }
 
     #[test]

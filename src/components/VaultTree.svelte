@@ -7,23 +7,24 @@
   import Folder from '@lucide/svelte/icons/folder';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Paperclip from '@lucide/svelte/icons/paperclip';
+  import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { fileName, noteTitle, parentPath } from '../lib/paths';
   import type { VaultEntry } from '../lib/vault';
   import { folderContains } from '../lib/vault-organization';
   import type { TreeSort } from '../lib/vault-organization';
 
-  let { entries, active, contextPath, disabled, writable, selectedFiles, sort, hiddenFolders, folderNotes, reveal, ontoggleselection, onselect, oncontextmenu, onrootmenu, onmove }: {
+  let { entries, active, contextPath, disabled, touch = false, selectedFiles, sort, hiddenFolders, folderNotes, reveal, ontoggleselection, onselect, oncontextmenu, onrootmenu, onmove }: {
     entries: readonly VaultEntry[];
     active: string;
     contextPath?: string;
     disabled: boolean;
-    writable: boolean;
+    touch?: boolean;
     selectedFiles?: ReadonlySet<string>;
     sort: TreeSort;
     hiddenFolders: ReadonlySet<string>;
     folderNotes: boolean;
-    reveal: { path: string };
+    reveal: { path: string; target?: string };
     ontoggleselection: (path: string) => void;
     onselect: (entry: VaultEntry) => void;
     oncontextmenu: (event: MouseEvent, entry: VaultEntry, folder?: { open: boolean; toggle: () => void }) => void;
@@ -31,9 +32,11 @@
     onmove: (entry: VaultEntry, folder: string) => void;
   } = $props();
 
-  const treeDragType = 'application/x-lode-vault-entry';
-  const canDrag = $derived(writable && !disabled && !selectedFiles);
-  let dragging = $state<VaultEntry>();
+  const canDrag = $derived(!touch && !disabled && !selectedFiles);
+  let tree: HTMLElement;
+  let drag: { entry: VaultEntry; pointer: number; x: number; y: number } | undefined;
+  let dragging = $state.raw<VaultEntry>();
+  let dragPoint = $state.raw({ x: 0, y: 0 });
   let dropFolder = $state<string>();
   const expanded = new SvelteSet(['Writing']);
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -45,13 +48,28 @@
       children.push(entry);
       tree.set(parent, children);
     }
-    for (const children of tree.values()) children.sort((a, b) => {
-      if ((a.kind === 'folder') !== (b.kind === 'folder')) return (a.kind === 'folder' ? 1 : -1) * (sort === 'folders-first' ? -1 : 1);
-      return collator.compare(fileName(a.path), fileName(b.path)) * (sort === 'name-desc' ? -1 : 1);
-    });
+    for (const children of tree.values()) children.sort(compareEntries);
     return tree;
   });
   const activeIsFolderNote = $derived(folderNote(parentPath(active))?.path === active);
+
+  function compareEntries(a: VaultEntry, b: VaultEntry) {
+    const nameOrder = collator.compare(fileName(a.path), fileName(b.path));
+    const dateField = sort.startsWith('modified-') ? 'modifiedAt' : sort.startsWith('created-') ? 'createdAt' : undefined;
+    const foldersFirst = sort !== 'name-asc' && sort !== 'name-desc';
+    if ((a.kind === 'folder') !== (b.kind === 'folder')) return (a.kind === 'folder' ? -1 : 1) * (foldersFirst ? 1 : -1);
+    if (dateField) {
+      const left = a[dateField];
+      const right = b[dateField];
+      if (left === undefined || right === undefined) return Number(left === undefined) - Number(right === undefined) || nameOrder;
+      return (left - right) * (sort.endsWith('-desc') ? -1 : 1) || nameOrder;
+    }
+    if (sort === 'type' && a.kind !== 'folder') {
+      const extension = (path: string) => /\.[^.]+$/.exec(fileName(path))?.[0] ?? '';
+      return collator.compare(extension(a.path), extension(b.path)) || nameOrder;
+    }
+    return sort === 'name-desc' ? -nameOrder : nameOrder;
+  }
 
   $effect(() => {
     let parent = parentPath(active);
@@ -61,6 +79,11 @@
 
   $effect(() => {
     for (let folder = reveal.path; folder; folder = parentPath(folder)) expanded.add(folder);
+    const target = reveal.target;
+    if (target) void tick().then(() => {
+      if (reveal.target !== target) return;
+      tree.querySelector<HTMLElement>(`[data-tree-path="${CSS.escape(target)}"]`)?.scrollIntoView({ block: 'nearest' });
+    });
   });
 
   function folderNote(path: string) {
@@ -74,48 +97,57 @@
     else expanded.add(path);
   }
 
-  function startDrag(event: DragEvent, entry: VaultEntry) {
-    const transfer = event.dataTransfer;
-    if (!canDrag || !transfer) { event.preventDefault(); return; }
-    transfer.setData(treeDragType, 'move');
-    transfer.effectAllowed = 'move';
-    dragging = entry;
+  function startDrag(event: PointerEvent, entry: VaultEntry) {
+    if (!canDrag || drag || !event.isPrimary || event.button !== 0 || event.pointerType === 'touch') return;
+    drag = { entry, pointer: event.pointerId, x: event.clientX, y: event.clientY };
   }
 
   function endDrag() {
+    drag = undefined;
     dragging = undefined;
     dropFolder = undefined;
   }
 
-  function treeDropFolder(event: DragEvent) {
-    if (!canDrag || !dragging) return;
-    const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-tree-path]') : null;
+  function treeDropFolder(event: PointerEvent, entry: VaultEntry) {
+    if (!canDrag) return;
+    const target = document.elementFromPoint(event.clientX, event.clientY);
+    if (!target || !tree.contains(target)) return;
+    const row = target.closest<HTMLElement>('[data-tree-path]');
     const folder = row ? (row.dataset.kind === 'folder' ? row.dataset.treePath : undefined) : '';
-    if (folder === undefined || folder === parentPath(dragging.path) || dragging.kind === 'folder' && folderContains(dragging.path, folder)) return;
+    if (folder === undefined || folder === parentPath(entry.path) || entry.kind === 'folder' && folderContains(entry.path, folder)) return;
     return folder;
   }
 
-  function dragOver(event: DragEvent) {
-    const transfer = event.dataTransfer;
-    if (!dragging || !transfer?.types.includes(treeDragType)) return;
-    event.preventDefault();
-    dropFolder = treeDropFolder(event);
-    transfer.dropEffect = dropFolder === undefined ? 'none' : 'move';
+  function trackDrag(event: PointerEvent) {
+    if (!drag || drag.pointer !== event.pointerId) return;
+    if (!canDrag || !(event.buttons & 1)) { endDrag(); return; }
+    if (!dragging) {
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5) return;
+      // Capture on the tree so releasing a drag doesn't click either row.
+      tree.setPointerCapture(event.pointerId);
+      dragging = drag.entry;
+    }
+    dragPoint = { x: event.clientX, y: event.clientY };
+    dropFolder = treeDropFolder(event, dragging);
   }
 
-  function dragLeave(event: DragEvent) {
-    if (!(event.relatedTarget instanceof Node && (event.currentTarget as HTMLElement).contains(event.relatedTarget))) dropFolder = undefined;
+  function cancelPointer(event: PointerEvent) {
+    if (drag?.pointer === event.pointerId) endDrag();
   }
 
-  function drop(event: DragEvent) {
-    if (!dragging || !event.dataTransfer?.types.includes(treeDragType)) return;
-    event.preventDefault();
+  function drop(event: PointerEvent) {
+    if (drag?.pointer !== event.pointerId) return;
     const entry = dragging;
-    const folder = treeDropFolder(event);
+    const folder = entry && treeDropFolder(event, entry);
     endDrag();
-    if (folder !== undefined) onmove(entry, folder);
+    if (entry && folder !== undefined) onmove(entry, folder);
   }
 </script>
+
+<svelte:window onpointermove={trackDrag} onpointerup={drop} onpointercancel={cancelPointer} onlostpointercapture={cancelPointer}
+  onblur={endDrag} onkeydowncapture={(event) => {
+    if (event.key === 'Escape' && dragging) { event.preventDefault(); endDrag(); }
+  }} />
 
 {#snippet folderLabel(path: string, open: boolean)}
   {#if open}<FolderOpen size={16} />{:else}<Folder size={16} />{/if}
@@ -123,9 +155,21 @@
   {#if hiddenFolders.has(path)}<EyeOff size={13} aria-label="Hidden folder" />{/if}
 {/snippet}
 
+{#snippet rowActions(path: string, menu: (event: MouseEvent) => void, row: import('svelte').Snippet)}
+  {#if touch && !selectedFiles}
+    <div class="touch-tree-row">
+      {@render row()}
+      <button class="icon-button" aria-label={`Actions for ${fileName(path)}`} aria-haspopup="menu" {disabled} onclick={menu}><Ellipsis size={18} /></button>
+    </div>
+  {:else}
+    {@render row()}
+  {/if}
+{/snippet}
+
 {#snippet level(parent: string, depth: number)}
   {#each byParent.get(parent) ?? [] as entry (entry.path)}
     {@const contextTarget = entry.path === contextPath ? '' : undefined}
+    {@const revealed = entry.path === reveal.target ? '' : undefined}
     {@const dragSource = entry.path === dragging?.path ? '' : undefined}
     {#if entry.kind === 'folder'}
       {@const open = expanded.has(entry.path)}
@@ -133,60 +177,74 @@
       {@const toggle = () => toggleFolder(entry.path)}
       {@const menu = (event: MouseEvent) => oncontextmenu(event, entry, { open, toggle })}
       {@const dropTarget = entry.path === dropFolder ? '' : undefined}
+      {#snippet folderRow()}
       {#if note}
         {@const current = !open && note.path === active}
         <div class="tree-row tree-folder-note" data-lode-part="tree-row" data-kind="folder" data-tree-path={entry.path} data-context-target={contextTarget}
-          data-drag-source={dragSource} data-drop-target={dropTarget}
+          data-drag-source={dragSource} data-drop-target={dropTarget} data-revealed={revealed}
           data-active={current ? '' : undefined} class:current style:--depth={depth}>
           <button class="tree-folder-toggle" aria-expanded={open} aria-label={`${open ? 'Collapse' : 'Expand'} ${fileName(entry.path)}`}
             {disabled} onclick={toggle} oncontextmenu={menu}>
             {#if open}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
           </button>
           <button class="tree-folder-label" aria-current={current ? 'page' : undefined} title={note.path}
-            {disabled} draggable={canDrag} ondragstart={(event) => startDrag(event, entry)} onclick={() => onselect(note)} oncontextmenu={menu}>
+            {disabled} onpointerdown={(event) => startDrag(event, entry)} onclick={() => onselect(note)} oncontextmenu={menu}>
             {@render folderLabel(entry.path, open)}
           </button>
         </div>
       {:else}
         <button class="tree-row" data-lode-part="tree-row" data-kind="folder" data-tree-path={entry.path} data-context-target={contextTarget} style:--depth={depth} aria-expanded={open} title={entry.path} {disabled}
-          data-drag-source={dragSource} data-drop-target={dropTarget} draggable={canDrag} ondragstart={(event) => startDrag(event, entry)}
+          data-drag-source={dragSource} data-drop-target={dropTarget} data-revealed={revealed} onpointerdown={(event) => startDrag(event, entry)}
           onclick={toggle} oncontextmenu={menu}>
           {#if open}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
           {@render folderLabel(entry.path, open)}
         </button>
       {/if}
+      {/snippet}
+      {@render rowActions(entry.path, menu, folderRow)}
       {#if open}{@render level(entry.path, depth + 1)}{/if}
     {:else}
       {#if selectedFiles}
-        <label class="tree-row tree-file" data-lode-part="tree-row" data-kind="file" data-selected={selectedFiles.has(entry.path) ? '' : undefined} class:current={selectedFiles.has(entry.path)} style:--depth={depth} title={entry.path}>
+        <label class="tree-row tree-file" data-lode-part="tree-row" data-kind="file" data-tree-path={entry.path} data-revealed={revealed} data-selected={selectedFiles.has(entry.path) ? '' : undefined} class:current={selectedFiles.has(entry.path)} style:--depth={depth} title={entry.path}>
           <input type="checkbox" checked={selectedFiles.has(entry.path)} {disabled} onchange={() => ontoggleselection(entry.path)} />
           <span>{entry.kind === 'note' ? noteTitle(entry.path) : fileName(entry.path)}</span>
         </label>
       {:else}
+        {@const menu = (event: MouseEvent) => oncontextmenu(event, entry)}
+        {#snippet fileRow()}
         <button class="tree-row tree-file" data-lode-part="tree-row" data-kind="file" data-tree-path={entry.path} data-context-target={contextTarget}
-          data-drag-source={dragSource} draggable={canDrag} ondragstart={(event) => startDrag(event, entry)}
+          data-drag-source={dragSource} data-revealed={revealed} onpointerdown={(event) => startDrag(event, entry)}
           data-active={entry.path === active ? '' : undefined} class:current={entry.path === active} style:--depth={depth}
           aria-current={entry.path === active ? 'page' : undefined} title={entry.path} {disabled}
-          onclick={() => onselect(entry)} oncontextmenu={(event) => oncontextmenu(event, entry)}>
+          onclick={() => onselect(entry)} oncontextmenu={menu}>
           {#if entry.kind === 'note'}<FileText size={16} />{:else}<Paperclip size={16} />{/if}
           <span>{entry.kind === 'note' ? noteTitle(entry.path) : fileName(entry.path)}</span>
         </button>
+        {/snippet}
+        {@render rowActions(entry.path, menu, fileRow)}
       {/if}
     {/if}
   {/each}
 {/snippet}
 
-<nav class="vault-tree" data-lode-part="file-tree" aria-label="Project files"
-  ondragover={dragOver} ondragleave={dragLeave} ondrop={drop} ondragend={endDrag}
+<nav class="vault-tree" data-lode-part="file-tree" aria-label="Project files" bind:this={tree} data-dragging={dragging ? '' : undefined}
   oncontextmenu={(event) => {
-    if (writable && !event.defaultPrevented && event.target instanceof Element && !event.target.closest('.tree-row')) onrootmenu(event);
+    if (event.target instanceof Element && !event.target.closest('.tree-row')) onrootmenu(event);
   }}>
-  {#if writable}
-    <button class="tree-row tree-root" aria-haspopup="menu" {disabled} data-drop-target={dropFolder === '' ? '' : undefined}
-      data-context-target={contextPath === '' ? '' : undefined} onclick={onrootmenu} oncontextmenu={onrootmenu}>
-      <span>Project root</span><Ellipsis size={15} />
-    </button>
-  {/if}
+  <button class="tree-row tree-root" aria-haspopup="menu" {disabled} data-drop-target={dropFolder === '' ? '' : undefined}
+    data-context-target={contextPath === '' ? '' : undefined} onclick={onrootmenu} oncontextmenu={onrootmenu}>
+    <span>Project root</span><Ellipsis size={15} />
+  </button>
   {@render level('', 0)}
   {#if !entries.length}<p class="muted tree-empty">Empty folder.</p>{/if}
 </nav>
+
+{#if dragging}
+  {@const Icon = dragging.kind === 'folder' ? Folder : dragging.kind === 'note' ? FileText : Paperclip}
+  <div class="tree-drag-preview" aria-hidden="true" data-lode-part="file-drag-preview"
+    style:left={`${dragPoint.x}px`} style:top={`${dragPoint.y}px`}
+    class:show-left={window.innerWidth - dragPoint.x < 220} class:show-above={window.innerHeight - dragPoint.y < 48}>
+    <Icon size={16} />
+    <span>{dragging.kind === 'note' ? noteTitle(dragging.path) : fileName(dragging.path)}</span>
+  </div>
+{/if}

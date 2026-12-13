@@ -10,10 +10,12 @@
   import type { NoteOccurrence, OccurrenceScan, OutgoingOccurrence } from '../lib/note-links';
   import type { ContextAction } from '../lib/context-menu';
 
-  let { model, path, mode, contextRow, onjump, onnavigate, onlocalgraph, oncontextmenu }: {
+  let { model, path, mode, mentionsRequested, onmentionsrequesthandled, contextRow, onjump, onnavigate, onlocalgraph, oncontextmenu }: {
     model: Workspace;
     path: string;
     mode: 'backlinks' | 'outgoing';
+    mentionsRequested: boolean;
+    onmentionsrequesthandled: () => void;
     contextRow?: string;
     onjump: (entry: NoteOccurrence) => void;
     onnavigate: (link: VaultLink) => void;
@@ -67,9 +69,21 @@
     }
   }
 
-  async function findMentions() {
+  $effect(() => {
+    if (mode !== 'backlinks' || !mentionsRequested || model.busy || model.indexing || converting) return;
+    untrack(() => {
+      onmentionsrequesthandled();
+      void findMentions();
+    });
+  });
+
+  function toggleMentions() {
     if (searching) { mentionRun?.abort(); return; }
-    if (model.busy || model.indexing) return;
+    return findMentions();
+  }
+
+  async function findMentions() {
+    if (searching || model.busy || model.indexing) return;
     const run = new AbortController();
     mentionRun = run;
     searching = true;
@@ -107,7 +121,7 @@
       { label: 'Refresh links', disabled: refreshDisabled, run: refreshLinks },
       { label: 'Open local graph', disabled: model.busy, run: onlocalgraph },
     ];
-    if (mode === 'backlinks') actions.unshift({ label: mentionsLabel, disabled: mentionsDisabled, run: findMentions });
+    if (mode === 'backlinks') actions.unshift({ label: mentionsLabel, disabled: mentionsDisabled, run: toggleMentions });
     oncontextmenu(event, actions, entry);
   }
 
@@ -148,7 +162,7 @@
 
 <div class="note-links-toolbar" role="group" aria-label="Link actions" oncontextmenu={(event) => openContextMenu(event)}>
   {#if mode === 'backlinks'}
-    <button class="secondary" disabled={mentionsDisabled} onclick={findMentions}>
+    <button class="secondary" disabled={mentionsDisabled} onclick={toggleMentions}>
       {mentionsLabel}
     </button>
   {:else}

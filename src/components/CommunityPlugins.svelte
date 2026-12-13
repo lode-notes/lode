@@ -18,8 +18,10 @@
   import type { CommunityPlugins, InstalledPlugin, CatalogPlugin } from '../plugins/community.svelte';
   import { permissionLabels } from '../plugins/community.svelte';
 
-  let { manager, project, projectName }: { manager: CommunityPlugins; project: string | null; projectName?: string } = $props();
-  let page = $state<'installed' | 'browse'>('installed');
+  let { manager, project, projectName, official = false }: {
+    manager: CommunityPlugins; project: string | null; projectName?: string; official?: boolean;
+  } = $props();
+  let page = $state<'installed' | 'browse'>();
   let fileInput = $state<HTMLInputElement>();
   let repository = $state('');
   let query = $state('');
@@ -29,11 +31,23 @@
   let status = $state('');
   let settingsId = $state<string | null>(null);
   let draft = $state<Record<string, PluginSettingValue>>({});
-  const settingsPlugin = $derived(manager.plugins.find((plugin) => plugin.manifest.id === settingsId));
-  const results = $derived(manager.catalog?.plugins.filter((item) => `${item.name} ${item.author} ${item.description}`.toLowerCase().includes(query.trim().toLowerCase())) ?? []);
+  const shownPage = $derived(page ?? (official ? 'installed' : 'browse'));
+  const enabled = $derived(manager.enabledFor(official));
+  const catalog = $derived(official ? manager.officialCatalog : manager.catalog);
+  const catalogRepository = $derived(official ? manager.officialRepository : manager.catalogRepository);
+  const installedPlugins = $derived(manager.plugins.filter((plugin) => !!plugin.official === official));
+  const settingsPlugin = $derived(installedPlugins.find((plugin) => plugin.manifest.id === settingsId));
+  const results = $derived(catalog?.plugins.filter((item) => `${item.id} ${item.name} ${item.author} ${item.description}`.toLowerCase().includes(query.trim().toLowerCase())) ?? []);
   const listing = $derived(results.find((item) => item.id === selection) ?? results[0]);
 
-  onMount(() => { void act(async () => { await manager.initialize(); await manager.reload(); repository = manager.repository; }); });
+  onMount(() => {
+    void act(async () => {
+      await manager.initialize();
+      await manager.reload();
+      repository = manager.repository;
+      if (shownPage === 'browse' && !catalog && repository) await loadCatalog();
+    });
+  });
 
   async function act(work: () => Promise<void>) {
     if (busy) return;
@@ -46,15 +60,17 @@
 
   async function browse() {
     page = 'browse';
-    if (manager.repository && !manager.catalog) await refreshCatalog();
+    if (!catalog && (official ? manager.officialRepository : repository)) await act(loadCatalog);
   }
 
-  function refreshCatalog() {
-    return act(async () => {
+  async function loadCatalog() {
+    if (official) {
+      await manager.browseOfficial();
+    } else {
       await manager.browse(repository || manager.repository);
       repository = manager.repository;
-      status = manager.catalog?.stale ? 'Using the last saved catalog. GitHub could not be refreshed.' : 'Community catalog refreshed.';
-    });
+    }
+    status = catalog?.stale ? 'Using the last saved catalog. GitHub could not be refreshed.' : 'Plugin catalog refreshed.';
   }
 
   function importFile(file?: File) {
@@ -68,8 +84,8 @@
 
   function install(item: CatalogPlugin) {
     return act(async () => {
-      const plugin = await manager.installListing(item);
-      status = `${plugin.manifest.name} ${plugin.manifest.version} installed. ${project ? 'Review access before enabling.' : 'Open a project to enable it.'}`;
+      const plugin = await manager.installListing(item, official);
+      status = `${plugin.manifest.name} ${plugin.manifest.version} installed. ${project ? 'Use the switch to enable it for this project.' : 'Open a project to enable it.'}`;
     });
   }
 
@@ -80,7 +96,7 @@
       if (allowed) {
         const access = [plugin.manifest.pasteTransform && 'Transform text you paste', ...plugin.manifest.permissions.map((key) => permissionLabels[key])].filter(Boolean);
         if (access.length && !await confirm(`Allow ${plugin.manifest.name} in “${projectName}”?\n\n${access.map((item) => `• ${item}`).join('\n')}`,
-          { title: 'Enable community plugin', kind: 'info', okLabel: 'Enable', cancelLabel: 'Cancel' })) return;
+          { title: 'Enable plugin', kind: 'info', okLabel: 'Enable', cancelLabel: 'Cancel' })) return;
       }
       if (current === project) manager.grant(plugin, current, allowed);
     });
@@ -113,7 +129,6 @@
 </script>
 
 {#snippet installedActions(plugin: InstalledPlugin)}
-  {@const active = manager.active(plugin, project)}
   <div class="actions">
     {#if plugin.manifest.settings?.length}
       <button class="secondary" disabled={busy} aria-label={`Settings for ${plugin.manifest.name}`} onclick={() => openSettings(plugin)}>Settings</button>
@@ -136,9 +151,9 @@
 {#snippet projectSwitch(plugin: InstalledPlugin)}
   {@const active = manager.active(plugin, project)}
   <label class="project-switch">
-    <span>{active ? 'Enabled' : 'Disabled'}</span>
+    <span>Enable for this project</span>
     <input type="checkbox" role="switch" class="settings-switch" checked={active} aria-label={`Enable ${plugin.manifest.name} for this project`}
-      disabled={!manager.enabled || !project || plugin.blocked || busy} onchange={(event) => {
+      disabled={!enabled || !project || plugin.blocked || busy} onchange={(event) => {
         event.currentTarget.checked = active;
         void toggle(plugin, !active);
       }} />
@@ -147,37 +162,43 @@
 
 <div class="community-plugins">
   {#if !settingsPlugin}
-    <div class="trust-panel">
-      <span class="settings-feature-icon"><Shield size={19} aria-hidden="true" /></span>
-      <div>
-        <label for="community-opt-in">Turn on community plugins</label>
-        <p class="muted" id="community-trust">Plugins run third-party code. Lode doesn’t vet listings or require source code. Enable only plugins you trust.</p>
-        {#if manager.settings?.safeMode}<p class="warning">Safe mode is on. Restart without <code>--safe-mode</code> to use community plugins.</p>{/if}
+    {#if !official}
+      <div class="trust-panel">
+        <span class="settings-feature-icon"><Shield size={19} aria-hidden="true" /></span>
+        <div>
+          <label for="community-opt-in">Turn on community plugins</label>
+          <p class="muted" id="community-trust">Plugins run third-party code. Listings aren’t code audits, and source code may be private. Enable only plugins you trust.</p>
+          {#if manager.settings?.safeMode}<p class="warning">Safe mode is on. Restart without <code>--safe-mode</code> to use community plugins.</p>{/if}
+        </div>
+        <input id="community-opt-in" type="checkbox" class="settings-switch" role="switch" aria-describedby="community-trust"
+          checked={manager.enabled} disabled={!manager.settings || manager.settings.safeMode || busy}
+          onchange={(event) => {
+            const enabled = event.currentTarget.checked;
+            event.currentTarget.checked = manager.enabled;
+            void act(() => manager.setEnabled(enabled));
+          }} />
       </div>
-      <input id="community-opt-in" type="checkbox" class="settings-switch" role="switch" aria-describedby="community-trust"
-        checked={manager.enabled} disabled={!manager.settings || manager.settings.safeMode || busy}
-        onchange={(event) => {
-          const enabled = event.currentTarget.checked;
-          event.currentTarget.checked = manager.enabled;
-          void act(() => manager.setEnabled(enabled));
-        }} />
-    </div>
+    {:else if manager.settings?.safeMode}
+      <p class="notice warning">Safe mode is on. Restart without <code>--safe-mode</code> to use downloaded plugins.</p>
+    {/if}
     <div class="plugin-toolbar">
       <div class="section-tabs plugin-views" role="group" aria-label="Plugin manager views">
-        <button aria-pressed={page === 'installed'} disabled={busy} onclick={() => page = 'installed'}><Package size={15} aria-hidden="true" /> Installed <span>{manager.plugins.length}</span></button>
-        <button aria-pressed={page === 'browse'} disabled={busy} onclick={browse}><Compass size={15} aria-hidden="true" /> Browse community</button>
+        <button aria-pressed={shownPage === 'installed'} disabled={busy} onclick={() => page = 'installed'}><Package size={15} aria-hidden="true" /> Installed <span>{installedPlugins.length}</span></button>
+        <button aria-pressed={shownPage === 'browse'} disabled={busy} onclick={browse}><Compass size={15} aria-hidden="true" /> {official ? 'Browse official' : 'Browse community'}</button>
       </div>
-      <button class="secondary" disabled={!manager.enabled || busy} onclick={() => fileInput?.click()}><Upload size={15} aria-hidden="true" /> Install from file</button>
-      <input type="file" hidden bind:this={fileInput} accept=".lode-plugin" onchange={(event) => {
-        const file = event.currentTarget.files?.[0];
-        event.currentTarget.value = '';
-        void importFile(file);
-      }} />
+      {#if !official}
+        <button class="secondary" disabled={!enabled || busy} onclick={() => fileInput?.click()}><Upload size={15} aria-hidden="true" /> Install from file</button>
+        <input type="file" hidden bind:this={fileInput} accept=".lode-plugin" onchange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          void importFile(file);
+        }} />
+      {/if}
     </div>
   {/if}
   {#if error}<p class="notice warning" role="alert">{error}</p>{/if}
   {#if status || busy}<p class="notice muted" role="status">{busy ? 'Working…' : status}</p>{/if}
-  {#if !settingsPlugin && manager.enabled && !project}<p class="notice muted">Open a project to enable plugins.</p>{/if}
+  {#if !settingsPlugin && enabled && !project && installedPlugins.length}<p class="notice muted">Open a project to enable plugins.</p>{/if}
 
   {#if settingsPlugin}
     {@const fields = settingsPlugin.manifest.settings ?? []}
@@ -206,14 +227,14 @@
         </div>
       </fieldset>
     </form>
-  {:else if page === 'installed'}
+  {:else if shownPage === 'installed'}
     <div class="installed-list">
-      {#each manager.plugins as plugin (plugin.manifest.id)}
+      {#each installedPlugins as plugin (plugin.manifest.id)}
         {@const { manifest } = plugin}
         <article class="installed-row">
           <div class="plugin-heading">
             <span class="settings-feature-icon"><Puzzle size={19} aria-hidden="true" /></span>
-            <div><h3>{manifest.name}</h3><p class="muted">v{manifest.version} · {manifest.author} · {plugin.repository ? 'Community catalog' : 'Unlisted file'}</p></div>
+            <div><h3>{manifest.name}</h3><p class="muted">v{manifest.version} · {manifest.author} · {official ? 'Official catalog' : plugin.repository ? 'Community catalog' : 'Unlisted file'}</p></div>
             {@render projectSwitch(plugin)}
           </div>
           <p class="description">{manifest.description}</p>
@@ -224,40 +245,48 @@
         {#if !busy}
           <div class="plugin-empty">
             <span class="settings-feature-icon"><Package size={20} aria-hidden="true" /></span>
-            <h3>No community plugins installed</h3>
-            <p class="muted">Browse the catalog or install a local package.</p>
+            <h3>No {official ? 'official downloads' : 'community plugins'} installed</h3>
+            <p class="muted">{official ? 'Browse plugins published by Lode.' : 'Browse the catalog or install a local package.'}</p>
             <button class="secondary" onclick={browse}><Compass size={15} aria-hidden="true" /> Browse plugins</button>
           </div>
         {/if}
       {/each}
     </div>
-    {#if manager.enabled}
+    {#if !official && enabled}
       <div class="drop-area" role="region" aria-label="Plugin package drop area" ondragover={(event) => event.preventDefault()}
         ondrop={(event) => { event.preventDefault(); void importFile(event.dataTransfer?.files[0]); }}><Upload size={15} aria-hidden="true" /> <span>Drop a <code>.lode-plugin</code> package here</span></div>
     {/if}
   {:else}
-    <details class="catalog-source" open={!manager.catalog}>
-      <summary>Catalog source{#if manager.catalogRepository}<span class="muted">{manager.catalogRepository}</span>{/if}</summary>
-      <form class="catalog-form" onsubmit={(event) => { event.preventDefault(); void refreshCatalog(); }}>
-        <label for="community-repository">Catalog repository</label>
-        <div class="actions">
-          <input id="community-repository" placeholder="owner/repository" maxlength="140" bind:value={repository} required />
-          <button class="secondary" type="submit" disabled={busy || !repository.trim()}><RefreshCw size={14} aria-hidden="true" /> Refresh catalog</button>
-        </div>
-        <p class="muted">Use the catalog’s public GitHub repository.</p>
-        {#if manager.catalog}<button class="secondary back-button" type="button" disabled={busy} onclick={() => act(() => openUrl(`https://github.com/${manager.catalogRepository}/issues`))}>Report a catalog listing <ExternalLink size={13} aria-hidden="true" /></button>{/if}
-      </form>
-    </details>
-    {#if manager.catalog}
-      {#if manager.catalog.stale}<p class="notice muted">Showing the saved catalog for {manager.catalogRepository}.</p>{/if}
+    <div class="actions">
+      <button class="secondary" disabled={busy || !(official ? manager.officialRepository : repository.trim())} onclick={() => act(loadCatalog)}><RefreshCw size={14} aria-hidden="true" /> Refresh catalog</button>
+      {#if !official && manager.settings?.defaultRepository}
+        <button class="secondary" disabled={busy} onclick={() => act(() => openUrl(`https://github.com/${manager.settings?.defaultRepository}#submit-a-plugin`))}>Submit a plugin <ExternalLink size={13} aria-hidden="true" /></button>
+      {/if}
+    </div>
+    {#if !official}
+      <details class="catalog-source" open={!catalog && !busy && !error}>
+        <summary>Catalog source{#if catalogRepository}<span class="muted">{catalogRepository}</span>{/if}</summary>
+        <form class="catalog-form" onsubmit={(event) => { event.preventDefault(); void act(loadCatalog); }}>
+          <label for="community-repository">Catalog repository</label>
+          <div class="actions">
+            <input id="community-repository" placeholder="owner/repository" maxlength="140" bind:value={repository} required />
+            <button class="secondary" type="submit" disabled={busy || !repository.trim()}>Load source</button>
+          </div>
+          <p class="muted">Use the catalog’s public GitHub repository.</p>
+          {#if catalog}<button class="secondary back-button" type="button" disabled={busy} onclick={() => act(() => openUrl(`https://github.com/${catalogRepository}/issues`))}>Report a catalog listing <ExternalLink size={13} aria-hidden="true" /></button>{/if}
+        </form>
+      </details>
+    {/if}
+    {#if catalog}
+      {#if catalog.stale}<p class="notice muted">Showing the saved catalog for {catalogRepository}.</p>{/if}
       <div class="catalog-browser">
         <div class="catalog-sidebar">
           <label class="search-field">
             <Search size={16} aria-hidden="true" />
-            <input aria-label="Search community plugins" type="search" placeholder="Search plugins…" bind:value={query} />
+            <input aria-label={official ? 'Search official plugins' : 'Search community plugins'} type="search" placeholder="Search plugins…" bind:value={query} />
           </label>
           <div class="catalog-count" role="status">{results.length} {results.length === 1 ? 'plugin' : 'plugins'}{query.trim() ? ' found' : ''}</div>
-          <ul class="catalog-results" aria-label="Community catalog results">
+          <ul class="catalog-results" aria-label={official ? 'Official catalog results' : 'Community catalog results'}>
             {#each results as item (item.id)}
               <li><button aria-current={listing?.id === item.id ? 'true' : undefined} onclick={() => selection = item.id}>
                 <Puzzle size={16} aria-hidden="true" /><span><strong>{item.name}</strong><small>{item.author}</small></span>
@@ -267,7 +296,7 @@
         </div>
         {#if listing}
           {@const installed = manager.plugins.find((plugin) => plugin.manifest.id === listing.id)}
-          {@const differentSource = !!installed && installed.repository !== listing.repository}
+          {@const differentSource = !!installed && (installed.repository !== listing.repository || !!installed.official !== official)}
           {@const sameRelease = !differentSource && installed?.sha256 === listing.sha256 && !installed.blocked}
           <article class="catalog-detail" aria-labelledby="catalog-plugin-title">
             <div class="plugin-heading">
@@ -276,20 +305,24 @@
               {#if sameRelease}<span class="settings-badge"><Check size={13} aria-hidden="true" /> Installed</span>{/if}
             </div>
             <div class="actions">
+              {#if installed && !differentSource}
+                {@render projectSwitch(installed)}
+              {/if}
               {#if !sameRelease}
-                <button class="primary" disabled={!manager.enabled || busy || listing.apiVersion !== 1 || differentSource} onclick={() => install(listing)}>
+                <button class="primary" disabled={!enabled || busy || listing.apiVersion !== 1 || differentSource} onclick={() => install(listing)}>
                   <Download size={15} aria-hidden="true" /> {listing.apiVersion !== 1 ? 'Incompatible' : differentSource ? 'Different source installed' : installed ? 'Install listed version' : 'Install'}
                 </button>
               {/if}
               <button class="secondary" disabled={busy} onclick={() => act(() => openUrl(`https://github.com/${listing.repository}`))}>View on GitHub <ExternalLink size={13} aria-hidden="true" /></button>
             </div>
-            {#if !manager.enabled && !sameRelease}<p class="muted setting-description">Turn on community plugins to install.</p>{/if}
+            {#if differentSource}
+              <p class="muted setting-description">Remove the copy from {installed?.official ? 'Official' : 'Community'} plugins → Installed before switching sources.</p>
+            {:else if !official && !enabled && !sameRelease}
+              <p class="muted setting-description">Turn on community plugins to install.</p>
+            {/if}
             <p class="description">{listing.description}</p>
-            {#if listing.image}<PluginCover item={listing} catalog={manager.catalogRepository} />{/if}
+            {#if listing.image}<PluginCover item={listing} catalog={catalogRepository} />{/if}
             {#if installed && !differentSource}
-              <div class="actions">
-                {@render projectSwitch(installed)}
-              </div>
               {@render access(installed)}
               {@render installedActions(installed)}
             {/if}
@@ -297,7 +330,7 @@
         {:else}
           <div class="plugin-empty catalog-detail">
             <span class="settings-feature-icon"><Search size={20} aria-hidden="true" /></span>
-            <h3>{query.trim() ? 'No matching plugins' : 'This catalog is empty'}</h3>
+            <h3>{query.trim() ? 'No matching plugins' : official ? 'No official downloads yet' : 'No community listings yet'}</h3>
             {#if query.trim()}<p class="muted">Try another name, author, or keyword.</p>{/if}
           </div>
         {/if}

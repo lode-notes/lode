@@ -2,6 +2,7 @@ import { parser, Table, TaskList } from '@lezer/markdown';
 import { frontmatter, searchProperties } from './frontmatter';
 import type { SearchProperty } from './frontmatter';
 import { fileName, noteTitle } from './paths';
+import type { VaultLink } from './paths';
 import { literalPattern } from './search-query';
 import type { SearchExpression, SearchScope, SearchTerm } from './search-query';
 
@@ -11,6 +12,7 @@ export interface SearchDocument {
   passages?: readonly SearchPassage[];
   tags?: string[];
   aliases?: string[];
+  links?: readonly VaultLink[];
   canvas?: boolean;
   modifiedAt?: number;
   createdAt?: number;
@@ -55,8 +57,9 @@ export interface VaultSearchResult {
 }
 
 type Region = Extract<SearchScope, 'line' | 'block' | 'section' | 'heading' | 'task' | 'task-todo' | 'task-done'>;
-type Field = Extract<SearchScope, 'file' | 'path' | 'ext' | 'tag' | 'alias' | 'content'>;
-type Context = { range?: Range; field?: Field; values?: SearchProperty[]; matchCase: boolean };
+type Field = Extract<SearchScope, 'file' | 'path' | 'ext' | 'tag' | 'alias' | 'content' | 'linksto'>;
+type ResolveSearchLink = (from: string, link: VaultLink) => string | undefined;
+type Context = { range?: Range; field?: Field; values?: SearchProperty[]; matchCase: boolean; resolveLink?: ResolveSearchLink };
 type Found = ScoredMatch;
 
 const matchLimit = 100;
@@ -223,7 +226,7 @@ export class IndexedSearchDocument {
     };
   }
 
-  private term(term: SearchTerm, { range, field, values, matchCase }: Context): Found | undefined {
+  private term(term: SearchTerm, { range, field, values, matchCase, resolveLink }: Context): Found | undefined {
     if (values) return values.some((value) => matchesValue(value, term, matchCase)) ? filterMatch : undefined;
     const { path, aliases, tags } = this.document;
     const source = this.source;
@@ -243,6 +246,13 @@ export class IndexedSearchDocument {
     if (field === 'file') return test(pattern, name) ? { score: 16, ranges: [] } : undefined;
     if (field === 'path') return test(pattern, path) ? { score: 5, ranges: [] } : undefined;
     if (field === 'alias') return aliases?.some((alias) => test(pattern, alias)) ? { score: 12, ranges: [] } : undefined;
+    if (field === 'linksto') {
+      const found = resolveLink && this.document.links?.some((link) => {
+        const target = resolveLink(path, link);
+        return target && target !== path && (term.kind === 'regex' ? test(pattern, target) : sameText(target, term.value, matchCase));
+      });
+      return found ? filterMatch : undefined;
+    }
     let score = 0;
     if (!field && !range) {
       score = term.kind !== 'regex' && sameText(noteTitle(path), term.value, matchCase) ? 30
@@ -286,7 +296,7 @@ export class IndexedSearchDocument {
         let rangeCount = 0;
         for (const range of this.regions(scope as Region)) {
           if (context.range && (range.from < context.range.from || range.to > context.range.to)) continue;
-          const result = this.evaluate(child, { matchCase: context.matchCase, range });
+          const result = this.evaluate(child, { matchCase: context.matchCase, resolveLink: context.resolveLink, range });
           if (!result) continue;
           matches.push(result);
           rangeCount += result.ranges.length;
@@ -323,8 +333,8 @@ export class IndexedSearchDocument {
     }
   }
 
-  search(expression: SearchExpression, matchCase: boolean) {
-    return this.evaluate(expression, { matchCase });
+  search(expression: SearchExpression, matchCase: boolean, resolveLink?: ResolveSearchLink) {
+    return this.evaluate(expression, { matchCase, resolveLink });
   }
 
   *semanticChunks() {

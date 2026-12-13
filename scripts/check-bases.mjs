@@ -12,7 +12,23 @@ const { baseRows, parseBase, propertyInventory, updateBaseView } = await server.
 const { compileExpression, evaluate } = await server.ssrLoadModule('/src/lib/bases/expression.ts');
 const { evaluateBase } = await server.ssrLoadModule('/src/lib/bases/evaluate.ts');
 const { dataviewFields, parseDataview } = await server.ssrLoadModule('/src/lib/bases/dataview.ts');
-const { renameNoteProperty } = await server.ssrLoadModule('/src/lib/frontmatter.ts');
+const { addNoteMetadata, copyNoteProperties, noteProperties, renameNoteProperty } = await server.ssrLoadModule('/src/lib/frontmatter.ts');
+
+test('adds alias and tag values while keeping legacy fields and copies missing YAML properties', () => {
+  let target = '\uFEFF---\r\n{status: Current, alias: Old, tag: "#work"}\r\n---\r\n# Body\r\n';
+  target = addNoteMetadata(target, 'alias', 'Alternate');
+  target = addNoteMetadata(target, 'tag', '#Projects/Active');
+  assert.equal(addNoteMetadata(target, 'tag', 'projects/active'), target);
+  const copied = copyNoteProperties('---\nstatus: New\n# from source\nnested:\n  items: [one, 2]\ncount: 3 # keep comment\n---\n# Other', target);
+  assert.equal(copied.count, 2);
+  assert.match(copied.source, /^\uFEFF---\r\n\{.*# from source/su);
+  assert.match(copied.source, /nested: \{ items: \[ one, 2 \] \}/u);
+  assert.match(copied.source, /count: 3 # keep comment/u);
+  assert.match(copied.source, /---\r\n# Body\r\n$/u);
+  const values = Object.fromEntries(noteProperties(copied.source).fields.map(({ name, value }) => [name, value?.input]));
+  assert.deepEqual(values, { alias: 'Old\nAlternate', tag: '#work\nProjects/Active', status: 'Current', nested: undefined, count: '3' });
+  assert.equal(copyNoteProperties('---\nstatus: Other\n---\n', copied.source).source, copied.source);
+});
 
 const corpus = [
   { path: 'Projects/Atlas.md', tags: ['work/active'], source: '---\nstatus: Active\nprice: 4\nunits: 3\n---\npriority:: 1\n[estimate:: 5]' },

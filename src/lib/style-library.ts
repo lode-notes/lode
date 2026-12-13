@@ -5,6 +5,7 @@ import { styleTokens } from './theme';
 import { parseManifest, styleLabel, styleRecord } from './theme-manifest.mjs';
 import type { StyleManifest } from './theme-manifest.mjs';
 import { maxSnippetBytes, maxThemeBytes, validateThemeCss } from './theme-css.mjs';
+import { mobileApp } from './mobile';
 
 export type StylePackage = StyleManifest & { css: string; image?: string };
 export type CatalogEntry = Omit<StyleManifest, 'modes' | 'layout'> & { repository: string; tag: string; asset: string; sha256: string };
@@ -109,7 +110,7 @@ export async function pickStyleFile(kind: 'theme' | 'snippet' | 'watch') {
   const extensions = kind === 'snippet' ? ['css'] : ['lode-theme', 'css'];
   const limit = kind === 'snippet' ? maxSnippetBytes : maxThemeBytes;
   const title = kind === 'watch' ? 'Watch a theme source file' : kind === 'theme' ? 'Install a CSS theme' : 'Import a CSS snippet';
-  if (isTauri()) {
+  if (isTauri() && !mobileApp) {
     const path = await open({ title, filters: [{ name: 'Lode stylesheets', extensions }] });
     if (path) return { path, name: path.split(/[/\\]/).at(-1)!, text: await readStyleFile(path, limit) };
     return;

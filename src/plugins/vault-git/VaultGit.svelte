@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { confirm } from '@tauri-apps/plugin-dialog';
   import GitBranch from '@lucide/svelte/icons/git-branch';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
@@ -8,9 +8,12 @@
   import type { DesktopVault } from '../../lib/vault';
   import { git, type Commit, type CommitFile, type Diff, type DiffSource, type GitStatus } from './git';
 
-  let { model, vault, onSync }: { model: Workspace; vault: DesktopVault; onSync: () => Promise<void> } = $props();
+  let { model, vault, onSync, notePath, initialMode }: {
+    model: Workspace; vault: DesktopVault; onSync: () => Promise<void>;
+    notePath?: string; initialMode?: 'changes' | 'history';
+  } = $props();
   const root = $derived(vault.root);
-  let mode = $state<'changes' | 'history'>('changes');
+  let mode = $state<'changes' | 'history'>(untrack(() => initialMode ?? 'changes'));
   let status = $state.raw<GitStatus | null>();
   let history = $state.raw<Commit[]>();
   let selectedCommit = $state.raw<Commit>();
@@ -22,8 +25,9 @@
   let commitMessage = $state('');
   let more = $state(false);
   let disposed = false;
-  const staged = $derived(status?.changes.filter((file) => !file.conflict && file.index !== '.') ?? []);
-  const working = $derived(status?.changes.filter((file) => file.conflict || file.worktree !== '.') ?? []);
+  const changes = $derived(status?.changes.filter((file) => !notePath || file.path === notePath) ?? []);
+  const staged = $derived(changes.filter((file) => !file.conflict && file.index !== '.'));
+  const working = $derived(changes.filter((file) => file.conflict || file.worktree !== '.'));
   const hasConflicts = $derived(status?.inProgress || status?.changes.some((file) => file.conflict));
   const canWrite = $derived(!!status && !status.detached && !hasConflicts && !model.busy && !pending);
   const syncBlocked = $derived(!status?.upstream ? 'Configure an upstream in Git to sync.'
@@ -47,7 +51,7 @@
 
   async function loadHistory(append = false) {
     const previous = append ? history ?? [] : [];
-    const page = await git.history(root, previous.length, previous[0]?.id);
+    const page = await git.history(root, previous.length, status?.head ?? undefined, notePath);
     history = [...previous, ...page];
     more = page.length === 50;
   }
@@ -58,7 +62,9 @@
     selectedCommit = undefined;
     files = [];
     history = undefined;
-    if (status && mode === 'history') await loadHistory();
+    if (!status) return;
+    if (mode === 'history') await loadHistory();
+    else if (notePath) await loadNoteDiff(notePath);
   }
 
   function refresh() {
@@ -121,11 +127,20 @@
     mode = next;
     selectedDiff = undefined;
     if (next === 'history' && !history) void run('Loading history…', () => loadHistory());
+    else if (next === 'changes' && notePath) {
+      const path = notePath;
+      void run('Loading diff…', () => loadNoteDiff(path));
+    }
   }
 
   function selectCommit(commit: Commit) {
     void run('Loading commit files…', async () => {
       selectedDiff = undefined;
+      if (notePath) {
+        selectedCommit = commit;
+        await loadDiff(notePath, { kind: 'commit', id: commit.id });
+        return;
+      }
       const next = await git.commitFiles(root, commit.id);
       selectedCommit = commit;
       files = next;
@@ -133,10 +148,17 @@
   }
 
   function showDiff(path: string, source: DiffSource) {
-    void run('Loading diff…', async () => {
-      selectedDiff = undefined;
-      selectedDiff = { path, source, result: await git.diff(root, source, path) };
-    });
+    void run('Loading diff…', () => loadDiff(path, source));
+  }
+
+  async function loadDiff(path: string, source: DiffSource) {
+    selectedDiff = undefined;
+    selectedDiff = { path, source, result: await git.diff(root, source, path) };
+  }
+
+  async function loadNoteDiff(path: string) {
+    if (working.length) await loadDiff(path, { kind: working[0].worktree === '?' ? 'untracked' : 'working' });
+    else if (staged.length) await loadDiff(path, { kind: 'staged' });
   }
 
   function diffSelected(path: string, source: DiffSource['kind']) {
@@ -159,7 +181,7 @@
     {/if}
     <div class="toolbar-actions">
       <button class="secondary" disabled={!!pending} onclick={refresh}><RefreshCw size={14} /> Refresh</button>
-      {#if status}
+      {#if status && !notePath}
         <button class="secondary" disabled={!canWrite || !!syncBlocked} title={syncBlocked || 'Fetch, then pull or push'} onclick={sync}><ArrowLeftRight size={14} /> Sync</button>
       {/if}
     </div>
@@ -168,7 +190,7 @@
   {#if notice}<p class="muted operation" role="status">{notice}</p>{/if}
   {#if status === null}
     <p class="muted">No Git repository in this project.</p>
-    <div><button class="primary" disabled={!!pending || model.busy} onclick={init}>Initialize Git</button></div>
+    {#if !notePath}<div><button class="primary" disabled={!!pending || model.busy} onclick={init}>Initialize Git</button></div>{/if}
   {:else if status}
     {#if hasConflicts}
       <p class="muted">Finish the Git operation or resolve conflicts outside Lode, then refresh.</p>
@@ -181,10 +203,11 @@
       <button class:primary={mode === 'changes'} class:secondary={mode !== 'changes'} disabled={!!pending} aria-pressed={mode === 'changes'} onclick={() => showMode('changes')}>Changes</button>
       <button class:primary={mode === 'history'} class:secondary={mode !== 'history'} disabled={!!pending} aria-pressed={mode === 'history'} onclick={() => showMode('history')}>History</button>
     </nav>
+    {#if notePath}<p><strong>{notePath}</strong></p>{/if}
     <div class="git-columns">
       <div class="git-list">
         {#if mode === 'changes'}
-          {#if !status.changes.length}<p class="muted">No changes.</p>{/if}
+          {#if !changes.length}<p class="muted">{notePath ? 'No changes to this note.' : 'No changes.'}</p>{/if}
           {#if working.length}
             <h3>Working tree <span>{working.length}</span></h3>
             <ul>
@@ -194,7 +217,7 @@
                   <button class="entry" disabled={!!pending} aria-pressed={diffSelected(file.path, source)} onclick={() => showDiff(file.path, { kind: source })}>
                     <span>{file.path}</span><small>{file.conflict ? 'Conflict' : changeLabel[file.worktree] ?? file.worktree}</small>
                   </button>
-                  {#if !file.submodule && !file.path.endsWith('/')}
+                  {#if !notePath && !file.submodule && !file.path.endsWith('/')}
                     <button class="secondary stage" disabled={!canWrite} aria-label={`Stage ${file.path}`} onclick={() => stage(file.path, true)}>Stage</button>
                   {/if}
                 </li>
@@ -209,7 +232,7 @@
                   <button class="entry" disabled={!!pending} aria-pressed={diffSelected(file.path, 'staged')} onclick={() => showDiff(file.path, { kind: 'staged' })}>
                     <span>{file.path}</span><small>{changeLabel[file.index] ?? file.index}</small>
                   </button>
-                  {#if !file.submodule}
+                  {#if !notePath && !file.submodule}
                     <button class="secondary stage" disabled={!canWrite} aria-label={`Unstage ${file.path}`} onclick={() => stage(file.path, false)}>Unstage</button>
                   {/if}
                 </li>
@@ -217,7 +240,7 @@
             </ul>
           {/if}
         {:else if history}
-          {#if !history.length}<p class="muted">No commits on this branch.</p>{/if}
+          {#if !history.length}<p class="muted">{notePath ? 'No commits for this note path on this branch.' : 'No commits on this branch.'}</p>{/if}
           <ul>
             {#each history as commit (commit.id)}
               <li>
@@ -240,7 +263,9 @@
             <h3>{commit.subject || '(No subject)'}</h3>
             <p class="muted"><code title={commit.id}>{commit.shortId}</code> · {commit.author} · <time datetime={commit.date}>{new Date(commit.date).toLocaleString()}</time></p>
           </header>
-          {#if files.length}
+          {#if notePath}
+            <!-- The note diff is shown below. -->
+          {:else if files.length}
             <ul class="commit-files" aria-label="Files in commit">
               {#each files as file (file.path)}
                 <li>
@@ -269,11 +294,13 @@
             <p class="muted">No text diff for this file.</p>
           {/if}
         {:else if !pending && (mode === 'changes' || !selectedCommit)}
-          <p class="muted empty">{mode === 'changes' ? 'Select a file to see its diff.' : 'Select a commit to see its files.'}</p>
+          {#if !notePath || mode === 'history'}
+            <p class="muted empty">{mode === 'changes' ? 'Select a file to see its diff.' : notePath ? 'Select a commit to see the note diff.' : 'Select a commit to see its files.'}</p>
+          {/if}
         {/if}
       </section>
     </div>
-    {#if mode === 'changes' && staged.length}
+    {#if !notePath && mode === 'changes' && staged.length}
       <form class="git-commit" onsubmit={commit}>
         <label for="git-commit-message">Commit message</label>
         <textarea id="git-commit-message" rows="2" maxlength="4000" bind:value={commitMessage} disabled={!canWrite} required></textarea>

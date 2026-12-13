@@ -13,8 +13,8 @@
     removeCanvasItem, serializeCanvas, updateCanvasItem } from './canvas-document';
   import SpatialView from './SpatialView.svelte';
 
-  let { model, vault, path, dirty = $bindable(false), oncopy }: {
-    model: Workspace; vault: DesktopVault; path: string; dirty?: boolean; oncopy: (text: string) => void;
+  let { model, vault, path, initialNote, dirty = $bindable(false), oncopy }: {
+    model: Workspace; vault: DesktopVault; path: string; initialNote?: string; dirty?: boolean; oncopy: (text: string) => void;
   } = $props();
   const inspectorId = $props.id();
 
@@ -41,6 +41,7 @@
   let error = $state('');
   let status = $state('');
   let controller: AbortController | undefined;
+  let insertedInitialNote = false;
   const locked = $derived(loading || saving || model.busy);
   const scene = $derived(draft && canvasScene(draft));
   const previewDocument = $derived(drag && hasDragged(drag) && draft ? moved(draft, drag) : draft);
@@ -72,6 +73,11 @@
       saved = draft = data;
       past = future = [];
       selection = connectFrom = undefined;
+      if (initialNote && !insertedInitialNote) {
+        if (!files.includes(initialNote)) throw new Error('The note is no longer available in this project.');
+        create('file', initialNote);
+        insertedInitialNote = true;
+      }
     } catch (failure) { if (!signal.aborted) error = message(failure); }
     finally { if (!signal.aborted) loading = false; }
   }
@@ -127,14 +133,14 @@
     } else selection = { kind: 'node', id };
   }
 
-  function create(type: CanvasNode['type']) {
-    if (!draft || type === 'file' && !files.length) return;
+  function create(type: CanvasNode['type'], file = files[0]) {
+    if (!draft || type === 'file' && !file) return;
     const center = spatial?.center() ?? { x: 0, y: 0 };
     const inside = selectedNode?.type === 'group' && type !== 'group';
     const x = inside ? selectedNode.x + 24 : selectedNode ? selectedNode.x + selectedNode.width + 34 : center.x - (type === 'group' ? 260 : 125);
     const y = inside ? selectedNode.y + 50 : selectedNode?.y ?? center.y - (type === 'group' ? 160 : 75);
     try {
-      const added = addCanvasNode(draft, type, x, y, files[0]);
+      const added = addCanvasNode(draft, type, x, y, file);
       change(added.data);
       selection = { kind: 'node', id: added.id };
       focusNode = { id: added.id };

@@ -1,4 +1,4 @@
-import { isMap, isScalar, isSeq, parseDocument, Scalar } from 'yaml';
+import { Document, isMap, isScalar, isSeq, parseDocument, Scalar, YAMLMap } from 'yaml';
 import type { Node } from 'yaml';
 import { tagKey, tagName } from './note-tags';
 
@@ -166,6 +166,59 @@ function encodeProperty({ type, input }: PropertyValue) {
 
 function propertyPair(map: ReturnType<typeof readMapping>, name: string) {
   return map?.items.find((item): item is typeof item & { key: StringNode } => plainString(item.key) && item.key.value === name);
+}
+
+export function addNoteMetadata(source: string, kind: 'alias' | 'tag', input: string) {
+  const value = kind === 'tag' ? tagName(input) : input.trim();
+  if (!value || (kind === 'alias' && /[\[\]#|\r\n]/u.test(value))) {
+    throw new Error(kind === 'tag' ? 'Enter a valid tag, such as projects/active.' : 'Enter an alias without brackets, #, or |.');
+  }
+  const header = frontmatter(source);
+  const map = header && readMapping(header.text);
+  const names = [kind === 'alias' ? 'aliases' : 'tags', kind];
+  const key = kind === 'tag' ? tagKey(value) : value.normalize('NFC').toLowerCase();
+  if (matchingStrings(map, names).some(({ value: existing }) => kind === 'tag'
+    ? tagKey(tagName(existing) ?? '') === key : existing.trim().normalize('NFC').toLowerCase() === key)) return source;
+  const name = names.find((name) => propertyPair(map, name)) ?? names[0];
+  const item = propertyPair(map, name);
+  const previous = item && propertyValue(item.value);
+  if (item && (!previous || !['text', 'list', 'date'].includes(previous.type) || previous.type !== 'list' && /[\r\n]/u.test(previous.input))) {
+    throw new Error(`Edit the ${name} property in Source view.`);
+  }
+  return setNoteProperty(source, name, { type: 'list', input: [previous?.input, value].filter(Boolean).join('\n') }, Boolean(item));
+}
+
+export function copyNoteProperties(source: string, destination: string) {
+  const from = frontmatter(source);
+  const to = frontmatter(destination);
+  const original = from && readMapping(from.text);
+  const target = to && readMapping(to.text, true);
+  const missing = original?.items.filter(({ key }) => plainString(key) && !propertyPair(target, key.value)) ?? [];
+  if (!missing.length) return { source: destination, count: 0 };
+
+  const properties = new YAMLMap();
+  properties.items = missing.map((pair) => pair.clone());
+  const doc = new Document(properties);
+  const newline = /\r?\n/.exec(destination)?.[0] ?? '\n';
+  let text: string;
+  try {
+    if (target?.flow && target.range && to) {
+      const at = target.range[0] + 1;
+      const fields = doc.toString({ collectionStyle: 'flow' }).trimEnd().slice(1, -1);
+      text = to.text.slice(0, at) + fields.replace(/\n/g, newline) + (target.items.length ? ', ' : '') + to.text.slice(at);
+    } else {
+      const indent = target?.srcToken?.type === 'block-map' ? target.srcToken.indent : 0;
+      const fields = doc.toString().replace(/^(?=.)/gm, ' '.repeat(indent)).replace(/\n/g, newline);
+      text = (to?.text ?? '') + fields;
+    }
+  } catch {
+    throw new Error('Copy these properties in Source view because they reference YAML anchors outside the copied fields.');
+  }
+  readMapping(text);
+  const bom = destination.startsWith('\ufeff') ? 1 : 0;
+  const next = to ? destination.slice(0, to.start) + text + destination.slice(to.start + to.text.length)
+    : destination.slice(0, bom) + '---' + newline + text + '---' + newline + newline + destination.slice(bom);
+  return { source: next, count: missing.length };
 }
 
 export function setNoteProperty(source: string, name: string, property: PropertyValue, editing = false) {

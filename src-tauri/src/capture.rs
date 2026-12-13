@@ -39,12 +39,17 @@ pub fn forward_launch(app: &tauri::AppHandle, args: Vec<String>, _cwd: String) {
             .0
             .store(true, Ordering::Relaxed);
     }
-    if let Some(window) = app.get_webview_window("main") {
+    let window = app.get_webview_window("main").or_else(|| {
+        app.webview_windows()
+            .into_values()
+            .find(|window| window.label().starts_with("project-"))
+    });
+    if let Some(window) = window {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
         if capture {
-            let _ = window.emit("quick-capture-requested", ());
+            let _ = window.emit_to(window.label(), "quick-capture-requested", ());
         }
     }
 }
@@ -131,7 +136,7 @@ fn write_shortcut(
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(all(desktop, not(windows)))]
 #[tauri::command]
 pub async fn save_capture_shortcut() -> Result<bool, String> {
     Err("Saving a Quick Capture shortcut is available on Windows.".into())

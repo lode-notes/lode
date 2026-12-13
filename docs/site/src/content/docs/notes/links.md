@@ -1,0 +1,36 @@
+---
+title: Wiki links, backlinks, and Markdown embeds
+description: Link to Markdown notes, headings, and blocks. Use backlinks, embed notes, or repair broken links in Lode.
+sidebar:
+  label: Links and backlinks
+---
+
+Type `[[` and a note name or alias. Press **Enter** or **Tab** to accept a suggestion. Type `#` after a note name to list its headings, or type `[[#` to link within the current note. In a writable project, follow a broken wiki link to create the missing note.
+
+While editing, run **Insert link from project** from **Ctrl+K** (**⌘K** on macOS). Search by note name, alias, or path, then choose **Whole note**, **Heading**, or **Block**. Choose a **Markdown link**, **Wiki link**, or **Wiki embed** and edit the display text. The picker uses the editor selection as the starting display text. The block picker lists blocks with an existing `^block-id`.
+
+| To… | Write… |
+| --- | --- |
+| Link to a note by name | `[[Roadmap]]` |
+| Choose a folder and a label | `[[Planning/Roadmap\|the roadmap]]` |
+| Link to a heading | `[[Roadmap#Milestones]]` |
+| Link to a block | `[[Roadmap#^first-release]]` |
+| Use a relative Markdown link | `[Roadmap](Planning/Roadmap.md)` |
+
+To link to a block, put its ID at the end of the target paragraph, for example `^first-release`. Add `!` to embed a note, heading, or block: `![[Roadmap#Milestones]]`. Embeds expand up to three levels. Circular or deeper embeds display as links. See also [image embeds](attachments.md).
+
+## See what connects to a note
+
+Open **Backlinks** in the note sidebar to see which notes link here. Each result shows the source note and the text around the link.
+
+Run **Find unlinked mentions** from the command palette to open Backlinks and start scanning for text that mentions the current note. Select **Link mention** next to a match to add a link.
+
+![Backlinks for Paste to Markdown, showing links from Start here and Wiki links.](../../../assets/screenshots/backlinks.webp)
+
+**Outgoing** lists links from the current note. **Show local graph** lists up to 30 directly connected notes and shows which way the links point. For a graph view, use [Visual Workspace](../workflows/visual-workspace.md).
+
+Run **Search backlinks** to start an editable Vault Search for notes linking to the active note. Use **Find orphan notes** or **Find notes with no outgoing links** for a project-wide check. [Palette search commands](search.md#start-a-search-from-the-command-palette)
+
+## Repair broken links
+
+Renaming or moving notes in **Files** updates wiki links and relative Markdown links. Search for **Run project health check** to list broken links and open each source file. Choose **Repair link** on a finding, or run **Repair broken links** to pick a target yourself. Choose the replacement file and, if needed, a heading or block, then use **Review affected files** before applying. [Undo a vault-wide change](file-recovery.md#undo-a-vault-wide-change)

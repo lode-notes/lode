@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import DocsLink from '../../components/DocsLink.svelte';
   import type { Workspace } from '../../lib/workspace.svelte';
   import { taskPriorities } from './metadata';
   import type { TaskPriority } from './metadata';
@@ -44,7 +45,7 @@
   <datalist id={choices}>{#each repeatPresets as rule (rule)}<option value={rule}></option>{/each}</datalist>
   <details class="muted">
     <summary>Repeat rule examples</summary>
-    <p>Examples: <code>every 2 weeks</code>, <code>every week on Monday and Thursday</code>, <code>every month on the last day</code>. Add <code>when done</code> to repeat from completion.</p>
+    <p>Try <code>every week on Monday and Thursday</code>. Add <code>when done</code> to repeat from completion. See <DocsLink path="/workflows/tasks/#store-dates-and-recurrence-in-markdown">how recurrence is stored in Markdown</DocsLink>.</p>
   </details>
   <div class="task-actions">
     <button class="primary" type="submit" disabled={busy || !title.trim()}>{task ? 'Save task' : 'Add task'}</button>

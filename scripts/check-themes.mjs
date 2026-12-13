@@ -69,7 +69,7 @@ test('updates keep a rollback release and preserve palette and typography overri
 test('every built-in palette has exactly one family and a companion of the opposite mode', () => {
   const paired = [];
   for (const [family, { dark, light }] of Object.entries(themeFamilies)) {
-    if (family === 'classic') continue; // Graphite/Paper are the defaults, without stored preset IDs.
+    if (family === 'classic') continue; // The defaults have no stored preset IDs.
     assert.equal(themePresets[dark]?.mode, 'dark', family);
     assert.equal(themePresets[light]?.mode, 'light', family);
     paired.push(dark, light);

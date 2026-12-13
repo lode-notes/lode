@@ -26,6 +26,27 @@ export function dailyNoteDate(path: string) {
   if (templateDate(date) === `${year}-${month}-${day}`) return date;
 }
 
+export function parseJournalDate(input: string, today = new Date()) {
+  const value = input.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return dailyNoteDate(`Daily/${value}.md`);
+  const offsets = new Map([
+    ['yesterday', -1], ['today', 0], ['tomorrow', 1],
+    ['last week', -7], ['this week', 0], ['next week', 7],
+  ]);
+  let days = offsets.get(value);
+  if (days === undefined) {
+    const signed = /^([+-]\d+)\s*(d|w|days?|weeks?)$/.exec(value);
+    const past = /^(\d+) (days?|weeks?) ago$/.exec(value);
+    const future = /^in (\d+) (days?|weeks?)$/.exec(value);
+    const relative = signed ?? past ?? future;
+    if (!relative) return;
+    days = Number(relative[1]) * (relative[2].startsWith('w') ? 7 : 1) * (past ? -1 : 1);
+  }
+  const date = shiftDay(today, days);
+  const year = date.getFullYear();
+  if (year >= 1 && year <= 9999) return date;
+}
+
 function weekStart(date: Date) {
   return shiftDay(date, -((date.getDay() + 6) % 7));
 }
@@ -41,6 +62,16 @@ export function journalNote(kind: JournalKind, day: Date) {
   const week = 1 + Math.round((date.getTime() - firstWeek.getTime()) / (7 * 86_400_000));
   const title = `${String(year).padStart(4, '0')}-W${String(week).padStart(2, '0')}`;
   return { path: `Weekly/${title}.md`, title, date, markdown: `# ${title}\n\n## Priorities\n\n## Notes\n\n` };
+}
+
+export function weeklyNoteDate(path: string) {
+  const match = /^Weekly\/(\d{4})-W(\d{2})\.md$/i.exec(path);
+  if (!match) return;
+  const year = Number(match[1]);
+  const week = Number(match[2]);
+  if (!year || week < 1 || week > 53) return;
+  const monday = shiftDay(weekStart(calendarDate(year, 0, 4)), (week - 1) * 7);
+  if (journalNote('weekly', monday).path.toLowerCase() === path.toLowerCase()) return monday;
 }
 
 export function monthWeeks(month: Date) {

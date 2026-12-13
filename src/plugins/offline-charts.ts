@@ -3,7 +3,7 @@ import type { DesktopVault } from '../lib/vault';
 const key = 'lode.plugin.offline-charts.v1';
 export const chartLanguage = 'lode-chart';
 export const chartTableMarker = /^<!-- lode-chart-table: ([a-f0-9-]{36}) -->$/;
-export const chartInstallHint = 'Install Offline Charts from Plugins to display this chart.';
+export const chartInstallHint = 'Enable Offline Charts in Settings → Official plugins to display this chart.';
 
 export function offlineChartsInstalled() {
   try { return localStorage.getItem(key) === 'installed'; }

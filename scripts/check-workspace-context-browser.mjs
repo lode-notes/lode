@@ -1,0 +1,1080 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { chromium } from 'playwright-core';
+import { createServer } from 'vite';
+
+async function withApp(run) {
+  const server = await createServer({ server: { host: '127.0.0.1', port: 0 } });
+  let browser;
+  try {
+    await server.listen();
+    const executablePath = process.env.LODE_TEST_BROWSER;
+    browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.setDefaultTimeout(10000);
+    await page.addInitScript(() => localStorage.setItem('lode.guided-tour.v1', 'seen'));
+    await page.goto(server.resolvedUrls.local[0]);
+    await run(page);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+}
+
+async function seedPaletteNotes(page) {
+  await page.addInitScript((notes) => {
+    localStorage.setItem('lode.sample-project.v1', JSON.stringify(notes.map(([id, path, markdown]) => ({ id, path, markdown, kind: 'note' }))));
+  }, [
+    ['Start here.md', 'Start here.md', '[Guide](Writing/Guide.md)\n\nRoot needle.'],
+    ['Writing/Paste to Markdown.md', 'Writing/Guide.md', '---\naliases: [Clipboard guide]\nstatus: Draft\neffort: 3\n---\nFolder needle.'],
+    ['Writing/Wiki links.md', 'Writing/Incoming.md', '---\nstatus: Current\n---\nBacklink needle.\n\n[Home](../Start%20here.md)'],
+    ['Daily notes.md', 'Archive/Writing/guide.md', 'Archive needle.'],
+  ]);
+  await page.reload();
+}
+
+async function runPaletteCommand(page, title) {
+  await page.keyboard.press('Control+k');
+  const dialog = page.getByRole('dialog', { name: 'Command palette' });
+  const input = dialog.getByRole('combobox', { name: 'Search the command palette' });
+  await input.fill(`>${title}`);
+  const option = dialog.getByRole('option').filter({ has: page.getByText(title, { exact: true }) });
+  await option.waitFor();
+  assert.equal(await option.getAttribute('aria-selected'), 'true', title);
+  assert.notEqual(await option.getAttribute('aria-disabled'), 'true', title);
+  await input.press('Enter');
+}
+
+test('Ctrl+K copies selections and edits properties without leaving the active note', { timeout: 60000 }, () => withApp(async (page) => {
+  await seedPaletteNotes(page);
+  const editor = page.locator('.document-pane[data-active] .cm-content');
+  const run = (title) => runPaletteCommand(page, title);
+  const choose = async (title, query, path = query) => {
+    const picker = page.getByRole('dialog', { name: title });
+    const input = picker.getByRole('combobox');
+    await input.fill(query);
+    await picker.getByRole('option').filter({ hasText: path }).waitFor();
+    await input.press('Enter');
+  };
+  const saved = (path) => page.evaluate((path) =>
+    JSON.parse(localStorage.getItem('lode.sample-project.v1')).find((note) => note.path === path).markdown, path);
+  await editor.waitFor();
+  await run('Switch to Source');
+  const original = await saved('Start here.md');
+  for (const [title, button] of [
+    ['Append selection to another note', 'Append selection'],
+    ['Prepend selection to another note', 'Prepend selection'],
+    ['Copy selection to another note', 'Copy selection'],
+  ]) {
+    await editor.press('Control+Home');
+    await editor.press('Shift+End');
+    await run(title);
+    await choose('Choose a destination note', 'Writing/Incoming.md');
+    const dialog = page.getByRole('dialog', { name: 'Copy selection to another note' });
+    if (button === 'Copy selection') await dialog.getByLabel('Placement').selectOption('prepend');
+    await dialog.getByRole('button', { name: button }).click();
+    await dialog.waitFor({ state: 'hidden' });
+  }
+  assert.equal(await saved('Start here.md'), original);
+  assert.equal(await saved('Writing/Incoming.md'),
+    '---\nstatus: Current\n---\n[Guide](Guide.md)\n\n[Guide](Guide.md)\n\nBacklink needle.\n\n[Home](../Start%20here.md)\n\n[Guide](Guide.md)');
+  assert.equal(await page.getByRole('tab', { name: 'Start here', selected: true, exact: true }).count(), 1);
+
+  await run('Add property');
+  const properties = page.getByRole('dialog', { name: 'Note properties' });
+  await properties.getByLabel('Name').fill('status');
+  await properties.getByLabel('Value').fill('Current');
+  await properties.getByRole('button', { name: 'Add property' }).click();
+  await properties.getByRole('button', { name: 'Close dialog' }).click();
+  for (const [kind, value] of [['alias', 'My note'], ['tag', '#projects/active']]) {
+    await run(`Add ${kind}`);
+    const dialog = page.getByRole('dialog', { name: `Add ${kind}` });
+    await dialog.getByRole('textbox').fill(value);
+    await dialog.getByRole('button', { name: `Add ${kind}` }).click();
+  }
+  await run('Copy properties from another note');
+  await choose('Choose a note to copy properties from', 'Clipboard guide', 'Writing/Guide.md');
+  await page.waitForFunction(() =>
+    JSON.parse(localStorage.getItem('lode.sample-project.v1')).find((note) => note.path === 'Start here.md').markdown.includes('effort: 3'));
+  assert.match(await saved('Start here.md'), /"status": "Current"\n"aliases": \["My note"\]\n"tags": \["projects\/active"\]\neffort: 3/u);
+}));
+
+test('Ctrl+K finds note audits and starts editable scoped searches', { timeout: 60000 }, () => withApp(async (page) => {
+  await seedPaletteNotes(page);
+  const editor = page.locator('.document-pane[data-active] .cm-content');
+  const run = (title) => runPaletteCommand(page, title);
+  const search = page.getByRole('textbox', { name: 'Search vault' });
+  const results = page.getByRole('list', { name: 'Search results' });
+  await editor.waitFor();
+  for (const [title, label, expected] of [
+    ['Find orphan notes', 'Orphan notes', /Archive\/Writing/u],
+    ['Find notes with no outgoing links', 'Notes with no outgoing links', /Writing/u],
+    ['Find duplicate titles', 'Duplicate titles', /Archive\/Writing/u],
+  ]) {
+    await run(title);
+    const audit = page.getByRole('dialog', { name: label });
+    await audit.getByRole('option').filter({ hasText: expected }).first().waitFor();
+    assert.equal(await audit.locator('.palette-option').count(), label === 'Orphan notes' ? 1 : 2);
+    await audit.getByRole('combobox', { name: 'Search the command palette' }).press('Escape');
+  }
+
+  await run('Search backlinks');
+  assert.match(await search.inputValue(), /linksto:"Start here\.md"/u);
+  await results.getByRole('button', { name: /Incoming.md/u }).waitFor();
+  const query = await search.inputValue();
+  await search.fill(query + ' needle');
+  await results.getByRole('button', { name: /Backlink needle/u }).waitFor();
+  assert.equal(await results.getByRole('button', { name: /Guide.md/iu }).count(), 0);
+
+  await run('Search current folder');
+  await results.getByRole('button', { name: /Start here.md/u }).waitFor();
+  assert.equal(await results.getByRole('button', { name: /Incoming.md/u }).count(), 0);
+  await run('Switch to Source');
+  await editor.press('Control+End');
+  await editor.press('Shift+Home');
+  await run('Search selection');
+  assert.equal(await search.inputValue(), '"Root needle."');
+  await run('Switch to Read');
+  await page.locator('.document-pane[data-active] .reading-pane p').filter({ hasText: 'Root needle.' }).evaluate((paragraph) => {
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await run('Search selection');
+  assert.equal(await search.inputValue(), '"Root needle."');
+
+  for (const [kind, example] of [['titles', 'title'], ['aliases', 'alias'], ['tasks', 'task'], ['properties', 'property'], ['attachments', 'pdf']]) {
+    await run(`Search ${kind}`);
+    assert.deepEqual(await search.evaluate((input) => [document.activeElement === input, input.value.slice(input.selectionStart, input.selectionEnd)]), [true, example]);
+  }
+  await run('Search titles');
+  await search.press('End');
+  await search.fill('file:"Incoming"');
+  await results.getByRole('button', { name: /Incoming.md/u }).click();
+  await run('Search current folder');
+  await results.getByRole('button', { name: /Incoming.md/u }).waitFor();
+  await results.getByRole('button', { name: /Guide.md/u }).waitFor();
+  assert.equal(await results.getByRole('button', { name: /Archive\/Writing/u }).count(), 0);
+}));
+
+test('Ctrl+K inserts local dates, a refreshable TOC, footnotes, and Markdown blocks', { timeout: 60000 }, () => withApp(async (page) => {
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  const editor = page.locator('.document-pane[data-active] .cm-content');
+  const read = async () => (await editor.locator('.cm-line').allTextContents()).join('\n');
+  const run = async (title) => {
+    await page.keyboard.press('Control+k');
+    const input = palette.getByRole('combobox', { name: 'Search the command palette' });
+    await input.fill(`>${title}`);
+    const option = palette.getByRole('option').filter({ has: page.locator('strong').and(page.getByText(title, { exact: true })) });
+    await option.waitFor();
+    assert.equal(await option.getAttribute('aria-selected'), 'true', title);
+    assert.notEqual(await option.getAttribute('aria-disabled'), 'true', title);
+    await input.press('Enter');
+    await palette.waitFor({ state: 'hidden' });
+  };
+  const replace = async (text) => {
+    await editor.press('Control+a');
+    await page.keyboard.insertText(text);
+  };
+
+  await editor.waitFor();
+  await run('Switch to Source');
+  await run('Configure date and time formats');
+  await page.getByLabel('Date format', { exact: true }).fill('[date=]DD/MM/YYYY');
+  await page.getByLabel('Time format', { exact: true }).fill('[ time=]HH:mm');
+  await page.getByLabel('Timestamp format', { exact: true }).fill('[ timestamp=]YYYY-MM-DD[T]HH:mm:ssZ');
+  await page.getByRole('button', { name: 'Save formats' }).click();
+  await page.reload();
+  await editor.waitFor();
+  await replace('replace me');
+  await editor.press('Control+a');
+  await run('Insert local date');
+  await run('Insert local time');
+  await run('Insert local timestamp');
+  assert.match(await read(), /^date=\d{2}\/\d{2}\/\d{4} time=\d{2}:\d{2} timestamp=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
+
+  await replace('---\nlabel: example\n---\n# Root\n\n## Repeat\n\n## Repeat\n\n```\n# Fake\n<!-- lode:toc -->\n<!-- /lode:toc -->\n```');
+  await run('Insert or refresh table of contents');
+  assert.match(await read(), /^---\nlabel: example\n---\n\n<!-- lode:toc -->\n\n- \[Root\]\(#root\)\n  - \[Repeat\]\(#repeat\)\n  - \[Repeat\]\(#repeat-1\)/);
+  await editor.press('Control+End');
+  await page.keyboard.insertText('\n\n# Another');
+  await run('Insert or refresh table of contents');
+  assert.match(await read(), /- \[Another\]\(#another\)\n\n<!-- \/lode:toc -->/);
+  assert.equal((await read()).match(/<!-- lode:toc -->/g).length, 2);
+  await run('Switch to Split');
+  const duplicate = page.locator('.reading-pane [data-target="#repeat-1"]');
+  const secondHeading = page.locator('.reading-pane [data-heading="repeat"]').nth(1);
+  await secondHeading.evaluate((heading) => {
+    const scroll = heading.scrollIntoView.bind(heading);
+    heading.scrollIntoView = (options) => { heading.dataset.scrolledTo = 'true'; scroll(options); };
+  });
+  await duplicate.click();
+  await page.locator('.reading-pane [data-heading="repeat"][data-scrolled-to]').waitFor();
+  await run('Switch to Source');
+
+  await replace('Claim.\n\nKeep this paragraph.');
+  await editor.press('Control+Home');
+  await editor.press('End');
+  await run('Insert named footnote');
+  await page.getByLabel('Footnote name').fill('source-1');
+  await page.getByLabel('Definition', { exact: true }).fill('The reference material.');
+  await page.getByRole('button', { name: 'Insert footnote' }).click();
+  assert.equal(await read(), 'Claim.[^source-1]\n\nKeep this paragraph.\n\n[^source-1]: The reference material.\n');
+  await run('Jump between footnote reference and definition');
+  assert.equal(await page.evaluate(() => getSelection()?.toString().trimEnd()), '[^source-1]: The reference material.');
+  await run('Jump between footnote reference and definition');
+  assert.equal(await page.evaluate(() => getSelection()?.toString().trimEnd()), '[^source-1]');
+
+  await replace('x^2');
+  await editor.press('Control+a');
+  await run('Insert math block');
+  assert.equal(await read(), '$$\nx^2\n$$');
+  await run('Undo');
+  assert.equal(await read(), 'x^2');
+  await replace('flowchart LR\n  A --> B');
+  await editor.press('Control+a');
+  await run('Insert Mermaid block');
+  assert.equal(await read(), '```mermaid\nflowchart LR\n  A --> B\n```');
+}));
+
+test('Ctrl+K inserts links and embeds from the project picker', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.addInitScript(() => localStorage.setItem('lode.sample-notes.v1.Writing/Wiki links.md',
+    '---\naliases: [Link notes]\n---\n# Links\n\n## References\n\nPick this block. ^pick-me\n'));
+  await page.reload();
+  const paletteInput = page.getByRole('combobox', { name: 'Search the command palette' });
+  const editor = page.locator('.document-pane[data-active] .cm-content');
+  const picker = page.getByRole('dialog', { name: 'Insert link from project' });
+  const run = async (title) => {
+    await page.keyboard.press('Control+k');
+    await paletteInput.fill(`>${title}`);
+    await paletteInput.press('Enter');
+  };
+  const chooseNote = async () => {
+    const notes = picker.getByRole('combobox', { name: 'Search project notes' });
+    await notes.fill('Link notes');
+    await picker.getByRole('option', { name: /Wiki links/ }).waitFor();
+    await notes.press('Enter');
+  };
+  await editor.waitFor();
+  await run('Switch to Source');
+  await editor.press('Control+a');
+  await page.keyboard.insertText('my reference');
+  await editor.press('Control+a');
+  await run('Insert link from project');
+  await chooseNote();
+  await picker.getByLabel('Link target').selectOption('heading');
+  const headings = picker.getByRole('combobox', { name: 'Search headings in this note' });
+  await headings.fill('references');
+  await picker.getByRole('option', { name: /References/ }).waitFor();
+  await headings.press('Enter');
+  assert.equal(await picker.getByLabel('Display text').inputValue(), 'my reference');
+  await picker.getByRole('button', { name: 'Insert link' }).click();
+  assert.deepEqual(await editor.locator('.cm-line').allTextContents(), ['[my reference](Writing/Wiki%20links.md#references)']);
+
+  await editor.press('Enter');
+  await run('Insert link from project');
+  await chooseNote();
+  await picker.getByLabel('Format').selectOption('wiki');
+  await picker.getByRole('button', { name: 'Insert link' }).click();
+  assert.match(await editor.innerText(), /\[\[Wiki links\]\]/);
+
+  await editor.press('Enter');
+  await run('Insert link from project');
+  await chooseNote();
+  await picker.getByLabel('Link target').selectOption('block');
+  const blocks = picker.getByRole('combobox', { name: 'Search blocks in this note' });
+  await blocks.fill('pick-me');
+  await picker.getByRole('option', { name: /Pick this block/ }).waitFor();
+  await blocks.press('Enter');
+  await picker.getByLabel('Format').selectOption('embed');
+  await picker.getByLabel('Display text').fill('Source passage');
+  await picker.getByRole('button', { name: 'Insert embed' }).click();
+  assert.match(await editor.innerText(), /!\[\[Wiki links#\^pick-me\|Source passage\]\]/);
+}));
+
+test('Ctrl+K runs file, editor, and unlinked mention actions', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.addInitScript(() => localStorage.setItem('lode.sample-notes.v1.Daily notes.md',
+    '# Daily notes\n\nThe Paste to Markdown guide is helpful.\n'));
+  await page.reload();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+
+  const choose = async (title, query = `>${title}`) => {
+    await page.keyboard.press('Control+k');
+    const input = page.getByRole('combobox', { name: 'Search the command palette' });
+    await input.fill(query);
+    const option = page.getByRole('option').filter({ has: page.getByText(title, { exact: true }) });
+    await option.waitFor();
+    assert.equal(await option.getAttribute('aria-selected'), 'true');
+    await input.press('Enter');
+  };
+
+  await page.locator('.cm-content').waitFor();
+  await choose('Paste to Markdown', 'Writing/Paste to Markdown');
+  await choose('Copy note link');
+  await page.waitForFunction(async () => await navigator.clipboard.readText() === '[Paste to Markdown](</Writing/Paste%20to%20Markdown.md>)');
+  await choose('Copy project-relative path');
+  await page.waitForFunction(async () => await navigator.clipboard.readText() === 'Writing/Paste to Markdown.md');
+
+  await choose('Find unlinked mentions');
+  await page.getByRole('tab', { name: 'Backlinks', selected: true }).waitFor();
+  await page.getByRole('button', { name: 'Link mention in Daily notes.md' }).waitFor();
+
+  await choose('Open current file in other pane');
+  const editor = page.locator('.document-pane[data-active] .cm-content');
+  await editor.waitFor();
+  assert.equal(await page.locator('.note-tabs').getByRole('tab', { name: 'Paste to Markdown', selected: true, exact: true }).count(), 2);
+
+  await choose('Find in note');
+  await page.locator('.document-pane[data-active] .cm-search input[name="search"]:focus').waitFor();
+  await page.keyboard.press('Escape');
+  await editor.press('Control+End');
+  await page.keyboard.insertText('palette edit ');
+  await choose('Undo');
+  assert.doesNotMatch(await editor.innerText(), /palette edit/);
+  await choose('Redo');
+  assert.match(await editor.innerText(), /palette edit/);
+  await choose('Delete line');
+  assert.doesNotMatch(await editor.innerText(), /palette edit/);
+  await choose('Switch to Source');
+  await choose('Fold all sections');
+  const folded = page.locator('.document-pane[data-active] .cm-foldPlaceholder').first();
+  await folded.waitFor();
+  await choose('Unfold all sections');
+  await folded.waitFor({ state: 'detached' });
+  await choose('Toggle overwrite');
+  await page.locator('.document-pane[data-active] [data-caret-shape="block"]').waitFor();
+}));
+
+test('Ctrl+K switches to named projects and cross-project workspaces', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.addInitScript(() => {
+    const studio = '/Projects/Studio';
+    const fieldnotes = '/Projects/Fieldnotes';
+    const files = { [studio]: ['First.md', 'Manuscript.md'], [fieldnotes]: ['Journal.md'] };
+    localStorage.setItem('lode.recent-vaults.v1', JSON.stringify([fieldnotes]));
+    localStorage.setItem('lode.workspaces.v1', JSON.stringify([{
+      name: 'Drafting', vault: studio, focused: 0,
+      panes: [{ tabs: [{ path: 'Manuscript.md', pinned: true }], active: 'Manuscript.md', view: 'source' }],
+    }]));
+    const requested = [];
+    window.projectDialogRequests = requested;
+    window.isTauri = true;
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+      transformCallback: () => 1,
+      invoke: async (command, args = {}) => {
+        switch (command) {
+          case 'plugin:dialog|open': requested.push(args.options.defaultPath); return args.options.defaultPath;
+          case 'plugin:path|join': return args.paths.join('/');
+          case 'plugin:fs|read_dir': return files[args.path].map((name) => ({ name, isFile: true, isDirectory: false, isSymlink: false }));
+          case 'plugin:fs|read_file': return [...new TextEncoder().encode(`# ${args.path.split('/').at(-1).slice(0, -3)}\n`)];
+          case 'plugin:fs|stat': return { size: 128, isFile: true, isDirectory: false, isSymlink: false, mtime: null };
+          case 'plugin:event|listen': return 1;
+          case 'plugin:event|unlisten': return;
+          default: throw new Error(`Unexpected native command: ${command}`);
+        }
+      },
+    };
+  });
+  await page.reload();
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  const input = palette.getByRole('combobox', { name: 'Search the command palette' });
+  const select = async (title, projectsScope = false) => {
+    await page.keyboard.press('Control+k');
+    if (projectsScope) await palette.getByRole('button', { name: 'Projects', exact: true }).click();
+    await input.fill(title);
+    await palette.getByRole('group', { name: 'Projects', exact: true }).getByText(title, { exact: true }).click();
+    await palette.waitFor({ state: 'hidden' });
+  };
+  await page.getByRole('button', { name: 'Command palette', exact: true }).waitFor();
+  await select('Fieldnotes');
+  await page.getByRole('tab', { name: 'Journal', exact: true, selected: true }).waitFor();
+  await select('Drafting', true);
+  await page.getByRole('tab', { name: 'Manuscript', exact: true, selected: true }).waitFor();
+  await page.locator('.cm-line').filter({ hasText: '# Manuscript' }).waitFor();
+  await select('Fieldnotes', true);
+  await page.getByRole('tab', { name: 'Journal', exact: true, selected: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.projectDialogRequests), ['/Projects/Fieldnotes', '/Projects/Studio']);
+}));
+
+test('project picker keeps favorites and opens a second workspace with Sync sign-in', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.context().addInitScript(() => {
+    const projects = { '/Projects/Studio': 'Manuscript.md', '/Projects/Fieldnotes': 'Journal.md' };
+    const hash = location.hash.slice(1).split('=');
+    const label = hash[0] === 'project' ? `project-${hash[1]}` : 'main';
+    let nextFolder = '/Projects/Studio';
+    let email = null;
+    window.chooseFolder = (folder) => { nextFolder = folder; };
+    window.syncActions = [];
+    window.isTauri = true;
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label }, currentWebview: { label } },
+      transformCallback: () => 1,
+      invoke: async (command, args = {}) => {
+        switch (command) {
+          case 'plugin:dialog|open': return args.options.defaultPath ?? nextFolder;
+          case 'plugin:path|join': return args.paths.join('/');
+          case 'plugin:fs|read_dir': return [{ name: projects[args.path], isFile: true, isDirectory: false, isSymlink: false }];
+          case 'plugin:fs|read_file': return [...new TextEncoder().encode(`# ${args.path.split('/').at(-1).slice(0, -3)}\n`)];
+          case 'plugin:fs|stat': return { size: 64, isFile: true, isDirectory: false, isSymlink: false, mtime: null };
+          case 'plugin:event|listen': return 1;
+          case 'open_project_window': window.open(`#project=${args.token}`, '_blank'); return;
+          case 'lode_sync_beta_available': return sessionStorage.getItem('mockSyncUnavailable') !== 'true';
+          case 'lode_sync_account':
+            window.syncActions.push(args.action);
+            if (args.action.type === 'verify_code') email = args.action.email;
+            return { signedIn: Boolean(email), email, usage: null };
+          case 'lode_sync_project': return { state: 'available', entries: [] };
+          default: return null;
+        }
+      },
+    };
+  });
+  await page.reload();
+  const openPicker = () => page.getByRole('button', { name: 'Open project', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Open project' });
+  const firstNote = page.getByRole('tab', { name: 'Manuscript', exact: true, selected: true });
+  await openPicker();
+  await picker.getByRole('button', { name: 'Open folder…' }).click();
+  await firstNote.waitFor();
+  await openPicker();
+  await picker.getByRole('button', { name: 'Add to favorites: Studio', exact: true }).click();
+  await picker.getByRole('list', { name: 'Favorites' }).getByText('Studio', { exact: true }).waitFor();
+
+  await page.evaluate(() => window.chooseFolder('/Projects/Fieldnotes'));
+  const popup = page.waitForEvent('popup');
+  await picker.getByRole('button', { name: 'Open in new window…' }).click();
+  const second = await popup;
+  await second.getByRole('tab', { name: 'Journal', exact: true, selected: true }).waitFor();
+  await picker.waitFor({ state: 'hidden' });
+  await firstNote.waitFor();
+
+  const syncButton = second.getByRole('button', { name: 'Lode Sync', exact: true });
+  assert.equal(await syncButton.evaluate((button) => button.nextElementSibling?.getAttribute('aria-label')), 'Settings');
+  await syncButton.click();
+  const sync = second.getByRole('dialog', { name: 'Lode Sync (beta)' });
+  await sync.getByText('Sign in or create an account').waitFor();
+  await sync.getByLabel('Email address').fill('reader@example.test');
+  await sync.getByRole('button', { name: 'Email me a code' }).click();
+  await sync.getByLabel('Six-digit code').fill('123456');
+  await sync.getByRole('button', { name: 'Verify and continue' }).click();
+  await sync.getByText('Signed in as reader@example.test').waitFor();
+  assert.deepEqual(await second.evaluate(() => window.syncActions.slice(1, 3)), [
+    { type: 'send_code', email: 'reader@example.test' },
+    { type: 'verify_code', email: 'reader@example.test', code: '123456' },
+  ]);
+  await second.close();
+
+  await openPicker();
+  await picker.getByRole('list', { name: 'Recent projects' }).getByText('Fieldnotes', { exact: true }).waitFor();
+  await page.evaluate(() => sessionStorage.setItem('mockSyncUnavailable', 'true'));
+  await page.reload();
+  await openPicker();
+  await picker.getByRole('list', { name: 'Favorites' }).getByText('Studio', { exact: true }).waitFor();
+  await picker.getByRole('button', { name: 'Remove from favorites: Studio' }).click();
+  await picker.getByRole('list', { name: 'Recent projects' }).getByText('Studio', { exact: true }).waitFor();
+  await picker.getByRole('button', { name: 'Close dialog' }).click();
+  await page.getByRole('button', { name: 'Lode Sync', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Lode Sync (beta)' }).getByText(/configured for the Lode Sync service/).waitFor();
+}));
+
+test('Ctrl+K edits selections, heading subtrees, and Markdown tasks', { timeout: 60000 }, () => withApp(async (page) => {
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  const input = palette.getByRole('combobox', { name: 'Search the command palette' });
+  const editor = page.locator('.document-pane[data-active] .cm-content');
+  const find = async (title) => {
+    await page.keyboard.press('Control+k');
+    await input.fill(`>${title}`);
+    return palette.getByRole('option').filter({ has: page.locator('strong').filter({ hasText: new RegExp(`^${title}$`) }) });
+  };
+  const run = async (title) => {
+    const option = await find(title);
+    await option.waitFor();
+    assert.notEqual(await option.getAttribute('aria-disabled'), 'true', title);
+    assert.equal(await option.getAttribute('aria-selected'), 'true', title);
+    await input.press('Enter');
+    await palette.waitFor({ state: 'hidden' });
+  };
+  const read = async () => (await editor.locator('.cm-line').allTextContents()).join('\n');
+  const replace = async (text) => {
+    await editor.press('Control+a');
+    await page.keyboard.insertText(text);
+    assert.equal(await read(), text);
+  };
+
+  await editor.waitFor();
+  await run('Switch to Source');
+  const unavailable = await find('Uppercase selection');
+  assert.equal(await unavailable.getAttribute('aria-disabled'), 'true');
+  await input.press('Escape');
+
+  const markdown = '**café** [guide](./note.md) [[Notes|draft]]';
+  await replace(markdown);
+  await editor.press('Control+a');
+  await run('Strip Markdown formatting');
+  assert.equal(await read(), 'café guide draft');
+  await run('Title case selection');
+  assert.equal(await read(), 'Café Guide Draft');
+  await run('Uppercase selection');
+  assert.equal(await read(), 'CAFÉ GUIDE DRAFT');
+  await run('Lowercase selection');
+  await run('Slugify selection');
+  assert.equal(await read(), 'café-guide-draft');
+  await run('Undo');
+  assert.equal(await read(), 'café guide draft');
+  await replace('“It’s ready”—almost…');
+  await editor.press('Control+a');
+  await run('Normalize punctuation');
+  assert.equal(await read(), `"It's ready"---almost...`);
+
+  await replace('keep above\nitem 10\nitem 2\nitem 2\n\nkeep below');
+  await editor.press('Control+Home');
+  await editor.press('ArrowDown');
+  await editor.press('Shift+ArrowDown');
+  await editor.press('Shift+ArrowDown');
+  await editor.press('Shift+ArrowDown');
+  await editor.press('Shift+ArrowDown');
+  await run('Sort selected lines A–Z');
+  assert.equal(await read(), 'keep above\n\nitem 2\nitem 2\nitem 10\nkeep below');
+  await run('Deduplicate selected lines');
+  await run('Remove blank lines');
+  await run('Sort selected lines Z–A');
+  await run('Join selected lines');
+  assert.equal(await read(), 'keep above\nitem 10 item 2\nkeep below');
+
+  const sections = '## Parent\n\nParent text\n\n### Child\n\nChild text\n\n## Neighbor\n\nNeighbor text';
+  await replace(sections);
+  await editor.press('Control+Home');
+  await run('Move heading section down');
+  assert.equal(await read(), '## Neighbor\n\nNeighbor text\n\n## Parent\n\nParent text\n\n### Child\n\nChild text');
+  await run('Move heading section up');
+  assert.equal(await read(), sections);
+  await run('Promote heading section');
+  assert.equal(await read(), sections.replace('## Parent', '# Parent').replace('### Child', '## Child'));
+  await run('Undo');
+  assert.equal(await read(), sections);
+  await run('Demote heading section');
+  assert.equal(await read(), sections.replace('## Parent', '### Parent').replace('### Child', '#### Child'));
+  await run('Undo');
+  assert.equal(await read(), sections);
+  await replace('Setext heading #\n--------------\n\n### Child\n\nBody');
+  await editor.press('Control+Home');
+  await run('Demote heading section');
+  assert.equal(await read(), '### Setext heading # ###\n\n#### Child\n\nBody');
+
+  await replace('3) Item ^keep\n\n```md\n- [ ] code\n```');
+  await editor.press('Control+Home');
+  await run('Convert list item to task');
+  assert.match(await read(), /^3\) \[ \] Item \^keep\n/);
+  await run('Cycle task status');
+  assert.match(await read(), /^3\) \[ \] Item <!-- lode-task:doing --> \^keep\n/);
+  await page.getByText('Task marked In progress', { exact: true }).waitFor();
+  await run('Cycle task status');
+  assert.match(await read(), /^3\) \[x\] Item \^keep\n/);
+  await run('Toggle task status');
+  assert.match(await read(), /^3\) \[ \] Item \^keep\n/);
+  await run('Cycle task status');
+  await run('Toggle task status');
+  assert.match(await read(), /^3\) \[x\] Item \^keep\n/);
+  await run('Cycle task status');
+  assert.match(await read(), /^3\) \[ \] Item \^keep\n/);
+  await editor.press('Control+End');
+  await editor.press('ArrowUp');
+  assert.equal(await (await find('Toggle task status')).getAttribute('aria-disabled'), 'true');
+}));
+
+test('Ctrl+K pins, browses, repeats, and binds commands', { timeout: 60000 }, () => withApp(async (page) => {
+  const input = page.getByRole('combobox', { name: 'Search the command palette' });
+  const option = (title) => page.getByRole('option').filter({ has: page.getByText(title, { exact: true }) });
+  const search = async (title) => {
+    await page.keyboard.press('Control+k');
+    await input.fill(`>${title}`);
+    await option(title).waitFor();
+  };
+  const pin = async (title) => {
+    await search(title);
+    await page.getByRole('button', { name: 'Pin command', exact: true }).click();
+    await input.press('Escape');
+  };
+
+  await page.locator('.cm-content').waitFor();
+  await pin('Toggle overwrite');
+  await pin('Switch to Source');
+  await page.keyboard.press('Control+k');
+  const pinned = page.getByRole('group', { name: 'Pinned commands' });
+  await pinned.getByRole('option').first().waitFor();
+  await input.press('ArrowDown');
+  await page.getByRole('button', { name: 'Move up' }).click();
+  assert.deepEqual(await pinned.locator('strong').allTextContents(), ['Switch to Source', 'Toggle overwrite']);
+  await input.press('Escape');
+  await page.reload();
+
+  await page.keyboard.press('Control+k');
+  assert.deepEqual(await pinned.locator('strong').allTextContents(), ['Switch to Source', 'Toggle overwrite']);
+  await page.getByRole('button', { name: 'Unpin command' }).click();
+  assert.deepEqual(await pinned.locator('strong').allTextContents(), ['Toggle overwrite']);
+  await page.getByRole('button', { name: 'Commands', exact: true }).click();
+  await page.getByLabel('Command category').selectOption('Markdown table');
+  const table = page.getByRole('group', { name: 'Markdown table', exact: true });
+  assert.equal(await table.getByRole('option').filter({ hasText: 'Transpose table' }).getAttribute('aria-disabled'), 'true');
+  await table.getByText('Place the cursor in a table row or cell where this action applies.').first().waitFor();
+  await input.press('Escape');
+
+  await search('Toggle overwrite');
+  await page.getByRole('button', { name: 'Change shortcut' }).click();
+  const capture = page.getByRole('textbox', { name: 'New shortcut for Toggle overwrite' });
+  await capture.press('Control+k');
+  await page.getByRole('status').filter({ hasText: 'That shortcut is assigned to Open command palette.' }).waitFor();
+  await capture.press('Alt+Shift+7');
+  await option('Toggle overwrite').getByText('Alt+Shift+7', { exact: true }).waitFor();
+  await input.press('Enter');
+  await page.locator('[data-caret-shape="block"]').first().waitFor();
+
+  await search('Repeat last command');
+  await input.press('Enter');
+  await page.locator('[data-caret-shape="block"]').first().waitFor({ state: 'detached' });
+  await search('Find in note');
+  await input.press('Enter');
+  await page.locator('.cm-search input[name="search"]:focus').waitFor();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+k');
+  await page.getByRole('group', { name: 'Recent commands' }).getByRole('option').filter({ hasText: 'Find in note' }).waitFor();
+  await input.press('Escape');
+
+  await page.reload();
+  const caret = page.locator('.cm-content').first();
+  await caret.waitFor();
+  await caret.press('Alt+Shift+7');
+  await page.locator('[data-caret-shape="block"]').first().waitFor();
+
+  await search('Switch to Source');
+  await input.press('Enter');
+  await search('Repeat last command');
+  const repeat = option('Repeat last command');
+  assert.equal(await repeat.getAttribute('aria-disabled'), 'true');
+  await repeat.getByText(/active pane already uses Source/).waitFor();
+}));
+
+test('Ctrl+K names saved searches, workspaces, and plugin actions with a persistent pin and shortcut', { timeout: 60000 }, () => withApp(async (page) => {
+  const input = page.getByRole('combobox', { name: 'Search the command palette' });
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const editor = page.locator('.document-pane[data-active] .cm-content');
+  const create = async (title, pin = false) => {
+    await button('Create named command').click();
+    await page.getByLabel('Command name').fill(title);
+    if (pin) await page.getByLabel('Pin command', { exact: true }).check();
+    await button('Save named command').click();
+    assert.equal(await input.inputValue(), `>${title}`);
+  };
+  await editor.waitFor();
+  await page.keyboard.press('Control+k');
+  await button('Notes').click();
+  await input.fill('Daily notes');
+  await button('Bookmark note search').click();
+  await button('Saved searches').click();
+  await create('Find my journal', true);
+  await button('Assign shortcut').click();
+  await page.getByRole('textbox', { name: 'New shortcut for Find my journal' }).press('Alt+Shift+7');
+  await button('Change shortcut').waitFor();
+  await input.press('Escape');
+
+  await runPaletteCommand(page, 'Save current workspace');
+  await page.getByLabel('Workspace name').fill('Writing desk');
+  await page.getByRole('dialog', { name: 'Workspaces' }).getByRole('button', { name: 'Save workspace' }).click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+k');
+  await input.fill('>Load workspace: Writing desk');
+  await create('Restore my writing desk');
+  await input.press('Enter');
+  await page.getByText('Workspace opened', { exact: true }).waitFor();
+
+  await runPaletteCommand(page, 'Manage plugins');
+  await button('Enable Tasks and Planning').click();
+  await button('Disable Tasks and Planning').waitFor();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+k');
+  await input.fill('>Create task');
+  await create('Capture a follow-up');
+  await input.press('Enter');
+  await page.getByLabel('Task title', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+
+  await page.reload();
+  await editor.waitFor();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('group', { name: 'Pinned commands' }).getByText('Find my journal', { exact: true }).waitFor();
+  await input.press('Escape');
+  await editor.press('Alt+Shift+7');
+  await input.waitFor();
+  assert.equal(await input.inputValue(), 'Daily notes');
+}));
+
+test('Ctrl+K opens notes and locations in all five destinations', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('lode.sample-notes.v1.Daily notes.md',
+      '# Daily notes\n\n' + 'A paragraph.\n\n'.repeat(100) + '## Journal target\n\nContent.');
+    localStorage.setItem('lode.bookmarks.v1', JSON.stringify([
+      { kind: 'heading', path: 'Daily notes.md', section: '["Journal target",1]', title: 'Journal target', vault: null },
+    ]));
+  });
+  await page.reload();
+  const input = page.getByRole('combobox', { name: 'Search the command palette' });
+  const tabs = page.locator('.workspace-bar .note-tabs');
+  const active = (title, pane = 0) => tabs.nth(pane).getByRole('tab', { name: title, exact: true, selected: true });
+  const jumped = (window) => window.waitForFunction(() => {
+    const scroller = document.querySelector('.document-pane[data-active] .cm-scroller');
+    return scroller?.scrollTop > 1000 && scroller.textContent.includes('Journal target');
+  });
+  const open = async (scope, title, destination) => {
+    await page.keyboard.press('Control+k');
+    await page.getByRole('button', { name: scope, exact: true }).click();
+    await input.fill(title);
+    const destinationControl = page.getByLabel('Open in', { exact: true });
+    await destinationControl.selectOption(destination);
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+  };
+
+  await active('Start here').waitFor();
+  await open('Notes', 'Paste to Markdown', 'current');
+  await active('Paste to Markdown').waitFor();
+  assert.equal(await tabs.first().getByRole('tab').count(), 1);
+
+  await open('Notes', 'Start here', 'new-tab');
+  await active('Start here').waitFor();
+  assert.equal(await tabs.first().getByRole('tab').count(), 2);
+
+  await open('Bookmarks', 'Journal target', 'background');
+  await active('Start here').waitFor();
+  await tabs.first().getByRole('tab', { name: 'Daily notes', exact: true, selected: false }).click();
+  await jumped(page);
+
+  await open('Headings', 'Journal target', 'other-pane');
+  await active('Daily notes', 1).waitFor();
+  await jumped(page);
+
+  const newWindow = page.waitForEvent('popup');
+  await open('Headings', 'Journal target', 'new-window');
+  const popup = await newWindow;
+  await jumped(popup);
+  await active('Daily notes', 1).waitFor();
+  await popup.close();
+}));
+
+test('Ctrl+K ranks, previews, and acts on scoped results and file selections', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('lode.sample-notes.v1.Daily notes.md',
+      '---\naliases: [Journal Compass]\ntags: [palette-test]\n---\n# Daily notes\n\nOffline preview marker.\n');
+    localStorage.setItem('lode.bookmarks.v1', JSON.stringify([{ kind: 'search', vault: null, query: 'Clipboard guide' }]));
+  });
+  await page.reload();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.locator('.cm-content').first().waitFor();
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  const input = palette.getByRole('combobox', { name: 'Search the command palette' });
+  const option = (title) => palette.getByRole('option').filter({ has: page.getByText(title, { exact: true }) });
+  const scope = (name) => palette.getByRole('button', { name, exact: true }).click();
+  const button = (name) => palette.getByRole('button', { name, exact: true });
+  const tabs = page.locator('.workspace-bar .note-tabs');
+
+  await page.keyboard.press('Control+k');
+  await scope('Notes');
+  await input.fill('Journal Compass');
+  await option('Daily notes').waitFor();
+  assert.equal(await option('Daily notes').getAttribute('aria-selected'), 'true');
+  await palette.getByRole('complementary', { name: 'Result preview' }).getByText(/Offline preview marker/).waitFor();
+  await button('Copy link').click();
+  await page.waitForFunction(async () => await navigator.clipboard.readText() === '[Daily notes](</Daily%20notes.md>)');
+  await button('Bookmark').click();
+  await button('Remove bookmark').waitFor();
+  assert.equal(await input.inputValue(), 'Journal Compass');
+
+  await button('Rename').click();
+  const rename = page.getByRole('dialog', { name: 'Rename note' });
+  await rename.getByRole('textbox', { name: 'File name' }).fill('Journal notes');
+  await rename.getByRole('button', { name: 'Rename', exact: true }).click();
+  await option('Journal notes').waitFor();
+  assert.equal(await input.inputValue(), 'Journal Compass');
+  await button('Move').click();
+  await page.keyboard.press('Escape');
+  await option('Journal notes').waitFor();
+  assert.equal(await input.inputValue(), 'Journal Compass');
+
+  await scope('Folders');
+  await input.fill('wrtng');
+  await option('Writing').waitFor();
+  await button('Reveal in Files').click();
+  await page.locator('[data-tree-path="Writing"][data-revealed]').waitFor();
+  assert.equal(await input.inputValue(), 'wrtng');
+  await scope('Tags');
+  await input.fill('#palette-test');
+  await option('palette-test').waitFor();
+  await input.press('Enter');
+  await page.getByRole('tab', { name: 'Tags', selected: true }).waitFor();
+
+  await page.keyboard.press('Control+k');
+  await scope('Saved searches');
+  await input.fill('Clipboard guide');
+  await option('Clipboard guide').waitFor();
+  await input.press('Enter');
+  await palette.getByRole('button', { name: 'Notes', pressed: true }).waitFor();
+  assert.equal(await input.inputValue(), 'Clipboard guide');
+
+  await input.fill('ptm');
+  await option('Paste to Markdown').waitFor();
+  assert.equal(await option('Paste to Markdown').getAttribute('aria-selected'), 'true');
+  await input.press('Shift+Enter');
+  await input.fill('Writing/Wiki');
+  await option('Wiki links').click();
+  await palette.getByText('2 selected', { exact: true }).waitFor();
+  await button('Copy links').click();
+  const links = '[Paste to Markdown](</Writing/Paste%20to%20Markdown.md>)\n[Wiki links](</Writing/Wiki%20links.md>)';
+  await page.waitForFunction(async (value) => await navigator.clipboard.readText() === value, links);
+  await button('Open selected').click();
+  await tabs.getByRole('tab', { name: 'Paste to Markdown', exact: true, selected: true }).waitFor();
+  await tabs.getByRole('tab', { name: 'Wiki links', exact: true, selected: false }).waitFor();
+  await page.keyboard.press('Control+k');
+  await scope('Recent files');
+  assert.equal(await option('Paste to Markdown').getAttribute('aria-selected'), 'true');
+  await scope('Open tabs');
+  await option('Wiki links').waitFor();
+  await scope('Notes');
+  await input.fill('Paste to Markdown');
+  await input.press('Shift+Enter');
+  await input.fill('Wiki links');
+  await option('Wiki links').click();
+  await button('Move selected').click();
+  const move = page.getByRole('dialog', { name: 'Move files' });
+  await move.getByLabel('Destination folder').selectOption('Archive');
+  await move.getByRole('button', { name: 'Move', exact: true }).click();
+  await option('Wiki links').getByText('Archive', { exact: true }).waitFor();
+  assert.equal(await input.inputValue(), 'Wiki links');
+  await input.fill('Archive/Paste');
+  await option('Paste to Markdown').getByText('Archive', { exact: true }).waitFor();
+}));
+
+test('Ctrl+K manages workspace tabs and layout', { timeout: 60000 }, () => withApp(async (page) => {
+  const input = page.getByRole('combobox', { name: 'Search the command palette' });
+  const option = (title) => page.getByRole('option').filter({ has: page.locator('strong').and(page.getByText(title, { exact: true })) });
+  const strips = page.locator('.workspace-tabs .note-tabs');
+  const panes = page.locator('.document-pane');
+  const activeEditor = page.locator('.document-pane[data-active] .cm-content');
+  const tab = (title, pane = 0, selected) => strips.nth(pane).getByRole('tab', { name: title, exact: true, selected });
+  const run = async (title) => {
+    await page.keyboard.press('Control+k');
+    await input.fill(`>${title}`);
+    await option(title).waitFor();
+    assert.equal(await option(title).getAttribute('aria-selected'), 'true');
+    await input.press('Enter');
+  };
+  const newTab = async (title) => {
+    await run('New tab');
+    await input.fill(title);
+    await option(title).click();
+    await tab(title, 0, true).waitFor();
+  };
+
+  await activeEditor.waitFor();
+  await run('Go to parent folder');
+  await page.locator('.tree-root:focus').waitFor();
+  await newTab('Wiki links');
+  await newTab('Paste to Markdown');
+  await run('Reveal active file in project tree');
+  await page.locator('[data-tree-path="Writing/Paste to Markdown.md"][data-revealed]:focus').waitFor();
+  await run('Go to parent folder');
+  await page.locator('[data-tree-path="Writing"][data-revealed]:focus').waitFor();
+  await run('Move tab left');
+  assert.deepEqual(await strips.first().getByRole('tab').allTextContents(), ['Start here', 'Paste to Markdown', 'Wiki links']);
+  await run('Move tab right');
+  await run('Go to tab 1');
+  await tab('Start here', 0, true).waitFor();
+  await tab('Start here').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Pin tab', exact: true }).click();
+
+  await run('Close tabs to the right');
+  await tab('Wiki links').waitFor({ state: 'detached' });
+  await run('Browse recently closed tabs');
+  await input.fill('Wiki links');
+  await option('Wiki links').click();
+  await tab('Wiki links', 0, true).waitFor();
+  await newTab('Paste to Markdown');
+  await run('Close other tabs');
+  await tab('Wiki links').waitFor({ state: 'detached' });
+  assert.equal(await tab('Start here').getAttribute('data-pinned'), '');
+  await run('Close unpinned tabs');
+  await tab('Start here', 0, true).waitFor();
+  await tab('Paste to Markdown').waitFor({ state: 'detached' });
+
+  await run('Split right');
+  await panes.nth(1).waitFor();
+  assert.equal(await panes.nth(0).evaluate((pane) => pane.offsetTop), await panes.nth(1).evaluate((pane) => pane.offsetTop));
+  await run('Search open tabs');
+  await option('Start here').click();
+  await run('Duplicate tab into split');
+  await tab('Start here', 1, true).waitFor();
+  await run('Search open tabs');
+  await option('Start here').filter({ hasText: 'Pane 1' }).waitFor();
+  assert.equal(await option('Start here').count(), 2);
+  await option('Start here').filter({ hasText: 'Pane 2' }).click();
+  await run('Move current tab to other pane');
+  await tab('Start here', 1).waitFor({ state: 'detached' });
+  assert.equal(await tab('Start here').getAttribute('data-pinned'), '');
+  await run('Split down');
+  await page.locator('.document-panes.stack-notes').waitFor();
+  assert.ok(await panes.nth(0).evaluate((pane) => pane.offsetTop) < await panes.nth(1).evaluate((pane) => pane.offsetTop));
+
+  await run('Focus note sidebar');
+  await page.locator('#tab-outline:focus').waitFor();
+  await run('Focus project tree');
+  await page.locator('[data-tree-path="Start here.md"]:focus').waitFor();
+  await run('Focus editor');
+  await page.locator('.document-pane[data-active] .cm-content:focus').waitFor();
+  await run('Toggle reading width');
+  assert.equal(await page.locator('.workspace').evaluate((element) => element.style.getPropertyValue('--workspace-reading-width')), '1160px');
+  await run('Toggle focus mode');
+  await page.locator('.workspace.focus-mode').waitFor();
+  await panes.nth(1).waitFor({ state: 'hidden' });
+  await page.locator('#dock-explorer').waitFor({ state: 'hidden' });
+  await page.locator('#dock-details').waitFor({ state: 'hidden' });
+  await run('Toggle focus mode');
+  await page.locator('#dock-explorer').waitFor();
+  await page.locator('#dock-details').waitFor();
+  await panes.nth(1).waitFor();
+  assert.equal(await page.locator('.document-panes.stack-notes').count(), 1);
+
+  await run('Move current tab to other pane');
+  await tab('Start here', 1, true).waitFor();
+  assert.equal(await tab('Start here', 1).getAttribute('data-pinned'), '');
+  await tab('Start here').waitFor({ state: 'detached' });
+}));
+
+test('deleting a saved workspace requires confirmation and persists', { timeout: 60000 }, () => withApp(async (page) => {
+  const openWorkspaces = () => page.getByRole('button', { name: 'Workspaces', exact: true }).click();
+  const run = async (title) => {
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill(`>${title}`);
+    await page.getByRole('option').filter({ has: page.getByText(title, { exact: true }) }).click();
+  };
+  const nameField = page.getByRole('textbox', { name: 'Workspace name' });
+  await page.locator('.cm-content').waitFor();
+  for (const name of ['Drafting', 'Review']) {
+    await run('Save current workspace');
+    await nameField.fill(name);
+    await page.getByRole('button', { name: 'Save workspace' }).click();
+  }
+  await run('Switch to Source');
+  await run('Load workspace: Drafting');
+  await page.getByText('Workspace opened', { exact: true }).waitFor();
+  await page.locator('[data-note-view="live"]').waitFor();
+
+  await openWorkspaces();
+  const workspaces = page.getByRole('dialog', { name: 'Workspaces' });
+  const remove = page.getByRole('button', { name: 'Delete workspace Drafting' });
+  const confirmation = page.getByRole('dialog', { name: 'Delete workspace' });
+  const cancel = confirmation.getByRole('button', { name: 'Cancel', exact: true });
+  const theme = await workspaces.evaluate((node) => getComputedStyle(node).backgroundColor);
+  await remove.click();
+  await confirmation.getByText('Delete the saved workspace “Drafting”?').waitFor();
+  assert.equal(await confirmation.evaluate((node) => getComputedStyle(node).backgroundColor), theme);
+  assert.equal(await cancel.evaluate((button) => document.activeElement === button), true);
+  await page.keyboard.press('Escape');
+  await confirmation.waitFor({ state: 'hidden' });
+  assert.equal(await remove.evaluate((button) => document.activeElement === button), true);
+  await remove.click();
+  await cancel.click();
+  await remove.waitFor();
+  await workspaces.getByRole('button', { name: /^Drafting/ }).click({ button: 'right' });
+  await workspaces.getByRole('menuitem', { name: 'Delete workspace…' }).click();
+  await confirmation.getByRole('button', { name: 'Delete', exact: true }).click();
+  await remove.waitFor({ state: 'detached' });
+  assert.equal(await nameField.evaluate((input) => document.activeElement === input), true);
+
+  await page.reload();
+  await openWorkspaces();
+  await page.getByRole('button', { name: 'Delete workspace Review' }).waitFor();
+  assert.equal(await remove.count(), 0);
+}));
+
+test('the window blocks the browser menu and keeps Lode menus available', { timeout: 60000 }, () => withApp(async (page) => {
+  const menu = page.getByRole('menu', { name: 'Context menu' });
+  const shouldSuppress = async (target) => {
+    assert.equal(await target.evaluate((element) => {
+      element.addEventListener('contextmenu', (event) => event.stopPropagation(), { once: true });
+      return !element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+    }), true);
+  };
+
+  await shouldSuppress(page.locator('.workspace-brand'));
+  assert.equal(await menu.count(), 0);
+  await page.getByRole('button', { name: 'Toggle project sidebar' }).click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: /sidebar/ }).first().waitFor();
+  await page.keyboard.press('Escape');
+
+  await page.locator('.cm-content').click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Bookmark block' }).waitFor();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Workspaces', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Workspaces' });
+  await shouldSuppress(dialog.getByRole('heading', { name: 'Saved workspaces' }));
+  const field = dialog.getByRole('textbox', { name: 'Workspace name' });
+  await field.fill('Drafting');
+  await field.click({ button: 'right' });
+  await dialog.getByRole('menuitem', { name: 'Select all' }).click();
+  assert.equal(await field.evaluate((input) => input.value.slice(input.selectionStart, input.selectionEnd)), 'Drafting');
+  assert.equal(await menu.count(), 0);
+
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await field.dispatchEvent('contextmenu', { bubbles: true, cancelable: true });
+  await dialog.getByRole('menuitem', { name: /^Cut\b/ }).click();
+  assert.equal(await field.inputValue(), '');
+  await field.dispatchEvent('contextmenu', { bubbles: true, cancelable: true });
+  await dialog.getByRole('menuitem', { name: /^Paste\b/ }).click();
+  await dialog.getByRole('button', { name: 'Save workspace' }).click();
+  await page.getByRole('button', { name: 'Workspaces', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Delete workspace Drafting' }).waitFor();
+}));
+
+test('tab, search, and bookmark menus act on the selected item', { timeout: 60000 }, () => withApp(async (page) => {
+  const menu = page.getByRole('menu', { name: 'Context menu' });
+  const tab = page.locator('.note-tab[aria-selected="true"]');
+  await tab.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Pin tab', exact: true }).click();
+  assert.equal(await tab.getAttribute('data-pinned'), '');
+
+  await page.getByRole('tab', { name: 'Search', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Search vault' }).fill('daily');
+  const result = page.getByRole('list', { name: 'Search results' }).getByRole('button', { name: 'Daily notes.md', exact: true });
+  await result.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Bookmark file', exact: true }).click();
+
+  await page.getByRole('tab', { name: 'Bookmarks', exact: true }).click();
+  const bookmark = page.locator('.bookmark-open').filter({ hasText: 'Daily notes' });
+  await bookmark.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Remove bookmark', exact: true }).click();
+  await bookmark.waitFor({ state: 'detached' });
+}));
+
+test('sample notes and folders move by drag and persist across reloads', { timeout: 60000 }, () => withApp(async (page) => {
+  const tree = page.getByRole('navigation', { name: 'Project files' });
+  const row = (path) => tree.locator(`[data-tree-path="${path}"]`);
+  const root = tree.getByRole('button', { name: 'Project root' });
+  await row('Start here.md').dragTo(row('Archive'));
+  await row('Archive/Start here.md').waitFor();
+  assert.equal(await row('Archive/Start here.md').getAttribute('aria-current'), 'page');
+
+  await row('Writing').dragTo(row('Archive'));
+  await row('Archive/Writing').waitFor();
+  await row('Archive/Writing').click();
+  await row('Archive/Writing/Paste to Markdown.md').dragTo(root);
+  await row('Paste to Markdown.md').waitFor();
+  const sample = await page.evaluate(() => JSON.parse(localStorage.getItem('lode.sample-project.v1')));
+  assert.match(sample.find(({ id }) => id === 'Start here.md').markdown, /\[\[Paste to Markdown\|Paste to Markdown\]\]/u);
+  assert.equal(await page.getByRole('dialog').count(), 0);
+
+  await page.reload();
+  await row('Archive/Start here.md').waitFor();
+  assert.equal(await row('Archive/Start here.md').getAttribute('aria-current'), 'page');
+  await row('Archive/Writing').waitFor();
+  await row('Paste to Markdown.md').waitFor();
+}));

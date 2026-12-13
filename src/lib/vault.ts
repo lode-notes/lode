@@ -4,17 +4,21 @@ import { open as dialogOpen, save as dialogSave } from '@tauri-apps/plugin-dialo
 import { copyFile, exists, lstat, mkdir, open, readDir, readFile, remove, rename, stat } from '@tauri-apps/plugin-fs';
 import type { NoteInfo } from '@lode/plugin-sdk';
 import { mediaKind } from './attachments';
-import { fileName, isBase, isCanvas, isMarkdown, isProjectCsvPath, noteTitle, parentPath, safeRelative } from './paths';
+import { fileName, isBase, isCanvas, isMarkdown, isProjectCsvPath, noteTitle, parentPath, projectFileDestination, safeRelative } from './paths';
 import { fingerprintFile } from './file-fingerprint';
+import { mobileApp, saveMobileExport } from './mobile';
 
-export type VaultEntry = { path: string; kind: 'folder' | 'note' | 'attachment' };
+export type VaultEntry = { path: string; kind: 'folder' | 'note' | 'attachment'; modifiedAt?: number; createdAt?: number };
 export type InboxFile = { path: string; size: number; stamp: string; modified?: number };
+export type TrashEntry = { stored: string; name: string; original?: string };
 
 const markdownDecoder = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true });
 const saveTemporary = /^lode-save-[\da-f-]{36}\.tmp$/i;
 const linuxMediaLimit = 32 * 1024 * 1024;
 export const trashFolder = 'Lode Trash';
 const trashMarker = 'lode-trash-marker.v1';
+const trashId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
+const trashOrigin = (id: string) => `${trashFolder}/${id}.json`;
 let syncAvailable: Promise<boolean> | undefined;
 
 async function writeBytes(file: Awaited<ReturnType<typeof open>>, bytes: Uint8Array) {
@@ -47,8 +51,8 @@ export class DesktopVault {
     this.name = root.split(/[\\/]/).filter(Boolean).at(-1) ?? root;
   }
 
-  static async pick(defaultPath?: string) {
-    const root = await dialogOpen({ directory: true, recursive: true, title: 'Open project', defaultPath });
+  static async pick(defaultPath?: string, title = 'Open project') {
+    const root = await dialogOpen({ directory: true, recursive: true, title, defaultPath });
     return root ? new DesktopVault(root) : null;
   }
 
@@ -174,6 +178,12 @@ export class DesktopVault {
     await mkdir(await this.absolute(path));
     this.wrote();
   }
+
+  async removeEmptyFolder(path: string) {
+    await remove(await this.checkedEntry(path, 'folder'), { recursive: false });
+    this.wrote();
+  }
+
 
   async createBase(path: string, text: string) {
     if (!isBase(path) || !safeRelative(path)) throw new Error('Choose a .base file inside the project.');
@@ -365,16 +375,55 @@ export class DesktopVault {
 
   async trashNote(path: string, previous: string) {
     const source = await this.checkedNote(path);
-    await this.prepareTrash();
-    const backup = `${trashFolder}/${crypto.randomUUID()}`;
-    const directory = await this.absolute(backup);
-    await mkdir(directory);
-    try {
-      await this.renameToNewPath(source, await this.absolute(`${backup}/${fileName(path)}`), previous);
-      this.wrote();
-    } catch (error) {
-      await remove(directory).catch(() => undefined);
-      throw error;
+    await this.moveChangeArchive(path, `${trashFolder}/${crypto.randomUUID()}/${fileName(path)}`, false,
+      () => this.checkNoteContents(source, previous));
+  }
+
+  async listTrash() {
+    const root = (await readDir(this.root)).find(({ name }) => name === trashFolder);
+    if (!root?.isDirectory || root.isSymlink || !await this.hasTrashMarker(await this.absolute(trashFolder))) return [];
+    const entries: TrashEntry[] = [];
+    for (const directory of await readDir(await this.absolute(trashFolder))) {
+      if (!directory.isDirectory || directory.isSymlink || !trashId.test(directory.name)) continue;
+      const folder = `${trashFolder}/${directory.name}`;
+      const files = await readDir(await this.absolute(folder));
+      if (!files.length) continue;
+      const original: unknown = await this.readChangeText(trashOrigin(directory.name)).then((text) => JSON.parse(text)).catch(() => undefined);
+      for (const { name, isFile, isSymlink } of files) {
+        const stored = `${folder}/${name}`;
+        if (!isFile || isSymlink || !safeRelative(stored)) continue;
+        entries.push({ stored, name, original: typeof original === 'string' && safeRelative(original) && fileName(original) === name &&
+          original.split('/')[0].toLowerCase() !== trashFolder.toLowerCase() ? original : undefined });
+      }
+    }
+    return entries.sort((a, b) => (a.original ?? a.name).localeCompare(b.original ?? b.name) || a.stored.localeCompare(b.stored));
+  }
+
+  async restoreTrash(stored: string, destination: string) {
+    const [trash, id, name, ...rest] = stored.split('/');
+    if (trash !== trashFolder || !trashId.test(id ?? '') || !name || rest.length ||
+        destination.split('/')[0].toLowerCase() === trashFolder.toLowerCase()) {
+      throw new Error('Choose a file from Lode Trash and a destination in the project.');
+    }
+    projectFileDestination(name, fileName(destination), parentPath(destination));
+    if (!await this.changeFileExists(stored) || !await this.hasTrashMarker(await this.absolute(trashFolder))) {
+      throw new Error('This item is no longer in Lode Trash.');
+    }
+    if (await this.changeFileExists(destination)) throw new Error(`“${destination}” is already in use.`);
+    await this.findFreeRestoreName(destination);
+    await this.renameToNewPath(await this.absolute(stored), await this.absolute(destination), undefined, async () => {
+      await this.findFreeRestoreName(destination, true);
+      if (!await this.changeFileExists(stored)) throw new Error('This item is no longer in Lode Trash.');
+    });
+    this.wrote();
+  }
+
+  private async findFreeRestoreName(destination: string, reserved = false) {
+    const name = fileName(destination);
+    const key = name.normalize('NFC').toLowerCase();
+    const siblings = await readDir(await this.directory(parentPath(destination)));
+    if (siblings.some((entry) => (!reserved || entry.name !== name) && entry.name.normalize('NFC').toLowerCase() === key)) {
+      throw new Error(`“${destination}” is already in use.`);
     }
   }
 
@@ -418,7 +467,7 @@ export class DesktopVault {
 
   async moveChangeArchive(path: string, stored: string, restore: boolean, verify: () => Promise<void>) {
     const [trash, id, name, ...rest] = stored.split('/');
-    if (trash !== trashFolder || !/^[0-9a-f-]{36}$/u.test(id ?? '') || name !== fileName(path) || rest.length ||
+    if (trash !== trashFolder || !trashId.test(id ?? '') || name !== fileName(path) || rest.length ||
         path.split('/')[0].toLowerCase() === trashFolder.toLowerCase()) throw new Error('Invalid project trash path.');
     const from = restore ? stored : path;
     const to = restore ? path : stored;
@@ -431,8 +480,13 @@ export class DesktopVault {
       if (!await exists(directory)) await mkdir(directory);
       const info = await lstat(directory);
       if (!info.isDirectory || info.isSymlink) throw new Error('The project trash folder is unavailable.');
+      const origin = trashOrigin(id);
+      const text = JSON.stringify(path);
+      if (!await this.changeFileExists(origin)) await this.writeNew(await this.absolute(origin), text);
+      else if (await this.readChangeText(origin) !== text) throw new Error('The project trash record changed.');
     }
     await this.renameToNewPath(await this.absolute(from), await this.absolute(to), undefined, verify);
+    this.wrote();
   }
 
   async image(path: string) {
@@ -442,7 +496,7 @@ export class DesktopVault {
 
   async media(path: string) {
     const absolute = await this.checkedEntry(path, 'file');
-    if (!/\bLinux\b/.test(navigator.userAgent)) return convertFileSrc(absolute, 'vault-media');
+    if (!mobileApp && !/\bLinux\b/.test(navigator.userAgent)) return convertFileSrc(absolute, 'vault-media');
 
     // WebKitGTK's GStreamer loader accepts Blob URLs, but not custom URI schemes.
     const type = linuxMediaType(path);
@@ -451,7 +505,7 @@ export class DesktopVault {
     let blob: Blob;
     try {
       const before = await file.stat();
-      if (before.size > linuxMediaLimit) throw new Error('Media previews on Linux are limited to 32 MiB. Use Save a copy to play this file outside Lode.');
+      if (before.size > linuxMediaLimit) throw new Error('On this device, media previews are limited to 32 MiB. Use Save a copy to play this file outside Lode.');
       const bytes = new Uint8Array(before.size);
       for (let offset = 0; offset < bytes.length;) {
         const count = await file.read(bytes.subarray(offset, offset + 1024 * 1024));
@@ -619,6 +673,7 @@ export class DesktopVault {
   }
 
   async exportAttachment(path: string) {
+    if (mobileApp) return saveMobileExport({ type: 'attachment', project: this.name, path });
     const source = await this.absolute(path);
     const dest = await dialogSave({ title: 'Save a copy', defaultPath: fileName(path) });
     if (dest && dest !== source) await copyFile(source, dest);
@@ -627,6 +682,11 @@ export class DesktopVault {
   async openPdfAttachment(path: string) {
     if (!isPdf(path)) throw new Error('Select a PDF attachment.');
     await invoke('open_pdf_attachment', { path: await this.checkedEntry(path, 'file') });
+  }
+
+  async showInFileManager(path?: string) {
+    const file = path ? await this.checkedEntry(path, 'file') : null;
+    await invoke('show_project_in_file_manager', { root: this.root, file });
   }
 }
 

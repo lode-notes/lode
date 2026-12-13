@@ -1,6 +1,6 @@
 {
   "name": "lode-desktop",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -14,6 +14,10 @@
     "dev": "vite",
     "build": "vite build",
     "build:windows": "tauri build --bundles nsis -- --locked && node scripts/package-portable.mjs",
+    "build:android": "node scripts/mobile.mjs android build",
+    "build:ios": "node scripts/mobile.mjs ios build",
+    "dev:android": "node scripts/mobile.mjs android dev",
+    "dev:ios": "node scripts/mobile.mjs ios dev",
     "build:portable": "tauri build --no-bundle -- --locked && node scripts/package-portable.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "check:markdown-quality": "node --test scripts/check-markdown-quality.mjs",
@@ -40,6 +44,7 @@
     "check:themes": "node --test scripts/check-themes.mjs",
     "check:themes-browser": "node --test scripts/check-themes-browser.mjs",
     "check:keyboard-browser": "node --test scripts/check-keyboard-browser.mjs",
+    "check:mobile-browser": "node --test scripts/check-mobile-browser.mjs",
     "pack:theme": "node scripts/pack-theme.mjs",
     "tauri": "tauri"
   },

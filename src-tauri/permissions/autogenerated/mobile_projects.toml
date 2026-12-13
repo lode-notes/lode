@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mobile-projects"
+description = "Enables the mobile_projects command without any pre-configured scope."
+commands.allow = ["mobile_projects"]
+
+[[permission]]
+identifier = "deny-mobile-projects"
+description = "Denies the mobile_projects command without any pre-configured scope."
+commands.deny = ["mobile_projects"]

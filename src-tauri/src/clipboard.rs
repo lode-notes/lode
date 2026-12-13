@@ -9,12 +9,9 @@ use webview2_com::{
 };
 use windows::core::{Interface, BOOL, PWSTR};
 
-pub fn allow_app_paste(app: &tauri::App) -> tauri::Result<()> {
-    let Some(window) = app.get_webview_window("main") else {
-        return Ok(());
-    };
+pub fn allow_app_paste(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     let origin = if tauri::is_dev() {
-        app.config().build.dev_url.clone()
+        window.config().build.dev_url.clone()
     } else {
         Url::parse("http://tauri.localhost").ok()
     }

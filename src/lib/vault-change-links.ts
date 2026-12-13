@@ -16,6 +16,7 @@ export interface LinkSnapshot {
 type LinkRepair = (path: string, link: VaultLink) => LinkDestination | undefined;
 type LinkRewrite = (source: string, path: string) => string;
 type CanvasRetarget = (path: string, fragment: string) => LinkDestination | undefined;
+const localTarget = (target: string) => Boolean(target) && !/^(?:[a-z][\w+.-]*:|\/\/)/iu.test(target);
 
 export function projectLinks(files: readonly string[], notes: readonly ProjectText[]) {
   const references = new Map(notes.map(({ path, previous }) => [path, noteAttachmentReferences(previous)]));
@@ -23,7 +24,7 @@ export function projectLinks(files: readonly string[], notes: readonly ProjectTe
   const resolver = new LinkResolver(files, aliases);
   const hasFragment = (path: string, fragment: string) => !fragment || !isMarkdown(path) || Boolean(references.get(path)?.hasFragment(fragment));
   const broken = (path: string, link: VaultLink) => {
-    if (!link.target || /^(?:[a-z][\w+.-]*:|\/\/)/iu.test(link.target)) return false;
+    if (!localTarget(link.target)) return false;
     const destination = resolver.resolve(path, link);
     return !destination || !hasFragment(destination, linkFragment(link.target));
   };
@@ -72,12 +73,21 @@ export function rewriteCanvasLinks(source: string, path: string, rewrite: LinkRe
   return result;
 }
 
-function visitProjectLinks({ notes, canvases }: LinkSnapshot, resolver: LinkResolver, repair: LinkRepair) {
+function visitProjectLinks({ notes, canvases }: LinkSnapshot, resolver: LinkResolver, repair: LinkRepair, skipCanvas?: (path: string) => void) {
   const rewrite = resolvedLinkRewriter(resolver, resolver, () => undefined, repair);
   return [
     ...notes.map((entry) => ({ ...entry, markdown: rewrite(entry.previous, entry.path) })),
-    ...canvases.map((entry) => ({ ...entry, markdown: rewriteCanvasLinks(entry.previous, entry.path, rewrite,
-      (path, fragment) => repair(entry.path, { target: '/' + encodePath(path.replace(/^\//u, '')) + fragment, wiki: false })) })),
+    ...canvases.flatMap((entry) => {
+      try {
+        const markdown = rewriteCanvasLinks(entry.previous, entry.path, rewrite,
+          (path, fragment) => repair(entry.path, { target: '/' + encodePath(path.replace(/^\//u, '')) + fragment, wiki: false }));
+        return [{ ...entry, markdown }];
+      } catch (failure) {
+        if (!skipCanvas) throw failure;
+        skipCanvas(entry.path);
+        return [];
+      }
+    }),
   ].filter(({ previous, markdown }) => previous !== markdown);
 }
 
@@ -85,19 +95,30 @@ export function repairTargetKey({ target, wiki }: RepairTarget) {
   return JSON.stringify([wiki, target]);
 }
 
-export function brokenProjectLinks(snapshot: LinkSnapshot) {
-  const { resolver, broken } = projectLinks(snapshot.files, snapshot.notes);
+export function inspectProjectLinks(snapshot: LinkSnapshot, skipCanvas?: (path: string) => void) {
+  const { resolver, hasFragment } = projectLinks(snapshot.files, snapshot.notes);
   const targets = new Map<string, RepairTarget & { paths: Set<string> }>();
+  const referenced = new Set<string>();
   visitProjectLinks(snapshot, resolver, (path, link) => {
-    if (!broken(path, link)) return;
+    if (!localTarget(link.target)) return;
+    const destination = resolver.resolve(path, link);
+    if (destination) {
+      referenced.add(destination);
+      if (hasFragment(destination, linkFragment(link.target))) return;
+    }
     const key = repairTargetKey(link);
     const found = targets.get(key);
     if (found) found.paths.add(path);
     else targets.set(key, { ...link, paths: new Set([path]) });
     return undefined;
-  });
-  return [...targets.values()].map(({ paths, ...link }) => ({ ...link, count: paths.size }))
+  }, skipCanvas);
+  const broken = [...targets.values()].map(({ paths, ...link }) => ({ ...link, paths: [...paths].sort((a, b) => a.localeCompare(b)) }))
     .sort((a, b) => a.target.localeCompare(b.target) || Number(a.wiki) - Number(b.wiki));
+  return { broken, referenced };
+}
+
+export function brokenProjectLinks(snapshot: LinkSnapshot) {
+  return inspectProjectLinks(snapshot).broken.map(({ paths, ...link }) => ({ ...link, count: paths.length }));
 }
 
 export function repairProjectLinks(snapshot: LinkSnapshot, source: RepairTarget, destination: string, fragment: string) {

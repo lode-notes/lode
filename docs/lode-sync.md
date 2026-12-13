@@ -1,16 +1,16 @@
-# Lode Sync: roadmap, Windows client, and protocol
+# Lode Sync: roadmap, clients, and protocol
 
 Lode Sync is an optional paid hosted service. The client, encryption code, and protocol are public; the official server implementation is private. The default Lode build edits, saves, searches, and exports local files without a Sync account or any backend checkout.
 
 ## Product scope
 
-- **Windows first.** The paid two-device beta targets Markdown notes, folder structure, and attachments on demand. Verify macOS and Linux builds and file handling before expanding to those platforms. Follow with iOS and Android quick capture. Settings sync comes later with an explicit allowlist; secrets, plugin data, and device-specific preferences stay local by default.
+- **Desktop first.** The paid beta targets Markdown notes, folder structure, and attachments on demand. Configured macOS and Linux builds can run the Sync preview; verify the distribution builds before expanding the beta. Android has a configured-build preview for offline reading and new Inbox captures. Settings sync comes later with an explicit allowlist; secrets, plugin data, and device-specific preferences stay local by default.
 - **Opt-in per project.** Select folders, exclude individual notes, and review the first upload. Pause and scope changes must not delete local files or send cloud deletions. Use one sync service per project in v1. Detect Git and OneDrive; require users to confirm they are not using other cloud-folder tools for the same project.
 - **Local saves and recoverable sync.** Save locally immediately, queue work durably, wait about 2.5 seconds for edits to settle before sending, and retry safely after disconnects. Track stable IDs, revisions and tombstones; advance a server-issued cursor only after local persistence. Preserve conflicting edits, including external changes and edit-versus-delete, and use checksums, history, and tested restores to prevent permanent loss.
 - **Client-side encryption.** Encrypt synced content and names with a random project key and AES-GCM. Protect that key with an Argon2id-derived passphrase key and offer a separate recovery key. Account sign-in does not unlock projects; local files stay readable on disk. See below for the metadata the server can still see.
-- **Hosted service and pricing.** Use Supabase Auth, Postgres, and private Storage with server-enforced account/project isolation, entitlements, and quotas. The [Supabase Free plan](https://supabase.com/pricing) is the development baseline; budget for Pro and usage in production. Start with six-digit email codes, Stripe Checkout and portal for web/desktop, and one subscription entitlement across devices. If selling inside mobile apps later, use applicable store billing and evaluate RevenueCat. Pilot one plan with a 25 MiB encrypted attachment limit and 5 GiB per account. Measure costs before setting the public price, and publish cloud retention after cancellation. Local saving and export remain available throughout.
+- **Hosted service and pricing.** Use Supabase Auth, Postgres, and private Storage with server-enforced account/project isolation, entitlements, and quotas. The [Supabase Free plan](https://supabase.com/pricing) is the development baseline; budget for Pro and usage in production. Start with six-digit email codes, Stripe Checkout and portal for web/desktop, and one subscription entitlement across devices. If selling inside mobile apps later, use applicable store billing and evaluate RevenueCat. The invitation-only Windows pilot offer is one month free (30 days), then $2.49 USD per month, with a 25 MiB encrypted attachment limit and 250 MB per account. Measure costs before setting the public price. Local saving and export remain available throughout.
 
-The private `lode-sync-backend` checkout's `docs/staging.md` is the operator runbook for hosted setup, Stripe sandbox checks, and the database-and-Storage restore. Use the staging dashboards or the team's secret store for deployment configuration and credentials.
+Hosted deployment, billing, and recovery runbooks are maintained in the private backend checkout. The public client and its local tests do not require backend access.
 
 ## Windows preview
 
@@ -32,33 +32,33 @@ To delete a cloud project, use **List cloud projects → Delete cloud project…
 
 If you cancel in the billing portal, Sync stays writable until the end of your paid period. After that, cloud projects become read-only: you can still pull existing notes, browse retained history, and download attachments. You can keep editing, saving, and exporting local files, but local changes won't upload without an active subscription.
 
-During the beta, cancellation alone doesn't delete your current cloud copies. Superseded versions are kept for 30 days after replacement, whether or not you're subscribed. To remove a cloud project before or after cancellation, use **Delete cloud project…**. Cloud access ends immediately and the service queues removal from live storage. Local copies stay on your devices, and older encrypted recovery backups may still contain copies until those backups expire. Download anything you want to keep before deleting the cloud project.
+For the Windows pilot, cloud copies remain read-only for **15 days after a trial ends without payment** or **60 days after paid access ends**. At the deadline, Lode revokes access and queues removal from live storage. This does not delete notes or attachments already on your devices. Download anything you want to keep before the deadline. Superseded versions normally expire 30 days after replacement, or sooner when the cloud project expires. Use **Delete cloud project…** to revoke access and queue removal earlier. See the [cloud retention policy](https://lodenotes.com/sync/retention/).
 
 ### Build and test the client
 
-The Windows-only `lode-sync-beta` Cargo feature compiles the preview. The unit tests, including the [independent encryption test vectors](../src-tauri/src/lode_sync/windows_beta/crypto/tests.rs), run without an account, network service, or backend checkout:
+Windows, macOS, and Linux builds include the Lode Sync client. The unit tests, including the [independent encryption test vectors](../src-tauri/src/lode_sync/windows_beta/crypto/tests.rs), run without an account, network service, or backend checkout:
 
 ```powershell
-cargo test --locked --manifest-path src-tauri/Cargo.toml --features lode-sync-beta lode_sync
+cargo test --locked --manifest-path src-tauri/Cargo.toml lode_sync
 ```
 
-To show the preview in Settings, set `LODE_SYNC_URL` and `LODE_SYNC_PUBLISHABLE_KEY` to the HTTPS API URL and public key of an authorized test environment before running `npm run tauri -- dev --features lode-sync-beta`. Loopback HTTP on `127.0.0.1` is accepted only in debug builds. Never supply a service-role key to the desktop build. The environment must implement the contract below for network operations to work.
+To enable hosted sign-in from the Lode Sync button, set `LODE_SYNC_URL` and `LODE_SYNC_PUBLISHABLE_KEY` to the HTTPS API URL and public key of an authorized test environment before running `npm run tauri -- dev`. Loopback HTTP on `127.0.0.1` is accepted only in debug builds. Never supply a service-role key to the desktop build. The environment must implement the contract below for network operations to work.
 
 With the disposable Supabase and Mailpit stack on loopback, use the local test configuration from the backend runbook, including `LODE_SYNC_TEST_BACKEND_DIR` (absolute path to that checkout) and `LODE_SYNC_TEST_SERVICE_ROLE_KEY` (loopback fixture only). Run the native smoke and optional Windows competing-service check separately:
 
 ```powershell
-cargo test --locked --manifest-path src-tauri/Cargo.toml --features lode-sync-beta lode_sync_local_windows_account -- --ignored
-cargo test --locked --manifest-path src-tauri/Cargo.toml --features lode-sync-beta lode_sync_windows_competing_services -- --ignored
+cargo test --locked --manifest-path src-tauri/Cargo.toml lode_sync_local_windows_account -- --ignored
+cargo test --locked --manifest-path src-tauri/Cargo.toml lode_sync_windows_competing_services -- --ignored
 ```
 
-The native smoke uses disposable vaults with separate persisted worker state. It covers offline retry after reopening the worker, an atomic editor-style save and rename with the original item ID and both decrypted versions, lost acknowledgments, edit/edit and both edit/delete orderings, an expired cursor with a pending edit and retained tombstone, pause and scope changes, local email codes, credential rotation, enrollment, and linking. It also verifies upload replay after lost Storage and push acknowledgments, a verified download and collision refusal, attachment history and restore, rejection one byte over the encrypted cap, and a 5 GiB quota rejection using a disposable local account fixture. The separate competing-service check requires Git and a configured OneDrive root. Hosted staging passed the public baseline and rollback-only cursor fixture. The private runbook records an isolated Postgres and private Storage restore with successful decryption.
+The native smoke uses disposable vaults with separate persisted worker state. It covers offline retry after reopening the worker, an atomic editor-style save and rename with the original item ID and both decrypted versions, lost acknowledgments, edit/edit and both edit/delete orderings, an expired cursor with a pending edit and retained tombstone, pause and scope changes, local email codes, credential rotation, enrollment, and linking. It also checks attachment replay, verified download, collision refusal, history, the encrypted attachment cap, the pilot quota boundary, and that cloud expiration does not delete local notes or attachments. The separate competing-service check requires Git and a configured OneDrive root. Hosted staging passed the public baseline and rollback-only cursor fixture. The private runbook records an isolated Postgres and private Storage restore with successful decryption.
 
 ### Windows staging validation
 
 Set the staging API URL and publishable key as described above, then build once on Windows:
 
 ```powershell
-& .\node_modules\.bin\tauri.cmd build --no-bundle --features lode-sync-beta -- --locked
+& .\node_modules\.bin\tauri.cmd build --no-bundle -- --locked
 Get-FileHash -Algorithm SHA256 .\src-tauri\target\release\lode.exe
 ```
 
@@ -85,13 +85,57 @@ A newer Windows staging build from 2026-12-11 UTC (`7D6CB5575A1EFB3E4CBF79DDEF48
 - On 2026-12-12 UTC, the newer portable build above also passed the staging entitlement-expiry retest. Both profiles kept saving locally and reading cloud history after becoming read-only, and the receiving profile downloaded the exact attachment bytes. New encryption grants, pushes, and a changed attachment upload were denied. The cloud revision and grant counter were unchanged. This used operator-generated sign-in codes and a temporary database entitlement; it did not retest email delivery or Stripe Checkout and the portal.
 - Later on 2026-12-12 UTC, the same build requested and redeemed real six-digit signup and returning-user emails through hosted staging Auth. Returning sign-in used the same account. In a separate Stripe sandbox drill, the app opened the $5/month Checkout, and a test payment enabled writes only after payment. Refresh showed the active subscription. The app also opened the customer portal, where period-end cancellation was confirmed.
 
+## macOS preview validation
+
+The macOS preview uses the same encrypted protocol as Windows. Use macOS 13.3 or later and a local APFS vault outside iCloud Drive and other managed cloud folders. Refresh tokens and project keys use the local macOS Keychain. A linked empty vault may contain Finder's `.DS_Store` file. Keep note names portable; for example, avoid two names that differ only by case. macOS keeps the original file displaced by a remote update, rename, or deletion in `.lode-sync-recovery` inside the vault. That hidden folder never syncs. It has no automatic retention limit during the preview; after checking that you're not missing an edit, use Finder's **Go to Folder** to inspect or clear old recovery files.
+
+The [macOS Sync workflow](../.github/workflows/macos-sync.yml) runs the native Sync tests on Apple silicon and Intel, exercises a case-sensitive APFS volume and a disposable Keychain, and launches and archives a `.app` for each architecture. The default artifacts have no backend configuration. To get staging artifacts without building on a Mac, set the GitHub repository variables `LODE_SYNC_STAGING_URL` and `LODE_SYNC_STAGING_PUBLISHABLE_KEY` to the authorized staging URL and publishable key, then dispatch **macOS Sync preview** with **Build a staging-configured test app** checked. The CI archives are for testing; sign and notarize the distribution build with a stable signing identity before sending it to beta users.
+
+Keep the macOS beta closed until the workflow passes on both architectures and a tester verifies the following with the staging bundle intended for distribution:
+
+1. Install and launch the app on Apple silicon and Intel. Use a fresh local macOS profile and disposable vaults on APFS. Open a vault through the folder picker, quit, reopen from **Open project**, and reselect the folder if prompted.
+2. Request and redeem a real six-digit staging email. Open Stripe sandbox Checkout and the billing portal in the default browser. Complete a sandbox payment and refresh to confirm write access. Quit and reopen, check that the saved session and unlocked project key still work, then confirm sign-out clears the session and offline editing still works.
+3. Use a Windows preview as the peer. Enroll and approve a selected folder on one device, then link a new vault on the other with the same account and the recovery key. Check both directions after each device has its own upload approval. Save and rename an accented note with spaces while offline, quit and reopen offline, then reconnect. Check exact bytes, no duplicate, no excluded note, and both versions under the original item ID. Repeat with a case-only rename. Check that competing edits produce a recovery copy.
+4. Queue an attachment, reconnect and download it on the peer, compare the original bytes, and confirm that a second download cannot overwrite an existing file. Pause and narrow scope; local files must remain intact. After staging entitlement expiry, verify that uploads are blocked while pulls, attachment downloads, history, and local saves still work.
+
+For a worker-only staging check on a macOS runner you control, set the staging build variables from [Build and test the client](#build-and-test-the-client) and supply `LODE_SYNC_STAGING_TEST_TOKEN` for a **fresh, disposable** paid staging smoke account. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml lode_sync_staging_macos_two_vaults -- --ignored`. This checks the real service with two native vaults on one host; it does not verify the bundle, folder picker, Keychain across launches, email delivery, or browser checkout.
+
+Production Auth uses a verified Lode sender. Six-digit signup and returning sign-in passed against the hosted Auth service with two external mail providers. Verify sign-in again from the Windows build intended for the pilot before distributing it.
+
+## Linux beta preview
+
+Build with the [Sync service variables](#build-and-test-the-client) and use a desktop session with an unlocked default Secret Service keyring, such as GNOME Keyring. Sync stores the refresh token and unlocked project keys there. If the keyring is missing or locked, set it up or unlock it and retry. Ordinary local editing still works.
+
+Use a local vault on a current Linux kernel (5.6 or later), outside Git and other synced folders, with no nested mounts. Sync uses exact local folder names for upload selection. For projects shared across operating systems, avoid names that differ only by case or Unicode normalization. On Linux, Sync preserves files displaced by remote edits in the hidden `.lode-sync-recovery` folder inside the vault. These copies don't sync and aren't pruned automatically.
+
+For a first staging check, open **Settings → Lode Sync (beta)**, sign in with an emailed code, and link a new empty vault to a Windows test project using its passphrase or recovery key. Approve a limited upload selection, save and rename a note offline, restart and reconnect, and verify exact bytes and history on Windows. Check an attachment download and restart once more to verify session and keyring access. The optional native keyring test uses an unlocked keyring and writes disposable entries:
+
+```sh
+cargo test --locked --manifest-path src-tauri/Cargo.toml --lib lode_sync_linux_keyring_round_trip -- --ignored
+```
+
+## Android Sync preview
+
+In a configured Android build, tap the **Lode Sync** cloud button. Sign in with the same account as desktop, list cloud projects, and match the project ID shown on desktop. Unlock the project using its Sync passphrase or recovery key. Downloaded Markdown notes remain available after reopening the app offline. The view lists notes by their synced path and displays them read-only. Attachments, vault links, and existing note edits, renames, and deletions aren't available in this view.
+
+Use **Quick capture to Inbox → Save to Inbox** in an unlocked project. Lode saves the capture immediately and shows it as queued. With Lode open and connected, it uploads the capture as a new Markdown file under `Inbox/`, with a unique suffix so repeated titles don't collide. A desktop vault receiving captures must be linked pull-only or include `Inbox` (or the entire project) in its sync scope. Subscription and quota checks still apply; a blocked capture stays on the phone. Use desktop to enroll projects or manage billing.
+
+The refresh token and unlocked project keys are encrypted with Android Keystore. The phone stores downloaded note ciphertext and pending capture drafts in app-private storage excluded from Android backup. Signing out hides this account's saved notes and captures until you sign in to the same account again. Uninstalling or clearing app storage removes pending captures that haven't uploaded.
+
+Before distributing the preview, build an Android debug APK with the authorized [Sync service variables](#build-and-test-the-client) and check against a disposable desktop vault:
+
+1. Sign in, unlock, and open a synced note. Put the phone in airplane mode, force-stop and reopen Lode, and verify that the note is still readable and no edit controls are present.
+2. Save two Inbox captures with the same first line offline. Restart again offline and check both captures are queued with exact text. Reconnect while Lode is open, verify both reach the desktop `Inbox/` exactly once, and confirm the queue indicators clear.
+3. Pause connectivity during an upload and reconnect. Verify the original capture survives and doesn't duplicate. Repeat with writes blocked by the subscription, verifying that existing notes still download and the capture remains queued.
+4. Sign out and switch accounts, then verify the second account can't see the first account's downloaded notes or queue. Sign back into the first account and verify access returns.
+
 ## Sync API contract
 
 Use a signed-in Supabase user's JWT with these PostgREST RPCs (`POST /rest/v1/rpc/<name>`). IDs are UUIDs. Cursors and revisions in JSON responses are decimal strings; send back those strings for `bigint` RPC inputs. Ciphertext is unwrapped standard base64 at the transport layer (raw bytes for Storage objects).
 
 | RPC | Inputs and behavior |
 | --- | --- |
-| `lode_sync_status` | Returns `can_write`, `paid_until`, `bytes_used`, `bytes_limit`, and `attachment_bytes_limit`. |
+| `lode_sync_status` | Returns `can_write`, `paid_until`, `trial_until`, `retain_until`, `bytes_used`, `bytes_limit`, and `attachment_bytes_limit`. |
 | `lode_sync_list_projects` | Returns project IDs, key envelopes and versions, and cursor head/floor. |
 | `lode_sync_create_project` | `p_project_id`, `p_key_envelope`. Retries return the existing canonical envelope; confirm it can be opened before writing. |
 | `lode_sync_rewrap_key` | `p_project_id`, `p_key_version`, `p_key_envelope`. Replace wrappers around the **same** project key. Returns `updated` or `conflict` and the current project. |
@@ -105,7 +149,7 @@ Use a signed-in Supabase user's JWT with these PostgREST RPCs (`POST /rest/v1/rp
 
 - **Push/pull:** Reuse the exact operation ID and request on retry. Keep pending data until ACK; a conflict needs a deliberate revision or a new conflict-copy ID. Preserve both sides of edit/edit and edit/delete conflicts. Apply and persist each pull page before advancing its cursor. If the cursor has expired, resnapshot without discarding local edits or queued operations. The snapshot is a live scan: replay changes newer than its watermark, ignoring a change if a snapshot item already has that revision or a later one. Restart a snapshot if its watermark expires mid-scan.
 - **Attachments:** Encrypt first, reserve with the exact ciphertext byte count, `POST /storage/v1/object/lode-sync/<object_name>` with the user's token and `Content-Type: application/octet-stream`, then push the encrypted attachment metadata and reservation ID. No upsert. If the upload ACK was lost and retry reports the object exists, try the push; it verifies the uploaded byte count. Download linked blobs with the user's token via `POST /functions/v1/sync-download` with `{"attachment_id":"<attachment_uuid>"}`. Success streams raw ciphertext with `Cache-Control: private, no-store`; direct Storage reads and signed Storage URLs are unavailable to clients. Before writing a file, verify its authentication tag and compare its length and SHA-256 against the values in the decrypted attachment record. An expired reservation requires a fresh UUID. Live and historical versions of the **same** item may reuse the same immutable blob.
-- **Limits and retention:** The current limits are 5 GiB per account, 25 MiB per encrypted attachment, 512 KiB per encrypted record, and 4 KiB per project envelope. A pending upload temporarily reserves the full 25 MiB until linked or cleaned up; reserve immediately before upload and avoid long queues of simultaneous reservations. The account limit includes synced notes, retained history, and blobs. See [cancellation and cloud retention](#cancellation-and-cloud-retention-windows-beta) for the beta policy. Post-beta retention is not set.
+- **Limits and retention:** The pilot limits are 250 MB (250,000,000 bytes) per account, 25 MiB per encrypted attachment, 512 KiB per encrypted record, and 4 KiB per project envelope. A pending upload temporarily reserves the full 25 MiB until linked or cleaned up; reserve immediately before upload and avoid long queues of simultaneous reservations. The account limit includes synced notes, retained history, and blobs. See [cancellation and cloud retention](#cancellation-and-cloud-retention-windows-beta) for the pilot policy. Post-pilot retention is not set.
 - **Billing:** Request a URL from `POST /functions/v1/sync-billing` with `{"action":"checkout"}` or `{"action":"portal"}` and the user's bearer token. Open the returned URL in the system browser, then check `lode_sync_status`. `manage_existing_subscription` directs the app to the portal. If `checkout_not_open` includes `retry_at`, wait until that time (Unix seconds) before starting a new session. Only the hosted service grants write access. Local saving must continue if a subscription, quota, or connection blocks upload.
 
 ### Version 1 encryption format
@@ -117,6 +161,7 @@ Use a signed-in Supabase user's JWT with these PostgREST RPCs (`POST /rest/v1/rp
 ## Windows beta milestones
 
 1. **Hosted deletion — passed on staging.** In-app deletion, stale-link disconnect, and local file preservation passed. Staging denies new attachment requests for both accounts immediately after deletion and the scheduled job removed the fixture object and invalidated its warmed legacy URL.
-2. **Windows staging — same-host checks passed.** The [staging checks](#windows-staging-validation) cover two independent profiles on one PC. Staging email sign-in, Stripe sandbox Checkout, webhook replay, portal, renewal, and hosted period-end cancellation also passed. Separate-PC behavior can be investigated if issues are reported after launch.
-3. **Verify the nightly backup and recovery.** Staging Postgres and private Storage are scheduled for encrypted off-project backup at 03:17 UTC with 30-day retention. On 2026-12-12 UTC, a manual backup of the write-fenced fixture restored successfully in isolation: the owner decrypted both items and the second account was denied. The independent monitor received the completion signal from a subsequent manual run, and a separate missed-deadline check delivered a real timeout email. Verify and restore the first scheduled artifact, then remove the staging fixture. Verify an independent recovery identity copy from another authorized session. Supabase PITR remains disabled.
-4. **Expand after Windows.** The [offline Debian checks](platform-compatibility.md) passed for project and note handling, custom clipboard denial with standard paste still working, and PDF import, viewing, and printing. With bounded Linux Blob previews, a rebuilt Lode app played and sought a 1.28 MiB WAV through WSLg in both the attachment pane and a note embed. Before expanding beyond Windows, verify audible playback, seeking, microphone allow/deny, and playback of a saved recording on a target Linux desktop, and verify macOS builds and file handling. Mobile quick capture and settings sync come later; keep secrets, plugin data, and device-local preferences local.
+2. **Windows staging — same-host checks passed.** The [staging checks](#windows-staging-validation) cover two independent profiles on one PC. Staging email sign-in, Stripe sandbox Checkout, webhook redelivery, and the portal passed. On 2026-12-13 UTC, separate test clocks on the $2.49 pilot offer verified the first paid invoice after trial, renewal, period-end cancellation, and a failed first invoice. Staging kept write access through the paid boundary and applied the corresponding 60-day or 15-day read-only retention deadline. The live Windows pilot has not started.
+3. **Close the production gates before inviting testers.** Production maintenance and missed-run alert drills passed. An encrypted production backup restored successfully in isolation: the owner could decrypt both fixture items, a second account was denied, and writes stayed disabled. Verify an on-time scheduled backup and recovery using the independently stored identity. Finish live Checkout, portal, and webhook acceptance. Hosted sign-in is verified; smoke-test it in the Windows build intended for distribution.
+4. **Run the invitation-only Windows pilot.** Start with at most three invitees. Measure service usage, actual payment fees and net receipts, and support time through a full paid billing cycle after the trial. Use those results to set the public price. The pilot has not started.
+5. **Expand after Windows.** Run the [macOS preview validation](#macos-preview-validation), [Linux beta staging check](#linux-beta-preview), and [Android Sync preview checks](#android-sync-preview) on target devices. See [platform compatibility](platform-compatibility.md) for general platform checks. Settings sync comes later.

@@ -1,0 +1,322 @@
+use super::{
+    android_store::{note_context, note_revision, EncryptedNote, Store},
+    configured, credentials, crypto,
+    pull::{Checkpoint, Outcome},
+    Api, Session, STATE,
+};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::io;
+use tauri::{async_runtime, AppHandle};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+type Result<T> = std::result::Result<T, String>;
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub(crate) enum Action {
+    LocalProjects,
+    CloudProjects,
+    Unlock {
+        project: Uuid,
+        secret: Zeroizing<String>,
+        recovery: bool,
+    },
+    Notes {
+        project: Uuid,
+    },
+    Read {
+        project: Uuid,
+        item: Uuid,
+    },
+    Capture {
+        project: Uuid,
+        text: String,
+    },
+    Tick,
+}
+
+pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
+    let api = configured().ok_or("Lode Sync is not enabled in this Android build.")?;
+    let target = credentials::target(&app, &api.url);
+    match action {
+        Action::Tick => Ok(json!(tick(api, &target).await?)),
+        Action::CloudProjects => {
+            let mut state = STATE.lock().await;
+            if !state.restore(api, &target).await? {
+                return Err("Sign in to list cloud projects.".into());
+            }
+            let projects = api
+                .list_projects(state.session.as_ref().expect("restored session"))
+                .await?;
+            Ok(json!(projects
+                .into_iter()
+                .map(|remote| remote.project_id)
+                .collect::<Vec<_>>()))
+        }
+        Action::Unlock {
+            project,
+            secret,
+            recovery,
+        } => {
+            let mut state = STATE.lock().await;
+            if !state.restore(api, &target).await? {
+                return Err("Sign in to unlock this cloud project.".into());
+            }
+            let session = state.session.as_ref().expect("restored session");
+            let remote = api
+                .list_projects(session)
+                .await?
+                .into_iter()
+                .find(|remote| remote.project_id == project)
+                .ok_or("This cloud project is no longer available.")?;
+            let user = session.id;
+            async_runtime::spawn_blocking(move || {
+                let via = if recovery {
+                    crypto::Unlock::Recovery(&secret)
+                } else {
+                    crypto::Unlock::Passphrase(&secret)
+                };
+                let key = remote.unlock(via)?;
+                if target
+                    .project_key(user, project)?
+                    .is_some_and(|saved| *saved != *key)
+                {
+                    return Err(
+                        "This key does not match the saved key. No key was replaced.".into(),
+                    );
+                }
+                target.save_project_key(user, project, &key)?;
+                Store::new(&target.account_dir(user)?, project)
+                    .initialize()
+                    .map_err(local_error)?;
+                Ok(Value::Null)
+            })
+            .await
+            .map_err(|_| "Could not unlock the Lode Sync project.")?
+        }
+        action => async_runtime::spawn_blocking(move || local(&target, action))
+            .await
+            .map_err(|_| "Could not complete the local Lode Sync action.")?,
+    }
+}
+
+fn local(target: &credentials::Target, action: Action) -> Result<Value> {
+    let user =
+        credentials::identity(target)?.ok_or("Sign in to use this device's synced projects.")?;
+    let account = target.account_dir(user.id)?;
+    let project = match action {
+        Action::LocalProjects => return Ok(json!(Store::projects(&account).map_err(local_error)?)),
+        Action::Notes { project }
+        | Action::Read { project, .. }
+        | Action::Capture { project, .. } => project,
+        _ => unreachable!("network actions are handled by dispatch"),
+    };
+    let store = Store::new(&account, project);
+    let key = target
+        .project_key(user.id, project)?
+        .filter(|_| store.dir.is_dir())
+        .ok_or("Unlock this project before opening notes or capturing offline.")?;
+    match action {
+        Action::Notes { .. } => Ok(json!(store.notes(&key).map_err(local_error)?)),
+        Action::Read { item, .. } => Ok(json!(store.note(item, &key).map_err(local_error)?)),
+        Action::Capture { text, .. } => Ok(json!(store.capture(text).map_err(local_error)?)),
+        _ => unreachable!("only project actions reach this match"),
+    }
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Tick {
+    changed: bool,
+    more: bool,
+    session_ended: bool,
+    issue: Option<String>,
+}
+
+async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
+    let mut result = Tick::default();
+    if !target.active()? {
+        return Ok(result);
+    }
+    let Some(user) = credentials::identity(target)? else {
+        return Ok(result);
+    };
+    let account = target.account_dir(user.id)?;
+    let projects = Store::projects(&account).map_err(local_error)?;
+    if projects.is_empty() {
+        return Ok(result);
+    }
+    // Serialize network sync with sign-in, unlock, and sign-out. Offline reads
+    // and new capture files do not wait on a network request.
+    let Ok(mut state) = STATE.try_lock() else {
+        return Ok(result);
+    };
+    if credentials::identity(target)?.is_none_or(|current| current.id != user.id)
+        || !target.active()?
+    {
+        return Ok(result);
+    }
+    if !state.restore(api, target).await? {
+        result.session_ended = true;
+        return Ok(result);
+    }
+    let session = state.session.as_ref().expect("restored session");
+    if session.id != user.id {
+        return Err("The Lode Sync account changed. Reopen the Android Sync view.".into());
+    }
+    for project in projects {
+        if !target.active()? {
+            break;
+        }
+        let store = Store::new(&account, project);
+        let round = async {
+            let key = target
+                .project_key(user.id, project)?
+                .ok_or("Unlock this project again.")?;
+            // Even when subscription/quota blocks a capture, continue refreshing notes.
+            let send = send_capture(api, session, target, &store, &key, &mut result).await;
+            let pull = pull_notes(api, session, target, &store, &key, &mut result).await;
+            send.and(pull)
+        }
+        .await;
+        if let Err(error) = round {
+            result
+                .issue
+                .get_or_insert_with(|| format!("{project}: {error}"));
+        }
+    }
+    Ok(result)
+}
+
+async fn send_capture(
+    api: &Api,
+    session: &Session,
+    target: &credentials::Target,
+    store: &Store,
+    key: &crypto::Key,
+    result: &mut Tick,
+) -> Result<()> {
+    let Some((item, mut capture)) = store.next_capture().map_err(local_error)? else {
+        return Ok(());
+    };
+    if !target.active()? {
+        return Ok(());
+    }
+    let project = store.project;
+    if capture.ciphertext.is_none() {
+        let plaintext = Zeroizing::new(capture.record.encode().map_err(local_error)?);
+        let grant = crypto::EncryptionGrant::request(api, session, project).await?;
+        let context = note_context(project, item, capture.operation);
+        capture.ciphertext =
+            Some(STANDARD.encode(context.encrypt_granted(grant, key, &plaintext)?));
+        // A lost push response must replay the same operation and ciphertext.
+        store.save_capture(item, &capture).map_err(local_error)?;
+    }
+    if !target.active()? {
+        return Ok(());
+    }
+    let reply: Value = api
+        .post(
+            "rest/v1/rpc/lode_sync_push",
+            Some(&session.access),
+            json!({
+                "p_project_id": project, "p_item_id": item, "p_operation_id": capture.operation,
+                "p_base_revision": "0", "p_kind": "note", "p_ciphertext": capture.ciphertext,
+            }),
+        )
+        .await
+        .map_err(|error| error.message())?;
+    match reply["status"].as_str() {
+        Some("accepted") => {
+            let revision = note_revision(&reply["revision"]).map_err(local_error)?;
+            let note = EncryptedNote {
+                operation: capture.operation,
+                ciphertext: capture.ciphertext.take().expect("sealed capture"),
+            };
+            store
+                .cache(item, revision, Some(note), key)
+                .map_err(local_error)?;
+            store.remove_capture(item).map_err(local_error)?;
+        }
+        Some("conflict") => {
+            capture.conflict = true;
+            store.save_capture(item, &capture).map_err(local_error)?;
+        }
+        _ => {
+            return Err(
+                "Unexpected Lode Sync capture acknowledgment. The capture is still queued.".into(),
+            )
+        }
+    }
+    result.changed = true;
+    result.more |= store.next_capture().map_err(local_error)?.is_some();
+    Ok(())
+}
+
+async fn pull_notes(
+    api: &Api,
+    session: &Session,
+    target: &credentials::Target,
+    store: &Store,
+    key: &crypto::Key,
+    result: &mut Tick,
+) -> Result<()> {
+    if !target.active()? {
+        return Ok(());
+    }
+    let mut checkpoint = Checkpoint::open(&store.dir, store.project).map_err(local_error)?;
+    let cursor = checkpoint.cursor();
+    let reply = api
+        .post(
+            "rest/v1/rpc/lode_sync_pull",
+            Some(&session.access),
+            json!({
+                "p_project_id": store.project, "p_after": cursor.to_string(),
+            }),
+        )
+        .await
+        .map_err(|error| error.message())?;
+    let mut apply = |row| {
+        result.changed |= store.apply(row, key)?;
+        Ok(())
+    };
+    let mut outcome = checkpoint
+        .apply_page(cursor, reply, |_, row| apply(row))
+        .map_err(local_error)?;
+    if outcome == Outcome::SnapshotRequired {
+        outcome = checkpoint
+            .recover_snapshot(
+                api,
+                session,
+                || {
+                    if target.active().map_err(io::Error::other)? {
+                        Ok(())
+                    } else {
+                        Err(io::Error::other("Reopen Lode to resume syncing."))
+                    }
+                },
+                apply,
+            )
+            .await
+            .map_err(local_error)?;
+        if outcome == Outcome::SnapshotRequired {
+            return Err("The cloud snapshot expired during download. Lode will retry.".into());
+        }
+    }
+    result.more |= outcome != (Outcome::Applied { has_more: false });
+    Ok(())
+}
+
+fn local_error(error: io::Error) -> String {
+    if error.kind() == io::ErrorKind::InvalidData || error.kind() == io::ErrorKind::Other {
+        return error.to_string();
+    }
+    "Could not read or save Android Sync data. Check available device storage and try again.".into()
+}

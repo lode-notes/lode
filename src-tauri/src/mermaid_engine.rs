@@ -70,7 +70,7 @@ pub async fn prepare_mermaid_engine(app: AppHandle, download: bool) -> Result<bo
         "https://cdn.jsdelivr.net/npm/mermaid@{}/dist/{SCRIPT}",
         pin().version
     );
-    let mut response = reqwest::Client::builder()
+    let mut response = crate::http::client_builder()
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(60))

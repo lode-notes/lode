@@ -23,8 +23,9 @@
   import TaskCard from './TaskCard.svelte';
   import TaskForm from './TaskForm.svelte';
 
-  let { model, initialNote, initialCalendarDate, onopen, onrefresh, onjournal }: {
+  let { model, initialNote, initialCalendarDate, initialFilter, createTask, onopen, onrefresh, onjournal }: {
     model: Workspace; initialNote?: string; initialCalendarDate?: Date;
+    initialFilter?: 'today' | 'upcoming' | 'overdue'; createTask?: boolean;
     onopen: (task: PlannedTask) => void; onrefresh: () => void | Promise<void>;
     onjournal?: (kind: JournalKind, date: Date) => void | Promise<void>;
   } = $props();
@@ -48,11 +49,12 @@
   let priority = $state<TaskPriority | ''>('');
   let showDone = $state(false);
   let dateMode = $state<PlanningDate>('all');
+  let inboxFilter = $state(untrack(() => initialFilter ?? ''));
   let month = $state(calendarDate(calendarStart.getFullYear(), calendarStart.getMonth(), 1));
   let day = $state(templateDate(calendarStart));
   let agendaStart = $state(today);
   let agendaLength = $state(7);
-  let form = $state.raw<{ task?: PlannedTask; day?: string }>();
+  let form = $state.raw<{ task?: PlannedTask; day?: string } | undefined>(untrack(() => createTask ? {} : undefined));
   let dragging = $state.raw<PlannedTask>();
   let dropStatus = $state<TaskStatus>();
   let limit = $state(pageSize);
@@ -79,7 +81,13 @@
       .filter((date) => date.getFullYear() <= 9999).map((date) => ({ date, tasks: events.get(templateDate(date)) ?? [] }));
   });
   const agendaCount = $derived(agendaDays.reduce((total, current) => total + current.tasks.length, 0));
-  const overdue = $derived(visible.filter((task) => !task.checked && task.due && task.due < today).length);
+  const inbox = $derived(visible.filter((task) => {
+    if (inboxFilter === 'overdue') return !task.checked && task.due && task.due < today;
+    const dates = [task.due, task.scheduled, task.start];
+    if (inboxFilter === 'today') return dates.includes(today);
+    return inboxFilter !== 'upcoming' || dates.some((date) => date && date > today);
+  }));
+  const overdue = $derived(inbox.filter((task) => !task.checked && task.due && task.due < today).length);
 
   function switchView(next: typeof view) {
     view = next;
@@ -197,6 +205,12 @@
       {#each taskPriorities as item (item.id)}<option value={item.id}>{item.label} priority</option>{/each}
     </select>
     {#if view !== 'board'}<label><input type="checkbox" bind:checked={showDone} /> Show completed</label>{/if}
+    {#if view === 'inbox'}
+      <select aria-label="Filter by date" bind:value={inboxFilter} onchange={() => limit = pageSize}>
+        <option value="">All dates</option><option value="today">Today</option>
+        <option value="upcoming">Upcoming</option><option value="overdue">Overdue</option>
+      </select>
+    {/if}
     {#if view === 'calendar' || view === 'agenda'}
       <select aria-label="Planning dates" bind:value={dateMode}>
         <option value="all">All dates</option><option value="due">Due dates</option>
@@ -217,10 +231,10 @@
   {#if model.indexMisses}<p class="muted planner-count">Index skipped {model.indexMisses} {model.indexMisses === 1 ? 'item' : 'items'}.</p>{/if}
 
   {#if view === 'inbox'}
-    <p class="muted planner-count" role="status">{visible.length} {visible.length === 1 ? 'task' : 'tasks'}{overdue ? ' · ' + overdue + ' overdue' : ''}</p>
-    {#if visible.length}
-      {@render taskRows(visible.slice(0, limit), 'Task inbox')}
-      {#if visible.length > limit}<button type="button" class="secondary more" onclick={() => limit += pageSize}>Show more tasks</button>{/if}
+    <p class="muted planner-count" role="status">{inbox.length} {inbox.length === 1 ? 'task' : 'tasks'}{overdue ? ' · ' + overdue + ' overdue' : ''}</p>
+    {#if inbox.length}
+      {@render taskRows(inbox.slice(0, limit), 'Task inbox')}
+      {#if inbox.length > limit}<button type="button" class="secondary more" onclick={() => limit += pageSize}>Show more tasks</button>{/if}
     {:else}<p class="muted">No matching tasks.</p>{/if}
   {:else if view === 'board'}
     <div class="kanban" aria-label="Task Kanban">

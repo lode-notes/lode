@@ -8,6 +8,7 @@ export interface InstalledPlugin {
   catalog: string | null;
   previousVersion: string | null;
   blocked: boolean;
+  official?: boolean;
   settings: PluginSettings;
 }
 
@@ -23,7 +24,7 @@ export interface CatalogPlugin {
   image?: string;
 }
 
-interface Settings { enabled: boolean; safeMode: boolean; defaultRepository: string | null }
+interface Settings { enabled: boolean; safeMode: boolean; defaultRepository: string | null; officialRepository: string }
 interface Catalog { plugins: CatalogPlugin[]; stale: boolean }
 interface HostRequest { run: number; call: number; operation: string; args: string[] }
 type CommandInvocation = { kind: 'command'; command: string };
@@ -69,15 +70,21 @@ export class CommunityPlugins {
   repository = $state(readPreference(repositoryKey) ?? '');
   catalogRepository = $state('');
   catalog = $state.raw<Catalog>();
+  officialCatalog = $state.raw<Catalog>();
   private grants = $state.raw(loadGrants());
   private initialization?: Promise<void>;
 
   get enabled() { return !!this.settings?.enabled; }
+  get officialRepository() { return this.settings?.officialRepository ?? ''; }
+
+  enabledFor(official: boolean) {
+    return official ? !!this.settings && !this.settings.safeMode : this.enabled;
+  }
 
   initialize() {
     return this.initialization ??= (async () => {
       const settings = await invoke<Settings>('community_settings');
-      if (!this.repository) this.repository = settings.defaultRepository ?? '';
+      if (!this.repository || this.repository === settings.officialRepository) this.repository = settings.defaultRepository ?? '';
       await this.reload();
       this.settings = settings;
     })().catch((error) => { this.initialization = undefined; throw error; });
@@ -94,11 +101,17 @@ export class CommunityPlugins {
 
   async browse(repository = this.repository) {
     const name = repository.trim().toLowerCase();
+    if (name === this.officialRepository) throw new Error('Browse this catalog in Official plugins.');
     const catalog = await invoke<Catalog>('community_catalog', { repositoryName: name });
     this.catalog = catalog;
     this.catalogRepository = name;
     this.repository = name;
     try { localStorage.setItem(repositoryKey, name); } catch { /* Still usable for this session. */ }
+    await this.reload();
+  }
+
+  async browseOfficial() {
+    this.officialCatalog = await invoke<Catalog>('community_catalog', { repositoryName: this.officialRepository });
     await this.reload();
   }
 
@@ -109,8 +122,8 @@ export class CommunityPlugins {
     return this.install({ kind: 'file', package: contents });
   }
 
-  installListing(item: CatalogPlugin) {
-    return this.install({ kind: 'catalog', repository: this.catalogRepository, id: item.id, sha256: item.sha256 });
+  installListing(item: CatalogPlugin, official: boolean) {
+    return this.install({ kind: 'catalog', repository: official ? this.officialRepository : this.catalogRepository, id: item.id, sha256: item.sha256 });
   }
 
   private async install(source: Source) {
@@ -137,7 +150,7 @@ export class CommunityPlugins {
   }
 
   active(plugin: InstalledPlugin, project: string | null) {
-    return this.enabled && !!project && !plugin.blocked && this.permitted(plugin, project);
+    return this.enabledFor(!!plugin.official) && !!project && !plugin.blocked && this.permitted(plugin, project);
   }
 
   forProject(project: string | null) { return this.plugins.filter((plugin) => this.active(plugin, project)); }
@@ -150,7 +163,7 @@ export class CommunityPlugins {
   grant(plugin: InstalledPlugin, project: string, allowed: boolean) {
     const id = plugin.manifest.id;
     const grants = this.grants.filter((grant) => grant.id !== id || grant.project !== project);
-    if (allowed && this.enabled && !plugin.blocked) grants.push({ project, id, fingerprint: fingerprint(plugin) });
+    if (allowed && this.enabledFor(!!plugin.official) && !plugin.blocked) grants.push({ project, id, fingerprint: fingerprint(plugin) });
     this.saveGrants(grants);
   }
 

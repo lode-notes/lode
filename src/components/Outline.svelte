@@ -5,10 +5,11 @@
   import Scissors from '@lucide/svelte/icons/scissors';
   import type { Section } from '../lib/outline';
 
-  let { sections, colors, readonly, selected, bookmarked, contextRow, onjump, onmove, oncolor, onbookmark, onextract, oncontextmenu }: {
+  let { sections, colors, readonly, updating, selected, bookmarked, contextRow, onjump, onmove, oncolor, onbookmark, onextract, oncontextmenu }: {
     sections: Section[];
     colors?: ReadonlyMap<number, string>;
     readonly: boolean;
+    updating?: boolean;
     selected?: number;
     bookmarked: ReadonlySet<string>;
     contextRow?: string;
@@ -118,6 +119,6 @@
       {/each}
     </ul>
   {:else}
-    <p class="panel-empty">No headings.</p>
+    <p class="panel-empty">{updating ? 'Updating outline…' : 'No headings.'}</p>
   {/if}
 </nav>

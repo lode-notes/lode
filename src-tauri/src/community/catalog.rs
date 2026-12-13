@@ -45,6 +45,10 @@ pub struct View {
     stale: bool,
 }
 
+fn belongs_in_catalog(repo: &str, item: &Entry) -> bool {
+    (repo == OFFICIAL_REPOSITORY) == (item.repository == OFFICIAL_REPOSITORY)
+}
+
 fn token(value: &str, limit: usize) -> bool {
     value.len() <= limit
         && value
@@ -121,7 +125,7 @@ fn cached(root: &Path, repo: &str) -> Option<Cache> {
 }
 
 fn client() -> Result<Client> {
-    Client::builder()
+    crate::http::client_builder()
         .https_only(true)
         .timeout(Duration::from_secs(15))
         .user_agent("Lode-Plugin-Manager")
@@ -207,7 +211,7 @@ pub async fn community_catalog(app: AppHandle, repository_name: String) -> Resul
         Ok(Some(entry)) => (entry, false),
         Ok(None) => (previous.ok_or("The catalog cache is missing.")?, false),
         Err(err) => (
-            previous.ok_or_else(|| format!("Could not load the community catalog: {err}"))?,
+            previous.ok_or_else(|| format!("Could not load the plugin catalog: {err}"))?,
             true,
         ),
     };
@@ -217,14 +221,14 @@ pub async fn community_catalog(app: AppHandle, repository_name: String) -> Resul
     Ok(View {
         plugins: plugins
             .into_iter()
-            .filter(|entry| !blocked.contains(&entry.sha256))
+            .filter(|entry| belongs_in_catalog(&repo, entry) && !blocked.contains(&entry.sha256))
             .collect(),
         stale,
     })
 }
 
 fn listing(root: &Path, repo: &str, id: &str, sha256: &str) -> Result<Entry> {
-    let cache = cached(root, repo).ok_or("Open the Community catalog first.")?;
+    let cache = cached(root, repo).ok_or("Open the plugin catalog first.")?;
     if cache.catalog.blocked.iter().any(|hash| hash == sha256) {
         return Err("The catalog blocks this release.".into());
     }
@@ -232,8 +236,8 @@ fn listing(root: &Path, repo: &str, id: &str, sha256: &str) -> Result<Entry> {
         .catalog
         .plugins
         .into_iter()
-        .find(|entry| entry.id == id && entry.sha256 == sha256)
-        .ok_or_else(|| "This listing changed. Refresh the Community catalog.".into())
+        .find(|entry| entry.id == id && entry.sha256 == sha256 && belongs_in_catalog(repo, entry))
+        .ok_or_else(|| "This listing changed. Refresh the plugin catalog.".into())
 }
 
 pub(super) fn find(root: &Path, repo: &str, id: &str, sha256: &str) -> Result<Entry> {
@@ -331,6 +335,15 @@ mod tests {
         atomic_write(&path, &serde_json::to_vec(&cache).unwrap()).unwrap();
         assert!(find(root, &repo, "maker.test", &hash).is_ok());
         assert!(find(root, &repo, "maker.test", &digest(b"different bytes")).is_err());
+        let official_path = cache_path(root, OFFICIAL_REPOSITORY);
+        atomic_write(&official_path, &serde_json::to_vec(&cache).unwrap()).unwrap();
+        assert!(find(root, OFFICIAL_REPOSITORY, "maker.test", &hash).is_err());
+        cache.catalog.plugins[0].repository = OFFICIAL_REPOSITORY.into();
+        atomic_write(&official_path, &serde_json::to_vec(&cache).unwrap()).unwrap();
+        assert!(find(root, OFFICIAL_REPOSITORY, "maker.test", &hash).is_ok());
+        atomic_write(&path, &serde_json::to_vec(&cache).unwrap()).unwrap();
+        assert!(find(root, &repo, "maker.test", &hash).is_err());
+        cache.catalog.plugins[0].repository = "maker/plugin".into();
         cache.catalog.blocked.push(hash.clone());
         atomic_write(&path, &serde_json::to_vec(&cache).unwrap()).unwrap();
         assert!(find(root, &repo, "maker.test", &hash).is_err());

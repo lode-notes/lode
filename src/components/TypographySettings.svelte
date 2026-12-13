@@ -1,10 +1,11 @@
 <script module lang="ts">
   import { invoke, isTauri } from '@tauri-apps/api/core';
+  import { mobileApp } from '../lib/mobile';
 
   let installedFonts: Promise<string[]> | undefined;
 
   function listFonts() {
-    if (!isTauri()) return Promise.resolve([]);
+    if (!isTauri() || mobileApp) return Promise.resolve([]);
     return installedFonts ??= invoke<string[]>('system_font_families').then((families) =>
       [...new Set(families)].sort((a, b) => a.localeCompare(b)),
     ).catch(() => {

@@ -6,7 +6,7 @@
   import { message } from '../lib/workspace.svelte';
   import VaultChangeReview from './VaultChangeReview.svelte';
 
-  let { model, mode, onapply }: { model: Workspace; mode: MaintenanceRequest['kind']; onapply: (change: MaintenanceChange) => void } = $props();
+  let { model, mode, initial, onapply }: { model: Workspace; mode: MaintenanceRequest['kind']; initial?: string; onapply: (change: MaintenanceChange) => void } = $props();
   let links = $state.raw<Awaited<ReturnType<Workspace['findBrokenVaultLinks']>>>();
   let groups = $state.raw<AttachmentCopies[]>();
   let sourceKey = $state('');
@@ -42,6 +42,8 @@
   }
 
   onMount(() => {
+    if (mode === 'repair') sourceKey = initial ?? '';
+    else keep = initial ?? '';
     void scan();
     return () => task?.abort();
   });

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
+  import { mobileApp } from '../../lib/mobile';
   import type { DesktopVault } from '../../lib/vault';
   import { message } from '../../lib/workspace.svelte';
   import type { Workspace } from '../../lib/workspace.svelte';
@@ -7,7 +8,7 @@
   import { buildSite } from './site';
   import type { PublishedSite } from './site';
 
-  let { model, vault }: { model: Workspace; vault: DesktopVault } = $props();
+  let { model, vault, initialNote }: { model: Workspace; vault: DesktopVault; initialNote?: string } = $props();
   const maxNoteBytes = 4 * 1024 * 1024;
   const decoder = new TextDecoder('utf-8', { fatal: true });
   const controller = new AbortController();
@@ -16,7 +17,7 @@
 
   let title = $state('');
   let query = $state('');
-  let selection = $state.raw(new Set<string>());
+  let selection = $state.raw(untrack(() => new Set(initialNote ? [initialNote] : [])));
   let includeImages = $state(true);
   let busy = $state<'prepare' | 'write'>();
   let review = $state.raw<PublishedSite>();
@@ -34,8 +35,10 @@
     selection = next;
   }
 
-  async function prepare(event: SubmitEvent) {
-    event.preventDefault();
+  onMount(() => { if (initialNote) void prepare(); });
+
+  async function prepare(event?: SubmitEvent) {
+    event?.preventDefault();
     if (busy || !selected.length || model.vault !== vault) return;
     busy = 'prepare';
     error = '';
@@ -83,7 +86,7 @@
 {#if review}
   <div class="modal-form" aria-busy={!!busy}>
     {#if output}
-      <p role="status"><strong>Website exported.</strong> Open <code>index.html</code> or upload the whole folder to your static host.</p>
+      <p role="status"><strong>Website exported.</strong> {mobileApp ? 'Unzip it, then open the homepage or upload the whole site to your static host.' : 'Open index.html or upload the whole folder to your static host.'}</p>
       <p class="export-path"><code>{output}</code></p>
     {:else}
       <p>Ready to export <strong>{review.notes.length} {review.notes.length === 1 ? 'note' : 'notes'}</strong> and <strong>{review.images.size} {review.images.size === 1 ? 'image' : 'images'}</strong>.</p>
@@ -103,12 +106,12 @@
           <ul>{#each review.images.keys() as path}<li>{path}</li>{/each}</ul>
         </details>
       {/if}
-      <p class="muted">Choose where to create the site folder.</p>
+      <p class="muted">{mobileApp ? 'The website will be saved as a ZIP.' : 'Choose where to create the site folder.'}</p>
     {/if}
     {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
     <div class="publish-actions">
       <button type="button" class="secondary" disabled={!!busy} onclick={() => { review = undefined; error = ''; }}>{output ? 'Change selection' : 'Back to selection'}</button>
-      {#if !output}<button type="button" class="primary" disabled={!!busy} onclick={write}>{busy ? 'Exporting…' : 'Export website'}</button>{/if}
+      {#if !output}<button type="button" class="primary" disabled={!!busy} onclick={write}>{busy ? 'Exporting…' : mobileApp ? 'Export website ZIP' : 'Export website'}</button>{/if}
     </div>
   </div>
 {:else}

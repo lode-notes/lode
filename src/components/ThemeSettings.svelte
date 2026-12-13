@@ -35,6 +35,7 @@
   const effective = $derived(editingStyle ? theme : { ...theme, styles: { ...theme.styles, [theme.mode]: undefined } });
   const overrides = $derived(paletteOverrides(effective));
   const selectedFamily = $derived(themeFamily(theme.presets[theme.mode]));
+  const classic = $derived(selectThemeFamily(theme, 'classic'));
 
   function variantName(family: (typeof themeFamilyIds)[number], mode: ThemeMode, custom: boolean) {
     const id = themeFamilies[family][mode];
@@ -133,7 +134,8 @@
             <button class="theme-preset" aria-pressed={!activeStyle && selectedFamily === family} onclick={() => {
               styleManager.stopWatch(); onchange(selectThemeFamily(theme, family));
             }}>
-              <span class="theme-preview" aria-hidden="true" style:--preview-paper={colors?.paper} style:--preview-sidebar={colors?.sidebar} style:--preview-accent={colors?.accent}><span></span></span>
+              <span class="theme-preview" aria-hidden="true" style:--preview-paper={colors?.paper ?? colorValue(classic, 'paper')}
+                style:--preview-sidebar={colors?.sidebar ?? colorValue(classic, 'sidebar')} style:--preview-accent={colors?.accent ?? colorValue(classic, 'accent')}><span></span></span>
               <strong>{variantName(family, theme.mode, Boolean(Object.keys(theme.colors[theme.mode]).length))}</strong>
             </button>
           {/each}

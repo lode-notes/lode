@@ -1,64 +1,45 @@
 use super::*;
+use crate::lode_sync::windows_beta::record::relative_path_ok;
+pub(super) use crate::lode_sync::windows_beta::record::{path_ok, MAX_NOTE};
+use std::io::{self, Read};
+#[cfg(windows)]
 use std::{
-    io::{self, Read},
-    os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
+    os::windows::{ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle},
 };
+#[cfg(windows)]
 use windows::Win32::{
     Foundation::HANDLE,
     Storage::FileSystem::{
-        FileDispositionInfo, GetFileInformationByHandle, SetFileInformationByHandle,
+        FileDispositionInfo, GetFileInformationByHandle, GetFinalPathNameByHandleW, SetFileInformationByHandle,
         BY_HANDLE_FILE_INFORMATION, FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS,
-        FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ, FILE_NAME_NORMALIZED, FILE_SHARE_READ, FILE_SHARE_WRITE,
     },
 };
 
-pub(super) const MAX_NOTE: usize = 360 * 1024;
+#[cfg(windows)]
 const DELETE_ACCESS: u32 = 0x10000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[cfg(windows)]
 pub(super) struct Identity(u32, u32, u32, u64);
 
-fn relative_path_ok(path: &str) -> bool {
-    !path.is_empty()
-        && path.encode_utf16().count() <= 4000
-        && path.split('/').all(|part| {
-            let device = part
-                .split('.')
-                .next()
-                .unwrap_or_default()
-                .trim_end()
-                .to_ascii_uppercase();
-            !part.is_empty()
-                && part.encode_utf16().count() <= 255
-                && !part.starts_with('.')
-                && !part.ends_with(['.', ' '])
-                && !part.eq_ignore_ascii_case("Lode Trash")
-                && !part
-                    .chars()
-                    .any(|c| c.is_control() || r#"<>:"\|?*"#.contains(c))
-                && !matches!(
-                    device.as_str(),
-                    "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
-                )
-                && !["COM", "LPT"].iter().any(|prefix| {
-                    device.strip_prefix(prefix).is_some_and(|n| {
-                        [
-                            "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³",
-                        ]
-                        .contains(&n)
-                    })
-                })
-        })
-}
-
-pub(super) fn path_ok(path: &str, kind: FileKind) -> bool {
-    relative_path_ok(path) && (kind == FileKind::Folder || file_kind(path) == Some(Kind::Note))
-}
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[path = "vault_unix.rs"]
+mod posix;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) use posix::{create, create_attachment, retire, Identity};
+#[cfg(all(any(target_os = "macos", target_os = "linux"), test))]
+pub(super) use posix::RECOVERY;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(in crate::lode_sync) use posix::open_entry;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use posix::identity;
 
 pub(super) fn attachment_path_ok(path: &str) -> bool {
     relative_path_ok(path) && file_kind(path) == Some(Kind::Attachment)
 }
 
+#[cfg(windows)]
 pub(super) fn create_attachment(root: &Path, relative: &str, bytes: &[u8]) -> io::Result<()> {
     if !attachment_path_ok(relative) {
         return Err(invalid("Unsafe attachment path"));
@@ -81,22 +62,51 @@ pub(super) fn read_attachment(
     if !attachment_path_ok(relative) {
         return Err(invalid("Unsafe attachment path"));
     }
-    let (path, _pins) = parents(root, relative, false)?;
-    let file = open(&path, false, false)?;
-    let size = file.metadata()?.len();
+    let (file, _pins) = open_entry(root, relative, false)?;
+    let before = file.metadata()?;
+    let size = before.len();
     if size > limit as u64 {
         return Err(invalid(
             "Attachment exceeds the 25 MiB encrypted sync limit",
         ));
     }
     let mut bytes = Zeroizing::new(Vec::with_capacity(size as usize));
-    file.take(size + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 != size {
+    (&file).take(size + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 != size || changed(&before, &file.metadata()?) {
         return Err(invalid("Attachment changed while it was being read"));
     }
     Ok(bytes)
 }
 
+pub(in crate::lode_sync) fn changed(before: &fs::Metadata, after: &fs::Metadata) -> bool {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (before.ctime(), before.ctime_nsec()) != (after.ctime(), after.ctime_nsec()) {
+            return true;
+        }
+    }
+    before.len() != after.len() || file_times(before) != file_times(after)
+}
+
+#[cfg(windows)]
+fn final_path(file: &fs::File) -> io::Result<PathBuf> {
+    let handle = HANDLE(file.as_raw_handle());
+    let mut buffer = vec![0; 512];
+    loop {
+        let count = unsafe { GetFinalPathNameByHandleW(handle, &mut buffer, FILE_NAME_NORMALIZED) };
+        if count == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let count = count as usize;
+        if count < buffer.len() {
+            return Ok(PathBuf::from(std::ffi::OsString::from_wide(&buffer[..count])));
+        }
+        buffer.resize(count + 1, 0);
+    }
+}
+
+#[cfg(windows)]
 fn open(path: &Path, folder: bool, delete: bool) -> io::Result<fs::File> {
     let mut flags = FILE_FLAG_OPEN_REPARSE_POINT.0;
     if folder {
@@ -122,7 +132,7 @@ fn open(path: &Path, folder: bool, delete: bool) -> io::Result<fs::File> {
         } else {
             !meta.is_file()
         })
-        || folded(&dunce::simplified(&consent::final_path(&handle)?).to_string_lossy())
+        || folded(&dunce::simplified(&final_path(&handle)?).to_string_lossy())
             != folded(&dunce::simplified(path).to_string_lossy())
     {
         return Err(io::Error::other("Unsafe or changed Lode Sync vault path"));
@@ -132,6 +142,7 @@ fn open(path: &Path, folder: bool, delete: bool) -> io::Result<fs::File> {
 
 // Pin directory names while using a path-based create. Do not follow junctions
 // or allow a validated directory to be moved out from under the worker.
+#[cfg(windows)]
 fn parents(root: &Path, relative: &str, create: bool) -> io::Result<(PathBuf, Vec<fs::File>)> {
     let mut path = root.to_owned();
     let mut pins = vec![open(&path, true, false)?];
@@ -152,6 +163,7 @@ fn parents(root: &Path, relative: &str, create: bool) -> io::Result<(PathBuf, Ve
     Ok((path, pins))
 }
 
+#[cfg(windows)]
 fn identity(handle: &fs::File) -> io::Result<Identity> {
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     unsafe { GetFileInformationByHandle(HANDLE(handle.as_raw_handle()), &mut info)? };
@@ -163,23 +175,35 @@ fn identity(handle: &fs::File) -> io::Result<Identity> {
     ))
 }
 
-pub(super) fn note_identity(root: &Path, relative: &str) -> io::Result<Identity> {
+#[cfg(windows)]
+pub(in crate::lode_sync) fn open_entry(root: &Path, relative: &str, folder: bool) -> io::Result<(fs::File, Vec<fs::File>)> {
+    if !relative_path_ok(relative) {
+        return Err(invalid("Unsafe Lode Sync vault path"));
+    }
     let (path, _pins) = parents(root, relative, false)?;
-    identity(&open(&path, false, false)?)
+    Ok((open(&path, folder, false)?, _pins))
+}
+
+pub(super) fn note_identity(root: &Path, relative: &str) -> io::Result<Identity> {
+    let (file, _pins) = open_entry(root, relative, false)?;
+    identity(&file)
 }
 
 fn read(handle: &fs::File) -> io::Result<String> {
+    let before = handle.metadata()?;
     let mut bytes = Vec::new();
     handle.take(MAX_NOTE as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.len() > MAX_NOTE {
         return Err(io::Error::other("Note exceeds the sync size limit"));
     }
+    if changed(&before, &handle.metadata()?) {
+        return Err(io::Error::new(ErrorKind::WouldBlock, "Note changed while being read"));
+    }
     String::from_utf8(bytes).map_err(io::Error::other)
 }
 
 pub(super) fn observe(root: &Path, relative: &str, kind: FileKind) -> io::Result<Observation> {
-    let (path, _pins) = parents(root, relative, false)?;
-    let handle = open(&path, kind == FileKind::Folder, false)?;
+    let (handle, _pins) = open_entry(root, relative, kind == FileKind::Folder)?;
     let text = if kind == FileKind::Note {
         Some(read(&handle)?)
     } else {
@@ -194,6 +218,7 @@ pub(super) fn observe(root: &Path, relative: &str, kind: FileKind) -> io::Result
     })
 }
 
+#[cfg(windows)]
 pub(super) fn create(root: &Path, record: &Record) -> io::Result<()> {
     let (path, _pins) = parents(root, &record.path, true)?;
     if let Some(text) = &record.text {
@@ -224,6 +249,7 @@ pub(super) fn create(root: &Path, record: &Record) -> io::Result<()> {
 }
 
 // Returns false only for a nonempty folder that has to be left in place.
+#[cfg(windows)]
 pub(super) fn retire(root: &Path, previous: &Stamp, kind: FileKind) -> io::Result<bool> {
     let attempt = || -> io::Result<bool> {
         let (path, _pins) = parents(root, &previous.path, false)?;

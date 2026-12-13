@@ -235,7 +235,7 @@ function formatTable(state: EditorState, table: Table) {
   return replaceTable(state, table, tableValues(table), table.alignments, row, table.column, offset);
 }
 
-const labels = {
+export const tableCommandLabels = {
   insert: 'Insert table',
   format: 'Format table',
   'add-row-above': 'Insert row above',
@@ -260,7 +260,7 @@ const labels = {
   'calculate-formulas': 'Recalculate table formulas',
 } as const;
 
-export type TableCommand = keyof typeof labels;
+export type TableCommand = keyof typeof tableCommandLabels;
 
 function commandsForTable(table: Table): TableCommand[] {
   const { row, column, rows, alignments } = table;
@@ -293,7 +293,7 @@ export function tableCommands(state: EditorState) {
   if (state.readOnly || state.selection.ranges.length !== 1) return [];
   const table = tableAt(state);
   const commands = table ? commandsForTable(table) : insertTable(state) ? ['insert' as const] : [];
-  return commands.map((id) => ({ id, label: labels[id] }));
+  return commands.map((id) => ({ id, label: tableCommandLabels[id] }));
 }
 
 function swap<T>(items: T[], first: number, second: number) {

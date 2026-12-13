@@ -2,6 +2,7 @@
 //! The cursor may lag the journal, and replays are fenced by item revision.
 use super::*;
 use crate::lode_sync::windows_beta::pull::{Checkpoint, Outcome};
+use crate::lode_sync::windows_beta::record::{digest, FileKind, Record};
 use std::{
     collections::{BTreeMap, HashMap},
     io,
@@ -9,7 +10,7 @@ use std::{
 
 #[cfg(test)]
 pub(super) mod tests;
-mod vault;
+pub(super) mod vault;
 mod downloads;
 mod history;
 mod note_moves;
@@ -21,77 +22,12 @@ pub(super) use note_moves::track_note_move;
 #[cfg(test)]
 pub(super) use uploads::verify_upload as verify_attachment_upload;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum FileKind {
-    Note,
-    Folder,
-}
-
-impl FileKind {
-    fn crypto(self) -> crypto::Kind {
-        match self {
-            Self::Note => crypto::Kind::Note,
-            Self::Folder => crypto::Kind::Folder,
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct Record {
-    path: String,
-    text: Option<String>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Wire {
-    version: u8,
-    path: String,
-    markdown: Option<String>,
-    sha256: Option<[u8; 32]>,
-}
-
 impl Record {
     fn stamp(&self) -> Stamp {
         Stamp {
             path: self.path.clone(),
             hash: digest(self.text.as_deref().unwrap_or_default().as_bytes()),
         }
-    }
-
-    fn encode(&self) -> io::Result<Vec<u8>> {
-        Ok(serde_json::to_vec(&Wire {
-            version: 1,
-            path: self.path.clone(),
-            markdown: self
-                .text
-                .as_ref()
-                .map(|text| STANDARD.encode(text.as_bytes())),
-            sha256: self.text.as_ref().map(|text| digest(text.as_bytes())),
-        })?)
-    }
-
-    fn decode(data: &[u8], kind: FileKind) -> io::Result<Self> {
-        let wire: Wire = serde_json::from_slice(data)?;
-        if wire.version != 1 || !vault::path_ok(&wire.path, kind) {
-            return Err(invalid("Invalid encrypted file path or version"));
-        }
-        let text = match (kind, wire.markdown, wire.sha256) {
-            (FileKind::Folder, None, None) => None,
-            (FileKind::Note, Some(encoded), Some(expected)) => {
-                let bytes = STANDARD.decode(encoded).map_err(io::Error::other)?;
-                if bytes.len() > vault::MAX_NOTE || digest(&bytes) != expected {
-                    return Err(invalid("Encrypted note size or hash mismatch"));
-                }
-                Some(String::from_utf8(bytes).map_err(io::Error::other)?)
-            }
-            _ => return Err(invalid("Encrypted record does not match its item type")),
-        };
-        Ok(Self {
-            path: wire.path,
-            text,
-        })
     }
 }
 
@@ -213,11 +149,23 @@ fn allow_pull(sent: std::result::Result<bool, SendError>, blocked: &mut Option<S
 fn invalid(msg: &'static str) -> io::Error {
     io::Error::new(ErrorKind::InvalidData, msg)
 }
-fn digest(bytes: &[u8]) -> [u8; 32] {
-    Sha256::digest(bytes).into()
-}
 fn folded(path: &str) -> String {
-    path.to_lowercase()
+    let lower = path.to_lowercase();
+    #[cfg(windows)]
+    return lower;
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    return unix::nfc(&lower);
+}
+
+fn scope_key(path: &str) -> String {
+    #[cfg(windows)]
+    return folded(path);
+    // The worker blocks portable-name collisions on all volumes, but consent
+    // must not include differently cased siblings on case-sensitive filesystems.
+    #[cfg(target_os = "macos")]
+    return unix::nfc(path);
+    #[cfg(target_os = "linux")]
+    return path.to_owned();
 }
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -227,29 +175,30 @@ fn now_ms() -> u64 {
 }
 
 fn scope(binding: &Binding, path: &str, kind: FileKind, incoming: bool) -> bool {
-    let path = folded(path);
+    let folded_path = folded(path);
     if kind == FileKind::Note
         && binding
             .selection
             .excluded_notes
             .iter()
-            .any(|p| folded(p) == path)
+            .any(|p| folded(p) == folded_path)
     {
         return false;
     }
-    folder_scope(binding, &path, kind == FileKind::Folder, incoming)
+    folder_scope(binding, path, kind == FileKind::Folder, incoming)
 }
 
 fn folder_scope(binding: &Binding, path: &str, ancestors: bool, incoming: bool) -> bool {
     if incoming && binding.linked && binding.selection.folders.is_empty() {
         return true;
     }
+    let path = scope_key(path);
     binding.selection.folders.iter().any(|p| {
-        let p = folded(p);
+        let p = scope_key(p);
         p == "."
             || p == path
             || path.strip_prefix(&p).is_some_and(|v| v.starts_with('/'))
-            || (ancestors && p.strip_prefix(path).is_some_and(|v| v.starts_with('/')))
+            || (ancestors && p.strip_prefix(&path).is_some_and(|v| v.starts_with('/')))
     })
 }
 
@@ -978,7 +927,7 @@ fn local_error(error: io::Error) -> String {
 pub(super) async fn tick(window: WebviewWindow, requested: String, api: &Api) -> Result<Value> {
     let (root, path) = project_paths(&window, &requested)?;
     // Same lock as enrollment, opt-in and sign-out. The UI only starts another
-    // tick once the preceding one returns. One process per Windows profile.
+    // tick once the preceding one returns. One process per profile.
     let mut state = STATE.lock().await;
     let Some(binding) = load(&path)? else {
         return Ok(Value::Null);
@@ -1079,7 +1028,7 @@ async fn round(
         .map_err(local_error)?;
     if outcome == Outcome::SnapshotRequired {
         checkpoint
-            .recover_snapshot(api, session, |row| {
+            .recover_snapshot(api, session, || Ok(()), |row| {
                 folder_service_check(&worker.root).map_err(io::Error::other)?;
                 worker.apply(row, &key, &binding, false)
             })
