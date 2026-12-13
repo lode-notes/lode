@@ -201,21 +201,22 @@ fn enrolled_binding() -> Binding {
 
 #[test]
 fn upload_review_is_separate_and_rechecks_selected_files_and_competing_services() {
-    let vault = tempfile::tempdir().unwrap();
+    let vault_dir = tempfile::tempdir().unwrap();
+    // Match project_paths: Windows TEMP can use a short path or different casing.
+    let vault = dunce::canonicalize(vault_dir.path()).unwrap();
     let profile = tempfile::tempdir().unwrap();
     let path = profile.path().join("binding.json");
-    fixture(vault.path()).unwrap();
+    fixture(&vault).unwrap();
     // A metadata-only approval from a previous build must not grant consent.
     let mut legacy = serde_json::to_value(enrolled_binding()).unwrap();
     legacy["consent"] = json!({"paused": false, "first_upload": vec![0u8; 32]});
     fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
     let binding = load(&path).unwrap().unwrap();
-    assert!(consent::recheck_first_upload(vault.path(), &binding).is_err());
-    let review =
-        || consent::prepare(vault.path(), path.clone(), binding.clone(), selection()).unwrap();
+    assert!(consent::recheck_first_upload(&vault, &binding).is_err());
+    let review = || consent::prepare(&vault, path.clone(), binding.clone(), selection()).unwrap();
 
     let stale = review();
-    let note = vault.path().join("Archive/Selected/Read.md");
+    let note = vault.join("Archive/Selected/Read.md");
     let modified = fs::metadata(&note).unwrap().modified().unwrap();
     fs::write(&note, b"new edited data").unwrap(); // same size
     fs::File::options()
@@ -225,18 +226,18 @@ fn upload_review_is_separate_and_rechecks_selected_files_and_competing_services(
         .set_modified(modified)
         .unwrap();
     assert_eq!(fs::metadata(&note).unwrap().modified().unwrap(), modified);
-    assert!(consent::confirm(vault.path(), stale).is_err());
+    assert!(consent::confirm(&vault, stale).is_err());
     assert!(!load(&path).unwrap().unwrap().consent.approved());
 
     let current = review();
     fs::write(
-        vault.path().join("Archive/Selected/Private.md"),
+        vault.join("Archive/Selected/Private.md"),
         b"private and edited",
     )
     .unwrap();
-    consent::confirm(vault.path(), current).unwrap();
+    consent::confirm(&vault, current).unwrap();
     let approved = load(&path).unwrap().unwrap();
-    let entries = consent::recheck_first_upload(vault.path(), &approved).unwrap();
+    let entries = consent::recheck_first_upload(&vault, &approved).unwrap();
     let note_path = "Archive/Selected/Read.md";
     let matches = |path, kind, bytes: Option<&[u8]>| {
         entries
@@ -264,7 +265,7 @@ fn upload_review_is_separate_and_rechecks_selected_files_and_competing_services(
         .unwrap()
         .set_modified(modified)
         .unwrap();
-    assert!(consent::recheck_first_upload(vault.path(), &approved).is_err());
+    assert!(consent::recheck_first_upload(&vault, &approved).is_err());
     fs::write(&note, b"new edited data").unwrap();
     fs::File::options()
         .write(true)
@@ -272,16 +273,12 @@ fn upload_review_is_separate_and_rechecks_selected_files_and_competing_services(
         .unwrap()
         .set_modified(modified)
         .unwrap();
-    assert!(consent::recheck_first_upload(vault.path(), &approved).is_ok());
-    fs::write(
-        vault.path().join("Archive/Selected/Added.md"),
-        b"not reviewed",
-    )
-    .unwrap();
-    assert!(consent::recheck_first_upload(vault.path(), &approved).is_err());
-    fs::write(vault.path().join("Archive/.git"), b"gitdir: elsewhere").unwrap();
+    assert!(consent::recheck_first_upload(&vault, &approved).is_ok());
+    fs::write(vault.join("Archive/Selected/Added.md"), b"not reviewed").unwrap();
+    assert!(consent::recheck_first_upload(&vault, &approved).is_err());
+    fs::write(vault.join("Archive/.git"), b"gitdir: elsewhere").unwrap();
     assert_eq!(
-        consent::recheck_first_upload(vault.path(), &approved)
+        consent::recheck_first_upload(&vault, &approved)
             .err()
             .as_deref(),
         Some(GIT_PROJECT)
@@ -290,10 +287,11 @@ fn upload_review_is_separate_and_rechecks_selected_files_and_competing_services(
 
 #[test]
 fn pause_resume_and_narrowing_scope_preserve_vault_and_outbox() {
-    let vault = tempfile::tempdir().unwrap();
+    let vault_dir = tempfile::tempdir().unwrap();
+    let vault = dunce::canonicalize(vault_dir.path()).unwrap();
     let profile = tempfile::tempdir().unwrap();
     let path = profile.path().join("binding.json");
-    fixture(vault.path()).unwrap();
+    fixture(&vault).unwrap();
     let mut binding = enrolled_binding();
     binding.selection = Selection {
         folders: vec![".".into()],
@@ -302,8 +300,8 @@ fn pause_resume_and_narrowing_scope_preserve_vault_and_outbox() {
     };
     save(&path, &binding, true).unwrap();
     let requested = binding.selection.clone();
-    let initial = consent::prepare(vault.path(), path.clone(), binding, requested).unwrap();
-    let mut binding = consent::confirm(vault.path(), initial).unwrap();
+    let initial = consent::prepare(&vault, path.clone(), binding, requested).unwrap();
+    let mut binding = consent::confirm(&vault, initial).unwrap();
     let now = Instant::now();
     let ready = now + Duration::from_secs(3);
     let mut outbox = Outbox::open(profile.path(), binding.project, now).unwrap();
@@ -323,18 +321,18 @@ fn pause_resume_and_narrowing_scope_preserve_vault_and_outbox() {
     consent::set_paused(&path, &mut binding, true).unwrap();
     let mut binding = load(&path).unwrap().unwrap(); // reopening the app
     assert!(binding.consent.paused());
-    assert!(consent::recheck_first_upload(vault.path(), &binding).is_err());
-    assert!(consent::prepare(vault.path(), path.clone(), binding.clone(), selection()).is_err());
+    assert!(consent::recheck_first_upload(&vault, &binding).is_err());
+    assert!(consent::prepare(&vault, path.clone(), binding.clone(), selection()).is_err());
     consent::set_paused(&path, &mut binding, false).unwrap();
-    assert!(consent::recheck_first_upload(vault.path(), &binding).is_err());
+    assert!(consent::recheck_first_upload(&vault, &binding).is_err());
 
-    let narrowed = consent::prepare(vault.path(), path, binding, selection()).unwrap();
-    let binding = consent::confirm(vault.path(), narrowed).unwrap();
-    let entries = consent::recheck_first_upload(vault.path(), &binding).unwrap();
+    let narrowed = consent::prepare(&vault, path, binding, selection()).unwrap();
+    let binding = consent::confirm(&vault, narrowed).unwrap();
+    let entries = consent::recheck_first_upload(&vault, &binding).unwrap();
     for excluded in ["Archive/Outside.md", "Archive/Selected/Private.md"] {
         assert!(!entries.iter().any(|entry| entry.entry.path == excluded));
         assert_eq!(
-            fs::read(vault.path().join(excluded)).unwrap(),
+            fs::read(vault.join(excluded)).unwrap(),
             b"disposable data"
         );
     }
@@ -345,22 +343,27 @@ fn pause_resume_and_narrowing_scope_preserve_vault_and_outbox() {
 #[test]
 fn upload_review_cannot_be_reused_or_confirmed_for_a_different_binding() {
     async_runtime::block_on(async {
-        let vault = tempfile::tempdir().unwrap();
+        let vault_dir = tempfile::tempdir().unwrap();
+        let vault = dunce::canonicalize(vault_dir.path()).unwrap();
         let profile = tempfile::tempdir().unwrap();
         let path = profile.path().join("binding.json");
-        fixture(vault.path()).unwrap();
+        fixture(&vault).unwrap();
         let binding = enrolled_binding();
-        let review =
-            consent::prepare(vault.path(), path.clone(), binding.clone(), selection()).unwrap();
+        let review = consent::prepare(&vault, path.clone(), binding.clone(), selection()).unwrap();
         let offered = consent::offer(review).await;
         let id = offered["draftId"].as_str().unwrap();
         let other_path = profile.path().join("different.json");
+        let other_review =
+            consent::prepare(&vault, other_path.clone(), binding.clone(), selection()).unwrap();
+        let other_offer = consent::offer(other_review).await;
+        let other_id = other_offer["draftId"].as_str().unwrap();
         assert!(consent::take(&other_path, &binding, id).await.is_err());
         let mut other_account = binding.clone();
         other_account.account = Uuid::new_v4();
         assert!(consent::take(&path, &other_account, id).await.is_err());
         assert!(consent::take(&path, &binding, id).await.is_ok());
         assert!(consent::take(&path, &binding, id).await.is_err());
+        assert!(consent::take(&other_path, &binding, other_id).await.is_ok());
     });
 }
 

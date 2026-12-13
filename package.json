@@ -1,6 +1,6 @@
 {
   "name": "lode-desktop",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -13,7 +13,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:windows": "tauri build --bundles nsis -- --locked && node scripts/package-portable.mjs",
+    "build:windows": "tauri build --bundles nsis --features lode-sync-beta -- --locked && node scripts/package-portable.mjs",
     "build:portable": "tauri build --no-bundle -- --locked && node scripts/package-portable.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "check:markdown-quality": "node --test scripts/check-markdown-quality.mjs",

@@ -1,6 +1,7 @@
 //! Local file-upload consent. Enrollment and linking never grant it.
 use super::*;
 use std::{
+    collections::BTreeMap,
     ffi::OsString,
     io::{self, Read},
     os::windows::{ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle},
@@ -16,7 +17,8 @@ use windows::Win32::{
 const REVIEW_CHANGED: &str =
     "The upload preview expired or the selection changed. Review a new preview.";
 const PAUSED: &str = "Resume this project's sync before approving a file upload.";
-static DRAFT: async_runtime::Mutex<Option<Review>> = async_runtime::Mutex::const_new(None);
+static DRAFTS: async_runtime::Mutex<BTreeMap<PathBuf, Review>> =
+    async_runtime::Mutex::const_new(BTreeMap::new());
 
 #[derive(Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub(super) struct Consent {
@@ -115,33 +117,36 @@ pub(super) async fn offer(review: Review) -> Value {
         .map(|reviewed| &reviewed.entry)
         .collect();
     let view = json!({"draftId": review.id, "entries": entries});
-    *DRAFT.lock().await = Some(review);
+    let mut drafts = DRAFTS.lock().await;
+    let now = Instant::now();
+    drafts.retain(|_, review| review.expires > now);
+    drafts.insert(review.path.clone(), review);
     view
 }
 
 pub(super) async fn clear(id: Option<Uuid>) {
-    let mut slot = DRAFT.lock().await;
-    if id.is_none() || slot.as_ref().is_some_and(|review| Some(review.id) == id) {
-        *slot = None;
-    }
+    DRAFTS
+        .lock()
+        .await
+        .retain(|_, review| id.is_some_and(|id| id != review.id));
+}
+
+pub(super) async fn clear_project(path: &Path) {
+    DRAFTS.lock().await.remove(path);
 }
 
 pub(super) async fn take(path: &Path, binding: &Binding, id: &str) -> Result<Review> {
     let id = Uuid::parse_str(id).map_err(|_| REVIEW_CHANGED)?;
-    let mut slot = DRAFT.lock().await;
-    if slot
-        .as_ref()
-        .is_some_and(|review| Instant::now() >= review.expires)
-    {
-        *slot = None;
-    }
-    if !slot
-        .as_ref()
-        .is_some_and(|review| review.id == id && review.path == path && review.binding == *binding)
+    let mut drafts = DRAFTS.lock().await;
+    let now = Instant::now();
+    drafts.retain(|_, review| review.expires > now);
+    if !drafts
+        .get(path)
+        .is_some_and(|review| review.id == id && review.binding == *binding)
     {
         return Err(REVIEW_CHANGED.into());
     }
-    Ok(slot.take().expect("checked review"))
+    Ok(drafts.remove(path).expect("checked review"))
 }
 
 pub(super) fn confirm(root: &Path, review: Review) -> Result<Binding> {

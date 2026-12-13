@@ -731,7 +731,7 @@ pub(in crate::lode_sync) async fn dispatch(
             let (_, path) = project_paths(&window, &root)?;
             let id = Uuid::parse_str(&project_id).map_err(|_| "Invalid Lode Sync project ID.")?;
             disconnect_missing_project(api, session, &path, id).await?;
-            consent::clear(None).await;
+            consent::clear_project(&path).await;
             Ok(Value::Null)
         }
         ProjectAction::Unlock {
@@ -813,7 +813,7 @@ pub(in crate::lode_sync) async fn dispatch(
             let (_, path) = project_paths(&window, &root)?;
             let mut binding = consent::load_bound(&path, api, session)?;
             consent::set_paused(&path, &mut binding, paused)?;
-            consent::clear(None).await;
+            consent::clear_project(&path).await;
             Ok(binding.view(api, session))
         }
         ProjectAction::ListAttachments { root } => {
