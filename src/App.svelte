@@ -170,7 +170,7 @@
   import { loadVaultGit, setVaultGitInstalled, vaultGitInstalled } from './plugins/vault-git';
   import type { InboxSession } from './plugins/import-inbox/session.svelte';
   import type { ReadingHighlightSession } from './plugins/reading-highlight-sync/session.svelte';
-  import { headingId, noteBlockAt, noteFootnotes, noteFragment, noteOutline, shiftSectionHeadingLevels, startsWithNoteTitle } from './lib/markdown';
+  import { headingId, noteBlockAt, noteFootnotes, noteFragment, noteOutline, shiftSectionHeadingLevels } from './lib/markdown';
   import { taskMarkerChange } from './lib/markdown-tasks';
   import { contentsChange, dateFormatsKey, defaultDateFormats, footnoteDestination, formatLocalDate, loadDateFormats, namedFootnoteEdits, projectLinkMarkdown } from './lib/note-insertions';
   import type { DateInsertion, ProjectLinkChoice } from './lib/note-insertions';
@@ -1884,6 +1884,7 @@
       }
       return;
     }
+    if (event.target instanceof HTMLInputElement && event.target.classList.contains('note-title-input')) return;
     if (currentModal === 'terminal') {
       if (event.key === 'Escape' && event.shiftKey && !event.isComposing) {
         event.preventDefault();
@@ -3165,6 +3166,17 @@
       if (!paths.size) return;
       revealFolder = { path: folder };
       notifyRelocation(entry.kind === 'folder' ? 'Folder moved' : entry.kind === 'note' ? 'Note moved' : 'File moved', updated);
+    } catch (error) { uiError = message(error); }
+  }
+
+  async function renameInlineTitle(document: NoteDocument, title: string) {
+    const path = document.active;
+    if (model.busy || model.documents.get(path) !== document || title.trim() === noteTitle(path)) return;
+    uiError = '';
+    try {
+      const destination = newNotePath(title, parentPath(path));
+      const { paths, updated } = await relocateVaultPaths(new Map([[path, destination]]));
+      if (paths.size) notifyRelocation('Note renamed', updated);
     } catch (error) { uiError = message(error); }
   }
 
@@ -5541,8 +5553,8 @@
                 </div>
               {/if}
 
-               {@const filenameTitle = noteTitle(document.active)}
-               {@const title = startsWithNoteTitle(document.draft, filenameTitle) ? undefined : filenameTitle}
+               {@const title = noteTitle(document.active)}
+               {@const onrename = (title: string) => renameInlineTitle(document, title)}
                {@const previewOptions = {
                  path: document.active, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote, offlineCharts,
                  searchEmbeds: searchEmbeds[index], baseEmbeds: baseEmbeds[index],
@@ -5558,7 +5570,7 @@
                       <p class="pane-placeholder">Opening editor…</p>
                     {:then { default: Editor }}
                       {#key JSON.stringify([vaultKey, document.active, document.documentRevision])}
-                         <Editor bind:this={ui.editor} value={document.draft} {title} live={mode === 'live'} fileChangePending={model.managingFiles}
+                          <Editor bind:this={ui.editor} value={document.draft} {title} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
                           showLineNumbers={layout.lineNumbers && !distractionFree} toolbar={singlePane ? 'hidden' : layout.formattingToolbar}
                           typewriter={layout.typewriter} writingContext={distractionFree && index === focusedPane ? layout.writingContext : undefined}
                            {...previewOptions} heading={ui.heading} {markdownLint} {planningCheckbox} planningCycle={planningTaskActions?.planTaskCycle}
@@ -5588,7 +5600,7 @@
                 {/if}
                 {#if mode === 'read' || mode === 'split'}
                   {#key JSON.stringify([vaultKey, document.active])}
-                     <Preview {...previewOptions} source={document.draft} title={mode === 'read' ? title : undefined} heading={ui.heading}
+                      <Preview {...previewOptions} source={document.draft} title={mode === 'read' ? title : undefined} {onrename} heading={ui.heading}
                       renderInBackground={renderLargePreview} afterEditor={mode === 'split' && document.draft.length >= backgroundNoteLength ? loadEditor() : undefined}
                       tasksDisabled={model.busy} ontoggletask={(source, offset, checked) => togglePreviewTask(document, index, source, offset, checked)}
                       headingColors={colors && new Map(coloredSections.flatMap((section, index) => colors[section.id] ? [[index, colors[section.id]]] : []))}

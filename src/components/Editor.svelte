@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { mount, onMount, unmount } from 'svelte';
   import { Compartment, EditorState, Prec, StateEffect, StateField, Transaction, findClusterBreak } from '@codemirror/state';
   import { Decoration, EditorView, WidgetType, drawSelection, keymap, lineNumbers } from '@codemirror/view';
   import { defaultKeymap, deleteLine, history, historyKeymap, isolateHistory, redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
@@ -26,6 +26,7 @@
   import Table2 from '@lucide/svelte/icons/table-2';
   import Type from '@lucide/svelte/icons/type';
   import type { PasteContext, PluginModule } from '@lode/plugin-sdk';
+  import NoteTitle from './NoteTitle.svelte';
   import PdfProgressIndicator from './PdfProgress.svelte';
   import { attachmentBlock } from '../lib/attachments';
   import type { AttachmentInput } from '../lib/attachments';
@@ -74,7 +75,7 @@
     value, title, readonly = false, fileChangePending, live, showLineNumbers, toolbar, typewriter, writingContext,
     path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr, offlineCharts,
     markdownLint = false, searchEmbeds, baseEmbeds, canvasEmbeds, planningCheckbox, planningCycle,
-    onchange, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite,
+    onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite,
     oncommanderror, oncopy, oninserttemplate, onprojectreplace, transform,
   }: MarkdownPreviewOptions & {
     value: string;
@@ -96,6 +97,7 @@
     planningCheckbox?: TaskCheckboxHandler;
     planningCycle?: typeof planTaskCycle;
     onchange: (text: string, changedCharacters: number) => void;
+    onrename?: (title: string) => Promise<void>;
     onselection: (position: number, counts: ReturnType<typeof selectionCounts>) => void;
     onnavigate: (link: VaultLink) => void;
     onwikisuggestions: (query: string) => WikiSuggestion[];
@@ -782,6 +784,7 @@
 
   class DocumentTitle extends WidgetType {
     readonly title: string;
+    private component?: ReturnType<typeof NoteTitle>;
 
     constructor(title: string) {
       super();
@@ -789,12 +792,18 @@
     }
 
     toDOM() {
-      const element = document.createElement('h1');
-      element.className = 'note-title';
-      element.dataset.lodePart = 'note-title';
-      element.dir = 'auto';
-      element.textContent = this.title;
+      const element = document.createElement('div');
+      element.className = 'cm-document-title';
+      this.component = mount(NoteTitle, { target: element, props: {
+        title: this.title,
+        get onrename() { return readonly ? undefined : onrename; },
+        get disabled() { return fileChangePending; },
+      } });
       return element;
+    }
+
+    destroy() {
+      if (this.component) void unmount(this.component);
     }
   }
 

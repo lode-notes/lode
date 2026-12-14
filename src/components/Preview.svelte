@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import NoteTitle from './NoteTitle.svelte';
   import { headingId, renderMarkdown } from '../lib/markdown';
   import { backgroundNoteLength } from '../lib/note-analysis-client';
   import { contextLink } from '../lib/context-menu';
@@ -10,12 +11,13 @@
   import type { HeadingJump } from '../lib/outline';
   import type { VaultLink } from '../lib/paths';
 
-  let { source = '', sanitizedMarkup, title, path, vault, resolver, readNote, heading, headingColors, onselection, onnavigate,
+  let { source = '', sanitizedMarkup, title, onrename, path, vault, resolver, readNote, heading, headingColors, onselection, onnavigate,
     ontoggletask, tasksDisabled = false, offlineCharts, searchEmbeds, baseEmbeds, canvasEmbeds, oncontextmenu,
     renderInBackground, afterEditor }: MarkdownPreviewOptions & {
     source?: string;
     sanitizedMarkup?: string;
     title?: string;
+    onrename?: (title: string) => Promise<void>;
     heading?: HeadingJump;
     headingColors?: ReadonlyMap<number, string>;
     onselection?: (text: string) => void;
@@ -155,7 +157,7 @@
 
 <div class="reading-pane" data-lode-part="reading-pane" role="presentation" tabindex="-1" onclick={linkClicked} onauxclick={linkClicked} {oncontextmenu}>
   <div class="reading-content">
-    {#if title}<h1 class="note-title" data-lode-part="note-title" dir="auto">{title}</h1>{/if}
+    {#if title}<NoteTitle {title} {onrename} disabled={tasksDisabled} />{/if}
     <article class="markdown-body" data-lode-part="markdown" aria-label="Markdown preview" bind:this={node} onchange={taskChanged}>
       {#if html !== undefined}
         {@html html}

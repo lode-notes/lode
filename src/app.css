@@ -297,7 +297,7 @@ kbd { font: .72rem var(--lode-meta-font); padding: 2px 4px; border: 1px solid va
   mask-image: linear-gradient(to bottom, transparent var(--writing-context-start, 0px), black var(--writing-context-start, 0px),
     black var(--writing-context-end, 100%), transparent var(--writing-context-end, 100%));
 }
-.distraction-free .source-editor :is(.note-title, .cm-gutters, .cm-content button) { display: none; }
+.distraction-free .source-editor :is(.cm-document-title, .cm-gutters, .cm-content button) { display: none; }
 .source-editor .cm-cursor { border-left: 2px solid var(--editor-caret); margin-left: -1px; }
 .source-editor[data-caret-shape='block'] .cm-cursor,
 .source-editor[data-caret-shape='underline'] .cm-cursor { width: max(7px, 1ch); border-left: 0; margin-left: 0; }
@@ -326,6 +326,19 @@ kbd { font: .72rem var(--lode-meta-font); padding: 2px 4px; border: 1px solid va
 
 .note-title { position: relative; margin: 0; padding-block-end: .85em; color: var(--text); font: var(--lode-title-weight) calc(var(--note-heading-size) * var(--title-scale, 1.3))/1.08 var(--font-heading, var(--lode-heading-font)); letter-spacing: var(--lode-heading-tracking); white-space: normal; overflow-wrap: anywhere; }
 .note-title::after { content: ''; position: absolute; inset-inline-start: 0; inset-block-end: .4em; width: var(--lode-title-rule); height: var(--lode-title-rule-height); background: var(--accent); pointer-events: none; }
+.note-title :is(.note-title-button, .note-title-input) {
+  display: block;
+  max-inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+}
+.note-title .note-title-button { cursor: text; overflow-wrap: anywhere; }
+.note-title .note-title-input { inline-size: 100%; outline: 2px solid var(--accent); outline-offset: 2px; }
 .heading-1, .markdown-body h1 { --heading-color: var(--h1); --heading-size: var(--note-heading-size); }
 .heading-2, .markdown-body h2 { --heading-color: var(--h2); --heading-size: calc(var(--note-heading-size) * .82); }
 .heading-3, .markdown-body h3 { --heading-color: var(--h3); --heading-size: calc(var(--note-heading-size) * .68); }

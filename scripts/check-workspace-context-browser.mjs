@@ -45,6 +45,54 @@ async function runPaletteCommand(page, title) {
   await input.press('Enter');
 }
 
+test('inline titles rename files and retarget links without changing Markdown headings', { timeout: 60000 }, () => withApp(async (page) => {
+  const titleButton = (name) => page.getByRole('button', { name: `Rename note: ${name}`, exact: true });
+  const field = page.getByRole('textbox', { name: 'Note title', exact: true });
+  const tab = (name) => page.getByRole('tab', { name, exact: true, selected: true });
+  const savedNote = (path) => page.evaluate((path) => {
+    const notes = JSON.parse(localStorage.getItem('lode.sample-project.v1'));
+    return notes.find((note) => note.path === path)?.markdown;
+  }, path);
+
+  await titleButton('Start here').click();
+  await page.keyboard.insertText('Cancelled');
+  assert.equal(await field.inputValue(), 'Cancelled');
+  await field.press('Escape');
+  await titleButton('Start here').waitFor();
+  await tab('Start here').waitFor();
+
+  await titleButton('Start here').click();
+  await field.fill('Daily notes');
+  await field.press('Enter');
+  await titleButton('Start here').waitFor();
+  await page.locator('.workspace [role="alert"]').filter({ hasText: 'Daily notes.md' }).waitFor();
+  await tab('Start here').waitFor();
+
+  await runPaletteCommand(page, 'Switch to Split');
+  await page.locator('.reading-pane .markdown-body').waitFor();
+  assert.equal(await page.locator('.reading-pane .note-title').count(), 0);
+  const editor = page.getByRole('textbox', { name: 'Markdown editor' });
+  await editor.press('Control+End');
+  await page.keyboard.insertText('A saved edit.');
+  await titleButton('Start here').click();
+  await field.fill('  Project home.md  ');
+  await field.press('Enter');
+  await tab('Project home').waitFor();
+  assert.match(await savedNote('Project home.md'), /^# Start here\n[\s\S]*A saved edit\.$/);
+  assert.match(await savedNote('Daily notes.md'), /\[\[Project home\]\]/);
+
+  await runPaletteCommand(page, 'Switch to Read');
+  await page.locator('.reading-pane').getByRole('button', { name: 'Rename note: Project home' }).click();
+  await field.fill('Project overview');
+  await page.locator('.reading-pane .markdown-body h1').click();
+  await tab('Project overview').waitFor();
+  assert.match(await savedNote('Project overview.md'), /^# Start here\n/);
+  assert.equal(await savedNote('Project home.md'), undefined);
+
+  await page.reload();
+  await titleButton('Project overview').waitFor();
+}));
+
 test('Ctrl+K copies selections and edits properties without leaving the active note', { timeout: 60000 }, () => withApp(async (page) => {
   await seedPaletteNotes(page);
   const editor = page.locator('.document-pane[data-active] .cm-content');
