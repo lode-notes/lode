@@ -2,8 +2,8 @@
 
 | Repository | Owns | In Lode |
 | --- | --- | --- |
-| [`lode-notes/official-plugins`](https://github.com/lode-notes/official-plugins) | Source, tests, release assets, and catalog for plugins maintained and published by Lode. Start with Lode AI. | **Official plugins → Browse official** |
-| [`lode-notes/community-plugins`](https://github.com/lode-notes/community-plugins) | Public index of third-party packages, reports, and submission PRs. Each author keeps their source and GitHub Releases in their own repository. | **Community plugins → Browse community** |
+| [`lode-notes/official-plugins`](https://github.com/lode-notes/official-plugins) | Lode-maintained plugin source and the official catalog. [Lode AI](https://github.com/lode-notes/official-plugins/tree/main/lode-ai) is source available. | **Official plugins → Browse official** (empty) |
+| [`lode-notes/community-plugins`](https://github.com/lode-notes/community-plugins) | Third-party plugin listings and submissions. Authors publish from their own repositories. | **Community plugins → Browse community** (empty) |
 | [`lode-notes/lode`](https://github.com/lode-notes/lode) | Editor, sandbox, catalogs' shared browser, [Plugin SDK](../packages/plugin-sdk/README.md), and bundled tools. | **Official plugins → Bundled with Lode** |
 
 One official monorepo gives Lode maintainers a single place for publishing and review. Each plugin has its own directory and versioned tag (`<plugin>-v<version>`); releases are independent of the app and of other plugins. Community authors can use the [plugin starter](../templates/github-plugin/README.md) and submit only their listing metadata after cutting a release. Both catalogs use the [static GitHub format](../templates/github-catalog/README.md).

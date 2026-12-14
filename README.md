@@ -15,6 +15,12 @@ Lode is an offline editor for Markdown notes. Open a folder on desktop or create
 
 [Lode documentation](docs/site/src/content/docs/index.md) · [Platform compatibility](docs/platform-compatibility.md) · [Optional Lode Sync beta](docs/site/src/content/docs/settings/sync.md)
 
+## Related repositories
+
+- [Lode Web Clipper](https://github.com/lode-notes/lode-web-clipper) — Save pages, selections, and highlights as Markdown notes.
+- [Official plugins](https://github.com/lode-notes/official-plugins) — Lode-maintained plugin source and the official catalog. No listings yet.
+- [Community plugins](https://github.com/lode-notes/community-plugins) — Third-party plugin listings and submissions. No listings yet.
+
 ## Downloads
 
 | Platform | What shipped in 1.2.0 |

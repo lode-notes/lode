@@ -1,13 +1,15 @@
 ---
 title: Official and community plugins
-description: Enable bundled tools, download official plugins, or browse the community plugin store.
+description: Enable bundled tools, check what’s in the plugin catalogs, or install a plugin from a file.
 sidebar:
   label: Official and community plugins
 ---
 
 Install bundled features such as [Tasks and Planning](../workflows/tasks.md), [Visual Workspace](../workflows/visual-workspace.md), or [Offline Charts](../workflows/charts.md) under **Settings → Official plugins**. Run their commands from the command palette.
 
-Under **Official downloads**, choose **Browse official** on desktop to find plugins published by Lode, including [Lode AI](https://github.com/lode-notes/official-plugins/tree/main/lode-ai). Install the plugin and enable it for the current project. If you use Lode AI, review the note context before sending it to a provider.
+The [official catalog](https://github.com/lode-notes/official-plugins) and [community catalog](https://github.com/lode-notes/community-plugins) are both empty.
+
+[Lode AI](https://github.com/lode-notes/official-plugins/tree/main/lode-ai) is source available. See its README to build and test it locally. Review the note context before sending it to a provider.
 
 ## Project Terminal
 
@@ -29,14 +31,14 @@ Once released, install it from **Settings → Official plugins → Browse offici
 | [Reading Highlight Sync](../workflows/reading-highlights.md) | Available | Available; reads exports inside the local project while Lode is active |
 | [Vault Publish](../import-export/publish.md) | Available; exports a folder | Available; exports a ZIP |
 | [Vault Git](../workflows/git.md) | Available with Git on `PATH` | Not available |
-| Downloadable official and community plugins | Available | Not available |
+| Plugin packages | Supported; both catalogs are empty | Not supported |
 
 ## Install and enable a community plugin
 
-Community plugin packages can be installed and enabled on Windows, Linux, and macOS only.
+On Windows, Linux, and macOS, you can install a `.lode-plugin` package you already have.
 
-1. Open **Settings → Community plugins** to browse the store. Search by name, author, or keyword and select a listing for details.
-2. Turn on community plugins. Choose **Install** or **Install from file** for a `.lode-plugin` package. Installing doesn't run the plugin.
+1. Open **Settings → Community plugins** and turn on community plugins.
+2. Choose **Install from file** and select the package. Installing doesn't run the plugin.
 3. Toggle the plugin on for the open project and review its permission prompts. Only enable plugins you trust. A catalog listing is not a code audit.
 
 Packages and plugin settings are shared by the app profile. Access is per project. Check for updates manually; Lode keeps the last version for rollback. Choose **Remove** to uninstall a package or relaunch with `--safe-mode` to disable downloaded plugins temporarily.
