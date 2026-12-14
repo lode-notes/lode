@@ -1,6 +1,6 @@
 ---
 title: Build a plugin
-description: Build, test, and install a Lode community plugin from the TypeScript starter, with or without an AI coding assistant.
+description: Build, test, and install a Lode community plugin from the TypeScript starter.
 ---
 
 Community plugins run in Lode on Windows, Linux, and macOS. You can build one for yourself and install it from a file without publishing it anywhere.
@@ -16,7 +16,7 @@ Community plugins run in Lode on Windows, Linux, and macOS. You can build one fo
 ## Start with a working example
 
 1. Copy the [TypeScript plugin starter](https://github.com/lode-notes/lode/tree/main/templates/github-plugin) to its own folder. Install Node.js 22.13 or later, then run `npm ci` and `npm test` in that folder. The example builds into `dist/`.
-2. Edit `manifest.json` to name the plugin and declare its capabilities. Edit `src/index.ts` to implement them. Follow `sdk/index.d.ts` for the API methods Lode actually supports. If you’re using a coding assistant, start with the [copy-paste prompt in the starter](https://github.com/lode-notes/lode/tree/main/templates/github-plugin#use-an-ai-coding-assistant).
+2. Edit `manifest.json` to name the plugin and declare its capabilities. Edit `src/index.ts` to implement them. Use `sdk/index.d.ts` as the API reference, and update `tests/plugin.test.mjs` for the behavior you want to support.
 3. Run `npm run check` and `npm test`. In a disposable desktop project, open **Settings → Community plugins → Install from file**, pick `dist/*.lode-plugin`, and enable it for that project. Try the new action and make sure it behaves as expected.
 
 Start without permissions unless you need them. Reading and opening notes require `vault:read`; creating notes requires `vault:write`. Paste transforms only receive the Markdown being pasted, its source type, and plugin settings. See the [development guide](https://github.com/lode-notes/lode/blob/main/templates/github-plugin/DEVELOPMENT.md) for the full contract and examples.
