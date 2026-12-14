@@ -1,21 +1,37 @@
 ---
 title: Lode Sync beta
-description: Sync selected Markdown notes and attachments, link a second device, and manage cloud copies.
+description: Sync selected notes and attachments on desktop, read synced notes offline on Android, and manage cloud copies.
 sidebar:
   label: Lode Sync beta
 ---
 
-Lode Sync is an optional paid service. Configured Windows, macOS, and Linux builds can sync selected notes and folders, with attachments on demand. App settings and plugin data stay local.
+Lode Sync is an optional paid service. App settings and plugin data stay local. See the [billing and trial page](https://lodenotes.com/sync/) for current availability.
 
-Choose **Lode Sync** above **Settings** to sign in or create an account using an emailed code. Return to the same button to inspect the open project's Sync status. See the [billing and trial page](https://lodenotes.com/sync/) for current availability.
-
-See the [macOS preview checks](https://github.com/lode-notes/lode/blob/v1.1.1/docs/lode-sync.md#macos-preview-validation) and [Linux beta requirements](https://github.com/lode-notes/lode/blob/v1.1.1/docs/lode-sync.md#linux-beta-preview) for test builds. Configured Android builds support [offline reading and Inbox capture](https://github.com/lode-notes/lode/blob/v1.1.1/docs/lode-sync.md#android-sync-preview). Lode Sync is not available on iPhone.
+| Platform | Sync support |
+| --- | --- |
+| Windows | The beta supports uploading and downloading selected notes and folders, with attachments on demand. |
+| Linux | The Sync-enabled preview supports the same desktop Sync features. Use a local project on Linux kernel 5.6 or later and an unlocked Secret Service keyring (such as GNOME Keyring). If the keyring is locked, unlock it and retry. |
+| Android | The Sync-enabled preview lets you read existing synced Markdown notes offline after download. It also lets you send new Inbox captures. |
+| macOS | Desktop Sync is supported in [configured preview builds](https://github.com/lode-notes/lode/blob/v1.1.1/docs/lode-sync.md#macos-preview-validation). |
+| iPhone | Lode Sync is unavailable. |
 
 ## Sync a project and link a second device
 
-1. In **Settings → Lode Sync (beta)**, sign in with the emailed code and set up the open project. Keep the passphrase or recovery key. Signing in doesn't unlock the project.
+1. On desktop, choose **Lode Sync** above **Settings** to sign in with an emailed code and set up the open project. Keep the passphrase or recovery key. Signing in doesn't unlock the project.
 2. Use **Review upload selection** to approve what Lode sends. Don't enroll a project managed by Git or another sync service such as OneDrive.
-3. On the second device, open an empty project and sign in to the same account. List cloud projects, pick the matching project ID, and unlock it with the passphrase or recovery key. The second device starts in download-only mode. Approve uploads separately to send edits from it.
+3. On the second desktop, open an empty project and sign in to the same account. Choose **List cloud projects**, pick the matching project ID, and unlock it with the passphrase or recovery key. The linked project starts in download-only mode. Approve uploads separately to send edits from it.
+
+Open **Lode Sync** again to check the current project's Sync status.
+
+## Read synced notes on Android
+
+1. After syncing a project from desktop, tap the **Lode Sync** cloud button in the Android app and sign in to the same account.
+2. Tap **List cloud projects**, choose the project ID shown on desktop, enter the passphrase or recovery key, and tap **Unlock project**.
+3. Tap **Sync now** while connected to fetch updates. Open a note under **Synced notes**. Downloaded notes are still readable after you reopen Lode offline.
+
+Existing synced notes are **read-only** on Android: you can't edit, rename, or delete them, and the synced view doesn't download attachments. You can still edit projects stored locally on your phone.
+
+Use **Quick capture to Inbox → Save to Inbox** to add a new note. Lode saves it on the phone and uploads it to `Inbox/` when the app is open, connected, and the account can upload. The receiving desktop must be linked in download-only mode or include `Inbox/` in its Sync selection.
 
 ## Transfer attachments and review history
 

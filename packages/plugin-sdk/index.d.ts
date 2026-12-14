@@ -1,5 +1,5 @@
 export type VaultPermission = 'vault:read' | 'vault:write';
-export type PluginPermission = VaultPermission | 'ai:ask';
+export type PluginPermission = VaultPermission | 'ai:ask' | 'terminal:open';
 export type AiScope = 'auto' | 'selection' | 'note' | 'selected-notes' | 'project-search';
 
 export interface NoteInfo {

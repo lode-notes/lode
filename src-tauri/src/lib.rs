@@ -28,6 +28,8 @@ mod search_embeddings;
 #[cfg(any(mobile, test))]
 mod site_archive;
 #[cfg(desktop)]
+mod terminal;
+#[cfg(desktop)]
 mod vault_git;
 
 #[cfg(desktop)]
@@ -122,6 +124,15 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .manage(capture::CaptureRequest::from_arguments())
         .manage(community::Community::new());
+    #[cfg(desktop)]
+    let builder = builder
+        .manage(terminal::Terminals::default())
+        .on_window_event(|window, event| {
+            use tauri::Manager;
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                window.state::<terminal::Terminals>().close_window(window.label());
+            }
+        });
     #[cfg(target_os = "android")]
     let builder = builder
         .plugin(mobile_print::init())
@@ -207,6 +218,8 @@ pub fn run() {
             search_embeddings::search_embeddings,
             #[cfg(desktop)]
             vault_git::vault_git,
+            #[cfg(desktop)]
+            terminal::terminal_session,
             lode_sync::lode_sync_beta_available,
             lode_sync::lode_sync_account,
             lode_sync::lode_sync_project,

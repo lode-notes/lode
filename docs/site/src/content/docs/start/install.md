@@ -1,26 +1,54 @@
 ---
 title: Install Lode
-description: Choose the Windows installer or portable executable and check Lode availability on Linux, macOS, iPhone, and Android.
+description: Install Lode on Windows, Linux, or Android and check macOS, iPhone, and Lode Sync availability.
 sidebar:
   label: Install and platform support
 ---
 
-Windows is in **public beta**, Linux is in **alpha**, and macOS, Android, and iPhone are **beta previews**. The [v1.1.1 release](https://github.com/lode-notes/lode/releases/tag/v1.1.1) has Windows, Linux, and Android packages, release notes, and checksums. See the [download page](https://lodenotes.com/#download) for current platform packages.
+Get the latest package for your platform from the [Lode download page](https://lodenotes.com/#download). [GitHub Releases](https://github.com/lode-notes/lode/releases) has release notes and SHA-256 checksums. Public prerelease downloads are available for Windows, Linux, and Android.
 
 ## Install on Windows
 
-- **Installer:** Run the installer, then open Lode from the Start menu. Lode uses Microsoft Edge WebView2.
-- **Portable:** Run `Lode-portable.exe` from a writable folder. It stores settings in `Lode-data` next to the executable. If you rename the executable, launch it with `--portable`. Quit Lode before moving either file or folder.
+- **Installer (x64):** Run the `Lode_*_x64-setup.exe` download, then open Lode from the Start menu.
+- **Portable (x64):** Run `Lode-portable.exe` from a writable folder. It stores settings in `Lode-data` next to the executable. If you rename the executable, launch it with `--portable`. Quit Lode before moving the executable and its data folder together.
+
+Both builds require Microsoft Edge WebView2. If it's missing when you launch the portable build, install the [WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download).
 
 To move notes and attachments, [copy the project folder](projects.md#move-a-project-to-another-computer).
 
 ## Linux, macOS, and mobile
 
-| Platform | Stage | Requirements and build notes |
-| --- | --- | --- |
-| Linux | Alpha | Debian x86-64 packages have been tested locally. Media support depends on WebKitGTK and installed codecs. |
-| macOS | Beta preview | Targets macOS 13.3 or later. Public packages still need verification. |
-| Android | Beta preview | Android 8.0 or later with an up-to-date Android System WebView. See the [Android build instructions](https://github.com/lode-notes/lode/blob/v1.1.1/docs/mobile.md#android). |
-| iPhone | Beta preview | iOS 16.4 or later. Building requires macOS with Xcode. See the [iPhone build instructions](https://github.com/lode-notes/lode/blob/v1.1.1/docs/mobile.md#iphone). |
+### Install on Linux
 
-See [plugin platform support](../settings/plugins.md#plugin-platform-support) and the [platform compatibility notes](https://github.com/lode-notes/lode/blob/main/docs/platform-compatibility.md) for prerequisites and test results.
+On Debian or Ubuntu (x86-64), download the `.deb`. In a terminal in the download folder, run the following, replacing `VERSION` with the version in the filename:
+
+```sh
+sudo apt install ./Lode_VERSION_amd64.deb
+```
+
+Open **Lode** from your app menu. The `.deb` requires WebKitGTK 4.1, and media playback depends on your installed codecs.
+
+For the x86-64 Flatpak, install [Flatpak and enable Flathub](https://flatpak.org/setup/), then download the `.flatpak` bundle. Replace `VERSION` with the version in your downloaded filename:
+
+```sh
+flatpak install --user ./Lode_VERSION_x86_64.flatpak
+flatpak run app.lode.desktop
+```
+
+The Flatpak can open projects in your home folder. To update it, install the newer bundle from the download page.
+
+Linux supports [Lode Sync](../settings/sync.md) in Sync-enabled builds. Use a desktop session with an unlocked Secret Service keyring.
+
+### Install on Android
+
+1. On an ARM64 or x86-64 device running Android 8.0 or later, update Android System WebView and download `Lode-android-universal.apk`.
+2. Open the APK from your downloads. If Android prompts you, allow installs from the browser or file manager opening the APK, then tap **Install**.
+3. Open Lode. To update, open the newer APK and install it over the existing app.
+
+Android supports [read-only Sync for existing cloud notes](../settings/sync.md#read-synced-notes-on-android), including offline reading after download. Local projects are editable.
+
+### macOS and iPhone
+
+There are no public downloads for macOS or iPhone yet. The macOS preview targets macOS 13.3 or later; see the [macOS source build instructions](https://github.com/lode-notes/lode/blob/v1.1.1/docs/platform-compatibility.md#desktop-builds). The iPhone preview targets iOS 16.4 or later and requires Xcode on a Mac to [build from source](https://github.com/lode-notes/lode/blob/v1.1.1/docs/mobile.md#iphone).
+
+See [plugin platform support](../settings/plugins.md#plugin-platform-support) and the [platform compatibility notes](https://github.com/lode-notes/lode/blob/v1.1.1/docs/platform-compatibility.md) for prerequisites and test results.

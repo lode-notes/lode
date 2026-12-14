@@ -26,6 +26,7 @@ const MAX_PACKAGE: usize = 2 * 1024 * 1024;
 const MAX_PLUGINS: usize = 128;
 const OFFICIAL_REPOSITORY: &str = "lode-notes/official-plugins";
 const COMMUNITY_REPOSITORY: &str = "lode-notes/community-plugins";
+const TERMINAL_PLUGIN: &str = "lode-tools.terminal";
 
 pub struct Community {
     safe_mode: bool,
@@ -107,6 +108,8 @@ pub enum Permission {
     Write,
     #[serde(rename = "ai:ask")]
     AskAi,
+    #[serde(rename = "terminal:open")]
+    OpenTerminal,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -155,6 +158,16 @@ struct Bundle {
     format: u32,
     manifest: Manifest,
     code: String,
+    #[serde(default, rename = "terminalEngine")]
+    terminal_engine: Option<TerminalEngine>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TerminalEngine {
+    helpers: std::collections::HashMap<String, String>,
+    #[serde(rename = "licenses")]
+    _licenses: String,
 }
 
 impl Bundle {
@@ -169,6 +182,15 @@ impl Bundle {
         bundle.manifest.validate()?;
         if bundle.code.trim().is_empty() {
             return Err("The plugin package contains no JavaScript.".into());
+        }
+        let terminal_permission = bundle
+            .manifest
+            .permissions
+            .contains(&Permission::OpenTerminal);
+        if terminal_permission != bundle.terminal_engine.is_some()
+            || terminal_permission && bundle.manifest.id != TERMINAL_PLUGIN
+        {
+            return Err("Only the Project Terminal package can provide a terminal engine.".into());
         }
         bundle.manifest.permissions.sort_unstable();
         Ok(bundle)
@@ -370,6 +392,79 @@ fn load_bundle(folder: &Path, release: &Release) -> Result<Bundle> {
     Bundle::decode(&bytes)
 }
 
+#[cfg(desktop)]
+fn terminal_binary(
+    root: &Path,
+    state: &Community,
+    sha256: &str,
+    filename: &str,
+) -> Result<Vec<u8>> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+
+    let _guard = state.store.lock().map_err(error)?;
+    let folder = plugin_folder(root, TERMINAL_PLUGIN)?;
+    let release = selection(&folder)?
+        .ok_or("Install Project Terminal first.")?
+        .active;
+    if !release.official()
+        || !state.is_enabled(true)
+        || release.sha256 != sha256
+        || catalog::blocked(root, &release)
+    {
+        return Err("This Project Terminal release is inactive or blocked.".into());
+    }
+    let bundle = load_bundle(&folder, &release)?;
+    if bundle.manifest.id != TERMINAL_PLUGIN {
+        return Err("The installed plugin is not Project Terminal.".into());
+    }
+    let mut engine = bundle
+        .terminal_engine
+        .ok_or("The Project Terminal engine is missing.")?;
+    let encoded = engine
+        .helpers
+        .remove(filename)
+        .ok_or("This Project Terminal release does not support your platform.")?;
+    let compressed = STANDARD.decode(encoded).map_err(error)?;
+    read_limited(
+        brotli::Decompressor::new(compressed.as_slice(), 4096),
+        4 * 1024 * 1024,
+    )
+}
+
+#[cfg(desktop)]
+pub(crate) fn terminal_engine(
+    app: &AppHandle,
+    sha256: &str,
+) -> Result<(tempfile::TempDir, PathBuf)> {
+    let filename = format!(
+        "lode-terminal-{}-{}{}",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        std::env::consts::EXE_SUFFIX
+    );
+    let executable = terminal_binary(&root(app)?, &app.state::<Community>(), sha256, &filename)?;
+
+    let cache = app.path().app_cache_dir().map_err(error)?;
+    fs::create_dir_all(&cache).map_err(error)?;
+    let stage = tempfile::Builder::new()
+        .prefix("lode-terminal-")
+        .tempdir_in(cache)
+        .map_err(error)?;
+    let path = stage.path().join(&filename);
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o700);
+    }
+    options
+        .open(&path)
+        .and_then(|mut file| file.write_all(&executable))
+        .map_err(error)?;
+    Ok((stage, path))
+}
+
 fn installed(root: &Path, folder: &Path, selected: Selection) -> Result<Installed> {
     let manifest = load_bundle(folder, &selected.active)?.manifest;
     Ok(Installed {
@@ -515,10 +610,14 @@ fn install(
     if catalog::blocked(root, &release) {
         return Err("The catalog blocks this release.".into());
     }
+    if bundle.terminal_engine.is_some() && !release.official() {
+        return Err("Install Project Terminal from the official Lode catalog.".into());
+    }
     let folder = plugin_folder(root, &bundle.manifest.id)?;
     let selected = selection(&folder)?;
     if let Some(old) = &selected {
-        if old.active.repository != release.repository || old.active.official() != release.official()
+        if old.active.repository != release.repository
+            || old.active.official() != release.official()
         {
             return Err("This ID is installed from a different source. Uninstall it before switching sources.".into());
         }
@@ -629,6 +728,49 @@ pub fn community_manage(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[cfg(desktop)]
+    #[test]
+    fn terminal_engine_requires_official_provenance_and_an_intact_package() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let mut state = Community::new();
+        state.safe_mode = false;
+        let mut terminal: serde_json::Value = serde_json::from_slice(&package("0.1.0")).unwrap();
+        terminal["manifest"]["id"] = json!(TERMINAL_PLUGIN);
+        terminal["manifest"]["permissions"] = json!(["terminal:open"]);
+        terminal["terminalEngine"] =
+            json!({"helpers": {"fixture": "GwcA+CUAwpD45QA="}, "licenses": "MIT"});
+        let data = serde_json::to_vec(&terminal).unwrap();
+        let sha256 = digest(&data);
+        let listing: catalog::Entry = serde_json::from_value(json!({
+            "id": TERMINAL_PLUGIN, "name": "Terminal", "author": "Lode", "description": "Terminal fixture",
+            "apiVersion": 1, "repository": OFFICIAL_REPOSITORY, "version": "0.1.0",
+            "tag": "lode-terminal-v0.1.0", "asset": "terminal.lode-plugin", "sha256": sha256,
+        })).unwrap();
+
+        assert!(install(root, &data, None).is_err());
+        assert!(install(
+            root,
+            &data,
+            Some((COMMUNITY_REPOSITORY.into(), listing.clone()))
+        )
+        .is_err());
+        assert!(install(root, &data, Some((OFFICIAL_REPOSITORY.into(), listing))).is_ok());
+        assert_eq!(
+            terminal_binary(root, &state, &sha256, "fixture").unwrap(),
+            b"terminal"
+        );
+        assert!(terminal_binary(root, &state, &sha256, "unsupported").is_err());
+        assert!(terminal_binary(root, &state, &digest(b"old release"), "fixture").is_err());
+
+        state.safe_mode = true;
+        assert!(terminal_binary(root, &state, &sha256, "fixture").is_err());
+        state.safe_mode = false;
+        let folder = plugin_folder(root, TERMINAL_PLUGIN).unwrap();
+        fs::write(package_path(&folder, &sha256).unwrap(), b"changed").unwrap();
+        assert!(terminal_binary(root, &state, &sha256, "fixture").is_err());
+    }
 
     fn package(version: &str) -> Vec<u8> {
         serde_json::to_vec(&json!({ "format": 1, "code": "var LodePlugin = {};", "manifest": {

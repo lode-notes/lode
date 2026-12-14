@@ -19,6 +19,8 @@ Rename or move notes from the **Files** context menu to update links. After chan
 
 Run **Reveal active file in project tree** in the [command palette](../settings/keyboard-shortcuts.md) to locate the focused pane’s file in **Files**. **Go to parent folder** takes you to its containing folder or the project root. In Lode Desktop, **Reveal active file in system file manager** finds the file outside Lode, and **Open project folder** opens the project root.
 
+Use [Lode Web Clipper](../import-export/web-clipper.md) to save a page or selection from your browser directly into this folder as a Markdown note.
+
 ## Move, rename, or archive selected files
 
 Use **Select files** in the Files sidebar, then run **Move selected files**, **Rename files by pattern**, or **Archive files** from Ctrl+K. With no selection, the commands use the file in the focused pane. You can also select file results directly in the palette and use its batch actions.

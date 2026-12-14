@@ -2,6 +2,10 @@
 
 For step-by-step guides by topic, start with the [Lode documentation](site/src/content/docs/index.md).
 
+## Lode Web Clipper
+
+Save articles, selections, links, and highlights as Markdown notes in a project. Lode Web Clipper is awaiting submission to the browser extension stores; in the meantime, install it from [GitHub Releases](https://github.com/lode-notes/lode-web-clipper/releases/latest). See the [Web Clipper guide](site/src/content/docs/import-export/web-clipper.md) for browser-specific installation and how to save clips and images.
+
 ## Project workflow
 
 - The first-run tour points out your files, Markdown editing, note links, the command palette, and Lode Sync. Replay it from Settings or run **Take the guided tour**.
@@ -298,6 +302,10 @@ Lode verifies and caches the selected pack and the shared [Tesseract.js Core](ht
 PDF.js renders pages that have no extractable text. OCR can convert a simple, fully bordered grid to Markdown, using the first row as the header. Borderless tables, merged cells, and complex layouts may come through as text and need cleanup. Lode removes old Fast OCR packs from its cache on startup; if you were using Fast OCR, click **Enable OCR** to set up the replacement.
 
 If you already have [Tesseract](https://github.com/tesseract-ocr/tesseract) (Apache-2.0) on `PATH`, **Advanced OCR options → Use installed Tesseract** uses it for the current session. Enter installed language codes separated by `+` (for example, `eng+deu`). `tesseract --list-langs` shows the available packs.
+
+## Project Terminal
+
+[Project Terminal](https://docs.lodenotes.com/settings/plugins/#project-terminal) is an upcoming official desktop plugin that opens a shell in your project folder.
 
 ## Plugin SDK
 

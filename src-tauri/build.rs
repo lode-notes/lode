@@ -29,6 +29,7 @@ fn main() {
                 "recognize_pdf_page",
                 "search_embeddings",
                 "vault_git",
+                "terminal_session",
                 "lode_sync_beta_available",
                 "lode_sync_account",
                 "lode_sync_project",

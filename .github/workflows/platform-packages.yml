@@ -3,6 +3,8 @@ name: Linux and Android packages
 on:
   push:
     branches: [cross-platform-beta, main]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -14,8 +16,10 @@ env:
 
 jobs:
   linux:
+    # A release can ship the verified packages from a manual run of this workflow.
+    if: github.event_name != 'release' || !contains(github.event.release.assets.*.name, 'SHA256SUMS-linux.txt')
     runs-on: ubuntu-22.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -24,15 +28,26 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - name: Check release version
+        if: github.event_name == 'release'
+        run: |
+          expected_tag="v$(node -p 'require("./package.json").version')"
+          if [[ "$GITHUB_REF_NAME" != "$expected_tag" ]]; then
+            echo "Release tag $GITHUB_REF_NAME does not match app version $expected_tag." >&2
+            exit 1
+          fi
       - name: Install Tauri build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
+            flatpak desktop-file-utils xvfb xdotool dbus
       - run: rustup update stable --no-self-update
       - run: npm ci
       - run: npm run tauri -- build --bundles deb -- --locked
-      - name: Install and launch the package
+      - name: Install and launch the Debian package
         run: |
+          shopt -s nullglob
           deb=(src-tauri/target/release/bundle/deb/*.deb)
           test "${#deb[@]}" = 1
           test "$(dpkg-deb -f "${deb[0]}" Architecture)" = amd64
@@ -41,13 +56,68 @@ jobs:
           status=0
           xvfb-run -a timeout 10s lode || status=$?
           test "$status" = 124
+      - name: Build the Flatpak and checksum both packages
+        run: |
+          packages="$RUNNER_TEMP/lode-linux-packages"
+          bash scripts/package-flatpak.sh src-tauri/target/release/bundle/deb/*.deb "$packages"
+          cp src-tauri/target/release/bundle/deb/*.deb "$packages/"
+          cd "$packages"
+          sha256sum *.deb *.flatpak > SHA256SUMS-linux.txt
+      - name: Install and launch the Flatpak
+        run: |
+          sudo systemctl start dbus.service
+          XDG_RUNTIME_DIR=$(mktemp -d)
+          export XDG_RUNTIME_DIR
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive "$RUNNER_TEMP"/lode-linux-packages/*.flatpak
+          xvfb-run -a dbus-run-session -- bash -euc '
+            flatpak run --user app.lode.desktop &
+            trap "flatpak kill app.lode.desktop || true" EXIT
+            timeout 30s xdotool search --sync --onlyvisible --name "Lode$"
+          '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lode-linux-amd64
-          path: src-tauri/target/release/bundle/deb/*.deb
+          path: ${{ runner.temp }}/lode-linux-packages/
           if-no-files-found: error
 
+  publish-linux:
+    if: github.event_name == 'release'
+    needs: linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: linux-release-${{ github.event.release.id }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: lode-linux-amd64
+      - name: Attach Linux packages to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          sha256sum --check --strict SHA256SUMS-linux.txt
+          release=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets)
+          pending=()
+          for asset in *.deb *.flatpak SHA256SUMS-linux.txt; do
+            published=$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | (.digest // "unknown")' <<< "$release")
+            digest=$(sha256sum "$asset" | cut -d ' ' -f1)
+            if [[ -z "$published" ]]; then
+              pending+=("$asset")
+            elif [[ "$published" != "sha256:$digest" ]]; then
+              echo "Release asset already exists with different contents: $asset" >&2
+              exit 1
+            fi
+          done
+          if (( ${#pending[@]} )); then
+            gh release upload "$RELEASE_TAG" "${pending[@]}" --repo "$GITHUB_REPOSITORY"
+          fi
+
   android:
+    if: github.event_name != 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:

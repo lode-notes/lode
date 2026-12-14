@@ -62,6 +62,7 @@ export const permissionLabels: Record<PluginPermission, string> = {
   'vault:read': 'Read and open notes in this project',
   'vault:write': 'Create new notes in this project',
   'ai:ask': 'Open the AI dialog; only you can choose what to send',
+  'terminal:open': 'Open a local shell with your account’s permissions',
 };
 
 export class CommunityPlugins {

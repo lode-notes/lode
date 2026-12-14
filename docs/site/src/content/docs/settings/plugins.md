@@ -9,6 +9,12 @@ Install bundled features such as [Tasks and Planning](../workflows/tasks.md), [V
 
 Under **Official downloads**, choose **Browse official** on desktop to find plugins published by Lode, including [Lode AI](https://github.com/lode-notes/official-plugins/tree/main/lode-ai). Install the plugin and enable it for the current project. If you use Lode AI, review the note context before sending it to a provider.
 
+## Project Terminal
+
+Project Terminal is in development for Windows, Linux, and macOS. It opens a shell in your project folder.
+
+Once released, install it from **Settings → Official plugins → Browse official**. Enable it for the project, then run **Open Project Terminal** from the command palette. [Follow development on GitHub](https://github.com/lode-notes/official-plugins/pull/1).
+
 ## Plugin platform support
 
 | Plugin | Windows, Linux, and macOS | Android and iPhone |

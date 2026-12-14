@@ -21,6 +21,9 @@ export default defineConfig({
       this.emitFile({ type: 'asset', fileName: 'licenses/mermaid.txt', source: readFileSync(new URL('./docs/licenses/mermaid.txt', import.meta.url)) });
       this.emitFile({ type: 'asset', fileName: 'licenses/temml.txt', source: readFileSync(require.resolve('temml/LICENSE')) });
       this.emitFile({ type: 'asset', fileName: 'licenses/noto-sans-math.txt', source: readFileSync(require.resolve('@fontsource/noto-sans-math/LICENSE')) });
+      this.emitFile({ type: 'asset', fileName: 'licenses/xterm.txt', source: readFileSync(require.resolve('@xterm/xterm/LICENSE')) });
+      this.emitFile({ type: 'asset', fileName: 'licenses/xterm-addon-fit.txt', source: readFileSync(require.resolve('@xterm/addon-fit/LICENSE')) });
+      this.emitFile({ type: 'asset', fileName: 'licenses/lode-terminal.txt', source: readFileSync(new URL('./src/plugins/terminal/LICENSE', import.meta.url)) });
     },
   }],
   clearScreen: false,

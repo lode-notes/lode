@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "terminal",
+  "platforms": ["windows", "macOS", "linux"],
+  "description": "Project windows can open a local terminal after native confirmation.",
+  "windows": ["main", "project-*"],
+  "permissions": ["allow-terminal-session"]
+}

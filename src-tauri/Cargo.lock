@@ -2401,11 +2401,12 @@ dependencies = [
 
 [[package]]
 name = "lode"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "aes-gcm",
  "argon2",
  "base64 0.22.1",
+ "brotli",
  "dunce",
  "getrandom 0.3.4",
  "icu_normalizer",

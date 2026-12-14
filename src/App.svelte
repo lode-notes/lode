@@ -45,6 +45,7 @@
   import ListTree from '@lucide/svelte/icons/list-tree';
   import List from '@lucide/svelte/icons/list';
   import Tag from '@lucide/svelte/icons/tag';
+  import TerminalIcon from '@lucide/svelte/icons/terminal';
   import ListChecks from '@lucide/svelte/icons/list-checks';
   import Type from '@lucide/svelte/icons/type';
   import Save from '@lucide/svelte/icons/save';
@@ -190,6 +191,8 @@
 
   const desktop = isTauri();
   const desktopWindow = desktop && !mobileApp;
+  const webClipperGuide = '/import-export/web-clipper/';
+  const terminalAvailable = desktopWindow && !getCurrentWindow().label.startsWith('note-');
   const audioRecordingAvailable = desktopWindow || (mobileApp && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined');
   const detachedToken = windowTransferToken(location.hash, 'detached');
   const projectToken = windowTransferToken(location.hash, 'project');
@@ -300,7 +303,7 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'keyboard' | 'capture' | 'journal-calendar' | 'plugins' | 'community-plugins' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'new-canvas' | 'edit-canvas' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'lode-sync' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'copy-note-selection' | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'keyboard' | 'capture' | 'journal-calendar' | 'plugins' | 'community-plugins' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'new-canvas' | 'edit-canvas' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'lode-sync' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'copy-note-selection' | keyof typeof modalTitles | keyof typeof projectModalTitles;
   let layout = $state.raw(loadLayout());
   let focusMode = $state.raw<{ drawer?: Panel; localGraphOpen: boolean }>();
   let distractionFree = $state(false);
@@ -404,6 +407,7 @@
   let chartTarget = $state.raw<NonNullable<ReturnType<Editor['sourceSelection']>> & { editor: Editor; vault: typeof model.vault }>();
   let flashcardTarget = $state.raw<{ editor: Editor; vault: typeof model.vault; path: string; source: string; draft: FlashcardDraft }>();
   let aiDialog = $state.raw<import('svelte').ComponentProps<typeof import('./components/PluginAi.svelte').default>>();
+  let terminalTarget = $state.raw<{ root: string; sha256: string; active: () => boolean }>();
   let communityPanel = $state.raw<{
     title: string;
     active: () => boolean;
@@ -412,6 +416,7 @@
   $effect(() => {
     if (currentModal === 'plugin-ai' && aiDialog && !aiDialog.active()) closeModal();
     if (currentModal === 'community-panel' && communityPanel && !communityPanel.active()) closeModal();
+    if (currentModal === 'terminal' && terminalTarget && !terminalTarget.active()) closeModal();
   });
   let guidedTourOpen = $state(false);
   let paletteButton: HTMLButtonElement;
@@ -486,6 +491,7 @@
     : currentModal === 'reading-highlight-sync' ? 'Reading Highlight Sync'
     : currentModal === 'vault-publish' ? 'Vault Publish'
     : currentModal === 'vault-git' ? 'Vault Git'
+    : currentModal === 'terminal' ? 'Project Terminal'
     : currentModal === 'lode-sync' ? 'Lode Sync (beta)'
     : currentModal === 'vault-properties' ? 'Vault properties' : currentModal === 'keyboard' ? 'Keyboard shortcuts'
     : currentModal === 'copy-note-selection' ? 'Copy selection to another note'
@@ -1279,6 +1285,7 @@
   async function showModal(kind: Modal, trigger?: HTMLButtonElement) {
     if (workspaceDeleteDialog?.open || mobileProjectBusy || settingsTransferBusy || model.managingFiles || canvasDraftDirty && kind !== 'edit-canvas') return;
     if (kind !== 'plugin-ai') aiDialog = undefined;
+    if (kind !== 'terminal') terminalTarget = undefined;
     if (kind !== 'community-panel') communityPanel = undefined;
     if (kind !== 'format-markdown') formatTarget = undefined;
     if (kind !== 'offline-chart') chartTarget = undefined;
@@ -1376,6 +1383,7 @@
     currentModal = null;
     paletteNoteResults = undefined;
     aiDialog = undefined;
+    terminalTarget = undefined;
     communityPanel = undefined;
     formatTarget = undefined;
     chartTarget = undefined;
@@ -1476,6 +1484,7 @@
     currentModal = null;
     paletteNoteResults = undefined;
     aiDialog = undefined;
+    terminalTarget = undefined;
     communityPanel = undefined;
     formatTarget = undefined;
     chartTarget = undefined;
@@ -1849,6 +1858,7 @@
   }
 
   function formContextMenu(event: MouseEvent) {
+    if (currentModal === 'terminal') return;
     const field = event.target;
     if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) || field.disabled || field.selectionStart === null) return;
     openContextMenu(event, [textFieldContextActions(field, modKey)], { origin: field });
@@ -1872,6 +1882,14 @@
       if (!event.repeat) {
         styleManager.reset();
         notify('Community themes and CSS snippets paused. Resume in Appearance.');
+      }
+      return;
+    }
+    if (currentModal === 'terminal') {
+      if (event.key === 'Escape' && event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeModal();
       }
       return;
     }
@@ -3692,8 +3710,14 @@
     const vault = model.vault;
     const project = vaultKey;
     if (!vault || !project || model.busy) return;
-    const abort = new AbortController();
     const inProject = () => model.vault === vault && community.canRun(plugin, project);
+    if (plugin.manifest.permissions.includes('terminal:open')) {
+      if (!terminalAvailable || !plugin.official || plugin.manifest.id !== 'lode-tools.terminal' || command !== 'open'
+          || !inProject() || settingsTransferBusy || currentModal) return;
+      terminalTarget = { root: vault.root, sha256: plugin.sha256, active: inProject };
+      return showModal('terminal');
+    }
+    const abort = new AbortController();
     const active = () => !abort.signal.aborted && inProject();
     const timer = setTimeout(() => abort.abort(), 5000);
     const context = model.pluginContext(plugin.manifest.permissions, (path) => select({ path, kind: 'note' }), { active, signal: abort.signal });
@@ -4366,6 +4390,9 @@
       { id: 'clean-paste', title: `${transform ? 'Disable' : 'Enable'} Clean Paste`, detail: 'Paste transform', icon: ClipboardPaste, run: toggleCleanPaste, keywords: 'normalize clipboard whitespace' },
       { id: 'markdown-lint', title: `${markdownLint ? 'Disable' : 'Enable'} Markdown linting`, detail: 'Editor', icon: ListChecks, run: toggleMarkdownLint, keywords: 'heading levels list markers trailing whitespace diagnostics' },
       { id: 'guided-tour', title: 'Take the guided tour', detail: 'Help', icon: Compass, run: openGuidedTour, keywords: 'welcome onboarding tutorial field guide quick start' },
+      { id: 'web-clipper-guide', title: 'Set up Lode Web Clipper', detail: 'Help', icon: Globe,
+        unavailable: desktopOnly, run: () => openUrl(`https://docs.lodenotes.com${webClipperGuide}`),
+        keywords: 'install browser extension clip capture web page article highlights markdown' },
     );
     add(settingsTransferBusy ? 'Wait for the current settings transfer to finish.' : undefined,
       { id: 'export-settings', title: 'Export settings', detail: 'Settings', icon: Settings,
@@ -4663,14 +4690,15 @@
     );
     for (const installed of community.plugins) {
       const category = installed.official ? 'Official plugins' : 'Community plugins';
-      const reason = desktopOnly ?? (installed.blocked ? 'This plugin is blocked.' :
+      const terminal = installed.manifest.permissions.includes('terminal:open');
+      const reason = (terminal && !terminalAvailable ? 'Open the terminal from a project window.' : desktopOnly) ?? (installed.blocked ? 'This plugin is blocked.' :
         community.settings?.safeMode ? 'Downloaded plugins are disabled in safe mode.' :
         !community.enabledFor(!!installed.official) ? 'Enable community plugins in Settings.' :
         project ?? (!community.active(installed, vaultKey) ? 'Allow this plugin in the current project.' : undefined));
       addPlugin(reason,
         ...(installed.manifest.commands ?? []).map((command) => ({
           id: `community:${installed.manifest.id}:${command.id}`, title: command.title, category,
-          detail: `${installed.manifest.name} · ${installed.official ? 'Official' : 'Community'} plugin`, icon: Command, shortcutEligible: community.active(installed, vaultKey),
+          detail: `${installed.manifest.name} · ${installed.official ? 'Official' : 'Community'} plugin`, icon: terminal ? TerminalIcon : Command, shortcutEligible: community.active(installed, vaultKey),
           run: () => runCommunityCommand(installed, command.id),
         })),
         ...(installed.manifest.panels ?? []).map((panel) => ({
@@ -5795,14 +5823,14 @@
 
 <dialog data-lode-part="dialog" data-dialog={currentModal} class:command-dialog={currentModal === 'palette'} class:settings-dialog={isSettingsPage(currentModal)}
   class:attachment-inspector-dialog={currentModal === 'attachment-inspector' || currentModal === 'format-markdown' || currentModal === 'project-replace' || currentModal === 'project-health'}
-  class:visual-workspace-dialog={currentModal === 'visual-workspace' || currentModal === 'vault-properties' || currentModal === 'tasks-planning' || currentModal === 'import-inbox' || currentModal === 'vault-git' || currentModal === 'edit-canvas'}
+  class:visual-workspace-dialog={currentModal === 'visual-workspace' || currentModal === 'vault-properties' || currentModal === 'tasks-planning' || currentModal === 'import-inbox' || currentModal === 'vault-git' || currentModal === 'terminal' || currentModal === 'edit-canvas'}
   class:recent-vault-dialog={currentModal === 'recent-vaults'} class:anchored={currentModal === 'recent-vaults' && !!recentVaultAnchor}
   class:above={recentVaultAnchor?.above} style:--vault-trigger-left={recentVaultAnchor && `${recentVaultAnchor.rect.left}px`}
   style:--vault-trigger-top={recentVaultAnchor && `${recentVaultAnchor.rect.top}px`}
   style:--vault-trigger-bottom={recentVaultAnchor && `${recentVaultAnchor.rect.bottom}px`}
   class:recovery-dialog={currentModal === 'recovery' || currentModal === 'compare' || currentModal === 'compare-notes' || currentModal === 'compare-recovery' || currentModal === 'merge-notes' || currentModal === 'repair-vault-links' || currentModal === 'consolidate-attachments'} bind:this={dialog}
   use:dismissOnBackdrop onclose={dialogClosed} oncancel={(event) => {
-    if (mobileProjectBusy || model.managingFiles || exportBusy || settingsTransferBusy) event.preventDefault();
+    if (mobileProjectBusy || model.managingFiles || exportBusy || settingsTransferBusy || currentModal === 'terminal') event.preventDefault();
     else if (currentModal === 'edit-canvas' && canvasDraftDirty) { event.preventDefault(); closeModal(); }
     else if (resumePalette || currentModal === 'palette' || currentModal === 'community-panel' || isSettingsPage(currentModal)) { event.preventDefault(); closeModal(); }
   }}
@@ -5952,6 +5980,16 @@
       {/key}
     {:catch}
       <p class="modal-error" role="alert">Could not open Vault Git.</p>
+    {/await}
+  {:else if currentModal === 'terminal' && terminalTarget}
+    {#await import('./plugins/terminal/ProjectTerminal.svelte')}
+      <p class="modal-form muted" role="status">Opening Project Terminal…</p>
+    {:then { default: ProjectTerminal }}
+      {#key terminalTarget}
+        <ProjectTerminal root={terminalTarget.root} sha256={terminalTarget.sha256} oncancel={closeModal} />
+      {/key}
+    {:catch}
+      <p class="modal-error" role="alert">Could not open Project Terminal.</p>
     {/await}
   {:else if currentModal === 'vault-publish' && vaultPublish && model.vault}
     {#await loadVaultPublish()}
@@ -6380,6 +6418,15 @@
         <div><strong>Guided tour</strong><p class="muted setting-description">Learn the basics in one minute, or read the <DocsLink path="/start/quick-start/">quick start guide</DocsLink>.</p></div>
         <button class="secondary" onclick={() => { closeModal(); openGuidedTour(); }}><Compass size={16} /> Take the guided tour</button>
       </div>
+      {#if desktopWindow}
+        <div class="settings-row">
+          <div>
+            <strong>Lode Web Clipper</strong>
+            <p class="muted setting-description">Save articles, selections, links, and highlights from your browser as project notes.</p>
+          </div>
+          <DocsLink path={webClipperGuide}>Install and use Lode Web Clipper</DocsLink>
+        </div>
+      {/if}
     </div>
    {:else if currentModal === 'plugins'}
     {@const plugins = [

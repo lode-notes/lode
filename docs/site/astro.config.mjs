@@ -37,7 +37,8 @@ export default defineConfig({
           'notes/properties-and-bases', 'notes/attachments', 'notes/file-recovery',
         ] },
         { label: 'Import and share', items: [
-          'import-export/paste', 'import-export/pdf-and-ocr', 'import-export/export', 'import-export/publish',
+          'import-export/web-clipper', 'import-export/paste', 'import-export/pdf-and-ocr',
+          'import-export/export', 'import-export/publish',
         ] },
         { label: 'Workflows', collapsed: true, items: [
           'workflows/tasks', 'workflows/visual-workspace', 'workflows/flashcards',
