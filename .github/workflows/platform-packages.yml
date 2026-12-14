@@ -166,7 +166,10 @@ jobs:
             if (( attempt == 3 )) || ! grep -q 'Received status code 429 from server' "$log"; then
               exit 1
             fi
-            echo "::warning::A dependency server rate-limited Gradle. Retrying the Android build."
+            echo "::warning::A dependency server rate-limited Gradle. Retrying with the Maven Central mirror."
+            init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+            mkdir -p "$init_dir"
+            cp .github/gradle/maven-central-mirror.init.gradle "$init_dir/lode-maven-central.init.gradle"
             sleep "$((attempt * 30))"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

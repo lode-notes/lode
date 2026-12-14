@@ -1,0 +1,15 @@
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+// The Plugin Portal redirects Kotlin dependencies to Maven Central, including
+// during buildSrc configuration. Look on the mirror before following that redirect.
+gradle.beforeSettings { settings ->
+    settings.pluginManagement.repositories {
+        maven { url = mirror }
+        gradlePluginPortal()
+    }
+}
+
+gradle.beforeProject { project ->
+    project.buildscript.repositories.maven { url = mirror }
+    project.repositories.maven { url = mirror }
+}
