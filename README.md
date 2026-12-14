@@ -8,6 +8,8 @@ Lode is an offline editor for Markdown notes. Open a folder on desktop or create
 - Import PDFs, paste rich text as Markdown, and export notes to PDF or HTML.
 - Use [GPU acceleration](docs/site/src/content/docs/settings/appearance-and-layout.md#gpu-acceleration) by default on supported devices for the interface, note graphs, and Canvas navigation.
 
+[Project Terminal](https://docs.lodenotes.com/settings/plugins/#project-terminal) is an upcoming official plugin that opens a shell in your project folder.
+
 [Lode documentation](docs/site/src/content/docs/index.md) · [Platform compatibility](docs/platform-compatibility.md) · [Optional Lode Sync beta](docs/site/src/content/docs/settings/sync.md)
 
 ## Downloads and release stages
