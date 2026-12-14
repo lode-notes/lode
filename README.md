@@ -1,93 +1,49 @@
 # Lode
 
-Lode is an offline editor for Markdown notes. Open a folder on desktop or create or import a project on your phone. Notes and attachments stay in the project. Editing, search, and export work without an account.
+Lode is an offline Markdown editor. Open a folder on desktop or create or import a project on Android. Notes and attachments are ordinary files in your project. You can edit and search them without an account.
 
-- Edit in Live Preview, Markdown source, or split view.
+**[Download Lode 1.2.0 beta](https://github.com/lode-notes/lode/releases/tag/v1.2.0)** · [Install guide](https://docs.lodenotes.com/start/install/) · [Release source](https://github.com/lode-notes/lode/tree/v1.2.0)
+
+![Lode showing a Markdown note beside its rendered preview](https://raw.githubusercontent.com/lode-notes/lode/v1.2.0/docs/site/src/assets/screenshots/split-view.webp)
+
+## Downloads
+
+| Platform | What shipped in 1.2.0 |
+| --- | --- |
+| Windows x64 | Installer and portable executable. Both require Edge WebView2 and may show a SmartScreen warning because they are unsigned. |
+| Linux x86-64 | `.deb` for Debian and Ubuntu with WebKitGTK 4.1, and a Flatpak bundle. |
+| Android | Signed APK for Android 8.0+ on ARM64 and x86-64. |
+| macOS 13.3+ | Separate Apple silicon and Intel previews. They are not notarized and do not include hosted Sync sign-in. |
+| iOS Simulator | ZIP for Xcode Simulator on Apple silicon. There is no TestFlight or physical iPhone download. |
+
+See the [release notes](https://github.com/lode-notes/lode/releases/tag/v1.2.0) for SHA-256 checksums and what CI verified.
+
+## Working with notes
+
+- Edit in Live Preview, Markdown source, or split view. Use [distraction-free mode](https://docs.lodenotes.com/notes/editing/#write-without-distractions) for full-screen writing.
 - Link notes with `[[wiki links]]`, find backlinks, and search notes and attachments locally.
 - Import PDFs, paste rich text as Markdown, and export notes to PDF or HTML.
-- Save articles, selections, links, and highlights with [Lode Web Clipper](docs/user-guide.md#lode-web-clipper). It is awaiting submission to the browser extension stores; [install it from GitHub Releases](https://github.com/lode-notes/lode-web-clipper/releases/latest) in the meantime.
+- Save articles, selections, and highlights with the separate [Lode Web Clipper](https://github.com/lode-notes/lode-web-clipper).
 
-[Project Terminal](https://docs.lodenotes.com/settings/plugins/#project-terminal) is an upcoming official plugin that opens a shell in your project folder.
-
-[User guide](docs/user-guide.md) · [Platform compatibility](docs/platform-compatibility.md) · [Optional Lode Sync beta](docs/lode-sync.md)
-
-## Run on Windows
-
-Download and run the `.exe` installer from the [latest Lode release](https://github.com/lode-notes/lode/releases/tag/v1.1.0).
+[Lode Sync](https://docs.lodenotes.com/settings/sync/) is optional. Windows and Linux support two-way Sync in this beta; Linux requires an unlocked Secret Service keyring. Android can read downloaded notes offline and send new Inbox captures. Existing synced notes are read-only on Android; local projects are editable.
 
 ## Build from source
 
-Install Node.js 22.13+ and Rust 1.93+, then clone the [v1.1.0 release source](https://github.com/lode-notes/lode/tree/v1.1.0), which includes all five platforms.
+Install Node.js 22.13+, Rust 1.93+, and the [prerequisites for your platform](https://github.com/lode-notes/lode/blob/v1.2.0/docs/platform-compatibility.md). To start from the published release:
 
 ```sh
-git clone --branch v1.1.0 https://github.com/lode-notes/lode.git
+git clone --branch v1.2.0 https://github.com/lode-notes/lode.git
 cd lode
 npm ci
 ```
 
-### Windows
-
-Use the MSVC Rust toolchain and install Visual Studio C++ Build Tools with the Windows SDK and Edge WebView2. See the [Tauri Windows prerequisites](https://v2.tauri.app/start/prerequisites/#windows).
-
-```powershell
-npm run build:windows
-```
-
-The installer is in `src-tauri/target/release/bundle/nsis/`. The build also writes `src-tauri/target/release/Lode-portable.exe`. Use `npm run build:portable` to build just the portable executable.
-
-Run `Lode-portable.exe` from a writable folder. It keeps its app settings in `Lode-data` beside the executable. Close Lode before moving either. If you rename the executable, use `--portable` to keep using that folder.
-
-### Linux
-
-Build on Debian or Ubuntu with the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux) and the `libssl-dev` package.
-
-```sh
-npm run tauri -- build --bundles deb -- --locked
-```
-
-The `.deb` is in `src-tauri/target/release/bundle/deb/`. A prebuilt [x64 `.deb`](https://github.com/lode-notes/lode/releases/download/v1.1.0/Lode_1.1.0_amd64.deb) is also available.
-
-### macOS
-
-Build on macOS 13.3 or later with the [Xcode command-line tools](https://v2.tauri.app/start/prerequisites/#macos) and the Rust toolchain for your Mac.
-
-```sh
-npm run tauri -- build --bundles app -- --locked
-```
-
-Open `src-tauri/target/release/bundle/macos/Lode.app` on your Mac.
-
-### Android
-
-Install Android Studio, JDK 21, Android SDK Platform 36, Build Tools 36, platform-tools, and a side-by-side NDK r28 or newer. Follow the [Android setup guide](https://github.com/lode-notes/lode/blob/v1.1.0/docs/mobile.md#android) to configure the SDK and install the APK on a device or emulator.
-
-```sh
-rustup target add aarch64-linux-android x86_64-linux-android
-npm run build:android -- --debug --apk --target aarch64 x86_64 --ci
-```
-
-In PowerShell, use `npm.cmd run build:android '--' --debug --apk --target aarch64 x86_64 --ci`. Android 8.0 or later can also use the published [beta APK](https://github.com/lode-notes/lode/releases/download/v1.1.0/Lode-android-universal.apk).
-
-### iPhone
-
-Use a Mac with Xcode. To build for the iOS simulator on Apple silicon, install an iOS simulator runtime in Xcode and run the following commands.
-
-```sh
-rustup target add aarch64-apple-ios-sim
-npm run build:ios -- --debug --target aarch64-sim --ci
-```
-
-For a physical iPhone running iOS 16.4 or later, configure a development team using the [iPhone setup guide](https://github.com/lode-notes/lode/blob/v1.1.0/docs/mobile.md#iphone), then run `npm run build:ios -- --target aarch64`.
-
-On desktop, `npm run tauri -- dev` starts the native app for development, and `npm run dev` opens the browser sample. See [release builds](https://github.com/lode-notes/lode/blob/v1.1.0/docs/release-builds.md) for signing and distribution.
+On desktop, run `npm run tauri -- dev` to start the native app or `npm run dev` to open the browser sample. See the [release build guide](https://github.com/lode-notes/lode/blob/v1.2.0/docs/release-builds.md) for desktop packaging and the [mobile build guide](https://github.com/lode-notes/lode/blob/v1.2.0/docs/mobile.md) for Android and iOS.
 
 ## Contributing
 
-Run `npm run check` for TypeScript and Svelte checks. See the [repository guide](AGENTS.md), [plugin starter](templates/github-plugin), and [theme authoring guide](docs/theme-authoring.md).
+Open an [issue](https://github.com/lode-notes/lode/issues) with your Lode version, OS, and steps to reproduce. The [repository guide](AGENTS.md) points to the code and relevant checks. For a Windows test in a disposable folder, see the [desktop smoke tests](docs/user-guide.md#windows-smoke-check).
 
-### Windows smoke check
-
-Use a disposable folder and follow the [desktop smoke tests](docs/user-guide.md#windows-smoke-check).
+To build an extension, start with the [TypeScript plugin example](templates/github-plugin) or the [theme authoring guide](docs/theme-authoring.md).
 
 ## License
 

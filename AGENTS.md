@@ -45,8 +45,8 @@ For bundled features, look up the feature’s `check:<name>` in [`package.json`]
 
 ## Develop and verify
 
-- Use Node.js 22.13 or newer and install the core dependencies with `npm ci`. `npm run dev` opens the editable browser sample. For native file access, plugin installs, and other desktop behavior, run `npm run tauri -- dev` with the [Windows prerequisites](README.md#run-on-windows).
+- Use Node.js 22.13 or newer and install the core dependencies with `npm ci`. `npm run dev` opens the editable browser sample. For native file access, plugin installs, and other desktop behavior, run `npm run tauri -- dev` with the [Windows prerequisites](https://v2.tauri.app/start/prerequisites/#windows).
 - Inspect the affected code and give a short plan. Implement the smallest working change first. After each meaningful step, run the closest targeted check from [`package.json`](package.json) or [`scripts/`](scripts/). Use `npm run check` for Svelte and TypeScript changes when a feature-specific check does not cover them. Browser checks typically launch Edge by default; use `LODE_TEST_BROWSER` to point them at another Chromium executable.
-- For Rust changes, use `cargo test --locked --manifest-path src-tauri/Cargo.toml <test-filter>` with the narrowest relevant filter. For desktop verification, use a disposable project and the relevant [smoke check](README.md#windows-smoke-check).
+- For Rust changes, use `cargo test --locked --manifest-path src-tauri/Cargo.toml <test-filter>` with the narrowest relevant filter. For desktop verification, use a disposable project and the relevant [smoke check](docs/user-guide.md#windows-smoke-check).
 - Diagnose targeted failures before widening verification. Defer broad lint, full suites, end-to-end tests, and production builds until the feature works. Keep unrelated cleanup out of the change.
 - In the handoff, list changed files, checks and results, assumptions, and any unresolved issues. Ask before irreversible, security-sensitive, or materially broader work.
