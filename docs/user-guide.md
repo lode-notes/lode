@@ -6,6 +6,11 @@ For step-by-step guides by topic, start with the [Lode documentation](site/src/c
 
 Save articles, selections, links, and highlights as Markdown notes in a project. Lode Web Clipper is awaiting submission to the browser extension stores; in the meantime, install it from [GitHub Releases](https://github.com/lode-notes/lode-web-clipper/releases/latest). See the [Web Clipper guide](site/src/content/docs/import-export/web-clipper.md) for browser-specific installation and how to save clips and images.
 
+1. In Lode Desktop, open your project and run **Open project folder** if you need to locate it.
+2. Open the Web Clipper in your browser, choose what to capture, and review the Markdown draft.
+3. Click **Save to Lode Notes…** and save the `.md` file in your project folder. If the browser downloads it without a save dialog, move the file into the project yourself.
+4. Open the new note in **Files**. If it doesn't appear, run **Refresh project**.
+
 ## Project workflow
 
 - The first-run tour points out your files, Markdown editing, note links, the command palette, and Lode Sync. Replay it from Settings or run **Take the guided tour**.

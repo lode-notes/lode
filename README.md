@@ -2,7 +2,9 @@
 
 Lode is an offline editor for Markdown notes. Open a folder on desktop or create or import a project on your phone. Notes and attachments stay in the project. Editing, search, and export work without an account.
 
-**[Download Lode 1.2.0 beta](https://github.com/lode-notes/lode/releases/tag/v1.2.0)** · [Install guide](https://docs.lodenotes.com/start/install/) · [Release source](https://github.com/lode-notes/lode/tree/v1.2.0)
+**[Download Lode 1.2.1 beta](https://github.com/lode-notes/lode/releases/tag/v1.2.1)** · [Install guide](https://docs.lodenotes.com/start/install/) · [Release source](https://github.com/lode-notes/lode/tree/v1.2.1)
+
+![Lode showing a Markdown note beside its rendered preview](docs/site/src/assets/screenshots/split-view.webp)
 
 - Edit in Live Preview, Markdown source, or split view.
 - Write in the [distraction-free editor](docs/site/src/content/docs/notes/editing.md#write-without-distractions) with full-screen editing, adjustable context lines, and optional typewriter scrolling.
@@ -23,7 +25,7 @@ Lode is an offline editor for Markdown notes. Open a folder on desktop or create
 
 ## Downloads
 
-| Platform | What shipped in 1.2.0 |
+| Platform | What ships in 1.2.1 |
 | --- | --- |
 | Windows x64 | Installer and portable executable. Both require Edge WebView2 and may show a SmartScreen warning because they are unsigned. |
 | Linux x86-64 | `.deb` for Debian and Ubuntu with WebKitGTK 4.1, and a Flatpak bundle. |
@@ -31,7 +33,19 @@ Lode is an offline editor for Markdown notes. Open a folder on desktop or create
 | macOS 13.3+ | Separate Apple silicon and Intel previews. They are not notarized and do not include hosted Sync sign-in. |
 | iOS Simulator | ZIP for Xcode Simulator on Apple silicon. There is no TestFlight or physical iPhone download. |
 
-See the [release notes](https://github.com/lode-notes/lode/releases/tag/v1.2.0) for SHA-256 checksums and what CI verified. See [release builds](docs/release-builds.md) for packaging instructions.
+See the [release notes](https://github.com/lode-notes/lode/releases/tag/v1.2.1) for SHA-256 checksums and what CI verified. See [release builds](docs/release-builds.md) for packaging instructions.
+
+Windows and Linux support two-way [Lode Sync](https://docs.lodenotes.com/settings/sync/) in this beta; Linux requires an unlocked Secret Service keyring. Android can read downloaded notes offline and send new Inbox captures. Existing synced notes are read-only on Android; local projects are editable.
+
+## Build from source
+
+Install Node.js 22.13+, Rust 1.93+, and the [prerequisites for your platform](docs/platform-compatibility.md). To build from the published source, start with:
+
+```sh
+git clone --branch v1.2.1 https://github.com/lode-notes/lode.git
+cd lode
+npm ci
+```
 
 ## Run on Android or iPhone
 

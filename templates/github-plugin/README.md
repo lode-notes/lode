@@ -14,7 +14,7 @@ Build a command, custom panel, or paste transform for Lode on desktop. The start
    ```
 
    `npm test` builds the `.lode-plugin` file and `catalog-entry.json` into `dist/` before running the tests.
-3. In Lode desktop, open a disposable project. Go to **Settings → Community plugins**, turn on community plugins, choose **Install from file**, and pick the `.lode-plugin` from `dist/`. Enable it for the project. Open the command palette and run **Say hello from Lode Greeting** to confirm the example works.
+3. In Lode desktop, open a disposable project. Go to **Settings → Community plugins**, turn on community plugins, choose **Install from file**, and pick the `.lode-plugin` from `dist/`. Enable it for the project. Open the command palette and run **Say hello from Lode Greeting** to confirm the example works. Open the plugin's **Settings** to customize the greeting or turn off whitespace cleanup on paste.
 
 ## Make it your own
 
