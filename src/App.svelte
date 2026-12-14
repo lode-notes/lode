@@ -190,6 +190,7 @@
 
   const desktop = isTauri();
   const desktopWindow = desktop && !mobileApp;
+  const webClipperGuide = '/import-export/web-clipper/';
   const audioRecordingAvailable = desktopWindow || (mobileApp && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined');
   const detachedToken = windowTransferToken(location.hash, 'detached');
   const projectToken = windowTransferToken(location.hash, 'project');
@@ -4366,6 +4367,9 @@
       { id: 'clean-paste', title: `${transform ? 'Disable' : 'Enable'} Clean Paste`, detail: 'Paste transform', icon: ClipboardPaste, run: toggleCleanPaste, keywords: 'normalize clipboard whitespace' },
       { id: 'markdown-lint', title: `${markdownLint ? 'Disable' : 'Enable'} Markdown linting`, detail: 'Editor', icon: ListChecks, run: toggleMarkdownLint, keywords: 'heading levels list markers trailing whitespace diagnostics' },
       { id: 'guided-tour', title: 'Take the guided tour', detail: 'Help', icon: Compass, run: openGuidedTour, keywords: 'welcome onboarding tutorial field guide quick start' },
+      { id: 'web-clipper-guide', title: 'Set up Lode Web Clipper', detail: 'Help', icon: Globe,
+        unavailable: desktopOnly, run: () => openUrl(`https://docs.lodenotes.com${webClipperGuide}`),
+        keywords: 'install browser extension clip capture web page article highlights markdown' },
     );
     add(settingsTransferBusy ? 'Wait for the current settings transfer to finish.' : undefined,
       { id: 'export-settings', title: 'Export settings', detail: 'Settings', icon: Settings,
@@ -6380,6 +6384,15 @@
         <div><strong>Guided tour</strong><p class="muted setting-description">Learn the basics in one minute, or read the <DocsLink path="/start/quick-start/">quick start guide</DocsLink>.</p></div>
         <button class="secondary" onclick={() => { closeModal(); openGuidedTour(); }}><Compass size={16} /> Take the guided tour</button>
       </div>
+      {#if desktopWindow}
+        <div class="settings-row">
+          <div>
+            <strong>Lode Web Clipper</strong>
+            <p class="muted setting-description">Save articles, selections, links, and highlights from your browser as project notes.</p>
+          </div>
+          <DocsLink path={webClipperGuide}>Install and use Lode Web Clipper</DocsLink>
+        </div>
+      {/if}
     </div>
    {:else if currentModal === 'plugins'}
     {@const plugins = [

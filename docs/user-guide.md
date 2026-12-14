@@ -2,6 +2,10 @@
 
 For step-by-step guides by topic, start with the [Lode documentation](site/src/content/docs/index.md).
 
+## Lode Web Clipper
+
+Save articles, selections, links, and highlights as Markdown notes in a project. Lode Web Clipper is awaiting submission to the browser extension stores; in the meantime, install it from [GitHub Releases](https://github.com/lode-notes/lode-web-clipper/releases/latest). See the [Web Clipper guide](site/src/content/docs/import-export/web-clipper.md) for browser-specific installation and how to save clips and images.
+
 ## Project workflow
 
 - The first-run tour points out your files, Markdown editing, note links, the command palette, and Lode Sync. Replay it from Settings or run **Take the guided tour**.

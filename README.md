@@ -6,6 +6,7 @@ Lode is an offline editor for Markdown notes. Open a folder on desktop or create
 - Write in the [distraction-free editor](docs/site/src/content/docs/notes/editing.md#write-without-distractions) with full-screen editing, adjustable context lines, and optional typewriter scrolling.
 - Link notes with `[[wiki links]]`, find backlinks, and search notes and attachments locally.
 - Import PDFs, paste rich text as Markdown, and export notes to PDF or HTML.
+- Save articles, selections, links, and highlights with [Lode Web Clipper](docs/site/src/content/docs/import-export/web-clipper.md). It is awaiting submission to the browser extension stores; [install it from GitHub Releases](https://github.com/lode-notes/lode-web-clipper/releases/latest) in the meantime.
 - Use [GPU acceleration](docs/site/src/content/docs/settings/appearance-and-layout.md#gpu-acceleration) by default on supported devices for the interface, note graphs, and Canvas navigation.
 
 [Project Terminal](https://docs.lodenotes.com/settings/plugins/#project-terminal) is an upcoming official plugin that opens a shell in your project folder.
