@@ -5,7 +5,7 @@ sidebar:
   label: Install and platform support
 ---
 
-Get the latest package for your platform from the [Lode download page](https://lodenotes.com/#download). [GitHub Releases](https://github.com/lode-notes/lode/releases) has release notes and SHA-256 checksums. Public prerelease downloads are available for Windows, Linux, and Android.
+Get the latest package for your platform from the [Lode download page](https://lodenotes.com/#download). [GitHub Releases](https://github.com/lode-notes/lode/releases) has release notes and SHA-256 checksums. Public prerelease downloads are available for Windows, Linux, Android, and macOS.
 
 ## Install on Windows
 
@@ -49,6 +49,8 @@ Android supports [read-only Sync for existing cloud notes](../settings/sync.md#r
 
 ### macOS and iPhone
 
-There are no public downloads for macOS or iPhone yet. The macOS preview targets macOS 13.3 or later; see the [macOS source build instructions](https://github.com/lode-notes/lode/blob/v1.1.1/docs/platform-compatibility.md#desktop-builds). The iPhone preview targets iOS 16.4 or later and requires Xcode on a Mac to [build from source](https://github.com/lode-notes/lode/blob/v1.1.1/docs/mobile.md#iphone).
+On macOS 13.3 or later, download the **Apple silicon preview** or **Intel preview** for your Mac. Unzip the download and move `Lode.app` to **Applications**. This preview is for local use and doesn't include hosted Sync sign-in. It isn't notarized, so macOS may block the first launch. If you downloaded it from the official release and verified its checksum, see [Apple's instructions for opening an app from an unidentified developer](https://support.apple.com/guide/mac-help/mh40616/mac).
+
+There's no installable iPhone download yet. If you have Xcode on an Apple silicon Mac, the **iOS Simulator** ZIP on GitHub Releases lets you try Lode in Simulator without building it. Unzip the download and drag `Lode.app` onto a booted iPhone simulator running iOS 16.4 or later.
 
 See [plugin platform support](../settings/plugins.md#plugin-platform-support) and the [platform compatibility notes](https://github.com/lode-notes/lode/blob/v1.1.1/docs/platform-compatibility.md) for prerequisites and test results.
