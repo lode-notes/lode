@@ -10,12 +10,15 @@ permissions:
 
 jobs:
   simulator:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: df133d8d6b01152ac72209f54be05c5edb3831edd2320aabb0efcf14fabec81b
           persist-credentials: false
+      - name: Confirm v1.2.1 release source
+        run: test "$(git rev-parse HEAD)" = df133d8d6b01152ac72209f54be05c5edb3831edd2320aabb0efcf14fabec81b
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
