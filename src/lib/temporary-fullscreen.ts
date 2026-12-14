@@ -1,9 +1,9 @@
-interface PresentationWindow {
+interface FullscreenWindow {
   isFullscreen(): Promise<boolean>;
   setFullscreen(fullscreen: boolean): Promise<void>;
 }
 
-export async function enterPresentationFullscreen(element: HTMLElement, desktopWindow?: PresentationWindow) {
+export async function enterTemporaryFullscreen(element: HTMLElement, desktopWindow?: FullscreenWindow) {
   if (desktopWindow) {
     if (await desktopWindow.isFullscreen()) return;
     await desktopWindow.setFullscreen(true);

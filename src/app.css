@@ -66,6 +66,9 @@ svg { flex: none; }
   overflow: hidden;
 }
 .workspace.status-hidden { --status-bar-height: 0px; }
+.workspace.distraction-free { --workspace-bar-height: 0px; }
+.distraction-free .note-panes.split { display: flex; }
+.distraction-free :is(.note-panes > .resize-handle, .reading-pane, .editor-pdf-progress, .notice > button) { display: none; }
 
 .workspace.mobile-workspace {
   --workspace-bar-height: 48px;
@@ -277,7 +280,7 @@ kbd { font: .72rem var(--lode-meta-font); padding: 2px 4px; border: 1px solid va
 .format-toolbar .project-replace-button { display: inline-flex; flex-shrink: 0; gap: 6px; align-items: center; white-space: nowrap; }
 .relocation-preview { max-height: 12rem; margin: 0; padding-inline-start: 1.5rem; overflow: auto; overflow-wrap: anywhere; }
 .format-toolbar.auto-hide { --auto-hide-clip: inset(0 0 calc(100% - 5px)); position: absolute; z-index: 2; inset: 0 0 auto; }
-.source-editor { flex: 1; min-height: 0; }
+.source-editor { flex: 1; min-height: 0; container-type: size; }
 .source-editor .cm-editor { height: 100%; }
 .source-editor .cm-editor.cm-focused { outline: none; }
 .source-editor .cm-scroller { font-family: var(--mono); font-size: var(--source-size, 13px); line-height: 1.8; }
@@ -290,7 +293,21 @@ kbd { font: .72rem var(--lode-meta-font); padding: 2px 4px; border: 1px solid va
 .source-editor .cm-foldPlaceholder { margin-inline: .4em; padding-inline: .4em; background: var(--highlight); border-color: var(--lode-edge); border-radius: var(--lode-control-radius); color: var(--accent); }
 .source-editor .cm-foldPlaceholder:hover { background: var(--surface); border-color: var(--accent); }
 .vim-mode { position: absolute; inset-inline-end: 17px; bottom: 8px; z-index: 1; pointer-events: none; padding: 2px 7px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); background: var(--surface); font-size: .75rem; }
-.source-editor .cm-content { padding: var(--note-padding, var(--lode-note-spacing, 46px 6% 96px)); }
+.source-editor .cm-content {
+  width: 100%;
+  min-width: 0;
+  max-width: var(--workspace-editor-width, none);
+  margin-inline: auto;
+  padding: var(--note-padding, var(--lode-note-spacing, 46px 6% 96px));
+  padding-bottom: max(0px, calc(100cqh - 1lh));
+}
+.source-editor.typewriter .cm-content { padding-top: max(0px, calc(50cqh - .5lh)); }
+.distraction-free .source-editor .cm-scroller {
+  scrollbar-width: none;
+  mask-image: linear-gradient(to bottom, transparent var(--writing-context-start, 0px), black var(--writing-context-start, 0px),
+    black var(--writing-context-end, 100%), transparent var(--writing-context-end, 100%));
+}
+.distraction-free .source-editor :is(.note-title, .cm-gutters, .cm-content button) { display: none; }
 .source-editor .cm-cursor { border-left: 2px solid var(--editor-caret); margin-left: -1px; }
 .source-editor[data-caret-shape='block'] .cm-cursor,
 .source-editor[data-caret-shape='underline'] .cm-cursor { width: max(7px, 1ch); border-left: 0; margin-left: 0; }
@@ -328,7 +345,7 @@ kbd { font: .72rem var(--lode-meta-font); padding: 2px 4px; border: 1px solid va
 .heading-6, .markdown-body h6 { --heading-color: var(--h6); --heading-size: calc(var(--note-heading-size) * .40); }
 
 .live-editor .cm-scroller { font-family: var(--font-note, var(--font-ui, 'Segoe UI')), system-ui, sans-serif; font-size: var(--reading-size, 16px); line-height: var(--note-leading, 1.7); }
-.live-editor .cm-content { min-width: 0; width: 100%; max-width: var(--note-max-width, var(--workspace-reading-width, 790px)); margin-inline: auto; }
+.live-editor .cm-content { max-width: var(--workspace-editor-width, var(--note-max-width, var(--workspace-reading-width, 790px))); }
 .live-editor .cm-line.cm-live-heading { font-size: var(--heading-size); font-family: var(--font-heading, inherit); font-weight: 650; line-height: 1.19; letter-spacing: -.022em; padding-block: .27em .14em; color: var(--heading-override, var(--heading-color)); }
 .live-editor .cm-line.heading-1 { font-family: var(--font-heading, var(--lode-heading-font)); letter-spacing: var(--lode-heading-tracking); }
 .live-editor .cm-line.heading-1 span { font-weight: inherit; }

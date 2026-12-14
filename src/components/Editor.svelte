@@ -43,7 +43,8 @@
   import type { EditorShortcutId, KeyboardSettings } from '../lib/keyboard';
   import { listSubtreeActions, listSubtreeEdit } from '../lib/list-subtree';
   import type { ListSubtreeAction } from '../lib/list-subtree';
-  import type { Visibility } from '../lib/layout';
+  import type { Visibility, WritingContext } from '../lib/layout';
+  import { limitWritingContext, typewriterScrolling } from '../lib/editor-writing';
   import { formatMarkdownLines, insertCommandTable, insertMarkdownAction, markdownActions } from '../lib/editor-commands';
   import { liveHeadingColors, livePreview, markdownEditor, renderedTablePosition, setEditorTask } from '../lib/live-editor';
   import { lintMarkdown } from '../lib/markdown-quality';
@@ -79,13 +80,15 @@
   import { vimKeys } from '../lib/vim-keys';
   import type { VimMode } from '../lib/vim-keys';
 
-  let { value, readonly = false, fileChangePending, live, showLineNumbers, toolbar, path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr, offlineCharts = false, markdownLint = false, searchEmbeds, baseEmbeds, canvasEmbeds, planningCheckbox, planningCycle, onchange, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite, oncommanderror, oncopy, oninserttemplate, onprojectreplace, transform }: {
+  let { value, readonly = false, fileChangePending, live, showLineNumbers, toolbar, typewriter, writingContext, path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr, offlineCharts = false, markdownLint = false, searchEmbeds, baseEmbeds, canvasEmbeds, planningCheckbox, planningCycle, onchange, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite, oncommanderror, oncopy, oninserttemplate, onprojectreplace, transform }: {
     value: string;
     readonly?: boolean;
     fileChangePending: boolean;
     live: boolean;
     showLineNumbers: boolean;
     toolbar: Visibility;
+    typewriter: boolean;
+    writingContext?: WritingContext;
     path: string;
     resolver: LinkResolver;
     vault: DesktopVault | null;
@@ -147,6 +150,7 @@
   const vimEnabled = $derived(keyboard.vim && !readonly);
   let vimMode = $state<VimMode>();
   const numbers = new Compartment();
+  const writing = new Compartment();
   const numbering = lineNumbers();
   const folding = foldGutter({ markerDOM(open) {
     const marker = document.createElement('span');
@@ -190,6 +194,19 @@
   $effect(() => {
     const extension = showLineNumbers ? numbering : [];
     editor?.dispatch({ effects: numbers.reconfigure(extension) });
+  });
+
+  $effect(() => {
+    const view = editor;
+    if (!view) return;
+    const effects = [writing.reconfigure([
+      typewriter ? typewriterScrolling : [],
+      writingContext ? limitWritingContext(writingContext) : [],
+    ])];
+    if (typewriter || writingContext) {
+      effects.push(EditorView.scrollIntoView(view.state.selection.main.head, { y: typewriter ? 'center' : 'nearest' }));
+    }
+    view.dispatch({ effects });
   });
 
   $effect(() => {
@@ -817,7 +834,7 @@
         EditorView.lineWrapping, markdownEditor, warnings, drawSelection({ cursorBlinkRate: 1000 }), history(),
         EditorState.transactionExtender.of((transaction) => transaction.docChanged && transaction.isUserEvent('input.paste')
           ? { annotations: isolateHistory.of('full') } : null),
-        display.of([]), colors.of([]), numbers.of(showLineNumbers ? numbering : []), vim.of([]), folding, typingInput, smartTypography,
+        display.of([]), colors.of([]), numbers.of(showLineNumbers ? numbering : []), vim.of([]), writing.of([]), folding, typingInput, smartTypography,
         editorMenu(editorCommands, linkSuggestions, (error) => oncommanderror(error)),
         Prec.highest(keymap.of([
           { key: 'Tab', run: (view) => tableNavigation('next')(view) || editListSubtree(view, 'indent'),
@@ -910,8 +927,9 @@
   </div>
 {/if}
 <div class="source-editor" data-lode-part={live ? 'live-editor' : 'source-editor'} class:live-editor={live} class:steady-caret={!caret.blink}
+  class:typewriter
   data-caret-shape={vimMode === 'Normal' || caret.overwrite ? 'block' : caret.shape} bind:this={parent}></div>
-{#if markdownLint && !readonly}
+{#if markdownLint && !readonly && !writingContext}
   <details class="markdown-lint" bind:open={showWarnings}>
     <summary>Markdown lint · {lintResult ? `${lintResult.issues.length} ${lintResult.issues.length === 1 ? 'issue' : 'issues'}` : 'Checking…'}</summary>
     {#if showWarnings && lintResult?.issues.length}

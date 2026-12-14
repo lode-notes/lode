@@ -9,13 +9,15 @@ Choose a theme in **Appearance → Themes**. **Colors** saves adjustments per th
 
 ## Arrange the editor and sidebars
 
-Open **Layout** on the tool rail to dock or hide sidebars, set reading width, or stack source and preview. Resize a divider by dragging it or using the arrow keys while it's focused. **Status bar** sets how much detail to show. **Writing controls** toggles line numbers and the formatting toolbar.
+Open **Layout** on the tool rail to dock or hide sidebars, set reading width, or stack source and preview. Resize a divider by dragging it or using the arrow keys while it's focused. **Status bar** sets how much detail to show. **Toolbars** sets which toolbars are visible. **Writing controls** toggles line numbers and typewriter mode.
 
 In the command palette, highlight a note, heading, or file bookmark and use **Open in → Other pane** to compare it with the current note. Choose **Open in → Background tab** to keep reading while you queue up another file, or **Open in → New window** to open the result separately on desktop.
 
 Run **Split right** to put two note panes side by side or **Split down** to stack them. **Move current tab to other pane** transfers the tab and its pin. **Duplicate tab into split** keeps both copies open. Either action can create the second pane.
 
 Run **Toggle focus mode** to show the active note pane and hide the sidebars, formatting toolbar, tool rail, and status bar. Run it again or choose **Leave focus mode** to restore the layout. **Toggle reading width** cycles through narrow, standard, and wide for Live Preview and Read. Run **Focus editor** from an editing view, **Focus project tree** to reach **Files**, or **Focus note sidebar** to reach its current tab.
+
+For full-screen writing, configure how many lines appear above and below the cursor in **Layout → Distraction-free mode**. See [Write without distractions](../notes/editing.md#write-without-distractions) for the shortcut and controls.
 
 ## Save a workspace for the project
 

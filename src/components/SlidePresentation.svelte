@@ -8,7 +8,7 @@
   import { renderMarkdownSlides } from '../lib/markdown';
   import { externalUrl } from '../lib/paths';
   import type { VaultLink } from '../lib/paths';
-  import { enterPresentationFullscreen } from '../lib/presentation-fullscreen';
+  import { enterTemporaryFullscreen } from '../lib/temporary-fullscreen';
   import Preview from './Preview.svelte';
 
   let { source, desktop, offlineCharts = false, onclose, onnavigate, onerror }: {
@@ -28,7 +28,7 @@
   let frame: HTMLDivElement;
   let stage: HTMLDivElement;
   let exitButton: HTMLButtonElement;
-  let fullscreen: ReturnType<typeof enterPresentationFullscreen>;
+  let fullscreen: ReturnType<typeof enterTemporaryFullscreen>;
   let restoration: Promise<void> | undefined;
   let enteredBrowserFullscreen = false;
 
@@ -39,7 +39,7 @@
   onMount(() => {
     dialog.showModal();
     exitButton.focus({ preventScroll: true });
-    fullscreen = enterPresentationFullscreen(frame, desktop ? getCurrentWindow() : undefined).catch(() => {
+    fullscreen = enterTemporaryFullscreen(frame, desktop ? getCurrentWindow() : undefined).catch(() => {
       windowed = true;
       return undefined;
     });

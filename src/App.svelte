@@ -108,7 +108,7 @@
   import { bookmarkId, bookmarkLabel, bookmarksStorageKey, loadBookmarks, normalizeBookmarks, saveBookmarks } from './lib/bookmarks';
   import type { Bookmark, BookmarkGroup, BookmarkTarget } from './lib/bookmarks';
   import { launchDetachedNote, launchProjectWindow, readWindowTransfer, reportWindowTransfer, windowTransferToken } from './lib/detached-note';
-  import { detailsTabs, dockOrder, dockWidths, explorerTabs, layoutPresets, loadLayout, readingWidths, saveLayout, sideLimits, splitLimits } from './lib/layout';
+  import { detailsTabs, dockOrder, dockWidths, editorWidths, explorerTabs, layoutPresets, loadLayout, readingWidths, saveLayout, sideLimits, splitLimits } from './lib/layout';
   import type { Layout, NoteView, Panel, ReadingWidth } from './lib/layout';
   import { canBindCommand, changeShortcut, eventChord, keyboardPlatform, keyboardStorageKey, loadKeyboard, saveKeyboard, shortcutCatalog, shortcutLabel, shortcutMap } from './lib/keyboard';
   import { markdownActions } from './lib/editor-commands';
@@ -133,6 +133,7 @@
   import type { ManagedOcr, OcrLanguage, PdfOcrOptions } from './lib/ocr-settings';
   import type { PdfProgress } from './lib/pdf-file';
   import { recordAudio } from './lib/audio-recording';
+  import { enterTemporaryFullscreen } from './lib/temporary-fullscreen';
   import type { AudioRecording } from './lib/audio-recording';
   import type { NoteDocument } from './lib/workspace.svelte';
   import type { MergePlacement, MergePreview, NoteRange } from './lib/note-composition';
@@ -302,6 +303,9 @@
   type Modal = 'palette' | 'keyboard' | 'capture' | 'journal-calendar' | 'plugins' | 'community-plugins' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'new-canvas' | 'edit-canvas' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'lode-sync' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'copy-note-selection' | keyof typeof modalTitles | keyof typeof projectModalTitles;
   let layout = $state.raw(loadLayout());
   let focusMode = $state.raw<{ drawer?: Panel; localGraphOpen: boolean }>();
+  let distractionFree = $state(false);
+  let distractionFullscreen: ReturnType<typeof enterTemporaryFullscreen> | undefined;
+  let distractionBrowserFullscreen = false;
   let panes = $state.raw([notePane(model.sampleStartPath ? [{ path: model.sampleStartPath, pinned: false }] : [])]);
   let focusedPane = $state(0);
   let savedWorkspaces = $state.raw(loadSavedWorkspaces());
@@ -612,14 +616,15 @@
   let dialog: HTMLDialogElement;
   let field = $state<HTMLInputElement | HTMLTextAreaElement>();
   const compact = $derived(viewportWidth <= 900);
-  const autoExplorer = $derived(!focusMode && layout.panels.explorer.visible && layout.panels.explorer.autoHide);
-  const autoDetails = $derived(!focusMode && layout.panels.details.visible && layout.panels.details.autoHide);
+  const singlePane = $derived(Boolean(focusMode || distractionFree));
+  const autoExplorer = $derived(!singlePane && layout.panels.explorer.visible && layout.panels.explorer.autoHide);
+  const autoDetails = $derived(!singlePane && layout.panels.details.visible && layout.panels.details.autoHide);
   const sharedAutoEdge = $derived(autoExplorer && autoDetails && layout.panels.explorer.side === layout.panels.details.side);
-  const explorer = $derived(!focusMode && (compact || autoExplorer ? drawer === 'explorer' : layout.panels.explorer.visible));
+  const explorer = $derived(!singlePane && (compact || autoExplorer ? drawer === 'explorer' : layout.panels.explorer.visible));
   const docks = $derived(localGraphOpen && !layout.panels.details.visible
     ? { ...layout.panels, details: { ...layout.panels.details, visible: true } } : layout.panels);
-  const linksPanel = $derived(!focusMode && (compact || autoDetails ? drawer === 'details' : docks.details.visible));
-  $effect(() => { if (!focusMode && (compact || autoDetails) && drawer !== 'details') localGraphOpen = false; });
+  const linksPanel = $derived(!singlePane && (compact || autoDetails ? drawer === 'details' : docks.details.visible));
+  $effect(() => { if (!singlePane && (compact || autoDetails) && drawer !== 'details') localGraphOpen = false; });
   const pane = $derived(panes[focusedPane]);
   const currentUI = $derived(paneUI[focusedPane]);
   const activeEditor = $derived(currentUI.editor);
@@ -627,10 +632,10 @@
   const sidebarTab = $derived(layout.detailsTab);
   const stacked = $derived(layout.splitDirection === 'rows' || viewportWidth < 620);
   const notePanesStacked = $derived(layout.noteSplitDirection === 'rows' || layout.noteSplitDirection === 'auto' && viewportWidth < 750);
-  const order = $derived(compact || focusMode ? ['document'] as const : dockOrder(docks));
+  const order = $derived(compact || singlePane ? ['document'] as const : dockOrder(docks));
   const railWidth = $derived(compact ? 46 : 56);
-  const railSpace = $derived(!focusMode && layout.toolRail === 'shown' && !mobileApp ? railWidth : 0);
-  const statusBar = $derived(focusMode ? 'off' : layout.statusBar);
+  const railSpace = $derived(!singlePane && layout.toolRail === 'shown' && !mobileApp ? railWidth : 0);
+  const statusBar = $derived(singlePane ? 'off' : layout.statusBar);
   const widths = $derived(dockWidths(docks, viewportWidth, railSpace));
   const columns = $derived(`${railSpace}px ${order.map((id) => id === 'document' ? 'minmax(0, 1fr)' : `${widths[id]}px`).join(' ')}`);
   const activeItem = $derived(pane.active);
@@ -649,6 +654,9 @@
     return () => { stale = true; };
   });
   const note = $derived(model.documents.get(activeItem));
+  $effect(() => {
+    if (distractionFree && (!note || view === 'read')) untrack(() => { void leaveDistractionFree(); });
+  });
   const activePath = $derived(note?.active ?? '');
   const defaultSharedFolder = $derived(model.entries.find(({ path, kind }) => kind === 'folder' && path.toLowerCase() === 'attachments')?.path ?? 'Attachments');
   const attachmentFolders = $derived([...new Set([defaultSharedFolder, ...model.entries.filter(({ kind }) => kind === 'folder').map(({ path }) => path),
@@ -785,6 +793,42 @@
     else document.getElementById(`tab-${drawer === 'explorer' ? layout.explorerTab : sidebarTab}`)?.focus();
   }
 
+  async function toggleDistractionFree() {
+    if (distractionFree) return leaveDistractionFree();
+    if (fullscreenPending || mobileApp || model.busy || !activeEditor || view === 'read') return;
+    distractionBrowserFullscreen = !desktopWindow && Boolean(document.fullscreenElement);
+    distractionFullscreen = !distractionBrowserFullscreen
+      ? enterTemporaryFullscreen(document.documentElement, desktopWindow ? getCurrentWindow() : undefined).catch(() => undefined)
+      : undefined;
+    distractionFree = true;
+    await tick();
+    if (distractionFree && !currentModal) activeEditor?.focus();
+  }
+
+  async function leaveDistractionFree() {
+    if (!distractionFree || fullscreenPending) return;
+    fullscreenPending = true;
+    try {
+      const restore = await distractionFullscreen;
+      await restore?.();
+    } catch (error) {
+      uiError = message(error);
+    } finally {
+      distractionFullscreen = undefined;
+      distractionBrowserFullscreen = false;
+      distractionFree = false;
+      fullscreenPending = false;
+    }
+    await tick();
+    if (!currentModal) focusNotePane(focusedPane);
+  }
+
+  function writingFullscreenChanged() {
+    if (desktopWindow || !distractionFree) return;
+    if (document.fullscreenElement) distractionBrowserFullscreen = true;
+    else if (distractionBrowserFullscreen) void leaveDistractionFree();
+  }
+
   function cycleReadingWidth() {
     const widths: ReadingWidth[] = ['narrow', 'standard', 'wide'];
     const readingWidth = widths[(widths.indexOf(layout.readingWidth) + 1) % widths.length];
@@ -795,8 +839,9 @@
   function applyPreset(next: Layout) {
     localGraphOpen = false;
     drawer = undefined;
-    applyLayout({ ...next, noteSplitDirection: layout.noteSplitDirection, statusBar: layout.statusBar, statusBarAutoHide: layout.statusBarAutoHide,
-      lineNumbers: layout.lineNumbers, toolRail: layout.toolRail, formattingToolbar: layout.formattingToolbar });
+    applyLayout({ ...next, noteSplitDirection: layout.noteSplitDirection, editorWidth: layout.editorWidth, statusBar: layout.statusBar, statusBarAutoHide: layout.statusBarAutoHide,
+      lineNumbers: layout.lineNumbers, typewriter: layout.typewriter, writingContext: layout.writingContext,
+      toolRail: layout.toolRail, formattingToolbar: layout.formattingToolbar });
     setPane(focusedPane, { ...pane, view: next.view });
   }
 
@@ -853,13 +898,13 @@
   }
 
   function dismissAutoSidebar(event: PointerEvent) {
-    if (compact || !drawer || !layout.panels[drawer].autoHide || currentModal || guidedTourOpen) return;
+    if (distractionFree || compact || !drawer || !layout.panels[drawer].autoHide || currentModal || guidedTourOpen) return;
     const toggle = drawer === 'explorer' ? 'toggle-project-sidebar' : 'toggle-note-sidebar';
     if (event.target instanceof Element && !event.target.closest(`#dock-${drawer}, #${toggle}, .context-menu`)) drawer = undefined;
   }
 
   function dismissDrawer(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || !drawer || currentModal || guidedTourOpen) return;
+    if (distractionFree || event.key !== 'Escape' || !drawer || currentModal || guidedTourOpen) return;
     const panel = drawer;
     if (!compact && !layout.panels[panel].autoHide) return;
     if (document.activeElement?.closest(`#dock-${panel}`)) {
@@ -1391,6 +1436,7 @@
   }
 
   async function toggleFullscreen() {
+    if (distractionFree) return leaveDistractionFree();
     if (fullscreenPending) return;
     if (!desktop && !document.fullscreenEnabled) {
       notify('Fullscreen is unavailable in this browser.');
@@ -1724,7 +1770,10 @@
     openContextMenu(event, [linkContextActions(context.link), table, ...context.groups, [
       { label: 'Bookmark block', run: () => bookmarkCurrentBlock(context.position) }, ...extract,
       ...(flashcards ? [{ label: 'Turn line into flashcard', run: openFlashcard }] : []),
-    ], aiNoteActions(activePath, true), noteContextActions()], context);
+    ], aiNoteActions(activePath, true), noteContextActions(), mobileApp ? [] : [{
+      label: `${distractionFree ? 'Leave' : 'Enter'} distraction-free mode`,
+      shortcut: shortcutLabel(keyboard, 'toggle-distraction-free'), run: toggleDistractionFree,
+    }]], context);
   }
 
   function previewContextMenu(event: MouseEvent, index: number) {
@@ -1827,6 +1876,13 @@
       return;
     }
     if (event.defaultPrevented || guidedTourOpen || presentation || exportBusy || settingsTransferBusy || currentModal === 'keyboard' || currentModal === 'edit-canvas') return;
+    if (distractionFree && event.key === 'Escape' && !event.isComposing && !currentModal && !menuRequest &&
+        !notePaneElement()?.querySelector('.cm-search, .slash-menu, .wiki-menu')) {
+      event.preventDefault();
+      event.stopPropagation();
+      void leaveDistractionFree();
+      return;
+    }
     const key = eventChord(event);
     if (!key) return;
     const shortcut = shortcutsByKey.get(key);
@@ -4288,7 +4344,7 @@
       { id: 'appearance', title: 'Open appearance settings', detail: 'Appearance', icon: Palette, run: () => openAppearance(), keywords: 'theme presets nord colors palettes preferences' },
       { id: 'community-themes', title: 'Browse themes and CSS snippets', detail: 'Appearance', icon: Palette, run: () => openAppearance('themes'), keywords: 'install catalog custom stylesheet author live reload' },
       { id: 'theme', title: `Switch to ${theme.mode === 'dark' ? 'light' : 'dark'} mode`, detail: 'Appearance', icon: Palette, run: () => updateTheme(switchThemeMode(theme, theme.mode === 'dark' ? 'light' : 'dark', activeStyle)), keywords: 'toggle theme' },
-      { id: 'layout', title: 'Customize layout', detail: 'Workspace', icon: PanelsTopLeft, run: () => showModal('layout'), keywords: 'preset dock resize split workspace status bar toolbar tool rail sidebar auto hide' },
+      { id: 'layout', title: 'Customize layout', detail: 'Workspace', icon: PanelsTopLeft, run: () => showModal('layout'), keywords: 'preset dock resize split workspace status bar toolbar tool rail sidebar auto hide editor width line numbers' },
       { id: 'fullscreen', title: 'Toggle fullscreen', detail: 'Workspace', icon: Maximize, run: toggleFullscreen,
         unavailable: mobileApp ? 'Available on desktop or in a browser.' : undefined, keywords: 'full screen window' },
       { id: 'workspaces', title: 'Open Workspaces', detail: 'Workspace', icon: Layers, run: showWorkspaces, keywords: 'save load open tabs sidebar' },
@@ -4349,7 +4405,7 @@
       { id: 'split-right', title: 'Split right', detail: 'Workspace', icon: Columns2, keywords: 'note panes horizontal side by side', run: () => splitNotePanes('columns') },
       { id: 'split-down', title: 'Split down', detail: 'Workspace', icon: Columns2, keywords: 'note panes vertical stacked below', run: () => splitNotePanes('rows') },
       { id: 'toggle-focus-mode', title: 'Toggle focus mode', detail: 'Workspace', icon: Maximize,
-        keywords: 'enter exit distraction free restore previous layout', run: toggleFocusMode },
+        keywords: 'hide sidebars restore previous layout', run: toggleFocusMode },
       { id: 'toggle-reading-width', title: 'Toggle reading width', detail: 'Workspace', icon: BookOpen,
         keywords: 'cycle narrow standard wide text line length', run: cycleReadingWidth },
       { id: 'focus-project-tree', title: 'Focus project tree', detail: 'Workspace', icon: ListTree,
@@ -4360,6 +4416,10 @@
       ...vaultWorkspaces.map((workspace) => ({ id: `load-workspace:${JSON.stringify([vaultKey, workspace.name])}`, title: `Load workspace: ${workspace.name}`,
         detail: 'Saved workspace', icon: Layers, run: () => loadWorkspace(workspace), keywords: 'open restore layout', nameable: 'project' as const })),
     );
+    add(distractionFree ? undefined : mobileApp ? desktopOnly : editor, {
+      id: 'toggle-distraction-free', title: 'Toggle distraction-free mode', detail: 'Editor', icon: Maximize,
+      keywords: 'full screen writing focus hide buttons', run: toggleDistractionFree,
+    });
     add(editor, { id: 'focus-editor', title: 'Focus editor', detail: 'Workspace', icon: PenLine,
       keywords: 'keyboard focus note writing source editor', run: focusEditor });
     add(undefined, { id: 'configure-date-formats', title: 'Configure date and time formats', detail: 'Editor', icon: CalendarDays,
@@ -5184,7 +5244,7 @@
   }
 </script>
 
-<svelte:document onvisibilitychange={() => {
+<svelte:document onfullscreenchange={writingFullscreenChanged} onvisibilitychange={() => {
   if (!desktopWindow && document.hidden) {
     if (mobileApp && recordingPhase === 'recording') recording?.stop();
     void model.flush();
@@ -5227,11 +5287,11 @@
   {#if !desktop}<title>{windowTitle(displayPath === 'Lode' ? '' : displayPath)}</title>{/if}
 </svelte:head>
 
-<div class="workspace" class:mobile-workspace={mobileApp} class:focus-mode={focusMode} data-lode-part="workspace" data-status-bar={statusBar} class:status-hidden={statusBar === 'off' || layout.statusBarAutoHide} style:--workspace-columns={columns}
+<div class="workspace" class:mobile-workspace={mobileApp} class:focus-mode={singlePane} class:distraction-free={distractionFree} data-lode-part="workspace" data-status-bar={statusBar} class:status-hidden={statusBar === 'off' || layout.statusBarAutoHide} style:--workspace-columns={columns}
   style:--workspace-areas={`"topbar ${order.map(() => 'topbar').join(' ')}" "rail ${order.join(' ')}"`}
   style:--rail-width={`${railWidth}px`} style:--rail-space={`${railSpace}px`} style:--sidebar-edge={`${!focusMode && layout.toolRail === 'auto' ? 5 : railSpace}px`}
-  style:--workspace-reading-width={readingWidths[layout.readingWidth]}>
-  <header class="workspace-bar" data-lode-part="workspace-bar" aria-label="Workspace layout">
+  style:--workspace-reading-width={readingWidths[layout.readingWidth]} style:--workspace-editor-width={editorWidths[layout.editorWidth]}>
+  <header class="workspace-bar" data-lode-part="workspace-bar" aria-label="Workspace layout" hidden={distractionFree}>
     <div class="workspace-tools">
       <span class="workspace-brand">
         <svg class="workspace-mark" viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -5272,7 +5332,7 @@
     </div>
   </header>
 
-  {#if !focusMode && (mobileApp || layout.toolRail !== 'hidden')}
+  {#if !singlePane && (mobileApp || layout.toolRail !== 'hidden')}
   <nav class="rail" class:auto-hide={!mobileApp && layout.toolRail === 'auto'} data-lode-part="tool-rail" aria-label="Workspace tools">
     <button class="icon-button" title="Workspaces" aria-label="Workspaces" disabled={model.busy} onclick={showWorkspaces}><Layers size={19} /></button>
     {@render paletteControl()}
@@ -5291,7 +5351,7 @@
   </nav>
   {/if}
 
-  {#if !focusMode && compact && drawer}
+  {#if !singlePane && compact && drawer}
     <button class="drawer-scrim" aria-label="Close sidebar" onclick={() => drawer = undefined}></button>
   {/if}
 
@@ -5414,7 +5474,7 @@
         {@const colors = theme.headings[JSON.stringify([theme.mode, vaultKey, current.active])]}
         {@const coloredSections = colors && document ? document.outline ?? [] : []}
         {@const activeTab = current.tabs.findIndex((tab) => tab.path === current.active)}
-        {@const stackTabs = current.stacked && activeTab >= 0}
+        {@const stackTabs = current.stacked && activeTab >= 0 && !distractionFree}
         <section class="document-pane" data-lode-part="note-pane" data-active={index === focusedPane ? '' : undefined} aria-label={index === 0 ? 'First note pane' : 'Second note pane'}
           class:stacked-tabs={stackTabs} style:grid-template-columns={stackTabs ? current.tabs.map((_, tab) => tab === activeTab ? 'minmax(0, 1fr)' : 'var(--stacked-tab-size)').join(' ') : undefined}
           onfocusin={() => { if (!model.busy) focusedPane = index; }}
@@ -5431,9 +5491,10 @@
               {/each}
             </div>
           {/if}
-          <div class="pane-content" id={id + '-content'} role={current.active ? 'tabpanel' : undefined}
+          <div class="pane-content" id={id + '-content'} role={current.active ? (distractionFree ? 'region' : 'tabpanel') : undefined}
             style:grid-column={stackTabs ? activeTab + 1 : undefined}
-            aria-labelledby={current.active ? id + '-tab-' + activeTab : undefined}>
+            aria-label={distractionFree && document ? noteTitle(document.active) : undefined}
+            aria-labelledby={current.active && !distractionFree ? id + '-tab-' + activeTab : undefined}>
             {#if document}
               {#if document.outsideVersion !== undefined}
                 <div class="notice" role="status">
@@ -5473,7 +5534,8 @@
                     {:then { default: Editor }}
                       {#key JSON.stringify([vaultKey, document.active, document.documentRevision])}
                         <Editor bind:this={ui.editor} value={document.draft} live={mode === 'live'} fileChangePending={model.managingFiles}
-                          showLineNumbers={layout.lineNumbers} toolbar={focusMode ? 'hidden' : layout.formattingToolbar}
+                          showLineNumbers={layout.lineNumbers && !distractionFree} toolbar={singlePane ? 'hidden' : layout.formattingToolbar}
+                          typewriter={layout.typewriter} writingContext={distractionFree && index === focusedPane ? layout.writingContext : undefined}
                           path={document.active} vault={model.vault} resolver={model.resolver} heading={ui.heading} readNote={readPreviewNote}
                            {offlineCharts} {markdownLint} searchEmbeds={searchEmbeds[index]} baseEmbeds={baseEmbeds[index]} canvasEmbeds={visualWorkspace ? canvasEmbeds[index] : undefined} {planningCheckbox} planningCycle={planningTaskActions?.planTaskCycle} headingColors={colors && new Map(coloredSections.flatMap((section) => colors[section.id] ? [[section.from, colors[section.id]]] : []))}
                            caret={caretPreferences} typography={theme.typography} {keyboard} {pdfOcr} ontoggleoverwrite={() => updateCaret({ overwrite: !caretPreferences.overwrite })}
@@ -5669,7 +5731,7 @@
       {/if}
     </footer>
   {/if}
-  {#if statusBar === 'off' || layout.statusBarAutoHide}
+  {#if !distractionFree && (statusBar === 'off' || layout.statusBarAutoHide)}
     <div class="status-toast" role="status">{feedback}</div>
   {/if}
 </div>
@@ -5678,7 +5740,7 @@
   <GuidedTour {desktop} paletteShortcut={shortcutLabel(keyboard, 'palette')} onclose={closeGuidedTour} />
 {/if}
 
-{#if performanceSettings.hoverPreviews && notePanes && !model.busy && !currentModal && !guidedTourOpen && !menuRequest && !presentation}
+{#if performanceSettings.hoverPreviews && notePanes && !model.busy && !currentModal && !guidedTourOpen && !menuRequest && !presentation && !distractionFree}
   {#await loadLinkHoverPreview() then { default: LinkHoverPreview }}
     {#key vaultKey}<LinkHoverPreview root={notePanes} {model} />{/key}
   {/await}

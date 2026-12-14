@@ -3,7 +3,12 @@ export type Side = 'left' | 'right';
 export type NoteView = 'live' | 'source' | 'split' | 'read';
 export type SplitDirection = 'columns' | 'rows';
 export type ReadingWidth = 'narrow' | 'standard' | 'wide';
+export type EditorWidth = keyof typeof editorWidths;
 export type StatusBarMode = 'off' | 'simple' | 'detailed';
+export interface WritingContext {
+  linesAbove: number;
+  linesBelow: number;
+}
 const visibilityModes = ['shown', 'auto', 'hidden'] as const;
 export type Visibility = typeof visibilityModes[number];
 export const visibilityLabels: Record<Visibility, string> = { shown: 'Show', auto: 'Auto-hide', hidden: 'Hide' };
@@ -24,9 +29,12 @@ export interface Layout {
   noteSplitDirection: SplitDirection | 'auto';
   splitShare: number;
   readingWidth: ReadingWidth;
+  editorWidth: EditorWidth;
   statusBar: StatusBarMode;
   statusBarAutoHide: boolean;
   lineNumbers: boolean;
+  typewriter: boolean;
+  writingContext: WritingContext;
   toolRail: Visibility;
   formattingToolbar: Visibility;
   explorerTab: typeof explorerTabs[number];
@@ -36,15 +44,19 @@ export interface Layout {
 export const panelNames: Record<Panel, string> = { explorer: 'Project sidebar', details: 'Note sidebar' };
 export const sideLimits = { min: 178, max: 420 };
 export const splitLimits = { min: 25, max: 75 };
+export const writingContextLimits = { min: 0, max: 100 };
 
 const base: Layout = {
   panels: { explorer: { visible: true, autoHide: false, side: 'left', width: 235 }, details: { visible: true, autoHide: false, side: 'right', width: 260 } },
-  view: 'live', splitDirection: 'columns', noteSplitDirection: 'auto', splitShare: 50, readingWidth: 'standard', statusBar: 'simple', statusBarAutoHide: false,
-  lineNumbers: true, toolRail: 'shown', formattingToolbar: 'shown', explorerTab: 'files', detailsTab: 'outline',
+  view: 'live', splitDirection: 'columns', noteSplitDirection: 'auto', splitShare: 50, readingWidth: 'standard', editorWidth: 'default',
+  statusBar: 'simple', statusBarAutoHide: false, lineNumbers: false, typewriter: false, writingContext: { linesAbove: 3, linesBelow: 3 },
+  toolRail: 'shown', formattingToolbar: 'shown', explorerTab: 'files', detailsTab: 'outline',
 };
 
 export const noteViews = ['live', 'source', 'split', 'read'] as const;
 export const readingWidths = { narrow: '620px', standard: '790px', wide: '1160px' };
+export const editorWidths = { default: undefined, ...readingWidths, full: '100%' };
+const editorWidthOptions = Object.keys(editorWidths) as EditorWidth[];
 
 type PresetOptions = Omit<Partial<Layout>, 'panels'> & { explorer?: Partial<Dock>; details?: Partial<Dock> };
 
@@ -116,9 +128,15 @@ export function normalizeLayout(value: unknown): Layout {
     noteSplitDirection: choice(saved?.noteSplitDirection, ['auto', 'columns', 'rows'], base.noteSplitDirection),
     splitShare: bounded(saved?.splitShare, splitLimits.min, splitLimits.max, base.splitShare),
     readingWidth: choice(saved?.readingWidth, ['narrow', 'standard', 'wide'], base.readingWidth),
+    editorWidth: choice(saved?.editorWidth, editorWidthOptions, base.editorWidth),
     statusBar: choice(saved?.statusBar, ['off', 'simple', 'detailed'], base.statusBar),
     statusBarAutoHide: saved?.statusBarAutoHide === true,
     lineNumbers: typeof saved?.lineNumbers === 'boolean' ? saved.lineNumbers : base.lineNumbers,
+    typewriter: saved?.typewriter === true,
+    writingContext: {
+      linesAbove: bounded(saved?.writingContext?.linesAbove, writingContextLimits.min, writingContextLimits.max, base.writingContext.linesAbove),
+      linesBelow: bounded(saved?.writingContext?.linesBelow, writingContextLimits.min, writingContextLimits.max, base.writingContext.linesBelow),
+    },
     toolRail: choice(saved?.toolRail, visibilityModes, base.toolRail),
     formattingToolbar: saved?.formattingToolbar === false ? 'hidden'
       : choice(saved?.formattingToolbar, visibilityModes, base.formattingToolbar),

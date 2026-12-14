@@ -19,6 +19,7 @@ export const shortcutCatalog = [
   { id: 'settings', title: 'Open settings', group: 'App' },
   { id: 'layout', title: 'Customize layout', group: 'App' },
   { id: 'fullscreen', title: 'Toggle fullscreen', group: 'App', keys: ['F11'] },
+  { id: 'toggle-distraction-free', title: 'Toggle distraction-free mode', group: 'App', keys: ['Mod+Shift+d'] },
   { id: 'open-folder', title: 'Open project', group: 'App' },
   { id: 'new', title: 'New note', group: 'App' },
   { id: 'quick-capture', title: 'Quick capture', group: 'App', keys: ['Mod+Shift+Enter'] },

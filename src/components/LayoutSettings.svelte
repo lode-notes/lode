@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { dockOrder, layoutPresets, panelNames, sideLimits, splitLimits, visibilityLabels } from '../lib/layout';
-  import type { Layout, NoteView, Panel, ReadingWidth, Side, SplitDirection, StatusBarMode, Visibility } from '../lib/layout';
+  import { clamp, dockOrder, layoutPresets, panelNames, sideLimits, splitLimits, visibilityLabels, writingContextLimits } from '../lib/layout';
+  import type { EditorWidth, Layout, NoteView, Panel, ReadingWidth, Side, SplitDirection, StatusBarMode, Visibility, WritingContext } from '../lib/layout';
 
   let { layout, onchange, onpreset }: {
     layout: Layout;
@@ -14,6 +14,14 @@
   function changePanel(panel: Panel, update: Partial<Layout['panels'][Panel]>) {
     onchange({ ...layout, panels: { ...layout.panels, [panel]: { ...layout.panels[panel], ...update } } });
   }
+
+  function changeContext(field: keyof WritingContext, input: HTMLInputElement) {
+    const value = Number.isFinite(input.valueAsNumber)
+      ? clamp(input.valueAsNumber, writingContextLimits.min, writingContextLimits.max)
+      : layout.writingContext[field];
+    input.value = String(value);
+    onchange({ ...layout, writingContext: { ...layout.writingContext, [field]: value } });
+  }
 </script>
 
 {#snippet visibilityControl(label: string, value: Visibility, update: (value: Visibility) => void)}
@@ -25,8 +33,9 @@
 <div class="layout-settings">
   <div class="layout-presets" aria-label="Layout presets">
     {#each layoutPresets as preset (preset.name)}
-      <button class="layout-preset" aria-pressed={JSON.stringify({ ...layout, statusBar: preset.layout.statusBar, statusBarAutoHide: preset.layout.statusBarAutoHide,
-        lineNumbers: preset.layout.lineNumbers, toolRail: preset.layout.toolRail, formattingToolbar: preset.layout.formattingToolbar }) === JSON.stringify(preset.layout)} onclick={() => onpreset(preset.layout)}>
+      <button class="layout-preset" aria-pressed={JSON.stringify({ ...layout, editorWidth: preset.layout.editorWidth, statusBar: preset.layout.statusBar, statusBarAutoHide: preset.layout.statusBarAutoHide,
+        lineNumbers: preset.layout.lineNumbers, typewriter: preset.layout.typewriter, writingContext: preset.layout.writingContext,
+        toolRail: preset.layout.toolRail, formattingToolbar: preset.layout.formattingToolbar }) === JSON.stringify(preset.layout)} onclick={() => onpreset(preset.layout)}>
         <span class="layout-preview" aria-hidden="true">
           {#each dockOrder(preset.layout.panels) as item (item)}
             <span class="layout-preview-pane preview-{item}"
@@ -57,9 +66,29 @@
   <fieldset class="palette-group">
     <legend>Writing controls</legend>
     <div class="layout-controls">
+      <label>Editor width<select value={layout.editorWidth} aria-describedby="editor-width-description"
+        onchange={(event) => onchange({ ...layout, editorWidth: event.currentTarget.value as EditorWidth })}>
+        <option value="default">Default</option><option value="narrow">Narrow</option><option value="standard">Standard</option>
+        <option value="wide">Wide</option><option value="full">Full width</option>
+      </select></label>
       <label class="check-label"><input type="checkbox" class="settings-switch" checked={layout.lineNumbers}
         onchange={(event) => onchange({ ...layout, lineNumbers: event.currentTarget.checked })} /> Line numbers</label>
+      <label class="check-label"><input type="checkbox" class="settings-switch" checked={layout.typewriter}
+        onchange={(event) => onchange({ ...layout, typewriter: event.currentTarget.checked })} /> Typewriter mode</label>
     </div>
+    <p id="editor-width-description" class="muted setting-description">Default follows Reading width in Live Preview and fills the pane in Source.</p>
+    <p class="muted setting-description">Typewriter mode keeps the cursor near the middle of the editor as you write.</p>
+  </fieldset>
+
+  <fieldset class="palette-group">
+    <legend>Distraction-free mode</legend>
+    <div class="layout-controls">
+      <label>Lines above the cursor<input type="number" {...writingContextLimits} value={layout.writingContext.linesAbove}
+        onchange={(event) => changeContext('linesAbove', event.currentTarget)} /></label>
+      <label>Lines below the cursor<input type="number" {...writingContextLimits} value={layout.writingContext.linesBelow}
+        onchange={(event) => changeContext('linesBelow', event.currentTarget)} /></label>
+    </div>
+    <p class="muted setting-description">Run Toggle distraction-free mode from the command palette. Set both values to 0 to see only the current line.</p>
   </fieldset>
 
   <fieldset class="palette-group">

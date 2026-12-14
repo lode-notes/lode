@@ -1,6 +1,6 @@
 ---
 title: Markdown editor views and formatting
-description: Switch between Live Preview, Source, Split, and Read. Insert Markdown with slash commands or format existing notes.
+description: Edit Markdown in Live Preview, Source, Split, or the distraction-free editor. Use typewriter scrolling and slash commands.
 sidebar:
   label: Editing and Markdown
 ---
@@ -15,6 +15,14 @@ Switch views in **Layout** or from the command palette. Each view uses the same 
 | **Read** | Read the rendered note. Task checkboxes still work. |
 
 ![Split view: raw Markdown on the left and the same heading, bold text, and checkboxes rendered on the right.](../../../assets/screenshots/split-view.webp)
+
+## Write without distractions
+
+In an editing view, scroll below the end of a note to bring its last line to the top of the editor. Enable **Layout → Writing controls → Typewriter mode** to keep the cursor near the middle as you type or move through the note.
+
+On desktop, run **Toggle distraction-free mode** from the command palette or press **Ctrl+Shift+D** (**⌘⇧D** on macOS). The active editor fills the screen and hides tabs, sidebars, toolbars, and the status bar. In Split view, only the editable side is shown. Press **Esc**, use the shortcut again, or right-click and choose **Leave distraction-free mode** to return to your workspace.
+
+In **Layout → Distraction-free mode**, set **Lines above the cursor** and **Lines below the cursor** independently. Both default to **3**. Set both to **0** to show only the current line. Wrapped text counts as one Markdown line. Typewriter mode can be used with either layout.
 
 ## Insert Markdown with slash commands
 
