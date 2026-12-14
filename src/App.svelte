@@ -52,7 +52,6 @@
   import Scissors from '@lucide/svelte/icons/scissors';
   import Settings from '@lucide/svelte/icons/settings';
   import Star from '@lucide/svelte/icons/star';
-  import GitBranch from '@lucide/svelte/icons/git-branch';
   import Columns2 from '@lucide/svelte/icons/columns-2';
   import Plus from '@lucide/svelte/icons/plus';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
@@ -171,7 +170,7 @@
   import { loadVaultGit, setVaultGitInstalled, vaultGitInstalled } from './plugins/vault-git';
   import type { InboxSession } from './plugins/import-inbox/session.svelte';
   import type { ReadingHighlightSession } from './plugins/reading-highlight-sync/session.svelte';
-  import { headingId, noteBlockAt, noteFootnotes, noteFragment, noteOutline, shiftSectionHeadingLevels } from './lib/markdown';
+  import { headingId, noteBlockAt, noteFootnotes, noteFragment, noteOutline, shiftSectionHeadingLevels, startsWithNoteTitle } from './lib/markdown';
   import { taskMarkerChange } from './lib/markdown-tasks';
   import { contentsChange, dateFormatsKey, defaultDateFormats, footnoteDestination, formatLocalDate, loadDateFormats, namedFootnoteEdits, projectLinkMarkdown } from './lib/note-insertions';
   import type { DateInsertion, ProjectLinkChoice } from './lib/note-insertions';
@@ -286,8 +285,8 @@
     { id: 'read', title: 'Read', icon: BookOpen },
   ] as const;
   const performanceOptions = [
-    ['animations', 'Interface animations', 'Animate dialogs, menus, and compact sidebars. Respects system reduced motion.'],
-    ['popupBlur', 'Popup blur', 'Blur the workspace behind popups. Turn off to reduce graphics load.'],
+    ['animations', 'Interface animations', 'Animate sidebar drawers and the editor caret. Respects reduced motion.'],
+    ['popupBlur', 'Blur behind dialogs', 'Blur the workspace behind dialogs and sidebar drawers.'],
     ['hoverPreviews', 'Hover previews', 'Preview linked notes on hover.'],
     ['smoothScrolling', 'Smooth navigation scrolling', 'Animate jumps in Reading view and sidebars. Respects system reduced motion.'],
     ['graphAcceleration', 'Accelerate graph rendering', 'On by default. Use WebGL for graph lines and distant nodes when supported, with a Canvas 2D fallback.'],
@@ -639,7 +638,7 @@
   const stacked = $derived(layout.splitDirection === 'rows' || viewportWidth < 620);
   const notePanesStacked = $derived(layout.noteSplitDirection === 'rows' || layout.noteSplitDirection === 'auto' && viewportWidth < 750);
   const order = $derived(compact || singlePane ? ['document'] as const : dockOrder(docks));
-  const railWidth = $derived(compact ? 46 : 56);
+  const railWidth = $derived(compact ? 46 : 48);
   const railSpace = $derived(!singlePane && layout.toolRail === 'shown' && !mobileApp ? railWidth : 0);
   const statusBar = $derived(singlePane ? 'off' : layout.statusBar);
   const widths = $derived(dockWidths(docks, viewportWidth, railSpace));
@@ -5391,89 +5390,79 @@
       style:--dock-width={`${compact ? 290 : layout.panels.explorer.width}px`} aria-label="Project sidebar"
       oncontextmenu={(event) => sidebarContextMenu(event, 'explorer')}>
       {@render dockHandle('explorer')}
-      <div class="vault-heading">
-        <span class="vault-label">Project</span>
-        <div class="vault-name" title={model.vault?.root ?? projectName}>{projectName}</div>
-      </div>
-      <button class="side-search" onclick={() => openPalette('notes')}><Search size={16} /><span>Find a note</span>
-        {#if shortcutLabel(keyboard, 'search-notes') ?? shortcutLabel(keyboard, 'palette')}
-          <kbd>{shortcutLabel(keyboard, 'search-notes') ?? shortcutLabel(keyboard, 'palette')}</kbd>
-        {/if}
-      </button>
-      <div class="vault-tabbar">
+      <header class="vault-heading">
+        <h2 class="vault-name" title={model.vault?.root ?? projectName}>{projectName}</h2>
+      </header>
+      {#if !desktop || model.vault}
+        {@const noteShortcut = shortcutLabel(keyboard, 'search-notes')}
+        <button class="side-search" onclick={() => openPalette('notes')}><Search size={15} aria-hidden="true" /><span>Go to note</span>
+          {#if noteShortcut}<kbd>{noteShortcut}</kbd>{/if}
+        </button>
         <div class="section-tabs vault-tabs" role="tablist" aria-label="Project sidebar views">
           {#each explorerTabs as tab (tab)}
             <button id={`tab-${tab}`} role="tab" aria-controls={`panel-${tab}`} aria-selected={layout.explorerTab === tab} tabindex={layout.explorerTab === tab ? 0 : -1}
-              aria-label={explorerLabels[tab]} title={explorerLabels[tab]} class:vault-search-tab={tab === 'search'}
               onclick={() => tab === 'search' ? showVaultSearch() : showExplorer(tab)} onkeydown={(event) => sidebarKeys(event, explorerTabs, layout.explorerTab, showExplorer)}>
-              {#if tab === 'search'}<Search size={15} />{:else}{explorerLabels[tab]}{/if}
+              {explorerLabels[tab]}
             </button>
           {/each}
         </div>
-        {#if model.vault && layout.explorerTab === 'files'}
-          <span class="section-actions">
-            <button class="icon-button small" aria-label="Refresh project" title="Refresh project" disabled={model.busy} onclick={refresh}><RefreshCw size={15} /></button>
-            <button class="icon-button small" aria-label="New note" title="New note" disabled={model.busy} onclick={() => openNewNoteDialog()}><Plus size={17} /></button>
-          </span>
-        {/if}
-      </div>
-      <div id="panel-files" class="sidebar-content files-panel" role="tabpanel" aria-labelledby="tab-files" hidden={layout.explorerTab !== 'files'}>
-        <div class="file-tree-options">
-          <select aria-label="Sort files and folders" value={treePreferences.sort}
-            onchange={(event) => setTreePreferences({ ...treePreferences, sort: event.currentTarget.value as TreeSort })}>
-            {#each Object.entries(treeSortLabels) as [value, label] (value)}
-              <option {value} disabled={!model.vault && value.startsWith('created-')}>{label}</option>
-            {/each}
-          </select>
-          <div class="section-actions">
-            {#if model.vault}
-              <button class="icon-button small" aria-label="New folder" title="New folder" disabled={model.busy} onclick={() => openNewFolderDialog()}><FolderPlus size={15} /></button>
-              <button class="icon-button small" aria-label="Select files" title="Select files" aria-pressed={!!selectedFiles}
-                disabled={model.busy} onclick={() => selectedFiles = selectedFiles ? undefined : new Set()}><ListChecks size={15} /></button>
-            {/if}
-            {#if hiddenFolders.size}
-              <button class="icon-button small" title={showHiddenFolders ? 'Hide hidden folders' : 'Show hidden folders'} aria-label="Show hidden folders"
-                aria-pressed={showHiddenFolders} onclick={toggleShowHidden}><EyeOff size={15} /></button>
-            {/if}
+        <div id="panel-files" class="sidebar-content files-panel" role="tabpanel" aria-labelledby="tab-files" hidden={layout.explorerTab !== 'files'}>
+          <div class="file-tree-options">
+            <select aria-label="Sort files and folders" value={treePreferences.sort}
+              onchange={(event) => setTreePreferences({ ...treePreferences, sort: event.currentTarget.value as TreeSort })}>
+              {#each Object.entries(treeSortLabels) as [value, label] (value)}
+                <option {value} disabled={!model.vault && value.startsWith('created-')}>{label}</option>
+              {/each}
+            </select>
+            <div class="section-actions">
+              {#if model.vault}
+                <button class="icon-button small" aria-label="New note" title="New note" disabled={model.busy} onclick={() => openNewNoteDialog()}><Plus size={17} /></button>
+                <button class="icon-button small" aria-label="New folder" title="New folder" disabled={model.busy} onclick={() => openNewFolderDialog()}><FolderPlus size={15} /></button>
+                <button class="icon-button small" aria-label="Select files" title="Select files" aria-pressed={!!selectedFiles}
+                  disabled={model.busy} onclick={() => selectedFiles = selectedFiles ? undefined : new Set()}><ListChecks size={15} /></button>
+              {/if}
+              {#if hiddenFolders.size}
+                <button class="icon-button small" title={showHiddenFolders ? 'Hide hidden folders' : 'Show hidden folders'} aria-label="Show hidden folders"
+                  aria-pressed={showHiddenFolders} onclick={toggleShowHidden}><EyeOff size={15} /></button>
+              {/if}
+              {#if model.vault}
+                <button class="icon-button small" aria-label="Refresh project" title="Refresh project" disabled={model.busy} onclick={refresh}><RefreshCw size={15} /></button>
+              {/if}
+            </div>
           </div>
+          {#if selectedFiles}
+            <div class="file-selection">
+              <button class="secondary" disabled={!selectedFiles.size || model.busy} onclick={() => openMoveDialog([...selectedFiles ?? []])}>Move selected ({selectedFiles.size})</button>
+              <button class="secondary" disabled={!selectedMarkdownPaths.length || model.busy} onclick={openMarkdownFormatting}>Format selected</button>
+              <button class="icon-button small" title="Clear selection" aria-label="Clear selection" disabled={model.busy} onclick={() => selectedFiles = undefined}><X size={15} /></button>
+            </div>
+          {/if}
+          {#key vaultKey}
+            <VaultTree entries={treeEntries} active={activeItem} contextPath={menuRequest?.surface === 'explorer' ? menuRequest.row : undefined} disabled={model.busy} {selectedFiles} sort={treePreferences.sort}
+              {hiddenFolders} folderNotes={treePreferences.folderNotes} reveal={revealFolder} touch={mobileApp} ontoggleselection={toggleFileSelection}
+              onselect={selectFromTree} oncontextmenu={treeContextMenu} onrootmenu={treeRootContextMenu} onmove={moveTreeEntry} />
+          {/key}
         </div>
-        {#if selectedFiles}
-          <div class="file-selection">
-            <button class="secondary" disabled={!selectedFiles.size || model.busy} onclick={() => openMoveDialog([...selectedFiles ?? []])}>Move selected ({selectedFiles.size})</button>
-            <button class="secondary" disabled={!selectedMarkdownPaths.length || model.busy} onclick={openMarkdownFormatting}>Format selected</button>
-            <button class="icon-button small" title="Clear selection" aria-label="Clear selection" disabled={model.busy} onclick={() => selectedFiles = undefined}><X size={15} /></button>
-          </div>
-        {/if}
-        {#key vaultKey}
-          <VaultTree entries={treeEntries} active={activeItem} contextPath={menuRequest?.surface === 'explorer' ? menuRequest.row : undefined} disabled={model.busy} {selectedFiles} sort={treePreferences.sort}
-             {hiddenFolders} folderNotes={treePreferences.folderNotes} reveal={revealFolder} touch={mobileApp} ontoggleselection={toggleFileSelection}
-            onselect={selectFromTree} oncontextmenu={treeContextMenu} onrootmenu={treeRootContextMenu} onmove={moveTreeEntry} />
-        {/key}
-      </div>
-      <div id="panel-search" class="sidebar-content" role="tabpanel" aria-labelledby="tab-search" hidden={layout.explorerTab !== 'search'}>
-        {#if layout.explorerTab === 'search'}
-          <VaultSearch bind:this={vaultSearch} {model} client={searchClient} {vaultKey} hiddenFolders={treePreferences.hidden} {bookmarkIds}
-            bind:query={vaultQuery} bind:matchCase={vaultSearchMatchCase}
-            onopen={openSearchResult} oncontextmenu={searchResultContextMenu} onbookmark={toggleBookmark} oncopy={copy} onrefresh={refresh} onocrsetup={() => showModal('paste')} />
-        {/if}
-      </div>
-      <div id="panel-bookmarks" class="sidebar-content" role="tabpanel" aria-labelledby="tab-bookmarks" hidden={layout.explorerTab !== 'bookmarks'}>
-        {#if layout.explorerTab === 'bookmarks'}
-          <BookmarksPanel bookmarks={currentBookmarks} groups={bookmarkGroups} disabled={model.busy} onopen={openBookmark}
-            onremove={toggleBookmark} ongroup={updateBookmarkGroup} onremovegroup={removeBookmarkGroup} onmove={moveBookmark}
-            oncontextmenu={bookmarkContextMenu} />
-        {/if}
-      </div>
-      <div id="panel-tags" class="sidebar-content" role="tabpanel" aria-labelledby="tab-tags" hidden={layout.explorerTab !== 'tags'}>
-        {#if layout.explorerTab === 'tags'}
-          <TagBrowser tags={model.tagIndex} selected={selectedTag} indexing={model.indexing} canRename={Boolean(model.vault)} disabled={model.busy}
-            onselect={(name) => selectedTag = name} onopen={(path) => selectFromTree({ kind: 'note', path })} onrename={openTagRename} />
-        {/if}
-      </div>
-      {#if desktop && !model.vault}
-        <footer class="vault-footer">
-          <button class="folder-button" disabled={model.busy || mobileProjectBusy} onclick={openSampleProject}><FolderOpen size={16} /><span>Open sample project</span><ArrowRight size={15} /></button>
-        </footer>
+        <div id="panel-search" class="sidebar-content" role="tabpanel" aria-labelledby="tab-search" hidden={layout.explorerTab !== 'search'}>
+          {#if layout.explorerTab === 'search'}
+            <VaultSearch bind:this={vaultSearch} {model} client={searchClient} {vaultKey} hiddenFolders={treePreferences.hidden} {bookmarkIds}
+              bind:query={vaultQuery} bind:matchCase={vaultSearchMatchCase}
+              onopen={openSearchResult} oncontextmenu={searchResultContextMenu} onbookmark={toggleBookmark} oncopy={copy} onrefresh={refresh} onocrsetup={() => showModal('paste')} />
+          {/if}
+        </div>
+        <div id="panel-bookmarks" class="sidebar-content" role="tabpanel" aria-labelledby="tab-bookmarks" hidden={layout.explorerTab !== 'bookmarks'}>
+          {#if layout.explorerTab === 'bookmarks'}
+            <BookmarksPanel bookmarks={currentBookmarks} groups={bookmarkGroups} disabled={model.busy} onopen={openBookmark}
+              onremove={toggleBookmark} ongroup={updateBookmarkGroup} onremovegroup={removeBookmarkGroup} onmove={moveBookmark}
+              oncontextmenu={bookmarkContextMenu} />
+          {/if}
+        </div>
+        <div id="panel-tags" class="sidebar-content" role="tabpanel" aria-labelledby="tab-tags" hidden={layout.explorerTab !== 'tags'}>
+          {#if layout.explorerTab === 'tags'}
+            <TagBrowser tags={model.tagIndex} selected={selectedTag} indexing={model.indexing} canRename={Boolean(model.vault)} disabled={model.busy}
+              onselect={(name) => selectedTag = name} onopen={(path) => selectFromTree({ kind: 'note', path })} onrename={openTagRename} />
+          {/if}
+        </div>
       {/if}
     </aside>
   {/if}
@@ -5552,7 +5541,14 @@
                 </div>
               {/if}
 
-              <div class="note-panes" role="presentation" data-lode-part="note" data-note-view={mode} data-note-path={document.active} class:split={mode === 'split'} class:stacked={stacked || (panes.length > 1 && viewportWidth < 1200)}
+               {@const filenameTitle = noteTitle(document.active)}
+               {@const title = startsWithNoteTitle(document.draft, filenameTitle) ? undefined : filenameTitle}
+               {@const previewOptions = {
+                 path: document.active, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote, offlineCharts,
+                 searchEmbeds: searchEmbeds[index], baseEmbeds: baseEmbeds[index],
+                 canvasEmbeds: visualWorkspace ? canvasEmbeds[index] : undefined,
+               }}
+               <div class="note-panes" role="presentation" data-lode-part="note" data-note-view={mode} data-note-path={document.active} class:split={mode === 'split'} class:stacked={stacked || (panes.length > 1 && viewportWidth < 1200)}
                 ondragover={dragAttachmentOver} ondrop={(event) => dropAttachments(event, document, index)}
                 style:--source-share={layout.splitShare + 'fr'} style:--preview-share={100 - layout.splitShare + 'fr'}>
                 {#if mode !== 'read'}
@@ -5562,11 +5558,11 @@
                       <p class="pane-placeholder">Opening editor…</p>
                     {:then { default: Editor }}
                       {#key JSON.stringify([vaultKey, document.active, document.documentRevision])}
-                        <Editor bind:this={ui.editor} value={document.draft} live={mode === 'live'} fileChangePending={model.managingFiles}
+                         <Editor bind:this={ui.editor} value={document.draft} {title} live={mode === 'live'} fileChangePending={model.managingFiles}
                           showLineNumbers={layout.lineNumbers && !distractionFree} toolbar={singlePane ? 'hidden' : layout.formattingToolbar}
                           typewriter={layout.typewriter} writingContext={distractionFree && index === focusedPane ? layout.writingContext : undefined}
-                          path={document.active} vault={model.vault} resolver={model.resolver} heading={ui.heading} readNote={readPreviewNote}
-                           {offlineCharts} {markdownLint} searchEmbeds={searchEmbeds[index]} baseEmbeds={baseEmbeds[index]} canvasEmbeds={visualWorkspace ? canvasEmbeds[index] : undefined} {planningCheckbox} planningCycle={planningTaskActions?.planTaskCycle} headingColors={colors && new Map(coloredSections.flatMap((section) => colors[section.id] ? [[section.from, colors[section.id]]] : []))}
+                           {...previewOptions} heading={ui.heading} {markdownLint} {planningCheckbox} planningCycle={planningTaskActions?.planTaskCycle}
+                           headingColors={colors && new Map(coloredSections.flatMap((section) => colors[section.id] ? [[section.from, colors[section.id]]] : []))}
                            caret={caretPreferences} typography={theme.typography} {keyboard} {pdfOcr} ontoggleoverwrite={() => updateCaret({ overwrite: !caretPreferences.overwrite })}
                           oncommanderror={(error) => uiError = message(error)}
                           onprojectreplace={model.vault ? () => { focusedPane = index; return openProjectReplace(); } : undefined}
@@ -5592,8 +5588,7 @@
                 {/if}
                 {#if mode === 'read' || mode === 'split'}
                   {#key JSON.stringify([vaultKey, document.active])}
-                    <Preview source={document.draft} title={mode === 'read' ? noteTitle(document.active) : undefined} path={document.active}
-                       vault={model.vault} resolver={model.resolver} heading={ui.heading} readNote={readPreviewNote} {offlineCharts} searchEmbeds={searchEmbeds[index]} baseEmbeds={baseEmbeds[index]} canvasEmbeds={visualWorkspace ? canvasEmbeds[index] : undefined}
+                     <Preview {...previewOptions} source={document.draft} title={mode === 'read' ? title : undefined} heading={ui.heading}
                       renderInBackground={renderLargePreview} afterEditor={mode === 'split' && document.draft.length >= backgroundNoteLength ? loadEditor() : undefined}
                       tasksDisabled={model.busy} ontoggletask={(source, offset, checked) => togglePreviewTask(document, index, source, offset, checked)}
                       headingColors={colors && new Map(coloredSections.flatMap((section, index) => colors[section.id] ? [[index, colors[section.id]]] : []))}
@@ -5630,15 +5625,21 @@
                 {/if}
               {/key}
             {:else}
-              <div class="empty-state full"><FileText size={34} /><h1>{current.active ? 'Note unavailable' : desktop && !model.vault ? 'Open a project' : 'Open a note'}</h1>
+              <div class="empty-state full">
                 {#if desktop && !model.vault}
-                  <button class="primary" disabled={model.busy} onclick={openFolder}><FolderOpen size={16} /> Choose project</button>
+                  <h1>Open a project</h1>
+                  <p>A project is a folder of Markdown notes and attachments.</p>
+                  <div class="empty-state-actions">
+                    <button class="primary" disabled={model.busy || mobileProjectBusy} onclick={openFolder}>Choose project</button>
+                    <button class="secondary" disabled={model.busy || mobileProjectBusy} onclick={openSampleProject}>Open sample project</button>
+                  </div>
                 {:else if model.vault && !model.notes.length}
-                  <p>Add a Markdown note.</p>
-                  <button class="primary" disabled={model.busy} onclick={() => { focusedPane = index; void openNewNoteDialog(); }}><Plus size={16} /> New note</button>
+                  <h1>No notes in this project</h1>
+                  <button class="primary" disabled={model.busy} onclick={() => { focusedPane = index; void openNewNoteDialog(); }}>New note</button>
                 {:else}
-                  <p>{current.active ? 'Try another tab or open a note from Files.' : 'Browse Files or search the project.'}</p>
-                  <button class="primary" disabled={model.busy} onclick={() => { focusedPane = index; void openPalette('notes'); }}><Search size={16} /> Find a note</button>
+                  <h1>{current.active ? 'Note unavailable' : 'Open a note'}</h1>
+                  <p>{current.active ? 'Try another tab or open a note from Files.' : 'Choose a note from Files or jump to one by name.'}</p>
+                  <button class="primary" disabled={model.busy} onclick={() => { focusedPane = index; void openPalette('notes'); }}>Find a note</button>
                 {/if}
               </div>
             {/if}
@@ -5754,7 +5755,7 @@
             {/if}
           {/if}
           <span class="status-save" class:status-warning={Boolean(note.saveError) || note.outsideVersion !== undefined}>
-            {#if saveStatus === 'Saved'}<CircleCheck size={13} />{/if}{saveStatus}
+            {saveStatus}
           </span>
         </div>
       {/if}
@@ -6415,8 +6416,8 @@
         <p class="muted setting-description">Advanced adds formatting, note search, and link and file actions.</p>
       </fieldset>
       <div class="settings-row">
-        <div><strong>Guided tour</strong><p class="muted setting-description">Learn the basics in one minute, or read the <DocsLink path="/start/quick-start/">quick start guide</DocsLink>.</p></div>
-        <button class="secondary" onclick={() => { closeModal(); openGuidedTour(); }}><Compass size={16} /> Take the guided tour</button>
+         <div><strong>Guided tour</strong><p class="muted setting-description">Find notes, edit Markdown, and link between notes. See also the <DocsLink path="/start/quick-start/">quick start guide</DocsLink>.</p></div>
+         <button class="secondary" onclick={() => { closeModal(); openGuidedTour(); }}>Start tour</button>
       </div>
       {#if desktopWindow}
         <div class="settings-row">
@@ -6431,42 +6432,41 @@
    {:else if currentModal === 'plugins'}
     {@const plugins = [
       ...(desktop ? [
-        { name: 'Import Inbox', icon: Inbox, description: 'Review files from a watched folder before importing them as notes.', installed: !!importInbox, hint: 'Open Import Inbox', toggle: toggleImportInbox },
-        { name: 'Reading Highlight Sync', icon: BookOpen, description: 'Import KOReader highlights into book or article notes offline.', installed: !!readingHighlightSync, hint: 'Open Reading Highlight Sync', toggle: toggleReadingHighlightSync },
-        { name: 'Vault Publish', icon: Globe, description: 'Export notes as a searchable site with wiki links and backlinks.', installed: !!vaultPublish, hint: 'Publish vault as website', toggle: toggleVaultPublish },
+        { name: 'Import Inbox', description: 'Review files from a watched folder before importing them as notes.', installed: !!importInbox, hint: 'Open Import Inbox', toggle: toggleImportInbox },
+        { name: 'Reading Highlight Sync', description: 'Import KOReader highlights into book or article notes.', installed: !!readingHighlightSync, hint: 'Open Reading Highlight Sync', toggle: toggleReadingHighlightSync },
+        { name: 'Vault Publish', description: 'Export notes as a searchable site with wiki links and backlinks.', installed: !!vaultPublish, hint: 'Publish vault as website', toggle: toggleVaultPublish },
       ] : []),
       ...(desktopWindow ? [
-        { name: 'Vault Git', icon: GitBranch, description: 'View Git history and diffs. Commit or sync changes.', installed: !!vaultGit, hint: 'Open Vault Git', toggle: toggleVaultGit },
+        { name: 'Vault Git', description: 'View Git history and diffs. Commit or sync changes.', installed: !!vaultGit, hint: 'Open Vault Git', toggle: toggleVaultGit },
       ] : []),
-      { name: 'Tasks and Planning', icon: ListChecks, description: 'Plan Markdown tasks across the project, offline.', installed: !!taskPlanner, hint: 'Open task planner', toggle: toggleTaskPlanner },
-      { name: 'Flashcard Review', icon: BookOpen, description: 'Make flashcards from notes and review them with spaced repetition.', installed: !!flashcards, hint: 'Turn line into flashcard or Review flashcards', toggle: toggleFlashcards },
-      { name: 'Visual Workspace', icon: PanelsTopLeft, description: 'Explore note graphs, edit canvases, and group notes by property.', installed: !!visualWorkspace, hint: 'Open vault graph, New canvas, or Open note property board', toggle: toggleVisualWorkspace },
-      { name: 'Offline Charts', icon: ChartColumn, description: 'Chart Markdown tables and local CSV files.', installed: !!offlineCharts, hint: 'Create offline chart in an editable note', toggle: toggleOfflineCharts, pending: installingCharts },
+      { name: 'Tasks and Planning', description: 'Plan Markdown tasks across the project.', installed: !!taskPlanner, hint: 'Open task planner', toggle: toggleTaskPlanner },
+      { name: 'Flashcard Review', description: 'Make flashcards from notes and review them with spaced repetition.', installed: !!flashcards, hint: 'Turn line into flashcard or Review flashcards', toggle: toggleFlashcards },
+      { name: 'Visual Workspace', description: 'Explore note graphs, edit canvases, and group notes by property.', installed: !!visualWorkspace, hint: 'Open vault graph, New canvas, or Open note property board', toggle: toggleVisualWorkspace },
+      { name: 'Offline Charts', description: 'Chart Markdown tables and local CSV files.', installed: !!offlineCharts, hint: 'Create offline chart in an editable note', toggle: toggleOfflineCharts, pending: installingCharts },
     ]}
-     <h3>Bundled with Lode</h3>
-     {#if mobileApp}<p class="muted modal-form">Downloadable plugins, including Lode AI, and Vault Git are currently desktop-only.</p>{/if}
-     <div class="settings-plugin-grid">
-      {#each plugins as plugin (plugin.name)}
-        <article class="settings-plugin-card">
-          <div class="settings-plugin-card-top">
-            <span class="settings-feature-icon"><plugin.icon size={20} aria-hidden="true" /></span>
-            {#if plugin.installed}<span class="settings-badge"><CircleCheck size={13} aria-hidden="true" /> Installed</span>{/if}
-          </div>
-          <h3>{plugin.name}</h3>
-          <p class="muted">{plugin.description}</p>
-          {#if plugin.installed}<p class="settings-plugin-hint"><Command size={13} aria-hidden="true" /> <span>{plugin.hint}</span></p>{/if}
-          <div class="settings-plugin-card-footer">
-            <button class:primary={!plugin.installed} class:secondary={plugin.installed} disabled={plugin.pending}
+    {#snippet bundledPlugins()}
+      <h3 class="settings-section-title">Bundled with Lode</h3>
+      {#if mobileApp}<p class="muted setting-description">Downloadable plugins and Vault Git are available on desktop.</p>{/if}
+      <ul class="settings-plugin-list" aria-label="Bundled plugins">
+        {#each plugins as plugin (plugin.name)}
+          <li class="settings-plugin-row">
+            <div>
+              <h4>{plugin.name}</h4>
+              <p>{plugin.description}</p>
+              {#if plugin.installed}<p>Command palette: {plugin.hint}</p>{/if}
+            </div>
+            <button class="secondary" disabled={plugin.pending}
               aria-label={`${plugin.installed ? 'Uninstall' : 'Install'} ${plugin.name}`} onclick={plugin.toggle}>
               {plugin.pending ? 'Working…' : plugin.installed ? 'Uninstall' : 'Install'}
             </button>
-          </div>
-        </article>
-      {/each}
-    </div>
+          </li>
+        {/each}
+      </ul>
+    {/snippet}
     {#if desktopWindow}
-      <h3>Official downloads</h3>
-      <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} official />
+      <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} official bundled={bundledPlugins} />
+    {:else}
+      {@render bundledPlugins()}
     {/if}
   {:else if currentModal === 'community-plugins' && desktopWindow}
     <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} />

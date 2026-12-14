@@ -306,6 +306,16 @@ function tokenHeading(token: Token) {
   }
 }
 
+export function startsWithNoteTitle(source: string, title: string) {
+  const body = source.slice(frontmatter(source)?.end ?? 0);
+  // Parse only a possible opening H1, rather than lexing the note again on every edit.
+  const opening = /^(?:[ \t]*\r?\n)*(?: {0,3}#[ \t]+[^\r\n]+| {0,3}\S[^\r\n]*\r?\n {0,3}=+[ \t]*(?=\r?\n|$))/.exec(body);
+  if (!opening) return false;
+  const heading = markdown.lexer(opening[0]).find((token) => token.type !== 'space');
+  return heading?.type === 'heading' && heading.depth === 1
+    && tokenHeading(heading)?.normalize('NFC') === title.normalize('NFC');
+}
+
 function findHeading(headings: readonly { title: string; level: number }[], fragment: string) {
   const target = fragment.split('#').map(headingId).filter(Boolean);
   if (!target.length) return -1;

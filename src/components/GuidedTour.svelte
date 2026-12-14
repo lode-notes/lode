@@ -156,12 +156,12 @@
   .guided-tour::backdrop { background: transparent; backdrop-filter: none; }
   .tour-scrim { position: absolute; inset: 0; background: var(--tour-scrim); }
   .tour-spotlight {
-    position: absolute; border-radius: 8px; outline: 2px solid var(--accent);
+    position: absolute; border-radius: var(--lode-control-radius); outline: 2px solid var(--accent);
     box-shadow: 0 0 0 200vmax var(--tour-scrim);
   }
   .tour-card {
-    position: absolute; width: min(350px, calc(100% - 24px)); border-radius: 12px;
-    background: var(--surface); box-shadow: 0 12px 40px #0005, 0 0 0 1px var(--line);
+    position: absolute; width: min(350px, calc(100% - 24px)); border: 1px solid var(--line);
+    border-radius: var(--lode-panel-radius); background: var(--surface);
   }
   .tour-card[data-side]::before {
     position: absolute; width: 10px; height: 10px; content: ''; background: inherit;
@@ -182,7 +182,4 @@
   footer { flex-wrap: wrap; margin-top: 14px; }
   .tour-actions { margin-inline-start: auto; }
   .tour-actions button { min-height: 38px; white-space: nowrap; }
-  @media (prefers-reduced-motion: no-preference) {
-    :global(:root:not([data-no-animations])) .tour-card { transition: left 180ms ease-out, top 180ms ease-out; }
-  }
 </style>

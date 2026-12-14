@@ -4,22 +4,17 @@ export const firstSampleNote = 'Start here.md';
 const sampleNotes: Record<string, string> = {
   'Start here.md': `# Start here
 
-A space for notes, ideas, and the connections between them.
+This is an editable sample project. Each note is a Markdown file.
 
-Edit these sample notes, or open a local folder to use your own notes and attachments.
-
-> **Plain files, yours to keep.**\x20\x20
-> Notes are Markdown files. Open them in any text editor.
-
-## Find your way around
+## Try the workspace
 
 - Follow a wiki link like [[Writing/Paste to Markdown|Paste to Markdown]] to jump between notes.
-- Use **Search** to find titles or note text.
+- Use **Go to note** to open a note by name, or **Search** to find text across the project.
 - Use **Backlinks** to see which notes link here.
 
-## Make it yours
+## Open your own notes
 
-In the sidebar, choose **Open project** and pick a folder.
+In the desktop app, choose **Open project** and select a folder. Your notes can still be opened in any text editor.
 `,
   'Writing/Paste to Markdown.md': `# Paste to Markdown
 

@@ -53,22 +53,12 @@
   import { leaveTable, navigateTable, runTableCommand, tableAt, tableCommands } from '../lib/markdown-tables';
   import type { TableCommand } from '../lib/markdown-tables';
   import { wikiSyntax } from '../lib/markdown';
-  import { MarkdownEmbeds } from '../lib/markdown-embeds';
-  import type { ReadMarkdownNote } from '../lib/markdown-embeds';
   import { MarkdownAttachments } from '../lib/markdown-attachments';
-  import { hydrateMermaid } from '../lib/mermaid';
-  import { hydrateSearchEmbeds } from '../lib/search-embed';
-  import type { SearchEmbedContext } from '../lib/search-embed';
-  import { hydrateBaseEmbeds } from '../lib/base-embed';
-  import type { BaseEmbedContext } from '../lib/base-embed';
-  import { hydrateCanvasEmbeds } from '../plugins/visual-workspace/canvas-embeds';
-  import type { CanvasEmbedContext } from '../plugins/visual-workspace/canvas-embeds';
+  import { createMarkdownHydrator } from '../lib/markdown-hydration';
+  import type { MarkdownPreviewOptions } from '../lib/markdown-hydration';
   import type { planTaskCycle, TaskCheckboxHandler } from '../plugins/tasks-planning/tasks';
-  import { chartHydrator } from '../plugins/offline-charts';
   import type { ChartEdit } from '../plugins/offline-charts/data';
-  import { noteTitle } from '../lib/paths';
-  import type { LinkResolver, VaultLink } from '../lib/paths';
-  import type { DesktopVault } from '../lib/vault';
+  import type { VaultLink } from '../lib/paths';
   import type { HeadingJump, SectionChange } from '../lib/outline';
   import { editorMenu, matchesSlashQuery } from '../lib/slash-menu';
   import type { EditorPaletteEntry, SlashQuery } from '../lib/slash-menu';
@@ -80,8 +70,15 @@
   import { vimKeys } from '../lib/vim-keys';
   import type { VimMode } from '../lib/vim-keys';
 
-  let { value, readonly = false, fileChangePending, live, showLineNumbers, toolbar, typewriter, writingContext, path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr, offlineCharts = false, markdownLint = false, searchEmbeds, baseEmbeds, canvasEmbeds, planningCheckbox, planningCycle, onchange, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite, oncommanderror, oncopy, oninserttemplate, onprojectreplace, transform }: {
+  let {
+    value, title, readonly = false, fileChangePending, live, showLineNumbers, toolbar, typewriter, writingContext,
+    path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr, offlineCharts,
+    markdownLint = false, searchEmbeds, baseEmbeds, canvasEmbeds, planningCheckbox, planningCycle,
+    onchange, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite,
+    oncommanderror, oncopy, oninserttemplate, onprojectreplace, transform,
+  }: MarkdownPreviewOptions & {
     value: string;
+    title?: string;
     readonly?: boolean;
     fileChangePending: boolean;
     live: boolean;
@@ -89,21 +86,13 @@
     toolbar: Visibility;
     typewriter: boolean;
     writingContext?: WritingContext;
-    path: string;
-    resolver: LinkResolver;
-    vault: DesktopVault | null;
-    readNote?: ReadMarkdownNote;
     heading?: HeadingJump;
     headingColors?: ReadonlyMap<number, string>;
     caret: CaretPreferences;
     typography: TypingPreferences;
     keyboard: KeyboardSettings;
     pdfOcr?: PdfOcrOptions;
-    offlineCharts?: boolean;
     markdownLint?: boolean;
-    searchEmbeds?: SearchEmbedContext;
-    baseEmbeds?: BaseEmbedContext;
-    canvasEmbeds?: CanvasEmbedContext;
     planningCheckbox?: TaskCheckboxHandler;
     planningCycle?: typeof planTaskCycle;
     onchange: (text: string, changedCharacters: number) => void;
@@ -145,6 +134,7 @@
   let pdfJob: AbortController | undefined;
   let pdfProgress = $state.raw<PdfProgress>();
   const display = new Compartment();
+  const documentTitle = new Compartment();
   const colors = new Compartment();
   const vim = new Compartment();
   const vimEnabled = $derived(keyboard.vim && !readonly);
@@ -212,29 +202,15 @@
   $effect(() => {
     const view = editor;
     if (!live || !view) return;
-    const origin = path;
-    const links = resolver;
-    const currentVault = vault;
-    const queries = searchEmbeds;
-    const bases = baseEmbeds;
-    const canvases = canvasEmbeds;
-    const loadNote = readNote ?? vault?.readNote.bind(vault);
     const source = value;
     const controller = new AbortController();
-    const embeds = new MarkdownEmbeds(origin, links, (target) => target === origin ? source : loadNote?.(target), controller.signal);
-    const measure = () => view.requestMeasure();
-    const charts = chartHydrator(offlineCharts, currentVault, controller.signal, measure);
-    const hydrate = (root: HTMLElement, markdown: string) => {
-      attachments.hydrate(root, origin, links, currentVault, measure);
-      hydrateMermaid(root, measure);
-      charts(root, markdown);
-      hydrateSearchEmbeds(root, origin, queries, controller.signal, measure);
-      hydrateBaseEmbeds(root, origin, links, bases, controller.signal, measure);
-      hydrateCanvasEmbeds(root, origin, links, canvases, controller.signal, measure);
-    };
+    const { hydrate, expand } = createMarkdownHydrator(attachments, {
+      path, resolver, vault, readNote, offlineCharts, searchEmbeds, baseEmbeds, canvasEmbeds,
+      draft: source, signal: controller.signal, onLayout: () => view.requestMeasure(),
+    });
     hydrateLive = (root) => {
       hydrate(root, source);
-      void embeds.expand(root, (content, markdown) => { hydrate(content, markdown); view.requestMeasure(); });
+      void expand(root);
     };
     for (const block of view.dom.querySelectorAll<HTMLElement>('.cm-live-block, .cm-live-asset')) hydrateLive(block);
     return () => { controller.abort(); hydrateLive = undefined; };
@@ -822,15 +798,21 @@
     }
   }
 
+  $effect(() => {
+    const decorations = title
+      ? Decoration.set(Decoration.widget({ widget: new DocumentTitle(title), block: true, side: -1 }).range(0))
+      : Decoration.none;
+    editor?.dispatch({ effects: documentTitle.reconfigure(EditorView.decorations.of(decorations)) });
+  });
+
   onMount(() => {
     displayedText = value;
-    const title = Decoration.widget({ widget: new DocumentTitle(noteTitle(path)), block: true, side: -1 });
     const view = new EditorView({
       parent,
       state: EditorState.create({ doc: value, extensions: [
         EditorState.readOnly.of(readonly), EditorView.editable.of(!readonly),
         EditorView.contentAttributes.of({ 'aria-label': 'Markdown editor', 'spellcheck': 'true' }),
-        EditorView.decorations.of(Decoration.set(title.range(0))),
+        documentTitle.of([]),
         EditorView.lineWrapping, markdownEditor, warnings, drawSelection({ cursorBlinkRate: 1000 }), history(),
         EditorState.transactionExtender.of((transaction) => transaction.docChanged && transaction.isUserEvent('input.paste')
           ? { annotations: isolateHistory.of('full') } : null),

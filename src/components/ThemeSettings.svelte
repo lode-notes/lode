@@ -1,11 +1,5 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import Moon from '@lucide/svelte/icons/moon';
-  import Palette from '@lucide/svelte/icons/palette';
-  import Paintbrush from '@lucide/svelte/icons/paintbrush';
-  import Layers from '@lucide/svelte/icons/layers';
-  import Sun from '@lucide/svelte/icons/sun';
-  import Type from '@lucide/svelte/icons/type';
   import { appearanceTypography, colorValue, palette, paletteOverrides, selectThemeFamily, setAppearanceTypography, setPaletteOverrides, switchThemeMode, typingOptions } from '../lib/theme';
   import type { ThemeDefaults, ThemeMode, ThemePreferences } from '../lib/theme';
   import type { StyleManager } from '../lib/style-manager.svelte';
@@ -29,7 +23,7 @@
   } = $props();
 
   const id = $props.id();
-  const sections = [{ key: 'colors', label: 'Colors', icon: Palette }, { key: 'typography', label: 'Typography', icon: Type }, { key: 'themes', label: 'Themes', icon: Paintbrush }] as const;
+  const sections = [{ key: 'colors', label: 'Colors' }, { key: 'typography', label: 'Typography' }, { key: 'themes', label: 'Themes' }] as const;
   const watching = $derived(!!styleManager.watch);
   const editingStyle = $derived(!!activeStyle && theme.styles[theme.mode] === activeStyle.id);
   const effective = $derived(editingStyle ? theme : { ...theme, styles: { ...theme.styles, [theme.mode]: undefined } });
@@ -74,17 +68,17 @@
   <fieldset class="palette-group">
     <legend>Color mode</legend>
     <div class="theme-switch">
-      <button class="secondary" aria-pressed={theme.mode === 'dark'} onclick={() => onchange(switchThemeMode(theme, 'dark', activeStyle))}><Moon size={16} /> Dark</button>
-      <button class="secondary" aria-pressed={theme.mode === 'light'} onclick={() => onchange(switchThemeMode(theme, 'light', activeStyle))}><Sun size={16} /> Light</button>
+      <button class="secondary" aria-pressed={theme.mode === 'dark'} onclick={() => onchange(switchThemeMode(theme, 'dark', activeStyle))}>Dark</button>
+      <button class="secondary" aria-pressed={theme.mode === 'light'} onclick={() => onchange(switchThemeMode(theme, 'light', activeStyle))}>Light</button>
     </div>
   </fieldset>
 {/snippet}
 
 <div class="appearance">
   <div class="section-tabs appearance-tabs" role="tablist" aria-label="Appearance sections">
-    {#each sections as { key, label, icon: Icon } (key)}
+    {#each sections as { key, label } (key)}
       <button role="tab" id={`${id}-tab-${key}`} aria-controls={`${id}-panel-${key}`} aria-selected={section === key}
-        tabindex={section === key ? 0 : -1} onclick={() => onsection(key)} onkeydown={sectionKeys}><Icon size={16} /> {label}</button>
+        tabindex={section === key ? 0 : -1} onclick={() => onsection(key)} onkeydown={sectionKeys}>{label}</button>
     {/each}
   </div>
 
@@ -143,8 +137,8 @@
             <button class="theme-preset" title={bundled.description} aria-pressed={!watching && activeStyle?.id === bundled.id}
               disabled={!styleManager.ready || styleManager.safe || styleManager.busy}
               onclick={() => selectStyle(styleManager.selectedTheme(bundled.id, theme.mode) ?? bundled)}>
-              <span class="theme-preview theme-preview-package" aria-hidden="true"><Layers size={18} /></span>
               <strong>{bundled.name}</strong>
+              <small class="muted" aria-hidden="true">Theme package</small>
             </button>
           {/each}
         </div>

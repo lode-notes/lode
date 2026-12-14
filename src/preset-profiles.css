@@ -12,10 +12,6 @@
   --lode-tab-indicator: inset 0 1px var(--accent);
 }
 
-:where([data-lode-family='classic']) .workspace-bar {
-  background-image: linear-gradient(to bottom, color-mix(in srgb, var(--chrome) 78%, var(--line)), var(--chrome));
-}
-
 :where([data-lode-family='classic']) .note-tab-strip {
   align-self: end;
 }

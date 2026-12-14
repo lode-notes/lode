@@ -21,7 +21,7 @@ export const performanceStorageKeys: Record<PerformanceSetting, string> = {
 export function normalizePerformanceSettings(settings: Partial<Record<PerformanceSetting, unknown>>): PerformanceSettings {
   return {
     animations: settings.animations !== false,
-    popupBlur: settings.popupBlur !== false,
+    popupBlur: settings.popupBlur === true,
     hoverPreviews: settings.hoverPreviews === true,
     smoothScrolling: settings.smoothScrolling === true,
     graphAcceleration: settings.graphAcceleration !== false,
