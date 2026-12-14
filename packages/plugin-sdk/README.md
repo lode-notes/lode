@@ -2,7 +2,7 @@
 
 `@lode/plugin-sdk` 0.1.0 defines the manifest and TypeScript interfaces for Lode commands, note operations, paste transforms, and custom panels. The current manifest API version is `1`.
 
-New to plugins? Follow the [starter walkthrough](../../templates/github-plugin/README.md) to build and install a working example on desktop. It includes a [prompt for coding assistants](../../templates/github-plugin/README.md#use-an-ai-coding-assistant).
+New to plugins? Follow the [starter walkthrough](../../templates/github-plugin/README.md) to build and install a working example on desktop.
 
 Community bundles default-export a `CommunityPluginModule` and supply a `CommunityPluginManifest`. Commands receive a capability-checked `CommunityCommandContext` with note operations and plain-text notices. Note paths are relative to the open project and use forward slashes. Paste transforms receive Markdown and the clipboard source type. They run without note access.
 

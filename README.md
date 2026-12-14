@@ -2,6 +2,8 @@
 
 Lode is an offline editor for Markdown notes. Open a folder on desktop or create or import a project on your phone. Notes and attachments stay in the project. Editing, search, and export work without an account.
 
+**[Download Lode 1.2.0 beta](https://github.com/lode-notes/lode/releases/tag/v1.2.0)** · [Install guide](https://docs.lodenotes.com/start/install/) · [Release source](https://github.com/lode-notes/lode/tree/v1.2.0)
+
 - Edit in Live Preview, Markdown source, or split view.
 - Write in the [distraction-free editor](docs/site/src/content/docs/notes/editing.md#write-without-distractions) with full-screen editing, adjustable context lines, and optional typewriter scrolling.
 - Link notes with `[[wiki links]]`, find backlinks, and search notes and attachments locally.
@@ -19,17 +21,17 @@ Lode is an offline editor for Markdown notes. Open a folder on desktop or create
 - [Official plugins](https://github.com/lode-notes/official-plugins) — Lode-maintained plugin source and the official catalog. No listings yet.
 - [Community plugins](https://github.com/lode-notes/community-plugins) — Third-party plugin listings and submissions. No listings yet.
 
-## Downloads and release stages
+## Downloads
 
-| Platform | Stage | Install or build |
-| --- | --- | --- |
-| Windows | Alpha | [Installer or portable build](#run-on-windows) |
-| Linux | Alpha | [Debian/Ubuntu build and desktop setup](docs/platform-compatibility.md#desktop-builds) |
-| macOS | Beta preview | [macOS build and desktop setup](docs/platform-compatibility.md#desktop-builds) |
-| Android | Beta preview | [Android build instructions](docs/mobile.md#android) |
-| iPhone | Beta preview | [iPhone build instructions](docs/mobile.md#iphone) |
+| Platform | What shipped in 1.2.0 |
+| --- | --- |
+| Windows x64 | Installer and portable executable. Both require Edge WebView2 and may show a SmartScreen warning because they are unsigned. |
+| Linux x86-64 | `.deb` for Debian and Ubuntu with WebKitGTK 4.1, and a Flatpak bundle. |
+| Android | Signed APK for Android 8.0+ on ARM64 and x86-64. |
+| macOS 13.3+ | Separate Apple silicon and Intel previews. They are not notarized and do not include hosted Sync sign-in. |
+| iOS Simulator | ZIP for Xcode Simulator on Apple silicon. There is no TestFlight or physical iPhone download. |
 
-These are prerelease stages, and builds may not be available for every platform yet. Check [GitHub Releases](https://github.com/lode-notes/lode/releases) for published packages. See [release builds](docs/release-builds.md) for packaging instructions.
+See the [release notes](https://github.com/lode-notes/lode/releases/tag/v1.2.0) for SHA-256 checksums and what CI verified. See [release builds](docs/release-builds.md) for packaging instructions.
 
 ## Run on Android or iPhone
 
@@ -52,7 +54,7 @@ Run `Lode-portable.exe` from a writable folder. It keeps its app settings in `Lo
 
 **We’re looking for contributors.** Bug fixes, clearer docs, platform testing, and plugins are all welcome. Browse [GitHub Issues](https://github.com/lode-notes/lode/issues) or read [how to contribute](CONTRIBUTING.md) before opening a pull request. For core changes, we prefer small, focused commits so each change is easy to review. A complete standalone plugin can be developed and shared in its own repository.
 
-To make a plugin, start with the [TypeScript plugin starter](templates/github-plugin), which includes a working example and a prompt for AI coding assistants. For themes, see the [theme authoring guide](docs/theme-authoring.md).
+To make a plugin, start with the [TypeScript plugin example](templates/github-plugin). For themes, see the [theme authoring guide](docs/theme-authoring.md).
 
 The [Starlight docs site](docs/site/README.md) lives in `docs/site/` and builds separately from the app. The [original user guide](docs/user-guide.md) remains available as a feature reference and desktop test checklist.
 

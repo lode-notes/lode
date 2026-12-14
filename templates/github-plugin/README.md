@@ -28,24 +28,6 @@ Build a command, custom panel, or paste transform for Lode on desktop. The start
 
 Use a **command** for a single action, a **panel** for a view with buttons, or a **paste transform** for Markdown cleanup. See [DEVELOPMENT.md](DEVELOPMENT.md) for permissions, limits, and links to examples. After changing the plugin, rerun `npm run check` and `npm test`, then install the rebuilt file and exercise the hook in Lode.
 
-## Use an AI coding assistant
-
-Open your copy of the starter as the assistant’s workspace and give it a specific example of what should happen. For example:
-
-```text
-Turn this starter into a Lode plugin called Meeting Note. From the command
-palette, create Meeting Template.md with headings for Agenda and Actions.
-If the note already exists, show a message and leave it unchanged.
-
-Read AGENTS.md, DEVELOPMENT.md, and sdk/index.d.ts first. Use only the Lode
-Plugin API v1 methods defined in the SDK. Ask for only the permissions the
-command needs. Update the manifest, implementation, and behavior tests.
-Run npm run check and npm test. Tell me which file to install in Lode and how
-to check creation and the existing-note case in a test project.
-```
-
-For your own request, swap in the feature you want, an example input and result, and what should happen if the input is missing or the action can’t complete.
-
 ## Publish a plugin
 
 After a desktop smoke test, push a `v<version>` tag matching `manifest.json` **in your plugin’s own repository**. The tag workflow publishes the tested `.lode-plugin` and `catalog-entry.json` as GitHub Release assets. To appear in Lode’s community store, [submit that release’s catalog entry](https://github.com/lode-notes/community-plugins#submit-a-plugin). You can also attach the files manually; use your actual `owner/repo` in the catalog entry if you built locally.
