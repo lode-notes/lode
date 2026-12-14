@@ -23,9 +23,14 @@ See the [release notes](https://github.com/lode-notes/lode/releases/tag/v1.2.0) 
 - Edit in Live Preview, Markdown source, or split view. Use [distraction-free mode](https://docs.lodenotes.com/notes/editing/#write-without-distractions) for full-screen writing.
 - Link notes with `[[wiki links]]`, find backlinks, and search notes and attachments locally.
 - Import PDFs, paste rich text as Markdown, and export notes to PDF or HTML.
-- Save articles, selections, and highlights with the separate [Lode Web Clipper](https://github.com/lode-notes/lode-web-clipper).
 
 [Lode Sync](https://docs.lodenotes.com/settings/sync/) is optional. Windows and Linux support two-way Sync in this beta; Linux requires an unlocked Secret Service keyring. Android can read downloaded notes offline and send new Inbox captures. Existing synced notes are read-only on Android; local projects are editable.
+
+## Related repositories
+
+- [Lode Web Clipper](https://github.com/lode-notes/lode-web-clipper) — Save pages, selections, and highlights as Markdown notes.
+- [Official plugins](https://github.com/lode-notes/official-plugins) — Lode-maintained plugin source and the official catalog. No listings yet.
+- [Community plugins](https://github.com/lode-notes/community-plugins) — Third-party plugin listings and submissions. No listings yet.
 
 ## Build from source
 

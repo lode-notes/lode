@@ -2,9 +2,11 @@
 
 An on-demand plugin for the Lode desktop app. Requires a Lode build with the `ai:ask` host capability.
 
+**Source available.** This is an older copy. See the [current source and build instructions](https://github.com/lode-notes/official-plugins/tree/main/lode-ai). Lode AI isn’t listed in either catalog.
+
 ## Use it
 
-Install from **Settings → Community plugins → Browse community**, or use **Install from file** with the `.lode-plugin` release asset. Enable Lode AI for the current project. Right-click an individual Markdown note in Files and choose **Ask AI…** (it does not have to be open), or run **Ask AI…** from the command palette. The latter uses a Markdown selection if there is one, otherwise the current note. The dialog also offers **Selected notes** and **Project search excerpts**. Review the exact context, ask a question, and send it to the chosen provider. The response can be copied, inserted into an unchanged editor, or saved as a new note.
+After building the package, install it from **Settings → Community plugins → Install from file** and enable it for the current project. Right-click an individual Markdown note in Files and choose **Ask AI…**, or run **Ask AI…** from the command palette. The latter uses a Markdown selection if there is one, otherwise the current note. The dialog also offers **Selected notes** and **Project search excerpts**. Review the exact context, ask a question, and send it to the chosen provider. The response can be copied, inserted into an unchanged editor, or saved as a new note.
 
 Project search uses local keyword search and shares up to five excerpts only after you send. Linked notes and attachments are not added automatically. The plugin itself can't read notes, keys, or the response. Right-clicking a note in Files always starts with just that note, even when text is selected in another note.
 

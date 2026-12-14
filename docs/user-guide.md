@@ -239,7 +239,7 @@ If you already have [Tesseract](https://github.com/tesseract-ocr/tesseract) (Apa
 
 ## Plugin SDK
 
-In the desktop app, open **Settings → Community plugins → Browse community** to search the catalog and see a plugin’s details and any screenshot the author provided. You can browse while community plugins are off. Turn on community plugins, then choose **Install** on a listing or **Install from file** for a `.lode-plugin` package. Installing doesn't run code. Use the toggle in the details pane or in **Installed** to enable it for the open project. **Remove** uninstalls it from the profile. Lode does not vet community plugins or require their source to be public. Only enable authors and packages you trust.
+The [official catalog](https://github.com/lode-notes/official-plugins) and [community catalog](https://github.com/lode-notes/community-plugins) are empty. To try a `.lode-plugin` package you already have, turn on **Settings → Community plugins** and choose **Install from file**. Installing doesn't run code. Use the toggle in **Installed** to enable the plugin for the open project. **Remove** uninstalls it from the profile. Only enable authors and packages you trust.
 
 Installed packages are shared by projects in the local app profile (`Lode-data/plugins/` for portable Windows). Access is granted per project. A plugin with configurable options has a **Settings** button; its preferences apply to every project where it is enabled in that profile. Commands may ask to read/open or create Markdown notes; paste transforms receive only the clipboard text, its source type, and their own settings. Plugins run outside the editor's WebView in a limited JavaScript context. Once installed, plugins that don't depend on online services work offline. Check for updates manually; the previous version is kept for rollback. Quit Lode and relaunch with `--safe-mode` to temporarily disable all community plugins without uninstalling them.
 
@@ -247,7 +247,7 @@ Installed packages are shared by projects in the local app profile (`Lode-data/p
 
 **Catalog maintainers:** Set up a [static GitHub catalog](../templates/github-catalog). To use it by default, set `LODE_PLUGIN_CATALOG_REPO` to its `owner/repo` at build time. You can also enter it in **Browse Community**.
 
-**Lode AI:** The [optional plugin](../plugins/lode-ai/README.md) adds **Ask AI…** to the command palette and note menu. Review the context before sending it to a local OpenAI-compatible server or to OpenAI, Gemini, Anthropic, or Hugging Face with your own key.
+**Lode AI (source available):** The [plugin repository](https://github.com/lode-notes/official-plugins/tree/main/lode-ai) has instructions for building and testing it locally. It adds **Ask AI…** to the command palette and note menu. Review the context before sending it to your chosen provider.
 
 Enabled plugins can add custom screens to the command palette. See the [SDK’s custom panel example](../packages/plugin-sdk/README.md#custom-panels).
 
