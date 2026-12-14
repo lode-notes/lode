@@ -17,8 +17,9 @@ npm run dev
 ## Publish to docs.lodenotes.com
 
 GitHub Actions publishes changes to `docs/site/` pushed to `main` after the docs
-checks pass. Set the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` repository
-secrets to enable publishing. Use a deployment token scoped to the Cloudflare
+checks pass and both the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`
+repository secrets are configured. If either secret is missing, the workflow
+warns and skips publishing. Use a deployment token scoped to the Cloudflare
 account and zone that host the docs. Pull requests and manually dispatched
 checks do not deploy.
 
