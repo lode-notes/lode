@@ -19,15 +19,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-26
+          # Keep both artifacts on pushes and PRs without depending on arm64 runner capacity.
+          - runner: ${{ github.event_name == 'workflow_dispatch' && 'macos-26' || 'macos-15-intel' }}
             arch: arm64
+            target: aarch64-apple-darwin
+            native: ${{ github.event_name == 'workflow_dispatch' }}
           - runner: macos-15-intel
             arch: x86_64
+            target: x86_64-apple-darwin
+            native: true
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
     env:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
+      BUILD_TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -37,8 +43,10 @@ jobs:
           node-version: '22'
           cache: npm
       - run: rustup update stable --no-self-update
+      - run: rustup target add "$BUILD_TARGET"
       - run: npm ci
       - name: Test encrypted sync on native APFS
+        if: matrix.native
         run: |
           image="$RUNNER_TEMP/lode-case-sensitive.dmg"
           mount="$RUNNER_TEMP/lode-case-sensitive"
@@ -48,6 +56,7 @@ jobs:
           LODE_SYNC_CASE_SENSITIVE_TEST_DIR="$mount" \
             cargo test --locked --manifest-path src-tauri/Cargo.toml lode_sync
       - name: Test local Keychain storage and rotation
+        if: matrix.native
         run: |
           keychain="$RUNNER_TEMP/lode-sync-test.keychain-db"
           password="$(openssl rand -hex 24)"
@@ -70,20 +79,23 @@ jobs:
             export LODE_SYNC_URL="$STAGING_URL"
             export LODE_SYNC_PUBLISHABLE_KEY="$STAGING_PUBLISHABLE_KEY"
           fi
-          npm run tauri -- build --bundles app -- --locked
-      - name: Launch and archive native app bundle
+          npm run tauri -- build --target "$BUILD_TARGET" --bundles app -- --locked
+      - name: Verify and archive app bundle
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
+          NATIVE_BUILD: ${{ matrix.native }}
         run: |
-          app='src-tauri/target/release/bundle/macos/Lode.app'
+          app="src-tauri/target/$BUILD_TARGET/release/bundle/macos/Lode.app"
           exe="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")"
           binary="$app/Contents/MacOS/$exe"
           lipo "$binary" -verify_arch "$EXPECTED_ARCH"
-          "$binary" > "$RUNNER_TEMP/lode-launch.log" 2>&1 &
-          pid=$!
-          trap 'kill "$pid" 2>/dev/null || true' EXIT
-          sleep 8
-          kill -0 "$pid" || { cat "$RUNNER_TEMP/lode-launch.log"; exit 1; }
+          if [[ "$NATIVE_BUILD" == true ]]; then
+            "$binary" > "$RUNNER_TEMP/lode-launch.log" 2>&1 &
+            pid=$!
+            trap 'kill "$pid" 2>/dev/null || true' EXIT
+            sleep 8
+            kill -0 "$pid" || { cat "$RUNNER_TEMP/lode-launch.log"; exit 1; }
+          fi
           ditto -c -k --sequesterRsrc --keepParent "$app" "$RUNNER_TEMP/Lode-macos-$EXPECTED_ARCH.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

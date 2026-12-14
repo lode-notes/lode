@@ -155,7 +155,20 @@ jobs:
       - run: rustup update stable --no-self-update
       - run: rustup target add aarch64-linux-android x86_64-linux-android
       - run: npm ci
-      - run: npm run build:android -- --apk --target aarch64 x86_64 --ci
+      - name: Build the Android APK
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/lode-android-build.log"
+          for attempt in 1 2 3; do
+            if npm run build:android -- --apk --target aarch64 x86_64 --ci 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if (( attempt == 3 )) || ! grep -q 'Received status code 429 from server' "$log"; then
+              exit 1
+            fi
+            echo "::warning::A dependency server rate-limited Gradle. Retrying the Android build."
+            sleep "$((attempt * 30))"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lode-android-unsigned
