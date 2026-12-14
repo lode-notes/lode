@@ -1,209 +1,188 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-  import ArrowRight from '@lucide/svelte/icons/arrow-right';
-  import Compass from '@lucide/svelte/icons/compass';
-  import FolderOpen from '@lucide/svelte/icons/folder-open';
-  import Link2 from '@lucide/svelte/icons/link-2';
-  import PenLine from '@lucide/svelte/icons/pen-line';
-  import X from '@lucide/svelte/icons/x';
-  import { dismissOnBackdrop } from '../lib/dialog-backdrop';
-  import TourIllustration from './TourIllustration.svelte';
+  import { clamp } from '../lib/layout';
 
-  let { desktop, paletteShortcut, onclose }: {
-    desktop: boolean;
+  let { paletteShortcut, onclose, opensync }: {
     paletteShortcut?: string;
     onclose: () => void;
+    opensync?: () => void;
   } = $props();
 
-  const chapters = [
-    { name: 'Files', title: 'Open a note', scene: 'folder', icon: FolderOpen, tip: 'Browse project files' },
-    { name: 'Editing', title: 'Try Live Preview', scene: 'writing', icon: PenLine, tip: 'Insert formatting' },
-    { name: 'Links', title: 'Link two notes', scene: 'links', icon: Link2, tip: 'Check backlinks' },
-    { name: 'Commands', title: 'Use the Command palette', scene: 'compass', icon: Compass, tip: 'Open your own notes' },
+  const steps = [
+    { id: 'files', title: 'Find your notes', targets: ['#dock-explorer.revealed #tab-files', '#toggle-project-sidebar'] },
+    { id: 'editor', title: 'Write in Markdown', targets: ['[data-lode-part="note-pane"][data-active] .editor-pane'] },
+    { id: 'links', title: 'Link your notes', targets: ['#dock-details.revealed #tab-backlinks', '#toggle-note-sidebar'] },
+    { id: 'commands', title: 'Find notes and commands', targets: ['[data-tour="commands"]'] },
+    { id: 'sync', title: 'Lode Sync', targets: ['[data-tour="sync"]'] },
   ] as const;
 
+  type Side = 'left' | 'right' | 'top' | 'bottom';
+  const margin = 12;
+  const gap = 15;
   let index = $state(0);
-  const chapter = $derived(chapters[index]);
-  const last = $derived(index === chapters.length - 1);
+  const step = $derived(steps[index]);
+  const last = $derived(index === steps.length - 1);
   let dialog: HTMLDialogElement;
+  let card: HTMLElement;
   let heading: HTMLHeadingElement;
-  let nextButton: HTMLButtonElement;
+  let spotlight = $state<DOMRect>();
+  let position = $state({ left: 0, top: 0, pointer: 0, side: undefined as Side | undefined });
 
   onMount(() => {
     dialog.showModal();
     heading.focus({ preventScroll: true });
   });
 
-  async function back() {
-    if (index === 0) return;
-    index--;
-    if (index === 0) {
-      await tick();
-      nextButton.focus();
+  $effect(() => {
+    const { targets, id } = step;
+    function place() {
+      const width = dialog.clientWidth;
+      const height = dialog.clientHeight;
+      const cardWidth = card.offsetWidth;
+      const cardHeight = card.offsetHeight;
+      if (!width || !height) return;
+
+      const target = targets.map((selector) => document.querySelector<HTMLElement>(selector))
+        .find((element) => element && element.offsetWidth > 0 && element.offsetHeight > 0);
+      const rect = target?.getBoundingClientRect();
+      let left = (width - cardWidth) / 2;
+      let top = (height - cardHeight) / 2;
+      let side: Side | undefined;
+      let pointer = 0;
+      spotlight = undefined;
+
+      if (rect) {
+        const x = Math.max(0, rect.left - 3);
+        const y = Math.max(0, rect.top - 3);
+        const right = Math.min(width, rect.right + 3);
+        const bottom = Math.min(height, rect.bottom + 3, id === 'editor' ? y + 130 : height);
+        if (right > x && bottom > y) {
+          spotlight = new DOMRect(x, y, right - x, bottom - y);
+          const centerX = (x + right) / 2;
+          const centerY = (y + bottom) / 2;
+          const room = { left: x, right: width - right, top: y, bottom: height - bottom };
+          const choices: Side[] = id === 'editor' ? ['bottom', 'right', 'left', 'top'] : ['right', 'left', 'bottom', 'top'];
+          side = choices.find((edge) => room[edge] >= margin + gap + (edge === 'left' || edge === 'right' ? cardWidth : cardHeight));
+
+          if (side === 'left' || side === 'right') {
+            left = side === 'left' ? x - gap - cardWidth : right + gap;
+            top = clamp(centerY - cardHeight / 2, margin, height - margin - cardHeight);
+            pointer = clamp(centerY - top, margin, cardHeight - margin);
+          } else if (side) {
+            left = clamp(centerX - cardWidth / 2, margin, width - margin - cardWidth);
+            top = side === 'top' ? y - gap - cardHeight : bottom + gap;
+            pointer = clamp(centerX - left, margin, cardWidth - margin);
+          }
+        }
+      }
+      position = { left, top, pointer, side };
     }
+
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(dialog);
+    observer.observe(card);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', place, true);
+    };
+  });
+
+  async function goTo(next: number) {
+    index = next;
+    await tick();
+    heading.focus({ preventScroll: true });
   }
 
   function dismiss() {
     dialog.close();
     onclose();
   }
-
-  function advance() {
-    if (last) dismiss();
-    else index++;
-  }
 </script>
 
 <dialog class="guided-tour" aria-label="Lode guided tour" aria-describedby="tour-description" bind:this={dialog}
-  use:dismissOnBackdrop oncancel={(event) => { event.preventDefault(); dismiss(); }}>
-  <div class="tour-layout">
-    <header class="tour-header">
-      <span class="tour-eyebrow">Quick start <span class="tour-duration">· 1 min</span></span>
-      <button class="tour-quiet tour-skip" type="button" onclick={dismiss} title="Skip tour (Esc)">Skip tour <X size={15} /></button>
-    </header>
+  oncancel={(event) => { event.preventDefault(); dismiss(); }}>
+  {#if spotlight}
+    <div class="tour-spotlight" aria-hidden="true"
+      style:left={`${spotlight.x}px`} style:top={`${spotlight.y}px`}
+      style:width={`${spotlight.width}px`} style:height={`${spotlight.height}px`}></div>
+  {:else}
+    <div class="tour-scrim" aria-hidden="true"></div>
+  {/if}
 
-    <div class="tour-cover" aria-hidden="true">
-      <div class="cover-brand"><span class="cover-mark"><Compass size={19} strokeWidth={1.5} /></span> Lode <span class="cover-edition">01 / GUIDE</span></div>
-      {#key chapter.scene}<div class="cover-art"><TourIllustration scene={chapter.scene} /></div>{/key}
-      <div class="cover-caption">First steps</div>
-    </div>
-
-    <section class="tour-story" aria-labelledby="tour-heading">
-      <p class="tour-eyebrow tour-chapter">Chapter {String(index + 1).padStart(2, '0')} <span></span> {chapter.name}</p>
-      <h2 id="tour-heading" tabindex="-1" bind:this={heading}>{chapter.title}</h2>
+  <div class="tour-card" bind:this={card} data-side={position.side}
+    style:left={`${position.left}px`} style:top={`${position.top}px`} style:--pointer={`${position.pointer}px`}>
+    <div class="tour-content">
+      <header>
+        <span class="tour-progress">Quick start · {index + 1}/{steps.length}</span>
+        <button class="tour-quiet" type="button" onclick={dismiss}>Skip tour</button>
+      </header>
+      <h2 tabindex="-1" bind:this={heading}>{step.title}</h2>
       <p id="tour-description">
-        {#if chapter.scene === 'folder'}
-          Each project is a folder of Markdown notes and attachments. Open any note to start editing.
-        {:else if chapter.scene === 'writing'}
-          <strong>Live Preview</strong> formats Markdown as you type. Changes save automatically.
-        {:else if chapter.scene === 'links'}
-          Type <code>[[</code>, then pick a note to link to.
+        {#if step.id === 'files'}
+          Open a note from <strong>Files</strong>. Each project is a folder of notes on your device.
+        {:else if step.id === 'editor'}
+          Try <code># Heading</code>, <code>**bold**</code>, or <code>- List item</code>.
+          Live Preview formats as you type. Lode saves automatically.
+        {:else if step.id === 'links'}
+          Type <code>[[</code> and pick a note. <strong>Backlinks</strong> shows which notes link here.
+        {:else if step.id === 'commands'}
+          Use the command palette to open notes or run commands.{#if paletteShortcut} Press <kbd>{paletteShortcut}</kbd> to open it.{/if}
         {:else}
-          {#if paletteShortcut}Press <kbd>{paletteShortcut}</kbd>.{:else}Open it from the tool rail.{/if}
-          Find a note, jump to a heading, or run a command.
+          Sync across devices and save encrypted backups to the cloud.
         {/if}
       </p>
-
-      <div class="tour-tip">
-        <span class="tip-icon"><chapter.icon size={18} strokeWidth={1.7} /></span>
-        <div>
-          <strong>{chapter.tip}</strong>
-          <p>
-            {#if chapter.scene === 'folder'}
-              Look in <strong>Files</strong> in the project sidebar.
-            {:else if chapter.scene === 'writing'}
-              Start a line with <code>/</code> to insert a heading, list, or table.
-            {:else if chapter.scene === 'links'}
-              <strong>Backlinks</strong> in the note sidebar shows which notes link here.
-            {:else if desktop}
-              Choose <strong>Open project</strong> to use a local folder.
-            {:else}
-              Use <strong>Open project</strong> in the desktop app to open a local folder.
-            {/if}
-          </p>
+      <footer>
+        {#if index > 0}<button class="tour-quiet" type="button" onclick={() => goTo(index - 1)}>Back</button>{/if}
+        <div class="tour-actions">
+          <button class={last && opensync ? 'secondary' : 'primary'} type="button"
+            onclick={() => last ? dismiss() : goTo(index + 1)}>{last ? 'Done' : 'Next'}</button>
+          {#if last && opensync}
+            <button class="primary" type="button" onclick={() => { dismiss(); opensync?.(); }}>Open Sync</button>
+          {/if}
         </div>
-      </div>
-    </section>
-
-    <footer class="tour-footer">
-      <div class="tour-progress">
-        <span class="progress-marks" aria-hidden="true">
-          {#each chapters as { scene }, step (scene)}<i class:visited={step <= index} class:current={step === index}></i>{/each}
-        </span>
-        <span aria-hidden="true">{index + 1} / {chapters.length}</span>
-        <span class="tour-status" role="status">Chapter {index + 1} of {chapters.length}: {chapter.title}. {chapter.tip}.</span>
-      </div>
-      <div class="tour-actions">
-        {#if index > 0}<button class="tour-quiet tour-back" type="button" onclick={back}><ArrowLeft size={15} /> Back</button>{/if}
-        <button class="primary tour-next" type="button" bind:this={nextButton} onclick={advance}>
-          {last ? 'Done' : 'Next'} <ArrowRight size={16} />
-        </button>
-      </div>
-    </footer>
+      </footer>
+    </div>
   </div>
 </dialog>
 
 <style>
   .guided-tour {
-    width: min(830px, calc(100% - 32px)); max-height: calc(100% - 32px); margin: auto; padding: 0;
-    border-radius: 18px; background: var(--surface); box-shadow: 0 28px 100px #0007, 0 2px 12px #0004;
+    position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+    margin: 0; padding: 0; border: 0; color: var(--text); background: transparent; overflow: hidden;
+    --tour-scrim: color-mix(in srgb, #101514 54%, transparent);
   }
-  .guided-tour::backdrop { background: color-mix(in srgb, var(--popup-scrim) 75%, #10151465); }
-  .tour-layout {
-    --tour-inset: clamp(20px, 3.7vw, 37px);
-    display: grid; min-height: 440px;
-    grid-template: 'cover header' auto 'cover story' 1fr 'cover footer' auto / minmax(0, 39%) minmax(0, 1fr);
+  .guided-tour::backdrop { background: transparent; backdrop-filter: none; }
+  .tour-scrim { position: absolute; inset: 0; background: var(--tour-scrim); }
+  .tour-spotlight {
+    position: absolute; border-radius: 8px; outline: 2px solid var(--accent);
+    box-shadow: 0 0 0 200vmax var(--tour-scrim);
   }
-  .tour-header, .tour-story, .tour-footer { padding-inline: var(--tour-inset); }
-  .tour-header { grid-area: header; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 19px; }
-  .tour-eyebrow { color: var(--muted); font-weight: 700; font-size: .74rem; letter-spacing: .13em; text-transform: uppercase; }
-  .tour-duration { font-weight: 500; letter-spacing: .08em; white-space: nowrap; }
-  .tour-quiet {
-    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    min-height: 34px; padding: 4px 8px; border-radius: 6px; font-size: .88rem; color: var(--muted);
+  .tour-card {
+    position: absolute; width: min(350px, calc(100% - 24px)); border-radius: 12px;
+    background: var(--surface); box-shadow: 0 12px 40px #0005, 0 0 0 1px var(--line);
   }
+  .tour-card[data-side]::before {
+    position: absolute; width: 10px; height: 10px; content: ''; background: inherit;
+    transform: translate(-50%, -50%) rotate(45deg);
+  }
+  .tour-card[data-side='right']::before { left: 0; top: var(--pointer); }
+  .tour-card[data-side='left']::before { left: 100%; top: var(--pointer); }
+  .tour-card[data-side='bottom']::before { left: var(--pointer); top: 0; }
+  .tour-card[data-side='top']::before { left: var(--pointer); top: 100%; }
+  .tour-content { max-height: calc(100dvh - 24px); overflow: auto; padding: 12px 16px 16px; }
+  header, footer, .tour-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .tour-progress { color: var(--muted); font-size: .78rem; font-weight: 650; }
+  .tour-quiet { min-height: 36px; border-radius: 6px; padding: 4px 8px; color: var(--muted); font-size: .88rem; }
   .tour-quiet:hover { color: var(--text); background: var(--highlight); }
-  .tour-skip { margin-inline-end: -8px; }
-  .tour-cover {
-    grid-area: cover; display: grid; grid-template-rows: auto 1fr auto; gap: 14px; padding: 23px;
-    min-width: 0; overflow: hidden; border-inline-end: 1px solid #89bd9d40; color: #dcf0dd;
-    background:
-      radial-gradient(ellipse at 50% 45%, #2b4e3e 0%, transparent 71%),
-      radial-gradient(circle, #b6e5c222 1px, transparent 1.3px) 0 0 / 16px 16px,
-      linear-gradient(145deg, #1b352a, #11241f 85%);
-  }
-  .cover-brand { display: flex; align-items: center; gap: 9px; font-size: 1rem; font-weight: 700; letter-spacing: .02em; }
-  .cover-mark { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid #a8d8b45c; border-radius: 8px; color: #c0e5c5; }
-  .cover-edition { margin-inline-start: auto; color: #c0daca; font: .65rem var(--mono); letter-spacing: .1em; white-space: nowrap; }
-  .cover-art { align-self: center; display: grid; place-items: center; }
-  .cover-art :global(svg) { display: block; width: 100%; max-width: 304px; }
-  .cover-caption { display: grid; gap: 6px; padding-block-start: 13px; border-top: 1px solid #a8d8b44f; font: 1.1rem Georgia, serif; }
-  .tour-story { grid-area: story; align-self: center; padding-block: 13px 24px; min-width: 0; }
-  .tour-chapter { display: flex; align-items: center; gap: 8px; color: var(--accent); margin: 0 0 11px; }
-  .tour-chapter span { width: 14px; height: 1px; background: currentColor; opacity: .6; }
-  .tour-story h2 {
-    max-width: 13ch; margin: 0 0 12px; color: var(--text); outline: none;
-    font: 500 clamp(2rem, 4.7vw, 3.15rem)/1.02 Georgia, serif; letter-spacing: -.045em;
-  }
-  .tour-story p:not(.tour-chapter) { margin: 0; color: var(--muted); line-height: 1.55; }
-  .tour-story strong { color: var(--text); font-weight: 650; }
-  .tour-story code { padding: .1em .3em; border-radius: 4px; background: var(--highlight); color: var(--text); font: .88em var(--mono); }
-  .tour-tip {
-    display: flex; align-items: flex-start; gap: 11px; margin-block-start: 19px; padding: 11px 12px;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 9px; font-size: .88rem;
-  }
-  .tip-icon { display: grid; place-items: center; flex: none; width: 31px; height: 31px; border-radius: 7px; background: var(--highlight); color: var(--accent); }
-  .tour-story .tour-tip p { margin-block-start: 2px; }
-  .tour-footer {
-    grid-area: footer; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
-    border-top: 1px solid var(--line); padding-block: 15px;
-  }
-  .tour-progress { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .74rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .progress-marks { display: flex; align-items: center; gap: 3px; }
-  .progress-marks i { width: 9px; height: 4px; border-radius: 3px; background: var(--line); }
-  .progress-marks .visited { background: var(--accent); opacity: .5; }
-  .progress-marks .current { width: 18px; opacity: 1; }
-  .tour-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .tour-actions { display: flex; gap: 6px; margin-inline-start: auto; }
-  .tour-next { min-height: 38px; padding-inline: 12px; white-space: nowrap; }
-
-  @media (max-width: 650px) {
-    .guided-tour { width: min(440px, calc(100% - 20px)); max-height: calc(100% - 20px); }
-    .tour-layout { grid-template: 'header' 'cover' 'story' 'footer' / minmax(0, 1fr); min-height: 0; }
-    .tour-header { padding-block: 7px; }
-    .tour-cover { grid-template: 'brand art' 1fr 'caption art' 1fr / minmax(0, 1fr) minmax(0, 1.1fr); gap: 8px; padding: 8px var(--tour-inset); border-inline-end: 0; }
-    .cover-brand { grid-area: brand; align-self: end; }
-    .cover-edition { display: none; }
-    .cover-art { grid-area: art; }
-    .cover-art :global(svg) { max-height: 123px; }
-    .cover-caption { grid-area: caption; align-self: start; margin-block-start: 3px; padding-block-start: 8px; }
-    .tour-story { padding-block: 20px; }
-    .tour-story h2 { max-width: none; }
-    .tour-footer { padding-block: 11px; }
-  }
+  h2 { margin: 4px 0 8px; font-size: 1.22rem; outline: none; }
+  p { margin: 0; line-height: 1.5; }
+  code { padding: .1em .3em; border-radius: 4px; background: var(--highlight); font: .88em var(--mono); white-space: nowrap; }
+  footer { flex-wrap: wrap; margin-top: 14px; }
+  .tour-actions { margin-inline-start: auto; }
+  .tour-actions button { min-height: 38px; white-space: nowrap; }
   @media (prefers-reduced-motion: no-preference) {
-    :global(:root:not([data-no-animations])) .cover-art { animation: art-reveal 180ms ease-out; }
-    @keyframes art-reveal { from { opacity: .45; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+    :global(:root:not([data-no-animations])) .tour-card { transition: left 180ms ease-out, top 180ms ease-out; }
   }
 </style>

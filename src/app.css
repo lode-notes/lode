@@ -107,7 +107,7 @@ svg { flex: none; }
 .mobile-project-form { display: grid; gap: 8px; }
 .mobile-projects .backlink { min-height: 44px; }
 :root:has(.mobile-workspace) { overscroll-behavior: none; }
-:root:has(.mobile-workspace) dialog[open] {
+:root:has(.mobile-workspace) dialog[open]:where(:not(.guided-tour)) {
   max-height: calc(var(--mobile-height, 100dvh) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px);
   margin-top: max(12px, env(safe-area-inset-top));
 }
@@ -594,8 +594,8 @@ kbd { font: .72rem var(--lode-meta-font); padding: 2px 4px; border: 1px solid va
 .secondary:hover:not(:disabled) { background: var(--highlight); }
 .muted { color: var(--muted); }
 
-dialog { width: min(535px, calc(100vw - 36px)); max-height: 80vh; padding: 0 0 14px; margin: max(38px, 12vh) auto auto; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--lode-menu-radius); overflow: auto; box-shadow: var(--lode-menu-shadow); }
-dialog::backdrop { background: var(--popup-scrim); backdrop-filter: var(--popup-blur); }
+dialog:where(:not(.guided-tour)) { width: min(535px, calc(100vw - 36px)); max-height: 80vh; padding: 0 0 14px; margin: max(38px, 12vh) auto auto; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--lode-menu-radius); overflow: auto; box-shadow: var(--lode-menu-shadow); }
+dialog:where(:not(.guided-tour))::backdrop { background: var(--popup-scrim); backdrop-filter: var(--popup-blur); }
 dialog.recovery-dialog { width: min(820px, calc(100vw - 36px)); }
 dialog.attachment-inspector-dialog { width: min(690px, calc(100vw - 36px)); }
 dialog.visual-workspace-dialog { width: min(1100px, calc(100vw - 28px)); max-height: calc(100dvh - 32px); margin: auto; }
@@ -775,7 +775,7 @@ dialog.command-dialog[open] { display: grid; grid-template-rows: auto auto minma
 
 @media (prefers-reduced-motion: no-preference) {
   /* Keep motion off the editor, layout, and paint-heavy properties. */
-  :root:not([data-no-animations]) :is(dialog[open]:not(.slide-presentation), .status-toast:not(:empty)) {
+  :root:not([data-no-animations]) :is(dialog[open]:not(.slide-presentation, .guided-tour), .status-toast:not(:empty)) {
     animation: lode-popup-enter 140ms cubic-bezier(.2, .65, .3, 1);
   }
   .status-toast { --popup-enter-offset: 5px; }

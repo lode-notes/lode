@@ -1351,7 +1351,7 @@
     guidedTourOpen = false;
     try { localStorage.setItem(guidedTourKey, 'seen'); }
     catch { /* The tour is dismissed for this session. */ }
-    if (document.activeElement === document.body) paletteButton.focus({ preventScroll: true });
+    if (document.activeElement === document.body) paletteButton?.focus({ preventScroll: true });
   }
 
   function openAppearance(section: 'colors' | 'typography' | 'themes' = 'themes') {
@@ -5280,7 +5280,8 @@
 {/snippet}
 
 {#snippet paletteControl()}
-  <button class="icon-button" title={shortcutLabel(keyboard, 'palette') ?? 'Command palette'} aria-label="Command palette" bind:this={paletteButton} onclick={() => openPalette()}><Command size={18} /></button>
+  <button class="icon-button" title={shortcutLabel(keyboard, 'palette') ?? 'Command palette'} aria-label="Command palette" data-tour="commands"
+    bind:this={paletteButton} onclick={() => openPalette()}><Command size={18} /></button>
 {/snippet}
 
 <svelte:head>
@@ -5333,13 +5334,13 @@
   </header>
 
   {#if !singlePane && (mobileApp || layout.toolRail !== 'hidden')}
-  <nav class="rail" class:auto-hide={!mobileApp && layout.toolRail === 'auto'} data-lode-part="tool-rail" aria-label="Workspace tools">
+  <nav class="rail" class:auto-hide={!mobileApp && layout.toolRail === 'auto'} class:revealed={guidedTourOpen} data-lode-part="tool-rail" aria-label="Workspace tools">
     <button class="icon-button" title="Workspaces" aria-label="Workspaces" disabled={model.busy} onclick={showWorkspaces}><Layers size={19} /></button>
     {@render paletteControl()}
     {#if desktop}<button class="icon-button" title="Quick capture" aria-label="Quick capture" disabled={model.busy} onclick={openCapture}><Inbox size={18} /></button>{/if}
     <div class="rail-spacer"></div>
     {#if showSync}
-      <button class="icon-button" title="Lode Sync" aria-label="Lode Sync" aria-haspopup="dialog"
+      <button class="icon-button" title="Lode Sync" aria-label="Lode Sync" aria-haspopup="dialog" data-tour="sync"
         onclick={() => showModal('lode-sync')}><Cloud size={18} /></button>
     {/if}
     <button class="icon-button" title="Settings" aria-label="Settings" onclick={() => showModal('settings')}><Settings size={18} /></button>
@@ -5737,7 +5738,8 @@
 </div>
 
 {#if guidedTourOpen}
-  <GuidedTour {desktop} paletteShortcut={shortcutLabel(keyboard, 'palette')} onclose={closeGuidedTour} />
+  <GuidedTour paletteShortcut={mobileApp ? undefined : shortcutLabel(keyboard, 'palette')} onclose={closeGuidedTour}
+    opensync={showSync ? () => showModal('lode-sync') : undefined} />
 {/if}
 
 {#if performanceSettings.hoverPreviews && notePanes && !model.busy && !currentModal && !guidedTourOpen && !menuRequest && !presentation && !distractionFree}

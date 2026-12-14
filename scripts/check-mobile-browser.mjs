@@ -136,6 +136,40 @@ async function withMobile(check, syncEnabled = false) {
   }
 }
 
+test('guided tour points to phone controls and ends in Sync', { timeout: 60_000 }, () =>
+  withMobile(async (page) => {
+    const tour = page.getByRole('dialog', { name: 'Lode guided tour' });
+    async function checkStep(title, target) {
+      await tour.getByRole('heading', { name: title, exact: true }).waitFor();
+      await page.waitForFunction((selector) => {
+        const anchor = document.querySelector(selector)?.getBoundingClientRect();
+        const light = document.querySelector('.tour-spotlight')?.getBoundingClientRect();
+        const card = document.querySelector('.tour-card')?.getBoundingClientRect();
+        return anchor && light && card &&
+          Math.abs(light.left - anchor.left) <= 4 && Math.abs(light.top - anchor.top) <= 4 &&
+          card.left >= 0 && card.right <= innerWidth && card.top >= 0 && card.bottom <= innerHeight &&
+          (card.top >= light.bottom || card.bottom <= light.top || card.left >= light.right || card.right <= light.left);
+      }, target);
+    }
+    const next = () => tour.getByRole('button', { name: 'Next' }).tap();
+    await checkStep('Find your notes', '#toggle-project-sidebar');
+    await next();
+    await checkStep('Write in Markdown', '.editor-pane');
+    await tour.getByRole('button', { name: 'Back' }).tap();
+    await checkStep('Find your notes', '#toggle-project-sidebar');
+    await next();
+    await next();
+    await checkStep('Link your notes', '#toggle-note-sidebar');
+    await next();
+    await checkStep('Find notes and commands', '[data-tour="commands"]');
+    await next();
+    await checkStep('Lode Sync', '[data-tour="sync"]');
+    assert.match(await tour.innerText(), /Sync across devices and save encrypted backups to the cloud/);
+    await tour.getByRole('button', { name: 'Open Sync' }).tap();
+    await tour.waitFor({ state: 'hidden' });
+    await page.locator('dialog[data-dialog="lode-sync"]').waitFor();
+  }));
+
 test('phone workspace saves, prints, publishes and records in managed projects', { timeout: 60_000 }, () =>
   withMobile(async (page, tools) => {
     assert.ok(await tools.evaluate((el) => el.getBoundingClientRect().bottom > innerHeight - 10));

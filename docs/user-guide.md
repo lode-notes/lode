@@ -4,7 +4,7 @@ For step-by-step guides by topic, start with the [Lode documentation](site/src/c
 
 ## Project workflow
 
-- The first-run tour covers editing, links, and the command palette. Replay it from Settings or run **Take the guided tour**.
+- The first-run tour points out your files, Markdown editing, note links, the command palette, and Lode Sync. Replay it from Settings or run **Take the guided tour**.
 - The installed app opens **Sample project** on first launch. It is a local folder, and edits to **Start here** and the other notes save directly to their Markdown files. Use **Open sample project** in the command palette to return to it. On desktop, use **Open project folder** to locate it in your file manager.
 - In Lode Desktop, choose **Open project** on the left to reopen a recent project, star a favorite, or use **Open folder…** to select a local directory. Choose **Open in new window…** to work in two projects side by side. In an open project, use the **+** button to create a note and **Refresh project** to rescan after changes outside Lode.
 - **Live Preview** is the default editing mode. Headings and inline formatting appear as you type. The current line exposes its Markdown while you edit, and tables and standalone images display in place. Click a formatted block to edit its Markdown. Switch to **Source**, **Split**, or **Read** from the command palette or Layout. Lode autosaves after a short pause.
