@@ -1,0 +1,70 @@
+[
+  {
+    "invocation": {"kind":"event","event":{"type":"note-rename","path":"Notes/New.md","previousPath":"Old.md"}},
+    "calls": [
+      {
+        "operation": "notes.read",
+        "args": ["Notes/New.md"],
+        "reply": {"ok":true,"value":"# Old\n\nBody\n"}
+      },
+      {
+        "operation": "notes.update",
+        "args": ["Notes/New.md","# Old\n\nBody\n","# New\n\nBody\n"],
+        "reply": {"ok":true,"value":null}
+      }
+    ]
+  },
+  {
+    "invocation": {"kind":"event","event":{"type":"note-rename","path":"Notes/New.md","previousPath":"Old.md"}},
+    "calls": [
+      {
+        "operation": "notes.read",
+        "args": ["Notes/New.md"],
+        "reply": {"ok":true,"value":"---\ntitle: Example\n---\n\nBody\n"}
+      },
+      {
+        "operation": "notes.update",
+        "args": ["Notes/New.md","---\ntitle: Example\n---\n\nBody\n","---\ntitle: Example\n---\n\n# New\n\nBody\n"],
+        "reply": {"ok":true,"value":null}
+      }
+    ]
+  },
+  {
+    "invocation": {"kind":"event","event":{"type":"note-rename","path":"Notes/New.md","previousPath":"Old.md"}},
+    "calls": [
+      {
+        "operation": "notes.read",
+        "args": ["Notes/New.md"],
+        "reply": {"ok":true,"value":"# Custom\n\nBody\n"}
+      }
+    ]
+  },
+  {
+    "invocation": {"kind":"event","event":{"type":"note-rename","path":"Notes/New.md","previousPath":"Old.md"}},
+    "calls": [
+      {
+        "operation": "notes.read",
+        "args": ["Notes/New.md"],
+        "reply": {"ok":true,"value":"# Old\n"}
+      },
+      {
+        "operation": "notes.update",
+        "args": ["Notes/New.md","# Old\n","# New\n"],
+        "reply": {"ok":false,"error":"The note changed."}
+      }
+    ],
+    "error": "The note changed."
+  },
+  {
+    "invocation": {"kind":"event","event":{"type":"note-rename","path":"Notes/New.md","previousPath":"Old.md"}},
+    "calls": [
+      {
+        "operation": "notes.read",
+        "args": ["Notes/New.md"],
+        "reply": {"ok":true,"value":"# Old\n"}
+      }
+    ],
+    "without": ["vault:background-write"],
+    "error": "Permission denied for notes.update"
+  }
+]

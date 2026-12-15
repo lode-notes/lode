@@ -3,6 +3,7 @@ import { fileName, isMarkdown, LinkResolver, noteTitle } from '../../lib/paths';
 import type { VaultLink } from '../../lib/paths';
 import type { SearchDocument } from '../../lib/vault-search';
 import type { SceneEdge, SceneNode } from './scene';
+import type { PluginGraphExtensions, PluginGraphLayoutInput, PluginGraphPoint } from '@lode/plugin-sdk';
 
 export type GraphNode = { id: string; label: string } & (
   { kind: 'note' | 'attachment'; path: string } | { kind: 'tag'; tag: string });
@@ -12,6 +13,42 @@ export interface ProjectGraph {
   nodes: ReadonlyMap<string, GraphNode>;
   edges: readonly SceneEdge[];
   neighbors: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+export type GraphColorContribution = { id: string; color: Parameters<PluginGraphExtensions['registerNodeColor']>[1] };
+export type GraphLayoutContribution = { id: string; title: string; layout: Parameters<PluginGraphExtensions['registerLayout']>[2] };
+
+export function graphNodeColors(graph: ProjectGraph, nodes: readonly SceneNode[], colors: ReadonlyMap<string, string>,
+  styles: readonly GraphColorContribution[], center?: string) {
+  if (!styles.length) return colors;
+  const result = new Map(colors);
+  for (const { id } of nodes) {
+    const node = graph.nodes.get(id);
+    if (!node) continue;
+    for (const { color } of styles) {
+      const value = color({ ...node }, center);
+      if (value !== null) result.set(id, value);
+    }
+  }
+  return result;
+}
+
+export function graphPluginLayout(graph: ProjectGraph, nodes: SceneNode[], edges: readonly SceneEdge[],
+  layout: GraphLayoutContribution, center?: string): SceneNode[] {
+  const input: PluginGraphLayoutInput = {
+    center,
+    nodes: nodes.map((node) => ({ ...graph.nodes.get(node.id)!, ...node })),
+    edges: edges.map(({ from, to, toArrow }) => ({ from, to, directed: !!toArrow })),
+  };
+  const positions = new Map<string, PluginGraphPoint>();
+  for (const point of layout.layout(input)) {
+    if (point && Number.isFinite(point.x) && Number.isFinite(point.y)
+      && Math.abs(point.x) <= 10_000_000 && Math.abs(point.y) <= 10_000_000) positions.set(point.id, point);
+  }
+  return positions.size ? nodes.map((node) => {
+    const point = positions.get(node.id);
+    return point ? { ...node, x: point.x, y: point.y } : node;
+  }) : nodes;
 }
 
 export async function buildProjectGraph(paths: readonly string[], documents: readonly SearchDocument[],

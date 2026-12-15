@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
-async function withProject(run, startInSample = false, shortcutPlugin = false) {
+async function withProject(run, startInSample = false, pluginApi = 0, trusted = pluginApi === 6) {
   const server = await createServer({ server: { port: 0 } });
   let browser;
   try {
@@ -13,7 +13,14 @@ async function withProject(run, startInSample = false, shortcutPlugin = false) {
     page.setDefaultTimeout(12_000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.addInitScript(({ shortcutPlugin, startInSample }) => {
+    if (pluginApi === 5) {
+      await page.route((url) => url.pathname === '/', async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': "frame-src 'none'" } });
+      });
+    }
+    await page.addInitScript(({ pluginApi, startInSample, trusted }) => {
+      if (window !== window.top) return;
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       const root = 'C:/Vault changes fixture';
       const keptNote = '---\npriority: "4" # keep\n---\n# Details\n\nIdentical notes.';
@@ -23,16 +30,120 @@ async function withProject(run, startInSample = false, shortcutPlugin = false) {
         'Board.canvas': '{"nodes":[{"type":"file","file":"Copy.md"},{"type":"file","file":"images/copy.png"}],"edges":[]}',
       }).map(([name, text]) => [root + '/' + name, text]);
       const files = new Map(JSON.parse(sessionStorage.getItem('fixture.files') ?? JSON.stringify(initial)));
+       if (pluginApi >= 3 && !sessionStorage.getItem('fixture.files')) {
+        files.set(root + '/00 Home.md', '# Home\n\n```plugin:fixture.shortcuts/block\nexample\n```\n\n![[plugin:fixture.shortcuts/embed example]]\n');
+        for (const name of ['Copy.md', 'Kept.md']) files.set(root + '/' + name, keptNote + '\n\n#work/review\n');
+      }
       const directories = new Set(JSON.parse(sessionStorage.getItem('fixture.dirs') ?? JSON.stringify([root, root + '/images'])));
       const handles = new Map();
       const encoder = new TextEncoder();
-      const decoder = new TextDecoder();
-      const plugin = {
-        manifest: { id: 'fixture.shortcuts', name: 'Shortcut Fixture', version: '1.0.0', permissions: [],
+      const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+      let plugin = {
+        manifest: { id: 'fixture.shortcuts', name: 'Shortcut Fixture', version: '1.0.0', apiVersion: pluginApi, permissions: [],
           commands: [{ id: 'run', title: 'Run fixture command' }] },
         sha256: 'a'.repeat(64), repository: null, catalog: null, previousVersion: null, blocked: false, settings: {},
       };
+      const provider = {
+        manifest: { id: 'fixture.provider', name: 'Fixture Provider', version: '1.2.0', apiVersion: 4, permissions: [], services: ['lookup'] },
+        sha256: 'b'.repeat(64), repository: null, catalog: null, previousVersion: null, blocked: false, settings: {},
+      };
+      if (pluginApi >= 2) {
+        plugin.manifest.permissions = ['vault:read', 'vault:modify', 'editor:read', 'editor:write', 'storage:project'];
+        plugin.manifest.commands[0].noteMenu = true;
+        plugin.manifest.panels = [{ id: 'form', title: 'Open fixture form' }];
+        localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([
+          { id: plugin.manifest.id, project: root, fingerprint: plugin.sha256 },
+        ]));
+      }
+      if (pluginApi === 3) {
+        plugin.manifest.panels[0].dock = 'right';
+        plugin.manifest.toolbar = [{ kind: 'panel', id: 'form' }, { kind: 'command', id: 'run' }];
+        plugin.manifest.events = ['project-open', 'note-open', 'note-save', 'note-rename', 'note-trash'];
+        plugin.manifest.editor = ['analyze', 'complete'];
+        plugin.manifest.renderers = [{ id: 'block', kind: 'block' }, { id: 'embed', kind: 'embed' }];
+      }
+      if (pluginApi === 4) {
+        plugin.manifest.panels[0].dock = 'tab';
+        plugin.manifest.commands.push({ id: 'dialog', title: 'Open fixture as dialog' });
+        plugin.manifest.commands.push({ id: 'edit', title: 'Run fixture transaction' });
+        plugin.manifest.events = ['file-create', 'query-change'];
+        plugin.manifest.queries = ['notes'];
+        plugin.manifest.editor = ['analyze'];
+        plugin.manifest.renderers = [{ id: 'block', kind: 'block' }];
+        plugin.manifest.permissions.push('vault:write', 'vault:background-write', 'folders:write', 'attachments:read', 'attachments:write', 'editor:quick-fix');
+        localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([{
+          id: plugin.manifest.id, project: root, fingerprint: plugin.sha256,
+          permissions: plugin.manifest.permissions.filter((permission) => permission !== 'vault:background-write'),
+        }]));
+      }
+      if (pluginApi === 5) {
+        Object.assign(plugin.manifest, {
+          panels: [{ id: 'form', title: 'Open fixture form', dock: 'tab', persistent: true, html: true }],
+          toolbar: [{ kind: 'panel', id: 'form' }, { kind: 'command', id: 'run', location: 'status' }],
+          events: ['project-open', 'timer', 'files-changed'],
+          timers: ['tick'],
+          postprocess: true,
+          editorMarks: [{ text: 'Home', style: 'underline' }],
+          dependencies: [{ id: provider.manifest.id, minVersion: '1.1.0', maxVersion: '2.0.0', minApiVersion: 4 }],
+        });
+        plugin.manifest.permissions.push('editor:extensions', 'views:html', 'markdown:postprocess', 'workspace:layout',
+          'process:run', 'attachments:read', 'attachments:write', 'folders:write', 'plugins:call');
+        localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([plugin, provider].map(({ manifest, sha256 }) => ({
+          id: manifest.id, project: root, fingerprint: sha256, permissions: manifest.permissions,
+        }))));
+      }
+      if (trusted) {
+        plugin.manifest.permissions = ['app:trusted'];
+        if (pluginApi === 15) {
+          plugin.manifest.permissions.push('editor:extensions');
+          plugin.manifest.markdownSyntax = [{ id: 'term', style: 'highlight', body: 'markdown' }];
+        }
+        plugin.repository = 'fixture/trusted';
+        plugin.catalog = 'fixture/catalog';
+        localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([{
+          id: plugin.manifest.id, project: root, fingerprint: plugin.sha256, permissions: plugin.manifest.permissions,
+        }]));
+        files.set(root + '/00 Home.md', '# Home\n\n[Open plugin](lode://plugin/fixture.shortcuts/show)\n\n| A | B |\n| - | - |\n| a | b |\n');
+        if (pluginApi === 15) {
+          files.set(root + '/00 Home.md', '# Home\n\nA :fixture.shortcuts/term[**rich** [Visit child](Copy.md)] directive.\n\n![[Copy#Details]]\n');
+          files.set(root + '/Copy.md', '# Details\n\n![[Kept#^probe]]\n\n## Subheading\n\nChild note.');
+          files.set(root + '/Kept.md', ':fixture.shortcuts/term[**nested**] ^probe\n');
+        }
+        directories.add('C:/Trusted mount fixture');
+        files.set('C:/Trusted mount fixture/Input.txt', 'external bytes');
+      }
+      if (pluginApi === 7 && !trusted) {
+        Object.assign(plugin.manifest, {
+          toolbar: [{ kind: 'command', id: 'run', location: 'status' }],
+          events: ['workspace-change', 'index-ready', 'job'],
+          jobs: ['refresh'],
+          markdownSyntax: [{ id: 'term', style: 'highlight' }],
+        });
+        plugin.manifest.permissions.push('editor:extensions', 'process:run');
+        localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([{
+          id: plugin.manifest.id, project: root, fingerprint: plugin.sha256, permissions: plugin.manifest.permissions,
+        }]));
+        if (!sessionStorage.getItem('fixture.files')) files.set(root + '/00 Home.md', '# Home\n\n:fixture.shortcuts/term[Portable term]\n');
+      }
+      if (pluginApi === 14) {
+        plugin.manifest.events = ['vault-change', 'note-cache-change', 'index-ready', 'files-changed'];
+        localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([{
+          id: plugin.manifest.id, project: root, fingerprint: plugin.sha256, permissions: plugin.manifest.permissions,
+        }]));
+        files.set(root + '/00 Home.md', '\ufeff---\r\nreview:\r\n  stage: draft # keep this comment\r\n---\r\n'
+          + '# Home 😀\r\n\r\n[[Shortcut#Details|Jump]] and [reference][copy].\r\n\r\n'
+          + '> ![[images/copy.png]] ^photo\r\n\r\n`[[Ignored]]`\r\n\r\n[copy]: Copy.md\r\n');
+        files.set(root + '/Copy.md', '---\naliases: [Shortcut]\n---\n# Details\n');
+      }
+      const localPackage = 'C:/fixture-local.lode-plugin';
+      if (pluginApi === 3) files.set(localPackage, JSON.stringify({ format: 1, manifest: plugin.manifest, code: 'build 1' }));
+      const savedMountKey = 'fixture.external-mount';
+      let mountSession;
+      const savedMount = { id: 'fixture-mount', name: 'Trusted mount fixture', access: 'read' };
       window.pluginInvocations = [];
+
+      const replies = new Map();
+      let requestId = 0;
       let serial = 0;
       const persist = () => {
         sessionStorage.setItem('fixture.files', JSON.stringify([...files]));
@@ -48,12 +159,18 @@ async function withProject(run, startInSample = false, shortcutPlugin = false) {
       window.fixture = {
         read: (name) => files.get(root + '/' + name) ?? null,
         write: (name, text) => { files.set(root + '/' + name, text); persist(); },
+        rebuild: (newPermissions) => {
+          const bundle = JSON.parse(files.get(localPackage));
+          bundle.code += ' rebuilt';
+          if (newPermissions) bundle.manifest.permissions.push('vault:write');
+          files.set(localPackage, JSON.stringify(bundle));
+        },
       };
       if (startInSample && !sessionStorage.getItem('fixture.installed')) return;
       window.isTauri = true;
       window.__TAURI_INTERNALS__ = {
         metadata: { currentWindow: { label: 'main' } }, transformCallback: () => 1,
-        invoke: async (command, { path, paths, rid, len, data, options, oldPath, newPath, invocation, entries } = {}) => {
+        invoke: async (command, { path, paths, rid, len, data, options, buttons, oldPath, newPath, invocation, entries, requests, call, ok, value, source, session, token, onEvent, action, project, revoke } = {}) => {
           switch (command) {
             case 'open_sample_project': {
               const sample = root + '/Sample project';
@@ -69,13 +186,118 @@ async function withProject(run, startInSample = false, shortcutPlugin = false) {
               }
               return { root: sample, created };
             }
-            case 'community_settings': return { enabled: shortcutPlugin, safeMode: false, defaultRepository: null };
-            case 'community_plugins': return shortcutPlugin ? [plugin] : [];
-            case 'community_run': window.pluginInvocations.push(invocation); return null;
-            case 'plugin:dialog|open': return root;
+            case 'community_settings': return {
+              enabled: !!pluginApi, safeMode: false, defaultRepository: pluginApi === 2 ? 'fixture/catalog' : null,
+            };
+            case 'community_plugins': return pluginApi === 5 ? [plugin, provider] : pluginApi ? [plugin] : [];
+            case 'open_detached_note':
+            case 'open_project_window': {
+              if (window.fixtureWindowError) throw new Error(window.fixtureWindowError);
+              const key = 'lode.detach-note.' + token;
+              const { request } = JSON.parse(localStorage.getItem(key));
+              (window.fixtureWindowRequests ??= []).push({ command, request });
+              localStorage.setItem(key, JSON.stringify({ result: true }));
+              return;
+            }
+            case 'community_activate_webview':
+              if (project === root) mountSession = token;
+              window.dispatchEvent(new CustomEvent('lode:trusted-plugin:' + token, { detail: () => ({
+                activate(api) {
+                  window.trustedFixture = api;
+                  api.addStyle('.trusted-probe { color: rgb(15, 25, 35); }');
+                  api.codeMirror.register(api.codeMirror.view.EditorView.editorAttributes.of({ 'data-test-extension': 'active' }));
+                  api.workspace.registerView('report', 'Trusted report', (element) => { element.textContent = 'Scripted view body'; });
+                  api.workspace.registerWidget('status', (element) => {
+                    element.classList.add('trusted-probe');
+                    element.textContent = 'Trusted widget';
+                  });
+                  api.workspace.registerFileViewer('png', (element, { path }) => { element.textContent = 'Custom viewer: ' + path; });
+                  api.registerProtocolHandler('show', () => api.workspace.openView('report', 2));
+                  for (const surface of ['reading', 'live-preview', 'export']) api.registerMarkdownHook(surface, (element) => {
+                    element.dataset.trustedMarkdown = surface;
+                    return () => { delete element.dataset.trustedMarkdown; };
+                  });
+                  if (pluginApi === 15) {
+                    window.markdownMounts = [];
+                    api.markdown.registerInlineSerializer('term', ({ html }) => `<span class="fixture-inline" onclick="throw 1">${html}</span>`);
+                    window.removeMarkdownHooks = ['reading', 'live-preview', 'export'].map((surface) =>
+                      api.markdown.registerRenderHook(surface, (element, { signal, ...context }) => {
+                        const mount = { ...context, cleanups: 0, aborted: false };
+                        window.markdownMounts.push(mount);
+                        element.dataset.fixtureScope = `${context.surface}:${context.path}:${context.fragment}`;
+                        return () => {
+                          mount.cleanups++;
+                          mount.aborted = signal.aborted;
+                          delete element.dataset.fixtureScope;
+                        };
+                      }));
+                  }
+                },
+              }) }));
+              return;
+            case 'community_manage_mounts':
+              if (revoke === savedMount.id) localStorage.removeItem(savedMountKey);
+              return localStorage.getItem(savedMountKey)
+                ? [{ mount: savedMount, path: 'C:/Trusted mount fixture', sha256: plugin.sha256 }] : [];
+            case 'community_mount': {
+              if (token !== mountSession) throw new Error('Inactive mount session.');
+              if (action.type === 'stop') { mountSession = undefined; return null; }
+              if (action.type === 'request') { localStorage.setItem(savedMountKey, 'allowed'); return savedMount; }
+              const granted = localStorage.getItem(savedMountKey);
+              if (action.type === 'grants') return granted ? [savedMount] : [];
+              if (!granted || action.id !== savedMount.id) throw new Error('This mount grant is unavailable.');
+              if (action.type === 'read' && action.path === 'Input.txt') return btoa('external bytes');
+              throw new Error('Unexpected saved mount operation.');
+            }
+            case 'community_install': {
+              const trustedUpdate = source.kind === 'catalogBatch' ? source.releases[0] : source;
+              if (pluginApi === 6 && trustedUpdate?.id === 'fixture.shortcuts') {
+                plugin = { ...plugin, manifest: { ...plugin.manifest, version: '1.1.0' }, previousVersion: plugin.manifest.version, sha256: trustedUpdate.sha256 };
+                return plugin;
+              }
+              const bundle = JSON.parse(source.package);
+              plugin = { ...plugin, manifest: bundle.manifest, sha256: bundle.code === 'build 1' ? plugin.sha256 : source.package.length.toString(16).padStart(64, '0') };
+              return plugin;
+            }
+            case 'community_catalog': return { stale: false, plugins: [
+              { id: 'fixture.catalog-v2', name: 'Catalog v2', author: 'Fixture', version: '1.0.0',
+                description: 'Compatible plugin', repository: 'fixture/plugin-v2', sha256: 'b'.repeat(64), apiVersion: 2 },
+              { id: 'fixture.catalog-v3', name: 'Catalog v3', author: 'Fixture', version: '1.0.0',
+                description: 'Compatible plugin', repository: 'fixture/plugin-v3', sha256: 'c'.repeat(64), apiVersion: 3 },
+              { id: 'fixture.catalog-v4', name: 'Catalog v4', author: 'Fixture', version: '1.0.0',
+                description: 'Compatible plugin', repository: 'fixture/plugin-v4', sha256: 'd'.repeat(64), apiVersion: 4 },
+              { id: 'fixture.catalog-v5', name: 'Catalog v5', author: 'Fixture', version: '1.0.0',
+                description: 'Compatible plugin', repository: 'fixture/plugin-v5', sha256: 'e'.repeat(64), apiVersion: 5 },
+              { id: 'fixture.catalog-v6', name: 'Catalog v6', author: 'Fixture', version: '1.0.0',
+                description: 'Compatible plugin', repository: 'fixture/plugin-v6', sha256: 'f'.repeat(64), apiVersion: 6 },
+              { id: 'fixture.catalog-v8', name: 'Catalog v8', author: 'Fixture', version: '1.0.0',
+                description: 'Future plugin', repository: 'fixture/plugin-v7', sha256: '1'.repeat(64), apiVersion: 8 },
+              ...(pluginApi === 6 ? [{ id: 'fixture.shortcuts', name: 'Shortcut Fixture', author: 'Fixture', version: '1.1.0',
+                description: 'Trusted update', repository: 'fixture/trusted', sha256: '2'.repeat(64), apiVersion: 6 }] : []),
+            ] };
+            case 'community_run':
+              window.pluginInvocations.push(session ? { ...invocation, session } : invocation);
+              return await window.pluginHook?.(invocation, async (operation, ...args) => {
+                const call = ++requestId;
+                const permissions = pluginApi === 4 && invocation.kind === 'event' && operation === 'notes.create'
+                  ? ['vault:write', 'vault:background-write'] : pluginApi === 14 && operation === 'notes.updateFrontmatter' ? ['vault:modify'] : [];
+                await requests.onmessage({ run: 1, call, operation, args, permissions });
+                const reply = replies.get(call);
+                replies.delete(call);
+                if (!reply?.ok) throw new Error(reply?.value ?? 'Missing fixture reply');
+                return reply.value;
+              }) ?? null;
+            case 'community_reply': replies.set(call, { ok, value }); return;
+            case 'plugin:dialog|open':
+              if (options?.title === 'Choose an external folder for this plugin') return 'C:/Trusted mount fixture';
+              return options?.filters?.[0]?.extensions?.includes('lode-plugin') ? localPackage : root;
+            case 'plugin:dialog|message': return pluginApi === 3 || pluginApi === 6 ? buttons?.OkCancelCustom?.[0] ?? 'Ok' : null;
             case 'plugin:path|join': return paths.join('/').replace(/\\/gu, '/');
             case 'plugin:event|listen': return 1;
             case 'plugin:fs|exists': return directories.has(path) || files.has(path);
+            case 'plugin:fs|watch':
+              window.emitFileEvent = (event) => onEvent.onmessage(event);
+              return ++serial;
             case 'plugin:fs|mkdir': directories.add(path); persist(); return;
             case 'plugin:fs|read_dir': return [...files.keys(), ...directories].filter((item) => item.startsWith(path + '/') &&
               !item.slice(path.length + 1).includes('/')).map((item) => ({ name: item.slice(path.length + 1), ...info(item) }));
@@ -122,7 +344,7 @@ async function withProject(run, startInSample = false, shortcutPlugin = false) {
           }
         },
       };
-    }, { shortcutPlugin, startInSample });
+    }, { pluginApi, startInSample, trusted });
 
     const read = (path) => page.evaluate((name) => window.fixture.read(name), path);
     const openProject = async () => {
@@ -131,7 +353,7 @@ async function withProject(run, startInSample = false, shortcutPlugin = false) {
       await page.locator('.vault-name').getByText('Vault changes fixture', { exact: true }).waitFor();
       await page.locator('.cm-content').filter({ hasText: /Home|Identical notes/u }).first().waitFor();
     };
-    await page.goto(server.resolvedUrls.local[0]);
+    await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 30_000 });
     if (!startInSample) await openProject();
     await run({ page, read, openProject });
     assert.deepEqual(errors, []);
@@ -140,6 +362,113 @@ async function withProject(run, startInSample = false, shortcutPlugin = false) {
     await server.close();
   }
 }
+
+test('Plugin API v15 renders rich inline Markdown and cleans up each nested embed', { timeout: 60_000 }, () =>
+  withProject(async ({ page }) => {
+    const run = async (command) => {
+      await page.keyboard.press('Control+k');
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(command);
+      await page.keyboard.press('Enter');
+    };
+    const widget = page.locator('.cm-live-directive .fixture-inline');
+    await widget.locator('strong').getByText('rich').waitFor();
+    assert.equal(await widget.getAttribute('onclick'), null);
+    await page.locator('[data-fixture-scope="live-preview:Kept.md:^probe"] .fixture-inline strong').getByText('nested').waitFor();
+    await page.evaluate(() => {
+      const view = window.trustedFixture.codeMirror.view.EditorView.findFromDOM(document.querySelector('.cm-editor'));
+      view.focus();
+      view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf('![[Copy') + 3 } });
+    });
+    await page.locator('[data-fixture-scope="live-preview:Kept.md:^probe"]').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => window.markdownMounts.some((mount) => mount.path === 'Kept.md' && mount.cleanups === 1 && mount.aborted));
+    await run('Switch to Read');
+    await page.locator('[data-fixture-scope="reading:Copy.md:Details"]').waitFor();
+    await page.locator('[data-fixture-scope="reading:Kept.md:^probe"] .fixture-inline').waitFor();
+    await page.evaluate(() => {
+      const invoke = window.__TAURI_INTERNALS__.invoke;
+      window.__TAURI_INTERNALS__.invoke = async (command, args, options) => {
+        if (command === 'plugin:dialog|save') return 'C:/Exports/Markdown.html';
+        if (command === 'plugin:fs|write_text_file') { window.trustedExport = new TextDecoder().decode(args); return; }
+        return invoke(command, args, options);
+      };
+    });
+    await run('Export note as HTML');
+    await page.getByText('HTML exported', { exact: true }).waitFor();
+    assert.match(await page.evaluate(() => window.trustedExport), /data-fixture-scope="export:Kept\.md:\^probe"/u);
+    const exported = await page.evaluate(() => window.markdownMounts.filter(({ surface }) => surface === 'export'));
+    assert.deepEqual(exported.map(({ path, scope, depth, fragment }) => [path, scope, depth, fragment]), [
+      ['00 Home.md', 'note', 0, ''], ['Copy.md', 'embed', 1, 'Details'], ['Kept.md', 'embed', 2, '^probe'],
+    ]);
+    assert.ok(exported.every(({ aborted, cleanups, hostPath }) => aborted && cleanups === 1 && hostPath === '00 Home.md'));
+    await page.evaluate(() => window.removeMarkdownHooks.forEach((remove) => remove()));
+    await page.locator('[data-fixture-scope]').first().waitFor({ state: 'detached' });
+    const mounts = await page.evaluate(() => window.markdownMounts);
+    assert.ok(mounts.every(({ aborted, cleanups }) => aborted && cleanups === 1));
+    await run('Switch to Live');
+    await widget.getByRole('link', { name: 'Visit child' }).click({ modifiers: ['Control'] });
+    await page.locator('.note-panes[data-note-path="Copy.md"] .cm-content').waitFor();
+  }, false, 15, true));
+
+test('Plugin API v14 resolves links, updates structured frontmatter with undo, and reports vault events', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const path = '00 Home.md';
+    const original = await read(path);
+    await page.waitForFunction(() => window.pluginInvocations.some(({ event }) => event?.type === 'index-ready'));
+    await page.getByText('Copy', { exact: true }).first().click();
+    await page.locator('.document-pane[data-active] .cm-content').filter({ hasText: 'Details' }).waitFor();
+    await page.getByText('00 Home', { exact: true }).first().click();
+    await page.waitForFunction(() => window.pluginInvocations.some(({ event }) => event?.type === 'files-changed'));
+    await page.evaluate((path) => {
+      window.pluginHook = async (invocation, call) => {
+        if (invocation.kind !== 'command') return;
+        const metadata = await call('notes.metadataWithPositions', path);
+        const resolved = await call('notes.resolveLink', path, 'Shortcut#Details', true);
+        const attachment = await call('notes.resolveLink', path, './images/copy.png', false);
+        const missing = await call('notes.resolveLink', path, 'missing', true);
+        const { data, expected } = await call('notes.readFrontmatter', path);
+        data.review.checklist = [true, null, { score: 2 }];
+        await call('notes.updateFrontmatter', path, expected, data);
+        let conflict;
+        try { await call('notes.updateFrontmatter', path, expected, {}); }
+        catch (error) { conflict = error.message; }
+        window.vaultResult = { metadata, resolved, attachment, missing, data, conflict };
+      };
+    }, path);
+    const run = async (title) => {
+      await page.keyboard.press('Control+k');
+      const input = page.getByRole('combobox', { name: 'Search the command palette' });
+      await input.fill('>' + title);
+      await input.press('Enter');
+    };
+    await run('Run fixture command');
+    const { metadata, resolved, attachment, missing, data, conflict } = await (await page.waitForFunction(() => window.vaultResult)).jsonValue();
+    const source = original.replace(/^\ufeff/, '').replace(/\r\n/g, '\n');
+    const slices = (ranges) => ranges.map(({ from, to }) => source.slice(from, to));
+    assert.deepEqual(metadata.headings, ['Home 😀']);
+    assert.deepEqual(slices(metadata.positions.headings), ['# Home 😀']);
+    assert.deepEqual(slices(metadata.positions.blocks), ['![[images/copy.png]] ^photo']);
+    assert.deepEqual(slices(metadata.positions.links), ['[[Shortcut#Details|Jump]]', '[reference][copy]']);
+    assert.deepEqual(slices(metadata.positions.embeds), ['![[images/copy.png]]']);
+    assert.deepEqual(resolved, { path: 'Copy.md', kind: 'note', fragment: 'Details' });
+    assert.deepEqual(metadata.positions.links[0].destination, resolved);
+    assert.deepEqual(attachment, { path: 'images/copy.png', kind: 'attachment', fragment: '' });
+    assert.equal(missing, null);
+    assert.deepEqual(data.review, { stage: 'draft', checklist: [true, null, { score: 2 }] });
+    assert.match(conflict, /note changed/i);
+    assert.match(await read(path), /^\ufeff---\r\nreview:\r\n  stage: draft # keep this comment\r\n  checklist:/);
+    assert.equal((await read(path)).split('# Home')[1], original.split('# Home')[1]);
+    await page.waitForFunction((path) => window.pluginInvocations.some(({ event }) =>
+      event?.type === 'note-cache-change' && event.path === path && event.origin === 'lode')
+      && window.pluginInvocations.some(({ event }) => event?.type === 'vault-change'
+        && event.changes.some((change) => change.path === path && change.operation === 'modify' && change.cursor > 0)), path);
+    await run('Undo last vault change');
+    await page.waitForFunction(({ path, original }) => window.fixture.read(path) === original, { path, original });
+    // A later filesystem scan reports changes made outside Lode with their file kind and origin.
+    await page.evaluate(() => window.fixture.write('images/outside.png', 'outside'));
+    await page.waitForFunction(() => window.pluginInvocations.some(({ event }) => event?.type === 'vault-change'
+      && event.changes.some((change) => change.path === 'images/outside.png'
+        && change.kind === 'attachment' && change.operation === 'create' && change.origin === 'disk')));
+  }, false, 14));
 
 test('Ctrl+K attaches local files and picks existing project attachments', { timeout: 60000 }, () =>
   withProject(async ({ page, read }) => {
@@ -178,6 +507,7 @@ test('Ctrl+K binds a community command only while its project grant is active', 
     const grant = async (allowed) => {
       await search('Open community plugins');
       await command('Open community plugins').click();
+      await page.getByRole('button', { name: /^Installed/ }).click();
       const toggle = page.getByRole('switch', { name: 'Enable Shortcut Fixture for this project' });
       await toggle.click();
       await page.getByRole('switch', { name: 'Enable Shortcut Fixture for this project', checked: allowed }).waitFor();
@@ -205,7 +535,521 @@ test('Ctrl+K binds a community command only while its project grant is active', 
     await search(title);
     await command(title).getByText('Allow this plugin in the current project.').waitFor();
     assert.equal(await page.evaluate(() => window.pluginInvocations.length), 1);
-  }, false, true));
+  }, false, 1));
+
+test('Plugin API v2 integrates note menus, undoable editor edits, and persistent panel forms', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    await page.evaluate(() => {
+      window.pluginResults = [];
+      window.pluginHook = async (invocation, call) => {
+        const workspace = await call('workspace.getContext');
+        if (invocation.kind === 'command') {
+          const selection = await call('editor.selection');
+          if (workspace.source === 'command') await call('editor.replaceSelection', '# Plugin edit');
+          window.pluginResults.push({ workspace, selection });
+          return null;
+        }
+        if (invocation.action === 'save') {
+          const notes = await call('notes.search', 'Copy.md');
+          const { properties } = await call('notes.metadata', notes[0].path);
+          const before = await call('notes.read', 'Copy.md');
+          await call('notes.update', 'Copy.md', before, `# ${invocation.values.title}`);
+          let stale;
+          try { await call('notes.update', 'Copy.md', before, '# Stale'); }
+          catch (error) { stale = error.message; }
+          await call('storage.set', 'last-title', invocation.values.title);
+          window.pluginResults.push({ values: invocation.values, properties, stale });
+        }
+        return {
+          blocks: [
+            { type: 'input', id: 'title', label: 'Note title', value: await call('storage.get', 'last-title') ?? '' },
+            { type: 'checkbox', id: 'remember', label: 'Remember this' },
+            { type: 'select', id: 'format', label: 'Format', options: ['short', 'long'] },
+            { type: 'button', action: 'save', label: 'Update fixture note' },
+          ],
+        };
+      };
+    });
+    const input = page.getByRole('combobox', { name: 'Search the command palette' });
+    const run = async (title) => {
+      await page.keyboard.press('Control+k');
+      await input.fill(`>${title}`);
+      await page.getByRole('option', { name: new RegExp(`^${title}(?: |$)`, 'u') }).click();
+    };
+
+    await run('Switch to Source');
+    const editor = page.locator('.document-pane[data-active] .cm-content');
+    await editor.press('Control+Home');
+    await editor.press('Shift+End');
+    await run('Run fixture command');
+    await editor.getByText('# Plugin edit', { exact: true }).waitFor();
+    await editor.press('Control+z');
+    await editor.getByText('# Home', { exact: true }).waitFor();
+
+    await page.locator('#panel-files').getByRole('button', { name: 'Copy', exact: true }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Run fixture command' }).click();
+    await page.waitForFunction(() => window.pluginResults.length === 2);
+    const [command, menu] = await page.evaluate(() => window.pluginResults);
+    assert.deepEqual(command.selection, { path: '00 Home.md', from: 0, to: 6, text: '# Home' });
+    assert.equal(menu.workspace.source, 'note-menu');
+    assert.equal(menu.workspace.targetNote, 'Copy.md');
+    assert.equal(menu.workspace.activeNote, '00 Home.md');
+    assert.equal(menu.selection, null);
+
+    await run('Open fixture form');
+    const panel = page.getByRole('dialog', { name: 'Open fixture form' });
+    await panel.getByRole('textbox', { name: 'Note title' }).fill('Edited from a panel');
+    await panel.getByRole('checkbox', { name: 'Remember this' }).check();
+    await panel.getByLabel('Format').selectOption('long');
+    await panel.getByRole('button', { name: 'Update fixture note' }).click();
+    await page.waitForFunction(() => window.pluginResults.length === 3);
+    const form = await page.evaluate(() => window.pluginResults.at(-1));
+    assert.deepEqual(form.values, { title: 'Edited from a panel', remember: true, format: 'long' });
+    assert.deepEqual(form.properties, [{ name: 'priority', type: 'text', input: '4' }]);
+    assert.match(form.stale, /note changed/u);
+    assert.equal(await read('Copy.md'), '# Edited from a panel');
+    await panel.getByRole('button', { name: 'Close dialog' }).click();
+    await run('Open fixture form');
+    assert.equal(await panel.getByRole('textbox', { name: 'Note title' }).inputValue(), 'Edited from a panel');
+    await panel.getByRole('button', { name: 'Close dialog' }).click();
+
+    await run('Open community plugins');
+    await page.getByRole('heading', { name: 'Catalog v2' }).waitFor();
+    const install = page.getByRole('button', { name: 'Install', exact: true });
+    assert.equal(await install.isEnabled(), true);
+    await page.getByRole('button', { name: 'Catalog v3 Fixture' }).click();
+    assert.equal(await install.isEnabled(), true);
+    await page.getByRole('button', { name: 'Catalog v4 Fixture' }).click();
+    assert.equal(await install.isEnabled(), true);
+    await page.getByRole('button', { name: 'Catalog v5 Fixture' }).click();
+    assert.equal(await install.isEnabled(), true);
+    await page.getByRole('button', { name: 'Catalog v6 Fixture' }).click();
+    await page.getByRole('button', { name: 'Install', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Catalog v8 Fixture' }).click();
+    await page.getByText('This version is incompatible with this release of Lode.').waitFor();
+    assert.equal(await install.count(), 0);
+  }, false, 2));
+
+test('Plugin API v4 grants, custom tabs, live queries, streams, and vault history reach the app', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    await page.evaluate(() => {
+      window.pluginResults = { denied: [], queries: [] };
+      window.pluginHook = async (invocation, call) => {
+        if (invocation.kind === 'analyze') return !invocation.markdown.startsWith('# Home') ? {} : {
+          diagnostics: [{ from: 2, to: 6, severity: 'warning', message: 'Test warning',
+            fixes: [{ label: 'Fix fixture heading', changes: [{ from: 2, to: 6, insert: 'Fixed' }] }] }],
+        };
+        if (invocation.kind === 'render') return {
+          text: invocation.interaction ? 'Plugin action received' : 'Interactive card',
+          buttons: [{ label: 'Run card action', action: 'activate' }],
+        };
+        if (invocation.kind === 'panel') return { blocks: [{ type: 'text', text: 'Plugin tab content' }] };
+        if (invocation.event?.type === 'query-change') {
+          window.pluginResults.queries.push(invocation.event.page);
+          return null;
+        }
+        if (invocation.event?.type === 'file-create') {
+          try { await call('notes.create', 'Denied.md', 'Should not be written'); }
+          catch (error) { window.pluginResults.denied.push(error.message); }
+          return null;
+        }
+        if (invocation.kind !== 'command') return null;
+        if (invocation.command === 'dialog') return call('workspace.openDialog', 'form');
+        if (invocation.command === 'edit') {
+          window.pluginResults.selections = await call('editor.selections');
+          return call('editor.transact', [{ from: 0, to: 1, insert: '>' }, { from: 2, to: 6, insert: 'Edited' }]);
+        }
+        await call('folders.create', 'Outputs');
+        await call('attachments.beginWrite', 'Outputs/example.txt', null);
+        await call('attachments.writeChunk', 'SGVsbG8g');
+        await call('attachments.writeChunk', 'd29ybGQ=');
+        await call('attachments.finishWrite');
+        window.pluginResults.chunk = await call('attachments.readChunk', 'Outputs/example.txt', 0, 5, null);
+        const expected = await call('notes.read', 'Copy.md');
+        await call('notes.editBatch', [{ path: 'Copy.md', expected, markdown: '# First' }]);
+        await call('notes.editBatch', [{ path: 'Copy.md', expected: '# First', markdown: '# Second' }]);
+        await call('history.undo');
+        await call('history.undo');
+        await call('history.redo');
+        await call('search.subscribe', 'notes', { query: 'First' });
+        await call('workspace.openView', 'form');
+        return null;
+      };
+    });
+    const input = page.getByRole('combobox', { name: 'Search the command palette' });
+    const run = async (title) => {
+      await page.keyboard.press('Control+k');
+      await input.fill(`>${title}`);
+      await page.getByRole('option', { name: new RegExp(`^${title}(?: |$)`, 'u') }).click();
+    };
+    await run('Switch to Source');
+    const editor = page.locator('.document-pane[data-active] .cm-content');
+    await editor.locator('.cm-lintRange-warning').waitFor();
+    await page.getByRole('button', { name: 'Plugin quick fixes', exact: true }).click();
+    const lintPanel = page.locator('.cm-panel-lint');
+    await lintPanel.waitFor();
+    assert.match(await lintPanel.innerText(), /Test warning.*Fix fixture heading/su);
+    await lintPanel.locator('.cm-diagnosticAction').filter({ hasText: 'Fix fixture heading' }).click();
+    await editor.getByText('# Fixed', { exact: true }).waitFor();
+    await editor.press('Control+z');
+    await editor.getByText('# Home', { exact: true }).waitFor();
+    await editor.press('Control+Home');
+    await editor.locator('.cm-line').nth(2).click({ modifiers: ['Control'], position: { x: 3, y: 8 } });
+    await run('Run fixture transaction');
+    await editor.getByText('> Edited', { exact: true }).waitFor();
+    await editor.press('Control+z');
+    await editor.getByText('# Home', { exact: true }).waitFor();
+    await run('Switch to Read');
+    await page.getByRole('button', { name: 'Run card action' }).click();
+    await page.getByText('Plugin action received', { exact: true }).waitFor();
+    await run('Run fixture command');
+    await page.getByRole('tab', { name: 'Open fixture form' }).waitFor();
+    await page.getByText('Plugin tab content', { exact: true }).waitFor();
+    await page.waitForFunction(() => window.pluginResults.denied.length && window.pluginResults.queries.some((page) => page.results.some(({ path }) => path === 'Copy.md')));
+    const results = await page.evaluate(() => window.pluginResults);
+    assert.equal(results.selections.ranges.length, 2);
+    assert.equal(results.selections.mainIndex, 1);
+    assert.deepEqual(results.selections.ranges[0], { from: 0, to: 0, path: '00 Home.md', text: '' });
+    assert.match(results.denied[0], /vault:background-write/u);
+    assert.equal(results.chunk.data, 'SGVsbG8=');
+    assert.equal(results.chunk.nextOffset, 5);
+    assert.equal(await read('Denied.md'), null);
+    assert.equal(await read('Copy.md'), '# First');
+    assert.equal(await read('Outputs/example.txt'), 'Hello world');
+    await run('Open fixture as dialog');
+    await page.getByRole('dialog', { name: 'Open fixture form' }).getByText('Plugin tab content', { exact: true }).waitFor();
+  }, false, 4));
+
+test('Plugin API v5 extends the editor, views, timers, and the durable vault lifecycle', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read, openProject }) => {
+    await page.evaluate(() => {
+      const result = window.pluginResults = { tick: 0, phase: 0 };
+      window.pluginHook = async (invocation, call) => {
+        if (invocation.kind === 'postprocess') return invocation.html + '<p data-marker="postprocessed">Processed by fixture</p>';
+        if (invocation.kind === 'event') {
+          if (invocation.event.type === 'project-open') await call('process.schedule', 'tick', 250, false);
+          if (invocation.event.type === 'timer') result.tick++;
+          return;
+        }
+        if (invocation.kind === 'panel') {
+          const state = invocation.action ? String(Number(invocation.state ?? '1') + 1) : invocation.state ?? '1';
+          return { blocks: [{ type: 'button', label: 'Increment fixture state', action: 'increment' }, { type: 'text', text: `View state ${state}` }],
+            state,
+            document: { html: '<p class="sample">Isolated fixture view</p>', css: '.sample { color: rgb(10, 20, 30) }' } };
+        }
+        switch (++result.phase) {
+          case 1:
+            result.baseline = (await call('files.changes', null)).cursor;
+            result.provider = await call('plugins.resolve', 'fixture.provider');
+            result.id = await call('transfers.begin', 'images/v5.txt', null);
+            await call('workspace.apply', { type: 'split', direction: 'horizontal' });
+            result.layout = await call('workspace.layout');
+            await call('workspace.apply', { type: 'view', pane: 0, view: 'read' });
+            break;
+          case 2:
+            result.offset = await call('transfers.write', result.id, 0, 'djUgYnl0ZXM=');
+            break;
+          case 3:
+            await call('transfers.finish', result.id);
+            await call('files.move', 'Copy.md', 'Moved.md');
+            break;
+          case 4:
+            result.undo = await call('history.undo');
+            break;
+          case 5:
+            result.redo = await call('history.redo');
+            result.trash = await call('files.trash', 'Moved.md');
+            break;
+          case 6:
+            result.restored = await call('files.restore', result.trash);
+            break;
+          case 7:
+            result.changes = await call('files.changes', result.baseline);
+            break;
+          case 8:
+            result.folderTrash = await call('files.trash', 'images');
+            break;
+          case 9:
+            result.folderRestored = await call('files.restore', result.folderTrash);
+        }
+        result.done = result.phase;
+      };
+    });
+    // The mock attaches after the project opens, so also start the timer from the first command.
+    await page.evaluate(() => {
+      const original = window.pluginHook;
+      window.pluginHook = async (invocation, call) => {
+        if (invocation.kind === 'command' && window.pluginResults.phase === 0) await call('process.schedule', 'tick', 250, false);
+        return original(invocation, call);
+      };
+    });
+    await page.locator('.plugin-mark-underline').filter({ hasText: 'Home' }).first().waitFor();
+    const run = async (phase) => {
+      await page.getByRole('button', { name: 'Run fixture command', exact: true }).click();
+      await page.waitForFunction((done) => window.pluginResults.done === done, phase);
+    };
+    await run(1);
+    await page.getByText('Processed by fixture').waitFor();
+    await page.waitForFunction(() => window.pluginResults.tick > 0);
+    await run(2);
+    assert.equal(await read('images/v5.txt'), null);
+    await run(3);
+    assert.equal(await read('images/v5.txt'), 'v5 bytes');
+    assert.match(await read('Moved.md'), /Identical notes/u);
+    await run(4);
+    assert.equal(await read('Moved.md'), null);
+    assert.match(await read('Copy.md'), /Identical notes/u);
+    await run(5);
+    assert.equal(await read('Copy.md'), null);
+    assert.equal(await read('Moved.md'), null);
+    await run(6);
+    assert.match(await read('Moved.md'), /Identical notes/u);
+    await run(7);
+    const result = await page.evaluate(() => window.pluginResults);
+    assert.equal(result.layout.panes.length, 2);
+    assert.deepEqual(result.provider, { id: 'fixture.provider', version: '1.2.0', apiVersion: 4, services: ['lookup'] });
+    assert.equal(result.offset, 8);
+    assert.equal(result.undo, 'Move Copy.md');
+    assert.equal(result.redo, 'Move Copy.md');
+    assert.equal(result.restored, 'Moved.md');
+    assert.ok(result.changes.changes.some(({ operation, previousPath, path }) => operation === 'move' && previousPath === 'Copy.md' && path === 'Moved.md'));
+    assert.ok(result.changes.changes.some(({ operation, path }) => operation === 'restore' && path === 'Moved.md'));
+    await run(8);
+    assert.equal(await read('images/v5.txt'), null);
+    await run(9);
+    assert.equal(await read('images/v5.txt'), 'v5 bytes');
+    const sessions = await page.evaluate(() => window.pluginInvocations
+      .filter((entry) => entry.kind === 'command' || entry.event?.type === 'timer').map(({ session }) => session));
+    assert.match(sessions[0], /^[\da-f-]{36}$/u);
+    assert.equal(new Set(sessions).size, 1);
+
+    const openPanel = page.getByRole('button', { name: 'Shortcut Fixture: Open fixture form' });
+    await openPanel.click();
+    const frame = page.frameLocator('iframe[title="Plugin view"]');
+    await frame.getByText('Isolated fixture view').waitFor();
+    assert.equal(await frame.getByText('Isolated fixture view').evaluate((element) => getComputedStyle(element).color), 'rgb(10, 20, 30)');
+    assert.equal(await page.locator('iframe[title="Plugin view"]').getAttribute('sandbox'), '');
+    await page.getByRole('button', { name: 'Increment fixture state' }).click();
+    await page.getByText('View state 2').waitFor();
+    await page.getByRole('tab', { name: 'Open fixture form' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Close tab', exact: true }).click();
+    await openPanel.click();
+    await page.getByText('View state 2').waitFor();
+
+    await page.reload();
+    await openProject();
+    await page.evaluate((cursor) => {
+      window.pluginHook = async (invocation, call) => {
+        if (invocation.kind === 'command') window.replayedFiles = await call('files.changes', cursor);
+        if (invocation.kind === 'panel') return { blocks: [{ type: 'text', text: `View state ${invocation.state}` }] };
+      };
+    }, result.baseline);
+    await page.getByRole('button', { name: 'Run fixture command', exact: true }).click();
+    await page.waitForFunction(() => window.replayedFiles?.changes.some(({ operation, path }) => operation === 'restore' && path === 'images'));
+    await openPanel.click();
+    await page.getByText('View state 2').waitFor();
+  }, false, 5));
+
+test('Plugin API v6 mounts trusted UI, uses host CodeMirror, routes links, and resumes transfers', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read, openProject }) => {
+    const widget = page.getByText('Trusted widget', { exact: true });
+    await widget.waitFor();
+    assert.equal(await page.evaluate(() => window.trustedFixture.dialogs), undefined);
+    assert.equal(await widget.evaluate((element) => getComputedStyle(element).color), 'rgb(15, 25, 35)');
+    await page.locator('.cm-editor[data-test-extension="active"]').first().waitFor();
+    await page.locator('[data-trusted-markdown="live-preview"]').first().waitFor();
+    const mount = await page.evaluate(async () => {
+      const mount = await window.trustedFixture.files.mount();
+      const files = await mount.list();
+      const data = new TextDecoder().decode(await mount.read('Input.txt'));
+      await mount.write('Output.txt', new TextEncoder().encode('output'));
+      let received;
+      await mount.watch((event) => { received = event; });
+      window.emitFileEvent({ paths: ['C:\\Trusted mount fixture\\Output.txt'], type: { create: {} } });
+      mount.close();
+      let closed = false;
+      try { await mount.list(); } catch { closed = true; }
+      return { files, data, received, closed };
+    });
+    assert.deepEqual(mount, { files: [{ name: 'Input.txt', kind: 'file' }], data: 'external bytes',
+      received: { kind: 'create', paths: ['Output.txt'] }, closed: true });
+    assert.equal(await page.evaluate(() => window.trustedFixture.workspace.setLayout({
+      direction: 'horizontal', first: { pane: 0 }, second: { direction: 'vertical', first: { pane: 1 }, second: { pane: 2 } },
+    })), true);
+    assert.equal(await page.locator('.document-pane').count(), 3);
+    assert.equal(await page.evaluate(() => window.trustedFixture.workspace.openFile('images/copy.png', 1)), true);
+    await page.getByText('Custom viewer: images/copy.png', { exact: true }).waitFor();
+    const id = await page.evaluate(async () => {
+      const { transfers } = window.trustedFixture;
+      const id = await transfers.begin('images/resumed.txt');
+      await transfers.write(id, 0, new TextEncoder().encode('first '));
+      return id;
+    });
+    await page.reload();
+    await openProject();
+    await widget.waitFor();
+    const completed = await page.evaluate(async (id) => {
+      const { transfers } = window.trustedFixture;
+      const pending = await transfers.list();
+      await transfers.write(id, pending[0].offset, new TextEncoder().encode('second'));
+      await transfers.finish(id);
+      return pending;
+    }, id);
+    assert.deepEqual(completed, [{ id, path: 'images/resumed.txt', offset: 6 }]);
+    assert.equal(await read('images/resumed.txt'), 'first second');
+    assert.equal(await page.evaluate(() => window.trustedFixture.files.deletePermanent('images/resumed.txt')), true);
+    assert.equal(await read('images/resumed.txt'), null);
+    assert.equal(await page.evaluate(() => window.trustedFixture.workspace.setLayout({
+      direction: 'horizontal', first: { pane: 0 }, second: { direction: 'vertical', first: { pane: 1 }, second: { pane: 2 } },
+    })), true);
+    await page.evaluate(() => {
+      const invoke = window.__TAURI_INTERNALS__.invoke;
+      window.__TAURI_INTERNALS__.invoke = async (command, args, options) => {
+        if (command === 'plugin:dialog|save') return 'C:/Exports/Trusted.html';
+        if (command === 'plugin:fs|write_text_file') { window.trustedExport = new TextDecoder().decode(args); return; }
+        return invoke(command, args, options);
+      };
+    });
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Export note as HTML');
+    await page.keyboard.press('Enter');
+    await page.getByText('HTML exported', { exact: true }).waitFor();
+    assert.match(await page.evaluate(() => window.trustedExport), /data-trusted-markdown="export"/u);
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Switch to Read');
+    await page.keyboard.press('Enter');
+    await page.locator('[data-trusted-markdown="reading"]').getByText('Open plugin', { exact: true }).click();
+    await page.getByText('Scripted view body', { exact: true }).waitFor();
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Open community plugins');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: /^Installed/ }).click();
+    await page.getByLabel('Automatically update catalog plugins').check();
+    await page.getByText('1 catalog packages updated.', { exact: true }).waitFor();
+    await page.getByText('This release or its capabilities changed. Allow it again in this project.').waitFor();
+    await widget.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('style[data-lode-plugin="fixture.shortcuts"]').count(), 0);
+  }, false, 6));
+
+test('Plugin API v3 wires lifecycle, editor, rendering, docking, and undoable vault operations', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    await page.evaluate(() => {
+      window.pluginHook = async (invocation, call) => {
+        if (invocation.kind === 'analyze') {
+          return { diagnostics: [{ from: 0, to: 1, severity: 'warning', message: 'Fixture diagnostic' }],
+            decorations: [{ from: 0, to: 1, style: 'highlight' }] };
+        }
+        if (invocation.kind === 'complete') return [{ label: 'fixture token', insert: 'fixture insertion' }];
+        if (invocation.kind === 'render') return { text: `${invocation.renderer}: <${invocation.text.trim()}>` };
+        if (invocation.kind === 'panel') return { blocks: [{ type: 'text', text: 'Docked dashboard' }] };
+        if (invocation.kind !== 'command') return null;
+        const workspace = await call('workspace.getContext');
+        const first = await call('notes.searchPage', { query: 'Identical', tags: ['#work/review'], properties: [{ name: 'priority', value: '4' }], limit: 1 });
+        const second = await call('notes.searchPage', { query: 'Identical', tags: ['work/review'], properties: [{ name: 'priority' }], offset: first.nextOffset, limit: 1 });
+        const attachments = await call('attachments.page', 0, 200);
+        const data = await call('attachments.read', 'images/copy.png');
+        const original = await call('notes.read', 'Copy.md');
+        const edits = [{ path: 'Copy.md', expected: original, properties: [{ name: 'priority', value: { type: 'number', input: '7' } }] },
+          { path: 'Kept.md', expected: '# Stale', markdown: '# Edited' }];
+        let stale;
+        try { await call('notes.editBatch', edits); }
+        catch (error) { stale = error.message; }
+        const unchanged = await call('notes.read', 'Copy.md');
+        edits[1].expected = await call('notes.read', 'Kept.md');
+        await call('notes.editBatch', edits);
+        await call('log', 'info', 'Fixture batch complete');
+        window.result = { workspace, first, second, attachments, data, original, unchanged, stale };
+        return null;
+      };
+    });
+    const input = page.getByRole('combobox', { name: 'Search the command palette' });
+    const run = async (title) => {
+      await page.keyboard.press('Control+k');
+      await input.fill(`>${title}`);
+      await page.getByRole('option', { name: new RegExp(`^${title}(?: |$)`, 'u') }).click();
+    };
+    await page.waitForFunction(() => window.pluginInvocations.some(({ event }) => event?.type === 'project-open'));
+    await page.waitForFunction(() => window.pluginInvocations.some(({ event }) => event?.type === 'note-open' && event.path === '00 Home.md'));
+    await run('Switch to Source');
+    const editor = page.locator('.document-pane[data-active] .cm-content');
+    await editor.locator('.plugin-mark-highlight').first().waitFor();
+    await editor.press('Control+End');
+    await editor.press('Control+Space');
+    await page.getByRole('option', { name: 'fixture token' }).click();
+    await editor.getByText('fixture insertion', { exact: true }).waitFor();
+    await page.waitForFunction(() => window.pluginInvocations.some(({ event }) => event?.type === 'note-save' && event.path === '00 Home.md'));
+
+    await run('Switch to Read');
+    const preview = page.getByRole('article', { name: 'Markdown preview' });
+    await preview.getByText('block: <example>', { exact: true }).waitFor();
+    await preview.getByText('embed: <example>', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Shortcut Fixture: Open fixture form' }).click();
+    const dock = page.getByRole('complementary', { name: 'Open fixture form' });
+    await dock.getByText('Docked dashboard').waitFor();
+    await page.locator('#panel-files').getByRole('button', { name: 'Copy', exact: true }).click();
+    await dock.getByText('Docked dashboard').waitFor();
+    await page.getByRole('button', { name: 'Shortcut Fixture: Run fixture command' }).click();
+    await page.waitForFunction(() => window.result);
+    const { workspace, first, second, attachments, data, original, unchanged, stale } = await page.evaluate(() => window.result);
+    assert.equal(workspace.source, 'toolbar');
+    assert.equal(first.total, 2);
+    assert.equal(first.results[0].matches[0].text, 'Identical');
+    assert.equal(second.results.length, 1);
+    assert.notEqual(first.results[0].path, second.results[0].path);
+    assert.equal(second.nextOffset, null);
+    assert.ok(attachments.some(({ path }) => path === 'images/copy.png'));
+    assert.equal(Buffer.from(data, 'base64').toString(), 'same bytes');
+    assert.match(stale, /Kept\.md.*changed/u);
+    assert.equal(original, unchanged);
+    assert.match(await read('Copy.md'), /priority: 7 # keep/u);
+    assert.equal(await read('Kept.md'), '# Edited');
+    await run('Undo last vault change');
+    await page.waitForFunction(() => window.fixture.read('Copy.md').includes('priority: "4"'));
+    assert.equal(await read('Copy.md'), original);
+    assert.equal(await read('Kept.md'), original);
+
+    const files = page.locator('#panel-files');
+    await files.getByRole('button', { name: 'Copy', exact: true }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Rename note' }).click();
+    const rename = page.getByRole('dialog', { name: 'Rename note' });
+    await rename.getByRole('textbox', { name: 'File name' }).fill('Renamed');
+    await rename.getByRole('button', { name: 'Rename', exact: true }).click();
+    await page.waitForFunction(() => window.pluginInvocations.some(({ event }) =>
+      event?.type === 'note-rename' && event.previousPath === 'Copy.md' && event.path === 'Renamed.md'));
+    await files.getByRole('button', { name: 'Renamed', exact: true }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Delete note' }).click();
+    await page.waitForFunction(() => window.pluginInvocations.some(({ event }) => event?.type === 'note-trash' && event.path === 'Renamed.md'));
+    assert.equal(await read('Renamed.md'), null);
+    await page.waitForFunction(() => !document.querySelector('button[aria-label="Split notes"]')?.disabled);
+
+    await run('Open community plugins');
+    await page.getByRole('button', { name: /^Installed/ }).click();
+    await page.getByText('Allowed in this project (API v3).').waitFor();
+    await page.getByText(/^Plugin logs/).click();
+    await page.getByText('Fixture batch complete', { exact: true }).waitFor();
+  }, false, 3));
+
+test('Plugin API v3 reloads a watched local file and renews consent for changed permissions', { timeout: 60_000 }, () =>
+  withProject(async ({ page }) => {
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Open community plugins');
+    await page.getByRole('option', { name: /^Open community plugins/u }).click();
+    await page.getByRole('button', { name: /^Installed/ }).click();
+    await page.getByRole('button', { name: 'Watch local package…' }).click();
+    await page.getByRole('button', { name: 'Stop watching local plugin' }).waitFor();
+    await page.getByText(/^Plugin logs/).click();
+    const loaded = page.getByText('Loaded local package 1.0.0.', { exact: true });
+    await loaded.first().waitFor();
+    await page.evaluate(() => window.fixture.rebuild(false));
+    await loaded.nth(1).waitFor();
+    await page.getByRole('switch', { name: 'Enable Shortcut Fixture for this project', checked: true }).waitFor();
+    await page.evaluate(() => window.fixture.rebuild(true));
+    await loaded.nth(2).waitFor();
+    await page.getByRole('switch', { name: 'Enable Shortcut Fixture for this project', checked: false }).waitFor();
+    await page.getByText('This release or its capabilities changed. Allow it again in this project.').waitFor();
+    await page.getByRole('button', { name: 'Stop watching local plugin' }).click();
+    await page.getByRole('button', { name: 'Watch local package…' }).waitFor();
+  }, false, 3));
 
 test('Ctrl+K scopes tag rename, recovery, reload, export, and attachment actions', { timeout: 90_000 }, () =>
   withProject(async ({ page, read }) => {
@@ -233,7 +1077,9 @@ test('Ctrl+K scopes tag rename, recovery, reload, export, and attachment actions
       };
     });
     const input = page.getByRole('combobox', { name: 'Search the command palette' });
-    const choose = (title) => page.getByRole('option').filter({ has: page.getByText(title, { exact: true }) }).click();
+    const choose = (title) => page.getByRole('option').filter({
+      has: page.locator('strong').and(page.getByText(title, { exact: true })),
+    }).click();
     const run = async (title) => {
       await page.keyboard.press('Control+k');
       await input.fill(`>${title}`);
@@ -656,3 +1502,195 @@ test('opens the legacy sample as a local folder with its edits and settings', { 
     await page.getByRole('tab', { name: 'Bookmarks', exact: true }).click();
     await page.getByRole('button', { name: 'Remove bookmark for Start here' }).waitFor();
   }, true));
+
+test('Plugin API v7 renders shared syntax, restores to a renamed path, and resumes a job after reopening', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read, openProject }) => {
+    await page.addInitScript(() => {
+      window.pluginHook = async ({ kind, event }) => {
+        if (kind === 'event' && event.type === 'job') window.resumedJob = event;
+      };
+    });
+    await page.evaluate(() => {
+      window.pluginHook = async (invocation, call) => {
+        if (invocation.kind === 'event') return;
+        if (invocation.kind === 'panel') return invocation.action ? { close: true, blocks: [] }
+          : { blocks: [{ type: 'text', text: invocation.state }, { type: 'button', label: 'Finish fixture', action: 'finish' }] };
+        const id = await call('files.trash', 'Copy.md');
+        const restored = await call('files.restoreTo', id, 'images/Restored.md');
+        const undone = await call('history.undo');
+        const redone = await call('history.redo');
+        window.restoreCheck = [restored, undone, redone];
+        await call('jobs.schedule', 'refresh', { path: restored }, 5000);
+        await call('workspace.openModal', 'form', restored);
+      };
+    });
+    await page.locator('.cm-live-highlight').filter({ hasText: 'Portable term' }).waitFor();
+    await page.getByRole('button', { name: 'Run fixture command', exact: true }).click();
+    const modal = page.getByRole('dialog', { name: 'Open fixture form' });
+    await modal.getByText('images/Restored.md').waitFor();
+    assert.deepEqual(await page.evaluate(() => window.restoreCheck),
+      ['images/Restored.md', 'Restore images/Restored.md', 'Restore images/Restored.md']);
+    assert.match(await read('images/Restored.md'), /Identical notes/u);
+    await modal.getByRole('button', { name: 'Finish fixture' }).click();
+    await modal.waitFor({ state: 'hidden' });
+    await page.reload();
+    await openProject();
+    await page.waitForFunction(() => window.resumedJob?.data.path === 'images/Restored.md', undefined, { timeout: 12000 });
+    assert.equal(await page.evaluate(() => window.resumedJob.attempt), 1);
+  }, false, 7));
+
+test('trusted v7 saved mount handles reopen across restart and stop after revocation', { timeout: 60_000 }, () =>
+  withProject(async ({ page, openProject }) => {
+    await page.waitForFunction(() => Boolean(window.trustedFixture?.files.mounts));
+    const initial = await page.evaluate(async () => {
+      const mounts = window.trustedFixture.files.mounts;
+      const grant = await mounts.request();
+      const mount = await mounts.open(grant.id);
+      return new TextDecoder().decode(await mount.read('Input.txt'));
+    });
+    assert.equal(initial, 'external bytes');
+    await page.reload();
+    await openProject();
+    await page.waitForFunction(() => Boolean(window.trustedFixture?.files.mounts));
+    const reopened = await page.evaluate(async () => {
+      const mounts = window.trustedFixture.files.mounts;
+      const [grant] = await mounts.list();
+      window.savedFixtureMount = await mounts.open(grant.id);
+      return new TextDecoder().decode(await window.savedFixtureMount.read('Input.txt'));
+    });
+    assert.equal(reopened, initial);
+
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Open community plugins');
+    await page.getByRole('option', { name: /^Open community plugins/u }).click();
+    await page.getByRole('button', { name: /^Installed/u }).click();
+    await page.getByText('Saved external folders', { exact: true }).click();
+    await page.getByRole('button', { name: 'Revoke Trusted mount fixture' }).click();
+    await page.getByText('No saved folders for this project.', { exact: true }).waitFor();
+    assert.match(await page.evaluate(async () => {
+      try { await window.savedFixtureMount.read('Input.txt'); }
+      catch (error) { return String(error); }
+      return '';
+    }), /grant is unavailable/u);
+  }, false, 7, true));
+
+test('trusted v8 manages panes, opens native windows, and selects suggestions from scoped hotkeys', { timeout: 60_000 }, () =>
+  withProject(async ({ page }) => {
+    await page.waitForFunction(() => Boolean(window.trustedFixture?.dialogs));
+    const state = await page.evaluate(async () => {
+      const { workspace, windows } = window.trustedFixture;
+      const second = await workspace.splitPane(0, 'horizontal', 0.4);
+      const third = await workspace.splitPane(second, 'vertical');
+      await workspace.openFile('Copy.md', second);
+      await workspace.openFile('Kept.md', third);
+      await workspace.moveTab('Copy.md', second, third);
+      await workspace.setPaneView(third, 'read');
+      const split = workspace.getPanes();
+      window.fixtureWindowError = 'The destination window failed to open.';
+      let failure;
+      try { await windows.openFile('Copy.md', { moveFromPane: third }); }
+      catch (error) { failure = String(error); }
+      const afterFailure = workspace.getPanes();
+      window.fixtureWindowError = null;
+      await windows.openFile('Copy.md', { moveFromPane: third });
+      await workspace.closePane(second);
+      const merged = workspace.getPanes();
+      await windows.openProject();
+      await workspace.closeTab('Kept.md', 1);
+      await workspace.focusPane(0);
+      return { split, merged, failure, afterFailure, window: windows.current(), requests: window.fixtureWindowRequests,
+        final: workspace.getPanes() };
+    });
+    assert.deepEqual(state.split.panes.map(({ tabs }) => tabs.map(({ path }) => path)), [['00 Home.md'], [], ['Kept.md', 'Copy.md']]);
+    assert.equal(state.split.panes[2].view, 'read');
+    assert.match(state.failure, /destination window failed/u);
+    assert.deepEqual(state.afterFailure, state.split);
+    assert.deepEqual(state.merged.panes.map(({ tabs }) => tabs.map(({ path }) => path)), [['00 Home.md'], ['Kept.md']]);
+    assert.deepEqual(state.merged.tree, { direction: 'horizontal', ratio: 0.4, first: { pane: 0 }, second: { pane: 1 } });
+    assert.deepEqual(state.window, { id: 'main', kind: 'main' });
+    assert.deepEqual(state.requests, [
+      { command: 'open_detached_note', request: { tab: { path: 'Copy.md', pinned: false }, vault: 'C:/Vault changes fixture', view: 'read' } },
+      { command: 'open_project_window', request: { kind: 'project', vault: 'C:/Vault changes fixture' } },
+    ]);
+    assert.equal(state.final.focusedPane, 0);
+    assert.deepEqual(state.final.panes[1].tabs, []);
+    assert.equal(await page.locator('.document-pane').count(), 2);
+
+    await page.evaluate(() => {
+      const { hotkeys, dialogs } = window.trustedFixture;
+      window.v8WorkspaceHits = 0;
+      hotkeys.register({ key: 'Mod+Alt+j', scope: 'workspace', run: () => window.v8WorkspaceHits++ });
+      window.removeFixtureHotkey = hotkeys.register({
+        key: 'Mod+Alt+j', scope: 'editor',
+        run: async () => {
+          window.v8Choice = await dialogs.suggest({ title: 'Choose a fixture', initialQuery: 're',
+            items: [{ id: 'first', label: 'Reference' }, { id: 'second', label: 'Review', keywords: ['pending'] }] });
+        },
+      });
+      hotkeys.register({ key: 'Mod+k', scope: 'workspace', run: () => window.v8WorkspaceHits++ });
+    });
+    const editor = page.locator('.cm-content').first();
+    await editor.focus();
+    await page.keyboard.press('Control+Alt+j');
+    const picker = page.getByRole('dialog', { name: 'Choose a fixture' });
+    const search = picker.getByRole('combobox', { name: 'Search suggestions' });
+    assert.equal(await search.inputValue(), 're');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.v8Choice === 'second');
+    await editor.focus();
+    await page.keyboard.press('Control+Alt+j');
+    await search.fill('pending');
+    assert.equal(await picker.getByRole('option').count(), 1);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => window.v8Choice === null);
+    await page.evaluate(() => window.removeFixtureHotkey());
+    await editor.focus();
+    await page.keyboard.press('Control+Alt+j');
+    assert.equal(await picker.count(), 0);
+    const treeRow = page.locator('[data-tree-path="Copy.md"]');
+    await treeRow.focus();
+    await page.keyboard.press('Control+Alt+j');
+    assert.equal(await page.evaluate(() => window.v8WorkspaceHits), 1);
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search the command palette' }).waitFor();
+    assert.equal(await page.evaluate(() => window.v8WorkspaceHits), 1);
+  }, false, 8, true));
+
+test('trusted v8 contributes file tree badges and file drag targets', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    await page.waitForFunction(() => Boolean(window.trustedFixture?.fileTree));
+    await page.evaluate(() => {
+      const { fileTree, hotkeys } = window.trustedFixture;
+      window.v8FileTreeHits = 0;
+      hotkeys.register({ key: 'Mod+Alt+j', scope: 'file-tree', run: () => window.v8FileTreeHits++ });
+      const badge = fileTree.registerBadge('Kept.md', { text: 'Review', tooltip: 'Needs review', tone: 'accent' });
+      const target = fileTree.registerDropTarget({
+        path: 'Kept.md', label: 'Queue review', accepts: ({ path }) => path === 'Copy.md',
+        onDrop: (event) => { window.v8Drop = event; },
+      });
+      window.removeTreeFixture = () => { badge(); target(); };
+    });
+    const source = page.locator('[data-tree-path="Copy.md"]');
+    const target = page.locator('[data-tree-path="Kept.md"]');
+    await target.getByText('Review', { exact: true }).waitFor();
+    assert.equal(await target.getByTitle('Needs review').count(), 1);
+    await target.focus();
+    await page.keyboard.press('Control+Alt+j');
+    assert.equal(await page.evaluate(() => window.v8FileTreeHits), 1);
+
+    await page.locator('[data-tree-path="00 Home.md"]').dragTo(target);
+    assert.equal(await page.evaluate(() => window.v8Drop), undefined);
+    await source.dragTo(target);
+    await page.waitForFunction(() => Boolean(window.v8Drop));
+    assert.deepEqual(await page.evaluate(() => window.v8Drop), {
+      source: { path: 'Copy.md', kind: 'note' }, target: { path: 'Kept.md', kind: 'note' },
+    });
+    assert.ok(await read('Copy.md'));
+    assert.ok(await read('Kept.md'));
+    await page.evaluate(() => window.removeTreeFixture());
+    await target.getByText('Review', { exact: true }).waitFor({ state: 'detached' });
+    await page.evaluate(() => { window.v8Drop = null; });
+    await source.dragTo(target);
+    assert.equal(await page.evaluate(() => window.v8Drop), null);
+  }, false, 8, true));

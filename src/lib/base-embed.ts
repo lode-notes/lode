@@ -2,10 +2,14 @@ import { mount, unmount } from 'svelte';
 import { isBase, linkFragment } from './paths';
 import type { LinkResolver } from './paths';
 import type { Workspace } from './workspace.svelte';
+import type { BaseFunctions } from './bases/expression';
+import type { LiveBaseView } from './plugin-bases';
 
 export interface BaseEmbedContext {
   model: Workspace;
   open: (path: string, view?: string) => void;
+  readonly liveViews?: readonly LiveBaseView[];
+  readonly functions?: BaseFunctions;
 }
 
 const sessions = new WeakMap<HTMLElement, () => void>();
@@ -43,7 +47,7 @@ export function hydrateBaseEmbeds(root: HTMLElement, path: string, resolver: Lin
       instance = mount(EmbeddedBase, { target: output, props: {
         context, source: code ? element.textContent ?? '' : undefined,
         dataview: element.classList.contains('language-dataview'),
-        file, viewName: linkFragment(target), onLayout,
+        file, embedPath: origin, viewName: linkFragment(target), onLayout,
       } });
       onLayout?.();
     }).catch(() => {

@@ -1,9 +1,18 @@
+<script module lang="ts">
+  import * as codeMirrorState from '@codemirror/state';
+  import * as codeMirrorView from '@codemirror/view';
+  import * as codeMirrorLanguage from '@codemirror/language';
+
+  export const pluginCodeMirror = { state: codeMirrorState, view: codeMirrorView, language: codeMirrorLanguage };
+</script>
+
 <script lang="ts">
   import { mount, onMount, unmount } from 'svelte';
   import { Compartment, EditorState, Prec, StateEffect, StateField, Transaction, findClusterBreak } from '@codemirror/state';
   import { Decoration, EditorView, WidgetType, drawSelection, keymap, lineNumbers } from '@codemirror/view';
   import { defaultKeymap, deleteLine, history, historyKeymap, isolateHistory, redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
   import { openSearchPanel, searchKeymap } from '@codemirror/search';
+  import { lintKeymap, openLintPanel, setDiagnostics } from '@codemirror/lint';
   import { foldAll, foldCode, foldGutter, foldKeymap, foldedRanges, HighlightStyle, syntaxHighlighting, syntaxTree, unfoldAll, unfoldCode, unfoldEffect } from '@codemirror/language';
   import { tags } from '@lezer/highlight';
   import ClipboardPaste from '@lucide/svelte/icons/clipboard-paste';
@@ -25,7 +34,9 @@
   import Strikethrough from '@lucide/svelte/icons/strikethrough';
   import Table2 from '@lucide/svelte/icons/table-2';
   import Type from '@lucide/svelte/icons/type';
-  import type { PasteContext, PluginModule } from '@lode/plugin-sdk';
+  import type { PasteContext, PluginEditorRanges, PluginModule } from '@lode/plugin-sdk';
+  import { editorPluginResults, pluginCompletion, pluginDecorations, pluginEditorMarks, pluginEditorTransaction, setPluginDecorations } from '../lib/plugin-editor';
+  import type { PluginEditorHooks } from '../lib/plugin-editor';
   import NoteTitle from './NoteTitle.svelte';
   import PdfProgressIndicator from './PdfProgress.svelte';
   import { attachmentBlock } from '../lib/attachments';
@@ -47,7 +58,10 @@
   import type { Visibility, WritingContext } from '../lib/layout';
   import { limitWritingContext, typewriterScrolling } from '../lib/editor-writing';
   import { formatMarkdownLines, insertCommandTable, insertMarkdownAction, markdownActions } from '../lib/editor-commands';
-  import { liveHeadingColors, livePreview, markdownEditor, renderedTablePosition, setEditorTask } from '../lib/live-editor';
+  import { markdownEditor, markdownWithPluginSyntax } from '../lib/markdown-syntax';
+  import { emptyMarkdownSerializers, emptyMarkdownSyntax, withMarkdownSyntax } from '../lib/plugin-markdown';
+  import type { MarkdownSerializer, MarkdownSyntaxRule } from '../lib/plugin-markdown';
+  import { liveHeadingColors, livePluginMarkdown, livePreview, registerLiveMarkdownCleanup, renderedTablePosition, setEditorTask } from '../lib/live-editor';
   import { lintMarkdown } from '../lib/markdown-quality';
   import type { MarkdownIssue } from '../lib/markdown-quality';
   import { editBasicTaskStatus, editorTaskTarget, nextTaskStatus } from '../lib/markdown-tasks';
@@ -74,7 +88,7 @@
   let {
     value, title, readonly = false, fileChangePending, live, showLineNumbers, toolbar, typewriter, writingContext,
     path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr, offlineCharts,
-    markdownLint = false, searchEmbeds, baseEmbeds, canvasEmbeds, planningCheckbox, planningCycle,
+    markdownLint = false, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, planningCheckbox, planningCycle, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite,
     oncommanderror, oncopy, oninserttemplate, onprojectreplace, transform,
   }: MarkdownPreviewOptions & {
@@ -94,6 +108,9 @@
     keyboard: KeyboardSettings;
     pdfOcr?: PdfOcrOptions;
     markdownLint?: boolean;
+    pluginEditor?: PluginEditorHooks;
+    pluginSyntax?: readonly MarkdownSyntaxRule[];
+    pluginSerializers?: readonly MarkdownSerializer[];
     planningCheckbox?: TaskCheckboxHandler;
     planningCycle?: typeof planTaskCycle;
     onchange: (text: string, changedCharacters: number) => void;
@@ -117,6 +134,7 @@
   let tableState = $state.raw<EditorState>();
   let lintResult = $state.raw<{ source: string; issues: (MarkdownIssue & { line: number })[] }>();
   let showWarnings = $state(false);
+  let hasPluginFixes = $state(false);
   const updateWarnings = StateEffect.define<readonly MarkdownIssue[]>();
   const warnings = StateField.define({
     create: () => Decoration.none,
@@ -136,6 +154,13 @@
   let pdfJob: AbortController | undefined;
   let pdfProgress = $state.raw<PdfProgress>();
   const display = new Compartment();
+  const completion = new Compartment();
+  const pluginAnalysis = new Compartment();
+  const pluginKeys = new Compartment();
+  const trustedExtensions = new Compartment();
+  const pluginLanguage = new Compartment();
+  const language = $derived(pluginSyntax.length ? markdownWithPluginSyntax(pluginSyntax) : markdownEditor);
+  const markdownExtensions = $derived([language, livePluginMarkdown.of({ rules: pluginSyntax, serializers: pluginSerializers })]);
   const documentTitle = new Compartment();
   const colors = new Compartment();
   const vim = new Compartment();
@@ -206,15 +231,17 @@
     if (!live || !view) return;
     const source = value;
     const controller = new AbortController();
-    const { hydrate, expand } = createMarkdownHydrator(attachments, {
-      path, resolver, vault, readNote, offlineCharts, searchEmbeds, baseEmbeds, canvasEmbeds,
-      draft: source, signal: controller.signal, onLayout: () => view.requestMeasure(),
+    const mount = createMarkdownHydrator(attachments, {
+      path, resolver, vault, readNote, offlineCharts, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer,
+      trustedMarkdown, pluginSyntax, pluginSerializers, draft: source, signal: controller.signal, onLayout: () => view.requestMeasure(),
     });
+    const hydrated = new WeakSet<HTMLElement>();
     hydrateLive = (root) => {
-      hydrate(root, source);
-      void expand(root);
+      if (hydrated.has(root)) return;
+      hydrated.add(root);
+      registerLiveMarkdownCleanup(root, () => mount(root, source, 'live-preview'));
     };
-    for (const block of view.dom.querySelectorAll<HTMLElement>('.cm-live-block, .cm-live-asset')) hydrateLive(block);
+    for (const block of view.dom.querySelectorAll<HTMLElement>('.cm-live-block, .cm-live-asset, .cm-live-math, .cm-live-directive')) hydrateLive(block);
     return () => { controller.abort(); hydrateLive = undefined; };
   });
 
@@ -258,13 +285,71 @@
       return;
     }
     const source = value;
+    const syntax = pluginSyntax;
     const timer = setTimeout(() => {
       if (displayedText !== source) return;
-      const issues = lintMarkdown(source).map((issue) => ({ ...issue, line: view.state.doc.lineAt(issue.from).number }));
+      const issues = withMarkdownSyntax(syntax, () => lintMarkdown(source))
+        .map((issue) => ({ ...issue, line: view.state.doc.lineAt(issue.from).number }));
       lintResult = { source, issues };
       view.dispatch({ effects: updateWarnings.of(issues) });
     }, 300);
     return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
+    const view = editor;
+    const complete = pluginEditor?.complete;
+    const suggestions = pluginEditor?.suggestions;
+    view?.dispatch({ effects: completion.reconfigure((complete || suggestions?.length) && !readonly && !fileChangePending
+      ? pluginCompletion(path, complete, suggestions) : []) });
+  });
+
+  $effect(() => { editor?.dispatch({ effects: pluginLanguage.reconfigure(markdownExtensions) }); });
+
+  $effect(() => {
+    const view = editor;
+    const analyze = pluginEditor?.analyze;
+    const extensions = pluginEditor?.extensions ?? [];
+    const effects = [
+      pluginAnalysis.reconfigure(analyze ? [pluginDecorations, keymap.of(lintKeymap)] : []),
+      pluginKeys.reconfigure([Prec.lowest(keymap.of(pluginEditor?.keybindings ?? [])), pluginEditorMarks(pluginEditor?.marks)]),
+    ];
+    try { view?.dispatch({ effects: [...effects, trustedExtensions.reconfigure(extensions)] }); }
+    catch (error) {
+      view?.dispatch({ effects: [...effects, trustedExtensions.reconfigure([])] });
+      oncommanderror?.(`Could not load a plugin editor extension: ${String(error)}`);
+    }
+  });
+
+  $effect(() => {
+    const view = editor;
+    const analyze = pluginEditor?.analyze;
+    const source = value;
+    const note = path;
+    const pending = fileChangePending;
+    if (!view || !analyze || pending || source.length > 256 * 1024) return;
+    const controller = new AbortController();
+    let applied = false;
+    const timer = setTimeout(() => {
+      void analyze({ path: note, markdown: source }, controller.signal).then((results) => {
+        if (controller.signal.aborted || view.state.doc.toString() !== source) return;
+        const { diagnostics, decorations } = editorPluginResults(source, results, (view) =>
+          editor === view && view.dom.isConnected && !readonly && !fileChangePending && !view.state.readOnly && !view.compositionStarted);
+        view.dispatch(setDiagnostics(view.state, diagnostics));
+        view.dispatch({ effects: setPluginDecorations.of(decorations) });
+        hasPluginFixes = diagnostics.some(({ actions }) => Boolean(actions?.length));
+        applied = true;
+      }).catch(() => { /* Failed hooks are recorded in the plugin log. */ });
+    }, 350);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+      if (applied && editor === view) {
+        hasPluginFixes = false;
+        view.dispatch(setDiagnostics(view.state, []));
+        view.dispatch({ effects: setPluginDecorations.of([]) });
+      }
+    };
   });
 
   function revealRange(view: EditorView, anchor: number, to?: number) {
@@ -293,6 +378,45 @@
     if (!editor || readonly || fileChangePending || editor.compositionStarted || editor.state.selection.ranges.length !== 1) return;
     const { from, to } = editor.state.selection.main;
     return { note: editor.state.doc.toString(), selection: { from, to } };
+  }
+
+  export function pluginSelection() {
+    const view = editor;
+    if (!view?.dom.isConnected || readonly || fileChangePending || view.state.readOnly
+        || view.compositionStarted || view.state.selection.ranges.length !== 1) return;
+    const { doc, selection } = view.state;
+    const { from, to } = selection.main;
+    return {
+      from, to,
+      text: () => doc.sliceString(from, to),
+      replace(markdown: string) {
+        if (editor !== view || !view.dom.isConnected || readonly || fileChangePending || view.state.readOnly
+            || view.compositionStarted || view.state.doc !== doc || !view.state.selection.eq(selection)) return false;
+        const insert = view.state.toText(markdown);
+        view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length },
+          annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.plugin' });
+        return true;
+      },
+    };
+  }
+
+  export function pluginSelections() {
+    const view = editor;
+    if (!view?.dom.isConnected || readonly || fileChangePending || view.state.readOnly || view.compositionStarted) return;
+    const { doc, selection } = view.state;
+    return {
+      mainIndex: selection.mainIndex,
+      ranges: selection.ranges,
+      length: doc.length,
+      text: (from: number, to: number) => doc.sliceString(from, to),
+      transact(input: unknown, result?: PluginEditorRanges | null) {
+        if (editor !== view || !view.dom.isConnected || readonly || fileChangePending || view.state.readOnly
+            || view.compositionStarted || view.state.doc !== doc || !view.state.selection.eq(selection)) return false;
+        view.dispatch({ ...pluginEditorTransaction(view.state, input, result),
+          annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.plugin' });
+        return true;
+      },
+    };
   }
 
   export function insertChart(changes: ChartEdit[], source: string) {
@@ -683,7 +807,7 @@
 
   function editListSubtree(view: EditorView, action: ListSubtreeAction) {
     if (readonly || fileChangePending || view.compositionStarted || vimMode === 'Normal') return false;
-    const change = listSubtreeEdit(view.state, markdownEditor.language.parser, action);
+    const change = listSubtreeEdit(view.state, language.language.parser, action);
     if (!change) return false;
     view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.list' });
     return true;
@@ -729,7 +853,7 @@
       { label: 'Find in note', shortcut: shortcutLabel(keyboard, 'find'), run: () => openSearchPanel(view) },
     ]);
     const subtree = listSubtreeActions.map(([action, label]) => ({ label,
-      disabled: !listSubtreeEdit(view.state, markdownEditor.language.parser, action),
+      disabled: !listSubtreeEdit(view.state, language.language.parser, action),
       run: () => editListSubtree(view, action),
     }));
     if (subtree.some(({ disabled }) => !disabled)) groups.push(subtree);
@@ -819,10 +943,12 @@
     const view = new EditorView({
       parent,
       state: EditorState.create({ doc: value, extensions: [
+        EditorState.allowMultipleSelections.of(true),
         EditorState.readOnly.of(readonly), EditorView.editable.of(!readonly),
         EditorView.contentAttributes.of({ 'aria-label': 'Markdown editor', 'spellcheck': 'true' }),
-        documentTitle.of([]),
-        EditorView.lineWrapping, markdownEditor, warnings, drawSelection({ cursorBlinkRate: 1000 }), history(),
+         documentTitle.of([]),
+         completion.of([]), pluginAnalysis.of([]), pluginKeys.of([]), trustedExtensions.of([]),
+        EditorView.lineWrapping, pluginLanguage.of(markdownExtensions), warnings, drawSelection({ cursorBlinkRate: 1000 }), history(),
         EditorState.transactionExtender.of((transaction) => transaction.docChanged && transaction.isUserEvent('input.paste')
           ? { annotations: isolateHistory.of('full') } : null),
         display.of([]), colors.of([]), numbers.of(showLineNumbers ? numbering : []), vim.of([]), writing.of([]), folding, typingInput, smartTypography,
@@ -920,6 +1046,11 @@
 <div class="source-editor" data-lode-part={live ? 'live-editor' : 'source-editor'} class:live-editor={live} class:steady-caret={!caret.blink}
   class:typewriter
   data-caret-shape={vimMode === 'Normal' || caret.overwrite ? 'block' : caret.shape} bind:this={parent}></div>
+{#if hasPluginFixes && !readonly && !writingContext}
+  <div class="markdown-lint">
+    <button type="button" disabled={fileChangePending} onclick={() => { if (editor) openLintPanel(editor); }}>Plugin quick fixes</button>
+  </div>
+{/if}
 {#if markdownLint && !readonly && !writingContext}
   <details class="markdown-lint" bind:open={showWarnings}>
     <summary>Markdown lint · {lintResult ? `${lintResult.issues.length} ${lintResult.issues.length === 1 ? 'issue' : 'issues'}` : 'Checking…'}</summary>

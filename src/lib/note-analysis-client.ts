@@ -1,3 +1,4 @@
+import { markdownSyntax } from './plugin-markdown';
 import { sanitizeMarkdown } from './markdown';
 import { runNoteJob } from './note-analysis-jobs';
 import type { NoteJob, NoteJobRequest, NoteJobResponse, NoteJobResult } from './note-analysis-jobs';
@@ -37,7 +38,7 @@ export class NoteAnalysisClient {
   }
 
   async analyze(source: string) {
-    return (await this.run({ kind: 'analyze', source })).analysis;
+    return (await this.run({ kind: 'analyze', source, syntax: markdownSyntax() })).analysis;
   }
 
   async measure(source: string, detailed: boolean, signal: AbortSignal) {
@@ -45,7 +46,7 @@ export class NoteAnalysisClient {
   }
 
   async render(source: string, interactiveTasks: boolean, signal: AbortSignal) {
-    const { markup } = await this.run({ kind: 'render', source, interactiveTasks }, signal);
+    const { markup } = await this.run({ kind: 'render', source, interactiveTasks, syntax: markdownSyntax() }, signal);
     signal.throwIfAborted();
     return sanitizeMarkdown(markup);
   }

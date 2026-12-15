@@ -31,7 +31,9 @@ jobs:
           cache: npm
           cache-dependency-path: templates/github-plugin/package-lock.json
       - name: Check vendored SDK declarations
-        run: git diff --no-index --ignore-cr-at-eol -- packages/plugin-sdk/index.d.ts templates/github-plugin/sdk/index.d.ts
+        run: |
+          git diff --no-index --ignore-cr-at-eol -- packages/plugin-sdk/index.d.ts templates/github-plugin/sdk/index.d.ts
+          git diff --no-index --ignore-cr-at-eol -- packages/plugin-sdk/porting.ts templates/github-plugin/sdk/porting.ts
       - name: Validate standalone starter
         working-directory: templates/github-plugin
         run: |

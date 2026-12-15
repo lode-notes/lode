@@ -1,16 +1,17 @@
 import { join } from '@tauri-apps/api/path';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { open as dialogOpen, save as dialogSave } from '@tauri-apps/plugin-dialog';
-import { copyFile, exists, lstat, mkdir, open, readDir, readFile, remove, rename, stat } from '@tauri-apps/plugin-fs';
+import { copyFile, exists, lstat, mkdir, open, readDir, readFile, remove, rename, SeekMode, stat } from '@tauri-apps/plugin-fs';
 import type { NoteInfo } from '@lode/plugin-sdk';
 import { mediaKind } from './attachments';
 import { fileName, isBase, isCanvas, isMarkdown, isProjectCsvPath, noteTitle, parentPath, projectFileDestination, safeRelative } from './paths';
 import { fingerprintFile } from './file-fingerprint';
+import type { FolderArchiveEntry, VaultRelocation } from './vault-change';
 import { mobileApp, saveMobileExport } from './mobile';
 
 export type VaultEntry = { path: string; kind: 'folder' | 'note' | 'attachment'; modifiedAt?: number; createdAt?: number };
 export type InboxFile = { path: string; size: number; stamp: string; modified?: number };
-export type TrashEntry = { stored: string; name: string; original?: string };
+export type TrashEntry = { stored: string; name: string; original?: string; folder?: boolean };
 
 const markdownDecoder = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true });
 const saveTemporary = /^lode-save-[\da-f-]{36}\.tmp$/i;
@@ -29,6 +30,9 @@ async function writeBytes(file: Awaited<ReturnType<typeof open>>, bytes: Uint8Ar
     offset += count;
   }
 }
+
+const pluginAttachmentVersion = (info: Awaited<ReturnType<typeof lstat>>) =>
+  [info.size, info.mtime?.getTime(), info.birthtime?.getTime(), info.ino].join(':');
 
 export class OutsideEdit extends Error {
   constructor(readonly text: string) {
@@ -114,23 +118,197 @@ export class DesktopVault {
     if (!signal.aborted && bytes.byteLength <= maxBytes) return markdownDecoder.decode(bytes);
   }
 
-  async checkPluginNotePath(path: string, allowMissing: boolean, active: () => boolean) {
+  checkPluginNotePath(path: string, allowMissing: boolean, active: () => boolean) {
+    return this.checkPluginPath(path, 'note', allowMissing ? 'parents' : 'exists', active);
+  }
+
+  async checkPluginPath(path: string, kind: VaultEntry['kind'], mode: 'exists' | 'new' | 'parents', active: () => boolean) {
     const parts = path.split('/');
-    if (!safeRelative(path) || !isMarkdown(path) || parts[0].toLowerCase() === trashFolder.toLowerCase()
+    if (!safeRelative(path) || (kind === 'note' && !isMarkdown(path)) || (kind === 'attachment' && isMarkdown(path))
+      || saveTemporary.test(fileName(path)) || parts[0].toLowerCase() === trashFolder.toLowerCase()
       || parts.some((part) => /^\.|[ .]$|[<>"|?*\x00-\x1f]|^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(part))) {
-      throw new Error('Use a regular project-relative Markdown path.');
+      throw new Error('Use a regular project-relative path of the requested kind.');
     }
     let directory = '';
     for (const [index, part] of parts.entries()) {
       if (!active()) throw new Error('Project access is no longer active.');
       const entries = await readDir(await this.directory(directory));
       const entry = entries.find(({ name }) => name === part);
-      if (!entry && allowMissing && !entries.some(({ name }) => name.toLowerCase() === part.toLowerCase())) return;
-      if (!entry || entry.isSymlink || (index === parts.length - 1 ? !entry.isFile : !entry.isDirectory)) {
+      const final = index === parts.length - 1;
+      const comparable = (name: string) => name.normalize('NFC').toLowerCase();
+      if (!entry && (mode === 'parents' || (mode === 'new' && final))
+        && !entries.some(({ name }) => comparable(name) === comparable(part))) return;
+      if (!entry || entry.isSymlink || (final && mode === 'new') || (final && kind !== 'folder' ? !entry.isFile : !entry.isDirectory)) {
         throw new Error('The plugin cannot use that path. Check the spelling and avoid symbolic links.');
       }
       directory = directory ? `${directory}/${part}` : part;
     }
+  }
+
+  async pluginFileInfo(path: string, kind: VaultEntry['kind'], active: () => boolean) {
+    await this.checkPluginPath(path, kind, 'exists', active);
+    const info = await lstat(await this.absolute(path));
+    if (info.isSymlink || (kind === 'folder' ? !info.isDirectory : !info.isFile)) throw new Error('The project path changed.');
+    return { path, kind, size: info.size, modifiedAt: info.mtime?.getTime(), createdAt: info.birthtime?.getTime() };
+  }
+
+  async pluginFileSnapshot(signal: AbortSignal) {
+    const { entries, skippedFolders } = await this.list(signal);
+    if (skippedFolders) throw new Error('Some project folders could not be scanned.');
+    const snapshot = new Map<string, { kind: VaultEntry['kind']; stamp: string }>();
+    for (let offset = 0; offset < entries.length; offset += 32) {
+      signal.throwIfAborted();
+      const batch = await Promise.all(entries.slice(offset, offset + 32).map(async ({ path, kind }) => {
+        const info = await lstat(await this.absolute(path));
+        if (info.isSymlink || (kind === 'folder' ? !info.isDirectory : !info.isFile)) throw new Error('The project changed during a scan.');
+        return [path, { kind, stamp: kind === 'folder' ? '' : pluginAttachmentVersion(info) }] as const;
+      }));
+      for (const [path, entry] of batch) snapshot.set(path, entry);
+    }
+    signal.throwIfAborted();
+    return snapshot;
+  }
+
+  async readPluginAttachmentChunk(path: string, offset: number, length: number, version: string | null, active: () => boolean) {
+    await this.checkPluginPath(path, 'attachment', 'exists', active);
+    const file = await this.openAttachmentReadOnly(path);
+    try {
+      const info = await file.stat();
+      const current = pluginAttachmentVersion(info);
+      if (!info.isFile || (version !== null && version !== current) || offset > info.size) throw new Error('The attachment changed or the offset is invalid.');
+      if (offset) await file.seek(offset, SeekMode.Start);
+      const bytes = new Uint8Array(Math.min(length, info.size - offset));
+      let read = 0;
+      while (read < bytes.length) {
+        if (!active()) throw new Error('Project access is no longer active.');
+        const count = await file.read(bytes.subarray(read));
+        if (!count) break;
+        read += count;
+      }
+      if (read !== bytes.length || current !== pluginAttachmentVersion(await file.stat())) throw new Error('The attachment changed while reading.');
+      return { bytes, size: info.size, version: current, nextOffset: offset + read < info.size ? offset + read : null };
+    } finally { await file.close(); }
+  }
+
+  async stagePluginAttachment(path: string, expectedVersion: string | null, active: () => boolean) {
+    const check = async () => {
+      await this.checkPluginPath(path, 'attachment', expectedVersion === null ? 'new' : 'exists', active);
+      if (expectedVersion !== null && pluginAttachmentVersion((await this.regularFile(path)).info) !== expectedVersion) {
+        throw new Error('The attachment changed. Read its current version before writing.');
+      }
+      if (!active()) throw new Error('Project access is no longer active.');
+    };
+    await check();
+    const folder = parentPath(path);
+    const temporary = await this.absolute(`${folder ? `${folder}/` : ''}lode-save-${crypto.randomUUID()}.tmp`);
+    const destination = await this.absolute(path);
+    if (!active()) throw new Error('Project access is no longer active.');
+    let file: Awaited<ReturnType<typeof open>> | undefined = await open(temporary, { write: true, createNew: true });
+    const close = async () => {
+      const handle = file;
+      file = undefined;
+      await handle?.close();
+    };
+    return {
+      path, replacing: expectedVersion !== null,
+      write: async (bytes: Uint8Array) => {
+        if (!file || !active()) throw new Error('No active attachment write.');
+        await writeBytes(file, bytes);
+      },
+      finish: async () => {
+        await close();
+        await check();
+        if (expectedVersion !== null) await rename(temporary, destination);
+        else await this.renameToNewPath(temporary, destination, undefined, async () => {
+          if (!active()) throw new Error('Project access is no longer active.');
+        });
+        this.wrote();
+      },
+      cancel: async () => {
+        try { await close(); }
+        finally { await remove(temporary).catch(() => undefined); }
+      },
+    };
+  }
+
+  async pluginResumableAttachment(path: string, id: string, expected: string | null, active: () => boolean) {
+    if (!trashId.test(id) || !safeRelative(path) || isMarkdown(path)) throw new Error('Invalid attachment transfer.');
+    const folder = parentPath(path);
+    const staged = `${folder ? `${folder}/` : ''}lode-save-${id}.tmp`;
+    const check = async () => {
+      await this.checkPluginPath(path, 'attachment', expected === null ? 'new' : 'exists', active);
+      if (expected !== null && pluginAttachmentVersion((await this.regularFile(path)).info) !== expected) {
+        throw new Error('The attachment changed since the transfer began.');
+      }
+      if (!active()) throw new Error('Project access is no longer active.');
+    };
+    const checkedStage = async () => {
+      if (!active()) throw new Error('Project access is no longer active.');
+      return this.checkedEntry(staged, 'file');
+    };
+    return {
+      path, replacing: expected !== null,
+      begin: async () => { await check(); await this.writeNew(await this.absolute(staged), ''); },
+      exists: () => this.changeFileExists(staged),
+      size: async () => (await lstat(await checkedStage())).size,
+      write: async (offset: number, bytes: Uint8Array) => {
+        const file = await open(await checkedStage(), { append: true });
+        try {
+          const { size } = await file.stat();
+          if (size !== offset) throw new Error('Resume the transfer from the current stored offset.');
+          if (!active()) throw new Error('Project access is no longer active.');
+          await writeBytes(file, bytes);
+          return size + bytes.byteLength;
+        } finally { await file.close(); }
+      },
+      finish: async () => {
+        await check();
+        const from = await checkedStage();
+        const to = await this.absolute(path);
+        if (!active()) throw new Error('Project access is no longer active.');
+        if (expected === null) await this.renameToNewPath(from, to, undefined, async () => {
+          if (!active()) throw new Error('Project access is no longer active.');
+        });
+        else await rename(from, to);
+        this.wrote();
+      },
+      cancel: async () => {
+        if (await this.changeFileExists(staged)) await remove(await checkedStage());
+      },
+    };
+  }
+
+  async deletePluginPath(path: string, kind: VaultEntry['kind'], recursive: boolean, active: () => boolean) {
+    await this.checkPluginPath(path, kind, 'exists', active);
+    const absolute = await this.checkedEntry(path, kind === 'folder' ? 'folder' : 'file');
+    if (!active()) throw new Error('Project access is no longer active.');
+    await remove(absolute, { recursive: kind === 'folder' && recursive });
+    this.wrote();
+  }
+
+  async pluginAttachmentVersion(path: string, active: () => boolean) {
+    await this.checkPluginPath(path, 'attachment', 'exists', active);
+    const { info } = await this.regularFile(path);
+    if (!active()) throw new Error('Project access is no longer active.');
+    return pluginAttachmentVersion(info);
+  }
+
+  async writePluginMountFile(path: string, bytes: Uint8Array, active: () => boolean) {
+    const kind = isMarkdown(path) ? 'note' : 'attachment';
+    const replacing = await this.changeFileExists(path);
+    await this.checkPluginPath(path, kind, replacing ? 'exists' : 'new', active);
+    const folder = parentPath(path);
+    const temporary = await this.absolute(`${folder ? `${folder}/` : ''}lode-save-${crypto.randomUUID()}.tmp`);
+    const destination = await this.absolute(path);
+    await this.writeNew(temporary, new Blob([new Uint8Array(bytes)]));
+    try {
+      await this.checkPluginPath(path, kind, replacing ? 'exists' : 'new', active);
+      if (!active()) throw new Error('Mount access is no longer active.');
+      if (replacing) await rename(temporary, destination);
+      else await this.renameToNewPath(temporary, destination, undefined, async () => {
+        if (!active()) throw new Error('Mount access is no longer active.');
+      });
+    } finally { await remove(temporary).catch(() => undefined); }
   }
 
   async noteStamp(path: string) {
@@ -247,7 +425,7 @@ export class DesktopVault {
     }
   }
 
-  async save(path: string, previous: string, markdown: string) {
+  async save(path: string, previous: string, markdown: string, beforeCommit?: () => void) {
     const absolute = await this.absolute(path);
     const folder = parentPath(path);
     const temporary = await this.absolute(`${folder ? `${folder}/` : ''}lode-save-${crypto.randomUUID()}.tmp`);
@@ -255,6 +433,7 @@ export class DesktopVault {
     try {
       const current = markdownDecoder.decode(await readFile(absolute));
       if (current !== previous) throw new OutsideEdit(current);
+      beforeCommit?.();
       await rename(temporary, absolute);
       this.wrote();
     } catch (error) {
@@ -379,7 +558,7 @@ export class DesktopVault {
       () => this.checkNoteContents(source, previous));
   }
 
-  async listTrash() {
+  async listTrash(includeFolders = false) {
     const root = (await readDir(this.root)).find(({ name }) => name === trashFolder);
     if (!root?.isDirectory || root.isSymlink || !await this.hasTrashMarker(await this.absolute(trashFolder))) return [];
     const entries: TrashEntry[] = [];
@@ -389,10 +568,10 @@ export class DesktopVault {
       const files = await readDir(await this.absolute(folder));
       if (!files.length) continue;
       const original: unknown = await this.readChangeText(trashOrigin(directory.name)).then((text) => JSON.parse(text)).catch(() => undefined);
-      for (const { name, isFile, isSymlink } of files) {
+      for (const { name, isFile, isDirectory, isSymlink } of files) {
         const stored = `${folder}/${name}`;
-        if (!isFile || isSymlink || !safeRelative(stored)) continue;
-        entries.push({ stored, name, original: typeof original === 'string' && safeRelative(original) && fileName(original) === name &&
+        if ((!isFile && !(isDirectory && includeFolders)) || isSymlink || !safeRelative(stored)) continue;
+        entries.push({ stored, name, folder: isDirectory || undefined, original: typeof original === 'string' && safeRelative(original) && fileName(original) === name &&
           original.split('/')[0].toLowerCase() !== trashFolder.toLowerCase() ? original : undefined });
       }
     }
@@ -428,6 +607,10 @@ export class DesktopVault {
   }
 
   async changeFileExists(path: string) {
+    return this.relocationExists(path, 'attachment');
+  }
+
+  async relocationExists(path: string, kind: VaultEntry['kind']) {
     const absolute = await this.absolute(path);
     let directory = '';
     for (const part of path.split('/').slice(0, -1)) {
@@ -439,7 +622,7 @@ export class DesktopVault {
     }
     if (!await exists(absolute)) return false;
     const info = await lstat(absolute);
-    if (info.isSymlink || !info.isFile) throw new Error(`“${path}” is no longer a regular project file.`);
+    if (info.isSymlink || (kind === 'folder' ? !info.isDirectory : !info.isFile)) throw new Error(`“${path}” changed type.`);
     return true;
   }
 
@@ -465,13 +648,74 @@ export class DesktopVault {
     } finally { await file.close(); }
   }
 
-  async moveChangeArchive(path: string, stored: string, restore: boolean, verify: () => Promise<void>) {
+  async moveChangeArchive(path: string, stored: string, restore: boolean, verify: () => Promise<void>, originalPath = path) {
+    return this.transferChangeArchive(path, stored, restore, false, verify, originalPath);
+  }
+
+  async moveChangeFolderArchive(path: string, stored: string, restore: boolean, verify: () => Promise<void>, originalPath = path) {
+    return this.transferChangeArchive(path, stored, restore, true, verify, originalPath);
+  }
+
+  async changeFolderSnapshot(path: string) {
+    if (!await this.relocationExists(path, 'folder')) throw new Error('The folder is unavailable.');
+    const folders = [''];
+    const entries: FolderArchiveEntry[] = [];
+    for (const directory of folders) {
+      const folder = directory ? `${path}/${directory}` : path;
+      for (const entry of await readDir(await this.directory(folder))) {
+        const relative = directory ? `${directory}/${entry.name}` : entry.name;
+        if (!safeRelative(relative) || entry.name.startsWith('.') || saveTemporary.test(entry.name) || entry.isSymlink) {
+          throw new Error('The folder contains an entry outside the plugin filesystem adapter.');
+        }
+        if (entries.length >= 4096) throw new Error('Trash at most 4,096 entries at a time.');
+        const info = await lstat(await this.absolute(`${path}/${relative}`));
+        if (info.isSymlink || (!info.isDirectory && !info.isFile)) throw new Error('The folder contains a non-regular entry.');
+        const kind = info.isDirectory ? 'folder' : isMarkdown(relative) ? 'note' : 'attachment';
+        if (info.isDirectory) folders.push(relative);
+        entries.push({ path: relative, kind, stamp: info.isDirectory ? '' : pluginAttachmentVersion(info) });
+      }
+    }
+    return entries.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  }
+
+  async moveChangeRelocation(from: string, to: string, move: VaultRelocation, text?: string, check = () => {}) {
+    await this.checkPluginPath(from, move.kind, 'exists', () => { check(); return true; });
+    await this.checkPluginPath(to, move.kind, 'new', () => { check(); return true; });
+    if (move.kind === 'note') {
+      check();
+      await this.moveNote(from, to, text!);
+    } else if (move.kind === 'attachment') {
+      const verify = async () => {
+        if (move.fingerprint !== await this.attachmentIdentity(from)) throw new Error('The attachment changed on disk.');
+        check();
+      };
+      await this.renameToNewPath(await this.checkedEntry(from, 'file'), await this.absolute(to), undefined, verify);
+      this.wrote();
+    } else {
+      const expected = new Set(move.paths.filter((path) => path !== move.from).map((path) => from + path.slice(move.from.length)));
+      const directories = [from];
+      for (const directory of directories) {
+        check();
+        for (const entry of await readDir(await this.absolute(directory))) {
+          const path = `${directory}/${entry.name}`;
+          if (entry.isSymlink || !expected.delete(path)) throw new Error('The folder contents changed or include an inaccessible entry.');
+          if (entry.isDirectory) directories.push(path);
+        }
+      }
+      if (expected.size) throw new Error('The folder contents changed on disk.');
+      check();
+      await this.renameFolder(from, to);
+    }
+  }
+
+  private async transferChangeArchive(path: string, stored: string, restore: boolean, folder: boolean, verify: () => Promise<void>, originalPath: string) {
     const [trash, id, name, ...rest] = stored.split('/');
-    if (trash !== trashFolder || !trashId.test(id ?? '') || name !== fileName(path) || rest.length ||
+    if (trash !== trashFolder || !trashId.test(id ?? '') || !safeRelative(originalPath) || name !== fileName(originalPath) || rest.length ||
         path.split('/')[0].toLowerCase() === trashFolder.toLowerCase()) throw new Error('Invalid project trash path.');
     const from = restore ? stored : path;
     const to = restore ? path : stored;
-    if (!await this.changeFileExists(from) || await this.changeFileExists(to)) throw new Error(`Could not move “${from}” to “${to}”.`);
+    const kind = folder ? 'folder' : 'attachment';
+    if (!await this.relocationExists(from, kind) || await this.relocationExists(to, kind)) throw new Error(`Could not move “${from}” to “${to}”.`);
     if (restore) {
       if (!await this.hasTrashMarker(await this.absolute(trashFolder))) throw new Error('The project trash marker is missing.');
     } else {
@@ -481,12 +725,17 @@ export class DesktopVault {
       const info = await lstat(directory);
       if (!info.isDirectory || info.isSymlink) throw new Error('The project trash folder is unavailable.');
       const origin = trashOrigin(id);
-      const text = JSON.stringify(path);
+      const text = JSON.stringify(originalPath);
       if (!await this.changeFileExists(origin)) await this.writeNew(await this.absolute(origin), text);
       else if (await this.readChangeText(origin) !== text) throw new Error('The project trash record changed.');
     }
-    await this.renameToNewPath(await this.absolute(from), await this.absolute(to), undefined, verify);
-    this.wrote();
+    if (folder) {
+      await verify();
+      await this.renameFolder(from, to);
+    } else {
+      await this.renameToNewPath(await this.absolute(from), await this.absolute(to), undefined, verify);
+      this.wrote();
+    }
   }
 
   async image(path: string) {

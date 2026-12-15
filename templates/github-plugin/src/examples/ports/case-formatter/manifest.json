@@ -1,0 +1,22 @@
+{
+  "id": "example.case-formatter",
+  "name": "Case Formatter (port example)",
+  "author": "Dario Castellano",
+  "description": "Convert selected text to uppercase, lowercase, sentence case, or capitalize each word.",
+  "version": "1.0.0",
+  "apiVersion": 12,
+  "platforms": ["desktop", "mobile"],
+  "permissions": ["editor:read", "editor:write"],
+  "commands": [
+    { "id": "uppercase", "title": "UPPERCASE" },
+    { "id": "lowercase", "title": "lowercase" },
+    { "id": "sentence-case", "title": "Sentence case" },
+    { "id": "capitalize-each-word", "title": "Capitalize Each Word" }
+  ],
+  "menus": [
+    { "command": "uppercase", "surface": "editor" },
+    { "command": "lowercase", "surface": "editor" },
+    { "command": "sentence-case", "surface": "editor" },
+    { "command": "capitalize-each-word", "surface": "editor" }
+  ]
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-community-mount"
+description = "Enables the community_mount command without any pre-configured scope."
+commands.allow = ["community_mount"]
+
+[[permission]]
+identifier = "deny-community-mount"
+description = "Denies the community_mount command without any pre-configured scope."
+commands.deny = ["community_mount"]

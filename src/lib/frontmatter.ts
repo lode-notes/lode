@@ -1,5 +1,6 @@
 import { Document, isMap, isScalar, isSeq, parseDocument, Scalar, YAMLMap } from 'yaml';
 import type { Node } from 'yaml';
+import type { PluginFrontmatter, PluginFrontmatterValue } from '@lode/plugin-sdk';
 import { tagKey, tagName } from './note-tags';
 
 export function frontmatter(source: string) {
@@ -10,16 +11,99 @@ export function frontmatter(source: string) {
   if (!close) return;
   const text = source.slice(start, start + close.index);
   // A slide deck can also start with a horizontal rule.
-  if (text.trim() && !/^[ \t]*\{/m.test(text) && !/^[ \t]*(?:"(?:\\.|[^"\\\r\n])+"|'(?:''|[^'\r\n])+'|[\p{L}\p{N}_-][^:\r\n]*):(?:[ \t]|\r?$)/mu.test(text)) return;
+  if (text.trim() && !/^[ \t]*\{/m.test(text) && !/^[ \t]*(?:"(?:\\.|[^"\\\r\n])+"|'(?:''|[^'\r\n])+'|[\p{L}\p{N}_-][^:\r\n]*):(?:[ \t]|\r?$)/mu.test(text)) {
+    const doc = parseDocument(text, { logLevel: 'silent' });
+    if (doc.errors.length || !isMap(doc.contents)) return;
+  }
   return { text, start, end: start + close.index + close[0].length };
 }
 
 function readMapping(header: string, keepSourceTokens = false) {
+  const doc = readMappingDocument(header, keepSourceTokens);
+  return isMap(doc.contents) ? doc.contents : undefined;
+}
+
+function readMappingDocument(header: string, keepSourceTokens = false) {
   const doc = parseDocument(header, { keepSourceTokens, logLevel: 'silent' });
   if (doc.errors.length || (doc.contents && !isMap(doc.contents) && !(isScalar(doc.contents) && doc.contents.value === null))) {
     throw new Error('Fix the YAML frontmatter in the source editor to edit its properties.');
   }
-  return isMap(doc.contents) ? doc.contents : undefined;
+  return doc;
+}
+
+const structuredYamlError = 'Use a YAML mapping with string keys and JSON-compatible values, up to 64 levels deep.';
+
+function structuredYamlValue(node: unknown, depth: number): PluginFrontmatterValue {
+  if (depth > 64) throw new Error(structuredYamlError);
+  if (node === null) return null;
+  if (isMap(node) && !node.tag && !node.anchor) {
+    return Object.fromEntries(node.items.map(({ key, value }) => {
+      if (!isScalar(key) || key.tag || key.anchor || typeof key.value !== 'string') throw new Error(structuredYamlError);
+      return [key.value, structuredYamlValue(value, depth + 1)];
+    }));
+  }
+  if (isSeq(node) && !node.tag && !node.anchor) return node.items.map((item) => structuredYamlValue(item, depth + 1));
+  if (isScalar(node) && !node.tag && !node.anchor) {
+    const { value } = node;
+    if (value === null || typeof value === 'string' || typeof value === 'boolean'
+      || (typeof value === 'number' && Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value)))) return value;
+  }
+  throw new Error(structuredYamlError);
+}
+
+function parseStructuredFrontmatter(source: string) {
+  const header = frontmatter(source);
+  const doc = readMappingDocument(header?.text ?? '');
+  if (doc.warnings.length) throw new Error(structuredYamlError);
+  const data = structuredYamlValue(doc.contents, 0) as PluginFrontmatter | null;
+  return { header, doc, data: data ?? {} };
+}
+
+export function readStructuredFrontmatter(source: string) {
+  return parseStructuredFrontmatter(source).data;
+}
+
+export function updateStructuredFrontmatter(source: string, input: PluginFrontmatter) {
+  const { header, doc, data } = parseStructuredFrontmatter(source);
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error(structuredYamlError);
+  // A parsed copy gives new values YAML nodes while letting existing nodes retain style and comments.
+  const replacement = doc.createNode(input, { aliasDuplicateObjects: false });
+  structuredYamlValue(replacement, 0);
+  if (JSON.stringify(data) === JSON.stringify(input)) return source;
+
+  function merge(current: Node | null, next: Node | null): Node | null {
+    if (isMap(current) && isMap(next)) {
+      const added = new Map(next.items.map((pair) => [(pair.key as Scalar<string>).value, pair]));
+      current.items = current.items.filter((pair) => {
+        const name = (pair.key as Scalar<string>).value;
+        const changed = added.get(name);
+        if (!changed) return false;
+        pair.value = merge(pair.value as Node | null, changed.value as Node | null);
+        added.delete(name);
+        return true;
+      });
+      current.items.push(...added.values());
+      return current;
+    }
+    if (isSeq(current) && isSeq(next)) {
+      current.items = next.items.map((value, index) => merge((current.items[index] ?? null) as Node | null, value as Node | null));
+      return current;
+    }
+    if (isScalar(current) && isScalar(next) && current.value === next.value) return current;
+    if (current && next) {
+      next.comment = current.comment;
+      next.commentBefore = current.commentBefore;
+      next.spaceBefore = current.spaceBefore;
+    }
+    return next;
+  }
+  const output: Document = doc;
+  output.contents = merge(doc.contents, replacement);
+  const newline = /\r?\n/.exec(source)?.[0] ?? '\n';
+  const text = output.toString().replace(/\n/g, newline);
+  if (header) return source.slice(0, header.start) + text + source.slice(header.start + header.text.length);
+  const bom = source.startsWith('\ufeff') ? 1 : 0;
+  return source.slice(0, bom) + '---' + newline + text + '---' + newline + newline + source.slice(bom);
 }
 
 type StringNode = Scalar.Parsed & { value: string };

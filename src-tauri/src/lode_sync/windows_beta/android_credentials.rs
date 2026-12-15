@@ -14,6 +14,13 @@ use zeroize::Zeroizing;
 
 struct Credentials(PluginHandle<Wry>);
 
+pub(crate) fn plugin_secret<T: serde::de::DeserializeOwned>(
+    app: &AppHandle, command: &str, args: impl Serialize,
+) -> Result<T, String> {
+    app.state::<Credentials>().0.run_mobile_plugin(command, args)
+        .map_err(|_| "Could not access the plugin secret in Android Keystore.".into())
+}
+
 pub(crate) fn plugin() -> TauriPlugin<Wry> {
     Builder::new("lode-sync-credentials")
         .setup(|app, api| {

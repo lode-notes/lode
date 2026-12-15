@@ -92,6 +92,7 @@ export class VaultSearchClient {
       const previous = this.documents.get(document.path);
       // Links (even an empty list) signal that note metadata has arrived for this source.
       if (!previous || previous.source !== document.source || previous.passages !== document.passages || previous.canvas !== document.canvas ||
+        previous.markdownSyntax !== document.markdownSyntax ||
         Boolean(previous.links) !== Boolean(document.links) ||
         previous.modifiedAt !== document.modifiedAt || previous.createdAt !== document.createdAt) upsert.push(document);
     }

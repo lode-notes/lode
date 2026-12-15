@@ -24,8 +24,16 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
       const root = 'C:/Bases smoke';
       const encoder = new TextEncoder();
       const decoder = new TextDecoder();
+      const plugin = {
+        manifest: { id: 'fixture.data', name: 'Data Fixture', version: '1.0.0', apiVersion: 10, permissions: ['app:trusted'] },
+        sha256: 'b'.repeat(64), repository: null, catalog: null, previousVersion: null, blocked: false, settings: {},
+      };
+      localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([
+        { project: root, id: plugin.manifest.id, fingerprint: plugin.sha256, permissions: ['app:trusted'] },
+      ]));
       const data = new Map(Object.entries({
-        '00 Dashboard.md': '# Dashboard\n\n![[Budget.base#Budget]]\n\n' + fence + 'dataview\nLIST price WHERE price > 0 SORT price DESC\n' + fence,
+        '00 Dashboard.md': '# Dashboard\n\n![[Budget.base#Budget]]\n\n' + fence + 'dataview\nLIST price WHERE price > 0 SORT price DESC\n' + fence
+          + '\n\n![[Budget.base#Live]]\n\n' + fence + 'base\nfilters: price > 0\nviews:\n  - type: fixture.data:report\n    name: Inline report\n    order: [note.price]\n' + fence,
         'Atlas.md': '---\nstatus: Active # preserve\nprice: 4\nqty: 3\n---\n# Atlas\n',
         'Cedar.md': '---\nstatus: Active\nprice: 5\nqty: 2\n---\n# Cedar\n',
         'Planning.canvas': '{"nodes":[],"edges":[]}',
@@ -111,6 +119,41 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
             case 'lode_sync_project':
               if (args.action.type === 'catalog') return { state: 'linked', projectId: 'fixture', paused: true, uploadApproved: true };
               return null;
+            case 'community_settings': return { enabled: true, safeMode: false,
+              defaultRepository: 'fixture/catalog', officialRepository: 'lode-notes/official-plugins' };
+            case 'community_plugins': return [plugin];
+            case 'community_catalog': return { stale: false, plugins: [11, 10].map((apiVersion) => ({
+              id: 'fixture.listed', name: 'Catalog fixture', author: 'Example', description: 'Catalog package',
+              apiVersion, repository: 'fixture/listed', version: `${apiVersion}.0.0`, sha256: String(apiVersion).repeat(32),
+            })) };
+            case 'community_activate_webview':
+              window.dispatchEvent(new CustomEvent('lode:trusted-plugin:' + args.token, { detail: () => ({
+                activate(api) {
+                  window.fixture.api = api;
+                  window.fixture.unregisterFormula = api.bases.registerFormula('twice', ([value]) => value * 2);
+                  window.fixture.unregisterView = api.bases.registerView('report', {
+                    title: 'Live report',
+                    options: [{ id: 'heading', label: 'Report heading', type: 'text', default: 'Report' },
+                      { id: 'show-total', label: 'Show total', type: 'checkbox', default: true }],
+                    mount(element, context) {
+                      element.dataset.report = context.path ?? 'inline';
+                      element.dataset.mount = String(window.fixture.mounts = (window.fixture.mounts ?? 0) + 1);
+                      context.subscribe((snapshot) => {
+                        if (snapshot) {
+                          const rows = snapshot.readRows(0, 2).map(({ values, errors }) => errors[snapshot.columns[0].id] ?? values[0]);
+                          element.textContent = [snapshot.name, snapshot.options.heading, rows.join(', '),
+                            snapshot.options['show-total'] ? snapshot.total : 'hidden'].join(' | ');
+                        }
+                      });
+                      return () => { window.fixture.unmounted = (window.fixture.unmounted ?? 0) + 1; };
+                    },
+                  });
+                  api.graph.registerNodeColor('accent', ({ id }) => id === 'Atlas.md' ? '#225588' : null);
+                  window.fixture.unregisterLayout = api.graph.registerLayout('column', 'Plugin column', ({ nodes }) =>
+                    nodes.map(({ id }, index) => ({ id, x: 0, y: index * 55 })));
+                },
+              }) }));
+              return;
             default: return null;
           }
         },
@@ -119,7 +162,7 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
     await page.goto(server.resolvedUrls.local[0]);
     await page.getByRole('button', { name: 'Open project', exact: true }).click();
     await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
-    const embed = page.getByRole('region', { name: 'Embedded base', exact: true });
+    const embed = page.getByRole('region', { name: 'Embedded base', exact: true }).filter({ has: page.getByRole('table', { name: 'Budget' }) });
     await embed.getByRole('table', { name: 'Budget' }).getByText('Sum: 22', { exact: true }).waitFor();
     const dataview = page.getByRole('region', { name: 'Embedded Dataview' });
     await dataview.getByRole('button', { name: 'Cedar', exact: true }).waitFor();
@@ -218,6 +261,74 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
     await page.getByRole('dialog', { name: 'Lode Sync (beta)' }).getByText(/Sync paused on this device/).waitFor();
     await page.keyboard.press('Escape');
 
+    await run('Open Base · Budget');
+    await base.getByRole('button', { name: 'Add view', exact: true }).click();
+    await base.getByLabel('View name').fill('Live');
+    await base.getByRole('combobox', { name: /^Layout/ }).selectOption('fixture.data:report');
+    await base.getByLabel('Report heading').fill('Costs');
+    await base.getByLabel('Show total').uncheck();
+    await base.getByText('Add or update a formula').click();
+    await base.getByLabel('Formula name').fill('twice');
+    await base.getByLabel('Expression').fill('plugin["fixture.data/twice"](price)');
+    await base.getByLabel(/^Columns/).fill('formula.twice');
+    await base.getByRole('button', { name: 'Save view', exact: true }).click();
+    await base.getByText('Live | Costs | 16, 10 | hidden', { exact: true }).waitFor().catch(async (error) => {
+      throw new Error(`Custom view did not render the saved results. ${JSON.stringify({ text: await base.innerText(), errors })}`, { cause: error });
+    });
+    assert.match(await page.evaluate(() => window.fixture.read('Budget.base')), /show-total: false/);
+
+    await page.evaluate(async () => {
+      const { workspace } = window.fixture.api;
+      const pane = await workspace.splitPane(0, 'horizontal');
+      await workspace.openFile('00 Dashboard.md', pane);
+    });
+    const customEmbed = page.getByRole('region', { name: 'Embedded base', exact: true }).locator('[data-report="Budget.base"]');
+    await customEmbed.filter({ hasText: 'Live | Costs | 16, 10 | hidden' }).waitFor();
+    await page.getByText('Inline report | Report | 8, 5 | 2', { exact: true }).waitFor();
+    await base.getByRole('button', { name: 'Configure view', exact: true }).click();
+    await base.getByLabel('Report heading').fill('Updated');
+    await base.getByRole('button', { name: 'Save view', exact: true }).click();
+    await customEmbed.filter({ hasText: 'Live | Updated | 16, 10 | hidden' }).waitFor();
+    await view.selectOption('Budget');
+    await base.getByRole('button', { name: 'Edit price in Atlas' }).click();
+    await base.getByLabel('Value', { exact: true }).fill('9');
+    await base.getByRole('button', { name: 'Save property' }).click();
+    await customEmbed.filter({ hasText: 'Live | Updated | 18, 10 | hidden' }).waitFor();
+
+    await run('Open vault graph');
+    const graph = page.getByRole('dialog', { name: 'Note graph', exact: true });
+    const atlas = graph.getByRole('button', { name: 'Select Atlas.md', exact: true });
+    await atlas.waitFor();
+    const layout = graph.getByLabel('Graph layout');
+    await layout.waitFor();
+    assert.equal(await atlas.evaluate((button) => getComputedStyle(button).borderTopColor), 'rgb(34, 85, 136)');
+    const before = await atlas.boundingBox();
+    await layout.selectOption({ label: 'Plugin column' });
+    await page.waitForFunction((x) => {
+      const node = document.querySelector('button[aria-label="Select Atlas.md"]');
+      return node && Math.abs(node.getBoundingClientRect().x - x) > 1;
+    }, before.x);
+    await page.evaluate(() => window.fixture.unregisterLayout());
+    await layout.waitFor({ state: 'hidden' });
+    await graph.getByRole('button', { name: 'Close dialog' }).click();
+
+    const mount = await customEmbed.getAttribute('data-mount');
+    await page.evaluate(() => window.fixture.unregisterFormula());
+    await customEmbed.filter({ hasText: /Plugin formula “fixture.data\/twice” is unavailable/ }).waitFor();
+    assert.equal(await customEmbed.getAttribute('data-mount'), mount);
+    const beforeUnmount = await page.evaluate(() => window.fixture.unmounted);
+    await page.evaluate(() => window.fixture.unregisterView());
+    await customEmbed.waitFor({ state: 'detached' });
+    assert.ok(await page.evaluate(() => window.fixture.unmounted) > beforeUnmount);
+
+    await run('Open community plugins');
+    const catalog = page.getByRole('article', { name: 'Catalog fixture' });
+    await catalog.getByText('Example · v10.0.0 in catalog', { exact: true }).waitFor();
+    await catalog.getByRole('button', { name: 'Install', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+
+    await page.locator('.vault-tree [data-tree-path="Atlas.md"]').click();
+    await page.locator('.document-pane[data-active] .cm-content').filter({ hasText: 'Atlas' }).focus();
     await page.keyboard.press('Control+k');
     await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Insert template · Standup');
     await page.getByRole('button', { name: 'Create named command' }).click();

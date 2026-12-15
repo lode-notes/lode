@@ -1,5 +1,6 @@
 import { frontmatter } from './frontmatter';
-import { markdownEditor } from './markdown-syntax';
+import { markdownEditor, markdownWithPluginSyntax } from './markdown-syntax';
+import { isPluginBlockRule, markdownSyntax } from './plugin-markdown';
 
 export type BulletMarker = '-' | '*' | '+';
 export interface MarkdownFormatOptions {
@@ -16,6 +17,7 @@ interface Edit extends Range { insert: string }
 const protectedNodes = new Set([
   'FencedCode', 'CodeBlock', 'InlineCode', 'HTMLBlock', 'HTMLTag', 'CommentBlock', 'Comment',
   'ProcessingInstructionBlock', 'Link', 'Image', 'LinkReference', 'HardBreak', 'DisplayMath', 'ObsidianBlockComment',
+  'PluginBlockFence', 'PluginBlockLiteral',
 ]);
 
 function inspect(source: string) {
@@ -24,7 +26,9 @@ function inspect(source: string) {
   const bullets: (Range & { marker: BulletMarker })[] = [];
   const protectedRanges: Range[] = [];
   let previousLevel = 0;
-  markdownEditor.language.parser.parse(source.slice(start)).iterate({ enter(node) {
+  const rules = markdownSyntax().filter(isPluginBlockRule);
+  const language = rules.length ? markdownWithPluginSyntax(rules) : markdownEditor;
+  language.language.parser.parse(source.slice(start)).iterate({ enter(node) {
     const from = start + node.from;
     const to = start + node.to;
     if (protectedNodes.has(node.name)) {
@@ -36,7 +40,8 @@ function inspect(source: string) {
       if (marker === '-' || marker === '*' || marker === '+') bullets.push({ from, to, marker });
     }
     const heading = /^(?:ATX|Setext)Heading([1-6])$/.exec(node.name);
-    if (!heading || node.node.parent?.name !== 'Document') return;
+    const parent = node.node.parent;
+    if (!heading || parent?.name !== 'Document' || parent.parent) return;
     const level = Number(heading[1]);
     const mark = node.node.getChild('HeaderMark');
     if (previousLevel && level > previousLevel + 1 && mark) {

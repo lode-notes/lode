@@ -1,0 +1,116 @@
+[
+  {
+    "invocation": {"kind":"command","command":"uppercase"},
+    "calls": [
+      {
+        "operation": "editor.snapshot",
+        "args": [],
+        "reply": {"ok":true,"value":{"path":"Fixture.md","markdown":"ßeta 😀\nword","ranges":[{"anchor":4,"head":0},{"anchor":7,"head":7},{"anchor":8,"head":12}],"mainIndex":2}}
+      },
+      {
+        "operation": "editor.applyTransaction",
+        "args": [[{"from":0,"to":4,"insert":"SSETA"},{"from":8,"to":12,"insert":"WORD"}],{"ranges":[{"anchor":5,"head":0},{"anchor":8,"head":8},{"anchor":9,"head":13}],"mainIndex":2}],
+        "reply": {"ok":true,"value":null}
+      }
+    ]
+  },
+  {
+    "invocation": {"kind":"command","command":"lowercase"},
+    "calls": [
+      {
+        "operation": "editor.snapshot",
+        "args": [],
+        "reply": {"ok":true,"value":{"path":"Fixture.md","markdown":"MiXeD","ranges":[{"anchor":0,"head":5}],"mainIndex":0}}
+      },
+      {
+        "operation": "editor.applyTransaction",
+        "args": [[{"from":0,"to":5,"insert":"mixed"}],{"ranges":[{"anchor":0,"head":5}],"mainIndex":0}],
+        "reply": {"ok":true,"value":null}
+      }
+    ]
+  },
+  {
+    "invocation": {"kind":"command","command":"sentence-case"},
+    "calls": [
+      {
+        "operation": "editor.snapshot",
+        "args": [],
+        "reply": {"ok":true,"value":{"path":"Fixture.md","markdown":"hELLO. wORLD!","ranges":[{"anchor":0,"head":13}],"mainIndex":0}}
+      },
+      {
+        "operation": "editor.applyTransaction",
+        "args": [[{"from":0,"to":13,"insert":"Hello. World!"}],{"ranges":[{"anchor":0,"head":13}],"mainIndex":0}],
+        "reply": {"ok":true,"value":null}
+      }
+    ]
+  },
+  {
+    "invocation": {"kind":"command","command":"capitalize-each-word"},
+    "calls": [
+      {
+        "operation": "editor.snapshot",
+        "args": [],
+        "reply": {"ok":true,"value":{"path":"Fixture.md","markdown":"hELLO wORLD","ranges":[{"anchor":0,"head":11}],"mainIndex":0}}
+      },
+      {
+        "operation": "editor.applyTransaction",
+        "args": [[{"from":0,"to":11,"insert":"Hello World"}],{"ranges":[{"anchor":0,"head":11}],"mainIndex":0}],
+        "reply": {"ok":true,"value":null}
+      }
+    ]
+  },
+  {
+    "invocation": {"kind":"command","command":"uppercase"},
+    "calls": [
+      {
+        "operation": "editor.snapshot",
+        "args": [],
+        "reply": {"ok":true,"value":{"path":"Fixture.md","markdown":"ALREADY UPPER","ranges":[{"anchor":0,"head":13}],"mainIndex":0}}
+      }
+    ]
+  },
+  {
+    "invocation": {"kind":"command","command":"uppercase"},
+    "calls": [
+      {
+        "operation": "editor.snapshot",
+        "args": [],
+        "reply": {"ok":true,"value":null}
+      }
+    ]
+  },
+  {
+    "invocation": {"kind":"command","command":"uppercase"},
+    "calls": [
+      {
+        "operation": "editor.snapshot",
+        "args": [],
+        "reply": {"ok":true,"value":{"path":"Fixture.md","markdown":"lower","ranges":[{"anchor":0,"head":5}],"mainIndex":0}}
+      }
+    ],
+    "without": ["editor:write"],
+    "error": "Permission denied for editor.applyTransaction"
+  },
+  {
+    "invocation": {"kind":"command","command":"uppercase"},
+    "calls": [],
+    "without": ["editor:read"],
+    "error": "Permission denied for editor.snapshot"
+  },
+  {
+    "invocation": {"kind":"command","command":"uppercase"},
+    "calls": [
+      {
+        "operation": "editor.snapshot",
+        "args": [],
+        "reply": {"ok":true,"value":{"path":"Fixture.md","markdown":"lower","ranges":[{"anchor":0,"head":5}],"mainIndex":0}}
+      },
+      {
+        "operation": "editor.applyTransaction",
+        "args": [[{"from":0,"to":5,"insert":"LOWER"}],{"ranges":[{"anchor":0,"head":5}],"mainIndex":0}],
+        "reply": {"ok":false,"error":"The editor changed."}
+      }
+    ],
+    "error": "The editor changed."
+  }
+]

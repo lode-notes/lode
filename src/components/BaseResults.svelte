@@ -7,12 +7,16 @@
   import type { Workspace } from '../lib/workspace.svelte';
   import type { SearchDocument } from '../lib/vault-search';
   import { baseText } from '../lib/bases/expression';
+  import type { BaseFunctions } from '../lib/bases/expression';
   import { evaluateBase } from '../lib/bases/evaluate';
   import type { EvaluatedRow } from '../lib/bases/evaluate';
   import BaseCover from './BaseCover.svelte';
+  import LiveBaseResults from './LiveBaseResults.svelte';
+  import type { LiveBaseView } from '../lib/plugin-bases';
 
-  let { model, base, view, onopen }: {
-    model: Workspace; base: BaseDefinition; view: BaseView; onopen: (path: string) => void;
+  let { model, base, view, onopen, pluginView, functions, path, embedPath }: {
+    model: Workspace; base: BaseDefinition; view: BaseView; onopen: (path: string) => void; pluginView?: LiveBaseView;
+    functions?: BaseFunctions; path?: string; embedPath?: string;
   } = $props();
 
   let cache = new Map<string, BaseRow>();
@@ -33,9 +37,10 @@
     cache = baseRows(documents, cache, base.config.language === 'dataview');
     const links = /\bfile\.(?:hasLink|links|outlinks)\b/u.test(JSON.stringify([base.config, view.config])) ? model.resolver : undefined;
     try {
-      const value = evaluateBase(cache.values(), base, view, links ? {
-        links: (path) => model.indexedLinks(path), resolve: (origin, link) => links.resolve(origin, link),
-      } : {});
+      const value = evaluateBase(cache.values(), base, pluginView ? { ...view, type: 'table' } : view, {
+        functions,
+        ...(links && { links: (path) => model.indexedLinks(path), resolve: (origin, link) => links.resolve(origin, link) }),
+      });
       return { value, error: '' };
     } catch (failure) { return { error: failure instanceof Error ? failure.message : String(failure) }; }
   });
@@ -117,6 +122,11 @@
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
   {#if result?.error}
     <p class="modal-error" role="alert">{result.error}</p>
+  {/if}
+  {#if pluginView}
+    {#key pluginView}
+      <LiveBaseResults plugin={pluginView} {base} {view} result={result?.value} indexing={model.indexing} {path} {embedPath} {onopen} />
+    {/key}
   {:else if result?.value}
     <p class="muted base-count" role="status">{result.value.count} {result.value.count === 1 ? 'file' : 'files'}{model.indexing ? ' · Indexing…' : ''}</p>
     {#each visibleGroups as { group, items } (JSON.stringify(group.value))}
@@ -166,7 +176,7 @@
       {/each}
     {/if}
     {#if shown < result.value.count}<button type="button" class="secondary" onclick={() => shown += 40}>Show more rows</button>{/if}
-  {:else}<p class="muted" role="status">Reading file dates…</p>{/if}
+  {:else if !result?.error}<p class="muted" role="status">Reading file dates…</p>{/if}
 </div>
 
 <style>

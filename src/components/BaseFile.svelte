@@ -4,10 +4,19 @@
   import { parseBase, updateBaseView } from '../lib/bases/model';
   import type { RawConfig } from '../lib/bases/model';
   import type { Workspace } from '../lib/workspace.svelte';
+  import CommunityPanel from './CommunityPanel.svelte';
+  import type { ComponentProps } from 'svelte';
   import BaseResults from './BaseResults.svelte';
   import BaseViewSettings from './BaseViewSettings.svelte';
+  import type { BaseFunctions } from '../lib/bases/expression';
+  import type { LiveBaseView } from '../lib/plugin-bases';
+  import type { PluginBaseViewOption } from '@lode/plugin-sdk';
 
-  let { model, path, viewRequest, onopen, oncopy }: {
+  let { model, path, viewRequest, pluginPanel, pluginViews, liveViews, functions, onopen, oncopy }: {
+    pluginPanel?: (type: string, path: string, view: string) => { run: ComponentProps<typeof CommunityPanel>['run'] } | undefined;
+    pluginViews?: readonly { type: string; title: string; options?: readonly PluginBaseViewOption[] }[];
+    liveViews?: readonly LiveBaseView[];
+    functions?: BaseFunctions;
     model: Workspace; path: string; viewRequest?: { name: string }; onopen: (path: string) => void; oncopy: (text: string) => void;
   } = $props();
 
@@ -106,12 +115,18 @@
       </div>
     </form>
   {:else if configuring && parsed?.base}
-    <BaseViewSettings {model} base={parsed.base} view={configuring === 'edit' ? view : undefined}
+    <BaseViewSettings {model} base={parsed.base} view={configuring === 'edit' ? view : undefined} {pluginViews}
       busy={busy || model.busy} onsave={saveSettings} oncancel={() => { configuring = undefined; error = ''; }} />
   {:else if parsed?.error}
     <p class="modal-error" role="alert">{parsed.error}</p>
   {:else if parsed?.base && view}
-    {#key view.name}<BaseResults {model} base={parsed.base} {view} {onopen} />{/key}
+    {@const pluginView = liveViews?.find(({ type }) => type === view.type)}
+    {@const panel = !pluginView && pluginPanel?.(view.type, path, view.name)}
+    {#if panel}
+      {#key panel}<CommunityPanel run={panel.run} />{/key}
+    {:else}
+      {#key view.name}<BaseResults {model} base={parsed.base} {view} {pluginView} {functions} {path} {onopen} />{/key}
+    {/if}
   {:else if !error}
     <p class="muted" role="status">Loading base…</p>
   {/if}

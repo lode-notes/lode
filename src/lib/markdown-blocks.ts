@@ -3,7 +3,7 @@ import type { MarkedExtension, Token, Tokens } from 'marked';
 const blockSuffix = /[ \t\n]+\^([a-z\d-]+)[ \t]*$/i;
 const standaloneBlock = /^\^([a-z\d-]+)$/i;
 
-type Block = { from: number; token: Token };
+type Block = { from: number; to: number; token: Token };
 
 export const obsidianBlocks: MarkedExtension = {
   extensions: [{
@@ -56,9 +56,9 @@ interface ListBlock { from: number; to: number; inlineAt?: number }
 
 export function indexMarkdownBlocks(tokens: Token[], source?: string, onListItem?: (item: ListBlock) => void) {
   const blocks = new Map<string, Block>();
-  function add(id: string, token: Token, from: number) {
+  function add(id: string, block: Block) {
     if (blocks.has(id)) return false;
-    blocks.set(id, { from, token });
+    blocks.set(id, block);
     return true;
   }
   function visit(children: Token[], positionAt: (position: number) => number, content?: string, hasCalloutTitle = false) {
@@ -71,6 +71,8 @@ export function indexMarkdownBlocks(tokens: Token[], source?: string, onListItem
       const position = match < 0 ? offset : match;
       const tokenPosition = (index: number) => positionAt(position + index);
       const tokenFrom = tokenPosition(0);
+      const length = token.raw.trimEnd().length;
+      const block = { from: tokenFrom, to: length ? tokenPosition(length - 1) + 1 : tokenFrom, token };
       if (match !== -1) offset = position + token.raw.length;
       if (token.type === 'space' || token.type === 'def' || token.type === 'obsidianBlockComment') {
         rendered.push(token);
@@ -78,15 +80,18 @@ export function indexMarkdownBlocks(tokens: Token[], source?: string, onListItem
       }
       const standalone = token.type === 'paragraph' ? standaloneBlock.exec(token.raw.trim()) : undefined;
       if (standalone && previous) {
-        if (add(standalone[1], previous.token, previous.from)) {
+        if (add(standalone[1], { from: previous.from, to: previous.to, token: previous.token })) {
           rendered.splice(previous.index++, 0, anchor(standalone[1]));
         }
         continue;
       }
       const suffix = stripBlockId(token);
-      if (suffix && add(suffix.id, token, tokenFrom)) suffix.tokens.unshift(anchor(suffix.id));
+      if (suffix && add(suffix.id, block)) suffix.tokens.unshift(anchor(suffix.id));
       if (token.type === 'blockquote' && Array.isArray(token.tokens)) {
         visit(token.tokens, contentPosition(token.raw, token.text, tokenPosition), token.text, 'callout' in token);
+      }
+      if (token.type === 'pluginBlock' && Array.isArray(token.tokens)) {
+        visit(token.tokens, (index) => tokenPosition(token.bodyOffset + index), token.body);
       }
       if (token.type === 'list' && Array.isArray(token.items)) {
         const list = token as Tokens.List;
@@ -104,13 +109,16 @@ export function indexMarkdownBlocks(tokens: Token[], source?: string, onListItem
           onListItem?.({ from: itemFrom, to: itemPosition(item.raw.trimEnd().length),
             inlineAt: inline && bodyStart >= 0 ? bodyPosition(bodyStart + inline.length) : undefined });
           const suffix = stripBlockId(first);
-          if (suffix && add(suffix.id, { ...list, items: [item], start: list.ordered ? Number(list.start) + itemIndex : '' }, itemFrom)) {
+          if (suffix && add(suffix.id, {
+            from: itemFrom, to: itemPosition(item.raw.trimEnd().length - 1) + 1,
+            token: { ...list, items: [item], start: list.ordered ? Number(list.start) + itemIndex : '' },
+          })) {
             suffix.tokens.unshift(anchor(suffix.id));
           }
           visit(item.tokens, bodyPosition, item.text);
         }
       }
-      previous = token.type === 'obsidianFootnoteDefinition' ? undefined : { from: tokenFrom, token, index: rendered.length };
+      previous = token.type === 'obsidianFootnoteDefinition' ? undefined : { ...block, index: rendered.length };
       rendered.push(token);
     }
     children.length = 0;

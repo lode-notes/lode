@@ -3,7 +3,10 @@ import { writeTextFile } from '@tauri-apps/plugin-fs';
 import { mobileApp, saveMobileExport } from './mobile';
 import { headingId, renderMarkdown, renderMarkdownSlides } from './markdown';
 import { MarkdownEmbeds } from './markdown-embeds';
-import type { ReadMarkdownNote } from './markdown-embeds';
+import type { MarkdownEmbedLocation, ReadMarkdownNote } from './markdown-embeds';
+import { markdownSerializers, markdownSyntax, withMarkdownSerializers, withMarkdownSyntax } from './plugin-markdown';
+import type { MarkdownSerializer, MarkdownSyntaxRule } from './plugin-markdown';
+import type { TrustedMarkdownHooks } from './plugin-render';
 import { attachmentImage } from './markdown-attachments';
 import { exportMermaid } from './mermaid';
 import temmlStylesheet from 'temml/dist/Temml-Local.css?inline';
@@ -19,6 +22,9 @@ export interface ExportSource {
   vault: DesktopVault | null;
   resolver: LinkResolver;
   readNote?: ReadMarkdownNote;
+  pluginSyntax?: readonly MarkdownSyntaxRule[];
+  pluginSerializers?: readonly MarkdownSerializer[];
+  trustedMarkdown?: TrustedMarkdownHooks;
 }
 
 export type ExportLayout = 'note' | 'slides';
@@ -50,17 +56,23 @@ export function exportFileName(title: string) {
 async function prepareExportContent(source: ExportSource, layout: ExportLayout, standalone: boolean) {
   const content = document.createElement('main');
   content.className = layout === 'slides' ? 'export-content slides' : 'export-content';
-  if (layout === 'slides') {
-    for (const markup of renderMarkdownSlides(source.markdown)) {
-      const slide = document.createElement('section');
-      slide.className = 'export-slide';
-      slide.innerHTML = markup;
-      content.append(slide);
+  const syntax = source.pluginSyntax ?? markdownSyntax();
+  const serializers = source.pluginSerializers ?? markdownSerializers();
+  withMarkdownSyntax(syntax, () => withMarkdownSerializers(serializers, () => {
+    if (layout === 'slides') {
+      for (const markup of renderMarkdownSlides(source.markdown)) {
+        const slide = document.createElement('section');
+        slide.className = 'export-slide';
+        slide.innerHTML = markup;
+        content.append(slide);
+      }
+    } else {
+      content.innerHTML = renderMarkdown(source.markdown);
     }
-  } else {
-    content.innerHTML = renderMarkdown(source.markdown);
-  }
-  await new MarkdownEmbeds(source.path, source.resolver, source.readNote ?? source.vault?.readNote.bind(source.vault)).expand(content);
+  }));
+  const embeds: { root: HTMLElement; location: MarkdownEmbedLocation }[] = [];
+  await new MarkdownEmbeds(source.path, source.resolver, source.readNote ?? source.vault?.readNote.bind(source.vault),
+    undefined, undefined, syntax, serializers).expand(content, (root, _, location) => { embeds.push({ root, location }); });
   const first = layout === 'slides' ? content.firstElementChild! : content;
   if (!first.firstElementChild?.matches(layout === 'slides' ? 'h1, h2' : 'h1')) {
     const title = document.createElement('h1');
@@ -125,43 +137,62 @@ async function prepareExportContent(source: ExportSource, layout: ExportLayout, 
   }));
 
   await exportMermaid(content);
-  return { content, dispose: () => urls.forEach((url) => URL.revokeObjectURL(url)) };
+  const trusted = new AbortController();
+  source.trustedMarkdown?.legacy?.('export', content, source.path, trusted.signal);
+  source.trustedMarkdown?.scoped?.(content, { surface: 'export', path: source.path, hostPath: source.path,
+    scope: 'note', depth: 0, fragment: '', signal: trusted.signal });
+  const children: AbortController[] = [];
+  for (const { root, location } of embeds) {
+    if (!source.trustedMarkdown?.scoped || !content.contains(root)) continue;
+    const child = new AbortController();
+    children.push(child);
+    source.trustedMarkdown.scoped(root, { ...location, surface: 'export', hostPath: source.path, scope: 'embed', signal: child.signal });
+  }
+  const detach = () => {
+    for (const child of children.reverse()) child.abort();
+    trusted.abort();
+  };
+  return { content, detach, dispose: () => urls.forEach((url) => URL.revokeObjectURL(url)) };
 }
 
 export async function prepareExport(source: ExportSource, layout: ExportLayout, standalone: boolean) {
-  const { content, dispose } = await prepareExportContent(source, layout, standalone);
-  return { markup: content.outerHTML, dispose };
+  const { content, detach, dispose } = await prepareExportContent(source, layout, standalone);
+  try { return { markup: content.outerHTML, dispose }; }
+  finally { detach(); }
 }
 
 export async function preparePandocHtml(source: ExportSource, writer: string) {
   const slides = writer === 'pptx';
-  const { content } = await prepareExportContent(source, slides ? 'slides' : 'note', true);
-  // Hand Pandoc exactly one level-one heading per Lode slide. Nested headings
-  // and ordinary horizontal rules must not become implicit slide boundaries.
-  if (slides) {
-    for (const slide of [...content.children]) {
-      const first = slide.firstElementChild;
-      const heading = document.createElement('h1');
-      if (first?.matches('h1, h2, h3, h4, h5, h6')) {
-        heading.id = first.id;
-        heading.replaceChildren(...first.childNodes);
-        first.remove();
+  const { content, detach } = await prepareExportContent(source, slides ? 'slides' : 'note', true);
+  try {
+    // Hand Pandoc exactly one level-one heading per Lode slide so only Lode slide breaks start slides.
+    if (slides) {
+      for (const slide of [...content.children]) {
+        const first = slide.firstElementChild;
+        const heading = document.createElement('h1');
+        if (first?.matches('h1, h2, h3, h4, h5, h6')) {
+          heading.id = first.id;
+          heading.replaceChildren(...first.childNodes);
+          first.remove();
+        }
+        for (const element of slide.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+          const paragraph = document.createElement('p');
+          if (element.id) paragraph.id = element.id;
+          const strong = document.createElement('strong');
+          strong.replaceChildren(...element.childNodes);
+          paragraph.append(strong);
+          element.replaceWith(paragraph);
+        }
+        for (const rule of slide.querySelectorAll('hr')) rule.remove();
+        slide.replaceWith(heading, ...slide.childNodes);
       }
-      for (const element of slide.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
-        const paragraph = document.createElement('p');
-        if (element.id) paragraph.id = element.id;
-        const strong = document.createElement('strong');
-        strong.replaceChildren(...element.childNodes);
-        paragraph.append(strong);
-        element.replaceWith(paragraph);
-      }
-      for (const rule of slide.querySelectorAll('hr')) rule.remove();
-      slide.replaceWith(heading, ...slide.childNodes);
     }
+    const title = document.createElement('title');
+    title.textContent = source.title;
+    return `<!doctype html><html><head><meta charset="utf-8">${writer === 'epub3' ? title.outerHTML : ''}</head><body>${content.innerHTML}</body></html>`;
+  } finally {
+    detach();
   }
-  const title = document.createElement('title');
-  title.textContent = source.title;
-  return `<!doctype html><html><head><meta charset="utf-8">${writer === 'epub3' ? title.outerHTML : ''}</head><body>${content.innerHTML}</body></html>`;
 }
 
 export async function standaloneHtml(source: ExportSource, layout: ExportLayout) {

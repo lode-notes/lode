@@ -5,6 +5,14 @@
   "license": "MIT",
   "type": "module",
   "types": "./index.d.ts",
-  "exports": { ".": { "types": "./index.d.ts" } },
-  "files": ["index.d.ts"]
+  "exports": {
+    ".": { "types": "./index.d.ts" },
+    "./porting": { "types": "./porting.ts", "default": "./porting.ts" }
+  },
+  "files": ["index.d.ts", "porting.ts"],
+  "dependencies": {
+    "@codemirror/language": "^6.11.0",
+    "@codemirror/state": "^6.5.2",
+    "@codemirror/view": "^6.36.5"
+  }
 }

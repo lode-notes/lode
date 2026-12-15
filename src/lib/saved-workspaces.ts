@@ -2,6 +2,8 @@ import { normalizeLayout, noteViews } from './layout';
 import type { Layout } from './layout';
 import { limitRestoredTabs, notePane } from './note-tabs';
 import type { NotePane, NoteTab } from './note-tabs';
+import type { PluginWorkspaceTree } from '@lode/plugin-sdk';
+import { pluginLayoutGrid, pluginPaneLimit } from './plugin-layout';
 
 type SavedPane = Pick<NotePane, 'tabs' | 'active' | 'view' | 'stacked'>;
 
@@ -11,15 +13,19 @@ export interface SavedWorkspace {
   panes: SavedPane[];
   focused: number;
   layout?: Layout;
+  paneTree?: PluginWorkspaceTree;
 }
 
 export const workspacesStorageKey = 'lode.workspaces.v1';
 
 function workspaceFromStorage(value: unknown): SavedWorkspace | undefined {
   if (!value || typeof value !== 'object') return;
-  const { name, vault, panes, focused, layout } = value as Partial<SavedWorkspace>;
+  const { name, vault, panes, focused, layout, paneTree } = value as Partial<SavedWorkspace>;
   if (typeof name !== 'string' || !name.trim() || (vault !== null && typeof vault !== 'string') || !Array.isArray(panes) || !panes.length) return;
-  const validPanes = panes.slice(0, 2).map((pane) => {
+  let tree: PluginWorkspaceTree | undefined;
+  try { if (paneTree && pluginLayoutGrid(paneTree).areas.length === panes.length) tree = paneTree; }
+  catch { /* Restore the ordinary panes if the stored tree is invalid. */ }
+  const validPanes = panes.slice(0, tree ? pluginPaneLimit : 2).map((pane) => {
     const tabs = new Map<string, NoteTab>();
     if (Array.isArray(pane?.tabs)) {
       for (const tab of pane.tabs) {
@@ -34,8 +40,10 @@ function workspaceFromStorage(value: unknown): SavedWorkspace | undefined {
     };
   });
   return {
-    name: name.trim(), vault, panes: validPanes, focused: focused === 1 && validPanes.length === 2 ? 1 : 0,
+    name: name.trim(), vault, panes: validPanes, focused: typeof focused === 'number' && Number.isInteger(focused)
+      && focused >= 0 && focused < validPanes.length ? focused : 0,
     layout: layout && typeof layout === 'object' && !Array.isArray(layout) ? normalizeLayout(layout) : undefined,
+    paneTree: tree,
   };
 }
 

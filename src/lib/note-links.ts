@@ -30,12 +30,12 @@ const linkNodes = new Set(['WikiLink', 'WikiImage', 'Link', 'Image', 'Autolink',
 const nonProseNodes = new Set(['FencedCode', 'CodeBlock', 'InlineCode', 'HTMLBlock', 'HTMLTag', 'CommentBlock',
   'Comment', 'ProcessingInstructionBlock', 'LinkReference', 'ObsidianBlockComment', 'ObsidianInlineComment', 'InlineMath', 'DisplayMath', 'NoteTag', 'URL']);
 
-function documentRanges(raw: string) {
+function documentRanges(raw: string, nestedLinks = false) {
   // CodeMirror uses BOM-free, LF-normalized offsets.
   const source = raw.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
   const start = frontmatter(source)?.end ?? 0;
   const tokens = noteLinkTokens(source);
-  const links: (Range & { link: VaultLink; label: string })[] = [];
+  const links: (Range & { link: VaultLink; label: string; embed: boolean })[] = [];
   const ignored: Range[] = [];
   markdownEditor.language.parser.parse(source.slice(start)).iterate({ enter(node) {
     const from = start + node.from;
@@ -43,10 +43,10 @@ function documentRanges(raw: string) {
     if (linkNodes.has(node.name)) {
       const link = tokens.get(linkTokenKey(source.slice(from, to)));
       if (link) {
-        const { target, wiki, label } = link;
-        links.push({ from, to, link: { target, wiki }, label });
+        const { target, wiki, label, embed } = link;
+        links.push({ from, to, link: { target, wiki }, label, embed });
         ignored.push({ from, to });
-        return false;
+        return nestedLinks;
       }
     }
     if (nonProseNodes.has(node.name)) {
@@ -55,6 +55,10 @@ function documentRanges(raw: string) {
     }
   } });
   return { source, start, links, ignored };
+}
+
+export function noteLinkRanges(source: string) {
+  return documentRanges(source, true).links;
 }
 
 const sentences = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'sentence' }) : undefined;

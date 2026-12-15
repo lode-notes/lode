@@ -6,8 +6,8 @@
   import type { BaseEmbedContext } from '../lib/base-embed';
   import BaseResults from './BaseResults.svelte';
 
-  let { context, source, dataview, file, viewName, onLayout }: {
-    context: BaseEmbedContext; source?: string; dataview: boolean; file?: string; viewName: string; onLayout?: () => void;
+  let { context, source, dataview, file, embedPath, viewName, onLayout }: {
+    context: BaseEmbedContext; source?: string; dataview: boolean; file?: string; embedPath?: string; viewName: string; onLayout?: () => void;
   } = $props();
 
   let saved = $state<string>();
@@ -58,7 +58,11 @@
   {/if}
   {#if readError || parsed?.error}<p role="alert" class="modal-error">{readError || parsed?.error}</p>
   {:else if parsed?.base && view}
-    {#key view.name}<BaseResults model={context.model} base={parsed.base} {view} onopen={(path) => context.open(path)} />{/key}
+    {@const pluginView = context.liveViews?.find(({ type }) => type === view.type)}
+    {#key view.name}
+      <BaseResults model={context.model} base={parsed.base} {view} {pluginView} functions={context.functions}
+        path={file} {embedPath} onopen={(path) => context.open(path)} />
+    {/key}
   {:else if parsed?.base && selection}<p class="muted">View “{selection}” unavailable.</p>
   {:else}<p class="muted" role="status">Loading base…</p>{/if}
 </section>

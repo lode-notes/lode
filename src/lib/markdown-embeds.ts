@@ -1,9 +1,13 @@
 import { headingId, prepareMarkdownNote } from './markdown';
 import { isMarkdown, linkFragment } from './paths';
 import type { LinkResolver } from './paths';
+import { markdownSerializers, markdownSyntax, withMarkdownSerializers, withMarkdownSyntax } from './plugin-markdown';
+import type { MarkdownSerializer, MarkdownSyntaxRule } from './plugin-markdown';
 
 export type ReadMarkdownNote = (path: string) => string | undefined | Promise<string | undefined>;
-type EmbedContent = (root: HTMLElement, source: string) => void;
+type Cleanup = () => void;
+export type MarkdownEmbedLocation = { path: string; fragment: string; depth: number };
+type EmbedContent = (root: HTMLElement, source: string, location: MarkdownEmbedLocation) => void | Cleanup;
 
 const maxDepth = 3;
 const maxEmbeds = 24;
@@ -21,12 +25,26 @@ export class MarkdownEmbeds {
     private readonly resolver: LinkResolver,
     private readonly readNote?: ReadMarkdownNote,
     private readonly signal?: AbortSignal,
+    private readonly postprocess?: (path: string, html: string, signal: AbortSignal) => Promise<string>,
+    private readonly syntax: readonly MarkdownSyntaxRule[] = markdownSyntax(),
+    private readonly serializers: readonly MarkdownSerializer[] = markdownSerializers(),
   ) {}
 
-  expand(root: HTMLElement, onContent?: EmbedContent) {
+  expand(root: HTMLElement, onContent?: EmbedContent, lifetime?: AbortSignal) {
+    if (lifetime?.aborted) return Promise.resolve();
     let pending = this.roots.get(root);
     if (!pending) {
-      pending = this.expandLevel(root, this.path, [`${this.path}#`], onContent);
+      const cleanups: Cleanup[] = [];
+      const undo = (cleanup: Cleanup) => {
+        if (lifetime?.aborted) cleanup();
+        else cleanups.push(cleanup);
+      };
+      lifetime?.addEventListener('abort', () => {
+        this.roots.delete(root);
+        for (const cleanup of cleanups.reverse()) cleanup();
+        cleanups.length = 0;
+      }, { once: true });
+      pending = this.expandLevel(root, this.path, [`${this.path}#`], onContent, lifetime ?? this.signal, lifetime ? undo : undefined);
       this.roots.set(root, pending);
     }
     return pending;
@@ -38,24 +56,33 @@ export class MarkdownEmbeds {
       pending = Promise.resolve().then(() => this.readNote?.(path)).then((source) => {
         if (source === undefined || this.signal?.aborted) return;
         if (source.length > maxSourceLength) return 'large' as const;
-        return { source, note: prepareMarkdownNote(source) };
+        return { source, note: withMarkdownSyntax(this.syntax, () => prepareMarkdownNote(source)) };
       }).catch(() => undefined);
       this.notes.set(path, pending);
     }
     return pending;
   }
 
-  private async expandLevel(root: HTMLElement, from: string, trail: readonly string[], onContent?: EmbedContent) {
+  private async expandLevel(root: HTMLElement, from: string, trail: readonly string[], onContent?: EmbedContent,
+    signal?: AbortSignal, undo?: (cleanup: Cleanup) => void) {
     const scope = root.closest('[data-embed-path]');
     for (const element of root.querySelectorAll<HTMLElement>('[data-kind="wiki-embed"][data-target]')) {
-      if (this.signal?.aborted) return;
+      if (signal?.aborted) return;
       if (element.closest('[data-embed-path]') !== scope) continue;
       const target = element.dataset.target ?? '';
       const path = this.resolver.resolve(from, { target, wiki: true });
       if (path && !isMarkdown(path)) continue;
 
-      const label = element.dataset.embedLabel ?? element.textContent ?? target;
-      element.dataset.embedLabel = label;
+      const label = element.textContent ?? target;
+      if (undo) {
+        const originalClass = element.getAttribute('class');
+        const original = [...element.childNodes];
+        undo(() => {
+          if (originalClass === null) element.removeAttribute('class');
+          else element.setAttribute('class', originalClass);
+          element.replaceChildren(...original);
+        });
+      }
       element.className = 'note-embed';
       const link = document.createElement('a');
       link.className = 'note-embed-title';
@@ -87,29 +114,39 @@ export class MarkdownEmbeds {
         continue;
       }
       this.expanded++;
+      undo?.(() => { this.expanded--; });
       const note = await this.note(path);
-      if (this.signal?.aborted || !root.contains(element)) return;
+      if (signal?.aborted) return;
+      if (!root.contains(element)) continue;
       if (!note || note === 'large') {
         status(note === 'large' ? 'Note exceeds the embed preview size limit' : 'Note unavailable');
         continue;
       }
-      const markup = note.note.render(fragment);
+      let markup = withMarkdownSerializers(this.serializers, () => note.note.render(fragment));
       if (markup === undefined) {
         status(fragment.startsWith('^') ? 'Block unavailable' : 'Section unavailable');
         continue;
+      }
+      if (this.postprocess && signal) {
+        markup = await this.postprocess(path, markup, signal);
+        if (signal.aborted) return;
+        if (!root.contains(element)) continue;
       }
       if (this.markupLength + markup.length > maxMarkupLength) {
         status('Embed preview limit reached');
         continue;
       }
-      this.markupLength += markup.length;
+      const length = markup.length;
+      this.markupLength += length;
+      undo?.(() => { this.markupLength -= length; });
       const content = document.createElement('div');
       content.className = 'note-embed-content';
       content.dataset.embedPath = path;
       content.innerHTML = markup;
       element.append(content);
-      onContent?.(content, note.source);
-      await this.expandLevel(content, path, [...trail, key], onContent);
+      const cleanup = onContent?.(content, note.source, { path, fragment, depth: trail.length });
+      if (cleanup) undo?.(cleanup);
+      if (root.contains(content)) await this.expandLevel(content, path, [...trail, key], onContent, signal, undo);
     }
   }
 }

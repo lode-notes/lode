@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { chromium, devices } from 'playwright-core';
 import { createServer } from 'vite';
 
-async function withMobile(check, syncEnabled = false) {
+async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
   const server = await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
@@ -16,9 +16,63 @@ async function withMobile(check, syncEnabled = false) {
     page.setDefaultTimeout(10_000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.addInitScript((syncEnabled) => {
+    await page.addInitScript(({ syncEnabled, pluginEnabled }) => {
+      const dataViews = pluginEnabled === 'v10';
+      const platformFixture = pluginEnabled === 'v11';
+      const vaultFixture = pluginEnabled === 'v14';
+      const markdownFixture = pluginEnabled === 'v15';
+      const trustedFixture = dataViews || platformFixture || markdownFixture || pluginEnabled === 'v9';
       const projects = new Set(JSON.parse(sessionStorage.getItem('projects') ?? '[]'));
       const files = new Map(JSON.parse(sessionStorage.getItem('files') ?? '[]'));
+      const fixtureProject = '/private/Projects/Portable plugin';
+      const fixturePlugin = {
+        manifest: {
+          id: 'fixture.portable', name: 'Portable fixture', version: '1.0.0', apiVersion: 8, platforms: ['desktop', 'mobile'],
+          permissions: ['vault:read', 'attachments:read', 'editor:extensions'],
+          markdownSyntax: [{ id: 'term', style: 'highlight' }],
+          panels: [{ id: 'reader', title: 'Portable attachment viewer' }],
+          fileViews: [{ extension: 'log', panel: 'reader' }],
+        },
+        sha256: 'd'.repeat(64), repository: null, catalog: null, previousVersion: null, blocked: false, settings: {},
+      };
+      const blockSource = [
+        ':::: fixture.portable/card wrapper', '**Outer content**', '::: fixture.portable/query', 'Literal *text*', ':::', '::::',
+      ].join('\n');
+      if (trustedFixture) {
+        fixturePlugin.manifest.apiVersion = platformFixture ? 11 : dataViews ? 10 : 9;
+        fixturePlugin.manifest.permissions.push('app:trusted');
+        fixturePlugin.manifest.markdownBlocks = [{ id: 'card', body: 'markdown' }, { id: 'query', body: 'literal' }];
+      }
+      if (platformFixture) fixturePlugin.manifest.permissions.push('folders:external', 'secrets:device');
+      if (markdownFixture) {
+        fixturePlugin.manifest.apiVersion = 15;
+        fixturePlugin.manifest.markdownSyntax[0].body = 'markdown';
+      }
+      if (vaultFixture) {
+        fixturePlugin.manifest.apiVersion = 14;
+        fixturePlugin.manifest.commands = [{ id: 'inspect', title: 'Inspect project link' }];
+      }
+      if (pluginEnabled) {
+        projects.add('Portable plugin');
+        const base = dataViews ? [
+          '~~~base', 'filters: file.name == "Home"', 'formulas:', '  value: \'plugin["fixture.portable/double"](21)\'',
+          'views:', '  - type: fixture.portable:count', '    name: Mobile result', '    order: [formula.value]', '~~~',
+        ].join('\n') : '';
+        files.set(fixtureProject + '/Home.md', '# Home\n\n:fixture.portable/term[Portable syntax]'
+          + (trustedFixture ? `\n\n${blockSource}\n\nAfter the card.` : '') + '\n\n' + base);
+        if (vaultFixture) files.set(fixtureProject + '/Home.md', '# Home\n\n![[Sample.log]]');
+        if (markdownFixture) {
+          files.set(fixtureProject + '/Home.md', '# Home\n\n![[Child]]');
+          files.set(fixtureProject + '/Child.md', '![[Grandchild]]');
+          files.set(fixtureProject + '/Grandchild.md', ':fixture.portable/term[**Portable syntax**]');
+        }
+        files.set(fixtureProject + '/Sample.log', 'Fixture log');
+        localStorage.setItem('lode.guided-tour.v1', 'seen');
+        localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([{
+          project: fixtureProject, id: fixturePlugin.manifest.id, fingerprint: fixturePlugin.sha256,
+          permissions: fixturePlugin.manifest.permissions.filter((permission) => !['app:trusted', 'folders:external', 'secrets:device'].includes(permission)),
+        }]));
+      }
       const syncProject = 'c50ccc91-b310-4ed4-916e-6f60cce596b8';
       const remoteNote = { item: 'remote', path: 'Notes/Cloud.md', state: 'synced', text: '# Read offline\n\nCached on Android.' };
       const captures = JSON.parse(sessionStorage.getItem('sync-captures') ?? '[]');
@@ -27,12 +81,14 @@ async function withMobile(check, syncEnabled = false) {
         localStorage.setItem('lode.guided-tour.v1', 'seen');
       }
       const handles = new Map();
+      let pluginSecret = null;
+      let vaultReply;
       const encoder = new TextEncoder();
       let handle = 0;
       const record = (path) => ({ size: encoder.encode(files.get(path) ?? '').length, isFile: files.has(path), isDirectory: !files.has(path), isSymlink: false, mtime: null });
       const save = () => sessionStorage.setItem('files', JSON.stringify([...files]));
       window.isTauri = true;
-      window.__TAURI_INTERNALS__ = { invoke: async (command, args = {}) => {
+      window.__TAURI_INTERNALS__ = { transformCallback: () => 1, invoke: async (command, args = {}) => {
         const { action, path, paths, rid, data, oldPath, newPath, source, options, len } = args;
         switch (command) {
           case 'open_sample_project': {
@@ -63,6 +119,68 @@ async function withMobile(check, syncEnabled = false) {
             if (!projects.has(action.name)) throw new Error('Missing project.');
             return root;
           }
+          case 'community_settings': return { enabled: pluginEnabled, safeMode: false, officialRepository: 'lode-notes/official-plugins' };
+          case 'community_plugins': return pluginEnabled ? [fixturePlugin] : [];
+          case 'community_catalog': return { plugins: [], stale: false };
+          case 'plugin:dialog|message': return 'Trust release';
+          case 'community_activate_webview':
+            window.pluginActivation = args;
+            window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail: () => ({
+              activate(api) {
+                const { EditorView } = api.codeMirror.view;
+                window.pluginPlatform = { platform: api.platform, desktopApi: 'workspace' in api };
+                if (platformFixture) window.pluginPlatformApi = api;
+                api.codeMirror.register(EditorView.editorAttributes.of({ 'data-mobile-extension': 'active' }));
+                api.markdown.registerSerializer('card', ({ html, closed, argument }) =>
+                  `<section data-fixture-card="${closed && argument === 'wrapper'}">${html}<script>window.badMarkup = true</script></section>`);
+                api.markdown.registerSerializer('query', () => { throw new Error('Use the literal fallback'); });
+                if (markdownFixture) {
+                  api.markdown.registerInlineSerializer('term', ({ html }) => `<span class="portable-inline">${html}</span>`);
+                  api.markdown.registerRenderHook('reading', (root, { scope, path, depth, signal }) => {
+                    if (scope !== 'embed') return;
+                    root.dataset.portableDepth = String(depth);
+                    return () => {
+                      if (signal.aborted) (window.portableCleanup ??= []).push(path);
+                      delete root.dataset.portableDepth;
+                    };
+                  });
+                }
+                if (dataViews) {
+                  api.bases.registerFormula('double', ([value]) => value * 2);
+                  api.bases.registerView('count', {
+                    title: 'Mobile result',
+                    mount(element, { subscribe }) {
+                      return subscribe((result) => {
+                        element.textContent = result ? `Mobile result ${result.readRows()[0]?.values[0]}` : '';
+                      });
+                    },
+                  });
+                }
+              },
+            }) }));
+            return;
+          case 'community_platform':
+            switch (action.type) {
+              case 'folder-request': return { id: 'test-folder', name: 'External samples' };
+              case 'folder-entries': return { entries: [{ name: 'Reading.md', kind: 'file' }] };
+              case 'folder-read': return { data: btoa('External sample') };
+              case 'secret-get': return pluginSecret;
+              case 'secret-set': pluginSecret = action.value; return null;
+              case 'secret-remove': pluginSecret = null; return null;
+              case 'folder-close': case 'stop': return null;
+              default: throw new Error(`Unexpected platform call ${action.type}`);
+            }
+          case 'community_run':
+            if (vaultFixture && args.invocation.command === 'inspect') {
+              await args.requests.onmessage({ run: 1, call: 1, operation: 'notes.metadataWithPositions', args: ['Home.md'], permissions: ['vault:read'] });
+              if (!vaultReply?.ok) throw new Error(vaultReply?.value ?? 'Missing fixture reply');
+              window.vaultMetadata = vaultReply.value;
+            }
+            if (args.invocation.kind === 'panel' && args.invocation.panel === 'reader') {
+              return { blocks: [{ type: 'text', text: 'Portable attachment panel' }] };
+            }
+            return null;
+          case 'community_reply': vaultReply = args; return;
           case 'mobile_print_document': window.printRequest = args; return;
           case 'mobile_export': window.siteRequest = source; return 'Saved lode-site.zip.';
           case 'plugin:path|join': return paths.join('/');
@@ -125,8 +243,8 @@ async function withMobile(check, syncEnabled = false) {
           default: throw new Error(`Unexpected native command: ${command}`);
         }
       } };
-    }, syncEnabled);
-    await page.goto(server.resolvedUrls.local[0]);
+    }, { syncEnabled, pluginEnabled });
+    await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 30_000 });
     const tools = page.getByRole('navigation', { name: 'Workspace tools' });
     await check(page, tools);
     assert.deepEqual(errors, []);
@@ -229,6 +347,7 @@ test('phone workspace saves, prints, publishes and records in managed projects',
     await page.keyboard.press('Escape');
 
     await runCommand('Manage plugins');
+    await page.getByRole('button', { name: 'Bundled', exact: true }).tap();
     await page.getByRole('button', { name: 'Install Vault Publish' }).tap();
     await page.getByRole('button', { name: 'Uninstall Vault Publish' }).waitFor();
     await page.keyboard.press('Escape');
@@ -302,3 +421,153 @@ test('Android Sync keeps cached notes read-only and queues captures across an of
     await sync.getByRole('button', { name: 'Inbox/capture-1.md', exact: true }).waitFor();
     assert.equal(await sync.getByRole('button', { name: /^Inbox\// }).count(), 1);
   }, true));
+
+test('mobile v8 retains sandboxed inline syntax and attachment viewers', { timeout: 45_000 }, () =>
+  withMobile(async (page, tools) => {
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    const projects = page.getByRole('dialog', { name: 'Projects on this device' });
+    await projects.getByRole('button', { name: 'Portable plugin', exact: true }).tap();
+    await page.locator('.cm-live-highlight').filter({ hasText: 'Portable syntax' }).waitFor();
+    await page.getByRole('button', { name: 'Toggle project sidebar' }).tap();
+    await page.getByRole('navigation', { name: 'Project files' }).getByRole('button', { name: 'Sample.log', exact: true }).tap();
+    await page.getByText('Portable attachment panel', { exact: true }).waitFor();
+  }, false, true));
+
+test('mobile v15 runs inline serializers and cleans up nested render scopes on trust revocation', { timeout: 60_000 }, () =>
+  withMobile(async (page, tools) => {
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    await page.getByRole('button', { name: 'Portable plugin', exact: true }).tap();
+    const command = async (title) => {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).tap();
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(title);
+      await page.getByRole('option', { name: new RegExp(`^${title}`) }).tap();
+    };
+    const trust = async () => {
+      await command('Open community plugins');
+      await page.getByRole('button', { name: /^Installed/ }).tap();
+      return page.getByRole('checkbox', { name: /^Run trusted code in the app window/ });
+    };
+    await command('Switch to Read');
+    await page.locator('.reading-pane mark strong').getByText('Portable syntax').waitFor();
+    assert.equal(await page.evaluate(() => window.pluginActivation), undefined);
+    await (await trust()).tap();
+    await page.keyboard.press('Escape');
+    const nested = page.locator('[data-portable-depth="2"] .portable-inline strong');
+    await nested.getByText('Portable syntax').waitFor();
+    await (await trust()).tap();
+    await page.keyboard.press('Escape');
+    await nested.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => window.portableCleanup?.includes('Grandchild.md') && window.portableCleanup?.includes('Child.md'));
+    await page.locator('.reading-pane mark strong').getByText('Portable syntax').waitFor();
+  }, false, 'v15'));
+
+test('mobile v9 composes block grammars and scopes serializers and CodeMirror to the trust grant', { timeout: 60_000 }, () =>
+  withMobile(async (page, tools) => {
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    await page.getByRole('button', { name: 'Portable plugin', exact: true }).tap();
+    const liveBlock = page.locator('.cm-live-block').filter({ hasText: 'Outer content' });
+    await liveBlock.locator('strong').getByText('Outer content').waitFor();
+    await liveBlock.locator('pre code').getByText('Literal *text*').waitFor();
+    assert.equal(await page.evaluate(() => window.pluginActivation), undefined);
+    const command = async (title) => {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).tap();
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(title);
+      await page.getByRole('option', { name: new RegExp(`^${title}`) }).tap();
+    };
+    const settings = async () => {
+      await command('Open community plugins');
+      await page.getByRole('button', { name: /^Installed/ }).tap();
+      return page.getByRole('checkbox', { name: /^Run trusted code in the app window/ });
+    };
+    await (await settings()).tap();
+    const extension = page.locator('[data-mobile-extension="active"]');
+    await extension.waitFor();
+    assert.deepEqual(await page.evaluate(() => window.pluginPlatform), { platform: 'mobile', desktopApi: false });
+    assert.equal(await page.evaluate(() => window.pluginActivation.project), null);
+    await page.keyboard.press('Escape');
+
+    await liveBlock.locator('[data-fixture-card="true"]').waitFor();
+    await command('Switch to Read');
+    const readCard = page.locator('.reading-pane [data-fixture-card="true"]');
+    await readCard.locator('pre code').getByText('Literal *text*').waitFor();
+    assert.equal(await readCard.locator('script').count(), 0);
+    assert.equal(await page.evaluate(() => window.badMarkup), undefined);
+
+    await command('Print and export');
+    await page.getByRole('button', { name: 'Print or save as PDF' }).tap();
+    const print = await (await page.waitForFunction(() => window.printRequest)).jsonValue();
+    assert.match(print.html, /data-fixture-card="true"/);
+    await page.keyboard.press('Escape');
+
+    await (await settings()).tap();
+    await page.keyboard.press('Escape');
+    await readCard.waitFor({ state: 'detached' });
+    await page.locator('.reading-pane strong').getByText('Outer content').waitFor();
+    await command('Switch to Source');
+    await page.locator('.cm-content').getByText(': fixture.portable/card wrapper', { exact: false }).waitFor();
+    assert.equal(await extension.count(), 0);
+  }, false, 'v9'));
+
+test('mobile v10 evaluates a live inline Bases view after project trust', { timeout: 45_000 }, () =>
+  withMobile(async (page, tools) => {
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    await page.getByRole('button', { name: 'Portable plugin', exact: true }).tap();
+    const embed = page.getByRole('region', { name: 'Embedded base' });
+    await embed.getByRole('alert').filter({ hasText: 'fixture.portable:count' }).waitFor();
+    await page.getByRole('button', { name: 'Command palette', exact: true }).tap();
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Open community plugins');
+    await page.getByRole('option', { name: /^Open community plugins/ }).tap();
+    await page.getByRole('button', { name: /^Installed/ }).tap();
+    await page.getByRole('checkbox', { name: /^Run trusted code in the app window/ }).tap();
+    await page.keyboard.press('Escape');
+    await embed.getByText('Mobile result 42', { exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.pluginPlatform), { platform: 'mobile', desktopApi: false });
+  }, false, 'v10'));
+
+test('mobile v11 exposes external folders and secrets after their individual project grants', { timeout: 45_000 }, () =>
+  withMobile(async (page, tools) => {
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    await page.getByRole('button', { name: 'Portable plugin', exact: true }).tap();
+    await page.getByRole('button', { name: 'Command palette', exact: true }).tap();
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Open community plugins');
+    await page.getByRole('option', { name: /^Open community plugins/ }).tap();
+    await page.getByRole('button', { name: /^Installed/ }).tap();
+    await page.getByRole('checkbox', { name: /^Run trusted code in the app window/ }).tap();
+    await page.waitForFunction(() => window.pluginPlatformApi);
+    assert.equal(await page.evaluate(() => !!window.pluginPlatformApi.externalFolders || !!window.pluginPlatformApi.secrets), false);
+    const folders = page.getByRole('checkbox', { name: /^Read folders you choose/ });
+    await folders.tap();
+    await page.getByRole('checkbox', { name: /^Read and save private credentials/ }).tap();
+    await page.waitForFunction(() => window.pluginPlatformApi?.externalFolders && window.pluginPlatformApi?.secrets);
+    const result = await page.evaluate(async () => {
+      const api = window.pluginPlatformApi;
+      const folder = await api.externalFolders.request();
+      window.fixtureExternalFolder = folder;
+      const [entry] = await folder.entries();
+      const data = new TextDecoder().decode(await folder.read(entry.name));
+      await api.secrets.set('test-token', 'private value');
+      const secret = await api.secrets.get('test-token');
+      await api.secrets.remove('test-token');
+      return { data, secret, removed: await api.secrets.get('test-token'), desktop: Boolean(api.cli || api.protocol || api.backgroundJobs),
+        project: window.pluginActivation.project };
+    });
+    assert.deepEqual(result, { data: 'External sample', secret: 'private value', removed: null, desktop: false,
+      project: '/private/Projects/Portable plugin' });
+    await folders.tap();
+    await page.waitForFunction(() => !window.pluginPlatformApi?.externalFolders);
+    await assert.rejects(page.evaluate(() => window.fixtureExternalFolder.entries()), /session has ended/);
+  }, false, 'v11'));
+
+test('mobile v14 reads link destinations and source ranges with vault read access', { timeout: 45_000 }, () =>
+  withMobile(async (page, tools) => {
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    await page.getByRole('button', { name: 'Portable plugin', exact: true }).tap();
+    await page.getByRole('button', { name: 'Command palette', exact: true }).tap();
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Inspect project link');
+    await page.getByRole('option', { name: /^Inspect project link/ }).tap();
+    const metadata = await (await page.waitForFunction(() => window.vaultMetadata)).jsonValue();
+    assert.deepEqual(metadata.positions.embeds, [{
+      from: 8, to: 23, target: 'Sample.log', wiki: true, label: 'Sample.log',
+      destination: { path: 'Sample.log', kind: 'attachment', fragment: '' },
+    }]);
+  }, false, 'v14'));

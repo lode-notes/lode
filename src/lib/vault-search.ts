@@ -5,6 +5,8 @@ import { fileName, noteTitle } from './paths';
 import type { VaultLink } from './paths';
 import { literalPattern } from './search-query';
 import type { SearchExpression, SearchScope, SearchTerm } from './search-query';
+import { pluginMarkdownConfig } from './plugin-markdown';
+import type { MarkdownSyntaxRule } from './plugin-markdown';
 
 export interface SearchDocument {
   path: string;
@@ -16,6 +18,7 @@ export interface SearchDocument {
   canvas?: boolean;
   modifiedAt?: number;
   createdAt?: number;
+  markdownSyntax?: readonly MarkdownSyntaxRule[];
 }
 
 interface Range { from: number; to: number }
@@ -56,7 +59,7 @@ export interface VaultSearchResult {
   moreMatches: boolean;
 }
 
-type Region = Extract<SearchScope, 'line' | 'block' | 'section' | 'heading' | 'task' | 'task-todo' | 'task-done'>;
+type Region = Extract<SearchScope, 'line' | 'block' | 'section' | 'heading' | 'task' | 'task-todo' | 'task-done' | 'syntax'>;
 type Field = Extract<SearchScope, 'file' | 'path' | 'ext' | 'tag' | 'alias' | 'content' | 'linksto'>;
 type ResolveSearchLink = (from: string, link: VaultLink) => string | undefined;
 type Context = { range?: Range; field?: Field; values?: SearchProperty[]; matchCase: boolean; resolveLink?: ResolveSearchLink };
@@ -64,7 +67,7 @@ type Found = ScoredMatch;
 
 const matchLimit = 100;
 const filterMatch: Found = { score: 0, ranges: [] };
-const regionTypes = new Set<string>(['line', 'block', 'section', 'heading', 'task', 'task-todo', 'task-done']);
+const regionTypes = new Set<string>(['line', 'block', 'section', 'heading', 'task', 'task-todo', 'task-done', 'syntax']);
 const blockTypes = new Set(['Paragraph', 'FencedCode', 'CodeBlock', 'HTMLBlock', 'Table', 'LinkReference', 'Task']);
 const patterns = new WeakMap<SearchTerm, Map<string, RegExp>>();
 const markdownParser = parser.configure([Table, TaskList]);
@@ -165,12 +168,14 @@ export class IndexedSearchDocument {
     if (this.passages) return [];
     if (!this.structure) {
       const start = this.document.canvas ? 0 : (frontmatter(source)?.end ?? 0);
-      const tree = markdownParser.parse(source.slice(start));
+      const rules = this.document.markdownSyntax;
+      const tree = (rules?.length ? markdownParser.configure(pluginMarkdownConfig(rules)) : markdownParser).parse(source.slice(start));
       const headings: Range[] = [];
       const sections: Range[] = [];
       const blocks: Range[] = [];
       const todo: Range[] = [];
       const done: Range[] = [];
+      const syntax: Range[] = [];
       tree.iterate({ enter: (node) => {
         const from = start + node.from;
         const to = start + node.to;
@@ -187,10 +192,11 @@ export class IndexedSearchDocument {
           if (!marker) return;
           (source[start + marker.from + 1] === ' ' ? todo : done).push({ from: start + marker.to, to });
         }
+        if (node.name === 'PluginInlineText') syntax.push(range);
       } });
       const sectionStarts = [start, ...sections.map(({ from }) => from)].filter((from, index, all) => !index || all[index - 1] !== from);
       this.structure = new Map([
-        ['heading', headings], ['block', blocks], ['task-todo', todo], ['task-done', done],
+        ['heading', headings], ['block', blocks], ['task-todo', todo], ['task-done', done], ['syntax', syntax],
         ['task', [...todo, ...done].sort((left, right) => left.from - right.from)],
         ['section', sectionStarts.map((from, index) => ({ from, to: sectionStarts[index + 1] ?? source.length }))],
       ]);

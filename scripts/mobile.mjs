@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,8 +35,27 @@ try {
 }
 
 if (platform === 'android') {
+  // QuickJS generates bindings on mobile. Bindgen must parse the NDK's headers,
+  // even when libclang itself comes from the host's LLVM installation.
+  const sdk = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT
+    ?? (process.platform === 'win32' && process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Android', 'Sdk') : undefined);
+  let ndk = process.env.NDK_HOME ?? process.env.ANDROID_NDK_HOME;
+  if (!ndk && sdk && existsSync(join(sdk, 'ndk'))) {
+    const version = readdirSync(join(sdk, 'ndk')).filter((name) => existsSync(join(sdk, 'ndk', name, 'source.properties')))
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0];
+    if (version) ndk = join(sdk, 'ndk', version);
+  }
+  if (ndk) {
+    const host = process.platform === 'win32' ? 'windows-x86_64' : `${process.platform}-x86_64`;
+    const toolchain = join(ndk, 'toolchains', 'llvm', 'prebuilt', host);
+    if (existsSync(toolchain)) {
+      process.env.NDK_HOME ??= ndk;
+      process.env.CLANG_PATH ??= join(toolchain, 'bin', process.platform === 'win32' ? 'clang.exe' : 'clang');
+      process.env.BINDGEN_EXTRA_CLANG_ARGS ??= `--sysroot="${join(toolchain, 'sysroot')}"`;
+    }
+  }
   const config = JSON.parse(readFileSync(new URL('../src-tauri/tauri.android.conf.json', import.meta.url), 'utf8'));
-  for (const name of ['MainActivity.kt', 'PrintPlugin.kt', 'SyncCredentialsPlugin.kt']) {
+  for (const name of ['MainActivity.kt', 'PrintPlugin.kt', 'SyncCredentialsPlugin.kt', 'PluginFolders.kt']) {
     copyFileSync(new URL(`../src-tauri/mobile/${name}`, import.meta.url),
       new URL(`app/src/main/java/${config.identifier.replaceAll('.', '/')}/${name}`, project));
   }

@@ -999,14 +999,14 @@ async fn round(
     // Resolve lost acknowledgments before applying a competing remote revision.
     let mut blocked = None;
     if allow_pull(worker.send(api, session, key, binding, capture, true).await, &mut blocked)? {
-        return Ok(json!({"active": true}));
+        return Ok(json!({"active": true, "changed": true}));
     }
     // Initial approval is matched before pull can change its reviewed catalog.
     if blocked.is_none() && binding.consent.approved()
         && worker.journal.first_sent != binding.consent.approval_id()
         && allow_pull(worker.send(api, session, key, binding, capture, false).await, &mut blocked)?
     {
-        return Ok(json!({"active": true}));
+        return Ok(json!({"active": true, "changed": true}));
     }
     let mut checkpoint = Checkpoint::open(dir, binding.project).map_err(local_error)?;
     let cursor = checkpoint.cursor();
@@ -1026,6 +1026,7 @@ async fn round(
             worker.apply(row, &key, &binding, false)
         })
         .map_err(local_error)?;
+    let mut changed = checkpoint.cursor() != cursor || outcome == Outcome::SnapshotRequired;
     if outcome == Outcome::SnapshotRequired {
         checkpoint
             .recover_snapshot(api, session, || Ok(()), |row| {
@@ -1046,9 +1047,10 @@ async fn round(
             worker
                 .apply(row, &key, &binding, false)
                 .map_err(local_error)?;
+            changed = true;
         }
         if blocked.is_none() {
-            allow_pull(worker.send(api, session, key, binding, capture, false).await, &mut blocked)?;
+            changed |= allow_pull(worker.send(api, session, key, binding, capture, false).await, &mut blocked)?;
         }
     }
     worker.clean_retired_folders(binding).map_err(local_error)?;
@@ -1059,7 +1061,7 @@ async fn round(
         history::send(worker, api, session, key, binding).await?;
         uploads::send(worker, api, session, key, binding).await?;
     }
-    Ok(json!({"active": true}))
+    Ok(json!({"active": true, "changed": changed}))
 }
 
 fn conflict_copy(mut record: Record, item: Uuid, rev: u64, side: &str) -> Record {

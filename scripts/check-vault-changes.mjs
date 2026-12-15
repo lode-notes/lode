@@ -79,6 +79,39 @@ test('rejects stale previews with additional edits, removed links, or different 
   assert.equal(sameVaultChange(merge, { ...merge, updates: [{ ...note, markdown: 'different result' }] }), false);
 });
 
+test('replays a file move with link edits and recovers an interrupted move', async () => {
+  const { files, vault } = fixture();
+  vault.relocationExists = async (path) => files.has(path);
+  vault.moveChangeRelocation = async (from, to, _move, text) => {
+    assert.equal(files.get(from), text);
+    assert.ok(!files.has(to));
+    files.set(to, files.get(from));
+    files.delete(from);
+  };
+  const relocation = { from: 'Duplicate.md', to: 'Renamed.md', kind: 'note', paths: ['Duplicate.md'], note: archive.text };
+  const change = {
+    title: 'Move note', relocation, archives: [],
+    updates: [
+      { path: note.path, previous: note.previous, markdown: '[[Renamed]]' },
+      { path: 'Renamed.md', previous: archive.text, markdown: '# Moved' },
+    ],
+  };
+  await writeVaultChange(vault, change, false);
+  assert.equal(files.get('Renamed.md'), '# Moved');
+  assert.equal(files.get(note.path), '[[Renamed]]');
+  await writeVaultChange(vault, change, true);
+  assert.equal(files.get(archive.path), archive.text);
+  assert.equal(files.get(note.path), note.previous);
+
+  // A crash after the move but before the moved note's link edit.
+  await vault.moveChangeRelocation(relocation.from, relocation.to, relocation, archive.text);
+  files.set(note.path, '[[Renamed]]');
+  await writeVaultChange(vault, change, true, true);
+  assert.equal(files.get(archive.path), archive.text);
+  assert.equal(files.has(relocation.to), false);
+  assert.equal(files.get(note.path), note.previous);
+});
+
 test('merges duplicate content once and retargets Markdown aliases and Canvas file cards', () => {
   const files = ['Old.md', 'Kept.md', 'Other.md', 'Board.canvas'];
   const source = '# Heading\n\nA paragraph.\n';

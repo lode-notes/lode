@@ -1,4 +1,13 @@
 import type { VaultChangeHistory } from './vault-change';
+import type { PluginFileChange, PluginFileInfo } from '@lode/plugin-sdk';
+
+export type PluginFileSnapshot = ReadonlyMap<string, { kind: PluginFileInfo['kind']; stamp: string }>;
+type FileJournal = {
+  cursor: number;
+  changes: (PluginFileChange & { cursor: number })[];
+  snapshot?: PluginFileSnapshot;
+  covered?: PluginFileChange[];
+};
 
 export interface RecoveryDraft {
   vault: string;
@@ -37,15 +46,18 @@ export class FileRecovery {
 
   private database() {
     this.opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('lode-file-recovery', 3);
+      const request = indexedDB.open('lode-file-recovery', 4);
       request.onupgradeneeded = (event) => {
         if (event.oldVersion < 1) {
           request.result.createObjectStore('versions', { keyPath: 'id' }).createIndex('vault', 'vault');
           request.result.createObjectStore('drafts', { keyPath: ['vault', 'path'] }).createIndex('vault', 'vault');
         }
-        request.result.createObjectStore('backup-notes', { keyPath: ['vault', 'path'] }).createIndex('vault', 'vault');
+        if (event.oldVersion < 3) {
+          request.result.createObjectStore('backup-notes', { keyPath: ['vault', 'path'] }).createIndex('vault', 'vault');
+          request.result.createObjectStore('vault-changes');
+        }
         if (event.oldVersion < 2) request.transaction!.objectStore('versions').createIndex('note-kind-time', ['vault', 'path', 'kind', 'time']);
-        request.result.createObjectStore('vault-changes');
+        if (event.oldVersion < 4) request.result.createObjectStore('plugin-files');
       };
       request.onsuccess = () => {
         const db = request.result;
@@ -92,9 +104,55 @@ export class FileRecovery {
     const transaction = db.transaction('vault-changes', 'readwrite', { durability: 'strict' });
     const done = committed(transaction);
     const store = transaction.objectStore('vault-changes');
-    if (history.last || history.pending) store.put(history, vault);
+    if (history.last || history.undo?.length || history.redo?.length || history.pending) store.put(history, vault);
     else store.delete(vault);
     await done;
+  }
+
+  async appendPluginFiles(vault: string, changes: readonly PluginFileChange[], snapshot?: PluginFileSnapshot) {
+    const db = await this.database();
+    const transaction = db.transaction('plugin-files', 'readwrite', { durability: 'strict' });
+    const done = committed(transaction);
+    const store = transaction.objectStore('plugin-files');
+    const journal: FileJournal = await readResult(store.get(vault)) ?? { cursor: 0, changes: [] };
+    const next = [...changes];
+    if (snapshot && journal.snapshot) {
+      const covered = journal.covered ?? [];
+      const observed = (path: string, operation: PluginFileChange['operation']) =>
+        covered.some((change) => operation === 'delete' ? change.previousPath === path || (change.path === path && ['trash', 'delete'].includes(change.operation))
+          : change.path === path && (change.operation === operation || (operation === 'create' && ['move', 'restore'].includes(change.operation))));
+      for (const [path, entry] of snapshot) {
+        const before = journal.snapshot.get(path);
+        const operation = before ? 'modify' : 'create';
+        if ((!before || before.stamp !== entry.stamp || before.kind !== entry.kind) && !observed(path, operation)) {
+          next.push({ operation, path, kind: entry.kind, origin: 'disk' });
+        }
+      }
+      for (const [path, entry] of journal.snapshot) if (!snapshot.has(path) && !observed(path, 'delete')) {
+        next.push({ operation: 'delete', path, kind: entry.kind, origin: 'disk' });
+      }
+    }
+    const committedChanges = next.map((change) => ({ ...change, cursor: ++journal.cursor }));
+    journal.changes = [...journal.changes, ...committedChanges].slice(-1024);
+    if (snapshot) {
+      journal.snapshot = snapshot;
+      journal.covered = [];
+    } else {
+      journal.covered = [...journal.covered ?? [], ...changes].slice(-1024);
+    }
+    store.put(journal, vault);
+    await done;
+    return committedChanges;
+  }
+
+  async pluginFiles(vault: string, after?: number) {
+    const db = await this.database();
+    const journal: FileJournal = await readResult(db.transaction('plugin-files').objectStore('plugin-files').get(vault))
+      ?? { changes: [], cursor: 0 };
+    const reset = after !== undefined && (after > journal.cursor || after < (journal.changes[0]?.cursor ?? 1) - 1);
+    const changes = after === undefined || reset ? [] : journal.changes.filter((entry) => entry.cursor > after).slice(0, 100);
+    const cursor = changes.at(-1)?.cursor ?? journal.cursor;
+    return { changes, cursor, more: cursor < journal.cursor, reset };
   }
 
   async recordBackupEdit(vault: string, path: string, bytes: number, changes: number, time: number) {

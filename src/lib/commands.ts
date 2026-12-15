@@ -32,7 +32,7 @@ export interface PaletteEntry {
   title: string;
   detail: string;
   icon: typeof Search;
-  run: () => void | Promise<void>;
+  run: () => void | boolean | Promise<void | boolean>;
   shortcut?: string;
   keywords?: string;
   category?: string;

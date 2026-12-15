@@ -13,6 +13,7 @@ const { IndexedSearchDocument, locateSearchMatch, searchMatchLabel } = await ser
 const { bookmarkId, normalizeBookmarks } = await server.ssrLoadModule('/src/lib/bookmarks.ts');
 const { transcriptPassages, transcriptMedia } = await server.ssrLoadModule('/src/lib/search-transcripts.ts');
 const { SemanticVaultSearch } = await server.ssrLoadModule('/src/lib/search-semantic.ts');
+const { runNoteJob } = await server.ssrLoadModule('/src/lib/note-analysis-jobs.ts');
 
 function search(query, documents, matchCase = false) {
   const parsed = parseSearch(query);
@@ -54,6 +55,20 @@ test('scopes text to Markdown structure and ignores checkbox syntax inside code'
   const fixture = [{ path: 'Tasks.md', source }];
   assert.equal(search('task-todo:(Real second)', fixture)[0].matches.length, 2);
   assert.deepEqual(search('task-todo:example', fixture), []);
+});
+
+test('plugin Markdown shares literal payloads and keeps search matches in source coordinates', () => {
+  const markdownSyntax = [{ name: 'example.plugin/term', style: 'highlight' }];
+  const source = '# :example.plugin/term[Active <term>]\n\n`:example.plugin/term[code]`\n\n:other.plugin/term[other]';
+  const fixture = [{ path: 'Terms.md', source, markdownSyntax }];
+  const { matches: [match] } = search('syntax:"Active <term>"', fixture)[0];
+  assert.equal(source.slice(match.from, match.to), 'Active <term>');
+  assert.deepEqual(search('syntax:(code OR other)', fixture), []);
+  assert.deepEqual(search('syntax:Active', [{ path: 'Terms.md', source }]), []);
+  const { markup } = runNoteJob({ kind: 'render', source, interactiveTasks: false, syntax: markdownSyntax });
+  assert.match(markup, /<mark>Active &lt;term&gt;<\/mark>/);
+  assert.match(markup, /<code>:example\.plugin\/term\[code\]<\/code>/);
+  assert.equal(runNoteJob({ kind: 'analyze', source, syntax: markdownSyntax }).analysis.headings[0], 'Active <term>');
 });
 
 test('looks up YAML presence, null, arrays, values and ordered comparisons', () => {

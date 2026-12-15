@@ -12,12 +12,12 @@ const MAX_IMAGE: usize = 1024 * 1024;
 pub(super) struct Entry {
     pub id: String,
     pub version: String,
+    pub api_version: u32,
     pub repository: String,
     pub sha256: String,
     name: String,
     author: String,
     description: String,
-    api_version: u32,
     tag: String,
     asset: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -77,7 +77,7 @@ pub(super) fn repository(value: &str) -> Result<String> {
 
 impl Catalog {
     fn validate(&mut self) -> Result<()> {
-        if self.format != 1
+        if !matches!(self.format, 1 | 2)
             || self.plugins.len() > 2000
             || self.blocked.len() > 2000
             || !self.blocked.iter().all(|value| checksum(value))
@@ -85,9 +85,22 @@ impl Catalog {
             return Err("Unsupported or invalid Lode catalog.".into());
         }
         let mut ids = HashSet::new();
+        let mut checksums = HashSet::new();
+        let mut publishers = std::collections::HashMap::new();
         for item in &mut self.plugins {
+            item.repository = repository(&item.repository)?;
             if !plugin_id(&item.id)
-                || !ids.insert(item.id.clone())
+                || !ids.insert((
+                    item.id.clone(),
+                    if self.format == 2 {
+                        item.version.clone()
+                    } else {
+                        String::new()
+                    },
+                ))
+                || publishers
+                    .insert(item.id.clone(), item.repository.clone())
+                    .is_some_and(|publisher| publisher != item.repository)
                 || !valid_version(&item.version)
                 || !text(&item.name, 80)
                 || !text(&item.author, 80)
@@ -102,11 +115,11 @@ impl Catalog {
                     )
                 })
                 || !checksum(&item.sha256)
+                || !checksums.insert(item.sha256.clone())
                 || item.api_version == 0
             {
                 return Err(format!("Invalid or duplicate catalog entry: {}", item.id));
             }
-            item.repository = repository(&item.repository)?;
         }
         Ok(())
     }
@@ -219,10 +232,20 @@ pub async fn community_catalog(app: AppHandle, repository_name: String) -> Resul
         plugins, blocked, ..
     } = cache.catalog;
     Ok(View {
-        plugins: plugins
-            .into_iter()
-            .filter(|entry| belongs_in_catalog(&repo, entry) && !blocked.contains(&entry.sha256))
-            .collect(),
+        plugins: {
+            let mut items = plugins
+                .into_iter()
+                .filter(|entry| {
+                    belongs_in_catalog(&repo, entry) && !blocked.contains(&entry.sha256)
+                })
+                .collect::<Vec<_>>();
+            items.sort_by(|left, right| {
+                left.id
+                    .cmp(&right.id)
+                    .then_with(|| version_parts(&right.version).cmp(&version_parts(&left.version)))
+            });
+            items
+        },
         stale,
     })
 }
@@ -242,10 +265,26 @@ fn listing(root: &Path, repo: &str, id: &str, sha256: &str) -> Result<Entry> {
 
 pub(super) fn find(root: &Path, repo: &str, id: &str, sha256: &str) -> Result<Entry> {
     let entry = listing(root, repo, id, sha256)?;
-    if entry.api_version != 1 {
+    if !supported_api(entry.api_version) {
         return Err("This release requires a different Lode plugin API.".into());
     }
     Ok(entry)
+}
+
+pub(super) fn candidates(root: &Path, repo: &str) -> Vec<Entry> {
+    let Some(cache) = cached(root, repo) else {
+        return Vec::new();
+    };
+    cache
+        .catalog
+        .plugins
+        .into_iter()
+        .filter(|entry| {
+            belongs_in_catalog(repo, entry)
+                && supported_api(entry.api_version)
+                && !cache.catalog.blocked.contains(&entry.sha256)
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -335,6 +374,17 @@ mod tests {
         atomic_write(&path, &serde_json::to_vec(&cache).unwrap()).unwrap();
         assert!(find(root, &repo, "maker.test", &hash).is_ok());
         assert!(find(root, &repo, "maker.test", &digest(b"different bytes")).is_err());
+        cache.catalog.plugins[0].api_version = 16;
+        atomic_write(&path, &serde_json::to_vec(&cache).unwrap()).unwrap();
+        assert!(find(root, &repo, "maker.test", &hash).is_err());
+        for version in 2..=15 {
+            cache.catalog.plugins[0].api_version = version;
+            atomic_write(&path, &serde_json::to_vec(&cache).unwrap()).unwrap();
+            assert_eq!(
+                find(root, &repo, "maker.test", &hash).unwrap().api_version,
+                version
+            );
+        }
         let official_path = cache_path(root, OFFICIAL_REPOSITORY);
         atomic_write(&official_path, &serde_json::to_vec(&cache).unwrap()).unwrap();
         assert!(find(root, OFFICIAL_REPOSITORY, "maker.test", &hash).is_err());

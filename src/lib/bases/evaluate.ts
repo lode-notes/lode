@@ -1,7 +1,7 @@
 import { fileName, parentPath, isMarkdown, pathInFolder } from '../paths';
 import type { VaultLink } from '../paths';
 import { baseText, compareBase, compileExpression, evaluate, isEmpty, scalar } from './expression';
-import type { Namespace } from './expression';
+import type { BaseFunctions, Namespace } from './expression';
 import { propertyName, record } from './model';
 import type { BaseDefinition, BaseRow, BaseValue, BaseView } from './model';
 
@@ -9,17 +9,17 @@ type Lookup = Parameters<typeof evaluate>[1];
 type Predicate = (lookup: Lookup) => boolean;
 type Expression = ReturnType<typeof compileExpression>;
 
-export function compileFilter(filter: unknown, depth = 0): Predicate {
+export function compileFilter(filter: unknown, depth = 0, functions?: BaseFunctions): Predicate {
   if (filter === undefined || filter === null) return () => true;
   if (depth > 24) throw new Error('The filter has too many nested groups.');
   if (typeof filter === 'string') {
     const expression = compileExpression(filter);
-    return (lookup) => Boolean(scalar(evaluate(expression, lookup)));
+    return (lookup) => Boolean(scalar(evaluate(expression, lookup, functions)));
   }
   const groups = Object.entries(record(filter));
   if (groups.length !== 1 || !['and', 'or', 'not'].includes(groups[0][0])) throw new Error('Use one and, or, or not block in each filter group.');
   const [operator, children] = groups[0];
-  const predicates = (Array.isArray(children) ? children : [children]).map((child) => compileFilter(child, depth + 1));
+  const predicates = (Array.isArray(children) ? children : [children]).map((child) => compileFilter(child, depth + 1, functions));
   if (operator === 'and') return (lookup) => predicates.every((predicate) => predicate(lookup));
   if (operator === 'or') return (lookup) => predicates.some((predicate) => predicate(lookup));
   return (lookup) => !predicates.some((predicate) => predicate(lookup));
@@ -28,6 +28,7 @@ export function compileFilter(filter: unknown, depth = 0): Predicate {
 export interface BaseEnvironment {
   links?: (path: string) => readonly VaultLink[];
   resolve?: (path: string, link: VaultLink) => string | undefined;
+  functions?: BaseFunctions;
 }
 
 export interface EvaluatedRow {
@@ -111,7 +112,7 @@ function rowValues(row: BaseRow, formulas: ReadonlyMap<string, Expression>, env:
     if (!expression) throw new Error('Unknown formula “' + name + '”.');
     visiting.add(name);
     try {
-      const result = scalar(evaluate(expression, lookup));
+      const result = scalar(evaluate(expression, lookup, env.functions));
       if (typeof result === 'string' && result.length > 50_000) throw new Error('Formula text is too long.');
       cached.set(name, result);
       return result;
@@ -140,9 +141,9 @@ function sortRules(value: unknown) {
   }) : [];
 }
 
-function aggregate(name: string, values: BaseValue[], custom: Map<string, Expression>): BaseValue {
+function aggregate(name: string, values: BaseValue[], custom: Map<string, Expression>, functions?: BaseFunctions): BaseValue {
   const formula = custom.get(name);
-  if (formula) return scalar(evaluate(formula, (key) => key === 'values' ? values : null));
+  if (formula) return scalar(evaluate(formula, (key) => key === 'values' ? values : null, functions));
   const filled = values.filter((value) => !isEmpty(value));
   const num = values.filter((value): value is number => typeof value === 'number').sort((a, b) => a - b);
   const sum = num.reduce((total, value) => total + value, 0);
@@ -177,8 +178,8 @@ export function evaluateBase(rows: Iterable<BaseRow>, base: BaseDefinition, view
   if (!['table', 'list', 'cards'].includes(view.type)) throw new Error('Unsupported view type “' + view.type + '”. Choose a table, list, or cards view.');
   const formulas = formulaMap(base.config.formulas);
   const custom = formulaMap(base.config.summaries);
-  const global = compileFilter(base.config.filters);
-  const local = compileFilter(view.config.filters);
+  const global = compileFilter(base.config.filters, 0, env.functions);
+  const local = compileFilter(view.config.filters, 0, env.functions);
   const matches: EvaluatedRow[] = [];
   for (const row of rows) {
     if (base.config.language === 'dataview' && !isMarkdown(row.path)) continue;
@@ -216,7 +217,7 @@ export function evaluateBase(rows: Iterable<BaseRow>, base: BaseDefinition, view
   const summary = (items: EvaluatedRow[]) => new Map(Object.entries(record(view.config.summaries)).flatMap(([column, name]) => {
     if (typeof name !== 'string') return [];
     try {
-      const value = aggregate(name, items.map((item) => item.get(column)), custom);
+      const value = aggregate(name, items.map((item) => item.get(column)), custom, env.functions);
       return [[column, name + ': ' + (baseText(value) || '—')] as const];
     } catch (error) { return [[column, error instanceof Error ? error.message : String(error)] as const]; }
   }));

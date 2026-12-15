@@ -1,0 +1,13 @@
+[package]
+name = "lode-plugin-folders-ios"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+links = "lode-plugin-folders-ios"
+
+[dependencies]
+tauri = "2"
+serde = "1"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

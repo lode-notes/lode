@@ -115,6 +115,8 @@ export function positionTaskCheckboxes(tokens: Token[], source: string, sourceOf
       } else if ((token.type === 'blockquote' || token.type === 'obsidianFootnoteDefinition') && Array.isArray(token.tokens)) {
         const content = 'callout' in token ? token.tokens.slice(1) : token.tokens;
         visit(content, token.text, line);
+      } else if (token.type === 'pluginBlock' && Array.isArray(token.tokens)) {
+        visit(token.tokens, token.body, line + 1);
       }
       line += newlineCount(raw);
       cursor = start + raw.length;

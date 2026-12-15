@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-community-activate-webview"
+description = "Enables the community_activate_webview command without any pre-configured scope."
+commands.allow = ["community_activate_webview"]
+
+[[permission]]
+identifier = "deny-community-activate-webview"
+description = "Denies the community_activate_webview command without any pre-configured scope."
+commands.deny = ["community_activate_webview"]

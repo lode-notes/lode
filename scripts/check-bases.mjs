@@ -63,6 +63,21 @@ test('reads native .base YAML and evaluates global filters, grouped sorts, formu
   assert.equal(cards.count, 2);
 });
 
+test('plugin formula functions run in nested filters, columns, and summary expressions', () => {
+  const definition = parseBase([
+    'filters:', '  and:', '    - \'plugin["fixture.data/double"](price) >= 8\'',
+    'formulas:', '  doubled: \'plugin["fixture.data/double"](price)\'',
+    'summaries:', '  Double sum: \'plugin["fixture.data/double"](values.sum())\'',
+    'views:', '  - type: table', '    order: [formula.doubled]', '    summaries: {note.price: Double sum}',
+  ].join('\n'));
+  const rows = baseRows(corpus);
+  const functions = new Map([['fixture.data/double', ([value]) => typeof value === 'number' ? value * 2 : null]]);
+  const result = evaluateBase(rows.values(), definition, definition.views[0], { functions });
+  assert.deepEqual(result.groups[0].rows.map((row) => row.get('formula.doubled')), [8, 12]);
+  assert.equal(result.summary.get('note.price'), 'Double sum: 20');
+  assert.throws(() => evaluateBase(rows.values(), definition, definition.views[0]), /Plugin formula “fixture.data\/double” is unavailable/);
+});
+
 test('Dataview TABLE and LIST support source, inline data, aliases, expressions, sorting, grouping, and limit', () => {
   const query = parseDataview('TABLE estimate + units AS "Effort", status FROM "Projects" AND #work WHERE priority > 1 SORT estimate DESC GROUP BY status LIMIT 1');
   const rows = baseRows(corpus, new Map(), true);

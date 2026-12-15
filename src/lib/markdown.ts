@@ -14,12 +14,16 @@ import { frontmatter, frontmatterMetadata } from './frontmatter';
 import { inlineTagAt, nextInlineTag, tagKey } from './note-tags';
 import { markdownMath } from './markdown-math';
 import { chartInstallHint, chartLanguage, chartTableMarker } from '../plugins/offline-charts';
+import { pluginRendererReference } from './plugin-render';
+import { insidePluginBlock, isPluginBlockRule, markdownSerializers, markdownSyntax, pluginBlockClose, pluginBlockOpen, pluginInlineAt } from './plugin-markdown';
 
 function link(target: string, label: string, kind: string) {
   return `<a href="${externalUrl(target) ? escape(target) : '#'}" data-target="${escape(target)}" data-kind="${kind}">${label}</a>`;
 }
 
 function wikiEmbed(target: string, label: string, tag = 'span') {
+  const plugin = pluginRendererReference(target);
+  if (plugin) return `<${tag} data-plugin-renderer="${escape(plugin.id)}" data-plugin-kind="embed" data-plugin-argument="${escape(plugin.argument)}"><span>${escape(label)}</span></${tag}>`;
   return `<${tag} class="inline-image" data-target="${escape(target)}" data-kind="wiki-embed">${escape(label)}</${tag}>`;
 }
 
@@ -85,7 +89,88 @@ const tags: MarkedExtension = {
   }],
 };
 
-const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, obsidianBlocks, markdownMath, {
+const pluginInline: MarkedExtension = { extensions: [{
+  name: 'pluginInline', level: 'inline',
+  start(source) {
+    if (!markdownSyntax().length) return;
+    const index = source.search(/:[a-z0-9.-]{1,96}\/[a-z0-9-]{1,48}\[/u);
+    return index < 0 ? undefined : index;
+  },
+  tokenizer(source) {
+    const token = pluginInlineAt(source);
+    if (!token) return;
+    return { ...token, type: 'pluginInline', ...(token.markdown ? { tokens: this.lexer.inlineTokens(token.text) } : {}) };
+  },
+  renderer(token) {
+    const tag = token.style === 'highlight' ? 'mark' : token.style === 'underline' ? 'u' : 'small';
+    const body = token.tokens ? this.parser.parseInline(token.tokens) : escape(token.text);
+    const html = `<${tag}>${body}</${tag}>`;
+    const serializer = markdownSerializers().find((entry) => entry.kind === 'inline' && entry.name === token.name);
+    return (serializer?.kind === 'inline' ? serializer.serialize({ name: token.name, text: token.text, html }) : null) ?? html;
+  },
+}] };
+
+interface PluginBlockToken {
+  type: 'pluginBlock';
+  raw: string;
+  name: string;
+  argument: string;
+  body: string;
+  bodyOffset: number;
+  closed: boolean;
+  literal: boolean;
+  tokens: Token[];
+}
+
+const pluginBlock: MarkedExtension = { extensions: [{
+  name: 'pluginBlock', level: 'block',
+  start(source) {
+    if (!markdownSyntax().some(isPluginBlockRule)) return;
+    for (const match of source.matchAll(/\n( {0,3}:{3,12}[ \t][^\n]*)/gu)) {
+      if (pluginBlockOpen(match[1])) return match.index + 1;
+    }
+  },
+  tokenizer(source) {
+    if (!/^ {0,3}:::/u.test(source)) return;
+    const openEnd = source.indexOf('\n');
+    const open = pluginBlockOpen(openEnd < 0 ? source : source.slice(0, openEnd));
+    if (!open) return;
+    const bodyOffset = openEnd < 0 ? source.length : openEnd + 1;
+    let end = bodyOffset;
+    let bodyEnd = source.length;
+    let closed = false;
+    while (end < source.length) {
+      const newline = source.indexOf('\n', end);
+      const lineEnd = newline < 0 ? source.length : newline;
+      const line = source.slice(end, lineEnd);
+      const next = newline < 0 ? lineEnd : lineEnd + 1;
+      if (pluginBlockClose(line, open.fence)) {
+        bodyEnd = end;
+        closed = true;
+      }
+      end = next;
+      if (closed) break;
+    }
+    const body = source.slice(bodyOffset, bodyEnd).replace(/\n$/u, '');
+    const previousTop = this.lexer.state.top;
+    let tokens: Token[] = [];
+    if (open.rule.body === 'markdown') {
+      this.lexer.state.top = true;
+      try { tokens = insidePluginBlock(open.fence, () => this.lexer.blockTokens(body)); }
+      finally { this.lexer.state.top = previousTop; }
+    }
+    return { type: 'pluginBlock', raw: source.slice(0, end), name: open.rule.name, argument: open.argument,
+      body, bodyOffset, closed, literal: open.rule.body === 'literal', tokens } satisfies PluginBlockToken;
+  },
+  renderer(token) {
+    const { name, argument, body, closed, literal, tokens } = token as PluginBlockToken;
+    const html = literal ? `<pre><code>${escape(body)}</code></pre>\n` : this.parser.parse(tokens);
+    const serializer = markdownSerializers().find((entry) => entry.kind === 'block' && entry.name === name);
+    return (serializer?.kind === 'block' ? serializer.serialize({ name, argument, body, closed, html }) : null) ?? html;
+  },
+}] };
+
+const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, obsidianBlocks, markdownMath, pluginInline, pluginBlock, {
   tokenizer: {
     blockquote(source) {
       const header = calloutHeader.exec(source);
@@ -106,6 +191,8 @@ const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, o
       ? '' : escape(text),
     code({ lang, text }) {
       const language = lang?.trim().toLowerCase();
+      const plugin = lang && pluginRendererReference(lang.trim());
+      if (plugin && !plugin.argument) return `<div data-plugin-renderer="${escape(plugin.id)}" data-plugin-kind="block"><pre><code>${escape(text)}</code></pre></div>\n`;
       if (language === chartLanguage) return `<div class="lode-chart"><p class="lode-chart-status muted">${chartInstallHint}</p><pre><code class="language-${chartLanguage}">${escape(text)}</code></pre><div class="lode-chart-output"></div></div>\n`;
       if (language !== 'mermaid') return false;
       return `<div class="mermaid-block"><pre><code class="language-mermaid">${escape(text)}</code></pre></div>\n`;
@@ -218,10 +305,12 @@ export function linkTokenKey(raw: string) {
 }
 
 export function noteLinkTokens(source: string) {
-  const links = new Map<string, VaultLink & { label: string }>();
+  const links = new Map<string, VaultLink & { label: string; embed: boolean }>();
   walkTokens(lexNote(source), (token) => {
     const link = tokenLink(token);
-    if (link) links.set(linkTokenKey(token.raw), { ...link, label: 'tokens' in token && Array.isArray(token.tokens)
+    if (link) links.set(linkTokenKey(token.raw), { ...link,
+      embed: token.type === 'image' || (token.type === 'wiki' && token.embed === true),
+      label: 'tokens' in token && Array.isArray(token.tokens)
       ? inlineText(token.tokens) : 'text' in token && typeof token.text === 'string' ? token.text : link.target });
   });
   return links;
@@ -287,6 +376,9 @@ function plainMarkdownBlock(token: Token): string {
     value = (token as Tokens.List).items.map(({ tokens }) => tokens.map(plainMarkdownBlock).join('').replace(/\n+$/, '')).join('\n');
   } else if (token.type === 'blockquote') {
     value = (token as Tokens.Blockquote).tokens.map(plainMarkdownBlock).join('');
+  } else if (token.type === 'pluginBlock') {
+    const block = token as PluginBlockToken;
+    value = block.literal ? block.body : block.tokens.map(plainMarkdownBlock).join('');
   } else if (token.type === 'table') {
     const { header, rows } = token as Tokens.Table;
     value = [header, ...rows].map((row) => row.map(({ tokens }) => inlineText(tokens, true)).join('\t')).join('\n');
@@ -515,10 +607,15 @@ export function noteBlockAt(source: string, cursor: number, newId: () => string)
 }
 
 export function noteBlocks(source: string) {
-  const { text, offset } = noteSourceOffsets(source);
-  return [...indexMarkdownBlocks(markdown.lexer(text), text)].map(([id, { from }]) => ({
-    id, text: source.slice(offset(from)).split(/\r\n?|\n/, 1)[0].trim().replace(/\s+\^[a-z\d-]+$/i, '').slice(0, 120),
+  return noteBlockRanges(source).map(({ id, from }) => ({
+    id, text: source.slice(from).split(/\r\n?|\n/, 1)[0].trim().replace(/\s+\^[a-z\d-]+$/i, '').slice(0, 120),
   }));
+}
+
+export function noteBlockRanges(source: string) {
+  const { text, offset } = noteSourceOffsets(source);
+  return [...indexMarkdownBlocks(markdown.lexer(text), text)].map(([id, { from, to }]) =>
+    ({ id, from: offset(from), to: offset(to) }));
 }
 
 export const tocMarkers = ['<!-- lode:toc -->', '<!-- /lode:toc -->'];

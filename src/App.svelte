@@ -60,7 +60,8 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import X from '@lucide/svelte/icons/x';
   import PenLine from '@lucide/svelte/icons/pen-line';
-  import type { AiScope, PasteContext, PluginModule } from '@lode/plugin-sdk';
+  import type { AiScope, CommunityHostContextV4, CommunityPluginManifestV5, PasteContext, PluginEventV14, PluginFileChange, PluginLayoutAction, PluginMenuSurface, PluginModule, PluginPermissionV5, PluginSearchOptionsV4, PluginVaultChange, PluginWorkspaceTree } from '@lode/plugin-sdk';
+  import { PluginTransfers } from './lib/plugin-transfers';
   import { resolveAiScope, utf8Size } from './lib/ai-context';
   import Preview from './components/Preview.svelte';
   import SlidePresentation from './components/SlidePresentation.svelte';
@@ -82,6 +83,7 @@
   import LayoutSettings from './components/LayoutSettings.svelte';
   import KeyboardSettingsPanel from './components/KeyboardSettings.svelte';
   import SettingsWindow, { isSettingsPage } from './components/SettingsWindow.svelte';
+  import PluginSettingsPage from './components/PluginSettingsPage.svelte';
   import CommunityPluginsPanel from './components/CommunityPlugins.svelte';
   import CommunityPanel from './components/CommunityPanel.svelte';
   import TemplateForm from './components/TemplateForm.svelte';
@@ -108,7 +110,7 @@
   import { bookmarkId, bookmarkLabel, bookmarksStorageKey, loadBookmarks, normalizeBookmarks, saveBookmarks } from './lib/bookmarks';
   import type { Bookmark, BookmarkGroup, BookmarkTarget } from './lib/bookmarks';
   import { launchDetachedNote, launchProjectWindow, readWindowTransfer, reportWindowTransfer, windowTransferToken } from './lib/detached-note';
-  import { detailsTabs, dockOrder, dockWidths, editorWidths, explorerTabs, layoutPresets, loadLayout, readingWidths, saveLayout, sideLimits, splitLimits } from './lib/layout';
+  import { detailsTabs, dockOrder, dockWidths, editorWidths, explorerTabs, layoutPresets, loadLayout, noteViews, readingWidths, saveLayout, sideLimits, splitLimits } from './lib/layout';
   import type { Layout, NoteView, Panel, ReadingWidth } from './lib/layout';
   import { canBindCommand, changeShortcut, eventChord, keyboardPlatform, keyboardStorageKey, loadKeyboard, saveKeyboard, shortcutCatalog, shortcutLabel, shortcutMap } from './lib/keyboard';
   import { markdownActions } from './lib/editor-commands';
@@ -121,7 +123,11 @@
   import { decodeSettings, decodeTheme, encodeSettings, encodeTheme, exportSettingsFile, importSettingsFile, storeImportedTheme, storeSettings } from './lib/settings-transfer';
   import type { SettingsFileKind, SettingsSnapshot } from './lib/settings-transfer';
   import VaultTree from './components/VaultTree.svelte';
-  import { Workspace, message, quickCapturePath } from './lib/workspace.svelte';
+  import PluginSuggestionPicker from './components/PluginSuggestionPicker.svelte';
+  import type { PluginActionContext, PluginCleanup, PluginContextMenuSurface, PluginCustomModal, PluginJson,
+    PluginMount, PluginPaneState, PluginSuggestionOptions, PluginWindowFileOptions } from '@lode/plugin-sdk';
+  import { Workspace, message, pluginBase64, quickCapturePath } from './lib/workspace.svelte';
+  import { pluginSearchOptions } from './lib/plugin-vault';
   import type { NoteAudit } from './lib/workspace.svelte';
   import { attachmentFolder, attachmentInput, mediaKind, transferAttachments } from './lib/attachments';
   import type { AttachmentInput, AttachmentLocation } from './lib/attachments';
@@ -138,7 +144,7 @@
   import type { NoteDocument } from './lib/workspace.svelte';
   import type { MergePlacement, MergePreview, NoteRange } from './lib/note-composition';
   import type { RecoveryItem } from './lib/recovery';
-  import { externalUrl, fileName, isBase, isMarkdown, isProjectCsvPath, linkFragment, newFolderPath, newNotePath, noteTitle, parentPath, pathInFolder, renameAttachmentPath } from './lib/paths';
+  import { externalUrl, fileName, isBase, isMarkdown, isProjectCsvPath, linkFragment, newFolderPath, newNotePath, noteTitle, parentPath, pathInFolder, renameAttachmentPath, safeRelative } from './lib/paths';
   import type { VaultLink } from './lib/paths';
   import type { VaultEntry } from './lib/vault';
   import type { SearchDocument, SearchMatch } from './lib/vault-search';
@@ -154,8 +160,19 @@
   import { dailyNoteDate, parseJournalDate, shiftDay, weeklyNoteDate } from './lib/journal';
   import type { JournalKind } from './lib/journal';
   import { cleanPaste, dailyNote } from './plugins';
-  import { CommunityPlugins } from './plugins/community.svelte';
-  import type { InstalledPlugin } from './plugins/community.svelte';
+  import { CommunityPlugins, communityAfterHook, communityGrantCheck, communityProjectStorage, platformPluginPermissions, supportsPluginPlatform } from './plugins/community.svelte';
+  import type { CheckedCommunityHost, InstalledPlugin } from './plugins/community.svelte';
+  import { TrustedPlugins, pluginProtocolUrl } from './plugins/trusted.svelte';
+  import { pluginGlobalUrl, type PluginExternalRequest } from './lib/plugin-platform';
+  import TrustedPluginMount from './components/TrustedPluginMount.svelte';
+  import { pickPluginMount, readPluginFile, resumablePluginTransfers, watchPluginFiles } from './lib/plugin-native-files';
+  import { emptyMarkdownSerializers, emptyMarkdownSyntax, isPluginBlockRule, setMarkdownSerializers, setMarkdownSyntax } from './lib/plugin-markdown';
+  import type { MarkdownSyntaxRule } from './lib/plugin-markdown';
+  import { pluginJobs } from './lib/plugin-jobs';
+  import { pluginGraphPage, queryPluginBase } from './lib/plugin-data-views';
+  import { pluginLayoutGrid, pluginPaneLimit, removePluginPane, splitPluginPane } from './lib/plugin-layout';
+  import type { PluginEditorHooks } from './lib/plugin-editor';
+  import type { PluginMarkdownRenderer } from './lib/plugin-render';
   import { offlineChartsInstalled, setOfflineChartsInstalled } from './plugins/offline-charts';
   import type { ChartEdit } from './plugins/offline-charts/data';
   import { isCanvas, loadCanvasEditor, loadCanvasPreview, loadGraphExplorer, loadPropertyBoard, setVisualWorkspaceInstalled, visualWorkspaceInstalled } from './plugins/visual-workspace';
@@ -221,7 +238,8 @@
   let sampleProjectRoot = $state(loadSampleProjectRoot());
   const searchClient = new VaultSearchClient();
   let attachmentSearchProject = $state.raw<typeof model.vault>();
-  const searchEmbeds: SearchEmbedContext[] = [0, 1].map((pane) => ({
+  const paneIndices = Array.from({ length: pluginPaneLimit }, (_, index) => index);
+  const searchEmbeds: SearchEmbedContext[] = paneIndices.map((pane) => ({
     client: searchClient,
     corpus: () => model.searchCorpus,
     indexAttachments: () => { attachmentSearchProject = model.vault; },
@@ -229,14 +247,33 @@
     open: (path, match) => openSearchResult(path, match, pane),
     showSearch: (query) => { vaultSearchMatchCase = false; void showVaultSearch(query); },
   }));
-  const baseEmbeds: BaseEmbedContext[] = [0, 1].map((pane) => ({
+  const baseEmbeds: BaseEmbedContext[] = paneIndices.map((pane) => ({
     model, open: (path, view) => openFileAtFragment(path, view ?? '', pane),
+    get liveViews() { return trustedPlugins.baseViews; },
+    get functions() { return trustedPlugins.baseFunctions; },
   }));
-  const canvasEmbeds: CanvasEmbedContext[] = [0, 1].map((pane) => ({
+  const canvasEmbeds: CanvasEmbedContext[] = paneIndices.map((pane) => ({
     model, open: (path, fragment) => openFileAtFragment(path, fragment ?? '', pane),
     navigate: (link) => navigate(link, pane),
   }));
   const community = new CommunityPlugins();
+  const trustedPlugins = new TrustedPlugins((id, error) => community.record(id, 'error', error), (request, plugin) => {
+    const source = request.type === 'cli' ? 'command-line request' : 'system link';
+    return confirm(`Allow ${plugin.manifest.name} to handle the ${source} “${request.action}” in this project?`,
+      { title: 'Run plugin hook', kind: 'warning', okLabel: 'Run hook', cancelLabel: 'Cancel' });
+  });
+  const trustedMarkdown = $derived.by((): import('./lib/markdown-hydration').MarkdownPreviewOptions['trustedMarkdown'] => {
+    const legacy = trustedPlugins.markdown.length > 0;
+    const scoped = trustedPlugins.markdownHooks.length > 0;
+    if (!legacy && !scoped) return;
+    return {
+      legacy: legacy ? (surface, root, path, signal) => trustedPlugins.renderMarkdown(surface, root, path, signal) : undefined,
+      scoped: scoped ? (root, context) => trustedPlugins.renderMarkdownScope(root, context) : undefined,
+    };
+  });
+  let trustedLayout = $state.raw<PluginWorkspaceTree>();
+  const trustedGrid = $derived(trustedLayout && pluginLayoutGrid(trustedLayout));
+  const pluginTransfers = new PluginTransfers();
   const readPreviewNote = $derived.by(() => {
     const vault = model.vault;
     const drafts = new Map([...model.documents].map(([path, document]) => [path, document.draft]));
@@ -276,7 +313,7 @@
       this.editorSelection = this.previewSelection = undefined;
     }
   }
-  let paneUI = $state.raw([new PaneUI('note-pane-0'), new PaneUI('note-pane-1')]);
+  let paneUI = $state.raw(paneIndices.map((index) => new PaneUI(`note-pane-${index}`)));
   const loadPaste = () => import('./lib/paste');
   const views = [
     { id: 'live', title: 'Live Preview', icon: PenLine },
@@ -342,7 +379,11 @@
   let vaultQuery = $state('');
   let vaultSearchMatchCase = $state(false);
   let vaultSearch = $state.raw<ReturnType<typeof VaultSearch>>();
-  let currentModal = $state<Modal | null>(null);
+  let currentModal = $state<Modal | 'plugin-suggestion' | null>(null);
+  let pluginSuggestion = $state.raw<{ options: PluginSuggestionOptions; finish: (id: string | null) => void }>();
+  let pluginModal = $state.raw<{ title: string; mount: PluginMount; finish: (result?: PluginJson) => void }>();
+  let pluginDialog = $state<HTMLDialogElement>();
+  let palettePluginSelection = '';
   let offlineCharts = $state(offlineChartsInstalled());
   let installingCharts = $state(false);
   let visualWorkspace = $state(visualWorkspaceInstalled());
@@ -407,11 +448,17 @@
   let flashcardTarget = $state.raw<{ editor: Editor; vault: typeof model.vault; path: string; source: string; draft: FlashcardDraft }>();
   let aiDialog = $state.raw<import('svelte').ComponentProps<typeof import('./components/PluginAi.svelte').default>>();
   let terminalTarget = $state.raw<{ root: string; sha256: string; active: () => boolean }>();
-  let communityPanel = $state.raw<{
+  type CommunityPanelSession = {
     title: string;
     active: () => boolean;
     run: import('svelte').ComponentProps<typeof CommunityPanel>['run'];
-  }>();
+    persistent: boolean;
+  };
+  type PluginPanelContribution = NonNullable<CommunityPluginManifestV5['panels']>[number];
+  type CommunityDockSide = 'left' | 'right';
+  type CommunityDock = { plugin: string; panel: string; project: string };
+  let communityPanel = $state.raw<CommunityPanelSession>();
+  let communityDocks = $state.raw<Partial<Record<CommunityDockSide, CommunityDock>>>({});
   $effect(() => {
     if (currentModal === 'plugin-ai' && aiDialog && !aiDialog.active()) closeModal();
     if (currentModal === 'community-panel' && communityPanel && !communityPanel.active()) closeModal();
@@ -497,6 +544,7 @@
     : currentModal === 'plugins' ? 'Official plugins'
     : currentModal === 'community-plugins' ? 'Community plugins'
     : currentModal === 'community-panel' ? communityPanel?.title ?? 'Plugin panel'
+    : currentModal === 'plugin-suggestion' ? pluginSuggestion?.options.title ?? 'Choose an item'
     : currentModal === 'offline-chart' ? 'Create offline chart'
     : currentModal === 'visual-workspace' ? visualMode === 'board' ? 'Note property board' : 'Note graph'
     : currentModal === 'plugin-ai' ? 'Ask AI'
@@ -644,15 +692,16 @@
   const widths = $derived(dockWidths(docks, viewportWidth, railSpace));
   const columns = $derived(`${railSpace}px ${order.map((id) => id === 'document' ? 'minmax(0, 1fr)' : `${widths[id]}px`).join(' ')}`);
   const activeItem = $derived(pane.active);
-  const displayPath = $derived(activeItem || model.vault?.name || 'Lode');
+  const displayPath = $derived.by(() => activeItem.startsWith(pluginTabPrefix)
+    ? pluginViewTitle(activeItem) ?? 'Plugin view' : activeItem || model.vault?.name || 'Lode');
   const windowTitle = (path: string) => path ? `${path} — Lode` : 'Lode';
   $effect(() => {
     if (!desktopWindow) return;
     const item = activeItem;
     const root = model.vault?.root;
-    const fallback = item || model.vault?.name || '';
+    const fallback = item.startsWith(pluginTabPrefix) ? displayPath : item || model.vault?.name || '';
     let stale = false;
-    const path = item && root ? join(root, ...item.split('/')).catch(() => fallback) : Promise.resolve(fallback);
+    const path = item && root && !item.startsWith(pluginTabPrefix) ? join(root, ...item.split('/')).catch(() => fallback) : Promise.resolve(fallback);
     void path.then((value) => {
       if (!stale) return getCurrentWindow().setTitle(windowTitle(value));
     }).catch(() => undefined);
@@ -670,8 +719,440 @@
   const currentWeeklyDate = $derived(weeklyNoteDate(activePath));
   const activeTitle = $derived(activePath ? noteTitle(activePath) : '');
   const draft = $derived(note?.draft ?? '');
-  const attachment = $derived(activeItem && !isMarkdown(activeItem) ? activeItem : '');
+  const attachment = $derived.by(() => activeItem && !activeItem.startsWith(pluginTabPrefix) && !isMarkdown(activeItem) ? activeItem : '');
   const vaultKey = $derived(model.vault?.root ?? null);
+  const activeCommunity = $derived(community.forProject(vaultKey));
+  const pluginBaseViews = $derived.by(() => {
+    const views = trustedPlugins.baseViews.map(({ type, title, options }) => ({ type, title, options }));
+    const types = new Set(views.map(({ type }) => type));
+    for (const plugin of activeCommunity) {
+      if (!vaultKey || !community.hasPermission(plugin, vaultKey, 'vault:read')) continue;
+      for (const { id, title } of plugin.manifest.panels ?? []) {
+        const type = `${plugin.manifest.id}:${id}`;
+        if (plugin.manifest.baseViews?.includes(id) && !types.has(type)) views.push({ type, title, options: undefined });
+      }
+    }
+    return views;
+  });
+  const pluginSyntax = $derived.by(() => {
+    if (!vaultKey) return emptyMarkdownSyntax;
+    const rules = activeCommunity.flatMap((plugin): MarkdownSyntaxRule[] => community.hasPermission(plugin, vaultKey!, 'editor:extensions')
+      ? [...(plugin.manifest.markdownSyntax ?? []).map(({ id, style, body }) => ({ name: `${plugin.manifest.id}/${id}`, style, body })),
+        ...(plugin.manifest.markdownBlocks ?? []).map(({ id, body }) => ({ name: `${plugin.manifest.id}/${id}`, body }))] : []);
+    return rules.length ? rules : emptyMarkdownSyntax;
+  });
+  $effect(() => {
+    setMarkdownSyntax(pluginSyntax);
+    untrack(() => model.setPluginMarkdownSyntax(pluginSyntax));
+    return () => setMarkdownSyntax(emptyMarkdownSyntax);
+  });
+  const pluginSerializers = $derived.by(() => {
+    const rules = new Set(pluginSyntax.map((rule) => `${isPluginBlockRule(rule) ? 'block' : 'inline'}:${rule.name}`));
+    const serializers = trustedPlugins.serializers.filter(({ kind, name }) => rules.has(`${kind}:${name}`));
+    return serializers.length ? serializers : emptyMarkdownSerializers;
+  });
+  $effect(() => {
+    setMarkdownSerializers(pluginSerializers);
+    return () => setMarkdownSerializers(emptyMarkdownSerializers);
+  });
+  $effect(() => {
+    const vault = model.vault;
+    const granted = vault && desktop
+      ? activeCommunity.filter((plugin) => (!mobileApp || plugin.manifest.apiVersion >= 9)
+        && community.hasPermission(plugin, vault.root, 'app:trusted')) : [];
+    const platformGrants = new Map(granted.filter((plugin) => plugin.manifest.apiVersion >= 11)
+      .map((plugin) => [plugin.manifest.id, community.permissions(plugin, vault!.root)
+        .filter((permission) => platformPluginPermissions.includes(permission))]));
+    untrack(() => trustedPlugins.reconfigure(vault?.root ?? null, vault ?? undefined, granted,
+      (plugin) => !!vault && model.vault === vault && community.hasPermission(plugin, vault.root, 'app:trusted'),
+      platformGrants,
+      (owner, active, dispose) => ({
+        workspace: {
+          getLayout: () => { if (!active()) throw new Error('The workspace is unavailable.'); return getTrustedLayout(); },
+          setLayout: (tree) => changeTrustedLayout(tree, active),
+          openView: (path, index = focusedPane) => active() && panes[index] ? openFileTab(path, index) : Promise.resolve(false),
+          openFile: (path, index = focusedPane) => active() && panes[index] && model.entries.some((entry) => entry.path === path && entry.kind !== 'folder')
+            ? openFileTab(path, index) : Promise.resolve(false),
+        },
+        panes: {
+          getPanes: () => { if (!active()) throw new Error('The workspace is unavailable.'); return trustedPaneState(); },
+          splitPane: (index, direction, ratio) => splitTrustedPane(index, direction, ratio, active),
+          closePane: (index) => active() ? closeTrustedPane(index) : Promise.resolve(false),
+          focusPane: (index) => focusTrustedPane(index, active),
+          setPaneView: async (index, mode) => active() && setPluginPaneView(index, mode),
+          moveTab: (path, from, to) => active() ? movePluginTab(path, from, to) : Promise.resolve(false),
+          closeTab: async (path, index = focusedPane) => active() && !!panes[index]?.tabs.some((tab) => tab.path === path)
+            && (isManagedPluginTab(path) ? closePluginTab(path, index) : activateTabs(closeTab(panes[index], path), index)),
+        },
+        windows: {
+          current: () => {
+            if (!active()) throw new Error('The workspace is unavailable.');
+            const id = getCurrentWindow().label;
+            return { id, kind: id.startsWith('note-') ? 'file' : id.startsWith('project-') ? 'project' : 'main' };
+          },
+          openProject: async () => {
+            if (!active() || model.busy || recordingPhase) return false;
+            model.busy = model.managingFiles = true;
+            try {
+              if (!await model.flush() || !active()) return false;
+              await launchProjectWindow(vault!.root);
+              return true;
+            } finally { model.busy = model.managingFiles = false; }
+          },
+          openFile: async (path, options) => {
+            if (!active() || !safeRelative(path) || !model.entries.some((entry) => entry.path === path && entry.kind !== 'folder')) return false;
+            return openFileWindow(path, options, active);
+          },
+        },
+        dialogs: {
+          suggest: (options) => suggestForPlugin(options, active, dispose),
+          open: (modal) => openTrustedModal(modal, active, dispose),
+        },
+        viewPosition: (path) => {
+          const index = panes.findIndex(({ tabs }) => tabs.some((tab) => tab.path === path));
+          if (!active() || index < 0) return;
+          const selected = panes[index].active === path;
+          const focused = selected && focusedPane === index;
+          return { pane: index, selected, focused, visible: selected && (!singlePane || focused),
+            pinned: panes[index].tabs.some((tab) => tab.path === path && tab.pinned) };
+        },
+        saveSettings: async (values) => {
+          const plugin = granted.find((item) => item.manifest.id === owner);
+          if (!plugin || !active()) throw new Error('Plugin settings are unavailable.');
+          await community.savePluginSettings(plugin, values, true);
+        },
+        files: {
+          read: (path) => readPluginFile(vault!, path, active),
+          attachmentVersion: (path) => vault!.pluginAttachmentVersion(path, active),
+          watch: (fn) => watchPluginFiles(vault!.root, (event) => {
+            try { fn(event); } catch (error) { community.record(owner, 'error', message(error)); }
+          }, active, dispose),
+          mount: () => pickPluginMount(active, dispose),
+          deletePermanent: (path, options) => deleteTrustedFile(vault!, owner, path, options?.recursive === true, active),
+        },
+        transfers: resumablePluginTransfers(vault!, JSON.stringify([owner, granted.find((plugin) => plugin.manifest.id === owner)?.repository]),
+          active, (stream) => model.finishPluginAttachment(vault!, stream, active)),
+      })));
+  });
+  $effect(() => {
+    community.syncProcesses(vaultKey, activeCommunity, model.vault ?? undefined);
+    for (const plugin of activeCommunity) if (vaultKey) community.permissions(plugin, vaultKey);
+    untrack(() => { void pluginTransfers.prune().catch(() => {}); });
+  });
+  community.onTimer = (plugin, id, active) => model.vault
+    ? runLifecycle(plugin, model.vault, { type: 'timer', id }, active) : Promise.resolve(false);
+  const pluginTabPrefix = 'plugin-view:';
+  function isManagedPluginTab(path: string) {
+    return path.startsWith(pluginTabPrefix) && path.split('/').length === 3;
+  }
+  const jobPlugins = $derived(activeCommunity.filter((plugin) =>
+    !!plugin.manifest.jobs?.length && !!vaultKey && community.hasPermission(plugin, vaultKey, 'process:run')));
+  $effect(() => {
+    const vault = model.vault;
+    const plugins = jobPlugins;
+    if (!vault || !plugins.length) return;
+    let stopped = false;
+    let running = false;
+    const deliver = async () => {
+      if (stopped || running || model.busy) return;
+      running = true;
+      try {
+        for (const plugin of plugins) {
+          const id = plugin.manifest.id;
+          const active = () => !stopped && model.vault === vault && community.hasPermission(plugin, vault.root, 'process:run');
+          await pluginJobs(vault.root, id, plugin.sha256, plugin.manifest.jobs ?? [], active).deliver(({ key, task, data, attempt }, live) =>
+            runLifecycle(plugin, vault, { type: 'job', key, task, data, attempt }, live));
+        }
+      } catch (error) { if (!stopped) console.warn('Could not dispatch plugin jobs', error); }
+      finally { running = false; }
+    };
+    void deliver();
+    const timer = setInterval(deliver, 1500);
+    return () => { stopped = true; clearInterval(timer); };
+  });
+
+  let lastWorkspaceEvent = '';
+  let lastIndexReady: object | undefined;
+  $effect(() => {
+    const vault = model.vault;
+    const watchers = activeCommunity;
+    const indexReady = vault && !model.indexing;
+    const paths = panes.flatMap((pane) => pane.tabs.map(({ path }) => path)).filter((path) => !path.startsWith(pluginTabPrefix));
+    const event: PluginEventV14 = { type: 'workspace-change', path: activeItem && !activeItem.startsWith(pluginTabPrefix) ? activeItem : null,
+      view: activePath ? view : null, pane: focusedPane, paths: [...new Set(paths)].slice(0, 128) };
+    const key = JSON.stringify([vault?.root, watchers.map((plugin) => plugin.sha256), event]);
+    const changed = key !== lastWorkspaceEvent;
+    const ready = indexReady && lastIndexReady !== vault;
+    lastWorkspaceEvent = key;
+    lastIndexReady = indexReady ? vault : undefined;
+    if (!vault) return;
+    for (const plugin of watchers) {
+      if (changed) void runLifecycle(plugin, vault, event);
+      if (ready) void runLifecycle(plugin, vault, { type: 'index-ready' });
+    }
+  });
+  const communityTabs = $derived.by(() => {
+    const tabs = new Map<string, CommunityPanelSession>();
+    for (const plugin of activeCommunity) for (const panel of plugin.manifest.panels ?? []) {
+      if (panel.dock !== 'tab') continue;
+      const path = `${pluginTabPrefix}${plugin.manifest.id}/${panel.id}`;
+      const session = makeCommunityPanel(plugin, panel, () => panes.some(({ active }) => active === path));
+      if (session) tabs.set(path, session);
+    }
+    return tabs;
+  });
+  function pluginViewTitle(path: string) {
+    return trustedPlugins.views.find((view) => view.path === path)?.title ?? communityTabs.get(path)?.title;
+  }
+  $effect(() => {
+    trustedPaneState();
+    trustedPlugins.views;
+    singlePane;
+    // Wait for the tab and layout changes from the same navigation to settle together.
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) untrack(() => trustedPlugins.syncWorkspace(trustedPaneState()));
+    });
+    return () => { cancelled = true; };
+  });
+  $effect(() => {
+    if (!model.busy && panes.some(({ tabs: open }) => open.some(({ path }) => path.startsWith(pluginTabPrefix) && !pluginViewTitle(path)))) {
+      untrack(() => { void reconcileTabs(); });
+    }
+  });
+  let pluginQueries = $state.raw(new Map<string, {
+    vault: NonNullable<typeof model.vault>; plugin: InstalledPlugin; id: string; options: PluginSearchOptionsV4; last?: string;
+  }>());
+  $effect(() => {
+    const vault = model.vault;
+    const plugins = activeCommunity;
+    const registered = pluginQueries;
+    const queries = [...registered].filter(([, entry]) => entry.vault === vault
+      && plugins.some((plugin) => plugin.manifest.id === entry.plugin.manifest.id && plugin.sha256 === entry.plugin.sha256));
+    if (queries.length !== registered.size) untrack(() => { pluginQueries = new Map(queries); });
+    if (!vault || !queries.length || model.busy) return;
+    // Depend on the committed index, including extraction results and indexing progress.
+    model.searchCorpus;
+    model.indexing;
+    model.indexMisses;
+    model.searchAttachmentsPending;
+    model.searchIndexMisses;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      for (const [key, query] of queries) {
+        const active = () => !controller.signal.aborted && vault === model.vault && pluginQueries.get(key) === query
+          && community.hasPermission(query.plugin, vault.root, 'vault:read');
+        if (!active()) continue;
+        try {
+          const page = await model.pluginSearchPage(query.options, controller.signal, community.hasPermission(query.plugin, vault.root, 'attachments:read'));
+          if (!active()) continue;
+          const value = JSON.stringify(page);
+          if (value === query.last) continue;
+          const delivered = await runLifecycle(query.plugin, vault, { type: 'query-change', id: query.id, page }, active);
+          if (delivered && active()) query.last = value;
+        } catch (error) {
+          if (active()) community.record(query.plugin.manifest.id, 'warn', `Query ${query.id}: ${message(error)}`);
+        }
+      }
+    }, 200);
+    return () => { clearTimeout(timer); controller.abort(); };
+  });
+  const communityEditor = $derived.by((): PluginEditorHooks | undefined => {
+    const vault = model.vault;
+    const analyze = activeCommunity.filter((plugin) => plugin.manifest.editor?.includes('analyze') && vault && community.hasPermission(plugin, vault.root, 'editor:read'));
+    const complete = activeCommunity.filter((plugin) => plugin.manifest.editor?.includes('complete') && vault && community.hasPermission(plugin, vault.root, 'editor:read'));
+    if (!vault) return;
+    const keybindings = activeCommunity.flatMap((plugin) => community.hasPermission(plugin, vault.root, 'editor:extensions')
+      ? (plugin.manifest.keybindings ?? []).map(({ key, command }) => ({
+        key, run: () => {
+          if (model.busy || model.vault !== vault || !community.hasPermission(plugin, vault.root, 'editor:extensions')) return false;
+          void runCommunityCommand(plugin, command).catch((error) => { uiError = message(error); });
+          return true;
+        },
+      })) : []);
+    const marks = activeCommunity.flatMap((plugin) => community.hasPermission(plugin, vault.root, 'editor:extensions')
+      ? plugin.manifest.editorMarks ?? [] : []).slice(0, 64);
+    const extensions = trustedPlugins.editors;
+    const suggestions = trustedPlugins.suggestions;
+    if (!analyze.length && !complete.length && !keybindings.length && !marks.length && !extensions.length && !suggestions.length) return;
+    const alive = (plugin: InstalledPlugin, signal: AbortSignal) => () =>
+      !signal.aborted && model.vault === vault && community.hasPermission(plugin, vault.root, 'editor:read');
+    return {
+      keybindings, marks, extensions, suggestions,
+      analyze: analyze.length ? async (input, signal) => {
+        if (utf8Size(input.markdown) > 256 * 1024) return [];
+        return Promise.all(analyze.map(async (plugin) => ({
+          name: plugin.manifest.name,
+          analysis: await community.run(plugin, { kind: 'analyze', ...input }, alive(plugin, signal)).catch(() => null),
+          canFix: () => alive(plugin, signal)() && community.hasPermission(plugin, vault.root, 'editor:quick-fix'),
+        })));
+      } : undefined,
+      complete: complete.length ? async (input, signal) => {
+        if (utf8Size(input.markdown) > 256 * 1024) return [];
+        return Promise.all(complete.map((plugin) =>
+          community.run(plugin, { kind: 'complete', ...input }, alive(plugin, signal)).catch(() => null)));
+      } : undefined,
+    };
+  });
+  const communityRenderer = $derived.by((): PluginMarkdownRenderer | undefined => {
+    const vault = model.vault;
+    const plugins = activeCommunity.filter((plugin) => plugin.manifest.renderers?.length && vault && community.hasPermission(plugin, vault.root, 'vault:read'));
+    if (!vault || !plugins.length) return;
+    return async (reference, mode, path, text, signal, interaction) => {
+      const [id, renderer] = reference.split('/');
+      const plugin = plugins.find(({ manifest }) => manifest.id === id && manifest.renderers?.some((entry) => entry.id === renderer && entry.kind === mode));
+      if (!plugin) return null;
+      return community.run(plugin, { kind: 'render', renderer, mode, path, text, interaction },
+        () => !signal.aborted && model.vault === vault && community.hasPermission(plugin, vault.root, 'vault:read'));
+    };
+  });
+  const toolbarPlugins = $derived(activeCommunity.flatMap((plugin) => (plugin.manifest.toolbar ?? []).flatMap((entry) => {
+    const contribution = (entry.kind === 'panel' ? plugin.manifest.panels : plugin.manifest.commands)?.find(({ id }) => id === entry.id);
+    return contribution ? [{ plugin, kind: entry.kind, contribution, location: entry.location ?? 'workspace' }] : [];
+  })));
+  const postprocessMarkdown = $derived.by(() => {
+    const vault = model.vault;
+    if (!vault) return;
+    const plugins = activeCommunity.filter((plugin) => plugin.manifest.postprocess
+      && community.hasPermission(plugin, vault.root, 'markdown:postprocess'));
+    if (!plugins.length) return;
+    return async (path: string, html: string, signal: AbortSignal) => {
+      const { sanitizeMarkdown } = await import('./lib/markdown');
+      let current = html;
+      for (const plugin of plugins) {
+        const alive = () => !signal.aborted && model.vault === vault
+          && community.hasPermission(plugin, vault.root, 'markdown:postprocess');
+        if (!alive() || utf8Size(current) > 256 * 1024) continue;
+        try {
+          const next = await community.run(plugin, { kind: 'postprocess', path, html: current }, alive);
+          if (next !== null && alive()) current = sanitizeMarkdown(next);
+        } catch { /* Preserve the last successfully rendered markup. */ }
+      }
+      return current;
+    };
+  });
+  const dockedCommunity = $derived.by(() => {
+    const docks: Partial<Record<CommunityDockSide, CommunityPanelSession>> = {};
+    for (const side of ['left', 'right'] as const) {
+      const selected = communityDocks[side];
+      if (!selected || selected.project !== vaultKey) continue;
+      const plugin = activeCommunity.find(({ manifest }) => manifest.id === selected.plugin);
+      const panel = plugin?.manifest.panels?.find(({ id, dock }) => id === selected.panel && dock === side);
+      if (plugin && panel) docks[side] = makeCommunityPanel(plugin, panel, () => communityDocks[side] === selected);
+    }
+    return docks;
+  });
+  let lifecycleVault: typeof model.vault;
+  const lifecycleOpened = new Map<string, { focused: string; visible: Set<string> }>();
+  $effect(() => {
+    const vault = model.vault;
+    const path = activePath;
+    const plugins = activeCommunity;
+    if (model.busy) return;
+    const visible = new Set(panes.map(({ active }) => active).filter((active) => model.documents.has(active)));
+    untrack(() => {
+      if (lifecycleVault !== vault) {
+        lifecycleVault = vault;
+        lifecycleOpened.clear();
+      }
+      if (!vault) return;
+      const identities = new Set<string>();
+      for (const plugin of plugins) {
+        const identity = `${plugin.manifest.id}:${plugin.sha256}`;
+        identities.add(identity);
+        const previous = lifecycleOpened.get(identity);
+        if (!community.hasPermission(plugin, vault.root, 'vault:read')) continue;
+        if (!previous) void runLifecycle(plugin, vault, { type: 'project-open' });
+        const opened = new Set([...visible].filter((path) => !previous?.visible.has(path)));
+        if (path && path !== previous?.focused) opened.add(path);
+        for (const path of opened) void runLifecycle(plugin, vault, { type: 'note-open', path });
+        lifecycleOpened.set(identity, { focused: path, visible });
+      }
+      for (const identity of lifecycleOpened.keys()) if (!identities.has(identity)) lifecycleOpened.delete(identity);
+    });
+  });
+  function notifyPluginFiles(vault: NonNullable<typeof model.vault>, changes: readonly PluginVaultChange[]) {
+    if (vault !== model.vault) return;
+    for (const plugin of activeCommunity) {
+      void runLifecycle(plugin, vault, { type: 'files-changed' });
+      if (plugin.manifest.events?.includes('vault-change')) {
+        for (let offset = 0; offset < changes.length; offset += 32) {
+          void runLifecycle(plugin, vault, { type: 'vault-change', changes: changes.slice(offset, offset + 32) });
+        }
+      }
+    }
+  }
+  const pendingPluginFiles = new Map<NonNullable<typeof model.vault>, PluginFileChange[]>();
+  function logPluginFile(vault: NonNullable<typeof model.vault>, change: Omit<PluginFileChange, 'origin'>) {
+    if (!activeCommunity.some((plugin) => plugin.manifest.apiVersion >= 5 && community.hasPermission(plugin, vault.root, 'vault:read'))) return;
+    let pending = pendingPluginFiles.get(vault);
+    if (!pending) {
+      pending = [];
+      pendingPluginFiles.set(vault, pending);
+      queueMicrotask(() => {
+        const changes = pendingPluginFiles.get(vault) ?? [];
+        pendingPluginFiles.delete(vault);
+        void model.recovery.appendPluginFiles(vault.root, changes).then((committed) => notifyPluginFiles(vault, committed)).catch(() => {});
+      });
+    }
+    pending.push({ ...change, origin: 'lode' });
+  }
+  model.onPluginFileChange = logPluginFile;
+  model.onPluginEvent = (vault, event) => {
+    if (event.type === 'file-create' || event.type === 'file-restore') {
+      logPluginFile(vault, { operation: event.type === 'file-create' ? 'create' : 'restore', path: event.path, kind: event.kind });
+    } else if (event.type === 'note-trash' || event.type === 'note-save') {
+      logPluginFile(vault, { operation: event.type === 'note-trash' ? 'trash' : 'modify', path: event.path, kind: 'note' });
+    } else if (event.type === 'note-rename') {
+      logPluginFile(vault, { operation: 'move', path: event.path, previousPath: event.previousPath, kind: 'note' });
+    }
+    if (vault === model.vault && !community.backgroundWrites) for (const plugin of activeCommunity) void runLifecycle(plugin, vault, event);
+  };
+  $effect(() => {
+    const vault = model.vault;
+    if (!vault || !activeCommunity.some((plugin) => plugin.manifest.apiVersion >= 5 && community.hasPermission(plugin, vault.root, 'vault:read'))) return;
+    const controller = new AbortController();
+    let first = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const scan = async () => {
+      try {
+        if (!model.busy && !document.hidden) {
+          const snapshot = await vault.pluginFileSnapshot(controller.signal);
+          if (!controller.signal.aborted) {
+            const changes = await model.recovery.appendPluginFiles(vault.root, [], snapshot);
+            if (!controller.signal.aborted && (changes.length || first)) notifyPluginFiles(vault, changes);
+            first = false;
+          }
+        }
+      } catch { /* Retry without recording a partial snapshot. */ }
+      finally { if (!controller.signal.aborted) timer = setTimeout(scan, 5000); }
+    };
+    timer = setTimeout(scan, 0);
+    return () => { controller.abort(); clearTimeout(timer); };
+  });
+  model.observesPluginEvent = (type) => !!vaultKey && !community.backgroundWrites && activeCommunity.some((plugin) =>
+    plugin.manifest.events?.includes(type) && community.hasPermission(plugin, vaultKey!, 'vault:read'));
+  model.onPluginProjectClose = async (vault) => {
+    const closing = AbortSignal.timeout(2250);
+    await Promise.race([
+      Promise.all(community.forProject(vault.root).map((plugin) => runLifecycle(plugin, vault, { type: 'project-close' }, () => !closing.aborted))),
+      new Promise<void>((resolve) => closing.addEventListener('abort', () => resolve(), { once: true })),
+    ]);
+  };
+  $effect(() => {
+    const project = vaultKey;
+    const docks: Partial<Record<CommunityDockSide, CommunityDock>> = {};
+    if (!project) { communityDocks = docks; return; }
+    try {
+      const saved: Partial<Record<CommunityDockSide, CommunityDock>> = JSON.parse(localStorage.getItem(`lode.community-docks.v1:${project}`) ?? '{}');
+      for (const side of ['left', 'right'] as const) {
+        const dock = saved?.[side];
+        if (dock?.project === project && typeof dock.plugin === 'string' && typeof dock.panel === 'string') docks[side] = dock;
+      }
+    } catch { /* A malformed or unavailable preference leaves the docks closed. */ }
+    communityDocks = docks;
+    return () => community.stopWatching();
+  });
   const pasteTransform = $derived(transform || community.forProject(vaultKey).some((plugin) => plugin.manifest.pasteTransform)
     ? applyPasteTransforms : undefined);
   const templateFolder = $derived(templateFolderPath(model.entries));
@@ -1102,6 +1583,7 @@
     let running = false;
     let changed = false;
     let retry = 1200;
+    let syncStatus: 'complete' | 'error' | undefined;
     let timer: ReturnType<typeof setTimeout>;
     const sync = async () => {
       if (stopped) return;
@@ -1109,12 +1591,22 @@
       changed = false;
       if (!model.busy && !model.managingFiles) {
         try {
-          await invoke('lode_sync_project', { action: { type: 'tick', root: vault.root } });
+          const round = await invoke<{ active: boolean; changed: boolean } | null>('lode_sync_project', { action: { type: 'tick', root: vault.root } });
           retry = 1200;
-          if (!stopped) syncIssue = '';
+          if (!stopped) {
+            if (round?.active && (syncStatus !== 'complete' || round.changed)) {
+              model.onPluginEvent?.(vault, { type: 'sync', status: 'complete', changed: round.changed });
+            }
+            syncStatus = round?.active ? 'complete' : undefined;
+            syncIssue = '';
+          }
         } catch (error) {
           retry = Math.min(15_000, retry * 2);
-          if (!stopped) syncIssue = message(error);
+          if (!stopped) {
+            if (syncStatus !== 'error') model.onPluginEvent?.(vault, { type: 'sync', status: 'error' });
+            syncStatus = 'error';
+            syncIssue = message(error);
+          }
         }
       }
       running = false;
@@ -1195,8 +1687,55 @@
     if (desktop) {
       void removeLegacyFastOcr().catch(() => {});
     }
+    const checkPluginUpdates = () => { if (!document.hidden && !detachedToken && !projectToken) void community.checkUpdates(); };
+    const pluginUpdates = setInterval(checkPluginUpdates, 60_000);
+    if (desktopWindow || mobileApp) void community.initialize().then(checkPluginUpdates).catch(() => { /* The Plugins dialog can retry and show the error. */ });
+    let unlistenPluginLinks: (() => void) | undefined;
+    let unlistenPluginLaunches: (() => void) | undefined;
+    let pluginLaunchStartup: Promise<void> | undefined;
+    if (desktopWindow && !detachedToken) {
+      const routeExternalPlugin = (request: PluginExternalRequest) => {
+        if (!model.vault) notify('Open a project that has this plugin enabled to run the hook.');
+        void trustedPlugins.dispatchExternal(request);
+      };
+      const readPluginLaunches = async () => {
+        const requests = await invoke<(Extract<PluginExternalRequest, { type: 'cli' }>
+          | { type: 'protocol'; url: string } | { type: 'wake'; owner: string; project: string })[]>('take_plugin_launches');
+        for (const request of requests) {
+          if (disposed) return;
+          if (request.type === 'cli') routeExternalPlugin(request);
+          else if (request.type === 'protocol') {
+            const external = pluginGlobalUrl(request.url);
+            if (external) routeExternalPlugin(external);
+          }
+          else if (!model.vault && !model.busy && !currentModal && !transferToken) {
+            await community.initialize();
+            const plugin = community.plugins.find((entry) => entry.manifest.id === request.owner);
+            if (plugin && community.hasPermission(plugin, request.project, 'jobs:os')
+              && community.hasPermission(plugin, request.project, 'app:trusted') && !disposed && !model.vault && !model.busy && !currentModal) {
+              await switchVault(undefined, undefined, request.project);
+            }
+          }
+        }
+      };
+      const reportLaunchError = (error: unknown) => { if (!disposed) community.record('lode', 'warn', message(error)); };
+      pluginLaunchStartup = getCurrentWindow().listen('plugin-launch-requested', () => { void readPluginLaunches().catch(reportLaunchError); }).then(async (stop) => {
+        if (disposed) { stop(); return; }
+        unlistenPluginLaunches = stop;
+        if (!projectToken) await readPluginLaunches();
+      }).catch(reportLaunchError);
+    }
+    if (desktopWindow && !detachedToken && !projectToken) {
+      const route = (urls: string[] | null) => {
+        if (!disposed) for (const url of urls ?? []) void trustedPlugins.dispatchProtocol(url, true);
+      };
+      void getCurrentWindow().listen<string[]>('deep-link://new-url', ({ payload }) => route(payload)).then((stop) => {
+        if (disposed) { stop(); return; }
+        unlistenPluginLinks = stop;
+        return invoke<string[] | null>('plugin:deep-link|get_current').then(route);
+      }).catch((error) => { community.record('lode', 'warn', message(error)); });
+    }
     if (desktopWindow) {
-      void community.initialize().catch(() => { /* The Plugins dialog can retry and show the error. */ });
       const checkCaptureRequest = async () => {
         try {
           if (await invoke<boolean>('take_capture_request') && !disposed) captureRequested = true;
@@ -1206,7 +1745,10 @@
         if (disposed) stop();
         else unlistenCapture = stop;
         if (!projectToken) return checkCaptureRequest();
-      }).catch((error) => { if (!disposed) uiError = message(error); }).then(openStartupProject);
+      }).catch((error) => { if (!disposed) uiError = message(error); }).then(async () => {
+        await pluginLaunchStartup;
+        await openStartupProject();
+      });
       void getCurrentWindow().onCloseRequested(async (event) => {
         if (recordingPhase) {
           event.preventDefault();
@@ -1223,10 +1765,17 @@
           notify('Save or discard your canvas edits before closing Lode.');
           return;
         }
-        if (![...model.documents.values()].some((document) => document.dirty || document.saving)) return;
+        const vault = model.vault;
+        const hasCloseHook = vault && activeCommunity.some((plugin) => plugin.manifest.events?.includes('project-close'));
+        if (!hasCloseHook && ![...model.documents.values()].some((document) => document.dirty || document.saving)) return;
         event.preventDefault();
         model.busy = model.managingFiles = true;
-        try { if (await model.prepareToLeave()) await getCurrentWindow().destroy(); }
+        try {
+          if (await model.prepareToLeave()) {
+            if (vault) await model.onPluginProjectClose?.(vault);
+            await getCurrentWindow().destroy();
+          }
+        }
         finally { model.busy = model.managingFiles = false; }
       }).then((stop) => {
         if (disposed) stop();
@@ -1237,6 +1786,10 @@
     return () => {
       styleManager.destroy();
       searchClient.destroy();
+      community.stopWatching();
+      trustedPlugins.stop();
+      unlistenPluginLinks?.();
+      unlistenPluginLaunches?.();
       disposed = true;
       unlisten?.();
       unlistenCapture?.();
@@ -1245,6 +1798,7 @@
       clearInterval(outsideEdits);
       clearInterval(outsideFiles);
       clearInterval(scheduledBackups);
+      clearInterval(pluginUpdates);
       clearTimeout(feedbackTimer);
       attachmentJob?.abort();
     };
@@ -1281,8 +1835,10 @@
     recentVaultAnchor = rect?.width ? { rect, above: rect.top > window.innerHeight - rect.bottom } : undefined;
   }
 
-  async function showModal(kind: Modal, trigger?: HTMLButtonElement) {
+  async function showModal(kind: Modal | 'plugin-suggestion', trigger?: HTMLButtonElement) {
     if (workspaceDeleteDialog?.open || mobileProjectBusy || settingsTransferBusy || model.managingFiles || canvasDraftDirty && kind !== 'edit-canvas') return;
+    if (kind !== 'plugin-suggestion') pluginSuggestion?.finish(null);
+    pluginModal?.finish();
     if (kind !== 'plugin-ai') aiDialog = undefined;
     if (kind !== 'terminal') terminalTarget = undefined;
     if (kind !== 'community-panel') communityPanel = undefined;
@@ -1319,8 +1875,10 @@
       void loadPaste().catch((error) => { modalError = message(error); });
     }
     await tick();
+    if (kind === 'plugin-suggestion' && currentModal !== kind) return;
     if (!dialog.open) dialog.showModal();
     if (kind === 'palette') dialog.querySelector<HTMLInputElement>('[data-palette-input]')?.focus();
+    else if (kind === 'plugin-suggestion') dialog.querySelector<HTMLInputElement>('[data-plugin-suggestion-search]')?.focus();
     else if (kind === 'insert-project-link' || kind === 'insert-attachment') dialog.querySelector<HTMLInputElement>('[data-link-picker-focus]')?.focus();
     else if (kind === 'keyboard') dialog.querySelector<HTMLInputElement>('[data-shortcut-search]')?.focus();
     else if (isSettingsPage(kind)) dialog.querySelector<HTMLElement>('#modal-title')?.focus();
@@ -1341,6 +1899,7 @@
     resumePalette = undefined;
     if (scope !== 'note-results') paletteNoteResults = undefined;
     paletteSelectionQuery = activeSearchSelection();
+    palettePluginSelection = pluginSelection(focusedPane);
     paletteScope = scope;
     paletteQuery = query;
     if (desktopWindow && note && !pandocChecked && (scope === 'all' || scope === 'commands')) void checkPandoc();
@@ -1377,6 +1936,8 @@
       void openPalette(scope, query);
       return;
     }
+    pluginSuggestion?.finish(null);
+    pluginModal?.finish();
     menuRequest = undefined;
     dialog.close();
     currentModal = null;
@@ -1399,9 +1960,78 @@
     finishJournalTemplate();
   }
 
+  function suggestForPlugin(options: PluginSuggestionOptions, active: () => boolean, dispose: (fn: PluginCleanup) => PluginCleanup) {
+    if (!active() || currentModal || guidedTourOpen || presentation || model.busy) return Promise.resolve(null);
+    if (!options.title.trim() || new Set(options.items.map(({ id }) => id)).size !== options.items.length
+      || options.items.some(({ id, label }) => !id.trim() || !label.trim())) {
+      throw new Error('Give the dialog a title and each suggestion a unique ID and label.');
+    }
+    return new Promise<string | null>((resolve) => {
+      let unregister = () => {};
+      const request = {
+        options: structuredClone(options),
+        finish: (id: string | null) => {
+          if (pluginSuggestion !== request) return;
+          pluginSuggestion = undefined;
+          unregister();
+          resolve(id);
+        },
+      };
+      pluginSuggestion = request;
+      unregister = dispose(() => {
+        if (pluginSuggestion !== request) return;
+        request.finish(null);
+        if (currentModal === 'plugin-suggestion') closeModal();
+      });
+      void showModal('plugin-suggestion').then(() => {
+        if (currentModal !== 'plugin-suggestion') request.finish(null);
+      }).catch(() => {
+        if (pluginSuggestion === request && currentModal === 'plugin-suggestion') closeModal();
+        else request.finish(null);
+      });
+    });
+  }
+
+  function choosePluginSuggestion(id: string) {
+    pluginSuggestion?.finish(id);
+    closeModal();
+  }
+
+  function openTrustedModal(options: PluginCustomModal, active: () => boolean, dispose: (fn: PluginCleanup) => PluginCleanup) {
+    if (!active() || pluginModal || (currentModal && !isSettingsPage(currentModal))
+      || guidedTourOpen || presentation || model.busy || settingsTransferBusy) return Promise.resolve(undefined);
+    if (!options.title.trim() || typeof options.mount !== 'function') throw new Error('Give the dialog a title and a mount callback.');
+    return new Promise<PluginJson | undefined>((resolve) => {
+      let unregister = () => {};
+      const request = {
+        title: options.title,
+        finish: (result?: PluginJson) => {
+          if (pluginModal !== request) return;
+          pluginModal = undefined;
+          pluginDialog?.close();
+          unregister();
+          resolve(result);
+        },
+        mount: ((root, { signal }) => options.mount(root, { signal, close: (result) => {
+          if (pluginModal !== request || signal.aborted) return;
+          request.finish(structuredClone(result));
+        } })) satisfies PluginMount,
+      };
+      pluginModal = request;
+      unregister = dispose(() => request.finish());
+      void tick().then(() => {
+        if (pluginModal !== request) return;
+        if (!pluginDialog) { request.finish(); return; }
+        pluginDialog.showModal();
+        pluginDialog.querySelector<HTMLElement>('[autofocus]')?.focus();
+      }).catch(() => request.finish());
+    });
+  }
+
   function currentExportSource(): ExportSource | undefined {
     if (!note || exportBusy || settingsTransferBusy || model.managingFiles) return;
-    return { title: activeTitle, path: activePath, markdown: note.draft, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote };
+    return { title: activeTitle, path: activePath, markdown: note.draft, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote,
+      trustedMarkdown, pluginSyntax, pluginSerializers };
   }
 
   function openExport() {
@@ -1479,6 +2109,7 @@
     if (dialog.open) return;
     if (resumePalette) { closeModal(); return; }
     if (currentModal === 'paste') resetPasteJob();
+    pluginSuggestion?.finish(null);
     menuRequest = undefined;
     currentModal = null;
     paletteNoteResults = undefined;
@@ -1593,7 +2224,7 @@
       { label: layout.statusBarAutoHide ? 'Pin status bar' : 'Auto-hide status bar',
         run: () => applyLayout({ ...layout, statusBarAutoHide: !layout.statusBarAutoHide }) },
       { label: 'Hide status bar', run: () => applyLayout({ ...layout, statusBar: 'off' }) },
-    ]], { surface: 'status' });
+    ], trustedMenuActions('status', activeItem)], { surface: 'status' });
   }
 
   function sidebarContextMenu(event: MouseEvent, panel: Panel, groups: ContextAction[][] = [], row?: string) {
@@ -1700,10 +2331,10 @@
     openContextMenu(event, [[
       { label: tab.pinned ? 'Unpin tab' : 'Pin tab', run: () => setPane(index, pinTab(panes[index], tab.path)) },
       { label: 'Open in other pane', run: () => openInOtherPane(tab.path) },
-      ...(!mobileApp ? [{ label: 'Move tab to new window', run: () => detachNoteTab(tab.path, index) }] : []),
+      ...(!mobileApp && !tab.path.startsWith(pluginTabPrefix) ? [{ label: 'Move tab to new window', run: () => detachNoteTab(tab.path, index) }] : []),
     ], [
       { label: 'Close tab', run: () => activateTabs(closeTab(panes[index], tab.path), index) },
-    ]]);
+    ], trustedMenuActions('tab', tab.path, index)]);
   }
 
   function searchResultContextMenu(event: MouseEvent, path: string, openResult: () => void, match?: SearchMatch) {
@@ -1760,11 +2391,52 @@
     ];
   }
 
-  function aiNoteActions(path: string, useSelection = false): ContextAction[] {
-    if (!path) return [];
-    return community.forProject(vaultKey).flatMap((plugin) => (plugin.manifest.commands ?? [])
-      .filter((command) => command.noteMenu && plugin.manifest.permissions.includes('ai:ask'))
-      .map(({ id, title }) => ({ label: title, run: () => runCommunityCommand(plugin, id, { path, useSelection }) })));
+  function pluginNoteActions(path: string, surface: PluginMenuSurface = 'note'): ContextAction[] {
+    if (!path && surface !== 'file-tree-root') return [];
+    const declared = community.forProject(vaultKey).flatMap((plugin) => (plugin.manifest.commands ?? [])
+      .filter((command) => (command.noteMenu && ['note', 'editor', 'preview'].includes(surface))
+        || plugin.manifest.menus?.some((entry) => entry.command === command.id && entry.surface === surface))
+      .map(({ id, title }) => ({ label: title, run: () => runCommunityCommand(plugin, id, { path, useSelection: surface === 'editor', menu: surface }) })));
+    return [...declared, ...trustedMenuActions(surface, path)];
+  }
+
+  function pluginSelection(index: number, surface?: PluginContextMenuSurface) {
+    const ui = paneUI[index];
+    if (surface !== 'editor' && ui?.previewSelection) {
+      const preview = notePaneElement(index)?.querySelector('.reading-pane');
+      const selection = window.getSelection();
+      if (selection && preview?.contains(selection.anchorNode) && preview.contains(selection.focusNode)) return selection.toString();
+    }
+    if (surface !== 'preview' && ui?.editorSelection) return ui.editor?.aiTarget()?.selection ?? '';
+    return '';
+  }
+
+  function pluginActionContext(surface: PluginActionContext['surface'], path: string, index = focusedPane): PluginActionContext {
+    const current = panes[index];
+    const reading = current?.view ?? layout.view;
+    const viewPath = path.startsWith(pluginTabPrefix) ? path : undefined;
+    const kind = viewPath ? 'custom-view' : surface === 'file-tree-root' ? 'folder'
+      : path ? model.entries.find((entry) => entry.path === path)?.kind ?? (isMarkdown(path) ? 'note' : 'attachment') : null;
+    const selection = path && path === current?.active && !viewPath
+      && (surface === 'command' || surface === 'note' || surface === 'editor' || surface === 'preview')
+      ? pluginSelection(index, surface === 'command' ? undefined : surface) : '';
+    return { surface, path: viewPath ? null : path || (surface === 'file-tree-root' ? '' : null),
+      kind, pane: index, view: reading, selection, viewPath };
+  }
+
+  function trustedMenuActions(surface: PluginContextMenuSurface, path: string, index = focusedPane): ContextAction[] {
+    const menus = trustedPlugins.menus.filter((entry) => entry.surface === surface);
+    if (!menus.length || model.busy) return [];
+    const context = pluginActionContext(surface, path, index);
+    return menus.flatMap((menu) => menu.items(context).map(({ label, disabled, run }) =>
+      ({ label, disabled, run: () => { if (!disabled && !model.busy) return run(context); } })));
+  }
+
+  function customViewContextMenu(event: MouseEvent, path: string, index: number) {
+    if (!path.startsWith(pluginTabPrefix) || event.target instanceof Element
+      && event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    const actions = trustedMenuActions('custom-view', path, index);
+    if (actions.length) openContextMenu(event, [actions]);
   }
 
   function editorContextMenu(event: MouseEvent, index: number) {
@@ -1778,7 +2450,7 @@
     openContextMenu(event, [linkContextActions(context.link), table, ...context.groups, [
       { label: 'Bookmark block', run: () => bookmarkCurrentBlock(context.position) }, ...extract,
       ...(flashcards ? [{ label: 'Turn line into flashcard', run: openFlashcard }] : []),
-    ], aiNoteActions(activePath, true), noteContextActions(), mobileApp ? [] : [{
+    ], pluginNoteActions(activePath, 'editor'), noteContextActions(), mobileApp ? [] : [{
       label: `${distractionFree ? 'Leave' : 'Enter'} distraction-free mode`,
       shortcut: shortcutLabel(keyboard, 'toggle-distraction-free'), run: toggleDistractionFree,
     }]], context);
@@ -1797,7 +2469,7 @@
         await tick();
         activeEditor?.focus();
       } },
-    ], aiNoteActions(activePath), noteContextActions()]);
+    ], pluginNoteActions(activePath, 'preview'), noteContextActions()]);
   }
 
   function togglePreviewTask(document: NoteDocument, index: number, source: string, offset: number, checked: boolean) {
@@ -1824,7 +2496,7 @@
   }
 
   function treeRootContextMenu(event: MouseEvent) {
-    sidebarContextMenu(event, 'explorer', [treeCreationActions('')], '');
+    sidebarContextMenu(event, 'explorer', [treeCreationActions(''), pluginNoteActions('', 'file-tree-root')], '');
   }
 
   function treeContextMenu(event: MouseEvent, entry: VaultEntry, folder?: { open: boolean; toggle: () => void }) {
@@ -1853,7 +2525,7 @@
     }
     if (folder) management.push({ label: hiddenFolders.has(path) ? 'Unhide folder' : 'Hide folder', run: () => toggleHiddenFolder(path) });
     sidebarContextMenu(event, 'explorer', [treeCreationActions(folder ? path : parentPath(path)), primary,
-      kind === 'note' ? aiNoteActions(path) : [], extra, management], path);
+      pluginNoteActions(path, kind), pluginNoteActions(path, 'file-tree'), extra, management], path);
   }
 
   function formContextMenu(event: MouseEvent) {
@@ -1875,6 +2547,7 @@
   }
 
   function shortcuts(event: KeyboardEvent) {
+    if (pluginModal) return;
     if (event.target instanceof HTMLInputElement && event.target.hasAttribute('data-shortcut-capture')) return;
     if (event.code === 'F12' && (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey) {
       event.preventDefault();
@@ -1908,6 +2581,10 @@
       const previous = defaultShortcuts.get(key);
       if (previous?.group === 'App' || (previous?.group === 'Editor' && event.target instanceof Element &&
           activeEditor?.shortcutTarget(previous.id, event.target))) event.preventDefault();
+      else if (!currentModal && !menuRequest && !model.busy && trustedPlugins.runHotkey(key, event)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
       return;
     }
     const { id, group } = shortcut;
@@ -2101,6 +2778,7 @@
       vaultSearchMatchCase = false;
       const path = model.documents.keys().next().value;
       panes = [path ? openTab(notePane(), path) : notePane()];
+      trustedLayout = undefined;
       focusedPane = 0;
       selectedFiles = undefined;
       selectedTag = '';
@@ -2259,8 +2937,13 @@
     selectedFiles = new Set([...selectedFiles].filter((path) => available.has(path)));
   }
 
+  function discardClosedPluginViews(pane: NotePane) {
+    const closed = pane.closed.filter(({ path }) => !isManagedPluginTab(path));
+    return closed.length === pane.closed.length ? pane : { ...pane, closed };
+  }
+
   function setPane(index: number, next: NotePane) {
-    panes = panes.map((current, position) => index === position ? next : current);
+    panes = panes.map((current, position) => index === position ? discardClosedPluginViews(next) : current);
   }
 
   async function changePanes(next: NotePane[], focus = focusedPane) {
@@ -2271,7 +2954,7 @@
     if (next.some(({ active, view }) => isMarkdown(active) && (view ?? layout.view) !== 'read')) void loadEditor().catch(() => {});
     if (!(await model.showNotes(visible))) return false;
     paneUI.forEach((ui, index) => { if (previous[index]?.active !== next[index]?.active) ui.reset(); });
-    panes = next;
+    panes = next.map(discardClosedPluginViews);
     focusedPane = focus;
     next.forEach(({ active }, index) => {
       const pending = next[index].tabs.find((tab) => tab.path === active)?.pendingLocation;
@@ -2294,7 +2977,14 @@
   }
 
   async function openFileTab(path: string, index = focusedPane, next = panes) {
-    if (model.busy) return false;
+    if (model.busy || !next[index] || (path.startsWith(pluginTabPrefix) && !pluginViewTitle(path))) return false;
+    if (isManagedPluginTab(path)) {
+      const from = next.findIndex(({ tabs }) => tabs.some((tab) => tab.path === path));
+      if (from >= 0 && from !== index) {
+        const moved = transferTab(next[from], next[index], path);
+        if (moved) return changePanes(next.map((pane, position) => position === from ? moved[0] : position === index ? moved[1] : pane), index);
+      }
+    }
     const opened = openTabInPanes(next, index, path);
     if (!opened) {
       notify(`Close a tab before opening another file. Up to ${openTabLimit} tabs can be open.`);
@@ -2348,19 +3038,27 @@
     }
   }
 
-  async function detachNoteTab(path: string, index = focusedPane) {
-    const current = panes[index];
-    const tab = current?.tabs.find((tab) => tab.path === path);
-    if (!tab || model.busy || recordingPhase) return;
+  async function openFileWindow(path: string, { view: requestedView, moveFromPane: from }: PluginWindowFileOptions = {},
+    active = () => true) {
+    if (path.startsWith(pluginTabPrefix) || model.busy || recordingPhase) return false;
+    const current = from === undefined ? undefined : panes[from];
+    const tab = from === undefined ? { path, pinned: false } : current?.tabs.find((tab) => tab.path === path);
+    const mode = requestedView ?? current?.view ?? view;
+    if (!tab || !noteViews.includes(mode)) return false;
     model.busy = model.managingFiles = true;
     try {
-      if (!(await model.flush())) return;
-      await launchDetachedNote({ tab, vault: vaultKey, view: current.view ?? layout.view }, desktop);
+      if (!await model.flush() || !active()) return false;
+      await launchDetachedNote({ tab, vault: vaultKey, view: mode }, desktop);
+    } finally { model.busy = model.managingFiles = false; }
+    return from === undefined || (active() && activateTabs(closeTab(panes[from], path), from));
+  }
+
+  async function detachNoteTab(path: string, index = focusedPane) {
+    try {
+      await openFileWindow(path, { view: panes[index]?.view ?? layout.view, moveFromPane: index });
     } catch (error) {
       uiError = `Could not move the tab. ${message(error)}`;
-      return;
-    } finally { model.busy = model.managingFiles = false; }
-    await activateTabs(closeTab(panes[index], path), index);
+    }
   }
 
   function notePaneElement(index = focusedPane) {
@@ -2417,17 +3115,119 @@
     return true;
   }
 
+  function mergedPanes(primary: NotePane, others: NotePane[]) {
+    const combined = new Map(primary.tabs.map((tab) => [tab.path, tab]));
+    for (const other of others) for (const tab of other.tabs) {
+      if (!combined.has(tab.path) || tab.pinned) combined.set(tab.path, tab);
+    }
+    const tabs = [...combined.values()];
+    const closed = new Map([primary, ...others].flatMap(({ closed }) => closed.map((tab) => [tab.path, tab])));
+    return { ...primary, tabs: [...tabs.filter((tab) => tab.pinned), ...tabs.filter((tab) => !tab.pinned)],
+      recent: [...new Set([primary, ...others].flatMap(({ recent }) => recent))],
+      closed: [...closed.values()].filter((tab) => !combined.has(tab.path)) };
+  }
+
+  async function changeTrustedLayout(tree: PluginWorkspaceTree | null, active: () => boolean) {
+    if (!active() || model.busy) return false;
+    const nextTree = tree === null ? undefined : structuredClone(tree);
+    const count = nextTree ? pluginLayoutGrid(nextTree).areas.length : Math.min(panes.length, 2);
+    const next = Array.from({ length: count }, (_, index) => panes[index] ?? notePane([], '', view));
+    if (count < panes.length) next[0] = mergedPanes(next[0], panes.slice(count));
+    if (!await changePanes(next, Math.min(focusedPane, count - 1))) return false;
+    trustedLayout = nextTree;
+    return true;
+  }
+
+  function getTrustedLayout(): PluginWorkspaceTree {
+    return structuredClone(trustedLayout ?? (panes.length === 1 ? { pane: 0 } : {
+      direction: notePanesStacked ? 'vertical' : 'horizontal', first: { pane: 0 }, second: { pane: 1 },
+    }));
+  }
+
+  function trustedPaneState(): PluginPaneState {
+    return { tree: getTrustedLayout(), focusedPane, panes: panes.map((pane) => ({
+      active: pane.active || null, view: pane.view ?? layout.view,
+      tabs: pane.tabs.map(({ path, pinned }) => ({ path, pinned })),
+    })) };
+  }
+
+  async function focusTrustedPane(index: number, active: () => boolean) {
+    if (!active() || model.busy || !Number.isInteger(index) || !panes[index]) return false;
+    focusedPane = index;
+    await tick();
+    if (active() && !currentModal && panes[index] && focusedPane === index) focusNotePane(index);
+    return true;
+  }
+
+  async function splitTrustedPane(index: number, direction: 'horizontal' | 'vertical', ratio: number | undefined, active: () => boolean) {
+    if (!active() || !Number.isInteger(index) || !panes[index] || model.busy || panes.length >= pluginPaneLimit) return null;
+    const added = panes.length;
+    const tree = splitPluginPane(getTrustedLayout(), index, added, direction, ratio);
+    pluginLayoutGrid(tree);
+    if (!await changePanes([...panes, notePane([], '', panes[index].view ?? layout.view)], added)) return null;
+    trustedLayout = tree;
+    await focusTrustedPane(added, active);
+    return added;
+  }
+
+  async function closeTrustedPane(index: number) {
+    if (!Number.isInteger(index) || !panes[index] || model.busy || panes.length < 2) return false;
+    const tree = removePluginPane(getTrustedLayout(), index);
+    const neighbor = index === 0 ? 1 : index - 1;
+    const focus = focusedPane === index ? neighbor : focusedPane;
+    const merged = mergedPanes(panes[neighbor], [panes[index]]);
+    const selected = (focusedPane === index ? panes[index].active : merged.active) || merged.active || panes[index].active;
+    const next = panes.map((pane, position) => position === neighbor ? (selected ? openTab(merged, selected) : merged) : pane);
+    if (!await changePanes(next.filter((_, position) => position !== index), focus > index ? focus - 1 : focus)) return false;
+    trustedLayout = tree;
+    return true;
+  }
+
+  function setPluginPaneView(index: number, mode: NoteView) {
+    if (!panes[index] || model.busy || !noteViews.includes(mode)) return false;
+    if (mode !== 'read' && isMarkdown(panes[index].active)) void loadEditor().catch(() => {});
+    setPane(index, { ...panes[index], view: mode });
+    return true;
+  }
+
+  async function movePluginTab(path: string, from: number, to: number) {
+    if (!Number.isInteger(from) || !Number.isInteger(to) || !panes[from] || !panes[to] || from === to || model.busy) return false;
+    const moved = transferTab(panes[from], panes[to], path);
+    if (!moved) return false;
+    return changePanes(panes.map((pane, index) => index === from ? moved[0] : index === to ? moved[1] : pane), to);
+  }
+
+  async function closePluginTab(path: string, index: number) {
+    const current = panes[index];
+    if (model.busy || !current?.tabs.some((tab) => tab.path === path)) return false;
+    const next = closeTab(current, path);
+    if (next.active === current.active) {
+      setPane(index, next);
+      return true;
+    }
+    return changePanes(panes.map((pane, position) => position === index ? next : pane), focusedPane);
+  }
+
+  async function deleteTrustedFile(vault: NonNullable<typeof model.vault>, owner: string, path: string, recursive: boolean, active: () => boolean) {
+    const entry = model.entries.find((item) => item.path === path);
+    if (!entry || !active() || model.busy) return false;
+    const before = await vault.pluginFileInfo(path, entry.kind, active);
+    const name = community.plugins.find((plugin) => plugin.manifest.id === owner)?.manifest.name ?? owner;
+    const contents = entry.kind === 'folder' && recursive ? ' and everything inside it' : '';
+    if (!await confirm(`${name} wants to permanently delete “${path}”${contents} from “${vault.name}”. This skips Lode Trash.`,
+      { title: 'Permanently delete project item', kind: 'warning', okLabel: 'Delete permanently', cancelLabel: 'Cancel' }) || !active()) return false;
+    const after = await vault.pluginFileInfo(path, entry.kind, active);
+    if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error('The project item changed. Review it before deleting.');
+    await model.deletePluginPath(vault, path, entry.kind, entry.kind === 'folder' && recursive, active);
+    await reconcileTabs();
+    return true;
+  }
+
   async function toggleNoteSplit() {
-    if (panes.length === 2) {
-      const combined = new Map(panes[0].tabs.map((tab) => [tab.path, tab]));
-      for (const tab of panes[1].tabs) if (!combined.has(tab.path) || tab.pinned) combined.set(tab.path, tab);
-      const closed = new Map([...pane.closed, ...panes[1 - focusedPane].closed].map((tab) => [tab.path, tab]));
-      const tabs = [...combined.values()];
-      const primary = { ...panes[0], view, stacked: pane.stacked, tabs: [...tabs.filter((tab) => tab.pinned), ...tabs.filter((tab) => !tab.pinned)],
-        recent: [...new Set([...pane.recent, ...panes[1 - focusedPane].recent])],
-        closed: [...closed.values()].filter((tab) => !combined.has(tab.path)) };
+    if (panes.length > 1) {
+      const primary = mergedPanes({ ...panes[0], view, stacked: pane.stacked }, panes.slice(1));
       const active = pane.active || primary.active || primary.tabs[0]?.path;
-      await changePanes([active ? openTab(primary, active) : primary], 0);
+      if (await changePanes([active ? openTab(primary, active) : primary], 0)) trustedLayout = undefined;
     } else await splitNotePanes();
   }
 
@@ -2435,6 +3235,7 @@
     if (model.busy) return;
     const creating = panes.length === 1;
     if (creating && !(await changePanes([{ ...pane, view }, notePane([], '', view)], 1))) return;
+    if (panes.length === 2) trustedLayout = undefined;
     if (layout.noteSplitDirection !== direction) applyLayout({ ...layout, noteSplitDirection: direction });
     if (creating) {
       if (compact) drawer = undefined;
@@ -2446,19 +3247,24 @@
   async function openInOtherPane(path: string) {
     const index = focusedPane === 0 ? 1 : 0;
     const next = panes.map((current, position) => position === index ? current : { ...current, view: current.view ?? layout.view });
-    if (next.length === 1) next.push(notePane([], '', view));
+    const creating = next.length === 1;
+    if (creating) next.push(notePane([], '', view));
     const opened = await openFileTab(path, index, next);
+    if (opened && creating) trustedLayout = undefined;
     if (opened && compact) drawer = undefined;
     return opened;
   }
 
   async function moveCurrentTabToOtherPane() {
     if (model.busy) return;
-    const index = 1 - focusedPane;
+    const index = focusedPane === 0 ? 1 : 0;
     const moved = transferTab(pane, panes[index] ?? notePane([], '', view), activeItem);
     if (!moved) return;
-    const next = focusedPane === 0 ? moved : [moved[1], moved[0]];
+    const next = [...panes];
+    next[focusedPane] = moved[0];
+    next[index] = moved[1];
     if (!(await changePanes(next, index))) return;
+    if (trustedGrid?.areas.length !== next.length) trustedLayout = undefined;
     if (compact) drawer = undefined;
     await tick();
     if (!currentModal && focusedPane === index) focusNotePane(index);
@@ -2467,7 +3273,7 @@
   function swapNotePanes() {
     if (model.busy || panes.length !== 2) return;
     panes = [panes[1], panes[0]];
-    paneUI = [paneUI[1], paneUI[0]];
+    paneUI = [paneUI[1], paneUI[0], ...paneUI.slice(2)];
     focusedPane = 1 - focusedPane;
   }
 
@@ -2487,8 +3293,11 @@
       return compact && !(dock.visible && dock.autoHide) ? { ...dock, visible: visibleDrawer === panel } : dock;
     }
     const workspace: SavedWorkspace = {
-      name, vault: vaultKey, focused: focusedPane,
-      panes: panes.map(({ tabs, active, view, stacked }) => ({ tabs, active, view: view ?? layout.view, stacked })),
+      name, vault: vaultKey, focused: focusedPane, paneTree: trustedLayout,
+      panes: panes.map(({ tabs, active, view, stacked }) => ({
+        tabs: tabs.filter(({ path }) => !path.startsWith(pluginTabPrefix) || communityTabs.get(path)?.persistent),
+        active: active.startsWith(pluginTabPrefix) && !communityTabs.get(active)?.persistent ? '' : active, view: view ?? layout.view, stacked,
+      })),
       layout: {
         ...layout,
         panels: {
@@ -2538,7 +3347,8 @@
   async function loadWorkspace(workspace: SavedWorkspace) {
     if (workspace.vault !== vaultKey || model.busy) return;
     const fromDialog = currentModal === 'workspaces';
-    const available = new Set(model.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path));
+    const available = new Set([...model.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path),
+      ...[...communityTabs].filter(([, session]) => session.persistent).map(([path]) => path)]);
     const { panes, missing } = restoreWorkspace(workspace, available);
     if (!(await changePanes(panes, workspace.focused))) {
       const error = model.error || 'Save or recover your edits before opening a workspace.';
@@ -2546,6 +3356,7 @@
       else uiError = error;
       return;
     }
+    trustedLayout = workspace.paneTree;
     const { layout: savedLayout } = workspace;
     if (savedLayout) {
       leaveFocusMode();
@@ -2575,6 +3386,10 @@
   }
 
   async function navigate(link: VaultLink, index = focusedPane) {
+    if (!link.wiki && pluginProtocolUrl(link.target)) {
+      if (!await trustedPlugins.dispatchProtocol(link.target)) notify('No enabled plugin handles this link.');
+      return;
+    }
     if (link.tag) { showTag(link.target); return; }
     if (!link.wiki && externalUrl(link.target)) {
       try {
@@ -2904,13 +3719,13 @@
     }
   }
 
-  async function undoVaultChange() {
+  async function undoVaultChange(redo = false) {
     uiError = '';
     const revisions = panes.map(({ active }) => model.documents.get(active)?.documentRevision);
     try {
-      const title = await model.undoVaultChange();
+      const title = await model.undoVaultChange(redo, undefined, undefined, undefined, retargetVaultPaths);
       await reconcileTabs();
-      notify(title ? `Vault change undone · ${title}` : 'No vault change to undo');
+      notify(title ? `Vault change ${redo ? 'redone' : 'undone'} · ${title}` : `No vault change to ${redo ? 'redo' : 'undo'}`);
     } catch (error) {
       await reconcileTabs();
       uiError = message(error);
@@ -3184,10 +3999,11 @@
     notify(updated ? `${action} · Links updated in ${updated} ${updated === 1 ? 'note' : 'notes'}` : action);
   }
 
-  async function relocateVaultPaths(requested: ReadonlyMap<string, string>, createArchive = false) {
+  async function relocateVaultPaths(requested: ReadonlyMap<string, string>, createArchive = false,
+    plugin?: Parameters<typeof model.relocateFiles>[2]) {
     const revisions = panes.map(({ active }) => model.documents.get(active)?.documentRevision);
     try {
-      const result = await model.relocateFiles(requested, createArchive);
+      const result = await model.relocateFiles(requested, createArchive, plugin);
       retargetVaultPaths(result.paths);
       return result;
     } catch (error) {
@@ -3266,11 +4082,13 @@
   }
 
   async function checkVaultTree() {
+    void pluginTransfers.prune().catch(() => {});
     if (await model.refreshTree()) await reconcileTabs();
   }
 
   async function reconcileTabs() {
-    const available = new Set([...model.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path), ...model.documents.keys()]);
+    const available = new Set([...model.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path), ...model.documents.keys(),
+      ...communityTabs.keys(), ...trustedPlugins.views.map(({ path }) => path)]);
     pruneSelection(visibleTree);
     const next = panes.map((current) => pruneTabs(current, available));
     if (next.some((current, index) => current !== panes[index])) await changePanes(next);
@@ -3717,7 +4535,346 @@
     return project && vault === model.vault ? community.paste({ ...input, markdown }, project, () => vault === model.vault) : markdown;
   }
 
-  async function runCommunityCommand(plugin: InstalledPlugin, command: string, target?: { path: string; useSelection: boolean }) {
+  type CommunityWorkspace = Awaited<ReturnType<CommunityHostContextV4['workspace']['getContext']>>;
+  type PluginTarget = { path: string; useSelection: boolean; menu?: PluginMenuSurface; targetView?: string };
+  async function applyPluginLayout(action: PluginLayoutAction, plugin: InstalledPlugin, active: () => boolean, canRead: () => boolean) {
+    if (!active() || model.busy || typeof action !== 'object' || action === null) throw new Error('The workspace is unavailable.');
+    if (action.type === 'split') {
+      if (action.direction !== 'horizontal' && action.direction !== 'vertical') throw new Error('Choose a split direction.');
+      await splitNotePanes(action.direction === 'horizontal' ? 'columns' : 'rows');
+      return;
+    }
+    if (!('pane' in action) || !Number.isInteger(action.pane) || !panes[action.pane]) throw new Error('Choose an open pane.');
+    const index = action.pane;
+    const current = panes[index];
+    if (action.type === 'focus') {
+      focusedPane = index;
+      await tick();
+      if (active() && !currentModal) focusNotePane(index);
+      return;
+    }
+    if (action.type === 'view') {
+      if (!setPluginPaneView(index, action.view)) throw new Error('Choose a Markdown view.');
+      return;
+    }
+    if (typeof action.path !== 'string') throw new Error('Choose a project path or a declared plugin view.');
+    const permitted = action.path.startsWith(pluginTabPrefix)
+      ? action.path.startsWith(`${pluginTabPrefix}${plugin.manifest.id}/`) && communityTabs.has(action.path)
+      : canRead() && safeRelative(action.path) && model.entries.some(({ path, kind }) => path === action.path && kind !== 'folder');
+    if (!permitted) throw new Error('The tab is unavailable to this plugin.');
+    switch (action.type) {
+      case 'open':
+        if (!await openFileTab(action.path, index)) throw new Error('Could not open the tab.');
+        break;
+      case 'close':
+        if (!await activateTabs(closeTab(current, action.path), index)) throw new Error('Could not close the tab.');
+        break;
+      case 'move': {
+        const destination = panes[action.to];
+        if (!Number.isInteger(action.to) || !destination || action.to === index) throw new Error('Choose a different open pane.');
+        if (!await movePluginTab(action.path, index, action.to)) throw new Error('Could not move the tab.');
+        break;
+      }
+      default: throw new Error('Unknown workspace action.');
+    }
+  }
+
+  function communityHost(plugin: InstalledPlugin, project: string, scope: { active: () => boolean; signal: AbortSignal },
+    open: (path: string) => Promise<void>, source: CommunityWorkspace['source'],
+    target?: PluginTarget): CheckedCommunityHost {
+    const { apiVersion } = plugin.manifest;
+    const { signal } = scope;
+    const permissions = community.permissions(plugin, project);
+    const active = () => scope.active() && community.permissions(plugin, project).join(',') === permissions.join(',');
+    const allowed = (permission: PluginPermissionV5) => active() && permissions.includes(permission);
+    const check = (permission: PluginPermissionV5) => {
+      if (!allowed(permission)) throw new Error(`This operation needs ${permission} in the current project.`);
+    };
+    const vault = model.vault!;
+    const activeNote = attachment ? null : activePath || null;
+    const targetNote = target ? isMarkdown(target.path) && target.menu !== 'folder' ? target.path : null : activeNote;
+    const workspaceContext: CommunityWorkspace | undefined = apiVersion >= 2 && permissions.includes('vault:read') ? {
+      source, activeNote, targetNote, view: activeNote ? view : null, indexing: model.indexing, targetPath: target?.path ?? activeNote,
+      menu: target?.menu ?? null, targetView: target?.targetView,
+      openNotes: [...new Set(panes.flatMap((pane) => pane.tabs.map(({ path }) => path).filter(isMarkdown)))],
+    } : undefined;
+    const editor = apiVersion >= 2 && source !== 'lifecycle' && (permissions.includes('editor:read') || permissions.includes('editor:write'))
+      && activeNote && targetNote === activeNote && target?.useSelection !== false && view !== 'read' ? activeEditor : undefined;
+    const selection = editor?.pluginSelection();
+    const selections = apiVersion >= 4 ? editor?.pluginSelections() : undefined;
+    const editorCurrent = () => !model.busy && !settingsTransferBusy && !attachment && view !== 'read'
+      && activePath === activeNote && activeEditor === editor;
+    const vaultContext = model.pluginContext(permissions.filter((permission): permission is PluginPermissionV5 =>
+      permission !== 'app:trusted' && !platformPluginPermissions.includes(permission)), open, { ...scope, active, apiVersion });
+    let stream: Awaited<ReturnType<typeof vault.stagePluginAttachment>> | undefined;
+    let streamWork: Promise<unknown> = Promise.resolve();
+    signal.addEventListener('abort', () => {
+      void streamWork.catch(() => {}).then(() => stream?.cancel()).catch(() => {});
+    }, { once: true });
+    const attachmentActive = (write: boolean) => () => allowed(write ? 'attachments:write' : 'attachments:read');
+    const filePermission = (kind: 'attachment' | 'folder' | 'note') => kind === 'attachment' ? 'attachments:write'
+      : kind === 'folder' ? 'folders:write' : 'vault:modify';
+    const relocate = async (kind: 'attachment' | 'folder' | 'note', path: string, to: string) => {
+      const permission = filePermission(kind);
+      check(permission);
+      await relocateVaultPaths(new Map([[path, to]]), false, { kind, active: () => allowed(permission), journal: apiVersion >= 5 });
+    };
+    const search = async (options: PluginSearchOptionsV4 = {}) => {
+      check('vault:read');
+      const attachmentAccess = allowed('attachments:read');
+      if (attachmentAccess && (options.scope === 'attachments' || options.scope === 'all')) attachmentSearchProject = vault;
+      const page = await model.pluginSearchPage(options, signal, attachmentAccess);
+      check('vault:read');
+      if (options.scope && options.scope !== 'notes') check('attachments:read');
+      return page;
+    };
+    const queryKey = (id: string) => `${plugin.manifest.id}:${id}`;
+    let requestedView: { panel: PluginPanelContribution; asDialog: boolean; initialState?: string } | undefined;
+    const requestView = (id: string, asDialog: boolean, initialState?: string) => {
+      const panel = plugin.manifest.panels?.find((entry) => entry.id === id);
+      if (!active() || !panel) throw new Error('Choose a declared view.');
+      requestedView = { panel, asDialog, initialState };
+    };
+    const history = async (redo: boolean) => {
+      check('vault:modify');
+      const title = await model.undoVaultChange(redo, () => check('vault:modify'), () => check('attachments:write'),
+        () => check('folders:write'), retargetVaultPaths);
+      await reconcileTabs();
+      return title ?? null;
+    };
+    return {
+      [communityGrantCheck]: allowed,
+      [communityAfterHook]: async () => {
+        if (requestedView && active()) await openCommunityPanel(plugin, requestedView.panel, requestedView.asDialog, requestedView.initialState);
+      },
+      ...vaultContext,
+      workspace: {
+        getContext: async () => {
+          check('vault:read');
+          if (!workspaceContext) throw new Error('Workspace context requires Plugin API v2.');
+          return workspaceContext;
+        },
+        openView: async (id) => requestView(id, false),
+        openDialog: async (id) => requestView(id, true),
+        openModal: async (id, initialState) => requestView(id, true, initialState ?? undefined),
+        layout: async () => {
+          check('workspace:layout');
+          const visible = (path: string) => path.startsWith(`${pluginTabPrefix}${plugin.manifest.id}/`)
+            || (!path.startsWith(pluginTabPrefix) && allowed('vault:read'));
+          return {
+            direction: layout.noteSplitDirection === 'rows' ? 'vertical' : 'horizontal',
+            focusedPane,
+            panes: panes.map((pane) => ({ active: visible(pane.active) ? pane.active || null : null,
+              tabs: pane.tabs.filter(({ path }) => visible(path)).map(({ path, pinned }) => ({ path, pinned: !!pinned })),
+              view: pane.view ?? layout.view })),
+          };
+        },
+        apply: (action) => applyPluginLayout(action, plugin, () => allowed('workspace:layout'), () => allowed('vault:read')),
+      },
+      editor: {
+        selection: async () => {
+          check('editor:read');
+          if (!activeNote || !selection) return null;
+          const { from, to } = selection;
+          const limit = 256 * 1024;
+          if (to - from > limit) throw new Error('The selection exceeds the plugin read limit.');
+          const text = selection.text();
+          if (utf8Size(text) > limit) throw new Error('The selection exceeds the plugin read limit.');
+          return { path: activeNote, from, to, text };
+        },
+        replaceSelection: async (markdown) => {
+          check('editor:write');
+          if (!selection || !editorCurrent() || !selection.replace(markdown)) {
+            throw new Error('The original editor selection is unavailable or changed. Run the plugin again.');
+          }
+        },
+        selections: async () => {
+          check('editor:read');
+          if (!selections || !activeNote) return null;
+          if (selections.ranges.length > 64 || selections.ranges.reduce((size, range) => size + range.to - range.from, 0) > 256 * 1024) {
+            throw new Error('Too many selections or too much selected text.');
+          }
+          const ranges = selections.ranges.map(({ from, to }) => ({ from, to, path: activeNote, text: selections.text(from, to) }));
+          if (ranges.reduce((size, range) => size + utf8Size(range.text), 0) > 256 * 1024) throw new Error('Too much selected text.');
+          return { ranges, mainIndex: selections.mainIndex };
+        },
+        transact: async (changes) => {
+          check('editor:write');
+          if (!selections || !editorCurrent() || !selections.transact(changes)) throw new Error('The editor changed. Run the plugin again.');
+        },
+        snapshot: async () => {
+          check('editor:read');
+          if (!selections || !activeNote) return null;
+          const limit = 256 * 1024;
+          if (selections.length > limit || selections.ranges.length > 64) throw new Error('The editor snapshot exceeds the plugin read limit.');
+          const markdown = selections.text(0, selections.length);
+          if (utf8Size(markdown) > limit) throw new Error('The editor snapshot exceeds the plugin read limit.');
+          return { path: activeNote, markdown, mainIndex: selections.mainIndex,
+            ranges: selections.ranges.map(({ anchor, head }) => ({ anchor, head })) };
+        },
+        applyTransaction: async (changes, result) => {
+          check('editor:write');
+          if (!selections || !editorCurrent() || !selections.transact(changes, result)) {
+            throw new Error('The editor changed. Run the plugin again.');
+          }
+        },
+      },
+      attachments: {
+        ...vaultContext.attachments,
+        readChunk: async (path, offset = 0, length = 512 * 1024, version) => {
+          check('attachments:read');
+          const { bytes, ...result } = await vault.readPluginAttachmentChunk(path, offset, length, version ?? null, attachmentActive(false));
+          check('attachments:read');
+          return { ...result, data: pluginBase64(bytes) };
+        },
+        beginWrite: async (path, expectedVersion) => {
+          check('attachments:write');
+          if (expectedVersion != null) check('attachments:read');
+          if (stream) throw new Error('Finish the current attachment before opening another.');
+          const work = vault.stagePluginAttachment(path, expectedVersion ?? null, attachmentActive(true)).then((staged) => { stream = staged; });
+          streamWork = work;
+          await work;
+        },
+        writeChunk: async (data) => {
+          check('attachments:write');
+          if (!stream) throw new Error('Start an attachment write first.');
+          const bytes = Uint8Array.from(atob(data), (byte) => byte.charCodeAt(0));
+          if (bytes.length > 512 * 1024) throw new Error('An attachment chunk cannot exceed 512 KiB.');
+          const work = stream.write(bytes);
+          streamWork = work;
+          try { await work; }
+          catch (error) { await stream.cancel(); stream = undefined; throw error; }
+        },
+        finishWrite: async () => {
+          check('attachments:write');
+          if (!stream) throw new Error('Start an attachment write first.');
+          const work = model.finishPluginAttachment(vault, stream, attachmentActive(true));
+          streamWork = work;
+          try { await work; }
+          finally { await stream.cancel(); stream = undefined; }
+        },
+        move: (path, to) => relocate('attachment', path, to),
+      },
+      folders: {
+        page: async (offset = 0, size = 100) => {
+          check('vault:read');
+          return model.entries.filter(({ kind }) => kind === 'folder').slice(offset, offset + size).map(({ path }) => ({ path }));
+        },
+        create: async (path) => { check('folders:write'); await model.createFolder(path, () => allowed('folders:write')); },
+        move: (path, to) => relocate('folder', path, to),
+      },
+      files: {
+        stat: async (path) => {
+          check('vault:read');
+          if (!safeRelative(path)) throw new Error('Choose a project-relative path.');
+          const entry = model.entries.find((entry) => entry.path === path);
+          if (!entry) return null;
+          const { size: _size, ...info } = await vault.pluginFileInfo(path, entry.kind, () => allowed('vault:read'));
+          return info;
+        },
+        list: async (folder = '', offset = 0, limit = 100) => {
+          check('vault:read');
+          if (folder) await vault.checkPluginPath(folder, 'folder', 'exists', () => allowed('vault:read'));
+          return model.entries.filter(({ path }) => parentPath(path) === folder).slice(offset, offset + limit);
+        },
+        move: async (path, to) => {
+          check('vault:modify');
+          const entry = model.entries.find((entry) => entry.path === path);
+          if (!entry) throw new Error('Choose an existing project entry.');
+          await relocate(entry.kind, path, to);
+        },
+        trash: async (path) => {
+          check('vault:modify');
+          const entry = model.entries.find((entry) => entry.path === path);
+          if (!entry) throw new Error('Choose an existing project entry.');
+          const id = await model.trashPluginEntry(path, entry.kind, () => allowed('vault:modify') && allowed(filePermission(entry.kind)));
+          await reconcileTabs();
+          return id;
+        },
+        restore: async (id) => {
+          check('vault:modify');
+          return model.restorePluginEntry(id, (kind) => allowed('vault:modify') && allowed(filePermission(kind)));
+        },
+        restoreTo: async (id, destination) => {
+          check('vault:modify');
+          return model.restorePluginEntry(id, (kind) => allowed('vault:modify') && allowed(filePermission(kind)), destination);
+        },
+        changes: async (after) => {
+          check('vault:read');
+          return model.recovery.pluginFiles(vault.root, after ?? undefined);
+        },
+      },
+      bases: {
+        query: (path, name, offset = 0, limit = 20) => {
+          check('vault:read');
+          return queryPluginBase(model, signal, path, name ?? null, offset, limit, () => allowed('vault:read'), () => trustedPlugins.baseFunctions);
+        },
+      },
+      graph: {
+        neighborhood: vaultContext.notes.graph,
+        page: async (offset = 0, limit = 20) => {
+          check('vault:read');
+          return pluginGraphPage(model, offset, limit);
+        },
+      },
+      jobs: pluginJobs(project, plugin.manifest.id, plugin.sha256, plugin.manifest.jobs ?? [], () => allowed('process:run')),
+      transfers: pluginTransfers.operations(vault, `${project}:${plugin.manifest.id}:${plugin.sha256}`,
+        () => model.vault === vault && community.hasPermission(plugin, project, 'attachments:write'),
+        () => community.hasPermission(plugin, project, 'attachments:read'),
+        (stage, current) => model.finishPluginAttachment(vault, stage, () => current() && allowed('attachments:write'))),
+      process: {
+        schedule: async (...args) => community.schedule(plugin, project, args[0], args[1], args[2] ?? false),
+        cancel: async (id) => community.cancelTimer(plugin, id),
+      },
+      network: { request: async () => { throw new Error('Network requests use the native adapter.'); } },
+      history: { undo: () => history(false), redo: () => history(true) },
+      search: {
+        page: search,
+        subscribe: async (id, options = {}) => {
+          check('vault:read');
+          if (!plugin.manifest.queries?.includes(id)) throw new Error('Declare the query ID in the plugin manifest.');
+          pluginSearchOptions(options);
+          if (options.scope !== undefined && !['notes', 'attachments', 'all'].includes(options.scope)) throw new Error('Unknown search scope.');
+          if (options.scope && options.scope !== 'notes') {
+            check('attachments:read');
+            attachmentSearchProject = vault;
+          }
+          const key = queryKey(id);
+          const previous = pluginQueries.get(key);
+          if (previous?.vault === vault && previous.plugin.sha256 === plugin.sha256 && JSON.stringify(previous.options) === JSON.stringify(options)) return;
+          pluginQueries = new Map(pluginQueries).set(key, { vault, plugin, id, options });
+        },
+        unsubscribe: async (id) => {
+          check('vault:read');
+          const next = new Map(pluginQueries);
+          if (next.delete(queryKey(id))) pluginQueries = next;
+        },
+      },
+      plugins: { call: (id, endpoint, data) => community.callService(plugin, project, id, endpoint, data, () => allowed('plugins:call')),
+        resolve: async (id) => community.resolve(project, id) },
+      storage: communityProjectStorage(plugin, project, active),
+      notice: async (text) => { if (active()) notify(text); },
+      log: async (level, text) => { if (active()) community.record(plugin.manifest.id, level, text); },
+    };
+  }
+
+  async function runLifecycle(plugin: InstalledPlugin, vault: NonNullable<typeof model.vault>, event: PluginEventV14, current = () => true) {
+    if (!plugin.manifest.events?.includes(event.type)) return false;
+    const project = vault.root;
+    const abort = new AbortController();
+    const active = () => current() && !abort.signal.aborted && model.vault === vault
+      && community.hasPermission(plugin, project, event.type === 'timer' || event.type === 'job' ? 'process:run' : 'vault:read')
+      && (event.type !== 'sync' || community.hasPermission(plugin, project, 'sync:events'));
+    if (!active()) return false;
+    const timer = setTimeout(() => abort.abort(), 5000);
+    const context = communityHost(plugin, project, { active, signal: abort.signal }, async () => {}, 'lifecycle',
+      'path' in event && event.path ? { path: event.path, useSelection: false } : undefined);
+    try { await community.run(plugin, { kind: 'event', event }, active, context); return active(); }
+    catch { return false; }
+    finally { clearTimeout(timer); abort.abort(); }
+  }
+
+  async function runCommunityCommand(plugin: InstalledPlugin, command: string, target?: PluginTarget, toolbar = false) {
     const vault = model.vault;
     const project = vaultKey;
     if (!vault || !project || model.busy) return;
@@ -3731,14 +4888,15 @@
     const abort = new AbortController();
     const active = () => !abort.signal.aborted && inProject();
     const timer = setTimeout(() => abort.abort(), 5000);
-    const context = model.pluginContext(plugin.manifest.permissions, (path) => select({ path, kind: 'note' }), { active, signal: abort.signal });
+    const context = communityHost(plugin, project, { active, signal: abort.signal }, (path) => select({ path, kind: 'note' }),
+      toolbar ? 'toolbar' : target ? 'note-menu' : 'command', target);
     const path = target?.path ?? (attachment ? '' : activePath);
     const editor = path === activePath && view !== 'read' ? activeEditor : undefined;
     const cursor = editor?.aiTarget();
     const selection = (target?.useSelection ?? true) ? cursor?.selection ?? '' : '';
     let openedAI = false;
     const openAI = (scope: AiScope) => {
-      if (!active() || openedAI || model.busy || settingsTransferBusy || currentModal || !plugin.manifest.permissions.includes('ai:ask')) return;
+      if (!active() || openedAI || model.busy || settingsTransferBusy || currentModal || !community.hasPermission(plugin, project, 'ai:ask')) return;
       openedAI = true;
       const initialScope = resolveAiScope(scope, path, selection);
       if (initialScope === 'selection' && !selection.trim()) throw new Error('Select Markdown text in the editor first.');
@@ -3746,7 +4904,8 @@
       const paths = new Set(model.notes.map((entry) => entry.path));
       const check = () => { if (!inProject()) throw new Error('Project access is no longer active.'); };
       aiDialog = {
-        id: plugin.manifest.id, sha256: plugin.sha256, initialScope, path, selection, notes: [...paths], active: inProject,
+        id: plugin.manifest.id, sha256: plugin.sha256, initialScope, path, selection, notes: [...paths],
+        active: () => inProject() && community.hasPermission(plugin, project, 'ai:ask'),
         checkNote: async (candidate, signal) => {
           const current = () => inProject() && !signal.aborted;
           if (!current() || !paths.has(candidate)) throw new Error('Choose a note from the active project.');
@@ -3790,31 +4949,103 @@
     };
     try {
       await community.run(plugin, { kind: 'command', command }, active, {
-        ...context, notice: async (text) => { if (active()) notify(text); }, ai: { open: async (scope) => openAI(scope) },
+        ...context, ai: { open: async (scope) => openAI(scope) },
       });
     } finally { clearTimeout(timer); abort.abort(); }
   }
 
-  function openCommunityPanel(plugin: InstalledPlugin, panel: { id: string; title: string }) {
+  function attachmentPluginPanel(path: string) {
+    if (!vaultKey || !path || isMarkdown(path) || isBase(path) || isCanvas(path)) return;
+    const extension = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
+    for (const plugin of activeCommunity) {
+      const registration = plugin.manifest.fileViews?.find((view) => view.extension === extension);
+      const panel = registration && plugin.manifest.panels?.find((panel) => panel.id === registration.panel);
+      if (panel && community.hasPermission(plugin, vaultKey, 'vault:read') && community.hasPermission(plugin, vaultKey, 'attachments:read')
+        && model.entries.some((entry) => entry.path === path && entry.kind === 'attachment')) {
+        const project = vaultKey;
+        return makeCommunityPanel(plugin, panel,
+          () => panes.some(({ active }) => active === path) && community.hasPermission(plugin, project, 'attachments:read'), path);
+      }
+    }
+  }
+
+  function basePluginPanel(type: string, path: string, view: string) {
+    const [id, panelId] = type.split(':');
+    const plugin = activeCommunity.find((plugin) => plugin.manifest.id === id && plugin.manifest.baseViews?.includes(panelId));
+    const panel = plugin?.manifest.panels?.find((panel) => panel.id === panelId);
+    if (plugin && panel && vaultKey && community.hasPermission(plugin, vaultKey, 'vault:read')) {
+      return makeCommunityPanel(plugin, panel, () => panes.some(({ active }) => active === path), path, view);
+    }
+  }
+
+  function makeCommunityPanel(plugin: InstalledPlugin, panel: PluginPanelContribution, shown: () => boolean, path?: string, targetView?: string, initialState?: string): CommunityPanelSession | undefined {
     const vault = model.vault;
     const project = vaultKey;
-    if (!vault || !project || model.busy || settingsTransferBusy || !community.canRun(plugin, project)) return;
-    const session: NonNullable<typeof communityPanel> = {
+    if (!vault || !project) return;
+    const persistent = panel.persistent && community.hasPermission(plugin, project, 'storage:project');
+    const key = `lode.plugin-view-state:${JSON.stringify([project, plugin.manifest.id, plugin.sha256, panel.id])}`;
+    const session: CommunityPanelSession = {
       title: panel.title,
+      persistent: !!persistent,
       active: () => model.vault === vault && community.canRun(plugin, project),
-      run: async (action, state, request) => {
+      run: async (action, state, values, request) => {
         const { signal } = request;
-        const active = () => !signal.aborted && currentModal === 'community-panel' && communityPanel === session && session.active();
+        const active = () => !signal.aborted && shown() && session.active();
         const timer = setTimeout(() => request.abort(), 5000);
-        const context = model.pluginContext(plugin.manifest.permissions, async (path) => {
+        const context = communityHost(plugin, project, { active, signal }, async (path) => {
           if (!(await openFileTab(path))) throw new Error('Could not open the project note.');
-        }, { active, signal });
-        try { return await community.run(plugin, { kind: 'panel', panel: panel.id, action, state }, active, context); }
-        finally { clearTimeout(timer); }
+        }, 'panel', path ? { path, useSelection: false, targetView } : undefined);
+        try {
+          if (action === null && initialState !== undefined) state = initialState;
+          else if (action === null && persistent) {
+            try { state = localStorage.getItem(key); } catch { /* State remains available while the tab is open. */ }
+          }
+          const view = await community.run(plugin, { kind: 'panel', panel: panel.id, action, state, values }, active, context);
+          if (!view) return null;
+          if (view.close && action !== null && currentModal === 'community-panel' && communityPanel === session && active()) {
+            closeModal();
+            return view;
+          }
+          if (persistent && active()) {
+            try {
+              if (view.state === undefined) localStorage.removeItem(key);
+              else localStorage.setItem(key, view.state);
+            } catch { /* State remains available while the tab is open. */ }
+          }
+          if (panel.html && community.hasPermission(plugin, project, 'views:html')) return view;
+          const { document: _document, ...blocks } = view;
+          return blocks;
+        }
+        finally { clearTimeout(timer); request.abort(); }
       },
     };
+    return session;
+  }
+
+  async function openCommunityPanel(plugin: InstalledPlugin, panel: PluginPanelContribution, asDialog = false, initialState?: string) {
+    if (!vaultKey || model.busy || settingsTransferBusy || !community.canRun(plugin, vaultKey)) return;
+    if (!asDialog && panel.dock === 'tab') {
+      if (currentModal === 'palette') closeModal();
+      await openFileTab(`${pluginTabPrefix}${plugin.manifest.id}/${panel.id}`);
+      return;
+    }
+    if (!asDialog && (panel.dock === 'left' || panel.dock === 'right') && !compact && !singlePane && !focusMode) {
+      const current = communityDocks[panel.dock];
+      if (current?.plugin === plugin.manifest.id && current.panel === panel.id && current.project === vaultKey) return;
+      setCommunityDock(panel.dock, { plugin: plugin.manifest.id, panel: panel.id, project: vaultKey });
+      return;
+    }
+    const session: CommunityPanelSession | undefined = makeCommunityPanel(plugin, panel, () => currentModal === 'community-panel' && communityPanel === session, undefined, undefined, initialState);
+    if (!session) return;
     communityPanel = session;
     return showModal('community-panel');
+  }
+
+  function setCommunityDock(side: CommunityDockSide, dock?: CommunityDock) {
+    communityDocks = { ...communityDocks, [side]: dock };
+    if (!vaultKey) return;
+    try { localStorage.setItem(`lode.community-docks.v1:${vaultKey}`, JSON.stringify(communityDocks)); }
+    catch { /* Leave the dock in this session even if preferences are unavailable. */ }
   }
 
   function showSidebar(tab: typeof sidebarTab) {
@@ -4383,7 +5614,7 @@
       { id: 'fullscreen', title: 'Toggle fullscreen', detail: 'Workspace', icon: Maximize, run: toggleFullscreen,
         unavailable: mobileApp ? 'Available on desktop or in a browser.' : undefined, keywords: 'full screen window' },
       { id: 'workspaces', title: 'Open Workspaces', detail: 'Workspace', icon: Layers, run: showWorkspaces, keywords: 'save load open tabs sidebar' },
-      { id: 'split-notes', title: panes.length === 2 ? 'Join note panes' : 'Split notes', detail: 'Workspace', icon: Columns2, run: toggleNoteSplit, unavailable: busy, keywords: 'compare notes side by side' },
+      { id: 'split-notes', title: panes.length > 1 ? 'Join note panes' : 'Split notes', detail: 'Workspace', icon: Columns2, run: toggleNoteSplit, unavailable: busy, keywords: 'compare notes side by side' },
       { id: 'settings', title: 'Open settings', detail: 'Workspace', icon: Settings, run: () => showModal('settings'), keywords: 'performance animations motion blur hover previews file tree folder notes right click context menu simple advanced complex editor caret cursor blink insert overwrite replace' },
       { id: 'keyboard', title: 'Open keyboard shortcuts', detail: 'Workspace', icon: Command, run: () => showModal('keyboard'), keywords: 'remap hotkeys keybindings vim' },
       { id: 'backup-settings', title: 'Automatic backup settings', detail: 'Advanced settings', icon: History, run: () => showModal('advanced'), keywords: 'file recovery copies snapshots retention interval threshold' },
@@ -4483,7 +5714,7 @@
     add(desktop ? undefined : 'Available in the installed app.',
       { id: 'quick-capture', title: 'Quick capture', detail: quickCapturePath, category: 'Journal', icon: Inbox, run: openCapture, keywords: 'inbox jot timestamp journal' });
     entries.push({ id: 'plugins', title: 'Manage plugins', detail: 'Official plugins', icon: Settings, run: () => showModal('plugins'), keywords: 'official built-in install extensions updates offline charts canvas visual workspace graph exploration tasks planning flashcards import inbox publish website git' });
-    add(desktopOnly, { id: 'community-plugins', title: 'Open community plugins', detail: 'Settings', icon: Compass, run: () => showModal('community-plugins'), keywords: 'browse install catalog extensions marketplace' });
+    add(mobileApp ? undefined : desktopOnly, { id: 'community-plugins', title: 'Open community plugins', detail: 'Settings', icon: Compass, run: () => showModal('community-plugins'), keywords: 'browse install catalog extensions marketplace' });
     addPlugin((desktop ? undefined : 'Available in the installed app.') ?? plugin(importInbox, 'Import Inbox') ?? project,
       { id: 'import-inbox', title: 'Open Import Inbox', detail: 'Watched folder and rules', category: 'Official plugins', icon: Inbox,
       run: () => showModal('import-inbox'), keywords: 'file import OCR PDF metadata batch duplicate retry' });
@@ -4620,7 +5851,7 @@
     add(desktopOnly ?? project ?? file,
       { id: 'reveal-active-file-in-manager', title: 'Reveal active file in system file manager', detail: 'Files', icon: ExternalLink,
         keywords: 'show current note attachment in explorer finder containing folder', run: () => model.vault?.showInFileManager(activeItem) });
-    const otherHasFile = panes[1 - focusedPane]?.tabs.some(({ path }) => path === activeItem);
+    const otherHasFile = panes[focusedPane === 0 ? 1 : 0]?.tabs.some(({ path }) => path === activeItem);
     add(file ?? (!otherHasFile && panes.reduce((total, current) => total + current.tabs.length, 0) >= openTabLimit
       ? 'Close a tab to make room for the duplicate.' : undefined),
       { id: 'duplicate-tab-into-split', title: 'Duplicate tab into split', detail: 'Tabs', icon: Columns2,
@@ -4702,7 +5933,8 @@
     for (const installed of community.plugins) {
       const category = installed.official ? 'Official plugins' : 'Community plugins';
       const terminal = installed.manifest.permissions.includes('terminal:open');
-      const reason = (terminal && !terminalAvailable ? 'Open the terminal from a project window.' : desktopOnly) ?? (installed.blocked ? 'This plugin is blocked.' :
+      const reason = (!supportsPluginPlatform(installed) ? 'Unavailable on this platform.'
+        : terminal && !terminalAvailable ? 'Open the terminal from a project window.' : mobileApp ? undefined : desktopOnly) ?? (installed.blocked ? 'This plugin is blocked.' :
         community.settings?.safeMode ? 'Downloaded plugins are disabled in safe mode.' :
         !community.enabledFor(!!installed.official) ? 'Enable community plugins in Settings.' :
         project ?? (!community.active(installed, vaultKey) ? 'Allow this plugin in the current project.' : undefined));
@@ -4718,10 +5950,34 @@
         })),
       );
     }
+    trustedPlugins.commandRevision;
+    if (trustedPlugins.commands.length) {
+      const context = pluginActionContext('command', activeItem);
+      const fromPalette = currentModal === 'palette';
+      const selection = fromPalette ? palettePluginSelection : context.selection;
+      for (const command of trustedPlugins.commands) {
+        const availability = command.available({ ...context, selection });
+        if (availability === null) continue;
+        const { manifest, official } = command.plugin;
+        addPlugin(project, {
+          id: command.id, title: command.title, detail: manifest.name, icon: Command, keywords: command.keywords,
+          category: official ? 'Official plugins' : 'Community plugins',
+          unavailable: availability === true ? undefined : availability || 'Unavailable in this context.',
+          run: () => {
+            if (model.busy || !model.vault) return;
+            const target = pluginActionContext('command', activeItem);
+            const sameTarget = target.pane === context.pane && target.path === context.path && target.viewPath === context.viewPath
+              && target.view === context.view;
+            return command.run(fromPalette && sameTarget ? { ...target, selection } : target);
+          },
+        });
+      }
+    }
     add(project,
       { id: 'new', title: 'New note', detail: 'Project', icon: Plus, run: () => openNewNoteDialog(), keywords: 'create markdown file' },
       { id: 'new-base', title: 'Create base', detail: 'Project', icon: List, run: () => showModal('new-base'), keywords: 'database saved view table properties' },
       { id: 'undo-vault-change', title: 'Undo last vault change', detail: 'Project', icon: History, run: undoVaultChange, keywords: 'undo bulk merge normalization links attachments restore' },
+      { id: 'redo-vault-change', title: 'Redo vault change', detail: 'Project', icon: History, run: () => undoVaultChange(true), keywords: 'redo bulk merge normalization links attachments' },
       { id: 'project-replace', title: 'Replace Across Project', detail: 'Project Markdown', icon: Search,
         run: openProjectReplace, keywords: 'find search replace text all notes bulk preview' },
       { id: 'repair-vault-links', title: 'Repair broken links', detail: 'Project', icon: Link2,
@@ -4834,7 +6090,7 @@
   const additionalShortcuts = $derived(paletteCommands.flatMap((entry): CommandShortcut[] =>
     builtInShortcuts.has(entry.id) || !canBindCommand(entry.id) || entry.shortcutEligible === false ? [] :
       [{ id: entry.id, title: entry.title, group: entry.editorOnly ? 'Editor commands'
-        : entry.id.startsWith('community:') ? entry.category === 'Official plugins' ? 'Official plugins' : 'Community plugins'
+        : /^(community|trusted):/.test(entry.id) ? entry.category === 'Official plugins' ? 'Official plugins' : 'Community plugins'
         : 'Commands' }]));
   const shortcutsByKey = $derived(shortcutMap(keyboard, additionalShortcuts));
 
@@ -5260,7 +6516,7 @@
       }
       return;
     }
-    const destinationPane = destination === 'other-pane' ? 1 - index : index;
+    const destinationPane = destination === 'other-pane' ? (index === 0 ? 1 : 0) : index;
     const replace = destination === 'current' ? replaceActiveTab(pane, path) : undefined;
     const opened = destination === 'other-pane' ? await openInOtherPane(path)
       : replace ? await activateTabs(replace, index) : await openFileTab(path, index);
@@ -5353,8 +6609,9 @@
     </div>
     <div class="workspace-tabs">
       {#each panes as current, index (paneUI[index])}
-        <NoteTabs pane={current} id={paneUI[index].id} disabled={model.busy}
-          label={panes.length === 1 ? 'Open files' : index === 0 ? 'Open files in first note pane' : 'Open files in second note pane'}
+         <NoteTabs pane={current} id={paneUI[index].id} disabled={model.busy} customTitle={pluginViewTitle}
+          label={panes.length === 1 ? 'Open files' : panes.length > 2 ? `Open files in note pane ${index + 1}`
+            : index === 0 ? 'Open files in first note pane' : 'Open files in second note pane'}
           emptyLabel={panes.length === 1 ? model.vault?.name ?? 'Workspace' : 'No open files'}
           focused={panes.length > 1 && index === focusedPane}
           onfocuspane={() => { if (!model.busy) focusedPane = index; }} onopen={(path) => openFileTab(path, index)}
@@ -5365,8 +6622,23 @@
       {/each}
     </div>
     <div class="workspace-tools">
-      <button class="icon-button" title={panes.length === 2 ? 'Join note panes' : 'Split notes'} aria-label={panes.length === 2 ? 'Join note panes' : 'Split notes'}
-        aria-pressed={panes.length === 2} disabled={model.busy} onclick={toggleNoteSplit}><Columns2 size={18} /></button>
+      {#if (toolbarPlugins.some(({ location }) => location === 'workspace') || trustedPlugins.widgets.some(({ location }) => location === 'workspace')) && !focusMode}
+        <div class="workspace-plugin-actions" role="group" aria-label="Plugin actions">
+          {#each trustedPlugins.widgets.filter(({ location }) => location === 'workspace') as widget (widget.key)}
+            <TrustedPluginMount mount={widget.mount} path={activeItem} />
+          {/each}
+          {#each toolbarPlugins.filter(({ location }) => location === 'workspace') as { plugin, kind, contribution } (`${plugin.manifest.id}:${kind}:${contribution.id}`)}
+            <button class="icon-button" title={`${plugin.manifest.name}: ${contribution.title}`} aria-label={`${plugin.manifest.name}: ${contribution.title}`}
+              disabled={model.busy || settingsTransferBusy}
+              onclick={() => kind === 'panel' ? openCommunityPanel(plugin, contribution)
+                : runCommunityCommand(plugin, contribution.id, undefined, true).catch((error) => uiError = message(error))}>
+              {#if kind === 'panel'}<PanelsTopLeft size={17} />{:else}<Command size={17} />{/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
+      <button class="icon-button" title={panes.length > 1 ? 'Join note panes' : 'Split notes'} aria-label={panes.length > 1 ? 'Join note panes' : 'Split notes'}
+        aria-pressed={panes.length > 1} disabled={model.busy} onclick={toggleNoteSplit}><Columns2 size={18} /></button>
       <button id="toggle-note-sidebar" class="icon-button" title={linksPanel ? 'Hide note sidebar' : 'Show note sidebar'} aria-label="Toggle note sidebar"
         aria-pressed={linksPanel} onclick={() => togglePanel('details')} oncontextmenu={(event) => sidebarContextMenu(event, 'details')}><PanelRight size={18} /></button>
     </div>
@@ -5452,6 +6724,7 @@
           {#key vaultKey}
             <VaultTree entries={treeEntries} active={activeItem} contextPath={menuRequest?.surface === 'explorer' ? menuRequest.row : undefined} disabled={model.busy} {selectedFiles} sort={treePreferences.sort}
               {hiddenFolders} folderNotes={treePreferences.folderNotes} reveal={revealFolder} touch={mobileApp} ontoggleselection={toggleFileSelection}
+              badges={trustedPlugins.fileTreeBadges} pluginDropTarget={(path, source) => trustedPlugins.findDropTarget(path, source)}
               onselect={selectFromTree} oncontextmenu={treeContextMenu} onrootmenu={treeRootContextMenu} onmove={moveTreeEntry} />
           {/key}
         </div>
@@ -5479,6 +6752,19 @@
     </aside>
   {/if}
 
+  {#snippet pluginDock(side: CommunityDockSide)}
+    {@const session = dockedCommunity[side]}
+    {#if session && !compact && !singlePane && !focusMode}
+      <aside class="community-dock" data-side={side} aria-label={session.title}>
+        <header>
+          <strong>{session.title}</strong>
+          <button class="icon-button small" aria-label={`Close ${session.title}`} onclick={() => setCommunityDock(side)}><X size={16} /></button>
+        </header>
+        {#key session}<CommunityPanel run={session.run} />{/key}
+      </aside>
+    {/if}
+  {/snippet}
+
   <main class="document" data-lode-part="document">
     {#if importingAttachments}<div class="notice" role="status">Saving attachments…</div>{/if}
     {#if recordingPhase}
@@ -5495,17 +6781,27 @@
       </div>
     {/if}
 
-    <div class="document-panes" bind:this={notePanes} class:multiple={panes.length > 1} class:stack-notes={notePanesStacked}>
+    <div class="document-with-plugin-docks">
+      {@render pluginDock('left')}
+    <div class="document-panes" bind:this={notePanes} class:multiple={panes.length > 1} class:stack-notes={notePanesStacked}
+      style:grid-template-columns={focusMode ? undefined : trustedGrid?.columns}
+      style:grid-template-rows={focusMode ? undefined : trustedGrid?.rows}>
       {#each panes as current, index (paneUI[index])}
         {@const ui = paneUI[index]}
         {@const id = ui.id}
         {@const document = model.documents.get(current.active)}
+        {@const pluginTab = communityTabs.get(current.active)}
+        {@const trustedView = trustedPlugins.views.find(({ path }) => path === current.active)}
+        {@const viewer = model.vault && !current.active.startsWith(pluginTabPrefix) ? trustedPlugins.fileViewers.find(({ extension }) =>
+          current.active.toLowerCase().endsWith('.' + extension)) : undefined}
+        {@const fileView = !trustedView && !viewer ? attachmentPluginPanel(current.active) : undefined}
         {@const mode = current.view ?? layout.view}
         {@const colors = theme.headings[JSON.stringify([theme.mode, vaultKey, current.active])]}
         {@const coloredSections = colors && document ? document.outline ?? [] : []}
         {@const activeTab = current.tabs.findIndex((tab) => tab.path === current.active)}
         {@const stackTabs = current.stacked && activeTab >= 0 && !distractionFree}
-        <section class="document-pane" data-lode-part="note-pane" data-active={index === focusedPane ? '' : undefined} aria-label={index === 0 ? 'First note pane' : 'Second note pane'}
+        <section class="document-pane" data-lode-part="note-pane" data-active={index === focusedPane ? '' : undefined} aria-label={`Note pane ${index + 1}`}
+          style:grid-area={focusMode ? undefined : trustedGrid?.areas[index]}
           class:stacked-tabs={stackTabs} style:grid-template-columns={stackTabs ? current.tabs.map((_, tab) => tab === activeTab ? 'minmax(0, 1fr)' : 'var(--stacked-tab-size)').join(' ') : undefined}
           onfocusin={() => { if (!model.busy) focusedPane = index; }}
           onpointerdown={() => { if (!model.busy) focusedPane = index; }}>
@@ -5516,16 +6812,25 @@
                   role="tab" aria-selected={tabIndex === activeTab} aria-controls={`${id}-content`} tabindex={tabIndex === activeTab ? 0 : -1}
                   style:grid-column={tabIndex + 1} title={tab.path} disabled={model.busy} onclick={() => openFileTab(tab.path, index)}
                   onkeydown={(event) => stackedTabKeys(event, index, tabIndex)} oncontextmenu={(event) => tabContextMenu(event, index, tab)}>
-                  <span>{isMarkdown(tab.path) ? noteTitle(tab.path) : fileName(tab.path)}</span>
+                   <span>{pluginViewTitle(tab.path) ?? (isMarkdown(tab.path) ? noteTitle(tab.path) : fileName(tab.path))}</span>
                 </button>
               {/each}
             </div>
           {/if}
-          <div class="pane-content" id={id + '-content'} role={current.active ? (distractionFree ? 'region' : 'tabpanel') : undefined}
+          <div class="pane-content" id={id + '-content'} data-trusted-plugin-view={trustedView?.scope ?? trustedView?.path}
+            role={current.active ? (distractionFree ? 'region' : 'tabpanel') : undefined}
             style:grid-column={stackTabs ? activeTab + 1 : undefined}
             aria-label={distractionFree && document ? noteTitle(document.active) : undefined}
-            aria-labelledby={current.active && !distractionFree ? id + '-tab-' + activeTab : undefined}>
-            {#if document}
+            aria-labelledby={current.active && !distractionFree ? id + '-tab-' + activeTab : undefined}
+            oncontextmenu={(event) => customViewContextMenu(event, current.active, index)}>
+             {#if trustedView || viewer}
+               {#if !trustedView?.managed || !singlePane || index === focusedPane}
+                 <TrustedPluginMount mount={trustedView?.mount ?? viewer!.mount} path={current.active} content />
+               {/if}
+             {:else if pluginTab || fileView}
+               {@const panel = pluginTab ?? fileView!}
+               {#key panel}<CommunityPanel run={panel.run} />{/key}
+             {:else if document}
               {#if document.outsideVersion !== undefined}
                 <div class="notice" role="status">
                   <span>This note also changed outside Lode.</span>
@@ -5556,10 +6861,28 @@
                {@const title = noteTitle(document.active)}
                {@const onrename = (title: string) => renameInlineTitle(document, title)}
                {@const previewOptions = {
-                 path: document.active, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote, offlineCharts,
+                 path: document.active, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote, offlineCharts, pluginSyntax, pluginSerializers,
                  searchEmbeds: searchEmbeds[index], baseEmbeds: baseEmbeds[index],
-                 canvasEmbeds: visualWorkspace ? canvasEmbeds[index] : undefined,
+                  canvasEmbeds: visualWorkspace ? canvasEmbeds[index] : undefined, pluginRenderer: communityRenderer, postprocess: postprocessMarkdown,
+                  trustedMarkdown,
                }}
+               {#if !focusMode && (toolbarPlugins.some(({ location }) => location === 'note') || trustedPlugins.widgets.some(({ location }) => location === 'note'))}
+                 <div class="workspace-plugin-actions note-plugin-actions" role="group" aria-label="Note plugin actions">
+                   {#each trustedPlugins.widgets.filter(({ location }) => location === 'note') as widget (widget.key)}
+                     <TrustedPluginMount mount={widget.mount} path={document.active} />
+                   {/each}
+                   {#each toolbarPlugins.filter(({ location }) => location === 'note') as { plugin, kind, contribution } (`${plugin.manifest.id}:${kind}:${contribution.id}`)}
+                     <button type="button" class="icon-button" title={contribution.title} aria-label={contribution.title}
+                       disabled={model.busy || settingsTransferBusy}
+                       onclick={() => {
+                         focusedPane = index;
+                         if (kind === 'panel') void openCommunityPanel(plugin, contribution);
+                         else void runCommunityCommand(plugin, contribution.id, { path: document.active, useSelection: true }, true)
+                           .catch((error) => uiError = message(error));
+                       }}><Command size={16} /></button>
+                   {/each}
+                 </div>
+               {/if}
                <div class="note-panes" role="presentation" data-lode-part="note" data-note-view={mode} data-note-path={document.active} class:split={mode === 'split'} class:stacked={stacked || (panes.length > 1 && viewportWidth < 1200)}
                 ondragover={dragAttachmentOver} ondrop={(event) => dropAttachments(event, document, index)}
                 style:--source-share={layout.splitShare + 'fr'} style:--preview-share={100 - layout.splitShare + 'fr'}>
@@ -5573,7 +6896,7 @@
                           <Editor bind:this={ui.editor} value={document.draft} {title} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
                           showLineNumbers={layout.lineNumbers && !distractionFree} toolbar={singlePane ? 'hidden' : layout.formattingToolbar}
                           typewriter={layout.typewriter} writingContext={distractionFree && index === focusedPane ? layout.writingContext : undefined}
-                           {...previewOptions} heading={ui.heading} {markdownLint} {planningCheckbox} planningCycle={planningTaskActions?.planTaskCycle}
+                            {...previewOptions} pluginEditor={communityEditor} heading={ui.heading} {markdownLint} {planningCheckbox} planningCycle={planningTaskActions?.planTaskCycle}
                            headingColors={colors && new Map(coloredSections.flatMap((section) => colors[section.id] ? [[section.from, colors[section.id]]] : []))}
                            caret={caretPreferences} typography={theme.typography} {keyboard} {pdfOcr} ontoggleoverwrite={() => updateCaret({ overwrite: !caretPreferences.overwrite })}
                           oncommanderror={(error) => uiError = message(error)}
@@ -5609,13 +6932,15 @@
                   {/key}
                 {/if}
               </div>
-            {:else if current.active && !isMarkdown(current.active) && model.vault}
+             {:else if current.active && !current.active.startsWith(pluginTabPrefix) && !isMarkdown(current.active) && model.vault}
               {#key JSON.stringify([vaultKey, current.active])}
                 {#if isBase(current.active)}
                   {#await loadBaseFile()}
                     <p class="pane-placeholder" role="status">Opening base…</p>
                   {:then { default: BaseFile }}
-                    <BaseFile {model} path={current.active} viewRequest={ui.baseView} onopen={(path) => openFileTab(path, index)} oncopy={copy} />
+                    <BaseFile {model} path={current.active} viewRequest={ui.baseView} pluginPanel={basePluginPanel} pluginViews={pluginBaseViews}
+                      liveViews={trustedPlugins.baseViews} functions={trustedPlugins.baseFunctions}
+                      onopen={(path) => openFileTab(path, index)} oncopy={copy} />
                   {:catch}
                     <p class="pane-placeholder" role="alert">Could not load Bases.</p>
                   {/await}
@@ -5659,6 +6984,8 @@
         </section>
       {/each}
     </div>
+      {@render pluginDock('right')}
+    </div>
   </main>
 
   {#if linksPanel || autoDetails}
@@ -5681,6 +7008,17 @@
             {:then { default: LocalGraph }}
               {#key JSON.stringify([vaultKey, activePath])}
                 <LocalGraph {model} path={activePath} onopen={openGraphNeighbor} />
+                {#each activeCommunity as plugin (plugin.sha256)}
+                  {#if vaultKey && community.hasPermission(plugin, vaultKey, 'vault:read')}
+                    {#each plugin.manifest.graphPanels ?? [] as id (id)}
+                      {@const panel = plugin.manifest.panels?.find((panel) => panel.id === id)}
+                      {#if panel}
+                        {@const session = makeCommunityPanel(plugin, panel, () => localGraphOpen, activePath)}
+                        {#if session}<section aria-label={panel.title}><h3>{panel.title}</h3><CommunityPanel run={session.run} /></section>{/if}
+                      {/if}
+                    {/each}
+                  {/if}
+                {/each}
               {/key}
             {:catch error}<p class="panel-empty" role="alert">{message(error)}</p>{/await}
           {:else}<p class="panel-empty">Open a note to see its direct links.</p>{/if}
@@ -5738,6 +7076,18 @@
         <span class="status-feedback" role={layout.statusBarAutoHide ? undefined : 'status'} title={feedback || undefined}>{feedback}</span>
         {#if !feedback}<span title={vaultStatus}>{vaultStatus}</span>{/if}
       </div>
+      {#if toolbarPlugins.some(({ location }) => location === 'status') || trustedPlugins.widgets.some(({ location }) => location === 'status')}
+        <div class="workspace-plugin-actions" role="group" aria-label="Plugin status actions">
+        {#each trustedPlugins.widgets.filter(({ location }) => location === 'status') as widget (widget.key)}
+          <TrustedPluginMount mount={widget.mount} path={activeItem} />
+        {/each}
+        {#each toolbarPlugins.filter(({ location }) => location === 'status') as { plugin, kind, contribution } (`${plugin.manifest.id}:${kind}:${contribution.id}`)}
+          <button type="button" class="plugin-status-button" disabled={model.busy || settingsTransferBusy}
+            onclick={() => kind === 'panel' ? openCommunityPanel(plugin, contribution)
+              : runCommunityCommand(plugin, contribution.id, undefined, true).catch((error) => uiError = message(error))}>{contribution.title}</button>
+        {/each}
+        </div>
+      {/if}
       {#if note}
         <div class="status-right">
           {#if view !== 'read' && (detailed || caretPreferences.overwrite)}
@@ -5845,7 +7195,8 @@
   use:dismissOnBackdrop onclose={dialogClosed} oncancel={(event) => {
     if (mobileProjectBusy || model.managingFiles || exportBusy || settingsTransferBusy || currentModal === 'terminal') event.preventDefault();
     else if (currentModal === 'edit-canvas' && canvasDraftDirty) { event.preventDefault(); closeModal(); }
-    else if (resumePalette || currentModal === 'palette' || currentModal === 'community-panel' || isSettingsPage(currentModal)) { event.preventDefault(); closeModal(); }
+    else if (resumePalette || currentModal === 'palette' || currentModal === 'community-panel' || currentModal === 'plugin-suggestion'
+      || isSettingsPage(currentModal)) { event.preventDefault(); closeModal(); }
   }}
   onpaste={convertPaste} ondragover={dragPdfOver} ondrop={dropPdf} aria-labelledby="modal-title">
   {#if isSettingsPage(currentModal)}
@@ -5858,6 +7209,20 @@
   {#if currentModal}{@render appContextMenu()}{/if}
 </dialog>
 
+{#if pluginModal}
+  {@const request = pluginModal}
+  <dialog data-lode-part="dialog" data-dialog="trusted-modal" aria-labelledby="trusted-modal-title"
+    bind:this={pluginDialog} use:dismissOnBackdrop onclose={() => request.finish()}>
+    <header class="modal-heading">
+      <h2 id="trusted-modal-title">{request.title}</h2>
+      <button class="icon-button" type="button" aria-label="Close dialog" onclick={() => request.finish()}><X size={19} /></button>
+    </header>
+    <div class="modal-form">
+      <TrustedPluginMount mount={request.mount} path="" />
+    </div>
+  </dialog>
+{/if}
+
 {#snippet appContextMenu()}
   {#if menuRequest}
     {#key menuRequest}
@@ -5865,6 +7230,27 @@
     {/key}
   {/if}
 {/snippet}
+
+  {#snippet pluginSettingsPages(plugin: InstalledPlugin)}
+    {#each plugin.manifest.settingsPages ?? [] as id (id)}
+      {@const panel = plugin.manifest.panels?.find((panel) => panel.id === id)}
+      {#if panel && community.canRun(plugin, vaultKey)}
+        {@const session = makeCommunityPanel(plugin, panel, () => true)}
+        {#if session}
+          <PluginSettingsPage title={panel.title} run={session.run} />
+        {/if}
+      {/if}
+    {/each}
+  {/snippet}
+
+  {#snippet trustedSettingsPages(plugin: InstalledPlugin)}
+    {#each trustedPlugins.settingsPages.filter(({ owner }) => owner === plugin.manifest.id) as page (page.id)}
+      <fieldset class="palette-group">
+        <legend>{page.title}</legend>
+        <TrustedPluginMount mount={page.mount} path="" />
+      </fieldset>
+    {/each}
+  {/snippet}
 
 {#snippet dialogContent()}
   {#if currentModal === 'palette'}
@@ -5893,6 +7279,8 @@
         files={currentModal === 'insert-attachment' ? paletteProjectEntries.attachments : model.notes.map(({ path }) => paletteFiles.get(path)!)}
         initialLabel={initialLinkLabel} readNote={readPreviewNote} oninsert={insertPickedLink} />
     {/key}
+  {:else if currentModal === 'plugin-suggestion' && pluginSuggestion}
+    <PluginSuggestionPicker options={pluginSuggestion.options} onchoose={choosePluginSuggestion} />
   {:else if currentModal === 'name-command' && commandNameDraft}
     <form class="modal-form" onsubmit={submitNamedCommand}>
       <p>{commandNameDraft.source.title}</p>
@@ -6128,6 +7516,7 @@
         <p class="modal-form muted" role="status">Opening the note graph…</p>
       {:then { default: GraphExplorer }}
         {#key vaultKey}<GraphExplorer {model} project={vaultKey} initialCenter={visualMode === 'local' ? activePath : undefined}
+          pluginStyles={trustedPlugins.graphColors} pluginLayouts={trustedPlugins.graphLayouts}
           hardwareAcceleration={graphicsAcceleration && performanceSettings.graphAcceleration}
           onopen={openVisualFile} ontag={(tag) => { closeModal(); showTag(tag); }} onrefresh={refresh} />{/key}
       {:catch}
@@ -6458,7 +7847,7 @@
     ]}
     {#snippet bundledPlugins()}
       <h3 class="settings-section-title">Bundled with Lode</h3>
-      {#if mobileApp}<p class="muted setting-description">Downloadable plugins and Vault Git are available on desktop.</p>{/if}
+       {#if mobileApp}<p class="muted setting-description">Downloadable plugins must declare mobile support. Vault Git is available on desktop.</p>{/if}
       <ul class="settings-plugin-list" aria-label="Bundled plugins">
         {#each plugins as plugin (plugin.name)}
           <li class="settings-plugin-row">
@@ -6475,13 +7864,15 @@
         {/each}
       </ul>
     {/snippet}
-    {#if desktopWindow}
-      <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} official bundled={bundledPlugins} />
+     {#if desktopWindow || mobileApp}
+      <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} official bundled={bundledPlugins}
+        settingsPages={pluginSettingsPages} {trustedSettingsPages} hasTrustedSettings={(id) => trustedPlugins.settingsPages.some(({ owner }) => owner === id)} />
     {:else}
       {@render bundledPlugins()}
     {/if}
-  {:else if currentModal === 'community-plugins' && desktopWindow}
-    <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} />
+   {:else if currentModal === 'community-plugins' && (desktopWindow || mobileApp)}
+    <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} settingsPages={pluginSettingsPages}
+      {trustedSettingsPages} hasTrustedSettings={(id) => trustedPlugins.settingsPages.some(({ owner }) => owner === id)} />
   {:else if currentModal === 'advanced'}
     <BackupSettings settings={model.backupSettings} onchange={(settings) => model.updateBackupSettings(settings)} />
   {:else if currentModal === 'lode-sync'}

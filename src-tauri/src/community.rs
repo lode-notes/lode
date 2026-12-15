@@ -3,9 +3,13 @@
 #[cfg(desktop)]
 pub(crate) mod ai;
 pub(crate) mod catalog;
+mod dependencies;
 #[cfg(desktop)]
+pub(crate) mod mounts;
 pub(crate) mod runtime;
+pub(crate) mod platform;
 pub(crate) mod settings;
+pub(crate) mod webview;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -32,27 +36,38 @@ pub struct Community {
     safe_mode: bool,
     enabled: AtomicBool,
     store: Mutex<()>,
-    #[cfg(desktop)]
     runtime: runtime::Runner,
+    platform: platform::Sessions,
     #[cfg(desktop)]
     ai: ai::Service,
+    #[cfg(desktop)]
+    mounts: mounts::Sessions,
 }
 
 impl Community {
     pub fn new() -> Self {
         Self {
-            safe_mode: std::env::args_os().any(|arg| arg == "--safe-mode"),
+            safe_mode: std::env::args_os().skip(1).take_while(|arg| arg != "--").any(|arg| arg == "--safe-mode"),
             enabled: AtomicBool::new(false),
             store: Mutex::new(()),
-            #[cfg(desktop)]
             runtime: runtime::Runner::default(),
+            platform: platform::Sessions::default(),
             #[cfg(desktop)]
             ai: ai::Service::default(),
+            #[cfg(desktop)]
+            mounts: mounts::Sessions::default(),
         }
     }
 
     fn is_enabled(&self, official: bool) -> bool {
         !self.safe_mode && (official || self.enabled.load(Ordering::Acquire))
+    }
+
+    pub(crate) fn close_window(&self, label: &str) {
+        self.runtime.close_window(label);
+        self.platform.close(label);
+        #[cfg(desktop)]
+        self.mounts.close(label);
     }
 }
 
@@ -68,7 +83,9 @@ pub struct Settings {
 #[tauri::command]
 pub fn community_settings(app: AppHandle, state: State<'_, Community>) -> Result<Settings> {
     let _guard = state.store.lock().map_err(error)?;
-    let enabled = !state.safe_mode && root(&app)?.join("community-enabled").is_file();
+    let root = root(&app)?;
+    dependencies::recover(&root)?;
+    let enabled = !state.safe_mode && root.join("community-enabled").is_file();
     state.enabled.store(enabled, Ordering::Release);
     Ok(Settings {
         enabled,
@@ -81,7 +98,6 @@ pub fn community_settings(app: AppHandle, state: State<'_, Community>) -> Result
     })
 }
 
-#[cfg(desktop)]
 #[tauri::command]
 pub fn community_opt_in(app: AppHandle, state: State<'_, Community>, enabled: bool) -> Result<()> {
     if enabled && state.safe_mode {
@@ -93,6 +109,7 @@ pub fn community_opt_in(app: AppHandle, state: State<'_, Community>, enabled: bo
         atomic_write(&path, b"enabled\n")?;
     } else {
         state.enabled.store(false, Ordering::Release);
+        #[cfg(desktop)]
         state.ai.cancel_community();
         remove_if_present(&path)?;
     }
@@ -110,6 +127,185 @@ pub enum Permission {
     AskAi,
     #[serde(rename = "terminal:open")]
     OpenTerminal,
+    #[serde(rename = "vault:modify")]
+    Modify,
+    #[serde(rename = "editor:read")]
+    EditorRead,
+    #[serde(rename = "editor:write")]
+    EditorWrite,
+    #[serde(rename = "storage:project")]
+    ProjectStorage,
+    #[serde(rename = "vault:background-write")]
+    BackgroundWrite,
+    #[serde(rename = "folders:write")]
+    FolderWrite,
+    #[serde(rename = "attachments:read")]
+    AttachmentRead,
+    #[serde(rename = "attachments:write")]
+    AttachmentWrite,
+    #[serde(rename = "editor:quick-fix")]
+    QuickFix,
+    #[serde(rename = "plugins:call")]
+    PluginCall,
+    #[serde(rename = "sync:events")]
+    SyncEvents,
+    #[serde(rename = "views:html")]
+    HtmlViews,
+    #[serde(rename = "editor:extensions")]
+    EditorExtensions,
+    #[serde(rename = "markdown:postprocess")]
+    MarkdownPostprocess,
+    #[serde(rename = "workspace:layout")]
+    WorkspaceLayout,
+    #[serde(rename = "process:run")]
+    ProcessRun,
+    #[serde(rename = "network:request")]
+    NetworkRequest,
+    #[serde(rename = "app:trusted")]
+    TrustedApp,
+    #[serde(rename = "jobs:os")]
+    OsJobs,
+    #[serde(rename = "folders:external")]
+    ExternalFolders,
+    #[serde(rename = "secrets:device")]
+    DeviceSecrets,
+    #[serde(rename = "cli:hook")]
+    CliHook,
+    #[serde(rename = "protocol:global")]
+    GlobalProtocol,
+}
+
+impl Permission {
+    fn v11(self) -> bool {
+        matches!(self, Self::OsJobs | Self::ExternalFolders | Self::DeviceSecrets | Self::CliHook | Self::GlobalProtocol)
+    }
+    fn v5(self) -> bool {
+        matches!(
+            self,
+            Self::HtmlViews
+                | Self::EditorExtensions
+                | Self::MarkdownPostprocess
+                | Self::WorkspaceLayout
+                | Self::ProcessRun
+                | Self::NetworkRequest
+        )
+    }
+
+    fn v1(self) -> bool {
+        matches!(
+            self,
+            Self::Read | Self::Write | Self::AskAi | Self::OpenTerminal
+        )
+    }
+
+    fn v4(self) -> bool {
+        matches!(
+            self,
+            Self::BackgroundWrite
+                | Self::FolderWrite
+                | Self::AttachmentRead
+                | Self::AttachmentWrite
+                | Self::QuickFix
+                | Self::PluginCall
+                | Self::SyncEvents
+        )
+    }
+}
+
+fn supported_api(version: u32) -> bool {
+    matches!(version, 1..=15)
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "kebab-case")]
+enum LifecycleType {
+    ProjectOpen,
+    NoteOpen,
+    NoteSave,
+    NoteRename,
+    NoteTrash,
+    ProjectClose,
+    FileCreate,
+    FileRestore,
+    MetadataChange,
+    LinkChange,
+    ExternalEdit,
+    Sync,
+    QueryChange,
+    FilesChanged,
+    Timer,
+    WorkspaceChange,
+    IndexReady,
+    Job,
+    VaultChange,
+    NoteCacheChange,
+}
+
+impl LifecycleType {
+    fn v14(self) -> bool {
+        matches!(self, Self::VaultChange | Self::NoteCacheChange)
+    }
+
+    fn v4(self) -> bool {
+        !matches!(
+            self,
+            Self::ProjectOpen
+                | Self::NoteOpen
+                | Self::NoteSave
+                | Self::NoteRename
+                | Self::NoteTrash
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+enum EditorHook {
+    Analyze,
+    Complete,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum RenderKind {
+    Block,
+    Embed,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Dock {
+    Left,
+    Right,
+    Tab,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+enum PluginPlatform {
+    Desktop,
+    Mobile,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+enum MenuSurface {
+    Note,
+    Editor,
+    Preview,
+    Folder,
+    Attachment,
+    #[serde(rename = "file-tree")]
+    FileTree,
+    #[serde(rename = "file-tree-root")]
+    FileTreeRoot,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Menu {
+    command: String,
+    surface: MenuSurface,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -130,6 +326,143 @@ pub struct Manifest {
     paste_transform: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     settings: Vec<settings::Field>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    events: Vec<LifecycleType>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    editor: Vec<EditorHook>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    renderers: Vec<Renderer>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    toolbar: Vec<ToolbarAction>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    menus: Vec<Menu>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    queries: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    services: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    platforms: Vec<PluginPlatform>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    dependencies: Vec<Dependency>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    network_origins: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    timers: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    postprocess: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    keybindings: Vec<PluginKeybinding>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    editor_marks: Vec<PluginEditorMark>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    settings_pages: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    base_views: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    graph_panels: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    file_views: Vec<PluginFileView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    markdown_syntax: Vec<PluginMarkdownSyntax>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    markdown_blocks: Vec<PluginMarkdownBlockGrammar>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    jobs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    background_tasks: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cli_hooks: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    protocol_handlers: Option<Vec<String>>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PluginMarkdownSyntax {
+    id: String,
+    style: EditorMarkStyle,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_markdown_body",
+        skip_serializing_if = "Option::is_none"
+    )]
+    body: Option<MarkdownBlockBody>,
+}
+
+fn deserialize_markdown_body<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<MarkdownBlockBody>, D::Error> {
+    MarkdownBlockBody::deserialize(deserializer).map(Some)
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PluginMarkdownBlockGrammar {
+    id: String,
+    body: MarkdownBlockBody,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum MarkdownBlockBody {
+    Markdown,
+    Literal,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PluginFileView {
+    extension: String,
+    panel: String,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Dependency {
+    id: String,
+    min_version: String,
+    max_version: Option<String>,
+    min_api_version: Option<u32>,
+}
+
+impl Dependency {
+    fn accepts(&self, manifest: &Manifest) -> bool {
+        manifest.id == self.id
+            && manifest.api_version >= self.min_api_version.unwrap_or(1)
+            && version_parts(&manifest.version) >= version_parts(&self.min_version)
+            && self
+                .max_version
+                .as_ref()
+                .is_none_or(|max| version_parts(&manifest.version) < version_parts(max))
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PluginKeybinding {
+    key: String,
+    command: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PluginEditorMark {
+    text: String,
+    style: EditorMarkStyle,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    case_sensitive: Option<bool>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum EditorMarkStyle {
+    Highlight,
+    Underline,
+    Muted,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -150,6 +483,42 @@ struct Command {
 struct Panel {
     id: String,
     title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dock: Option<Dock>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    html: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    persistent: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Renderer {
+    id: String,
+    kind: RenderKind,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+enum ToolbarAction {
+    Command {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        location: Option<ToolbarLocation>,
+    },
+    Panel {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        location: Option<ToolbarLocation>,
+    },
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+enum ToolbarLocation {
+    Workspace,
+    Note,
+    Status,
 }
 
 #[derive(Deserialize)]
@@ -158,6 +527,8 @@ struct Bundle {
     format: u32,
     manifest: Manifest,
     code: String,
+    #[serde(default)]
+    webview: Option<String>,
     #[serde(default, rename = "terminalEngine")]
     terminal_engine: Option<TerminalEngine>,
 }
@@ -174,12 +545,27 @@ impl Bundle {
     fn decode(bytes: &[u8]) -> Result<Self> {
         let mut bundle: Self = serde_json::from_slice(bytes)
             .map_err(|err| format!("Invalid plugin package: {err}"))?;
-        if bundle.format != 1 || bundle.manifest.api_version != 1 {
+        if bundle.format != 1 || !supported_api(bundle.manifest.api_version) {
             return Err(
                 "This package needs a different Lode plugin API or package version.".into(),
             );
         }
         bundle.manifest.validate()?;
+        if bundle
+            .manifest
+            .permissions
+            .contains(&Permission::TrustedApp)
+            != bundle
+                .webview
+                .as_ref()
+                .is_some_and(|source| !source.trim().is_empty())
+            || bundle
+                .webview
+                .as_ref()
+                .is_some_and(|source| source.trim().is_empty())
+        {
+            return Err("Trusted app access requires a bundled WebView entry point.".into());
+        }
         if bundle.code.trim().is_empty() {
             return Err("The plugin package contains no JavaScript.".into());
         }
@@ -198,6 +584,17 @@ impl Bundle {
 }
 
 impl Manifest {
+    fn runs_here(&self) -> bool {
+        if self.platforms.is_empty() {
+            return cfg!(desktop);
+        }
+        self.platforms.contains(&if cfg!(mobile) {
+            PluginPlatform::Mobile
+        } else {
+            PluginPlatform::Desktop
+        })
+    }
+
     fn validate(&self) -> Result<()> {
         let unique =
             |values: &[Permission]| values.iter().collect::<HashSet<_>>().len() == values.len();
@@ -207,9 +604,21 @@ impl Manifest {
             || !text(&self.author, 80)
             || !text(&self.description, 360)
             || !unique(&self.permissions)
+            || (self.permissions.contains(&Permission::TrustedApp)
+                && (self.api_version < 6
+                    || (self.api_version < 9 && self.platforms.contains(&PluginPlatform::Mobile))))
+            || (self.api_version == 1 && !self.permissions.iter().all(|permission| permission.v1()))
             || self.commands.len() > 32
             || (self.commands.is_empty()
                 && self.panels.is_empty()
+                && self.events.is_empty()
+                && self.editor.is_empty()
+                && self.renderers.is_empty()
+                && self.services.is_empty()
+                && self.markdown_syntax.is_empty()
+                && self.markdown_blocks.is_empty()
+                && !self.postprocess
+                && !self.permissions.contains(&Permission::TrustedApp)
                 && (!self.paste_transform || !self.permissions.is_empty()))
         {
             return Err(
@@ -217,11 +626,22 @@ impl Manifest {
             );
         }
         let mut ids = HashSet::new();
+        if !self.markdown_blocks.is_empty()
+            && (self.api_version < 9
+                || !self.permissions.contains(&Permission::EditorExtensions)
+                || self.markdown_blocks.len() > 16
+                || !self.markdown_blocks.iter().all(|rule| slug(&rule.id, 48) && ids.insert(&rule.id)))
+        {
+            return Err("Markdown blocks require Plugin API v9, editor extensions access, and unique block IDs.".into());
+        }
+        ids.clear();
         if !self.commands.iter().all(|command| {
             slug(&command.id, 48)
                 && text(&command.title, 100)
                 && ids.insert(&command.id)
-                && (!command.note_menu || self.permissions.contains(&Permission::AskAi))
+                && (!command.note_menu
+                    || self.api_version >= 2
+                    || self.permissions.contains(&Permission::AskAi))
         }) {
             return Err("Invalid or duplicate plugin command ID or title.".into());
         }
@@ -233,8 +653,277 @@ impl Manifest {
         {
             return Err("Invalid or duplicate plugin panel ID or title.".into());
         }
+        if self.api_version < 3
+            && (!self.events.is_empty()
+                || !self.editor.is_empty()
+                || !self.renderers.is_empty()
+                || !self.toolbar.is_empty()
+                || self.panels.iter().any(|panel| panel.dock.is_some()))
+        {
+            return Err(
+                "Lifecycle, editor, rendering, and docking contributions require Plugin API v3."
+                    .into(),
+            );
+        }
+        let mut renderer_ids = HashSet::new();
+        let mut toolbar_ids = HashSet::new();
+        let mut menus = HashSet::new();
+        let valid_ids = |entries: &[String]| {
+            entries.len() <= 16
+                && entries.iter().all(|entry| slug(entry, 48))
+                && entries.iter().collect::<HashSet<_>>().len() == entries.len()
+        };
+        if (self.permissions.iter().any(|permission| permission.v11())
+            && (self.api_version < 11 || !self.permissions.contains(&Permission::TrustedApp)))
+            || [
+                (&self.background_tasks, Permission::OsJobs),
+                (&self.cli_hooks, Permission::CliHook),
+                (&self.protocol_handlers, Permission::GlobalProtocol),
+            ].into_iter().any(|(declared, permission)| {
+                let ids = declared.as_deref().unwrap_or_default();
+                (declared.is_some() && self.api_version < 11)
+                    || !valid_ids(ids) || ids.is_empty() == self.permissions.contains(&permission)
+            })
+        {
+            return Err("Platform capabilities require Plugin API v11, trusted access, and matching hook declarations.".into());
+        }
+        let project_events = self
+            .events
+            .iter()
+            .any(|event| !matches!(event, LifecycleType::Timer | LifecycleType::Job));
+        let job_event = self.events.contains(&LifecycleType::Job);
+        if self.api_version < 14 && self.events.iter().any(|event| event.v14()) {
+            return Err("Vault changes and note cache events require Plugin API v14.".into());
+        }
+        let custom_panels = [&self.settings_pages, &self.base_views, &self.graph_panels];
+        let v7_events = self.events.iter().any(|event| {
+            matches!(
+                event,
+                LifecycleType::WorkspaceChange | LifecycleType::IndexReady | LifecycleType::Job
+            )
+        });
+        if (self.api_version < 7
+            && (v7_events
+                || custom_panels.iter().any(|list| !list.is_empty())
+                || !self.markdown_syntax.is_empty()
+                || !self.jobs.is_empty()
+                || !self.file_views.is_empty()
+                || self.menus.iter().any(|menu| {
+                    matches!(
+                        menu.surface,
+                        MenuSurface::FileTree | MenuSurface::FileTreeRoot
+                    )
+                })))
+            || custom_panels.iter().any(|list| {
+                !valid_ids(list)
+                    || list
+                        .iter()
+                        .any(|id| !self.panels.iter().any(|panel| panel.id == *id))
+            })
+            || !valid_ids(
+                &self
+                    .markdown_syntax
+                    .iter()
+                    .map(|item| item.id.clone())
+                    .collect::<Vec<_>>(),
+            )
+            || (!self.markdown_syntax.is_empty()
+                && !self.permissions.contains(&Permission::EditorExtensions))
+            || (self.api_version < 15 && self.markdown_syntax.iter().any(|rule| rule.body.is_some()))
+            || ((!self.base_views.is_empty() || !self.graph_panels.is_empty())
+                && !self.permissions.contains(&Permission::Read))
+            || self.file_views.len() > 16
+            || self
+                .file_views
+                .iter()
+                .map(|view| &view.extension)
+                .collect::<HashSet<_>>()
+                .len()
+                != self.file_views.len()
+            || self.file_views.iter().any(|view| {
+                !slug(&view.extension, 24)
+                    || matches!(
+                        view.extension.as_str(),
+                        "md" | "markdown" | "base" | "canvas"
+                    )
+                    || !self.panels.iter().any(|panel| panel.id == view.panel)
+            })
+            || (!self.file_views.is_empty()
+                && (!self.permissions.contains(&Permission::AttachmentRead)
+                    || !self.permissions.contains(&Permission::Read)))
+            || !valid_ids(&self.jobs)
+            || job_event == self.jobs.is_empty()
+            || (job_event && !self.permissions.contains(&Permission::ProcessRun))
+        {
+            return Err("Invalid Plugin API v7 contributions or permissions.".into());
+        }
+        let timer_event = self.events.contains(&LifecycleType::Timer);
+        if (self.api_version < 5
+            && (timer_event
+                || self.events.contains(&LifecycleType::FilesChanged)
+                || self.permissions.iter().any(|permission| permission.v5())
+                || !self.dependencies.is_empty()
+                || !self.network_origins.is_empty()
+                || !self.timers.is_empty()
+                || self.postprocess
+                || !self.keybindings.is_empty()
+                || !self.editor_marks.is_empty()
+                || self
+                    .panels
+                    .iter()
+                    .any(|panel| panel.html || panel.persistent)
+                || self.toolbar.iter().any(|item| match item {
+                    ToolbarAction::Command { location, .. }
+                    | ToolbarAction::Panel { location, .. } => location.is_some(),
+                })))
+            || self.dependencies.len() > 16
+            || self
+                .dependencies
+                .iter()
+                .map(|item| &item.id)
+                .collect::<HashSet<_>>()
+                .len()
+                != self.dependencies.len()
+            || !self.dependencies.iter().all(|item| {
+                plugin_id(&item.id)
+                    && item.id != self.id
+                    && valid_version(&item.min_version)
+                    && item.max_version.as_ref().is_none_or(|max| {
+                        valid_version(max) && version_parts(max) > version_parts(&item.min_version)
+                    })
+                    && item.min_api_version.is_none_or(supported_api)
+            })
+            || self.network_origins.len() > 16
+            || self.network_origins.iter().collect::<HashSet<_>>().len()
+                != self.network_origins.len()
+            || !self.network_origins.iter().all(|origin| {
+                parse_plugin_url(origin)
+                    .is_ok_and(|url| url.origin().ascii_serialization() == *origin)
+            })
+            || (!self.network_origins.is_empty()
+                && !self.permissions.contains(&Permission::NetworkRequest))
+            || !valid_ids(&self.timers)
+            || timer_event == self.timers.is_empty()
+            || (timer_event && !self.permissions.contains(&Permission::ProcessRun))
+            || (self.postprocess && !self.permissions.contains(&Permission::MarkdownPostprocess))
+            || self.panels.iter().any(|panel| {
+                (panel.html && !self.permissions.contains(&Permission::HtmlViews))
+                    || (panel.persistent && !matches!(panel.dock, Some(Dock::Tab)))
+            })
+            || self.keybindings.len() > 16
+            || self.editor_marks.len() > 16
+            || ((!self.keybindings.is_empty() || !self.editor_marks.is_empty())
+                && !self.permissions.contains(&Permission::EditorExtensions))
+            || !self.editor_marks.iter().all(|mark| text(&mark.text, 64))
+            || self
+                .keybindings
+                .iter()
+                .map(|item| &item.key)
+                .collect::<HashSet<_>>()
+                .len()
+                != self.keybindings.len()
+            || !self.keybindings.iter().all(|item| {
+                valid_keybinding(&item.key)
+                    && self
+                        .commands
+                        .iter()
+                        .any(|command| command.id == item.command)
+            })
+        {
+            return Err("Invalid Plugin API v5 permissions or contributions.".into());
+        }
+        if (self.api_version < 4
+            && (self.permissions.iter().any(|permission| permission.v4())
+                || self.events.iter().any(|event| event.v4())
+                || !self.menus.is_empty()
+                || !self.queries.is_empty()
+                || !self.services.is_empty()
+                || !self.platforms.is_empty()
+                || self
+                    .panels
+                    .iter()
+                    .any(|panel| matches!(panel.dock, Some(Dock::Tab)))))
+            || self.menus.len() > 32
+            || !self.menus.iter().all(|menu| {
+                menus.insert((&menu.command, menu.surface))
+                    && self
+                        .commands
+                        .iter()
+                        .any(|command| command.id == menu.command)
+            })
+            || !valid_ids(&self.queries)
+            || !valid_ids(&self.services)
+            || (!self.queries.is_empty() && !self.events.contains(&LifecycleType::QueryChange))
+            || (self.events.contains(&LifecycleType::Sync)
+                && !self.permissions.contains(&Permission::SyncEvents))
+            || self.platforms.iter().collect::<HashSet<_>>().len() != self.platforms.len()
+            || (self.platforms.contains(&PluginPlatform::Mobile)
+                && self.permissions.iter().any(|permission| {
+                    matches!(permission, Permission::OpenTerminal | Permission::AskAi)
+                }))
+        {
+            return Err("Invalid Plugin API v4 permissions, platforms, or contributions.".into());
+        }
+        if self.events.iter().collect::<HashSet<_>>().len() != self.events.len()
+            || (project_events && !self.permissions.contains(&Permission::Read))
+            || self.editor.iter().collect::<HashSet<_>>().len() != self.editor.len()
+            || (!self.editor.is_empty() && !self.permissions.contains(&Permission::EditorRead))
+            || self.renderers.len() > 16
+            || (!self.renderers.is_empty() && !self.permissions.contains(&Permission::Read))
+            || !self
+                .renderers
+                .iter()
+                .all(|entry| slug(&entry.id, 48) && renderer_ids.insert(&entry.id))
+            || self.toolbar.len() > 8
+            || !self.toolbar.iter().all(|entry| match entry {
+                ToolbarAction::Command { id, location } => {
+                    toolbar_ids.insert((false, id, location.unwrap_or(ToolbarLocation::Workspace)))
+                        && self.commands.iter().any(|command| command.id == *id)
+                }
+                ToolbarAction::Panel { id, location } => {
+                    toolbar_ids.insert((true, id, location.unwrap_or(ToolbarLocation::Workspace)))
+                        && ids.contains(id)
+                }
+            })
+        {
+            return Err("Invalid or duplicate plugin contributions, missing entry points, or missing read permissions.".into());
+        }
         settings::validate(&self.settings)
     }
+}
+
+fn valid_keybinding(key: &str) -> bool {
+    let Some((prefix, name)) = key.rsplit_once('-') else {
+        return false;
+    };
+    let modifiers = prefix.split('-').collect::<Vec<_>>();
+    key.len() <= 48
+        && !name.is_empty()
+        && name.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        && modifiers
+            .iter()
+            .all(|part| matches!(*part, "Mod" | "Ctrl" | "Alt" | "Meta" | "Shift"))
+        && modifiers.iter().any(|part| *part != "Shift")
+}
+
+fn version_parts(value: &str) -> Vec<u32> {
+    value
+        .split('.')
+        .filter_map(|part| part.parse().ok())
+        .collect()
+}
+
+fn parse_plugin_url(value: &str) -> Result<reqwest::Url> {
+    let url = reqwest::Url::parse(value).map_err(|_| "Use a valid HTTPS URL.")?;
+    if url.scheme() != "https"
+        || url.username() != ""
+        || url.password().is_some()
+        || url.fragment().is_some()
+        || url.host_str().is_none()
+    {
+        return Err("Use an HTTPS URL without credentials or a fragment.".into());
+    }
+    Ok(url)
 }
 
 fn text(value: &str, length: usize) -> bool {
@@ -243,7 +932,7 @@ fn text(value: &str, length: usize) -> bool {
         && !value.chars().any(char::is_control)
 }
 
-fn slug(value: &str, length: usize) -> bool {
+pub(crate) fn slug(value: &str, length: usize) -> bool {
     !value.is_empty()
         && value.len() <= length
         && value
@@ -253,7 +942,7 @@ fn slug(value: &str, length: usize) -> bool {
         && value.as_bytes()[value.len() - 1].is_ascii_alphanumeric()
 }
 
-fn plugin_id(value: &str) -> bool {
+pub(crate) fn plugin_id(value: &str) -> bool {
     value.len() <= 96
         && !value.starts_with("lode.")
         && value.contains('.')
@@ -339,7 +1028,7 @@ impl Release {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Selection {
     active: Release,
     previous: Option<Release>,
@@ -491,11 +1180,16 @@ fn list_plugins(app: &AppHandle) -> Result<Vec<Installed>> {
     let state = app.state::<Community>();
     let _guard = state.store.lock().map_err(error)?;
     let root = root(app)?;
+    list_plugins_at(&root)
+}
+
+fn list_plugins_at(root: &Path) -> Result<Vec<Installed>> {
+    dependencies::recover(root)?;
     if !root.exists() {
         return Ok(Vec::new());
     }
     let mut items = Vec::new();
-    for entry in fs::read_dir(&root)
+    for entry in fs::read_dir(root)
         .map_err(error)?
         .filter_map(std::result::Result::ok)
     {
@@ -510,7 +1204,7 @@ fn list_plugins(app: &AppHandle) -> Result<Vec<Installed>> {
             continue;
         }
         if let Ok(Some(selected)) = selection(&entry.path()) {
-            if let Ok(plugin) = installed(&root, &entry.path(), selected) {
+            if let Ok(plugin) = installed(root, &entry.path(), selected) {
                 if plugin.manifest.id == id {
                     items.push(plugin);
                 }
@@ -538,6 +1232,17 @@ pub enum InstallSource {
         id: String,
         sha256: String,
     },
+    CatalogBatch {
+        releases: Vec<CatalogRelease>,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CatalogRelease {
+    repository: String,
+    id: String,
+    sha256: String,
 }
 
 #[tauri::command]
@@ -547,29 +1252,35 @@ pub async fn community_install(
     source: InstallSource,
 ) -> Result<Installed> {
     let root = root(&app)?;
-    let (bytes, listing) = match source {
+    let bytes = match source {
         InstallSource::File { package } => {
             check_install_enabled(&state, false)?;
-            (package.into_bytes(), None)
+            package.into_bytes()
         }
         InstallSource::Catalog {
             repository,
             id,
             sha256,
         } => {
-            let repo = catalog::repository(&repository)?;
-            check_install_enabled(&state, repo == OFFICIAL_REPOSITORY)?;
-            let item = catalog::find(&root, &repo, &id, &sha256)?;
-            let bytes = catalog::download(&item).await?;
-            (bytes, Some((repo, item)))
+            return dependencies::install_catalog(
+                &root,
+                &state,
+                vec![CatalogRelease {
+                    repository,
+                    id,
+                    sha256,
+                }],
+                false,
+            )
+            .await;
+        }
+        InstallSource::CatalogBatch { releases } => {
+            return dependencies::install_catalog(&root, &state, releases, true).await;
         }
     };
     let _guard = state.store.lock().map_err(error)?;
-    let official = listing.as_ref().is_some_and(|(repo, item)| {
-        repo == OFFICIAL_REPOSITORY && item.repository == OFFICIAL_REPOSITORY
-    });
-    check_install_enabled(&state, official)?;
-    install(&root, &bytes, listing)
+    check_install_enabled(&state, false)?;
+    install(&root, &bytes, None)
 }
 
 fn check_install_enabled(state: &Community, official: bool) -> Result<()> {
@@ -587,18 +1298,50 @@ fn install(
     bytes: &[u8],
     listing: Option<(String, catalog::Entry)>,
 ) -> Result<Installed> {
+    let prepared = prepare_install(root, bytes, listing)?;
+    if prepared.changed() {
+        write_selection(&prepared.folder, &prepared.next)?;
+    }
+    installed(root, &prepared.folder, prepared.next)
+}
+
+struct PreparedInstall {
+    folder: PathBuf,
+    prior: Option<Selection>,
+    next: Selection,
+}
+
+impl PreparedInstall {
+    fn changed(&self) -> bool {
+        self.prior.as_ref().is_none_or(|old| {
+            old.active.sha256 != self.next.active.sha256
+                || old.active.catalog != self.next.active.catalog
+        })
+    }
+}
+
+fn prepare_install(
+    root: &Path,
+    bytes: &[u8],
+    listing: Option<(String, catalog::Entry)>,
+) -> Result<PreparedInstall> {
     if bytes.len() > MAX_PACKAGE {
         return Err("The plugin package exceeds 2 MiB.".into());
     }
     let bundle = Bundle::decode(bytes)?;
+    if !bundle.manifest.runs_here() {
+        return Err("This package does not support this platform.".into());
+    }
     let sha256 = digest(bytes);
     if let Some((_, item)) = &listing {
         if item.id != bundle.manifest.id
             || item.version != bundle.manifest.version
+            || item.api_version != bundle.manifest.api_version
             || item.sha256 != sha256
         {
             return Err(
-                "The package does not match the catalog's ID, version, or checksum.".into(),
+                "The package does not match the catalog's ID, version, API version, or checksum."
+                    .into(),
             );
         }
     }
@@ -622,7 +1365,11 @@ fn install(
             return Err("This ID is installed from a different source. Uninstall it before switching sources.".into());
         }
         if old.active.sha256 == release.sha256 && old.active.catalog == release.catalog {
-            return installed(root, &folder, selected.unwrap());
+            return Ok(PreparedInstall {
+                folder,
+                next: old.clone(),
+                prior: selected,
+            });
         }
     } else if fs::read_dir(root)
         .ok()
@@ -634,6 +1381,7 @@ fn install(
                 .file_name()
                 .to_str()
                 .is_some_and(|name| name.starts_with("plugin-"))
+                && entry.path().join("selection.json").is_file()
         })
         .count()
         >= MAX_PLUGINS
@@ -641,20 +1389,31 @@ fn install(
         return Err("This profile already has the maximum of 128 downloaded plugins.".into());
     }
     atomic_write(&package_path(&folder, &release.sha256)?, bytes)?;
-    let previous = selected.map(|old| old.active);
-    let selected = Selection {
+    let next = Selection {
         active: release,
-        previous,
+        previous: selected.as_ref().map(|old| old.active.clone()),
     };
-    write_selection(&folder, &selected)?;
-    installed(root, &folder, selected)
+    Ok(PreparedInstall {
+        folder,
+        prior: selected,
+        next,
+    })
 }
 
 fn write_selection(folder: &Path, selected: &Selection) -> Result<()> {
+    persist_selection(folder, selected)?;
+    prune_packages(folder, selected);
+    Ok(())
+}
+
+fn persist_selection(folder: &Path, selected: &Selection) -> Result<()> {
     atomic_write(
         &folder.join("selection.json"),
         &serde_json::to_vec(selected).map_err(error)?,
-    )?;
+    )
+}
+
+fn prune_packages(folder: &Path, selected: &Selection) {
     if let Ok(entries) = fs::read_dir(folder) {
         for entry in entries.filter_map(std::result::Result::ok) {
             let name = entry.file_name();
@@ -675,7 +1434,6 @@ fn write_selection(folder: &Path, selected: &Selection) -> Result<()> {
             }
         }
     }
-    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -685,7 +1443,6 @@ pub enum Manage {
     Rollback,
 }
 
-#[cfg(desktop)]
 #[tauri::command]
 pub fn community_manage(
     app: AppHandle,
@@ -698,12 +1455,14 @@ pub fn community_manage(
     let folder = plugin_folder(&root, &id)?;
     match action {
         Manage::Remove => {
+            #[cfg(desktop)]
             state.ai.cancel(&id);
             if folder.exists() {
                 fs::remove_dir_all(folder).map_err(error)?;
             }
         }
         Manage::Rollback => {
+            #[cfg(desktop)]
             state.ai.cancel(&id);
             let Selection { active, previous } =
                 selection(&folder)?.ok_or("Plugin is not installed.")?;
@@ -727,7 +1486,134 @@ pub fn community_manage(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn v11_platform_capabilities_require_trusted_access_and_matching_hooks() {
+        let mut fixture = serde_json::json!({
+            "format": 1,
+            "manifest": {
+                "id": "example.platform", "name": "Platform example", "author": "Example",
+                "description": "Fixture", "version": "1.0.0", "apiVersion": 11,
+                "platforms": ["desktop", "mobile"], "permissions": [
+                    "app:trusted", "jobs:os", "secrets:device", "folders:external", "cli:hook", "protocol:global"
+                ],
+                "backgroundTasks": ["refresh"], "cliHooks": ["import"], "protocolHandlers": ["open"]
+            },
+            "code": "var LodePlugin = {};",
+            "webview": "var LodeWebviewPlugin = { activate() {} };"
+        });
+        let valid = |value: &serde_json::Value| Bundle::decode(&serde_json::to_vec(value).unwrap()).is_ok();
+        assert!(valid(&fixture));
+        fixture["manifest"]["apiVersion"] = 10.into();
+        assert!(!valid(&fixture));
+        fixture["manifest"]["apiVersion"] = 11.into();
+        fixture["manifest"]["cliHooks"] = serde_json::json!(["import", "import"]);
+        assert!(!valid(&fixture));
+        fixture["manifest"]["cliHooks"] = serde_json::json!([]);
+        assert!(!valid(&fixture));
+        fixture["manifest"]["cliHooks"] = serde_json::json!(["import"]);
+        fixture["manifest"]["permissions"].as_array_mut().unwrap().remove(0);
+        assert!(!valid(&fixture));
+    }
+
+    #[test]
+    fn trusted_entry_requires_a_supported_version_platform_and_permission() {
+        let mut fixture = serde_json::json!({
+            "format": 1,
+            "manifest": {
+                "id": "example.trusted", "name": "Trusted example", "author": "Example",
+                "description": "Fixture", "version": "1.0.0", "apiVersion": 6,
+                "platforms": ["desktop"], "permissions": ["app:trusted"]
+            },
+            "code": "var LodePlugin = {};",
+            "webview": "var LodeWebviewPlugin = { activate() {} };"
+        });
+        let decode =
+            |value: &serde_json::Value| Bundle::decode(&serde_json::to_vec(value).unwrap());
+        assert!(decode(&fixture).is_ok());
+        fixture["manifest"]["apiVersion"] = 8.into();
+        assert!(decode(&fixture).is_ok());
+        fixture["manifest"]["apiVersion"] = 9.into();
+        fixture["manifest"]["platforms"] = serde_json::json!(["desktop", "mobile"]);
+        assert!(decode(&fixture).is_ok());
+        fixture["manifest"]["apiVersion"] = 10.into();
+        assert!(decode(&fixture).is_ok());
+        fixture["manifest"]["apiVersion"] = 12.into();
+        assert!(decode(&fixture).is_ok());
+        fixture["manifest"]["apiVersion"] = 13.into();
+        assert!(decode(&fixture).is_ok());
+        fixture["manifest"]["apiVersion"] = 14.into();
+        assert!(decode(&fixture).is_ok());
+        fixture["manifest"]["apiVersion"] = 15.into();
+        assert!(decode(&fixture).is_ok());
+        fixture["manifest"]["apiVersion"] = 16.into();
+        assert!(decode(&fixture).is_err());
+        fixture["manifest"]["platforms"] = serde_json::json!(["desktop"]);
+        fixture["manifest"]["apiVersion"] = 5.into();
+        assert!(decode(&fixture).is_err());
+        fixture["manifest"]["apiVersion"] = 6.into();
+        fixture["manifest"]["platforms"] = serde_json::json!(["desktop", "mobile"]);
+        assert!(decode(&fixture).is_err());
+        fixture["manifest"]["platforms"] = serde_json::json!(["desktop"]);
+        fixture["manifest"]["permissions"] = serde_json::json!([]);
+        fixture["manifest"]["commands"] = serde_json::json!([{ "id": "run", "title": "Run" }]);
+        assert!(decode(&fixture).is_err());
+        fixture["manifest"]["permissions"] = serde_json::json!(["app:trusted"]);
+        fixture.as_object_mut().unwrap().remove("webview");
+        assert!(decode(&fixture).is_err());
+    }
     use serde_json::json;
+
+    #[test]
+    fn v9_markdown_blocks_require_editor_permission_and_unique_ids() {
+        let mut fixture = json!({
+            "format": 1, "code": "var LodePlugin = {};",
+            "manifest": {
+                "id": "example.blocks", "name": "Blocks", "author": "Example",
+                "description": "Fixture", "version": "1.0.0", "apiVersion": 9,
+                "platforms": ["desktop", "mobile"], "permissions": ["editor:extensions"],
+                "markdownBlocks": [{ "id": "card", "body": "markdown" }, { "id": "query", "body": "literal" }]
+            }
+        });
+        let decode = |value: &serde_json::Value| Bundle::decode(&serde_json::to_vec(value).unwrap());
+        assert!(decode(&fixture).is_ok());
+        fixture["manifest"]["apiVersion"] = 8.into();
+        assert!(decode(&fixture).is_err());
+        fixture["manifest"]["apiVersion"] = 9.into();
+        fixture["manifest"]["permissions"] = json!([]);
+        assert!(decode(&fixture).is_err());
+        fixture["manifest"]["permissions"] = json!(["editor:extensions"]);
+        fixture["manifest"]["markdownBlocks"][1]["id"] = "card".into();
+        assert!(decode(&fixture).is_err());
+    }
+
+    #[test]
+    fn v15_markdown_inline_bodies_require_matching_version_and_permission() {
+        let mut fixture = json!({
+            "format": 1, "code": "var LodePlugin = {};",
+            "manifest": {
+                "id": "example.inline", "name": "Inline", "author": "Example",
+                "description": "Fixture", "version": "1.0.0", "apiVersion": 15,
+                "platforms": ["desktop", "mobile"], "permissions": ["editor:extensions"],
+                "markdownSyntax": [{ "id": "label", "style": "muted", "body": "markdown" }]
+            }
+        });
+        let decode = |value: &serde_json::Value| Bundle::decode(&serde_json::to_vec(value).unwrap());
+        assert!(decode(&fixture).is_ok());
+        fixture["manifest"]["apiVersion"] = 14.into();
+        assert!(decode(&fixture).is_err());
+        fixture["manifest"]["markdownSyntax"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("body");
+        assert!(decode(&fixture).is_ok());
+        fixture["manifest"]["apiVersion"] = 15.into();
+        fixture["manifest"]["markdownSyntax"][0]["body"] = serde_json::Value::Null;
+        assert!(decode(&fixture).is_err());
+        fixture["manifest"]["markdownSyntax"][0]["body"] = "markdown".into();
+        fixture["manifest"]["permissions"] = json!([]);
+        assert!(decode(&fixture).is_err());
+    }
 
     #[cfg(desktop)]
     #[test]
@@ -834,6 +1720,35 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(load_bundle(&folder, &previous), Err(err) if err.contains("checksum")));
+    }
+
+    #[test]
+    fn v2_packages_install_with_matching_catalog_api_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut bundle: serde_json::Value = serde_json::from_slice(&package("1.0.0")).unwrap();
+        bundle["manifest"]["apiVersion"] = json!(2);
+        bundle["manifest"]["permissions"] = json!(["editor:read", "storage:project"]);
+        let bytes = serde_json::to_vec(&bundle).unwrap();
+        let mut entry: catalog::Entry = serde_json::from_value(json!({
+            "id": "maker.test", "name": "Test", "author": "Maker", "description": "Example package",
+            "apiVersion": 1, "repository": "maker/plugin", "version": "1.0.0",
+            "tag": "v1.0.0", "asset": "test.lode-plugin", "sha256": digest(&bytes),
+        }))
+        .unwrap();
+        assert!(install(
+            dir.path(),
+            &bytes,
+            Some((COMMUNITY_REPOSITORY.into(), entry.clone()))
+        )
+        .is_err());
+        entry.api_version = 2;
+        let installed = install(
+            dir.path(),
+            &bytes,
+            Some((COMMUNITY_REPOSITORY.into(), entry)),
+        )
+        .unwrap();
+        assert_eq!(installed.manifest.api_version, 2);
     }
 
     #[test]

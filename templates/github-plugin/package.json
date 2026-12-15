@@ -6,9 +6,13 @@
   "scripts": {
     "check": "tsc --noEmit",
     "build": "node scripts/build.mjs",
+    "watch": "node scripts/watch.mjs",
     "test": "npm run build && node --test"
   },
   "devDependencies": {
+    "@codemirror/language": "^6.11.0",
+    "@codemirror/state": "^6.5.2",
+    "@codemirror/view": "^6.36.5",
     "esbuild": "0.25.12",
     "typescript": "5.9.3"
   }

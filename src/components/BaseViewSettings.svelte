@@ -5,9 +5,12 @@
   import { compileExpression } from '../lib/bases/expression';
   import { summaryNames } from '../lib/bases/evaluate';
   import type { Workspace } from '../lib/workspace.svelte';
+  import type { PluginBaseViewOption } from '@lode/plugin-sdk';
+  import { baseViewOptions, baseViewOptionValue } from '../lib/plugin-bases';
 
-  let { model, base, view, busy, onsave, oncancel }: {
+  let { model, base, view, busy, pluginViews = [], onsave, oncancel }: {
     model: Workspace; base: BaseDefinition; view?: BaseView; busy: boolean;
+    pluginViews?: readonly { type: string; title: string; options?: readonly PluginBaseViewOption[] }[];
     onsave: (changes: RawConfig, formula?: { name: string; expression: string }) => void;
     oncancel: () => void;
   } = $props();
@@ -33,6 +36,8 @@
   let formulaName = $state('');
   let formulaSource = $state('');
   let error = $state('');
+  let optionDraft = $state<Record<string, RawConfig>>({});
+  const options = $derived(pluginViews.find((view) => view.type === type)?.options ?? []);
   const choices = $derived([
     ...['name', 'path', 'folder', 'ext', 'size', 'ctime', 'mtime', 'tags'].map((key) => 'file.' + key),
     ...propertyInventory(baseRows(model.searchCorpus).values()).map(({ name }) => 'note.' + name),
@@ -41,6 +46,14 @@
 
   function addColumn(column: string) {
     if (column && !order.split('\n').includes(column)) order = (order.trim() ? order.trimEnd() + '\n' : '') + column;
+  }
+
+  function optionValue(option: PluginBaseViewOption) {
+    return baseViewOptionValue(option, optionDraft[type]?.[option.id] ?? baseViewOptions(initial, type)[option.id]);
+  }
+
+  function setOption(option: PluginBaseViewOption, value: string | number | boolean) {
+    optionDraft[type] = { ...optionDraft[type], [option.id]: value };
   }
 
   function submit(event: SubmitEvent) {
@@ -71,6 +84,10 @@
         summaries: Object.keys(summaries).length ? summaries : undefined,
         limit: limit === undefined ? undefined : Math.max(0, Math.trunc(limit)),
         image: image.trim() || undefined,
+        ...(options.length ? { pluginOptions: {
+          ...record(initial.pluginOptions),
+          [type]: { ...baseViewOptions(initial, type), ...Object.fromEntries(options.map((option) => [option.id, optionValue(option)])) },
+        } } : {}),
       }, formula);
     } catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
   }
@@ -79,7 +96,13 @@
 <form class="view-settings" onsubmit={submit}>
   <div class="settings-grid">
     <label>View name <input required bind:value={name} /></label>
-    <label>Layout <select bind:value={type}><option value="table">Table</option><option value="list">List</option><option value="cards">Gallery</option></select></label>
+    <label>Layout <select bind:value={type}>
+      <option value="table">Table</option><option value="list">List</option><option value="cards">Gallery</option>
+      {#each pluginViews as view (view.type)}<option value={view.type}>{view.title}</option>{/each}
+      {#if view && !['table', 'list', 'cards'].includes(view.type) && !pluginViews.some(({ type }) => type === view?.type)}
+        <option value={view.type}>{view.type}</option>
+      {/if}
+    </select></label>
     <label>Sort by <input list={id} bind:value={sortBy} /></label>
     <label>Sort order <select bind:value={sortDirection}><option value="ASC">Ascending</option><option value="DESC">Descending</option></select></label>
     <label>Group by <input list={id} bind:value={groupBy} /></label>
@@ -90,6 +113,15 @@
     </select></label>
     <label>Maximum results <input type="number" min="0" step="1" bind:value={limit} /></label>
     {#if type === 'cards'}<label>Cover image property <input list={id} bind:value={image} /></label>{/if}
+    {#each options as option (option.id)}
+      {#if option.type === 'checkbox'}
+        <label>{option.label}<input type="checkbox" checked={optionValue(option) === true} onchange={(event) => setOption(option, event.currentTarget.checked)} /></label>
+      {:else if option.type === 'number'}
+        <label>{option.label}<input type="number" step="any" value={optionValue(option)} oninput={(event) => setOption(option, event.currentTarget.valueAsNumber)} /></label>
+      {:else}
+        <label>{option.label}<input value={optionValue(option)} oninput={(event) => setOption(option, event.currentTarget.value)} /></label>
+      {/if}
+    {/each}
   </div>
   <label>View filter <input placeholder={'status == "Active"'} bind:value={filter} /></label>
   {#if initial.filters && typeof initial.filters === 'object'}<small class="muted">Edit grouped filters in YAML or replace them with an expression.</small>{/if}

@@ -7,6 +7,8 @@ import { isolateHistory } from '@codemirror/commands';
 import { mediaKind } from './attachments';
 import { renderMarkdown, renderMarkdownInline, wikiSyntax } from './markdown';
 import { displayMathAt } from './markdown-math';
+import { emptyMarkdownSerializers, emptyMarkdownSyntax, pluginInlineAt, withMarkdownSerializers, withMarkdownSyntax } from './plugin-markdown';
+import type { MarkdownSerializer, MarkdownSyntaxRule } from './plugin-markdown';
 import { calloutHeader } from './markdown-obsidian';
 import { contextLink } from './context-menu';
 import { tableFormulaComment } from './markdown-table-formulas';
@@ -16,14 +18,19 @@ import { taskCheckboxOffset, taskMarkerChange, taskPlanningComment } from './mar
 import { externalUrl } from './paths';
 import type { VaultLink } from './paths';
 import { frontmatter } from './frontmatter';
-import { destroySearchEmbeds } from './search-embed';
-import { destroyBaseEmbeds } from './base-embed';
-import { destroyCanvasEmbeds } from '../plugins/visual-workspace/canvas-embeds';
 import type { TaskCheckboxHandler } from '../plugins/tasks-planning/tasks';
 
 export { markdownEditor } from './markdown-syntax';
 
 export const liveHeadingColors = Facet.define<ReadonlyMap<number, string>>();
+interface PluginMarkdownRendering {
+  rules: readonly MarkdownSyntaxRule[];
+  serializers: readonly MarkdownSerializer[];
+}
+const defaultPluginRendering: PluginMarkdownRendering = { rules: emptyMarkdownSyntax, serializers: emptyMarkdownSerializers };
+export const livePluginMarkdown = Facet.define<PluginMarkdownRendering, PluginMarkdownRendering>({
+  combine: (inputs) => inputs[0] ?? defaultPluginRendering,
+});
 
 const focusEffect = StateEffect.define<boolean>();
 const focusState = StateField.define({
@@ -105,7 +112,7 @@ function linkMark(target: string, wiki = false) {
   } });
 }
 
-function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate): DecorationSet {
+function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate, navigate: (link: VaultLink) => void): DecorationSet {
   const { state, viewport } = view;
   const doc = state.doc;
   const headerEnd = state.field(frontmatterEnd);
@@ -142,6 +149,23 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate)
       }
     } else if (name === 'EmphasisMark' || name === 'StrikethroughMark' || (name === 'CodeMark' && node.parent?.name === 'InlineCode')) {
       add(active ? deactivate : hide, from, to);
+    } else if (name === 'PluginInline') {
+      const rendering = state.facet(livePluginMarkdown);
+      const source = doc.sliceString(from, to);
+      const token = pluginInlineAt(source, rendering.rules);
+      if (token) {
+        const custom = token.markdown || rendering.serializers.some(({ kind, name }) => kind === 'inline' && name === token.name);
+        if (custom && (!view.hasFocus || !selectionTouches(state, from, to))) {
+          add(Decoration.replace({ widget: new RenderedInline(source, from, 'directive', hydrate, rendering, navigate) }), from, to);
+        } else {
+          const content = from + token.start;
+          add(Decoration.mark({ tagName: token.style === 'highlight' ? 'mark' : token.style === 'underline' ? 'u' : 'small',
+            class: token.style === 'highlight' ? 'cm-live-highlight' : '' }), content, to - 1);
+          add(active ? deactivate : hide, from, content);
+          add(active ? deactivate : hide, to - 1, to);
+        }
+      }
+      return false;
     } else if (name === 'ObsidianHighlight') {
       add(highlight, from + 2, to - 2);
       add(active ? deactivate : hide, from, from + 2);
@@ -161,7 +185,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate)
       const standaloneImage = name !== 'InlineMath' && parent?.name === 'Paragraph' && parent.parent?.name === 'Document' &&
         parent.from === from && parent.to === to;
       if (!standaloneImage && (!view.hasFocus || !selectionTouches(state, from, to))) {
-        add(Decoration.replace({ widget: new RenderedInline(doc.sliceString(from, to), from, name !== 'InlineMath', hydrate) }), from, to);
+        add(Decoration.replace({ widget: new RenderedInline(doc.sliceString(from, to), from, name === 'InlineMath' ? 'math' : 'asset', hydrate) }), from, to);
       }
       return false;
     } else if (name === 'WikiLink') {
@@ -209,26 +233,55 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate)
 }
 
 type Hydrate = (element: HTMLElement) => void;
+const liveMarkdownCleanup = new WeakMap<HTMLElement, () => void>();
+
+export function registerLiveMarkdownCleanup(element: HTMLElement, mount: () => () => void) {
+  destroyLiveMarkdown(element);
+  liveMarkdownCleanup.set(element, mount());
+}
+
+function destroyLiveMarkdown(element: HTMLElement) {
+  liveMarkdownCleanup.get(element)?.();
+  liveMarkdownCleanup.delete(element);
+}
 
 class RenderedInline extends WidgetType {
-  constructor(readonly markdown: string, readonly from: number, readonly image: boolean, readonly hydrate: Hydrate) { super(); }
-  eq(other: RenderedInline) { return this.markdown === other.markdown && this.from === other.from && this.image === other.image; }
+  constructor(readonly markdown: string, readonly from: number, readonly kind: 'asset' | 'math' | 'directive',
+    readonly hydrate: Hydrate, readonly rendering = defaultPluginRendering, readonly navigate?: (link: VaultLink) => void) { super(); }
+  eq(other: RenderedInline) {
+    return this.markdown === other.markdown && this.from === other.from && this.kind === other.kind && this.rendering === other.rendering;
+  }
   toDOM(view: EditorView) {
     const span = document.createElement('span');
-    span.className = this.image ? 'cm-live-asset' : 'cm-live-math';
-    const template = document.createElement('template');
-    template.innerHTML = renderMarkdownInline(this.markdown);
-    const content = template.content.querySelector(this.image ? '.inline-image' : 'math, .math-error');
-    span.append(content ?? this.markdown);
-    if (this.image) queueMicrotask(() => this.hydrate(span));
+    span.className = `cm-live-${this.kind}`;
+    const html = withMarkdownSyntax(this.rendering.rules, () => withMarkdownSerializers(this.rendering.serializers,
+      () => renderMarkdownInline(this.markdown)));
+    if (this.kind === 'directive') span.innerHTML = html;
+    else {
+      const template = document.createElement('template');
+      template.innerHTML = html;
+      const content = template.content.querySelector(this.kind === 'asset' ? '.inline-image, [data-plugin-renderer]' : 'math, .math-error');
+      span.append(content ?? this.markdown);
+    }
+    queueMicrotask(() => this.hydrate(span));
     span.addEventListener('click', (event) => {
+      if (this.kind === 'directive' && event.target instanceof Element) {
+        const link = contextLink(event.target);
+        if (link && (view.state.readOnly || event.ctrlKey || event.metaKey || event.target.closest('.note-embed'))) {
+          event.preventDefault();
+          this.navigate?.(link);
+          return;
+        }
+        if (event.target.closest('button, input, summary, .note-embed-content')) return;
+        if (link) event.preventDefault();
+      }
       if (view.state.readOnly || (event.target instanceof Element && event.target.closest('.lode-base-embed, .lode-canvas-embed'))) return;
       view.dispatch({ selection: { anchor: this.from } });
       view.focus();
     });
     return span;
   }
-  destroy(dom: HTMLElement) { destroyBaseEmbeds(dom); destroyCanvasEmbeds(dom); }
+  destroy(dom: HTMLElement) { destroyLiveMarkdown(dom); }
   ignoreEvent() { return true; }
 }
 
@@ -246,13 +299,18 @@ export function renderedTablePosition(view: EditorView, target: EventTarget | nu
 
 class RenderedBlock extends WidgetType {
   constructor(readonly markdown: string, readonly from: number, readonly tableFrom: number | undefined,
+    readonly rendering: PluginMarkdownRendering, readonly tasks: boolean,
     readonly hydrate: Hydrate, readonly navigate: (link: VaultLink) => void, readonly setTask: SetTask) { super(); }
-  eq(other: RenderedBlock) { return this.markdown === other.markdown && this.from === other.from && this.tableFrom === other.tableFrom; }
+  eq(other: RenderedBlock) {
+    return this.rendering === other.rendering && this.tasks === other.tasks && this.markdown === other.markdown
+      && this.from === other.from && this.tableFrom === other.tableFrom;
+  }
 
   toDOM(view: EditorView) {
     const container = document.createElement('div');
     container.className = 'markdown-body cm-live-block';
-    container.innerHTML = renderMarkdown(this.markdown, { interactiveTasks: !view.state.readOnly && calloutHeader.test(this.markdown) });
+    container.innerHTML = withMarkdownSyntax(this.rendering.rules, () => withMarkdownSerializers(this.rendering.serializers,
+      () => renderMarkdown(this.markdown, { interactiveTasks: this.tasks })));
     if (this.tableFrom !== undefined) container.dataset.tableFrom = String(this.tableFrom);
     if (!view.state.readOnly) {
       container.tabIndex = 0;
@@ -291,19 +349,20 @@ class RenderedBlock extends WidgetType {
     return container;
   }
 
-  destroy(dom: HTMLElement) { destroySearchEmbeds(dom); destroyBaseEmbeds(dom); destroyCanvasEmbeds(dom); }
+  destroy(dom: HTMLElement) { destroyLiveMarkdown(dom); }
   ignoreEvent() { return true; }
 }
 
 export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => void, setTask: SetTask) {
   const inline = ViewPlugin.fromClass(class {
     decorations: DecorationSet;
-    constructor(view: EditorView) { this.decorations = inlineDecorations(view, setTask, hydrate); }
+    constructor(view: EditorView) { this.decorations = inlineDecorations(view, setTask, hydrate, navigate); }
     update(update: ViewUpdate) {
       if (update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged ||
         syntaxTree(update.startState) !== syntaxTree(update.state) ||
+        update.startState.facet(livePluginMarkdown) !== update.state.facet(livePluginMarkdown) ||
         update.startState.facet(liveHeadingColors) !== update.state.facet(liveHeadingColors)) {
-        this.decorations = inlineDecorations(update.view, setTask, hydrate);
+        this.decorations = inlineDecorations(update.view, setTask, hydrate, navigate);
       }
     }
   }, { decorations: (plugin) => plugin.decorations });
@@ -311,6 +370,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
   function renderBlocks(state: EditorState) {
     const decorations: Range<Decoration>[] = [];
     const headerEnd = state.field(frontmatterEnd);
+    const rendering = state.facet(livePluginMarkdown);
     for (let node = syntaxTree(state).topNode.firstChild; node; node = node.nextSibling) {
       const { from, to, name } = node;
       if (from < headerEnd) continue;
@@ -334,9 +394,11 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
       const media = destination && !externalUrl(destination) && mediaKind(destination.split('#', 1)[0]);
       const callout = name === 'Blockquote' && calloutHeader.test(state.doc.lineAt(from).text);
       const math = name === 'DisplayMath' && displayMathAt(state.sliceDoc(start, to));
-      if (name !== 'Table' && name !== 'FencedCode' && name !== 'CodeBlock' && name !== 'HorizontalRule' && !image && !media && !callout && !math) continue;
+      const plugin = name === 'PluginBlock';
+      if (name !== 'Table' && name !== 'FencedCode' && name !== 'CodeBlock' && name !== 'HorizontalRule' && !image && !media && !callout && !math && !plugin) continue;
       if (state.field(focusState, false) && selectionTouches(state, start, to)) continue;
-      const widget = new RenderedBlock(state.doc.sliceString(start, to), start, name === 'Table' ? from : undefined, hydrate, navigate, setTask);
+      const widget = new RenderedBlock(state.doc.sliceString(start, to), start, name === 'Table' ? from : undefined,
+        rendering, !state.readOnly && (callout || plugin), hydrate, navigate, setTask);
       decorations.push(Decoration.replace({ block: true, widget }).range(start, to));
     }
     return RangeSet.of(decorations);
@@ -346,7 +408,8 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
     create: renderBlocks,
     update(previous, transaction) {
       return transaction.docChanged || transaction.selection || transaction.effects.some((effect) => effect.is(focusEffect)) ||
-        syntaxTree(transaction.startState) !== syntaxTree(transaction.state)
+        syntaxTree(transaction.startState) !== syntaxTree(transaction.state) || transaction.startState.readOnly !== transaction.state.readOnly
+        || transaction.startState.facet(livePluginMarkdown) !== transaction.state.facet(livePluginMarkdown)
         ? renderBlocks(transaction.state) : previous;
     },
     provide: (field) => EditorView.decorations.from(field),

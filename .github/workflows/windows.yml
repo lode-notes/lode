@@ -28,6 +28,10 @@ jobs:
       - run: npm run check:themes
       - run: npm run check:pdf-engine
       - run: 'cargo test --locked --manifest-path src-tauri/Cargo.toml community::'
+      - name: Verify source ports of Obsidian plugins
+        run: |
+          npm ci --prefix templates/github-plugin
+          npm run check:plugin:ports
       - name: Test Sync client and encryption offline
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml lode_sync
       - run: npm run build:windows

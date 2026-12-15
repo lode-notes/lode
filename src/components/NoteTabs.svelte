@@ -11,13 +11,14 @@
   import { isMarkdown, fileName, noteTitle } from '../lib/paths';
   import type { NotePane, NoteTab } from '../lib/note-tabs';
 
-  let { pane, id, label, emptyLabel, focused, disabled, onfocuspane, onopen, onclose, onpin, onstep, onreopen, onstack, ondetach, oncontextmenu }: {
+  let { pane, id, label, emptyLabel, focused, disabled, customTitle, onfocuspane, onopen, onclose, onpin, onstep, onreopen, onstack, ondetach, oncontextmenu }: {
     pane: NotePane;
     id: string;
     label: string;
     emptyLabel: string;
     focused: boolean;
     disabled: boolean;
+    customTitle?: (path: string) => string | undefined;
     onfocuspane: () => void;
     onopen: (path: string) => void;
     onclose: (path: string) => void;
@@ -33,6 +34,7 @@
   let trigger: HTMLButtonElement;
   let menu: HTMLDivElement;
   let menuOpen = $state(false);
+  const titleFor = (path: string) => customTitle?.(path) ?? (isMarkdown(path) ? noteTitle(path) : fileName(path));
 
   $effect(() => {
     if (pane.active) revealActiveTab();
@@ -86,11 +88,11 @@
 <div class="note-tabs" id={`${id}-tabs`} data-lode-part="note-tabs" data-active={focused ? '' : undefined}
   role="group" aria-label={pane.tabs.length ? undefined : label} onfocusin={onfocuspane} onpointerdown={onfocuspane}>
   {#if pane.stacked && pane.active}
-    <span class="note-tabs-empty note-stack-name" title={pane.active}>{isMarkdown(pane.active) ? noteTitle(pane.active) : fileName(pane.active)}</span>
+    <span class="note-tabs-empty note-stack-name" title={pane.active}>{titleFor(pane.active)}</span>
   {:else}
   <div class="note-tab-strip" role={pane.tabs.length ? 'tablist' : undefined} aria-label={pane.tabs.length ? label : undefined} bind:this={strip}>
     {#each pane.tabs as tab, index (tab.path)}
-      {@const title = isMarkdown(tab.path) ? noteTitle(tab.path) : fileName(tab.path)}
+      {@const title = titleFor(tab.path)}
       <button class="note-tab" data-lode-part="note-tab" data-pinned={tab.pinned ? '' : undefined} role="tab" aria-selected={pane.active === tab.path} aria-controls={`${id}-content`}
         id={`${id}-tab-${index}`} tabindex={pane.active === tab.path ? 0 : -1} title={tab.path} {disabled}
         onclick={() => onopen(tab.path)} onkeydown={(event) => tabKeys(event, index)} oncontextmenu={(event) => oncontextmenu(event, tab)}>
@@ -110,7 +112,7 @@
     {#if pane.tabs.length}
       <ul class="note-menu-files" aria-label="Open files">
         {#each pane.tabs as tab (tab.path)}
-          {@const title = isMarkdown(tab.path) ? noteTitle(tab.path) : fileName(tab.path)}
+          {@const title = titleFor(tab.path)}
           <li class="note-menu-row">
             <button class="note-menu-file" aria-current={pane.active === tab.path ? 'true' : undefined}
               title={tab.path} {disabled} onclick={() => closeMenu(() => onopen(tab.path))}>
@@ -118,7 +120,7 @@
             </button>
             <button class="icon-button small" aria-label={`${tab.pinned ? 'Unpin' : 'Pin'} ${title}`} aria-pressed={tab.pinned}
               title={tab.pinned ? 'Unpin tab' : 'Pin tab'} {disabled} onclick={() => onpin(tab.path)}><Pin size={14} /></button>
-            {#if ondetach}
+            {#if ondetach && !customTitle?.(tab.path)}
               <button class="icon-button small" aria-label={`Move ${title} to new window`} title="Move tab to new window" {disabled}
                 onclick={() => closeMenu(() => ondetach?.(tab.path))}><ExternalLink size={14} /></button>
             {/if}

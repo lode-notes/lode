@@ -78,7 +78,7 @@ pub(super) fn validate(fields: &[Field]) -> Result<()> {
     Ok(())
 }
 
-fn resolve(fields: &[Field], overrides: &Values) -> Values {
+pub(super) fn resolve(fields: &[Field], overrides: &Values) -> Values {
     fields
         .iter()
         .map(|field| {
@@ -103,7 +103,12 @@ pub(super) fn load(folder: &Path, fields: &[Field]) -> Values {
     resolve(fields, &overrides)
 }
 
-fn save(folder: &Path, fields: &[Field], mut values: Values) -> Result<Values> {
+fn save(folder: &Path, fields: &[Field], mut values: Values, patch: bool) -> Result<Values> {
+    if patch {
+        let mut merged = load(folder, fields);
+        merged.append(&mut values);
+        values = merged;
+    }
     let mut overrides = Values::new();
     for field in fields {
         if let Some(value) = values.remove(&field.id) {
@@ -134,6 +139,7 @@ pub fn community_save_plugin_settings(
     id: String,
     sha256: String,
     values: Values,
+    patch: Option<bool>,
 ) -> Result<Values> {
     let _guard = state.store.lock().map_err(error)?;
     let folder = plugin_folder(&root(&app)?, &id)?;
@@ -147,7 +153,17 @@ pub fn community_save_plugin_settings(
     if bundle.manifest.id != id || bundle.manifest.settings.is_empty() {
         return Err("No settings are defined for this plugin.".into());
     }
-    save(&folder, &bundle.manifest.settings, values)
+    let patch = patch.unwrap_or_default();
+    if patch
+        && (bundle.manifest.api_version < 13
+            || !bundle
+                .manifest
+                .permissions
+                .contains(&Permission::TrustedApp))
+    {
+        return Err("Patching settings requires a trusted API v13 plugin.".into());
+    }
+    save(&folder, &bundle.manifest.settings, values, patch)
 }
 
 #[cfg(test)]
@@ -176,12 +192,13 @@ mod tests {
             folder,
             &fields,
             values(json!({ "enabled": false, "style": "B" })),
+            false,
         )
         .unwrap();
-        assert!(save(folder, &fields, values(json!({ "style": "C" }))).is_err());
+        assert!(save(folder, &fields, values(json!({ "style": "C" })), true).is_err());
         assert_eq!(
-            output(load(folder, &fields)),
-            json!({ "name": "", "enabled": false, "style": "B" })
+            output(save(folder, &fields, values(json!({ "name": "Review" })), true).unwrap()),
+            json!({ "name": "Review", "enabled": false, "style": "B" })
         );
 
         schema[2]["options"] = json!(["A", "C"]);
@@ -189,9 +206,9 @@ mod tests {
         assert!(validate(&changed).is_ok());
         assert_eq!(
             output(load(folder, &changed)),
-            json!({ "name": "", "enabled": false, "style": "A" })
+            json!({ "name": "Review", "enabled": false, "style": "A" })
         );
-        save(folder, &changed, Values::new()).unwrap();
+        save(folder, &changed, Values::new(), false).unwrap();
         assert!(!folder.join("settings.json").exists());
 
         schema[2]["default"] = json!(false);

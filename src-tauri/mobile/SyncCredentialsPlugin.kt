@@ -44,7 +44,9 @@ class SyncCredentialsPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  private fun key(create: Boolean): SecretKey {
+  private val pluginDirectory = File(activity.noBackupFilesDir, "lode-plugin-secrets")
+
+  private fun key(create: Boolean, alias: String): SecretKey {
     val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     (store.getKey(alias, null) as? SecretKey)?.let { return it }
     check(create) { "Missing device credential key" }
@@ -60,10 +62,16 @@ class SyncCredentialsPlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   @Synchronized
-  fun readCredential(invoke: Invoke) {
+  fun readCredential(invoke: Invoke) = read(invoke, false)
+
+  @Command
+  @Synchronized
+  fun readPluginSecret(invoke: Invoke) = read(invoke, true)
+
+  private fun read(invoke: Invoke, pluginSecret: Boolean) {
     try {
       val args = invoke.parseArgs(SyncCredential::class.java)
-      require(credentialNames.matches(args.name))
+      val (directory, alias) = storage(args.name, pluginSecret)
       val file = AtomicFile(File(directory, args.name))
       val encrypted = try { file.readFully() } catch (missing: FileNotFoundException) {
         check(!file.baseFile.exists())
@@ -72,7 +80,7 @@ class SyncCredentialsPlugin(private val activity: Activity) : Plugin(activity) {
       }
       require(encrypted.size >= 28)
       val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-      cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, encrypted, 0, 12))
+      cipher.init(Cipher.DECRYPT_MODE, key(false, alias), GCMParameterSpec(128, encrypted, 0, 12))
       cipher.updateAAD(args.name.toByteArray(Charsets.UTF_8))
       val plaintext = cipher.doFinal(encrypted, 12, encrypted.size - 12)
       try {
@@ -81,16 +89,31 @@ class SyncCredentialsPlugin(private val activity: Activity) : Plugin(activity) {
         plaintext.fill(0)
       }
     } catch (_: Exception) {
-      invoke.reject("Could not read the Lode Sync credential from Android Keystore.")
+      invoke.reject("Could not read the credential from Android Keystore.")
     }
   }
 
   @Command
   @Synchronized
-  fun writeCredential(invoke: Invoke) {
+  fun writeCredential(invoke: Invoke) = write(invoke, false)
+
+  @Command
+  @Synchronized
+  fun writePluginSecret(invoke: Invoke) = write(invoke, true)
+
+  private fun storage(name: String, pluginSecret: Boolean): Pair<File, String> {
+    if (pluginSecret) {
+      require(name.length == 64 && name.all { it in '0'..'9' || it in 'a'..'f' })
+      return pluginDirectory to "lode-plugin-secrets-v1"
+    }
+    require(credentialNames.matches(name))
+    return directory to alias
+  }
+
+  private fun write(invoke: Invoke, pluginSecret: Boolean) {
     try {
       val args = invoke.parseArgs(SyncCredential::class.java)
-      require(credentialNames.matches(args.name))
+      val (directory, alias) = storage(args.name, pluginSecret)
       val file = AtomicFile(File(directory, args.name))
       val value = args.value
       if (value == null) {
@@ -101,7 +124,7 @@ class SyncCredentialsPlugin(private val activity: Activity) : Plugin(activity) {
         val plaintext = Base64.decode(value, Base64.NO_WRAP)
         val encrypted = try {
           val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-          cipher.init(Cipher.ENCRYPT_MODE, key(true))
+          cipher.init(Cipher.ENCRYPT_MODE, key(true, alias))
           cipher.updateAAD(args.name.toByteArray(Charsets.UTF_8))
           cipher.iv + cipher.doFinal(plaintext)
         } finally {
@@ -120,7 +143,7 @@ class SyncCredentialsPlugin(private val activity: Activity) : Plugin(activity) {
       }
       invoke.resolve()
     } catch (_: Exception) {
-      invoke.reject("Could not update the Lode Sync credential in Android Keystore.")
+      invoke.reject("Could not update the credential in Android Keystore.")
     }
   }
 }

@@ -79,7 +79,7 @@ const storageKey = 'lode.keyboard.v1';
 export { storageKey as keyboardStorageKey };
 
 export function canBindCommand(id: string) {
-  return /^(?:[a-z][a-z\d-]{0,95}|community:[a-z\d][a-z\d.-]{0,95}:[a-z\d][a-z\d-]{0,47})$/.test(id);
+  return /^(?:[a-z][a-z\d-]{0,95}|(?:community|trusted):[a-z\d][a-z\d.-]{0,95}:[a-z\d][a-z\d-]{0,47})$/.test(id);
 }
 
 export function normalizeChord(value: string, platform = keyboardPlatform) {

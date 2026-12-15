@@ -21,6 +21,8 @@
     "build:portable": "tauri build --no-bundle -- --locked && node scripts/package-portable.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "check:markdown-quality": "node --test scripts/check-markdown-quality.mjs",
+    "check:plugin": "node scripts/check-plugin-compatibility.mjs",
+    "check:plugin:ports": "node scripts/check-plugin-compatibility.mjs --ports",
     "check:attachment-inspector": "node --test scripts/check-attachment-inspector.mjs",
     "check:vault-changes": "node --test scripts/check-vault-changes.mjs",
     "check:vault-changes-browser": "node --test scripts/check-vault-changes-browser.mjs",
@@ -49,9 +51,11 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.8.1",
     "@codemirror/lang-markdown": "^6.3.3",
     "@codemirror/language": "^6.11.0",
+    "@codemirror/lint": "^6.9.8",
     "@codemirror/search": "^6.5.10",
     "@codemirror/state": "^6.5.2",
     "@codemirror/view": "^6.36.5",

@@ -1,12 +1,13 @@
+import type { MarkdownConfig } from '@lezer/markdown';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { wikiSyntax } from './markdown';
 import { displayMathDelimiter, inlineMathAt, singleLineMath } from './markdown-math';
 import { highlightSyntax, inlineCommentSyntax } from './markdown-obsidian';
 import { inlineTagAt } from './note-tags';
+import { emptyMarkdownSyntax, pluginMarkdownConfig } from './plugin-markdown';
+import type { MarkdownSyntaxRule } from './plugin-markdown';
 
-export const markdownEditor = markdown({
-  base: markdownLanguage,
-  extensions: [{
+const lodeSyntax = {
     defineNodes: ['WikiLink', 'WikiImage', 'NoteTag', 'ObsidianHighlight', 'ObsidianInlineComment', 'InlineMath',
       { name: 'ObsidianBlockComment', block: true }, { name: 'DisplayMath', block: true }],
     parseBlock: [{
@@ -91,5 +92,10 @@ export const markdownEditor = markdown({
         return expression ? context.addElement(context.elt('InlineMath', from, from + expression.raw.length)) : -1;
       },
     }],
-  }],
-});
+} satisfies MarkdownConfig;
+
+export function markdownWithPluginSyntax(syntax: readonly MarkdownSyntaxRule[] = emptyMarkdownSyntax) {
+  return markdown({ base: markdownLanguage, extensions: [lodeSyntax, pluginMarkdownConfig(syntax)] });
+}
+
+export const markdownEditor = markdownWithPluginSyntax();

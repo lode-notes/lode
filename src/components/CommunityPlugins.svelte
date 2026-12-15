@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
   import type { Snippet } from 'svelte';
-  import { confirm } from '@tauri-apps/plugin-dialog';
+  import { confirm, open } from '@tauri-apps/plugin-dialog';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import Download from '@lucide/svelte/icons/download';
@@ -9,13 +10,16 @@
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Search from '@lucide/svelte/icons/search';
   import Upload from '@lucide/svelte/icons/upload';
-  import type { PluginSettingValue } from '@lode/plugin-sdk';
+  import type { PluginPermissionV11, PluginSettingValue } from '@lode/plugin-sdk';
   import PluginCover from './PluginCover.svelte';
+  import PluginMountGrants from './PluginMountGrants.svelte';
   import type { CommunityPlugins, InstalledPlugin, CatalogPlugin } from '../plugins/community.svelte';
-  import { permissionLabels } from '../plugins/community.svelte';
+  import { latestPluginApi, pluginPermissionDefault, pluginPermissionLabel, supportsPluginPlatform } from '../plugins/community.svelte';
+  import { mobileApp } from '../lib/mobile';
 
-  let { manager, project, projectName, official = false, bundled }: {
-    manager: CommunityPlugins; project: string | null; projectName?: string; official?: boolean; bundled?: Snippet;
+  let { manager, project, projectName, official = false, bundled, settingsPages, trustedSettingsPages, hasTrustedSettings }: {
+    manager: CommunityPlugins; project: string | null; projectName?: string; official?: boolean; bundled?: Snippet; settingsPages?: Snippet<[InstalledPlugin]>;
+    trustedSettingsPages?: Snippet<[InstalledPlugin]>; hasTrustedSettings?: (id: string) => boolean;
   } = $props();
   const panelId = $props.id();
   let page = $state<'browse' | 'installed' | 'bundled'>('browse');
@@ -23,14 +27,16 @@
   let repository = $state('');
   let query = $state('');
   let selection = $state('');
+  let selectedVersion = $state('');
   let busy = $state(false);
   let refreshing = $state(false);
   let error = $state('');
   let catalogError = $state('');
   let status = $state('');
   let settingsId = $state<string | null>(null);
-  let settingsHeading = $state<HTMLLegendElement>();
+  let settingsHeading = $state<HTMLElement>();
   let draft = $state<Record<string, PluginSettingValue>>({});
+  const pendingGrants = new SvelteMap<string, PluginPermissionV11[]>();
   const enabled = $derived(manager.enabledFor(official));
   const catalog = $derived(official ? manager.officialCatalog : manager.catalog);
   const catalogRepository = $derived(official ? manager.officialRepository : manager.catalogRepository);
@@ -38,8 +44,13 @@
   const installedPlugins = $derived(manager.plugins.filter((plugin) => !!plugin.official === official));
   const pluginsById = $derived(new Map(manager.plugins.map((plugin) => [plugin.manifest.id, plugin])));
   const settingsPlugin = $derived(installedPlugins.find((plugin) => plugin.manifest.id === settingsId));
+  const logs = $derived(manager.logs.filter((entry) => !!pluginsById.get(entry.plugin)?.official === official).slice().reverse());
   const results = $derived(catalog?.plugins.filter((item) => `${item.id} ${item.name} ${item.author} ${item.description}`.toLowerCase().includes(query.trim().toLowerCase())) ?? []);
-  const listing = $derived(results.find((item) => item.id === selection) ?? results[0]);
+  const visibleListings = $derived(results.filter((item, index) => !index || item.id !== results[index - 1].id));
+  const selectedId = $derived(visibleListings.find((item) => item.id === selection)?.id ?? visibleListings[0]?.id);
+  const versions = $derived(results.filter((item) => item.id === selectedId));
+  const supportedApi = (item: CatalogPlugin) => item.apiVersion <= latestPluginApi && (!mobileApp || item.apiVersion >= 4);
+  const listing = $derived(versions.find((item) => item.sha256 === selectedVersion) ?? versions.find(supportedApi) ?? versions[0]);
 
   onMount(() => {
     void initialize();
@@ -97,6 +108,21 @@
     if (!error) await focusPlugin(selection);
   }
 
+  function watchLocal() {
+    const current = project;
+    if (!current || !manager.enabled) return;
+    return act(async () => {
+      const path = await open({ title: 'Watch a local plugin package', filters: [{ name: 'Lode plugin', extensions: ['lode-plugin'] }] });
+      if (typeof path !== 'string' || current !== project) return;
+      if (!await confirm('Allow Lode to reload code from this file while this project is open? Sandboxed rebuilds with the same manifest keep this project’s grant. Trusted rebuilds require approval for each new checksum.',
+        { title: 'Watch local plugin', kind: 'warning', okLabel: 'Watch file', cancelLabel: 'Cancel' }) || current !== project) return;
+      const id = await manager.watchLocal(path, current);
+      page = 'installed';
+      if (id) selection = id;
+      status = 'Watching the package. Rebuild it to reload.';
+    });
+  }
+
   async function install(item: CatalogPlugin) {
     await act(async () => {
       const plugin = await manager.installListing(item, official);
@@ -112,16 +138,44 @@
     else document.getElementById(`${panelId}-plugin-${id}`)?.focus();
   }
 
+  function grantKey(plugin: InstalledPlugin, project: string) {
+    return JSON.stringify([project, plugin.manifest.id, plugin.sha256]);
+  }
+
+  function selectedPermissions(plugin: InstalledPlugin, project: string) {
+    if (manager.granted(plugin, project)) return manager.permissions(plugin, project);
+    return pendingGrants.get(grantKey(plugin, project)) ?? plugin.manifest.permissions.filter(pluginPermissionDefault);
+  }
+
+  async function selectPermission(plugin: InstalledPlugin, current: string, key: PluginPermissionV11, checked: boolean) {
+    if (current !== project) return;
+    const active = manager.granted(plugin, current);
+    if (active && checked && key === 'app:trusted' && (!await confirm(
+      `Trust ${plugin.manifest.name} to run code with Lode’s privileges in this window?`,
+      { title: 'Trust this plugin release', kind: 'warning', okLabel: 'Trust release' },
+    ) || current !== project)) return;
+    if (!active && key === 'vault:background-write') return;
+    const selected = selectedPermissions(plugin, current);
+    const next = checked ? [...selected, key] : selected.filter((permission) => permission !== key);
+    if (active) manager.grant(plugin, current, true, next);
+    else pendingGrants.set(grantKey(plugin, current), next);
+  }
+
   function toggle(plugin: InstalledPlugin, allowed: boolean) {
     const current = project;
     if (!current) return;
     return act(async () => {
+      const requested = plugin.manifest.apiVersion >= 4 ? selectedPermissions(plugin, current) : plugin.manifest.permissions;
       if (allowed) {
-        const access = [plugin.manifest.pasteTransform && 'Transform text you paste', ...plugin.manifest.permissions.map((key) => permissionLabels[key])].filter(Boolean);
+        const access = [plugin.manifest.pasteTransform && 'Transform text you paste',
+          plugin.manifest.events?.length && requested.includes('vault:read') && 'React to project and note activity automatically',
+          ...requested.map((key) => key === 'network:request'
+            ? `HTTPS access to ${plugin.manifest.networkOrigins?.join(', ') || 'no configured origins'}`
+            : pluginPermissionLabel(key, plugin.manifest.apiVersion))].filter(Boolean);
         if (access.length && !await confirm(`Allow ${plugin.manifest.name} in “${projectName}”?\n\n${access.map((item) => `• ${item}`).join('\n')}`,
-          { title: 'Enable plugin', kind: 'info', okLabel: 'Enable', cancelLabel: 'Cancel' })) return;
+          { title: 'Enable plugin', kind: requested.includes('app:trusted') ? 'warning' : 'info', okLabel: 'Enable', cancelLabel: 'Cancel' })) return;
       }
-      if (current === project) manager.grant(plugin, current, allowed);
+      if (current === project) manager.grant(plugin, current, allowed, requested);
     });
   }
 
@@ -135,7 +189,7 @@
   }
 
   async function openSettings(plugin: InstalledPlugin) {
-    draft = Object.fromEntries((plugin.manifest.settings ?? []).map((field) => [field.id, plugin.settings[field.id] ?? field.default]));
+    draft = {};
     settingsId = plugin.manifest.id;
     error = status = '';
     await tick();
@@ -154,7 +208,11 @@
     const plugin = settingsPlugin;
     if (!plugin) return;
     void act(async () => {
-      await manager.savePluginSettings(plugin, { ...draft });
+      const patch = plugin.manifest.apiVersion >= 13 && plugin.manifest.permissions.includes('app:trusted');
+      const values = patch ? { ...draft } : Object.fromEntries((plugin.manifest.settings ?? [])
+        .map(({ id, default: fallback }) => [id, draft[id] ?? plugin.settings[id] ?? fallback]));
+      await manager.savePluginSettings(plugin, values, patch);
+      draft = {};
       status = 'Plugin settings saved.';
     });
   }
@@ -163,26 +221,52 @@
 {#snippet access(plugin: InstalledPlugin)}
   <div class="access">
     <strong>Project access</strong>
+    <p class="muted">{manager.diagnostic(plugin, project)}</p>
     {#if plugin.manifest.pasteTransform || plugin.manifest.permissions.length}
-      <ul>{#if plugin.manifest.pasteTransform}<li>Transforms text you paste</li>{/if}{#each plugin.manifest.permissions as key}<li>{permissionLabels[key]}</li>{/each}</ul>
+      {@const activeProject = project}
+      {@const selected = activeProject ? selectedPermissions(plugin, activeProject) : []}
+      <ul>
+        {#if plugin.manifest.pasteTransform}<li>Transforms text you paste</li>{/if}
+        {#each plugin.manifest.permissions as key}
+          <li>
+            {#if plugin.manifest.apiVersion >= 4 && activeProject && supportsPluginPlatform(plugin) && !plugin.blocked}
+              <label><input type="checkbox" checked={selected.includes(key)} disabled={busy || !enabled ||
+                (key === 'vault:background-write' && !manager.granted(plugin, activeProject))}
+                onchange={(event) => {
+                  const checked = event.currentTarget.checked;
+                  event.currentTarget.checked = selected.includes(key);
+                  void selectPermission(plugin, activeProject, key, checked);
+                }} />
+                {pluginPermissionLabel(key, plugin.manifest.apiVersion)}
+                {#if key === 'network:request'} ({plugin.manifest.networkOrigins?.join(', ') || 'no configured origins'}){/if}
+              </label>
+            {:else}
+              {pluginPermissionLabel(key, plugin.manifest.apiVersion)}{key === 'vault:background-write' ? ' (off until granted separately)' : ''}
+            {/if}
+          </li>
+        {/each}
+      </ul>
     {:else}<p class="muted">No note or clipboard access requested.</p>{/if}
+    {#if project && !mobileApp && plugin.manifest.permissions.includes('app:trusted')}
+      {#key project}<PluginMountGrants id={plugin.manifest.id} {project} sha256={plugin.sha256} />{/key}
+    {/if}
   </div>
   {#if plugin.blocked}<p class="notice warning" role="status">This version was blocked by its catalog.</p>{/if}
 {/snippet}
 
 {#snippet installedActions(plugin: InstalledPlugin)}
-  {@const active = manager.active(plugin, project)}
+  {@const active = manager.granted(plugin, project)}
   <div class="plugin-controls">
     <label class="project-switch">
       <input id={`${panelId}-enable-${plugin.manifest.id}`} type="checkbox" role="switch" class="settings-switch" checked={active}
         aria-label={`Enable ${plugin.manifest.name} for this project`}
-        disabled={!enabled || !project || plugin.blocked || busy || refreshing} onchange={(event) => {
+        disabled={!enabled || !project || plugin.blocked || !supportsPluginPlatform(plugin) || busy || refreshing} onchange={(event) => {
         event.currentTarget.checked = active;
         void toggle(plugin, !active);
       }} />
       <span>{project ? active ? 'On for this project' : 'Off for this project' : 'Open a project to enable'}</span>
     </label>
-    {#if plugin.manifest.settings?.length}
+    {#if plugin.manifest.settings?.length || hasTrustedSettings?.(plugin.manifest.id)}
       <button id={`${panelId}-settings-${plugin.manifest.id}`} class="secondary" disabled={busy || refreshing}
         aria-label={`Settings for ${plugin.manifest.name}`} onclick={() => openSettings(plugin)}>Settings</button>
     {/if}
@@ -226,6 +310,22 @@
         }} />
       {/if}
     </div>
+    {#if page === 'installed'}
+      <div class="plugin-toolbar">
+        <label><input type="checkbox" checked={manager.autoUpdates} disabled={manager.settings?.safeMode || busy}
+          onchange={(event) => {
+            const checked = event.currentTarget.checked;
+            event.currentTarget.checked = manager.autoUpdates;
+            void act(async () => {
+              manager.setAutoUpdates(checked);
+              if (checked) status = `${await manager.checkUpdates(true)} catalog packages updated.`;
+            });
+          }} /> Automatically update catalog plugins</label>
+        <button class="secondary" disabled={manager.settings?.safeMode || busy || refreshing} onclick={() => act(async () => {
+          status = `${await manager.checkUpdates(true)} catalog packages updated.`;
+        })}>Check for plugin updates</button>
+      </div>
+    {/if}
   {/if}
   {#if error}<p class="notice warning" role="alert">{error}</p>{/if}
   {#if status || busy}<p class="notice muted" role="status">{busy ? 'Working…' : status}</p>{/if}
@@ -233,21 +333,23 @@
   {#if settingsPlugin}
     {@const fields = settingsPlugin.manifest.settings ?? []}
     <button class="secondary back-button" disabled={busy} onclick={() => closeSettings(settingsPlugin.manifest.id)}><ArrowLeft size={15} aria-hidden="true" /> Back to plugins</button>
+    {#if fields.length}
     <form class="plugin-settings" onsubmit={saveSettings}>
       <fieldset class="palette-group" disabled={busy}>
         <legend tabindex="-1" bind:this={settingsHeading}>{settingsPlugin.manifest.name} settings</legend>
         <p class="muted">Applies to all projects using this plugin in this profile.</p>
         {#each fields as field (field.id)}
+          {@const value = draft[field.id] ?? settingsPlugin.settings[field.id] ?? field.default}
           <label class="setting-field settings-row">
             <span>{field.label}{#if field.description}<small class="muted">{field.description}</small>{/if}</span>
             {#if field.type === 'toggle'}
-              <input type="checkbox" class="settings-switch" role="switch" checked={draft[field.id] === true} onchange={(event) => { draft[field.id] = event.currentTarget.checked; }} />
+              <input type="checkbox" class="settings-switch" role="switch" checked={value === true} onchange={(event) => { draft[field.id] = event.currentTarget.checked; }} />
             {:else if field.type === 'select'}
-              <select value={draft[field.id]} onchange={(event) => { draft[field.id] = event.currentTarget.value; }}>
+              <select {value} onchange={(event) => { draft[field.id] = event.currentTarget.value; }}>
                 {#each field.options as option (option)}<option value={option}>{option}</option>{/each}
               </select>
             {:else}
-              <input type="text" maxlength="256" value={draft[field.id]} oninput={(event) => { draft[field.id] = event.currentTarget.value; }} />
+              <input type="text" maxlength="256" {value} oninput={(event) => { draft[field.id] = event.currentTarget.value; }} />
             {/if}
           </label>
         {/each}
@@ -257,9 +359,34 @@
         </div>
       </fieldset>
     </form>
+    {:else}
+      <h3 tabindex="-1" bind:this={settingsHeading}>{settingsPlugin.manifest.name} settings</h3>
+    {/if}
+    {@render trustedSettingsPages?.(settingsPlugin)}
   {:else if page === 'bundled' && bundled}
     {@render bundled()}
   {:else if page === 'installed'}
+    {#if !official && !mobileApp}
+      <div class="actions">
+        {#if manager.watchedFile}
+          <button class="secondary" onclick={() => manager.stopWatching()}>Stop watching local plugin</button>
+          <span class="muted" title={manager.watchedFile}>{manager.watchedFile.split(/[/\\]/).at(-1)}</span>
+        {:else}
+          <button class="secondary" disabled={!enabled || !project || busy || refreshing} onclick={watchLocal}>Watch local package…</button>
+        {/if}
+      </div>
+    {/if}
+    <details class="plugin-logs">
+      <summary>Plugin logs ({logs.length})</summary>
+      <button class="secondary" disabled={!manager.logs.length} onclick={() => manager.clearLogs()}>Clear session logs</button>
+      <ul>
+        {#each logs as entry}
+          <li><time>{new Date(entry.at).toLocaleTimeString()}</time> <strong>{entry.plugin} · {entry.level}</strong><p>{entry.message}</p></li>
+        {:else}
+          <li class="muted">No messages for these plugins in this session.</li>
+        {/each}
+      </ul>
+    </details>
     <div>
       {#each installedPlugins as plugin (plugin.manifest.id)}
         {@const { manifest } = plugin}
@@ -271,6 +398,7 @@
           {@render installedActions(plugin)}
           <p class="description">{manifest.description}</p>
           {@render access(plugin)}
+          {@render settingsPages?.(plugin)}
         </article>
       {:else}
         {#if !busy}
@@ -327,11 +455,11 @@
               <Search size={16} aria-hidden="true" />
               <input aria-label={official ? 'Search official plugins' : 'Search community plugins'} type="search" placeholder="Search plugins…" bind:value={query} />
             </label>
-            <div class="catalog-count" role="status">{results.length} {results.length === 1 ? 'plugin' : 'plugins'}{query.trim() ? ' found' : ''}</div>
+            <div class="catalog-count" role="status">{visibleListings.length} {visibleListings.length === 1 ? 'plugin' : 'plugins'}{query.trim() ? ' found' : ''}</div>
             <ul class="catalog-results" aria-label={official ? 'Official catalog results' : 'Community catalog results'}>
-              {#each results as item (item.id)}
+              {#each visibleListings as item (item.id)}
                 {@const installed = pluginsById.get(item.id)}
-                <li><button aria-current={listing?.id === item.id ? 'true' : undefined} disabled={busy} onclick={() => selection = item.id}>
+                <li><button aria-current={listing?.id === item.id ? 'true' : undefined} disabled={busy} onclick={() => { selection = item.id; selectedVersion = ''; }}>
                   <strong>{item.name}</strong>
                   <small>{item.author}{installed?.repository === item.repository && !!installed?.official === official ? ' · Installed' : ''}</small>
                 </button></li>
@@ -342,6 +470,7 @@
             {@const installed = pluginsById.get(listing.id)}
             {@const differentSource = !!installed && (installed.repository !== listing.repository || !!installed.official !== official)}
             {@const sameRelease = !differentSource && installed?.sha256 === listing.sha256 && !installed.blocked}
+            {@const compatible = supportedApi(listing)}
             <article class="catalog-detail" aria-labelledby={`${panelId}-plugin-${listing.id}`}>
               <header class="plugin-heading">
                 <h3 id={`${panelId}-plugin-${listing.id}`} tabindex="-1">{listing.name}</h3>
@@ -352,7 +481,7 @@
                 {#if !sameRelease}<p class="muted setting-description">Installed version: v{installed.manifest.version}</p>{/if}
               {/if}
               <div class="actions">
-                {#if !sameRelease && !differentSource && listing.apiVersion === 1 && enabled}
+                {#if !sameRelease && !differentSource && compatible && enabled}
                   <button class="primary" disabled={busy || refreshing} onclick={() => install(listing)}>
                     <Download size={15} aria-hidden="true" /> {installed ? 'Install listed version' : 'Install'}
                   </button>
@@ -361,13 +490,20 @@
               </div>
               {#if differentSource}
                 <p class="muted setting-description">Uninstall the copy from {installed?.official ? 'Official' : 'Community'} plugins → Installed before switching sources.</p>
-              {:else if listing.apiVersion !== 1 && !sameRelease}
+              {:else if !compatible && !sameRelease}
                 <p class="muted setting-description">This version is incompatible with this release of Lode.</p>
               {:else if !official && !enabled && !sameRelease && !manager.settings?.safeMode}
                 <p class="muted setting-description">Turn on community plugins to install.</p>
               {/if}
               <p class="description">{listing.description}</p>
               {#if installed && !differentSource}{@render access(installed)}{/if}
+              {#if versions.length > 1}
+                <label>Release <select value={listing.sha256} disabled={busy} onchange={(event) => selectedVersion = event.currentTarget.value}>
+                  {#each versions as release (release.sha256)}
+                    <option value={release.sha256}>v{release.version}{supportedApi(release) ? '' : ' (requires another app version)'}</option>
+                  {/each}
+                </select></label>
+              {/if}
               {#if listing.image}<PluginCover item={listing} catalog={catalogRepository} />{/if}
             </article>
           {:else}
@@ -383,6 +519,9 @@
 </div>
 
 <style>
+  .plugin-logs { margin-block: 12px; }
+  .plugin-logs > ul { max-height: 260px; overflow: auto; padding-inline-start: 22px; }
+  .plugin-logs p { margin-block: 3px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .community-plugins { display: grid; gap: 12px; }
   p, h3 { margin: 0; }
   .actions, .plugin-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

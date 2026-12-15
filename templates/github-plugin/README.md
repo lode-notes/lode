@@ -1,6 +1,16 @@
 # Lode Plugin Starter
 
-Build a command, custom panel, or paste transform for Lode on desktop. The starter adds a greeting to the command palette and trims trailing whitespace on smart paste while preserving Markdown's two-space hard line breaks.
+Build a plugin for Lode. The starter adds a greeting to the command palette and trims trailing whitespace on smart paste while preserving Markdown's two-space hard line breaks.
+
+The sample targets Plugin API v2. Use [API v11](DEVELOPMENT.md#plugin-api-v11) for OS-scheduled jobs, mobile folders, credentials, and desktop launch hooks. Use [API v10](DEVELOPMENT.md#plugin-api-v10) for live Bases views and settings, custom formulas, and graph colors and layouts. Use [API v9](DEVELOPMENT.md#plugin-api-v9) for nestable Markdown blocks, block serializers, and trusted CodeMirror extensions on mobile. Use [API v8](DEVELOPMENT.md#plugin-api-v8) for trusted desktop pane and window controls, searchable suggestions, scoped hotkeys, and file-tree contributions. Use [API v7](DEVELOPMENT.md#plugin-api-v7) for settings pages, custom modals, mobile attachment viewers, shared syntax, Bases and graph queries, and durable jobs. Use [API v5](DEVELOPMENT.md#plugin-api-v5) for persistent sandboxed views and automation, or [API v6](DEVELOPMENT.md#plugin-api-v6) for trusted desktop CodeMirror extensions, scripted views, and native file workflows. See the [compatibility matrix](https://docs.lodenotes.com/settings/plugin-compatibility/) and [migration guide for Obsidian plugins](https://docs.lodenotes.com/settings/migrate-obsidian-plugin/).
+
+Use [API v12](DEVELOPMENT.md#plugin-api-v12) for sandboxed editor snapshots and undoable multi-selection transactions. The [source ports](src/examples/ports/README.md) show how to adapt Obsidian editor commands and rename events.
+
+Use [API v13](DEVELOPMENT.md#plugin-api-v13) for dynamic commands and menus, custom settings and dialogs, editor suggestions, and stateful custom views with pane lifecycle events. The [review UI example](src/examples/review-ui.ts) uses the trusted WebView entry point.
+
+Use [API v14](DEVELOPMENT.md#plugin-api-v14) for resolved links, metadata source ranges, detailed vault events, and structured frontmatter transforms on desktop and opted-in mobile.
+
+Use [API v15](DEVELOPMENT.md#plugin-api-v15) for inline Markdown directives, trusted inline serializers, and render hooks with per-embed cleanup on desktop and opted-in mobile.
 
 ## Try the starter
 
@@ -22,11 +32,15 @@ Build a command, custom panel, or paste transform for Lode on desktop. The start
 | --- | --- |
 | [`manifest.json`](manifest.json) | Gives the plugin its ID, name, version, hooks, permissions, and settings. Replace the example identity with your own. |
 | [`src/index.ts`](src/index.ts) | Implements the declared hooks. Keep command and panel IDs identical to the manifest. |
-| [`sdk/index.d.ts`](sdk/index.d.ts) | Lists what Lode lets your plugin do. This bundled Plugin API v1 reference is all you need. |
+| [`sdk/index.d.ts`](sdk/index.d.ts) | The bundled TypeScript reference for Plugin API v1–v15. |
+| [`src/examples/data-views.ts`](src/examples/data-views.ts) | A v10 trusted example with a Bases view, formula, and graph hooks. |
+| [`sdk/porting.ts`](sdk/porting.ts) and [`src/examples/porting.ts`](src/examples/porting.ts) | Adapters for vault files, workspace panes, metadata, project data, and the v12 editor. The v7 example reads metadata and opens a modal. |
 | [`tests/plugin.test.mjs`](tests/plugin.test.mjs) | Tests plugin behavior. Replace the greeting-specific tests with tests for your plugin. |
 | [`tests/package.test.mjs`](tests/package.test.mjs) | Checks that the built package, catalog metadata, and declared hooks match. Keep this check. |
 
-Use a **command** for a single action, a **panel** for a view with buttons, or a **paste transform** for Markdown cleanup. See [DEVELOPMENT.md](DEVELOPMENT.md) for permissions, limits, and links to examples. After changing the plugin, rerun `npm run check` and `npm test`, then install the rebuilt file and exercise the hook in Lode.
+Use a **command** for an action from the palette or a note menu, a **panel** for a view with buttons and form fields, or a **paste transform** for Markdown cleanup. See [DEVELOPMENT.md](DEVELOPMENT.md) for editor, project, and storage APIs, permission rules, and examples. After changing the plugin, rerun `npm run check` and `npm test`, then install the rebuilt file and exercise the hook in Lode.
+
+For faster iteration, run `npm run watch` and choose the output file under **Settings → Community plugins → Installed → Watch local package…**. See [Check your work](DEVELOPMENT.md#check-your-work) for the compatibility harness and logs.
 
 ## Publish a plugin
 

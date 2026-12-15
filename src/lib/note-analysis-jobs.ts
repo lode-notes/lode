@@ -1,15 +1,17 @@
 import { analyzeNote, renderMarkdownMarkup } from './markdown';
+import { emptyMarkdownSyntax, withMarkdownSyntax } from './plugin-markdown';
+import type { MarkdownSyntaxRule } from './plugin-markdown';
 import { writingMetrics } from './writing-metrics';
 
-export type NoteJob = { kind: 'analyze'; source: string }
+export type NoteJob = { kind: 'analyze'; source: string; syntax?: readonly MarkdownSyntaxRule[] }
   | { kind: 'measure'; source: string; detailed: boolean }
-  | { kind: 'render'; source: string; interactiveTasks: boolean };
+  | { kind: 'render'; source: string; interactiveTasks: boolean; syntax?: readonly MarkdownSyntaxRule[] };
 
 export function runNoteJob(job: NoteJob) {
   switch (job.kind) {
-    case 'analyze': return { kind: job.kind, analysis: analyzeNote(job.source) };
+    case 'analyze': return { kind: job.kind, analysis: withMarkdownSyntax(job.syntax ?? emptyMarkdownSyntax, () => analyzeNote(job.source)) };
     case 'measure': return { kind: job.kind, metrics: writingMetrics(job.source, job.detailed) };
-    case 'render': return { kind: job.kind, markup: renderMarkdownMarkup(job.source, job) };
+    case 'render': return { kind: job.kind, markup: withMarkdownSyntax(job.syntax ?? emptyMarkdownSyntax, () => renderMarkdownMarkup(job.source, job)) };
   }
 }
 

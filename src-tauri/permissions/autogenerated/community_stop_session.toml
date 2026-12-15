@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-community-stop-session"
+description = "Enables the community_stop_session command without any pre-configured scope."
+commands.allow = ["community_stop_session"]
+
+[[permission]]
+identifier = "deny-community-stop-session"
+description = "Denies the community_stop_session command without any pre-configured scope."
+commands.deny = ["community_stop_session"]

@@ -123,31 +123,40 @@ pub fn run() {
 
     let builder = tauri::Builder::default()
         .manage(capture::CaptureRequest::from_arguments())
-        .manage(community::Community::new());
-    #[cfg(desktop)]
-    let builder = builder
-        .manage(terminal::Terminals::default())
+        .manage(community::Community::new())
         .on_window_event(|window, event| {
             use tauri::Manager;
             if matches!(event, tauri::WindowEvent::Destroyed) {
+                window.state::<community::Community>().close_window(window.label());
+                #[cfg(desktop)]
                 window.state::<terminal::Terminals>().close_window(window.label());
             }
         });
+    #[cfg(desktop)]
+    let builder = builder.manage(terminal::Terminals::default())
+        .manage(capture::PluginLaunches::from_arguments())
+        .plugin(tauri_plugin_single_instance::init(capture::forward_launch));
     #[cfg(target_os = "android")]
     let builder = builder
         .plugin(mobile_print::init())
         .plugin(lode_sync::android_credentials_plugin());
+    #[cfg(mobile)]
+    let builder = builder.plugin(community::platform::mobile_folders::init());
     #[cfg(windows)]
-    let builder = builder
-        .manage(graphics)
-        .plugin(tauri_plugin_single_instance::init(capture::forward_launch))
-        .setup(|app| {
+    let builder = builder.manage(graphics);
+
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_deep_link::init()).setup(|app| {
+        capture::register_global_links(app.handle());
+        #[cfg(windows)]
+        {
             use tauri::Manager;
             if let Some(window) = app.get_webview_window("main") {
                 clipboard::allow_app_paste(&window)?;
             }
-            Ok(())
-        });
+        }
+        Ok(())
+    });
 
     builder
         .register_asynchronous_uri_scheme_protocol("vault-media", |context, request, responder| {
@@ -190,6 +199,8 @@ pub fn run() {
             #[cfg(desktop)]
             open_project_window,
             capture::take_capture_request,
+            #[cfg(desktop)]
+            capture::take_plugin_launches,
             #[cfg(windows)]
             graphics::graphics_settings,
             #[cfg(desktop)]
@@ -227,26 +238,23 @@ pub fn run() {
             lode_sync::lode_sync_android,
             community::catalog::themes::style_catalog,
             community::catalog::themes::style_download,
-            #[cfg(desktop)]
             community::community_settings,
-            #[cfg(desktop)]
             community::community_opt_in,
-            #[cfg(desktop)]
             community::community_plugins,
-            #[cfg(desktop)]
             community::catalog::community_catalog,
-            #[cfg(desktop)]
             community::catalog::community_plugin_image,
-            #[cfg(desktop)]
             community::community_install,
-            #[cfg(desktop)]
             community::community_manage,
-            #[cfg(desktop)]
             community::settings::community_save_plugin_settings,
-            #[cfg(desktop)]
             community::runtime::community_run,
-            #[cfg(desktop)]
             community::runtime::community_reply,
+            community::runtime::community_stop_session,
+            community::webview::community_activate_webview,
+            community::platform::community_platform,
+            #[cfg(desktop)]
+            community::mounts::community_mount,
+            #[cfg(desktop)]
+            community::mounts::community_manage_mounts,
             #[cfg(desktop)]
             community::ai::community_ai_key,
             #[cfg(desktop)]

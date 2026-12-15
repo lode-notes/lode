@@ -13,8 +13,10 @@
   import type { VaultEntry } from '../lib/vault';
   import { folderContains } from '../lib/vault-organization';
   import type { TreeSort } from '../lib/vault-organization';
+  import type { PluginFileTreeBadge, PluginFileTreeDropTarget, PluginFileTreeItem } from '@lode/plugin-sdk';
 
-  let { entries, active, contextPath, disabled, touch = false, selectedFiles, sort, hiddenFolders, folderNotes, reveal, ontoggleselection, onselect, oncontextmenu, onrootmenu, onmove }: {
+  let { entries, active, contextPath, disabled, touch = false, selectedFiles, sort, hiddenFolders, folderNotes, reveal,
+    badges, pluginDropTarget, ontoggleselection, onselect, oncontextmenu, onrootmenu, onmove }: {
     entries: readonly VaultEntry[];
     active: string;
     contextPath?: string;
@@ -25,6 +27,8 @@
     hiddenFolders: ReadonlySet<string>;
     folderNotes: boolean;
     reveal: { path: string; target?: string };
+    badges?: ReadonlyMap<string, readonly PluginFileTreeBadge[]>;
+    pluginDropTarget?: (path: string, source: PluginFileTreeItem) => PluginFileTreeDropTarget | undefined;
     ontoggleselection: (path: string) => void;
     onselect: (entry: VaultEntry) => void;
     oncontextmenu: (event: MouseEvent, entry: VaultEntry, folder?: { open: boolean; toggle: () => void }) => void;
@@ -38,6 +42,7 @@
   let dragging = $state.raw<VaultEntry>();
   let dragPoint = $state.raw({ x: 0, y: 0 });
   let dropFolder = $state<string>();
+  let dropPlugin = $state.raw<PluginFileTreeDropTarget>();
   const expanded = new SvelteSet(['Writing']);
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
   const byParent = $derived.by(() => {
@@ -106,16 +111,24 @@
     drag = undefined;
     dragging = undefined;
     dropFolder = undefined;
+    dropPlugin = undefined;
   }
 
-  function treeDropFolder(event: PointerEvent, entry: VaultEntry) {
+  function treeDrop(event: PointerEvent, entry: VaultEntry) {
     if (!canDrag) return;
     const target = document.elementFromPoint(event.clientX, event.clientY);
     if (!target || !tree.contains(target)) return;
-    const row = target.closest<HTMLElement>('[data-tree-path]');
-    const folder = row ? (row.dataset.kind === 'folder' ? row.dataset.treePath : undefined) : '';
+    const row = target.closest<HTMLElement>('[data-tree-path], .tree-root');
+    const path = row?.dataset.treePath ?? '';
+    const kind: PluginFileTreeItem['kind'] = row?.dataset.fileKind === 'note' ? 'note'
+      : row?.dataset.fileKind === 'attachment' ? 'attachment' : 'folder';
+    if (row && path !== entry.path) {
+      const plugin = pluginDropTarget?.(path, { path: entry.path, kind: entry.kind });
+      if (plugin) return { plugin, target: { path, kind } };
+    }
+    const folder = !row || kind === 'folder' ? path : undefined;
     if (folder === undefined || folder === parentPath(entry.path) || entry.kind === 'folder' && folderContains(entry.path, folder)) return;
-    return folder;
+    return { folder };
   }
 
   function trackDrag(event: PointerEvent) {
@@ -128,7 +141,9 @@
       dragging = drag.entry;
     }
     dragPoint = { x: event.clientX, y: event.clientY };
-    dropFolder = treeDropFolder(event, dragging);
+    const destination = treeDrop(event, dragging);
+    dropFolder = destination?.folder;
+    dropPlugin = destination?.plugin;
   }
 
   function cancelPointer(event: PointerEvent) {
@@ -138,9 +153,15 @@
   function drop(event: PointerEvent) {
     if (drag?.pointer !== event.pointerId) return;
     const entry = dragging;
-    const folder = entry && treeDropFolder(event, entry);
+    const destination = entry && treeDrop(event, entry);
+    const previousPlugin = dropPlugin;
     endDrag();
-    if (entry && folder !== undefined) onmove(entry, folder);
+    if (!entry || !destination || (previousPlugin && destination.plugin !== previousPlugin)) return;
+    if (destination.plugin) {
+      if (entries.some(({ path, kind }) => path === entry.path && kind === entry.kind)) {
+        void destination.plugin.onDrop({ source: { path: entry.path, kind: entry.kind }, target: destination.target });
+      }
+    } else if (destination.folder !== undefined) onmove(entry, destination.folder);
   }
 </script>
 
@@ -153,6 +174,16 @@
   {#if open}<FolderOpen size={16} />{:else}<Folder size={16} />{/if}
   <span>{fileName(path)}</span>
   {#if hiddenFolders.has(path)}<EyeOff size={13} aria-label="Hidden folder" />{/if}
+  {@render rowBadges(path)}
+{/snippet}
+
+{#snippet rowBadges(path: string)}
+  {#each badges?.get(path) ?? [] as badge}
+    <span class="tree-plugin-badge" class:accent={badge.tone === 'accent'} title={badge.tooltip}>{badge.text}</span>
+  {/each}
+  {#if dropPlugin?.path === path}
+    <span class="tree-plugin-badge accent" title={dropPlugin.label}>{dropPlugin.label}</span>
+  {/if}
 {/snippet}
 
 {#snippet rowActions(path: string, menu: (event: MouseEvent) => void, row: import('svelte').Snippet)}
@@ -176,7 +207,7 @@
       {@const note = folderNote(entry.path)}
       {@const toggle = () => toggleFolder(entry.path)}
       {@const menu = (event: MouseEvent) => oncontextmenu(event, entry, { open, toggle })}
-      {@const dropTarget = entry.path === dropFolder ? '' : undefined}
+      {@const dropTarget = entry.path === dropFolder || entry.path === dropPlugin?.path ? '' : undefined}
       {#snippet folderRow()}
       {#if note}
         {@const current = !open && note.path === active}
@@ -208,17 +239,20 @@
         <label class="tree-row tree-file" data-lode-part="tree-row" data-kind="file" data-tree-path={entry.path} data-revealed={revealed} data-selected={selectedFiles.has(entry.path) ? '' : undefined} class:current={selectedFiles.has(entry.path)} style:--depth={depth} title={entry.path}>
           <input type="checkbox" checked={selectedFiles.has(entry.path)} {disabled} onchange={() => ontoggleselection(entry.path)} />
           <span>{entry.kind === 'note' ? noteTitle(entry.path) : fileName(entry.path)}</span>
+          {@render rowBadges(entry.path)}
         </label>
       {:else}
         {@const menu = (event: MouseEvent) => oncontextmenu(event, entry)}
         {#snippet fileRow()}
         <button class="tree-row tree-file" data-lode-part="tree-row" data-kind="file" data-tree-path={entry.path} data-context-target={contextTarget}
+          data-file-kind={entry.kind} data-drop-target={dropPlugin?.path === entry.path ? '' : undefined}
           data-drag-source={dragSource} data-revealed={revealed} onpointerdown={(event) => startDrag(event, entry)}
           data-active={entry.path === active ? '' : undefined} class:current={entry.path === active} style:--depth={depth}
           aria-current={entry.path === active ? 'page' : undefined} title={entry.path} {disabled}
           onclick={() => onselect(entry)} oncontextmenu={menu}>
           {#if entry.kind === 'note'}<FileText size={16} />{:else}<Paperclip size={16} />{/if}
           <span>{entry.kind === 'note' ? noteTitle(entry.path) : fileName(entry.path)}</span>
+          {@render rowBadges(entry.path)}
         </button>
         {/snippet}
         {@render rowActions(entry.path, menu, fileRow)}
@@ -231,9 +265,9 @@
   oncontextmenu={(event) => {
     if (event.target instanceof Element && !event.target.closest('.tree-row')) onrootmenu(event);
   }}>
-  <button class="tree-row tree-root" aria-haspopup="menu" {disabled} data-drop-target={dropFolder === '' ? '' : undefined}
+  <button class="tree-row tree-root" aria-haspopup="menu" {disabled} data-drop-target={dropFolder === '' || dropPlugin?.path === '' ? '' : undefined}
     data-context-target={contextPath === '' ? '' : undefined} onclick={onrootmenu} oncontextmenu={onrootmenu}>
-    <span>Project root</span><Ellipsis size={15} />
+    <span>Project root</span>{@render rowBadges('')}<Ellipsis size={15} />
   </button>
   {@render level('', 0)}
   {#if !entries.length}<p class="muted tree-empty">Empty folder.</p>{/if}
@@ -248,3 +282,15 @@
     <span>{dragging.kind === 'note' ? noteTitle(dragging.path) : fileName(dragging.path)}</span>
   </div>
 {/if}
+
+<style>
+  .tree-plugin-badge {
+    max-width: 40%;
+    padding: 0 0.35rem;
+    border: 1px solid var(--line);
+    border-radius: 0.3rem;
+    color: var(--muted);
+    font-size: 0.72rem;
+  }
+  .tree-plugin-badge.accent { color: var(--accent); }
+</style>

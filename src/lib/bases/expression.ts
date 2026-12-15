@@ -6,6 +6,8 @@ export interface Namespace {
   call?: (name: string, args: BaseValue[]) => BaseValue;
 }
 type Value = BaseValue | Namespace;
+export type BaseFunction = (args: BaseValue[]) => BaseValue;
+export type BaseFunctions = ReadonlyMap<string, BaseFunction>;
 type Expression =
   | { kind: 'literal'; value: BaseValue }
   | { kind: 'variable'; name: string }
@@ -222,7 +224,7 @@ function call(name: string, args: BaseValue[]): BaseValue {
   }
 }
 
-export function evaluate(expression: Expression, lookup: (name: string) => Value): Value {
+export function evaluate(expression: Expression, lookup: (name: string) => Value, functions?: BaseFunctions): Value {
   const run = (node: Expression): Value => {
     switch (node.kind) {
       case 'literal': return node.value;
@@ -255,7 +257,16 @@ export function evaluate(expression: Expression, lookup: (name: string) => Value
           }
           return call(target.name, args.map((arg) => scalar(run(arg))));
         }
-        if (target.kind === 'access') return method(run(target.target), baseText(scalar(run(target.key))), args.map((arg) => scalar(run(arg))));
+        if (target.kind === 'access') {
+          const receiver = run(target.target);
+          const key = baseText(scalar(run(target.key)));
+          if (target.target.kind === 'variable' && target.target.name === 'plugin' && /^[a-z0-9.-]+\/[a-z0-9-]+$/.test(key)) {
+            const calculate = functions?.get(key);
+            if (!calculate) throw new Error('Plugin formula “' + key + '” is unavailable.');
+            return calculate(args.map((arg) => scalar(run(arg))));
+          }
+          return method(receiver, key, args.map((arg) => scalar(run(arg))));
+        }
         throw new Error('Only named formula functions and methods can be called.');
       }
     }

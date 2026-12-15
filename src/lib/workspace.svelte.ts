@@ -1,5 +1,5 @@
 import { isTauri } from '@tauri-apps/api/core';
-import type { CommandContext, NoteInfo, PluginPermission, VaultPermission } from '@lode/plugin-sdk';
+import type { CommandContext, CommunityNoteOperationsV3, CommunityNoteOperationsV14, NoteInfo, NoteOperations, PluginAttachmentOperations, PluginEventV14, PluginFileChange, PluginNoteMetadataV14, PluginPermissionV5, PluginSearchOptionsV4, PluginSearchPageV4 } from '@lode/plugin-sdk';
 import { SvelteMap } from 'svelte/reactivity';
 import { backupDue, backupTier, charactersChanged, loadBackupSettings, saveBackupSettings } from './backup-settings';
 import type { BackupSettings } from './backup-settings';
@@ -8,9 +8,9 @@ import type { AttachmentInput } from './attachments';
 import { timestampedName } from './journal';
 import type { MergePlacement, MergePreview, NoteComposition, NoteRange } from './note-composition';
 import { writeNoteComposition } from './note-composition-write';
-import { analyzeNote, noteMetadata, noteOutline } from './markdown';
+import { analyzeNote, noteAttachmentReferences, noteMetadata, noteOutline } from './markdown';
 import { backgroundNoteLength, NoteAnalysisClient } from './note-analysis-client';
-import { convertNoteProperty, frontmatter, frontmatterMetadata, noteProperties, removeNoteProperty, renameNoteProperty, setNoteProperty } from './frontmatter';
+import { convertNoteProperty, frontmatter, frontmatterMetadata, noteProperties, readStructuredFrontmatter, removeNoteProperty, renameNoteProperty, setNoteProperty, updateStructuredFrontmatter } from './frontmatter';
 import type { PropertyType, PropertyValue } from './frontmatter';
 import type { MarkdownFormatOptions, MarkdownLineChange } from './markdown-quality';
 import type { LinkOccurrence, NoteOccurrence, OccurrenceScan, OutgoingOccurrence } from './note-links';
@@ -28,13 +28,21 @@ import { missingWikiNote, wikiSuggestions } from './wiki-completion';
 import { attachmentSearchKey, extractSearchAttachment, searchableAttachment } from './search-attachments';
 import { SearchAttachmentCache } from './search-attachment-cache';
 import type { CachedAttachment } from './search-attachment-cache';
+import { emptyMarkdownSyntax } from './plugin-markdown';
+import type { MarkdownSyntaxRule } from './plugin-markdown';
 import type { SearchDocument } from './vault-search';
+import { VaultSearchClient } from './search-client';
+import { applyPluginProperties, pluginBatchEdits, pluginLinkDestination, pluginMetadataPositions, pluginNoteMetadata, pluginSearchOptions } from './plugin-vault';
 import type { PdfOcrOptions } from './ocr-settings';
-import { sameVaultChange, VaultChangeError, writeVaultChange } from './vault-change';
+import { relocationPaths, sameVaultChange, VaultChangeError, writeVaultChange } from './vault-change';
 import type { RecordedVaultChange, VaultChange } from './vault-change';
 import type { ProjectText, RepairTarget } from './vault-change-links';
 
 export const quickCapturePath = 'Quick Capture.md';
+
+export type PluginNoteHost = CommunityNoteOperationsV3 & Pick<CommunityNoteOperationsV14, 'resolveLink' | 'readFrontmatter' | 'updateFrontmatter'> & {
+  metadataWithPositions(path: string): Promise<PluginNoteMetadataV14>;
+};
 
 interface IndexedNote extends Omit<ReturnType<typeof analyzeNote>, 'outline'> {
   text: string;
@@ -81,6 +89,11 @@ export interface MaintenanceChange extends VaultChange {
 
 export interface SearchHit extends NoteInfo {
   detail: string;
+}
+
+interface PluginScope {
+  active: () => boolean;
+  signal: AbortSignal;
 }
 
 function editorText(raw: string) {
@@ -239,6 +252,7 @@ export class NoteDocument {
       }
       return;
     }
+    if (this.outsideVersion !== incoming) this.workspace.reportPluginOutsideEdit(vault, path, this.raw, incoming);
     const sameText = () => editorText(incoming) === this.draft;
     if (!this.dirty || sameText()) {
       await this.workspace.saveRecovery(vault, path, [{ kind: 'previous', text: this.raw }]);
@@ -352,14 +366,16 @@ export class NoteDocument {
           while (this.draft !== this.saved) {
             const value = this.draft;
             const changes = this.backupChanges || charactersChanged(this.saved, value);
-            const raw = diskText(value, this.raw);
-            await vault.save(path, this.raw, raw);
+            const previous = this.raw;
+            const raw = diskText(value, previous);
+            await vault.save(path, previous, raw);
             this.lastSavedAt = Date.now();
             this.backupChanges = Math.max(0, this.backupChanges - changes);
             this.raw = raw;
             this.saved = value;
             const analysis = this.draftAnalysis?.source === value ? this.draftAnalysis.result : undefined;
             this.workspace.indexNote(path, value, analysis);
+            this.workspace.reportPluginNoteChange(vault, path, previous, raw);
             await this.workspace.trackBackupEdit(this, vault, path, raw, changes);
           }
           if (this.checkpointed) {
@@ -433,6 +449,7 @@ export class NoteDocument {
         await vault.save(path, incoming, next);
         const changes = this.backupChanges || charactersChanged(this.saved, this.draft);
         this.replaceFromDisk(next, Date.now());
+        this.workspace.reportPluginNoteChange(vault, path, incoming, next);
         await this.workspace.saveRecovery(vault, path, [], null);
         await this.workspace.trackBackupEdit(this, vault, path, next, changes);
       } else {
@@ -494,6 +511,14 @@ export class NoteDocument {
 }
 
 export class Workspace {
+  onPluginEvent?: (vault: DesktopVault, event: PluginEventV14) => void;
+  onPluginFileChange?: (vault: DesktopVault, event: Omit<PluginFileChange, 'origin'>) => void;
+  onPluginProjectClose?: (vault: DesktopVault) => Promise<void>;
+  observesPluginEvent?: (type: PluginEventV14['type']) => boolean;
+  private pluginDiskStamps = new Map<string, string>();
+  private pluginDiskOffset = 0;
+  private checkingPluginDisk = false;
+  private pluginSearch = new VaultSearchClient();
   private samples = isTauri() ? [] : loadSampleProject();
   get sampleStartPath() { return this.samples.find(({ id }) => id === firstSampleNote)?.path; }
   vault = $state.raw<DesktopVault | null>(null);
@@ -514,6 +539,16 @@ export class Workspace {
   backupSettings = $state.raw(loadBackupSettings());
 
   readonly notes = $derived(this.entries.filter(({ kind }) => kind === 'note'));
+  pluginMarkdownSyntax = $state.raw<readonly MarkdownSyntaxRule[]>(emptyMarkdownSyntax);
+  setPluginMarkdownSyntax(rules: readonly MarkdownSyntaxRule[]) {
+    if (JSON.stringify(this.pluginMarkdownSyntax) === JSON.stringify(rules)) return;
+    this.pluginMarkdownSyntax = rules;
+    if (this.vault) {
+      this.index.clear();
+      this.startIndex(this.vault, this.indexMisses);
+    }
+  }
+
   readonly searchCorpus = $derived.by(() => [...this.searchDocuments()]);
   readonly baseRevisions = new SvelteMap<string, number>();
 
@@ -642,6 +677,8 @@ export class Workspace {
       }
       if (document) document.replaceFromDisk(item.text, Date.now());
       else this.indexNote(item.path, item.text);
+      this.reportPluginNoteChange(vault, item.path, current, item.text);
+      this.onPluginEvent?.(vault, { type: 'file-restore', path: item.path, kind: 'note' });
       return true;
     });
   }
@@ -685,8 +722,12 @@ export class Workspace {
         throw new Error('The tab’s file is no longer in the project.');
       }
       this.grantedRoots.add(vault.root);
+      if (this.vault) await this.onPluginProjectClose?.(this.vault);
       this.clearDocuments();
+      this.pluginSearch.destroy();
       this.vault = vault;
+      this.pluginDiskStamps.clear();
+      this.pluginDiskOffset = 0;
       this.entries = entries;
       this.noteAnalysis.stop();
       this.index.clear();
@@ -820,8 +861,12 @@ export class Workspace {
       if (this.vault !== vault || this.busy || this.entries !== previous) return false;
       const entries = this.withUnreadableEntries(listed.entries, listed.unreadableFolders);
       const paths = new Map(entries.map(({ path, kind }) => [path, kind]));
+      void this.checkPluginDisk(vault, entries).catch(() => {});
       if (previous.length === entries.length && previous.every(({ path, kind }) => paths.get(path) === kind)) return false;
       this.entries = entries;
+      const before = new Map(previous.map(({ path, kind }) => [path, kind]));
+      for (const { path, kind } of entries) if (kind !== 'folder' && !before.has(path)) this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'created' });
+      for (const { path, kind } of previous) if (kind !== 'folder' && !paths.has(path)) this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'deleted' });
       for (const path of this.index.keys()) if (paths.get(path) !== 'note') this.index.delete(path);
       for (const path of this.canvasIndex.keys()) if (!paths.has(path)) this.canvasIndex.delete(path);
       for (const path of this.searchDates.keys()) if (!paths.has(path)) this.searchDates.delete(path);
@@ -836,6 +881,71 @@ export class Workspace {
     } finally {
       this.scanningTree = false;
     }
+  }
+
+  private async checkPluginDisk(vault: DesktopVault, entries: VaultEntry[]) {
+    if (this.checkingPluginDisk || !(['external-edit', 'metadata-change', 'link-change', 'note-cache-change'] as const).some((type) => this.observesPluginEvent?.(type))) return;
+    const files = entries.filter(({ path, kind }) => kind !== 'folder' && !this.documents.has(path));
+    const paths = new Set(files.map(({ path }) => path));
+    for (const path of this.pluginDiskStamps.keys()) if (!paths.has(path)) this.pluginDiskStamps.delete(path);
+    const offset = this.pluginDiskOffset >= files.length ? 0 : this.pluginDiskOffset;
+    this.pluginDiskOffset = offset + 32;
+    this.checkingPluginDisk = true;
+    try {
+      for (const { path, kind } of files.slice(offset, offset + 32)) {
+        if (this.vault !== vault || this.busy) return;
+        const stamp = await vault.noteStamp(path).catch(() => undefined);
+        if (!stamp || this.vault !== vault || this.busy || this.documents.has(path)) continue;
+        const previousStamp = this.pluginDiskStamps.get(path);
+        if (previousStamp === stamp.key) continue;
+        if (kind === 'note') {
+          const previous = this.index.get(path)?.source;
+          if (previous === undefined) continue;
+          const current = await this.readNoteForWorkspace(vault, path).catch(() => undefined);
+          if (current === undefined || this.vault !== vault || this.busy || this.documents.has(path)
+            || this.index.get(path)?.source !== previous || previous === editorText(current)) continue;
+          this.indexNote(path, current);
+          this.reportPluginOutsideEdit(vault, path, previous, current);
+        } else if (previousStamp !== undefined) {
+          this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'modified' });
+        }
+      }
+    } finally { this.checkingPluginDisk = false; }
+  }
+
+  reportPluginOutsideEdit(vault: DesktopVault, path: string, previous: string, current: string) {
+    this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'modified' });
+    this.reportPluginMetadata(vault, path, previous, current, 'disk');
+  }
+
+  reportPluginNoteChange(vault: DesktopVault, path: string, previous: string, current: string) {
+    this.onPluginEvent?.(vault, { type: 'note-save', path });
+    this.reportPluginMetadata(vault, path, previous, current, 'lode');
+  }
+
+  private reportPluginMetadata(vault: DesktopVault, path: string, previous: string, current: string, origin: PluginFileChange['origin']) {
+    const cache = this.observesPluginEvent?.('note-cache-change');
+    const metadata = this.observesPluginEvent?.('metadata-change');
+    const links = this.observesPluginEvent?.('link-change');
+    if (!cache && !metadata && !links) return;
+    const beforeText = editorText(previous);
+    const afterText = editorText(current);
+    if (beforeText === afterText) return;
+    if (cache) this.onPluginEvent?.(vault, { type: 'note-cache-change', path, origin });
+    if (!metadata && !links) return;
+    const values = (source: string) => {
+      const info = metadata ? noteMetadata(source) : undefined;
+      return {
+        metadata: info && JSON.stringify([info.tags, info.aliases, info.headings, noteProperties(source)]),
+        links: links && JSON.stringify(noteAttachmentReferences(source).links.filter((link) => link.wiki || !externalUrl(link.target))),
+      };
+    };
+    try {
+      const before = values(beforeText);
+      const after = values(afterText);
+      if (metadata && before.metadata !== after.metadata) this.onPluginEvent?.(vault, { type: 'metadata-change', path });
+      if (links && before.links !== after.links) this.onPluginEvent?.(vault, { type: 'link-change', path });
+    } catch { /* A note that cannot be analyzed still saves and can be edited. */ }
   }
 
   private withUnreadableEntries(entries: VaultEntry[], folders: string[]) {
@@ -1050,7 +1160,7 @@ export class Workspace {
       const source = document?.draft ?? indexed?.source ?? indexedCanvas?.source;
       const metadata = !document || source === indexed?.source ? (indexed?.outline ? indexed : undefined) : noteMetadata(document.draft);
       const passages = kind === 'attachment' ? this.indexedAttachmentPassages(path) : undefined;
-      yield { path, source, passages, tags: indexedCanvas?.tags ?? metadata?.tags, aliases: canvas ? undefined : metadata?.aliases, canvas,
+      yield { path, source, passages, markdownSyntax: kind === 'note' ? this.pluginMarkdownSyntax : undefined, tags: indexedCanvas?.tags ?? metadata?.tags, aliases: canvas ? undefined : metadata?.aliases, canvas,
         links: kind === 'note' ? metadata?.links : undefined, modifiedAt: this.vault ? document?.lastSavedAt : undefined };
     }
   }
@@ -1314,7 +1424,7 @@ export class Workspace {
       if (!active()) throw new Error('The watched project is no longer active.');
       if (found) {
         await this.writeStoredNote(vault, target, update, signal);
-        this.addImportedFile(target);
+        this.addImportedFile(target, vault);
       } else await this.createInVault(vault, target, update());
       return target;
     });
@@ -1333,7 +1443,7 @@ export class Workspace {
       if (vault !== expected) throw new Error('The active project changed.');
       const destination = await vault.prepareAttachmentFolder(folder);
       const path = await vault.importAttachment(destination, name, file);
-      this.addImportedFile(path);
+      this.addImportedFile(path, vault);
       if (isMarkdown(path)) this.startIndex(vault, this.indexMisses);
       return path;
     });
@@ -1357,6 +1467,7 @@ export class Workspace {
       const document = this.documents.get(path);
       if (document) document.replaceFromDisk(markdown, Date.now());
       else this.indexNote(path, markdown);
+      this.reportPluginNoteChange(vault, path, raw, markdown);
     });
   }
 
@@ -1379,6 +1490,8 @@ export class Workspace {
     }
     this.entries = [...this.entries, ...folders, { path, kind: 'note' }];
     this.indexNote(path, markdown);
+    for (const folder of folders.reverse()) this.onPluginEvent?.(vault, { type: 'file-create', ...folder, kind: 'folder' });
+    this.onPluginEvent?.(vault, { type: 'file-create', path, kind: 'note' });
     return created;
   }
 
@@ -1394,7 +1507,7 @@ export class Workspace {
   async createBase(name: string, folder: string, text: string) {
     return this.manageFiles(async (vault) => {
       const path = await vault.createBase(newBasePath(name, folder), text);
-      this.addImportedFile(path);
+      this.addImportedFile(path, vault);
       return path;
     });
   }
@@ -1403,7 +1516,7 @@ export class Workspace {
     return this.manageFiles(async (vault) => {
       const { emptyCanvas } = await import('../plugins/visual-workspace/canvas-document');
       const path = await vault.createCanvas(newCanvasPath(name, folder), emptyCanvas);
-      this.addImportedFile(path);
+      this.addImportedFile(path, vault);
       this.startIndex(vault, this.indexMisses);
       return path;
     });
@@ -1486,13 +1599,17 @@ export class Workspace {
   private async writeStoredNote(vault: DesktopVault, path: string, update: (raw: string) => string, signal?: AbortSignal) {
     const raw = await vault.readNote(path);
     signal?.throwIfAborted();
-    const source = update(raw);
+    await this.commitStoredNote(vault, path, raw, update(raw), () => signal?.throwIfAborted());
+  }
+
+  private async commitStoredNote(vault: DesktopVault, path: string, raw: string, source: string, check?: () => void) {
     if (raw === source) return;
     await this.saveRecovery(vault, path, [{ kind: 'previous', text: raw }]);
-    signal?.throwIfAborted();
-    await vault.save(path, raw, source);
+    check?.();
+    await vault.save(path, raw, source, check);
     this.documents.get(path)?.replaceFromDisk(source, Date.now());
     this.indexNote(path, source);
+    this.reportPluginNoteChange(vault, path, raw, source);
   }
 
   async previewMarkdownFormatting(paths: readonly string[], options: MarkdownFormatOptions, signal: AbortSignal): Promise<MarkdownFormatPreview> {
@@ -1536,9 +1653,10 @@ export class Workspace {
         this.startIndex(vault, 0);
         throw error;
       }
-      for (const { path, markdown } of updates) {
+      for (const { path, previous, markdown } of updates) {
         this.documents.get(path)?.applyFileChange(path, markdown);
         this.indexNote(path, markdown);
+        this.reportPluginNoteChange(vault, path, previous, markdown);
       }
       return updates.length;
     });
@@ -1651,73 +1769,121 @@ export class Workspace {
     });
   }
 
-  private async commitVaultChange(vault: DesktopVault, change: VaultChange) {
+  private async commitVaultChange(vault: DesktopVault, change: VaultChange, check?: () => void, restoreFrom?: string) {
     const history = await this.recovery.vaultChanges(vault.root);
     if (history.pending) throw new Error('Use Undo last vault change to recover the interrupted operation first.');
-    const archives = (change.archives ?? []).map((item) => ({ ...item, stored: `${trashFolder}/${crypto.randomUUID()}/${fileName(item.path)}` }));
-    const recorded: RecordedVaultChange = { title: change.title, updates: change.updates, archives };
+    const archives = (change.archives ?? []).map((item) => ({ ...item, stored: restoreFrom ?? `${trashFolder}/${crypto.randomUUID()}/${fileName(item.path)}` }));
+    const recorded: RecordedVaultChange = { title: change.title, updates: change.updates, archives, relocation: change.relocation,
+      restoreArchives: restoreFrom ? true : undefined };
     await this.recordVaultChangeNotes(vault, recorded, false);
+    check?.();
     await this.recovery.saveVaultChanges(vault.root, { ...history, pending: recorded });
-    try { await writeVaultChange(vault, recorded, false); }
+    try { await writeVaultChange(vault, recorded, false, false, check); }
     catch (error) {
       if (error instanceof VaultChangeError && error.restored) await this.recovery.saveVaultChanges(vault.root, history);
       else await this.reconcileVaultChange(vault);
       throw error;
     }
-    this.syncVaultChange(vault, recorded, false);
-    await this.recovery.saveVaultChanges(vault.root, { last: recorded });
+    await this.syncVaultChange(vault, recorded, false);
+    const undo = history.undo ?? (history.last ? [history.last] : []);
+    await this.recovery.saveVaultChanges(vault.root, { undo: [...undo, recorded].slice(-10) });
+    return recorded;
   }
 
-  async undoVaultChange() {
+  async undoVaultChange(redo = false, check?: () => void, checkAttachment?: () => void,
+    checkFolder?: () => void, moved?: (paths: ReadonlyMap<string, string>) => void) {
     return this.manageVaultChange(async (vault) => {
       const history = await this.recovery.vaultChanges(vault.root);
-      const recorded = history.pending ?? history.last;
+      const undoStack = history.undo ?? (history.last ? [history.last] : []);
+      const redoStack = history.redo ?? [];
+      if (redo && history.pending) throw new Error('Undo the interrupted operation before redoing a change.');
+      const recorded = history.pending ?? (redo ? redoStack : undoStack).at(-1);
       if (!recorded) return;
+      if (recorded.archives.some((archive) => 'fingerprint' in archive) || recorded.updates.some(({ path }) => !isMarkdown(path))
+        || recorded.relocation?.kind === 'attachment') checkAttachment?.();
+      if (recorded.archives.some((archive) => 'children' in archive) || recorded.relocation?.kind === 'folder') checkFolder?.();
+      const undo = history.pending ? !history.pendingUndo : !redo;
       if (!history.pending) {
-        await this.recordVaultChangeNotes(vault, recorded, true);
-        await this.recovery.saveVaultChanges(vault.root, { pending: recorded });
+        await this.recordVaultChangeNotes(vault, recorded, undo);
+        check?.();
+        await this.recovery.saveVaultChanges(vault.root, { ...history, pending: recorded, pendingUndo: undo });
       }
-      try { await writeVaultChange(vault, recorded, true, Boolean(history.pending)); }
+      try { await writeVaultChange(vault, recorded, undo, Boolean(history.pending), check); }
       catch (error) {
         if (error instanceof VaultChangeError && error.restored) await this.recovery.saveVaultChanges(vault.root, history);
         else await this.reconcileVaultChange(vault);
         throw error;
       }
-      this.syncVaultChange(vault, recorded, true);
-      await this.recovery.saveVaultChanges(vault.root, { last: history.pending ? history.last : undefined });
+      await this.syncVaultChange(vault, recorded, undo);
+      await this.recovery.saveVaultChanges(vault.root, history.pending ? { undo: undoStack, redo: redoStack } : redo
+        ? { undo: [...undoStack, recorded], redo: redoStack.slice(0, -1) }
+        : { undo: undoStack.slice(0, -1), redo: [...redoStack, recorded] });
+      if (recorded.relocation) moved?.(relocationPaths(recorded.relocation, undo));
       return recorded.title;
     });
   }
 
   private async recordVaultChangeNotes(vault: DesktopVault, change: RecordedVaultChange, undo: boolean) {
+    const original = change.relocation && !undo ? relocationPaths(change.relocation, true) : undefined;
     for (const item of change.updates) {
-      if (isMarkdown(item.path)) await this.saveRecovery(vault, item.path, [{ kind: 'previous', text: undo ? item.markdown : item.previous }]);
+      if (isMarkdown(item.path)) await this.saveRecovery(vault, original?.get(item.path) ?? item.path, [{ kind: 'previous', text: undo ? item.markdown : item.previous }]);
     }
     if (!undo) for (const archive of change.archives) {
       if ('text' in archive) await this.saveRecovery(vault, archive.path, [{ kind: 'previous', text: archive.text }]);
     }
   }
 
-  private syncVaultChange(vault: DesktopVault, change: RecordedVaultChange, undo: boolean) {
-    const archived = new Set(change.archives.map(({ path }) => path));
+  private async syncVaultChange(vault: DesktopVault, change: RecordedVaultChange, undo: boolean) {
+    const moved = change.relocation ? relocationPaths(change.relocation, undo) : new Map<string, string>();
+    const original = change.relocation && undo ? moved : undefined;
+    if (change.relocation) {
+      const kinds = new Map(this.entries.map((entry) => [entry.path, entry.kind]));
+      const targetText = new Map(change.updates.map((item) => [undo ? original?.get(item.path) ?? item.path : item.path, undo ? item.previous : item.markdown]));
+      this.entries = this.entries.map((entry) => moved.has(entry.path) ? { ...entry, path: moved.get(entry.path)! } : entry);
+      for (const [path, destination] of moved) {
+        const kind = kinds.get(path) ?? kinds.get(destination);
+        if (this.documents.has(path)) {
+          const raw = targetText.get(destination) ?? await vault.readNote(destination).catch(() => undefined);
+          if (raw === undefined) this.removeDocument(path);
+          else this.retargetDocument(path, destination, raw);
+        }
+        if (kind === 'note') this.onPluginEvent?.(vault, { type: 'note-rename', previousPath: path, path: destination });
+        else if (kind) this.onPluginFileChange?.(vault, { operation: 'move', previousPath: path, path: destination, kind });
+      }
+      await this.queueRecovery(async () => {
+        for (const [path, destination] of moved) if (kinds.get(path) === 'note') await this.recovery.moveBackups(vault.root, path, destination);
+      }).catch((error) => { this.error = 'Could not move automatic backup history. ' + message(error); });
+      this.index.clear();
+      this.canvasIndex.clear();
+    }
+    const restoring = change.restoreArchives ? !undo : undo;
+    const archiveEntries: VaultEntry[] = change.archives.flatMap((archive): VaultEntry[] => 'children' in archive
+      ? [{ path: archive.path, kind: 'folder' }, ...archive.children.map(({ path, kind }) => ({ path: `${archive.path}/${path}`, kind }))]
+      : [{ path: archive.path, kind: 'text' in archive ? 'note' : 'attachment' }]);
+    const archived = new Set(archiveEntries.map(({ path }) => path));
     if (archived.size) {
       const entries = this.entries.filter(({ path }) => !archived.has(path));
-      this.entries = undo ? [...entries, ...change.archives.map(({ path }): VaultEntry => ({ path, kind: isMarkdown(path) ? 'note' : 'attachment' }))] : entries;
+      this.entries = restoring ? [...entries, ...archiveEntries] : entries;
     }
-    for (const path of archived) {
-      if (!undo) this.removeDocument(path);
+    for (const { path, kind } of archiveEntries) {
+      if (!restoring) this.removeDocument(path);
       this.index.delete(path);
       this.searchDates.delete(path);
+      if (!restoring && kind === 'note') this.onPluginEvent?.(vault, { type: 'note-trash', path });
+      else if (!restoring) this.onPluginFileChange?.(vault, { operation: 'trash', path, kind });
+      if (restoring) this.onPluginEvent?.(vault, { type: 'file-restore', path, kind });
     }
-    for (const { path, previous, markdown } of change.updates) {
+    for (const { path: storedPath, previous, markdown } of change.updates) {
+      const path = original?.get(storedPath) ?? storedPath;
       if (!isMarkdown(path)) { this.canvasIndex.delete(path); continue; }
       const raw = undo ? previous : markdown;
       this.documents.get(path)?.applyFileChange(path, raw);
       this.indexNote(path, raw);
+      if (!archived.has(path)) this.reportPluginNoteChange(vault, path, undo ? markdown : previous, raw);
     }
     const canvasChanged = change.updates.some(({ path }) => isCanvas(path));
     if (canvasChanged) this.canvasChange++;
-    if (archived.size || canvasChanged) this.startIndex(vault, this.indexMisses);
+    if (moved.size || archived.size || canvasChanged) this.startIndex(vault, this.indexMisses);
   }
 
   private async reconcileVaultChange(vault: DesktopVault) {
@@ -1746,20 +1912,55 @@ export class Workspace {
     }
   }
 
-  async createFolder(path: string) {
+  async createFolder(path: string, active?: () => boolean) {
     return this.manageFiles(async (vault) => {
+      if (active) await vault.checkPluginPath(path, 'folder', 'new', active);
       await vault.createFolder(path);
       this.entries = [...this.entries, { path, kind: 'folder' }];
+      this.onPluginEvent?.(vault, { type: 'file-create', path, kind: 'folder' });
     });
   }
 
-  private addImportedFile(path: string) {
+  private addImportedFile(path: string, createdIn?: DesktopVault) {
     const entries: VaultEntry[] = [];
     for (let folder = parentPath(path); folder; folder = parentPath(folder)) {
       if (!this.entries.some((entry) => entry.path === folder)) entries.unshift({ path: folder, kind: 'folder' });
     }
     if (!this.entries.some((entry) => entry.path === path)) entries.push({ path, kind: isMarkdown(path) ? 'note' : 'attachment' });
     if (entries.length) this.entries = [...this.entries, ...entries];
+    if (createdIn) for (const entry of entries) this.onPluginEvent?.(createdIn, { type: 'file-create', ...entry });
+  }
+
+  async finishPluginAttachment(vault: DesktopVault, stream: { path: string; replacing: boolean; finish: () => Promise<void> }, active: () => boolean) {
+    await this.manageFiles(async (current) => {
+      if (current !== vault || !active()) throw new Error('Project access is no longer active.');
+      await stream.finish();
+      this.addImportedFile(stream.path, vault);
+      if (stream.replacing) {
+        this.onPluginFileChange?.(vault, { operation: 'modify', path: stream.path, kind: 'attachment' });
+        this.attachmentIndex.delete(stream.path);
+        this.pluginDiskStamps.delete(stream.path);
+        if (isBase(stream.path)) this.bumpBase(stream.path);
+        if (isCanvas(stream.path)) {
+          this.canvasIndex.delete(stream.path);
+          this.canvasChange++;
+          this.startIndex(vault, this.indexMisses);
+        }
+        this.entries = [...this.entries];
+      }
+    });
+  }
+
+  async deletePluginPath(vault: DesktopVault, path: string, kind: VaultEntry['kind'], recursive: boolean, active: () => boolean) {
+    await this.manageFiles(async (current) => {
+      if (current !== vault) throw new Error('Project access is no longer active.');
+      await vault.deletePluginPath(path, kind, recursive, active);
+      const deleted = (entry: VaultEntry) => entry.path === path || (recursive && entry.path.startsWith(path + '/'));
+      const previous = this.entries;
+      this.entries = previous.filter((entry) => !deleted(entry));
+      for (const { path, kind } of previous.filter(deleted)) this.onPluginFileChange?.(vault, { operation: 'delete', path, kind });
+      await this.reloadProjectFiles(vault);
+    });
   }
 
   async importAttachments(note: NoteDocument, folder: string, files: AttachmentInput[], insert?: (markdown: string) => boolean) {
@@ -1772,7 +1973,7 @@ export class Workspace {
       for (const { name, file } of files) {
         try {
           const path = await vault.importAttachment(destination, name, file);
-          this.addImportedFile(path);
+          this.addImportedFile(path, vault);
           importedNotes ||= isMarkdown(path);
           const link = markdownFileLink(note.active, path, fileName(path));
           links.push(imageType(path) ? `!${link}` : link);
@@ -1792,7 +1993,7 @@ export class Workspace {
   }
 
   async linkRecording(notePath: string, path: string) {
-    this.addImportedFile(path);
+    this.addImportedFile(path, this.vault ?? undefined);
     await this.manageNote(notePath, async (vault) => {
       const { markdownFileLink } = await import('./note-relocation');
       const link = markdownFileLink(notePath, path, 'Audio recording');
@@ -1809,6 +2010,7 @@ export class Workspace {
         const markdown = diskText(append(editorText(raw)), raw);
         await vault.save(notePath, raw, markdown);
         this.indexNote(notePath, markdown);
+        this.reportPluginNoteChange(vault, notePath, raw, markdown);
       }
     });
   }
@@ -1998,17 +2200,20 @@ export class Workspace {
 
     this.entries = [...entries, { path: destination.path, kind: 'note' }];
     this.indexNote(destination.path, destination.markdown);
-    for (const { path, markdown } of updates) {
+    this.onPluginEvent?.(vault, { type: 'file-create', path: destination.path, kind: 'note' });
+    for (const { path, markdown, previous } of updates) {
       const document = this.documents.get(path);
       if (document && !document.matchesDisk(markdown)) document.applyFileChange(path, markdown);
       this.indexNote(path, markdown);
+      this.reportPluginNoteChange(vault, path, previous, markdown);
     }
     const paths = new Set(this.notes.map(({ path }) => path));
     for (const path of this.index.keys()) if (!paths.has(path)) this.index.delete(path);
     this.startIndex(vault, 0);
   }
 
-  async relocateFiles(requested: ReadonlyMap<string, string>, createArchive = false) {
+  async relocateFiles(requested: ReadonlyMap<string, string>, createArchive = false,
+    plugin?: { kind: VaultEntry['kind']; active: () => boolean; journal?: boolean }) {
     if (!this.vault) {
       if (this.busy) throw new Error('Wait for the current project operation to finish.');
       this.busy = this.managingFiles = true;
@@ -2034,7 +2239,14 @@ export class Workspace {
         this.busy = this.managingFiles = false;
       }
     }
-    return this.manageFiles(async (vault) => {
+    const relocate = async (vault: DesktopVault) => {
+      const check = () => {
+        if (plugin && !plugin.active()) throw new Error('Project access is no longer active.');
+      };
+      if (plugin) for (const [path, destination] of requested) {
+        await vault.checkPluginPath(path, plugin.kind, 'exists', plugin.active);
+        await vault.checkPluginPath(destination, plugin.kind, 'new', plugin.active);
+      }
       const { entries, skippedFolders } = await vault.list();
       if (createArchive) {
         if (entries.some(({ path }) => path.toLowerCase() === projectArchiveFolder.toLowerCase())) {
@@ -2078,6 +2290,14 @@ export class Workspace {
           case 'note': return vault.moveNote(from, to, movedRaw.get(move.from)!);
         }
       };
+      if (plugin?.journal) {
+        if (moves.length !== 1 || createArchive) throw new Error('Move one project entry at a time.');
+        const [move] = moves;
+        const fingerprint = move.kind === 'attachment' ? await vault.attachmentIdentity(move.from) : undefined;
+        await this.commitVaultChange(vault, { title: `Move ${move.from}`, updates,
+          relocation: { ...move, paths: [...paths.keys()], note: movedRaw.get(move.from), fingerprint } }, check);
+        return { paths, updated: updates.length };
+      }
       const moved = new Set<VaultMove>();
       const applied: LinkUpdate[] = [];
       let archiveCreated = false;
@@ -2087,11 +2307,12 @@ export class Workspace {
           archiveCreated = true;
         }
         for (const move of moves) {
+          check();
           await moveEntry(move);
           moved.add(move);
         }
         for (const update of updates) {
-          await vault.save(update.path, update.previous, update.markdown);
+          await vault.save(update.path, update.previous, update.markdown, check);
           applied.push(update);
         }
       } catch (error) {
@@ -2154,8 +2375,18 @@ export class Workspace {
       });
       this.index.clear();
       this.startIndex(vault, 0);
+      for (const { path } of notes) {
+        const destination = paths.get(path);
+        if (destination) this.onPluginEvent?.(vault, { type: 'note-rename', previousPath: path, path: destination });
+      }
+      for (const { path, kind } of entries) {
+        const destination = paths.get(path);
+        if (destination && kind !== 'note') this.onPluginFileChange?.(vault, { operation: 'move', previousPath: path, path: destination, kind });
+      }
+      for (const { path, previous, markdown } of updates) this.reportPluginNoteChange(vault, path, previous, markdown);
       return { paths, updated: updates.length };
-    });
+    };
+    return plugin?.journal ? this.manageVaultChange(relocate) : this.manageFiles(relocate);
   }
 
   private retargetDocument(path: string, destination: string, raw: string) {
@@ -2173,6 +2404,7 @@ export class Workspace {
       this.index.delete(path);
       this.removeDocument(path);
       if (this.indexing) this.startIndex(vault, this.indexMisses);
+      this.onPluginEvent?.(vault, { type: 'note-trash', path });
     });
   }
 
@@ -2183,7 +2415,37 @@ export class Workspace {
       if (history.pending) throw new Error('Use Undo last vault change to recover the interrupted operation first.');
       await vault.restoreTrash(stored, destination);
       this.addImportedFile(destination);
+      this.onPluginEvent?.(vault, { type: 'file-restore', path: destination, kind: isMarkdown(destination) ? 'note' : 'attachment' });
       this.startIndex(vault, this.indexMisses);
+    });
+  }
+
+  async trashPluginEntry(path: string, kind: VaultEntry['kind'], active: () => boolean) {
+    return this.manageVaultChange(async (vault) => {
+      await vault.checkPluginPath(path, kind, 'exists', active);
+      const archive = kind === 'note' ? { path, text: await vault.readNote(path) }
+        : kind === 'folder' ? { path, children: await vault.changeFolderSnapshot(path) } : { path, fingerprint: await vault.attachmentIdentity(path) };
+      const recorded = await this.commitVaultChange(vault, { title: `Trash ${path}`, updates: [], archives: [archive] }, () => {
+        if (!active()) throw new Error('Project access is no longer active.');
+      });
+      return recorded.archives[0].stored.split('/')[1];
+    });
+  }
+
+  async restorePluginEntry(id: string, authorize: (kind: VaultEntry['kind']) => boolean, destination?: string) {
+    return this.manageVaultChange(async (vault) => {
+      const item = (await vault.listTrash(true)).find(({ stored, original }) => original && stored.split('/')[1] === id);
+      if (!item?.original) throw new Error('This project trash entry is unavailable.');
+      const path = destination ?? item.original;
+      const kind = item.folder ? 'folder' : isMarkdown(item.original) ? 'note' : 'attachment';
+      const active = () => authorize(kind);
+      await vault.checkPluginPath(path, kind, 'new', active);
+      const archive = kind === 'note' ? { path, text: await vault.readChangeText(item.stored) }
+        : kind === 'folder' ? { path, children: await vault.changeFolderSnapshot(item.stored) } : { path, fingerprint: await vault.attachmentIdentity(item.stored) };
+      await this.commitVaultChange(vault, { title: `Restore ${path}`, updates: [], archives: [{ ...archive, originalPath: item.original }] }, () => {
+        if (!active()) throw new Error('Project access is no longer active.');
+      }, item.stored);
+      return path;
     });
   }
 
@@ -2225,9 +2487,10 @@ export class Workspace {
       }
 
       this.entries = entries;
-      for (const { path, markdown } of updates) {
+      for (const { path, previous, markdown } of updates) {
         this.documents.get(path)?.applyFileChange(path, markdown);
         this.indexNote(path, markdown);
+        this.reportPluginNoteChange(vault, path, previous, markdown);
       }
       const files = new Set(notes.map(({ path }) => path));
       for (const path of this.index.keys()) if (!files.has(path)) this.index.delete(path);
@@ -2236,15 +2499,19 @@ export class Workspace {
     });
   }
 
-  pluginContext(granted: readonly PluginPermission[], open: (path: string) => Promise<void>, scope?: { active: () => boolean; signal: AbortSignal }): CommandContext {
+  pluginContext(granted: readonly PluginPermissionV5[], open: (path: string) => Promise<void>): CommandContext;
+  pluginContext(granted: readonly PluginPermissionV5[], open: (path: string) => Promise<void>, scope: PluginScope & { apiVersion?: number }):
+    { notes: PluginNoteHost; attachments: PluginAttachmentOperations };
+  pluginContext(granted: readonly PluginPermissionV5[], open: (path: string) => Promise<void>, scope?: PluginScope & { apiVersion?: number }) {
     const scopedVault = this.vault;
-    const check = (permission: VaultPermission) => {
+    const check = (permission: PluginPermissionV5) => {
       if (!scopedVault || this.vault !== scopedVault || !granted.includes(permission) || (scope && !scope.active())) {
-        throw new Error('This plugin needs permission for the current project.');
+        throw new Error(`This operation needs ${permission} in the current project.`);
       }
       return scopedVault;
     };
-    return { notes: {
+    const limit = 256 * 1024;
+    const notes: NoteOperations = {
       list: async () => {
         check('vault:read');
         if (scope && this.notes.length > 5000) throw new Error('This project contains too many notes for the plugin list limit.');
@@ -2256,8 +2523,8 @@ export class Workspace {
           await vault.checkPluginNotePath(path, false, scope.active);
           check('vault:read');
           const draft = this.documents.get(path)?.draft;
-          const limit = 256 * 1024;
           const markdown = draft ?? await vault.readNoteWithin(path, limit, scope.signal);
+          check('vault:read');
           if (markdown === undefined || new TextEncoder().encode(markdown).length > limit) throw new Error('The note exceeds the plugin read limit.');
           return markdown;
         }
@@ -2279,8 +2546,160 @@ export class Workspace {
         check('vault:read');
         await open(path);
       },
-    } };
+    };
+    if (!scope) return { notes };
+    const { active, signal } = scope;
+    const communityNotes: PluginNoteHost = {
+      ...notes,
+      page: async (offset = 0, size = 100) => {
+        check('vault:read');
+        return this.notes.slice(offset, offset + size).map(({ path }) => ({ path, title: noteTitle(path) }));
+      },
+      search: async (query) => {
+        check('vault:read');
+        return this.search(query).map(({ path, title }) => ({ path, title }));
+      },
+      searchPage: async (input = {}) => {
+        check('vault:read');
+        const options = pluginSearchOptions(input);
+        const corpus = this.searchCorpus.filter(({ path, canvas, passages }) => isMarkdown(path) && !canvas && !passages);
+        const page = await this.pluginSearch.run(corpus, { ...options, sort: 'relevance', excludedFolders: [] }, signal);
+        check('vault:read');
+        const next = options.offset + page.results.length;
+        return {
+          total: page.paths.length,
+          nextOffset: next < page.paths.length ? next : null,
+          indexing: this.indexing,
+          skipped: this.indexMisses,
+          results: page.results.map(({ path, score, matches, moreMatches }) => ({
+            path, title: noteTitle(path), score, moreMatches: moreMatches || matches.length > 8,
+            matches: matches.slice(0, 8).map(({ from, to, line, before, text, after }) => ({ from, to, line, before, text, after })),
+          })),
+        };
+      },
+      metadata: async (path) => pluginNoteMetadata(editorText(await notes.read(path))),
+      metadataWithPositions: async (path) => {
+        const source = editorText(await notes.read(path));
+        const positions = await pluginMetadataPositions(source, path, this.resolver);
+        check('vault:read');
+        return { ...pluginNoteMetadata(source), positions };
+      },
+      resolveLink: async (path, target, wiki = true) => {
+        const vault = check('vault:read');
+        await vault.checkPluginNotePath(path, false, active);
+        check('vault:read');
+        return pluginLinkDestination(this.resolver, path, target, wiki);
+      },
+      readFrontmatter: async (path) => {
+        const expected = await notes.read(path);
+        return { expected, data: readStructuredFrontmatter(expected) };
+      },
+      updateFrontmatter: async (path, expected, data) => {
+        const allowed = () => { check('vault:modify'); };
+        allowed();
+        await this.manageVaultChange(async (vault) => {
+          allowed();
+          await vault.checkPluginNotePath(path, false, active);
+          const raw = await vault.readNoteWithin(path, limit, signal);
+          allowed();
+          if (raw === undefined) throw new Error('The note exceeds the plugin update limit.');
+          if (editorText(raw) !== editorText(expected)) throw new Error('The note changed. Read it again before updating.');
+          const markdown = updateStructuredFrontmatter(raw, data);
+          if (new TextEncoder().encode(markdown).length > limit) throw new Error('The result exceeds the plugin update limit.');
+          if (markdown !== raw) await this.commitVaultChange(vault, {
+            title: 'Plugin frontmatter edit', updates: [{ path, previous: raw, markdown }],
+          }, allowed);
+        });
+      },
+      graph: async (path) => {
+        const vault = check('vault:read');
+        await vault.checkPluginNotePath(path, false, active);
+        check('vault:read');
+        const graph = await this.localGraph(path, signal);
+        check('vault:read');
+        return graph;
+      },
+      update: async (path, expected, markdown) => {
+        check('vault:modify');
+        await this.manageNote(path, async (vault) => {
+          check('vault:modify');
+          await vault.checkPluginNotePath(path, false, active);
+          const raw = await vault.readNoteWithin(path, limit, signal);
+          check('vault:modify');
+          if (raw === undefined) throw new Error('The note exceeds the plugin update limit.');
+          if (editorText(raw) !== editorText(expected)) throw new Error('The note changed. Read it again before updating.');
+          const source = editorText(markdown);
+          if (source !== editorText(raw)) {
+            await this.commitStoredNote(vault, path, raw, diskText(source, raw), () => { check('vault:modify'); });
+          }
+        });
+      },
+      updateProperties: (path, expected, properties) => communityNotes.editBatch([{ path, expected, properties }]),
+      editBatch: async (edits) => {
+        check('vault:modify');
+        const batch = pluginBatchEdits(edits);
+        const allowed = () => { check('vault:modify'); };
+        await this.manageVaultChange(async (vault) => {
+          const updates: VaultChange['updates'] = [];
+          for (const { path, expected, markdown, changes } of batch) {
+            allowed();
+            await vault.checkPluginNotePath(path, false, active);
+            const raw = await vault.readNoteWithin(path, limit, signal);
+            allowed();
+            if (raw === undefined) throw new Error('The note exceeds the plugin update limit.');
+            if (editorText(raw) !== editorText(expected)) throw new Error(`“${path}” changed. Read it again before updating.`);
+            const next = changes ? applyPluginProperties(raw, changes) : diskText(editorText(markdown!), raw);
+            if (new TextEncoder().encode(next).length > limit) throw new Error('The result exceeds the plugin update limit.');
+            if (editorText(next) !== editorText(raw)) updates.push({ path, previous: raw, markdown: next });
+          }
+          if (updates.length) await this.commitVaultChange(vault, { title: 'Plugin batch edit', updates }, allowed);
+        });
+      },
+    };
+    const attachments: PluginAttachmentOperations = {
+      page: async (offset = 0, size = 100) => {
+        check((scope.apiVersion ?? 1) >= 4 ? 'attachments:read' : 'vault:read');
+        return this.entries.filter(({ kind }) => kind === 'attachment').slice(offset, offset + size).map(({ path }) => ({ path }));
+      },
+      read: async (path) => {
+        const permission = (scope.apiVersion ?? 1) >= 4 ? 'attachments:read' : 'vault:read';
+        const vault = check(permission);
+        if (!this.entries.some((entry) => entry.path === path && entry.kind === 'attachment')) {
+          throw new Error('Choose an attachment in the current project.');
+        }
+        const bytes = await vault.readAttachmentWithin(path, 512 * 1024, signal);
+        check(permission);
+        return pluginBase64(bytes);
+      },
+    };
+    return { notes: communityNotes, attachments };
   }
+
+  async pluginSearchPage(input: PluginSearchOptionsV4, signal: AbortSignal, attachmentAccess: boolean): Promise<PluginSearchPageV4> {
+    const options = pluginSearchOptions(input);
+    const scope = input.scope ?? 'notes';
+    if (!['notes', 'attachments', 'all'].includes(scope)) throw new Error('Unknown search scope.');
+    if (scope !== 'notes' && !attachmentAccess) throw new Error('Attachment search requires attachments:read.');
+    const corpus = this.searchCorpus.filter(({ path, canvas, passages }) => !canvas &&
+      (isMarkdown(path) ? scope !== 'attachments' : scope !== 'notes' && Boolean(passages?.length)));
+    const page = await this.pluginSearch.run(corpus, { ...options, sort: 'relevance', excludedFolders: [] }, signal);
+    const next = options.offset + page.results.length;
+    const includesAttachments = scope !== 'notes';
+    return { total: page.paths.length, nextOffset: next < page.paths.length ? next : null,
+      indexing: this.indexing || includesAttachments && this.searchAttachmentsPending,
+      skipped: this.indexMisses + (includesAttachments ? this.attachmentIndexMisses : 0),
+      results: page.results.map(({ path, score, matches, moreMatches }) => ({
+        path, title: isMarkdown(path) ? noteTitle(path) : fileName(path), kind: isMarkdown(path) ? 'note' : 'attachment',
+        score, moreMatches: moreMatches || matches.length > 8,
+        matches: matches.slice(0, 8).map(({ from, to, line, before, text, after, location }) => ({ from, to, line, before, text, after, location })),
+      })) };
+  }
+}
+
+export function pluginBase64(bytes: Uint8Array) {
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 8192) binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+  return btoa(binary);
 }
 
 export function message(error: unknown) {

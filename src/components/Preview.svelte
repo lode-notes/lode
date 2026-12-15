@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
   import NoteTitle from './NoteTitle.svelte';
+  import { emptyMarkdownSerializers, emptyMarkdownSyntax, withMarkdownSerializers, withMarkdownSyntax } from '../lib/plugin-markdown';
+  import type { MarkdownSerializer, MarkdownSyntaxRule } from '../lib/plugin-markdown';
   import { headingId, renderMarkdown } from '../lib/markdown';
   import { backgroundNoteLength } from '../lib/note-analysis-client';
   import { contextLink } from '../lib/context-menu';
@@ -12,9 +14,11 @@
   import type { VaultLink } from '../lib/paths';
 
   let { source = '', sanitizedMarkup, title, onrename, path, vault, resolver, readNote, heading, headingColors, onselection, onnavigate,
-    ontoggletask, tasksDisabled = false, offlineCharts, searchEmbeds, baseEmbeds, canvasEmbeds, oncontextmenu,
-    renderInBackground, afterEditor }: MarkdownPreviewOptions & {
+    ontoggletask, tasksDisabled = false, offlineCharts, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, postprocess, trustedMarkdown, oncontextmenu,
+    renderInBackground, afterEditor, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers }: MarkdownPreviewOptions & {
     source?: string;
+    pluginSyntax?: readonly MarkdownSyntaxRule[];
+    pluginSerializers?: readonly MarkdownSerializer[];
     sanitizedMarkup?: string;
     title?: string;
     onrename?: (title: string) => Promise<void>;
@@ -33,26 +37,50 @@
   const initial = untrack(() => {
     if (sanitizedMarkup !== undefined) return { source };
     if (renderInBackground && source.length >= backgroundNoteLength) return {};
-    return { source, markup: renderMarkdown(source, { interactiveTasks: Boolean(ontoggletask) }) };
+    return { source, markup: withMarkdownSyntax(pluginSyntax, () => withMarkdownSerializers(pluginSerializers,
+      () => renderMarkdown(source, { interactiveTasks: Boolean(ontoggletask) }))) };
   });
   let renderedText = initial.source;
+  let renderedSyntax = untrack(() => pluginSyntax);
+  let renderedSerializers = untrack(() => pluginSerializers);
   let renderedSource = $state(initial.markup);
   let renderFailed = $state(false);
-  const html = $derived(sanitizedMarkup ?? renderedSource);
+  const baseHtml = $derived(sanitizedMarkup ?? renderedSource);
+  let processed = $state.raw<{ path: string; base: string; hook: typeof postprocess; html: string }>();
+  const html = $derived(processed && processed.path === path && processed.base === baseHtml && processed.hook === postprocess
+    ? processed.html : baseHtml);
   const attachments = new MarkdownAttachments();
+
+  $effect(() => {
+    const base = baseHtml;
+    const hook = postprocess;
+    const origin = path;
+    if (base === undefined || !hook) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void hook(origin, base, controller.signal).then((html) => {
+        if (!controller.signal.aborted) processed = { path: origin, base, hook, html };
+      }).catch(() => {});
+    }, 90);
+    return () => { clearTimeout(timer); controller.abort(); };
+  });
 
   $effect(() => {
     if (sanitizedMarkup !== undefined) return;
     const value = source;
+    const syntax = pluginSyntax;
+    const serializers = pluginSerializers;
     const interactiveTasks = Boolean(ontoggletask);
-    const background = value.length >= backgroundNoteLength ? renderInBackground : undefined;
+    const background = value.length >= backgroundNoteLength && !serializers.some(({ name }) => value.includes(name))
+      ? renderInBackground : undefined;
     const editorReady = background && afterEditor;
-    if (value === renderedText) return;
+    if (value === renderedText && syntax === renderedSyntax && serializers === renderedSerializers) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     renderFailed = false;
     async function render() {
-      const markup = background ? await background(value, interactiveTasks, controller.signal) : renderMarkdown(value, { interactiveTasks });
+      const markup = background ? await background(value, interactiveTasks, controller.signal)
+        : withMarkdownSyntax(syntax, () => withMarkdownSerializers(serializers, () => renderMarkdown(value, { interactiveTasks })));
       if (controller.signal.aborted) return;
       // Undo can restore the same markup string while a task input has been updated in place.
       if (interactiveTasks && markup === renderedSource) {
@@ -62,6 +90,8 @@
         }
       }
       renderedText = value;
+      renderedSyntax = syntax;
+      renderedSerializers = serializers;
       renderedSource = markup;
     }
     function schedule() {
@@ -84,12 +114,12 @@
   $effect(() => {
     if (html === undefined) return;
     const controller = new AbortController();
-    const { hydrate, expand } = createMarkdownHydrator(attachments, {
-      path, resolver, vault, readNote, offlineCharts, searchEmbeds, baseEmbeds, canvasEmbeds, signal: controller.signal,
+    const mount = createMarkdownHydrator(attachments, {
+      path, resolver, vault, readNote, offlineCharts, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, postprocess,
+      trustedMarkdown, pluginSyntax, pluginSerializers, signal: controller.signal,
     });
-    hydrate(node, renderedText ?? '');
-    const timer = setTimeout(() => { void expand(node); }, 90);
-    return () => { clearTimeout(timer); controller.abort(); };
+    mount(node, renderedText ?? '', 'reading');
+    return () => controller.abort();
   });
 
   $effect(() => {

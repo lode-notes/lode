@@ -28,8 +28,10 @@
     {:else if archive}
       {#if 'text' in archive}
         <label>Original to be archived<textarea rows="8" readonly value={archive.text}></textarea></label>
-      {:else}
+      {:else if 'fingerprint' in archive && archive.keep}
         <p>Move <strong>{archive.path}</strong> to Lode Trash. Keep <strong>{archive.keep}</strong>.</p>
+      {:else}
+        <p>Move <strong>{archive.path}</strong> to Lode Trash.</p>
       {/if}
     {/if}
   </section>

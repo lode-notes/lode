@@ -19,6 +19,8 @@ mod android_store;
 mod credentials;
 #[cfg(target_os = "android")]
 pub(crate) use credentials::plugin as android_credentials_plugin;
+#[cfg(target_os = "android")]
+pub(crate) use credentials::plugin_secret;
 mod crypto;
 // Protocol fixture for the initial journal prototype. The running worker
 // commits claims and the revision index in the same file instead.

@@ -180,6 +180,8 @@ pub(crate) async fn lode_sync_project(
 
 #[cfg(target_os = "android")]
 pub(crate) use windows_beta::android_credentials_plugin;
+#[cfg(target_os = "android")]
+pub(crate) use windows_beta::plugin_secret;
 
 #[cfg(target_os = "android")]
 #[tauri::command]

@@ -17,8 +17,10 @@ lode-sync-beta = []
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+base64 = "0.22"
 dunce = "1"
 percent-encoding = "2"
+rquickjs = { version = "0.15", features = ["parallel"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -27,6 +29,8 @@ tauri-plugin-dialog = "=2.8.4"
 tauri-plugin-fs = "=2.7.1"
 tauri-plugin-opener = "2"
 tempfile = "3"
+uuid = { version = "1", features = ["serde", "v4"] }
+zeroize = { version = "1", features = ["serde"] }
 zip = { version = "8.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
@@ -37,16 +41,17 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
 webpki-roots = "1"
 
-[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-rquickjs = "0.15"
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+# rquickjs ships desktop bindings; generate only the sys bindings for mobile.
+rquickjs-sys = { version = "0.15", features = ["bindgen"] }
 
 [target.'cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android"))'.dependencies]
 aes-gcm = { version = "0.10", features = ["zeroize"] }
 argon2 = { version = "0.5", features = ["zeroize"] }
-base64 = "0.22"
 getrandom = "0.3"
-uuid = { version = "1", features = ["serde", "v4"] }
-zeroize = { version = "1", features = ["serde"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+lode-plugin-folders-ios = { path = "mobile/ios-folders" }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
@@ -59,9 +64,14 @@ secret-service = { version = "6", features = ["crypto-rust"] }
 security-framework = "3"
 
 [target.'cfg(windows)'.dependencies]
-tauri-plugin-single-instance = "=2.5.1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 webview2-com = "0.39.1"
-windows = { version = "0.62.2", features = ["Win32_Graphics_DirectWrite", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell"] }
+windows = { version = "0.62.2", features = ["Win32_Graphics_DirectWrite", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_SystemInformation", "Win32_UI_Shell"] }
 
 [target.'cfg(any(windows, target_os = "macos", target_os = "linux"))'.dependencies]
 brotli = "9.1.3"
+cap-fs-ext = "4.0.3"
+cap-std = "4.0.3"
+tauri-plugin-deep-link = "=2.6.0"
+tauri-plugin-single-instance = { version = "=2.5.1", features = ["deep-link"] }
+tauri-plugin-fs = { version = "=2.7.1", features = ["watch"] }
