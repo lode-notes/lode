@@ -31,18 +31,30 @@ Once released, install it from **Settings → Official plugins → Browse offici
 | [Reading Highlight Sync](../workflows/reading-highlights.md) | Available | Available; reads exports inside the local project while Lode is active |
 | [Vault Publish](../import-export/publish.md) | Available; exports a folder | Available; exports a ZIP |
 | [Vault Git](../workflows/git.md) | Available with Git on `PATH` | Not available |
-| Plugin packages | Supported; both catalogs are empty | Not supported |
+| Plugin packages | API v1–v15 in current source builds, including trusted plugins | Sandboxed packages from v4 and trusted packages from v9 that declare mobile support, on builds that support their API version |
 
 ## Install and enable a community plugin
 
-On Windows, Linux, and macOS, you can install a `.lode-plugin` package you already have.
+You can install a `.lode-plugin` package you already have. On Android or iPhone, choose a release that declares mobile support.
 
 1. Open **Settings → Community plugins** and turn on community plugins.
 2. Choose **Install from file** and select the package. Installing doesn't run the plugin.
 3. Toggle the plugin on for the open project and review its permission prompts. Only enable plugins you trust. A catalog listing is not a code audit.
 
-Packages and plugin settings are shared by the app profile. Access is per project. Check for updates manually; Lode keeps the last version for rollback. Choose **Remove** to uninstall a package or relaunch with `--safe-mode` to disable downloaded plugins temporarily.
+Packages and plugin settings are shared by the app profile. Access is per project. When you install from a catalog, Lode resolves compatible dependencies from the install catalog, participating installed catalogs, and the official catalog when available. Each dependency needs project access. Catalogs listing several releases show a release picker. The updater checks candidates across enabled sources together. File imports use installed providers. Use **Installed → Check for plugin updates** for a manual check or turn on **Automatically update catalog plugins** for background checks while Lode is open. Lode keeps the prior release for rollback. Rolling back skips that release during background checks until a newer release arrives. Choose **Remove** to uninstall a package or relaunch with `--safe-mode` to disable downloaded plugins temporarily.
+
+Plugins can contribute tabs, settings pages, dialogs, file-tree commands, attachment viewers, Markdown syntax, Bases views, and graph panels. Sandboxed v12 editor commands can read the current Markdown editor or change its text and selections in one undoable edit with the corresponding editor grants. Durable jobs resume in the project after reopening Lode. Trusted v10 plugins can add live Bases layouts and settings, custom formulas, and node colors and layouts in Visual Workspace. Trusted desktop plugins can also change the interface, register CodeMirror extensions, add file viewers and dynamic widgets, mount folders you select, and request permanent deletion. Review requested capabilities and origins in **Installed → Project access**. Trusted access lets the plugin run code in Lode’s app window and requires explicit approval for every release. Background writes, process execution, HTTPS access, and trusted access start off. **Installed** shows recent logs and reports missing or incompatible dependencies. See the [compatibility matrix](plugin-compatibility.md).
+
+V15 plugins can add inline directives with formatted Markdown. With trusted access, they can customize those directives’ HTML and add behavior to individual nested note embeds. See [Build a plugin](build-a-plugin.md).
+
+Trusted v13 plugins can show commands and menu actions based on your current selection or clicked item, provide editor suggestions, and add interactive settings, dialogs, and tabs. Custom tabs can retain their state while you switch tabs or move between panes. Plugin settings appear under the plugin’s **Settings** button in **Installed**.
 
 The **Community plugins** category in the command palette lists installed commands and explains missing project access. Highlight an eligible command to assign a keyboard shortcut. The shortcut runs only in projects where the plugin is allowed.
+
+Trusted desktop v7 plugins can request permission to remember a folder you select. A saved mount is specific to the current project and exact plugin release. Review read and write access or revoke an entry under **Installed → Project access → Saved external folders**.
+
+Sandboxed v14 plugins can resolve links, read Markdown source ranges, and react to file and note cache changes with project read access. Plugins with modify access can update structured frontmatter. Undo these edits with **Undo last vault change**. Changes made from lifecycle hooks also require background-write access. See [Build a plugin](build-a-plugin.md).
+
+Trusted v11 plugins can ask to read a folder you select on Android or iPhone for the current session. They can also store secrets in your device credential store. On Windows, Lode asks before scheduling a plugin job that can open the app. Desktop CLI and system links show a confirmation before passing the request to an approved plugin in the open project. Review these capabilities under **Installed → Project access**.
 
 To make a plugin, start with [Build a plugin](build-a-plugin.md). Publish it from your own repository, then [submit a listing](https://github.com/lode-notes/community-plugins#submit-a-plugin) for the community store.

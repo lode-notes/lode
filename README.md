@@ -22,6 +22,7 @@ Lode is an offline editor for Markdown notes. Open a folder on desktop or create
 - [Lode Web Clipper](https://github.com/lode-notes/lode-web-clipper) — Save pages, selections, and highlights as Markdown notes.
 - [Official plugins](https://github.com/lode-notes/official-plugins) — Lode-maintained plugin source and the official catalog. No listings yet.
 - [Community plugins](https://github.com/lode-notes/community-plugins) — Third-party plugin listings and submissions. No listings yet.
+- [Plugin SDK](packages/plugin-sdk/README.md) for portable automation and trusted extensions, including live Bases and graph hooks, Windows scheduled jobs, mobile folder access, device secrets, and desktop CLI and system links.
 
 ## Downloads
 
@@ -68,7 +69,11 @@ Run `Lode-portable.exe` from a writable folder. It keeps its app settings in `Lo
 
 **We’re looking for contributors.** Bug fixes, clearer docs, platform testing, and plugins are all welcome. Browse [GitHub Issues](https://github.com/lode-notes/lode/issues) or read [how to contribute](CONTRIBUTING.md) before opening a pull request. For core changes, we prefer small, focused commits so each change is easy to review. A complete standalone plugin can be developed and shared in its own repository.
 
-To make a plugin, start with the [TypeScript plugin example](templates/github-plugin). For themes, see the [theme authoring guide](docs/theme-authoring.md).
+To make a plugin, start with the [TypeScript plugin starter](templates/github-plugin) and check the [API compatibility matrix](docs/site/src/content/docs/settings/plugin-compatibility.md). The [Obsidian plugin migration guide](docs/site/src/content/docs/settings/migrate-obsidian-plugin.md) covers host-object adapters, editor transactions, and tested source ports. For themes, see the [theme authoring guide](docs/theme-authoring.md).
+
+Plugin API v15 supports inline Markdown directives, custom serializers, and render hooks with cleanup for nested note embeds. See the [v15 author guide](templates/github-plugin/DEVELOPMENT.md#plugin-api-v15).
+
+Trusted plugins can use API v13 for dynamic commands and menus, custom settings and dialogs, editor suggestions, and custom tabs with lifecycle hooks. See the [plugin development guide](templates/github-plugin/DEVELOPMENT.md#plugin-api-v13).
 
 The [Starlight docs site](docs/site/README.md) lives in `docs/site/` and builds separately from the app. The [original user guide](docs/user-guide.md) remains available as a feature reference and desktop test checklist.
 

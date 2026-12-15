@@ -21,9 +21,11 @@ To reread the file manually, run **Reload note from disk**. If the note has unsa
 
 Run **Browse project Trash** from Ctrl+K to find deleted notes and files moved there by vault changes. Select a file to see its destination. Lode fills in the original path when available. Choose an existing folder or change the filename if that path is unavailable, then select **Restore file**. For older Trash entries, choose the destination folder manually.
 
+An enabled API v7 plugin with the appropriate file permissions can restore a recorded item to a new project-relative destination. The destination must be unused. You can undo or redo the restore from the command palette.
+
 ## Undo a vault-wide change
 
-**Undo last vault change** reverses the latest project replacement, note merge, property change, link repair, or attachment consolidation, even after a restart. It stops if an affected file changed or an original path is now in use. If so, check File Recovery or your project backup.
+**Undo last vault change** and **Redo vault change** step through up to ten recorded changes, including project replacements, merges, property changes, link repairs, attachment consolidations, plugin batches, and v14 structured frontmatter edits. Plugin moves and trash operations from API v5 also appear in this history. History survives a restart. A new recorded change clears redo. History stops if an affected file changed or an original path is in use. If so, check File Recovery or your project backup.
 
 ## Set an automatic backup schedule
 

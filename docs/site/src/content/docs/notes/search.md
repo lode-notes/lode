@@ -38,6 +38,7 @@ Try `path:Writing/ clipboard` in the sample project. It finds “clipboard” in
 | Notes that link to a file and contain a word | `linksto:"Projects/Roadmap.md" review` |
 | Two words in the same block | `block:(contact email)` |
 | Headings or incomplete tasks | `heading:Decisions` or `task-todo:invoice` |
+| Text inside registered plugin Markdown syntax | `syntax:"example term"` |
 | YAML properties with a range or alternatives | `[status:Active OR Draft] [effort:<5]` |
 | Regular expression, ignoring case | `content:/ticket-\d+/i` |
 

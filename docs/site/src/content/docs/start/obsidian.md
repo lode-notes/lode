@@ -16,6 +16,8 @@ Copy your Obsidian vault, including attachments and subfolders. In Lode, choose 
 
 ## What does not automatically transfer?
 
-Lode doesn't load Obsidian plugins, themes, or app settings. It supports Dataview `TABLE` and `LIST` queries, but not DataviewJS, other query types, or plugin-defined Bases views.
+Lode uses its own plugin, theme, and settings formats. It supports Dataview `TABLE` and `LIST` queries. A trusted Lode v10 plugin can supply a live Bases layout or custom formula after its integration is ported and you approve the release in the project.
+
+If you maintain an Obsidian plugin, see [Migrate an Obsidian plugin](../settings/migrate-obsidian-plugin.md) for hook equivalents, host-object adapters, and source ports of Title Sync and Case Formatter.
 
 If a link is broken, check that you copied the target with its original name and path. Use [Attachment inspector](../notes/attachments.md#find-missing-or-duplicate-attachments) or [Repair broken links](../notes/links.md#repair-broken-links) to find other missing targets.

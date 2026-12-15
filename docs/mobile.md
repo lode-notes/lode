@@ -18,11 +18,19 @@ Export a copy outside the app before uninstalling or clearing app storage. The Z
 | --- | --- |
 | Local folders and sync | Local projects live in the app's storage. Android document providers, iCloud Drive, and other external folders are not opened in place. Configured Android builds support [offline reading and Inbox capture with Lode Sync](lode-sync.md#android-sync-preview). Lode Sync is not available on iPhone. |
 | Bundled plugins | Daily Notes, Clean Paste, Tasks and Planning, Flashcard Review, Offline Charts, Visual Workspace, Import Inbox, and Reading Highlight Sync use the same project data. Vault Publish exports selected notes as a searchable website ZIP. Folder-based imports work within the local project; they don't monitor an external folder or run while the app is suspended. |
-| Plugin packages and desktop tools | Installing plugin packages, Vault Git, local Ollama semantic search, installed Tesseract, and Pandoc are desktop-only. Themes and CSS snippets can be imported as copies; live source-file watching is desktop-only. |
+| Plugin packages and desktop tools | Install sandboxed packages from v4 and trusted packages from v9 that declare `mobile`. After project approval, trusted plugins can add CodeMirror extensions and Markdown block serializers. v10 trusted plugins can also add live Bases views, formula functions, and graph node colors and layouts. Trusted v11 plugins can request read access to an external folder through the system picker for the current session and store secrets in device credential storage. Project processes and timers run while Lode is open. Durable jobs resume when you reopen the project. Lode AI, Project Terminal, local package watching, Vault Git, local Ollama semantic search, installed Tesseract, and Pandoc require desktop. Themes and CSS snippets can be imported as copies. See the [plugin platform matrix](https://docs.lodenotes.com/settings/plugin-compatibility/). |
 | Document export | HTML, attachment copies, and ZIP export are available on both platforms. On Android, run **Print and export → Print or save as PDF**, then choose a printer or **Save as PDF** in the system dialog. Printing and PDF export are not available on iPhone. PDF attachments show the first page in Lode unless opened to a specific search result. |
 | Recording and playback | Run **Record audio** in a project note where the WebView supports recording. Allow microphone access, then tap **Stop recording** to save and link the attachment. Lode also attempts to stop and save when sent to the background. Audio/video previews depend on WebView codecs and have a 32 MiB per-file limit; save a copy to play larger files. |
 | Note windows | Detached note windows are desktop-only. To compare two notes, use **Open in other pane** from a note's **…** menu. |
 | On-demand features | PDF.js is bundled. Mermaid and managed OCR may need a first-time download. Recheck these optional features on the intended OS and WebView before release. |
+
+Sandboxed v12 editor commands and panels can use the editor snapshot and transaction APIs with mobile opt-in and project approval for editor read or write access. Check touch selections, undo, and hardware-keyboard use on a device. See the [plugin migration examples](https://docs.lodenotes.com/settings/migrate-obsidian-plugin/#run-two-community-plugin-ports).
+
+Opted-in trusted v13 packages can register dynamic commands and menus, settings pages, dialogs, editor suggestions, and custom tabs on Android and iPhone. Check each contribution with touch input, including dismissing a dialog and switching away from and back to a custom tab. Pane and native window management use the desktop API. See the [v13 author guide](https://github.com/lode-notes/lode/blob/main/templates/github-plugin/DEVELOPMENT.md#plugin-api-v13).
+
+Opted-in sandboxed v14 packages can resolve project links, read source ranges in note metadata, react to file and note cache changes, and transform frontmatter while the project is open. See the [v14 author guide](https://github.com/lode-notes/lode/blob/main/templates/github-plugin/DEVELOPMENT.md#plugin-api-v14).
+
+Opted-in v15 packages can parse Markdown inside inline directives. With trusted access, they can customize those directives’ HTML and mount render hooks with cleanup for individual nested note embeds. See the [v15 author guide](https://github.com/lode-notes/lode/blob/main/templates/github-plugin/DEVELOPMENT.md#plugin-api-v15).
 
 ## Build and install
 
@@ -30,7 +38,7 @@ From the Lode checkout, use Node.js 22.13+ and Rust 1.93+ and run `npm ci`. See 
 
 ### Android
 
-Install Android Studio, JDK 21 (the Studio JBR works), Android SDK Platform 36, Build Tools 36, platform-tools, and a side-by-side NDK r28 or newer. Set `JAVA_HOME`, `ANDROID_HOME`, and `NDK_HOME` if your tooling does not discover them. Android 8.0+ (API 26) with an up-to-date Android System WebView is required.
+Install Android Studio, JDK 21 (the Studio JBR works), Android SDK Platform 36, Build Tools 36, platform-tools, a side-by-side NDK r28 or newer, and LLVM with `libclang` for generating the QuickJS plugin bindings. Set `JAVA_HOME`, `ANDROID_HOME`, `NDK_HOME`, and `LIBCLANG_PATH` if your tooling does not discover them. Android 8.0+ (API 26) with an up-to-date Android System WebView is required.
 
 ```sh
 # Debug APK for most phones and an x86_64 emulator

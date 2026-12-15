@@ -147,6 +147,8 @@ Search for a Base or view name in **Ctrl+K**. Choose **Open Base** to open the f
 
 Use **Copy embed** to insert a saved view in a note, for example `![[Budget.base#This month]]`. A fenced `base` block can also hold YAML directly. Both render in Live Preview, Split, and Read.
 
+Trusted v10 plugins can provide additional live layouts in **Configure view**. Their options are saved with the view in YAML, and their formula functions are available in filters, calculated columns, and summaries. See the [v10 author guide](../templates/github-plugin/DEVELOPMENT.md#plugin-api-v10).
+
 Lode also renders fenced Dataview **TABLE** and **LIST** queries with `FROM`, `WHERE`, `SORT`, `GROUP BY`, and `LIMIT`. These queries can read YAML frontmatter and common `field:: value` inline fields. Edit inline fields in the note source. The expression engine supports arithmetic, comparisons, logic, and a set of string, number, list, date, and file functions. Plugin-provided view types, DataviewJS, and other Dataview query types are outside this compatibility subset. [Dataview query reference](https://blacksmithgu.github.io/obsidian-dataview/queries/structure/)
 
 ````markdown
@@ -169,7 +171,7 @@ Run **Browse vault properties** to see each YAML property’s types and which no
 - **Repair broken links** finds missing file targets, headings, and blocks. Choose one broken target and its replacement. The repair applies wherever that target is broken, including Markdown references and Canvas cards.
 - **Consolidate duplicate attachments** lets you choose which byte-identical copy to keep. Lode rewrites its Markdown and Canvas references and moves the extra copies to Lode Trash. The scan groups files by extension and skips Canvas, Bases, CSV files, and paired transcript files or recordings.
 
-Use **Review affected files** to inspect each text change before applying. Lode checks the preview against the project again before writing. Run **Undo last vault change** from the command palette to restore the most recent project replacement, merge, property change, link repair, or consolidation for that project in one step. The undo record stays available after a restart. Undo checks every affected file before writing and stops if a file has been edited or its original path has been reused. Previous note versions are also available in **File Recovery**.
+Use **Review affected files** to inspect each text change before applying. Lode checks the preview against the project again before writing. Run **Undo last vault change** or **Redo vault change** from the command palette to step through up to ten recorded project replacements, merges, property changes, link repairs, consolidations, or plugin batches. The records stay available after a restart. History checks every affected file before writing and stops if a file has been edited or its original path has been reused. Previous note versions are also available in **File Recovery**.
 
 ## Tasks and Planning
 
@@ -250,7 +252,7 @@ Install **Visual Workspace** from **Settings → Official plugins**. It loads fr
 - **Canvas editor:** Run **New canvas** from the command palette or open a `.canvas` file from **Files** and choose **Edit canvas**. Add Markdown, project-file, or web-link cards and groups. Drag cards to move them, drag the corner to resize them, and use **Connect card** to connect two cards. The inspector edits labels, connector endpoints, arrows, colors, and geometry. Choose **Save canvas** to write the file. Moving a group also moves its contained cards.
 - **Canvas previews:** Drag to pan, scroll to zoom, or choose **Fit**. Open file cards in Lode or reveal local images with **Show image**. Choose **Copy embed link** and paste it into a note, or type `![[My canvas.canvas]]`. Live Preview and Read display the saved canvas inline with an **Open canvas** button.
 - **Canvas commands:** Search for the Canvas name and choose **Open Canvas**. With a Markdown note focused, choose **Add note to Canvas** and the Canvas name. Lode opens the Canvas editor with a file card for the note. Use **Save canvas** to keep the card.
-- **Graphs:** Run **Open vault graph** for the project overview or **Open local graph map** with a note open. Filter by name or path, include tags and attachments, or show or hide orphan nodes. Select a node to inspect its connections, open its file, or explore nearby nodes. In the local graph, set **Hops** to choose how far to follow links. Use **Color groups** to color notes that match Vault Search queries.
+- **Graphs.** Run **Open vault graph** for the project overview or **Open local graph map** with a note open. Filter by name or path, include tags and attachments, or show or hide orphan nodes. Select a node to inspect its connections, open its file, or explore nearby nodes. In the local graph, set **Hops** to choose how far to follow links. Use **Color groups** to color notes that match Vault Search queries. Approved v10 plugins can also color nodes and add choices to **Graph layout**.
 - **Property board:** Run **Open note property board** and choose a YAML property such as `status`. For example, a note with `status: In progress` in its frontmatter appears in **In progress**. Open a card and use **Edit note properties** to move it to another column.
 
 ## Vault Git
@@ -314,11 +316,21 @@ If you already have [Tesseract](https://github.com/tesseract-ocr/tesseract) (Apa
 
 ## Plugin SDK
 
-**Downloadable plugin platforms:** Windows, Linux, and macOS. Not available on Android or iPhone.
+Downloadable plugins run on Windows, Linux, and macOS. Sandboxed packages from v4 and trusted packages from v9 can also declare support for Android and iPhone. See the [compatibility matrix](https://docs.lodenotes.com/settings/plugin-compatibility/).
+
+Sandboxed v12 editor commands can read the current Markdown buffer with `editor:read` and change text and selections in one undoable step with `editor:write`. Review or revoke these grants in **Installed → Project access**.
+
+Trusted v13 plugins can add context-aware commands and menus, interactive settings and dialogs, editor suggestions, and custom tabs that retain state when you switch between them. Look for plugin settings under **Installed → Settings**. See the [plugin compatibility matrix](https://docs.lodenotes.com/settings/plugin-compatibility/).
+
+Sandboxed v14 plugins can follow project links, locate Markdown headings, blocks, and embeds, and react to changes in the vault. Structured frontmatter edits made through v14 appear in vault undo history. See the [v14 author guide](../templates/github-plugin/DEVELOPMENT.md#plugin-api-v14).
+
+V15 plugins can add inline directives that contain formatted Markdown. Trusted plugins can customize their rendered HTML and add behavior to Reading view, Live Preview widgets, and nested note embeds. See the [v15 author guide](../templates/github-plugin/DEVELOPMENT.md#plugin-api-v15).
 
 The [official catalog](https://github.com/lode-notes/official-plugins) and [community catalog](https://github.com/lode-notes/community-plugins) are empty. To try a `.lode-plugin` package you already have, turn on **Settings → Community plugins** and choose **Install from file**. Installing doesn't run code. Use the toggle in **Installed** to enable the plugin for the open project. **Remove** uninstalls it from the profile. Only enable authors and packages you trust.
 
-Installed packages are shared by projects in the local app profile (`Lode-data/plugins/` for portable Windows). Access is granted per project. A plugin with configurable options has a **Settings** button; its preferences apply to every project where it is enabled in that profile. Commands may ask to read/open or create Markdown notes; paste transforms receive only the clipboard text, its source type, and their own settings. Plugins run outside the editor's WebView in a limited JavaScript context. Once installed, plugins that don't depend on online services work offline. Check for updates manually; the previous version is kept for rollback. Quit Lode and relaunch with `--safe-mode` to temporarily disable downloaded plugins without uninstalling them.
+Installed packages are shared by projects in the local app profile (`Lode-data/plugins/` for portable Windows). Access is granted per project. A plugin with configurable options has a **Settings** button. Its preferences apply to every project where it is enabled in that profile. Sandboxed commands may ask to read, open, or create Markdown notes. Paste transforms receive the clipboard text, its source type, and their own settings. Plugins that need no online services work offline after installation. Lode keeps the previous version for rollback. Quit Lode and relaunch with `--safe-mode` to temporarily disable downloaded plugins.
+
+With trusted API v11, plugins can ask to read an external folder during the current Android or iPhone session or store credentials in the device credential store. Windows plugins can ask to schedule a task that opens Lode for the approved project. Desktop CLI and system links show a confirmation before the plugin handles them. Enable these capabilities individually under **Installed → Project access**. See the [v11 author guide](../templates/github-plugin/DEVELOPMENT.md#plugin-api-v11).
 
 **Authors:** [Copy the GitHub starter](../templates/github-plugin) into a repository. It includes example hooks, SDK types, tests, and packaging. Pull requests build a test package; version tags publish it as a GitHub release. [Submit your listing](https://github.com/lode-notes/community-plugins#submit-a-plugin) to appear in the store.
 
@@ -326,7 +338,7 @@ Installed packages are shared by projects in the local app profile (`Lode-data/p
 
 **Lode AI (source available):** The [plugin repository](https://github.com/lode-notes/official-plugins/tree/main/lode-ai) has instructions for building and testing it locally. It adds **Ask AI…** to the command palette and note menu. Review the context before sending it to your chosen provider.
 
-Enabled plugins can add custom screens to the command palette. See the [SDK’s custom panel example](../packages/plugin-sdk/README.md#custom-panels).
+Enabled plugins can add custom settings pages, dialogs, attachment viewers, file-tree commands, Markdown syntax, Bases views, graph panels, and automation. Durable jobs resume when you reopen the project. Trusted API v6 plugins can also customize the desktop interface, mount folders you select, and request confirmed permanent deletion. Review capabilities and HTTPS origins in **Installed → Project access**. Background writes, processes, network access, and trusted app access require opt-in. Grant trusted access again for each new release. Catalog installs can select compatible versions across participating catalogs. Updates are planned together so plugins and their providers can advance in one operation. In **Installed**, check for updates or opt into automatic catalog updates. See the [Plugin SDK](../packages/plugin-sdk/README.md) or the [Obsidian plugin migration guide](https://docs.lodenotes.com/settings/migrate-obsidian-plugin/).
 
 The SDK types are in `packages/plugin-sdk` and can be packed locally:
 

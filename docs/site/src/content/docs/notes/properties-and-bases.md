@@ -36,6 +36,8 @@ Open a local project and run **Rename tag across project** in the command palett
 
 Search in **Ctrl+K** by Base file or saved view name. Choose **Open Base** to open the file or **Open Base view** to select that view in the focused pane.
 
+With an approved v10 plugin that contributes a live view, choose its layout and edit its options in **Configure view**. Lode saves those settings in the `.base` YAML and uses them when you embed the view. An inline fenced `base` block can also name a plugin view and set its options. Formulas and summaries can call functions supplied by the active plugin. See [Build a plugin](../settings/build-a-plugin.md#use-the-plugin-api).
+
 ## Read a Dataview query
 
 Fenced Dataview `TABLE` and `LIST` queries read frontmatter and common `field:: value` fields. Supported clauses: `FROM`, `WHERE`, `SORT`, `GROUP BY`, and `LIMIT`. Lode doesn't run DataviewJS.
