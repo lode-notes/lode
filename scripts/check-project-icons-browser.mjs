@@ -5,7 +5,8 @@ import { createServer, preview } from 'vite';
 
 test('project icons inherit, appear on note surfaces, and remember local overrides', { timeout: 60_000 }, async () => {
   const production = process.env.LODE_TEST_PRODUCTION;
-  const server = production ? await preview({ preview: { port: 0 } }) : await createServer({ server: { port: 0 } });
+  const server = production ? await preview({ preview: { port: 0 } })
+    : await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
     if ('listen' in server) await server.listen();

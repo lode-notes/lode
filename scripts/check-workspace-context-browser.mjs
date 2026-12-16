@@ -1142,7 +1142,8 @@ test('deleting a saved workspace requires confirmation and persists', { timeout:
   const run = async (title) => {
     await page.keyboard.press('Control+k');
     await page.getByRole('combobox', { name: 'Search the command palette' }).fill(`>${title}`);
-    await page.getByRole('option').filter({ has: page.getByText(title, { exact: true }) }).click();
+    const commandTitle = page.locator('strong').and(page.getByText(title, { exact: true }));
+    await page.getByRole('option').filter({ has: commandTitle }).click();
   };
   const nameField = page.getByRole('textbox', { name: 'Workspace name' });
   await page.locator('.cm-content').waitFor();

@@ -12,7 +12,7 @@ async function runCommand(page, name) {
 test('task queries update other notes and refresh dependencies in Reading view and Live Preview', { timeout: 90_000 }, async () => {
   const outDir = process.env.LODE_TEST_TASKS_DIST;
   const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
-    : await createServer({ server: { port: 0 } });
+    : await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
     if ('listen' in server) await server.listen();
@@ -69,7 +69,7 @@ test('task queries update other notes and refresh dependencies in Reading view a
 test('on-demand task planner edits Markdown, browses dates, and moves Kanban cards', { timeout: 90_000 }, async () => {
   const outDir = process.env.LODE_TEST_TASKS_DIST;
   const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
-    : await createServer({ server: { port: 0 } });
+    : await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
     if ('listen' in server) await server.listen();
@@ -412,7 +412,8 @@ test('planner opens the selected journal day and ISO week, with a standalone fal
     await run('New note from template · Meetings/Brief');
     await newFromTemplate.getByLabel('File name').fill('Named template result');
     await newFromTemplate.getByRole('button', { name: 'Create note', exact: true }).click();
-    await noteOpen('Meeting brief');
+    await newFromTemplate.waitFor({ state: 'hidden' });
+    await page.locator('[data-note-path="Daily/Named template result.md"] .cm-line').filter({ hasText: 'Meeting brief' }).waitFor();
     assert.equal(await page.evaluate(() => window.readFixture('Daily/Named template result.md')), 'Meeting brief\r\nNext item');
     assert.deepEqual(errors, []);
   } finally {
