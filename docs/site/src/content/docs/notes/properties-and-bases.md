@@ -53,4 +53,4 @@ SORT spent DESC
 
 ## Change a property across the project
 
-Run **Browse project properties** to see where a field is used and preview a rename or type conversion. Check conflicts before applying. After a rename, update saved queries that use the old name. To revert the operation, use [Undo last project change](file-recovery.md#undo-a-project-wide-change).
+Run **Browse project properties** to see where a field is used. Select a property to start a rename or type conversion. Use **Add step** to combine changes, then **Preview migration** to review the affected notes. Steps run from top to bottom, so a conversion after a rename uses the new name. Resolve any conflicts before applying. After a rename, update saved queries that use the old name. To revert all steps together, use [Undo last project change](file-recovery.md#undo-a-project-wide-change).

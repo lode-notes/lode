@@ -4,9 +4,17 @@
   import type { BaseRow } from '../lib/bases/model';
   import type { PropertyChange, Workspace } from '../lib/workspace.svelte';
   import { propertyTypes } from '../lib/frontmatter';
-  import type { PropertyType } from '../lib/frontmatter';
+  import type { PropertyChangeRequest, PropertyType } from '../lib/frontmatter';
   import { noteTitle } from '../lib/paths';
   import VaultChangeReview from './VaultChangeReview.svelte';
+
+  interface MigrationStep {
+    id: number;
+    name: string;
+    newName: string;
+    mode: 'rename' | 'convert';
+    type: PropertyType;
+  }
 
   let { model, onopen }: { model: Workspace; onopen: (path: string) => void } = $props();
   let cache = new Map<string, BaseRow>();
@@ -16,9 +24,9 @@
   });
   let filter = $state('');
   let selected = $state('');
-  let newName = $state('');
-  let mode = $state<'rename' | 'convert'>('rename');
-  let type = $state<PropertyType>('text');
+  let nextStep = 0;
+  let steps = $state<MigrationStep[]>([]);
+  const propertyOptionsId = $props.id();
   let plan = $state.raw<PropertyChange>();
   let feedback = $state('');
   let error = $state('');
@@ -27,25 +35,57 @@
   let task: AbortController | undefined;
   const matching = $derived(inventory.filter(({ name }) => name.toLowerCase().includes(filter.trim().toLowerCase())));
   const active = $derived(inventory.find(({ name }) => name === selected));
+  const multiple = $derived(steps.length > 1);
+  const canPreview = $derived(steps.every(({ name, mode, newName }) =>
+    name && (mode === 'convert' || newName.trim() && newName.trim() !== name)));
+  const suggestions = $derived(multiple ? new Set([
+    ...inventory.map(({ name }) => name),
+    ...steps.filter(({ mode, newName }) => mode === 'rename' && newName.trim()).map(({ newName }) => newName.trim()),
+  ]) : undefined);
   onDestroy(() => task?.abort());
 
-  function select(name: string) {
-    selected = newName = name;
+  function newStep(name = ''): MigrationStep {
+    return { id: nextStep++, name, newName: name, mode: 'rename', type: 'text' };
+  }
+
+  function resetPreview() {
     plan = undefined;
     error = feedback = '';
   }
 
+  function select(name: string) {
+    selected = name;
+    if (multiple) return;
+    const step = newStep(name);
+    if (steps[0]) {
+      step.mode = steps[0].mode;
+      step.type = steps[0].type;
+    }
+    steps = [step];
+    resetPreview();
+  }
+
+  function removeStep(id: number) {
+    steps = steps.filter((step) => step.id !== id);
+    resetPreview();
+  }
+
+  function addStep() {
+    steps.push(newStep());
+    resetPreview();
+  }
+
   async function preview(event: SubmitEvent) {
     event.preventDefault();
-    if (checking || model.busy) return;
+    if (checking || model.busy || !canPreview) return;
     const controller = new AbortController();
     task = controller;
     checking = true;
-    plan = undefined;
-    error = feedback = '';
+    resetPreview();
     try {
-      const request = mode === 'rename' ? { name: selected, to: newName.trim() } : { name: selected, type };
-      const result = await model.previewPropertyChange(request, controller.signal);
+      const requests = steps.map(({ name, mode, newName, type }): PropertyChangeRequest =>
+        mode === 'rename' ? { name, to: newName.trim() } : { name, type });
+      const result = await model.previewPropertyChange(requests, controller.signal);
       if (!controller.signal.aborted) plan = result;
     } catch (failure) {
       if (!controller.signal.aborted) error = failure instanceof Error ? failure.message : String(failure);
@@ -58,10 +98,16 @@
     error = '';
     try {
       const changed = await model.applyPropertyChange(pending);
-      const request = pending.request;
+      const [request] = pending.steps;
       const rename = 'to' in request;
-      select(rename ? request.to : request.name);
-      feedback = (rename ? 'Renamed the property in ' : 'Converted the property in ') + changed + (changed === 1 ? ' note.' : ' notes.');
+      const migrated = pending.steps.length > 1;
+      resetPreview();
+      if (migrated) {
+        selected = pending.steps.reduce((name, step) => 'to' in step && step.name === name ? step.to : name, selected);
+        steps = selected ? [newStep(selected)] : [];
+      } else select(rename ? request.to : request.name);
+      feedback = (migrated ? 'Migrated frontmatter in ' : rename ? 'Renamed the property in ' : 'Converted the property in ')
+        + changed + (changed === 1 ? ' note.' : ' notes.');
     } catch (failure) {
       plan = undefined;
       error = failure instanceof Error ? failure.message : String(failure);
@@ -85,43 +131,69 @@
       {#if more < matching.length}<li><button class="secondary" onclick={() => more += 60}>Show more properties</button></li>{/if}
     </ul>
     <section aria-label="Property details">
-      {#if active}
-        <h3>{active.name}</h3>
-        {#if model.vault}
-          <form onsubmit={preview}>
-            <label>Property change <select bind:value={mode} onchange={() => { plan = undefined; error = ''; }} disabled={checking || model.busy}>
-              <option value="rename">Rename property</option><option value="convert">Convert type</option>
-            </select></label>
-            {#if mode === 'rename'}
-              <label>New property name <input bind:value={newName} oninput={() => { plan = undefined; error = ''; }} disabled={checking || model.busy} maxlength="180" required /></label>
-            {:else}
-              <label>New property type <select bind:value={type} onchange={() => { plan = undefined; error = ''; }} disabled={checking || model.busy}>
-                {#each propertyTypes as option (option)}<option value={option}>{option}</option>{/each}
+      {#if active}<h3>{active.name}</h3>{/if}
+      {#if model.vault && steps.length}
+        <form onsubmit={preview}>
+          {#if suggestions}
+            <p class="muted">Steps run from top to bottom.</p>
+            <datalist id={propertyOptionsId}>
+              {#each suggestions as name (name)}<option value={name}></option>{/each}
+            </datalist>
+          {/if}
+          {#each steps as step, index (step.id)}
+            <fieldset disabled={checking || model.busy}>
+              {#if multiple}<legend>Step {index + 1}</legend>{/if}
+              <label>Property name <input bind:value={step.name} oninput={resetPreview} list={multiple ? propertyOptionsId : undefined} required /></label>
+              <label>Property change <select bind:value={step.mode} onchange={resetPreview}>
+                <option value="rename">Rename property</option><option value="convert">Convert type</option>
               </select></label>
-            {/if}
-            <button class="secondary" type="submit" disabled={checking || model.busy || mode === 'rename' && (!newName.trim() || newName.trim() === selected)}>
-              {checking ? 'Checking notes…' : mode === 'rename' ? 'Preview rename' : 'Preview conversion'}
+              {#if step.mode === 'rename'}
+                <label>New property name <input bind:value={step.newName} oninput={resetPreview} maxlength="180" required /></label>
+              {:else}
+                <label>New property type <select bind:value={step.type} onchange={resetPreview}>
+                  {#each propertyTypes as option (option)}<option value={option}>{option}</option>{/each}
+                </select></label>
+              {/if}
+              {#if multiple}<button class="secondary" type="button" onclick={() => removeStep(step.id)}>Remove step {index + 1}</button>{/if}
+            </fieldset>
+          {/each}
+          <div class="migration-actions">
+            <button class="secondary" type="button" disabled={checking || model.busy} onclick={addStep}>Add step</button>
+            <button class="secondary" type="submit" disabled={checking || model.busy || !canPreview}>
+              {checking ? 'Checking notes…' : multiple ? 'Preview migration' : steps[0].mode === 'rename' ? 'Preview rename' : 'Preview conversion'}
             </button>
-          </form>
-        {/if}
-        {#if plan}
-          <div class="rename-preview">
-            <p role="status">{plan.updates.length} {plan.updates.length === 1 ? 'note' : 'notes'} would change.</p>
-            {#if plan.conflicts.length}
-              <p class="modal-error" role="alert">{'to' in plan.request ? 'The new name is already used in' : 'The selected type cannot represent the value in'} {plan.conflicts.length} affected {plan.conflicts.length === 1 ? 'note' : 'notes'}.</p>
-              <ul>{#each plan.conflicts as path (path)}<li>{path}</li>{/each}</ul>
-            {/if}
-            {#if plan.invalid.length}<details><summary>{plan.invalid.length} {plan.invalid.length === 1 ? 'note has' : 'notes have'} invalid YAML and will be skipped.</summary>
-              <ul>{#each plan.invalid as path (path)}<li>{path}</li>{/each}</ul></details>{/if}
-            {#if plan.updates.length && !plan.conflicts.length}
-              <VaultChangeReview change={plan} />
-              {#if 'to' in plan.request}<p class="muted">Saved queries that use the old name need updating.</p>{/if}
-              <button class="primary" disabled={model.busy} onclick={apply}>{'to' in plan.request ? 'Rename' : 'Convert'} in {plan.updates.length} {plan.updates.length === 1 ? 'note' : 'notes'}</button>
-            {/if}
           </div>
-        {/if}
-        {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
-        {#if feedback}<p role="status">{feedback}</p>{/if}
+        </form>
+      {/if}
+      {#if plan}
+        <div class="migration-preview">
+          <p role="status">{plan.updates.length} {plan.updates.length === 1 ? 'note' : 'notes'} would change.</p>
+          {#if plan.conflicts.length}
+            <p class="modal-error" role="alert">Resolve the conflicts in {plan.conflicts.length} {plan.conflicts.length === 1 ? 'note' : 'notes'} before applying.</p>
+            <ul>
+              {#each plan.conflicts as { path, step } (path)}
+                {@const request = plan.steps[step]}
+                <li>{path} · {#if multiple}Step {step + 1} · {/if}
+                  {'to' in request ? `“${request.to}” already exists.` : `“${request.name}” cannot be converted to ${request.type}.`}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          {#if plan.invalid.length}<details><summary>{plan.invalid.length} {plan.invalid.length === 1 ? 'note has' : 'notes have'} invalid YAML and will be skipped.</summary>
+            <ul>{#each plan.invalid as path (path)}<li>{path}</li>{/each}</ul></details>{/if}
+          {#if plan.updates.length}<VaultChangeReview change={plan} />{/if}
+          {#if plan.updates.length && !plan.conflicts.length}
+            {#if plan.steps.some((step) => 'to' in step)}<p class="muted">Saved queries that use renamed properties need updating.</p>{/if}
+            <button class="primary" disabled={model.busy} onclick={apply}>{multiple ? 'Migrate frontmatter' : 'to' in plan.steps[0] ? 'Rename' : 'Convert'} in {plan.updates.length} {plan.updates.length === 1 ? 'note' : 'notes'}</button>
+          {/if}
+        </div>
+      {/if}
+      {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
+      {#if feedback}
+        <p role="status">{feedback}</p>
+        <p class="muted">Use <strong>Undo last project change</strong> to revert.</p>
+      {/if}
+      {#if active}
         <details>
           <summary>Notes using this property ({active.paths.length})</summary>
           <ul>
@@ -144,7 +216,11 @@
   section { min-width: 0; border: 1px solid var(--line); padding: 8px; }
   section:empty { display: none; }
   form { display: grid; gap: 6px; justify-items: start; }
+  form p { margin: 0; }
+  fieldset { display: grid; gap: 6px; justify-items: start; width: 100%; min-width: 0; margin: 0; border: 0; padding: 0; }
+  fieldset:has(legend) { border: 1px solid var(--line); padding: 6px; }
+  .migration-actions { display: flex; flex-wrap: wrap; gap: 6px; }
   h3 { margin: 0 0 6px; font-size: 1rem; overflow-wrap: anywhere; }
-  .rename-preview, details { margin-top: 8px; overflow-wrap: anywhere; }
+  .migration-preview, details { margin-top: 8px; overflow-wrap: anywhere; }
   .note-link { color: var(--accent); }
 </style>

@@ -158,6 +158,7 @@ export function renameFrontmatterTag(header: string, from: string, to: string) {
 export const propertyTypes = ['text', 'number', 'checkbox', 'date', 'list'] as const;
 export type PropertyType = typeof propertyTypes[number];
 export interface PropertyValue { type: PropertyType; input: string }
+export type PropertyChangeRequest = { name: string } & ({ to: string } | { type: PropertyType });
 
 const date = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -365,6 +366,18 @@ export function convertNoteProperty(source: string, name: string, type: Property
   if (type === 'list' && input.split(/\r?\n/u).some((line) => !line.trim())) return incompatible;
   try { return { source: setNoteProperty(source, name, { type, input }, true), invalid: false, conflict: false }; }
   catch { return incompatible; }
+}
+
+export function migrateNoteProperties(source: string, steps: readonly PropertyChangeRequest[]) {
+  let markdown = source;
+  for (const [step, request] of steps.entries()) {
+    const change = 'to' in request ? renameNoteProperty(markdown, request.name, request.to)
+      : convertNoteProperty(markdown, request.name, request.type);
+    if (change.invalid) return { source, invalid: true };
+    if (change.conflict) return { source, conflict: step };
+    markdown = change.source;
+  }
+  return { source: markdown };
 }
 
 export function removeNoteProperty(source: string, name: string) {

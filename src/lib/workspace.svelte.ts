@@ -10,8 +10,8 @@ import type { MergePlacement, MergePreview, NoteComposition, NoteRange } from '.
 import { writeNoteComposition } from './note-composition-write';
 import { analyzeNote, noteAttachmentReferences, noteMetadata, noteOutline } from './markdown';
 import { backgroundNoteLength, NoteAnalysisClient } from './note-analysis-client';
-import { convertNoteProperty, frontmatter, frontmatterMetadata, noteProperties, readStructuredFrontmatter, removeNoteProperty, renameNoteProperty, setNoteProperty, updateStructuredFrontmatter } from './frontmatter';
-import type { PropertyType, PropertyValue } from './frontmatter';
+import { frontmatter, frontmatterMetadata, migrateNoteProperties, noteProperties, readStructuredFrontmatter, removeNoteProperty, setNoteProperty, updateStructuredFrontmatter } from './frontmatter';
+import type { PropertyChangeRequest, PropertyValue } from './frontmatter';
 import type { MarkdownFormatOptions, MarkdownLineChange } from './markdown-quality';
 import type { LinkOccurrence, NoteOccurrence, OccurrenceScan, OutgoingOccurrence } from './note-links';
 import { tagKey, tagName } from './note-tags';
@@ -70,12 +70,10 @@ export interface MarkdownFormatPreview {
   updates: (LinkUpdate & { lines: MarkdownLineChange[] })[];
 }
 
-export type PropertyChangeRequest = { name: string } & ({ to: string } | { type: PropertyType });
-
 export interface PropertyChange extends VaultChange {
-  request: PropertyChangeRequest;
+  steps: readonly PropertyChangeRequest[];
   vault: DesktopVault;
-  conflicts: string[];
+  conflicts: { path: string; step: number }[];
   invalid: string[];
 }
 
@@ -1680,36 +1678,40 @@ export class Workspace {
     });
   }
 
-  async previewPropertyChange(request: PropertyChangeRequest, signal?: AbortSignal): Promise<PropertyChange> {
+  async previewPropertyChange(steps: readonly PropertyChangeRequest[], signal?: AbortSignal): Promise<PropertyChange> {
     const vault = this.vault;
     if (!vault) throw new Error('Open a local project to normalize properties.');
-    const { name } = request;
-    if ('to' in request && (!request.to || request.to === name || /[\r\n\0]/u.test(request.to))) throw new Error('Enter a different, single-line property name.');
+    if (!steps.length || steps.some(({ name }) => !name)) throw new Error('Choose a property for each step.');
+    if (steps.some((step) => 'to' in step && (!step.to.trim() || step.to === step.name || /[\r\n\0]/u.test(step.to)))) {
+      throw new Error('Enter a different, single-line property name for each rename.');
+    }
+    const title = steps.length > 1 ? 'Migrate frontmatter' : 'to' in steps[0] ? 'Rename property' : 'Convert property type';
     const listed = await vault.list(signal);
     if (listed.skippedFolders) throw new Error('Restore access to unreadable project folders before changing properties.');
-    const result: PropertyChange = { title: 'to' in request ? 'Rename property' : 'Convert property type', request, vault, updates: [], conflicts: [], invalid: [] };
+    const result: PropertyChange = { title, steps, vault, updates: [], conflicts: [], invalid: [] };
     const notes = listed.entries.filter(({ kind }) => kind === 'note');
     for (let offset = 0; offset < notes.length; offset += 8) {
       signal?.throwIfAborted();
       if (this.vault !== vault) throw new Error('The active project changed.');
       const batch = await Promise.all(notes.slice(offset, offset + 8).map(async ({ path }) => {
         const previous = await this.vaultChangeNote(vault, path);
-        const change = 'to' in request ? renameNoteProperty(previous, name, request.to) : convertNoteProperty(previous, name, request.type);
-        return { path, previous, ...change };
+        return { path, previous, ...migrateNoteProperties(previous, steps) };
       }));
       for (const { path, previous, source, invalid, conflict } of batch) {
         if (invalid) result.invalid.push(path);
-        else if (conflict) result.conflicts.push(path);
+        else if (conflict !== undefined) result.conflicts.push({ path, step: conflict });
         else if (source !== previous) result.updates.push({ path, previous, markdown: source });
       }
     }
+    signal?.throwIfAborted();
+    if (this.vault !== vault) throw new Error('The active project changed.');
     return result;
   }
 
   async applyPropertyChange(expected: PropertyChange) {
     return this.manageVaultChange(async (vault) => {
       if (vault !== expected.vault) throw new Error('The active project changed. Review the affected notes again.');
-      const current = await this.previewPropertyChange(expected.request);
+      const current = await this.previewPropertyChange(expected.steps);
       if (current.conflicts.length) throw new Error('Some notes conflict with this property change. Review the affected notes again.');
       const invalid = new Set(expected.invalid);
       if (!sameVaultChange(expected, current) ||

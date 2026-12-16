@@ -1199,6 +1199,67 @@ test('Ctrl+K scopes tag rename, recovery, reload, export, and attachment actions
     assert.deepEqual(await calls('copy'), [['copy', 'C:/Vault changes fixture/Report.pdf', 'C:/Exports/Report.pdf']]);
   }));
 
+test('previews ordered frontmatter migrations and undoes all their steps together', { timeout: 90_000 }, () =>
+  withProject(async ({ page, read, openProject }) => {
+    const run = async (name) => {
+      await page.keyboard.press('Control+Shift+P');
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
+      await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
+    };
+    const write = (path, text) => page.evaluate(([name, source]) => window.fixture.write(name, source), [path, text]);
+    const original = '\ufeff' + (await read('Copy.md')).replaceAll('\n', '\r\n');
+    const invalid = '---\npriority: [incomplete\n---\n# Broken YAML\n';
+    await write('Copy.md', original);
+    await write('Broken.md', invalid);
+
+    await run('Browse project properties');
+    const properties = page.getByRole('dialog', { name: 'Project properties' });
+    await properties.getByRole('button', { name: /priority.*2/u }).click();
+    await properties.getByLabel('New property name').fill('rank');
+    await properties.getByRole('button', { name: 'Add step', exact: true }).click();
+    const secondStep = properties.getByRole('group', { name: 'Step 2' });
+    await secondStep.getByLabel('Property name', { exact: true }).fill('rank');
+    await secondStep.getByLabel('Property change').selectOption('convert');
+    await secondStep.getByLabel('New property type').selectOption('checkbox');
+
+    const preview = properties.getByRole('button', { name: 'Preview migration' });
+    const apply = properties.getByRole('button', { name: 'Migrate frontmatter in 2 notes' });
+    await preview.click();
+    await properties.getByText('Copy.md · Step 2 · “rank” cannot be converted to checkbox.').waitFor();
+    assert.equal(await apply.count(), 0);
+    assert.equal(await read('Copy.md'), original);
+
+    await secondStep.getByLabel('New property type').selectOption('number');
+    await preview.click();
+    await properties.getByText('1 note has invalid YAML and will be skipped.').waitFor();
+    await properties.getByLabel(/Review affected files/).selectOption('Copy.md');
+    assert.match(await properties.getByLabel('Before', { exact: true }).inputValue(), /priority: "4" # keep/u);
+    assert.match(await properties.getByLabel('After', { exact: true }).inputValue(), /rank: 4 # keep/u);
+    assert.equal(await read('Copy.md'), original);
+
+    const edited = original + '\r\nOutside edit';
+    await write('Copy.md', edited);
+    await apply.click();
+    await properties.getByRole('alert').filter({ hasText: 'Project files changed after the preview' }).waitFor();
+    assert.equal(await read('Copy.md'), edited);
+    assert.match(await read('Kept.md'), /priority: "4"/u);
+
+    await preview.click();
+    await apply.click();
+    await properties.getByText('Migrated frontmatter in 2 notes.').waitFor();
+    assert.equal(await read('Copy.md'), edited.replace('priority: "4"', 'rank: 4'));
+    assert.match(await read('Kept.md'), /rank: 4 # keep/u);
+    assert.equal(await read('Broken.md'), invalid);
+
+    await page.reload();
+    await openProject();
+    await run('Undo last project change');
+    await page.getByText('Project change undone · Migrate frontmatter', { exact: true }).waitFor();
+    assert.equal(await read('Copy.md'), edited);
+    assert.match(await read('Kept.md'), /priority: "4" # keep/u);
+    assert.equal(await read('Broken.md'), invalid);
+  }));
+
 test('reviews and undoes merges, property normalization, link repairs, and attachment consolidation', { timeout: 90_000 }, () =>
   withProject(async ({ page, read, openProject }) => {
     const run = async (name) => {

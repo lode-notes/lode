@@ -160,7 +160,7 @@ SORT spent DESC
 ```
 ````
 
-Run **Browse project properties** to see each YAML property’s types and which notes use it. Select a property and preview a rename or a type conversion. The preview lists conflicting names, incompatible values, and unreadable YAML. If a saved query uses the old name, update the query after renaming the property.
+Run **Browse project properties** to see each YAML property’s types and which notes use it. Select a property to start a rename or type conversion. Use **Add step** to build a migration, for example to rename a property and then convert it under its new name. Steps run from top to bottom. Review the affected notes before applying the migration. The preview identifies conflicting names, incompatible values, and notes skipped because of invalid YAML. Use **Undo last project change** to revert all steps together. Update saved queries that use renamed properties.
 
 ## Project-wide changes
 
