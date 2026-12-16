@@ -1,8 +1,11 @@
 import type { EditorState, TransactionSpec } from '@codemirror/state';
+import { syntaxTree } from '@codemirror/language';
 import type { PaletteEntry } from './commands';
 import { insertTable } from './markdown-tables';
 import { matchesSlashQuery } from './slash-menu';
 import type { SlashQuery } from './slash-menu';
+import { textAttributeLabelEnd, textAttributeSuffixAt } from './markdown-text-attributes';
+import type { TextAttributes } from './markdown-text-attributes';
 
 export interface MarkdownAction extends Pick<PaletteEntry, 'id' | 'title' | 'keywords'> {
   detail: 'Heading' | 'Callout' | 'List' | 'Link' | 'Block' | 'Formatting';
@@ -82,6 +85,38 @@ export function insertMarkdownAction(state: EditorState, action: MarkdownAction,
     selection: selected ? { anchor: anchor + body.length } : { anchor, head: anchor + body.length },
     scrollIntoView: true,
   };
+}
+
+export function textStyleSelection(state: EditorState): {
+  from: number; to: number; body: string; labelFrom: number; labelTo: number; attributes?: TextAttributes;
+} | undefined {
+  if (state.readOnly || state.selection.ranges.length !== 1) return;
+  const selected = state.selection.main;
+  const text = state.sliceDoc(selected.from, selected.to);
+  if (text.includes('\n')) return;
+  const from = selected.from + text.length - text.trimStart().length;
+  const to = Math.max(from, selected.from + text.trimEnd().length);
+  const node = syntaxTree(state).resolveInner(from, 1);
+  for (let current: typeof node | null = node; current && current.to >= to; current = current.parent) {
+    if (current.name !== 'TextAttributes' && current.name !== 'Link') continue;
+    if (current.name === 'Link' && current.parent?.name === 'TextAttributes') continue;
+    const suffix = current.getChild('TextAttributeSuffix');
+    const label = current.getChild('TextAttributeLabel');
+    const link = !suffix ? current : current.getChild('Link');
+    const marks = link?.getChildren('LinkMark');
+    const labelFrom = label?.from ?? marks?.[0]?.to;
+    const labelTo = label?.to ?? marks?.[1]?.from;
+    const end = suffix?.from ?? current.to;
+    if (labelFrom === undefined || labelTo === undefined || (!label && (marks?.length ?? 0) < 4)) continue;
+    const whole = from === current.from && (to === current.to || to === end);
+    if (!whole && (from !== labelFrom || to !== labelTo) && !(selected.empty && suffix)) continue;
+    const attributes = suffix ? textAttributeSuffixAt(state.sliceDoc(suffix.from, suffix.to), 0)?.attributes : undefined;
+    return { from: current.from, to: current.to, body: state.sliceDoc(current.from, end),
+      labelFrom: labelFrom - current.from, labelTo: labelTo - current.from, attributes };
+  }
+  const body = (state.sliceDoc(from, to) || 'Text').replace(/^\^(?=\S+$)/u, '\\^');
+  if (textAttributeLabelEnd(`[${body}]`) !== body.length + 1) return;
+  return { from, to, body: `[${body}]`, labelFrom: 1, labelTo: body.length + 1 };
 }
 
 export function insertCommandTable(state: EditorState, columns: number, slash?: SlashQuery): TransactionSpec | undefined {

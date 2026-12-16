@@ -73,6 +73,7 @@ async function prepareExportContent(source: ExportSource, layout: ExportLayout, 
   const embeds: { root: HTMLElement; location: MarkdownEmbedLocation }[] = [];
   await new MarkdownEmbeds(source.path, source.resolver, source.readNote ?? source.vault?.readNote.bind(source.vault),
     undefined, undefined, syntax, serializers).expand(content, (root, _, location) => { embeds.push({ root, location }); });
+  for (const span of content.querySelectorAll('[data-lode-text-style]')) span.removeAttribute('data-lode-text-style');
   const first = layout === 'slides' ? content.firstElementChild! : content;
   if (!first.firstElementChild?.matches(layout === 'slides' ? 'h1, h2' : 'h1')) {
     const title = document.createElement('h1');

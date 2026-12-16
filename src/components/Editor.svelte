@@ -29,6 +29,7 @@
   import List from '@lucide/svelte/icons/list';
   import ListOrdered from '@lucide/svelte/icons/list-ordered';
   import MessageSquareText from '@lucide/svelte/icons/message-square-text';
+  import Palette from '@lucide/svelte/icons/palette';
   import Quote from '@lucide/svelte/icons/quote';
   import Search from '@lucide/svelte/icons/search';
   import Strikethrough from '@lucide/svelte/icons/strikethrough';
@@ -57,7 +58,8 @@
   import type { ListSubtreeAction } from '../lib/list-subtree';
   import type { Visibility, WritingContext } from '../lib/layout';
   import { limitWritingContext, typewriterScrolling } from '../lib/editor-writing';
-  import { formatMarkdownLines, insertCommandTable, insertMarkdownAction, markdownActions } from '../lib/editor-commands';
+  import { formatMarkdownLines, insertCommandTable, insertMarkdownAction, markdownActions, textStyleSelection } from '../lib/editor-commands';
+  import { maxTextAttributeSize, textAttributeColor, textAttributeSource } from '../lib/markdown-text-attributes';
   import { markdownEditor, markdownWithPluginSyntax } from '../lib/markdown-syntax';
   import { emptyMarkdownSerializers, emptyMarkdownSyntax, withMarkdownSyntax } from '../lib/plugin-markdown';
   import type { MarkdownSerializer, MarkdownSyntaxRule } from '../lib/plugin-markdown';
@@ -188,6 +190,11 @@
     { 'insert-bulleted-list': List, 'insert-numbered-list': ListOrdered, 'insert-task': ListChecks, 'insert-quote': Quote },
     { 'insert-link': Link2, 'table-insert': Table2 },
   ].map((group) => Object.entries(group).map(([id, icon]) => ({ id, icon, action: markdownActions.find((action) => action.id === id) })));
+  let textStyleDialog = $state<HTMLDialogElement>();
+  let textStyleDoc: EditorState['doc'] | undefined;
+  let textStyleError = $state('');
+  let textStyle = $state({ color: '', backgroundColor: '', fontSize: undefined as number | undefined,
+    underline: false, smallCaps: false, script: '' as '' | 'sup' | 'sub' });
   const preview = livePreview(
     (element) => { if (element.isConnected) hydrateLive?.(element); },
     (link) => onnavigate(link),
@@ -807,6 +814,46 @@
     view.focus();
   }
 
+  function openTextStyle() {
+    const view = editor;
+    if (!view || !textStyleDialog || view.state.readOnly || fileChangePending || readonly || view.compositionStarted) return;
+    const target = textStyleSelection(view.state);
+    const attributes = target?.attributes;
+    textStyle = { color: attributes?.color ?? '', backgroundColor: attributes?.backgroundColor ?? '',
+      fontSize: attributes?.fontSize, underline: !!attributes?.underline, smallCaps: !!attributes?.smallCaps, script: attributes?.script ?? '' };
+    textStyleDoc = view.state.doc;
+    textStyleError = target ? '' : 'Select text on one line with balanced Markdown brackets.';
+    textStyleDialog.showModal();
+  }
+
+  function applyTextStyle(event: SubmitEvent) {
+    event.preventDefault();
+    const view = editor;
+    if (!view || readonly || fileChangePending || view.state.doc !== textStyleDoc) {
+      textStyleError = 'The note changed. Reopen Text styling to apply the style.';
+      return;
+    }
+    const target = textStyleSelection(view.state);
+    if (!target) return;
+    const color = textStyle.color.trim().toLowerCase();
+    const backgroundColor = textStyle.backgroundColor.trim().toLowerCase();
+    if ([color, backgroundColor].some((value) => value && !textAttributeColor(value))) {
+      textStyleError = 'Enter a CSS color name or a hex color such as #FF5733.';
+      return;
+    }
+    const attrs = textAttributeSource({ ...target.attributes, ...textStyle, color, backgroundColor, script: textStyle.script || undefined });
+    if (attrs || target.attributes) {
+      const { from, to, body, labelFrom, labelTo } = target;
+      const unwrap = !attrs && labelFrom === 1 && labelTo === body.length - 1;
+      const insert = attrs ? `${body}{${attrs}}` : unwrap ? body.slice(1, -1) : body;
+      const offset = unwrap ? -1 : 0;
+      view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + labelFrom + offset, head: from + labelTo + offset },
+        annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.format' });
+    }
+    textStyleDialog?.close();
+    view.focus();
+  }
+
   function editListSubtree(view: EditorView, action: ListSubtreeAction) {
     if (readonly || fileChangePending || view.compositionStarted || vimMode === 'Normal') return false;
     const change = listSubtreeEdit(view.state, language.language.parser, action);
@@ -965,7 +1012,7 @@
         keymap.of(standardKeys),
         syntaxHighlighting(HighlightStyle.define([
           { tag: [tags.heading1, tags.heading2, tags.heading3, tags.heading4, tags.heading5, tags.heading6], color: 'var(--heading-override, var(--heading-color, var(--accent)))', fontWeight: '650' },
-          { tag: [tags.link, tags.url], color: 'var(--link)' },
+          { tag: [tags.link, tags.url], color: 'var(--lode-inline-link-color, var(--link))' },
           { tag: tags.emphasis, fontStyle: 'italic' },
           { tag: tags.strong, fontWeight: '700' },
           { tag: tags.strikethrough, textDecoration: 'line-through' },
@@ -1021,13 +1068,17 @@
 
 {#if toolbar !== 'hidden' && !readonly}
   <div class="format-toolbar" class:auto-hide={toolbar === 'auto'} data-lode-part="format-toolbar" role="group" aria-label="Markdown formatting">
-    {#each toolbarGroups as group}
+    {#each toolbarGroups as group, index}
       <div class="format-group">
         {#each group as item (item.id)}
           <button class="icon-button small" type="button" title={item.action?.title ?? 'Insert table'}
             aria-label={item.action?.title ?? 'Insert table'} disabled={fileChangePending || !tableState}
             onclick={() => useToolbar(item)}><item.icon size={16} /></button>
         {/each}
+        {#if index === 1}
+          <button class="icon-button small" type="button" title="Text styling" aria-label="Text styling" aria-haspopup="dialog"
+            disabled={fileChangePending || !tableState} onclick={openTextStyle}><Palette size={16} /></button>
+        {/if}
       </div>
     {/each}
     {#if onprojectreplace}
@@ -1038,6 +1089,30 @@
       </div>
     {/if}
   </div>
+  <dialog bind:this={textStyleDialog} aria-label="Text styling">
+    <header class="modal-heading"><h2>Text styling</h2></header>
+    {#if textStyleError}<p class="modal-error" role="alert">{textStyleError}</p>{/if}
+    <form class="modal-form text-style-form" onsubmit={applyTextStyle}>
+      <label>Text color <input type="text" placeholder="green or #FF5733" bind:value={textStyle.color} spellcheck="false" /></label>
+      <label>Highlight color <input type="text" placeholder="yellow or #FFD700" bind:value={textStyle.backgroundColor} spellcheck="false" /></label>
+      <label>Font size (px) <input type="number" min="1" max={maxTextAttributeSize} step="1" bind:value={textStyle.fontSize} /></label>
+      <label>Baseline
+        <select bind:value={textStyle.script}>
+          <option value="">Normal</option>
+          <option value="sup">Superscript</option>
+          <option value="sub">Subscript</option>
+        </select>
+      </label>
+      <div class="text-style-options">
+        <label><input type="checkbox" bind:checked={textStyle.underline} /> Underline</label>
+        <label><input type="checkbox" bind:checked={textStyle.smallCaps} /> Small caps</label>
+      </div>
+      <footer class="text-style-options">
+        <button class="secondary" type="button" onclick={() => textStyleDialog?.close()}>Cancel</button>
+        <button class="primary" type="submit">Apply</button>
+      </footer>
+    </form>
+  </dialog>
 {/if}
 {#if pdfProgress}
   <div class="editor-pdf-progress">
@@ -1072,6 +1147,10 @@
 {#if vimMode}<output class="vim-mode" aria-label="Vim editing mode">{vimMode}</output>{/if}
 
 <style>
+  .text-style-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .text-style-options { display: flex; flex-wrap: wrap; gap: 10px; grid-column: 1 / -1; }
+  .text-style-options label { display: flex; align-items: center; gap: 5px; }
+  footer.text-style-options { justify-content: flex-end; }
   :global(.cm-markdown-warning) { text-decoration: underline wavy var(--warning); text-underline-offset: .2em; }
   .markdown-lint { border-top: 1px solid var(--line); padding: 4px 10px; font-size: .85rem; }
   summary { cursor: pointer; color: var(--muted); }

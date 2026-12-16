@@ -1,5 +1,6 @@
 import { frontmatter, frontmatterMetadata, noteProperties } from '../../lib/frontmatter';
 import { headingId, renderMarkdown } from '../../lib/markdown';
+import { parseTextAttributes, textAttributeAppearance } from '../../lib/markdown-text-attributes';
 import { attachmentImage } from '../../lib/markdown-attachments';
 import { MarkdownEmbeds } from '../../lib/markdown-embeds';
 import { escape } from '../../lib/markdown-obsidian';
@@ -91,6 +92,7 @@ export async function buildSite({ title, paths, resolver, includeImages, readNot
   const excluded: string[] = [];
   const files = new Map<string, string>();
   const images = new Map<string, string>();
+  const textStyles = new Map<string, string>();
   for (const path of [...new Set(paths)].sort((a, b) => a.localeCompare(b))) {
     signal.throwIfAborted();
     const markdown = (await readNote(path)).replace(/^\uFEFF/, '');
@@ -102,6 +104,18 @@ export async function buildSite({ title, paths, resolver, includeImages, readNot
     }
     const content = document.createElement('article');
     content.innerHTML = renderMarkdown(markdown);
+    // Published pages load styles from site.css under their existing content security policy.
+    for (const span of content.querySelectorAll('span[data-lode-text-style]')) {
+      const attributes = parseTextAttributes(span.getAttribute('data-lode-text-style') ?? '');
+      span.removeAttribute('data-lode-text-style');
+      span.removeAttribute('style');
+      if (!attributes) continue;
+      const { style } = textAttributeAppearance(attributes);
+      if (!style) continue;
+      if (!textStyles.has(style)) textStyles.set(style, `lode-text-style-${textStyles.size + 1}`);
+      span.classList.add(textStyles.get(style)!);
+    }
+    for (const span of content.querySelectorAll('span.smallcaps[style="font-variant: small-caps"]')) span.removeAttribute('style');
     const header = frontmatter(markdown);
     pages.set(path, {
       title: noteTitle(path), url: `notes/${await route(path)}.html`, markdown, content,
@@ -191,7 +205,8 @@ export async function buildSite({ title, paths, resolver, includeImages, readNot
     const backlinks = page.backlinks.size ? `<section class="backlinks" aria-labelledby="backlinks"><h2 id="backlinks">Linked from</h2><ul class="note-list">${noteList(page.backlinks, '../')}</ul></section>` : '';
     files.set(page.url, documentHtml(title, page.title, location + page.content.outerHTML + backlinks, false));
   }
-  files.set('site.css', stylesheet);
+  const textStyleRules = [...textStyles].map(([style, className]) => `.${className} { ${style}; }`);
+  files.set('site.css', [stylesheet, ...textStyleRules].join('\n'));
   files.set('search.js', searchScript);
   files.set('search-index.js', 'globalThis.lodeSearchIndex = ' + JSON.stringify(searchIndex) + ';\n');
   files.set('index.html', documentHtml(title, title, `

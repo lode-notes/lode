@@ -1,14 +1,17 @@
 import type { MarkdownConfig } from '@lezer/markdown';
+import { parser as commonmark } from '@lezer/markdown';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { wikiSyntax } from './markdown';
 import { displayMathDelimiter, inlineMathAt, singleLineMath } from './markdown-math';
 import { highlightSyntax, inlineCommentSyntax } from './markdown-obsidian';
 import { inlineTagAt } from './note-tags';
+import { textAttributeLabelEnd, textAttributeSuffixAt } from './markdown-text-attributes';
 import { emptyMarkdownSyntax, pluginMarkdownConfig } from './plugin-markdown';
 import type { MarkdownSyntaxRule } from './plugin-markdown';
 
 const lodeSyntax = {
     defineNodes: ['WikiLink', 'WikiImage', 'NoteTag', 'ObsidianHighlight', 'ObsidianInlineComment', 'InlineMath',
+      'TextAttributes', 'TextAttributeLabel', 'TextAttributeSuffix', 'LiteralTextAttributes',
       { name: 'ObsidianBlockComment', block: true }, { name: 'DisplayMath', block: true }],
     parseBlock: [{
       name: 'ObsidianBlockComment',
@@ -62,6 +65,33 @@ const lodeSyntax = {
         const match = wikiSyntax.exec(context.slice(from, context.end));
         if (!match || !match[2].trim()) return -1;
         return context.addElement(context.elt(match[1] ? 'WikiImage' : 'WikiLink', from, from + match[0].length));
+      },
+    }, {
+      name: 'TextAttributes', before: 'WikiLink',
+      parse(context, next, from) {
+        if (next !== 91) return -1;
+        const source = context.slice(from, context.end);
+        if (!source.includes(']{') && !source.includes('){')) return -1;
+        const end = textAttributeLabelEnd(source);
+        if (end < 1) return -1;
+        if (wikiSyntax.exec(source)?.[0].length === end + 1) return -1;
+        let suffixFrom = end + 1;
+        const isLink = source[suffixFrom] === '(';
+        if (isLink) {
+          if (context.hasOpenLink || !source.includes('){', suffixFrom)) return -1;
+          const line = source.split(/[\r\n]/u, 1)[0];
+          const [link] = commonmark.parseInline(line, from);
+          if (!link || link.from !== from || commonmark.nodeSet.types[link.type].name !== 'Link' || line[link.to - from - 1] !== ')') return -1;
+          suffixFrom = link.to - from;
+        }
+        const suffix = textAttributeSuffixAt(source, suffixFrom);
+        if (!suffix) return -1;
+        const to = from + suffix.to;
+        if (!suffix.attributes) return context.addElement(context.elt('LiteralTextAttributes', from, to));
+        const children = isLink ? context.parser.parseInline(source.slice(0, suffixFrom), from)
+          : [context.elt('TextAttributeLabel', from + 1, from + end, context.parser.parseInline(source.slice(1, end), from + 1))];
+        children.push(context.elt('TextAttributeSuffix', from + suffixFrom, to));
+        return context.addElement(context.elt('TextAttributes', from, to, children));
       },
     }, {
       name: 'NoteTag',

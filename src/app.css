@@ -368,7 +368,7 @@ kbd { font: .72rem var(--lode-meta-font); padding: 2px 4px; border: 1px solid va
 .live-editor .cm-line.heading-1 span { font-weight: inherit; }
 .live-editor .cm-line.cm-live-setext-rule { font-size: .3em; }
 .live-editor .cm-live-syntax { color: var(--muted); font-size: .72em; opacity: .8; }
-.live-editor .cm-live-link { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
+.live-editor .cm-live-link { color: var(--lode-inline-link-color, var(--link)); text-decoration: underline; text-underline-offset: 3px; }
 .live-editor .cm-content[contenteditable='false'] .cm-live-link { cursor: pointer; }
 .live-editor .editor-inline-code { background: var(--quote); border-radius: 3px; font-size: .88em; }
 .live-editor .cm-line.cm-live-quote { border-inline-start: 3px solid var(--accent); padding-inline-start: 12px; background: var(--quote); }

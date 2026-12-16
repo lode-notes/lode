@@ -28,7 +28,7 @@ export interface OccurrenceScan<T> { results: T[]; skipped: number }
 
 const linkNodes = new Set(['WikiLink', 'WikiImage', 'Link', 'Image', 'Autolink', 'URL']);
 const nonProseNodes = new Set(['FencedCode', 'CodeBlock', 'InlineCode', 'HTMLBlock', 'HTMLTag', 'CommentBlock',
-  'Comment', 'ProcessingInstructionBlock', 'LinkReference', 'ObsidianBlockComment', 'ObsidianInlineComment', 'InlineMath', 'DisplayMath', 'NoteTag', 'URL']);
+  'Comment', 'ProcessingInstructionBlock', 'LinkReference', 'ObsidianBlockComment', 'ObsidianInlineComment', 'InlineMath', 'DisplayMath', 'NoteTag', 'URL', 'TextAttributeSuffix']);
 
 function documentRanges(raw: string, nestedLinks = false) {
   // CodeMirror uses BOM-free, LF-normalized offsets.

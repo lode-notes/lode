@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import { test } from 'node:test';
+import { chromium } from 'playwright-core';
+import { createServer } from 'vite';
+
+test('the editor toolbar, Live Preview, Reading view, and document exports share text styling', { timeout: 90_000 }, async () => {
+  const cache = await mkdtemp(join(tmpdir(), 'lode-text-styling-'));
+  const server = await createServer({ cacheDir: cache, server: { host: '127.0.0.1', port: 4175, strictPort: false, hmr: false, watch: null } });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Styled words\n\n[Daily notes](<Daily notes.md>){green}\n\n[*Literal*]{red,unknown}\n\nEnd.');
+    });
+    await page.goto(server.resolvedUrls.local[0]);
+    const editor = page.locator('.cm-content');
+    await editor.getByText('Styled words', { exact: true }).click();
+    await editor.press('Control+Home');
+    await editor.press('Shift+End');
+    const toolbar = page.getByRole('group', { name: 'Markdown formatting' });
+    assert.equal(await toolbar.getByRole('button', { name: 'Strikethrough' }).count(), 1);
+    await toolbar.getByRole('button', { name: 'Text styling' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Text styling' });
+    await dialog.getByLabel('Text color').fill('red; color: blue');
+    await dialog.getByRole('button', { name: 'Apply' }).click();
+    await dialog.getByRole('alert').waitFor();
+    await dialog.getByLabel('Text color').fill('#FF5733');
+    await dialog.getByLabel('Highlight color').fill('yellow');
+    await dialog.getByLabel('Font size (px)').fill('18');
+    await dialog.getByLabel('Baseline').selectOption('sup');
+    await dialog.getByLabel('Underline').check();
+    await dialog.getByLabel('Small caps').check();
+    await dialog.getByRole('button', { name: 'Apply' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.match(await editor.innerText(), /\[Styled words\]\{#ff5733,bg:yellow,size:18,u,smallcaps,sup\}/u);
+    await editor.press('Control+End');
+    const text = editor.locator('sup.cm-live-text-attributes');
+    await text.waitFor();
+    assert.equal(await text.innerText(), 'Styled words');
+    const styles = await text.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return [style.color, style.backgroundColor, style.fontSize, style.textDecorationLine, style.fontVariantCaps];
+    });
+    assert.deepEqual(styles, ['rgb(255, 87, 51)', 'rgb(255, 255, 0)', '18px', 'underline', 'small-caps']);
+    assert.match(await editor.innerText(), /\[\*Literal\*\]\{red,unknown\}/u);
+    assert.doesNotMatch(await editor.innerText(), /\{#ff5733|\{green\}/u);
+    const link = editor.getByText('Daily notes', { exact: true });
+    const liveLink = await link.evaluate((element) => ({ color: getComputedStyle(element).color, html: element.closest('[data-target]')?.outerHTML }));
+    assert.equal(liveLink.color, 'rgb(0, 128, 0)', liveLink.html);
+    assert.equal(await link.evaluate((element) => element.closest('[data-target]').dataset.target), 'Daily notes.md');
+
+    await editor.press('Control+Home');
+    await editor.press('ArrowRight');
+    await toolbar.getByRole('button', { name: 'Text styling' }).click();
+    assert.equal(await dialog.getByLabel('Text color').inputValue(), '#ff5733');
+    await dialog.getByLabel('Text color').fill('purple');
+    await dialog.getByRole('button', { name: 'Apply' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.match(await editor.innerText(), /\[Styled words\]\{purple,bg:yellow,size:18,u,smallcaps,sup\}/u);
+    await editor.press('Control+z');
+    assert.match(await editor.innerText(), /\[Styled words\]\{#ff5733,bg:yellow,size:18,u,smallcaps,sup\}/u);
+
+    const choose = async (name) => {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+      await page.getByRole('button', { name: 'Commands', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
+      await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
+    };
+    await choose('Switch to Read');
+    const reading = page.getByRole('article', { name: 'Markdown preview' });
+    await reading.locator('u .smallcaps sup').getByText('Styled words').waitFor();
+    assert.equal(await reading.getByRole('link', { name: 'Daily notes' }).locator('span').evaluate((element) => getComputedStyle(element).color), 'rgb(0, 128, 0)');
+    await reading.getByText('[*Literal*]{red,unknown}', { exact: true }).waitFor();
+
+    const downloadPromise = page.waitForEvent('download');
+    await choose('Export note as HTML');
+    const download = await downloadPromise;
+    const html = await readFile(await download.path(), 'utf8');
+    assert.match(html, /style="color: #ff5733; background-color: yellow; font-size: 18px"><u><span class="smallcaps"[^>]*><sup>Styled words<\/sup>/u);
+    assert.doesNotMatch(html, /data-lode-text-style/u);
+    // An exported link can lose its project-only destination without losing the label's formatting.
+    assert.match(html, /<span style="color: green">Daily notes<\/span>/u);
+
+    const exports = await page.evaluate(async () => {
+      const { prepareExport, preparePandocHtml } = await import('/src/lib/document-export.ts');
+      const { LinkResolver } = await import('/src/lib/paths.ts');
+      const source = { title: 'Example', path: 'Example.md', resolver: new LinkResolver(['Example.md']), vault: null,
+        markdown: '# First slide\n\n[Link](https://example.com){green,u}\n\n---\n\n# [Second slide]{red}\n\nx[2]{sup}' };
+      return { print: (await prepareExport(source, 'slides', false)).markup, pandoc: await preparePandocHtml(source, 'pptx') };
+    });
+    assert.match(exports.print, /export-slide.*style="color: green"><u>Link<\/u>/su);
+    assert.match(exports.pandoc, /href="https:\/\/example.com"><span style="color: green"><u>Link<\/u><\/span><\/a>/u);
+    assert.match(exports.pandoc, /<h1 [^>]*><span style="color: red">Second slide<\/span><\/h1>\s*<p>x<sup>2<\/sup>/u);
+  } finally {
+    await browser?.close();
+    await server.close();
+    if (/^lode-text-styling-[a-z\d]+$/iu.test(relative(tmpdir(), cache))) await rm(cache, { recursive: true, force: true });
+  }
+});

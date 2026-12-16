@@ -32,7 +32,7 @@ test('vault publishing exports an offline searchable site with private notes exc
       const { saveSite } = await import('/src/plugins/vault-publish/export.ts');
       const { LinkResolver } = await import('/src/lib/paths.ts');
       const notes = new Map([
-        ['Home.md', '# Home\n\n[[Travel#Places#Coast|To the coast]] and [Block](Guide/Routes.md#^stop).\n\n![[Travel#Coast]]\n\n![[Private]]\n\n![[Unselected]]\n\n![[cover.png|80x40]]\n\n[Unsafe](javascript:alert(1))'],
+        ['Home.md', '# Home\n\n[[Travel#Places#Coast|To the coast]] and [Block](Guide/Routes.md#^stop){green}.\n\n![[Travel#Coast]]\n\n![[Private]]\n\n![[Unselected]]\n\n![[cover.png|80x40]]\n\n[Unsafe](javascript:alert(1))\n\n[Styled]{red,bg:yellow,size:18,u,smallcaps}'],
         ['Guide/Routes.md', '---\naliases: [Travel]\n---\n# Routes\n\n## Places\n\n### Coast\n\nA trail through the dunes. ^stop'],
         ['Other/Routes.md', '# Another Routes note\n\nRoutes are documented elsewhere.'],
         ['Private.md', '---\npublish: false\n---\nprivate-marker-317 ![[private.png]]'],
@@ -119,7 +119,14 @@ test('vault publishing exports an offline searchable site with private notes exc
     await page.getByRole('link', { name: 'To the coast' }).click();
     assert.match(page.url(), /#section-coast$/);
     await page.getByRole('link', { name: 'Home', exact: true }).click();
-    await page.getByRole('link', { name: 'Block', exact: true }).click();
+    const styled = page.getByText('Styled', { exact: true });
+    assert.deepEqual(await styled.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return [style.color, style.fontSize, style.fontVariantCaps, getComputedStyle(element.closest('[class^="lode-text-style-"]')).backgroundColor];
+    }), ['rgb(255, 0, 0)', '18px', 'small-caps', 'rgb(255, 255, 0)']);
+    const block = page.getByRole('link', { name: 'Block', exact: true });
+    assert.equal(await block.locator('span').evaluate((element) => getComputedStyle(element).color), 'rgb(0, 128, 0)');
+    await block.click();
     assert.match(decodeURIComponent(page.url()), /#section-\^stop$/);
     assert.deepEqual(errors, []);
   } finally {

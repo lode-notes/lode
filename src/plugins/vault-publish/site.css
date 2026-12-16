@@ -61,4 +61,5 @@ blockquote, .callout, .note-embed { margin: 1rem 0; border-inline-start: 3px sol
 .callout-title, .note-embed-title { font-weight: 650; }
 .note-embed-status { display: block; color: var(--muted); font-size: .9rem; }
 .tag, .unavailable { color: var(--muted); }
+.smallcaps { font-variant: small-caps; }
 article :target { scroll-margin-block: 1rem; }

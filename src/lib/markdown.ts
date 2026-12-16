@@ -13,6 +13,8 @@ import type { Callout } from './markdown-obsidian';
 import { frontmatter, frontmatterMetadata } from './frontmatter';
 import { inlineTagAt, nextInlineTag, tagKey } from './note-tags';
 import { markdownMath } from './markdown-math';
+import { renderTextAttributes, textAttributeLabelEnd, textAttributeSuffixAt } from './markdown-text-attributes';
+import type { TextAttributes } from './markdown-text-attributes';
 import { chartInstallHint, chartLanguage, chartTableMarker } from '../plugins/offline-charts';
 import { pluginRendererReference } from './plugin-render';
 import { insidePluginBlock, isPluginBlockRule, markdownSerializers, markdownSyntax, pluginBlockClose, pluginBlockOpen, pluginInlineAt } from './plugin-markdown';
@@ -110,6 +112,61 @@ const pluginInline: MarkedExtension = { extensions: [{
   },
 }] };
 
+const textAttributes: MarkedExtension = { hooks: {
+  emStrongMask(source) {
+    // A delimiter inside a label or an invalid attribute list belongs to that span.
+    // Marked has already masked Markdown links, escapes, and code while preserving offsets.
+    let masked = '';
+    let cursor = 0;
+    for (let from = source.indexOf('['); from >= 0; from = source.indexOf('[', from + 1)) {
+      if (source.indexOf(']{', from) < 0) break;
+      if (source[from - 1] === '!') continue;
+      const tail = source.slice(from);
+      const labelEnd = textAttributeLabelEnd(tail);
+      if (labelEnd < 1 || wikiSyntax.exec(tail)?.[0].length === labelEnd + 1) continue;
+      const suffix = textAttributeSuffixAt(tail, labelEnd + 1);
+      if (!suffix) continue;
+      masked += source.slice(cursor, from) + '[' + 'a'.repeat(suffix.to - 2) + ']';
+      cursor = from + suffix.to;
+      from = cursor - 1;
+    }
+    return masked + source.slice(cursor);
+  },
+}, extensions: [{
+  name: 'textAttributes', level: 'inline',
+  tokenizer(source, tokens) {
+    if (source[0] !== '[' || this.lexer.state.inRawBlock || (!source.includes(']{') && !source.includes('){'))) return;
+    const previous = tokens.at(-1);
+    if (previous?.type === 'text' && previous.raw.endsWith('!')) return;
+    const end = textAttributeLabelEnd(source);
+    if (end < 1) return;
+    if (wikiSyntax.exec(source)?.[0].length === end + 1) return;
+    if (source[end + 1] === '(') {
+      if (this.lexer.state.inLink || !source.includes('){', end + 1)) return;
+      const token: AttributedLink | Tokens.Image | undefined = this.lexer.options.tokenizer?.link(source);
+      if (!token || token.type !== 'link' || /[\r\n]/u.test(token.raw)) return;
+      const suffix = textAttributeSuffixAt(source, token.raw.length);
+      if (!suffix) return;
+      const raw = source.slice(0, suffix.to);
+      if (!suffix.attributes) return { type: 'textAttributes', raw, text: raw };
+      token.textAttributes = suffix.attributes;
+      return { type: 'textAttributes', raw, tokens: [token] };
+    }
+    const suffix = textAttributeSuffixAt(source, end + 1);
+    if (!suffix) return;
+    const raw = source.slice(0, suffix.to);
+    if (!suffix.attributes) return { type: 'textAttributes', raw, text: raw };
+    return { type: 'textAttributes', raw, attributes: suffix.attributes, tokens: this.lexer.inlineTokens(source.slice(1, end)) };
+  },
+  renderer(token) {
+    if (!token.tokens) return escape(token.raw);
+    const body = this.parser.parseInline(token.tokens);
+    return token.attributes ? renderTextAttributes(body, token.attributes) : body;
+  },
+}] };
+
+type AttributedLink = Tokens.Link & { textAttributes?: TextAttributes };
+
 interface PluginBlockToken {
   type: 'pluginBlock';
   raw: string;
@@ -170,7 +227,7 @@ const pluginBlock: MarkedExtension = { extensions: [{
   },
 }] };
 
-const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, obsidianBlocks, markdownMath, pluginInline, pluginBlock, {
+const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, obsidianBlocks, markdownMath, pluginInline, pluginBlock, textAttributes, {
   tokenizer: {
     blockquote(source) {
       const header = calloutHeader.exec(source);
@@ -221,7 +278,10 @@ const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, o
         ? `<details ${attributes}${callout.fold === '+' ? ' open' : ''}><summary class="callout-title">${label}</summary>${content}</details>\n`
         : `<aside ${attributes}><div class="callout-title">${label}</div>${content}</aside>\n`;
     },
-    link({ href, tokens }) { return link(href, this.parser.parseInline(tokens), 'link'); },
+    link({ href, tokens, textAttributes }: AttributedLink) {
+      const body = this.parser.parseInline(tokens);
+      return link(href, textAttributes ? renderTextAttributes(body, textAttributes) : body, 'link');
+    },
     image({ href, text }) {
       return imagePlaceholder(href, text);
     },

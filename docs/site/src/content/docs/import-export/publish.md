@@ -7,7 +7,7 @@ sidebar:
 
 **Platforms:** Windows, Linux, and macOS export a site folder. Android and iPhone export a ZIP.
 
-Project Publish exports selected notes as static files with search, backlinks, and heading and block links. It supports note embeds and can include referenced raster images.
+Project Publish exports selected notes as static files with search, backlinks, and heading and block links. It supports note embeds, renders [inline text styling](../notes/editing.md#style-text-and-links), and can include referenced raster images.
 
 Run **Open Publish preview for current note** to prepare the export review with the focused Markdown note selected. Review the note and referenced files before choosing whether to export.
 

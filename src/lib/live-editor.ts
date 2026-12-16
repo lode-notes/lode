@@ -10,6 +10,8 @@ import { displayMathAt } from './markdown-math';
 import { emptyMarkdownSerializers, emptyMarkdownSyntax, pluginInlineAt, withMarkdownSerializers, withMarkdownSyntax } from './plugin-markdown';
 import type { MarkdownSerializer, MarkdownSyntaxRule } from './plugin-markdown';
 import { calloutHeader } from './markdown-obsidian';
+import { textAttributeAppearance, textAttributeSuffixAt } from './markdown-text-attributes';
+import type { TextAttributes } from './markdown-text-attributes';
 import { contextLink } from './context-menu';
 import { tableFormulaComment } from './markdown-table-formulas';
 import { chartTableMarker } from '../plugins/offline-charts';
@@ -106,10 +108,23 @@ function selectionTouches(state: EditorState, from: number, to: number) {
   return !state.readOnly && state.selection.ranges.some((range) => range.from <= to && range.to >= from);
 }
 
-function linkMark(target: string, wiki = false) {
-  return Decoration.mark({ class: 'cm-live-link', attributes: {
+function linkMark(target: string, wiki = false, style?: TextAttributes) {
+  const attributes = {
     'data-target': target, 'data-kind': wiki ? 'wiki' : 'link', title: 'Ctrl/⌘ + click to open link',
-  } });
+  };
+  return style ? textAttributeMark(style, attributes) : Decoration.mark({ class: 'cm-live-link', attributes });
+}
+
+function textAttributeMark(attributes: TextAttributes, link?: Record<string, string>) {
+  const { style } = textAttributeAppearance(attributes);
+  const css = [style];
+  if (attributes.color) css.push(`--lode-inline-link-color: ${attributes.color}`);
+  if (attributes.underline) css.push('text-decoration-line: underline');
+  if (attributes.bold) css.push('font-weight: bold');
+  if (attributes.italic) css.push('font-style: italic');
+  if (attributes.smallCaps) css.push('font-variant: small-caps');
+  const className = link ? 'cm-live-link cm-live-text-attributes' : 'cm-live-text-attributes';
+  return Decoration.mark({ tagName: attributes.script, class: className, attributes: { ...link, style: css.filter(Boolean).join('; ') } });
 }
 
 function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate, navigate: (link: VaultLink) => void): DecorationSet {
@@ -149,6 +164,15 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
       }
     } else if (name === 'EmphasisMark' || name === 'StrikethroughMark' || (name === 'CodeMark' && node.parent?.name === 'InlineCode')) {
       add(active ? deactivate : hide, from, to);
+    } else if (name === 'TextAttributes') {
+      const suffix = node.getChild('TextAttributeSuffix')!;
+      const label = node.getChild('TextAttributeLabel');
+      if (label) {
+        const attributes = textAttributeSuffixAt(doc.sliceString(suffix.from, suffix.to), 0)?.attributes;
+        if (attributes) add(textAttributeMark(attributes), label.from, label.to);
+        add(active ? deactivate : hide, from, label.from);
+      }
+      add(active ? deactivate : hide, label?.to ?? suffix.from, to);
     } else if (name === 'PluginInline') {
       const rendering = state.facet(livePluginMarkdown);
       const source = doc.sliceString(from, to);
@@ -199,7 +223,18 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
     } else if (name === 'Link' || name === 'Autolink') {
       const url = node.getChild('URL');
       const marks = node.getChildren('LinkMark');
-      if (!url || first.number !== last.number) return;
+      if (first.number !== last.number) return;
+      const suffix = node.parent?.name === 'TextAttributes' ? node.parent.getChild('TextAttributeSuffix') : null;
+      const attributes = suffix ? textAttributeSuffixAt(doc.sliceString(suffix.from, suffix.to), 0)?.attributes : undefined;
+      if (attributes && marks.length >= 2) {
+        const target = url ? doc.sliceString(url.from, url.to).replace(/^<|>$/g, '') : undefined;
+        const edge = active ? deactivate : hide;
+        add(edge, from, marks[0].to);
+        add(target ? linkMark(target, false, attributes) : textAttributeMark(attributes), marks[0].to, marks[1].from);
+        add(edge, marks[1].from, to);
+        return;
+      }
+      if (!url) return;
       const link = linkMark(doc.sliceString(url.from, url.to).replace(/^<|>$/g, ''));
       if (active || marks.length < 2) add(link, from, to);
       else {

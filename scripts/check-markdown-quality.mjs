@@ -9,9 +9,10 @@ const server = await createServer({
 });
 after(() => server.close());
 const { formatMarkdown, lintMarkdown } = await server.ssrLoadModule('/src/lib/markdown-quality.ts');
-const { noteMetadata, renderMarkdownMarkup } = await server.ssrLoadModule('/src/lib/markdown.ts');
+const { noteMetadata, renderMarkdownMarkup, stripMarkdownFormatting } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { markdownWithPluginSyntax } = await server.ssrLoadModule('/src/lib/markdown-syntax.ts');
 const { withMarkdownSerializers, withMarkdownSyntax } = await server.ssrLoadModule('/src/lib/plugin-markdown.ts');
+const { mentionOccurrences, mentionPattern, noteLinkRanges } = await server.ssrLoadModule('/src/lib/note-links.ts');
 
 test('lint reports skipped headings, mixed bullets, and removable whitespace by source position', () => {
   const source = '# First\n\n### Skipped \n\n> # Quoted\n\nSecond\n======\n\n## Here\n\n+ first\n  * nested\n\n- last\n';
@@ -46,6 +47,52 @@ test('format options work separately and preserve notes with classic Mac line en
 test('bullet formatting avoids creating thematic breaks while keeping literal punctuation', () => {
   const source = '- + -\n\n+ Literal ---\n';
   assert.equal(formatMarkdown(source, { bullet: '-', trimTrailing: false }).markdown, '- + -\n\n- Literal ---\n');
+});
+
+test('text attributes render inline Markdown and keep styled links in the project index', () => {
+  const link = '[Next **note**](<Folder/Next note.md> "Continue"){#FF5733,u}';
+  const source = '# [Styled heading]{green}\n\n' +
+    '[Hello]{ red, u, BG:yellow, size:18, smallcaps }, [Important]{red,bold}, [Aside]{italic}, H[2]{sub}O, x[2]{sup,red}, ~~struck~~.\n\n' +
+    link + '\n\n' + String.raw`[*Emphasis* and \] and \[ and ` + '`code]`]{darkslategrey}';
+  const html = renderMarkdownMarkup(source);
+  assert.match(html, /data-heading="styled-heading"/u);
+  assert.match(html, /style="color: red; background-color: yellow; font-size: 18px"><u><span class="smallcaps"[^>]*>Hello<\/span><\/u>/u);
+  assert.match(html, /<strong>Important<\/strong>.*<em>Aside<\/em>.*H<sub>2<\/sub>O.*color: red"><sup>2<\/sup>.*<del>struck<\/del>/u);
+  assert.match(html, /data-target="Folder\/Next note.md"[^>]*><span [^>]*style="color: #ff5733"><u>Next <strong>note<\/strong><\/u><\/span><\/a>/u);
+  assert.match(html, /<em>Emphasis<\/em> and \] and \[ and <code>code\]<\/code>/u);
+  assert.deepEqual(noteMetadata(source).links, [{ target: 'Folder/Next note.md', wiki: false }]);
+  assert.deepEqual(noteLinkRanges(source).map(({ from, to }) => source.slice(from, to)), [link.slice(0, link.lastIndexOf('{'))]);
+  assert.equal(mentionOccurrences('Example.md', '[red]{red}', mentionPattern(['red'])).length, 1);
+  assert.equal(stripMarkdownFormatting(`[Hello]{green} ${link} ~~world~~`), 'Hello Next note world');
+
+  const parser = markdownWithPluginSyntax().language.parser;
+  assert.match(parser.parse(source).toString(), /TextAttributes\(Link\(LinkMark,StrongEmphasis/u);
+  assert.match(parser.parse('~~[x]{red}~~').toString(), /Strikethrough\(StrikethroughMark,TextAttributes/u);
+  assert.match(renderMarkdownMarkup('~~[x]{red}~~'), /<del><span [^>]+>x<\/span><\/del>/u);
+  assert.match(renderMarkdownMarkup('*before [a*]{red} after*'), /<em>before <span [^>]+>a\*<\/span> after<\/em>/u);
+  assert.match(renderMarkdownMarkup('*before [a*]{unknown} after*'), /<em>before \[a\*\]\{unknown\} after<\/em>/u);
+  assert.match(renderMarkdownMarkup('[x]{green,red,size:1,size:512,sup,sub,bg:#abcd}'), /color: red; background-color: #abcd; font-size: 512px"><sub>x<\/sub>/u);
+});
+
+test('unknown or unsafe text attributes remain literal and code, images, and wiki links retain their syntax', () => {
+  const unsafe = '[<img src=x onerror=alert(1)>]{red,bg:url(evil)}';
+  const source = [
+    '[*keep me*]{red,unknown}', '[keep link](Next.md){u,custom}', '[keep size]{size:0}', '[keep color]{#12345}',
+    '[keep comma]{red,}', unsafe, '`[keep code]{red}`', '```md\n[keep fence]{red}\n```', '![photo](a.png){pink}',
+    '[[Next]]{red}', String.raw`\[escaped]{red}`, '[split\nlabel]{red}',
+  ].join('\n\n');
+  const html = renderMarkdownMarkup(source);
+  assert.doesNotMatch(html, /data-lode-text-style|<em>|<img/u);
+  assert.match(html, /\[\*keep me\*\]\{red,unknown\}/u);
+  assert.match(html, /\[keep link\]\(Next\.md\)\{u,custom\}/u);
+  assert.match(html, /\[&lt;img src=x onerror=alert\(1\)&gt;\]\{red,bg:url\(evil\)\}/u);
+  assert.match(html, /<code>\[keep code\]\{red\}<\/code>/u);
+  assert.match(html, /data-kind="image">photo<\/span>\{pink\}/u);
+  assert.match(html, /data-kind="wiki">Next<\/a>\{red\}/u);
+  assert.deepEqual(noteMetadata(source).links, [{ target: 'Next', wiki: true }]);
+  const tree = markdownWithPluginSyntax().language.parser.parse(source).toString();
+  assert.equal(tree.match(/LiteralTextAttributes/gu)?.length, 6);
+  assert.doesNotMatch(tree, /\bTextAttributes\(/u);
 });
 
 test('plugin block grammar preserves literal bodies and renders nested Markdown tasks at source offsets', () => {

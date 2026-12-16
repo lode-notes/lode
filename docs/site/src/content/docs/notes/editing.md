@@ -16,6 +16,30 @@ Switch views in **Layout** or from the command palette. Each view uses the same 
 
 ![Split view: raw Markdown on the left and the same heading, bold text, and checkboxes rendered on the right.](../../../assets/screenshots/split-view.webp)
 
+## Style text and links
+
+Select text or a Markdown link on one line and open **Text styling** in the formatting toolbar. Choose any combination of text color, highlight color, font size, superscript or subscript, underline, and small caps. You can also type the syntax in Source or Live Preview.
+
+| Style | Markdown |
+| --- | --- |
+| Text color | `[Hello world]{green}` or `[Hello world]{#FF5733}` |
+| Link label color | `[Link words](https://example.com){green}` |
+| Underline | `[Hello]{u}` |
+| Custom highlight | `[Hello]{bg:yellow}` |
+| Superscript | `x[2]{sup}` |
+| Subscript | `H[2]{sub}O` |
+| Font size | `[Text]{size:18}` |
+| Small caps | `[Hello]{smallcaps}` |
+| Strikethrough | `~~Hello~~` |
+
+Put multiple attributes inside the same braces, as in `[Hello]{red,u,bg:yellow}` or `[Formula]{sup,red}`. Enter a CSS color name or a 3-, 4-, 6-, or 8-digit hex color. Font sizes use whole CSS pixels from 1 to 512. Attribute names and colors are case-insensitive, and spaces around commas are optional. If you repeat a setting or specify both `sup` and `sub`, the last value takes effect.
+
+Prefer `**bold**` and `*italic*` for emphasis. You can use them in the label, as in `[**Important**]{red}`, or combine `bold` and `italic` with other attributes, as in `[Important]{red,bold}`. Keep `==text==` for the default highlight. Attach braces directly to the closing bracket or to the closing parenthesis of a Markdown link.
+
+If a complete attribute list contains an unknown attribute or an invalid value, Lode displays the original syntax, including brackets and braces. Inline code and fenced code blocks display the syntax as code. To edit an existing style from the toolbar, put the cursor inside it and open **Text styling** again.
+
+Live Preview and Read render these styles. The `.md` file stores the original syntax, so other Markdown editors may display the brackets and braces. See [Print and export](../import-export/export.md) for rendered formats.
+
 ## Write without distractions
 
 In an editing view, scroll below the end of a note to bring its last line to the top of the editor. Enable **Layout → Writing controls → Typewriter mode** to keep the cursor near the middle as you type or move through the note.

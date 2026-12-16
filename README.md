@@ -6,7 +6,7 @@ Lode is an offline editor for Markdown notes. Open a folder on desktop or create
 
 ![Lode showing a Markdown note beside its rendered preview](docs/site/src/assets/screenshots/split-view.webp)
 
-- Edit in Live Preview, Markdown source, or split view.
+- Edit in Live Preview, Markdown source, or split view, with [inline styling for text and links](docs/site/src/content/docs/notes/editing.md#style-text-and-links).
 - Write in the [distraction-free editor](docs/site/src/content/docs/notes/editing.md#write-without-distractions) with full-screen editing, adjustable context lines, and optional typewriter scrolling.
 - Link notes with `[[wiki links]]`, find backlinks, and search notes and attachments locally.
 - Import PDFs, paste rich text as Markdown, and export notes to PDF or HTML.
