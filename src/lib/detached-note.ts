@@ -39,7 +39,11 @@ export function readWindowTransfer(token: string): WindowTransfer | undefined {
       typeof request.tab?.path !== 'string' || !safeRelative(request.tab.path)) return;
     const location = request.tab.pendingLocation;
     const pendingLocation = location && typeof location.id === 'string' && location.id && location.id.length <= 4096 &&
-      (location.kind === 'heading' || location.kind === 'block' && /^[a-z\d-]+$/i.test(location.id)) ? location : undefined;
+      (location.kind === 'heading' || location.kind === 'block' && /^[a-z\d-]+$/i.test(location.id) ||
+        location.kind === 'symbol' && Number.isSafeInteger(location.from) && Number.isSafeInteger(location.to) &&
+        Number.isSafeInteger(location.anchorOffset) && location.anchorOffset >= 0 && location.anchorOffset <= 32 &&
+        location.from >= location.anchorOffset && location.to > location.from && typeof location.anchor === 'string' &&
+        location.anchor.length >= location.anchorOffset + location.to - location.from) ? location : undefined;
     return { vault: request.vault, view: request.view, tab: { path: request.tab.path, pinned: request.tab.pinned === true, pendingLocation } };
   } catch { return; }
 }

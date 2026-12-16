@@ -6,6 +6,89 @@ import { createServer, preview } from 'vite';
 const serverOptions = { port: 0, strictPort: false };
 const testServer = () => process.env.LODE_TEST_PRODUCTION ? preview({ preview: serverOptions }) : createServer({ server: serverOptions });
 
+test('the palette jumps to project headings and note symbols and finds linked notes offline', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const url = new URL(server.resolvedUrls.local[0]);
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', '# Start here\n\n[[Writing/Paste to Markdown]]\n\n#active-tag');
+      localStorage.setItem('lode.sample-notes.v1.Writing/Paste to Markdown.md', [
+        '---', 'tags: [frontmatter-only]', '---', '# Paste to Markdown', '', '## Clipboard workflow', '',
+        '#symbol-tag [[Daily notes|Plan the day]] ![[Writing/Wiki links|Wiki guide]]', '',
+        '> [!tip] Clipboard shortcut', '', '```md', '#code-only', '```', '',
+        '## Clipboard workflow', '', 'Second section.',
+      ].join('\n'));
+    });
+    await page.goto(url.href);
+    const dialog = page.getByRole('dialog', { name: 'Command palette' });
+    const search = dialog.getByRole('combobox', { name: 'Search the command palette' });
+    const open = async () => {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+      await dialog.locator('input:focus').waitFor();
+    };
+    const press = (key) => page.keyboard.press(key);
+
+    await open();
+    await search.fill('#Clipboard workflow');
+    await dialog.getByText('No matches.', { exact: true }).waitFor();
+    await search.fill('##Clipboard workflow');
+    const headings = dialog.getByRole('group', { name: 'Project headings', exact: true }).getByRole('option', { name: /Clipboard workflow/ });
+    await headings.nth(1).waitFor();
+    assert.equal(await headings.count(), 2);
+    await press('ArrowDown');
+    await press('Enter');
+    await dialog.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => {
+      const line = window.getSelection()?.anchorNode?.parentElement?.closest('.cm-line');
+      return line?.textContent.includes('Clipboard workflow') && line.nextElementSibling?.nextElementSibling?.textContent === 'Second section.';
+    });
+
+    await open();
+    await dialog.getByRole('button', { name: 'Linked notes', exact: true }).click();
+    await dialog.getByRole('option', { name: /Start here.*Incoming link/ }).waitFor();
+    await dialog.getByRole('option', { name: /Daily notes.*Outgoing link/ }).waitFor();
+    await dialog.getByRole('option', { name: /Wiki links.*Links both ways/ }).waitFor();
+    await search.fill('start here');
+    await press('Enter');
+    await dialog.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Open files and tab actions', exact: true }).click();
+    await page.getByRole('button', { name: 'Close Paste to Markdown', exact: true }).click();
+    await page.getByRole('tab', { name: 'Paste to Markdown', exact: true }).waitFor({ state: 'detached' });
+
+    await open();
+    await search.fill('@active-tag');
+    await dialog.getByRole('option', { name: /#active-tag.*Tag/ }).waitFor();
+    await search.fill('>Switch to Read');
+    await dialog.getByRole('option', { name: /^Switch to Read\b/ }).click();
+    await page.locator('.reading-pane').waitFor();
+
+    await open();
+    await dialog.getByRole('button', { name: 'Notes', exact: true }).click();
+    await search.fill('Paste to Markdown');
+    await dialog.getByRole('option', { name: /Paste to Markdown/, selected: true }).waitFor();
+    await press('Alt+ArrowRight');
+    await dialog.getByRole('option', { name: /#symbol-tag.*Tag/ }).waitFor();
+    await dialog.getByRole('option', { name: /Plan the day.*Link/ }).waitFor();
+    await dialog.getByRole('option', { name: /Wiki guide.*Embed/ }).waitFor();
+    await dialog.getByRole('option', { name: /Clipboard shortcut.*Callout/ }).waitFor();
+    assert.equal(await dialog.getByRole('option', { name: /code-only|frontmatter-only/ }).count(), 0);
+    await press('Alt+ArrowLeft');
+    assert.equal(await search.inputValue(), 'Paste to Markdown');
+    await dialog.getByRole('button', { name: 'Search note symbols', exact: true }).click();
+    await search.fill('#symbol-tag');
+    await dialog.getByRole('option', { name: /#symbol-tag.*Tag/, selected: true }).waitFor();
+    await press('Enter');
+    await dialog.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => window.getSelection()?.toString() === '#symbol-tag');
+  } finally { await browser?.close(); await server.close(); }
+});
+
 test('the emoji picker searches offline and inserts into the active editor', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;

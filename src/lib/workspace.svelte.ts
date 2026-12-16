@@ -1,5 +1,5 @@
 import { isTauri } from '@tauri-apps/api/core';
-import type { CommandContext, CommunityNoteOperationsV3, CommunityNoteOperationsV14, NoteInfo, NoteOperations, PluginAttachmentOperations, PluginEventV14, PluginFileChange, PluginNoteMetadataV14, PluginPermissionV5, PluginSearchOptionsV4, PluginSearchPageV4 } from '@lode/plugin-sdk';
+import type { CommandContext, CommunityNoteOperationsV3, CommunityNoteOperationsV14, NoteInfo, NoteOperations, PluginAttachmentOperations, PluginEventV14, PluginFileChange, PluginFrontmatter, PluginNoteMetadataV14, PluginPermissionV5, PluginSearchOptionsV4, PluginSearchPageV4 } from '@lode/plugin-sdk';
 import { SvelteMap } from 'svelte/reactivity';
 import { backupDue, backupTier, charactersChanged, loadBackupSettings, saveBackupSettings } from './backup-settings';
 import type { BackupSettings } from './backup-settings';
@@ -97,7 +97,7 @@ interface PluginScope {
   signal: AbortSignal;
 }
 
-function editorText(raw: string) {
+export function editorText(raw: string) {
   return raw.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
 }
 
@@ -1142,6 +1142,11 @@ export class Workspace {
     return noteOutline(source);
   }
 
+  noteSections(path: string) {
+    const document = this.documents.get(path);
+    return document ? document.outline : this.index.get(path)?.outline;
+  }
+
   async indexSearchAttachments(vault: DesktopVault, entries: readonly VaultEntry[], ocr: PdfOcrOptions | undefined, signal: AbortSignal) {
     if (vault !== this.attachmentIndexVault) {
       this.attachmentIndex.clear();
@@ -1309,8 +1314,7 @@ export class Workspace {
     return { paths, skipped: this.indexMisses };
   }
 
-  async localGraph(path: string, signal: AbortSignal): Promise<LocalGraphSnapshot> {
-    const limit = 30;
+  async localGraph(path: string, signal: AbortSignal, limit = 30): Promise<LocalGraphSnapshot> {
     const resolver = this.resolver;
     const notes = this.notes;
     const snapshot: LocalGraphSnapshot = { neighbors: [], truncated: false, skipped: this.indexMisses };
@@ -1637,6 +1641,13 @@ export class Workspace {
 
   async editBaseProperty(path: string, name: string, expected: string, next?: PropertyValue) {
     return this.editStoredNote(path, (raw) => this.basePropertyText(raw, expected, [{ name, value: next }]));
+  }
+
+  async editStoredFrontmatter(path: string, expected: string, data: PluginFrontmatter) {
+    return this.editStoredNote(path, (raw) => {
+      if (editorText(raw) !== expected) throw new Error('The target note changed. Refresh it before editing the property.');
+      return updateStructuredFrontmatter(raw, data);
+    });
   }
 
   private basePropertyText(raw: string, expected: string, cells: readonly { name: string; value?: PropertyValue }[]) {

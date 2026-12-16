@@ -11,15 +11,22 @@
   import { paletteMatchScore, paletteScopes, rankPaletteEntries, resultDestinations } from '../lib/commands';
   import type { CommandReference, PaletteEntry, PaletteNoteResults, PaletteScope, PaletteSearch, ProjectPaletteScope, ResultDestination, ResultFile, ResultPreview } from '../lib/commands';
   import type { ContextAction } from '../lib/context-menu';
+  import { isMarkdown } from '../lib/paths';
   import PalettePreview from './PalettePreview.svelte';
   import ShortcutCapture from './ShortcutCapture.svelte';
 
-  let { initialScope, initialQuery, commands, headings, bookmarks, tagRenames, noteResults, projectEntries, notes, tagPages, hasSearchBookmark, ontogglebookmark,
+  let { initialScope, initialQuery, commands, headings, projectHeadings, projectIndexing, linkedNotesStatus, activePath, symbolsFor,
+    bookmarks, tagRenames, noteResults, projectEntries, notes, tagPages, hasSearchBookmark, ontogglebookmark,
     pinned, recent, onpinchange, cansetshortcut, onsetshortcut, destinationReason, actionsFor, bulkActions, previewFor, feedback, recentEditStatus, onscope, onchoose, onclose }: {
     initialScope: PaletteScope;
     initialQuery: string;
     commands: PaletteEntry[];
     headings: PaletteEntry[];
+    projectHeadings: PaletteEntry[];
+    projectIndexing: boolean;
+    linkedNotesStatus: string;
+    activePath: string;
+    symbolsFor: (path: string, signal: AbortSignal) => Promise<PaletteEntry[]>;
     bookmarks: PaletteEntry[];
     tagRenames: PaletteEntry[];
     noteResults?: PaletteNoteResults;
@@ -46,6 +53,8 @@
 
   const placeholders: Record<PaletteScope, string> = { all: 'Search the project or run a command…', commands: 'Type a command…',
     notes: 'Search notes…', headings: 'Jump to a heading…', bookmarks: 'Search bookmarks…', tags: 'Search tags…',
+    'project-headings': 'Search headings across the project…', symbols: 'Search headings, tags, links, embeds, and callouts…',
+    'linked-notes': 'Search notes linked to the active note…',
     'new-tab': 'Choose a file for the new tab…', 'open-tabs': 'Search open tabs…', 'closed-tabs': 'Search recently closed tabs…',
     'recent-files': 'Search recently opened files…', 'recent-edits': 'Search recently edited files…', folders: 'Search folders…',
     attachments: 'Search attachments…', 'saved-searches': 'Find a saved search…', projects: 'Search projects and saved workspaces…',
@@ -60,6 +69,9 @@
   let actionPending = $state(false);
   let selecting = $state(false);
   let chosen = $state.raw(new Map<string, PaletteEntry>());
+  let drill = $state.raw<{ path: string; query: string; index: number }>();
+  let symbols = $state.raw<PaletteEntry[]>([]);
+  let symbolStatus = $state('');
   let input: HTMLInputElement;
   let list: HTMLDivElement;
 
@@ -72,12 +84,40 @@
     destination = 'new-tab';
     selecting = false;
     chosen = new Map();
+    drill = undefined;
   });
 
-  const scope = $derived(mode === 'rename-tag' || mode === 'new-tab' || mode === 'note-results' || mode === 'tags' || mode === 'saved-searches' || mode === 'projects' ? mode
-    : query.startsWith('>') ? 'commands' : query.startsWith('#') ? 'headings' : mode);
-  $effect(() => onscope(scope));
-  const term = $derived((mode === 'saved-searches' || mode === 'projects' || mode === 'note-results' ? query : query.replace(/^[>#]/, '')).trim());
+  const literal = $derived(mode === 'saved-searches' || mode === 'projects' || mode === 'note-results' ||
+    mode === 'rename-tag' || mode === 'new-tab' || mode === 'tags' || mode === 'symbols' || mode === 'linked-notes');
+  const prefix = $derived(literal || drill ? '' : mode === 'all' && query.startsWith('@') ? '@' : query.match(/^(?:##|[>#])/)?.[0] ?? '');
+  const scope = $derived(drill || prefix === '@' ? 'symbols' : prefix === '##' ? 'project-headings'
+    : prefix === '#' ? 'headings' : prefix === '>' ? 'commands' : mode);
+  $effect(() => {
+    onscope(scope);
+    if (scope === 'symbols') {
+      selecting = false;
+      chosen = new Map();
+    }
+  });
+  const term = $derived((prefix ? query.slice(prefix.length)
+    : !drill && (mode === 'tags' || mode === 'rename-tag' || mode === 'new-tab') ? query.replace(/^[>#]/, '') : query).trim());
+  const symbolPath = $derived(scope === 'symbols' ? drill?.path ?? activePath : '');
+  $effect(() => {
+    const path = symbolPath;
+    symbols = [];
+    symbolStatus = scope === 'symbols' && !path ? 'Open a note to search its symbols.' : '';
+    if (!path) return;
+    symbolStatus = 'Reading note symbols…';
+    const request = new AbortController();
+    void symbolsFor(path, request.signal).then((entries) => {
+      if (request.signal.aborted) return;
+      symbols = entries;
+      symbolStatus = '';
+    }).catch((error) => {
+      if (!request.signal.aborted) symbolStatus = error instanceof Error ? error.message : String(error);
+    });
+    return () => request.abort();
+  });
   const canBookmark = $derived(Boolean(term) && (scope === 'notes' || scope === 'all'));
   const searchBookmarked = $derived(canBookmark && hasSearchBookmark(term));
   const commandsById = $derived(new Map(commands.map((entry) => [entry.id, entry])));
@@ -91,6 +131,10 @@
     };
   }
   const groups = $derived.by(() => {
+    if (scope === 'symbols' || scope === 'project-headings') {
+      const entries = rankPaletteEntries(scope === 'symbols' ? symbols : projectHeadings, term).slice(0, 50);
+      return entries.length ? [{ title: scope === 'symbols' ? 'Symbols' : 'Project headings', entries, start: 0 }] : [];
+    }
     if (scope === 'note-results') {
       const entries = rankPaletteEntries(noteResults?.entries ?? [], term);
       return entries.length ? [{ title: noteResults?.title ?? 'Notes', entries, start: 0 }] : [];
@@ -125,7 +169,7 @@
       { title: 'Bookmarks', entries: matchingBookmarks.slice(0, scope === 'all' ? 5 : 40) },
     ];
     for (const [value, title] of paletteScopes) {
-      if (value in projectEntries && (scope === value || (scope === 'all' && term && value !== 'recent-files' && value !== 'recent-edits' && value !== 'open-tabs' && value !== 'closed-tabs'))) {
+      if (value in projectEntries && (scope === value || (scope === 'all' && term && value !== 'recent-files' && value !== 'recent-edits' && value !== 'open-tabs' && value !== 'closed-tabs' && value !== 'linked-notes'))) {
         result.push({ title, entries: rankPaletteEntries(projectEntries[value as ProjectPaletteScope], term).slice(0, scope === 'all' ? 5 : 40) });
       }
     }
@@ -154,9 +198,17 @@
   const openDestination = $derived(selected?.file && !destinationReason(selected.file, destination) ? destination : 'new-tab');
   const shortcutEntry = $derived(recording === undefined ? undefined : commandsById.get(recording));
   const pinIndex = $derived(pinned.findIndex(({ id }) => id === selected?.id));
-  const actions = $derived(selected ? actionsFor(selected, { scope: mode, query }) : []);
+  const actions = $derived(selected ? actionsFor(selected, { scope: scope === 'symbols' ? scope : mode, query }) : []);
   const selectionActions = $derived(selecting && chosen.size ? bulkActions([...chosen.values()], { scope: mode, query }) : []);
-  const canSelect = $derived(results.some((entry) => entry.file && !entry.unavailable));
+  const canSelect = $derived(scope !== 'symbols' && results.some((entry) => entry.file && !entry.unavailable));
+  const canDrill = $derived(!selecting && !actionPending && scope !== 'symbols' && scope !== 'new-tab' && scope !== 'note-results' &&
+    Boolean(selected?.file && !selected.unavailable && isMarkdown(selected.file.path)));
+  const emptyStatus = $derived((scope === 'symbols' ? symbolStatus || (!term && 'No symbols in this note.')
+    : scope === 'project-headings' ? projectIndexing && 'Indexing project headings…'
+    : scope === 'linked-notes' ? linkedNotesStatus || (!term && 'No notes link to or from this note.')
+    : scope === 'recent-edits' ? recentEditStatus
+    : !term && scope === 'note-results' ? noteResults?.empty
+    : !term && scope === 'headings' ? 'No headings.' : '') || 'No matches.');
 
   async function runAction(action: ContextAction) {
     if (actionPending) return;
@@ -175,7 +227,7 @@
   }
 
   function toggleSelected(entry: PaletteEntry) {
-    if (!entry.file || entry.unavailable || actionPending) return;
+    if (!entry.file || entry.unavailable || actionPending || scope === 'symbols') return;
     actionError = '';
     selecting = true;
     const key = selectionKey(entry.file);
@@ -219,6 +271,7 @@
 
   function selectScope(next: PaletteScope) {
     query = term;
+    drill = undefined;
     mode = next;
     index = 0;
     category = '';
@@ -227,8 +280,39 @@
     input.focus();
   }
 
+  function drillIntoNote() {
+    if (!canDrill || !selected?.file) return;
+    drill = { path: selected.file.path, query, index };
+    query = '';
+    index = 0;
+    actionError = '';
+    input.focus();
+  }
+
+  function backToResults() {
+    if (!drill) return;
+    ({ query, index } = drill);
+    drill = undefined;
+    actionError = '';
+    input.focus();
+    void tick().then(() => list.querySelector('[data-highlighted]')?.scrollIntoView({ block: 'nearest' }));
+  }
+
   function keys(event: KeyboardEvent) {
-    if (event.isComposing || actionPending || !results.length) return;
+    if (event.isComposing || actionPending) return;
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      if (event.key === 'ArrowRight' && canDrill) {
+        event.preventDefault();
+        drillIntoNote();
+        return;
+      }
+      if (event.key === 'ArrowLeft' && drill) {
+        event.preventDefault();
+        backToResults();
+        return;
+      }
+    }
+    if (!results.length) return;
     if (event.key === 'Enter') {
       event.preventDefault();
       if (selecting || event.shiftKey) toggleSelected(results[active]);
@@ -253,7 +337,12 @@
   <button class="icon-button small" aria-label="Close command palette" onclick={onclose}><X size={17} /></button>
 </div>
 
-{#if scope !== 'rename-tag' && scope !== 'new-tab' && scope !== 'note-results'}
+{#if drill}
+  <div class="palette-filters" aria-label="Symbol search">
+    <button title="Alt+Left" onclick={backToResults}>Back to results</button>
+    <span class="palette-symbol-target" title={drill.path}>{drill.path}</span>
+  </div>
+{:else if scope !== 'rename-tag' && scope !== 'new-tab' && scope !== 'note-results'}
 <div class="palette-filters" aria-label="Search scope">
   {#each paletteScopes as [value, label] (value)}
     <button aria-pressed={scope === value} onclick={() => selectScope(value)}>{label}</button>
@@ -287,7 +376,7 @@
           data-highlighted={active === option ? '' : undefined} data-picked={checked ? '' : undefined}
           onclick={(event) => {
             if (actionPending) return;
-            if (selecting || event.ctrlKey || event.metaKey) {
+            if (scope !== 'symbols' && (selecting || event.ctrlKey || event.metaKey)) {
               index = option;
               toggleSelected(entry);
               input.focus();
@@ -313,7 +402,7 @@
     </div>
   {/each}
   {#if !results.length}
-    <p class="palette-empty" role="status">{scope === 'recent-edits' && recentEditStatus ? recentEditStatus : !term && scope === 'note-results' ? noteResults?.empty : scope === 'headings' && !term ? 'No headings.' : 'No matches.'}</p>
+    <p class="palette-empty" role="status">{emptyStatus}</p>
   {/if}
 </div>
 {#if selected?.file && !selected.unavailable}
@@ -323,6 +412,7 @@
 
 <footer class="palette-footer">
   {#if scope === 'note-results' && noteResults?.notice}<span role="status">{noteResults.notice}</span>{/if}
+  {#if scope === 'linked-notes' && linkedNotesStatus && results.length}<span role="status">{linkedNotesStatus}</span>{/if}
   {#if selecting}
     <div class="palette-actions" role="group" aria-label="Selected result actions">
       <span>{chosen.size} selected</span>
@@ -366,6 +456,9 @@
         {/each}
       </select>
       <button class="secondary" disabled={!!destinationReason(file, openDestination)} onclick={() => choose(selected)}>Open</button>
+      {#if canDrill}
+        <button class="secondary" title="Alt+Right" onclick={drillIntoNote}>Search note symbols</button>
+      {/if}
       {/if}
       {#each actions as action (action.label)}
         <button class="secondary" disabled={actionPending || action.disabled} onclick={() => runAction(action)}>{action.label}</button>

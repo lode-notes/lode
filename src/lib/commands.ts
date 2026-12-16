@@ -1,12 +1,13 @@
 import type Search from '@lucide/svelte/icons/search';
+import type { OccurrenceAnchor } from './note-links';
 
 export const paletteScopes = [
-  ['all', 'All'], ['commands', 'Commands'], ['notes', 'Notes'], ['headings', 'Headings'], ['bookmarks', 'Bookmarks'],
+  ['all', 'All'], ['commands', 'Commands'], ['notes', 'Notes'], ['headings', 'Headings'], ['project-headings', 'Project headings'], ['bookmarks', 'Bookmarks'],
   ['open-tabs', 'Open tabs'], ['closed-tabs', 'Recently closed tabs'], ['recent-files', 'Recent files'], ['recent-edits', 'Recently edited'], ['folders', 'Folders'], ['attachments', 'Attachments'],
-  ['tags', 'Tags'], ['saved-searches', 'Saved searches'], ['projects', 'Projects'],
+  ['tags', 'Tags'], ['linked-notes', 'Linked notes'], ['saved-searches', 'Saved searches'], ['projects', 'Projects'],
 ] as const;
-export type PaletteScope = (typeof paletteScopes)[number][0] | 'new-tab' | 'rename-tag' | 'note-results';
-export type ProjectPaletteScope = Exclude<PaletteScope, 'all' | 'commands' | 'notes' | 'headings' | 'bookmarks' | 'rename-tag' | 'note-results'>;
+export type PaletteScope = (typeof paletteScopes)[number][0] | 'new-tab' | 'rename-tag' | 'note-results' | 'symbols';
+export type ProjectPaletteScope = Exclude<PaletteScope, 'all' | 'commands' | 'notes' | 'headings' | 'project-headings' | 'bookmarks' | 'rename-tag' | 'note-results' | 'symbols'>;
 
 export interface PaletteSearch {
   scope: PaletteScope;
@@ -18,7 +19,8 @@ export const resultDestinations = [
   ['other-pane', 'Other pane'], ['new-window', 'New window'],
 ] as const;
 export type ResultDestination = (typeof resultDestinations)[number][0];
-export type ResultLocation = { kind: 'heading' | 'block'; id: string };
+export type ResultLocation = { kind: 'heading' | 'block'; id: string }
+  | ({ kind: 'symbol'; id: string } & OccurrenceAnchor);
 export interface ResultFile {
   path: string;
   location?: ResultLocation;

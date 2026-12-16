@@ -132,7 +132,7 @@
   import PluginSuggestionPicker from './components/PluginSuggestionPicker.svelte';
   import type { PluginActionContext, PluginCleanup, PluginContextMenuSurface, PluginCustomModal, PluginJson,
     PluginMount, PluginPaneState, PluginSuggestionOptions, PluginWindowFileOptions } from '@lode/plugin-sdk';
-  import { Workspace, message, pluginBase64, quickCapturePath } from './lib/workspace.svelte';
+  import { Workspace, editorText, message, pluginBase64, quickCapturePath } from './lib/workspace.svelte';
   import { pluginSearchOptions } from './lib/plugin-vault';
   import type { NoteAudit } from './lib/workspace.svelte';
   import { attachmentFolder, attachmentInput, mediaKind, transferAttachments } from './lib/attachments';
@@ -159,7 +159,7 @@
   import type { SearchEmbedContext } from './lib/search-embed';
   import type { BaseEmbedContext } from './lib/base-embed';
   import { DesktopVault, imageType, isPdf, trashFolder } from './lib/vault';
-  import { addNoteMetadata, copyNoteProperties, frontmatter } from './lib/frontmatter';
+  import { addNoteMetadata, copyNoteProperties, frontmatter, readStructuredFrontmatter, updateStructuredFrontmatter } from './lib/frontmatter';
   import { favoriteVaultsStorageKey, folderContains, folderNoteFilePath, indexFolderNotes, loadFavoriteVaults, loadRecentVaults, loadTreePreferences, planPatternRename, planRelocation, projectArchiveFolder, recentVaultsStorageKey, RelocationError, rememberVault, storedTreeVaults, toggleFavoriteVault, treeSortLabels, writeTreePreferences } from './lib/vault-organization';
   import type { AttachmentCheckInterval, TreePreferences, TreeSort } from './lib/vault-organization';
   import { frontmatterIcon, loadProjectIcons, projectIconKey, projectIconsInstalled, projectIconsInstalledKey, resolveProjectIcon, saveProjectIcons } from './lib/project-icons';
@@ -193,6 +193,10 @@
   import type { CanvasEmbedContext } from './plugins/visual-workspace/canvas-embeds';
   import { loadTaskActions, loadTaskPlanner, setTaskPlannerInstalled, taskPlannerInstalled } from './plugins/tasks-planning';
   import { frontmatterMigrationsInstalled, setFrontmatterMigrationsInstalled } from './plugins/frontmatter-migrations';
+  import { inlinePropertiesInstalled, setInlinePropertiesInstalled } from './plugins/inline-properties';
+  import { compatible, fieldValue, inlinePropertyExample, inlinePropertySerializers, inlinePropertySyntax, setFieldValue } from './plugins/inline-properties/fields';
+  import { mountInlineProperties } from './plugins/inline-properties/render';
+  import type { InlinePropertyHost } from './plugins/inline-properties/render';
   import { noteRelationshipsInstalled, setNoteRelationshipsInstalled } from './plugins/note-relationships';
   import { RelationshipIndex } from './plugins/note-relationships/graph';
   import type { PlannedTask } from './plugins/tasks-planning/tasks';
@@ -287,12 +291,46 @@
   const trustedMarkdown = $derived.by((): import('./lib/markdown-hydration').MarkdownPreviewOptions['trustedMarkdown'] => {
     const legacy = trustedPlugins.markdown.length > 0;
     const scoped = trustedPlugins.markdownHooks.length > 0;
-    if (!legacy && !scoped) return;
+    const properties = inlineProperties;
+    if (!legacy && !scoped && !properties) return;
     return {
       legacy: legacy ? (surface, root, path, signal) => trustedPlugins.renderMarkdown(surface, root, path, signal) : undefined,
-      scoped: scoped ? (root, context) => trustedPlugins.renderMarkdownScope(root, context) : undefined,
+      scoped: (root, context) => {
+        if (properties) mountInlineProperties(root, context, inlinePropertyHost);
+        if (scoped) trustedPlugins.renderMarkdownScope(root, context);
+      },
     };
   });
+  const inlinePropertyHost: InlinePropertyHost = {
+    resolve(origin, target) {
+      const path = target.note ? model.resolver.resolve(origin, { target: target.note, wiki: true }) : origin;
+      return path && isMarkdown(path) ? path : undefined;
+    },
+    snapshot: (path) => ({ source: model.currentNoteSource(path), disabled: model.busy || model.documents.get(path)?.outsideVersion !== undefined }),
+    observe: (path, update) => $effect.root(() => {
+      $effect(() => {
+        const snapshot = inlinePropertyHost.snapshot(path);
+        untrack(() => update(snapshot));
+      });
+    }),
+    async write(path, field, expected, value) {
+      const document = model.documents.get(path);
+      const { source, disabled } = inlinePropertyHost.snapshot(path);
+      if (!inlineProperties || disabled || source === undefined) throw new Error('The target note cannot be edited right now.');
+      const data = readStructuredFrontmatter(source);
+      const current = fieldValue(data, field.target.keys);
+      if (current !== expected || !compatible(field, current)) throw new Error('The property changed. Try again with the current value.');
+      const nextData = setFieldValue(data, field.target.keys, value);
+      if (!document) return model.editStoredFrontmatter(path, source, nextData);
+      const next = updateStructuredFrontmatter(source, nextData);
+      const editor = paneUI.find((ui, index) => ui.editor && panes[index]?.active === path)?.editor;
+      if (editor) {
+        const to = frontmatter(source)?.end ?? 0;
+        const insert = next.slice(0, next.length - source.length + to);
+        if (!editor.applySourceEdits([{ from: 0, to, insert }], source)) throw new Error('Finish editing the note and try again.');
+      } else document.change(next);
+    },
+  };
   let trustedLayout = $state.raw<PluginWorkspaceTree>();
   const trustedGrid = $derived(trustedLayout && pluginLayoutGrid(trustedLayout));
   const pluginTransfers = new PluginTransfers();
@@ -437,6 +475,7 @@
   let taskPlanner = $state(taskPlannerInstalled());
   let frontmatterMigrations = $state(frontmatterMigrationsInstalled());
   let relationshipIndex = $state.raw(noteRelationshipsInstalled() ? new RelationshipIndex() : undefined);
+  let inlineProperties = $state(inlinePropertiesInstalled());
   let showProjectIcons = $state(projectIconsInstalled());
   let flashcards = $state(flashcardsInstalled());
   let importInbox = $state(importInboxInstalled());
@@ -846,10 +885,10 @@
     return views;
   });
   const pluginSyntax = $derived.by(() => {
-    if (!vaultKey) return emptyMarkdownSyntax;
-    const rules = activeCommunity.flatMap((plugin): MarkdownSyntaxRule[] => community.hasPermission(plugin, vaultKey!, 'editor:extensions')
+    const rules = vaultKey ? activeCommunity.flatMap((plugin): MarkdownSyntaxRule[] => community.hasPermission(plugin, vaultKey!, 'editor:extensions')
       ? [...(plugin.manifest.markdownSyntax ?? []).map(({ id, style, body }) => ({ name: `${plugin.manifest.id}/${id}`, style, body })),
-        ...(plugin.manifest.markdownBlocks ?? []).map(({ id, body }) => ({ name: `${plugin.manifest.id}/${id}`, body }))] : []);
+        ...(plugin.manifest.markdownBlocks ?? []).map(({ id, body }) => ({ name: `${plugin.manifest.id}/${id}`, body }))] : []) : [];
+    if (inlineProperties) rules.unshift(...inlinePropertySyntax);
     return rules.length ? rules : emptyMarkdownSyntax;
   });
   $effect(() => {
@@ -860,6 +899,7 @@
   const pluginSerializers = $derived.by(() => {
     const rules = new Set(pluginSyntax.map((rule) => `${isPluginBlockRule(rule) ? 'block' : 'inline'}:${rule.name}`));
     const serializers = trustedPlugins.serializers.filter(({ kind, name }) => rules.has(`${kind}:${name}`));
+    if (inlineProperties) serializers.unshift(...inlinePropertySerializers);
     return serializers.length ? serializers : emptyMarkdownSerializers;
   });
   $effect(() => {
@@ -1586,7 +1626,7 @@
     const selected = activeItem === entry.path;
     if (!selected || vaultKey !== bookmark.vault) return;
     if (compact) drawer = undefined;
-    jumpToResultLocation(entry.path, focusedPane, bookmarkResult(bookmark)?.location);
+    await jumpToResultLocation(entry.path, focusedPane, bookmarkResult(bookmark)?.location);
   }
 
   function displayTheme(next: ThemePreferences) {
@@ -3223,13 +3263,13 @@
     paneUI.forEach((ui, index) => { if (previous[index]?.active !== next[index]?.active) ui.reset(); });
     panes = next.map(discardClosedPluginViews);
     focusedPane = focus;
-    next.forEach(({ active }, index) => {
+    await Promise.all(next.map(async ({ active }, index) => {
       const pending = next[index].tabs.find((tab) => tab.path === active)?.pendingLocation;
       if (!pending) return;
       setPane(index, { ...next[index], tabs: next[index].tabs.map((tab) =>
         tab.path === active ? { path: tab.path, pinned: tab.pinned } : tab) });
-      jumpToResultLocation(active, index, pending);
-    });
+      await jumpToResultLocation(active, index, pending);
+    }));
     return true;
   }
 
@@ -3704,13 +3744,23 @@
     currentUI.cursor = section.from;
   }
 
-  function jumpToResultLocation(path: string, index: number, location?: ResultLocation) {
+  async function jumpToResultLocation(path: string, index: number, location?: ResultLocation) {
     if (!location) return;
     const document = model.documents.get(path);
     if (!document) return;
     let jump: HeadingJump | undefined;
     if (location.kind === 'block') jump = noteFragment(document.draft, `^${location.id}`);
-    else {
+    else if (location.kind === 'symbol') {
+      const { locateOccurrence } = await import('./lib/note-links');
+      const target = panes[index];
+      if (model.documents.get(path) !== document || target?.active !== path) return;
+      jump = locateOccurrence(document.draft, location);
+      if (!jump) { notify('The symbol changed. Search the note again.'); return; }
+      if ((target.view ?? layout.view) === 'read') {
+        void loadEditor().catch(() => {});
+        setPane(index, { ...target, view: 'source' });
+      }
+    } else {
       const headings = noteOutline(document.draft);
       const position = headings.findIndex(({ id }) => id === location.id);
       if (position >= 0) jump = { from: headings[position].from, index: position };
@@ -5676,6 +5726,27 @@
     } catch (error) { modalError = message(error); }
   }
 
+  function toggleInlineProperties() {
+    modalError = '';
+    try {
+      const installed = !inlineProperties;
+      setInlinePropertiesInstalled(installed);
+      inlineProperties = installed;
+      notify(installed ? 'Inline Properties installed' : 'Inline Properties uninstalled');
+    } catch (error) { modalError = message(error); }
+  }
+
+  function insertInlinePropertyExample() {
+    const selected = activeEditor?.sourceSelection();
+    if (!selected || selected.inTable) return;
+    const { note, selection } = selected;
+    const headerEnd = frontmatter(note)?.end ?? 0;
+    const from = Math.max(selection.from, headerEnd);
+    const to = selection.from < headerEnd ? headerEnd : selection.to;
+    const insert = `${from ? '\n\n' : ''}${inlinePropertyExample}${to < note.length ? '\n\n' : ''}`;
+    activeEditor?.applySourceEdits([{ from, to, insert }], note, from + insert.length);
+  }
+
   function toggleTaskPlanner() {
     modalError = '';
     try {
@@ -6111,6 +6182,8 @@
       { id: 'palette', title: 'Open command palette', detail: 'Command palette', icon: Command, run: () => openPalette() },
       { id: 'commands', title: 'Search commands', detail: 'Command palette', icon: Command, run: () => openPalette('commands') },
       { id: 'search-notes', title: 'Search notes', detail: 'Command palette', icon: Search, run: () => openPalette('notes') },
+      { id: 'search-project-headings', title: 'Search project headings', detail: 'Command palette', icon: ListTree,
+        run: () => openPalette('project-headings'), keywords: 'outline sections jump go to heading' },
       { id: 'open-folder', title: 'Open project', detail: 'Project', icon: FolderOpen, run: openFolder, keywords: 'switch choose folder vault',
         unavailable: !desktop ? 'Available in the installed app.' : busy ?? (recordingPhase ? 'Finish recording first.' : undefined) },
       { id: 'open-sample-project', title: 'Open sample project', detail: 'Project', icon: FolderOpen,
@@ -6241,6 +6314,9 @@
     addPlugin(plugin(!!relationshipIndex, 'Note Relationships') ?? markdown,
       { id: 'note-relationships', title: 'Show note relationships', detail: 'Note sidebar', icon: ListTree,
         run: () => showSidebar('relationships'), keywords: 'hierarchy ancestors descendants parents children typed links previous next' });
+    addPlugin(plugin(inlineProperties, 'Inline Properties') ?? markdown ?? (view === 'read' ? 'Switch to an editing view first.' : undefined),
+      { id: 'inline-property-example', title: 'Insert inline property example', detail: 'Inline Properties', icon: List,
+        run: insertInlinePropertyExample, keywords: 'frontmatter properties controls select input value button' });
     add(mobileApp ? undefined : desktopOnly, { id: 'community-plugins', title: 'Open community plugins', detail: 'Settings', icon: Compass, run: () => showModal('community-plugins'), keywords: 'browse install catalog extensions marketplace' });
     addPlugin((desktop ? undefined : 'Available in the installed app.') ?? plugin(importInbox, 'Import Inbox') ?? project,
       { id: 'import-inbox', title: 'Open Import Inbox', detail: 'Watched folder and rules', category: 'Official plugins', icon: Inbox,
@@ -6391,6 +6467,10 @@
         run: () => detachNoteTab(activeItem), keywords: 'detach pop out tab' });
     add(editor, { id: 'bookmark-block', title: 'Bookmark block under cursor', detail: 'Note', icon: BookmarkIcon, run: () => bookmarkCurrentBlock() });
     add(markdown,
+      { id: 'search-note-symbols', title: 'Search symbols in active note', detail: 'Command palette', icon: ListTree,
+        run: () => openPalette('symbols'), keywords: 'jump heading tag link embed callout' },
+      { id: 'search-linked-notes', title: 'Search linked notes', detail: 'Command palette', icon: Link2,
+        run: () => openPalette('linked-notes'), keywords: 'related incoming outgoing backlinks' },
       { id: 'copy-note-link', title: 'Copy note link', detail: 'Note', icon: Link2,
         run: () => copyNoteLink(activePath), keywords: 'clipboard internal markdown reference' },
       { id: 'find-unlinked-mentions', title: 'Find unlinked mentions', detail: 'Note sidebar', icon: Link2,
@@ -6637,11 +6717,57 @@
         : 'Commands' }]));
   const shortcutsByKey = $derived(shortcutMap(keyboard, additionalShortcuts));
 
-  const paletteHeadings = $derived((attachment ? [] : sections).map((section, index): PaletteEntry => ({
-    id: section.id, title: section.title, detail: `H${section.level} · ${activeTitle}`, icon: ListTree,
-    file: { path: activePath, location: { kind: 'heading', id: section.id } },
-    run: () => jumpTo(section, index),
-  })));
+  function headingPaletteEntries(path: string, sections: readonly Section[], recency?: number): PaletteEntry[] {
+    return sections.map((section) => ({
+      id: JSON.stringify([path, section.id]), title: section.title, detail: `H${section.level} · ${path}`, icon: ListTree, recency,
+      file: { path, location: { kind: 'heading', id: section.id } }, run: () => {},
+    }));
+  }
+
+  const paletteHeadings = $derived(attachment ? [] : headingPaletteEntries(activePath, sections));
+
+  const symbolIcons = { Tag, Callout: ListTree, Link: Link2, Embed: Paperclip };
+  async function paletteSymbols(path: string, signal: AbortSignal): Promise<PaletteEntry[]> {
+    const vault = model.vault;
+    const raw = await model.previewNote(path, vault, signal) ?? (!signal.aborted ? await model.previewNote(path, vault) : undefined);
+    signal.throwIfAborted();
+    if (vault !== model.vault || raw === undefined) throw new Error('The note could not be read.');
+    const { noteInlineSymbols } = await import('./lib/note-links');
+    signal.throwIfAborted();
+    const source = editorText(raw);
+    const outline = noteOutline(source);
+    const headings = headingPaletteEntries(path, outline);
+    const symbols = noteInlineSymbols(source).map(({ title, kind, keywords, ...range }) => {
+      const id = String(range.from);
+      const entry: PaletteEntry = { id, title, keywords, detail: `${kind} · ${path}`, icon: symbolIcons[kind],
+        file: { path, location: { kind: 'symbol', id, ...range } }, run: () => {} };
+      return { from: range.from, entry };
+    });
+    return [...headings.map((entry, index) => ({ from: outline[index].from, entry })), ...symbols]
+      .sort((a, b) => a.from - b.from).map(({ entry }) => entry);
+  }
+
+  let shownPaletteScope = $state<PaletteScope>('all');
+  let linkedNotes = $state.raw<PaletteEntry[]>([]);
+  let linkedNotesStatus = $state('');
+  $effect(() => {
+    if (currentModal !== 'palette' || shownPaletteScope !== 'linked-notes') return;
+    const path = activePath;
+    linkedNotes = [];
+    linkedNotesStatus = path ? 'Finding linked notes…' : 'Open a note to find linked notes.';
+    if (!path || model.indexing) return;
+    const request = new AbortController();
+    void model.localGraph(path, request.signal, Infinity).then(({ neighbors, skipped }) => {
+      if (request.signal.aborted) return;
+      linkedNotes = neighbors.flatMap(({ path, direction }) => {
+        const entry = paletteFiles.get(path);
+        const label = direction === 'both' ? 'Links both ways' : direction === 'incoming' ? 'Incoming link' : 'Outgoing link';
+        return entry ? [{ ...entry, detail: `${label} · ${path}` }] : [];
+      });
+      linkedNotesStatus = skipped ? 'Some project files could not be indexed.' : '';
+    }).catch((error) => { if (!request.signal.aborted) linkedNotesStatus = message(error); });
+    return () => request.abort();
+  });
 
   function bookmarkResult(bookmark: Bookmark): ResultFile | undefined {
     if (bookmark.kind === 'search') return;
@@ -6672,7 +6798,6 @@
   const recentPalettePaths = $derived([...new Set([
     ...pane.recent, ...panes.flatMap((item, index) => index === focusedPane ? [] : item.recent),
   ])]);
-  let shownPaletteScope = $state<PaletteScope>('all');
   let recentEditDates = $state.raw<readonly { path: string; modifiedAt?: number }[]>([]);
   let recentEditStatus = $state('');
   $effect(() => {
@@ -6690,6 +6815,8 @@
     return () => request.abort();
   });
   const fileRecency = $derived(new Map(recentPalettePaths.map((path, index) => [path, recentPalettePaths.length - index])));
+  const paletteProjectHeadings = $derived(shownPaletteScope === 'project-headings'
+    ? model.notes.flatMap(({ path }) => headingPaletteEntries(path, model.noteSections(path) ?? [], fileRecency.get(path))) : []);
   const paletteFiles = $derived.by(() => {
     const files = new Map<string, PaletteEntry>();
     for (const { path, kind } of model.entries) {
@@ -6758,6 +6885,7 @@
       folders: [...paletteFiles.values()].filter(({ folder }) => folder),
       attachments: model.entries.flatMap(({ path, kind }) => kind === 'attachment' ? [paletteFiles.get(path)!] : []),
       tags: paletteTags,
+      'linked-notes': linkedNotes,
       'saved-searches': paletteBookmarks.filter(({ file }) => !file),
       projects: paletteProjects,
     };
@@ -6786,10 +6914,12 @@
   async function previewPaletteFile({ path, location }: ResultFile, query: string, signal: AbortSignal): Promise<ResultPreview | undefined> {
     const vault = model.vault;
     if (isMarkdown(path)) {
-      const source = await model.previewNote(path, vault, signal);
-      if (source === undefined) return;
+      const raw = await model.previewNote(path, vault, signal);
+      if (raw === undefined) return;
+      const source = location?.kind === 'symbol' ? editorText(raw) : raw;
       signal.throwIfAborted();
-      const from = location?.kind === 'heading' ? noteOutline(source).find(({ id }) => id === location.id)?.from
+      const from = location?.kind === 'symbol' ? (await import('./lib/note-links')).locateOccurrence(source, location)?.from
+        : location?.kind === 'heading' ? noteOutline(source).find(({ id }) => id === location.id)?.from
         : location?.kind === 'block' ? noteFragment(source, `^${location.id}`)?.from : undefined;
       const text = previewExcerpt(source, query, from, frontmatter(source)?.end);
       return { kind: 'text', text: text || 'This note is empty.' };
@@ -6844,6 +6974,7 @@
     if (!entry.file) throw new Error('Choose a file result to copy a link.');
     const { path, location } = entry.file;
     if (!location) return noteLink(path);
+    if (location.kind === 'symbol') throw new Error('Choose a heading or block to copy a link to a location.');
     if (location.kind === 'block') return noteLink(path, `^${location.id}`, entry.title);
     const source = await model.previewNote(path, model.vault);
     if (source === undefined) throw new Error('The note is missing.');
@@ -6869,7 +7000,8 @@
     if (!path) return [];
     const kind = model.entries.find((item) => item.path === path)?.kind;
     if (!kind) return [];
-    const actions: ContextAction[] = [
+    if (entry.file?.location?.kind === 'symbol') return [{ label: 'Reveal in Files', run: () => revealInFiles(path, kind) }];
+    const actions: ContextAction[] = search.scope === 'symbols' ? [] : [
       { label: 'Rename', disabled: model.busy, run: () => {
         resumePalette = search;
         return openRenameDialog(kind === 'folder' ? 'rename-folder' : kind === 'note' ? 'rename' : 'rename-attachment', path);
@@ -7070,7 +7202,7 @@
     const opened = destination === 'other-pane' ? await openInOtherPane(path)
       : replace ? await activateTabs(replace, index) : await openFileTab(path, index);
     if (!opened || panes[destinationPane]?.active !== path) return;
-    jumpToResultLocation(path, destinationPane, location);
+    await jumpToResultLocation(path, destinationPane, location);
     if (compact) drawer = undefined;
     await tick();
     if (!currentModal && focusedPane === destinationPane && activeItem === path) focusNotePane(destinationPane);
@@ -7874,6 +8006,7 @@
 {#snippet dialogContent()}
   {#if currentModal === 'palette'}
     <CommandPalette initialScope={paletteScope} initialQuery={paletteQuery} commands={paletteCommands} headings={paletteHeadings}
+      projectHeadings={paletteProjectHeadings} projectIndexing={model.indexing} {linkedNotesStatus} {activePath} symbolsFor={paletteSymbols}
       tagRenames={paletteTagRenames} noteResults={paletteNoteResults} projectEntries={paletteProjectEntries}
       bookmarks={paletteBookmarks} notes={paletteNotes} tagPages={paletteTagPages} hasSearchBookmark={(query) => bookmarkIds.has(bookmarkId({ kind: 'search', query }))}
       ontogglebookmark={(query) => toggleBookmark({ kind: 'search', query })}
@@ -8541,6 +8674,7 @@
       { name: 'Tasks and Planning', description: 'Plan Markdown tasks across the project.', installed: !!taskPlanner, hint: 'Open task planner', toggle: toggleTaskPlanner },
       { name: 'Frontmatter Migrations', description: 'Preview and apply a sequence of property renames and type conversions across the project.', installed: !!frontmatterMigrations, hint: 'Migrate project frontmatter', toggle: toggleFrontmatterMigrations },
       { name: 'Note Relationships', description: 'Navigate note hierarchies and sequences using typed property links.', installed: !!relationshipIndex, hint: 'Show note relationships', toggle: toggleNoteRelationships },
+      { name: 'Inline Properties', description: 'Edit and display note properties in Markdown with inputs, progress bars, and buttons.', installed: inlineProperties, hint: 'Insert inline property example', toggle: toggleInlineProperties },
       { name: 'Project Icons', description: 'Customize icons for folders, files, tabs, and note titles.', installed: showProjectIcons, hint: 'Customize current file icon', toggle: toggleProjectIcons },
       { name: 'Flashcard Review', description: 'Make flashcards from notes and review them with spaced repetition.', installed: !!flashcards, hint: 'Turn line into flashcard or Review flashcards', toggle: toggleFlashcards },
       { name: 'Visual Workspace', description: 'Explore note graphs, edit canvases, and group notes by property.', installed: !!visualWorkspace, hint: 'Open project graph, New canvas, or Open note property board', toggle: toggleVisualWorkspace },

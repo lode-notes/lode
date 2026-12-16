@@ -7,6 +7,8 @@ sidebar:
 
 In the command palette, type `>` to filter to commands or `#` to find headings in the current note. Use the arrow keys to highlight a result and **Enter** to open or run it. Choose **Open tabs**, **Recently closed tabs**, **Recent files**, **Folders**, **Attachments**, **Tags**, **Saved searches**, or **Projects** to narrow the results. Exact titles, shorthand such as `ptm` for **Paste to Markdown**, YAML aliases, and path segments like `Writing/Paste` all work. Recent files and commands break ties.
 
+Type `##` or choose **Project headings** to jump to a heading in any indexed note. From **All**, type `@` to search the active note’s headings, inline tags, links, embeds, and callouts. To search another note’s symbols, highlight it and press **Alt+Right** or choose **Search note symbols**. **Alt+Left** or **Back to results** returns to the original search. Choose **Linked notes** to find notes that link to or from the active note.
+
 Choose **Commands** and pick a category to browse. Unavailable commands show what they need, such as an open project, an editable note, or an installed plugin.
 
 Search for **Export project archive**, **Export settings**, or **Import settings** for local backups and transfers. Search for **Open journal note by date**, the append commands, or a template name to work with notes from the palette. [Projects and backups](../start/projects.md#back-up-notes-and-preferences-separately) · [Templates and journal](../notes/templates-and-journal.md)

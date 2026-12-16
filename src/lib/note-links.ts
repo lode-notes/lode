@@ -1,18 +1,22 @@
 import { frontmatter } from './frontmatter';
 import { markdownEditor } from './live-editor';
 import { linkTokenKey, noteLinkTokens } from './markdown';
+import { calloutHeader, calloutTitle } from './markdown-obsidian';
 import { markdownFileLink } from './markdown-file-link';
 import type { VaultLink } from './paths';
 
 interface Range { from: number; to: number }
 
-export interface NoteOccurrence extends Range {
+export interface OccurrenceAnchor extends Range {
+  anchor: string;
+  anchorOffset: number;
+}
+
+export interface NoteOccurrence extends OccurrenceAnchor {
   path: string;
   before: string;
   match: string;
   after: string;
-  anchor: string;
-  anchorOffset: number;
 }
 
 export interface LinkOccurrence extends NoteOccurrence {
@@ -30,7 +34,13 @@ const linkNodes = new Set(['WikiLink', 'WikiImage', 'Link', 'Image', 'Autolink',
 const nonProseNodes = new Set(['FencedCode', 'CodeBlock', 'InlineCode', 'HTMLBlock', 'HTMLTag', 'CommentBlock',
   'Comment', 'ProcessingInstructionBlock', 'LinkReference', 'ObsidianBlockComment', 'ObsidianInlineComment', 'InlineMath', 'DisplayMath', 'NoteTag', 'URL', 'TextAttributeSuffix']);
 
-function documentRanges(raw: string, nestedLinks = false) {
+interface SymbolRange extends Range {
+  title: string;
+  kind: 'Tag' | 'Callout' | 'Link' | 'Embed';
+  keywords?: string;
+}
+
+function documentRanges(raw: string, nestedLinks = false, addSymbol?: (symbol: SymbolRange) => void) {
   // CodeMirror uses BOM-free, LF-normalized offsets.
   const source = raw.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
   const start = frontmatter(source)?.end ?? 0;
@@ -40,6 +50,12 @@ function documentRanges(raw: string, nestedLinks = false) {
   markdownEditor.language.parser.parse(source.slice(start)).iterate({ enter(node) {
     const from = start + node.from;
     const to = start + node.to;
+    if (addSymbol && node.name === 'NoteTag') addSymbol({ from, to, title: source.slice(from, to), kind: 'Tag' });
+    if (addSymbol && node.name === 'Blockquote') {
+      const lineEnd = source.indexOf('\n', from);
+      const header = calloutHeader.exec(source.slice(from, lineEnd < 0 ? to : Math.min(lineEnd, to)));
+      if (header) addSymbol({ from, to: from + header[0].length, title: header[3].trim() || calloutTitle(header[1]), kind: 'Callout', keywords: header[1] });
+    }
     if (linkNodes.has(node.name)) {
       const link = tokens.get(linkTokenKey(source.slice(from, to)));
       if (link) {
@@ -61,6 +77,15 @@ export function noteLinkRanges(source: string) {
   return documentRanges(source, true).links;
 }
 
+export function noteInlineSymbols(raw: string) {
+  const symbols: SymbolRange[] = [];
+  const { source, links } = documentRanges(raw, true, (symbol) => symbols.push(symbol));
+  for (const { from, to, link, label, embed } of links) {
+    symbols.push({ from, to, title: label.trim() || link.target, kind: embed ? 'Embed' : 'Link', keywords: link.target });
+  }
+  return symbols.sort((a, b) => a.from - b.from).map((symbol) => ({ ...symbol, ...occurrenceAnchor(source, symbol) }));
+}
+
 const sentences = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'sentence' }) : undefined;
 
 function excerpt(source: string, from: number, to: number) {
@@ -75,10 +100,14 @@ function excerpt(source: string, from: number, to: number) {
   return { before: before.length > 110 ? '…' + before.slice(-110) : before, after: after.length > 110 ? after.slice(0, 110) + '…' : after };
 }
 
-function occurrence(path: string, source: string, { from, to }: Range, label: string): NoteOccurrence {
+function occurrenceAnchor(source: string, { from, to }: Range): OccurrenceAnchor {
   const anchorOffset = Math.min(from, 32);
   const anchor = source.slice(from - anchorOffset, to + 32);
-  return { path, from, to, ...excerpt(source, from, to), match: label.replace(/\s+/g, ' ').trim(), anchor, anchorOffset };
+  return { from, to, anchor, anchorOffset };
+}
+
+function occurrence(path: string, source: string, range: Range, label: string): NoteOccurrence {
+  return { path, ...occurrenceAnchor(source, range), ...excerpt(source, range.from, range.to), match: label.replace(/\s+/g, ' ').trim() };
 }
 
 export function linkOccurrences(path: string, raw: string, include: (link: VaultLink) => boolean = () => true): LinkOccurrence[] {
@@ -109,7 +138,7 @@ export function mentionOccurrences(path: string, raw: string, pattern: RegExp) {
   return results;
 }
 
-export function locateOccurrence(source: string, location: NoteOccurrence): Range | undefined {
+export function locateOccurrence(source: string, location: OccurrenceAnchor): Range | undefined {
   const { from, to, anchor, anchorOffset } = location;
   if (source.startsWith(anchor, from - anchorOffset)) return { from, to };
   const position = source.indexOf(anchor);

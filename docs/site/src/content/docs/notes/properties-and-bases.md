@@ -23,6 +23,27 @@ Notes from the July budget review.
 
 Run **Add property**, **Add alias**, or **Add tag** from **Ctrl+K** (**⌘K** on macOS) to edit the active note’s YAML frontmatter. Use **Copy properties from another note** to choose a source and add its missing fields to the active note. Existing fields keep their values. Use **Source** view if a field refers to a YAML anchor outside the copied fields.
 
+## Edit properties in a note
+
+Install **Inline Properties** under **Settings → Official plugins → Bundled with Lode**. Run **Insert inline property example** in an editable note, or add directives like these in Source view. They become controls and values in Live Preview and Reading view, including the reading pane in Split view.
+
+```markdown
+Status: :lode.properties/input[status; select; Planned; In progress; Done]
+Current status: :lode.properties/value[status]
+Complete: :lode.properties/input[done; checkbox]
+:lode.properties/button[status; Mark done; Done]
+
+Pages read: :lode.properties/input[pages; slider; 0; 250]
+Progress: :lode.properties/progress[pages; 250]
+Due: :lode.properties/input[due; date]
+```
+
+Use `text`, `number`, `date`, `checkbox`, `select`, or `slider` for an input. Text, numbers, and dates save when you leave the field. Press Enter to commit a text or number field right away. A progress bar starts at zero and uses a maximum of 100 when you omit the maximum. Buttons set the property to a string, number, boolean, or `null`. Use quotes for numeric-looking strings, such as `"100"`.
+
+The first part of each directive names the target property. Use `/review/status` to reach `status` inside the `review` YAML mapping. Add a note name or project path followed by `::` to bind across notes, as in `:lode.properties/value[Projects/July review.md::status]`. A directive inside an embedded note uses the embedded note as its starting point. Place directives in ordinary Markdown text outside code spans and fences. Each directive fits on one line, with semicolons reserved as separators and square brackets reserved for the directive itself.
+
+Changing a control updates the same YAML used by the Properties panel and Bases. A missing property is created when its value changes. If a control reports a type mismatch, inspect the property in Source view. Rendered exports show static values. A plain Markdown export carries the directives as text.
+
 ## Organize project tags
 
 Open **Tags** in the sidebar to browse nested tags. Selecting `#work` lists notes tagged `#work` or any of its subtags, with each note listed once. Use the tag’s actions menu or right-click a tag in a note to start a search, require or exclude the tag in your current search, or open a random matching note.

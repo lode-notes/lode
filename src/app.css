@@ -212,6 +212,21 @@ kbd { font: .72rem var(--lode-meta-font); padding: 2px 4px; border: 1px solid va
 .trusted-plugin-content { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 .plugin-render-output { white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-plugin-renderer] > [hidden] { display: none; }
+.lode-inline-property { overflow-wrap: anywhere; }
+.lode-inline-property progress { width: 7em; margin-inline-end: .35em; vertical-align: .08em; accent-color: var(--accent); }
+.lode-property-control {
+  max-width: 100%; padding: .12em .4em; border: 1px solid var(--line); border-radius: var(--lode-control-radius);
+  background: var(--field); color: var(--text); font: inherit; vertical-align: baseline; accent-color: var(--accent);
+}
+button.lode-property-control { cursor: pointer; }
+.lode-property-control:disabled { cursor: default; opacity: .6; }
+.lode-property-control:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input.lode-property-control { width: 12em; }
+input.lode-property-control[type='number'] { width: 7em; }
+input.lode-property-control[type='checkbox'] { width: auto; vertical-align: middle; }
+input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em; vertical-align: middle; }
+.lode-property-error { color: var(--danger, var(--text)); font-size: .9em; }
+.lode-inline-property > .lode-property-error:not(:empty) { margin-inline-start: .4em; }
 .plugin-mark-highlight { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .plugin-mark-underline { text-decoration: underline dotted; }
 .plugin-mark-muted { opacity: .7; }
@@ -724,6 +739,7 @@ dialog.command-dialog[open] { display: grid; grid-template-rows: auto auto minma
 .palette-filters button:hover { color: var(--text); background: var(--highlight); }
 .palette-filters [aria-pressed='true'] { color: var(--accent); background: var(--highlight); box-shadow: inset 0 -2px var(--accent); }
 .palette-filters .palette-bookmark { margin-inline-start: auto; display: grid; place-items: center; }
+.palette-symbol-target { align-self: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .827rem; }
 .palette-category { margin-inline-start: auto; min-width: 0; max-width: 100%; font-size: .827rem; }
 .palette-content { grid-row: 3; display: grid; min-height: 0; overflow: hidden; }
 .palette-content.with-preview { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
