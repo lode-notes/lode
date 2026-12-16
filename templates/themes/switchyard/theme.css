@@ -1,3 +1,12 @@
+/* @lode-settings
+{
+  "title": "File explorer",
+  "settings": [
+    { "id": "hide-file-marker", "label": "Hide active file marker", "type": "toggle", "flag": "switchyard-hide-file-marker", "default": false },
+    { "id": "file-marker-width", "label": "File marker width", "type": "number", "property": "--style-switchyard-file-marker-width", "min": 1, "max": 6, "step": 1, "unit": "px", "default": 2 }
+  ]
+}
+*/
 :root[data-theme='dark'] {
   --paper: #141b25;
   --sidebar: #1a2533;
@@ -53,8 +62,9 @@
 [data-lode-part='tool-rail'] { gap: 3px; padding-block: 5px; }
 [data-lode-part='tool-rail'] button { border-radius: 0; }
 [data-lode-part='file-tree'] { gap: 0; padding-inline: 4px; }
-[data-lode-part='tree-row'] { min-height: 25px; border-radius: 0; border-inline-start: 2px solid transparent; }
+[data-lode-part='tree-row'] { min-height: 25px; border-radius: 0; border-inline-start: var(--style-switchyard-file-marker-width, 2px) solid transparent; }
 [data-lode-part='tree-row'][data-active], [data-lode-part='tree-row'][data-selected] { border-inline-start-color: var(--accent); }
+:root[data-lode-style~='switchyard-hide-file-marker'] [data-lode-part='tree-row'] { border-inline-start-color: transparent; }
 [data-lode-part='tree-row'][data-kind='folder'] { font-weight: 650; }
 [data-lode-part='note-tabs'] { padding: 0; background: var(--chrome); }
 [data-lode-part='note-tab'] { min-height: 32px; border-radius: 0; border-inline-end: 1px solid var(--line); padding-inline: 12px; }

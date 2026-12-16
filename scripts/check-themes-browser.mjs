@@ -39,6 +39,15 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     await page.getByRole('button', { name: 'Dark', exact: true }).click();
     await builtIn.getByRole('button', { name: 'Folio', exact: true }).click();
     await page.getByRole('button', { name: 'Apply Focus layout' }).waitFor();
+    await page.getByRole('tab', { name: 'Style settings' }).click();
+    await page.getByLabel('Page finish', { exact: true }).selectOption('folio-flat-page');
+    await page.waitForFunction(() => document.documentElement.dataset.lodeStyle === 'folio-flat-page');
+    await page.getByLabel('Shadow blur', { exact: true }).fill('38');
+    await expectValue('--style-folio-shadow-blur', '38px');
+    await page.getByRole('button', { name: 'Reset all', exact: true }).click();
+    await expectValue('--style-folio-shadow-blur', '25px');
+    await page.waitForFunction(() => !document.documentElement.dataset.lodeStyle);
+    await page.getByRole('tab', { name: 'Themes' }).click();
     await builtIn.getByRole('button', { name: 'Switchyard', exact: true }).click();
     await expectValue('--accent', '#6beacb');
     assert.equal(await page.locator('[data-lode-part="tree-row"]').first().evaluate((el) => getComputedStyle(el).borderRadius), '0px');
@@ -98,6 +107,79 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     await appearance.waitFor();
     assert.equal(await token('--accent'), '#c1d298');
     assert.deepEqual(errors, []);
+  } finally { await browser?.close(); await server.close(); }
+});
+
+test('snippet style settings apply by mode, persist, and round-trip presets', { timeout: 90000 }, async () => {
+  const server = process.env.LODE_TEST_PRODUCTION
+    ? await preview({ preview: { port: 0, strictPort: false } })
+    : await createServer({ server: { port: 0, strictPort: false } });
+  if ('listen' in server) await server.listen();
+  let browser;
+  try {
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ acceptDownloads: true });
+    await page.addInitScript(() => localStorage.setItem('lode.guided-tour.v1', 'seen'));
+    await page.goto(server.resolvedUrls.local[0]);
+    const appearance = page.getByRole('button', { name: 'Appearance', exact: true });
+    const chooseStyleSettings = () => page.getByRole('tab', { name: 'Style settings' }).click();
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    const expectColor = (color) => page.waitForFunction((expected) =>
+      getComputedStyle(document.documentElement).getPropertyValue('--style-test-tint').trim() === expected, color);
+    await appearance.click();
+    await button('New snippet').click();
+    await page.getByLabel('Snippet name').fill('Adjustable tint');
+    await page.getByLabel('CSS', { exact: true }).fill(`/* @lode-settings
+      { "title": "Note colors", "settings": [
+        { "type": "color", "id": "tint", "label": "Tint", "property": "--style-test-tint", "default": { "dark": "#112233", "light": "#bbaacc" } },
+        { "type": "toggle", "id": "mark", "label": "Show marker", "flag": "test-show-marker", "default": false }
+      ] }
+      */
+      :root[data-theme] { --style-test-tint: #ff0000; }
+      :root[data-lode-style~='test-show-marker'] { --style-test-marker: on; }`);
+    await button('Save snippet').click();
+    const enabled = page.getByRole('checkbox', { name: 'Adjustable tint' });
+    await enabled.check();
+    await expectColor('#112233');
+    await chooseStyleSettings();
+    const tint = page.getByLabel('Tint', { exact: true });
+    const changeTint = async (color) => { await tint.fill(color); await tint.press('Tab'); await expectColor(color); };
+    await changeTint('#22334480');
+    await page.getByLabel('Show marker', { exact: true }).check();
+    await page.waitForFunction(() => document.documentElement.dataset.lodeStyle === 'test-show-marker');
+    await button('Light').click();
+    await expectColor('#bbaacc');
+    await changeTint('#556677');
+
+    const downloadEvent = page.waitForEvent('download');
+    await button('Export preset').click();
+    const download = await downloadEvent;
+    const contents = [];
+    for await (const chunk of await download.createReadStream()) contents.push(chunk);
+    await button('Reset all').click();
+    await expectColor('#bbaacc');
+    await page.waitForFunction(() => !document.documentElement.dataset.lodeStyle);
+    const chooser = page.waitForEvent('filechooser');
+    await button('Import preset').click();
+    await (await chooser).setFiles({ name: 'lode-style-preset.json', mimeType: 'application/json', buffer: Buffer.concat(contents) });
+    await expectColor('#556677');
+    await button('Dark').click();
+    await expectColor('#22334480');
+    await page.reload();
+    await expectColor('#22334480');
+    await appearance.click();
+    await enabled.uncheck();
+    await expectColor('');
+    await page.waitForFunction(() => !document.documentElement.dataset.lodeStyle);
+    await enabled.check();
+    await expectColor('#22334480');
+    await chooseStyleSettings();
+    await button('Reset Tint').click();
+    await expectColor('#112233');
+    await button('Light').click();
+    await expectColor('#556677');
+    await page.keyboard.press('Control+Shift+F12');
+    await expectColor('');
   } finally { await browser?.close(); await server.close(); }
 });
 

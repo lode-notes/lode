@@ -199,6 +199,8 @@
   import type { HeadingJump, Section } from './lib/outline';
   import type { NoteOccurrence, OutgoingOccurrence } from './lib/note-links';
   import { applyTheme, colorValue, headingColorKey, isHexColor, loadTheme, saveTheme, switchThemeMode, themeStorageKey } from './lib/theme';
+  import type { AppearanceSection } from './lib/theme';
+  import { styleSettingsSource } from './lib/style-settings';
   import type { ThemeDefaults, ThemePreferences } from './lib/theme';
   import { StyleManager } from './lib/style-manager.svelte';
   import { backgroundNoteLength } from './lib/note-analysis-client';
@@ -522,7 +524,7 @@
   let initialLinkLabel = $state('');
   let footnoteName = $state('');
   let footnoteBody = $state('');
-  let appearanceSection = $state<'colors' | 'typography' | 'themes'>('colors');
+  let appearanceSection = $state<AppearanceSection>('colors');
   let newTitle = $state('');
   let linkedNotePath = $state('');
   let extraction = $state.raw<{ path: string; text: string; range: NoteRange }>();
@@ -672,12 +674,13 @@
   let theme = $state.raw(loadTheme());
   const styleManager = new StyleManager();
   const activeStyle = $derived(styleManager.active(theme));
-  const enabledSnippets = $derived(styleManager.snippets());
+  const themeSheet = $derived(activeStyle && styleSettingsSource('theme', activeStyle));
+  const snippetSheets = $derived(styleManager.snippets().map((snippet) => styleSettingsSource('snippet', snippet)));
+  const configurableStyles = $derived((themeSheet ? [themeSheet, ...snippetSheets] : snippetSheets).filter(({ groups, invalid }) => groups.length || invalid));
   let themeDefaults = $state.raw<ThemeDefaults>();
   $effect(() => {
     const next = theme;
-    const custom = activeStyle;
-    themeDefaults = applyTheme(next, custom, enabledSnippets, custom ? viewportWidth : undefined);
+    themeDefaults = applyTheme(next, themeSheet, snippetSheets, themeSheet ? viewportWidth : undefined);
     untrack(() => { for (const ui of paneUI) ui.editor?.remeasure(); });
   });
   let recoveryItems = $state.raw<RecoveryItem[]>([]);
@@ -1942,7 +1945,7 @@
     if (document.activeElement === document.body) paletteButton?.focus({ preventScroll: true });
   }
 
-  function openAppearance(section: 'colors' | 'typography' | 'themes' = 'themes') {
+  function openAppearance(section: AppearanceSection = 'themes') {
     appearanceSection = section;
     return showModal('appearance');
   }
@@ -7717,7 +7720,7 @@
       {#if pandocWarning}<details class="pandoc-warning"><summary>Pandoc reported warnings</summary><p>{pandocWarning}</p></details>{/if}
     </div>
   {:else if currentModal === 'appearance'}
-    <ThemeSettings {theme} {styleManager} {activeStyle} defaults={themeDefaults} section={appearanceSection} onsection={(section) => appearanceSection = section} onchange={updateTheme}
+    <ThemeSettings {theme} {styleManager} {activeStyle} {configurableStyles} defaults={themeDefaults} section={appearanceSection} onsection={(section) => appearanceSection = section} onchange={updateTheme}
       onlayout={(name) => { const preset = layoutPresets.find((item) => item.name === name); if (preset) applyPreset(preset.layout); }}>
       {@render settingsTransfer('theme')}
     </ThemeSettings>

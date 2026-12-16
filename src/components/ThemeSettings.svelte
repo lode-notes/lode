@@ -1,29 +1,32 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { appearanceTypography, colorValue, palette, paletteOverrides, selectThemeFamily, setAppearanceTypography, setPaletteOverrides, switchThemeMode, typingOptions } from '../lib/theme';
-  import type { ThemeDefaults, ThemeMode, ThemePreferences } from '../lib/theme';
+  import type { AppearanceSection, ThemeDefaults, ThemeMode, ThemePreferences } from '../lib/theme';
   import type { StyleManager } from '../lib/style-manager.svelte';
   import type { StylePackage } from '../lib/style-library';
+  import type { StyleSettingsSource, StyleValues } from '../lib/style-settings';
   import { themeFamilies, themeFamily, themeFamilyIds, themePresets } from '../lib/theme-presets';
   import { referenceThemes } from '../lib/reference-themes';
   import TypographySettings from './TypographySettings.svelte';
   import StyleLibrary from './StyleLibrary.svelte';
+  import StyleOptions from './StyleOptions.svelte';
 
-  type Section = 'colors' | 'typography' | 'themes';
-  let { theme, activeStyle, defaults, styleManager, section, onsection, onchange, onlayout, children }: {
+  let { theme, activeStyle, configurableStyles, defaults, styleManager, section, onsection, onchange, onlayout, children }: {
     theme: ThemePreferences;
     activeStyle?: StylePackage;
+    configurableStyles: StyleSettingsSource[];
     defaults?: ThemeDefaults;
     styleManager: StyleManager;
-    section: Section;
-    onsection: (section: Section) => void;
+    section: AppearanceSection;
+    onsection: (section: AppearanceSection) => void;
     onchange: (theme: ThemePreferences) => void;
     onlayout: (name: string) => void;
     children: Snippet;
   } = $props();
 
   const id = $props.id();
-  const sections = [{ key: 'colors', label: 'Colors' }, { key: 'typography', label: 'Typography' }, { key: 'themes', label: 'Themes' }] as const;
+  const sections = [{ key: 'colors', label: 'Colors' }, { key: 'typography', label: 'Typography' },
+    { key: 'themes', label: 'Themes' }, { key: 'styles', label: 'Style settings' }] as const;
   const watching = $derived(!!styleManager.watch);
   const editingStyle = $derived(!!activeStyle && theme.styles[theme.mode] === activeStyle.id);
   const effective = $derived(editingStyle ? theme : { ...theme, styles: { ...theme.styles, [theme.mode]: undefined } });
@@ -61,6 +64,13 @@
     const next = { ...overrides };
     delete next[key];
     changePalette(next);
+  }
+
+  function changeStyleSettings(key: string, values: StyleValues) {
+    const styleSettings = { ...theme.styleSettings };
+    if (Object.keys(values).length) styleSettings[key] = values;
+    else delete styleSettings[key];
+    onchange({ ...theme, styleSettings });
   }
 </script>
 
@@ -148,6 +158,20 @@
         <button class="secondary" onclick={() => onlayout(name)}>Apply {name} layout</button>
       {/if}
       <StyleLibrary manager={styleManager} mode={theme.mode} selected={theme.styles[theme.mode]} onselect={selectStyle} />
+    {/if}
+  </div>
+  <div class="appearance-panel" id={`${id}-panel-styles`} role="tabpanel" aria-labelledby={`${id}-tab-styles`} hidden={section !== 'styles'}>
+    {#if section === 'styles'}
+      {#if configurableStyles.length}
+        {@render colorMode()}
+        {#each configurableStyles as source (source.key)}
+          <StyleOptions {source} mode={theme.mode} values={theme.styleSettings[source.key] ?? {}} onchange={(values) => changeStyleSettings(source.key, values)} />
+        {/each}
+      {:else if styleManager.safe || styleManager.suspended}
+        <p class="muted" role="status">Custom styles are paused.</p>
+      {:else}
+        <p class="muted">The active theme and enabled snippets have no style controls.</p>
+      {/if}
     {/if}
   </div>
 </div>

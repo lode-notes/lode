@@ -2,6 +2,8 @@ import { themeFamilies, themeFamily, themePresetIds, themePresets } from './them
 import type { ThemeFamilyId, ThemePresetId } from './theme-presets';
 import { StyleModule } from 'style-mod';
 import { isStyleId } from './theme-manifest.mjs';
+import { normalizeStyleSettings, styleOptionRules } from './style-settings';
+import type { StyleSettingsSource, StyleValues } from './style-settings';
 
 export const palette = [
   { label: 'Surfaces', colors: [
@@ -39,6 +41,7 @@ export const palette = [
 type ColorEntry = (typeof palette)[number]['colors'][number];
 export type ColorKey = ColorEntry[0];
 export type ThemeMode = 'dark' | 'light';
+export type AppearanceSection = 'colors' | 'typography' | 'styles' | 'themes';
 type PaletteColors = Partial<Record<ColorKey, string>>;
 
 export const fontFields = [
@@ -78,6 +81,7 @@ export type ThemePreferences = {
   styles: Partial<Record<ThemeMode, string>>;
   styleColors: Record<string, Partial<Record<ThemeMode, PaletteColors>>>;
   styleTypography: Record<string, Typography>;
+  styleSettings: Record<string, StyleValues>;
 };
 
 export const themeStorageKey = 'lode.appearance.v1';
@@ -180,7 +184,7 @@ export function normalizeTheme(value: unknown): ThemePreferences {
   const saved = value as Partial<ThemePreferences> | null;
   const theme: ThemePreferences = {
     mode: 'dark', colors: { dark: {}, light: {} }, presets: {}, presetColors: {}, headings: {}, typography: {},
-    styles: {}, styleColors: {}, styleTypography: {},
+    styles: {}, styleColors: {}, styleTypography: {}, styleSettings: normalizeStyleSettings(saved?.styleSettings),
   };
   if (!saved) return theme;
   if (saved.mode === 'light') theme.mode = 'light';
@@ -214,7 +218,7 @@ export function loadTheme(): ThemePreferences {
   catch { return normalizeTheme(null); }
 }
 
-export const layerOrder = 'lode-editor, lode-app, lode-defaults, lode-theme, lode-personal, lode-snippets';
+export const layerOrder = 'lode-editor, lode-app, lode-defaults, lode-theme, lode-theme-options, lode-personal, lode-snippets';
 
 export function initThemeLayers() {
   const order = document.createElement('style');
@@ -225,9 +229,10 @@ export function initThemeLayers() {
   StyleModule.prototype.getRules = function () { return `@layer lode-editor {\n${rules.call(this)}\n}`; };
 }
 
-export type ActiveStyle = { id: string; css: string };
 export type ThemeDefaults = { colors: PaletteColors; rawColors: PaletteColors; typography: Typography; rawSizes: Partial<Record<(typeof sizeFields)[number][0], string>> };
-let slots: Record<'defaults' | 'theme' | 'personal' | 'snippets', HTMLStyleElement> | undefined;
+const slotNames = ['defaults', 'theme', 'theme-options', 'personal', 'snippets', 'snippet-options'] as const;
+let slots: Record<(typeof slotNames)[number], HTMLStyleElement> | undefined;
+let renderedSnippets: readonly StyleSettingsSource[] | undefined;
 let cached: { key: string; value: ThemeDefaults } | undefined;
 
 function setStyle(style: HTMLStyleElement, css: string) {
@@ -284,8 +289,8 @@ function readDefaults(theme: ThemePreferences): ThemeDefaults {
   return result;
 }
 
-export function applyTheme(theme: ThemePreferences, active?: ActiveStyle, snippets: readonly string[] = [], viewport?: number): ThemeDefaults | undefined {
-  slots ??= Object.fromEntries(['defaults', 'theme', 'personal', 'snippets'].map((key) => {
+export function applyTheme(theme: ThemePreferences, active?: StyleSettingsSource, snippets: readonly StyleSettingsSource[] = [], viewport?: number): ThemeDefaults | undefined {
+  slots ??= Object.fromEntries(slotNames.map((key) => {
     const style = document.createElement('style');
     style.dataset.lodeStylesheet = key;
     document.head.append(style);
@@ -324,16 +329,33 @@ export function applyTheme(theme: ThemePreferences, active?: ActiveStyle, snippe
   }
   tokenRules(slots.defaults, 'lode-defaults', defaults);
   setStyle(slots.theme, active?.css ? `@layer lode-theme {\n${active.css}\n}` : '');
-  const key = active && `${theme.mode}\0${viewport}\0${active.id}\0${active.css}`;
+  const flags = new Set<string>();
+  const themeOptions = active ? styleOptionRules(active, theme.styleSettings[active.key] ?? {}, theme.mode, flags) : '';
+  setStyle(slots['theme-options'], themeOptions && `@layer lode-theme-options { ${themeOptions} }`);
+  const themeFlags = [...flags].join(' ');
+  const key = active && `${theme.mode}\0${viewport}\0${active.id}\0${active.css}\0${themeOptions}\0${themeFlags}`;
   if (key && cached?.key !== key) {
-    slots.personal.disabled = slots.snippets.disabled = true;
+    if (themeFlags) root.dataset.lodeStyle = themeFlags;
+    else delete root.dataset.lodeStyle;
+    slots.personal.disabled = slots.snippets.disabled = slots['snippet-options'].disabled = true;
     try { cached = { key, value: readDefaults(theme) }; }
-    finally { slots.personal.disabled = slots.snippets.disabled = false; }
+    finally { slots.personal.disabled = slots.snippets.disabled = slots['snippet-options'].disabled = false; }
   }
   tokenRules(slots.personal, 'lode-personal', personal);
   // Give each snippet its own sublayer so reordering wins over specificity, and
-  // a snippet's nested layers cannot accidentally spill into its neighbors.
-  setStyle(slots.snippets, snippets.length ? `@layer lode-snippets {\n${snippets.map((css, i) => `@layer snippet-${i} {\n${css}\n}`).join('\n')}\n}` : '');
+  // keep its controls above its authored CSS and below later snippets.
+  if (renderedSnippets !== snippets) {
+    setStyle(slots.snippets, snippets.length ? `@layer lode-snippets {\n${snippets.map(({ css }, i) =>
+      `@layer snippet-${i} {\n@layer authored {\n${css}\n}\n}`).join('\n')}\n}` : '');
+    renderedSnippets = snippets;
+  }
+  const snippetOptions = snippets.map((source, i) => {
+    const rule = styleOptionRules(source, theme.styleSettings[source.key] ?? {}, theme.mode, flags);
+    return rule && `@layer snippet-${i} { ${rule} }`;
+  }).filter(Boolean).join('\n');
+  setStyle(slots['snippet-options'], snippetOptions && `@layer lode-snippets {\n${snippetOptions}\n}`);
+  if (flags.size) root.dataset.lodeStyle = [...flags].join(' ');
+  else delete root.dataset.lodeStyle;
   const result = key && cached?.key === key ? cached.value : undefined;
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', colorValue(effective, 'paper', theme.mode, result));
   return result;

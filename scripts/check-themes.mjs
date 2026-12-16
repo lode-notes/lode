@@ -12,6 +12,7 @@ test.after(() => server.close());
 const { decodeStylePackage, installStyle, emptyLibrary } = await server.ssrLoadModule('/src/lib/style-library.ts');
 const { normalizeTheme, setPaletteOverrides, colorValue, selectThemeFamily, setAppearanceTypography } = await server.ssrLoadModule('/src/lib/theme.ts');
 const { themeFamilies, themePresets } = await server.ssrLoadModule('/src/lib/theme-presets.ts');
+const { styleSettingsSource, styleOptionRules, encodeStylePreset, decodeStylePreset } = await server.ssrLoadModule('/src/lib/style-settings.ts');
 
 test('reference themes pack and validate with both modes', async () => {
   for (const name of ['folio', 'switchyard']) {
@@ -21,7 +22,34 @@ test('reference themes pack and validate with both modes', async () => {
     assert.equal(theme.modes.length, 2);
     assert.match(theme.css, /data-lode-part/);
     assert.match(built.sha256, /^[0-9a-f]{64}$/);
+    const controls = styleSettingsSource('theme', theme);
+    assert.equal(controls.groups[0].settings.length, 2);
+    assert.equal(controls.invalid, false);
   }
+});
+
+test('stylesheet controls validate metadata, saved overrides, and presets before emitting CSS', () => {
+  const metadata = (title, settings) => `/* @lode-settings\n${JSON.stringify({ title, settings })}\n*/`;
+  const css = `a { content: '/* @lode-settings {} */'; }\n/* @lode-settings broken JSON */\n` + metadata('Controls', [
+    { type: 'text', id: 'font', label: 'Font', property: '--style-test-font', default: '"Times New Roman", serif' },
+    { type: 'color', id: 'tint', label: 'Tint', property: '--style-test-tint', default: { dark: '#112233', light: '#ffffff80' } },
+    { type: 'range', id: 'width', label: 'Width', property: '--style-test-width', default: 20, min: 10, max: 30, step: 1, unit: 'px' },
+    { type: 'toggle', id: 'marker', label: 'Marker', default: false, flag: 'test-marker' },
+    { type: 'text', id: 'restricted', label: 'Reserved property', property: '--paper', default: 'red' },
+    { type: 'select', id: 'unsafe', label: 'Unsafe choice', property: '--style-test-unsafe', default: 'red', options: [{ label: 'Unsafe', value: 'url(https://example.com/a)' }] },
+    { type: 'text', id: 'font', label: 'Duplicate', property: '--style-test-duplicate', default: 'serif' },
+  ]);
+  const source = styleSettingsSource('snippet', { id: 'test', name: 'Test', css });
+  assert.equal(source.invalid, true);
+  assert.deepEqual(source.groups.map((group) => group.settings.map(({ id }) => id)), [['font', 'tint', 'width', 'marker']]);
+  const flags = new Set();
+  assert.equal(styleOptionRules(source, { font: 'red; } body { display: none', 'tint.dark': '#556677', width: 11.5, marker: true }, 'dark', flags),
+    ':root { --style-test-font: "Times New Roman", serif; --style-test-tint: #556677; --style-test-width: 20px; }');
+  assert.deepEqual([...flags], ['test-marker']);
+  const preset = encodeStylePreset(source, { 'tint.light': '#11223380', width: 23, marker: true });
+  assert.deepEqual(decodeStylePreset(source, preset), { 'tint.light': '#11223380', width: 23, marker: true });
+  assert.throws(() => decodeStylePreset(source, preset.replace('"width": 23', '"width": 31')), /invalid value for Width/);
+  assert.deepEqual(normalizeTheme({ styleSettings: { [source.key]: { ...JSON.parse(preset).values, ignored: {} } } }).styleSettings[source.key], JSON.parse(preset).values);
 });
 
 test('offline asset packaging preserves embedded URLs and bounds reads to the source folder', async () => {

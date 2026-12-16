@@ -7,6 +7,8 @@ sidebar:
 
 Choose a theme in **Appearance → Themes**. **Colors** saves adjustments per theme. **Typography** sets fonts, sizes, and line spacing. Set smart punctuation under **As you type**. Press **Backspace** right after a substitution to keep the original characters.
 
+Open **Appearance → Style settings** for controls provided by the active theme and enabled CSS snippets. Changes apply immediately. Use the undo button beside a control to restore its default, or **Reset all** to restore defaults for that theme or snippet. **Export preset** and **Import preset** share settings for the same stylesheet between Lode profiles.
+
 ## Arrange the editor and sidebars
 
 Open **Layout** on the tool rail to dock or hide sidebars, set reading width, or stack source and preview. Resize a divider by dragging it or using the arrow keys while it's focused. **Status bar** sets how much detail to show. **Toolbars** sets which toolbars are visible. **Writing controls** toggles line numbers and typewriter mode.

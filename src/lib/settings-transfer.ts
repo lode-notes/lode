@@ -14,6 +14,7 @@ import { layoutStorageKey, normalizeLayout } from './layout';
 import type { Layout } from './layout';
 import { keyboardStorageKey, normalizeKeyboard } from './keyboard';
 import type { KeyboardSettings } from './keyboard';
+import { readStyleFile } from './style-library';
 import { normalizePerformanceSettings, performanceStorageKeys } from './performance-settings';
 import type { PerformanceSetting, PerformanceSettings } from './performance-settings';
 import { normalizeSavedWorkspaces, workspacesStorageKey } from './saved-workspaces';
@@ -37,6 +38,7 @@ export interface SettingsSnapshot extends PerformanceSettings {
 }
 
 export type SettingsFileKind = 'settings' | 'theme';
+type TransferFileKind = SettingsFileKind | 'style-preset';
 type ShareableTheme = Pick<ThemePreferences, 'mode' | 'colors' | 'typography'>;
 const version = 1;
 const filters = [{ name: 'JSON', extensions: ['json'] }];
@@ -154,11 +156,11 @@ export function storeSettings(settings: SettingsSnapshot) {
   }
 }
 
-export async function exportSettingsFile(kind: SettingsFileKind, text: string) {
+export async function exportSettingsFile(kind: TransferFileKind, text: string) {
   const name = `lode-${kind}.json`;
   if (mobileApp) return saveMobileExport({ type: 'text', name, text });
   if (isTauri()) {
-    const path = await save({ title: `Export ${kind}`, defaultPath: name, filters });
+    const path = await save({ title: `Export ${kind.replace('-', ' ')}`, defaultPath: name, filters });
     if (!path) return false;
     await writeTextFile(path, text);
   } else {
@@ -172,9 +174,10 @@ export async function exportSettingsFile(kind: SettingsFileKind, text: string) {
   return true;
 }
 
-export async function importSettingsFile(kind: SettingsFileKind) {
+export async function importSettingsFile(kind: TransferFileKind, limit?: number) {
   if (isTauri() && !mobileApp) {
-    const path = await open({ title: `Import ${kind}`, filters });
+    const path = await open({ title: `Import ${kind.replace('-', ' ')}`, filters });
+    if (path && limit !== undefined) return readStyleFile(path, limit);
     if (path) return new TextDecoder('utf-8', { fatal: true }).decode(await readFile(path));
     return;
   }
@@ -186,5 +189,6 @@ export async function importSettingsFile(kind: SettingsFileKind) {
     input.addEventListener('cancel', () => resolve(undefined), { once: true });
     input.click();
   });
+  if (file && limit !== undefined && file.size > limit) throw new Error(`Choose a file under ${Math.floor(limit / 1024)} KB.`);
   return file?.text();
 }

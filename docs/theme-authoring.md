@@ -76,6 +76,45 @@ On `:root`, `data-theme` is `light` or `dark`. `data-lode-theme` is the active C
 
 The cascade is **app defaults → CSS theme → personal Appearance values → enabled CSS snippets**. Later snippets take precedence over earlier snippets for normal rules. Avoid `!important`, and don't use it on Appearance tokens in a theme. Colors are remembered per theme and color mode. Typography edits are shared between a theme's light and dark modes. **Reset colors to theme defaults** discards all current palette edits in one click; the undo control beside an edited color resets that one value. The Typography tab has its own reset. Updating a package retains these preferences; resetting afterward reveals the new package's defaults.
 
+## Add controls to Style settings
+
+Add an `@lode-settings` comment to a theme or CSS snippet. Each comment holds a JSON group with a `title` and `settings` array. Set `collapsed` to `true` to start with the group folded. The active theme and enabled snippets appear under **Appearance → Style settings**.
+
+```css
+/* @lode-settings
+{
+  "title": "Note page",
+  "settings": [
+    { "id": "page-width", "label": "Page width", "type": "range", "property": "--style-notebook-width",
+      "min": 50, "max": 100, "step": 5, "unit": "ch", "default": 70 },
+    { "id": "divider-color", "label": "Divider color", "type": "color", "property": "--style-notebook-divider",
+      "default": { "dark": "#859d93", "light": "#497361" } },
+    { "id": "show-dividers", "label": "Show heading dividers", "type": "toggle", "flag": "notebook-dividers", "default": false }
+  ]
+}
+*/
+
+:root { --note-max-width: var(--style-notebook-width, 70ch); }
+:root[data-lode-style~='notebook-dividers'] [data-lode-part='note-heading'] {
+  border-block-end: 1px solid var(--style-notebook-divider, var(--line));
+}
+```
+
+Give each setting an `id`, `label`, `type`, and `default`. An optional `description` appears beneath the label. Keep IDs stable and unique within the stylesheet. IDs and flags start with a lowercase letter and can contain lowercase letters, digits, and hyphens. Prefix CSS properties and flags with a theme or snippet name to avoid collisions.
+
+| Type | Additional fields and behavior |
+| --- | --- |
+| `toggle` | A boolean `default`. The `flag` appears in `data-lode-style` on `:root` when enabled. |
+| `variant` | An `options` array of `{ "label": "…", "value": "…" }` entries. Each value is a flag. Use `""` for an option that adds no flag. |
+| `select` | A `property` and an `options` array of `{ "label": "…", "value": "…" }` entries. The selected literal becomes the property value. |
+| `text` | A `property` and a literal string such as a font stack. Values can include words, numbers, matched quotes, spaces, and punctuation used in font stacks and lengths. |
+| `color` | A `property` and a hex color in `#RRGGBB` or `#RRGGBBAA` form. The text field accepts alpha values. |
+| `number`, `range` | A `property`, numeric `min`, `max`, and `step`, plus an optional CSS `unit` such as `px`, `ch`, or `%`. Defaults and presets must fit the range and step. |
+
+All `property` names start with `--style-`. Lode sets them on `:root`. Reference them with `var()` and a CSS fallback for readers using older versions. A scalar `default` shares one preference across modes. Use `{ "dark": …, "light": … }` as the default to give each mode its own value and reset. Each stylesheet can expose up to 64 controls. Theme settings apply after their theme CSS and before personal Appearance values. Snippet settings apply after their own CSS and before the next snippet.
+
+Presets contain the control values for one stylesheet, including both modes when defined. Import a preset from the matching stylesheet’s controls. Import replaces its saved overrides, and changes to setting definitions can affect which values still apply. Stylesheet defaults and presets work offline.
+
 ## Build and share an offline package
 
 Lode can import a standalone `theme.css` or a versioned `.lode-theme`. Use a package for distribution. Keep the same ID for updates, and increase `version` with each release.

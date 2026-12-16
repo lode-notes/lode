@@ -47,7 +47,7 @@ export class StyleManager {
   }
 
   snippets() {
-    return this.ready && !this.safe && !this.suspended ? this.library.snippets.filter(({ enabled }) => enabled).map(({ css }) => css) : [];
+    return this.ready && !this.safe && !this.suspended ? this.library.snippets.filter(({ enabled }) => enabled) : [];
   }
 
   async action(work: () => Promise<void>) {
