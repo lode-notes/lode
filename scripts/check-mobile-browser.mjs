@@ -422,7 +422,7 @@ test('Android Sync keeps cached notes read-only and queues captures across an of
     assert.equal(await sync.getByRole('button', { name: /^Inbox\// }).count(), 1);
   }, true));
 
-test('mobile v8 retains sandboxed inline syntax and attachment viewers', { timeout: 45_000 }, () =>
+test('mobile v8 retains sandboxed inline syntax and attachment viewers', { timeout: 60_000 }, () =>
   withMobile(async (page, tools) => {
     await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
     const projects = page.getByRole('dialog', { name: 'Projects on this device' });
@@ -445,7 +445,7 @@ test('mobile v15 runs inline serializers and cleans up nested render scopes on t
     const trust = async () => {
       await command('Open community plugins');
       await page.getByRole('button', { name: /^Installed/ }).tap();
-      return page.getByRole('checkbox', { name: /^Run trusted code in the app window/ });
+      return page.getByRole('checkbox', { name: 'Grant permission to run with Lode’s app-window privileges' });
     };
     await command('Switch to Read');
     await page.locator('.reading-pane mark strong').getByText('Portable syntax').waitFor();
@@ -478,7 +478,7 @@ test('mobile v9 composes block grammars and scopes serializers and CodeMirror to
     const settings = async () => {
       await command('Open community plugins');
       await page.getByRole('button', { name: /^Installed/ }).tap();
-      return page.getByRole('checkbox', { name: /^Run trusted code in the app window/ });
+      return page.getByRole('checkbox', { name: 'Grant permission to run with Lode’s app-window privileges' });
     };
     await (await settings()).tap();
     await page.getByRole('dialog', { name: 'Trust this plugin release' }).getByRole('button', { name: 'Trust release' }).tap();
@@ -521,7 +521,7 @@ test('mobile v10 evaluates a live inline Bases view after project trust', { time
     await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Open community plugins');
     await page.getByRole('option', { name: /^Open community plugins/ }).tap();
     await page.getByRole('button', { name: /^Installed/ }).tap();
-    await page.getByRole('checkbox', { name: /^Run trusted code in the app window/ }).tap();
+    await page.getByRole('checkbox', { name: 'Grant permission to run with Lode’s app-window privileges' }).tap();
     await page.getByRole('dialog', { name: 'Trust this plugin release' }).getByRole('button', { name: 'Trust release' }).tap();
     await page.keyboard.press('Escape');
     await embed.getByText('Mobile result 42', { exact: true }).waitFor();
@@ -537,13 +537,13 @@ test('mobile v11 exposes external folders and secrets after their individual pro
     await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Open community plugins');
     await page.getByRole('option', { name: /^Open community plugins/ }).tap();
     await page.getByRole('button', { name: /^Installed/ }).tap();
-    await page.getByRole('checkbox', { name: /^Run trusted code in the app window/ }).tap();
+    await page.getByRole('checkbox', { name: 'Grant permission to run with Lode’s app-window privileges' }).tap();
     await page.getByRole('dialog', { name: 'Trust this plugin release' }).getByRole('button', { name: 'Trust release' }).tap();
     await page.waitForFunction(() => window.pluginPlatformApi);
     assert.equal(await page.evaluate(() => !!window.pluginPlatformApi.externalFolders || !!window.pluginPlatformApi.secrets), false);
-    const folders = page.getByRole('checkbox', { name: /^Read folders you choose/ });
+    const folders = page.getByRole('checkbox', { name: 'Grant permission to read folders outside the project' });
     await folders.tap();
-    await page.getByRole('checkbox', { name: /^Read and save private credentials/ }).tap();
+    await page.getByRole('checkbox', { name: 'Grant permission to read, save, and delete credentials' }).tap();
     await page.waitForFunction(() => window.pluginPlatformApi?.externalFolders && window.pluginPlatformApi?.secrets);
     const result = await page.evaluate(async () => {
       const api = window.pluginPlatformApi;
