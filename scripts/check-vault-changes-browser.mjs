@@ -1176,7 +1176,10 @@ test('Ctrl+K scopes tag rename, recovery, reload, export, and attachment actions
           case 'plugin:dialog|save': return `C:/Exports/${args.options.defaultPath}`;
           case 'plugin:fs|write_text_file': calls.push(['html', new TextDecoder().decode(args)]); return;
           case 'save_print_pdf': calls.push(['pdf', printed()]); return true;
-          case 'pandoc_status': return { version: 'pandoc fixture', formats: [{ writer: 'docx', label: 'Word', extension: 'docx' }] };
+          case 'pandoc_status': return { version: 'pandoc fixture', formats: [
+            { writer: 'docx', label: 'Word', extension: 'docx', tableOfContents: true },
+            { writer: 'html5', label: 'Pandoc HTML', extension: 'html', templateExtension: 'html', tableOfContents: true },
+          ] };
           case 'export_with_pandoc': calls.push(['pandoc', args]); return { warning: '' };
           case 'open_pdf_attachment': calls.push(['viewer', args.path]); return;
           case 'plugin:fs|copy_file': calls.push(['copy', args.fromPath, args.toPath]); return;
@@ -1261,7 +1264,34 @@ test('Ctrl+K scopes tag rename, recovery, reload, export, and attachment actions
     const [[, word]] = await calls('pandoc');
     assert.equal(word.name, 'Copy');
     assert.equal(word.writer, 'docx');
-    assert.match(word.html, /Outside palette edit\./u);
+    assert.match(word.source, /Outside palette edit\./u);
+
+    const manuscript = '# Studies\n\n![[00 Home#Home|Chapter preview label]]\n\nSee [@quinn].';
+    await editor.press('Control+a');
+    await page.keyboard.insertText(`---\ntitle: Field Guide\nauthor: [Casey Quinn, A. Coates]\nbibliography: ignored.bib\n---\n\n${manuscript}`);
+    await run('Print and export');
+    const exportDialog = page.getByRole('dialog', { name: 'Print and export' });
+    await exportDialog.getByLabel('Format', { exact: true }).selectOption('html5');
+    await exportDialog.getByLabel('Choose a custom template').check();
+    await exportDialog.getByLabel('Add a table of contents').check();
+    await exportDialog.getByRole('button', { name: 'Export with Pandoc' }).click();
+    await exportDialog.getByText('Pandoc HTML exported', { exact: true }).waitFor();
+    const [, [, assembled]] = await calls('pandoc');
+    assert.match(assembled.source, /<h1[^>]*>Studies<\/h1>\s*<h1[^>]*>Home<\/h1>/u);
+    assert.doesNotMatch(assembled.source, /Chapter preview label|note-embed/u);
+    assert.deepEqual(assembled.options, {
+      metadata: { title: 'Field Guide', author: ['Casey Quinn', 'A. Coates'] },
+      citations: false, template: true, tableOfContents: true,
+    });
+
+    await exportDialog.getByLabel('Format citations from a bibliography').check();
+    await exportDialog.getByRole('button', { name: 'Export with Pandoc' }).click();
+    await page.waitForFunction(() => window.paletteCalls.filter(([name]) => name === 'pandoc').length === 3);
+    const [, , [, cited]] = await calls('pandoc');
+    assert.equal(cited.options.citations, true);
+    assert.equal(cited.source.trim(), manuscript);
+    assert.deepEqual(cited.options.metadata, assembled.options.metadata);
+    await page.keyboard.press('Escape');
 
     await tree.getByRole('button', { name: 'Report.pdf', exact: true }).click();
     await run('Open attachment in system viewer');

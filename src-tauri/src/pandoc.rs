@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
     io::{Read, Seek, Write},
@@ -16,13 +16,27 @@ const EXECUTABLE: &str = "pandoc.exe";
 const EXECUTABLE: &str = "pandoc";
 
 #[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Format {
     writer: &'static str,
     label: &'static str,
     extension: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    template_extension: Option<&'static str>,
+    table_of_contents: bool,
 }
 
 impl Format {
+    const fn template(mut self, extension: &'static str) -> Self {
+        self.template_extension = Some(extension);
+        self
+    }
+
+    const fn toc(mut self) -> Self {
+        self.table_of_contents = true;
+        self
+    }
+
     fn reference_document(self) -> bool {
         matches!(self.writer, "docx" | "odt" | "pptx")
     }
@@ -31,20 +45,27 @@ impl Format {
 // Offer general-purpose document writers, rather than bibliography writers, Pandoc's
 // internal formats, or formats that require an external renderer or multiple output files.
 const FORMATS: &[Format] = &[
-    format("docx", "Word", "docx"),
-    format("odt", "OpenDocument", "odt"),
+    format("docx", "Word", "docx").toc(),
+    format("odt", "OpenDocument", "odt").toc(),
     format("epub3", "EPUB 3", "epub"),
     format("pptx", "PowerPoint", "pptx"),
     format("rtf", "Rich Text", "rtf"),
     format("plain", "Plain Text", "txt"),
+    format("html5", "Pandoc HTML", "html")
+        .template("html")
+        .toc(),
     format("gfm", "GitHub Markdown", "md"),
     format("commonmark", "CommonMark", "md"),
     format("asciidoc", "AsciiDoc", "adoc"),
     format("rst", "reStructuredText", "rst"),
     format("org", "Org Mode", "org"),
     format("textile", "Textile", "textile"),
-    format("latex", "LaTeX Source", "tex"),
-    format("typst", "Typst Source", "typ"),
+    format("latex", "LaTeX Source", "tex")
+        .template("latex")
+        .toc(),
+    format("typst", "Typst Source", "typ")
+        .template("typst")
+        .toc(),
     format("fb2", "FictionBook", "fb2"),
     format("docbook", "DocBook 4", "xml"),
     format("docbook5", "DocBook 5", "xml"),
@@ -58,6 +79,8 @@ const fn format(writer: &'static str, label: &'static str, extension: &'static s
         writer,
         label,
         extension,
+        template_extension: None,
+        table_of_contents: false,
     }
 }
 
@@ -70,6 +93,34 @@ pub struct PandocInfo {
 #[derive(Serialize)]
 pub struct ExportResult {
     warning: String,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+struct DocumentMetadata {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subtitle: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    author: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    date: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ExportOptions {
+    metadata: DocumentMetadata,
+    table_of_contents: bool,
+    template: bool,
+    citations: bool,
+}
+
+#[derive(Default)]
+struct ExportFiles {
+    reference: Option<PathBuf>,
+    template: Option<PathBuf>,
+    bibliography: Option<PathBuf>,
 }
 
 fn executable_setting(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -251,13 +302,44 @@ fn has_extension(path: &Path, extension: &str) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
 }
 
+async fn pick_input(
+    window: &tauri::WebviewWindow,
+    title: &str,
+    label: &str,
+    extensions: &[&str],
+) -> Result<Option<PathBuf>, String> {
+    let (send, mut choice) = tauri::async_runtime::channel(1);
+    window
+        .dialog()
+        .file()
+        .set_parent(window)
+        .set_title(title)
+        .add_filter(label, extensions)
+        .pick_file(move |file| {
+            let _ = send.try_send(file);
+        });
+    let Some(path) = choice.recv().await.flatten() else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(|error| error.to_string())?;
+    if !path.is_file()
+        || !extensions
+            .iter()
+            .any(|extension| has_extension(&path, extension))
+    {
+        return Err(format!("Choose an existing {label} file."));
+    }
+    Ok(Some(path))
+}
+
 #[tauri::command]
 pub async fn export_with_pandoc(
     window: tauri::WebviewWindow,
     writer: String,
-    html: String,
+    source: String,
     name: String,
     use_reference: bool,
+    options: ExportOptions,
 ) -> Result<Option<ExportResult>, String> {
     let format = *FORMATS
         .iter()
@@ -265,31 +347,49 @@ pub async fn export_with_pandoc(
         .ok_or("Unsupported export format.")?;
     let executable = discover(&executable_setting(window.app_handle())?)
         .ok_or("Pandoc was not found. Install it or select Locate Pandoc.")?;
-    let reference = if use_reference && format.reference_document() {
-        let (send, mut choice) = tauri::async_runtime::channel(1);
-        window
-            .dialog()
-            .file()
-            .set_parent(&window)
-            .set_title(format!("Choose a reference .{}", format.extension))
-            .add_filter(format.label, &[format.extension])
-            .pick_file(move |file| {
-                let _ = send.try_send(file);
-            });
-        let Some(path) = choice.recv().await.flatten() else {
+    let mut files = ExportFiles::default();
+    if use_reference && format.reference_document() {
+        files.reference = pick_input(
+            &window,
+            "Choose a reference document",
+            format.label,
+            &[format.extension],
+        )
+        .await?;
+        if files.reference.is_none() {
             return Ok(None);
-        };
-        let path = path.into_path().map_err(|error| error.to_string())?;
-        if !has_extension(&path, format.extension) || !path.is_file() {
-            return Err(format!(
-                "Choose an existing .{} reference file.",
-                format.extension
-            ));
         }
-        Some(path)
-    } else {
-        None
-    };
+    }
+    if options.template {
+        let extension = format
+            .template_extension
+            .ok_or("This format does not support custom templates.")?;
+        files.template = pick_input(
+            &window,
+            "Choose a Pandoc template",
+            "Pandoc template",
+            &[extension],
+        )
+        .await?;
+        if files.template.is_none() {
+            return Ok(None);
+        }
+    }
+    if options.citations {
+        if format.writer == "pptx" {
+            return Err("Citation export is unavailable for PowerPoint.".into());
+        }
+        files.bibliography = pick_input(
+            &window,
+            "Choose a bibliography",
+            "BibTeX or CSL JSON bibliography",
+            &["bib", "bibtex", "json"],
+        )
+        .await?;
+        if files.bibliography.is_none() {
+            return Ok(None);
+        }
+    }
 
     let (send, mut choice) = tauri::async_runtime::channel(1);
     window
@@ -312,25 +412,21 @@ pub async fn export_with_pandoc(
             format.extension
         ));
     }
-    if let Some(path) = &reference {
-        if let (Ok(input), Ok(output)) = (fs::canonicalize(path), fs::canonicalize(&destination)) {
-            if input == output {
+    if let Ok(output) = fs::canonicalize(&destination) {
+        for path in [&files.reference, &files.template, &files.bibliography]
+            .into_iter()
+            .flatten()
+        {
+            if fs::canonicalize(path).is_ok_and(|input| input == output) {
                 return Err(
-                    "Choose a different destination to keep the reference document unchanged."
+                    "Choose a different destination to keep the selected input file unchanged."
                         .into(),
                 );
             }
         }
     }
     tauri::async_runtime::spawn_blocking(move || {
-        convert(
-            &executable,
-            format,
-            &html,
-            reference.as_deref(),
-            &destination,
-        )
-        .map(Some)
+        convert(&executable, format, &source, &options, &files, &destination).map(Some)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -339,25 +435,34 @@ pub async fn export_with_pandoc(
 fn convert(
     executable: &Path,
     format: Format,
-    html: &str,
-    reference: Option<&Path>,
+    source: &str,
+    options: &ExportOptions,
+    files: &ExportFiles,
     destination: &Path,
 ) -> Result<ExportResult, String> {
     let work = tempfile::tempdir().map_err(|error| error.to_string())?;
     let mut input = tempfile::tempfile().map_err(|error| error.to_string())?;
     input
-        .write_all(html.as_bytes())
+        .write_all(source.as_bytes())
         .and_then(|()| input.rewind())
         .map_err(|error| error.to_string())?;
     // Stage beside the destination; failed conversions never truncate an existing export.
     let output = tempfile::NamedTempFile::new_in(destination.parent().ok_or("No export folder.")?)
         .map_err(|error| format!("Could not write to the export folder: {error}"))?;
     let mut command = command(executable, work.path());
+    let reader = if files.bibliography.is_some() {
+        // Only the file selected in the dialog supplies a bibliography. Markdown in the note
+        // cannot set file-bearing metadata or pass raw markup to the writer.
+        "markdown-yaml_metadata_block-pandoc_title_block-raw_html-raw_tex-raw_attribute"
+    } else {
+        "html"
+    };
     command
         .env_remove("PANDOC_DATA_DIRS")
         .args([
             "--sandbox",
-            "--from=html",
+            "--from",
+            reader,
             "--to",
             format.writer,
             "--standalone",
@@ -367,13 +472,39 @@ fn convert(
         .arg(work.path())
         .stdin(input)
         .stdout(output.reopen().map_err(|error| error.to_string())?);
-    if let Some(path) = reference {
+    let mut metadata =
+        serde_json::to_value(&options.metadata).map_err(|error| error.to_string())?;
+    if options.metadata.title.is_none() {
+        let name = destination
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy();
+        if format.writer == "html5" {
+            metadata["pagetitle"] = name.as_ref().into();
+        } else if files.bibliography.is_some() && format.writer == "epub3" {
+            metadata["title"] = name.as_ref().into();
+        }
+    }
+    let defaults = work.path().join("export.json");
+    fs::write(
+        &defaults,
+        serde_json::json!({"metadata": metadata}).to_string(),
+    )
+    .map_err(|error| error.to_string())?;
+    command.arg("--defaults").arg(defaults);
+    if let Some(path) = &files.reference {
         command.arg("--reference-doc").arg(path);
+    }
+    if let Some(path) = &files.template {
+        command.arg("--template").arg(path);
+    }
+    if let Some(path) = &files.bibliography {
+        command.arg("--citeproc").arg("--bibliography").arg(path);
     }
     if format.writer == "pptx" {
         command.arg("--slide-level=1");
     }
-    if format.writer == "epub3" {
+    if format.writer == "epub3" || (format.table_of_contents && options.table_of_contents) {
         command.arg("--toc");
     }
     let warning = run(&mut command, 90)?;
@@ -412,8 +543,15 @@ mod tests {
             let path = work
                 .path()
                 .join(format!("{}.{}", format.writer, format.extension));
-            let result = convert(&executable, *format, html, None, &path)
-                .unwrap_or_else(|error| panic!("{}: {error}", format.writer));
+            let result = convert(
+                &executable,
+                *format,
+                html,
+                &ExportOptions::default(),
+                &ExportFiles::default(),
+                &path,
+            )
+            .unwrap_or_else(|error| panic!("{}: {error}", format.writer));
             let bytes = fs::read(&path).unwrap();
             assert!(!bytes.is_empty(), "{}: empty export", format.writer);
             let entry: &[u8] = match format.writer {
@@ -437,10 +575,66 @@ mod tests {
                 let output = work
                     .path()
                     .join(format!("from reference.{}", format.extension));
-                convert(&executable, *format, html, Some(&path), &output)
-                    .unwrap_or_else(|error| panic!("{} reference: {error}", format.writer));
+                let files = ExportFiles {
+                    reference: Some(path),
+                    ..Default::default()
+                };
+                convert(
+                    &executable,
+                    *format,
+                    html,
+                    &ExportOptions::default(),
+                    &files,
+                    &output,
+                )
+                .unwrap_or_else(|error| panic!("{} reference: {error}", format.writer));
                 assert!(fs::read(&output).unwrap().starts_with(b"PK\x03\x04"));
             }
         }
+    }
+
+    #[test]
+    #[ignore = "requires a user-installed Pandoc"]
+    fn installed_pandoc_formats_citations_with_a_template() {
+        let work = tempfile::tempdir().unwrap();
+        let executable = discover(&work.path().join("pandoc-path.json")).expect("install Pandoc");
+        let format = *FORMATS
+            .iter()
+            .find(|format| format.writer == "html5")
+            .unwrap();
+        let template = work.path().join("My template.html");
+        let bibliography = work.path().join("Works cited.bib");
+        fs::write(&template, "<title>$title$</title><p>By $for(author)$$author$$sep$ and $endfor$</p>$if(toc)$<nav>$table-of-contents$</nav>$endif$$body$").unwrap();
+        fs::write(
+            &bibliography,
+            "@book{quinn, author={Quinn, Casey}, title={Reading Rivers}, year={2024}}",
+        )
+        .unwrap();
+        let files = ExportFiles {
+            template: Some(template),
+            bibliography: Some(bibliography),
+            ..Default::default()
+        };
+        let options = ExportOptions {
+            metadata: DocumentMetadata {
+                title: Some("Rivers & basins".into()),
+                author: vec!["Casey Quinn".into(), "A. Coates".into()],
+                ..Default::default()
+            },
+            table_of_contents: true,
+            ..Default::default()
+        };
+        let destination = work.path().join("Export.html");
+        let source = "# Currents\n\nSee [@quinn, p. 21].\n\n`[@literal]`";
+        let result = convert(&executable, format, source, &options, &files, &destination).unwrap();
+        let html = fs::read_to_string(&destination).unwrap();
+        let html = html.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(result.warning.is_empty(), "{}", result.warning);
+        assert!(html.contains("<title>Rivers &amp; basins</title>"));
+        assert!(html.contains("By Casey Quinn and A. Coates"));
+        assert!(html.contains("href=\"#currents\""));
+        assert!(html.contains("(Quinn 2024, 21)"));
+        assert!(html.contains("<em>Reading Rivers</em>"));
+        assert!(html.contains("<code>[@literal]</code>"));
     }
 }

@@ -382,6 +382,9 @@
   let pandocWarning = $state('');
   let pandocWriter = $state('docx');
   let pandocReference = $state(false);
+  let pandocTemplate = $state(false);
+  let pandocToc = $state(false);
+  let pandocCitations = $state(false);
   const pandocFormat = $derived(pandoc?.formats.find((format) => format.writer === pandocWriter));
   const canUseReference = $derived(['docx', 'odt', 'pptx'].includes(pandocWriter));
   let settingsTransferBusy = $state(false);
@@ -2156,7 +2159,7 @@
       pandoc = found;
       if (found && !found.formats.some((format) => format.writer === pandocWriter)) {
         pandocWriter = found.formats[0]?.writer ?? '';
-        pandocReference = false;
+        resetPandocOptions();
       }
     } catch (error) {
       if (!locate) pandoc = null;
@@ -2165,6 +2168,13 @@
       pandocChecked = true;
       pandocChecking = false;
     }
+  }
+
+  function resetPandocOptions() {
+    pandocReference = false;
+    pandocTemplate = false;
+    pandocToc = false;
+    pandocCitations = false;
   }
 
   async function openPandocInstall() {
@@ -2260,12 +2270,15 @@
       }
     };
     try {
-      const { prepareExport, preparePandocHtml, saveStandaloneHtml, standaloneHtml, exportFileName } = await import('./lib/document-export');
+      const { prepareExport, preparePandocSource, saveStandaloneHtml, standaloneHtml, exportFileName } = await import('./lib/document-export');
       if (typeof action !== 'string') {
         const useReference = !directSource && pandocReference && canUseReference;
-        const html = await preparePandocHtml(source, action.writer);
+        const citations = !directSource && pandocCitations && action.writer !== 'pptx';
+        const prepared = await preparePandocSource(source, action.writer, citations);
         const result = await invoke<{ warning: string } | null>('export_with_pandoc', {
-          writer: action.writer, html, name: exportFileName(source.title), useReference,
+          writer: action.writer, source: prepared.source, name: exportFileName(source.title), useReference,
+          options: { metadata: prepared.metadata, citations, template: !directSource && pandocTemplate && !!action.templateExtension,
+            tableOfContents: !directSource && pandocToc && !!action.tableOfContents },
         });
         if (result) report(`${action.label} exported`, result.warning);
         return;
@@ -8024,14 +8037,24 @@
           </div>
           {#if pandoc?.formats.length}
             <label for="pandoc-format">Format</label>
-            <select id="pandoc-format" bind:value={pandocWriter} disabled={pandocChecking} onchange={() => { pandocReference = false; }}>
+            <select id="pandoc-format" bind:value={pandocWriter} disabled={pandocChecking} onchange={resetPandocOptions}>
               {#each pandoc.formats as format (format.writer)}
                 <option value={format.writer}>{format.label} (.{format.extension})</option>
               {/each}
             </select>
-             {#if pandocWriter === 'pptx'}<p class="muted">To start a new slide, add a blank line, then <code>---</code> on its own line.</p>{/if}
+            {#if pandocWriter === 'pptx'}<p class="muted">To start a new slide, add a blank line, then <code>---</code> on its own line.</p>{/if}
             {#if canUseReference}
               <label><input type="checkbox" bind:checked={pandocReference} /> Choose a reference document for styles and layout</label>
+            {/if}
+            {#if pandocFormat?.templateExtension}
+              <label><input type="checkbox" bind:checked={pandocTemplate} /> Choose a custom template (.{pandocFormat.templateExtension})</label>
+            {/if}
+            {#if pandocFormat?.tableOfContents}
+              <label><input type="checkbox" bind:checked={pandocToc} /> Add a table of contents</label>
+            {/if}
+            {#if pandocWriter !== 'pptx'}
+              <label><input type="checkbox" bind:checked={pandocCitations} /> Format citations from a bibliography</label>
+              {#if pandocCitations}<p class="muted">Uses the note’s Markdown source. Lode embeds and project images are skipped.</p>{/if}
             {/if}
             <button class="secondary" disabled={!pandocFormat || pandocChecking} onclick={() => { if (pandocFormat) void exportDocument(pandocFormat); }}>Export with Pandoc</button>
           {:else if pandoc && !pandocChecking}

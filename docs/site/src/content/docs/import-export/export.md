@@ -33,10 +33,37 @@ Separate slides with a top-level `---` and blank lines on both sides. Run **Pres
 
 1. [Install Pandoc](https://pandoc.org/installing.html).
 2. In **Print and export → More formats with Pandoc**, choose **Check again** or **Locate Pandoc…**.
-3. Choose a format such as Word (`.docx`), OpenDocument, EPUB, PowerPoint, or plain text. Word, OpenDocument, and PowerPoint accept a reference file for styles.
+3. Choose a format such as Word (`.docx`), OpenDocument, EPUB, PowerPoint, or plain text. Word, OpenDocument, and PowerPoint accept a reference file for styles. Pandoc HTML, LaTeX, and Typst accept custom templates. Check **Choose a custom template** to select one when you export.
 
 When Lode detects Pandoc on desktop, you can run commands such as **Export note as Word** and **Export note as EPUB 3** directly from the palette. Use **Print and export** to choose a reference document.
 
 Conversion runs locally. Check image links in the exported file. To share several linked notes as a site, use [Project Publish](publish.md).
 
-Pandoc receives rendered HTML. HTML and EPUB can preserve inline colors, highlights, and font sizes. Word, OpenDocument, PowerPoint, and RTF may omit those styles. Plain text keeps the words. Choose Lode’s HTML or PDF export when the visual formatting matters.
+Pandoc uses rendered HTML by default. HTML and EPUB can preserve inline colors, highlights, and font sizes. Word, OpenDocument, PowerPoint, and RTF may omit those styles. Plain text keeps the words. Choose Lode’s HTML or PDF export when the visual formatting matters.
+
+### Assemble a document from several notes
+
+Put note embeds on separate lines in the order you want them to appear. Pandoc exports their contents in place, including section embeds and images from the project. Use **Add a table of contents** where available. EPUB always includes a table of contents.
+
+```markdown
+---
+title: Field Guide
+subtitle: Notes from the watershed
+author: [Casey Quinn, A. Coates]
+date: "2026-12-16"
+---
+
+![[Introduction]]
+
+![[Chapters/Rivers#Seasonal flow]]
+
+![[Glossary]]
+```
+
+Pandoc uses the top note’s `title`, `subtitle`, `author`, and `date` properties where the output format supports them. `author` can be a single name or a list.
+
+### Format citations and a bibliography
+
+Write citations such as `[@quinn2024]` or `[@quinn2024, p. 21]` using keys from your bibliography. In **Print and export → More formats with Pandoc**, select **Format citations from a bibliography**, then choose a BibTeX (`.bib` or `.bibtex`) or CSL JSON (`.json`) file when you export. Pandoc formats the citations and inserts a bibliography using its default citation style.
+
+Citation export reads the note’s Markdown source and skips Lode’s rendering of note embeds, project images, and plugin formatting. [Pandoc citation syntax](https://pandoc.org/MANUAL.html#citations)

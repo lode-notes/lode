@@ -1,5 +1,7 @@
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeTextFile } from '@tauri-apps/plugin-fs';
+import { isScalar, isSeq, parseDocument } from 'yaml';
+import { frontmatter } from './frontmatter';
 import { mobileApp, saveMobileExport } from './mobile';
 import { headingId, renderMarkdown, renderMarkdownSlides } from './markdown';
 import { MarkdownEmbeds } from './markdown-embeds';
@@ -33,11 +35,20 @@ export interface PandocFormat {
   writer: string;
   label: string;
   extension: string;
+  templateExtension?: string;
+  tableOfContents?: boolean;
 }
 
 export interface PandocInfo {
   version: string;
   formats: PandocFormat[];
+}
+
+interface PandocMetadata {
+  title?: string;
+  subtitle?: string;
+  author?: string[];
+  date?: string;
 }
 
 function encodeImage(blob: Blob) {
@@ -53,7 +64,7 @@ export function exportFileName(title: string) {
   return title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^[. ]+|[. ]+$/g, '').slice(0, 160) || 'Note';
 }
 
-async function prepareExportContent(source: ExportSource, layout: ExportLayout, standalone: boolean) {
+async function prepareExportContent(source: ExportSource, layout: ExportLayout, standalone: boolean, addTitle = true) {
   const content = document.createElement('main');
   content.className = layout === 'slides' ? 'export-content slides' : 'export-content';
   const syntax = source.pluginSyntax ?? markdownSyntax();
@@ -75,7 +86,7 @@ async function prepareExportContent(source: ExportSource, layout: ExportLayout, 
     undefined, undefined, syntax, serializers).expand(content, (root, _, location) => { embeds.push({ root, location }); });
   for (const span of content.querySelectorAll('[data-lode-text-style]')) span.removeAttribute('data-lode-text-style');
   const first = layout === 'slides' ? content.firstElementChild! : content;
-  if (!first.firstElementChild?.matches(layout === 'slides' ? 'h1, h2' : 'h1')) {
+  if (addTitle && !first.firstElementChild?.matches(layout === 'slides' ? 'h1, h2' : 'h1')) {
     const title = document.createElement('h1');
     title.textContent = source.title;
     first.prepend(title);
@@ -162,10 +173,13 @@ export async function prepareExport(source: ExportSource, layout: ExportLayout, 
   finally { detach(); }
 }
 
-export async function preparePandocHtml(source: ExportSource, writer: string) {
+export async function preparePandocHtml(source: ExportSource, writer: string, hasTitle = false) {
   const slides = writer === 'pptx';
-  const { content, detach } = await prepareExportContent(source, slides ? 'slides' : 'note', true);
+  const { content, detach } = await prepareExportContent(source, slides ? 'slides' : 'note', true, slides || !hasTitle);
   try {
+    for (const embed of content.querySelectorAll('.note-embed > .note-embed-content[data-embed-path]')) {
+      embed.parentElement?.replaceWith(...embed.childNodes);
+    }
     // Hand Pandoc exactly one level-one heading per Lode slide so only Lode slide breaks start slides.
     if (slides) {
       for (const slide of [...content.children]) {
@@ -190,10 +204,30 @@ export async function preparePandocHtml(source: ExportSource, writer: string) {
     }
     const title = document.createElement('title');
     title.textContent = source.title;
-    return `<!doctype html><html><head><meta charset="utf-8">${writer === 'epub3' ? title.outerHTML : ''}</head><body>${content.innerHTML}</body></html>`;
+    return `<!doctype html><html><head><meta charset="utf-8">${writer === 'epub3' && !hasTitle ? title.outerHTML : ''}</head><body>${content.innerHTML}</body></html>`;
   } finally {
     detach();
   }
+}
+
+export async function preparePandocSource(note: ExportSource, writer: string, citations: boolean) {
+  const header = frontmatter(note.markdown);
+  const metadata: PandocMetadata = {};
+  if (header) {
+    const properties = parseDocument(header.text, { logLevel: 'silent' });
+    if (!properties.errors.length) {
+      for (const key of ['title', 'subtitle', 'date'] as const) {
+        const value = properties.get(key);
+        if (typeof value === 'string' && value.trim()) metadata[key] = value.trim();
+      }
+      const author = properties.get('author', true);
+      const authors = (isSeq(author) ? author.items : [author]).flatMap((item) =>
+        isScalar(item) && typeof item.value === 'string' && item.value.trim() ? [item.value.trim()] : []);
+      if (authors.length) metadata.author = authors;
+    }
+  }
+  const source = citations ? note.markdown.slice(header?.end ?? 0) : await preparePandocHtml(note, writer, !!metadata.title);
+  return { source, metadata };
 }
 
 export async function standaloneHtml(source: ExportSource, layout: ExportLayout) {
