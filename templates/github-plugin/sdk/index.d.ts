@@ -1110,7 +1110,7 @@ export interface PluginFrontmatterSnapshot {
 
 export type CommunityNoteOperationsV14 = Omit<CommunityHostContextV12['notes'], 'metadata'> & {
   metadata(path: string): Promise<PluginNoteMetadataV14>;
-  /** Resolve a raw destination from a project note. Defaults to wiki-link rules. */
+  /** Resolve a raw destination from a project note, or from the project root with an empty source path. Defaults to wiki-link rules. */
   resolveLink(sourcePath: string, target: string, wiki?: boolean): Promise<PluginLinkDestination | null>;
   readFrontmatter(path: string): Promise<PluginFrontmatterSnapshot>;
   /** Replace the mapping as one undoable edit if the note still matches expected. */

@@ -2586,8 +2586,10 @@ export class Workspace {
       },
       resolveLink: async (path, target, wiki = true) => {
         const vault = check('vault:read');
-        await vault.checkPluginNotePath(path, false, active);
-        check('vault:read');
+        if (path !== '') {
+          await vault.checkPluginNotePath(path, false, active);
+          check('vault:read');
+        }
         return pluginLinkDestination(this.resolver, path, target, wiki);
       },
       readFrontmatter: async (path) => {

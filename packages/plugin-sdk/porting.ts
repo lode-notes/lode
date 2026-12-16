@@ -165,7 +165,7 @@ function portAppV14(context: PortAppV14Context) {
       ...app.metadataCache,
       getFileCache: ({ path }: PortFile) => context.notes.metadata(projectPath(path)),
       async getFirstLinkpathDest(target: string, sourcePath: string) {
-        const destination = await context.notes.resolveLink(projectPath(sourcePath), target);
+        const destination = await context.notes.resolveLink(sourcePath === '' ? '' : projectPath(sourcePath), target);
         return destination ? portFile(destination.path, destination.kind) : null;
       },
     },

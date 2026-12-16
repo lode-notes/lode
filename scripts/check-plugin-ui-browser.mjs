@@ -4,7 +4,7 @@ import { chromium, devices } from 'playwright-core';
 import { createServer } from 'vite';
 
 for (const mobile of [false, true]) {
-  test(`trusted v13 plugin UI on ${mobile ? 'mobile' : 'desktop'}`, { timeout: 90_000 }, async () => {
+  test(`plugin porting adapters and trusted UI on ${mobile ? 'mobile' : 'desktop'}`, { timeout: 90_000 }, async () => {
     const server = await createServer({ server: { port: 0 } });
     let browser;
     try {
@@ -27,7 +27,7 @@ for (const mobile of [false, true]) {
           manifest: {
             id: 'example.review', name: 'Review fixture', author: 'Example', description: 'Test the review UI',
             version: '1.0.0', apiVersion: 15, platforms: ['desktop', 'mobile'],
-            permissions: ['app:trusted', 'editor:read', 'editor:write'],
+            permissions: ['app:trusted', 'editor:read', 'editor:write', 'vault:read'],
             commands: [{ id: 'select-line', title: 'Select current line' }],
             settings: [{ id: 'label', label: 'Review label', type: 'text', default: 'Review' }],
           },
@@ -92,7 +92,18 @@ for (const mobile of [false, true]) {
                   if (!reply?.ok) throw new Error(reply?.value ?? 'Missing editor reply');
                   return reply.value;
                 };
-                const { portEditor } = await import('/templates/github-plugin/sdk/porting.ts');
+                const { portApp, portEditor } = await import('/templates/github-plugin/sdk/porting.ts');
+                const { metadataCache } = portApp({
+                  notes: {
+                    resolveLink: (sourcePath, target) => request('notes.resolveLink', 'vault:read', sourcePath, target, true),
+                  },
+                  workspace: {},
+                });
+                fixture.linkDestinations = await Promise.all([
+                  metadataCache.getFirstLinkpathDest('Today', ''),
+                  metadataCache.getFirstLinkpathDest('Today', 'Home.md'),
+                  metadataCache.getFirstLinkpathDest('#Heading', ''),
+                ]);
                 const editor = await portEditor({
                   snapshot: () => request('editor.snapshot', 'editor:read'),
                   applyTransaction: (changes, selection) => request('editor.applyTransaction', 'editor:write', changes, selection),
@@ -199,6 +210,8 @@ for (const mobile of [false, true]) {
       const before = await editor.innerText();
       await (await findCommand('Select current line')).click();
       await page.waitForFunction(() => window.fixture.selectedLine);
+      assert.deepEqual(await page.evaluate(() => window.fixture.linkDestinations.map((file) => file?.path ?? null)),
+        ['Today.md', 'Today.md', null]);
       assert.equal(await editor.innerText(), before);
       assert.equal(await page.evaluate(() => {
         const { EditorView } = window.fixture.api.codeMirror.view;
