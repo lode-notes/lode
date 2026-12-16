@@ -18,6 +18,7 @@ const { bookmarkId, normalizeBookmarks } = await server.ssrLoadModule('/src/lib/
 const { noteBlockAt, noteFootnotes, noteFragment } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { linkMention, mentionOccurrences, mentionPattern } = await server.ssrLoadModule('/src/lib/note-links.ts');
 const { markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts');
+const { navigateTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
 const { listSubtreeEdit } = await server.ssrLoadModule('/src/lib/list-subtree.ts');
 const { closeTab, notePane } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
 const { normalizeSavedWorkspaces, restoreWorkspace } = await server.ssrLoadModule('/src/lib/saved-workspaces.ts');
@@ -122,6 +123,76 @@ function editList(source, word, action) {
   assert.equal(next.sliceDoc(next.selection.main.from, next.selection.main.to), word);
   return next.doc.toString();
 }
+
+function tableEditor(doc, anchor = doc.length) {
+  return EditorState.create({ doc, selection: { anchor }, extensions: [markdownEditor] });
+}
+
+test('a pipe-led heading creates a Markdown table and leaves the caret in its first data cell', () => {
+  let state = tableEditor('| Sample \\| name\n# Below', '| Sample \\| name'.length);
+  state = state.update(navigateTable(state, 'next')).state;
+  assert.equal(state.doc.line(1).text, '| Sample \\| name | ');
+  const from = state.selection.main.head;
+  state = state.update({ changes: { from, insert: 'Cost' }, selection: { anchor: from + 4 } }).state;
+  state = state.update(navigateTable(state, 'next')).state;
+  state = state.update(navigateTable(state, 'row')).state;
+  const table = tableAt(state);
+  assert.deepEqual(table.rows[0].cells.map(({ value }) => value), ['Sample \\| name', 'Cost']);
+  assert.equal(table.row, 1);
+  assert.equal(table.column, 0);
+  assert.equal(state.doc.line(5).text, '# Below');
+
+  const single = tableEditor('| Name');
+  assert.equal(tableAt(single.update(navigateTable(single, 'row')).state).alignments.length, 1);
+});
+
+test('pipe-led table creation leaves code, YAML, quotes, and multiline prose alone', () => {
+  const heading = '| Heading';
+  for (const doc of [
+    '~~~md\n| Heading\n~~~',
+    '    | Heading',
+    '---\ntitle: Source\n\n| Heading\n\n---',
+    '> | Heading',
+    'Prose\n| Heading\ncontinues here',
+    '- item\n  | Heading',
+  ]) {
+    const state = tableEditor(doc, doc.indexOf(heading) + heading.length);
+    assert.equal(navigateTable(state, 'next'), undefined, doc);
+    assert.equal(navigateTable(state, 'row'), undefined, doc);
+  }
+});
+
+test('table formula recalculation combines ranges and arithmetic in assignment order', () => {
+  const doc = [
+    '| Item | Sum | Mean | Total | Spread |',
+    '| --- | --- | --- | --- | --- |',
+    '| A | 1.5 | | | |',
+    '| B | 2.5 | | | |',
+    '| Results | | | | |',
+    '',
+    '<!-- TBLFM: @>$2=sum(@I..@-1) :: @>$3=MEAN(@I$2..@-1$2) :: @>$4=(@>$2+@>$3)*2 :: @>$5=max(@I$2..@-1$2)-min(@I$2..@-1$2)+count(@I$2..@-1$2) -->',
+  ].join('\n');
+  const state = tableEditor(doc, doc.indexOf('Results'));
+  const next = state.update(runTableCommand(state, 'calculate-formulas')).state;
+  assert.deepEqual(tableAt(next).rows.at(-1).cells.map(({ value }) => value), ['Results', '4', '2', '12', '3']);
+  assert.equal(next.doc.line(7).text, state.doc.line(7).text);
+});
+
+test('invalid table formulas leave the note unchanged', () => {
+  const table = '| Quantity | Cost |\n| --- | --- |\n| 2 | 5 |\n';
+  for (const [formula, error] of [
+    ['@2$2=1@', /Invalid table formula/],
+    ['@2$2=@2$1/(1-1)', /divide by zero/],
+    ['@2$2=@2$2+1', /own result cell/],
+    ['@2$2=@3$1', /outside the table/],
+    ['@2$2=@2$1*2 :: @2$1=1/0', /divide by zero/],
+  ]) {
+    const doc = table + '\n<!-- TBLFM: ' + formula + ' -->';
+    const state = tableEditor(doc, doc.indexOf('| 2') + 2);
+    assert.throws(() => runTableCommand(state, 'calculate-formulas'), error);
+    assert.equal(state.doc.toString(), doc);
+  }
+});
 
 test('outliner moves sibling subtrees and retains descendants, spacing, and selected text', () => {
   const source = '- Parent\n  - One\n    - Deep\n\n  - Two\n- Next';

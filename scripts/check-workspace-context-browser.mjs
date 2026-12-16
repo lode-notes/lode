@@ -674,6 +674,42 @@ test('Ctrl+K edits selections, heading subtrees, and Markdown tasks', { timeout:
   assert.equal(await (await find('Toggle task status')).getAttribute('aria-disabled'), 'true');
 }));
 
+test('Markdown tables support keyboard creation, palette navigation, and formula recalculation', { timeout: 60000 }, () => withApp(async (page) => {
+  await runPaletteCommand(page, 'Switch to Source');
+  const editor = page.getByRole('textbox', { name: 'Markdown editor' });
+  await editor.press('Control+End');
+  await editor.press('Enter');
+  await editor.press('Enter');
+  await page.keyboard.insertText('| Item');
+  await editor.press('Tab');
+  await page.keyboard.insertText('Quantity');
+  await editor.press('Enter');
+  await page.keyboard.insertText('Tea');
+  await runPaletteCommand(page, 'Go to next table cell');
+  await page.keyboard.insertText('2');
+  await runPaletteCommand(page, 'Go to previous table cell');
+  await page.keyboard.insertText(' pot');
+  await runPaletteCommand(page, 'Go to next table row');
+  await page.keyboard.insertText('Coffee');
+  await editor.press('Tab');
+  await page.keyboard.insertText('3');
+  await editor.press('Enter');
+  await page.keyboard.insertText('Total');
+  await runPaletteCommand(page, 'Leave table');
+  await page.keyboard.insertText('<!-- TBLFM: @>$2=sum(@I..@-1)*2 -->');
+
+  await runPaletteCommand(page, 'Switch to Live Preview');
+  await editor.getByRole('cell', { name: 'Tea pot', exact: true }).click();
+  await runPaletteCommand(page, 'Recalculate table formulas');
+  await runPaletteCommand(page, 'Switch to Read');
+  const preview = page.getByRole('article', { name: 'Markdown preview' });
+  await preview.getByRole('row', { name: 'Tea pot 2' }).waitFor();
+  await preview.getByRole('row', { name: 'Coffee 3' }).waitFor();
+  await preview.getByRole('row', { name: 'Total 10' }).waitFor();
+}, () => {
+  localStorage.setItem('lode.sample-notes.v1.Start here.md', '# Inventory');
+}));
+
 test('Ctrl+K pins, browses, repeats, and binds commands', { timeout: 60000 }, () => withApp(async (page) => {
   const input = page.getByRole('combobox', { name: 'Search the command palette' });
   const option = (title) => page.getByRole('option').filter({ has: page.getByText(title, { exact: true }) });

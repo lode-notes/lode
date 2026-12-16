@@ -650,7 +650,7 @@
 
   function editTable(command: TableCommand, slash?: SlashQuery, columns = 2) {
     const view = editor;
-    if (!view || readonly || fileChangePending) return;
+    if (!view || readonly || fileChangePending || view.compositionStarted) return;
     const change = command === 'insert' ? insertCommandTable(view.state, columns, slash) : runTableCommand(view.state, command);
     if (change === undefined) return;
     view.focus();

@@ -97,7 +97,9 @@ Select Markdown in the active editor and run **Copy selection to another note**,
 ## Reorder headings and edit tables
 
 - In **Outline**, drag a heading by its grip or press **Alt+↑** or **Alt+↓** with it focused. The whole section moves among sibling headings.
-- In a Live Preview table, **Tab** and **Shift+Tab** move between cells. **Enter** advances or adds a row; **Shift+Enter** leaves the table. Right-click to align, sort, transpose, or copy as CSV.
+- Type `|` and the first heading on a blank line. Press **Tab** to add another heading and **Enter** to create the first data row. You can also run **Insert table** from the command palette.
+- Click a cell in Live Preview to edit it. **Tab** and **Shift+Tab** move between cells. **Enter** advances or adds a row, and **Shift+Enter** leaves the table. Search for **table** in the command palette to navigate without those keys. Right-click and choose **Table actions…** to align, sort, transpose, or copy as CSV.
+- Add a formula comment below the table and run **Recalculate table formulas** from a cell. `<!-- TBLFM: @2$3=@2$1*@2$2 -->` writes the product of the first two cells of the first data row into its third cell. Formulas also support `sum`, `mean`, `min`, `max`, and `count` over cell ranges.
 
 ## Lint and format Markdown
 

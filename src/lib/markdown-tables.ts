@@ -1,5 +1,6 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { EditorState, TransactionSpec } from '@codemirror/state';
+import { frontmatter } from './frontmatter';
 import { calculateTableFormulas, numericTableValue, summarizeTableValues, tableFormulaComment } from './markdown-table-formulas';
 
 type Alignment = '' | 'left' | 'center' | 'right';
@@ -30,7 +31,7 @@ interface Table {
   end: number;
 }
 
-function readRow(text: string, from: number): Row {
+function readRow(text: string, from: number, includeOpenCell = false): Row {
   const cells: Cell[] = [];
   let start = 0;
   function addCell(end: number) {
@@ -47,8 +48,13 @@ function readRow(text: string, from: number): Row {
       start = index + 1;
     }
   }
-  if (/[^ \t]/.test(text.slice(start)) || !cells.length) addCell(text.length);
+  if (includeOpenCell || /[^ \t]/.test(text.slice(start)) || !cells.length) addCell(text.length);
   return { from, to: from + text.length, cells };
+}
+
+function columnAt(cells: Cell[], position: number) {
+  const next = cells.findIndex(({ start }) => position < start);
+  return next < 0 ? cells.length - 1 : Math.max(0, next - 1);
 }
 
 function tableNodeAt(state: EditorState, position: number) {
@@ -96,10 +102,9 @@ export function tableAt(state: EditorState, position = state.selection.main.head
   const row = rows.findIndex(({ from, to }) => from <= position && position <= to);
   if (row < 0 && (position < separator.from || position > separator.to)) return;
   const cells = row < 0 ? separatorCells : rows[row].cells;
-  const next = cells.findIndex((cell) => position < cell.start);
   const continuation = state.sliceDoc(state.doc.lineAt(separator.from).from, separator.from);
   return {
-    rows, alignments, row, column: next < 0 ? cells.length - 1 : Math.max(0, next - 1),
+    rows, alignments, row, column: columnAt(cells, position),
     from: state.doc.lineAt(header.from).from, to: node.to,
     headerPrefix: state.sliceDoc(state.doc.lineAt(header.from).from, header.from),
     continuation, ...formulasAfter(state, node.to, continuation),
@@ -187,13 +192,54 @@ export function insertTable(state: EditorState, columns = 2): TransactionSpec | 
   };
 }
 
-export function navigateTable(state: EditorState, direction: 'next' | 'previous' | 'row'): TransactionSpec | undefined {
-  if (state.readOnly || state.selection.ranges.length !== 1) return;
-  const table = tableAt(state);
-  if (!table) return;
+type TableDirection = 'next' | 'previous' | 'row';
+
+function navigateTableDraft(state: EditorState, direction: TableDirection): TransactionSpec | undefined {
   const selection = state.selection.main;
-  let { row, column } = table;
+  if (!selection.empty) return;
+  const line = state.doc.lineAt(selection.head);
+  const prefix = /^ {0,3}(?=\|)/.exec(line.text)?.[0];
+  if (prefix === undefined) return;
+  const tree = ensureSyntaxTree(state, line.to, 15) ?? syntaxTree(state);
+  let block = tree.resolveInner(line.to, -1);
+  while (block.parent && block.parent.name !== 'Document') block = block.parent;
+  const from = line.from + prefix.length;
+  if (block.name !== 'Paragraph' || block.from !== from || block.to !== line.to) return;
+  if (/^\uFEFF?---[ \t]*$/.test(state.doc.line(1).text) && line.from < (frontmatter(state.doc.toString())?.end ?? 0)) return;
+
+  const { cells } = readRow(line.text.slice(prefix.length), from, true);
+  if (!cells.some(({ value }) => value)) return;
+  const column = columnAt(cells, selection.head);
+  if (direction === 'previous') {
+    if (column > 0) return { selection: { anchor: cells[column - 1].to }, scrollIntoView: true };
+    return;
+  }
+  if (direction === 'next') {
+    const next = cells[column + 1];
+    if (next) return { selection: { anchor: next.to }, scrollIntoView: true };
+    if (!cells[column].value) return { selection: { anchor: line.to }, scrollIntoView: true };
+    const insert = ' | ';
+    return { changes: { from: line.to, insert }, selection: { anchor: line.to + insert.length }, scrollIntoView: true };
+  }
+
+  const headers = cells.map(({ value }) => value);
+  if (!headers.at(-1)) headers.pop();
+  const rendered = renderTable([headers, emptyRow(headers.length)], Array<Alignment>(headers.length).fill(''), prefix, prefix);
+  const after = line.number < state.doc.lines && state.doc.line(line.number + 1).text.trim() ? '\n' : '';
+  return {
+    changes: { from: line.from, to: line.to, insert: rendered.text + after },
+    selection: { anchor: line.from + rendered.position(1, 0) },
+    scrollIntoView: true,
+  };
+}
+
+export function navigateTable(state: EditorState, direction: TableDirection): TransactionSpec | undefined {
+  if (state.readOnly || state.selection.ranges.length !== 1) return;
+  const selection = state.selection.main;
   if (state.doc.lineAt(selection.from).number !== state.doc.lineAt(selection.to).number) return;
+  const table = tableAt(state);
+  if (!table) return navigateTableDraft(state, direction);
+  let { row, column } = table;
   const rows = tableValues(table);
   if (direction === 'previous') {
     if (row < 0) row = 0;
@@ -251,6 +297,7 @@ export const tableCommandLabels = {
   'align-left': 'Align column left',
   'align-center': 'Align column center',
   'align-right': 'Align column right',
+  'align-default': 'Reset column alignment',
   'sort-ascending': 'Sort by column (ascending)',
   'sort-descending': 'Sort by column (descending)',
   transpose: 'Transpose table',
@@ -258,6 +305,10 @@ export const tableCommandLabels = {
   'column-sum': 'Fill cell with sum from above',
   'column-average': 'Fill cell with average from above',
   'calculate-formulas': 'Recalculate table formulas',
+  'next-cell': 'Go to next table cell',
+  'previous-cell': 'Go to previous table cell',
+  'next-row': 'Go to next table row',
+  'leave-table': 'Leave table',
 } as const;
 
 export type TableCommand = keyof typeof tableCommandLabels;
@@ -278,6 +329,7 @@ function commandsForTable(table: Table): TableCommand[] {
     if (column < alignments.length - 1) commands.push('move-column-right');
     if (alignments.length > 1) commands.push('delete-column');
     commands.push('align-left', 'align-center', 'align-right');
+    if (alignments[column]) commands.push('align-default');
     if (rows.length > 2) commands.push('sort-ascending', 'sort-descending');
     if (row > 1 && !rows[row].cells[column]?.value && rows.slice(1, row).some(({ cells }) =>
       Number.isFinite(numericTableValue(cells[column]?.value ?? '')))) {
@@ -286,6 +338,8 @@ function commandsForTable(table: Table): TableCommand[] {
   }
   commands.push('transpose', 'csv');
   if (table.formulas.length) commands.push('calculate-formulas');
+  commands.push('next-cell', 'next-row', 'leave-table');
+  if (row !== 0 || column > 0) commands.push('previous-cell');
   return commands;
 }
 
@@ -332,6 +386,10 @@ export function runTableCommand(state: EditorState, command: TableCommand): Tran
   const table = tableAt(state);
   if (!table || !commandsForTable(table).includes(command)) return;
   if (command === 'format') return formatTable(state, table);
+  if (command === 'next-cell') return navigateTable(state, 'next');
+  if (command === 'previous-cell') return navigateTable(state, 'previous');
+  if (command === 'next-row') return navigateTable(state, 'row');
+  if (command === 'leave-table') return leaveTable(state);
   let rows = tableValues(table);
   if (command === 'csv') return csv(rows);
   let alignments = [...table.alignments];
@@ -377,6 +435,7 @@ export function runTableCommand(state: EditorState, command: TableCommand): Tran
     case 'align-left': alignments[column] = 'left'; break;
     case 'align-center': alignments[column] = 'center'; break;
     case 'align-right': alignments[column] = 'right'; break;
+    case 'align-default': alignments[column] = ''; break;
     case 'column-sum':
     case 'column-average': {
       const result = summarizeTableValues(rows.slice(1, row).map((cells) => cells[column]), command === 'column-sum' ? 'sum' : 'mean');
