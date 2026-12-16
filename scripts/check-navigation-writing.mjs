@@ -15,7 +15,7 @@ const server = await createServer({
 after(() => server.close());
 
 const { bookmarkId, normalizeBookmarks } = await server.ssrLoadModule('/src/lib/bookmarks.ts');
-const { noteBlockAt, noteFootnotes, noteFragment } = await server.ssrLoadModule('/src/lib/markdown.ts');
+const { noteBlockAt, noteFootnotes, noteFragment, noteOutline } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { linkMention, mentionOccurrences, mentionPattern } = await server.ssrLoadModule('/src/lib/note-links.ts');
 const { markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts');
 const { tagRename } = await server.ssrLoadModule('/src/lib/note-tag-rename.ts');
@@ -25,6 +25,22 @@ const { listNewline, listSelection, listSubtreeDrop, listSubtreeEdit } = await s
 const { closeTab, notePane } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
 const { normalizeSavedWorkspaces, restoreWorkspace } = await server.ssrLoadModule('/src/lib/saved-workspaces.ts');
 const { expandTemplate, folderTemplatePath, renderTemplate, templateFields } = await server.ssrLoadModule('/src/lib/templates.ts');
+const { countWords, sectionWordCounts, selectionCounts, writingMetrics } = await server.ssrLoadModule('/src/lib/writing-metrics.ts');
+
+test('writing counts segment unspaced languages and keep separate selections independent', () => {
+  assert.equal(countWords('你好世界 ภาษาไทย don’t café-au-lait'), 6);
+  assert.deepEqual(selectionCounts(['one', 'two 🌱', '你好']), { words: 3, characters: 10 });
+  assert.deepEqual(selectionCounts(' '), { words: 0, characters: 1 });
+  assert.equal(selectionCounts([]), undefined);
+  assert.deepEqual(writingMetrics('One.\nTwo!\n\n🌱', true), { words: 2, size: { characters: 12, lines: 4, sentences: 2 } });
+});
+
+test('section word counts include descendants and exclude the next sibling and preamble', () => {
+  const markdown = 'Preamble only.\n\n# Parent\n\nOne two.\n\n## Child\n\nThree.\n\n# Parent\n\nFour.';
+  const sections = noteOutline(markdown);
+  const counts = sectionWordCounts(markdown, sections);
+  assert.deepEqual(sections.map(({ from }) => counts.get(from)), [5, 2, 2]);
+});
 
 test('renames nested tags and tag page aliases while preserving unrelated Markdown and YAML', () => {
   const source = '\uFEFF---\r\naliases: ["#WÓRK/Review", Work, "#workbench"] # aliases\r\ntags: ["#WÓRK/Review", wórk/later, workbench] # tags\r\n---\r\n\r\n#wórk #WÓRK/review #workbench `#wórk` [jump](#wórk)\r\n\r\n```txt\r\n#wórk\r\n```\r\n';

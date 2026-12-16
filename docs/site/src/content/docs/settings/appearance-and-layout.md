@@ -19,6 +19,8 @@ Open **Appearance → Style settings** for controls provided by the active theme
 
 Open **Layout** on the tool rail to dock or hide sidebars, set reading width, or stack source and preview. Resize a divider by dragging it or using the arrow keys while it's focused. **Status bar** sets how much detail to show. **Toolbars** sets which toolbars are visible. **Writing controls** toggles line numbers and typewriter mode.
 
+Select text in the editor or Read view to see the selection’s word count, character count, and reading time in the status bar. Choose **Detailed** under **Layout → Status bar** to customize note-level character, line, and sentence counts. Turn on **Word counts in Outline** under **Layout → Sidebars** for section totals, including subheadings. Click the status bar’s word count or run **Project writing statistics** to count all Markdown notes in the project, including unsaved edits.
+
 In the command palette, highlight a note, heading, or file bookmark and use **Open in → Other pane** to compare it with the current note. Choose **Open in → Background tab** to keep reading while you queue up another file, or **Open in → New window** to open the result separately on desktop.
 
 Run **Split right** to put two note panes side by side or **Split down** to stack them. **Move current tab to other pane** transfers the tab and its pin. **Duplicate tab into split** keeps both copies open. Either action can create the second pane.

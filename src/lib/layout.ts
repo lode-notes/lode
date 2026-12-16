@@ -5,6 +5,9 @@ export type SplitDirection = 'columns' | 'rows';
 export type ReadingWidth = 'narrow' | 'standard' | 'wide';
 export type EditorWidth = keyof typeof editorWidths;
 export type StatusBarMode = 'off' | 'simple' | 'detailed';
+export const writingStatLabels = { readingTime: 'Reading time', characters: 'Characters', lines: 'Lines', sentences: 'Sentences' } as const;
+export type WritingStat = keyof typeof writingStatLabels;
+export const writingStats = Object.keys(writingStatLabels) as WritingStat[];
 export interface WritingContext {
   linesAbove: number;
   linesBelow: number;
@@ -32,6 +35,8 @@ export interface Layout {
   editorWidth: EditorWidth;
   statusBar: StatusBarMode;
   statusBarAutoHide: boolean;
+  statusWritingStats: WritingStat[];
+  outlineWordCounts: boolean;
   lineNumbers: boolean;
   typewriter: boolean;
   writingContext: WritingContext;
@@ -49,7 +54,8 @@ export const writingContextLimits = { min: 0, max: 100 };
 const base: Layout = {
   panels: { explorer: { visible: true, autoHide: false, side: 'left', width: 235 }, details: { visible: true, autoHide: false, side: 'right', width: 260 } },
   view: 'live', splitDirection: 'columns', noteSplitDirection: 'auto', splitShare: 50, readingWidth: 'standard', editorWidth: 'default',
-  statusBar: 'simple', statusBarAutoHide: false, lineNumbers: false, typewriter: false, writingContext: { linesAbove: 3, linesBelow: 3 },
+  statusBar: 'simple', statusBarAutoHide: false, statusWritingStats: writingStats, outlineWordCounts: false,
+  lineNumbers: false, typewriter: false, writingContext: { linesAbove: 3, linesBelow: 3 },
   toolRail: 'shown', formattingToolbar: 'shown', explorerTab: 'files', detailsTab: 'outline',
 };
 
@@ -121,6 +127,7 @@ function dock(value: Partial<Dock> | undefined, defaults: Dock): Dock {
 
 export function normalizeLayout(value: unknown): Layout {
   const saved = value as (Partial<Omit<Layout, 'formattingToolbar'>> & { formattingToolbar?: unknown }) | null;
+  const stats = saved?.statusWritingStats;
   return {
     panels: { explorer: dock(saved?.panels?.explorer, base.panels.explorer), details: dock(saved?.panels?.details, base.panels.details) },
     view: choice(saved?.view, noteViews, base.view),
@@ -131,6 +138,8 @@ export function normalizeLayout(value: unknown): Layout {
     editorWidth: choice(saved?.editorWidth, editorWidthOptions, base.editorWidth),
     statusBar: choice(saved?.statusBar, ['off', 'simple', 'detailed'], base.statusBar),
     statusBarAutoHide: saved?.statusBarAutoHide === true,
+    statusWritingStats: Array.isArray(stats) ? writingStats.filter((stat) => stats.includes(stat)) : base.statusWritingStats,
+    outlineWordCounts: saved?.outlineWordCounts === true,
     lineNumbers: typeof saved?.lineNumbers === 'boolean' ? saved.lineNumbers : base.lineNumbers,
     typewriter: saved?.typewriter === true,
     writingContext: {

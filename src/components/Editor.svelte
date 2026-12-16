@@ -1132,7 +1132,7 @@
           { tag: [tags.processingInstruction, tags.meta], color: 'var(--muted)' },
         ])),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged || update.selectionSet) {
+          if (update.docChanged || update.selectionSet || (update.focusChanged && update.view.hasFocus)) {
             tableState = update.state;
             const { selection } = update.state;
             const selected = selection.ranges.filter(({ empty }) => !empty).map(({ from, to }) => update.state.sliceDoc(from, to));

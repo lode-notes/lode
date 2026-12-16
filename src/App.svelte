@@ -352,6 +352,7 @@
   const linkTabs = ['backlinks', 'outgoing'] as const;
   const projectModalTitles = { 'project-replace': 'Replace Across Project', 'compare-notes': 'Compare notes', 'compare-recovery': 'Compare with recovery snapshot',
     'project-trash': 'Lode Trash', 'rename-pattern': 'Rename files by pattern', 'archive-files': 'Archive files', 'project-health': 'Project health check',
+    'project-writing-stats': 'Project writing statistics',
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
@@ -1308,18 +1309,20 @@
     bookmark.kind === 'heading' && bookmark.path === activePath ? [bookmark.section] : [])));
   const activeBookmarked = $derived(Boolean(activeItem) && bookmarkIds.has(bookmarkId({ kind: 'file', path: activeItem })));
   let measuredNote = $state.raw<{ document: NoteDocument; metrics: ReturnType<typeof writingMetrics> }>();
-  const metrics = $derived(draft.length < backgroundNoteLength
-    ? writingMetrics(draft, statusBar === 'detailed')
+  const detailedWritingStats = $derived(statusBar === 'detailed' && layout.statusWritingStats.some((stat) => stat !== 'readingTime'));
+  const metrics = $derived(!note || statusBar === 'off' ? undefined : draft.length < backgroundNoteLength
+    ? writingMetrics(draft, detailedWritingStats)
     : measuredNote?.document === note ? measuredNote?.metrics : undefined);
   $effect(() => {
     const document = note;
     const source = draft;
     const mode = statusBar;
+    const detailed = detailedWritingStats;
     untrack(() => { if (measuredNote?.document !== document) measuredNote = undefined; });
     if (!document || mode === 'off' || source.length < backgroundNoteLength) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      void model.noteAnalysis.measure(source, mode === 'detailed', controller.signal).then((metrics) => {
+      void model.noteAnalysis.measure(source, detailed, controller.signal).then((metrics) => {
         if (!controller.signal.aborted) measuredNote = { document, metrics };
       }).catch(() => {
         if (!controller.signal.aborted) measuredNote = undefined;
@@ -1329,6 +1332,7 @@
   });
   const selectionSize = $derived((view === 'read' || view === 'split' ? currentUI.previewSelection : undefined)
     ?? (view !== 'read' && activeEditor ? currentUI.editorSelection : undefined));
+  const statusWords = $derived(selectionSize?.words ?? metrics?.words);
   const saveStatus = $derived(note?.outsideVersion !== undefined ? 'Review changes' : note?.saveError ? 'Save failed'
     : note?.saving ? 'Saving…' : note?.dirty ? 'Unsaved changes' : 'Saved');
   const projectName = $derived(model.vault?.name ?? (desktop ? 'No project open' : 'Sample project'));
@@ -1414,6 +1418,7 @@
     localGraphOpen = false;
     drawer = undefined;
     applyLayout({ ...next, noteSplitDirection: layout.noteSplitDirection, editorWidth: layout.editorWidth, statusBar: layout.statusBar, statusBarAutoHide: layout.statusBarAutoHide,
+      statusWritingStats: layout.statusWritingStats, outlineWordCounts: layout.outlineWordCounts,
       lineNumbers: layout.lineNumbers, typewriter: layout.typewriter, writingContext: layout.writingContext,
       toolRail: layout.toolRail, formattingToolbar: layout.formattingToolbar });
     setPane(focusedPane, { ...pane, view: next.view });
@@ -5951,6 +5956,9 @@
       { id: 'community-themes', title: 'Browse themes and CSS snippets', detail: 'Appearance', icon: Palette, run: () => openAppearance('themes'), keywords: 'install catalog custom stylesheet author live reload' },
       { id: 'theme', title: `Switch to ${theme.mode === 'dark' ? 'light' : 'dark'} mode`, detail: 'Appearance', icon: Palette, run: () => updateTheme(switchThemeMode(theme, theme.mode === 'dark' ? 'light' : 'dark', activeStyle)), keywords: 'toggle theme' },
       { id: 'layout', title: 'Customize layout', detail: 'Workspace', icon: PanelsTopLeft, run: () => showModal('layout'), keywords: 'preset dock resize split workspace status bar toolbar tool rail sidebar auto hide editor width line numbers' },
+      { id: 'project-writing-stats', title: 'Project writing statistics', detail: 'Project', icon: Type,
+        run: () => showModal('project-writing-stats'), unavailable: desktop && !model.vault ? 'Open a project first.' : undefined,
+        keywords: 'word count character sentence totals' },
       { id: 'fullscreen', title: 'Toggle fullscreen', detail: 'Workspace', icon: Maximize, run: toggleFullscreen,
         unavailable: mobileApp ? 'Available on desktop or in a browser.' : undefined, keywords: 'full screen window' },
       { id: 'workspaces', title: 'Open Workspaces', detail: 'Workspace', icon: Layers, run: showWorkspaces, keywords: 'save load open tabs sidebar' },
@@ -7301,7 +7309,10 @@
                       renderInBackground={renderLargePreview} afterEditor={mode === 'split' && document.draft.length >= backgroundNoteLength ? loadEditor() : undefined}
                       tasksDisabled={model.busy} ontoggletask={(source, offset, checked) => togglePreviewTask(document, index, source, offset, checked)}
                       headingColors={colors && new Map(coloredSections.flatMap((section, index) => colors[section.id] ? [[index, colors[section.id]]] : []))}
-                      onselection={(text) => ui.previewSelection = selectionCounts(text)}
+                      onselection={(text) => {
+                        ui.previewSelection = selectionCounts(text);
+                        if (ui.previewSelection) ui.editorSelection = undefined;
+                      }}
                       onnavigate={(link) => navigate(link, index)} oncontextmenu={(event) => previewContextMenu(event, index)} />
                   {/key}
                 {/if}
@@ -7408,7 +7419,8 @@
         <div class="sidebar-content" id="panel-outline" role="tabpanel" aria-labelledby="tab-outline" hidden={sidebarTab !== 'outline'}>
           {#if sidebarTab === 'outline' && activePath && !attachment}
             {#key activePath}
-              <Outline {sections} colors={previewColors} readonly={model.busy} updating={note?.outlineUpdating} selected={currentHeading} bookmarked={bookmarkedSections}
+              <Outline {sections} source={layout.outlineWordCounts ? draft : undefined} colors={previewColors} readonly={model.busy}
+                updating={note?.outlineUpdating} selected={currentHeading} bookmarked={bookmarkedSections}
                 contextRow={menuRequest?.surface === 'details' ? menuRequest.row : undefined}
                 onjump={jumpFromOutline} onmove={reorderSection} oncontextmenu={outlineContextMenu}
                 onextract={model.vault ? extractSection : undefined}
@@ -7475,21 +7487,28 @@
             <span class="status-typing" class:status-warning={caretPreferences.overwrite}
               title={shortcutLabel(keyboard, 'overwrite') ? `Toggle overwrite (${shortcutLabel(keyboard, 'overwrite')})` : 'Typing mode'}>{caretPreferences.overwrite ? 'Overwrite' : 'Insert'}</span>
           {/if}
-          {#if metrics}
-            <span title="Words in the Markdown source">{countFormat.format(metrics.words)} {metrics.words === 1 ? 'word' : 'words'}</span>
-            {#if metrics.words}
-              <span class="status-reading" title={`Estimated reading time at ${readingWordsPerMinute} words per minute`}>{metrics.words < readingWordsPerMinute ? '<1' : countFormat.format(Math.ceil(metrics.words / readingWordsPerMinute))} min read</span>
+          {#if statusWords !== undefined}
+            <button type="button" class="status-word-count" class:status-selection={selectionSize !== undefined}
+              title={selectionSize ? 'Words and characters in the selection. Open project writing statistics.' : 'Words in the Markdown source. Open project writing statistics.'}
+              aria-haspopup="dialog" onclick={() => showModal('project-writing-stats')}>
+              {countFormat.format(statusWords)} {statusWords === 1 ? 'word' : 'words'}{selectionSize
+                ? ` · ${countFormat.format(selectionSize.characters)} ${selectionSize.characters === 1 ? 'char' : 'chars'} selected` : ''}
+            </button>
+            {#if statusWords > 0 && layout.statusWritingStats.includes('readingTime')}
+              <span class="status-reading" title={`Estimated ${selectionSize ? 'selection ' : ''}reading time at ${readingWordsPerMinute} words per minute`}>{statusWords < readingWordsPerMinute ? '<1' : countFormat.format(Math.ceil(statusWords / readingWordsPerMinute))} min read</span>
             {/if}
           {/if}
-          {#if selectionSize}
-            <span class="status-selection" title="Words and characters in the selection">
-              {countFormat.format(selectionSize.words)} {selectionSize.words === 1 ? 'word' : 'words'} · {countFormat.format(selectionSize.characters)} chars selected
-            </span>
-          {/if}
           {#if detailed}
-            {#if metrics?.size}
-              <span class="status-characters" title="Characters in the Markdown source, including spaces and line breaks">{countFormat.format(metrics.size.characters)} {metrics.size.characters === 1 ? 'character' : 'characters'}</span>
-              <span class="status-lines" title="Lines in the Markdown source">{countFormat.format(metrics.size.lines)} {metrics.size.lines === 1 ? 'line' : 'lines'}</span>
+            {#if !selectionSize && metrics?.size}
+              {#if layout.statusWritingStats.includes('characters')}
+                <span class="status-characters" title="Characters in the Markdown source, including spaces and line breaks">{countFormat.format(metrics.size.characters)} {metrics.size.characters === 1 ? 'character' : 'characters'}</span>
+              {/if}
+              {#if layout.statusWritingStats.includes('lines')}
+                <span class="status-lines" title="Lines in the Markdown source">{countFormat.format(metrics.size.lines)} {metrics.size.lines === 1 ? 'line' : 'lines'}</span>
+              {/if}
+              {#if layout.statusWritingStats.includes('sentences')}
+                <span class="status-sentences" title="Estimated sentences in the Markdown source">{countFormat.format(metrics.size.sentences)} {metrics.size.sentences === 1 ? 'sentence' : 'sentences'}</span>
+              {/if}
             {/if}
             {#if note.lastSavedAt !== undefined}
               <time class="status-save-time" datetime={new Date(note.lastSavedAt).toISOString()} title={'Last saved ' + fullSaveTime.format(note.lastSavedAt)}>
@@ -7746,6 +7765,14 @@
       {#key currentModal}<NoteComparison {model} active={activePath} recovery={currentModal === 'compare-recovery'} labels={recoveryLabels} />{/key}
     {:catch}
       <p class="modal-error" role="alert">Could not open note comparison.</p>
+    {/await}
+  {:else if currentModal === 'project-writing-stats'}
+    {#await import('./components/ProjectWritingStats.svelte')}
+      <p class="modal-form muted" role="status">Opening project writing statistics…</p>
+    {:then { default: ProjectWritingStats }}
+      {#key vaultKey}<ProjectWritingStats {model} />{/key}
+    {:catch}
+      <p class="modal-error" role="alert">Could not open project writing statistics.</p>
     {/await}
   {:else if currentModal === 'project-trash' && model.vault}
     {#await import('./components/ProjectTrash.svelte')}

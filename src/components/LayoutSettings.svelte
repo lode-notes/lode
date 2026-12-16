@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { clamp, dockOrder, layoutPresets, panelNames, sideLimits, splitLimits, visibilityLabels, writingContextLimits } from '../lib/layout';
-  import type { EditorWidth, Layout, NoteView, Panel, ReadingWidth, Side, SplitDirection, StatusBarMode, Visibility, WritingContext } from '../lib/layout';
+  import { clamp, dockOrder, layoutPresets, panelNames, sideLimits, splitLimits, visibilityLabels, writingContextLimits, writingStatLabels, writingStats } from '../lib/layout';
+  import type { EditorWidth, Layout, NoteView, Panel, ReadingWidth, Side, SplitDirection, StatusBarMode, Visibility, WritingContext, WritingStat } from '../lib/layout';
 
   let { layout, onchange, onpreset }: {
     layout: Layout;
@@ -22,6 +22,10 @@
     input.value = String(value);
     onchange({ ...layout, writingContext: { ...layout.writingContext, [field]: value } });
   }
+
+  function changeStat(stat: WritingStat, checked: boolean) {
+    onchange({ ...layout, statusWritingStats: writingStats.filter((item) => item === stat ? checked : layout.statusWritingStats.includes(item)) });
+  }
 </script>
 
 {#snippet visibilityControl(label: string, value: Visibility, update: (value: Visibility) => void)}
@@ -34,6 +38,7 @@
   <div class="layout-presets" aria-label="Layout presets">
     {#each layoutPresets as preset (preset.name)}
       <button class="layout-preset" aria-pressed={JSON.stringify({ ...layout, editorWidth: preset.layout.editorWidth, statusBar: preset.layout.statusBar, statusBarAutoHide: preset.layout.statusBarAutoHide,
+        statusWritingStats: preset.layout.statusWritingStats, outlineWordCounts: preset.layout.outlineWordCounts,
         lineNumbers: preset.layout.lineNumbers, typewriter: preset.layout.typewriter, writingContext: preset.layout.writingContext,
         toolRail: preset.layout.toolRail, formattingToolbar: preset.layout.formattingToolbar }) === JSON.stringify(preset.layout)} onclick={() => onpreset(preset.layout)}>
         <span class="layout-preview" aria-hidden="true">
@@ -106,10 +111,22 @@
     {#if layout.statusBar !== 'off' && layout.statusBarAutoHide}
       <p class="muted setting-description">Hover at the bottom to show the status bar.</p>
     {/if}
+    {#if layout.statusBar !== 'off'}
+      <div class="layout-controls">
+        {#each (layout.statusBar === 'detailed' ? writingStats : ['readingTime'] as const) as stat (stat)}
+          <label class="check-label"><input type="checkbox" class="settings-switch" checked={layout.statusWritingStats.includes(stat)}
+            onchange={(event) => changeStat(stat, event.currentTarget.checked)} /> {writingStatLabels[stat]}</label>
+        {/each}
+      </div>
+    {/if}
   </fieldset>
 
   <fieldset class="palette-group">
     <legend>Sidebars</legend>
+    <div class="layout-controls">
+      <label class="check-label"><input type="checkbox" class="settings-switch" checked={layout.outlineWordCounts}
+        onchange={(event) => onchange({ ...layout, outlineWordCounts: event.currentTarget.checked })} /> Word counts in Outline</label>
+    </div>
     <div class="layout-controls">
       {#each docks as panel (panel)}
         {@const dock = layout.panels[panel]}

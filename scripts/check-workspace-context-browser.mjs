@@ -47,6 +47,69 @@ async function runPaletteCommand(page, title) {
   await input.press('Enter');
 }
 
+test('writing statistics follow the selection and include section and project totals', { timeout: 90000 }, () => withApp(async (page) => {
+  const status = page.getByLabel('Status bar');
+  const wordCount = status.locator('.status-word-count');
+  await wordCount.filter({ hasText: /^12 words$/ }).waitFor();
+  await runPaletteCommand(page, 'Customize layout');
+  const layout = page.getByRole('dialog', { name: 'Layout' });
+  await layout.getByLabel('Status bar display').selectOption('detailed');
+  await layout.getByRole('checkbox', { name: 'Reading time' }).uncheck();
+  await layout.getByRole('checkbox', { name: 'Word counts in Outline' }).check();
+  await layout.getByRole('button', { name: 'Close dialog' }).click();
+  await status.locator('.status-sentences').waitFor();
+  assert.equal(await status.locator('.status-reading').count(), 0);
+  const outline = page.getByRole('navigation', { name: 'Table of contents' });
+  await outline.getByRole('button', { name: /Chapter 6 words/ }).waitFor();
+  await outline.getByRole('button', { name: /Detail 3 words/ }).waitFor();
+
+  await runPaletteCommand(page, 'Switch to Source');
+  const editor = page.getByRole('textbox', { name: 'Markdown editor' });
+  await editor.press('Control+Home');
+  for (let index = 0; index < 5; index++) await editor.press('Shift+ArrowRight');
+  await wordCount.filter({ hasText: /^1 word · 5 chars selected$/ }).waitFor();
+  assert.equal(await status.locator('.status-sentences').count(), 0);
+  await editor.press('ArrowRight');
+  await wordCount.filter({ hasText: /^12 words$/ }).waitFor();
+
+  for (const mode of ['Split', 'Read']) {
+    await runPaletteCommand(page, `Switch to ${mode}`);
+    if (mode === 'Split') {
+      await editor.press('Control+Home');
+      await editor.press('Shift+ArrowRight');
+      await wordCount.filter({ hasText: /^1 word · 1 char selected$/ }).waitFor();
+    }
+    await page.getByRole('article', { name: 'Markdown preview' }).getByText('你好世界。').evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
+    await wordCount.filter({ hasText: /^2 words · 5 chars selected$/ }).waitFor();
+    if (mode === 'Split') {
+      await page.evaluate(() => window.getSelection().removeAllRanges());
+      await wordCount.filter({ hasText: /^12 words$/ }).waitFor();
+    }
+  }
+  await wordCount.click();
+  const project = page.getByRole('dialog', { name: 'Project writing statistics' });
+  await project.getByText('Totals for Markdown notes, including unsaved edits.').waitFor();
+  const [notes, words] = await project.locator('dd').allTextContents();
+  assert.deepEqual([notes, words], ['4', '16']);
+  await project.getByRole('button', { name: 'Close dialog' }).click();
+  await page.reload();
+  await outline.getByRole('button', { name: /Chapter 6 words/ }).waitFor();
+  assert.equal(await status.locator('.status-reading').count(), 0);
+}, () => {
+  localStorage.setItem('lode.sample-project.v1', JSON.stringify([
+    { id: 'Start here.md', path: 'Start here.md', kind: 'note', markdown: 'Hello world. Write more.\n\n# Chapter\n\n你好世界。\n\n## Detail\n\nMore here.\n\n# End\n\nDone.' },
+    { id: 'Writing/Paste to Markdown.md', path: 'Extra.md', kind: 'note', markdown: ' '.repeat(65_536) + 'Extra words.' },
+    { id: 'Writing/Wiki links.md', path: 'Empty.md', kind: 'note', markdown: '' },
+    { id: 'Daily notes.md', path: 'Daily notes.md', kind: 'note', markdown: 'Last note.' },
+  ]));
+}));
+
 test('footnote clicks jump to definitions and return to the chosen reference', { timeout: 90000 }, () => withApp(async (page) => {
   for (const mode of ['Read', 'Split']) {
     await runPaletteCommand(page, `Switch to ${mode}`);

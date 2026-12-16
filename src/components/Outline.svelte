@@ -4,9 +4,11 @@
   import Palette from '@lucide/svelte/icons/palette';
   import Scissors from '@lucide/svelte/icons/scissors';
   import type { Section } from '../lib/outline';
+  import { sectionWordCounts } from '../lib/writing-metrics';
 
-  let { sections, colors, readonly, updating, selected, bookmarked, contextRow, onjump, onmove, oncolor, onbookmark, onextract, oncontextmenu }: {
+  let { sections, source, colors, readonly, updating, selected, bookmarked, contextRow, onjump, onmove, oncolor, onbookmark, onextract, oncontextmenu }: {
     sections: Section[];
+    source?: string;
     colors?: ReadonlyMap<number, string>;
     readonly: boolean;
     updating?: boolean;
@@ -23,6 +25,8 @@
 
   let dragging = $state.raw<{ section: Section; snapshot: Section[]; pointer: number; x: number; y: number }>();
   let target = $state<{ from: number; indicator: number; side: 'before' | 'after' }>();
+  const numberFormat = new Intl.NumberFormat();
+  const counts = $derived(source !== undefined ? sectionWordCounts(source, sections) : undefined);
   const siblings = $derived.by(() => {
     const counts = new Map<string, number>();
     for (const { parent, level } of sections) {
@@ -84,6 +88,7 @@
   {#if sections.length}
     <ul class="outline-list" aria-label="Document headings">
       {#each sections as section, index (section.id)}
+        {@const words = counts?.get(section.from)}
         <li class="outline-row" class:drop-before={target?.indicator === section.from && target.side === 'before'}
           class:drop-after={target?.indicator === section.from && target.side === 'after'}
           class:dragging={dragging?.section.from === section.from}
@@ -101,7 +106,12 @@
           <button class="outline-jump" aria-current={selected === index ? 'location' : undefined}
             title={section.title} onclick={() => onjump(section, index)} onkeydown={(event) => keyboardMove(event, section)}>
             <span class="outline-level heading-{section.level}" aria-label="Heading level {section.level}">H{section.level}</span>
-            <span>{section.title}</span>
+            <span class="outline-title">{section.title}</span>
+            {#if words !== undefined}
+              {@const label = `${numberFormat.format(words)} ${words === 1 ? 'word' : 'words'}`}
+              <span class="outline-word-count" title={label} aria-hidden="true">{numberFormat.format(words)}</span>
+              <span class="visually-hidden">{label}</span>
+            {/if}
           </button>
           <button class="outline-color outline-bookmark" aria-label={`Bookmark ${section.title}`} aria-pressed={bookmarked.has(section.id)}
             title={bookmarked.has(section.id) ? 'Remove heading bookmark' : 'Bookmark heading'} onclick={() => onbookmark(section)}>

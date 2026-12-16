@@ -589,7 +589,8 @@ kbd { font: .72rem var(--lode-meta-font); padding: 2px 4px; border: 1px solid va
 .outline-row.drop-before::before { top: 0; }
 .outline-row.drop-after::after { bottom: 0; }
 .outline-jump { min-width: 0; flex: 1; display: flex; gap: 7px; align-items: center; padding: 6px 4px; min-height: 31px; text-align: left; font-size: 0.8571rem; }
-.outline-jump > span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.outline-title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.outline-word-count { flex: none; color: var(--muted); font-size: .76rem; font-variant-numeric: tabular-nums; }
 .outline-level { flex: none; color: var(--heading-override, var(--heading-color)); font: 10px/1.4 var(--mono); }
 .outline-grip, .outline-color { display: grid; place-items: center; color: var(--muted); flex: none; padding: 0; width: 19px; min-height: 27px; }
 .outline-grip-space { flex: none; width: 19px; }
@@ -606,6 +607,8 @@ kbd { font: .72rem var(--lode-meta-font); padding: 2px 4px; border: 1px solid va
 .status-left { display: grid; flex: 1; min-width: 0; }
 .status-left > span { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; }
 .status-right { display: flex; align-items: center; gap: 14px; font-variant-numeric: tabular-nums; }
+.status-word-count { padding: 2px 3px; color: inherit; border-radius: var(--lode-control-radius); }
+.status-word-count:hover { background: var(--highlight); }
 .status-selection { color: var(--text); }
 .status-feedback { color: var(--accent); font-weight: 650; }
 .status-warning { color: var(--warning); }
@@ -833,7 +836,7 @@ dialog.command-dialog[open] { display: grid; grid-template-rows: auto auto minma
 @media (max-width: 620px) {
   .palette-filters { flex-wrap: wrap; }
   .status-right { gap: 8px; }
-  .status-lines, .status-characters { display: none; }
+  .status-lines, .status-characters, .status-sentences { display: none; }
 }
 @media (max-width: 485px) {
   .status-typing:not(.status-warning), .status-save-time { display: none; }
