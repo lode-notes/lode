@@ -45,6 +45,22 @@ test('resolves and suggests the shortest unique wiki suffix without changing rel
   assert.equal(ambiguous.wikiTarget(from, target), 'Archive/Planning/Roadmap');
 });
 
+test('preserves v1.3.0 targets for dot-prefixed wiki links', () => {
+  const from = 'Projects/Index.md';
+  const root = 'Shared/Note.md';
+  const local = 'Projects/Shared/Note.md';
+  const target = './Shared/Note';
+  const wiki = { target, wiki: true };
+  assert.equal(new LinkResolver([from, root]).resolve(from, wiki), root);
+  assert.equal(new LinkResolver([from, local]).resolve(from, wiki), local);
+
+  const resolver = new LinkResolver([from, root, local], [[root, ['./Legacy']]]);
+  assert.equal(resolver.resolve(from, wiki), root);
+  assert.equal(resolver.resolve(from, { target: `${target}.md#Heading`, wiki: true }), root);
+  assert.equal(resolver.resolve(from, { target: './Legacy', wiki: true }), root);
+  assert.equal(resolver.resolve(from, { target: `${target}.md`, wiki: false }), local);
+});
+
 test('keeps existing wiki links on their original target when a name collides', () => {
   const source = 'Notes/Index.md';
   const target = 'Archive/Planning/Roadmap.md';

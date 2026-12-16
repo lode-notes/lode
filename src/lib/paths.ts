@@ -171,10 +171,11 @@ export class LinkResolver {
     const name = wiki ? raw.trim() : decoded(raw);
     if (/[\\:\0]/.test(name)) return undefined;
     const absolute = name.startsWith('/');
-    const relative = /^\.\.?\//.test(name);
+    const parentRelative = name.startsWith('../');
     const candidates = absolute ? [relativeTo('', name)] : [relativeTo(parentPath(from), name)];
-    if (wiki && !absolute && !relative) {
+    if (wiki && !absolute && !parentRelative) {
       const root = relativeTo('', name);
+      // v1.3.0 also checked the project root first for ./ wiki links.
       if (name.includes('/')) candidates.unshift(root);
       else candidates.push(root);
     }
@@ -184,8 +185,8 @@ export class LinkResolver {
         if (match) return match;
       }
     }
-    if (!wiki || absolute || relative) return;
-    const suffix = this.wikiSuffix(name);
+    if (!wiki || absolute || parentRelative) return;
+    const suffix = name.startsWith('./') ? undefined : this.wikiSuffix(name);
     if (suffix !== undefined) return suffix ?? undefined;
     return this.aliases.get(pathKey(name)) ?? undefined;
   }
