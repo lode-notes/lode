@@ -27,7 +27,7 @@ Switch views in **Layout** or from the command palette. Each view uses the same 
 
 ## Style text and links
 
-Select text or a Markdown link on one line and open **Text styling** in the formatting toolbar. Choose any combination of text color, highlight color, font size, superscript or subscript, underline, and small caps. You can also type the syntax in Source or Live Preview.
+Select text or a Markdown link on one line and open **Text styling** in the formatting toolbar. Choose any combination of text color, highlight color, font size, superscript or subscript, underline, and small caps. To use a preset, right-click the selection and open **Highlight color**. Right-click inside an existing colored highlight to pick another color or use **Remove highlight**. You can also type the syntax in Source or Live Preview.
 
 ![Split view showing the Markdown for colored text, a highlighted instruction, subscripts, superscripts, and small caps alongside the rendered note.](../../../assets/screenshots/inline-formatting.webp)
 

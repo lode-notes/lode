@@ -103,7 +103,7 @@
   import { dismissOnBackdrop } from './lib/dialog-backdrop';
   import { loadPerformanceSettings, normalizePerformanceSettings, savePerformanceSetting } from './lib/performance-settings';
   import type { PerformanceSetting } from './lib/performance-settings';
-  import type { ContextAction, ContextMenuMode, ContextMenuRequest } from './lib/context-menu';
+  import type { ContextAction, ContextMenuItem, ContextMenuMode, ContextMenuRequest } from './lib/context-menu';
   import type { ExportLayout, ExportSource, PandocFormat, PandocInfo } from './lib/document-export';
   import { loadCaretPreferences, saveCaretPreferences } from './lib/editor-caret';
   import type { CaretPreferences } from './lib/editor-caret';
@@ -2290,7 +2290,7 @@
     }
   }
 
-  function openContextMenu(event: MouseEvent, groups: ContextAction[][], { origin = event.currentTarget as HTMLElement, restoreFocus, caret, surface, row }: {
+  function openContextMenu(event: MouseEvent, groups: ContextMenuItem[][], { origin = event.currentTarget as HTMLElement, restoreFocus, caret, surface, row }: {
     origin?: HTMLElement;
     restoreFocus?: () => void;
     caret?: Pick<DOMRect, 'left' | 'bottom'> | null;

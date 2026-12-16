@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import type { ContextAction, ContextMenuRequest } from '../lib/context-menu';
+  import { onMount, tick } from 'svelte';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import type { ContextAction, ContextMenuRequest, ContextSubmenu } from '../lib/context-menu';
 
   let { request, onclose, onchoose }: {
     request: ContextMenuRequest;
@@ -11,12 +12,15 @@
   let menu: HTMLDivElement;
   let left = $state(0);
   let top = $state(0);
+  let submenu = $state.raw<ContextSubmenu>();
+  let openerIndex = 0;
+  const groups = $derived(submenu ? [submenu.actions] : request.groups);
 
   function items() {
     return Array.from(menu.querySelectorAll<HTMLButtonElement>('button:enabled'));
   }
 
-  onMount(() => {
+  function positionMenu() {
     const { width, height } = menu.getBoundingClientRect();
     const inset = 6;
     const { x, y } = request;
@@ -26,8 +30,21 @@
     };
     left = fit(x, width, window.innerWidth);
     top = fit(y, height, window.innerHeight);
+  }
+
+  onMount(() => {
+    positionMenu();
     (items()[0] ?? menu).focus({ preventScroll: true });
   });
+
+  async function changeSubmenu(next?: ContextSubmenu, opener?: HTMLButtonElement) {
+    if (opener) openerIndex = items().indexOf(opener);
+    submenu = next;
+    await tick();
+    if (!menu.isConnected) return;
+    positionMenu();
+    (items()[next ? 1 : openerIndex] ?? menu).focus();
+  }
 
   function pointerdown(event: PointerEvent) {
     if (!menu.contains(event.target as Node)) onclose();
@@ -38,6 +55,19 @@
   }
 
   function keydown(event: KeyboardEvent) {
+    if (submenu && (event.key === 'ArrowLeft' || event.key === 'Escape')) {
+      event.preventDefault();
+      event.stopPropagation();
+      void changeSubmenu();
+      return;
+    }
+    const focused = document.activeElement;
+    if (event.key === 'ArrowRight' && focused instanceof HTMLButtonElement && focused.getAttribute('aria-haspopup') === 'menu') {
+      event.preventDefault();
+      event.stopPropagation();
+      focused.click();
+      return;
+    }
     if (event.key === 'Escape' || event.key === 'Tab') {
       event.stopPropagation();
       if (event.key === 'Escape') event.preventDefault();
@@ -58,17 +88,28 @@
 
 <svelte:window onpointerdowncapture={pointerdown} onscrollcapture={scroll} onblur={onclose} onresize={onclose} />
 
-<div class="context-menu" data-lode-part="context-menu" role="menu" aria-label="Context menu" tabindex="-1" bind:this={menu}
+<div class="context-menu" data-lode-part="context-menu" role="menu" aria-label={submenu?.label ?? 'Context menu'} tabindex="-1" bind:this={menu}
   style:left={`${left}px`} style:top={`${top}px`} onkeydown={keydown} oncontextmenu={(event) => event.preventDefault()}>
-  {#each request.groups as group, index (index)}
+  {#if submenu}
+    <button role="menuitem" tabindex="-1" onclick={() => changeSubmenu()}>Back</button>
+    <div class="context-separator" role="separator"></div>
+  {/if}
+  {#each groups as group, index (index)}
     {#if group.length}
       {#if index > 0}<div class="context-separator" role="separator"></div>{/if}
       {#each group as action (action.label)}
-        <button role="menuitem" tabindex="-1" disabled={action.disabled} onclick={() => onchoose(action)}>
+        <button role="menuitem" tabindex="-1" disabled={action.disabled} aria-haspopup={'actions' in action ? 'menu' : undefined}
+          onclick={(event) => 'actions' in action ? changeSubmenu(action, event.currentTarget) : onchoose(action)}>
           <span>{action.label}</span>
-          {#if action.shortcut}<kbd>{action.shortcut}</kbd>{/if}
+          {#if 'actions' in action}<ChevronRight size={14} aria-hidden="true" />
+          {:else if action.swatch}<span class="swatch" style:background-color={action.swatch} aria-hidden="true"></span>
+          {:else if action.shortcut}<kbd>{action.shortcut}</kbd>{/if}
         </button>
       {/each}
     {/if}
   {/each}
 </div>
+
+<style>
+  .swatch { width: 1rem; height: 1rem; border: 1px solid var(--line); border-radius: 50%; }
+</style>

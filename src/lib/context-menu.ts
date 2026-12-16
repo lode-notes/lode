@@ -6,13 +6,22 @@ export interface ContextAction {
   label: string;
   shortcut?: string;
   disabled?: boolean;
+  swatch?: string;
   run: () => void | boolean | Promise<void | boolean>;
 }
+
+export interface ContextSubmenu {
+  label: string;
+  disabled?: boolean;
+  actions: ContextAction[];
+}
+
+export type ContextMenuItem = ContextAction | ContextSubmenu;
 
 export interface ContextMenuRequest {
   x: number;
   y: number;
-  groups: ContextAction[][];
+  groups: ContextMenuItem[][];
   restoreFocus: () => void;
 }
 

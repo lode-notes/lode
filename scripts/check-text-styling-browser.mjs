@@ -16,7 +16,7 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     await page.addInitScript(() => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
-      localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Styled words\n\n[Daily notes](<Daily notes.md>){green}\n\n[Colored bold]{green,bold}\n\n[*Literal*]{red,unknown}\n\nEnd.');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Styled words\n\n[Daily notes](<Daily notes.md>){green}\n\n[Colored bold]{green,bold}\n\n[*Literal*]{red,unknown}\n\nQuick color\n\n[Quick styled]{teal,bg:yellow,u}\n\nEnd.');
     });
     await page.goto(server.resolvedUrls.local[0]);
     const editor = page.locator('.cm-content');
@@ -66,6 +66,36 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     await editor.press('Control+z');
     assert.match(await editor.innerText(), /\[Styled words\]\{#ff5733,bg:yellow,size:18,u,smallcaps,sup\}/u);
 
+    const quickText = editor.getByText('Quick color', { exact: true });
+    await quickText.click();
+    await editor.press('Home');
+    await editor.press('Shift+End');
+    await quickText.click({ button: 'right' });
+    const highlightEntry = page.getByRole('menuitem', { name: 'Highlight color', exact: true });
+    await highlightEntry.press('ArrowRight');
+    const colors = page.getByRole('menu', { name: 'Highlight color', exact: true });
+    const yellow = colors.getByRole('menuitem', { name: 'Yellow', exact: true });
+    assert.equal(await yellow.evaluate((button) => button === document.activeElement), true);
+    assert.equal(await colors.locator('.swatch').count(), 10);
+    await yellow.press('Escape');
+    assert.equal(await highlightEntry.evaluate((button) => button === document.activeElement), true);
+    await highlightEntry.click();
+    await colors.getByRole('menuitem', { name: 'Blue', exact: true }).click();
+    assert.match(await editor.innerText(), /\[Quick color\]\{bg:#3b82f666\}/u);
+
+    const quickStyled = editor.getByText('Quick styled', { exact: true });
+    await quickStyled.click({ button: 'right' });
+    await highlightEntry.click();
+    await colors.getByRole('menuitem', { name: 'Pink', exact: true }).click();
+    assert.match(await editor.innerText(), /\[Quick styled\]\{teal,bg:#ec489966,u\}/u);
+    await editor.press('Control+End');
+    await quickStyled.click({ button: 'right' });
+    await highlightEntry.click();
+    await colors.getByRole('menuitem', { name: 'Remove highlight' }).click();
+    assert.match(await editor.innerText(), /\[Quick styled\]\{teal,u\}/u);
+    await editor.press('Control+z');
+    assert.match(await editor.innerText(), /\[Quick styled\]\{teal,bg:#ec489966,u\}/u);
+
     const choose = async (name) => {
       await page.getByRole('button', { name: 'Command palette', exact: true }).click();
       await page.getByRole('button', { name: 'Commands', exact: true }).click();
@@ -77,6 +107,7 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     await reading.locator('u .smallcaps sup').getByText('Styled words').waitFor();
     assert.equal(await reading.getByRole('link', { name: 'Daily notes' }).locator('span').evaluate((element) => getComputedStyle(element).color), 'rgb(0, 128, 0)');
     assert.equal(await reading.locator('strong').getByText('Colored bold').evaluate((element) => getComputedStyle(element).color), 'rgb(0, 128, 0)');
+    assert.equal(await reading.getByText('Quick color', { exact: true }).evaluate((element) => getComputedStyle(element).backgroundColor), 'rgba(59, 130, 246, 0.4)');
     await reading.getByText('[*Literal*]{red,unknown}', { exact: true }).waitFor();
 
     const downloadPromise = page.waitForEvent('download');

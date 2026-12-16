@@ -51,7 +51,7 @@
   import type { PdfImportDetails, PdfProgress } from '../lib/pdf-file';
   import type { PdfOcrOptions } from '../lib/ocr-settings';
   import { contextLink, pointerContext, tagPageGesture } from '../lib/context-menu';
-  import type { ContextAction, ContextMenuMode } from '../lib/context-menu';
+  import type { ContextMenuItem, ContextMenuMode, ContextSubmenu } from '../lib/context-menu';
   import type { CaretPreferences } from '../lib/editor-caret';
   import { pasteShortcuts, shortcutCatalog, shortcutLabel } from '../lib/keyboard';
   import type { EditorShortcutId, KeyboardSettings } from '../lib/keyboard';
@@ -62,6 +62,7 @@
   import { limitWritingContext, typewriterScrolling } from '../lib/editor-writing';
   import { formatMarkdownLines, insertCommandTable, insertMarkdownAction, markdownActions, textStyleSelection } from '../lib/editor-commands';
   import { maxTextAttributeSize, textAttributeColor, textAttributeSource } from '../lib/markdown-text-attributes';
+  import type { TextAttributes } from '../lib/markdown-text-attributes';
   import { markdownEditor, markdownWithPluginSyntax } from '../lib/markdown-syntax';
   import { emptyMarkdownSerializers, emptyMarkdownSyntax, withMarkdownSyntax } from '../lib/plugin-markdown';
   import type { MarkdownSerializer, MarkdownSyntaxRule } from '../lib/plugin-markdown';
@@ -196,6 +197,10 @@
     { 'insert-bulleted-list': List, 'insert-numbered-list': ListOrdered, 'insert-task': ListChecks, 'insert-quote': Quote },
     { 'insert-link': Link2, 'table-insert': Table2 },
   ].map((group) => Object.entries(group).map(([id, icon]) => ({ id, icon, action: markdownActions.find((action) => action.id === id) })));
+  const highlightColors = [
+    ['Yellow', '#facc1566'], ['Orange', '#fb923c66'], ['Red', '#ef444466'], ['Pink', '#ec489966'], ['Purple', '#a855f766'],
+    ['Blue', '#3b82f666'], ['Cyan', '#06b6d466'], ['Green', '#22c55e66'], ['Lime', '#84cc1666'], ['Gray', '#94a3b866'],
+  ] as const;
   let textStyleDialog = $state<HTMLDialogElement>();
   let textStyleDoc: EditorState['doc'] | undefined;
   let textStyleError = $state('');
@@ -868,17 +873,39 @@
       textStyleError = 'Enter a CSS color name or a hex color such as #FF5733.';
       return;
     }
-    const attrs = textAttributeSource({ ...target.attributes, ...textStyle, color, backgroundColor, script: textStyle.script || undefined });
-    if (attrs || target.attributes) {
-      const { from, to, body, labelFrom, labelTo } = target;
-      const unwrap = !attrs && labelFrom === 1 && labelTo === body.length - 1;
-      const insert = attrs ? `${body}{${attrs}}` : unwrap ? body.slice(1, -1) : body;
-      const offset = unwrap ? -1 : 0;
-      view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + labelFrom + offset, head: from + labelTo + offset },
-        annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.format' });
-    }
+    applyTextAttributes(view, target, { ...target.attributes, ...textStyle, color, backgroundColor, script: textStyle.script || undefined });
     textStyleDialog?.close();
     view.focus();
+  }
+
+  function applyTextAttributes(view: EditorView, target: NonNullable<ReturnType<typeof textStyleSelection>>, attributes: TextAttributes) {
+    const attrs = textAttributeSource(attributes);
+    if (!attrs && !target.attributes) return;
+    const { from, to, body, labelFrom, labelTo } = target;
+    const unwrap = !attrs && labelFrom === 1 && labelTo === body.length - 1;
+    const insert = attrs ? `${body}{${attrs}}` : unwrap ? body.slice(1, -1) : body;
+    const offset = unwrap ? -1 : 0;
+    view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + labelFrom + offset, head: from + labelTo + offset },
+      annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.format' });
+  }
+
+  function highlightMenu(view: EditorView): ContextSubmenu | undefined {
+    if (readonly || fileChangePending || view.compositionStarted) return;
+    const { state } = view;
+    const target = textStyleSelection(state);
+    if (!target || target.from === target.to) return;
+    const node = syntaxTree(state).resolveInner(target.from, 1);
+    for (let current: typeof node | null = node; current; current = current.parent) {
+      if (current.name === 'FencedCode' || current.name === 'CodeBlock' || (current.name === 'InlineCode' && target.from > current.from)) return;
+    }
+    const currentColor = target.attributes?.backgroundColor;
+    const apply = (backgroundColor?: string) => {
+      if (editor !== view || !view.dom.isConnected || view.state.doc !== state.doc || view.state.readOnly || readonly || fileChangePending ||
+        view.compositionStarted || currentColor === backgroundColor) return;
+      applyTextAttributes(view, target, { ...target.attributes, backgroundColor });
+    };
+    const actions = highlightColors.map(([label, swatch]) => ({ label, swatch, run: () => apply(swatch) }));
+    return { label: 'Highlight color', actions: [...actions, ...(currentColor ? [{ label: 'Remove highlight', run: () => apply() }] : [])] };
   }
 
   function editListSubtree(view: EditorView, action: ListSubtreeAction) {
@@ -950,7 +977,8 @@
     const { from, to, head } = view.state.selection.main;
     const selection = view.state.sliceDoc(from, to);
     const doc = view.state.doc;
-    const groups: ContextAction[][] = [
+    const highlight = highlightMenu(view);
+    const groups: ContextMenuItem[][] = [
       [
         { label: 'Undo', shortcut: shortcutLabel(keyboard, 'undo'), disabled: readonly || !undoDepth(view.state), run: () => undo(view) },
         { label: 'Redo', shortcut: shortcutLabel(keyboard, 'redo'), disabled: readonly || !redoDepth(view.state), run: () => redo(view) },
@@ -966,6 +994,7 @@
         { label: 'Paste', shortcut: `${modKey}V`, disabled: readonly || fileChangePending, run: () => paste(view, 'smart') },
         { label: 'Select all', shortcut: `${modKey}A`, disabled: !doc.length, run: () => selectAll(view) },
       ],
+      highlight ? [highlight] : [],
       pasteShortcuts.map(({ id, title, mode }) => ({ label: title, shortcut: shortcutLabel(keyboard, id),
         disabled: readonly || fileChangePending || (mode === 'attachment' && !vault), run: () => paste(view, mode) })),
     ];
