@@ -19,8 +19,13 @@ jobs:
           gh release download v1.2.1 --repo "$GITHUB_REPOSITORY" --pattern Lode-android-universal.apk --dir previous
           gh release download v1.3.0 --repo "$GITHUB_REPOSITORY" --pattern Lode-android-universal.apk --dir candidate
       - name: Start an Android emulator and verify the installed upgrade
+        shell: bash
         run: |
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          sdk_manager=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -print | sort -V | tail -1)
+          test -x "$sdk_manager"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="${sdk_manager%/*}:$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
           image='system-images;android-35;google_apis;x86_64'
           sdkmanager --install emulator platform-tools "$image"
           printf 'no\n' | avdmanager create avd --name LodeReleaseSmoke --package "$image" --device pixel_7
