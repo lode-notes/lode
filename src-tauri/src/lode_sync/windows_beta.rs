@@ -4,18 +4,18 @@ use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 use std::{sync::OnceLock, time::Duration};
 use tauri::{async_runtime::Mutex, AppHandle};
-#[cfg(not(target_os = "android"))]
+#[cfg(not(mobile))]
 use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
 // Called on demand by the file worker once it can validate paths and exclusions.
 #[allow(dead_code)]
 mod attachment;
-#[cfg(target_os = "android")]
-pub(super) mod android;
-#[cfg(any(target_os = "android", test))]
-mod android_store;
-#[cfg_attr(target_os = "android", path = "windows_beta/android_credentials.rs")]
+#[cfg(mobile)]
+pub(super) mod mobile;
+#[cfg(any(mobile, test))]
+mod mobile_store;
+#[cfg_attr(mobile, path = "windows_beta/mobile_credentials.rs")]
 mod credentials;
 #[cfg(target_os = "android")]
 pub(crate) use credentials::plugin as android_credentials_plugin;
@@ -24,9 +24,9 @@ pub(crate) use credentials::plugin_secret;
 mod crypto;
 // Protocol fixture for the initial journal prototype. The running worker
 // commits claims and the revision index in the same file instead.
-#[cfg(all(test, not(target_os = "android")))]
+#[cfg(all(test, not(mobile)))]
 mod outbox;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(mobile))]
 pub(super) mod project;
 mod pull;
 mod record;
@@ -205,7 +205,7 @@ impl ApiError {
             && body.code.as_deref() == Some(code) && body.message.as_deref() == Some(message))
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(mobile))]
     fn write_blocked(&self) -> bool {
         self.postgres("P0001", "storage quota exceeded")
             || self.postgres("42501", "active subscription required")
@@ -332,9 +332,9 @@ impl State {
 
     fn remember(&mut self, target: &credentials::Target, tokens: Tokens) -> Result<(), String> {
         // Store every rotated token before exposing the new access token to later requests.
-        #[cfg(target_os = "android")]
+        #[cfg(mobile)]
         credentials::remember(target, &tokens)?;
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(mobile))]
         credentials::write(target, Some(tokens.refresh_token))?;
         self.session = Some(Session {
             access: tokens.access_token,
@@ -370,6 +370,13 @@ impl State {
         {
             Ok(tokens) => self.remember(target, tokens).map(|_| true),
             Err(error) if error.invalid_refresh() => {
+                #[cfg(mobile)]
+                {
+                    credentials::expire(target)?;
+                    self.session = None;
+                    self.usage = None;
+                }
+                #[cfg(not(mobile))]
                 self.sign_out(target)?;
                 Ok(false)
             }
@@ -378,9 +385,9 @@ impl State {
     }
 
     fn sign_out(&mut self, target: &credentials::Target) -> Result<(), String> {
-        #[cfg(target_os = "android")]
+        #[cfg(mobile)]
         credentials::clear(target)?;
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(mobile))]
         credentials::write(target, None)?;
         self.session = None;
         self.usage = None;
@@ -409,7 +416,7 @@ fn otp(input: &str) -> Result<&str, String> {
     Err("Enter the six-digit code from your email.".into())
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(mobile))]
 fn billing_url(value: &str, action: &str) -> Result<Url, String> {
     let host = if action == "checkout" {
         "checkout.stripe.com"
@@ -432,11 +439,11 @@ pub(super) async fn account(app: AppHandle, action: Action) -> Result<Account, S
     let api = configured().ok_or("Lode Sync account setup is not enabled in this build.")?;
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     project::unix::lock_profile(&app)?;
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     let target = credentials::target(&app, &api.url);
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(mobile))]
     let target = credentials::target(&app.config().identifier, &api.url);
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     if matches!(action, Action::Account) {
         return Ok(match credentials::identity(&target)? {
             Some(user) => Account { signed_in: true, email: Some(user.email), usage: None },
@@ -446,9 +453,9 @@ pub(super) async fn account(app: AppHandle, action: Action) -> Result<Account, S
     let mut state = STATE.lock().await;
     match action {
         Action::Account => {
-            #[cfg(target_os = "android")]
-            unreachable!("Android account view does not wait for network");
-            #[cfg(not(target_os = "android"))]
+            #[cfg(mobile)]
+            unreachable!("The mobile account view does not wait for network");
+            #[cfg(not(mobile))]
             Ok(state.view(state.session.is_some() || credentials::read(&target)?.is_some()))
         }
         Action::SendCode { email } => {
@@ -474,9 +481,9 @@ pub(super) async fn account(app: AppHandle, action: Action) -> Result<Account, S
             state.usage = Some(api.status(access).await?);
             Ok(state.view(true))
         }
-        #[cfg(target_os = "android")]
+        #[cfg(mobile)]
         Action::Checkout | Action::Portal => Err("Manage your Lode Sync subscription on desktop.".into()),
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(mobile))]
         Action::Checkout | Action::Portal => {
             if !state.restore(api, &target).await? {
                 return Ok(Account::default());
@@ -507,14 +514,14 @@ pub(super) async fn account(app: AppHandle, action: Action) -> Result<Account, S
         }
         Action::SignOut => {
             state.sign_out(&target)?;
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(mobile))]
             project::clear_draft().await;
             Ok(Account::default())
         }
     }
 }
 
-#[cfg(all(test, not(target_os = "android")))]
+#[cfg(all(test, not(mobile)))]
 mod local_check;
 
 #[cfg(test)]
@@ -538,7 +545,7 @@ mod tests {
         assert!(Api::new("https://staging.supabase.co", "sb_secret_not_for_desktop").is_none());
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(mobile))]
     #[test]
     fn validates_otp_and_stripe_destinations() {
         assert_eq!(otp("012345").unwrap(), "012345");

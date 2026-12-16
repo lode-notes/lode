@@ -45,13 +45,15 @@ webpki-roots = "1"
 # rquickjs ships desktop bindings; generate only the sys bindings for mobile.
 rquickjs-sys = { version = "0.15", features = ["bindgen"] }
 
-[target.'cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android"))'.dependencies]
+[target.'cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android", target_os = "ios"))'.dependencies]
 aes-gcm = { version = "0.10", features = ["zeroize"] }
 argon2 = { version = "0.5", features = ["zeroize"] }
 getrandom = "0.3"
+hkdf = "0.12"
 
 [target.'cfg(target_os = "ios")'.dependencies]
 lode-plugin-folders-ios = { path = "mobile/ios-folders" }
+rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }

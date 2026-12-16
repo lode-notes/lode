@@ -1,6 +1,6 @@
 ---
 title: Lode Sync beta
-description: Sync selected notes and attachments on desktop, read synced notes offline on Android, and manage cloud copies.
+description: Sync selected notes and attachments on desktop, edit synced notes offline on mobile, and manage cloud copies.
 sidebar:
   label: Lode Sync beta
 ---
@@ -11,9 +11,9 @@ Lode Sync is an optional paid service. App settings and plugin data stay local. 
 | --- | --- |
 | Windows | The beta supports uploading and downloading selected notes and folders, with attachments on demand. |
 | Linux | The Sync-enabled preview supports the same desktop Sync features. Use a local project on Linux kernel 5.6 or later and an unlocked Secret Service keyring (such as GNOME Keyring). If the keyring is locked, unlock it and retry. |
-| Android | The Sync-enabled preview lets you read existing synced Markdown notes offline after download. It also lets you send new Inbox captures. |
+| Android | Configured previews support offline reading and Markdown edits, with new notes sent to the Inbox. |
 | macOS | Desktop Sync is supported in [configured preview builds](https://github.com/lode-notes/lode/blob/v1.1.1/docs/lode-sync.md#macos-preview-validation). |
-| iPhone | Lode Sync is unavailable. |
+| iPhone | Configured previews support the same mobile Sync features. Check the release notes for availability. |
 
 ## Sync a project and link a second device
 
@@ -23,13 +23,13 @@ Lode Sync is an optional paid service. App settings and plugin data stay local. 
 
 Open **Lode Sync** again to check the current project's Sync status.
 
-## Read synced notes on Android
+## Edit synced notes on mobile
 
-1. After syncing a project from desktop, tap the **Lode Sync** cloud button in the Android app and sign in to the same account.
+1. After syncing a project from desktop, tap the **Lode Sync** cloud button on your phone and sign in to the same account.
 2. Tap **List cloud projects**, choose the project ID shown on desktop, enter the passphrase or recovery key, and tap **Unlock project**.
-3. Tap **Sync now** while connected to fetch updates. Open a note under **Synced notes**. Downloaded notes are still readable after you reopen Lode offline.
+3. Tap **Sync now** to fetch updates. Under **Synced notes**, open a note and choose **Edit note → Save note**. Saved text is available offline and queued to upload while Lode is open and connected.
 
-Existing synced notes are **read-only** on Android: you can't edit, rename, or delete them, and the synced view doesn't download attachments. You can still edit projects stored locally on your phone.
+When another device edits, renames, or deletes your note before your change can sync, open the **Saved conflict** entry to see your text. Choose **Save as a new Inbox note** to sync it as a separate file. The mobile Sync view supports Markdown text edits. Attachments, renaming, and deleting synced notes are desktop features in this preview.
 
 Use **Quick capture to Inbox → Save to Inbox** to add a new note. Lode saves it on the phone and uploads it to `Inbox/` when the app is open, connected, and the account can upload. The receiving desktop must be linked in download-only mode or include `Inbox/` in its Sync selection.
 

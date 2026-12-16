@@ -1,8 +1,0 @@
-{
-  "$schema": "../gen/schemas/mobile-schema.json",
-  "identifier": "lode-sync-android",
-  "description": "The main Android window can sign in, read synced notes, and queue new Inbox captures.",
-  "platforms": ["android"],
-  "windows": ["main"],
-  "permissions": ["allow-lode-sync-beta-available", "allow-lode-sync-account", "allow-lode-sync-android"]
-}

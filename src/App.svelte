@@ -79,7 +79,7 @@
   import type { VaultChange } from './lib/vault-change';
   import BackupSettings from './components/BackupSettings.svelte';
   import LodeSyncSettings from './components/LodeSyncSettings.svelte';
-  import AndroidSyncProjects from './components/AndroidSyncProjects.svelte';
+  import MobileSyncProjects from './components/MobileSyncProjects.svelte';
   import LayoutSettings from './components/LayoutSettings.svelte';
   import KeyboardSettingsPanel from './components/KeyboardSettings.svelte';
   import SettingsWindow, { isSettingsPage } from './components/SettingsWindow.svelte';
@@ -205,8 +205,8 @@
   import { readingWordsPerMinute, selectionCounts, writingMetrics } from './lib/writing-metrics';
   import { tagName } from './lib/note-tags';
   import { firstSampleNote, hasSavedSampleNotes, loadSampleProject, loadSampleProjectRoot, sampleNoteStoragePrefix, sampleProjectRootKey, sampleProjectStorageKey } from './lib/sample';
-  import { androidApp, listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, printMobileDocument } from './lib/mobile';
-  import { startAndroidSync } from './lib/android-sync';
+  import { listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, printMobileDocument } from './lib/mobile';
+  import { startMobileSync } from './lib/mobile-sync';
 
   const desktop = isTauri();
   const desktopWindow = desktop && !mobileApp;
@@ -219,10 +219,10 @@
   const windowsDesktop = desktop && /Win/.test(navigator.platform);
   let syncBeta = $state<boolean>();
   let syncIssue = $state('');
-  let androidSyncIssue = $state('');
-  let androidSyncGeneration = $state(0);
-  let androidSessionGeneration = $state(0);
-  let wakeAndroidSync = () => {};
+  let mobileSyncIssue = $state('');
+  let mobileSyncGeneration = $state(0);
+  let mobileSyncEditing = $state(false);
+  let wakeMobileSync = () => {};
   const modKey = keyboardPlatform === 'mac' ? '⌘' : 'Ctrl+';
   const defaultShortcuts = shortcutMap();
   const builtInShortcuts = new Set<string>(shortcutCatalog.map(({ id }) => id));
@@ -1646,13 +1646,12 @@
   });
 
   $effect(() => {
-    if (!androidApp || !syncBeta) return;
-    const sync = startAndroidSync((round) => {
-      androidSyncIssue = round.issue ?? '';
-      if (round.changed) androidSyncGeneration += 1;
-      if (round.sessionEnded) androidSessionGeneration += 1;
+    if (!mobileApp || !syncBeta) return;
+    const sync = startMobileSync((round) => {
+      mobileSyncIssue = round.issue ?? '';
+      if (round.changed) mobileSyncGeneration += 1;
     });
-    wakeAndroidSync = sync.wake;
+    wakeMobileSync = sync.wake;
     return sync.stop;
   });
 
@@ -1673,7 +1672,7 @@
     const transferToken = projectToken ?? detachedToken;
     if (transferToken) void openTransferredWorkspace(transferToken, !!projectToken);
     let disposed = false;
-    if (showSync && (desktopWindow || androidApp)) {
+    if (showSync) {
       void invoke<boolean>('lode_sync_beta_available').then((available) => {
         if (!disposed) syncBeta = available === true;
       }).catch(() => { if (!disposed) syncBeta = false; });
@@ -1858,7 +1857,7 @@
   }
 
   async function showModal(kind: Modal | 'plugin-suggestion', trigger?: HTMLButtonElement) {
-    if (workspaceDeleteDialog?.open || mobileProjectBusy || settingsTransferBusy || model.managingFiles || canvasDraftDirty && kind !== 'edit-canvas') return;
+    if (workspaceDeleteDialog?.open || mobileProjectBusy || mobileSyncEditing || settingsTransferBusy || model.managingFiles || canvasDraftDirty && kind !== 'edit-canvas') return;
     defaultTemplateRequest = undefined;
     if (kind !== 'plugin-suggestion') pluginSuggestion?.finish(null);
     pluginModal?.finish();
@@ -1949,7 +1948,7 @@
   }
 
   function closeModal() {
-    if (mobileProjectBusy) return;
+    if (mobileProjectBusy || mobileSyncEditing) return;
     if (currentModal === 'edit-canvas' && canvasDraftDirty) {
       void confirmCloseCanvas();
       return;
@@ -7303,14 +7302,14 @@
   style:--vault-trigger-bottom={recentVaultAnchor && `${recentVaultAnchor.rect.bottom}px`}
   class:recovery-dialog={currentModal === 'recovery' || currentModal === 'compare' || currentModal === 'compare-notes' || currentModal === 'compare-recovery' || currentModal === 'merge-notes' || currentModal === 'repair-vault-links' || currentModal === 'consolidate-attachments'} bind:this={dialog}
   use:dismissOnBackdrop onclose={dialogClosed} oncancel={(event) => {
-    if (mobileProjectBusy || model.managingFiles || exportBusy || settingsTransferBusy || currentModal === 'terminal') event.preventDefault();
+    if (mobileProjectBusy || mobileSyncEditing || model.managingFiles || exportBusy || settingsTransferBusy || currentModal === 'terminal') event.preventDefault();
     else if (currentModal === 'edit-canvas' && canvasDraftDirty) { event.preventDefault(); closeModal(); }
     else if (resumePalette || currentModal === 'palette' || currentModal === 'community-panel' || currentModal === 'plugin-suggestion'
       || isSettingsPage(currentModal)) { event.preventDefault(); closeModal(); }
   }}
   onpaste={convertPaste} ondragover={dragPdfOver} ondrop={dropPdf} aria-labelledby="modal-title">
   {#if isSettingsPage(currentModal)}
-    <SettingsWindow page={currentModal} desktop={desktopWindow} {showSync} disabled={model.managingFiles || exportBusy || settingsTransferBusy} onpage={showModal} onclose={closeModal}>
+    <SettingsWindow page={currentModal} desktop={desktopWindow} {showSync} disabled={model.managingFiles || exportBusy || settingsTransferBusy || mobileSyncEditing} onpage={showModal} onclose={closeModal}>
       {@render dialogContent()}
     </SettingsWindow>
   {:else}
@@ -7989,18 +7988,17 @@
   {:else if currentModal === 'advanced'}
     <BackupSettings settings={model.backupSettings} onchange={(settings) => model.updateBackupSettings(settings)} />
   {:else if currentModal === 'lode-sync'}
-    {#if syncBeta && androidApp}
-      {#key androidSessionGeneration}
-        <LodeSyncSettings android issue={androidSessionGeneration ? 'Sign in again to access your synced projects on this device.' : ''}>
-          <AndroidSyncProjects generation={androidSyncGeneration} issue={androidSyncIssue} onsync={() => wakeAndroidSync()} />
-        </LodeSyncSettings>
-      {/key}
+    {#if syncBeta && mobileApp}
+      <LodeSyncSettings mobile editing={mobileSyncEditing}>
+        <MobileSyncProjects generation={mobileSyncGeneration} issue={mobileSyncIssue} onsync={() => wakeMobileSync()}
+          onediting={(editing) => { mobileSyncEditing = editing; }} />
+      </LodeSyncSettings>
     {:else if syncBeta}
       <LodeSyncSettings vault={model.vault} issue={syncIssue} inspectProject />
-    {:else if (desktopWindow || androidApp) && syncBeta === undefined}
+    {:else if desktop && syncBeta === undefined}
       <div class="modal-form"><p role="status">Checking Sync availability…</p></div>
     {:else}
-      <div class="modal-form"><p class="muted">Sign-in is available in Windows, macOS, Linux, and Android builds configured for the Lode Sync service.</p></div>
+      <div class="modal-form"><p class="muted">Sign-in is available in Windows, macOS, Linux, Android, and iPhone builds configured for the Lode Sync service.</p></div>
     {/if}
   {:else if currentModal === 'heading-color' && colorHeading}
     <div class="modal-form">

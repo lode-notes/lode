@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { androidSync } from '../lib/android-sync';
+  import { onDestroy, onMount } from 'svelte';
+  import { mobileSync } from '../lib/mobile-sync';
   import { renderMarkdown } from '../lib/markdown';
 
-  let { generation, issue, onsync }: { generation: number; issue: string; onsync: () => void } = $props();
+  let { generation, issue, onsync, onediting }: {
+    generation: number; issue: string; onsync: () => void; onediting: (editing: boolean) => void;
+  } = $props();
 
   type Summary = { item: string; path: string; state: 'synced' | 'queued' | 'conflict' };
-  type Note = { path: string; text: string };
+  type OpenNote = { item: string; path: string; text: string; operation: string; conflict: boolean };
 
   let localProjects = $state<string[]>([]);
   let cloudProjects = $state<string[]>();
@@ -15,7 +17,9 @@
   let secret = $state('');
   let recovery = $state(false);
   let notes = $state<Summary[]>([]);
-  let openNote = $state<Note>();
+  let openNote = $state<OpenNote>();
+  let edit = $state<string>();
+  let editInput = $state<HTMLTextAreaElement>();
   let captureOpen = $state(false);
   let draft = $state('');
   let captureInput = $state<HTMLTextAreaElement>();
@@ -40,9 +44,31 @@
 
   onMount(() => {
     void run(async () => {
-      localProjects = await androidSync<string[]>({ type: 'local_projects' });
-      if (localProjects.length === 1) project = localProjects[0];
+      localProjects = await mobileSync<string[]>({ type: 'local_projects' });
+      if (localProjects.length === 1) select(localProjects[0]);
     });
+  });
+
+  $effect(() => {
+    const note = openNote;
+    const selected = project;
+    generation;
+    if (!note || note.conflict || edit !== undefined) return;
+    let stale = false;
+    void mobileSync<Omit<OpenNote, 'item' | 'conflict'> | null>({
+      type: 'read', project: selected, item: note.item, conflict: false,
+    }).then((latest) => {
+      if (stale || edit !== undefined || openNote !== note) return;
+      if (!latest) {
+        openNote = undefined;
+        notice = 'This note was removed from the synced project.';
+      } else if (latest.operation !== note.operation) {
+        openNote = { ...latest, item: note.item, conflict: false };
+      }
+    }).catch((failure) => {
+      if (!stale) error = message(failure);
+    });
+    return () => { stale = true; };
   });
 
   $effect(() => {
@@ -51,7 +77,7 @@
     localGeneration;
     if (!selected) return;
     let stale = false;
-    void androidSync<Summary[]>({ type: 'notes', project: selected }).then((saved) => {
+    void mobileSync<Summary[]>({ type: 'notes', project: selected }).then((saved) => {
       if (!stale) {
         notes = saved;
         listError = '';
@@ -63,6 +89,8 @@
   });
 
   $effect(() => { captureInput?.focus(); });
+  $effect(() => { editInput?.focus(); });
+  onDestroy(() => onediting(false));
 
   function select(id: string) {
     project = id;
@@ -74,18 +102,18 @@
   }
 
   function listCloud() {
-    return run(async () => { cloudProjects = await androidSync<string[]>({ type: 'cloud_projects' }); });
+    return run(async () => { cloudProjects = await mobileSync<string[]>({ type: 'cloud_projects' }); });
   }
 
   function unlock() {
     return run(async () => {
       const id = unlockProject;
       try {
-        await androidSync({ type: 'unlock', project: id, secret, recovery });
+        await mobileSync({ type: 'unlock', project: id, secret, recovery });
       } finally {
         secret = '';
       }
-      localProjects = await androidSync<string[]>({ type: 'local_projects' });
+      localProjects = await mobileSync<string[]>({ type: 'local_projects' });
       unlockProject = '';
       select(id);
     });
@@ -93,7 +121,7 @@
 
   function saveCapture() {
     return run(async () => {
-      await androidSync<string>({ type: 'capture', project, text: draft });
+      await mobileSync<string>({ type: 'capture', project, text: draft });
       draft = '';
       captureOpen = false;
       localGeneration += 1;
@@ -102,14 +130,51 @@
     });
   }
 
-  function read(item: string) {
+  function read(summary: Summary) {
     return run(async () => {
-      const note = await androidSync<Note | null>({ type: 'read', project, item });
+      const { item } = summary;
+      const conflict = summary.state === 'conflict';
+      const note = await mobileSync<Omit<OpenNote, 'item' | 'conflict'> | null>({ type: 'read', project, item, conflict });
       if (!note) {
         localGeneration += 1;
         throw 'This note is no longer in the offline copy.';
       }
-      openNote = note;
+      openNote = { ...note, item, conflict };
+    });
+  }
+
+  function beginEdit(note: OpenNote) {
+    edit = note.text.replace(/\r\n?/g, '\n');
+    onediting(true);
+  }
+
+  function finishEdit() {
+    edit = undefined;
+    onediting(false);
+  }
+
+  function saveEdit(note: OpenNote) {
+    return run(async () => {
+      if (edit === undefined) return;
+      const { item, operation, path } = note;
+      const text = note.text.includes('\r\n') && !note.text.replaceAll('\r\n', '').includes('\n')
+        ? edit.replaceAll('\n', '\r\n') : edit;
+      const conflict = await mobileSync<boolean>({ type: 'save', project, item, operation, path, text });
+      finishEdit();
+      openNote = undefined;
+      localGeneration += 1;
+      notice = conflict ? 'The note changed elsewhere. Your draft is available under Saved conflict.' : 'Saved on this device.';
+      onsync();
+    });
+  }
+
+  function recover(note: OpenNote) {
+    return run(async () => {
+      await mobileSync({ type: 'recover', project, item: note.item, operation: note.operation });
+      openNote = undefined;
+      localGeneration += 1;
+      notice = 'Saved a new Inbox note on this device.';
+      onsync();
     });
   }
 
@@ -123,10 +188,10 @@
   }
 </script>
 
-<section class="modal-form android-sync" aria-label="Synced projects" aria-busy={busy}>
+<section class="modal-form mobile-sync" aria-label="Synced projects" aria-busy={busy}>
   {#if project}
     <div class="sync-actions">
-      <button class="secondary" disabled={busy || captureOpen} onclick={() => select('')}>Choose synced project</button>
+      <button class="secondary" disabled={busy || captureOpen || edit !== undefined} onclick={() => select('')}>Choose synced project</button>
       <button class="secondary" disabled={busy} onclick={onsync}>Sync now</button>
     </div>
     <p class="muted">Project ID: <code>{project}</code></p>
@@ -143,9 +208,29 @@
         </div>
       </form>
     {:else if openNote}
-      <button class="secondary" onclick={() => { openNote = undefined; }}>Back to synced notes</button>
-      <p class="muted">{openNote.path} · Read-only</p>
-      <article class="markdown-body" use:protectPreview aria-label="Read-only Markdown note">{@html renderMarkdown(openNote.text)}</article>
+      {@const note = openNote}
+      <p class="muted">{note.path}{note.conflict ? ' · Saved conflict' : ''}</p>
+      {#if edit !== undefined}
+        <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void saveEdit(note); }}>
+          <label>Markdown
+            <textarea bind:this={editInput} bind:value={edit} rows="12" disabled={busy}></textarea>
+          </label>
+          <div class="sync-actions">
+            <button class="primary" type="submit" disabled={busy || edit === note.text.replace(/\r\n?/g, '\n')}>Save note</button>
+            <button class="secondary" type="button" disabled={busy} onclick={finishEdit}>Discard unsaved changes</button>
+          </div>
+        </form>
+      {:else}
+        <div class="sync-actions">
+          <button class="secondary" disabled={busy} onclick={() => { openNote = undefined; }}>Back to synced notes</button>
+          {#if note.conflict}
+            <button class="primary" disabled={busy} onclick={() => recover(note)}>Save as a new Inbox note</button>
+          {:else}
+            <button class="primary" disabled={busy} onclick={() => beginEdit(note)}>Edit note</button>
+          {/if}
+        </div>
+        <article class="markdown-body" use:protectPreview aria-label="Markdown note">{@html renderMarkdown(note.text)}</article>
+      {/if}
     {:else}
       <div class="sync-actions">
         <button class="primary" disabled={busy} onclick={() => { captureOpen = true; }}>Quick capture to Inbox</button>
@@ -153,9 +238,9 @@
       <h3>Synced notes</h3>
       {#if notes.length}
         <ul class="sync-notes">
-          {#each notes as note (note.item)}
-            <li><button class="backlink" disabled={busy} onclick={() => read(note.item)}>
-              {note.path}{note.state === 'queued' ? ' · Queued' : note.state === 'conflict' ? ' · Saved locally (upload conflict)' : ''}
+          {#each notes as note (`${note.item}:${note.state === 'conflict'}`)}
+            <li><button class="backlink" disabled={busy} onclick={() => read(note)}>
+              {note.path}{note.state === 'queued' ? ' · Queued' : note.state === 'conflict' ? ' · Saved conflict' : ''}
             </button></li>
           {/each}
         </ul>
@@ -206,6 +291,6 @@
   .sync-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
   .sync-notes { list-style: none; padding: 0; margin: 0; }
   .sync-notes button { text-align: start; white-space: normal; overflow-wrap: anywhere; }
-  .android-sync { min-width: 0; overflow-wrap: anywhere; }
-  .android-sync textarea { width: 100%; resize: vertical; }
+  .mobile-sync { min-width: 0; overflow-wrap: anywhere; }
+  .mobile-sync textarea { width: 100%; resize: vertical; }
 </style>

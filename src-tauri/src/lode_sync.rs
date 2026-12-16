@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[cfg_attr(target_os = "ios", allow(dead_code))]
 pub(crate) enum Action {
     Account,
     SendCode { email: String },
@@ -34,9 +33,9 @@ struct Usage {
 
 #[tauri::command]
 pub(crate) fn lode_sync_beta_available() -> bool {
-    #[cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux", mobile))]
     return windows_beta::configured().is_some();
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux", target_os = "android")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux", mobile)))]
     false
 }
 
@@ -45,9 +44,9 @@ pub(crate) async fn lode_sync_account(
     app: tauri::AppHandle,
     action: Action,
 ) -> Result<Account, String> {
-    #[cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux", mobile))]
     return windows_beta::account(app, action).await;
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux", target_os = "android")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux", mobile)))]
     {
         let _ = (app, action);
         Err("Lode Sync account setup is not enabled in this build.".into())
@@ -183,14 +182,14 @@ pub(crate) use windows_beta::android_credentials_plugin;
 #[cfg(target_os = "android")]
 pub(crate) use windows_beta::plugin_secret;
 
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 #[tauri::command]
-pub(crate) async fn lode_sync_android(
+pub(crate) async fn lode_sync_mobile(
     app: tauri::AppHandle,
-    action: windows_beta::android::Action,
+    action: windows_beta::mobile::Action,
 ) -> Result<serde_json::Value, String> {
-    windows_beta::android::dispatch(app, action).await
+    windows_beta::mobile::dispatch(app, action).await
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux", mobile))]
 mod windows_beta;

@@ -1,6 +1,6 @@
 use super::{
-    android_store::{note_context, note_revision, EncryptedNote, Store},
     configured, credentials, crypto,
+    mobile_store::{self, note_context, note_revision, EncryptedNote, Store},
     pull::{Checkpoint, Outcome},
     Api, Session, STATE,
 };
@@ -34,6 +34,20 @@ pub(crate) enum Action {
     Read {
         project: Uuid,
         item: Uuid,
+        #[serde(default)]
+        conflict: bool,
+    },
+    Save {
+        project: Uuid,
+        item: Uuid,
+        operation: Uuid,
+        path: String,
+        text: String,
+    },
+    Recover {
+        project: Uuid,
+        item: Uuid,
+        operation: Uuid,
     },
     Capture {
         project: Uuid,
@@ -43,7 +57,7 @@ pub(crate) enum Action {
 }
 
 pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
-    let api = configured().ok_or("Lode Sync is not enabled in this Android build.")?;
+    let api = configured().ok_or("Lode Sync is not enabled in this build.")?;
     let target = credentials::target(&app, &api.url);
     match action {
         Action::Tick => Ok(json!(tick(api, &target).await?)),
@@ -93,7 +107,7 @@ pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
                     );
                 }
                 target.save_project_key(user, project, &key)?;
-                Store::new(&target.account_dir(user)?, project)
+                Store::new(&target.account_dir(user)?, project, &key)
                     .initialize()
                     .map_err(local_error)?;
                 Ok(Value::Null)
@@ -115,17 +129,44 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
         Action::LocalProjects => return Ok(json!(Store::projects(&account).map_err(local_error)?)),
         Action::Notes { project }
         | Action::Read { project, .. }
+        | Action::Save { project, .. }
+        | Action::Recover { project, .. }
         | Action::Capture { project, .. } => project,
         _ => unreachable!("network actions are handled by dispatch"),
     };
-    let store = Store::new(&account, project);
     let key = target
         .project_key(user.id, project)?
-        .filter(|_| store.dir.is_dir())
-        .ok_or("Unlock this project before opening notes or capturing offline.")?;
+        .ok_or("Unlock this project before using it offline.")?;
+    let store = Store::new(&account, project, &key);
+    if !store.dir.is_dir() {
+        return Err("Unlock this project before using it offline.".into());
+    }
+    let _lock = mobile_store::lock().map_err(local_error)?;
+    if credentials::identity(target)?.is_none_or(|current| current.id != user.id) {
+        return Err("The Lode Sync account changed. Reopen the project.".into());
+    }
     match action {
-        Action::Notes { .. } => Ok(json!(store.notes(&key).map_err(local_error)?)),
-        Action::Read { item, .. } => Ok(json!(store.note(item, &key).map_err(local_error)?)),
+        Action::Notes { .. } => Ok(json!(store.notes().map_err(local_error)?)),
+        Action::Read { item, conflict, .. } => {
+            Ok(json!(store.note(item, conflict).map_err(local_error)?))
+        }
+        Action::Save {
+            item,
+            operation,
+            path,
+            text,
+            ..
+        } => Ok(json!(store
+            .save_edit(item, operation, path, text)
+            .map_err(local_error)?)),
+        Action::Recover {
+            item, operation, ..
+        } => {
+            store
+                .recover_to_inbox(item, operation)
+                .map_err(local_error)?;
+            Ok(Value::Null)
+        }
         Action::Capture { text, .. } => Ok(json!(store.capture(text).map_err(local_error)?)),
         _ => unreachable!("only project actions reach this match"),
     }
@@ -136,7 +177,6 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
 struct Tick {
     changed: bool,
     more: bool,
-    session_ended: bool,
     issue: Option<String>,
 }
 
@@ -164,25 +204,25 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
         return Ok(result);
     }
     if !state.restore(api, target).await? {
-        result.session_ended = true;
+        result.issue = Some("Sign out and sign back in to resume syncing. Saved notes and changes stay on this device.".into());
         return Ok(result);
     }
     let session = state.session.as_ref().expect("restored session");
     if session.id != user.id {
-        return Err("The Lode Sync account changed. Reopen the Android Sync view.".into());
+        return Err("The Lode Sync account changed. Reopen the Sync view.".into());
     }
     for project in projects {
         if !target.active()? {
             break;
         }
-        let store = Store::new(&account, project);
         let round = async {
             let key = target
                 .project_key(user.id, project)?
                 .ok_or("Unlock this project again.")?;
-            // Even when subscription/quota blocks a capture, continue refreshing notes.
+            let store = Store::new(&account, project, &key);
+            // Keep pulling when the subscription or quota blocks uploads.
             let send = send_capture(api, session, target, &store, &key, &mut result).await;
-            let pull = pull_notes(api, session, target, &store, &key, &mut result).await;
+            let pull = pull_notes(api, session, target, &store, &mut result).await;
             send.and(pull)
         }
         .await;
@@ -199,11 +239,15 @@ async fn send_capture(
     api: &Api,
     session: &Session,
     target: &credentials::Target,
-    store: &Store,
+    store: &Store<'_>,
     key: &crypto::Key,
     result: &mut Tick,
 ) -> Result<()> {
-    let Some((item, mut capture)) = store.next_capture().map_err(local_error)? else {
+    let pending = {
+        let _lock = mobile_store::lock().map_err(local_error)?;
+        store.next_capture().map_err(local_error)?
+    };
+    let Some((item, mut capture)) = pending else {
         return Ok(());
     };
     if !target.active()? {
@@ -214,10 +258,13 @@ async fn send_capture(
         let plaintext = Zeroizing::new(capture.record.encode().map_err(local_error)?);
         let grant = crypto::EncryptionGrant::request(api, session, project).await?;
         let context = note_context(project, item, capture.operation);
-        capture.ciphertext =
-            Some(STANDARD.encode(context.encrypt_granted(grant, key, &plaintext)?));
+        let sealed = STANDARD.encode(context.encrypt_granted(grant, key, &plaintext)?);
         // A lost push response must replay the same operation and ciphertext.
-        store.save_capture(item, &capture).map_err(local_error)?;
+        let _lock = mobile_store::lock().map_err(local_error)?;
+        store
+            .seal_capture(item, capture.operation, sealed.clone())
+            .map_err(local_error)?;
+        capture.ciphertext = Some(sealed);
     }
     if !target.active()? {
         return Ok(());
@@ -228,11 +275,12 @@ async fn send_capture(
             Some(&session.access),
             json!({
                 "p_project_id": project, "p_item_id": item, "p_operation_id": capture.operation,
-                "p_base_revision": "0", "p_kind": "note", "p_ciphertext": capture.ciphertext,
+                "p_base_revision": capture.base_revision.to_string(), "p_kind": "note", "p_ciphertext": capture.ciphertext,
             }),
         )
         .await
         .map_err(|error| error.message())?;
+    let _lock = mobile_store::lock().map_err(local_error)?;
     match reply["status"].as_str() {
         Some("accepted") => {
             let revision = note_revision(&reply["revision"]).map_err(local_error)?;
@@ -241,19 +289,18 @@ async fn send_capture(
                 ciphertext: capture.ciphertext.take().expect("sealed capture"),
             };
             store
-                .cache(item, revision, Some(note), key)
+                .cache(item, revision, Some(note))
                 .map_err(local_error)?;
-            store.remove_capture(item).map_err(local_error)?;
+            store
+                .acknowledge(item, revision, capture.operation)
+                .map_err(local_error)?;
         }
         Some("conflict") => {
-            capture.conflict = true;
-            store.save_capture(item, &capture).map_err(local_error)?;
+            store
+                .conflict(item, capture.operation)
+                .map_err(local_error)?;
         }
-        _ => {
-            return Err(
-                "Unexpected Lode Sync capture acknowledgment. The capture is still queued.".into(),
-            )
-        }
+        _ => return Err("Unexpected Lode Sync acknowledgment. The change is still queued.".into()),
     }
     result.changed = true;
     result.more |= store.next_capture().map_err(local_error)?.is_some();
@@ -264,8 +311,7 @@ async fn pull_notes(
     api: &Api,
     session: &Session,
     target: &credentials::Target,
-    store: &Store,
-    key: &crypto::Key,
+    store: &Store<'_>,
     result: &mut Tick,
 ) -> Result<()> {
     if !target.active()? {
@@ -284,7 +330,8 @@ async fn pull_notes(
         .await
         .map_err(|error| error.message())?;
     let mut apply = |row| {
-        result.changed |= store.apply(row, key)?;
+        let _lock = mobile_store::lock()?;
+        result.changed |= store.apply(row)?;
         Ok(())
     };
     let mut outcome = checkpoint
@@ -318,5 +365,5 @@ fn local_error(error: io::Error) -> String {
     if error.kind() == io::ErrorKind::InvalidData || error.kind() == io::ErrorKind::Other {
         return error.to_string();
     }
-    "Could not read or save Android Sync data. Check available device storage and try again.".into()
+    "Could not read or save Lode Sync data. Check available device storage and try again.".into()
 }

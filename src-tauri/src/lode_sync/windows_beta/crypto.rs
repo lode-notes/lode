@@ -71,11 +71,61 @@ fn open(key: &Key, aad: &[u8], encrypted: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
         })
 }
 
+#[cfg(any(mobile, test))]
+pub(super) mod mobile_queue {
+    use super::*;
+    use hkdf::Hkdf;
+    use sha2::Sha256;
+
+    const HEADER: &[u8] = b"LDMQ\x01";
+
+    fn key(project_key: &Key, salt: &[u8; 32]) -> Key {
+        let mut key = Zeroizing::new([0; 32]);
+        Hkdf::<Sha256>::new(Some(salt), project_key.as_ref())
+            .expand(HEADER, key.as_mut())
+            .expect("32-byte mobile queue key");
+        key
+    }
+
+    fn context(project: Uuid, item: Uuid) -> Vec<u8> {
+        [HEADER, project.as_bytes(), item.as_bytes()].concat()
+    }
+
+    pub(in super::super) fn encode(
+        project_key: &Key,
+        project: Uuid,
+        item: Uuid,
+        body: &[u8],
+    ) -> Result<Vec<u8>> {
+        let salt = random::<32>()?;
+        let payload = seal(
+            &key(project_key, &salt),
+            random()?,
+            &context(project, item),
+            body,
+        )?;
+        Ok([HEADER, &salt, &payload].concat())
+    }
+
+    pub(in super::super) fn decode(
+        project_key: &Key,
+        project: Uuid,
+        item: Uuid,
+        body: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>> {
+        let (salt, ciphertext) = body
+            .strip_prefix(HEADER)
+            .and_then(|body| body.split_first_chunk::<32>())
+            .ok_or("Invalid saved mobile Sync change.")?;
+        open(&key(project_key, salt), &context(project, item), ciphertext)
+    }
+}
+
 fn wrapper_aad(project: Uuid, header: &[u8], slot: u8) -> Vec<u8> {
     [header, project.as_bytes(), &[slot]].concat()
 }
 
-#[cfg(any(not(target_os = "android"), test))]
+#[cfg(any(not(mobile), test))]
 fn wrap(
     project: Uuid,
     passphrase: &str,
@@ -104,7 +154,7 @@ fn wrap(
     Ok(envelope)
 }
 
-#[cfg(any(not(target_os = "android"), test))]
+#[cfg(any(not(mobile), test))]
 pub(super) fn new_project(
     project: Uuid,
     passphrase: &str,

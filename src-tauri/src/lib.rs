@@ -234,8 +234,8 @@ pub fn run() {
             lode_sync::lode_sync_beta_available,
             lode_sync::lode_sync_account,
             lode_sync::lode_sync_project,
-            #[cfg(target_os = "android")]
-            lode_sync::lode_sync_android,
+            #[cfg(mobile)]
+            lode_sync::lode_sync_mobile,
             community::catalog::themes::style_catalog,
             community::catalog::themes::style_download,
             community::community_settings,

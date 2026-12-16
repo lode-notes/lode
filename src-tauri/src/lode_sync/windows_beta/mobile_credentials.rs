@@ -2,9 +2,13 @@ use super::{crypto::Key, Tokens, User};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "android")]
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
+#[cfg(target_os = "ios")]
+use tauri::AppHandle;
+#[cfg(target_os = "android")]
 use tauri::{
     plugin::{Builder, PluginHandle, TauriPlugin},
     AppHandle, Manager, Wry,
@@ -12,15 +16,22 @@ use tauri::{
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+#[cfg(target_os = "android")]
 struct Credentials(PluginHandle<Wry>);
 
+#[cfg(target_os = "android")]
 pub(crate) fn plugin_secret<T: serde::de::DeserializeOwned>(
-    app: &AppHandle, command: &str, args: impl Serialize,
+    app: &AppHandle,
+    command: &str,
+    args: impl Serialize,
 ) -> Result<T, String> {
-    app.state::<Credentials>().0.run_mobile_plugin(command, args)
+    app.state::<Credentials>()
+        .0
+        .run_mobile_plugin(command, args)
         .map_err(|_| "Could not access the plugin secret in Android Keystore.".into())
 }
 
+#[cfg(target_os = "android")]
 pub(crate) fn plugin() -> TauriPlugin<Wry> {
     Builder::new("lode-sync-credentials")
         .setup(|app, api| {
@@ -45,6 +56,7 @@ pub(super) fn target(app: &AppHandle, url: &Url) -> Target {
     }
 }
 
+#[cfg(target_os = "android")]
 #[derive(Deserialize)]
 struct Device {
     directory: PathBuf,
@@ -52,6 +64,7 @@ struct Device {
 }
 
 impl Target {
+    #[cfg(target_os = "android")]
     fn device(&self) -> Result<Device, String> {
         self.app
             .state::<Credentials>()
@@ -61,19 +74,30 @@ impl Target {
     }
 
     pub(super) fn account_dir(&self, user: Uuid) -> Result<PathBuf, String> {
-        Ok(self
-            .device()?
-            .directory
-            .join("lode-sync")
-            .join(&self.origin)
-            .join(user.to_string()))
+        #[cfg(target_os = "android")]
+        let directory = self.device()?.directory.join("lode-sync");
+        #[cfg(target_os = "ios")]
+        let directory = crate::community::platform::mobile_folders::sync_storage(&self.app)?.0;
+        Ok(directory.join(&self.origin).join(user.to_string()))
     }
 
     pub(super) fn active(&self) -> Result<bool, String> {
-        Ok(self.device()?.active)
+        #[cfg(target_os = "android")]
+        return Ok(self.device()?.active);
+        #[cfg(target_os = "ios")]
+        return Ok(crate::community::platform::mobile_folders::sync_storage(&self.app)?.1);
     }
 
-    fn read_blob(&self, suffix: &str) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+    #[cfg(target_os = "ios")]
+    fn keychain_name(&self, suffix: &str) -> String {
+        format!(
+            "{:x}",
+            Sha256::digest(format!("lode-sync/{}/{suffix}", self.origin))
+        )
+    }
+
+    #[cfg(target_os = "android")]
+    fn read_credential(&self, suffix: &str) -> Result<Option<Zeroizing<String>>, String> {
         #[derive(Deserialize)]
         struct Blob {
             value: Option<Zeroizing<String>>,
@@ -87,8 +111,20 @@ impl Target {
                 json!({"name": format!("{}-{suffix}", self.origin)}),
             )
             .map_err(|_| "Could not read a Lode Sync credential from Android Keystore.")?;
-        reply
-            .value
+        Ok(reply.value)
+    }
+
+    #[cfg(target_os = "ios")]
+    fn read_credential(&self, suffix: &str) -> Result<Option<Zeroizing<String>>, String> {
+        crate::community::platform::mobile_folders::read_secret(
+            &self.app,
+            &self.keychain_name(suffix),
+        )
+        .map(|value| value.map(Zeroizing::new))
+    }
+
+    fn read_blob(&self, suffix: &str) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+        self.read_credential(suffix)?
             .map(|value| {
                 STANDARD
                     .decode(value.as_bytes())
@@ -98,8 +134,8 @@ impl Target {
             .transpose()
     }
 
-    fn write_blob(&self, suffix: &str, value: Option<&[u8]>) -> Result<(), String> {
-        let value = value.map(|bytes| Zeroizing::new(STANDARD.encode(bytes)));
+    #[cfg(target_os = "android")]
+    fn write_credential(&self, suffix: &str, value: Option<&str>) -> Result<(), String> {
         #[derive(Serialize)]
         struct Write<'a> {
             name: String,
@@ -112,10 +148,24 @@ impl Target {
                 "writeCredential",
                 Write {
                     name: format!("{}-{suffix}", self.origin),
-                    value: value.as_ref().map(|text| text.as_str()),
+                    value,
                 },
             )
             .map_err(|_| "Could not update a Lode Sync credential in Android Keystore.".into())
+    }
+
+    #[cfg(target_os = "ios")]
+    fn write_credential(&self, suffix: &str, value: Option<&str>) -> Result<(), String> {
+        crate::community::platform::mobile_folders::write_secret(
+            &self.app,
+            &self.keychain_name(suffix),
+            value,
+        )
+    }
+
+    fn write_blob(&self, suffix: &str, value: Option<&[u8]>) -> Result<(), String> {
+        let value = value.map(|bytes| Zeroizing::new(STANDARD.encode(bytes)));
+        self.write_credential(suffix, value.as_ref().map(|text| text.as_str()))
     }
 
     pub(super) fn project_key(&self, user: Uuid, project: Uuid) -> Result<Option<Key>, String> {
@@ -143,7 +193,7 @@ impl Target {
 #[derive(Deserialize, Serialize)]
 struct SavedSession<T> {
     user: T,
-    refresh: Zeroizing<String>,
+    refresh: Option<Zeroizing<String>>,
 }
 
 fn saved(target: &Target) -> Result<Option<SavedSession<User>>, String> {
@@ -157,7 +207,7 @@ fn saved(target: &Target) -> Result<Option<SavedSession<User>>, String> {
 }
 
 pub(super) fn read(target: &Target) -> Result<Option<Zeroizing<String>>, String> {
-    Ok(saved(target)?.map(|session| session.refresh))
+    Ok(saved(target)?.and_then(|session| session.refresh))
 }
 
 pub(super) fn identity(target: &Target) -> Result<Option<User>, String> {
@@ -165,12 +215,27 @@ pub(super) fn identity(target: &Target) -> Result<Option<User>, String> {
 }
 
 pub(super) fn remember(target: &Target, tokens: &Tokens) -> Result<(), String> {
+    if identity(target)?.is_some_and(|user| user.id != tokens.user.id) {
+        return Err("Sign out on this device before switching accounts.".into());
+    }
     let bytes = serde_json::to_vec(&SavedSession {
         user: &tokens.user,
-        refresh: Zeroizing::new(tokens.refresh_token.clone()),
+        refresh: Some(Zeroizing::new(tokens.refresh_token.clone())),
     })
     .map_err(|_| "Could not encode the Lode Sync session.")?;
     target.write_blob("session", Some(&Zeroizing::new(bytes)))
+}
+
+pub(super) fn expire(target: &Target) -> Result<(), String> {
+    if let Some(user) = identity(target)? {
+        let bytes = serde_json::to_vec(&SavedSession {
+            user,
+            refresh: None,
+        })
+        .map_err(|_| "Could not save the offline Lode Sync identity.")?;
+        target.write_blob("session", Some(&Zeroizing::new(bytes)))?;
+    }
+    Ok(())
 }
 
 pub(super) fn clear(target: &Target) -> Result<(), String> {

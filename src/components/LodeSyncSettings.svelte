@@ -5,8 +5,8 @@
   import DocsLink from './DocsLink.svelte';
   import LodeSyncProjects from './LodeSyncProjects.svelte';
 
-  let { vault, issue = '', inspectProject = false, android = false, children }: {
-    vault?: DesktopVault | null; issue?: string; inspectProject?: boolean; android?: boolean; children?: Snippet;
+  let { vault, issue = '', inspectProject = false, mobile = false, editing = false, children }: {
+    vault?: DesktopVault | null; issue?: string; inspectProject?: boolean; mobile?: boolean; editing?: boolean; children?: Snippet;
   } = $props();
 
   type Usage = {
@@ -64,7 +64,7 @@
   function openAccount() {
     return run(async () => {
       account = await request({ type: 'account' });
-      if (account.signedIn && !android) await refresh();
+      if (account.signedIn && !mobile) await refresh();
     });
   }
 
@@ -91,7 +91,7 @@
     return run(async () => {
       account = await request({ type: 'verify_code', email: sentTo, code });
       sentTo = code = email = '';
-      if (!android) await refresh();
+      if (!mobile) await refresh();
     });
   }
 
@@ -111,20 +111,20 @@
 </script>
 
 <div class="modal-form" aria-busy={busy}>
-  {#if android}
-    <p class="muted">Synced notes are read-only on Android. Read saved notes offline and use Quick capture to add to the synced Inbox. Projects on this device are editable.</p>
+  {#if mobile}
+    <p class="muted">Read and edit downloaded Markdown notes offline. Saved changes sync while Lode is open and connected.</p>
     <p class="muted">Set up synced projects and manage your subscription on desktop.</p>
   {:else}
     <p class="muted">Sync runs while the project is open, with attachments on demand. Work offline without an account. See how to <DocsLink path="/settings/sync/#sync-a-project-and-link-a-second-device">link a second device</DocsLink>.</p>
   {/if}
-  {#if issue && (!android || (account && !account.signedIn))}<p role="status">{issue}</p>{/if}
+  {#if issue && (!mobile || (account && !account.signedIn))}<p role="status">{issue}</p>{/if}
 
   {#if account?.signedIn}
     <p>{account.email ? `Signed in as ${account.email}` : 'Account saved on this device.'}</p>
-    {#if android}
+    {#if mobile}
       {@render children?.()}
       <div class="sync-actions">
-        <button class="secondary" disabled={busy} onclick={signOut}>Sign out on this device</button>
+        <button class="secondary" disabled={busy || editing} onclick={signOut}>Sign out on this device</button>
       </div>
     {:else}
       {#if account.usage}

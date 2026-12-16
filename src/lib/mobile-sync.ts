@@ -1,19 +1,21 @@
 import { invoke } from '@tauri-apps/api/core';
 
-type AndroidAction =
+type MobileSyncAction =
   | { type: 'local_projects' | 'cloud_projects' | 'tick' }
   | { type: 'unlock'; project: string; secret: string; recovery: boolean }
   | { type: 'notes'; project: string }
-  | { type: 'read'; project: string; item: string }
+  | { type: 'read'; project: string; item: string; conflict: boolean }
+  | { type: 'save'; project: string; item: string; operation: string; path: string; text: string }
+  | { type: 'recover'; project: string; item: string; operation: string }
   | { type: 'capture'; project: string; text: string };
 
-export function androidSync<T>(action: AndroidAction) {
-  return invoke<T>('lode_sync_android', { action });
+export function mobileSync<T>(action: MobileSyncAction) {
+  return invoke<T>('lode_sync_mobile', { action });
 }
 
-type SyncRound = { changed: boolean; more: boolean; sessionEnded: boolean; issue: string | null };
+type SyncRound = { changed: boolean; more: boolean; issue: string | null };
 
-export function startAndroidSync(update: (round: SyncRound) => void) {
+export function startMobileSync(update: (round: SyncRound) => void) {
   let stopped = false;
   let running = false;
   let requested = false;
@@ -24,7 +26,7 @@ export function startAndroidSync(update: (round: SyncRound) => void) {
     clearTimeout(timer);
     if (stopped || document.hidden) return;
     if (!navigator.onLine) {
-      update({ changed: false, more: false, sessionEnded: false, issue: 'Offline. Saved captures will upload when Lode is open and connected.' });
+      update({ changed: false, more: false, issue: 'Offline. Saved changes will upload when Lode is open and connected.' });
       timer = setTimeout(wake, 12_000);
       return;
     }
@@ -38,10 +40,10 @@ export function startAndroidSync(update: (round: SyncRound) => void) {
     requested = false;
     let round: SyncRound;
     try {
-      round = await androidSync<SyncRound>({ type: 'tick' });
+      round = await mobileSync<SyncRound>({ type: 'tick' });
     } catch (error) {
-      const issue = typeof error === 'string' ? error : 'Could not sync. Saved captures will retry.';
-      round = { changed: false, more: false, sessionEnded: false, issue };
+      const issue = typeof error === 'string' ? error : 'Could not sync. Saved changes will retry.';
+      round = { changed: false, more: false, issue };
     }
     running = false;
     if (stopped) return;

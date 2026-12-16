@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "lode-sync-mobile",
+  "description": "The main mobile window can sign in, read synced notes, and queue note changes.",
+  "platforms": ["android", "iOS"],
+  "windows": ["main"],
+  "permissions": ["allow-lode-sync-beta-available", "allow-lode-sync-account", "allow-lode-sync-mobile"]
+}

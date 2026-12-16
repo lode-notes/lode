@@ -30,6 +30,23 @@ private struct SecretArgs: Decodable {
 final class PluginFolders: Plugin, UIDocumentPickerDelegate {
   private var pending: Invoke?
 
+  @objc func syncStorage(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      do {
+        let support = try FileManager.default.url(for: .applicationSupportDirectory,
+          in: .userDomainMask, appropriateFor: nil, create: true)
+        var directory = support.appendingPathComponent("lode-sync", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try directory.setResourceValues(values)
+        invoke.resolve(["directory": directory.path, "active": UIApplication.shared.applicationState == .active])
+      } catch {
+        invoke.reject("Could not open private Lode Sync storage.")
+      }
+    }
+  }
+
   @objc func readSecret(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(SecretArgs.self)
     var query = try args.query()

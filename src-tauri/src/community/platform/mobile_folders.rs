@@ -8,7 +8,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 struct Folders(PluginHandle<Wry>);
 
 #[cfg(target_os = "ios")]
-pub(in super::super) fn read_secret(app: &AppHandle, name: &str) -> Result<Option<String>> {
+pub(crate) fn read_secret(app: &AppHandle, name: &str) -> Result<Option<String>> {
     #[derive(Deserialize)]
     struct Reply {
         value: Option<String>,
@@ -22,7 +22,7 @@ pub(in super::super) fn read_secret(app: &AppHandle, name: &str) -> Result<Optio
 }
 
 #[cfg(target_os = "ios")]
-pub(in super::super) fn write_secret(
+pub(crate) fn write_secret(
     app: &AppHandle,
     name: &str,
     value: Option<&str>,
@@ -38,6 +38,18 @@ pub(in super::super) fn write_secret(
         .run_mobile_plugin("writeSecret", Write { name, value })
         .map_err(|_| "Could not update the plugin secret in Keychain.")?;
     Ok(())
+}
+
+#[cfg(target_os = "ios")]
+pub(crate) fn sync_storage(app: &AppHandle) -> Result<(PathBuf, bool)> {
+    #[derive(Deserialize)]
+    struct Storage {
+        directory: PathBuf,
+        active: bool,
+    }
+    let storage: Storage = app.state::<Folders>().0.run_mobile_plugin("syncStorage", ())
+        .map_err(|_| "Could not open Lode Sync storage.")?;
+    Ok((storage.directory, storage.active))
 }
 
 pub(crate) fn init() -> TauriPlugin<Wry> {

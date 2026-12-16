@@ -71,8 +71,10 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
         }]));
       }
       const syncProject = 'c50ccc91-b310-4ed4-916e-6f60cce596b8';
-      const remoteNote = { item: 'remote', path: 'Notes/Cloud.md', state: 'synced', text: '# Read offline\n\nCached on Android.' };
+      let remoteNote = { item: 'remote', path: 'Notes/Cloud.md', operation: 'base', state: 'synced', text: '# Read offline\n\nCached on mobile.' };
+      let edit = JSON.parse(sessionStorage.getItem('sync-edit') ?? 'null');
       const captures = JSON.parse(sessionStorage.getItem('sync-captures') ?? '[]');
+      const syncNotes = () => edit?.state === 'queued' ? [edit, ...captures] : [remoteNote, ...captures, ...(edit ? [edit] : [])];
       if (syncEnabled) {
         Object.defineProperty(navigator, 'onLine', { get: () => sessionStorage.getItem('sync-offline') !== 'true' });
         localStorage.setItem('lode.guided-tour.v1', 'seen');
@@ -218,28 +220,43 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
             if (action.type === 'verify_code') sessionStorage.setItem('sync-email', action.email);
             if (action.type === 'sign_out') sessionStorage.removeItem('sync-email');
             return { signedIn: sessionStorage.getItem('sync-email') !== null, email: sessionStorage.getItem('sync-email'), usage: null };
-          case 'lode_sync_android':
+          case 'lode_sync_mobile':
             switch (action.type) {
               case 'local_projects': return sessionStorage.getItem('sync-unlocked') ? [syncProject] : [];
               case 'cloud_projects': return [syncProject];
               case 'unlock': sessionStorage.setItem('sync-unlocked', 'true'); return;
-              case 'notes': return [remoteNote, ...captures].map(({ item, path, state }) => ({ item, path, state }));
-              case 'read': return [remoteNote, ...captures].find(({ item }) => item === action.item) ?? null;
+              case 'notes': return syncNotes().map(({ item, path, state }) => ({ item, path, state }));
+              case 'read': return syncNotes().find(({ item, state }) => item === action.item && (state === 'conflict') === action.conflict) ?? null;
+              case 'save': {
+                const previous = syncNotes().find(note => note.item === action.item && note.operation === action.operation);
+                if (!previous || previous.path !== action.path) throw new Error('The editor did not send the opened version.');
+                edit = { ...previous, operation: 'edit', state: 'queued', text: action.text };
+                sessionStorage.setItem('sync-edit', JSON.stringify(edit));
+                return false;
+              }
+              case 'recover':
               case 'capture': {
                 const item = `capture-${captures.length + 1}`;
-                captures.push({ item, path: `Inbox/${item}.md`, text: action.text, state: 'queued' });
+                const text = action.type === 'recover' ? edit.text : action.text;
+                captures.push({ item, path: `Inbox/${item}.md`, operation: item, text, state: 'queued' });
                 sessionStorage.setItem('sync-captures', JSON.stringify(captures));
+                if (action.type === 'recover') { edit = null; sessionStorage.removeItem('sync-edit'); }
                 return item;
               }
               case 'tick': {
                 if (!navigator.onLine) throw new Error('Attempted an offline tick.');
-                const changed = captures.some(({ state }) => state === 'queued');
+                const changed = edit?.state === 'queued' || captures.some(({ state }) => state === 'queued');
+                if (edit?.state === 'queued') {
+                  remoteNote = { ...remoteNote, operation: 'desktop-edit', text: 'Competing desktop edit.' };
+                  edit.state = 'conflict';
+                  sessionStorage.setItem('sync-edit', JSON.stringify(edit));
+                }
                 for (const capture of captures) capture.state = 'synced';
                 sessionStorage.setItem('sync-captures', JSON.stringify(captures));
-                return { changed, more: false, sessionEnded: false, issue: null };
+                return { changed, more: false, issue: null };
               }
             }
-            throw new Error(`Unexpected Android Sync action: ${action.type}`);
+            throw new Error(`Unexpected mobile Sync action: ${action.type}`);
           default: throw new Error(`Unexpected native command: ${command}`);
         }
       } };
@@ -387,7 +404,7 @@ test('phone workspace saves, prints, publishes and records in managed projects',
     });
   }));
 
-test('Android Sync keeps cached notes read-only and queues captures across an offline reopen', { timeout: 60_000 }, () =>
+test('mobile Sync reopens offline edits and offers both versions of a conflict', { timeout: 60_000 }, () =>
   withMobile(async (page, tools) => {
     const sync = page.getByRole('dialog', { name: 'Lode Sync (beta)' });
     const openSync = () => tools.getByRole('button', { name: 'Lode Sync', exact: true }).tap();
@@ -405,16 +422,24 @@ test('Android Sync keeps cached notes read-only and queues captures across an of
       sessionStorage.setItem('sync-offline', 'true');
       window.dispatchEvent(new Event('offline'));
     });
+    await sync.getByRole('button', { name: 'Notes/Cloud.md', exact: true }).tap();
+    const reader = sync.getByRole('article', { name: 'Markdown note' });
+    await reader.getByText('Cached on mobile.').waitFor();
+    await sync.getByRole('button', { name: 'Edit note' }).tap();
+    await sync.getByLabel('Markdown', { exact: true }).fill('Offline phone edit.');
+    assert.equal(await sync.getByRole('button', { name: 'Close dialog' }).isDisabled(), true);
+    await page.keyboard.press('Escape');
+    assert.equal(await sync.isVisible(), true);
+    await sync.getByRole('button', { name: 'Save note' }).tap();
+    await sync.getByRole('button', { name: 'Notes/Cloud.md · Queued', exact: true }).waitFor();
     await sync.getByRole('button', { name: 'Quick capture to Inbox' }).tap();
     await sync.getByLabel('New Inbox capture').fill('# An offline idea\n\nRead this after restarting.');
     await sync.getByRole('button', { name: 'Save to Inbox' }).tap();
     await sync.getByRole('button', { name: 'Inbox/capture-1.md · Queued' }).waitFor();
     await page.reload();
     await openSync();
-    await sync.getByRole('button', { name: 'Notes/Cloud.md', exact: true }).tap();
-    const reader = sync.getByRole('article', { name: 'Read-only Markdown note' });
-    await reader.getByText('Cached on Android.').waitFor();
-    assert.equal(await reader.locator('[contenteditable], textarea').count(), 0);
+    await sync.getByRole('button', { name: 'Notes/Cloud.md · Queued', exact: true }).tap();
+    await reader.getByText('Offline phone edit.').waitFor();
     await sync.getByRole('button', { name: 'Back to synced notes' }).tap();
     await sync.getByRole('button', { name: 'Inbox/capture-1.md · Queued' }).tap();
     await reader.getByText('Read this after restarting.').waitFor();
@@ -425,6 +450,14 @@ test('Android Sync keeps cached notes read-only and queues captures across an of
     });
     await sync.getByRole('button', { name: 'Inbox/capture-1.md', exact: true }).waitFor();
     assert.equal(await sync.getByRole('button', { name: /^Inbox\// }).count(), 1);
+    await sync.getByRole('button', { name: 'Notes/Cloud.md', exact: true }).tap();
+    await reader.getByText('Competing desktop edit.').waitFor();
+    await sync.getByRole('button', { name: 'Back to synced notes' }).tap();
+    await sync.getByRole('button', { name: 'Notes/Cloud.md · Saved conflict' }).tap();
+    await reader.getByText('Offline phone edit.').waitFor();
+    await sync.getByRole('button', { name: 'Save as a new Inbox note' }).tap();
+    await sync.getByRole('button', { name: 'Inbox/capture-2.md', exact: true }).tap();
+    await reader.getByText('Offline phone edit.').waitFor();
   }, true));
 
 test('mobile v8 retains sandboxed inline syntax and attachment viewers', { timeout: 60_000 }, () =>
