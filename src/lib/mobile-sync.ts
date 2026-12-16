@@ -6,7 +6,7 @@ type MobileSyncAction =
   | { type: 'notes'; project: string }
   | { type: 'read'; project: string; item: string; conflict: boolean }
   | { type: 'save'; project: string; item: string; operation: string; path: string; text: string }
-  | { type: 'recover'; project: string; item: string; operation: string }
+  | { type: 'conflict_source' | 'recover'; project: string; item: string; operation: string }
   | { type: 'capture'; project: string; text: string };
 
 export function mobileSync<T>(action: MobileSyncAction) {

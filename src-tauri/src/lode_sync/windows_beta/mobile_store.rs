@@ -54,6 +54,13 @@ impl EncryptedNote {
             .map_err(io::Error::other)?;
         Record::decode(&plaintext, FileKind::Note)
     }
+
+    fn editable(&self, project: Uuid, item: Uuid, key: &Key) -> io::Result<EditableNote> {
+        Ok(EditableNote {
+            operation: self.operation,
+            record: self.open(project, item, key)?,
+        })
+    }
 }
 
 pub(super) fn note_context(project: Uuid, item: Uuid, operation: Uuid) -> Content {
@@ -80,6 +87,8 @@ pub(super) struct Capture {
     pub(super) conflict: bool,
     #[serde(default)]
     pub(super) base_revision: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    conflict_source: Option<Uuid>,
     #[serde(default)]
     next: Option<Edit>,
 }
@@ -104,6 +113,14 @@ pub(super) struct EditableNote {
     operation: Uuid,
 }
 
+#[derive(Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub(super) enum ConflictSource {
+    Downloaded { note: EditableNote },
+    Deleted,
+    Unavailable,
+}
+
 impl Capture {
     fn new(operation: Uuid, record: Record, base_revision: u64) -> Self {
         Self {
@@ -112,6 +129,7 @@ impl Capture {
             ciphertext: None,
             conflict: false,
             base_revision,
+            conflict_source: None,
             next: None,
         }
     }
@@ -276,15 +294,13 @@ impl<'a> Store<'a> {
         // separate ID so it cannot overwrite or resurrect the original note.
         let mut recovery = Capture::new(next_operation, record, 0);
         recovery.conflict = true;
+        recovery.conflict_source = Some(item);
         self.save_capture(Uuid::new_v4(), &recovery)?;
         Ok(true)
     }
 
     pub(super) fn recover_to_inbox(&self, item: Uuid, operation: Uuid) -> io::Result<()> {
-        let copy = self
-            .queued(item)?
-            .filter(|queued| queued.conflict && queued.latest().0 == operation)
-            .ok_or_else(|| invalid("Reopen the saved conflict before copying it."))?;
+        let copy = self.saved_conflict(item, operation)?;
         // Use a stable copy ID so an interruption between writing the copy and
         // removing the conflict cannot create duplicates.
         let copy_id = operation;
@@ -298,6 +314,37 @@ impl<'a> Store<'a> {
             self.save_capture(copy_id, &Capture::new(Uuid::new_v4(), record, 0))?;
         }
         self.remove_capture(item)
+    }
+
+    fn saved_conflict(&self, item: Uuid, operation: Uuid) -> io::Result<Capture> {
+        self.queued(item)?
+            .filter(|queued| queued.conflict && queued.latest().0 == operation)
+            .ok_or_else(|| invalid("Reopen the saved conflict to continue."))
+    }
+
+    pub(super) fn conflict_source(
+        &self,
+        item: Uuid,
+        operation: Uuid,
+    ) -> io::Result<ConflictSource> {
+        let draft = self.saved_conflict(item, operation)?;
+        // Older conflicts with a saved base used the original item ID. A
+        // detached legacy draft has no reliable link, even if paths match.
+        let Some(source) = draft
+            .conflict_source
+            .or_else(|| (draft.base_revision != 0).then_some(item))
+        else {
+            return Ok(ConflictSource::Unavailable);
+        };
+        let Some(cached) = read_json::<CachedNote>(&self.notes_dir(), source)? else {
+            return Ok(ConflictSource::Unavailable);
+        };
+        match cached.note {
+            Some(note) => Ok(ConflictSource::Downloaded {
+                note: note.editable(self.project, source, self.key)?,
+            }),
+            None => Ok(ConflictSource::Deleted),
+        }
     }
 
     pub(super) fn seal_capture(
@@ -320,6 +367,7 @@ impl<'a> Store<'a> {
             .filter(|queued| queued.operation == operation)
         {
             current.conflict = true;
+            current.conflict_source = Some(item);
             self.save_capture(item, &current)?;
         }
         Ok(())
@@ -427,12 +475,7 @@ impl<'a> Store<'a> {
     fn cached(&self, item: Uuid) -> io::Result<Option<EditableNote>> {
         read_json::<CachedNote>(&self.notes_dir(), item)?
             .and_then(|cached| cached.note)
-            .map(|note| {
-                Ok(EditableNote {
-                    operation: note.operation,
-                    record: note.open(self.project, item, self.key)?,
-                })
-            })
+            .map(|note| note.editable(self.project, item, self.key))
             .transpose()
     }
 
@@ -596,9 +639,16 @@ mod tests {
             .is_empty());
     }
 
-    fn row(store: &Store<'_>, item: Uuid, operation: Uuid, revision: u64, text: &str) -> Value {
+    fn row(
+        store: &Store<'_>,
+        item: Uuid,
+        operation: Uuid,
+        revision: u64,
+        path: &str,
+        text: &str,
+    ) -> Value {
         let record = Record {
-            path: "Plan.md".into(),
+            path: path.into(),
             text: Some(text.into()),
         };
         let ciphertext = note_context(store.project, item, operation)
@@ -619,14 +669,14 @@ mod tests {
         assert_eq!(Store::projects(account.path()).unwrap(), [project]);
         let base = Uuid::new_v4();
         store
-            .apply(row(&store, item, base, 3, "Desktop original"))
+            .apply(row(&store, item, base, 3, "Plan.md", "Desktop original"))
             .unwrap();
         assert!(!store
             .save_edit(item, base, "Plan.md".into(), "Phone first".into())
             .unwrap());
         let (queued_item, first) = store.next_capture().unwrap().unwrap();
         assert_eq!((queued_item, first.base_revision), (item, 3));
-        let first_row = row(&store, item, first.operation, 5, "Phone first");
+        let first_row = row(&store, item, first.operation, 5, "Plan.md", "Phone first");
         let ciphertext = first_row["ciphertext"].as_str().unwrap();
         store
             .seal_capture(item, first.operation, ciphertext.into())
@@ -664,14 +714,16 @@ mod tests {
         let store = Store::new(account.path(), project, &key);
         store.initialize().unwrap();
         let base = Uuid::new_v4();
-        store.apply(row(&store, item, base, 1, "Original")).unwrap();
+        store
+            .apply(row(&store, item, base, 1, "Plan.md", "Original"))
+            .unwrap();
         store
             .save_edit(item, base, "Plan.md".into(), "Saved on phone".into())
             .unwrap();
         let (_, pending) = store.next_capture().unwrap().unwrap();
         let remote = Uuid::new_v4();
         store
-            .apply(row(&store, item, remote, 2, "Desktop change"))
+            .apply(row(&store, item, remote, 2, "Renamed.md", "Desktop change"))
             .unwrap();
         store.conflict(item, pending.operation).unwrap();
         let store = Store::new(account.path(), project, &key);
@@ -697,10 +749,21 @@ mod tests {
                 .as_deref(),
             Some("Desktop change")
         );
+        assert!(matches!(
+            store.conflict_source(item, pending.operation).unwrap(),
+            ConflictSource::Downloaded { note }
+                if note.operation == remote && note.record.path == "Renamed.md"
+                    && note.record.text.as_deref() == Some("Desktop change")
+        ));
+        assert!(store.conflict_source(item, base).is_err());
         store
             .apply(json!({ "kind": "note", "item_id": item, "revision": "3", "ciphertext": null }))
             .unwrap();
         assert!(store.note(item, false).unwrap().is_none());
+        assert!(matches!(
+            store.conflict_source(item, pending.operation).unwrap(),
+            ConflictSource::Deleted
+        ));
         store.recover_to_inbox(item, pending.operation).unwrap();
         let (copy_item, copy) = store.next_capture().unwrap().unwrap();
         assert_ne!(item, copy_item);
@@ -717,16 +780,62 @@ mod tests {
             .into_iter()
             .find(|note| note.state == "conflict")
             .unwrap();
-        assert_eq!(
+        assert_ne!(conflict.item, item);
+        let store = Store::new(account.path(), project, &key);
+        let draft = store.note(conflict.item, true).unwrap().unwrap();
+        assert_eq!(draft.record.text.as_deref(), Some("An open draft"));
+        assert!(matches!(
             store
-                .note(conflict.item, true)
-                .unwrap()
-                .unwrap()
-                .record
-                .text
-                .as_deref(),
-            Some("An open draft")
-        );
+                .conflict_source(conflict.item, draft.operation)
+                .unwrap(),
+            ConflictSource::Deleted
+        ));
+        store
+            .apply(row(
+                &store,
+                item,
+                Uuid::new_v4(),
+                4,
+                "Restored.md",
+                "Restored",
+            ))
+            .unwrap();
+        assert!(matches!(
+            store.conflict_source(conflict.item, draft.operation).unwrap(),
+            ConflictSource::Downloaded { note } if note.record.path == "Restored.md"
+        ));
+    }
+
+    #[test]
+    fn legacy_conflict_comparison_requires_a_known_item() {
+        let account = tempfile::tempdir().unwrap();
+        let key = Zeroizing::new([7; 32]);
+        let store = Store::new(account.path(), Uuid::new_v4(), &key);
+        store.initialize().unwrap();
+        let item = Uuid::new_v4();
+        store
+            .apply(row(&store, item, Uuid::new_v4(), 2, "Plan.md", "Peer"))
+            .unwrap();
+        let record = Record {
+            path: "Plan.md".into(),
+            text: Some("Draft".into()),
+        };
+        let mut linked = Capture::new(Uuid::new_v4(), record.clone(), 1);
+        linked.conflict = true;
+        store.save_capture(item, &linked).unwrap();
+        assert!(matches!(
+            store.conflict_source(item, linked.operation).unwrap(),
+            ConflictSource::Downloaded { note } if note.record.text.as_deref() == Some("Peer")
+        ));
+
+        let id = Uuid::new_v4();
+        let mut detached = Capture::new(Uuid::new_v4(), record, 0);
+        detached.conflict = true;
+        store.save_capture(id, &detached).unwrap();
+        assert!(matches!(
+            store.conflict_source(id, detached.operation).unwrap(),
+            ConflictSource::Unavailable
+        ));
     }
 
     #[test]

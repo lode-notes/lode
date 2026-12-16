@@ -72,9 +72,12 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
       }
       const syncProject = 'c50ccc91-b310-4ed4-916e-6f60cce596b8';
       let remoteNote = { item: 'remote', path: 'Notes/Cloud.md', operation: 'base', state: 'synced', text: '# Read offline\n\nCached on mobile.' };
+      let remoteDeleted = false;
       let edit = JSON.parse(sessionStorage.getItem('sync-edit') ?? 'null');
       const captures = JSON.parse(sessionStorage.getItem('sync-captures') ?? '[]');
-      const syncNotes = () => edit?.state === 'queued' ? [edit, ...captures] : [remoteNote, ...captures, ...(edit ? [edit] : [])];
+      const syncNotes = () => edit?.state === 'queued'
+        ? [edit, ...captures]
+        : [...(remoteDeleted ? [] : [remoteNote]), ...captures, ...(edit ? [edit] : [])];
       if (syncEnabled) {
         Object.defineProperty(navigator, 'onLine', { get: () => sessionStorage.getItem('sync-offline') !== 'true' });
         localStorage.setItem('lode.guided-tour.v1', 'seen');
@@ -227,6 +230,11 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
               case 'unlock': sessionStorage.setItem('sync-unlocked', 'true'); return;
               case 'notes': return syncNotes().map(({ item, path, state }) => ({ item, path, state }));
               case 'read': return syncNotes().find(({ item, state }) => item === action.item && (state === 'conflict') === action.conflict) ?? null;
+              case 'conflict_source':
+                if (edit?.state !== 'conflict' || edit.item !== action.item || edit.operation !== action.operation) {
+                  throw new Error('The comparison did not request the opened conflict.');
+                }
+                return remoteDeleted ? { state: 'deleted' } : { state: 'downloaded', note: remoteNote };
               case 'save': {
                 const previous = syncNotes().find(note => note.item === action.item && note.operation === action.operation);
                 if (!previous || previous.path !== action.path) throw new Error('The editor did not send the opened version.');
@@ -245,7 +253,9 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
               }
               case 'tick': {
                 if (!navigator.onLine) throw new Error('Attempted an offline tick.');
-                const changed = edit?.state === 'queued' || captures.some(({ state }) => state === 'queued');
+                 const deleted = !remoteDeleted && sessionStorage.getItem('sync-delete-remote') === 'true';
+                 remoteDeleted ||= deleted;
+                 const changed = deleted || edit?.state === 'queued' || captures.some(({ state }) => state === 'queued');
                 if (edit?.state === 'queued') {
                   remoteNote = { ...remoteNote, operation: 'desktop-edit', text: 'Competing desktop edit.' };
                   edit.state = 'conflict';
@@ -453,11 +463,27 @@ test('mobile Sync reopens offline edits and offers both versions of a conflict',
     await sync.getByRole('button', { name: 'Notes/Cloud.md', exact: true }).tap();
     await reader.getByText('Competing desktop edit.').waitFor();
     await sync.getByRole('button', { name: 'Back to synced notes' }).tap();
+    await page.evaluate(() => {
+      sessionStorage.setItem('sync-offline', 'true');
+      window.dispatchEvent(new Event('offline'));
+    });
     await sync.getByRole('button', { name: 'Notes/Cloud.md · Saved conflict' }).tap();
-    await reader.getByText('Offline phone edit.').waitFor();
+    const draft = sync.getByRole('article', { name: 'Saved draft' });
+    const downloaded = sync.getByRole('article', { name: 'Last downloaded version' });
+    await draft.getByText('Offline phone edit.').waitFor();
+    await downloaded.getByText('Competing desktop edit.').waitFor();
+    await page.evaluate(() => {
+      sessionStorage.setItem('sync-delete-remote', 'true');
+      sessionStorage.removeItem('sync-offline');
+      window.dispatchEvent(new Event('online'));
+    });
+    await downloaded.getByText('Sync downloaded a deletion for the original note.').waitFor();
+    assert.equal(await draft.getByText('Offline phone edit.').isVisible(), true);
     await sync.getByRole('button', { name: 'Save as a new Inbox note' }).tap();
     await sync.getByRole('button', { name: 'Inbox/capture-2.md', exact: true }).tap();
     await reader.getByText('Offline phone edit.').waitFor();
+    await sync.getByRole('button', { name: 'Back to synced notes' }).tap();
+    assert.equal(await sync.getByRole('button', { name: /^Notes\/Cloud\.md/ }).count(), 0);
   }, true));
 
 test('mobile v8 retains sandboxed inline syntax and attachment viewers', { timeout: 60_000 }, () =>

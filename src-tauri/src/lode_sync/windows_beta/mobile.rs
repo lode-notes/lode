@@ -37,6 +37,11 @@ pub(crate) enum Action {
         #[serde(default)]
         conflict: bool,
     },
+    ConflictSource {
+        project: Uuid,
+        item: Uuid,
+        operation: Uuid,
+    },
     Save {
         project: Uuid,
         item: Uuid,
@@ -129,6 +134,7 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
         Action::LocalProjects => return Ok(json!(Store::projects(&account).map_err(local_error)?)),
         Action::Notes { project }
         | Action::Read { project, .. }
+        | Action::ConflictSource { project, .. }
         | Action::Save { project, .. }
         | Action::Recover { project, .. }
         | Action::Capture { project, .. } => project,
@@ -150,6 +156,11 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
         Action::Read { item, conflict, .. } => {
             Ok(json!(store.note(item, conflict).map_err(local_error)?))
         }
+        Action::ConflictSource {
+            item, operation, ..
+        } => Ok(json!(store
+            .conflict_source(item, operation)
+            .map_err(local_error)?)),
         Action::Save {
             item,
             operation,

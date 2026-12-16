@@ -8,7 +8,9 @@
   } = $props();
 
   type Summary = { item: string; path: string; state: 'synced' | 'queued' | 'conflict' };
-  type OpenNote = { item: string; path: string; text: string; operation: string; conflict: boolean };
+  type NoteContent = { path: string; text: string; operation: string };
+  type OpenNote = NoteContent & { item: string; conflict: boolean };
+  type ConflictSource = { state: 'downloaded'; note: NoteContent } | { state: 'deleted' | 'unavailable' };
 
   let localProjects = $state<string[]>([]);
   let cloudProjects = $state<string[]>();
@@ -18,6 +20,8 @@
   let recovery = $state(false);
   let notes = $state<Summary[]>([]);
   let openNote = $state<OpenNote>();
+  let conflictSource = $state<ConflictSource>();
+  let conflictSourceError = $state('');
   let edit = $state<string>();
   let editInput = $state<HTMLTextAreaElement>();
   let captureOpen = $state(false);
@@ -55,7 +59,7 @@
     generation;
     if (!note || note.conflict || edit !== undefined) return;
     let stale = false;
-    void mobileSync<Omit<OpenNote, 'item' | 'conflict'> | null>({
+    void mobileSync<NoteContent | null>({
       type: 'read', project: selected, item: note.item, conflict: false,
     }).then((latest) => {
       if (stale || edit !== undefined || openNote !== note) return;
@@ -67,6 +71,26 @@
       }
     }).catch((failure) => {
       if (!stale) error = message(failure);
+    });
+    return () => { stale = true; };
+  });
+
+  $effect(() => {
+    const note = openNote;
+    const selected = project;
+    generation;
+    if (!note?.conflict) return;
+    let stale = false;
+    void mobileSync<ConflictSource>({
+      type: 'conflict_source', project: selected, item: note.item, operation: note.operation,
+    }).then((source) => {
+      if (stale || openNote !== note) return;
+      conflictSource = source;
+      conflictSourceError = '';
+    }).catch((failure) => {
+      if (stale || openNote !== note) return;
+      conflictSource = undefined;
+      conflictSourceError = message(failure);
     });
     return () => { stale = true; };
   });
@@ -134,11 +158,13 @@
     return run(async () => {
       const { item } = summary;
       const conflict = summary.state === 'conflict';
-      const note = await mobileSync<Omit<OpenNote, 'item' | 'conflict'> | null>({ type: 'read', project, item, conflict });
+      const note = await mobileSync<NoteContent | null>({ type: 'read', project, item, conflict });
       if (!note) {
         localGeneration += 1;
         throw 'This note is no longer in the offline copy.';
       }
+      conflictSource = undefined;
+      conflictSourceError = '';
       openNote = { ...note, item, conflict };
     });
   }
@@ -209,7 +235,7 @@
       </form>
     {:else if openNote}
       {@const note = openNote}
-      <p class="muted">{note.path}{note.conflict ? ' · Saved conflict' : ''}</p>
+      {#if !note.conflict}<p class="muted">{note.path}</p>{/if}
       {#if edit !== undefined}
         <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void saveEdit(note); }}>
           <label>Markdown
@@ -229,7 +255,32 @@
             <button class="primary" disabled={busy} onclick={() => beginEdit(note)}>Edit note</button>
           {/if}
         </div>
-        <article class="markdown-body" use:protectPreview aria-label="Markdown note">{@html renderMarkdown(note.text)}</article>
+        {#if note.conflict}
+          <div class="conflict-versions">
+            <article class="conflict-version" aria-label="Saved draft">
+              <h3>Saved draft</h3>
+              <p class="muted">{note.path}</p>
+              <pre>{note.text}</pre>
+            </article>
+            <article class="conflict-version" aria-label="Last downloaded version">
+              <h3>Last downloaded version</h3>
+              {#if conflictSource?.state === 'downloaded'}
+                <p class="muted">{conflictSource.note.path}</p>
+                <pre>{conflictSource.note.text}</pre>
+              {:else if conflictSource?.state === 'deleted'}
+                <p class="muted">Sync downloaded a deletion for the original note.</p>
+              {:else if conflictSource?.state === 'unavailable'}
+                <p class="muted">A matching version is unavailable on this device.</p>
+              {:else if conflictSourceError}
+                <p class="modal-error" role="alert">{conflictSourceError}</p>
+              {:else}
+                <p class="muted" role="status">Loading the downloaded version…</p>
+              {/if}
+            </article>
+          </div>
+        {:else}
+          <article class="markdown-body" use:protectPreview aria-label="Markdown note">{@html renderMarkdown(note.text)}</article>
+        {/if}
       {/if}
     {:else}
       <div class="sync-actions">
@@ -293,4 +344,8 @@
   .sync-notes button { text-align: start; white-space: normal; overflow-wrap: anywhere; }
   .mobile-sync { min-width: 0; overflow-wrap: anywhere; }
   .mobile-sync textarea { width: 100%; resize: vertical; }
+  .conflict-versions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 0.75rem; }
+  .conflict-version { min-width: 0; border: 1px solid var(--line); border-radius: var(--lode-control-radius); padding: 0.75rem; }
+  .conflict-version h3, .conflict-version p { margin: 0 0 0.5rem; }
+  .conflict-version pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
