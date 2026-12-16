@@ -173,6 +173,19 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
     await base.getByRole('button', { name: 'Save property' }).click();
     await base.getByText('Sum: 34', { exact: true }).waitFor();
     assert.match(await page.evaluate(() => window.fixture.read('Atlas.md')), /price: 8/);
+    const price = base.getByRole('button', { name: 'Edit price in Atlas', exact: true }).locator('..');
+    const pastePrices = (text) => price.evaluate((node, text) => {
+      node.focus();
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', text);
+      node.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+    }, text);
+    await pastePrices('7\n6');
+    await base.getByText('Sum: 33', { exact: true }).waitFor();
+    assert.match(await page.evaluate(() => window.fixture.read('Atlas.md')), /price: 7/);
+    assert.match(await page.evaluate(() => window.fixture.read('Cedar.md')), /price: 6/);
+    await pastePrices('8\n5');
+    await base.getByText('Sum: 34', { exact: true }).waitFor();
     await base.getByRole('button', { name: 'Add view', exact: true }).click();
     await base.getByLabel('View name').fill('Gallery');
     await base.getByRole('combobox', { name: /^Layout/ }).selectOption('cards');
@@ -181,6 +194,26 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
     await base.locator('.base-items.cards li').first().waitFor();
     assert.match(await page.evaluate(() => window.fixture.read('Budget.base')), /name: Gallery/);
     assert.equal(await base.getByRole('combobox', { name: 'Base view' }).inputValue(), 'Gallery');
+
+    await base.getByRole('searchbox', { name: 'Search base results' }).fill('cedar');
+    await base.getByRole('button', { name: 'Atlas', exact: true }).waitFor({ state: 'hidden' });
+    await base.getByRole('button', { name: 'Cedar', exact: true }).waitFor();
+    await base.getByRole('searchbox', { name: 'Search base results' }).clear();
+    await base.getByRole('button', { name: 'Add view', exact: true }).click();
+    await base.getByLabel('View name').fill('Board');
+    await base.getByRole('combobox', { name: /^Layout/ }).selectOption('kanban');
+    await base.getByLabel('Group by', { exact: true }).fill('note.status');
+    await base.getByRole('button', { name: 'Save view', exact: true }).click();
+    await base.getByRole('button', { name: 'Manage groups', exact: true }).click();
+    await base.getByRole('textbox', { name: 'New text group' }).fill('Backlog');
+    await base.getByRole('button', { name: 'Add group', exact: true }).click();
+    await base.getByRole('button', { name: 'Save groups', exact: true }).click();
+    const move = base.getByRole('combobox', { name: 'Move Atlas', exact: true });
+    await move.selectOption({ label: 'Backlog' });
+    await base.getByRole('region', { name: 'Backlog', exact: true }).getByRole('button', { name: 'Atlas', exact: true }).waitFor();
+    assert.match(await page.evaluate(() => window.fixture.read('Atlas.md')), /status: "?Backlog"?/);
+    await move.selectOption({ label: 'Active' });
+    await base.getByRole('region', { name: 'Active', exact: true }).getByRole('button', { name: 'Atlas', exact: true }).waitFor();
 
     const run = async (name) => {
       await page.keyboard.press('Control+Shift+P');
@@ -208,13 +241,13 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
     await inventory.getByRole('button', { name: /status.*2/ }).click();
     await inventory.getByLabel('New property name').fill('price');
     await inventory.getByRole('button', { name: 'Preview rename' }).click();
-    await inventory.getByText('The new name is already used in 2 affected notes.').waitFor();
-    assert.match(await page.evaluate(() => window.fixture.read('Atlas.md')), /status: Active/);
+    await inventory.getByText('Resolve the conflicts in 2 notes before applying.').waitFor();
+    assert.match(await page.evaluate(() => window.fixture.read('Atlas.md')), /status: "?Active"?/);
     await inventory.getByLabel('New property name').fill('phase');
     await inventory.getByRole('button', { name: 'Preview rename' }).click();
     await inventory.getByRole('button', { name: 'Rename in 2 notes' }).click();
     await inventory.getByText('Renamed the property in 2 notes.').waitFor();
-    assert.match(await page.evaluate(() => window.fixture.read('Atlas.md')), /phase: Active # preserve/);
+    assert.match(await page.evaluate(() => window.fixture.read('Atlas.md')), /phase: "?Active"? # preserve/);
     assert.match(await page.evaluate(() => window.fixture.read('Cedar.md')), /phase: Active/);
     await page.keyboard.press('Escape');
 
@@ -269,7 +302,7 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
     await base.getByLabel('Show total').uncheck();
     await base.getByText('Add or update a formula').click();
     await base.getByLabel('Formula name').fill('twice');
-    await base.getByLabel('Expression').fill('plugin["fixture.data/twice"](price)');
+    await base.getByLabel('Expression', { exact: true }).fill('plugin["fixture.data/twice"](price)');
     await base.getByLabel(/^Columns/).fill('formula.twice');
     await base.getByRole('button', { name: 'Save view', exact: true }).click();
     await base.getByText('Live | Costs | 16, 10 | hidden', { exact: true }).waitFor().catch(async (error) => {

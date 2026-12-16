@@ -18,6 +18,7 @@ export interface SearchDocument {
   canvas?: boolean;
   modifiedAt?: number;
   createdAt?: number;
+  size?: number;
   markdownSyntax?: readonly MarkdownSyntaxRule[];
 }
 

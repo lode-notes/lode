@@ -1206,7 +1206,7 @@ export class Workspace {
         const cached = useCache ? this.searchDates.get(path) : undefined;
         const dates = cached ?? await vault.noteStamp(path).catch(() => undefined);
         if (dates && !signal.aborted && vault === this.vault && !cached) this.searchDates.set(path, dates);
-        return { ...document, modifiedAt: document.modifiedAt ?? dates?.modifiedAt, createdAt: dates?.createdAt };
+        return { ...document, modifiedAt: document.modifiedAt ?? dates?.modifiedAt, createdAt: dates?.createdAt, size: dates?.size };
       }));
       documents.push(...batch);
     }
@@ -1580,15 +1580,37 @@ export class Workspace {
   }
 
   async editBaseProperty(path: string, name: string, expected: string, next?: PropertyValue) {
-    const update = (raw: string) => {
-      if (editorText(raw) !== expected) throw new Error('The note changed. Reopen the property editor and try again.');
-      const properties = noteProperties(raw);
+    return this.editStoredNote(path, (raw) => this.basePropertyText(raw, expected, [{ name, value: next }]));
+  }
+
+  private basePropertyText(raw: string, expected: string, cells: readonly { name: string; value?: PropertyValue }[]) {
+    if (editorText(raw) !== expected) throw new Error('The note changed. Refresh the view and try again.');
+    let source = raw;
+    for (const { name, value } of cells) {
+      const properties = noteProperties(source);
       if (properties.error) throw new Error(properties.error);
       const field = properties.fields.find((property) => property.name === name);
       if (field && !field.value) throw new Error('Edit this property in the note’s source.');
-      return next ? setNoteProperty(raw, name, next, Boolean(field)) : removeNoteProperty(raw, name);
-    };
-    return this.editStoredNote(path, update);
+      source = value ? setNoteProperty(source, name, value, Boolean(field)) : removeNoteProperty(source, name);
+    }
+    return source;
+  }
+
+  async pasteBaseProperties(notes: readonly { path: string; source: string; cells: readonly { name: string; value?: PropertyValue }[] }[]) {
+    if (notes.length === 1) {
+      const [note] = notes;
+      return this.editStoredNote(note.path, (raw) => this.basePropertyText(raw, note.source, note.cells));
+    }
+    return this.manageVaultChange(async (vault) => {
+      const updates: LinkUpdate[] = [];
+      for (const note of notes) {
+        if (!this.notes.some(({ path }) => path === note.path)) throw new Error('A note is no longer available.');
+        const previous = await vault.readChangeText(note.path);
+        const markdown = this.basePropertyText(previous, note.source, note.cells);
+        if (markdown !== previous) updates.push({ path: note.path, previous, markdown });
+      }
+      if (updates.length) await this.commitVaultChange(vault, { title: 'Paste Base properties', updates });
+    });
   }
 
   async editPlannedTask(path: string, expected: string, update: (source: string) => string) {

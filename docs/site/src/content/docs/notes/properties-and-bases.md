@@ -31,16 +31,45 @@ Choose **Rename tag** from a tag’s actions, or run **Rename tag across project
 
 Choose **Create tag page** to create a note for the tag. You can also associate an existing note by adding a quoted tag alias such as `aliases: ["#work/review"]` to its frontmatter. The alias stays with the note when it moves. Use **Open tag page**, find it by its alias in the command palette, or Alt-click (Option-click on Mac) the tag. When several notes share the alias, the Tags sidebar lists the matching pages.
 
-## Make a table, list, or gallery with Bases
+## Build a Base
 
 1. Run **Create base** or open a `.base` file from **Files**.
-2. Pick columns, filters, sort order, and layout in **Configure view**. Use **Add view** for another view in the same file.
-3. Edit a cell or card property to update its note. Use **Edit YAML** for nested filters.
-4. Use **Copy embed** to insert a view in a note: `![[Budget.base#This month]]`.
+2. Choose **Table**, **List**, **Gallery**, or **Board** in **Configure view**. **Add view** saves another layout in the same file. Use **Manage view** to reorder, duplicate, or delete views. The first view opens by default.
+3. Choose columns and set filters for all views or the current view. **Add a condition** can combine rules that must match all, any, or none of the conditions. Use a formula or a group of YAML expressions for more complex filters.
+4. Use **Copy embed** to insert a view in a note, for example `![[Budget.base#This%20month]]`. You can also put the Base YAML in a fenced `base` block.
 
 Search in **Ctrl+K** by Base file or saved view name. Choose **Open Base** to open the file or **Open Base view** to select that view in the focused pane.
 
-With an approved v10 plugin that contributes a live view, choose its layout and edit its options in **Configure view**. Lode saves those settings in the `.base` YAML and uses them when you embed the view. An inline fenced `base` block can also name a plugin view and set its options. Formulas and summaries can call functions supplied by the active plugin. See [Build a plugin](../settings/build-a-plugin.md#use-the-plugin-api).
+### Work with results
+
+- **Search results** searches the displayed columns. **Copy results** copies tab-separated values and **Export CSV** saves the filtered view.
+- Add multiple sort rules in priority order. Choose a grouping property, then use **Manage groups** to create empty groups, control which groups appear, or set their order. The headings in tables, lists, and galleries collapse on click.
+- Edit a cell or card property to update the note’s YAML frontmatter. In a table, focus a cell and use the arrow keys to navigate, **Shift** with the arrow keys or a click to select a range, and **Enter** to open the cell action. Copy selected cells or paste tab-separated values into editable properties in the current group. Multi-note pastes in a local project can be reverted with **Undo last project change**.
+- For a board, group by an editable property such as `note.status`. Drag a card or use its **Move card** menu to change that property. Grouping by `file.folder` lets you move files between folders. **New note** in a board column pre-fills that column’s property or folder.
+- Configure a table’s row height, list markers and separators, or gallery and board widths. Galleries and boards accept local linked images and hex colors as covers.
+
+### Calculate values and summaries
+
+Add a named expression under **Add or update a formula**. You can display it as a column and use it for sorting, grouping, and filtering. Use the `formula` namespace to reuse an existing calculation. A quoted access such as `formula["Total cost"]` works with names containing spaces.
+
+| Expression | Result |
+| --- | --- |
+| `budget - spent` | Amount left to spend |
+| `if(due < today(), "Overdue", "Open")` | Status based on a date property |
+| `(start + "2w").format("YYYY-MM-DD")` | Calendar date two weeks after `start` |
+| `owner.asFile().properties.team` | Team property from a linked note |
+| `list(items).map(value.asFile().properties.cost).sum()` | Total cost from linked notes |
+| `file.hasLink(this.file)` | Whether the result links to the note containing the embed |
+
+Use `file.links`, `file.backlinks`, or `file.embeds` to read project links. Use `this.file.folder` to refer to the folder of the open Base or the note containing the embed. List expressions can use `value`, `index`, and, in `reduce()`, `acc`. Date formatting supports `YYYY`, `MM`, `DD`, `HH`, `mm`, `ss`, and `SSS`.
+
+In **Column summaries**, assign calculations such as **Sum**, **Average**, **Median**, or **Checked** to individual columns. A custom expression receives the column’s `values`, for example `values.filter(value > 0).mean().round(2)`.
+
+### Plot places on a map
+
+The optional **Bases Map** plugin adds a desktop **Map** layout. After installing it, add a **Map** view and include a property with coordinates in latitude, longitude order. The view accepts comma-separated text or a two-item list. Select a marker to see the note’s displayed properties. The included world map works offline.
+
+Approved plugins can add live layouts and formula functions. Lode stores the layout options in the Base YAML so the same configuration works when embedded. See [Build a plugin](../settings/build-a-plugin.md#use-the-plugin-api).
 
 ## Read a Dataview query
 

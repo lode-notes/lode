@@ -1,45 +1,58 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { baseRows, propertyInventory, record } from '../lib/bases/model';
+  import { parseDocument, stringify } from 'yaml';
+  import { baseLayouts, baseRows, propertyInventory, record } from '../lib/bases/model';
   import type { BaseDefinition, BaseView, RawConfig } from '../lib/bases/model';
   import { compileExpression } from '../lib/bases/expression';
-  import { summaryNames } from '../lib/bases/evaluate';
+  import { compileFilter, summaryNames } from '../lib/bases/evaluate';
   import type { Workspace } from '../lib/workspace.svelte';
   import type { PluginBaseViewOption } from '@lode/plugin-sdk';
   import { baseViewOptions, baseViewOptionValue } from '../lib/plugin-bases';
+  import BaseFilterEditor from './BaseFilterEditor.svelte';
 
   let { model, base, view, busy, pluginViews = [], onsave, oncancel }: {
     model: Workspace; base: BaseDefinition; view?: BaseView; busy: boolean;
     pluginViews?: readonly { type: string; title: string; options?: readonly PluginBaseViewOption[] }[];
-    onsave: (changes: RawConfig, formula?: { name: string; expression: string }) => void;
+    onsave: (changes: RawConfig, formula?: { name: string; expression: string }, baseChanges?: RawConfig) => void;
     oncancel: () => void;
   } = $props();
   const id = $props.id();
   const initial = untrack(() => view?.config ?? {});
   const initialGroup = record(initial.groupBy);
   const sortRules = Array.isArray(initial.sort) ? initial.sort.map(record) : [];
-  const initialSort = sortRules[0] ?? {};
   const initialSummaries = record(initial.summaries);
-  const firstSummary = Object.entries(initialSummaries)[0];
+  const initialGlobal = untrack(() => base.config.filters);
+  const filterText = (value: unknown) => typeof value === 'string' ? value : value == null ? '' : stringify(value).trimEnd();
+  const initialFilterText = filterText(initial.filters);
+  const initialGlobalText = filterText(initialGlobal);
   let name = $state(untrack(() => view?.name ?? ''));
   let type = $state(typeof initial.type === 'string' ? initial.type : 'table');
   let order = $state(untrack(() => view?.order.join('\n') ?? 'file.name'));
-  let filter = $state(typeof initial.filters === 'string' ? initial.filters : '');
+  let filter = $state(initialFilterText);
+  let globalFilter = $state(initialGlobalText);
   let groupBy = $state(typeof initialGroup.property === 'string' ? initialGroup.property : '');
   let groupDirection = $state(String(initialGroup.direction ?? 'ASC').toUpperCase());
-  let sortBy = $state(typeof initialSort.property === 'string' ? initialSort.property : '');
-  let sortDirection = $state(String(initialSort.direction ?? 'ASC').toUpperCase());
-  let summaryColumn = $state(firstSummary?.[0] ?? '');
-  let summary = $state(typeof firstSummary?.[1] === 'string' ? firstSummary[1] : 'Count');
+  let sorts = $state(sortRules.map((rule) => ({ ...rule, property: String(rule.property ?? ''), direction: String(rule.direction ?? 'ASC').toUpperCase() })));
+  let summaries = $state(Object.entries(initialSummaries).map(([column, name]) => ({ column, name: String(name) })));
+  let customName = $state('');
+  let customSource = $state('');
   let limit = $state<number | undefined>(typeof initial.limit === 'number' ? initial.limit : undefined);
   let image = $state(typeof initial.image === 'string' ? initial.image : '');
+  let imageFit = $state(String(initial.imageFit ?? 'cover'));
+  let imageAspectRatio = $state<number | undefined>(typeof initial.imageAspectRatio === 'number' ? initial.imageAspectRatio : undefined);
+  let cardSize = $state<number | undefined>(typeof initial.cardSize === 'number' ? initial.cardSize : undefined);
+  let columnWidth = $state<number | undefined>(typeof initial.columnWidth === 'number' ? initial.columnWidth : undefined);
+  let rowHeight = $state<number | undefined>(typeof initial.rowHeight === 'number' ? initial.rowHeight : undefined);
+  let markers = $state(String(initial.markers ?? ''));
+  let separator = $state(String(initial.separator ?? ', '));
+  let indentProperties = $state(initial.indentProperties === true);
   let formulaName = $state('');
   let formulaSource = $state('');
   let error = $state('');
   let optionDraft = $state<Record<string, RawConfig>>({});
   const options = $derived(pluginViews.find((view) => view.type === type)?.options ?? []);
   const choices = $derived([
-    ...['name', 'path', 'folder', 'ext', 'size', 'ctime', 'mtime', 'tags'].map((key) => 'file.' + key),
+    ...['name', 'path', 'folder', 'ext', 'size', 'ctime', 'mtime', 'tags', 'links', 'backlinks', 'embeds'].map((key) => 'file.' + key),
     ...propertyInventory(baseRows(model.searchCorpus).values()).map(({ name }) => 'note.' + name),
     ...Object.keys(record(base.config.formulas)).map((key) => 'formula.' + key),
   ]);
@@ -56,12 +69,31 @@
     optionDraft[type] = { ...optionDraft[type], [option.id]: value };
   }
 
+  function readFilter(text: string) {
+    const source = text.trim();
+    if (!source) return undefined;
+    if (!/^(?:and|or|not):\s/u.test(source) && !/^\{\s*(?:and|or|not):/u.test(source)) {
+      compileExpression(source);
+      return source;
+    }
+    const yaml = parseDocument(source);
+    if (yaml.errors.length) throw new Error(yaml.errors[0].message);
+    const value: unknown = yaml.toJS({ maxAliasCount: 0 });
+    compileFilter(value);
+    return value;
+  }
+
+  function shiftSort(index: number, step: number) {
+    const next = [...sorts];
+    [next[index], next[index + step]] = [next[index + step], next[index]];
+    sorts = next;
+  }
+
   function submit(event: SubmitEvent) {
     event.preventDefault();
     error = '';
     try {
       if (!name.trim()) throw new Error('Enter a view name.');
-      if (filter.trim()) compileExpression(filter);
       const columns = [...new Set(order.split('\n').map((line) => line.trim()).filter(Boolean))];
       let formula: { name: string; expression: string } | undefined;
       if (formulaName.trim() || formulaSource.trim()) {
@@ -71,24 +103,32 @@
         const key = 'formula.' + formula.name;
         if (!columns.includes(key)) columns.push(key);
       }
-      const summaries = { ...initialSummaries };
-      if (firstSummary && firstSummary[0] !== summaryColumn) delete summaries[firstSummary[0]];
-      if (summaryColumn) summaries[summaryColumn] = summary;
+      const baseChanges: RawConfig = {};
+      if (globalFilter !== initialGlobalText) baseChanges.filters = readFilter(globalFilter);
+      if (customName.trim() || customSource.trim()) {
+        if (!customName.trim() || !customSource.trim()) throw new Error('Enter a summary name and expression.');
+        compileExpression(customSource);
+        baseChanges.summaries = { [customName.trim()]: customSource.trim() };
+      }
+      const calculations = Object.fromEntries(summaries.filter(({ column }) => column.trim()).map(({ column, name }) => [column.trim(), name]));
+      const nextSort = sorts.filter(({ property }) => property.trim()).map((rule) => ({ ...rule, property: rule.property.trim() }));
       onsave({
         name: name.trim(), type, order: columns.length ? columns : ['file.name'],
-        filters: filter.trim() || (typeof initial.filters === 'object' ? initial.filters : undefined),
+        ...(filter !== initialFilterText ? { filters: readFilter(filter) } : {}),
         groupBy: groupBy.trim() ? { ...initialGroup, property: groupBy.trim(), direction: groupDirection } : undefined,
         ...(groupBy.trim() !== initialGroup.property ? { groupOrder: undefined } : {}),
-        sort: sortBy.trim() ? [{ ...initialSort, property: sortBy.trim(), direction: sortDirection },
-          ...sortRules.slice(1).filter((rule) => rule.property !== sortBy.trim())] : undefined,
-        summaries: Object.keys(summaries).length ? summaries : undefined,
+        sort: nextSort.length ? nextSort : undefined,
+        summaries: Object.keys(calculations).length ? calculations : undefined,
         limit: limit === undefined ? undefined : Math.max(0, Math.trunc(limit)),
-        image: image.trim() || undefined,
+        ...((type === 'cards' || type === 'kanban') && { image: image.trim() || undefined, imageFit, imageAspectRatio,
+          ...(type === 'cards' ? { cardSize } : { columnWidth }) }),
+        ...(type === 'table' && rowHeight !== initial.rowHeight ? { rowHeight } : {}),
+        ...(type === 'list' && markers ? { markers, separator, indentProperties } : type === 'list' ? { markers: undefined } : {}),
         ...(options.length ? { pluginOptions: {
           ...record(initial.pluginOptions),
           [type]: { ...baseViewOptions(initial, type), ...Object.fromEntries(options.map((option) => [option.id, optionValue(option)])) },
         } } : {}),
-      }, formula);
+      }, formula, baseChanges);
     } catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
   }
 </script>
@@ -97,22 +137,27 @@
   <div class="settings-grid">
     <label>View name <input required bind:value={name} /></label>
     <label>Layout <select bind:value={type}>
-      <option value="table">Table</option><option value="list">List</option><option value="cards">Gallery</option>
+      <option value="table">Table</option><option value="list">List</option><option value="cards">Gallery</option><option value="kanban">Board</option>
       {#each pluginViews as view (view.type)}<option value={view.type}>{view.title}</option>{/each}
-      {#if view && !['table', 'list', 'cards'].includes(view.type) && !pluginViews.some(({ type }) => type === view?.type)}
+      {#if view && !baseLayouts.some((type) => type === view?.type) && !pluginViews.some(({ type }) => type === view?.type)}
         <option value={view.type}>{view.type}</option>
       {/if}
     </select></label>
-    <label>Sort by <input list={id} bind:value={sortBy} /></label>
-    <label>Sort order <select bind:value={sortDirection}><option value="ASC">Ascending</option><option value="DESC">Descending</option></select></label>
     <label>Group by <input list={id} bind:value={groupBy} /></label>
     <label>Group order <select bind:value={groupDirection}><option value="ASC">Ascending</option><option value="DESC">Descending</option></select></label>
-    <label>Summary property <input list={id} bind:value={summaryColumn} /></label>
-    <label>Calculation <select bind:value={summary}>
-      {#each [...new Set([...summaryNames, ...Object.keys(record(base.config.summaries)), summary])] as item (item)}<option value={item}>{item}</option>{/each}
-    </select></label>
     <label>Maximum results <input type="number" min="0" step="1" bind:value={limit} /></label>
-    {#if type === 'cards'}<label>Cover image property <input list={id} bind:value={image} /></label>{/if}
+    {#if type === 'table'}<label>Row height (px) <input type="number" min="0" max="400" bind:value={rowHeight} /></label>{/if}
+    {#if type === 'cards' || type === 'kanban'}
+      <label>Cover image property <input list={id} bind:value={image} /></label>
+      <label>Image fit <select bind:value={imageFit}><option value="cover">Fill</option><option value="contain">Fit</option></select></label>
+      <label>Image aspect ratio <input type="number" min="0.1" max="10" step="any" bind:value={imageAspectRatio} /></label>
+      {#if type === 'cards'}<label>Card width (px) <input type="number" min="100" max="800" bind:value={cardSize} /></label>
+      {:else}<label>Column width (px) <input type="number" min="120" max="800" bind:value={columnWidth} /></label>{/if}
+    {:else if type === 'list'}
+      <label>List style <select bind:value={markers}><option value="">Details</option><option value="bullets">Bullets</option><option value="numbers">Numbers</option><option value="none">No markers</option></select></label>
+      {#if markers}<label>Indent properties <input type="checkbox" bind:checked={indentProperties} /></label>{/if}
+      {#if markers && !indentProperties}<label>Property separator <input bind:value={separator} /></label>{/if}
+    {/if}
     {#each options as option (option.id)}
       {#if option.type === 'checkbox'}
         <label>{option.label}<input type="checkbox" checked={optionValue(option) === true} onchange={(event) => setOption(option, event.currentTarget.checked)} /></label>
@@ -123,8 +168,43 @@
       {/if}
     {/each}
   </div>
-  <label>View filter <input placeholder={'status == "Active"'} bind:value={filter} /></label>
-  {#if initial.filters && typeof initial.filters === 'object'}<small class="muted">Edit grouped filters in YAML or replace them with an expression.</small>{/if}
+  <details open={Boolean(initialFilterText || initialGlobalText)}>
+    <summary>Filters</summary>
+    <div class="settings-grid">
+      <BaseFilterEditor label="All views" placeholder={'file.ext == "md"'} bind:text={globalFilter} {choices} read={readFilter} />
+      <BaseFilterEditor label="View filter" placeholder={'status == "Active"'} bind:text={filter} {choices} read={readFilter} />
+    </div>
+  </details>
+  <details open={sorts.length > 0}>
+    <summary>Sort rules</summary>
+    {#each sorts as rule, index}
+      <div class="settings-row">
+        <label>Sort by <input list={id} bind:value={rule.property} /></label>
+        <label>Sort order <select bind:value={rule.direction}><option value="ASC">Ascending</option><option value="DESC">Descending</option></select></label>
+        <button class="secondary" type="button" disabled={index === 0} aria-label={'Move sort ' + (index + 1) + ' up'} onclick={() => shiftSort(index, -1)}>↑</button>
+        <button class="secondary" type="button" disabled={index === sorts.length - 1} aria-label={'Move sort ' + (index + 1) + ' down'} onclick={() => shiftSort(index, 1)}>↓</button>
+        <button class="secondary" type="button" onclick={() => sorts = sorts.filter((_, item) => item !== index)}>Remove sort</button>
+      </div>
+    {/each}
+    <button class="secondary" type="button" onclick={() => sorts.push({ property: '', direction: 'ASC' })}>Add sort</button>
+  </details>
+  <details open={summaries.length > 0}>
+    <summary>Column summaries</summary>
+    {#each summaries as entry, index}
+      <div class="settings-row">
+        <label>Summary property <input list={id} bind:value={entry.column} /></label>
+        <label>Calculation <select bind:value={entry.name}>
+          {#each [...new Set([...summaryNames, ...Object.keys(record(base.config.summaries)), customName.trim(), entry.name].filter(Boolean))] as item (item)}<option value={item}>{item}</option>{/each}
+        </select></label>
+        <button class="secondary" type="button" onclick={() => summaries = summaries.filter((_, item) => item !== index)}>Remove summary</button>
+      </div>
+    {/each}
+    <button class="secondary" type="button" onclick={() => summaries.push({ column: '', name: 'Count' })}>Add summary</button>
+    <div class="settings-grid">
+      <label>Custom summary name <input bind:value={customName} /></label>
+      <label>Custom summary expression <input placeholder="values.mean().round(2)" bind:value={customSource} /></label>
+    </div>
+  </details>
   <label>Columns (one property per line, in display order) <textarea rows="4" bind:value={order} spellcheck="false"></textarea></label>
   <label>Add a column <select onchange={(event) => { addColumn(event.currentTarget.value); event.currentTarget.value = ''; }}>
     <option value="">Choose a property</option>
@@ -151,4 +231,7 @@
   label { display: grid; min-width: 0; gap: 3px; font-size: .86em; }
   textarea { resize: vertical; }
   .settings-buttons { display: flex; gap: 6px; }
+  .settings-row { display: flex; flex-wrap: wrap; align-items: end; gap: 6px; margin-block: 6px; }
+  details { padding: 6px 0; }
+  details > summary { cursor: pointer; margin-bottom: 5px; }
 </style>

@@ -104,6 +104,39 @@ test('formula engine short-circuits branches and reports invalid or circular exp
   assert.throws(() => parseBase('views: &v [{type: table}]\nother: *v'), /alias/i);
 });
 
+test('Bases roll up linked properties, dates, contextual links, and visible results', () => {
+  const documents = [
+    { path: 'Catalog/Camera.md', source: '---\nprice: 30\n---\n' },
+    { path: 'Catalog/Lens.md', source: '---\nprice: 15\n---\n' },
+    { path: 'Plans/Trip.md', source: '---\ndue: 2024-01-31\nitems: ["[[Camera]]", "[[Lens]]"]\n---\n' },
+  ];
+  const resolve = (_origin, { target }) => documents.find(({ path }) => path === target || path.endsWith('/' + target + '.md'))?.path;
+  const base = parseBase(`filters: 'file.hasLink(this.file)'
+formulas:
+  cost: items.map(value.asFile().properties.price).reduce(acc + value, 0)
+  month_end: '(due + "1M").format("YYYY-MM-DD")'
+  after: 'formula.month_end < date("2024-03-01")'
+views:
+  - type: kanban
+    order: [file.name, formula.cost, formula.month_end]
+    groupBy: { property: formula.after }
+    groupOrder: [false, true]
+`);
+  const view = base.views[0];
+  const rows = baseRows(documents);
+  const env = { origin: 'Catalog/Lens.md', resolve };
+  const result = evaluateBase(rows.values(), base, view, env);
+  assert.deepEqual(result.groups.map(({ value, rows }) => [value, rows.length]), [[false, 0], [true, 1]]);
+  const [trip] = result.groups[1].rows;
+  assert.equal(trip.get('formula.cost'), 45);
+  assert.equal(trip.get('formula.month_end'), '2024-02-29');
+  assert.equal(evaluateBase(rows.values(), base, view, { ...env, search: 'trip 45' }).count, 1);
+  assert.equal(evaluateBase(rows.values(), base, view, { ...env, search: 'unmatched' }).count, 0);
+  const backlinks = parseBase('views: [{type: list, order: [file.backlinks]}]');
+  const linked = evaluateBase(rows.values(), backlinks, backlinks.views[0], env).groups[0].rows[0];
+  assert.deepEqual(linked.get('file.backlinks'), ['Plans/Trip.md']);
+});
+
 test('visual settings persist native YAML views and retain other settings and comments', () => {
   const before = '# Team tracker\r\nviews:\r\n  - type: table\r\n    name: First\r\n    customOption: true\r\n';
   const edited = updateBaseView(before, 0, { type: 'list', order: ['file.name', 'note.status'] });

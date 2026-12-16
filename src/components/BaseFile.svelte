@@ -1,8 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { fileName } from '../lib/paths';
-  import { parseBase, updateBaseView } from '../lib/bases/model';
+  import { editBase, parseBase, updateBaseView } from '../lib/bases/model';
   import type { RawConfig } from '../lib/bases/model';
+  import { isSeq } from 'yaml';
   import type { Workspace } from '../lib/workspace.svelte';
   import CommunityPanel from './CommunityPanel.svelte';
   import type { ComponentProps } from 'svelte';
@@ -28,6 +29,7 @@
   let error = $state('');
   let reload = $state(0);
   let busy = $state(false);
+  let managing = $state(false);
   const parsed = $derived.by(() => {
     if (source === undefined) return;
     try { return { base: parseBase(source), error: '' }; }
@@ -70,13 +72,46 @@
     finally { busy = false; }
   }
 
-  async function saveSettings(changes: RawConfig, formula?: { name: string; expression: string }) {
+  async function saveSettings(changes: RawConfig, formula?: { name: string; expression: string }, baseChanges?: RawConfig) {
     if (!parsed?.base || source === undefined) return;
     const views = parsed.base.views;
     const index = configuring === 'new' ? views.length : views.findIndex((item) => item.name === view?.name);
     if (index < 0) return;
-    try { await save(updateBaseView(source, index, changes, formula), typeof changes.name === 'string' ? changes.name : undefined); }
+    try { await save(updateBaseView(source, index, changes, formula, baseChanges), typeof changes.name === 'string' ? changes.name : undefined); }
     catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
+  }
+
+  async function saveGroups(order: unknown[] | undefined) {
+    if (source === undefined || !parsed?.base || !view) return;
+    try { await save(updateBaseView(source, parsed.base.views.indexOf(view), { groupOrder: order })); }
+    catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
+  }
+
+  async function manageView(action: 'earlier' | 'later' | 'duplicate' | 'delete') {
+    if (!parsed?.base || !view || source === undefined || busy) return;
+    const { views } = parsed.base;
+    const index = views.indexOf(view);
+    const destination = index + (action === 'earlier' ? -1 : 1);
+    if ((action === 'earlier' || action === 'later') && !views[destination]) return;
+    if (action === 'delete' && views.length < 2) return;
+    let next = view.name;
+    try {
+      const yaml = editBase(source, (doc) => {
+        const sequence = doc.get('views', true);
+        if (!isSeq(sequence)) throw new Error('The base has no views.');
+        if (action === 'duplicate') {
+          next = view!.name + ' copy';
+          for (let suffix = 2; views.some(({ name }) => name === next); suffix++) next = view!.name + ' copy ' + suffix;
+          sequence.items.splice(index + 1, 0, doc.createNode({ ...view!.config, name: next }));
+        } else {
+          const [item] = sequence.items.splice(index, 1);
+          if (action === 'delete') next = (views[index + 1] ?? views[index - 1]).name;
+          else sequence.items.splice(destination, 0, item);
+        }
+      });
+      await save(yaml, next);
+      managing = false;
+    } catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
   }
 
   function copyEmbed() {
@@ -98,6 +133,7 @@
           </select>
           <button class="secondary" disabled={editing || Boolean(configuring)} onclick={() => configuring = 'edit'}>Configure view</button>
           <button class="secondary" disabled={editing || Boolean(configuring)} onclick={() => configuring = 'new'}>Add view</button>
+          <button class="secondary" disabled={editing || Boolean(configuring) || busy} aria-expanded={managing} onclick={() => managing = !managing}>Manage view</button>
         {/if}
         <button class="secondary" disabled={editing || Boolean(configuring)} onclick={() => { draft = source ?? ''; editing = true; error = ''; }}>Edit YAML</button>
         <button class="secondary" onclick={() => reload++} disabled={editing || Boolean(configuring) || busy}>Reload</button>
@@ -105,6 +141,16 @@
       </div>
     {/if}
   </header>
+  {#if managing && view && parsed?.base && !editing && !configuring}
+    <div class="base-toolbar" aria-label="Manage base view">
+      <button class="secondary" disabled={busy || view === parsed.base.views[0]} onclick={() => manageView('earlier')}>Move earlier</button>
+      <button class="secondary" disabled={busy || view === parsed.base.views.at(-1)} onclick={() => manageView('later')}>Move later</button>
+      <button class="secondary" disabled={busy} onclick={() => manageView('duplicate')}>Duplicate view</button>
+      {#if parsed.base.views.length > 1}
+        <button class="secondary" disabled={busy} onclick={() => { if (window.confirm('Delete view “' + view?.name + '”?')) void manageView('delete'); }}>Delete view</button>
+      {/if}
+    </div>
+  {/if}
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
   {#if editing}
     <form onsubmit={(event) => { event.preventDefault(); void save(draft); }}>
@@ -125,7 +171,7 @@
     {#if panel}
       {#key panel}<CommunityPanel run={panel.run} />{/key}
     {:else}
-      {#key view.name}<BaseResults {model} base={parsed.base} {view} {pluginView} {functions} {path} {onopen} />{/key}
+      {#key view.name}<BaseResults {model} base={parsed.base} {view} {pluginView} {functions} {path} {onopen} ongroups={saveGroups} groupBusy={busy} />{/key}
     {/if}
   {:else if !error}
     <p class="muted" role="status">Loading base…</p>

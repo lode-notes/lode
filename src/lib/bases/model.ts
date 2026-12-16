@@ -5,7 +5,8 @@ import type { SearchDocument } from '../vault-search';
 import { dataviewFields } from './dataview';
 
 export const baseDefaults = 'filters: file.ext == "md"\nviews:\n  - type: table\n    name: Table\n    order:\n      - file.name\n';
-export type BaseLayout = 'table' | 'list' | 'cards';
+export const baseLayouts = ['table', 'list', 'cards', 'kanban'] as const;
+export type BaseLayout = typeof baseLayouts[number];
 export type BaseValue = string | number | boolean | null | BaseValue[];
 export type RawConfig = Record<string, unknown>;
 export interface BaseView {
@@ -98,17 +99,28 @@ export function propertyInventory(rows: Iterable<BaseRow>) {
   return [...entries.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function updateBaseView(source: string, index: number, changes: RawConfig, formula?: { name: string; expression: string }) {
+export function updateBaseView(source: string, index: number, changes: RawConfig, formula?: { name: string; expression: string }, baseChanges?: RawConfig) {
+  return editBase(source, (doc) => {
+    for (const [field, value] of Object.entries(changes)) {
+      const path = ['views', index, field];
+      if (value === undefined) doc.deleteIn(path);
+      else doc.setIn(path, value);
+    }
+    if (formula) doc.setIn(['formulas', formula.name], formula.expression);
+    for (const [field, value] of Object.entries(baseChanges ?? {})) {
+      if (value === undefined) doc.deleteIn([field]);
+      else if (field === 'summaries') for (const [name, expression] of Object.entries(record(value))) doc.setIn([field, name], expression);
+      else doc.setIn([field], value);
+    }
+  });
+}
+
+export function editBase(source: string, change: (doc: ReturnType<typeof parseDocument>) => void) {
   parseBase(source);
   const newline = /\r\n/u.test(source) ? '\r\n' : '\n';
   const bom = source.startsWith('\ufeff') ? '\ufeff' : '';
   const doc = parseDocument(source.slice(bom.length));
-  for (const [field, value] of Object.entries(changes)) {
-    const path = ['views', index, field];
-    if (value === undefined) doc.deleteIn(path);
-    else doc.setIn(path, value);
-  }
-  if (formula) doc.setIn(['formulas', formula.name], formula.expression);
+  change(doc);
   const next = bom + doc.toString({ lineWidth: 0 }).replace(/\n/gu, newline);
   parseBase(next);
   return next;

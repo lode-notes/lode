@@ -314,7 +314,7 @@ export class DesktopVault {
   async noteStamp(path: string) {
     const { size, mtime, birthtime } = await stat(await this.absolute(path));
     const modifiedAt = mtime?.getTime();
-    if (modifiedAt !== undefined) return { key: `${size}:${modifiedAt}:${birthtime?.getTime() ?? ''}`, modifiedAt, createdAt: birthtime?.getTime() };
+    if (modifiedAt !== undefined) return { key: `${size}:${modifiedAt}:${birthtime?.getTime() ?? ''}`, size, modifiedAt, createdAt: birthtime?.getTime() };
   }
 
   private async writeNew(absolute: string, content: string | Blob) {

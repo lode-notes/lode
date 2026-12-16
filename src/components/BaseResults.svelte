@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { isMarkdown } from '../lib/paths';
-  import { propertyTypes } from '../lib/frontmatter';
+  import { fileName, isMarkdown, newNotePath, parentPath } from '../lib/paths';
+  import { propertyTypes, setNoteProperty } from '../lib/frontmatter';
   import type { PropertyType, PropertyValue } from '../lib/frontmatter';
-  import { baseRows, columnTitle, propertyName } from '../lib/bases/model';
-  import type { BaseDefinition, BaseRow, BaseView } from '../lib/bases/model';
+  import { baseRows, columnTitle, propertyName, record } from '../lib/bases/model';
+  import type { BaseDefinition, BaseRow, BaseValue, BaseView } from '../lib/bases/model';
   import type { Workspace } from '../lib/workspace.svelte';
   import type { SearchDocument } from '../lib/vault-search';
   import { baseText } from '../lib/bases/expression';
@@ -13,15 +13,31 @@
   import BaseCover from './BaseCover.svelte';
   import LiveBaseResults from './LiveBaseResults.svelte';
   import type { LiveBaseView } from '../lib/plugin-bases';
+  import { noteAttachmentReferences } from '../lib/markdown';
+  import { downloadBaseCsv, baseExport } from '../lib/bases/export';
+  import BaseGroupSettings from './BaseGroupSettings.svelte';
+  import BaseTable from './BaseTable.svelte';
 
-  let { model, base, view, onopen, pluginView, functions, path, embedPath }: {
+  let { model, base, view, onopen, pluginView, functions, path, embedPath, ongroups, groupBusy }: {
     model: Workspace; base: BaseDefinition; view: BaseView; onopen: (path: string) => void; pluginView?: LiveBaseView;
-    functions?: BaseFunctions; path?: string; embedPath?: string;
+    functions?: BaseFunctions; path?: string; embedPath?: string; ongroups?: (order: BaseValue[] | undefined) => void; groupBusy?: boolean;
   } = $props();
 
   let cache = new Map<string, BaseRow>();
+  let search = $state('');
+  let collapsed = $state<Record<string, boolean>>({});
+  let creating = $state.raw<{ group: BaseValue; fromGroup: boolean }>();
+  let noteName = $state('');
+  let dragging = $state('');
+  let managingGroups = $state(false);
+  const board = $derived(view.type === 'kanban');
+  const groupColumn = $derived(record(view.config.groupBy).property);
+  const groupProperty = $derived(typeof groupColumn === 'string' ? propertyName(groupColumn) : undefined);
+  const movableGroup = $derived(Boolean(groupProperty || groupColumn === 'file.folder'));
+  const markedList = $derived(view.type === 'list' && ['bullets', 'numbers', 'none'].includes(String(view.config.markers)));
   const corpus = $derived(model.searchCorpus);
-  const needsDates = $derived(/\bfile\.(?:ctime|mtime|cday|mday)\b/u.test(JSON.stringify([base.config, view.config])));
+  const configuration = $derived(JSON.stringify([base.config, view.config]));
+  const needsDates = $derived(/\b(?:ctime|mtime|cday|mday)\b|\bfile\s*[.\[]\s*["']?size\b/u.test(configuration));
   let timed = $state.raw<{ from: readonly SearchDocument[]; rows: readonly SearchDocument[] }>();
   $effect(() => {
     const from = corpus;
@@ -35,11 +51,14 @@
     if (needsDates && timed?.from !== corpus) return;
     const documents = needsDates ? timed!.rows : corpus;
     cache = baseRows(documents, cache, base.config.language === 'dataview');
-    const links = /\bfile\.(?:hasLink|links|outlinks)\b/u.test(JSON.stringify([base.config, view.config])) ? model.resolver : undefined;
     try {
       const value = evaluateBase(cache.values(), base, pluginView ? { ...view, type: 'table' } : view, {
-        functions,
-        ...(links && { links: (path) => model.indexedLinks(path), resolve: (origin, link) => links.resolve(origin, link) }),
+        functions, origin: embedPath ?? path, search,
+        resolve: (origin, link) => model.resolver.resolve(origin, link),
+        ...(/\bembeds\b/u.test(configuration) && { embeds: (path) => {
+          const source = cache.get(path)?.document.source;
+          return source === undefined ? [] : noteAttachmentReferences(source).links.filter(({ embed }) => embed);
+        } }),
       });
       return { value, error: '' };
     } catch (failure) { return { error: failure instanceof Error ? failure.message : String(failure) }; }
@@ -47,9 +66,10 @@
   const visibleGroups = $derived.by(() => {
     let remaining = shown;
     return result?.value?.groups.flatMap((group) => {
-      if (remaining <= 0) return [];
-      const items = group.rows.slice(0, remaining);
-      remaining -= items.length;
+      const closed = collapsed[JSON.stringify(group.value)] && !board;
+      if (remaining <= 0 && group.rows.length && !board && !closed) return [];
+      const items = closed ? [] : group.rows.slice(0, board ? shown : remaining);
+      if (!board) remaining -= items.length;
       return [{ group, items }];
     }) ?? [];
   });
@@ -59,6 +79,7 @@
   let type = $state<PropertyType>('text');
   let saving = $state(false);
   let error = $state('');
+  let notice = $state('');
   const labels: Record<PropertyType, string> = { text: 'Text', number: 'Number', checkbox: 'Checkbox', date: 'Date', list: 'List' };
 
   function edit(row: BaseRow, name: string, current?: PropertyValue) {
@@ -78,6 +99,71 @@
       editing = undefined;
     } catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
     finally { saving = false; }
+  }
+
+  function groupValue(value: BaseValue): PropertyValue | undefined {
+    if (value === null) return;
+    if (Array.isArray(value)) {
+      if (value.some((entry) => typeof entry !== 'string' || !entry || /[\r\n]/u.test(entry))) throw new Error('This group value needs a source edit.');
+      return { type: 'list', input: value.join('\n') };
+    }
+    return { type: typeof value === 'number' ? 'number' : typeof value === 'boolean' ? 'checkbox' : 'text', input: String(value) };
+  }
+
+  function beginNote(group: BaseValue = null, fromGroup = false) {
+    creating = { group, fromGroup };
+    noteName = '';
+    error = '';
+  }
+
+  async function createNote(event: SubmitEvent) {
+    event.preventDefault();
+    if (!creating || model.busy || saving) return;
+    saving = true;
+    error = '';
+    try {
+      const { group, fromGroup } = creating;
+      const folder = fromGroup && groupColumn === 'file.folder' && typeof group === 'string' ? group : parentPath(embedPath ?? path ?? '');
+      const value = fromGroup && groupProperty ? groupValue(group) : undefined;
+      const source = value && groupProperty ? setNoteProperty('\n', groupProperty, value) : '';
+      const note = await model.createNote(newNotePath(noteName, folder), source);
+      creating = undefined;
+      onopen(note.path);
+    } catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
+    finally { saving = false; }
+  }
+
+  async function moveCard(row: BaseRow, value: BaseValue) {
+    if (!movableGroup || model.busy || saving) return;
+    saving = true;
+    error = '';
+    try {
+      if (groupColumn === 'file.folder') {
+        if (typeof value !== 'string' || value === parentPath(row.path)) return;
+        await model.relocateFiles(new Map([[row.path, value ? value + '/' + fileName(row.path) : fileName(row.path)]]));
+      } else if (groupProperty && isMarkdown(row.path) && row.document.source !== undefined) {
+        if (JSON.stringify(row.data.get(groupProperty) ?? null) === JSON.stringify(value)) return;
+        const target = groupValue(value);
+        const current = row.properties.fields.find(({ name }) => name === groupProperty)?.value;
+        if (target?.type === 'text' && current?.type === 'date') target.type = 'date';
+        await model.editBaseProperty(row.path, groupProperty, row.document.source, target);
+      }
+    } catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
+    finally { saving = false; }
+  }
+
+  async function exportRows(csv: boolean) {
+    if (!result?.value) return;
+    error = '';
+    notice = '';
+    const text = baseExport(base, view, result.value.groups, csv);
+    try {
+      if (csv) await downloadBaseCsv(view.name, text);
+      else {
+        await navigator.clipboard.writeText(text);
+        notice = 'Results copied';
+      }
+    } catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
   }
 </script>
 
@@ -101,6 +187,31 @@
 {/snippet}
 
 <div class="base-results">
+  {#if result?.value && base.config.language !== 'dataview'}
+    <div class="base-actions">
+      <input type="search" aria-label="Search base results" placeholder="Search results" bind:value={search} />
+      <button class="secondary" onclick={() => exportRows(false)}>Copy results</button>
+      <button class="secondary" onclick={() => exportRows(true)}>Export CSV</button>
+      {#if model.vault}<button class="secondary" disabled={saving || model.busy} onclick={() => beginNote()}>New note</button>{/if}
+      {#if result.value.grouped && ongroups}
+        <button class="secondary" aria-expanded={managingGroups} disabled={groupBusy} onclick={() => managingGroups = !managingGroups}>Manage groups</button>
+      {/if}
+      {#if notice}<span class="muted" role="status">{notice}</span>{/if}
+    </div>
+  {/if}
+  {#if managingGroups && ongroups && result?.value?.grouped}
+    {#key view.config.groupOrder}
+      <BaseGroupSettings values={result.value.groupValues} saved={view.config.groupOrder} disabled={groupBusy || model.busy}
+        onapply={(order) => { ongroups(order); managingGroups = false; }} />
+    {/key}
+  {/if}
+  {#if creating}
+    <form class="property-form" onsubmit={createNote}>
+      <label>Note name <input required bind:value={noteName} /></label>
+      <button class="primary" type="submit" disabled={saving || model.busy}>Create note</button>
+      <button class="secondary" type="button" disabled={saving} onclick={() => creating = undefined}>Cancel</button>
+    </form>
+  {/if}
   {#if editing}
     <form class="property-form" onsubmit={(event) => { event.preventDefault(); void save({ type, input }); }}>
       <strong>{editing.name} · {editing.path}</strong>
@@ -129,30 +240,54 @@
     {/key}
   {:else if result?.value}
     <p class="muted base-count" role="status">{result.value.count} {result.value.count === 1 ? 'file' : 'files'}{model.indexing ? ' · Indexing…' : ''}</p>
+    {#if board && !result.value.grouped}<p class="muted">Choose a grouping property in Configure view to add board columns.</p>{/if}
+    <div class:board style:--column-width={(Number(view.config.columnWidth) || 240) + 'px'}>
     {#each visibleGroups as { group, items } (JSON.stringify(group.value))}
-      <section class="base-group" aria-label={result.value.grouped ? baseText(group.value) || 'No value' : view.name}>
-        {#if result.value.grouped}<h3>{baseText(group.value) || 'No value'} <small class="muted">{group.rows.length}</small></h3>{/if}
+      {@const key = JSON.stringify(group.value)}
+      {@const label = baseText(group.value) || 'No value'}
+      <section class="base-group" aria-label={result.value.grouped ? label : view.name}
+        ondragover={(event) => { if (board && dragging && movableGroup) event.preventDefault(); }}
+        ondrop={(event) => {
+          if (!board || !dragging || !movableGroup) return;
+          event.preventDefault();
+          const row = cache.get(dragging);
+          dragging = '';
+          if (row) void moveCard(row, group.value);
+        }}>
+        {#if result.value.grouped}
+          <h3><button aria-expanded={board || !collapsed[key]} disabled={board} onclick={() => collapsed[key] = !collapsed[key]}>{label} <small class="muted">{group.rows.length}</small></button></h3>
+          {#if board && model.vault && (groupProperty || groupColumn === 'file.folder')}
+            <button class="secondary group-new" disabled={saving || model.busy} onclick={() => beginNote(group.value, true)}>New note in {label}</button>
+          {/if}
+        {/if}
+        {#if board || !collapsed[key]}
         {#if view.type === 'table'}
-          <div class="base-scroll">
-            <table aria-label={view.name}>
-              <thead><tr>{#each view.order as column (column)}<th scope="col">{columnTitle(base, column)}</th>{/each}</tr></thead>
-              <tbody>
-                {#each items as item (item.row.path)}
-                  <tr>{#each view.order as column (column)}<td>{@render cell(item, column)}</td>{/each}</tr>
-                {/each}
-              </tbody>
-              {#if group.summaries.size || (!result.value.grouped && result.value.summary.size)}
-                <tfoot><tr>{#each view.order as column (column)}
-                  <td>{(result.value.grouped ? group.summaries : result.value.summary).get(column) ?? ''}</td>
-                {/each}</tr></tfoot>
-              {/if}
-            </table>
-          </div>
-        {:else}
-          <ul class:cards={view.type === 'cards'} class="base-items">
+          <BaseTable {model} {base} {view} {items} {cell} summaries={result.value.grouped ? group.summaries : result.value.summary} />
+        {:else if markedList}
+          <svelte:element this={view.config.markers === 'numbers' ? 'ol' : 'ul'} class="marked-list" class:unmarked={view.config.markers === 'none'}>
             {#each items as item (item.row.path)}
               <li>
-                {#if view.type === 'cards' && typeof view.config.image === 'string'}
+                {#each view.order as column, index (column)}
+                  {#if index && view.config.indentProperties === true}
+                    <div class="base-detail"><span class="muted">{columnTitle(base, column)}</span>{@render cell(item, column)}</div>
+                  {:else}
+                    {#if index}<span>{String(view.config.separator ?? ', ')}</span>{/if}{@render cell(item, column)}
+                  {/if}
+                {/each}
+              </li>
+            {/each}
+          </svelte:element>
+        {:else}
+          <ul class:cards={view.type === 'cards'} class="base-items" style:--card-width={(Number(view.config.cardSize) || 170) + 'px'}>
+            {#each items as item (item.row.path)}
+              {@const movable = board && (groupColumn === 'file.folder' || groupProperty && item.row.document.source !== undefined && isMarkdown(item.row.path))}
+              <li draggable={Boolean(movable)} ondragstart={(event) => {
+                if (!movable) return;
+                dragging = item.row.path;
+                event.dataTransfer?.setData('application/x-lode-base-card', 'card');
+                if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+              }} ondragend={() => dragging = ''}>
+                {#if (board || view.type === 'cards') && typeof view.config.image === 'string'}
                   <BaseCover {model} origin={item.row.path} value={baseText(item.get(view.config.image))}
                     fit={typeof view.config.imageFit === 'string' ? view.config.imageFit : undefined}
                     ratio={typeof view.config.imageAspectRatio === 'number' && view.config.imageAspectRatio > 0 ? view.config.imageAspectRatio : 1} />
@@ -161,6 +296,14 @@
                 {#each view.order.filter((column) => column !== 'file.name') as column (column)}
                   <div class="base-detail"><span class="muted">{columnTitle(base, column)}</span>{@render cell(item, column)}</div>
                 {/each}
+                {#if movable && result.value.groups.length > 1}
+                  <select class="card-move" aria-label={'Move ' + item.row.name} value={key} disabled={saving || model.busy}
+                    onchange={(event) => { const target = result?.value?.groups.find(({ value }) => JSON.stringify(value) === event.currentTarget.value); event.currentTarget.value = key; if (target) void moveCard(item.row, target.value); }}>
+                    {#each result.value.groups as target (JSON.stringify(target.value))}
+                      <option value={JSON.stringify(target.value)}>{target === group ? 'Move card…' : baseText(target.value) || 'No value'}</option>
+                    {/each}
+                  </select>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -168,36 +311,47 @@
             <span class="muted base-count">{columnTitle(base, column)} · {text}</span>
           {/each}
         {/if}
+        {/if}
       </section>
     {/each}
+    </div>
     {#if result.value.grouped || view.type !== 'table'}
       {#each result.value.summary as [column, text] (column)}
         <span class="muted base-count">{columnTitle(base, column)} · {text}</span>
       {/each}
     {/if}
-    {#if shown < result.value.count}<button type="button" class="secondary" onclick={() => shown += 40}>Show more rows</button>{/if}
+    {#if board ? visibleGroups.some(({ group, items }) => items.length < group.rows.length) : result.value.count > shown}
+      <button type="button" class="secondary" onclick={() => shown += 40}>Show more rows</button>
+    {/if}
   {:else if !result?.error}<p class="muted" role="status">Reading file dates…</p>{/if}
 </div>
 
 <style>
   .base-results { display: grid; gap: 6px; min-width: 0; }
   .base-count { margin: 0; font-size: .82em; }
-  .base-scroll { overflow: auto; }
-  table { border-collapse: collapse; width: 100%; font-size: .88em; }
-  :is(th, td) { border: 1px solid var(--line); text-align: start; padding: .3em .5em; }
-  th { background: var(--field); white-space: nowrap; }
   :is(.base-link, .base-cell) { text-align: start; width: 100%; border-radius: var(--lode-control-radius); overflow-wrap: anywhere; }
   :is(.base-link, .base-cell):hover { background: var(--highlight); }
   .base-link { color: var(--accent); font-weight: 600; }
   .cell-error { color: var(--warning); }
-  tfoot { font-weight: 600; background: var(--field); }
   .base-group { min-width: 0; }
   .base-group h3 { font-size: .92rem; margin: 4px 0; }
+  .base-group h3 button[aria-expanded="false"]::before { content: '▸ '; }
+  .base-group h3 button[aria-expanded="true"]:not(:disabled)::before { content: '▾ '; }
   .base-items { padding: 0; list-style: none; margin: 0; display: grid; gap: 6px; }
-  .base-items.cards { grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); }
+  .base-items.cards { grid-template-columns: repeat(auto-fit, minmax(min(var(--card-width), 100%), 1fr)); }
   .base-items li { border: 1px solid var(--line); padding: 6px; border-radius: var(--lode-control-radius); min-width: 0; }
   .base-detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 6px; font-size: .82rem; }
   .property-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--line); }
   .property-form strong { width: 100%; }
   .base-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+  .base-actions input { min-width: 9rem; max-width: 100%; }
+  .board { display: grid; grid-auto-flow: column; grid-auto-columns: min(var(--column-width), 85%); gap: 8px; overflow: auto; padding-bottom: 6px; }
+  .board .base-group { border: 1px solid var(--line); background: var(--field); padding: 8px; border-radius: var(--lode-control-radius); }
+  .board li { background: var(--panel); }
+  .board li[draggable="true"] { cursor: grab; }
+  .group-new { margin-block: 0 6px; }
+  .card-move { width: 100%; margin-top: 6px; }
+  .marked-list { padding-inline-start: 1.5em; margin: 0; }
+  .marked-list.unmarked { list-style: none; padding: 0; }
+  .marked-list :is(.base-link, .base-cell) { width: auto; }
 </style>

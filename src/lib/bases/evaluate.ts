@@ -1,12 +1,11 @@
 import { fileName, parentPath, isMarkdown, pathInFolder } from '../paths';
 import type { VaultLink } from '../paths';
 import { baseText, compareBase, compileExpression, evaluate, isEmpty, scalar } from './expression';
-import type { BaseFunctions, Namespace } from './expression';
-import { propertyName, record } from './model';
+import type { BaseFunctions, BaseLookup, Namespace, Value } from './expression';
+import { baseLayouts, baseRow, propertyName, record } from './model';
 import type { BaseDefinition, BaseRow, BaseValue, BaseView } from './model';
 
-type Lookup = Parameters<typeof evaluate>[1];
-type Predicate = (lookup: Lookup) => boolean;
+type Predicate = (lookup: BaseLookup) => boolean;
 type Expression = ReturnType<typeof compileExpression>;
 
 export function compileFilter(filter: unknown, depth = 0, functions?: BaseFunctions): Predicate {
@@ -27,8 +26,11 @@ export function compileFilter(filter: unknown, depth = 0, functions?: BaseFuncti
 
 export interface BaseEnvironment {
   links?: (path: string) => readonly VaultLink[];
+  embeds?: (path: string) => readonly VaultLink[];
   resolve?: (path: string, link: VaultLink) => string | undefined;
   functions?: BaseFunctions;
+  origin?: string;
+  search?: string;
 }
 
 export interface EvaluatedRow {
@@ -45,16 +47,30 @@ export interface EvaluatedGroup {
 export const summaryNames = ['Count', 'Empty', 'Filled', 'Unique', 'Sum', 'Average', 'Min', 'Max', 'Median',
   'Stddev', 'Range', 'Earliest', 'Latest', 'Checked', 'Unchecked'] as const;
 
-function fileNamespace(row: BaseRow, env: BaseEnvironment): Namespace {
+function rowLinks(row: BaseRow, env: BaseEnvironment): readonly VaultLink[] {
+  const properties = [...row.data.values()].flatMap((value) => Array.isArray(value) ? value : [value]);
+  return [...(env.links?.(row.path) ?? row.document.links ?? []), ...properties.flatMap((value) =>
+    typeof value === 'string' && /^!?\[\[[^\]]+\]\]$/u.test(value) ? [{ target: linkTarget(value), wiki: true }] : [])];
+}
+
+function fileNamespace(row: BaseRow, env: BaseEnvironment, backlinks: (path: string) => string[]): Namespace {
   const { path, name, document, data } = row;
   const folder = parentPath(path);
   const filename = fileName(path);
   const dot = filename.lastIndexOf('.');
   const tags = (document.tags ?? []).map((tag) => '#' + tag);
-  const links = () => (env.links?.(path) ?? []).flatMap((link) => {
+  const properties: Namespace = { kind: 'note', get: (key) => data.get(key) ?? null, call(method) {
+    switch (method) {
+      case 'isEmpty': return data.size === 0;
+      case 'keys': return [...data.keys()];
+      case 'values': return [...data.values()];
+      default: throw new Error('Unsupported properties method ' + method + '().');
+    }
+  } };
+  const links = (embedsOnly = false) => [...new Set((embedsOnly ? env.embeds?.(path) ?? [] : rowLinks(row, env)).flatMap((link) => {
     const target = env.resolve?.(path, link);
     return target ? [target] : [];
-  });
+  }))];
   return {
     kind: 'file',
     get(key) {
@@ -66,23 +82,27 @@ function fileNamespace(row: BaseRow, env: BaseEnvironment): Namespace {
         case 'ext': return dot > 0 ? filename.slice(dot + 1).toLowerCase() : '';
         case 'tags': return tags;
         case 'links': case 'outlinks': return links();
+        case 'embeds': return links(true);
+        case 'backlinks': return backlinks(path);
         case 'ctime': case 'cday': return document.createdAt === undefined ? null : new Date(document.createdAt).toISOString().slice(0, key === 'cday' ? 10 : undefined);
         case 'mtime': case 'mday': return document.modifiedAt === undefined ? null : new Date(document.modifiedAt).toISOString().slice(0, key === 'mday' ? 10 : undefined);
-        case 'size': return document.source === undefined ? null : new TextEncoder().encode(document.source).byteLength;
-        case 'properties': return { kind: 'note', get: (property) => data.get(property) ?? null };
+        case 'size': return document.source === undefined ? document.size ?? null : new TextEncoder().encode(document.source).byteLength;
+        case 'properties': return properties;
         default: throw new Error('Unsupported file property ' + key + '.');
       }
     },
     call(method, args) {
-      const text = (arg: BaseValue) => baseText(arg).replace(/^!?\[\[|\]\]$/gu, '').split('|')[0];
+      const text = (arg: Value) => baseText(scalar(arg));
       switch (method) {
+        case 'asLink': return '[[' + path + (args.length && text(args[0]) ? '|' + text(args[0]) : '') + ']]';
         case 'inFolder': return args.some((arg) => { const name = text(arg).replace(/^\/|\/$/gu, ''); return !name || folder === name || pathInFolder(path, name); });
         case 'hasTag': return args.some((arg) => {
           const tag = '#' + text(arg).replace(/^#/u, '').toLowerCase();
           return tags.some((value) => value.toLowerCase() === tag || value.toLowerCase().startsWith(tag + '/'));
         });
         case 'hasLink': return args.some((arg) => {
-          const target = env.resolve?.(path, { target: text(arg), wiki: true }) ?? text(arg);
+          if (arg && typeof arg === 'object' && 'kind' in arg && arg.kind === 'file') return links().includes(baseText(scalar(arg.get('path'))));
+          const target = env.resolve?.(path, { target: linkTarget(text(arg)), wiki: true }) ?? linkTarget(text(arg));
           return links().includes(target);
         });
         case 'hasProperty': return args.some((arg) => data.has(text(arg)));
@@ -92,6 +112,8 @@ function fileNamespace(row: BaseRow, env: BaseEnvironment): Namespace {
   };
 }
 
+const linkTarget = (value: string) => value.replace(/^!?\[\[|\]\]$/gu, '').split('|')[0];
+
 function formulaMap(object: unknown) {
   return new Map(Object.entries(record(object)).map(([name, source]): [string, Expression] => {
     if (typeof source !== 'string') throw new Error('Formula “' + name + '” must be an expression.');
@@ -100,10 +122,10 @@ function formulaMap(object: unknown) {
   }));
 }
 
-function rowValues(row: BaseRow, formulas: ReadonlyMap<string, Expression>, env: BaseEnvironment) {
-  const cached = new Map<string, BaseValue>();
+function rowValues(row: BaseRow, formulas: ReadonlyMap<string, Expression>, env: BaseEnvironment,
+  file: Namespace, origin: Namespace | null, resolveFile: (origin: string, link: string) => Namespace | null) {
+  const cached = new Map<string, Value>();
   const visiting = new Set<string>();
-  const file = fileNamespace(row, env);
   const note: Namespace = { kind: 'note', get: (name) => row.data.get(name) ?? null };
   const formula: Namespace = { kind: 'formula', get: (name) => {
     if (cached.has(name)) return cached.get(name)!;
@@ -112,13 +134,22 @@ function rowValues(row: BaseRow, formulas: ReadonlyMap<string, Expression>, env:
     if (!expression) throw new Error('Unknown formula “' + name + '”.');
     visiting.add(name);
     try {
-      const result = scalar(evaluate(expression, lookup, env.functions));
+      const result = evaluate(expression, lookup, env.functions);
       if (typeof result === 'string' && result.length > 50_000) throw new Error('Formula text is too long.');
       cached.set(name, result);
       return result;
     } finally { visiting.delete(name); }
   } };
-  const lookup: Lookup = (name) => name === 'file' ? file : name === 'note' ? note : name === 'formula' ? formula : note.get(name);
+  const lookup: BaseLookup = (name) => {
+    switch (name) {
+      case 'file': return file;
+      case 'note': return note;
+      case 'formula': return formula;
+      case 'this': return origin;
+      default: return note.get(name);
+    }
+  };
+  lookup.file = (target) => resolveFile(row.path, target);
   const errors = new Map<string, string>();
   const get = (column: string) => {
     try {
@@ -175,16 +206,68 @@ function aggregate(name: string, values: BaseValue[], custom: Map<string, Expres
 }
 
 export function evaluateBase(rows: Iterable<BaseRow>, base: BaseDefinition, view: BaseView, env: BaseEnvironment = {}) {
-  if (!['table', 'list', 'cards'].includes(view.type)) throw new Error('Unsupported view type “' + view.type + '”. Choose a table, list, or cards view.');
+  if (!baseLayouts.some((type) => type === view.type)) throw new Error('Unavailable layout “' + view.type + '”. Select another layout or enable the plugin that provides it.');
   const formulas = formulaMap(base.config.formulas);
   const custom = formulaMap(base.config.summaries);
   const global = compileFilter(base.config.filters, 0, env.functions);
   const local = compileFilter(view.config.filters, 0, env.functions);
+  const byPath = new Map(Array.from(rows, (row) => [row.path, row]));
+  let incoming: Map<string, string[]> | undefined;
+  const backlinks = (path: string) => {
+    if (!incoming) {
+      incoming = new Map();
+      for (const row of byPath.values()) {
+        const links = new Set<string>();
+        for (const link of rowLinks(row, env)) {
+          const target = env.resolve?.(row.path, link);
+          if (target) links.add(target);
+        }
+        for (const target of links) {
+          const references = incoming.get(target) ?? [];
+          references.push(row.path);
+          incoming.set(target, references);
+        }
+      }
+    }
+    return incoming.get(path) ?? [];
+  };
+  const files = new Map<string, Namespace>();
+  const fileFor = (row: BaseRow) => {
+    const existing = files.get(row.path);
+    if (existing) return existing;
+    const file = fileNamespace(row, env, backlinks);
+    files.set(row.path, file);
+    return file;
+  };
+  const resolveFile = (origin: string, link: string) => {
+    const target = linkTarget(link);
+    if (!target) return null;
+    const path = env.resolve?.(origin, { target, wiki: true }) ?? target;
+    const row = byPath.get(path);
+    return row ? fileFor(row) : null;
+  };
+  const originRow = env.origin ? byPath.get(env.origin) ?? baseRow({ path: env.origin }) : undefined;
+  const originFile = originRow ? fileFor(originRow) : null;
+  const origin: Namespace | null = originFile && { kind: 'note', get: (key) => key === 'file' ? originFile : originRow?.data.get(key) ?? null };
+  const search = env.search?.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean) ?? [];
+  const grouped = sortRules([view.config.groupBy])[0];
+  const groupValues = new Map<string, BaseValue>();
+  const manual = grouped && Array.isArray(view.config.groupOrder) ? view.config.groupOrder as BaseValue[] : undefined;
+  for (const value of manual ?? []) groupValues.set(JSON.stringify(value), value);
   const matches: EvaluatedRow[] = [];
-  for (const row of rows) {
+  for (const row of byPath.values()) {
     if (base.config.language === 'dataview' && !isMarkdown(row.path)) continue;
-    const { lookup, item } = rowValues(row, formulas, env);
-    if (global(lookup) && local(lookup)) matches.push(item);
+    const { lookup, item } = rowValues(row, formulas, env, fileFor(row), origin, resolveFile);
+    if (!global(lookup) || !local(lookup)) continue;
+    if (grouped) {
+      const value = item.get(grouped.property);
+      groupValues.set(JSON.stringify(value), value);
+    }
+    if (search.length) {
+      const text = view.order.map((column) => baseText(item.get(column))).join(' ').toLocaleLowerCase();
+      if (!search.every((term) => text.includes(term))) continue;
+    }
+    matches.push(item);
   }
   const rules = sortRules(view.config.sort);
   matches.sort((left, right) => {
@@ -198,20 +281,21 @@ export function evaluateBase(rows: Iterable<BaseRow>, base: BaseDefinition, view
     }
     return compareBase(left.row.path, right.row.path);
   });
-  const grouped = sortRules([view.config.groupBy])[0];
-  const groupOrder = Array.isArray(view.config.groupOrder) ? view.config.groupOrder.map((value) => JSON.stringify(value)) : undefined;
+  const groupOrder = manual && new Map(manual.map((value, index) => [JSON.stringify(value), index]));
   const groups = new Map<string, EvaluatedGroup>();
+  const emptyGroup = (value: BaseValue): EvaluatedGroup => ({ value, rows: [], summaries: new Map() });
+  for (const value of manual ?? []) groups.set(JSON.stringify(value), emptyGroup(value));
   for (const item of matches) {
     const value = grouped ? item.get(grouped.property) : null;
     const key = JSON.stringify(value);
-    if (grouped && groupOrder && !groupOrder.includes(key)) continue;
-    const group = groups.get(key) ?? { value, rows: [], summaries: new Map<string, string>() };
+    if (groupOrder && !groupOrder.has(key)) continue;
+    const group = groups.get(key) ?? emptyGroup(value);
     group.rows.push(item);
     groups.set(key, group);
   }
   let remaining = typeof view.config.limit === 'number' ? Math.max(0, Math.trunc(view.config.limit)) : Infinity;
   const sorted = [...groups.values()].sort((a, b) => {
-    if (groupOrder) return groupOrder.indexOf(JSON.stringify(a.value)) - groupOrder.indexOf(JSON.stringify(b.value));
+    if (groupOrder) return groupOrder.get(JSON.stringify(a.value))! - groupOrder.get(JSON.stringify(b.value))!;
     return compareBase(a.value, b.value) * (grouped?.direction ?? 1);
   });
   const summary = (items: EvaluatedRow[]) => new Map(Object.entries(record(view.config.summaries)).flatMap(([column, name]) => {
@@ -222,11 +306,11 @@ export function evaluateBase(rows: Iterable<BaseRow>, base: BaseDefinition, view
     } catch (error) { return [[column, error instanceof Error ? error.message : String(error)] as const]; }
   }));
   const visible = sorted.flatMap((group) => {
-    if (remaining <= 0) return [];
+    if (remaining <= 0 && group.rows.length && view.type !== 'kanban') return [];
     const items = group.rows.slice(0, remaining);
     remaining -= items.length;
     return [{ ...group, rows: items, summaries: grouped ? summary(items) : group.summaries }];
   });
   const items = visible.flatMap((group) => group.rows);
-  return { groups: visible, count: items.length, grouped: Boolean(grouped), summary: summary(items) };
+  return { groups: visible, groupValues: [...groupValues.values()], count: items.length, grouped: Boolean(grouped), summary: summary(items) };
 }
