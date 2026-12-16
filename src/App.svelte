@@ -4882,9 +4882,10 @@
     if (!vault || !project || model.busy) return;
     const inProject = () => model.vault === vault && community.canRun(plugin, project);
     if (plugin.manifest.permissions.includes('terminal:open')) {
+      const terminalActive = () => model.vault === vault && community.hasPermission(plugin, project, 'terminal:open');
       if (!terminalAvailable || !plugin.official || plugin.manifest.id !== 'lode-tools.terminal' || command !== 'open'
-          || !inProject() || settingsTransferBusy || currentModal) return;
-      terminalTarget = { root: vault.root, sha256: plugin.sha256, active: inProject };
+          || !terminalActive() || settingsTransferBusy || currentModal) return;
+      terminalTarget = { root: vault.root, sha256: plugin.sha256, active: terminalActive };
       return showModal('terminal');
     }
     const abort = new AbortController();
@@ -5940,7 +5941,8 @@
         : terminal && !terminalAvailable ? 'Open the terminal from a project window.' : mobileApp ? undefined : desktopOnly) ?? (installed.blocked ? 'This plugin is blocked.' :
         community.settings?.safeMode ? 'Downloaded plugins are disabled in safe mode.' :
         !community.enabledFor(!!installed.official) ? 'Enable community plugins in Settings.' :
-        project ?? (!community.active(installed, vaultKey) ? 'Allow this plugin in the current project.' : undefined));
+        project ?? (!community.active(installed, vaultKey) ? 'Allow this plugin in the current project.' :
+          terminal && !community.hasPermission(installed, vaultKey!, 'terminal:open') ? 'Allow terminal access for this project.' : undefined));
       addPlugin(reason,
         ...(installed.manifest.commands ?? []).map((command) => ({
           id: `community:${installed.manifest.id}:${command.id}`, title: command.title, category,

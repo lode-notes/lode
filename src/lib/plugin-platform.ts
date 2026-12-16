@@ -12,6 +12,16 @@ const windows = !mobileApp && (import.meta.env?.TAURI_ENV_PLATFORM === 'windows'
 const idPattern = '[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?';
 const globalPath = new RegExp(`^/(${idPattern}(?:\\.${idPattern})+)/(${idPattern})$`);
 
+export function supportsPluginPermissionOnPlatform(permission: PluginPermissionV11) {
+  switch (permission) {
+    case 'jobs:os': return windows;
+    case 'folders:external': return mobileApp;
+    case 'cli:hook':
+    case 'protocol:global': return !mobileApp;
+    default: return true;
+  }
+}
+
 export function pluginGlobalUrl(value: string): PluginExternalRequest | undefined {
   if (!value.startsWith('lode://plugin-global/') || value.length > 8192) return;
   try {
@@ -26,7 +36,7 @@ export function pluginGlobalUrl(value: string): PluginExternalRequest | undefine
 export function pluginPlatform(manifest: InstalledManifest, token: string, grants: readonly PluginPermissionV11[],
   active: () => boolean, dispose: (cleanup: PluginCleanup) => PluginCleanup, report: (error: unknown) => void,
   registerCli: Registration<readonly string[]>, registerProtocol: Registration<URL>) {
-  const allowed = (permission: PluginPermissionV11) => grants.includes(permission);
+  const allowed = (permission: PluginPermissionV11) => supportsPluginPermissionOnPlatform(permission) && grants.includes(permission);
   const check = () => { if (!active()) throw new Error('This plugin session has ended.'); };
   const send = async <T>(type: string, details?: object) => {
     check();
@@ -40,7 +50,7 @@ export function pluginPlatform(manifest: InstalledManifest, token: string, grant
       set: (key, value) => send('secret-set', { key, value }),
       remove: (key) => send('secret-remove', { key }),
     } : undefined,
-    externalFolders: mobileApp && allowed('folders:external') ? {
+    externalFolders: allowed('folders:external') ? {
       async request() {
         const choice = await send<{ id: string; name: string } | null>('folder-request');
         if (!choice) return null;
@@ -58,9 +68,9 @@ export function pluginPlatform(manifest: InstalledManifest, token: string, grant
         };
       },
     } : undefined,
-    backgroundJobs: windows && allowed('jobs:os') ? backgroundJobs() : undefined,
-    cli: !mobileApp && allowed('cli:hook') ? { register: registerCli } : undefined,
-    protocol: !mobileApp && allowed('protocol:global') ? { register: registerProtocol } : undefined,
+    backgroundJobs: allowed('jobs:os') ? backgroundJobs() : undefined,
+    cli: allowed('cli:hook') ? { register: registerCli } : undefined,
+    protocol: allowed('protocol:global') ? { register: registerProtocol } : undefined,
   };
   return api;
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { mount, onMount, tick, unmount } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import type { Snippet } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
@@ -12,10 +12,11 @@
   import Search from '@lucide/svelte/icons/search';
   import Upload from '@lucide/svelte/icons/upload';
   import type { PluginPermissionV11, PluginSettingValue } from '@lode/plugin-sdk';
+  import PluginAccessTable from './PluginAccessTable.svelte';
   import PluginCover from './PluginCover.svelte';
   import PluginMountGrants from './PluginMountGrants.svelte';
   import type { CommunityPlugins, InstalledPlugin, CatalogPlugin } from '../plugins/community.svelte';
-  import { supportsPluginApi, pluginPermissionDefault, pluginPermissionLabel, supportsPluginPlatform } from '../plugins/community.svelte';
+  import { supportsPluginApi, pluginPermissionDefault, supportsPluginPlatform } from '../plugins/community.svelte';
   import { mobileApp } from '../lib/mobile';
 
   let { manager, project, projectName, official = false, bundled, settingsPages, trustedSettingsPages, hasTrustedSettings }: {
@@ -147,13 +148,17 @@
     return pendingGrants.get(grantKey(plugin, project)) ?? plugin.manifest.permissions.filter(pluginPermissionDefault);
   }
 
+  function isCurrentRelease(plugin: InstalledPlugin, current: string) {
+    return current === project && manager.plugins.some(({ manifest, sha256 }) => manifest.id === plugin.manifest.id && sha256 === plugin.sha256);
+  }
+
   async function selectPermission(plugin: InstalledPlugin, current: string, key: PluginPermissionV11, checked: boolean) {
     if (current !== project) return;
     const active = manager.granted(plugin, current);
     if (active && checked && key === 'app:trusted' && (!await confirm(
       `Trust ${plugin.manifest.name} to run code with Lode’s privileges in this window?`,
       { title: 'Trust this plugin release', kind: 'warning', okLabel: 'Trust release' },
-    ) || current !== project)) return;
+    ) || !isCurrentRelease(plugin, current) || !manager.granted(plugin, current))) return;
     if (!active && key === 'vault:background-write') return;
     const selected = selectedPermissions(plugin, current);
     const next = checked ? [...selected, key] : selected.filter((permission) => permission !== key);
@@ -165,17 +170,21 @@
     const current = project;
     if (!current) return;
     return act(async () => {
-      const requested = plugin.manifest.apiVersion >= 4 ? selectedPermissions(plugin, current) : plugin.manifest.permissions;
+      const requested = selectedPermissions(plugin, current);
       if (allowed) {
-        const access = [plugin.manifest.pasteTransform && 'Transform text you paste',
-          plugin.manifest.events?.length && requested.includes('vault:read') && 'React to project and note activity automatically',
-          ...requested.map((key) => key === 'network:request'
-            ? `HTTPS access to ${plugin.manifest.networkOrigins?.join(', ') || 'no configured origins'}`
-            : pluginPermissionLabel(key, plugin.manifest.apiVersion))].filter(Boolean);
-        if (access.length && !await confirm(`Allow ${plugin.manifest.name} in “${projectName}”?\n\n${access.map((item) => `• ${item}`).join('\n')}`,
-          { title: 'Enable plugin', kind: requested.includes('app:trusted') ? 'warning' : 'info', okLabel: 'Enable', cancelLabel: 'Cancel' })) return;
+        const details = document.createElement('div');
+        details.className = 'access-review';
+        const table = mount(PluginAccessTable, { target: details,
+          props: { manifest: plugin.manifest, selected: requested, state: 'disabled', community: !official } });
+        const trusted = requested.includes('app:trusted');
+        const projectLabel = projectName ? `“${projectName}”` : 'this project';
+        try {
+          if (!await confirm(`Allow ${plugin.manifest.name} in ${projectLabel}?`, {
+            title: 'Enable plugin', kind: trusted ? 'warning' : 'info', okLabel: trusted ? 'Enable and trust release' : 'Enable', details,
+          })) return;
+        } finally { await unmount(table); }
       }
-      if (current === project) manager.grant(plugin, current, allowed, requested);
+      if (isCurrentRelease(plugin, current)) manager.grant(plugin, current, allowed, requested);
     });
   }
 
@@ -219,36 +228,18 @@
 </script>
 
 {#snippet access(plugin: InstalledPlugin)}
+  {@const current = project}
+  {@const granted = manager.granted(plugin, current)}
+  {@const available = enabled && !plugin.blocked && supportsPluginApi(plugin.manifest) && supportsPluginPlatform(plugin)}
   <div class="access">
     <strong>Project access</strong>
-    <p class="muted">{manager.diagnostic(plugin, project)}</p>
-    {#if plugin.manifest.pasteTransform || plugin.manifest.permissions.length}
-      {@const activeProject = project}
-      {@const selected = activeProject ? selectedPermissions(plugin, activeProject) : []}
-      <ul>
-        {#if plugin.manifest.pasteTransform}<li>Transforms text you paste</li>{/if}
-        {#each plugin.manifest.permissions as key}
-          <li>
-            {#if plugin.manifest.apiVersion >= 4 && activeProject && supportsPluginApi(plugin.manifest) && supportsPluginPlatform(plugin) && !plugin.blocked}
-              <label><input type="checkbox" checked={selected.includes(key)} disabled={busy || !enabled ||
-                (key === 'vault:background-write' && !manager.granted(plugin, activeProject))}
-                onchange={(event) => {
-                  const checked = event.currentTarget.checked;
-                  event.currentTarget.checked = selected.includes(key);
-                  void selectPermission(plugin, activeProject, key, checked);
-                }} />
-                {pluginPermissionLabel(key, plugin.manifest.apiVersion)}
-                {#if key === 'network:request'} ({plugin.manifest.networkOrigins?.join(', ') || 'no configured origins'}){/if}
-              </label>
-            {:else}
-              {pluginPermissionLabel(key, plugin.manifest.apiVersion)}{key === 'vault:background-write' ? ' (off until granted separately)' : ''}
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    {:else}<p class="muted">No note or clipboard access requested.</p>{/if}
-    {#if project && !mobileApp && plugin.manifest.permissions.includes('app:trusted')}
-      {#key project}<PluginMountGrants id={plugin.manifest.id} {project} sha256={plugin.sha256} />{/key}
+    <p class="muted">{manager.diagnostic(plugin, current)}</p>
+    <PluginAccessTable manifest={plugin.manifest} selected={current ? selectedPermissions(plugin, current) : []} community={!official}
+      state={!current ? 'no-project' : !available || (granted && !manager.active(plugin, current)) ? 'unavailable' : granted ? 'enabled' : 'disabled'}
+      canChange={(permission) => !busy && !refreshing && (granted || permission !== 'vault:background-write')}
+      onchange={current && available ? (permission, checked) => void selectPermission(plugin, current, permission, checked) : undefined} />
+    {#if current && !mobileApp && plugin.manifest.permissions.includes('app:trusted')}
+      {#key current}<PluginMountGrants id={plugin.manifest.id} project={current} sha256={plugin.sha256} />{/key}
     {/if}
   </div>
   {#if plugin.blocked}<p class="notice warning" role="status">This version was blocked by its catalog.</p>{/if}
@@ -281,7 +272,7 @@
       <div class="trust-panel">
         <div>
           <label for="community-opt-in">Turn on community plugins</label>
-          <p class="muted" id="community-trust">Plugins run third-party code. Listings aren’t code audits, and source code may be private. Enable only plugins you trust.</p>
+          <p class="muted" id="community-trust">Plugins run third-party code. Lode does not vet community plugins for security. Check the author and review the source before enabling.</p>
           {#if manager.settings?.safeMode}<p class="warning">Safe mode is on. Restart without <code>--safe-mode</code> to use community plugins.</p>{/if}
         </div>
         <input id="community-opt-in" type="checkbox" class="settings-switch" role="switch" aria-describedby="community-trust"
@@ -548,8 +539,8 @@
   .installed-row { padding-inline: 0; }
   .installed-row + .installed-row { border-top: 1px solid var(--line); }
   .description { line-height: 1.55; white-space: pre-wrap; }
-  .access { display: grid; gap: 4px; padding-inline-start: 8px; border-inline-start: 2px solid var(--line); font-size: .86rem; }
-  .access ul { margin: 0; padding-inline-start: 1.4rem; }
+  .access { display: grid; gap: 8px; min-width: 0; padding-inline-start: 8px; border-inline-start: 2px solid var(--line); font-size: .86rem; }
+  :global(.access-review) { display: grid; gap: 8px; min-width: 0; }
   .plugin-settings .setting-field { padding-block: 7px; }
   .setting-field small { display: block; }
   .setting-field :is(select, input[type='text']), .catalog-form input { min-width: 0; max-width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--lode-control-radius); background: var(--field); }

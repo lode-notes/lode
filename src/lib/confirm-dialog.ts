@@ -3,6 +3,7 @@ type ConfirmOptions = {
   kind?: 'info' | 'warning' | 'error';
   okLabel?: string;
   cancelLabel?: string;
+  details?: HTMLElement;
 };
 
 export async function confirm(message: string, options: ConfirmOptions): Promise<boolean> {
@@ -15,6 +16,10 @@ export async function confirm(message: string, options: ConfirmOptions): Promise
   header.className = 'modal-heading';
   const title = document.createElement('h2');
   title.textContent = options.title;
+  if (options.details) {
+    title.tabIndex = -1;
+    title.autofocus = true;
+  }
   header.append(title);
 
   const body = document.createElement('div');
@@ -26,7 +31,7 @@ export async function confirm(message: string, options: ConfirmOptions): Promise
   const cancel = document.createElement('button');
   cancel.className = 'secondary';
   cancel.textContent = options.cancelLabel ?? 'Cancel';
-  cancel.autofocus = true;
+  cancel.autofocus = !options.details;
   cancel.onclick = () => dialog.close();
   const accept = document.createElement('button');
   accept.className = 'primary';
@@ -38,7 +43,9 @@ export async function confirm(message: string, options: ConfirmOptions): Promise
     dialog.close();
   };
   actions.append(cancel, accept);
-  body.append(text, actions);
+  body.append(text);
+  if (options.details) body.append(options.details);
+  body.append(actions);
   dialog.append(header, body);
 
   const closed = new Promise<void>((resolve) => {

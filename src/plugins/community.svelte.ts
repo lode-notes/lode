@@ -160,44 +160,6 @@ export function supportsPluginPlatform(plugin: InstalledPlugin) {
   return platforms?.length ? platforms.includes(mobileApp ? 'mobile' : 'desktop') : !mobileApp;
 }
 
-export const permissionLabels: Record<PluginPermissionV11, string> = {
-  'vault:read': 'Read and open notes in this project',
-  'vault:write': 'Create new notes in this project',
-  'vault:modify': 'Change existing notes in this project',
-  'editor:read': 'Read the active editor selection or an open note’s text for declared editor extensions',
-  'editor:write': 'Replace a selection or insert text in the active Markdown editor',
-  'storage:project': 'Keep private plugin data for this project on this device',
-  'ai:ask': 'Open the AI dialog; only you can choose what to send',
-  'terminal:open': 'Open a local shell with your account’s permissions',
-  'vault:background-write': 'Write to the project automatically from event hooks',
-  'folders:write': 'Create and move project folders, including their contents and links',
-  'attachments:read': 'Read attachment bytes and search indexed attachment passages',
-  'attachments:write': 'Create, replace and move project attachments and update their links',
-  'editor:quick-fix': 'Offer edits you can apply from a Markdown lint warning',
-  'plugins:call': 'Send data to services exposed by other enabled plugins',
-  'sync:events': 'Receive project Sync status updates',
-  'views:html': 'Render HTML and CSS in isolated plugin panels',
-  'editor:extensions': 'Add Markdown syntax, editor shortcuts, and text styling',
-  'markdown:postprocess': 'Read and modify rendered Markdown in this project',
-  'workspace:layout': 'Inspect and change panes and tabs in this project',
-  'process:run': 'Keep plugin state and run scheduled hooks while this project is open',
-  'network:request': 'Send HTTPS requests to the origins listed by this plugin',
-  'jobs:os': 'Use Windows Task Scheduler to open Lode for approved plugin jobs',
-  'folders:external': 'Read folders you choose through the phone’s system picker',
-  'secrets:device': 'Read and save private credentials in this device’s credential store',
-  'cli:hook': 'Handle approved command-line requests for this project',
-  'protocol:global': 'Handle approved system links for this project',
-  'app:trusted': 'Run trusted code in the app window with access to its interface, open projects, and available app APIs',
-};
-
-export function pluginPermissionLabel(permission: PluginPermissionV11, apiVersion: number) {
-  if (apiVersion >= 12) {
-    if (permission === 'editor:read') return 'Read the active Markdown editor’s text and selections';
-    if (permission === 'editor:write') return 'Change text and selections in the active Markdown editor';
-  }
-  return permissionLabels[permission];
-}
-
 export const platformPluginPermissions: readonly PluginPermissionV11[] = [
   'jobs:os', 'folders:external', 'secrets:device', 'cli:hook', 'protocol:global',
 ];
