@@ -332,8 +332,10 @@ export function renderMarkdownSlides(source: string) {
 }
 
 function lexNote(source: string) {
-  return markdown.lexer(source.slice(frontmatter(source)?.end ?? 0));
+  return markdownBlockTokens(source.slice(frontmatter(source)?.end ?? 0));
 }
+
+export function markdownBlockTokens(body: string) { return markdown.lexer(body); }
 
 function tokenLink(token: Token): VaultLink | undefined {
   if (token.type === 'wiki' && typeof token.target === 'string') return { target: token.target, wiki: true };

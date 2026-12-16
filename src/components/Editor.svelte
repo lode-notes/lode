@@ -67,6 +67,7 @@
   import type { MarkdownSerializer, MarkdownSyntaxRule } from '../lib/plugin-markdown';
   import { liveHeadingColors, livePluginMarkdown, livePreview, registerLiveMarkdownCleanup, renderedTablePosition, setEditorTask } from '../lib/live-editor';
   import { lintMarkdown } from '../lib/markdown-quality';
+  import type { MarkdownFormatOptions } from '../lib/markdown-format-options';
   import type { MarkdownIssue } from '../lib/markdown-quality';
   import { editBasicTaskStatus, editorTaskTarget, nextTaskStatus } from '../lib/markdown-tasks';
   import { leaveTable, navigateTable, runTableCommand, tableAt, tableCommands } from '../lib/markdown-tables';
@@ -93,7 +94,7 @@
   let {
     value, title, titleIcon, readonly = false, fileChangePending, live, showLineNumbers, toolbar, typewriter, writingContext,
     path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr, offlineCharts,
-    markdownLint = false, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, pluginEditor, planningCheckbox, planningCycle, trustedMarkdown,
+    markdownLint = false, markdownFormatOptions, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, pluginEditor, planningCheckbox, planningCycle, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite,
     oncommanderror, oncopy, oninserttemplate, onprojectreplace, transform,
   }: MarkdownPreviewOptions & {
@@ -114,6 +115,7 @@
     keyboard: KeyboardSettings;
     pdfOcr?: PdfOcrOptions;
     markdownLint?: boolean;
+    markdownFormatOptions?: MarkdownFormatOptions;
     pluginEditor?: PluginEditorHooks;
     pluginSyntax?: readonly MarkdownSyntaxRule[];
     pluginSerializers?: readonly MarkdownSerializer[];
@@ -147,7 +149,7 @@
     update(previous, transaction) {
       const effect = transaction.effects.find((candidate) => candidate.is(updateWarnings));
       if (!effect) return previous.map(transaction.changes);
-      return Decoration.set(effect.value.map(({ from, to, message }) => Decoration.mark({
+      return Decoration.set(effect.value.filter(({ from, to }) => from < to).map(({ from, to, message }) => Decoration.mark({
         class: 'cm-markdown-warning', attributes: { title: message },
       }).range(from, to)), true);
     },
@@ -297,9 +299,10 @@
     }
     const source = value;
     const syntax = pluginSyntax;
+    const rules = markdownFormatOptions;
     const timer = setTimeout(() => {
       if (displayedText !== source) return;
-      const issues = withMarkdownSyntax(syntax, () => lintMarkdown(source))
+      const issues = withMarkdownSyntax(syntax, () => lintMarkdown(source, rules))
         .map((issue) => ({ ...issue, line: view.state.doc.lineAt(issue.from).number }));
       lintResult = { source, issues };
       view.dispatch({ effects: updateWarnings.of(issues) });
@@ -1202,7 +1205,7 @@
     <summary>Markdown lint · {lintResult ? `${lintResult.issues.length} ${lintResult.issues.length === 1 ? 'issue' : 'issues'}` : 'Checking…'}</summary>
     {#if showWarnings && lintResult?.issues.length}
       <ul aria-label="Markdown issues">
-        {#each lintResult.issues as issue (issue.from)}
+        {#each lintResult.issues as issue}
           <li><button type="button" disabled={fileChangePending || lintResult.source !== value} onclick={() => openWarning(issue)}>
             <span>Line {issue.line}</span> {issue.message}
           </button></li>

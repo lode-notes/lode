@@ -112,7 +112,11 @@ Select Markdown in the active editor and run **Copy selection to another note**,
 
 ## Lint and format Markdown
 
-Run **Enable Markdown linting** to flag skipped heading levels and inconsistent list markers. Click a finding to jump to it. Run **Format Markdown** for the current note or use **Files → Select files → Format selected** for several. Review the changes before applying them. Formatting preserves code, YAML frontmatter, and hard line breaks. [File Recovery](file-recovery.md) keeps earlier versions.
+Run **Enable Markdown linting** to flag skipped heading levels, inconsistent bullet markers, trailing whitespace, and any spacing, final newline, or code fence language rules you enable in the formatter. Click a finding to jump to it.
+
+In a local project, run **Format Markdown** for the current note, use **Files → Select files → Format selected** for several notes, or run **Format project Markdown** to review changes across the project and choose which notes to update.
+
+The formatter remembers your rules on this device. It can standardize bullets, trim removable trailing whitespace, add blank lines around top-level headings and fenced code blocks or after YAML frontmatter, collapse extra blank lines between blocks, add a final newline, and label untagged top-level code fences. [File Recovery](file-recovery.md) keeps previous versions.
 
 ## Add math or a diagram
 

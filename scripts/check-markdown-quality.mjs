@@ -49,6 +49,41 @@ test('bullet formatting avoids creating thematic breaks while keeping literal pu
   assert.equal(formatMarkdown(source, { bullet: '-', trimTrailing: false }).markdown, '- + -\n\n- Literal ---\n');
 });
 
+test('layout rules preview inserted and removed lines while preserving protected blocks and original line endings', () => {
+  const options = { bullet: '-', trimTrailing: true, spaceFrontmatter: true, spaceHeadings: true,
+    spaceFences: true, collapseBlankLines: true, finalNewline: true };
+  const source = '\ufeff---\r\ntitle: Layout  \r\n---\r\n# Heading \nBody\n\n\n' +
+    '```\r\ncode  \r\n\r\n\r\nmore\r\n```\rBody[^note]\r\r' +
+    '[^note]: Footnote\r\r\r  ## Footnote heading\r\r+ item';
+  const expected = '\ufeff---\r\ntitle: Layout  \r\n---\r\n\r\n# Heading\n\nBody\n\n' +
+    '```\r\ncode  \r\n\r\n\r\nmore\r\n```\r\rBody[^note]\r\r' +
+    '[^note]: Footnote\r\r\r  ## Footnote heading\r\r- item\r';
+  const result = formatMarkdown(source, options);
+  assert.equal(result.markdown, expected);
+  assert.deepEqual(result.lines, [
+    { line: 4, after: '' }, { line: 4, before: '# Heading ', after: '# Heading' },
+    { line: 5, after: '' }, { line: 7, before: '' }, { line: 14, after: '' },
+    { line: 21, before: '+ item', after: '- item' }, { line: 21, finalNewline: true },
+  ]);
+  assert.deepEqual(formatMarkdown(expected, options).lines, []);
+  assert.deepEqual(lintMarkdown(source.replace(/\r\n?/g, '\n'), options).map(({ message }) => message), [
+    'Add a blank line after frontmatter.', 'Trailing whitespace.', 'Add a blank line next to this heading.',
+    'Extra blank lines between Markdown blocks.', 'Add a blank line next to this fenced code block.',
+    'Add a newline at the end of the note.',
+  ]);
+});
+
+test('default fence language only labels untagged top-level fences and supports insertions at line ends', () => {
+  const source = '```\r\ncode\n```\n\n~~~  \ncode\n~~~\n\n```mermaid\nx\n```\n\n> ```\n> code\n> ```\n\n```';
+  const options = { bullet: '', trimTrailing: true, fenceLanguage: 'cpp', finalNewline: true };
+  const expected = source.replace('```\r\n', '```cpp\r\n').replace('~~~  ', '~~~cpp  ') + 'cpp\n';
+  assert.equal(formatMarkdown(source, options).markdown, expected);
+  assert.equal(formatMarkdown(source, { ...options, fenceLanguage: 'foo\nbar', finalNewline: false }).markdown, source);
+  assert.deepEqual(formatMarkdown(expected, options).lines, []);
+  assert.deepEqual(formatMarkdown('\ufeff', options).lines, []);
+  assert.equal(formatMarkdown('---\rtitle: Note\r---', options).markdown, '---\rtitle: Note\r---\r');
+});
+
 test('text attributes render inline Markdown and keep styled links in the project index', () => {
   const link = '[Next **note**](<Folder/Next note.md> "Continue"){#FF5733,u}';
   const source = '# [Styled heading]{green}\n\n' +

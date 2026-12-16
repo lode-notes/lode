@@ -1366,6 +1366,45 @@ test('reviews and undoes merges, property normalization, link repairs, and attac
     assert.equal(await read('Board.canvas'), board);
   }));
 
+test('project Markdown formatting previews saved rules and updates only included notes', { timeout: 90_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const run = async (name) => {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
+      await page.getByRole('option', { name: new RegExp(`^${name}(?: |$)`, 'u') }).click();
+    };
+    const source = '# Heading\r\nText';
+    await page.evaluate((text) => {
+      window.fixture.write('Copy.md', text);
+      window.fixture.write('Kept.md', text);
+    }, source);
+    await run('Format project Markdown');
+    const format = page.getByRole('dialog', { name: 'Format Markdown' });
+    await format.getByRole('checkbox', { name: 'Add blank lines around headings' }).check();
+    await format.getByRole('checkbox', { name: 'End the note with a newline' }).check();
+    await format.getByRole('button', { name: 'Preview changes' }).click();
+    await format.getByText('2 notes would change.').waitFor();
+    assert.equal(await read('Copy.md'), source);
+    await format.locator('summary').filter({ hasText: 'Kept.md' }).click();
+    await format.getByRole('checkbox', { name: 'Apply to Kept.md' }).uncheck();
+    await format.getByRole('button', { name: 'Apply to 1 note' }).click();
+    await format.getByText('Formatted 1 note.').waitFor();
+    assert.equal(await read('Copy.md'), '# Heading\r\n\r\nText\r\n');
+    assert.equal(await read('Kept.md'), source);
+
+    await format.getByRole('button', { name: 'Close dialog' }).click();
+    await page.locator('#panel-files').getByRole('button', { name: 'Kept', exact: true }).click();
+    await run('Enable Markdown linting');
+    await page.getByText('Markdown lint · 2 issues', { exact: true }).click();
+    await page.getByRole('button', { name: /Add a blank line next to this heading/ }).click();
+    await page.getByRole('button', { name: /Add a newline at the end of the note/ }).waitFor();
+
+    await run('Format Markdown');
+    assert.equal(await format.getByRole('checkbox', { name: 'Add blank lines around headings' }).isChecked(), true);
+    assert.equal(await format.getByRole('checkbox', { name: 'End the note with a newline' }).isChecked(), true);
+    await format.getByText('1 Markdown note selected.').waitFor();
+  }));
+
 test('Ctrl+K previews selected project replacements and compares notes and recovery snapshots', { timeout: 90_000 }, () =>
   withProject(async ({ page, read }) => {
     const input = page.getByRole('combobox', { name: 'Search the command palette' });

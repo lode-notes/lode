@@ -1,35 +1,43 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { message } from '../lib/workspace.svelte';
   import type { MarkdownFormatPreview, Workspace } from '../lib/workspace.svelte';
-  import type { MarkdownFormatOptions } from '../lib/markdown-quality';
+  import { fenceLanguagePattern, markdownFormatRules, type MarkdownFormatOptions } from '../lib/markdown-format-options';
 
-  let { model, paths }: { model: Workspace; paths: readonly string[] } = $props();
-  let bullet = $state<MarkdownFormatOptions['bullet']>('-');
-  let trimTrailing = $state(true);
+  let { model, paths, options, onOptions }: {
+    model: Workspace; paths: readonly string[]; options: MarkdownFormatOptions;
+    onOptions: (options: MarkdownFormatOptions) => void;
+  } = $props();
   let preview = $state.raw<MarkdownFormatPreview>();
   let reading = $state(false);
   let error = $state('');
   let status = $state('');
   let request: AbortController | undefined;
+  const excluded = new SvelteSet<string>();
   const unavailable = $derived(reading || model.busy);
+  const hasRules = $derived(!!(options.bullet || options.fenceLanguage) || markdownFormatRules.some(([rule]) => options[rule]));
+  const invalidLanguage = $derived(!!options.fenceLanguage && !fenceLanguagePattern.test(options.fenceLanguage));
+  const selected = $derived(preview?.updates.filter(({ path }) => !excluded.has(path)) ?? []);
 
   onDestroy(() => request?.abort());
 
-  function clearPreview() {
+  function clearPreview(next?: MarkdownFormatOptions) {
     preview = undefined;
+    excluded.clear();
     error = status = '';
+    if (next) onOptions(next);
   }
 
   async function loadPreview(event: SubmitEvent) {
     event.preventDefault();
-    if (unavailable || (!bullet && !trimTrailing)) return;
+    if (unavailable || !hasRules || invalidLanguage) return;
     clearPreview();
     const task = new AbortController();
     request = task;
     reading = true;
     try {
-      const result = await model.previewMarkdownFormatting(paths, { bullet, trimTrailing }, task.signal);
+      const result = await model.previewMarkdownFormatting(paths, options, task.signal);
       if (!task.signal.aborted) preview = result;
     } catch (failure) {
       if (!task.signal.aborted) error = message(failure);
@@ -40,10 +48,10 @@
   }
 
   async function apply() {
-    if (unavailable || !preview?.updates.length) return;
+    if (unavailable || !preview || !selected.length) return;
     error = '';
     try {
-      const count = await model.applyMarkdownFormatting(preview);
+      const count = await model.applyMarkdownFormatting({ vault: preview.vault, updates: selected });
       status = `Formatted ${count} ${count === 1 ? 'note' : 'notes'}.`;
     } catch (failure) { error = message(failure); }
     finally { preview = undefined; }
@@ -60,16 +68,26 @@
     <fieldset disabled={unavailable}>
       <legend>Formatting</legend>
       <label>Bullet marker
-        <select bind:value={bullet} onchange={clearPreview}>
+        <select value={options.bullet} onchange={(event) => clearPreview({
+          ...options, bullet: event.currentTarget.value as MarkdownFormatOptions['bullet'],
+        })}>
           <option value="-">Dash (-)</option>
           <option value="*">Asterisk (*)</option>
           <option value="+">Plus (+)</option>
           <option value="">Keep current markers</option>
         </select>
       </label>
-      <label class="trim"><input type="checkbox" bind:checked={trimTrailing} onchange={clearPreview} /> Remove trailing whitespace</label>
+      {#each markdownFormatRules as [rule, label] (rule)}
+        <label class="rule"><input type="checkbox" checked={!!options[rule]}
+          onchange={(event) => clearPreview({ ...options, [rule]: event.currentTarget.checked })} /> {label}</label>
+      {/each}
+      <label>Default code fence language
+        <input type="text" value={options.fenceLanguage ?? ''} placeholder="Keep unlabeled fences" maxlength="32"
+          aria-invalid={invalidLanguage} oninput={(event) => clearPreview({ ...options, fenceLanguage: event.currentTarget.value })} />
+      </label>
+      {#if invalidLanguage}<p class="format-error">Use letters, numbers, or the symbols _ + . # - and start with a letter or number.</p>{/if}
     </fieldset>
-    <button type="submit" class="secondary" disabled={unavailable || (!bullet && !trimTrailing)}>Preview changes</button>
+    <button type="submit" class="secondary" disabled={unavailable || !hasRules || invalidLanguage}>Preview changes</button>
   </form>
   {#if reading}<p class="muted" role="status">Checking selected notes…</p>{/if}
   {#if error}<p class="format-error" role="alert">{error}</p>{/if}
@@ -78,25 +96,37 @@
     {@const count = preview.updates.length}
     <p role="status">{count ? `${count} ${count === 1 ? 'note would' : 'notes would'} change.` : 'No formatting changes found.'}</p>
     {#if count}
-      <p class="muted">Dots mark trailing spaces; arrows mark tabs. Hard breaks stay.</p>
+      <p class="muted">Dots mark trailing spaces and arrows mark trailing tabs.</p>
       <div class="format-diffs">
         {#each preview.updates as update, index (update.path)}
           <details open={index === 0}>
-            <summary><strong>{update.path}</strong> <span class="muted">· {update.lines.length} {update.lines.length === 1 ? 'line' : 'lines'}</span></summary>
+            <summary><strong>{update.path}</strong> <span class="muted">· {update.lines.length} {update.lines.length === 1 ? 'change' : 'changes'}</span></summary>
+            {#if count > 1}
+              <label class="rule include"><input type="checkbox" checked={!excluded.has(update.path)} disabled={unavailable}
+                onchange={(event) => event.currentTarget.checked ? excluded.delete(update.path) : excluded.add(update.path)} /> Apply to {update.path}</label>
+            {/if}
             <ol>
-              {#each update.lines as { line, before, after } (line)}
+              {#each update.lines as change}
                 <li>
-                  <span class="muted">Line {line}</span>
-                  <code class="before"><span aria-hidden="true">− </span><span class="visually-hidden">Before </span>{showWhitespace(before)}</code>
-                  <code class="after"><span aria-hidden="true">+ </span><span class="visually-hidden">After </span>{showWhitespace(after)}</code>
+                  <span class="muted">Line {change.line}</span>
+                  {#if change.finalNewline}
+                    <code class="after">Add final newline</code>
+                  {:else}
+                    {#if change.before !== undefined}
+                      <code class="before"><span aria-hidden="true">− </span><span class="visually-hidden">Before </span>{showWhitespace(change.before) || '(blank line)'}</code>
+                    {/if}
+                    {#if change.after !== undefined}
+                      <code class="after"><span aria-hidden="true">+ </span><span class="visually-hidden">After </span>{showWhitespace(change.after) || '(blank line)'}</code>
+                    {/if}
+                  {/if}
                 </li>
               {/each}
             </ol>
           </details>
         {/each}
       </div>
-      <button type="button" class="primary" disabled={unavailable} onclick={apply}>
-        {model.busy ? 'Applying changes…' : `Apply to ${count} ${count === 1 ? 'note' : 'notes'}`}
+      <button type="button" class="primary" disabled={unavailable || !selected.length} onclick={apply}>
+        {model.busy ? 'Applying changes…' : `Apply to ${selected.length} ${selected.length === 1 ? 'note' : 'notes'}`}
       </button>
     {/if}
   {/if}
@@ -104,8 +134,9 @@
 
 <style>
   form, fieldset { display: grid; gap: .6rem; }
-  fieldset label:not(.trim) { display: grid; gap: .25rem; }
-  .trim { display: flex; align-items: center; gap: .5rem; }
+  fieldset label:not(.rule) { display: grid; gap: .25rem; }
+  .rule { display: flex; align-items: center; gap: .5rem; }
+  .include { padding: 0 .65rem .6rem; }
   .format-diffs { display: grid; gap: .4rem; min-width: 0; }
   details { border: 1px solid var(--line); border-radius: var(--lode-control-radius); overflow-wrap: anywhere; }
   summary { padding: .5rem .65rem; cursor: pointer; }

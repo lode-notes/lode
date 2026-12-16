@@ -114,6 +114,7 @@
   import type { Layout, NoteView, Panel, ReadingWidth } from './lib/layout';
   import { canBindCommand, changeShortcut, eventChord, keyboardPlatform, keyboardStorageKey, loadKeyboard, saveKeyboard, shortcutCatalog, shortcutLabel, shortcutMap } from './lib/keyboard';
   import { markdownActions } from './lib/editor-commands';
+  import { loadMarkdownFormatOptions, saveMarkdownFormatOptions, type MarkdownFormatOptions } from './lib/markdown-format-options';
   import { tableCommandLabels } from './lib/markdown-tables';
   import type { CommandShortcut, KeyboardSettings } from './lib/keyboard';
   import { closeTab, closeTabs, cycleTab, notePane, openTab, openTabInPanes, openTabLimit, pinTab, pruneTabs, reorderTab, replaceActiveTab, retargetTabList, retargetTabs, stepTab, toggleRecentTab, transferTab } from './lib/note-tabs';
@@ -248,6 +249,7 @@
   const guidedTourKey = 'lode.guided-tour.v1';
   const markdownLintKey = 'lode.markdown-lint.v1';
   let markdownLint = $state(loadMarkdownLint());
+  let markdownFormatOptions = $state.raw(loadMarkdownFormatOptions());
   const model = new Workspace();
   let sampleProjectRoot = $state(loadSampleProjectRoot());
   const searchClient = new VaultSearchClient();
@@ -4712,9 +4714,15 @@
     notify(markdownLint ? 'Markdown linting enabled' : 'Markdown linting disabled');
   }
 
-  function openMarkdownFormatting() {
+  function setMarkdownFormatOptions(options: MarkdownFormatOptions) {
+    markdownFormatOptions = options;
+    saveMarkdownFormatOptions(options);
+  }
+
+  function openMarkdownFormatting(scope: 'selection' | 'project' = 'selection') {
     const vault = model.vault;
-    const paths = selectedFiles?.size ? selectedMarkdownPaths : activePath ? [activePath] : [];
+    const paths = scope === 'project' ? model.notes.map(({ path }) => path)
+      : selectedFiles?.size ? selectedMarkdownPaths : activePath ? [activePath] : [];
     if (!vault || !paths.length || model.busy || settingsTransferBusy) return;
     formatTarget = { vault, paths };
     return showModal('format-markdown');
@@ -6208,8 +6216,11 @@
         unavailable: model.tagIndex.size ? undefined : 'The project has no indexed tags.',
         run: () => openPalette('rename-tag'), keywords: 'rename tag hashtag frontmatter bulk' },
       { id: 'format-markdown', title: 'Format Markdown', detail: selectedFiles?.size ? 'Selected notes' : 'Current note',
-        category: 'Editor', icon: ListChecks, run: openMarkdownFormatting, keywords: 'bulk format bullet list markers trim trailing spaces whitespace preview',
+        category: 'Editor', icon: ListChecks, run: () => openMarkdownFormatting(), keywords: 'bulk format bullet list markers trim trailing spaces whitespace preview',
         unavailable: selectedFiles?.size ? (selectedMarkdownPaths.length ? undefined : 'Select at least one Markdown file.') : markdown },
+      { id: 'format-project-markdown', title: 'Format project Markdown', detail: 'All project notes', category: 'Editor', icon: ListChecks,
+        run: () => openMarkdownFormatting('project'), keywords: 'bulk lint format all notes whitespace preview',
+        unavailable: model.notes.length ? undefined : 'The project has no Markdown notes.' },
     );
     for (const installed of community.plugins) {
       const category = installed.official ? 'Official plugins' : 'Community plugins';
@@ -7008,7 +7019,7 @@
           {#if selectedFiles}
             <div class="file-selection">
               <button class="secondary" disabled={!selectedFiles.size || model.busy} onclick={() => openMoveDialog([...selectedFiles ?? []])}>Move selected ({selectedFiles.size})</button>
-              <button class="secondary" disabled={!selectedMarkdownPaths.length || model.busy} onclick={openMarkdownFormatting}>Format selected</button>
+              <button class="secondary" disabled={!selectedMarkdownPaths.length || model.busy} onclick={() => openMarkdownFormatting()}>Format selected</button>
               <button class="icon-button small" title="Clear selection" aria-label="Clear selection" disabled={model.busy} onclick={() => selectedFiles = undefined}><X size={15} /></button>
             </div>
           {/if}
@@ -7189,7 +7200,7 @@
                           <Editor bind:this={ui.editor} value={document.draft} {title} {titleIcon} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
                           showLineNumbers={layout.lineNumbers && !distractionFree} toolbar={singlePane ? 'hidden' : layout.formattingToolbar}
                           typewriter={layout.typewriter} writingContext={distractionFree && index === focusedPane ? layout.writingContext : undefined}
-                            {...previewOptions} pluginEditor={communityEditor} heading={ui.heading} {markdownLint} {planningCheckbox} planningCycle={planningTaskActions?.planTaskCycle}
+                            {...previewOptions} pluginEditor={communityEditor} heading={ui.heading} {markdownLint} {markdownFormatOptions} {planningCheckbox} planningCycle={planningTaskActions?.planTaskCycle}
                            headingColors={colors && new Map(coloredSections.flatMap((section) => colors[section.id] ? [[section.from, colors[section.id]]] : []))}
                            caret={caretPreferences} typography={theme.typography} {keyboard} {pdfOcr} ontoggleoverwrite={() => updateCaret({ overwrite: !caretPreferences.overwrite })}
                           oncommanderror={(error) => uiError = message(error)}
@@ -7687,7 +7698,7 @@
       {#await loadMarkdownFormatting()}
         <p class="modal-form muted" role="status">Opening Markdown formatting…</p>
       {:then { default: MarkdownFormatting }}
-        <MarkdownFormatting {model} paths={formatTarget.paths} />
+        <MarkdownFormatting {model} paths={formatTarget.paths} options={markdownFormatOptions} onOptions={setMarkdownFormatOptions} />
       {:catch}
         <p class="modal-error" role="alert">Could not open Markdown formatting.</p>
       {/await}
