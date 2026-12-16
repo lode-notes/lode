@@ -33,6 +33,25 @@ Run **Find unlinked mentions** from the command palette to open Backlinks and st
 
 Run **Search backlinks** to start an editable Project Search for notes linking to the active note. Use **Find orphan notes** or **Find notes with no outgoing links** for a project-wide check. [Palette search commands](search.md#start-a-search-from-the-command-palette)
 
+## Navigate note relationships
+
+Install **Note Relationships** in **Settings → Official plugins**. Add note links to frontmatter properties. Use `up` for parents, `down` for children, `prev` and `next` for a sequence, and `same` for peers. Lode shows the reverse relationship automatically, so a child with `up` also appears in its parent's **Children** list.
+
+```yaml
+---
+up: '[[Field guide]]'
+next: '[Chapter 3](Chapter%203.md)'
+same:
+  - '[[Chapter 2 exercises]]'
+  - '[[Chapter 2 references]]'
+relationship.cites: '[[Project handbook]]'
+---
+```
+
+Quote links in YAML. Use a list for multiple links and the `relationship.` prefix for your own labels, such as `relationship.cites`. Custom links appear under their label on the source note and under **Incoming** with the same label on the destination note.
+
+Select an ancestor or a sequence link above the note to open it. When there are several parents, the trail shows one route to a root. Run **Show note relationships** from the command palette or select **Relations** in the note sidebar to see all parents, expand the children tree, and find unresolved links. Relationships work offline and stay in your Markdown files.
+
 ## Repair broken links
 
 Lode updates wiki links and relative Markdown links when you rename or move files in **Files**. Creating a note with a matching name can also add folders to existing wiki links so they keep pointing to their original targets. Use **Update links after file changes** in **Settings → General → Links** to control these edits.

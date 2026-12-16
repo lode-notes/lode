@@ -68,6 +68,7 @@
   import GuidedTour from './components/GuidedTour.svelte';
   import DocsLink from './components/DocsLink.svelte';
   import Outline from './components/Outline.svelte';
+  import NoteRelationships from './plugins/note-relationships/NoteRelationships.svelte';
   import ThemeSettings from './components/ThemeSettings.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
   import ProjectLinkPicker from './components/ProjectLinkPicker.svelte';
@@ -192,6 +193,8 @@
   import type { CanvasEmbedContext } from './plugins/visual-workspace/canvas-embeds';
   import { loadTaskActions, loadTaskPlanner, setTaskPlannerInstalled, taskPlannerInstalled } from './plugins/tasks-planning';
   import { frontmatterMigrationsInstalled, setFrontmatterMigrationsInstalled } from './plugins/frontmatter-migrations';
+  import { noteRelationshipsInstalled, setNoteRelationshipsInstalled } from './plugins/note-relationships';
+  import { RelationshipIndex } from './plugins/note-relationships/graph';
   import type { PlannedTask } from './plugins/tasks-planning/tasks';
   import type { TaskQueryContext } from './lib/task-query-embed';
   import { flashcardsInstalled, loadFlashcardForm, loadFlashcardReview, loadFlashcardTools, setFlashcardsInstalled } from './plugins/flashcards';
@@ -351,7 +354,9 @@
 
   const modalTitles = { new: 'New note', 'linked-note': 'Create linked note', rename: 'Rename note', 'rename-attachment': 'Rename attachment', move: 'Move files', 'format-markdown': 'Format Markdown', 'new-folder': 'New folder', 'rename-folder': 'Rename folder', duplicate: 'Duplicate note', 'recent-vaults': 'Open project', paste: 'Paste Lab', 'import-pdf': 'Import PDF', appearance: 'Appearance', 'heading-color': 'Heading color', layout: 'Layout', settings: 'Settings', advanced: 'Advanced settings', recovery: 'File Recovery', compare: 'Compare versions', workspaces: 'Workspaces', export: 'Print and export', properties: 'Note properties', 'add-alias': 'Add alias', 'add-tag': 'Add tag', 'rename-tag': 'Rename tag', 'insert-template': 'Insert template', 'new-template': 'Create template', 'note-from-template': 'New note from template', 'daily-template': 'Create today’s note', 'extract-note': 'Extract to a new note', 'merge-notes': 'Merge notes' };
   const explorerLabels: Record<Layout['explorerTab'], string> = { files: 'Files', search: 'Search', bookmarks: 'Bookmarks', tags: 'Tags' };
-  const detailsLabels: Record<Layout['detailsTab'], string> = { outline: 'Outline', backlinks: 'Backlinks', outgoing: 'Outgoing', footnotes: 'Footnotes', lookup: 'Lookup' };
+  const detailsLabels: Record<Layout['detailsTab'], string> = {
+    outline: 'Outline', backlinks: 'Backlinks', outgoing: 'Outgoing', footnotes: 'Footnotes', relationships: 'Relations', lookup: 'Lookup',
+  };
   const linkTabs = ['backlinks', 'outgoing'] as const;
   const projectModalTitles = { 'project-replace': 'Replace Across Project', 'compare-notes': 'Compare notes', 'compare-recovery': 'Compare with recovery snapshot',
     'project-trash': 'Lode Trash', 'rename-pattern': 'Rename files by pattern', 'archive-files': 'Archive files', 'project-health': 'Project health check',
@@ -431,6 +436,7 @@
   let canvasConfirming = false;
   let taskPlanner = $state(taskPlannerInstalled());
   let frontmatterMigrations = $state(frontmatterMigrationsInstalled());
+  let relationshipIndex = $state.raw(noteRelationshipsInstalled() ? new RelationshipIndex() : undefined);
   let showProjectIcons = $state(projectIconsInstalled());
   let flashcards = $state(flashcardsInstalled());
   let importInbox = $state(importInboxInstalled());
@@ -746,8 +752,10 @@
   const activeEditor = $derived(currentUI.editor);
   const view = $derived(pane.view ?? layout.view);
   const showLookupTab = $derived(wordLookup.installed && wordLookup.panel);
-  const sidebarTab = $derived(!showLookupTab && layout.detailsTab === 'lookup' ? 'outline' : layout.detailsTab);
-  const sidebarTabs = $derived(showLookupTab ? detailsTabs : detailsTabs.filter((tab) => tab !== 'lookup'));
+  const sidebarTabs = $derived(detailsTabs.filter((tab) => (tab !== 'lookup' || showLookupTab) && (tab !== 'relationships' || relationshipIndex)));
+  const sidebarTab = $derived(sidebarTabs.includes(layout.detailsTab) ? layout.detailsTab : 'outline');
+  const relationshipGraph = $derived(relationshipIndex && !model.indexing
+    ? relationshipIndex.update(model.notes, (path) => model.currentNoteSource(path), model.resolver) : undefined);
   const stacked = $derived(layout.splitDirection === 'rows' || viewportWidth < 620);
   const notePanesStacked = $derived(layout.noteSplitDirection === 'rows' || layout.noteSplitDirection === 'auto' && viewportWidth < 750);
   const order = $derived(compact || singlePane ? ['document'] as const : dockOrder(docks));
@@ -5463,6 +5471,14 @@
     else closeGraphButton?.focus();
   }
 
+  async function openRelationship(path: string, index = focusedPane, sidebar = false) {
+    if (!(await openFileTab(path, index))) return;
+    if (compact) drawer = undefined;
+    await tick();
+    if (sidebar && !compact && !autoDetails) document.getElementById('tab-relationships')?.focus();
+    else focusNotePane(index);
+  }
+
   function showExplorer(tab: Layout['explorerTab']) {
     showPanel('explorer', { ...layout, explorerTab: tab });
   }
@@ -5646,6 +5662,17 @@
       setVisualWorkspaceInstalled(!visualWorkspace);
       visualWorkspace = !visualWorkspace;
       notify(visualWorkspace ? 'Visual Workspace installed' : 'Visual Workspace uninstalled');
+    } catch (error) { modalError = message(error); }
+  }
+
+  function toggleNoteRelationships() {
+    modalError = '';
+    try {
+      const installed = !relationshipIndex;
+      setNoteRelationshipsInstalled(installed);
+      relationshipIndex = installed ? new RelationshipIndex() : undefined;
+      if (!installed && layout.detailsTab === 'relationships') applyLayout({ ...layout, detailsTab: 'outline' });
+      notify(installed ? 'Note Relationships installed' : 'Note Relationships uninstalled');
     } catch (error) { modalError = message(error); }
   }
 
@@ -6211,6 +6238,9 @@
     addPlugin(plugin(frontmatterMigrations, 'Frontmatter Migrations') ?? project,
       { id: 'frontmatter-migrations', title: 'Migrate project frontmatter', detail: 'Frontmatter Migrations', icon: List,
         run: () => showModal('vault-properties'), keywords: 'yaml migrate migration bulk rename convert property metadata preview undo' });
+    addPlugin(plugin(!!relationshipIndex, 'Note Relationships') ?? markdown,
+      { id: 'note-relationships', title: 'Show note relationships', detail: 'Note sidebar', icon: ListTree,
+        run: () => showSidebar('relationships'), keywords: 'hierarchy ancestors descendants parents children typed links previous next' });
     add(mobileApp ? undefined : desktopOnly, { id: 'community-plugins', title: 'Open community plugins', detail: 'Settings', icon: Compass, run: () => showModal('community-plugins'), keywords: 'browse install catalog extensions marketplace' });
     addPlugin((desktop ? undefined : 'Available in the installed app.') ?? plugin(importInbox, 'Import Inbox') ?? project,
       { id: 'import-inbox', title: 'Open Import Inbox', detail: 'Watched folder and rules', category: 'Official plugins', icon: Inbox,
@@ -7412,6 +7442,10 @@
                    {/each}
                  </div>
                {/if}
+               {#if !focusMode && !distractionFree && relationshipGraph}
+                 <NoteRelationships graph={relationshipGraph} path={document.active} disabled={model.busy}
+                   onopen={(path) => openRelationship(path, index)} />
+               {/if}
                <div class="note-panes" role="presentation" data-lode-part="note" data-note-view={mode} data-note-path={document.active} class:split={mode === 'split'} class:stacked={stacked || (panes.length > 1 && viewportWidth < 1200)}
                 ondragover={dragAttachmentOver} ondrop={(event) => dropAttachments(event, document, index)}
                 style:--source-share={layout.splitShare + 'fr'} style:--preview-share={100 - layout.splitShare + 'fr'}>
@@ -7557,7 +7591,7 @@
           {:else}<p class="panel-empty">Open a note to see its direct links.</p>{/if}
         </div>
       {:else}
-        <div class="section-tabs sidebar-tabs" class:with-lookup={showLookupTab} role="tablist" aria-label="Note sidebar views">
+        <div class="section-tabs sidebar-tabs" style:--sidebar-tab-count={sidebarTabs.length} role="tablist" aria-label="Note sidebar views">
           {#each sidebarTabs as tab (tab)}
             <button id={`tab-${tab}`} role="tab" aria-controls={`panel-${tab}`} aria-selected={sidebarTab === tab}
               tabindex={sidebarTab === tab ? 0 : -1} onclick={() => showSidebar(tab)}
@@ -7582,6 +7616,23 @@
             <FootnotesPanel footnotes={activeFootnotes} disabled={model.busy} onjump={jumpToFootnote} />
           {:else}<p class="panel-empty">Open a note to see its footnotes.</p>{/if}
         </div>
+        {#if relationshipIndex}
+          <div class="sidebar-content" id="panel-relationships" role="tabpanel" aria-labelledby="tab-relationships" hidden={sidebarTab !== 'relationships'}>
+            {#if sidebarTab === 'relationships'}
+              {#if !note || !activePath}
+                <p class="panel-empty">Open a note to see its relationships.</p>
+              {:else if !relationshipGraph}
+                <p class="panel-empty" role="status">Indexing project…</p>
+              {:else}
+                {#key JSON.stringify([vaultKey, activePath])}
+                  <NoteRelationships graph={relationshipGraph} path={activePath} sidebar disabled={model.busy}
+                    onopen={(path) => openRelationship(path, focusedPane, true)} />
+                {/key}
+                {#if model.indexMisses}<p class="panel-empty">Some project items could not be indexed.</p>{/if}
+              {/if}
+            {/if}
+          </div>
+        {/if}
         {#if showLookupTab}
           <div class="sidebar-content" id="panel-lookup" role="tabpanel" aria-labelledby="tab-lookup" hidden={sidebarTab !== 'lookup'}>
             {#if sidebarTab === 'lookup' && linksPanel}
@@ -8489,6 +8540,7 @@
       ] : []),
       { name: 'Tasks and Planning', description: 'Plan Markdown tasks across the project.', installed: !!taskPlanner, hint: 'Open task planner', toggle: toggleTaskPlanner },
       { name: 'Frontmatter Migrations', description: 'Preview and apply a sequence of property renames and type conversions across the project.', installed: !!frontmatterMigrations, hint: 'Migrate project frontmatter', toggle: toggleFrontmatterMigrations },
+      { name: 'Note Relationships', description: 'Navigate note hierarchies and sequences using typed property links.', installed: !!relationshipIndex, hint: 'Show note relationships', toggle: toggleNoteRelationships },
       { name: 'Project Icons', description: 'Customize icons for folders, files, tabs, and note titles.', installed: showProjectIcons, hint: 'Customize current file icon', toggle: toggleProjectIcons },
       { name: 'Flashcard Review', description: 'Make flashcards from notes and review them with spaced repetition.', installed: !!flashcards, hint: 'Turn line into flashcard or Review flashcards', toggle: toggleFlashcards },
       { name: 'Visual Workspace', description: 'Explore note graphs, edit canvases, and group notes by property.', installed: !!visualWorkspace, hint: 'Open project graph, New canvas, or Open note property board', toggle: toggleVisualWorkspace },

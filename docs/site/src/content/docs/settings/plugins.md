@@ -5,7 +5,7 @@ sidebar:
   label: Official and community plugins
 ---
 
-Install bundled features such as [Tasks and Planning](../workflows/tasks.md), [Visual Workspace](../workflows/visual-workspace.md), or [Offline Charts](../workflows/charts.md) under **Settings → Official plugins**. Run their commands from the command palette.
+Install bundled features such as [Tasks and Planning](../workflows/tasks.md), [Visual Workspace](../workflows/visual-workspace.md), [Note Relationships](../notes/links.md#navigate-note-relationships), or [Offline Charts](../workflows/charts.md) under **Settings → Official plugins**. Run their commands from the command palette.
 
 The [official catalog](https://github.com/lode-notes/official-plugins) and [community catalog](https://github.com/lode-notes/community-plugins) are both empty.
 
@@ -29,6 +29,7 @@ Once released, install it from **Settings → Official plugins → Browse offici
 | [Flashcard Review](../workflows/flashcards.md) | Available | Available |
 | [Offline Charts](../workflows/charts.md) | Available | Available |
 | [Visual Workspace](../workflows/visual-workspace.md) | Available | Available |
+| [Note Relationships](../notes/links.md#navigate-note-relationships) | Available | Available |
 | [Import Inbox](../workflows/import-inbox.md) | Available | Available; watches a folder inside the local project while Lode is active |
 | [Reading Highlight Sync](../workflows/reading-highlights.md) | Available | Available; reads exports inside the local project while Lode is active |
 | [Project Publish](../import-export/publish.md) | Available; exports a folder | Available; exports a ZIP |
