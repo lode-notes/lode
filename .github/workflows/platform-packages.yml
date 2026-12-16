@@ -26,13 +26,21 @@ jobs:
           test -x "$sdk_manager"
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="${sdk_manager%/*}:$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           image='system-images;android-35;google_apis;x86_64'
           sdkmanager --install emulator platform-tools "$image"
-          printf 'no\n' | avdmanager create avd --name LodeReleaseSmoke --package "$image" --device pixel_7
+          printf 'no\n' | avdmanager create avd --name LodeReleaseSmoke --package "$image" --device pixel_7 \
+            --path "$ANDROID_AVD_HOME/LodeReleaseSmoke.avd"
+          test -f "$ANDROID_AVD_HOME/LodeReleaseSmoke.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x LodeReleaseSmoke
           "$ANDROID_HOME/emulator/emulator" -avd LodeReleaseSmoke -accel on -no-window -no-snapshot \
             -no-audio -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           emulator_pid=$!
           trap 'kill "$emulator_pid" 2>/dev/null || true; tail -25 "$RUNNER_TEMP/emulator.log"' EXIT
+          sleep 5
+          kill -0 "$emulator_pid"
           timeout 180s adb wait-for-device
           deadline=$((SECONDS + 180))
           while [[ "$(adb shell getprop sys.boot_completed)" != 1 ]]; do
