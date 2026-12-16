@@ -71,7 +71,10 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
         }]));
       }
       const syncProject = 'c50ccc91-b310-4ed4-916e-6f60cce596b8';
-      let remoteNote = { item: 'remote', path: 'Notes/Cloud.md', operation: 'base', state: 'synced', text: '# Read offline\n\nCached on mobile.' };
+      let remoteNote = {
+        item: 'remote', path: 'Notes/Cloud.md', operation: 'base', state: 'synced',
+        text: '# Read offline\r\n\nCached on mobile.\r\n\r\nKeep this paragraph.\n',
+      };
       let remoteDeleted = false;
       let edit = JSON.parse(sessionStorage.getItem('sync-edit') ?? 'null');
       const captures = JSON.parse(sessionStorage.getItem('sync-captures') ?? '[]');
@@ -436,12 +439,15 @@ test('mobile Sync reopens offline edits and offers both versions of a conflict',
     const reader = sync.getByRole('article', { name: 'Markdown note' });
     await reader.getByText('Cached on mobile.').waitFor();
     await sync.getByRole('button', { name: 'Edit note' }).tap();
-    await sync.getByLabel('Markdown', { exact: true }).fill('Offline phone edit.');
+    const editor = sync.getByLabel('Markdown', { exact: true });
+    await editor.fill((await editor.inputValue()).replace('Cached on mobile.', 'Offline phone edit.'));
     assert.equal(await sync.getByRole('button', { name: 'Close dialog' }).isDisabled(), true);
     await page.keyboard.press('Escape');
     assert.equal(await sync.isVisible(), true);
     await sync.getByRole('button', { name: 'Save note' }).tap();
     await sync.getByRole('button', { name: 'Notes/Cloud.md · Queued', exact: true }).waitFor();
+    const savedText = await page.evaluate(() => JSON.parse(sessionStorage.getItem('sync-edit')).text);
+    assert.equal(savedText, '# Read offline\r\n\nOffline phone edit.\r\n\r\nKeep this paragraph.\n');
     await sync.getByRole('button', { name: 'Quick capture to Inbox' }).tap();
     await sync.getByLabel('New Inbox capture').fill('# An offline idea\n\nRead this after restarting.');
     await sync.getByRole('button', { name: 'Save to Inbox' }).tap();

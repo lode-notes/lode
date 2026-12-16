@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { mobileSync } from '../lib/mobile-sync';
+  import { mobileSync, restoreSyncedNoteLineEndings } from '../lib/mobile-sync';
   import { renderMarkdown } from '../lib/markdown';
+  import { normalizeLineEndings } from '../lib/text-cleanup';
 
   let { generation, issue, onsync, onediting }: {
     generation: number; issue: string; onsync: () => void; onediting: (editing: boolean) => void;
@@ -170,7 +171,7 @@
   }
 
   function beginEdit(note: OpenNote) {
-    edit = note.text.replace(/\r\n?/g, '\n');
+    edit = normalizeLineEndings(note.text);
     onediting(true);
   }
 
@@ -183,8 +184,7 @@
     return run(async () => {
       if (edit === undefined) return;
       const { item, operation, path } = note;
-      const text = note.text.includes('\r\n') && !note.text.replaceAll('\r\n', '').includes('\n')
-        ? edit.replaceAll('\n', '\r\n') : edit;
+      const text = restoreSyncedNoteLineEndings(note.text, edit);
       const conflict = await mobileSync<boolean>({ type: 'save', project, item, operation, path, text });
       finishEdit();
       openNote = undefined;
@@ -242,7 +242,7 @@
             <textarea bind:this={editInput} bind:value={edit} rows="12" disabled={busy}></textarea>
           </label>
           <div class="sync-actions">
-            <button class="primary" type="submit" disabled={busy || edit === note.text.replace(/\r\n?/g, '\n')}>Save note</button>
+            <button class="primary" type="submit" disabled={busy || edit === normalizeLineEndings(note.text)}>Save note</button>
             <button class="secondary" type="button" disabled={busy} onclick={finishEdit}>Discard unsaved changes</button>
           </div>
         </form>
