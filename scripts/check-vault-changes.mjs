@@ -8,6 +8,8 @@ after(() => server.close());
 const { writeVaultChange, sameVaultChange } = await server.ssrLoadModule('/src/lib/vault-change.ts');
 const { insertNoteSelection, planMerge } = await server.ssrLoadModule('/src/lib/note-composition.ts');
 const { LinkResolver } = await server.ssrLoadModule('/src/lib/paths.ts');
+const { noteLinkRewriter } = await server.ssrLoadModule('/src/lib/note-relocation.ts');
+const { missingWikiNote, wikiSuggestions } = await server.ssrLoadModule('/src/lib/wiki-completion.ts');
 const { rewriteCanvasLinks, brokenProjectLinks, repairProjectLinks, retargetProjectAttachments } = await server.ssrLoadModule('/src/lib/vault-change-links.ts');
 const { convertNoteProperty } = await server.ssrLoadModule('/src/lib/frontmatter.ts');
 const { findAttachmentCopies, verifyAttachmentCopies } = await server.ssrLoadModule('/src/lib/vault-change-attachments.ts');
@@ -15,6 +17,64 @@ const { findAttachmentCopies, verifyAttachmentCopies } = await server.ssrLoadMod
 const note = { path: 'Index.md', previous: '[[Duplicate]]', markdown: '[[Kept]]' };
 const archive = { path: 'Duplicate.md', text: '# Duplicate', stored: 'Lode Trash/id/Duplicate.md' };
 const merge = { title: 'Merge notes', updates: [note], archives: [archive] };
+
+test('resolves and suggests the shortest unique wiki suffix without changing relative Markdown links', () => {
+  const from = 'Notes/Index.md';
+  const target = 'Archive/Planning/Roadmap.md';
+  const paths = [from, target, 'Old/Roadmap.md', 'Archive/Files/Café.png'];
+  const resolver = new LinkResolver(paths, [[target, ['Plan']]]);
+  const wiki = (target) => resolver.resolve(from, { target, wiki: true });
+  assert.equal(wiki('Roadmap'), undefined);
+  assert.equal(wiki('Planning/Roadmap#Next'), target);
+  assert.equal(wiki('planning/roadmap.md#^task'), target);
+  assert.equal(wiki('Files/Cafe\u0301.png'), 'Archive/Files/Café.png');
+  assert.equal(wiki('Plan'), target);
+  assert.equal(wiki('/Planning/Roadmap'), undefined);
+  assert.equal(wiki('./Planning/Roadmap'), undefined);
+  assert.equal(wiki('../Archive/Planning/Roadmap'), target);
+  assert.equal(resolver.resolve(from, { target: 'Planning/Roadmap.md', wiki: false }), undefined);
+  assert.equal(resolver.wikiTarget(from, target), 'Planning/Roadmap');
+  assert.equal(resolver.wikiTarget(from, target, 'project'), 'Archive/Planning/Roadmap');
+  assert.equal(resolver.wikiTarget(from, 'Archive/Files/Café.png'), 'Café.png');
+
+  const context = { from, notes: paths.slice(0, 3).map((path) => ({ path })), resolver, index: new Map(), headings: () => [], canCreate: true };
+  assert.equal(wikiSuggestions('Planning/Roadmap', context)[0].target, 'Planning/Roadmap|Roadmap');
+  assert.equal(wikiSuggestions('Planning/Roadmap', { ...context, pathStyle: 'project' })[0].target, 'Archive/Planning/Roadmap|Roadmap');
+  const ambiguous = new LinkResolver([...paths, 'Other/Planning/Roadmap.md']);
+  assert.equal(missingWikiNote(from, 'Planning/Roadmap', context.notes, ambiguous), undefined);
+  assert.equal(ambiguous.wikiTarget(from, target), 'Archive/Planning/Roadmap');
+});
+
+test('keeps existing wiki links on their original target when a name collides', () => {
+  const source = 'Notes/Index.md';
+  const target = 'Archive/Planning/Roadmap.md';
+  const paths = [source, target, 'Old/Draft.md'];
+  const before = new LinkResolver(paths);
+  const after = new LinkResolver([...paths, 'Notes/Roadmap.md']);
+  const rewrite = noteLinkRewriter(before, after, new Map());
+  const original = '\ufeff[[Roadmap#^next]] ![[Roadmap.md|Original]] `[[Roadmap]]`\r\n\r\n| Link |\r\n| --- |\r\n| [[Roadmap]] |\r\n';
+  const updated = '\ufeff[[Planning/Roadmap#^next|Roadmap#^next]] ![[Planning/Roadmap.md|Original]] `[[Roadmap]]`\r\n\r\n| Link |\r\n| --- |\r\n| [[Planning/Roadmap\\|Roadmap]] |\r\n';
+  assert.equal(rewrite(original, source), updated);
+  assert.equal(after.resolve(source, { target: 'Planning/Roadmap', wiki: true }), target);
+
+  const renamed = 'Old/Roadmap.md';
+  const moves = new Map([['Old/Draft.md', renamed]]);
+  const afterRename = new LinkResolver(paths.map((path) => moves.get(path) ?? path));
+  const rename = noteLinkRewriter(before, afterRename, moves);
+  assert.equal(rename('[[Roadmap]] [[Draft|Other]]', source), '[[Planning/Roadmap|Roadmap]] [[Old/Roadmap|Other]]');
+
+  const nextTarget = 'Archive/Planning/Plan.md';
+  const oldAliases = [[target, ['Strategy']]];
+  const newAliases = [[nextTarget, ['Strategy']]];
+  const renameTarget = noteLinkRewriter(new LinkResolver(paths, oldAliases),
+    new LinkResolver([source, nextTarget, 'Old/Plan.md'], newAliases), new Map([[target, nextTarget]]));
+  assert.equal(renameTarget('[[Planning/Roadmap|Roadmap]] [[Planning/Roadmap|Custom]] [[Strategy]]', source),
+    '[[Planning/Plan|Plan]] [[Planning/Plan|Custom]] [[Strategy]]');
+
+  const root = new LinkResolver(['Roadmap.md', 'Notes/Roadmap.md', source]);
+  assert.equal(root.resolve(source, { target: 'Roadmap', wiki: true }), 'Notes/Roadmap.md');
+  assert.equal(root.wikiTarget(source, 'Roadmap.md'), '/Roadmap');
+});
 
 test('prepending a selection protects frontmatter and keeps both reference link destinations', () => {
   const source = '[Source][ref]\n\n[ref]: source.md';

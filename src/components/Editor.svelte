@@ -396,7 +396,7 @@
   export function sourceSelection() {
     if (!editor || readonly || fileChangePending || editor.compositionStarted || editor.state.selection.ranges.length !== 1) return;
     const { from, to } = editor.state.selection.main;
-    return { note: editor.state.doc.toString(), selection: { from, to } };
+    return { note: editor.state.doc.toString(), selection: { from, to }, inTable: Boolean(tableAt(editor.state, from)) };
   }
 
   export function pluginSelection() {

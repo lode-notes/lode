@@ -371,6 +371,79 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
   }
 }
 
+test('opens wiki path suffixes and keeps links intact when creating a same-name note', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const tree = page.getByRole('navigation', { name: 'Project files' });
+    const row = (path) => tree.getByRole('button').and(tree.locator(`[title="${path}"]`));
+    const create = async (folder, name) => {
+      const target = folder ? row(folder) : tree.getByRole('button', { name: 'Project root' });
+      await target.click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'New note', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'New note', exact: true });
+      await dialog.getByLabel('File name').fill(name);
+      await dialog.getByRole('button', { name: 'Create note' }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      await page.getByRole('tab', { name, selected: true }).waitFor();
+    };
+    const run = async (command) => {
+      await page.keyboard.press('Control+k');
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(command);
+      await page.keyboard.press('Enter');
+    };
+    await row('images').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'New folder', exact: true }).click();
+    const newFolder = page.getByRole('dialog', { name: 'New folder', exact: true });
+    await newFolder.getByLabel('Folder name').fill('Planning');
+    await newFolder.getByRole('button', { name: 'Create folder' }).click();
+    await row('images/Planning').waitFor();
+    await page.evaluate(() => {
+      const path = '00 Home.md';
+      window.fixture.write(path, window.fixture.read(path) + '\n[[Planning/Copy#Details|Open original]]\n\n[[Kept]]\n');
+    });
+    await row('Copy.md').dragTo(row('images/Planning'));
+    await row('images/Planning/Copy.md').waitFor();
+    await row('00 Home.md').click();
+    await run('Switch to Read');
+    await page.getByRole('link', { name: 'Open original', exact: true }).click();
+    await page.locator('.document-pane[data-active] [data-note-path="images/Planning/Copy.md"]').waitFor();
+
+    await run('Show backlinks');
+    await page.locator('#panel-backlinks').getByRole('button', { name: /Open original/u }).waitFor();
+    await create('', 'Copy');
+    assert.match(await read('00 Home.md'), /\[\[Planning\/Copy#Details\|Copy#Details\]\]/u);
+    assert.match(await read('00 Home.md'), /\[\[Planning\/Copy#Details\|Open original\]\]/u);
+    assert.match(await read('00 Home.md'), /\[Copy note\]\(images\/Planning\/Copy\.md\)/u);
+
+    await run('Open settings');
+    const settings = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'General', exact: true }) });
+    await settings.getByLabel('New wiki link paths').selectOption('project');
+    await settings.getByRole('switch', { name: 'Update links after file changes' }).uncheck();
+    await settings.getByRole('button', { name: 'Close dialog' }).click();
+    const previous = await read('00 Home.md');
+    await create('images', 'Kept');
+    assert.equal(await read('00 Home.md'), previous);
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('lode.link-settings.v1'))),
+      { wikiPathStyle: 'project', updateLinks: false });
+
+    await run('Switch to Source');
+    const editor = page.locator('.document-pane[data-active] .cm-content');
+    await editor.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.insertText('| Target |\n| --- |\n| cell |\n');
+    await editor.locator('.cm-line').filter({ hasText: '| cell |' }).click();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await run('Insert link from project');
+    const picker = page.getByRole('dialog', { name: 'Insert link from project' });
+    await picker.getByRole('combobox', { name: 'Search project notes' }).fill('images/Planning/Copy');
+    await picker.getByRole('option').first().click();
+    await picker.getByLabel('Format').selectOption('wiki');
+    await picker.getByRole('button', { name: 'Insert link', exact: true }).click();
+    await picker.waitFor({ state: 'hidden' });
+    await editor.getByText(/\[\[images\/Planning\/Copy\\\|Copy\]\]/u).waitFor();
+  }));
+
 test('Plugin API v15 renders rich inline Markdown and cleans up each nested embed', { timeout: 60_000 }, () =>
   withProject(async ({ page }) => {
     const run = async (command) => {

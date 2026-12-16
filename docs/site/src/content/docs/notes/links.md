@@ -17,6 +17,8 @@ While editing, run **Insert link from project** from **Ctrl+K** (**⌘K** on mac
 | Link to a block | `[[Roadmap#^first-release]]` |
 | Use a relative Markdown link | `[Roadmap](Planning/Roadmap.md)` |
 
+Wiki links can use any unique ending of a project path. For example, `[[Planning/Roadmap]]` can open `Archive/Planning/Roadmap.md` even when another folder also contains a `Roadmap.md`. If the ending matches more than one file, add another folder to identify the target. In **Settings → General → Links**, choose **Shortest unique path** or **Full project path** for new wiki links inserted through suggestions or the project link picker.
+
 To link to a block, put its ID at the end of the target paragraph, for example `^first-release`. Add `!` to embed a note, heading, or block: `![[Roadmap#Milestones]]`. Embeds expand up to three levels. Circular or deeper embeds display as links. See also [image embeds](attachments.md).
 
 ## See what connects to a note
@@ -33,4 +35,6 @@ Run **Search backlinks** to start an editable Project Search for notes linking t
 
 ## Repair broken links
 
-Renaming or moving notes in **Files** updates wiki links and relative Markdown links. Search for **Run project health check** to list broken links and open each source file. Choose **Repair link** on a finding, or run **Repair broken links** to pick a target yourself. Choose the replacement file and, if needed, a heading or block, then use **Review affected files** before applying. [Undo a project-wide change](file-recovery.md#undo-a-project-wide-change)
+Lode updates wiki links and relative Markdown links when you rename or move files in **Files**. Creating a note with a matching name can also add folders to existing wiki links so they keep pointing to their original targets. Use **Update links after file changes** in **Settings → General → Links** to control these edits.
+
+Search for **Run project health check** to list broken links and open each source file. Choose **Repair link** on a finding, or run **Repair broken links** to pick a target yourself. Choose the replacement file and, if needed, a heading or block, then use **Review affected files** before applying. [Undo a project-wide change](file-recovery.md#undo-a-project-wide-change)

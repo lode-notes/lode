@@ -1,7 +1,7 @@
 import { frontmatter } from './frontmatter';
 import { headingLinkFragments, noteFootnotes, noteOutline, noteTocRange, tocMarkers } from './markdown';
 import { encodePath, escapeMarkdownLabel, markdownFileLink, relativePath } from './markdown-file-link';
-import type { LinkResolver } from './paths';
+import type { LinkResolver, WikiPathStyle } from './paths';
 
 export const defaultDateFormats = { date: 'YYYY-MM-DD', time: 'HH:mm', timestamp: 'YYYY-MM-DD HH:mm:ss' };
 export type DateInsertion = keyof typeof defaultDateFormats;
@@ -73,14 +73,14 @@ export interface ProjectLinkChoice {
   customLabel?: boolean;
 }
 
-export function projectLinkMarkdown(from: string, choice: ProjectLinkChoice, resolver: LinkResolver) {
+export function projectLinkMarkdown(from: string, choice: ProjectLinkChoice, resolver: LinkResolver, pathStyle?: WikiPathStyle) {
   const { path, fragment, format, label, customLabel } = choice;
   if (format === 'markdown') {
     if (!fragment) return markdownFileLink(from, path, label);
     const file = from === path ? '' : encodePath(relativePath(from, path));
     return `[${escapeMarkdownLabel(label)}](${file}#${encodeURIComponent(fragment).replace(/^%5E/, '^')})`;
   }
-  const file = fragment && from === path ? '' : resolver.wikiTarget(from, path);
+  const file = fragment && from === path ? '' : resolver.wikiTarget(from, path, pathStyle);
   if (file === undefined) throw new Error('This file name cannot be represented in wiki syntax. Choose Markdown link.');
   const target = file + (fragment ? `#${fragment}` : '');
   const invalidLabel = /[\]\r\n]/.test(label);

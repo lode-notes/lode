@@ -93,18 +93,35 @@ export function externalUrl(target: string) {
   return /^(https?:\/\/|mailto:)/i.test(target);
 }
 
+export type WikiPathStyle = 'shortest' | 'project';
+
+const pathKey = (path: string) => path.normalize('NFC').toLowerCase();
+const withoutMarkdownExtension = (path: string) => isMarkdown(path) ? path.slice(0, -3) : path;
+
+function* pathSuffixes(path: string) {
+  for (let end = path.length; end > 0;) {
+    const slash = path.lastIndexOf('/', end - 1);
+    if (slash < 0) break;
+    yield path.slice(slash + 1);
+    end = slash;
+  }
+  yield path;
+}
+
 export class LinkResolver {
   private exact: Set<string>;
   private paths = new Map<string, string | null>();
-  private names = new Map<string, string | null>();
+  private suffixes = new Map<string, string | null>();
   private aliases = new Map<string, string | null>();
 
   constructor(paths: readonly string[], aliases: Iterable<readonly [string, readonly string[]]> = []) {
     this.exact = new Set(paths);
     for (const path of paths) {
       this.add(this.paths, path, path);
-      this.add(this.names, fileName(path), path);
-      if (isMarkdown(path)) this.add(this.names, noteTitle(path), path);
+      for (const suffix of pathSuffixes(path)) {
+        this.add(this.suffixes, suffix, path);
+        if (isMarkdown(path)) this.add(this.suffixes, withoutMarkdownExtension(suffix), path);
+      }
     }
     for (const [path, names] of aliases) {
       if (!this.exact.has(path) || !isMarkdown(path)) continue;
@@ -113,14 +130,37 @@ export class LinkResolver {
   }
 
   private add(index: Map<string, string | null>, key: string, path: string) {
-    key = key.normalize('NFC').toLowerCase();
+    key = pathKey(key);
     const existing = index.get(key);
     index.set(key, existing === undefined || existing === path ? path : null);
   }
 
-  wikiTarget(from: string, path: string) {
-    return [noteTitle(path), `/${path.slice(0, -3)}`, `/${path}`].find((target) =>
-      !/[\]#|\r\n]/.test(target) && this.resolve(from, { target, wiki: true }) === path);
+  // null means several files share this suffix. undefined means no indexed file has it.
+  wikiSuffix(target: string) {
+    return this.suffixes.get(pathKey(target));
+  }
+
+  hasWikiPathCollision(path: string, aliases: readonly string[]) {
+    for (const suffix of pathSuffixes(path)) {
+      const key = pathKey(suffix);
+      const short = withoutMarkdownExtension(key);
+      if (this.suffixes.has(key) || this.suffixes.has(short) || this.aliases.has(key) || this.aliases.has(short)) return true;
+    }
+    return aliases.some((alias) => this.aliases.has(pathKey(alias)));
+  }
+
+  wikiTarget(from: string, path: string, style: WikiPathStyle = 'shortest', includeExtension = false) {
+    const name = includeExtension ? path : withoutMarkdownExtension(path);
+    const matches = (target: string) =>
+      !/[\]#|\r\n]/.test(target) && this.resolve(from, { target, wiki: true }) === path;
+    if (style === 'shortest') {
+      for (const suffix of pathSuffixes(name)) {
+        if (this.wikiSuffix(suffix) === path && matches(suffix)) return suffix;
+      }
+    }
+    // A root file can share its entire path with the suffix of a nested file.
+    return [...(style === 'project' && (name.includes('/') || this.wikiSuffix(name) === path) ? [name] : []),
+      `/${name}`, `/${path}`].find(matches);
   }
 
   resolve(from: string, { target, wiki, tag }: VaultLink) {
@@ -130,21 +170,23 @@ export class LinkResolver {
     if (raw.startsWith('//') || /[\\:\0]/.test(raw)) return undefined;
     const name = wiki ? raw.trim() : decoded(raw);
     if (/[\\:\0]/.test(name)) return undefined;
-    const candidates = name.startsWith('/') ? [relativeTo('', name)] : [relativeTo(parentPath(from), name)];
-    if (wiki && !name.startsWith('/')) {
+    const absolute = name.startsWith('/');
+    const relative = /^\.\.?\//.test(name);
+    const candidates = absolute ? [relativeTo('', name)] : [relativeTo(parentPath(from), name)];
+    if (wiki && !absolute && !relative) {
       const root = relativeTo('', name);
       if (name.includes('/')) candidates.unshift(root);
       else candidates.push(root);
     }
     for (const candidate of candidates.filter(Boolean)) {
       for (const path of [candidate, `${candidate}.md`]) {
-        const match = this.exact.has(path) ? path : this.paths.get(path.normalize('NFC').toLowerCase());
+        const match = this.exact.has(path) ? path : this.paths.get(pathKey(path));
         if (match) return match;
       }
     }
-    if (!wiki) return;
-    const normalized = name.normalize('NFC').toLowerCase();
-    if (!name.includes('/') && this.names.has(normalized)) return this.names.get(normalized) ?? undefined;
-    return this.aliases.get(normalized) ?? undefined;
+    if (!wiki || absolute || relative) return;
+    const suffix = this.wikiSuffix(name);
+    if (suffix !== undefined) return suffix ?? undefined;
+    return this.aliases.get(pathKey(name)) ?? undefined;
   }
 }

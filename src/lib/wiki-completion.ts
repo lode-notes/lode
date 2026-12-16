@@ -1,5 +1,5 @@
 import { fileName, newFolderPath, newNotePath, noteTitle, parentPath } from './paths';
-import type { LinkResolver } from './paths';
+import type { LinkResolver, WikiPathStyle } from './paths';
 
 export interface WikiSuggestion {
   title: string;
@@ -20,6 +20,7 @@ interface WikiContext {
   index: ReadonlyMap<string, WikiIndexEntry>;
   headings: (path: string) => readonly string[];
   canCreate: boolean;
+  pathStyle?: WikiPathStyle;
 }
 
 const fold = (text: string) => text.normalize('NFC').toLowerCase();
@@ -28,6 +29,7 @@ const suggestionLimit = 8;
 export function missingWikiNote(from: string, target: string, notes: WikiContext['notes'], resolver: LinkResolver) {
   target = target.trim();
   if (!target || /[\[\]#|\r\n]/.test(target) || resolver.resolve(from, { target, wiki: true })) return;
+  if (resolver.wikiSuffix(target) === null) return;
   const pieces = target.replace(/^\//, '').split('/');
   const name = pieces.pop()!;
   if (!target.includes('/') && notes.some(({ path }) => fold(noteTitle(path)) === fold(name) || fold(fileName(path)) === fold(name))) return;
@@ -40,7 +42,7 @@ export function missingWikiNote(from: string, target: string, notes: WikiContext
   } catch { return; }
 }
 
-export function wikiSuggestions(query: string, { from, notes, resolver, index, headings, canCreate }: WikiContext): WikiSuggestion[] {
+export function wikiSuggestions(query: string, { from, notes, resolver, index, headings, canCreate, pathStyle }: WikiContext): WikiSuggestion[] {
   const separator = query.indexOf('|');
   const raw = (separator < 0 ? query : query.slice(0, separator).replace(/\\$/, '')).trim();
   const alias = separator < 0 ? '' : query.slice(separator);
@@ -67,11 +69,11 @@ export function wikiSuggestions(query: string, { from, notes, resolver, index, h
     const rankForNote = rank(title, fold(path));
     const aliases = term ? index.get(path)?.aliases : undefined;
     if (rankForNote < 0 && !aliases?.some((name) => rank(name) >= 0)) continue;
-    const target = resolver.wikiTarget(from, path);
+    const target = resolver.wikiTarget(from, path, pathStyle);
     if (!target) continue;
     const folder = parentPath(path) || 'Project root';
     if (rankForNote >= 0 && matches[rankForNote].length < suggestionLimit) {
-      matches[rankForNote].push({ title, detail: folder, target: target + alias });
+      matches[rankForNote].push({ title, detail: folder, target: target + (alias || (target.includes('/') ? `|${title}` : '')) });
     }
     for (const name of aliases ?? []) {
       const match = rank(name);

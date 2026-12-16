@@ -1587,7 +1587,8 @@
   function settingsSnapshot(): SettingsSnapshot {
     const vaults = new Set([...storedTreeVaults(), vaultKey]);
     return {
-      appearance: theme, layout, caret: caretPreferences, keyboard, contextMenu: contextMenuMode, ...performanceSettings, backups: model.backupSettings,
+      appearance: theme, layout, caret: caretPreferences, keyboard, links: model.linkSettings, contextMenu: contextMenuMode,
+      ...performanceSettings, backups: model.backupSettings,
       fileTrees: [...vaults].map((vault) => ({ vault, preferences: vault === vaultKey ? treePreferences : loadTreePreferences(vault) })),
       bookmarks, workspaces: savedWorkspaces, recentVaults,
     };
@@ -1604,6 +1605,7 @@
     contextMenuMode = settings.contextMenu;
     performanceSettings = normalizePerformanceSettings(settings);
     model.updateBackupSettings(settings.backups, false);
+    model.updateLinkSettings(settings.links, false);
     bookmarks = settings.bookmarks;
     savedWorkspaces = settings.workspaces;
     recentVaults = settings.recentVaults;
@@ -5821,8 +5823,9 @@
       if (!model.entries.some(({ path, kind }) => path === choice.path && kind === (isAttachment ? 'attachment' : 'note'))) {
         throw new Error('This file is no longer in the project.');
       }
-      const link = projectLinkMarkdown(target.path, choice, model.resolver);
-      if (!applyNoteInsertion(target, isAttachment && imageType(choice.path) ? `!${link}` : link)) {
+      const link = projectLinkMarkdown(target.path, choice, model.resolver, model.linkSettings.wikiPathStyle);
+      const markdown = target.inTable && choice.format !== 'markdown' ? link.replaceAll('|', '\\|') : link;
+      if (!applyNoteInsertion(target, isAttachment && imageType(choice.path) ? `!${markdown}` : markdown)) {
         throw new Error('The active note changed. Reopen the picker to insert here.');
       }
       closeModal();
@@ -8156,6 +8159,27 @@
         </div>
       </fieldset>
       {@render settingsTransfer('settings')}
+      <fieldset class="palette-group">
+        <legend>Links</legend>
+        <div class="layout-controls">
+          <label>New wiki link paths<select value={model.linkSettings.wikiPathStyle} aria-describedby="wiki-path-description"
+            onchange={(event) => model.updateLinkSettings({ ...model.linkSettings,
+              wikiPathStyle: event.currentTarget.value === 'project' ? 'project' : 'shortest' })}>
+            <option value="shortest">Shortest unique path</option>
+            <option value="project">Full project path</option>
+          </select></label>
+        </div>
+        <p id="wiki-path-description" class="muted setting-description">Applies to wiki link suggestions and the project link picker.</p>
+        <div class="settings-row settings-group-row">
+          <div>
+            <label for="update-file-links">Update links after file changes</label>
+            <p id="update-file-links-description" class="muted setting-description">Keep links in notes pointing to the same files when you move or rename a file, or create a note with a matching name.</p>
+          </div>
+          <input id="update-file-links" type="checkbox" class="settings-switch" role="switch"
+            checked={model.linkSettings.updateLinks} aria-describedby="update-file-links-description"
+            onchange={(event) => model.updateLinkSettings({ ...model.linkSettings, updateLinks: event.currentTarget.checked })} />
+        </div>
+      </fieldset>
       <fieldset class="palette-group">
         <legend>File tree in {projectName}</legend>
         <div class="settings-row settings-group-row">

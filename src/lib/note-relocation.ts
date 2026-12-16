@@ -1,5 +1,6 @@
 import { markdownEditor } from './markdown-syntax';
 import { wikiSyntax } from './markdown';
+import { frontmatter, frontmatterMetadata } from './frontmatter';
 import { fileName, isMarkdown, linkFragment, noteTitle } from './paths';
 import type { LinkResolver, VaultLink } from './paths';
 import { encodePath, escapeMarkdownLabel, markdownFileLink, relativePath } from './markdown-file-link';
@@ -79,12 +80,26 @@ export interface LinkDestination {
   fragment: string;
 }
 
+export function noteLinkAliases(notes: readonly { path: string; previous: string }[]) {
+  return notes.flatMap(({ path, previous }) => {
+    const header = frontmatter(previous);
+    const aliases = header ? frontmatterMetadata(header.text).aliases : [];
+    return aliases.length ? [[path, aliases] as const] : [];
+  });
+}
+
 export function resolvedLinkRewriter(before: LinkResolver, after: LinkResolver,
   retarget: (path: string, fragment: string) => LinkDestination | undefined,
   repair?: (path: string, link: VaultLink) => LinkDestination | undefined) {
   return (source: string, path: string, nextPath = path) => {
     const bom = source.startsWith('\ufeff') ? 1 : 0;
     const markdown = source.slice(bom);
+    // Lezer's table delimiter parser expects LF. Record removed CRs to preserve the original line endings.
+    const removedReturns: number[] = [];
+    const parseSource = markdown.replace(/\r\n?/g, (ending, offset: number) => {
+      if (ending.length === 2) removedReturns.push(offset - removedReturns.length);
+      return '\n';
+    });
     const edits: Edit[] = [];
 
     function newTarget(target: string, wiki: boolean) {
@@ -96,14 +111,16 @@ export function resolvedLinkRewriter(before: LinkResolver, after: LinkResolver,
       if (!resolved) return;
       const fragment = fragmentOf(target);
       const replacement = retarget(resolved, fragment);
-      if (!replacement && after.resolve(nextPath, link) === resolved) return;
-      if (target.startsWith('#') && (replacement?.path ?? resolved) === nextPath && (replacement?.fragment ?? fragment) === fragment) return;
-      return replacement ?? { path: resolved, fragment };
+      const destination = replacement ?? { path: resolved, fragment };
+      const pathname = target.slice(0, target.length - fragment.length);
+      const lostUniqueSuffix = wiki && before.wikiSuffix(pathname) === resolved && after.wikiSuffix(pathname) !== destination.path;
+      if (!lostUniqueSuffix && destination.fragment === fragment && after.resolve(nextPath, link) === destination.path) return;
+      return destination;
     }
 
-    markdownEditor.language.parser.parse(markdown).iterate({ enter(node) {
+    markdownEditor.language.parser.parse(parseSource).iterate({ enter(node) {
       if (node.name === 'WikiLink' || node.name === 'WikiImage') {
-        const raw = markdown.slice(node.from, node.to);
+        const raw = parseSource.slice(node.from, node.to);
         const match = wikiSyntax.exec(raw);
         if (!match) return;
         const [, embed, original, label] = match;
@@ -111,14 +128,37 @@ export function resolvedLinkRewriter(before: LinkResolver, after: LinkResolver,
         const changed = newTarget(target, true);
         if (!changed) return;
         const { path: wanted, fragment } = changed;
-        const pathname = target.slice(0, target.length - fragmentOf(target).length);
+        const originalFragment = fragmentOf(target);
+        const pathname = target.slice(0, target.length - originalFragment.length);
         const name = isMarkdown(wanted) && !isMarkdown(pathname) ? wanted.slice(0, -3) : wanted;
-        const preferred = pathname.startsWith('/') ? `/${name}` : pathname.includes('/') ? name : fileName(name);
+        const relative = relativePath(nextPath, name);
+        const preferred = pathname.startsWith('/') ? `/${name}`
+          : /^\.\.?\//.test(pathname) ? (relative.startsWith('../') ? relative : `./${relative}`)
+            : after.wikiTarget(nextPath, wanted, 'shortest', isMarkdown(pathname));
         const replacement = [...(!pathname && wanted === nextPath && fragment ? [''] : []), preferred, `/${name}`, `/${wanted}`].find((candidate) =>
+          candidate !== undefined &&
           !/[\]#|\r\n]/.test(candidate) && after.resolve(nextPath, { target: candidate + fragment, wiki: true }) === wanted);
         if (replacement !== undefined) {
           const from = node.from + embed.length + 2 + original.length - original.trimStart().length;
           if (replacement + fragment !== target) edits.push({ from, to: from + target.length, insert: replacement + fragment });
+          const usedAlias = pathname && !pathname.includes('/') && before.wikiSuffix(pathname) === undefined
+            && before.resolve(path, { target, wiki: true }) === wanted;
+          if (!label && pathname && !pathname.includes('/') && (replacement.includes('/') || usedAlias)) {
+            const display = usedAlias ? target : fileName(name) + fragment;
+            if (!/[\]|\r\n]/.test(display)) {
+              let parent = node.node.parent;
+              while (parent && parent.name !== 'TableCell') parent = parent.parent;
+              edits.push({ from: node.to - 2, to: node.to - 2, insert: (parent ? '\\|' : '|') + display });
+            }
+          } else if (label && pathname.includes('/')) {
+            const originalName = fileName(pathname);
+            const displayName = fileName(name);
+            const display = label === originalName ? displayName
+              : label === originalName + originalFragment ? displayName + fragment : label;
+            if (display !== label && !/[\]|\r\n]/.test(display)) {
+              edits.push({ from: node.to - 2 - label.length, to: node.to - 2, insert: display });
+            }
+          }
         } else {
           const display = escapeMarkdownLabel(label?.trim() || noteTitle(wanted));
           const anchor = fragment ? `#${encodeURIComponent(linkFragment(fragment))}` : '';
@@ -128,7 +168,7 @@ export function resolvedLinkRewriter(before: LinkResolver, after: LinkResolver,
       }
 
       if (node.name !== 'URL' || !['Link', 'Image', 'LinkReference'].includes(node.node.parent?.name ?? '')) return;
-      const raw = markdown.slice(node.from, node.to);
+      const raw = parseSource.slice(node.from, node.to);
       const wrapped = raw.startsWith('<') && raw.endsWith('>');
       const inner = wrapped ? raw.slice(1, -1) : raw;
       const target = inner.replace(/\\([!-/:-@\[-`{-~])/g, '$1');
@@ -141,7 +181,13 @@ export function resolvedLinkRewriter(before: LinkResolver, after: LinkResolver,
       if (insert !== inner) edits.push({ from: node.from + Number(wrapped), to: node.to - Number(wrapped), insert });
     } });
 
-    return source.slice(0, bom) + applyEdits(markdown, edits);
+    let skipped = 0;
+    function originalOffset(offset: number) {
+      while (skipped < removedReturns.length && removedReturns[skipped] < offset) skipped++;
+      return offset + skipped;
+    }
+    return source.slice(0, bom) + applyEdits(markdown, edits.map(({ from, to, insert }) =>
+      ({ from: originalOffset(from), to: originalOffset(to), insert })));
   };
 }
 

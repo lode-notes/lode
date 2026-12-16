@@ -25,6 +25,8 @@ import type { VaultEntry } from './vault';
 import { planRelocation, projectArchiveFolder, RelocationError } from './vault-organization';
 import type { VaultMove } from './vault-organization';
 import { missingWikiNote, wikiSuggestions } from './wiki-completion';
+import { linkSettingsKey, loadLinkSettings } from './link-settings';
+import type { LinkSettings } from './link-settings';
 import { attachmentSearchKey, extractSearchAttachment, searchableAttachment } from './search-attachments';
 import { SearchAttachmentCache } from './search-attachment-cache';
 import type { CachedAttachment } from './search-attachment-cache';
@@ -577,6 +579,12 @@ export class Workspace {
   private searchDates = new Map<string, NonNullable<Awaited<ReturnType<DesktopVault['noteStamp']>>>>();
   readonly resolver = $derived(new LinkResolver(this.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path),
     Array.from(this.index, ([path, { aliases }]) => [path, aliases] as const)));
+  linkSettings = $state.raw(loadLinkSettings());
+
+  updateLinkSettings(settings: LinkSettings, persist = true) {
+    if (persist) localStorage.setItem(linkSettingsKey, JSON.stringify(settings));
+    this.linkSettings = settings;
+  }
   readonly tagIndex = $derived.by(() => {
     const tags = new Map<string, IndexedTag>();
     for (const { path } of this.notes) {
@@ -1216,6 +1224,7 @@ export class Workspace {
   wikiSuggestions(from: string, query: string, liveHeadings?: () => readonly string[]) {
     return wikiSuggestions(query, {
       from, notes: this.notes, resolver: this.resolver, index: this.index, canCreate: Boolean(this.vault) && !this.busy,
+      pathStyle: this.linkSettings.wikiPathStyle,
       headings: (path) => (path === from ? liveHeadings?.() : undefined) ?? this.index.get(path)?.headings ?? [],
     });
   }
@@ -1412,7 +1421,7 @@ export class Workspace {
   }
 
   async createNote(path: string, markdown: string) {
-    return this.manageFiles((vault) => this.createInVault(vault, path, markdown));
+    return this.manageVaultChange((vault) => this.createInVault(vault, path, markdown));
   }
 
   async appendToNote(expected: DesktopVault, path: string, content: string, options: { initial?: string; heading?: { index: number; source: string } } = {}) {
@@ -1513,17 +1522,64 @@ export class Workspace {
     });
   }
 
-  private async createInVault(vault: DesktopVault, path: string, markdown: string) {
-    const created = await vault.create(path, markdown);
+  private async createInVault(vault: DesktopVault, path: string, markdown: string, updateLinks = this.linkSettings.updateLinks) {
+    const destination = { path, markdown };
+    const updates = updateLinks ? await this.linksAffectedByNewNote(vault, destination) : [];
+    if (updates.length) {
+      const originals = new Map(updates.map(({ path, previous }) => [path, previous]));
+      try {
+        await writeNoteComposition(vault, { destination, create: true, updates, originals }, (path, previous) =>
+          this.saveRecovery(vault, path, [{ kind: 'previous', text: previous }]));
+      } catch (error) {
+        await this.reconcileVaultChange(vault);
+        throw error;
+      }
+    } else await vault.create(path, markdown);
+
     const folders: VaultEntry[] = [];
     for (let folder = parentPath(path); folder; folder = parentPath(folder)) {
       if (!this.entries.some((entry) => entry.path === folder)) folders.push({ path: folder, kind: 'folder' });
     }
     this.entries = [...this.entries, ...folders, { path, kind: 'note' }];
     this.indexNote(path, markdown);
+    for (const { path, previous, markdown } of updates) {
+      this.documents.get(path)?.applyFileChange(path, markdown);
+      this.indexNote(path, markdown);
+      this.reportPluginNoteChange(vault, path, previous, markdown);
+    }
     for (const folder of folders.reverse()) this.onPluginEvent?.(vault, { type: 'file-create', ...folder, kind: 'folder' });
     this.onPluginEvent?.(vault, { type: 'file-create', path, kind: 'note' });
-    return created;
+    return { path, title: noteTitle(path) };
+  }
+
+  private async linksAffectedByNewNote(vault: DesktopVault, destination: { path: string; markdown: string }): Promise<LinkUpdate[]> {
+    const { path, markdown } = destination;
+    const header = frontmatter(markdown);
+    const aliases = header ? frontmatterMetadata(header.text).aliases : [];
+    if (!this.resolver.hasWikiPathCollision(path, aliases)) return [];
+
+    const entries = await this.compositionEntries(vault);
+    const files = entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path);
+    const notes = await this.readLinkNotes(vault, entries.filter(({ kind }) => kind === 'note'));
+    const { noteLinkAliases, noteLinkRewriter } = await import('./note-relocation');
+    const existingAliases = noteLinkAliases(notes);
+    const before = new LinkResolver(files, existingAliases);
+    const after = new LinkResolver([...files, path], [...existingAliases, [path, aliases]]);
+    const rewrite = noteLinkRewriter(before, after, new Map());
+    return notes.flatMap((note) => {
+      const markdown = rewrite(note.previous, note.path);
+      return markdown === note.previous ? [] : [{ ...note, markdown }];
+    });
+  }
+
+  private async readLinkNotes(vault: DesktopVault, notes: readonly { path: string }[]): Promise<ProjectText[]> {
+    const result: ProjectText[] = [];
+    for (let offset = 0; offset < notes.length; offset += 8) {
+      const batch = await Promise.all(notes.slice(offset, offset + 8).map(async ({ path }) =>
+        ({ path, previous: await vault.readNote(path).catch((error) => { throw new Error(`Could not check links in “${path}”. ${message(error)}`); }) })));
+      result.push(...batch);
+    }
+    return result;
   }
 
   private async manageNote<T>(path: string, action: (vault: DesktopVault) => Promise<T>) {
@@ -2073,7 +2129,10 @@ export class Workspace {
   }
 
   async duplicateNote(path: string, destination: string) {
-    return this.manageNote(path, async (vault) => this.createInVault(vault, destination, await vault.readNote(path)));
+    return this.manageVaultChange(async (vault) => {
+      if (!this.notes.some((note) => note.path === path)) throw new Error('The source note is no longer available.');
+      return this.createInVault(vault, destination, await vault.readNote(path));
+    });
   }
 
   async extractNote(origin: string, expected: string, range: NoteRange, destination: string) {
@@ -2271,22 +2330,22 @@ export class Workspace {
 
   async relocateFiles(requested: ReadonlyMap<string, string>, createArchive = false,
     plugin?: { kind: VaultEntry['kind']; active: () => boolean; journal?: boolean }) {
+    const updateLinks = Boolean(plugin) || this.linkSettings.updateLinks;
     if (!this.vault) {
       if (this.busy) throw new Error('Wait for the current project operation to finish.');
       this.busy = this.managingFiles = true;
       try {
         if (!(await this.flush())) throw new Error('Save your sample notes before moving files.');
-        const { noteLinkRewriter } = await import('./note-relocation');
         const entries = loadSampleProject();
         const { paths } = planRelocation(entries, requested);
         if (!paths.size) return { paths, updated: 0 };
-        const notes = entries.filter(({ kind }) => kind === 'note').map(({ path }) => path);
-        const rewrite = noteLinkRewriter(new LinkResolver(notes), new LinkResolver(notes.map((path) => paths.get(path) ?? path)), paths);
+        const notes = entries.flatMap((entry) => entry.kind === 'note' ? [{ path: entry.path, previous: entry.markdown }] : []);
+        const rewrite = updateLinks ? await this.relocationLinkRewriter(notes.map(({ path }) => path), notes, paths) : undefined;
         let updated = 0;
         saveSampleProject(entries.map((entry) => {
           const path = paths.get(entry.path) ?? entry.path;
           if (entry.kind === 'folder') return { ...entry, path };
-          const markdown = rewrite(entry.markdown, entry.path);
+          const markdown = rewrite?.(entry.markdown, entry.path) ?? entry.markdown;
           if (markdown === entry.markdown) return { ...entry, path };
           updated++;
           return { ...entry, path, markdown, modifiedAt: Date.now() };
@@ -2315,27 +2374,23 @@ export class Workspace {
       if (!moves.length) return { paths, updated: 0 };
       if (skippedFolders) throw new Error('Some folders could not be read. Restore access to them so Lode can update links across the project.');
 
-      const { noteLinkRewriter } = await import('./note-relocation');
       const files = entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path);
-      const rewrite = noteLinkRewriter(new LinkResolver(files), new LinkResolver(files.map((path) => paths.get(path) ?? path)), paths);
       const notes = entries.filter(({ kind }) => kind === 'note');
       const directNotes = new Set(moves.filter(({ kind }) => kind === 'note').map(({ from }) => from));
+      const noteTexts = await this.readLinkNotes(vault, updateLinks ? notes : notes.filter(({ path }) => paths.has(path)));
+      const rewrite = updateLinks ? await this.relocationLinkRewriter(files, noteTexts, paths) : undefined;
       const updates: LinkUpdate[] = [];
       const movedRaw = new Map<string, string>();
       const movedSizes = new Map<string, number>();
       const encoder = new TextEncoder();
-      for (let offset = 0; offset < notes.length; offset += 8) {
-        const batch = await Promise.all(notes.slice(offset, offset + 8).map(async ({ path }) =>
-          ({ path, previous: await vault.readNote(path).catch((error) => { throw new Error('Could not check links in “' + path + '”. ' + message(error)); }) })));
-        for (const { path, previous } of batch) {
-          const markdown = rewrite(previous, path);
-          const destination = paths.get(path);
-          if (destination) {
-            movedSizes.set(path, encoder.encode(markdown).byteLength);
-            if (directNotes.has(path) || this.documents.has(path)) movedRaw.set(path, previous);
-          }
-          if (markdown !== previous) updates.push({ path: destination ?? path, previous, markdown });
+      for (const { path, previous } of noteTexts) {
+        const markdown = rewrite?.(previous, path) ?? previous;
+        const destination = paths.get(path);
+        if (destination) {
+          movedSizes.set(path, encoder.encode(markdown).byteLength);
+          if (directNotes.has(path) || this.documents.has(path)) movedRaw.set(path, previous);
         }
+        if (markdown !== previous) updates.push({ path: destination ?? path, previous, markdown });
       }
 
       const moveEntry = (move: VaultMove, undo = false) => {
@@ -2443,7 +2498,15 @@ export class Workspace {
       for (const { path, previous, markdown } of updates) this.reportPluginNoteChange(vault, path, previous, markdown);
       return { paths, updated: updates.length };
     };
-    return plugin?.journal ? this.manageVaultChange(relocate) : this.manageFiles(relocate);
+    return this.manageVaultChange(relocate);
+  }
+
+  private async relocationLinkRewriter(files: string[], notes: readonly ProjectText[], paths: ReadonlyMap<string, string>) {
+    const { noteLinkAliases, noteLinkRewriter } = await import('./note-relocation');
+    const aliases = noteLinkAliases(notes);
+    return noteLinkRewriter(new LinkResolver(files, aliases),
+      new LinkResolver(files.map((path) => paths.get(path) ?? path), aliases.map(([path, names]) => [paths.get(path) ?? path, names])),
+      paths);
   }
 
   private retargetDocument(path: string, destination: string, raw: string) {
@@ -2621,7 +2684,7 @@ export class Workspace {
           check('vault:write');
           await vault.checkPluginNotePath(path, true, scope.active);
           check('vault:write');
-          return this.createInVault(vault, path, markdown);
+          return this.createInVault(vault, path, markdown, false);
         });
         return this.createNote(path, markdown);
       },
