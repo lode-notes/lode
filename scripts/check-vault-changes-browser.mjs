@@ -1199,6 +1199,73 @@ test('Ctrl+K scopes tag rename, recovery, reload, export, and attachment actions
     assert.deepEqual(await calls('copy'), [['copy', 'C:/Vault changes fixture/Report.pdf', 'C:/Exports/Report.pdf']]);
   }));
 
+test('organizes tag branches, opens tag pages, and confirms tag merges before writing', { timeout: 90_000 }, () =>
+  withProject(async ({ page, read }) => {
+    await page.evaluate(() => {
+      window.fixture.write('00 Home.md', '# Home\n\n#work/review #work/draft #weekend\n');
+      window.fixture.write('Copy.md', '---\ntags: [Archive/review]\n---\n# Copy\n');
+    });
+    const palette = page.getByRole('combobox', { name: 'Search the command palette' });
+    const run = async (title) => {
+      await page.keyboard.press('Control+k');
+      await palette.fill(`>${title}`);
+      await page.getByRole('option').filter({ has: page.locator('strong').and(page.getByText(title, { exact: true })) }).click();
+    };
+    const tagRow = (tag) => page.getByRole('button', { name: new RegExp(`^#${tag},`) });
+    const tagAction = async (tag, action) => {
+      await page.getByRole('button', { name: `Actions for #${tag}`, exact: true }).click();
+      await page.getByRole('menuitem', { name: action, exact: true }).click();
+    };
+    await run('Refresh project');
+    await page.getByRole('tab', { name: 'Tags', exact: true }).click();
+    await tagRow('work').waitFor();
+    assert.equal(await tagRow('work').getAttribute('aria-label'), '#work, 1 note');
+    await page.getByRole('button', { name: 'Collapse #work', exact: true }).click();
+    assert.equal(await tagRow('work/review').count(), 0);
+    await page.getByRole('button', { name: 'Expand #work', exact: true }).click();
+    await tagAction('work/review', 'Create tag page');
+    await page.locator('.document-pane[data-active] [data-note-path="Tag - work - review.md"]').waitFor();
+    assert.match(await read('Tag - work - review.md'), /- "#work\/review"/u);
+
+    await tagAction('work', 'Search for tag');
+    const search = page.getByRole('textbox', { name: 'Search project' });
+    await search.fill('home OR copy');
+    await page.getByRole('tab', { name: 'Tags', exact: true }).click();
+    await tagAction('work', 'Require tag in search');
+    assert.equal(await search.inputValue(), '(home OR copy) tag:#work');
+    await page.getByRole('tab', { name: 'Tags', exact: true }).click();
+    await tagAction('weekend', 'Exclude tag from search');
+    assert.equal(await search.inputValue(), '((home OR copy) tag:#work) -tag:#weekend');
+
+    await page.getByRole('tab', { name: 'Tags', exact: true }).click();
+    await tagRow('work/review').dragTo(tagRow('Archive'));
+    const rename = page.getByRole('dialog', { name: 'Rename tag', exact: true });
+    const destination = rename.getByLabel('New name for #work/review');
+    assert.equal(await destination.inputValue(), 'Archive/review');
+    await rename.getByRole('button', { name: 'Rename tag', exact: true }).click();
+    await rename.getByRole('alert').filter({ hasText: 'merge into #archive/review' }).waitFor();
+    assert.match(await read('00 Home.md'), /#work\/review/u);
+    assert.match(await read('Tag - work - review.md'), /"#work\/review"/u);
+    await rename.getByRole('button', { name: 'Merge tags', exact: true }).click();
+    await rename.waitFor({ state: 'hidden' });
+    assert.match(await read('00 Home.md'), /#Archive\/review #work\/draft #weekend/u);
+    assert.match(await read('Tag - work - review.md'), /"#Archive\/review"/u);
+
+    await page.locator('#panel-tags').getByRole('button', { name: /Home Project root/ }).click();
+    await page.locator('.document-pane[data-active] [data-note-path="00 Home.md"]').waitFor();
+    await page.keyboard.press('Control+k');
+    await palette.fill('#Archive/review');
+    await page.getByRole('option').filter({ hasText: 'Tag - work - review' }).waitFor();
+    await page.keyboard.press('Escape');
+    await run('Switch to Read');
+    const link = page.locator('.reading-pane .note-tag').filter({ hasText: '#Archive/review' });
+    await link.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Open tag page', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await link.click({ modifiers: ['Alt'] });
+    await page.locator('.document-pane[data-active] [data-note-path="Tag - work - review.md"]').waitFor();
+  }));
+
 test('previews ordered frontmatter migrations and undoes all their steps together', { timeout: 90_000 }, () =>
   withProject(async ({ page, read, openProject }) => {
     const command = async (name) => {

@@ -18,11 +18,32 @@ const { bookmarkId, normalizeBookmarks } = await server.ssrLoadModule('/src/lib/
 const { noteBlockAt, noteFootnotes, noteFragment } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { linkMention, mentionOccurrences, mentionPattern } = await server.ssrLoadModule('/src/lib/note-links.ts');
 const { markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts');
+const { tagRename } = await server.ssrLoadModule('/src/lib/note-tag-rename.ts');
+const { noteMetadata } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { navigateTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
 const { listNewline, listSelection, listSubtreeDrop, listSubtreeEdit } = await server.ssrLoadModule('/src/lib/list-subtree.ts');
 const { closeTab, notePane } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
 const { normalizeSavedWorkspaces, restoreWorkspace } = await server.ssrLoadModule('/src/lib/saved-workspaces.ts');
 const { expandTemplate, folderTemplatePath, renderTemplate, templateFields } = await server.ssrLoadModule('/src/lib/templates.ts');
+
+test('renames nested tags and tag page aliases while preserving unrelated Markdown and YAML', () => {
+  const source = '\uFEFF---\r\naliases: ["#WÓRK/Review", Work, "#workbench"] # aliases\r\ntags: ["#WÓRK/Review", wórk/later, workbench] # tags\r\n---\r\n\r\n#wórk #WÓRK/review #workbench `#wórk` [jump](#wórk)\r\n\r\n```txt\r\n#wórk\r\n```\r\n';
+  const rename = tagRename('wórk', 'Projects');
+  const { markdown, skippedHeader } = rename.update(source);
+  assert.equal(skippedHeader, false);
+  assert.equal(markdown, source.replaceAll('#WÓRK/Review', '#Projects/Review').replace('wórk/later', 'Projects/later')
+    .replace('#wórk #WÓRK/review', '#Projects #Projects/review'));
+  assert.deepEqual(noteMetadata(markdown).tagAliases, ['Projects/Review', 'workbench']);
+  assert.deepEqual(noteMetadata(markdown).aliases, ['Work']);
+  const block = '---\r\ntag: |- # keep this comment\r\n  wórk/later\r\n---\r\n';
+  assert.equal(rename.update(block).markdown, block.replace('wórk/later', 'Projects/later'));
+  rename.update('---\nalias: "#projects/review"\n---\n\n#projects/later #projectsmanship\n');
+  assert.deepEqual(rename.collisions(), ['projects/later', 'projects/review']);
+  const caseOnly = tagRename('work', 'Work');
+  assert.equal(caseOnly.update('#work/child\n').markdown, '#Work/child\n');
+  assert.deepEqual(caseOnly.collisions(), []);
+  assert.throws(() => tagRename('Projects', 'projects/active'), /outside this tag branch/);
+});
 
 test('templates expand nested includes and preserve literal answers and editor offsets', async () => {
   const folder = 'Templates';

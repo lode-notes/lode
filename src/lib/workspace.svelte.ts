@@ -14,7 +14,7 @@ import { frontmatter, frontmatterMetadata, migrateNoteProperties, noteProperties
 import type { PropertyChangeRequest, PropertyValue } from './frontmatter';
 import type { MarkdownFormatOptions, MarkdownLineChange } from './markdown-quality';
 import type { LinkOccurrence, NoteOccurrence, OccurrenceScan, OutgoingOccurrence } from './note-links';
-import { tagKey, tagName } from './note-tags';
+import { tagInBranch, tagKey, tagName } from './note-tags';
 import { externalUrl, fileName, isBase, isCanvas, isMarkdown, LinkResolver, newBasePath, newCanvasPath, newNotePath, noteTitle, parentPath, pathInFolder } from './paths';
 import type { VaultLink } from './paths';
 import { FileRecovery } from './recovery';
@@ -50,7 +50,8 @@ interface IndexedNote extends Omit<ReturnType<typeof analyzeNote>, 'outline'> {
   outline?: ReturnType<typeof noteOutline>;
 }
 
-export interface IndexedTag { name: string; paths: string[] }
+interface IndexedTag { name: string; paths: string[] }
+export interface TagBranch { name: string; paths: Set<string>; pages: string[]; parent?: string; children: string[] }
 export type NoteAudit = 'orphans' | 'no-outgoing' | 'duplicate-titles';
 
 export interface LocalGraphSnapshot {
@@ -588,6 +589,32 @@ export class Workspace {
     }
     return tags;
   });
+  readonly tagBranches = $derived.by(() => {
+    const tags = new Map<string, TagBranch>();
+    function branch(name: string): TagBranch {
+      const key = tagKey(name);
+      const existing = tags.get(key);
+      if (existing) return existing;
+      const prefix = name.slice(0, Math.max(0, name.lastIndexOf('/')));
+      const parent = tagName(prefix) ? tagKey(prefix) : undefined;
+      if (parent) branch(prefix).children.push(key);
+      const tag = { name, paths: new Set<string>(), pages: [], parent, children: [] };
+      tags.set(key, tag);
+      return tag;
+    }
+    for (const { name, paths } of this.tagIndex.values()) {
+      for (let tag: TagBranch | undefined = branch(name); tag; tag = tag.parent ? tags.get(tag.parent) : undefined) {
+        for (const path of paths) tag.paths.add(path);
+      }
+    }
+    for (const { path } of this.notes) {
+      for (const name of this.index.get(path)?.tagAliases ?? []) {
+        const pages = branch(name).pages;
+        if (!pages.includes(path)) pages.push(path);
+      }
+    }
+    return tags;
+  });
   private indexRun = 0;
   private readonly grantedRoots = new Set<string>();
   private scanningTree = false;
@@ -1088,7 +1115,7 @@ export class Workspace {
       this.index.set(path, { ...entry, ...analyzeNote(source) });
       return;
     }
-    const pending: IndexedNote = { ...entry, aliases: [], tags: [], headings: [], links: [] };
+    const pending: IndexedNote = { ...entry, aliases: [], tags: [], tagAliases: [], headings: [], links: [] };
     this.index.set(path, pending);
     this.pendingNoteAnalysis++;
     void (analysis ?? this.noteAnalysis.analyze(source)).then((analysis) => {
@@ -1321,10 +1348,12 @@ export class Workspace {
     }));
   }
 
-  noteAliases(path: string) {
+  noteAliases(path: string, includeTagPages = false) {
     const document = this.documents.get(path);
     const header = document?.dirty ? frontmatter(document.draft) : undefined;
-    return document?.dirty ? (header ? frontmatterMetadata(header.text).aliases : []) : this.index.get(path)?.aliases ?? [];
+    const metadata = document?.dirty ? (header ? frontmatterMetadata(header.text) : undefined) : this.index.get(path);
+    const aliases = metadata?.aliases ?? [];
+    return includeTagPages && metadata?.tagAliases.length ? [...aliases, ...metadata.tagAliases.map((name) => `#${name}`)] : aliases;
   }
 
   async unlinkedMentions(path: string, signal: AbortSignal): Promise<OccurrenceScan<NoteOccurrence>> {
@@ -2455,7 +2484,24 @@ export class Workspace {
     });
   }
 
-  async renameTag(from: string, to: string) {
+  async createTagPage(input: string) {
+    const name = tagName(input);
+    if (!name) throw new Error('Choose a valid tag.');
+    return this.manageFiles(async (vault) => {
+      if (this.indexing) throw new Error('Wait for project indexing to finish before creating a tag page.');
+      const existing = this.tagBranches.get(tagKey(name))?.pages[0];
+      if (existing) return existing;
+      const stem = `Tag - ${[...name.replaceAll('/', ' - ')].slice(0, 58).join('').trimEnd()}`;
+      const { entries } = await vault.list();
+      const taken = new Set(entries.map(({ path }) => path.toLowerCase()));
+      let path = newNotePath(stem);
+      for (let copy = 2; taken.has(path.toLowerCase()); copy++) path = newNotePath(`${stem} (${copy})`);
+      await this.createInVault(vault, path, `---\naliases:\n  - ${JSON.stringify(`#${name}`)}\n---\n\n`);
+      return path;
+    });
+  }
+
+  async renameTag(from: string, to: string, confirmed: readonly string[] = []) {
     const current = tagName(from);
     const destination = tagName(to);
     if (!current || !destination) throw new Error('Use letters, numbers, underscores, hyphens, and slashes, with at least one letter.');
@@ -2463,21 +2509,31 @@ export class Workspace {
     return this.manageFiles(async (vault) => {
       const { entries, skippedFolders } = await vault.list();
       if (skippedFolders) throw new Error('Some project folders could not be read. Restore access before renaming tags.');
-      const { renameNoteTag } = await import('./note-tag-rename');
+      const { tagRename } = await import('./note-tag-rename');
+      const rename = tagRename(current, destination);
       const notes = entries.filter(({ kind }) => kind === 'note');
       const updates: LinkUpdate[] = [];
+      const stale: { path: string; source: string }[] = [];
       let skippedHeaders = 0;
       for (let offset = 0; offset < notes.length; offset += 8) {
         const batch = await Promise.all(notes.slice(offset, offset + 8).map(async ({ path }) => {
           const previous = await vault.readNote(path).catch((error) => { throw new Error(`Could not read “${path}”. ${message(error)}`); });
-          return { path, previous, ...renameNoteTag(previous, key, destination) };
+          return { path, previous, ...rename.update(previous) };
         }));
         for (const { path, previous, markdown, skippedHeader } of batch) {
           if (skippedHeader) skippedHeaders++;
           if (markdown !== previous) updates.push({ path, previous, markdown });
-          else if (this.index.get(path)?.tags.some((name) => tagKey(name) === key)) this.indexNote(path, previous);
+          else {
+            const entry = this.index.get(path);
+            if (entry && [...entry.tags, ...entry.tagAliases].some((name) => tagInBranch(tagKey(name), key))) {
+              stale.push({ path, source: previous });
+            }
+          }
         }
       }
+
+      const collisions = rename.collisions();
+      if (collisions.some((name) => !confirmed.includes(name))) return { kind: 'merge' as const, collisions };
 
       if (updates.length) {
         const originals = new Map(updates.map(({ path, previous }) => [path, previous]));
@@ -2493,6 +2549,7 @@ export class Workspace {
       }
 
       this.entries = entries;
+      for (const { path, source } of stale) this.indexNote(path, source);
       for (const { path, previous, markdown } of updates) {
         this.documents.get(path)?.applyFileChange(path, markdown);
         this.indexNote(path, markdown);
@@ -2501,7 +2558,7 @@ export class Workspace {
       const files = new Set(notes.map(({ path }) => path));
       for (const path of this.index.keys()) if (!files.has(path)) this.index.delete(path);
       this.startIndex(vault, 0);
-      return { updated: updates.length, skippedHeaders, name: destination };
+      return { kind: 'renamed' as const, updated: updates.length, skippedHeaders, name: destination };
     });
   }
 

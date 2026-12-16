@@ -48,6 +48,10 @@ export function contextLink(target: EventTarget | null): VaultLink | undefined {
   }
 }
 
+export function tagPageGesture(event: MouseEvent): VaultLink['tagPage'] {
+  if (event.altKey) return event.ctrlKey || event.metaKey || event.button === 1 ? 'other' : 'current';
+}
+
 export const contextMenuStorageKey = 'lode.context-menu.v1';
 
 export function loadContextMenuMode(): ContextMenuMode {

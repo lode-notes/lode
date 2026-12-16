@@ -7,7 +7,8 @@
   import { headingId, renderMarkdown } from '../lib/markdown';
   import { followRenderedFootnote } from '../lib/markdown-obsidian';
   import { backgroundNoteLength } from '../lib/note-analysis-client';
-  import { contextLink } from '../lib/context-menu';
+  import { contextLink, tagPageGesture } from '../lib/context-menu';
+  import { dragTag } from '../lib/note-tags';
   import { MarkdownAttachments } from '../lib/markdown-attachments';
   import { createMarkdownHydrator } from '../lib/markdown-hydration';
   import type { MarkdownPreviewOptions } from '../lib/markdown-hydration';
@@ -170,7 +171,12 @@
     const link = contextLink(event.target);
     if (!link) return;
     event.preventDefault();
-    onnavigate(link);
+    onnavigate(link.tag ? { ...link, tagPage: tagPageGesture(event) } : link);
+  }
+
+  function tagDragStarted(event: DragEvent) {
+    const link = contextLink(event.target);
+    if (link?.tag) dragTag(event, link.target);
   }
 
   function taskChanged(event: Event) {
@@ -188,7 +194,7 @@
   }
 </script>
 
-<div class="reading-pane" data-lode-part="reading-pane" role="presentation" tabindex="-1" onclick={linkClicked} onauxclick={linkClicked} {oncontextmenu}>
+<div class="reading-pane" data-lode-part="reading-pane" role="presentation" tabindex="-1" onclick={linkClicked} onauxclick={linkClicked} ondragstart={tagDragStarted} {oncontextmenu}>
   <div class="reading-content">
     {#if title}<NoteTitle {title} {titleIcon} {onrename} disabled={tasksDisabled} />{/if}
     <article class="markdown-body" data-lode-part="markdown" aria-label="Markdown preview" bind:this={node} onchange={taskChanged}>

@@ -81,6 +81,7 @@ export interface VaultLink {
   wiki: boolean;
   from?: string;
   tag?: true;
+  tagPage?: 'current' | 'other';
 }
 
 export function linkFragment(target: string) {

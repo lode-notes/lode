@@ -50,7 +50,7 @@
   import { importPdfFile, isPdfFile, noPdfText } from '../lib/pdf-file';
   import type { PdfImportDetails, PdfProgress } from '../lib/pdf-file';
   import type { PdfOcrOptions } from '../lib/ocr-settings';
-  import { contextLink, pointerContext } from '../lib/context-menu';
+  import { contextLink, pointerContext, tagPageGesture } from '../lib/context-menu';
   import type { ContextAction, ContextMenuMode } from '../lib/context-menu';
   import type { CaretPreferences } from '../lib/editor-caret';
   import { pasteShortcuts, shortcutCatalog, shortcutLabel } from '../lib/keyboard';
@@ -783,6 +783,7 @@
     const { state } = view;
     const tree = syntaxTree(state);
     for (let node: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(position, -1); node; node = node.parent) {
+      if (node.name === 'NoteTag') return { target: state.sliceDoc(node.from + 1, node.to).normalize('NFC'), wiki: false, tag: true };
       if (node.name === 'WikiLink') {
         const match = wikiSyntax.exec(state.sliceDoc(node.from, node.to));
         if (match) return { target: match[2].trim(), wiki: true };
@@ -792,6 +793,16 @@
         if (url) return { target: state.sliceDoc(url.from, url.to).replace(/^<|>$/g, ''), wiki: false };
       }
     }
+  }
+
+  function openSourceTagPage(event: MouseEvent, view: EditorView) {
+    if (live || !event.altKey || event.button > 1) return false;
+    const at = view.posAtCoords({ x: event.clientX, y: event.clientY });
+    const link = at === null ? undefined : sourceLink(view, at);
+    if (!link?.tag) return false;
+    event.preventDefault();
+    onnavigate({ ...link, tagPage: tagPageGesture(event) });
+    return true;
   }
 
   function formatSelection(view: EditorView, marker: string, placeholder: string) {
@@ -1113,6 +1124,8 @@
           onchange(displayedText, changedCharacters);
         }),
         EditorView.domEventHandlers({
+          click: openSourceTagPage,
+          auxclick: openSourceTagPage,
           paste(event, view) {
             const clipboard = event.clipboardData;
             if (readonly || fileChangePending) return true;

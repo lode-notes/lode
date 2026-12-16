@@ -386,7 +386,7 @@ export function noteMetadata(source: string) {
 
 function metadataFromTokens(header: ReturnType<typeof frontmatter>, tokens: Token[]) {
   const links: VaultLink[] = [];
-  const metadata = header ? frontmatterMetadata(header.text) : { aliases: [], tags: [] };
+  const metadata = header ? frontmatterMetadata(header.text) : { aliases: [], tags: [], tagAliases: [] };
   markdown.walkTokens(tokens, (token) => {
     if (token.type === 'wiki' && typeof token.target === 'string') {
       links.push({ target: token.target, wiki: true });
@@ -402,7 +402,7 @@ function metadataFromTokens(header: ReturnType<typeof frontmatter>, tokens: Toke
   });
   const tags = new Map<string, string>();
   for (const tag of metadata.tags) if (!tags.has(tagKey(tag))) tags.set(tagKey(tag), tag);
-  return { links, headings, aliases: metadata.aliases, tags: [...tags.values()] };
+  return { links, headings, aliases: metadata.aliases, tags: [...tags.values()], tagAliases: metadata.tagAliases };
 }
 
 // The workspace indexes editor text (LF line endings and no BOM), so outline offsets

@@ -1,7 +1,7 @@
 import { Document, isMap, isScalar, isSeq, parseDocument, Scalar, YAMLMap } from 'yaml';
 import type { Node } from 'yaml';
 import type { PluginFrontmatter, PluginFrontmatterValue } from '@lode/plugin-sdk';
-import { tagKey, tagName } from './note-tags';
+import { tagAlias, tagKey, tagName } from './note-tags';
 
 export function frontmatter(source: string) {
   const open = /^\uFEFF?---[ \t]*\r?\n/.exec(source);
@@ -118,6 +118,7 @@ function stringNodes(node: unknown) {
 }
 
 const tagProperties = ['tags', 'tag'];
+const aliasProperties = ['aliases', 'alias'];
 
 function matchingStrings(map: ReturnType<typeof readMapping>, keys: readonly string[]) {
   return map?.items.flatMap(({ key, value }) => plainString(key) && keys.includes(key.value) ? stringNodes(value) : []) ?? [];
@@ -130,28 +131,45 @@ function mappingTags(map: ReturnType<typeof readMapping>) {
 export function frontmatterMetadata(header: string) {
   try {
     const map = readMapping(header);
-    const aliases = matchingStrings(map, ['aliases', 'alias']).map(({ value }) => value.trim())
+    const aliasNodes = matchingStrings(map, aliasProperties);
+    const aliases = aliasNodes.map(({ value }) => value.trim())
       .filter((alias) => alias && !/[\[\]#|\r\n]/.test(alias));
-    return { aliases: [...new Set(aliases)], tags: mappingTags(map) };
-  } catch { return { aliases: [], tags: [] }; }
+    const tagAliases = aliasNodes.flatMap(({ value }) => tagAlias(value) ?? []);
+    return { aliases: [...new Set(aliases)], tags: mappingTags(map), tagAliases };
+  } catch { return { aliases: [], tags: [], tagAliases: [] }; }
 }
 
-export function renameFrontmatterTag(header: string, from: string, to: string) {
+export function renameFrontmatterTags(header: string, rename: (tag: string) => string | undefined) {
   const map = readMapping(header);
-  const scalar = parseDocument(to).contents;
-  const canUsePlain = isScalar(scalar) && scalar.value === to;
+  const edits: { start: number; end: number; value: string }[] = [];
+  const tags = matchingStrings(map, tagProperties);
+  const aliases = matchingStrings(map, aliasProperties).filter(({ value }) => tagAlias(value));
+  for (const node of [...tags, ...aliases]) {
+    const name = tagName(node.value);
+    if (!name) continue;
+    const prefix = node.value.trim().startsWith('#') ? '#' : '';
+    const renamed = rename(name);
+    if (!renamed || renamed === name) continue;
+    const [start, end] = node.range;
+    const raw = header.slice(start, end);
+    if (node.type === Scalar.BLOCK_FOLDED || node.type === Scalar.BLOCK_LITERAL) {
+      const contentStart = raw.indexOf('\n') + 1;
+      const content = raw.slice(contentStart);
+      const tagStart = content.length - content.trimStart().length;
+      if (contentStart && tagName(content) === name) {
+        edits.push({ start: start + contentStart + tagStart, end: start + contentStart + content.trimEnd().length, value: prefix + renamed });
+        continue;
+      }
+    }
+    const scalar = !prefix && node.type === Scalar.PLAIN ? parseDocument(renamed).contents : undefined;
+    const value = isScalar(scalar) && scalar.value === renamed ? renamed
+      : node.type === Scalar.QUOTE_SINGLE ? `'${prefix}${renamed}'` : JSON.stringify(prefix + renamed);
+    const newline = /\r?\n$/.exec(raw)?.[0] ?? '';
+    edits.push({ start, end, value: value + newline });
+  }
   let next = header;
   // Replacing scalar ranges keeps spacing, comments, and unrelated keys in the original YAML.
-  for (const node of matchingStrings(map, tagProperties).reverse()) {
-    const name = tagName(node.value);
-    if (!name || tagKey(name) !== from || name === to) continue;
-    const [start, end] = node.range;
-    const prefix = node.value.trim().startsWith('#') ? '#' : '';
-    const value = node.type === Scalar.PLAIN && !prefix && canUsePlain ? to
-      : node.type === Scalar.QUOTE_SINGLE ? `'${prefix}${to}'` : JSON.stringify(prefix + to);
-    const newline = /\r?\n$/.exec(header.slice(start, end))?.[0] ?? '';
-    next = next.slice(0, start) + value + newline + next.slice(end);
-  }
+  for (const { start, end, value } of edits.sort((a, b) => b.start - a.start)) next = next.slice(0, start) + value + next.slice(end);
   return next;
 }
 

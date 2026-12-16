@@ -12,7 +12,8 @@ import type { MarkdownSerializer, MarkdownSyntaxRule } from './plugin-markdown';
 import { calloutHeader, followRenderedFootnote } from './markdown-obsidian';
 import { textAttributeAppearance, textAttributeSuffixAt } from './markdown-text-attributes';
 import type { TextAttributes } from './markdown-text-attributes';
-import { contextLink } from './context-menu';
+import { contextLink, tagPageGesture } from './context-menu';
+import { dragTag } from './note-tags';
 import { tableFormulaComment } from './markdown-table-formulas';
 import { chartTableMarker } from '../plugins/offline-charts';
 import { tableCellPosition } from './markdown-tables';
@@ -275,7 +276,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
       return false;
     } else if (name === 'NoteTag') {
       add(Decoration.mark({ class: 'note-tag', attributes: {
-        'data-target': doc.sliceString(from + 1, to), 'data-kind': 'tag', title: 'Ctrl/⌘ + click to browse tag',
+        'data-target': doc.sliceString(from + 1, to), 'data-kind': 'tag', title: 'Ctrl/⌘ + click to browse. Alt + click to open a tag page.',
       } }), from, to);
     } else if (name === 'InlineMath' || name === 'Image' || name === 'WikiImage') {
       const parent = node.parent;
@@ -376,9 +377,10 @@ class RenderedInline extends WidgetType {
     span.addEventListener('click', (event) => {
       if (this.kind === 'directive' && event.target instanceof Element) {
         const link = contextLink(event.target);
-        if (link && (view.state.readOnly || event.ctrlKey || event.metaKey || event.target.closest('.note-embed'))) {
+        const tagPage = link?.tag ? tagPageGesture(event) : undefined;
+        if (link && (tagPage || view.state.readOnly || event.ctrlKey || event.metaKey || event.target.closest('.note-embed'))) {
           event.preventDefault();
-          this.navigate?.(link);
+          this.navigate?.(tagPage ? { ...link, tagPage } : link);
           return;
         }
         if (event.target.closest('button, input, summary, .note-embed-content')) return;
@@ -431,7 +433,7 @@ class RenderedBlock extends WidgetType {
       container.addEventListener('click', (event) => {
         const element = event.target as Element;
         if (element.closest('button, summary, a[href^="#"]:not([data-target]), .note-embed-content, .lode-base-embed, .lode-canvas-embed, .lode-task-query input, input[data-task-offset]') ||
-          element.closest('a.note-embed-title') || event.ctrlKey || event.metaKey) return;
+          element.closest('a.note-embed-title') || event.ctrlKey || event.metaKey || (event.altKey && contextLink(element)?.tag)) return;
         event.preventDefault();
         edit(event.target);
       });
@@ -444,9 +446,14 @@ class RenderedBlock extends WidgetType {
       const link = contextLink(event.target);
       if (!link) return;
       event.preventDefault();
-      if (view.state.readOnly || event.ctrlKey || event.metaKey || (event.target as Element).closest('.note-embed')) {
-        this.navigate(link);
+      const tagPage = link.tag ? tagPageGesture(event) : undefined;
+      if (tagPage || view.state.readOnly || event.ctrlKey || event.metaKey || (event.target as Element).closest('.note-embed')) {
+        this.navigate(tagPage ? { ...link, tagPage } : link);
       }
+    });
+    container.addEventListener('dragstart', (event) => {
+      const link = contextLink(event.target);
+      if (link?.tag) dragTag(event, link.target);
     });
     container.addEventListener('change', (event) => {
       const input = event.target;
@@ -526,7 +533,9 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
   });
 
   function target(event: MouseEvent, view: EditorView) {
-    return (view.state.readOnly || event.ctrlKey || event.metaKey) && contextLink(event.target);
+    const link = contextLink(event.target);
+    if (link?.tag && event.altKey) return { ...link, tagPage: tagPageGesture(event) };
+    if (view.state.readOnly || event.ctrlKey || event.metaKey) return link;
   }
 
   return [focusState, frontmatterEnd, footnoteState, EditorView.focusChangeEffect.of((_, focus) => focusEffect.of(focus)), inline, blocks, EditorView.domEventHandlers({
@@ -534,6 +543,14 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
     click(event, view) {
       const link = target(event, view);
       if (!link) return false;
+      event.preventDefault();
+      navigate(link);
+      return true;
+    },
+    auxclick(event, view) {
+      if (event.button !== 1 || !event.altKey) return false;
+      const link = target(event, view);
+      if (!link?.tagPage) return false;
       event.preventDefault();
       navigate(link);
       return true;

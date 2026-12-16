@@ -11,6 +11,24 @@ export function tagKey(name: string) {
   return name.normalize('NFC').toLowerCase();
 }
 
+export function tagInBranch(key: string, branch: string) {
+  return key === branch || key.startsWith(branch + '/');
+}
+
+export function tagAlias(value: string) {
+  const alias = value.trim();
+  if (alias.startsWith('#')) return tagName(alias);
+}
+
+export const tagDragType = 'application/x-lode-tag';
+
+export function dragTag(event: DragEvent, name: string) {
+  if (!event.dataTransfer) return;
+  event.dataTransfer.setData(tagDragType, name);
+  event.dataTransfer.setData('text/plain', `#${name}`);
+  event.dataTransfer.effectAllowed = 'copyMove';
+}
+
 export function inlineTagAt(source: string, previous: string | undefined) {
   if (previous && !/[\s([{\u2018\u201c'",;!?*~>]/u.test(previous)) return;
   const match = inlineTag.exec(source);

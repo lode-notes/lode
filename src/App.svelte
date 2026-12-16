@@ -215,7 +215,7 @@
   import { StyleManager } from './lib/style-manager.svelte';
   import { backgroundNoteLength } from './lib/note-analysis-client';
   import { readingWordsPerMinute, selectionCounts, writingMetrics } from './lib/writing-metrics';
-  import { tagName } from './lib/note-tags';
+  import { tagKey, tagName } from './lib/note-tags';
   import { firstSampleNote, hasSavedSampleNotes, loadSampleProject, loadSampleProjectRoot, sampleNoteStoragePrefix, sampleProjectRootKey, sampleProjectStorageKey } from './lib/sample';
   import { listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, printMobileDocument } from './lib/mobile';
   import { startMobileSync } from './lib/mobile-sync';
@@ -650,6 +650,7 @@
   });
   let selectedTag = $state('');
   let renameTagFrom = $state('');
+  let tagMerge = $state<string[]>([]);
   let showHiddenFolders = $state(false);
   let revealFolder = $state<{ path: string; target?: string }>({ path: '' });
   let mentionSearch = $state.raw<{ project: string | null; path: string }>();
@@ -2339,7 +2340,7 @@
 
   function linkContextActions(link?: VaultLink): ContextAction[] {
     if (!link) return [];
-    if (link.tag) return [{ label: 'Browse tag', run: () => showTag(link.target) }];
+    if (link.tag) return tagActions(link.target).flat();
     const missing = link.wiki && model.missingWikiNote(link.from ?? activeItem, link.target);
     const actions: ContextAction[] = [{ label: missing ? 'Create linked note…' : 'Open link', run: () => navigate(link) }];
     if (contextMenuMode === 'advanced') actions.push({ label: 'Copy link target', run: () => copy(link.target) });
@@ -3382,8 +3383,8 @@
     }
   }
 
-  async function openInOtherPane(path: string) {
-    const index = focusedPane === 0 ? 1 : 0;
+  async function openInOtherPane(path: string, origin = focusedPane) {
+    const index = origin === 0 ? 1 : 0;
     const next = panes.map((current, position) => position === index ? current : { ...current, view: current.view ?? layout.view });
     const creating = next.length === 1;
     if (creating) next.push(notePane([], '', view));
@@ -3528,7 +3529,11 @@
       if (!await trustedPlugins.dispatchProtocol(link.target)) notify('No enabled plugin handles this link.');
       return;
     }
-    if (link.tag) { showTag(link.target); return; }
+    if (link.tag) {
+      if (link.tagPage) await openTagPage(link.target, index, link.tagPage === 'other');
+      else showTag(link.target);
+      return;
+    }
     if (!link.wiki && externalUrl(link.target)) {
       try {
         if (desktop) await openUrl(link.target);
@@ -5394,10 +5399,56 @@
     showExplorer('tags');
   }
 
-  async function openTagRename(name: string) {
-    renameTagFrom = name;
+  async function openTagPage(name: string, index = focusedPane, other = false) {
+    const pages = model.tagBranches.get(tagKey(name))?.pages;
+    if (pages?.length === 1) {
+      if (other) await openInOtherPane(pages[0], index);
+      else await openFileTab(pages[0], index);
+    }
+    else showTag(name);
+  }
+
+  function tagActions(name: string): ContextAction[][] {
+    const tag = model.tagBranches.get(tagKey(name));
+    const filter = `tag:#${name}`;
+    const addFilter = (term: string) => showVaultSearch(vaultQuery.trim() ? `(${vaultQuery.trim()}) ${term}` : term);
+    const page: ContextAction = tag?.pages.length
+      ? { label: tag.pages.length === 1 ? 'Open tag page' : 'Show tag pages', run: () => openTagPage(name) }
+      : { label: 'Create tag page', disabled: model.indexing, run: async () => {
+        try {
+          const path = await model.createTagPage(name);
+          await selectFromTree({ kind: 'note', path });
+        } catch (error) { uiError = message(error); }
+      } };
+    return [[
+      { label: 'Browse tag', run: () => showTag(name) },
+      { label: 'Search for tag', run: () => { vaultSearchMatchCase = false; return showVaultSearch(filter); } },
+      { label: 'Require tag in search', run: () => addFilter(filter) },
+      { label: 'Exclude tag from search', run: () => addFilter(`-${filter}`) },
+      { label: 'Open a random tagged note', disabled: !tag?.paths.size, run: () => {
+        const paths = [...(tag?.paths ?? [])];
+        const choices = paths.length > 1 ? paths.filter((path) => path !== activePath) : paths;
+        const path = choices[Math.floor(Math.random() * choices.length)];
+        if (path) return selectFromTree({ kind: 'note', path });
+      } },
+    ], [
+      ...(model.vault || tag?.pages.length ? [page] : []),
+      ...(model.vault ? [{ label: 'Rename tag…', run: () => openTagRename(name) }] : []),
+      { label: 'Copy tag', run: () => copy(`#${name}`) },
+    ]];
+  }
+
+  function tagContextMenu(event: MouseEvent, name: string, extra: ContextAction[] = []) {
+    openContextMenu(event, [...tagActions(name), extra], { surface: 'explorer' });
+  }
+
+  async function openTagRename(name: string, destination = name) {
+    if (!model.vault || model.busy) return;
     await showModal('rename-tag');
-    newTitle = name;
+    if (currentModal !== 'rename-tag') return;
+    renameTagFrom = name;
+    tagMerge = [];
+    newTitle = destination;
     await tick();
     dialog.querySelector('input')?.select();
   }
@@ -5407,7 +5458,14 @@
     if (model.busy) return;
     modalError = '';
     try {
-      const { updated, skippedHeaders, name } = await model.renameTag(renameTagFrom, newTitle);
+      const result = await model.renameTag(renameTagFrom, newTitle, tagMerge);
+      if (result.kind === 'merge') {
+        tagMerge = result.collisions;
+        await tick();
+        dialog.querySelector<HTMLButtonElement>('.modal-form button[type="submit"]')?.focus();
+        return;
+      }
+      const { updated, skippedHeaders, name } = result;
       closeModal();
       showTag(name);
       notify(`Renamed tag in ${updated} ${updated === 1 ? 'note' : 'notes'}`);
@@ -6213,7 +6271,7 @@
         icon: ExternalLink, run: () => vault?.openPdfAttachment(attachmentPath), keywords: 'external default PDF viewer' });
     add(project,
       { id: 'rename-tag', title: 'Rename tag across project', detail: 'Project tags', icon: Tag,
-        unavailable: model.tagIndex.size ? undefined : 'The project has no indexed tags.',
+        unavailable: model.tagBranches.size ? undefined : 'The project has no indexed tags.',
         run: () => openPalette('rename-tag'), keywords: 'rename tag hashtag frontmatter bulk' },
       { id: 'format-markdown', title: 'Format Markdown', detail: selectedFiles?.size ? 'Selected notes' : 'Current note',
         category: 'Editor', icon: ListChecks, run: () => openMarkdownFormatting(), keywords: 'bulk format bullet list markers trim trailing spaces whitespace preview',
@@ -6413,10 +6471,10 @@
       unavailable: file && !model.entries.some(({ path, kind }) => path === file.path && kind !== 'folder') ? 'The bookmarked file is missing.' : undefined,
       run: () => openBookmark(bookmark) };
   }));
-  const paletteTags = $derived([...model.tagIndex.entries()]
+  const paletteTags = $derived([...model.tagBranches.entries()]
     .sort(([, a], [, b]) => a.name.localeCompare(b.name))
     .map(([key, { name, paths }]): PaletteEntry => ({
-      id: key, title: name, detail: `${paths.length} ${paths.length === 1 ? 'note' : 'notes'}`, icon: Tag,
+      id: key, title: name, detail: `${paths.size} ${paths.size === 1 ? 'note' : 'notes'}`, icon: Tag,
       run: () => showTag(name),
     })));
 
@@ -6452,7 +6510,7 @@
         id: path, title: kind === 'note' ? noteTitle(path) : fileName(path),
         detail: parentPath(path) || model.vault?.name || 'Sample project',
         icon: kind === 'note' ? FileText : kind === 'folder' ? FolderOpen : Paperclip,
-        aliases: kind === 'note' ? model.noteAliases(path) : undefined,
+        aliases: kind === 'note' ? model.noteAliases(path, true) : undefined,
         recency: fileRecency.get(path),
         file: kind === 'folder' ? undefined : { path }, folder: kind === 'folder' ? path : undefined,
         run: () => { if (kind === 'folder') revealInFiles(path, kind); },
@@ -6522,6 +6580,12 @@
     const term = query.toLowerCase();
     return rankPaletteEntries(model.notes.map(({ path }) => paletteFiles.get(path)!), query,
       (entry) => model.matchesNoteText(entry.id, term)).slice(0, 30);
+  }
+
+  function paletteTagPages(query: string): PaletteEntry[] {
+    const name = tagName(query);
+    if (!name) return [];
+    return (model.tagBranches.get(tagKey(name))?.pages ?? []).flatMap((path) => paletteFiles.get(path) ?? []);
   }
 
   function previewExcerpt(source: string, query: string, from?: number, bodyStart = 0) {
@@ -7046,8 +7110,11 @@
         </div>
         <div id="panel-tags" class="sidebar-content" role="tabpanel" aria-labelledby="tab-tags" hidden={layout.explorerTab !== 'tags'}>
           {#if layout.explorerTab === 'tags'}
-            <TagBrowser tags={model.tagIndex} selected={selectedTag} indexing={model.indexing} canRename={Boolean(model.vault)} disabled={model.busy}
-              onselect={(name) => selectedTag = name} onopen={(path) => selectFromTree({ kind: 'note', path })} onrename={openTagRename} />
+            {#key vaultKey}
+              <TagBrowser tags={model.tagBranches} selected={selectedTag} indexing={model.indexing} canRename={Boolean(model.vault)} disabled={model.busy}
+                onselect={(name) => selectedTag = name} onopen={(path) => selectFromTree({ kind: 'note', path })}
+                onpage={openTagPage} onrename={openTagRename} onmenu={tagContextMenu} />
+            {/key}
           {/if}
         </div>
       {/if}
@@ -7584,7 +7651,7 @@
   {#if currentModal === 'palette'}
     <CommandPalette initialScope={paletteScope} initialQuery={paletteQuery} commands={paletteCommands} headings={paletteHeadings}
       tagRenames={paletteTagRenames} noteResults={paletteNoteResults} projectEntries={paletteProjectEntries}
-      bookmarks={paletteBookmarks} notes={paletteNotes} hasSearchBookmark={(query) => bookmarkIds.has(bookmarkId({ kind: 'search', query }))}
+      bookmarks={paletteBookmarks} notes={paletteNotes} tagPages={paletteTagPages} hasSearchBookmark={(query) => bookmarkIds.has(bookmarkId({ kind: 'search', query }))}
       ontogglebookmark={(query) => toggleBookmark({ kind: 'search', query })}
       pinned={commandActivity.pinned} recent={commandActivity.recent}
       onpinchange={(pinned) => updateCommandActivity({ ...commandActivity, pinned })}
@@ -7889,9 +7956,14 @@
   {:else if currentModal === 'rename-tag'}
     <form class="modal-form" onsubmit={submitTagRename}>
       <label for="tag-new-name">New name for #{renameTagFrom}</label>
-      <input id="tag-new-name" bind:value={newTitle} disabled={model.busy} required />
-      <p class="muted">Renames the tag in frontmatter and Markdown across the project.</p>
-      <button class="primary" type="submit" disabled={model.busy || !newTitle.trim() || tagName(newTitle) === renameTagFrom}>Rename tag</button>
+      <input id="tag-new-name" bind:value={newTitle} oninput={() => tagMerge = []} disabled={model.busy} required />
+      <p class="muted">Updates this tag and its subtags in Markdown, YAML tags, and tag page aliases across the project.</p>
+      {#if tagMerge.length}
+        <p role="alert">This will merge into {tagMerge.slice(0, 5).map((tag) => `#${tag}`).join(', ')}{tagMerge.length > 5 ? ` and ${tagMerge.length - 5} more` : ''}. To undo a merge, restore the affected notes from File Recovery.</p>
+      {/if}
+      <button class="primary" type="submit" disabled={model.busy || !tagName(newTitle) || tagName(newTitle) === renameTagFrom}>
+        {tagMerge.length ? 'Merge tags' : 'Rename tag'}
+      </button>
     </form>
   {:else if currentModal === 'export'}
     <div class="modal-form">

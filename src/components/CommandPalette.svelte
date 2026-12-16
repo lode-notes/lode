@@ -14,7 +14,7 @@
   import PalettePreview from './PalettePreview.svelte';
   import ShortcutCapture from './ShortcutCapture.svelte';
 
-  let { initialScope, initialQuery, commands, headings, bookmarks, tagRenames, noteResults, projectEntries, notes, hasSearchBookmark, ontogglebookmark,
+  let { initialScope, initialQuery, commands, headings, bookmarks, tagRenames, noteResults, projectEntries, notes, tagPages, hasSearchBookmark, ontogglebookmark,
     pinned, recent, onpinchange, cansetshortcut, onsetshortcut, destinationReason, actionsFor, bulkActions, previewFor, feedback, recentEditStatus, onscope, onchoose, onclose }: {
     initialScope: PaletteScope;
     initialQuery: string;
@@ -25,6 +25,7 @@
     noteResults?: PaletteNoteResults;
     projectEntries: Record<ProjectPaletteScope, PaletteEntry[]>;
     notes: (query: string) => PaletteEntry[];
+    tagPages: (query: string) => PaletteEntry[];
     hasSearchBookmark: (query: string) => boolean;
     ontogglebookmark: (query: string) => void;
     pinned: CommandReference[];
@@ -119,6 +120,7 @@
     const result = [
       { title: 'Commands', entries: matchingCommands.slice(0, term ? 8 : 5) },
       { title: 'Notes', entries: matchingNotes.slice(0, scope === 'all' ? (term ? 7 : 4) : 30) },
+      { title: 'Tag pages', entries: scope === 'headings' && query.startsWith('#') ? tagPages(term).slice(0, 40) : [] },
       { title: 'Headings', entries: matchingHeadings.slice(0, scope === 'all' ? 5 : 40) },
       { title: 'Bookmarks', entries: matchingBookmarks.slice(0, scope === 'all' ? 5 : 40) },
     ];
