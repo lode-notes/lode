@@ -124,6 +124,27 @@ export function footnoteDefinitions(tokens: Token[], walk: (tokens: Token[], vis
 
 let footnoteScope = 0;
 
+export function followRenderedFootnote(event: MouseEvent, root: HTMLElement) {
+  if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+    !(event.target instanceof Element)) return false;
+  const link = event.target.closest<HTMLAnchorElement>('a.footnote-ref, .footnote-backlinks a');
+  if (!link || !root.contains(link)) return false;
+  const fragment = link.getAttribute('href');
+  if (!fragment || !/^#lode-fn-\d+-\d+(?:-ref-\d+)?$/.test(fragment)) return false;
+  const embed = link.closest('.note-embed-content');
+  const target = [...(embed ?? root).querySelectorAll<HTMLElement>(fragment)]
+    .find((candidate) => candidate.closest('.note-embed-content') === embed);
+  if (!target) return false;
+  event.preventDefault();
+  for (let details = target.closest('details'); details && root.contains(details); details = details.parentElement?.closest('details') ?? null) {
+    details.open = true;
+  }
+  if (target.tagName !== 'A') target.tabIndex = -1;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: 'center' });
+  return true;
+}
+
 export function renderWithFootnotes(tokens: Token[], definitions: ReadonlyMap<string, FootnoteDefinition>, options: MarkedOptions) {
   const scope = `lode-fn-${++footnoteScope}`;
   const entries = new Map<FootnoteDefinition | Tokens.Generic, { number: number; references: number; body?: string }>();

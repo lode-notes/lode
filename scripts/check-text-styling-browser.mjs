@@ -16,7 +16,7 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     await page.addInitScript(() => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
-      localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Styled words\n\n[Daily notes](<Daily notes.md>){green}\n\n[*Literal*]{red,unknown}\n\nEnd.');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Styled words\n\n[Daily notes](<Daily notes.md>){green}\n\n[Colored bold]{green,bold}\n\n[*Literal*]{red,unknown}\n\nEnd.');
     });
     await page.goto(server.resolvedUrls.local[0]);
     const editor = page.locator('.cm-content');
@@ -76,6 +76,7 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     const reading = page.getByRole('article', { name: 'Markdown preview' });
     await reading.locator('u .smallcaps sup').getByText('Styled words').waitFor();
     assert.equal(await reading.getByRole('link', { name: 'Daily notes' }).locator('span').evaluate((element) => getComputedStyle(element).color), 'rgb(0, 128, 0)');
+    assert.equal(await reading.locator('strong').getByText('Colored bold').evaluate((element) => getComputedStyle(element).color), 'rgb(0, 128, 0)');
     await reading.getByText('[*Literal*]{red,unknown}', { exact: true }).waitFor();
 
     const downloadPromise = page.waitForEvent('download');

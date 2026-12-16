@@ -156,8 +156,8 @@
   import { addNoteMetadata, copyNoteProperties, frontmatter } from './lib/frontmatter';
   import { favoriteVaultsStorageKey, folderContains, loadFavoriteVaults, loadRecentVaults, loadTreePreferences, planPatternRename, planRelocation, projectArchiveFolder, recentVaultsStorageKey, RelocationError, rememberVault, storedTreeVaults, toggleFavoriteVault, treeSortLabels, writeTreePreferences } from './lib/vault-organization';
   import type { AttachmentCheckInterval, TreePreferences, TreeSort } from './lib/vault-organization';
-  import { renderTemplate, templateFields, templateFolderPath, templatePaths } from './lib/templates';
-  import { dailyNoteDate, parseJournalDate, shiftDay, weeklyNoteDate } from './lib/journal';
+  import { expandTemplate, folderTemplatePath, renderTemplate, templateFields, templateFolderPath, templatePaths, type RenderedTemplate } from './lib/templates';
+  import { dailyNoteDate, journalNote, parseJournalDate, shiftDay, weeklyNoteDate } from './lib/journal';
   import type { JournalKind } from './lib/journal';
   import { cleanPaste, dailyNote } from './plugins';
   import { CommunityPlugins, communityAfterHook, communityGrantCheck, communityProjectStorage, platformPluginPermissions, supportsPluginApi, supportsPluginPlatform } from './plugins/community.svelte';
@@ -178,6 +178,7 @@
   import { isCanvas, loadCanvasEditor, loadCanvasPreview, loadGraphExplorer, loadPropertyBoard, setVisualWorkspaceInstalled, visualWorkspaceInstalled } from './plugins/visual-workspace';
   import type { CanvasEmbedContext } from './plugins/visual-workspace/canvas-embeds';
   import { loadTaskActions, loadTaskPlanner, setTaskPlannerInstalled, taskPlannerInstalled } from './plugins/tasks-planning';
+  import { frontmatterMigrationsInstalled, setFrontmatterMigrationsInstalled } from './plugins/frontmatter-migrations';
   import type { PlannedTask } from './plugins/tasks-planning/tasks';
   import { flashcardsInstalled, loadFlashcardForm, loadFlashcardReview, loadFlashcardTools, setFlashcardsInstalled } from './plugins/flashcards';
   import type { Flashcard, FlashcardDraft, flashcardEdit } from './plugins/flashcards/cards';
@@ -189,7 +190,8 @@
   import type { ReadingHighlightSession } from './plugins/reading-highlight-sync/session.svelte';
   import { headingId, noteBlockAt, noteFootnotes, noteFragment, noteOutline, shiftSectionHeadingLevels } from './lib/markdown';
   import { taskMarkerChange } from './lib/markdown-tasks';
-  import { contentsChange, dateFormatsKey, defaultDateFormats, footnoteDestination, formatLocalDate, loadDateFormats, namedFootnoteEdits, projectLinkMarkdown } from './lib/note-insertions';
+  import { contentsChange, dateFormatsKey, defaultDateFormats, footnoteDestination, loadDateFormats, namedFootnoteEdits, projectLinkMarkdown } from './lib/note-insertions';
+  import { formatLocalDate } from './lib/local-date';
   import type { DateInsertion, ProjectLinkChoice } from './lib/note-insertions';
   import { moveSection } from './lib/outline';
   import { selectionEditCommands } from './lib/selection-transforms';
@@ -392,6 +394,7 @@
   let canvasDraftDirty = $state(false);
   let canvasConfirming = false;
   let taskPlanner = $state(taskPlannerInstalled());
+  let frontmatterMigrations = $state(frontmatterMigrationsInstalled());
   let flashcards = $state(flashcardsInstalled());
   let importInbox = $state(importInboxInstalled());
   let readingHighlightSync = $state(readingHighlightSyncInstalled());
@@ -516,11 +519,13 @@
   let mergePreview = $state.raw<MergePreview>();
   let mergeLoading = $state(false);
   let mergeRequest = 0;
-  let templateTarget: { editor: Editor; path: string; slash?: SlashQuery } | undefined;
+  let templateTarget: (NoteInsertionTarget & { slash?: SlashQuery }) | undefined;
   let namedTemplate = $state.raw<{ target: NoteInsertionTarget; path: string; markdown: string }>();
   let selectionTemplate: NoteInsertionTarget | undefined;
   let templateNoteFolder = $state('');
   let templateNoteName = $state('');
+  let templateNoteSource = $state<string>();
+  let defaultTemplateRequest = $state.raw<object>();
   type TemplateAnswers = ReadonlyMap<string, string>;
   let journalTemplate = $state.raw<{ kind: JournalKind; markdown: string; resolve: (answers?: TemplateAnswers) => void }>();
   const currentModalTitle = $derived(currentModal === 'insertion-date-formats' ? 'Configure date and time formats'
@@ -1157,6 +1162,7 @@
     ? applyPasteTransforms : undefined);
   const templateFolder = $derived(templateFolderPath(model.entries));
   const availableTemplates = $derived(templatePaths(model.entries, templateFolder));
+  const newNoteDefaultTemplate = $derived(currentModal === 'new' ? folderTemplatePath(availableTemplates, templateFolder, newNoteFolder) : undefined);
   const hiddenFolders = $derived(new Set(treePreferences.hidden));
   const visibleTree = $derived(showHiddenFolders || !hiddenFolders.size ? model.entries : model.entries.filter(({ path }) => !hiddenInTree(path)));
   const sortTreeByDate = $derived(treePreferences.sort.startsWith('modified-') || treePreferences.sort.startsWith('created-'));
@@ -1837,6 +1843,7 @@
 
   async function showModal(kind: Modal | 'plugin-suggestion', trigger?: HTMLButtonElement) {
     if (workspaceDeleteDialog?.open || mobileProjectBusy || settingsTransferBusy || model.managingFiles || canvasDraftDirty && kind !== 'edit-canvas') return;
+    defaultTemplateRequest = undefined;
     if (kind !== 'plugin-suggestion') pluginSuggestion?.finish(null);
     pluginModal?.finish();
     if (kind !== 'plugin-ai') aiDialog = undefined;
@@ -1849,6 +1856,7 @@
     if (currentModal === 'paste' && kind !== 'paste') resetPasteJob();
     if (kind !== 'insert-template') templateTarget = undefined;
     if (kind !== 'named-template') namedTemplate = undefined;
+    if (kind !== 'note-from-template') templateNoteSource = undefined;
     if (kind !== 'selection-template') selectionTemplate = undefined;
     if (kind !== 'extract-note') extraction = undefined;
     if (kind !== 'merge-notes') mergePreview = undefined;
@@ -1950,6 +1958,8 @@
     flashcardTarget = undefined;
     insertionTarget = undefined;
     templateTarget = undefined;
+    defaultTemplateRequest = undefined;
+    templateNoteSource = undefined;
     namedTemplate = undefined;
     selectionTemplate = undefined;
     extraction = undefined;
@@ -2123,6 +2133,8 @@
     recentVaultTrigger = undefined;
     recentVaultAnchor = undefined;
     templateTarget = undefined;
+    defaultTemplateRequest = undefined;
+    templateNoteSource = undefined;
     extraction = undefined;
     mergePreview = undefined;
     selectionCopy = undefined;
@@ -3756,8 +3768,27 @@
 
   async function createNote(event: SubmitEvent) {
     event.preventDefault();
+    if (defaultTemplateRequest || model.busy) return;
     if (currentModal === 'new-template') return createNamedNote(newTitle, templateFolder, () => '# {{title}}\n\n');
-    return createNamedNote(newTitle, newNoteFolder, (path) => `# ${noteTitle(path)}\n\n`);
+    const title = newTitle;
+    const folder = newNoteFolder;
+    const template = event.submitter?.getAttribute('value') === 'plain' ? undefined : newNoteDefaultTemplate;
+    if (!template) return createNamedNote(title, folder, (path) => `# ${noteTitle(path)}\n\n`);
+
+    const request = {};
+    defaultTemplateRequest = request;
+    modalError = '';
+    try {
+      newNotePath(title, folder);
+      const markdown = await readTemplate(template);
+      if (defaultTemplateRequest !== request || currentModal !== 'new' || model.busy) return;
+      if (templateFields(markdown).length) return openNoteFromTemplate(markdown);
+      await createNamedNote(title, folder, (path) => renderTemplate(markdown, path, new Map()));
+    } catch (error) {
+      if (defaultTemplateRequest === request && currentModal === 'new') modalError = message(error);
+    } finally {
+      if (defaultTemplateRequest === request) defaultTemplateRequest = undefined;
+    }
   }
 
   function openCapture() {
@@ -3788,13 +3819,17 @@
     if (view === 'read') setView('live');
   }
 
-  async function createNamedNote(title: string, folder: string, markdown: (path: string) => string) {
+  async function createNamedNote(title: string, folder: string, content: (path: string) => string | RenderedTemplate) {
     if (model.busy) return;
+    const vault = model.vault;
     let path: string;
+    let cursor: number | undefined;
     modalError = '';
     try {
       path = newNotePath(title, folder);
-      await model.createNote(path, markdown(path));
+      const result = content(path);
+      if (typeof result !== 'string') cursor = result.cursor;
+      await model.createNote(path, typeof result === 'string' ? result : result.markdown);
     } catch (error) {
       modalError = message(error);
       return;
@@ -3803,6 +3838,12 @@
     if (mobileApp && compact) drawer = undefined;
     await select({ path, kind: 'note' });
     if (view === 'read') setView('live');
+    if (cursor !== undefined) await placeTemplateCursor(path, cursor, vault);
+  }
+
+  async function placeTemplateCursor(path: string, cursor: number, vault: typeof model.vault) {
+    await tick();
+    if (!currentModal && model.vault === vault && activePath === path) activeEditor?.placeTemplateCursor(cursor);
   }
 
   async function createLinkedNote(path: string, index: number) {
@@ -3818,21 +3859,28 @@
   }
 
   function openInsertTemplate(slash?: SlashQuery) {
-    if (!model.vault || !activeEditor || !activePath || model.busy || view === 'read') return;
-    templateTarget = { editor: activeEditor, path: activePath, slash };
+    if (!model.vault) return;
+    const target = captureNoteInsertion();
+    if (!target) return;
+    templateTarget = { ...target, slash };
     return showModal('insert-template');
   }
 
   async function readTemplate(path: string) {
     const vault = model.vault;
-    if (!vault || !availableTemplates.includes(path)) throw new Error('This template is no longer available.');
-    return model.documents.get(path)?.draft ?? vault.readNote(path);
+    const paths = availableTemplates;
+    if (!vault || !paths.includes(path)) throw new Error('This template is no longer available.');
+    const markdown = await expandTemplate(path, async (path) => {
+      if (model.vault !== vault) throw new Error('The active project changed.');
+      return model.documents.get(path)?.draft ?? vault.readNote(path);
+    }, paths, templateFolder);
+    if (model.vault !== vault) throw new Error('The active project changed.');
+    return markdown;
   }
 
   async function insertTemplate(markdown: string, answers: TemplateAnswers) {
     const target = templateTarget;
-    if (!target || model.busy || target.editor !== activeEditor || target.path !== activePath ||
-      !target.editor.insertTemplate(renderTemplate(markdown, noteTitle(target.path), new Date(), answers), target.slash)) {
+    if (!target || !applyTemplate(target, markdown, answers)) {
       modalError = 'Note changed. Reopen the template picker to insert here.';
       return;
     }
@@ -3850,19 +3898,21 @@
       namedTemplate = { target, path, markdown };
       return showModal('named-template');
     }
-    insertNamedTemplate(target, markdown, new Map());
+    if (!applyTemplate(target, markdown, new Map())) throw new Error('The active note changed. Run the template command again.');
+    target.editor.focus();
   }
 
-  function insertNamedTemplate(target: NoteInsertionTarget, markdown: string, answers: TemplateAnswers) {
-    const text = renderTemplate(markdown, noteTitle(target.path), new Date(), answers).replace(/\r\n?/g, '\n');
-    if (text && !applyNoteInsertion(target, text)) throw new Error('The active note changed. Run the template command again.');
+  function applyTemplate(target: NoteInsertionTarget & { slash?: SlashQuery }, markdown: string, answers: TemplateAnswers) {
+    if (!canApplyNoteInsertion(target)) return false;
+    const selection = target.slash ? '' : target.note.slice(target.selection.from, target.selection.to);
+    return target.editor.insertTemplate(renderTemplate(markdown, target.path, answers, { selection }), target, target.slash);
   }
 
   function submitNamedTemplate(markdown: string, answers: TemplateAnswers) {
     if (!namedTemplate) return;
     const { target } = namedTemplate;
     try {
-      insertNamedTemplate(target, markdown, answers);
+      if (!applyTemplate(target, markdown, answers)) throw new Error('The active note changed. Run the template command again.');
       closeModal();
       target.editor.focus();
     } catch (error) { modalError = message(error); }
@@ -3890,15 +3940,23 @@
     } catch (error) { modalError = message(error); }
   }
 
-  function openNoteFromTemplate() {
+  function openNoteFromTemplate(markdown?: string) {
     if (!model.vault || model.busy) return;
     templateNoteFolder = currentModal === 'new' ? newNoteFolder : pathInFolder(activePath, templateFolder) ? '' : parentPath(activePath);
     templateNoteName = currentModal === 'new' ? newTitle : '';
+    templateNoteSource = markdown;
     return showModal('note-from-template');
   }
 
+  async function openNamedNoteFromTemplate(path: string) {
+    const vault = model.vault;
+    const destination = activePath;
+    const markdown = await readTemplate(path);
+    if (vault === model.vault && destination === activePath && !currentModal) return openNoteFromTemplate(markdown);
+  }
+
   function createNoteFromTemplate(markdown: string, answers: TemplateAnswers, title: string) {
-    return createNamedNote(title, templateNoteFolder, (path) => renderTemplate(markdown, noteTitle(path), new Date(), answers));
+    return createNamedNote(title, templateNoteFolder, (path) => renderTemplate(markdown, path, answers));
   }
 
   function openNewFolderDialog(parent = '') {
@@ -4398,15 +4456,20 @@
           if (panes[index]?.view === 'read') setView('live');
         }
       });
+      let cursor: number | undefined;
       const target = await prepareJournalNote(notes, kind, day,
-        path ? async (read, title, date) => {
-          const markdown = await read(path);
+        path ? async (read, _, date) => {
+          const markdown = await expandTemplate(path, read, availableTemplates, templateFolder);
           if (model.vault !== vault || model.busy || currentModal || settingsTransferBusy) return;
           const answers = templateFields(markdown).length ? await new Promise<TemplateAnswers | undefined>((resolve) => {
             journalTemplate = { kind, markdown, resolve };
             void showModal('daily-template');
           }) : new Map<string, string>();
-          if (answers) return renderTemplate(markdown, title, new Date(), answers, date);
+          if (answers) {
+            const rendered = renderTemplate(markdown, journalNote(kind, day).path, answers, { date });
+            cursor = rendered.cursor;
+            return rendered.markdown;
+          }
         } : undefined,
       );
       if (!target || model.vault !== vault || model.busy || currentModal || settingsTransferBusy) return;
@@ -4414,6 +4477,9 @@
       else {
         if (target.markdown !== undefined) await notes.create(target.path, target.markdown);
         await notes.open(target.path);
+        if (target.markdown !== undefined && cursor !== undefined && paneUI[index] === ui && focusedPane === index) {
+          await placeTemplateCursor(target.path, cursor, vault);
+        }
       }
       return target.path;
     } finally { journalRunning = false; }
@@ -5228,6 +5294,15 @@
     } catch (error) { modalError = message(error); }
   }
 
+  function toggleFrontmatterMigrations() {
+    modalError = '';
+    try {
+      setFrontmatterMigrationsInstalled(!frontmatterMigrations);
+      frontmatterMigrations = !frontmatterMigrations;
+      notify(frontmatterMigrations ? 'Frontmatter Migrations installed' : 'Frontmatter Migrations uninstalled');
+    } catch (error) { modalError = message(error); }
+  }
+
   function toggleFlashcards() {
     modalError = '';
     try {
@@ -5625,7 +5700,7 @@
       { id: 'sidebar', title: `${linksPanel ? 'Hide' : 'Show'} note sidebar`, detail: 'Workspace', icon: PanelRight, run: () => togglePanel('details'), keywords: 'outline backlinks panel' },
       { id: 'files', title: 'Show files', detail: 'Project sidebar', icon: FolderOpen, run: () => showExplorer('files'), keywords: 'file tree explorer' },
       { id: 'vault-search', title: 'Search project', detail: 'Project sidebar', icon: Search, run: () => showVaultSearch(), keywords: 'vault full text search' },
-      { id: 'vault-properties', title: 'Browse project properties', detail: 'Properties', icon: List, run: () => showModal('vault-properties'), keywords: 'vault all YAML frontmatter metadata bulk normalize rename convert types fields migrate migration' },
+      { id: 'vault-properties', title: 'Browse project properties', detail: 'Properties', icon: List, run: () => showModal('vault-properties'), keywords: 'vault all YAML frontmatter metadata bulk normalize rename convert types fields' },
       { id: 'bookmarks', title: 'Show bookmarks', detail: 'Project sidebar', icon: BookmarkIcon, run: () => showExplorer('bookmarks'), keywords: 'saved favorites' },
       { id: 'tags', title: 'Browse tags', detail: 'Project sidebar', icon: Tag, run: () => showTag(''), keywords: 'frontmatter hashtag labels' },
       { id: 'outline', title: 'Show outline', detail: 'Note sidebar', icon: ListTree, run: () => showSidebar('outline'), keywords: 'table of contents headings toc' },
@@ -5717,6 +5792,9 @@
     add(desktop ? undefined : 'Available in the installed app.',
       { id: 'quick-capture', title: 'Quick capture', detail: quickCapturePath, category: 'Journal', icon: Inbox, run: openCapture, keywords: 'inbox jot timestamp journal' });
     entries.push({ id: 'plugins', title: 'Manage plugins', detail: 'Official plugins', icon: Settings, run: () => showModal('plugins'), keywords: 'official built-in install extensions updates offline charts canvas visual workspace graph exploration tasks planning flashcards import inbox publish website git' });
+    addPlugin(plugin(frontmatterMigrations, 'Frontmatter Migrations') ?? project,
+      { id: 'frontmatter-migrations', title: 'Migrate project frontmatter', detail: 'Frontmatter Migrations', icon: List,
+        run: () => showModal('vault-properties'), keywords: 'yaml migrate migration bulk rename convert property metadata preview undo' });
     add(mobileApp ? undefined : desktopOnly, { id: 'community-plugins', title: 'Open community plugins', detail: 'Settings', icon: Compass, run: () => showModal('community-plugins'), keywords: 'browse install catalog extensions marketplace' });
     addPlugin((desktop ? undefined : 'Available in the installed app.') ?? plugin(importInbox, 'Import Inbox') ?? project,
       { id: 'import-inbox', title: 'Open Import Inbox', detail: 'Watched folder and rules', category: 'Official plugins', icon: Inbox,
@@ -5999,7 +6077,7 @@
       { id: 'timestamped-note', title: 'New timestamped note', detail: 'Project', icon: Plus, run: createTimestampedNote, keywords: 'create markdown timestamp scratch note' },
       { id: 'new-folder', title: 'New folder', detail: 'Project', icon: FolderPlus, run: () => openNewFolderDialog() },
       { id: 'new-template', title: 'Create template', detail: 'Templates', icon: Plus, run: () => showModal('new-template') },
-      { id: 'note-from-template', title: 'New note from template', detail: 'Templates', icon: FileText, run: openNoteFromTemplate },
+      { id: 'note-from-template', title: 'New note from template', detail: 'Templates', icon: FileText, run: () => openNoteFromTemplate() },
       { id: 'refresh', title: 'Refresh project', detail: 'Project', icon: RefreshCw, run: refresh, keywords: 'rescan reload files' },
       { id: 'recovery', title: 'File Recovery', detail: 'Project', icon: History, run: openRecovery, keywords: 'restore snapshots backups outside edits unsaved drafts' },
       { id: 'project-trash', title: 'Browse project Trash', detail: 'Project', icon: Trash2,
@@ -6067,6 +6145,10 @@
     add(project ?? editor, ...availableTemplates.map((path): PaletteEntry => ({
       id: `insert-template:${path}`, title: `Insert template · ${path.slice(templateFolder.length + 1).replace(/\.md$/i, '')}`,
       detail: 'Templates', icon: FileText, keywords: path, editorOnly: true, run: () => openNamedTemplate(path), nameable: 'project',
+    })));
+    add(project, ...availableTemplates.map((path): PaletteEntry => ({
+      id: `create-from-template:${path}`, title: `New note from template · ${path.slice(templateFolder.length + 1).replace(/\.md$/i, '')}`,
+      detail: 'Templates', icon: FileText, keywords: path, run: () => openNamedNoteFromTemplate(path), nameable: 'project',
     })));
     add(project ?? markdown ?? (sections[currentHeading] ? undefined : 'Place the cursor in a heading section.'),
       { id: 'extract-section', title: 'Extract current heading section', detail: 'Note composer', icon: Scissors,
@@ -7491,13 +7573,15 @@
       {/await}
     {/key}
   {:else if currentModal === 'vault-properties'}
-    {#await import('./components/VaultProperties.svelte')}
-      <p class="modal-form muted" role="status">Opening properties…</p>
-    {:then { default: VaultProperties }}
-      <VaultProperties {model} onopen={async (path) => { if (await openFileTab(path)) closeModal(); }} />
-    {:catch}
-      <p class="modal-error" role="alert">Could not open project properties.</p>
-    {/await}
+    {#key model.vault}
+      {#await import('./components/VaultProperties.svelte')}
+        <p class="modal-form muted" role="status">Opening properties…</p>
+      {:then { default: VaultProperties }}
+        <VaultProperties {model} migrations={frontmatterMigrations} onopen={async (path) => { if (await openFileTab(path)) closeModal(); }} />
+      {:catch}
+        <p class="modal-error" role="alert">Could not open project properties.</p>
+      {/await}
+    {/key}
   {:else if currentModal === 'properties' && note}
     {#key note}
       <NoteProperties source={note.draft} disabled={model.busy} onchange={(next) => note?.change(next)}
@@ -7848,6 +7932,7 @@
         { name: 'Project Git', description: 'View Git history and diffs. Commit or sync changes.', installed: !!vaultGit, hint: 'Open Project Git', toggle: toggleVaultGit },
       ] : []),
       { name: 'Tasks and Planning', description: 'Plan Markdown tasks across the project.', installed: !!taskPlanner, hint: 'Open task planner', toggle: toggleTaskPlanner },
+      { name: 'Frontmatter Migrations', description: 'Preview and apply a sequence of property renames and type conversions across the project.', installed: !!frontmatterMigrations, hint: 'Migrate project frontmatter', toggle: toggleFrontmatterMigrations },
       { name: 'Flashcard Review', description: 'Make flashcards from notes and review them with spaced repetition.', installed: !!flashcards, hint: 'Turn line into flashcard or Review flashcards', toggle: toggleFlashcards },
       { name: 'Visual Workspace', description: 'Explore note graphs, edit canvases, and group notes by property.', installed: !!visualWorkspace, hint: 'Open project graph, New canvas, or Open note property board', toggle: toggleVisualWorkspace },
       { name: 'Offline Charts', description: 'Chart Markdown tables and local CSV files.', installed: !!offlineCharts, hint: 'Create offline chart in an editable note', toggle: toggleOfflineCharts, pending: installingCharts },
@@ -8057,7 +8142,8 @@
       <button class="primary" disabled={model.busy} type="submit">Save template</button>
     </form>
   {:else if currentModal === 'note-from-template'}
-    <TemplateForm paths={availableTemplates} read={readTemplate} busy={model.busy} folder={templateNoteFolder} name={templateNoteName} apply={createNoteFromTemplate} />
+    <TemplateForm paths={availableTemplates} read={readTemplate} busy={model.busy} folder={templateNoteFolder} name={templateNoteName}
+      fixedSource={templateNoteSource} apply={createNoteFromTemplate} />
   {:else if currentModal === 'daily-template' && journalTemplate}
     <TemplateForm fixedSource={journalTemplate.markdown} submitLabel="Create note" busy={model.busy} apply={(_, answers) => { finishJournalTemplate(answers); closeModal(); }} />
   {:else if currentModal === 'journal-calendar'}
@@ -8102,11 +8188,15 @@
   {:else if currentModal === 'new' || currentModal === 'new-template'}
     <form class="modal-form" onsubmit={createNote}>
       <label for="new-title">File name</label>
-      <input id="new-title" bind:this={field} bind:value={newTitle} required autocomplete="off" placeholder="Untitled" />
+      <input id="new-title" bind:this={field} bind:value={newTitle} required autocomplete="off" placeholder="Untitled" disabled={!!defaultTemplateRequest} />
       <p class="muted">Create in {(currentModal === 'new-template' ? templateFolder : newNoteFolder) || 'the project root'}.</p>
-      <button class="primary" disabled={model.busy} type="submit"><Plus size={16} /> {currentModal === 'new-template' ? 'Create template' : 'Create note'}</button>
+      <button class="primary" disabled={model.busy || !!defaultTemplateRequest} type="submit"><Plus size={16} /> {currentModal === 'new-template' ? 'Create template' : 'Create note'}</button>
       {#if currentModal === 'new'}
-        <button class="secondary" type="button" disabled={model.busy} onclick={openNoteFromTemplate}>Use template</button>
+        {#if newNoteDefaultTemplate}
+          <p class="muted">Default template · {newNoteDefaultTemplate}</p>
+          <button class="secondary" type="submit" value="plain" disabled={model.busy || !!defaultTemplateRequest}>Create without template</button>
+        {/if}
+        <button class="secondary" type="button" disabled={model.busy || !!defaultTemplateRequest} onclick={() => openNoteFromTemplate()}>Use template</button>
       {/if}
     </form>
   {:else if currentModal === 'capture'}

@@ -1201,18 +1201,28 @@ test('Ctrl+K scopes tag rename, recovery, reload, export, and attachment actions
 
 test('previews ordered frontmatter migrations and undoes all their steps together', { timeout: 90_000 }, () =>
   withProject(async ({ page, read, openProject }) => {
-    const run = async (name) => {
+    const command = async (name) => {
       await page.keyboard.press('Control+Shift+P');
       await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
-      await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
+      return page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) });
     };
+    const run = async (name) => (await command(name)).click();
+    const migrationCommand = 'Migrate project frontmatter';
     const write = (path, text) => page.evaluate(([name, source]) => window.fixture.write(name, source), [path, text]);
     const original = '\ufeff' + (await read('Copy.md')).replaceAll('\n', '\r\n');
     const invalid = '---\npriority: [incomplete\n---\n# Broken YAML\n';
     await write('Copy.md', original);
     await write('Broken.md', invalid);
 
-    await run('Browse project properties');
+    assert.equal(await (await command(migrationCommand)).getAttribute('aria-disabled'), 'true');
+    await page.keyboard.press('Escape');
+    await run('Manage plugins');
+    await page.getByRole('button', { name: 'Bundled', exact: true }).click();
+    await page.getByRole('button', { name: 'Install Frontmatter Migrations', exact: true }).click();
+    await page.getByRole('button', { name: 'Uninstall Frontmatter Migrations', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+
+    await run(migrationCommand);
     const properties = page.getByRole('dialog', { name: 'Project properties' });
     await properties.getByRole('button', { name: /priority.*2/u }).click();
     await properties.getByLabel('New property name').fill('rank');
@@ -1253,6 +1263,13 @@ test('previews ordered frontmatter migrations and undoes all their steps togethe
 
     await page.reload();
     await openProject();
+    await run('Manage plugins');
+    await page.getByRole('button', { name: 'Bundled', exact: true }).click();
+    await page.getByRole('button', { name: 'Uninstall Frontmatter Migrations', exact: true }).click();
+    await page.getByRole('button', { name: 'Install Frontmatter Migrations', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await (await command(migrationCommand)).getAttribute('aria-disabled'), 'true');
+    await page.keyboard.press('Escape');
     await run('Undo last project change');
     await page.getByText('Project change undone · Migrate frontmatter', { exact: true }).waitFor();
     assert.equal(await read('Copy.md'), edited);
@@ -1303,6 +1320,7 @@ test('reviews and undoes merges, property normalization, link repairs, and attac
     await run('Browse project properties');
     const properties = page.getByRole('dialog', { name: 'Project properties' });
     await properties.getByRole('button', { name: /priority.*2/u }).click();
+    assert.equal(await properties.getByRole('button', { name: 'Add step', exact: true }).count(), 0);
     await properties.getByLabel('Property change').selectOption('convert');
     await properties.getByLabel('New property type').selectOption('number');
     await properties.getByRole('button', { name: 'Preview conversion' }).click();

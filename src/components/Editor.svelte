@@ -79,6 +79,7 @@
   import type { HeadingJump, SectionChange } from '../lib/outline';
   import { editorMenu, matchesSlashQuery } from '../lib/slash-menu';
   import type { EditorPaletteEntry, SlashQuery } from '../lib/slash-menu';
+  import type { RenderedTemplate } from '../lib/templates';
   import type { WikiSuggestion } from '../lib/wiki-completion';
   import { selectionCounts } from '../lib/writing-metrics';
   import type { selectionEditCommands } from '../lib/selection-transforms';
@@ -614,17 +615,24 @@
     return entries;
   }
 
-  export function insertTemplate(markdown: string, slash?: SlashQuery) {
+  export function insertTemplate({ markdown, cursor }: RenderedTemplate, target: NonNullable<ReturnType<typeof sourceSelection>>, slash?: SlashQuery) {
     const view = editor;
-    if (!view?.dom.isConnected || readonly || fileChangePending || (slash && !matchesSlashQuery(view.state, slash))) return false;
-    if (!markdown && !slash) return true;
-    const { from, to } = slash ?? view.state.selection.main;
+    if (!view?.dom.isConnected || readonly || fileChangePending || view.compositionStarted || view.state.doc.toString() !== target.note ||
+      (slash && !matchesSlashQuery(view.state, slash))) return false;
+    if (!markdown && !slash && cursor === undefined) return true;
+    const { from, to } = slash ?? target.selection;
     const insert = view.state.toText(markdown);
     view.dispatch({
-      changes: { from, to, insert }, selection: { anchor: from + insert.length },
+      changes: { from, to, insert }, selection: { anchor: from + (cursor ?? insert.length) },
       annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.template',
     });
     return true;
+  }
+
+  export function placeTemplateCursor(cursor: number) {
+    if (!editor?.dom.isConnected || readonly || fileChangePending || cursor > editor.state.doc.length) return;
+    revealRange(editor, cursor);
+    editor.focus();
   }
 
   export function tableActions() {

@@ -21,6 +21,44 @@ const { markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts')
 const { listSubtreeEdit } = await server.ssrLoadModule('/src/lib/list-subtree.ts');
 const { closeTab, notePane } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
 const { normalizeSavedWorkspaces, restoreWorkspace } = await server.ssrLoadModule('/src/lib/saved-workspaces.ts');
+const { expandTemplate, folderTemplatePath, renderTemplate, templateFields } = await server.ssrLoadModule('/src/lib/templates.ts');
+
+test('templates expand nested includes and preserve literal answers and editor offsets', async () => {
+  const folder = 'Templates';
+  const sources = new Map([
+    ['Templates/Review.md', '\uFEFF# {{title}}\r\n{{include: Shared/Fields}}\r\n{{cursor}}End {{cursor}}'],
+    ['Templates/Shared/Fields.md', '\uFEFF{{path}} | {{folder}} | {{include: Calendar.md}}\r\n{{prompt: Owner}} / {{prompt: Owner}}\r\n{{selection}}'],
+    ['Templates/Calendar.md', '{{date}} | {{date+1d: YYYY/MM/DD}} | {{date-1w}} | {{time: HH:mm:ss [local]}}'],
+    ['Templates/Loop.md', '{{include: Nested}}'],
+    ['Templates/Nested.md', '{{include: Loop}}'],
+    ['Templates/Outside.md', '{{include: ../Other}}'],
+  ]);
+  const paths = [...sources.keys()];
+  const read = async (path) => {
+    assert.ok(sources.has(path), `Unexpected template read ${path}`);
+    return sources.get(path);
+  };
+  const source = await expandTemplate('Templates/Review.md', read, paths, folder);
+  assert.deepEqual(templateFields(source), ['Owner']);
+  const now = new Date(2026, 11, 15, 10, 11, 12);
+  const date = new Date(2024, 1, 29, 12);
+  const result = renderTemplate(source, 'Projects/Review.md', new Map([['Owner', '{{date}}']]), { now, date, selection: '🪨' });
+  const expected = '# Review\r\nProjects/Review.md | Projects | 2024-02-29 | 2024/03/01 | 2024-02-22 | 10:11:12 local\r\n{{date}} / {{date}}\r\n🪨\r\n';
+  assert.deepEqual(result, { markdown: `${expected}End `, cursor: expected.replace(/\r\n/g, '\n').length });
+  await assert.rejects(expandTemplate('Templates/Loop.md', read, paths, folder), /Circular template include/);
+  await assert.rejects(expandTemplate('Templates/Outside.md', read, paths, folder), /include “\.\.\/Other” is unavailable/);
+});
+
+test('folder defaults inherit the closest matching template and skip the templates folder', () => {
+  const root = 'Templates/_defaults/Default.md';
+  const projects = 'Templates/_defaults/Projects/Default.md';
+  const paths = [root, projects];
+  assert.equal(folderTemplatePath(paths, 'Templates', 'Projects/Client'), projects);
+  assert.equal(folderTemplatePath(paths, 'Templates', 'Projects Archive'), root);
+  assert.equal(folderTemplatePath(paths, 'Templates', ''), root);
+  assert.equal(folderTemplatePath(paths, 'Templates', 'Templates/Shared'), undefined);
+  assert.equal(folderTemplatePath([], 'Templates', 'Projects'), undefined);
+});
 
 test('bookmarks keep legacy entries, block IDs, and vault-scoped groups', () => {
   const legacy = { kind: 'file', path: 'Draft.md', vault: null };

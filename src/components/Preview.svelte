@@ -4,6 +4,7 @@
   import { emptyMarkdownSerializers, emptyMarkdownSyntax, withMarkdownSerializers, withMarkdownSyntax } from '../lib/plugin-markdown';
   import type { MarkdownSerializer, MarkdownSyntaxRule } from '../lib/plugin-markdown';
   import { headingId, renderMarkdown } from '../lib/markdown';
+  import { followRenderedFootnote } from '../lib/markdown-obsidian';
   import { backgroundNoteLength } from '../lib/note-analysis-client';
   import { contextLink } from '../lib/context-menu';
   import { MarkdownAttachments } from '../lib/markdown-attachments';
@@ -163,7 +164,7 @@
   onDestroy(() => attachments.destroy());
 
   function linkClicked(event: MouseEvent) {
-    if (event.button > 1) return;
+    if (event.button > 1 || followRenderedFootnote(event, node)) return;
     const link = contextLink(event.target);
     if (!link) return;
     event.preventDefault();

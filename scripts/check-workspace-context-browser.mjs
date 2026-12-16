@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
-async function withApp(run) {
-  const server = await createServer({ server: { host: '127.0.0.1', port: 0 } });
+async function withApp(run, initialize) {
+  const server = await createServer({ cacheDir: 'node_modules/.vite-workspace-context',
+    server: { host: '127.0.0.1', port: 4176, strictPort: false, hmr: false, watch: null } });
   let browser;
   try {
     await server.listen();
@@ -13,7 +14,8 @@ async function withApp(run) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     page.setDefaultTimeout(10000);
     await page.addInitScript(() => localStorage.setItem('lode.guided-tour.v1', 'seen'));
-    await page.goto(server.resolvedUrls.local[0]);
+    if (initialize) await page.addInitScript(initialize);
+    await page.goto(server.resolvedUrls.local[0], { timeout: 30000 });
     await run(page);
   } finally {
     await browser?.close();
@@ -44,6 +46,46 @@ async function runPaletteCommand(page, title) {
   assert.notEqual(await option.getAttribute('aria-disabled'), 'true', title);
   await input.press('Enter');
 }
+
+test('footnote clicks jump to definitions and return to the chosen reference', { timeout: 90000 }, () => withApp(async (page) => {
+  for (const mode of ['Read', 'Split']) {
+    await runPaletteCommand(page, `Switch to ${mode}`);
+    const preview = page.getByRole('article', { name: 'Markdown preview' });
+    const reference = preview.getByRole('link', { name: 'Footnote 1', exact: true }).nth(1);
+    const footnote = preview.getByRole('listitem').filter({ hasText: 'The survey data.' });
+    const originalUrl = page.url();
+    await reference.click();
+    assert.equal(await footnote.evaluate((element) => document.activeElement === element), true);
+    await page.waitForFunction(() => document.querySelector('.reading-pane').scrollTop > 300);
+    await footnote.getByRole('link', { name: 'Back to reference 2 for footnote 1' }).click();
+    assert.equal(await reference.evaluate((element) => document.activeElement === element), true);
+    await page.waitForFunction(() => {
+      const bounds = document.activeElement.getBoundingClientRect();
+      const pane = document.querySelector('.reading-pane').getBoundingClientRect();
+      return bounds.top >= pane.top && bounds.bottom <= pane.bottom;
+    });
+    assert.equal(page.url(), originalUrl);
+    const inline = preview.getByRole('link', { name: 'Footnote 2', exact: true });
+    await inline.press('Enter');
+    const inlineBack = preview.getByRole('link', { name: 'Back to reference 1 for footnote 2' });
+    await inlineBack.press('Enter');
+    assert.equal(await inline.evaluate((element) => document.activeElement === element), true);
+  }
+
+  await runPaletteCommand(page, 'Switch to Live Preview');
+  const editor = page.getByRole('textbox', { name: 'Markdown editor' });
+  await editor.locator('.cm-line').filter({ hasText: 'Second reference' }).getByRole('button', { name: 'Footnote 1', exact: true }).click();
+  const currentLine = () => editor.evaluate(() => window.getSelection().anchorNode?.parentElement?.closest('.cm-line')?.textContent);
+  assert.match(await currentLine(), /The survey data\./);
+  await editor.getByRole('button', { name: 'Back to text for footnote 1' }).click();
+  assert.match(await currentLine(), /Second reference\[\^survey\]/);
+}, () => {
+  localStorage.setItem('lode.sample-notes.v1.Start here.md', [
+    'First reference[^survey].', '', 'Second reference[^survey]. Inline note.^[An inline note.]', '',
+    ...Array.from({ length: 24 }, (_, index) => `Field entry ${index + 1}.\n`),
+    '[^survey]: The survey data.', '',
+  ].join('\n'));
+}));
 
 test('inline titles rename files and retarget links without changing Markdown headings', { timeout: 60000 }, () => withApp(async (page) => {
   const titleButton = (name) => page.getByRole('button', { name: `Rename note: ${name}`, exact: true });

@@ -9,18 +9,34 @@ sidebar:
 
 Search Ctrl+K for a template name or subfolder and choose **Insert template · Name**. Lode inserts it at the cursor or replaces selected Markdown after collecting any template fields. To reuse Markdown from the active editor, select it, run **Save selection as template**, and enter a file name. Lode saves it in `Templates/` and keeps your note open.
 
+Choose **New note from template · Name** to start a new note with a specific template. Use **Create named command** on either palette result to give it a shorter name, then **Assign shortcut** to bind a key.
+
 ```markdown
 # {{title}}
 
-Date: {{date}}
+Date: {{date: YYYY/MM/DD}}
 Project: {{prompt: Project name}}
+Follow up: {{date+1w}}
 
-## Next actions
+{{include: Shared/Next actions}}
 
-- [ ]
+## Notes
+
+{{cursor}}{{selection}}
 ```
 
-`{{title}}` is the filename without `.md`, `{{date}}` is `YYYY-MM-DD`, and `{{time}}` is local time in `HH:mm`. Repeated prompts with the same label reuse the answer.
+| Placeholder | Result |
+| --- | --- |
+| `{{title}}`, `{{path}}`, `{{folder}}` | The destination filename without `.md`, the project-relative path including `.md`, and the parent folder. `{{folder}}` is empty at the project root. |
+| `{{date}}`, `{{time}}` | Local date in `YYYY-MM-DD` and time in `HH:mm`. Date and time formats accept `YYYY`, `MM`, `DD`, `HH`, `mm`, `ss`, and `Z` for the UTC offset. Put literal text in square brackets, as in `{{time: HH:mm [local]}}`. |
+| `{{date-1d}}`, `{{date+2w: MM/DD}}` | Calendar days or weeks before or after the template date. Days are the default unit. |
+| `{{prompt: Project name}}` | A field you fill in when applying the template. Repeated labels share one answer. |
+| `{{include: Shared/Next actions}}` | Reuses `Templates/Shared/Next actions.md`. Use the exact path relative to `Templates/`. Includes can contain placeholders, prompts, and other includes. |
+| `{{selection}}`, `{{cursor}}` | Reuses selected Markdown on insertion and places the caret at the first cursor marker after insertion or creation. |
+
+## Set a default template for a folder
+
+To prefill new notes in `Projects/Client`, add `Templates/_defaults/Projects/Client/Default.md`. **New note** uses the closest matching folder default, then falls back to `Templates/_defaults/Default.md` for the project. This applies to the **New note** dialog outside `Templates/`. Choose **Use template** to pick a different one or **Create without template** to start with the usual heading.
 
 ## Open a daily or weekly note
 

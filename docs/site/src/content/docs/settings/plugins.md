@@ -24,6 +24,7 @@ Once released, install it from **Settings → Official plugins → Browse offici
 | [Daily Notes](../notes/templates-and-journal.md#open-a-daily-or-weekly-note) | Available | Available |
 | [Clean Paste](../import-export/paste.md) | Available | Available; use system Paste |
 | [Tasks and Planning](../workflows/tasks.md) | Available | Available |
+| [Frontmatter Migrations](../notes/properties-and-bases.md#change-a-property-across-the-project) | Available | Available |
 | [Flashcard Review](../workflows/flashcards.md) | Available | Available |
 | [Offline Charts](../workflows/charts.md) | Available | Available |
 | [Visual Workspace](../workflows/visual-workspace.md) | Available | Available |

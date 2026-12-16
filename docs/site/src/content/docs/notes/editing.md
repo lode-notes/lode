@@ -20,6 +20,8 @@ Switch views in **Layout** or from the command palette. Each view uses the same 
 
 Select text or a Markdown link on one line and open **Text styling** in the formatting toolbar. Choose any combination of text color, highlight color, font size, superscript or subscript, underline, and small caps. You can also type the syntax in Source or Live Preview.
 
+![Split view showing the Markdown for colored text, a highlighted instruction, subscripts, superscripts, and small caps alongside the rendered note.](../../../assets/screenshots/inline-formatting.webp)
+
 | Style | Markdown |
 | --- | --- |
 | Text color | `[Hello world]{green}` or `[Hello world]{#FF5733}` |
@@ -64,7 +66,17 @@ Type `/` at the start of a line to insert a heading, table, callout, or other Ma
 Mark something with ==highlighting== or add a %%hidden comment%%.
 ```
 
-Add `+` after a callout type to make it collapsible and initially open. Use `[^name]` with a `[^name]: Footnote text` definition, or type `^[Inline footnote text]` for an inline footnote.
+Add `+` after a callout type to make it collapsible and initially open.
+
+## Follow footnotes
+
+Write `[^name]` in the text and add a matching `[^name]: Footnote text` definition. For a short note, write `^[Inline footnote text]`.
+
+In **Read** or the rendered side of **Split**, click the superscript number to jump to the footnote. Click **↩** beside the footnote to return to the text. If several references share the same footnote, choose the return arrow for the reference you want.
+
+![Read view after selecting a superscript footnote number. The footnote is outlined, and a return arrow appears beside its text.](../../../assets/screenshots/footnote-navigation.webp)
+
+In **Live Preview**, click a numbered reference to jump to its named definition, then click **↩** to return to the reference you clicked. Click the surrounding text to reveal the Markdown on that line for editing.
 
 ## Edit text, headings, and tasks from the palette
 

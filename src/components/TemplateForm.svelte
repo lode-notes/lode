@@ -60,14 +60,16 @@
     {/if}
     {#if folder !== undefined}
       <label for="template-note-name">File name</label>
-      <input id="template-note-name" name="name" value={name} placeholder="Untitled" autocomplete="off" required disabled={busy} />
+      <input id="template-note-name" name="name" value={name} placeholder="Untitled" autocomplete="off" required disabled={busy}
+        data-template-focus={fixedSource !== undefined && (!name || !fields.length) ? '' : undefined} />
       <p class="muted">Create in {folder || 'the project root'}.</p>
     {/if}
     {#if loading}<p class="muted" role="status">Loading template…</p>{/if}
     {#if readError}<p class="modal-error" role="alert">{readError}</p>{/if}
     {#each fields as label, index (label)}
       <label for={'template-field-' + index}>{label}</label>
-      <input id={'template-field-' + index} name="answer" autocomplete="off" disabled={busy} data-template-focus={fixedSource !== undefined && index === 0 ? '' : undefined} />
+      <input id={'template-field-' + index} name="answer" autocomplete="off" disabled={busy}
+        data-template-focus={fixedSource !== undefined && (folder === undefined || name) && index === 0 ? '' : undefined} />
     {/each}
     <button class="primary" type="submit" disabled={markdown === undefined || busy}>{submitLabel}</button>
   </form>

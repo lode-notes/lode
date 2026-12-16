@@ -5,11 +5,11 @@ import type { DecorationSet, ViewUpdate } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import { isolateHistory } from '@codemirror/commands';
 import { mediaKind } from './attachments';
-import { renderMarkdown, renderMarkdownInline, wikiSyntax } from './markdown';
+import { noteFootnotes, renderMarkdown, renderMarkdownInline, wikiSyntax } from './markdown';
 import { displayMathAt } from './markdown-math';
 import { emptyMarkdownSerializers, emptyMarkdownSyntax, pluginInlineAt, withMarkdownSerializers, withMarkdownSyntax } from './plugin-markdown';
 import type { MarkdownSerializer, MarkdownSyntaxRule } from './plugin-markdown';
-import { calloutHeader } from './markdown-obsidian';
+import { calloutHeader, followRenderedFootnote } from './markdown-obsidian';
 import { textAttributeAppearance, textAttributeSuffixAt } from './markdown-text-attributes';
 import type { TextAttributes } from './markdown-text-attributes';
 import { contextLink } from './context-menu';
@@ -108,6 +108,59 @@ function selectionTouches(state: EditorState, from: number, to: number) {
   return !state.readOnly && state.selection.ranges.some((range) => range.from <= to && range.to >= from);
 }
 
+interface FootnoteOrigin {
+  definition: number;
+  reference: number;
+}
+const footnoteJump = StateEffect.define<FootnoteOrigin>();
+function liveFootnotes(doc: EditorState['doc']) {
+  const source = doc.toString();
+  return source.includes('[^') ? noteFootnotes(source) : [];
+}
+const footnoteState = StateField.define<{ notes: ReturnType<typeof noteFootnotes>; origin?: FootnoteOrigin }>({
+  create: (state) => ({ notes: liveFootnotes(state.doc) }),
+  update(previous, transaction) {
+    const origin = transaction.effects.find((effect) => effect.is(footnoteJump))?.value;
+    if (!transaction.docChanged) return origin ? { ...previous, origin } : previous;
+    const last = previous.origin;
+    return {
+      notes: liveFootnotes(transaction.newDoc),
+      origin: last && {
+        definition: transaction.changes.mapPos(last.definition, 1),
+        reference: transaction.changes.mapPos(last.reference, 1),
+      },
+    };
+  },
+});
+
+class FootnoteJump extends WidgetType {
+  constructor(readonly number: number, readonly definition: number, readonly reference: number, readonly returning = false) { super(); }
+  eq(other: FootnoteJump) {
+    return this.number === other.number && this.definition === other.definition &&
+      this.reference === other.reference && this.returning === other.returning;
+  }
+  toDOM(view: EditorView) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = this.returning ? 'cm-footnote-back' : 'cm-footnote-ref';
+    button.textContent = this.returning ? '↩' : String(this.number);
+    const label = this.returning ? `Back to text for footnote ${this.number}` : `Footnote ${this.number}`;
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    button.addEventListener('click', () => {
+      const anchor = this.returning ? this.reference : this.definition;
+      const effects = [EditorView.scrollIntoView(anchor, { y: 'nearest' })];
+      view.dispatch({
+        selection: { anchor },
+        effects: this.returning ? effects : [...effects, footnoteJump.of({ definition: this.definition, reference: this.reference })],
+      });
+      view.focus();
+    });
+    return button;
+  }
+  ignoreEvent() { return true; }
+}
+
 function linkMark(target: string, wiki = false, style?: TextAttributes) {
   const attributes = {
     'data-target': target, 'data-kind': wiki ? 'wiki' : 'link', title: 'Ctrl/⌘ + click to open link',
@@ -136,6 +189,24 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
   const add = (decor: Decoration, from: number, to = from) => {
     if (from < to || decor === quote || decor === code || decor === setextRule) ranges.push(decor.range(from, to));
   };
+  const { notes, origin } = state.field(footnoteState);
+  let number = 0;
+  for (const { definition, label, references } of notes) {
+    if (!references.length || (label && !definition)) continue;
+    number++;
+    if (!definition) continue;
+    for (const { from, to } of references) {
+      const line = doc.lineAt(from);
+      if (from < viewport.from || from > viewport.to || (view.hasFocus && selectionTouches(state, line.from, line.to))) continue;
+      add(Decoration.replace({ widget: new FootnoteJump(number, definition.from, from) }), from, to);
+    }
+    const end = doc.lineAt(definition.from).to;
+    if (end >= viewport.from && end <= viewport.to) {
+      const clicked = origin?.definition === definition.from && references.find(({ from }) => from === origin.reference);
+      const widget = new FootnoteJump(number, definition.from, (clicked || references[0]).from, true);
+      ranges.push(Decoration.widget({ widget, side: 1 }).range(end));
+    }
+  }
   syntaxTree(state).iterate({ from: viewport.from, to: viewport.to, enter(ref) {
     const { name, from, to, node } = ref;
     // The closing delimiter can look like a Setext underline to the Markdown parser.
@@ -366,6 +437,7 @@ class RenderedBlock extends WidgetType {
       });
     }
     container.addEventListener('click', (event) => {
+      if (followRenderedFootnote(event, container)) return;
       const link = contextLink(event.target);
       if (!link) return;
       event.preventDefault();
@@ -454,7 +526,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
     return (view.state.readOnly || event.ctrlKey || event.metaKey) && contextLink(event.target);
   }
 
-  return [focusState, frontmatterEnd, EditorView.focusChangeEffect.of((_, focus) => focusEffect.of(focus)), inline, blocks, EditorView.domEventHandlers({
+  return [focusState, frontmatterEnd, footnoteState, EditorView.focusChangeEffect.of((_, focus) => focusEffect.of(focus)), inline, blocks, EditorView.domEventHandlers({
     mousedown: (event, view) => Boolean(target(event, view)),
     click(event, view) {
       const link = target(event, view);

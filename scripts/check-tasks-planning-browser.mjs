@@ -124,12 +124,18 @@ test('planner opens the selected journal day and ISO week, with a standalone fal
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       const root = 'C:/Journal fixture';
       const settingsPath = 'C:/lode-settings.json';
-      const dirs = new Set([root, `${root}/Daily`, `${root}/Templates`, `${root}/Templates/Meetings`]);
+      const dirs = new Set([root, `${root}/Daily`, `${root}/Templates`, `${root}/Templates/Meetings`,
+        `${root}/Templates/_defaults`, `${root}/Templates/_defaults/Daily`]);
       const files = new Map([
         [`${root}/00 Home.md`, '# Home'],
         [`${root}/Daily/2021-01-01.md`, '# A saved daily note'],
         [`${root}/Log.md`, '\uFEFF# Log\r\n\r\n## Captures\r\n\r\nEarlier\r\n\r\n### Details\r\n\r\nChild content\r\n'],
         [`${root}/Templates/Meetings/Brief.md`, 'Meeting brief\r\nNext item'],
+        [`${root}/Templates/Wrapper.md`, 'Before {{include: Meetings/Label}}\r\nBegin{{cursor}}End'],
+        [`${root}/Templates/Meetings/Label.md`, '{{prompt: Label}} {{selection}}'],
+        [`${root}/Templates/Daily.md`, '# {{title}}\n\nTomorrow: {{date+1d: YYYY/MM/DD}}\n\nStart{{cursor}}End'],
+        [`${root}/Templates/_defaults/Default.md`, 'Project default'],
+        [`${root}/Templates/_defaults/Daily/Default.md`, '# {{title}}\r\n\r\nDaily default for {{path}}\r\n\r\n{{prompt: Goal}}\r\nStart{{cursor}}End'],
         [`${root}/Templates/Weekly.md`, '# {{title}}\n\nWeek of {{date}}\n\n{{prompt: Focus}}'],
       ]);
       const handles = new Map();
@@ -225,7 +231,9 @@ test('planner opens the selected journal day and ISO week, with a standalone fal
     await noteOpen('A saved daily note');
     await run('Next daily note');
     await noteOpen('2021-01-02');
-    assert.match(await page.evaluate(() => window.readFixture('Daily/2021-01-02.md')), /^# 2021-01-02/u);
+    assert.equal(await page.evaluate(() => window.readFixture('Daily/2021-01-02.md')), '# 2021-01-02\n\nTomorrow: 2021/01/03\n\nStartEnd');
+    await page.keyboard.insertText(' here ');
+    await noteOpen('Start here End');
 
     await run('Open journal note by date');
     const datePicker = page.getByRole('dialog', { name: 'Open journal note by date' });
@@ -302,6 +310,53 @@ test('planner opens the selected journal day and ISO week, with a standalone fal
     await named.getByLabel('Focus').fill('Inserted prompt answer');
     await named.getByRole('button', { name: 'Insert template', exact: true }).click();
     await noteOpen('Inserted prompt answer');
+
+    const editor = page.locator('.cm-content');
+    await editor.press('Control+a');
+    await run('Insert template');
+    const picker = page.getByRole('dialog', { name: 'Insert template', exact: true });
+    await picker.getByLabel('Template', { exact: true }).selectOption('Templates/Wrapper.md');
+    await picker.getByLabel('Label', { exact: true }).fill('wrapped');
+    await picker.getByRole('button', { name: 'Insert template', exact: true }).click();
+    await noteOpen('Before wrapped');
+    await noteOpen('Inserted prompt answer');
+    await page.keyboard.insertText(' here ');
+    await noteOpen('Begin here End');
+
+    await run('New note');
+    const newNote = page.getByRole('dialog', { name: 'New note', exact: true });
+    await newNote.getByLabel('File name').fill('Created with default');
+    await newNote.getByRole('button', { name: 'Create note', exact: true }).click();
+    const newFromTemplate = page.getByRole('dialog', { name: 'New note from template', exact: true });
+    await newFromTemplate.getByLabel('Goal').fill('Finish the draft');
+    await newFromTemplate.getByRole('button', { name: 'Create note', exact: true }).click();
+    await noteOpen('Finish the draft');
+    assert.equal(await page.evaluate(() => window.readFixture('Daily/Created with default.md')),
+      '# Created with default\r\n\r\nDaily default for Daily/Created with default.md\r\n\r\nFinish the draft\r\nStartEnd');
+    await page.keyboard.insertText(' here ');
+    await noteOpen('Start here End');
+
+    await run('New note');
+    await newNote.getByLabel('File name').fill('Plain note');
+    await newNote.getByRole('button', { name: 'Create without template', exact: true }).click();
+    await noteOpen('Plain note');
+    assert.equal(await page.evaluate(() => window.readFixture('Daily/Plain note.md')), '# Plain note\n\n');
+    await editor.press('Control+End');
+    await page.keyboard.insertText('/');
+    const slashMenu = page.getByRole('listbox', { name: 'Slash commands' });
+    await slashMenu.waitFor();
+    await page.keyboard.insertText('template');
+    await slashMenu.getByRole('option', { name: 'Insert template' }).click();
+    await picker.getByLabel('Template', { exact: true }).selectOption('Templates/Meetings/Brief.md');
+    await picker.getByRole('button', { name: 'Insert template', exact: true }).click();
+    await noteOpen('Next item');
+    assert.equal(await editor.getByText('/template', { exact: true }).count(), 0);
+
+    await run('New note from template · Meetings/Brief');
+    await newFromTemplate.getByLabel('File name').fill('Named template result');
+    await newFromTemplate.getByRole('button', { name: 'Create note', exact: true }).click();
+    await noteOpen('Meeting brief');
+    assert.equal(await page.evaluate(() => window.readFixture('Daily/Named template result.md')), 'Meeting brief\r\nNext item');
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
