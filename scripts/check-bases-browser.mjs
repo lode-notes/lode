@@ -6,7 +6,7 @@ import { createServer, preview } from 'vite';
 test('project palette opens Bases, Canvases, and scoped plugin views', { timeout: 90_000 }, async () => {
   const outDir = process.env.LODE_TEST_BASES_DIST;
   const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
-    : await createServer({ server: { port: 0 } });
+    : await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
     if ('listen' in server) await server.listen();
@@ -25,7 +25,7 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
       const encoder = new TextEncoder();
       const decoder = new TextDecoder();
       const plugin = {
-        manifest: { id: 'fixture.data', name: 'Data Fixture', version: '1.0.0', apiVersion: 10, permissions: ['app:trusted'] },
+        manifest: { id: 'fixture.data', name: 'Data Fixture', version: '1.0.0', apiVersion: 15, permissions: ['app:trusted'] },
         sha256: 'b'.repeat(64), repository: null, catalog: null, previousVersion: null, blocked: false, settings: {},
       };
       localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([
@@ -122,7 +122,7 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
             case 'community_settings': return { enabled: true, safeMode: false,
               defaultRepository: 'fixture/catalog', officialRepository: 'lode-notes/official-plugins' };
             case 'community_plugins': return [plugin];
-            case 'community_catalog': return { stale: false, plugins: [11, 10].map((apiVersion) => ({
+            case 'community_catalog': return { stale: false, plugins: [16, 15, 14].map((apiVersion) => ({
               id: 'fixture.listed', name: 'Catalog fixture', author: 'Example', description: 'Catalog package',
               apiVersion, repository: 'fixture/listed', version: `${apiVersion}.0.0`, sha256: String(apiVersion).repeat(32),
             })) };
@@ -323,7 +323,7 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
 
     await run('Open community plugins');
     const catalog = page.getByRole('article', { name: 'Catalog fixture' });
-    await catalog.getByText('Example · v10.0.0 in catalog', { exact: true }).waitFor();
+    await catalog.getByText('Example · v15.0.0 in catalog', { exact: true }).waitFor();
     await catalog.getByRole('button', { name: 'Install', exact: true }).waitFor();
     await page.keyboard.press('Escape');
 

@@ -1,13 +1,13 @@
 import type { PluginManifest, PluginModule } from '@lode/plugin-sdk';
 
 interface BundledPlugin {
-  manifest: PluginManifest;
+  manifest: Omit<PluginManifest, 'apiVersion'>;
   load: () => Promise<{ default: PluginModule }>;
 }
 
 export const dailyNote = {
   manifest: {
-    id: 'lode.daily-note', name: 'Daily Notes', version: '0.1.0', apiVersion: 1,
+    id: 'lode.daily-note', name: 'Daily Notes', version: '0.1.0',
     permissions: ['vault:read', 'vault:write'],
     commands: [{ id: 'today', title: 'Open today’s note' }],
   },
@@ -16,7 +16,7 @@ export const dailyNote = {
 
 export const cleanPaste: BundledPlugin = {
   manifest: {
-    id: 'lode.clean-paste', name: 'Clean Paste', version: '0.1.0', apiVersion: 1,
+    id: 'lode.clean-paste', name: 'Clean Paste', version: '0.1.0',
     permissions: [], pasteTransform: true,
   },
   load: () => import('./clean-paste'),

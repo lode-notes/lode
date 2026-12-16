@@ -266,7 +266,7 @@ fn listing(root: &Path, repo: &str, id: &str, sha256: &str) -> Result<Entry> {
 pub(super) fn find(root: &Path, repo: &str, id: &str, sha256: &str) -> Result<Entry> {
     let entry = listing(root, repo, id, sha256)?;
     if !supported_api(entry.api_version) {
-        return Err("This release requires a different Lode plugin API.".into());
+        return Err(unsupported_api(entry.api_version));
     }
     Ok(entry)
 }
@@ -358,7 +358,7 @@ mod tests {
         let hash = digest(b"known release");
         let mut catalog: Catalog = serde_json::from_value(json!({ "format": 1, "plugins": [{
             "id": "maker.test", "version": "1.0.0", "repository": "Maker/Plugin", "sha256": hash, "name": "Test", "author": "Maker",
-            "description": "Example", "apiVersion": 1, "tag": "v1.0.0", "asset": "test.lode-plugin",
+            "description": "Example", "apiVersion": 15, "tag": "v1.0.0", "asset": "test.lode-plugin",
         }]})).unwrap();
         catalog.validate().unwrap();
         assert!(catalog.plugins[0].image.is_none());
@@ -374,17 +374,13 @@ mod tests {
         atomic_write(&path, &serde_json::to_vec(&cache).unwrap()).unwrap();
         assert!(find(root, &repo, "maker.test", &hash).is_ok());
         assert!(find(root, &repo, "maker.test", &digest(b"different bytes")).is_err());
-        cache.catalog.plugins[0].api_version = 16;
-        atomic_write(&path, &serde_json::to_vec(&cache).unwrap()).unwrap();
-        assert!(find(root, &repo, "maker.test", &hash).is_err());
-        for version in 2..=15 {
+        for version in (1..PLUGIN_API_VERSION).chain([PLUGIN_API_VERSION + 1]) {
             cache.catalog.plugins[0].api_version = version;
             atomic_write(&path, &serde_json::to_vec(&cache).unwrap()).unwrap();
-            assert_eq!(
-                find(root, &repo, "maker.test", &hash).unwrap().api_version,
-                version
-            );
+            assert!(matches!(find(root, &repo, "maker.test", &hash), Err(err) if err == unsupported_api(version)));
+            assert!(candidates(root, &repo).is_empty());
         }
+        cache.catalog.plugins[0].api_version = PLUGIN_API_VERSION;
         let official_path = cache_path(root, OFFICIAL_REPOSITORY);
         atomic_write(&official_path, &serde_json::to_vec(&cache).unwrap()).unwrap();
         assert!(find(root, OFFICIAL_REPOSITORY, "maker.test", &hash).is_err());

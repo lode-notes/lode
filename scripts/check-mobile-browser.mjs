@@ -27,7 +27,7 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
       const fixtureProject = '/private/Projects/Portable plugin';
       const fixturePlugin = {
         manifest: {
-          id: 'fixture.portable', name: 'Portable fixture', version: '1.0.0', apiVersion: 8, platforms: ['desktop', 'mobile'],
+          id: 'fixture.portable', name: 'Portable fixture', version: '1.0.0', apiVersion: 15, platforms: ['desktop', 'mobile'],
           permissions: ['vault:read', 'attachments:read', 'editor:extensions'],
           markdownSyntax: [{ id: 'term', style: 'highlight' }],
           panels: [{ id: 'reader', title: 'Portable attachment viewer' }],
@@ -39,17 +39,14 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
         ':::: fixture.portable/card wrapper', '**Outer content**', '::: fixture.portable/query', 'Literal *text*', ':::', '::::',
       ].join('\n');
       if (trustedFixture) {
-        fixturePlugin.manifest.apiVersion = platformFixture ? 11 : dataViews ? 10 : 9;
         fixturePlugin.manifest.permissions.push('app:trusted');
         fixturePlugin.manifest.markdownBlocks = [{ id: 'card', body: 'markdown' }, { id: 'query', body: 'literal' }];
       }
       if (platformFixture) fixturePlugin.manifest.permissions.push('folders:external', 'secrets:device');
       if (markdownFixture) {
-        fixturePlugin.manifest.apiVersion = 15;
         fixturePlugin.manifest.markdownSyntax[0].body = 'markdown';
       }
       if (vaultFixture) {
-        fixturePlugin.manifest.apiVersion = 14;
         fixturePlugin.manifest.commands = [{ id: 'inspect', title: 'Inspect project link' }];
       }
       if (pluginEnabled) {
@@ -128,7 +125,11 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
             window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail: () => ({
               activate(api) {
                 const { EditorView } = api.codeMirror.view;
-                window.pluginPlatform = { platform: api.platform, desktopApi: 'workspace' in api };
+                window.pluginPlatform = {
+                  platform: api.platform,
+                  sharedWorkspace: typeof api.workspace?.getPanes === 'function',
+                  desktopApi: 'windows' in api || typeof api.workspace?.splitPane === 'function',
+                };
                 if (platformFixture) window.pluginPlatformApi = api;
                 api.codeMirror.register(EditorView.editorAttributes.of({ 'data-mobile-extension': 'active' }));
                 api.markdown.registerSerializer('card', ({ html, closed, argument }) =>
@@ -482,7 +483,8 @@ test('mobile v9 composes block grammars and scopes serializers and CodeMirror to
     await (await settings()).tap();
     const extension = page.locator('[data-mobile-extension="active"]');
     await extension.waitFor();
-    assert.deepEqual(await page.evaluate(() => window.pluginPlatform), { platform: 'mobile', desktopApi: false });
+    assert.deepEqual(await page.evaluate(() => window.pluginPlatform),
+      { platform: 'mobile', sharedWorkspace: true, desktopApi: false });
     assert.equal(await page.evaluate(() => window.pluginActivation.project), null);
     await page.keyboard.press('Escape');
 
@@ -521,7 +523,8 @@ test('mobile v10 evaluates a live inline Bases view after project trust', { time
     await page.getByRole('checkbox', { name: /^Run trusted code in the app window/ }).tap();
     await page.keyboard.press('Escape');
     await embed.getByText('Mobile result 42', { exact: true }).waitFor();
-    assert.deepEqual(await page.evaluate(() => window.pluginPlatform), { platform: 'mobile', desktopApi: false });
+    assert.deepEqual(await page.evaluate(() => window.pluginPlatform),
+      { platform: 'mobile', sharedWorkspace: true, desktopApi: false });
   }, false, 'v10'));
 
 test('mobile v11 exposes external folders and secrets after their individual project grants', { timeout: 45_000 }, () =>

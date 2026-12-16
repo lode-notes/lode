@@ -41,7 +41,7 @@ The frontend uses Svelte 5, TypeScript, Vite, and CodeMirror 6. Tauri 2 and Rust
 
 For example, Lode AI’s manifest and hooks belong to the standalone plugin; its app-provided chat UI and provider bridge belong to [`PluginAi.svelte`](src/components/PluginAi.svelte) and [`community/ai.rs`](src-tauri/src/community/ai.rs).
 
-For API changes, keep the native runtime, frontend bridge, starter validator, SDK mirror, [author guide](templates/github-plugin/DEVELOPMENT.md), [compatibility matrix](docs/site/src/content/docs/settings/plugin-compatibility.md), and [Obsidian migration guide](docs/site/src/content/docs/settings/migrate-obsidian-plugin.md) in sync. Exercise both the new API and older bundles; verify mobile opt-in with the native build when affecting platform support.
+For API changes, keep the native runtime, frontend bridge, starter validator, SDK mirror, [author guide](templates/github-plugin/DEVELOPMENT.md), [compatibility matrix](docs/site/src/content/docs/settings/plugin-compatibility.md), and [Obsidian migration guide](docs/site/src/content/docs/settings/migrate-obsidian-plugin.md) in sync. Use API v15 for new plugins and starter examples. Exercise the current API and verify that older packages can update but cannot run; verify mobile opt-in with the native build when affecting platform support.
 
 For bundled features, look up the feature’s `check:<name>` in [`package.json`](package.json). If there is no npm alias, look for a matching check in [`scripts/`](scripts/); for example, Vault Publish uses `node --test scripts/check-vault-publish.mjs`. For standalone plugins and starters, run checks from their own directories.
 

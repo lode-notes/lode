@@ -1,4 +1,4 @@
-import type { CommunityCommandContextV12, CommunityPluginModuleV12 } from '../../../../sdk/index';
+import type { CommunityCommandContextV12, CommunityPluginModuleV15 } from '../../../../sdk/index';
 import { portEditor, type PortEditorPosition } from '../../../../sdk/porting';
 import { formatText, type CaseMode } from './format';
 
@@ -50,4 +50,4 @@ export default {
     'sentence-case': command('sentence'),
     'capitalize-each-word': command('words'),
   },
-} satisfies CommunityPluginModuleV12;
+} satisfies CommunityPluginModuleV15;

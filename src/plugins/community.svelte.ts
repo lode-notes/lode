@@ -9,8 +9,10 @@ import type { PluginNoteHost } from '../lib/workspace.svelte';
 
 export const latestPluginApi: CommunityPluginManifestV15['apiVersion'] = 15;
 
+export const supportsPluginApi = ({ apiVersion }: { apiVersion: number }) => apiVersion === latestPluginApi;
+
 export type InstalledManifest = Omit<CommunityPluginManifestV15, 'apiVersion' | 'permissions'> & {
-  apiVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | typeof latestPluginApi; permissions: readonly PluginPermissionV11[];
+  apiVersion: number; permissions: readonly PluginPermissionV11[];
 };
 export interface InstalledPlugin {
   manifest: InstalledManifest;
@@ -113,23 +115,12 @@ function fingerprint(plugin: InstalledPlugin) {
   // Unlisted updates have no catalog-pinned publisher. Require consent for every new file.
   if (!plugin.repository || plugin.manifest.permissions.includes('app:trusted')) return plugin.sha256;
   const identity = [plugin.catalog, plugin.repository, [...plugin.manifest.permissions].sort(), !!plugin.manifest.pasteTransform];
-  if (plugin.manifest.apiVersion >= 5) {
-    const { events, editor, renderers, menus, platforms, queries, services, networkOrigins, dependencies, timers, panels, keybindings, editorMarks, postprocess, toolbar } = plugin.manifest;
-    const { settingsPages, baseViews, graphPanels, fileViews, markdownSyntax, jobs } = plugin.manifest;
-    const contributions = plugin.manifest.apiVersion >= 7 ? [settingsPages, baseViews, graphPanels, fileViews, markdownSyntax, jobs] : [];
-    return JSON.stringify([...identity, plugin.manifest.apiVersion, events, editor, renderers, menus, platforms, queries, services,
-      networkOrigins, dependencies, timers, panels, keybindings, editorMarks, postprocess, toolbar, ...contributions,
-      ...(plugin.manifest.apiVersion >= 9 ? [plugin.manifest.markdownBlocks] : [])]);
-  }
-  if (plugin.manifest.apiVersion === 4) {
-    const { events, editor, renderers, menus, platforms, queries, services } = plugin.manifest;
-    return JSON.stringify([...identity, 4, events, editor, renderers, menus, platforms, queries, services]);
-  }
-  if (plugin.manifest.apiVersion === 3) {
-    const { events, editor, renderers } = plugin.manifest;
-    return JSON.stringify([...identity, 3, events, editor, renderers]);
-  }
-  return JSON.stringify(plugin.manifest.apiVersion === 2 ? [...identity, 2] : identity);
+  const { events, editor, renderers, menus, platforms, queries, services, networkOrigins, dependencies, timers,
+    panels, keybindings, editorMarks, postprocess, toolbar, settingsPages, baseViews, graphPanels, fileViews,
+    markdownSyntax, jobs, markdownBlocks } = plugin.manifest;
+  return JSON.stringify([...identity, plugin.manifest.apiVersion, events, editor, renderers, menus, platforms,
+    queries, services, networkOrigins, dependencies, timers, panels, keybindings, editorMarks, postprocess, toolbar,
+    settingsPages, baseViews, graphPanels, fileViews, markdownSyntax, jobs, markdownBlocks]);
 }
 
 export function communityProjectStorage(plugin: InstalledPlugin, project: string, active: () => boolean): PluginProjectStorage {
@@ -307,7 +298,7 @@ export class CommunityPlugins {
         for (const item of catalog.plugins) {
           const prior = before.find((plugin) => plugin.manifest.id === item.id);
           if (!prior || !this.enabledFor(!!prior.official) || prior.catalog !== repositoryName || prior.repository !== item.repository
-            || item.apiVersion > latestPluginApi || compareVersions(item.version, prior.manifest.version) <= 0
+            || !supportsPluginApi(item) || compareVersions(item.version, prior.manifest.version) <= 0
             || (!manual && item.version === prior.previousVersion)) continue;
           releases.push({ repository: repositoryName, id: item.id, sha256: item.sha256 });
         }
@@ -475,6 +466,7 @@ export class CommunityPlugins {
   }
 
   private projectGrant(plugin: InstalledPlugin, project: string) {
+    if (!supportsPluginApi(plugin.manifest)) return undefined;
     const key = fingerprint(plugin);
     return this.grants.find((grant) => grant.project === project && grant.id === plugin.manifest.id && grant.fingerprint === key);
   }
@@ -491,7 +483,7 @@ export class CommunityPlugins {
     resolved: Map<string, string | undefined>): string | undefined {
     const { id } = plugin.manifest;
     if (resolved.has(id)) return resolved.get(id);
-    if (!this.enabledFor(!!plugin.official) || !project || plugin.blocked || !supportsPluginPlatform(plugin) || !this.projectGrant(plugin, project)) {
+    if (!this.enabledFor(!!plugin.official) || !project || plugin.blocked || !supportsPluginApi(plugin.manifest) || !supportsPluginPlatform(plugin) || !this.projectGrant(plugin, project)) {
       return `${plugin.manifest.name} is unavailable in this project.`;
     }
     if (ancestors.has(plugin.manifest.id)) return `A plugin dependency cycle includes ${plugin.manifest.id}.`;
@@ -510,7 +502,7 @@ export class CommunityPlugins {
   permissions(plugin: InstalledPlugin, project: string) {
     const grant = this.projectGrant(plugin, project);
     if (!grant) return [];
-    return plugin.manifest.permissions.filter((permission) => plugin.manifest.apiVersion < 4 || grant.permissions?.includes(permission));
+    return plugin.manifest.permissions.filter((permission) => grant.permissions?.includes(permission));
   }
 
   hasPermission(plugin: InstalledPlugin, project: string, permission: PluginPermissionV11) {
@@ -534,9 +526,8 @@ export class CommunityPlugins {
   grant(plugin: InstalledPlugin, project: string, allowed: boolean, permissions?: readonly PluginPermissionV11[]) {
     const id = plugin.manifest.id;
     const grants = this.grants.filter((grant) => grant.id !== id || grant.project !== project);
-    if (allowed && this.enabledFor(!!plugin.official) && !plugin.blocked && supportsPluginPlatform(plugin)) {
-      grants.push({ project, id, fingerprint: fingerprint(plugin), permissions: plugin.manifest.apiVersion >= 4
-        ? plugin.manifest.permissions.filter((permission) => permissions ? permissions.includes(permission) : pluginPermissionDefault(permission)) : undefined });
+    if (allowed && this.enabledFor(!!plugin.official) && !plugin.blocked && supportsPluginApi(plugin.manifest) && supportsPluginPlatform(plugin)) {
+      grants.push({ project, id, fingerprint: fingerprint(plugin), permissions: plugin.manifest.permissions.filter((permission) => permissions ? permissions.includes(permission) : pluginPermissionDefault(permission)) });
     }
     this.saveGrants(grants);
   }
@@ -548,6 +539,7 @@ export class CommunityPlugins {
   diagnostic(plugin: InstalledPlugin, project: string | null) {
     if (this.settings?.safeMode) return 'Safe mode blocks downloaded plugins.';
     if (plugin.blocked) return 'The catalog blocks this release.';
+    if (!supportsPluginApi(plugin.manifest)) return `This plugin uses API v${plugin.manifest.apiVersion}. Update it to API v${latestPluginApi}.`;
     if (!supportsPluginPlatform(plugin)) return 'This release does not support this platform.';
     if (!this.enabledFor(!!plugin.official)) return 'Community plugins are disabled.';
     if (!project) return 'Open a project to grant access.';

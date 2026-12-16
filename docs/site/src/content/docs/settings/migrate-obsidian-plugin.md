@@ -3,7 +3,13 @@ title: Migrate an Obsidian plugin
 description: Port an Obsidian plugin to Lode’s sandboxed and trusted APIs on desktop and mobile.
 ---
 
-Start with the [Lode starter](https://github.com/lode-notes/lode/tree/main/templates/github-plugin), the [compatibility matrix](plugin-compatibility.md), and the [published Obsidian TypeScript API](https://github.com/obsidianmd/obsidian-api/blob/master/obsidian.d.ts). Reuse pure TypeScript and Markdown transformations. Adapt host calls to Lode’s per-invocation context. Port direct DOM and CodeMirror integrations to the trusted WebView entry point. Use v9 for mobile editor integrations.
+Start with the [Lode starter](https://github.com/lode-notes/lode/tree/main/templates/github-plugin) and set `"apiVersion": 15` in `manifest.json`. Existing Obsidian bundles cannot be installed directly; build a `.lode-plugin` from the source.
+
+1. Pick one command, event, or view and list the Obsidian APIs it calls. Reuse pure TypeScript and Markdown transformations. Use the [compatibility matrix](plugin-compatibility.md) to map host calls to Lode.
+2. Declare the hook and its permissions in `manifest.json`. In `src/index.ts`, use the invocation context and the starter’s `sdk/porting.ts` helpers. Await host calls, including writes that were synchronous in Obsidian.
+3. For direct DOM or CodeMirror integrations, use `src/webview.ts` and request `app:trusted`. Build and install in a disposable Lode project before adding more hooks. Opt into `mobile` after checking the platforms you intend to support.
+
+The API versions below indicate when capabilities were introduced. Use `apiVersion: 15` for every port.
 
 | Obsidian integration | Lode integration |
 | --- | --- |
@@ -16,7 +22,7 @@ Start with the [Lode starter](https://github.com/lode-notes/lode/tree/main/templ
 | `SuggestModal`, `FuzzySuggestModal`, `EditorSuggest` | Pass labeled choices to `dialogs.suggest()` (v8 desktop, v13 mobile). For suggestions inside editable Markdown, use v13 `editor.registerSuggestions` and return a replacement range and choices. |
 | `Scope.register` | Register v8 hotkeys scoped to the editor, Reading view, file tree, workspace, or one of your scripted views. |
 | File explorer badges and drop handlers | Register v8 badges and drop targets by project-relative row path. Return cleanup from your integration or use the disposable registration handle. |
-| `MarkdownView.editor`, `Editor.transaction` | Use v12 `portEditor(editor)` for line and column positions, directed selections, and one undoable edit. The native v12 API uses UTF-16 offsets in LF-normalized text. V4 offers selection-only reads and text transactions. |
+| `MarkdownView.editor`, `Editor.transaction` | Await `portEditor(context.editor)` for familiar line and column reads (`getCursor`, `getRange`) and writes (`setCursor`, `setSelection`, `replaceSelection`, `replaceRange`, `setValue`, `transaction`). Batch text edits and resulting selections in one undoable edit, or update selections on their own. The host uses UTF-16 offsets in LF-normalized text. |
 | `registerEditorExtension` | Register CodeMirror `Extension` objects with `api.codeMirror.register` in v6 on desktop or v9 with mobile opt-in. Use the starter’s shared CodeMirror imports. Sandboxed plugins can use shortcuts, marks, analysis, completions, and lint fixes. |
 | `registerMarkdownCodeBlockProcessor`, `registerMarkdownPostProcessor`, `MarkdownRenderChild` | Use namespaced fence and embed renderers for portable output. In trusted v15 plugins, use `api.markdown.registerRenderHook` to process rendered DOM, including existing language-tagged code fences. Each nested note embed gets its own origin, fragment, abort signal, and cleanup callback. |
 | Custom inline and block syntax | Declare v15 `markdownSyntax` with `body: "markdown"` to parse inline Markdown inside a directive, and v9 `markdownBlocks` for nestable blocks. Use `api.markdown.registerInlineSerializer` or `api.markdown.registerSerializer` to customize the corresponding HTML. |
@@ -35,36 +41,37 @@ Start with the [Lode starter](https://github.com/lode-notes/lode/tree/main/templ
 | Graph styling and layout | Port node coloring and positioning to trusted v10 `api.graph.registerNodeColor` and `api.graph.registerLayout`. Layouts receive the visible nodes and links in Graph Explorer. |
 | Plugin dependencies and cross-plugin calls | Declare versioned dependencies. Catalog installs resolve compatible providers across participating sources. Project approval remains per plugin. Discover active providers with `plugins.resolve` and call their declared services with JSON through `plugins.call`. |
 
-For example, port an editor-menu action that uppercases selected text:
+For example, port an editor-menu action that selects the current line:
 
 ```ts
-import type { CommunityPluginModuleV4 } from '../sdk/index';
+import type { CommunityPluginModuleV15 } from '../sdk/index';
+import { portEditor } from '../sdk/porting';
 
 export default {
   commands: {
-    async uppercase({ editor }) {
-      const selection = await editor.selections();
-      const changes = selection?.ranges
-        .filter(({ from, to }) => from !== to)
-        .map(({ from, to, text }) => ({ from, to, insert: text.toUpperCase() }));
-      if (changes?.length) await editor.transact(changes);
+    async 'select-line'(context) {
+      const editor = await portEditor(context.editor);
+      if (!editor) return;
+      const { line } = editor.getCursor();
+      await editor.setSelection({ line, ch: 0 }, { line, ch: editor.getLine(line).length });
     },
   },
-} satisfies CommunityPluginModuleV4;
+} satisfies CommunityPluginModuleV15;
 ```
 
-Set `apiVersion` to `4`, permissions to `["editor:read", "editor:write"]`, and declare command `{ "id": "uppercase", "title": "Uppercase selection" }` and menu `{ "command": "uppercase", "surface": "editor" }` in their respective arrays. Run `npm run check` and `npm test`; install the resulting package in a disposable project and try multiple selections, a denied capability, and undo. If you declare mobile support, test the same workflow with touch and a hardware keyboard.
+In the starter’s `manifest.json`, replace the sample hooks with `commands: [{ "id": "select-line", "title": "Select current line" }]` and `menus: [{ "command": "select-line", "surface": "editor" }]`. Remove the sample `pasteTransform` and use permissions `["editor:read", "editor:write"]`. Update the sample tests for your command, run `npm run check` and `npm test`, then install the package from `dist/`. Run the command in a Markdown editor and verify that it selects the line without changing the note. Try a line with emoji and try the command with editor write access denied.
 
 ## Adapt Node, Electron, and Obsidian host objects
 
 Import the [typed adapters](https://github.com/lode-notes/lode/blob/main/packages/plugin-sdk/porting.ts) from `@lode/plugin-sdk/porting` or from `sdk/porting.ts` in the starter. Create an adapter inside each hook so it uses that invocation’s project and grants. File values expose `path`, `kind`, `name`, `basename`, `extension`, and the parent path. Use `kind` where source code checks `instanceof TFile` or `TFolder`. Obsidian imports and bundles require source changes.
 
-- `vault.process(file, transform)` awaits a Markdown read, applies a synchronous transform once, and writes only if the text changes. It rejects if the note changed in the meantime. Use `vault:read` and `vault:modify`, plus `vault:background-write` for lifecycle writes. `vault.modify(file, expected, next)` accepts the previously read text explicitly.
+- `vault.process(file, transform)` awaits a Markdown read, applies a synchronous transform once, and writes only if the text changes. `vault.append(file, text)` and `vault.modify(file, text)` use the same conflict-checked read and write. If the replacement is derived from a note you already read, use `vault.modify(file, expected, next)` or move the transformation into `vault.process` so it cannot overwrite a newer edit. Use `vault:read` and `vault:modify`, plus `vault:background-write` for lifecycle writes.
 - `fileManager.processFrontMatter(file, callback)` applies a structured edit with the same grants and records it in vault history. The callback receives a mutable mapping and can return a promise. Read the original Markdown through `notes.read` for range-based work and normalize its BOM and line endings before using `getFileCache(file).positions`. [v14 author guide](https://github.com/lode-notes/lode/blob/main/templates/github-plugin/DEVELOPMENT.md#plugin-api-v14)
-- `workspace.getActiveFile()` and `workspace.getTargetFile()` distinguish the focused note from a file menu target. `workspace.getLeaf(pane?)` exposes an existing pane, with `openFile(file)` and `focus()` behind `workspace:layout`. Use the `workspace-change` hook for notifications.
-- `portEditor(context.editor)` returns `null` when the hook has no editor. Its reads use one snapshot. Await `editor.transaction({ changes, selections, mainIndex })` to commit. Changes use the original positions and selections use the position in the resulting text. A changed editor or selection causes the write to reject.
+- `workspace.getActiveFile()` returns the focused Markdown note. In a file menu, `workspace.getTargetFile()` returns the clicked note or attachment; use `getTargetEntry()` to include folders and the project root. `vault.getRoot()` returns a folder value with path `""`; list its children with `vault.listChildren()`. `workspace.getLeaf(pane?)` exposes an existing pane, with `openFile(file)` and `focus()` behind `workspace:layout`. Use the `workspace-change` hook for notifications.
+- `portEditor(context.editor)` returns `null` when the hook has no editor. Its reads use the original snapshot even after a write. `replaceSelection()` replaces the primary selection and places the cursor at the end of the replacement. Await `editor.transaction({ changes, selections, mainIndex })` to edit multiple selections together. Changes use the original positions and selections use positions in the resulting text. Omit `changes` for a selection-only transaction. A changed editor or selection causes the write to reject.
 
 - For `node:fs/promises` and `node:path`, use `projectMarkdown(context)` and `projectPath` for visible project-relative Markdown files. Use the SDK attachment interfaces for binary data. Handle conflicts and grants as ordinary operation failures.
+- QuickJS does not provide `Intl`. For ports that depend on locale-specific segmentation or sorting, choose a sandbox-compatible dependency or use the trusted WebView when the integration already needs it.
 - For Electron dialogs and file viewers, declare panels. Use the host to open a modal, submit fields, and close on completion. Port a clipboard write in a trusted desktop view to `copyText(text)` inside the view's click handler. Use declared network origins for requests.
 - Obsidian’s own mobile runtime also excludes Node and Electron APIs. Port native modules, arbitrary subprocesses, and Electron IPC integrations to a platform-specific design. [Obsidian mobile development](https://docs.obsidian.md/Plugins/Getting%20started/Mobile%20development)
 
@@ -83,8 +90,8 @@ Use the installed app to check actual undo, editor menus, project grants, and fi
 
 | Area | Work remaining |
 | --- | --- |
-| Editor and Markdown | Dynamic command availability (such as `editorCheckCallback`), editor suggestions with custom UI, selection-only transactions, larger editor snapshots, and arbitrary Markdown syntax trees. |
-| Workspace and UI | General `ItemView` and `WorkspaceLeaf` lifecycles, dynamic menus and ribbon controls, richer settings and modal widgets, per-dialog key scopes, native windows for scripted views, and mobile UI equivalents where practical. |
+| Editor and Markdown | Sandboxed commands are declared statically; use a trusted availability callback for dynamic palette entries. Custom suggestion UI, larger editor snapshots, and arbitrary Markdown syntax trees still require adaptations. |
+| Workspace and UI | Trusted views have their own mount and close lifecycle. Ports that rely on Obsidian’s leaf model, per-dialog key scopes, or native windows for scripted views still need redesign. |
 | Platform services | Native watches on saved mounts, persistent or writeable mobile external folders, OS scheduling outside Windows, and plugin-owned URL schemes. |
 | Compatibility and ecosystem | Grow the suite with rendering, indexing, custom views, and larger plugin ports. Add installed-app and device fixtures, versioned deprecation guidance, and a reviewable dependency-update preview. |
 

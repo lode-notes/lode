@@ -14,7 +14,7 @@
   import PluginCover from './PluginCover.svelte';
   import PluginMountGrants from './PluginMountGrants.svelte';
   import type { CommunityPlugins, InstalledPlugin, CatalogPlugin } from '../plugins/community.svelte';
-  import { latestPluginApi, pluginPermissionDefault, pluginPermissionLabel, supportsPluginPlatform } from '../plugins/community.svelte';
+  import { supportsPluginApi, pluginPermissionDefault, pluginPermissionLabel, supportsPluginPlatform } from '../plugins/community.svelte';
   import { mobileApp } from '../lib/mobile';
 
   let { manager, project, projectName, official = false, bundled, settingsPages, trustedSettingsPages, hasTrustedSettings }: {
@@ -49,8 +49,7 @@
   const visibleListings = $derived(results.filter((item, index) => !index || item.id !== results[index - 1].id));
   const selectedId = $derived(visibleListings.find((item) => item.id === selection)?.id ?? visibleListings[0]?.id);
   const versions = $derived(results.filter((item) => item.id === selectedId));
-  const supportedApi = (item: CatalogPlugin) => item.apiVersion <= latestPluginApi && (!mobileApp || item.apiVersion >= 4);
-  const listing = $derived(versions.find((item) => item.sha256 === selectedVersion) ?? versions.find(supportedApi) ?? versions[0]);
+  const listing = $derived(versions.find((item) => item.sha256 === selectedVersion) ?? versions.find(supportsPluginApi) ?? versions[0]);
 
   onMount(() => {
     void initialize();
@@ -229,7 +228,7 @@
         {#if plugin.manifest.pasteTransform}<li>Transforms text you paste</li>{/if}
         {#each plugin.manifest.permissions as key}
           <li>
-            {#if plugin.manifest.apiVersion >= 4 && activeProject && supportsPluginPlatform(plugin) && !plugin.blocked}
+            {#if plugin.manifest.apiVersion >= 4 && activeProject && supportsPluginApi(plugin.manifest) && supportsPluginPlatform(plugin) && !plugin.blocked}
               <label><input type="checkbox" checked={selected.includes(key)} disabled={busy || !enabled ||
                 (key === 'vault:background-write' && !manager.granted(plugin, activeProject))}
                 onchange={(event) => {
@@ -260,7 +259,7 @@
     <label class="project-switch">
       <input id={`${panelId}-enable-${plugin.manifest.id}`} type="checkbox" role="switch" class="settings-switch" checked={active}
         aria-label={`Enable ${plugin.manifest.name} for this project`}
-        disabled={!enabled || !project || plugin.blocked || !supportsPluginPlatform(plugin) || busy || refreshing} onchange={(event) => {
+        disabled={!enabled || !project || plugin.blocked || !supportsPluginApi(plugin.manifest) || !supportsPluginPlatform(plugin) || busy || refreshing} onchange={(event) => {
         event.currentTarget.checked = active;
         void toggle(plugin, !active);
       }} />
@@ -470,7 +469,7 @@
             {@const installed = pluginsById.get(listing.id)}
             {@const differentSource = !!installed && (installed.repository !== listing.repository || !!installed.official !== official)}
             {@const sameRelease = !differentSource && installed?.sha256 === listing.sha256 && !installed.blocked}
-            {@const compatible = supportedApi(listing)}
+            {@const compatible = supportsPluginApi(listing)}
             <article class="catalog-detail" aria-labelledby={`${panelId}-plugin-${listing.id}`}>
               <header class="plugin-heading">
                 <h3 id={`${panelId}-plugin-${listing.id}`} tabindex="-1">{listing.name}</h3>
@@ -500,7 +499,7 @@
               {#if versions.length > 1}
                 <label>Release <select value={listing.sha256} disabled={busy} onchange={(event) => selectedVersion = event.currentTarget.value}>
                   {#each versions as release (release.sha256)}
-                    <option value={release.sha256}>v{release.version}{supportedApi(release) ? '' : ' (requires another app version)'}</option>
+                    <option value={release.sha256}>v{release.version}{supportsPluginApi(release) ? '' : ' (requires another app version)'}</option>
                   {/each}
                 </select></label>
               {/if}

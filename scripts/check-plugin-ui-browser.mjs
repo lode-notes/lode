@@ -26,16 +26,20 @@ for (const mobile of [false, true]) {
         const plugin = {
           manifest: {
             id: 'example.review', name: 'Review fixture', author: 'Example', description: 'Test the review UI',
-            version: '1.0.0', apiVersion: 13, platforms: ['desktop', 'mobile'], permissions: ['app:trusted'],
+            version: '1.0.0', apiVersion: 15, platforms: ['desktop', 'mobile'],
+            permissions: ['app:trusted', 'editor:read', 'editor:write'],
+            commands: [{ id: 'select-line', title: 'Select current line' }],
             settings: [{ id: 'label', label: 'Review label', type: 'text', default: 'Review' }],
           },
           sha256: 'a'.repeat(64), repository: null, catalog: null, previousVersion: null, blocked: false, settings: { label: 'Review' },
         };
         localStorage.setItem('lode.guided-tour.v1', 'seen');
         localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([{
-          project: root, id: plugin.manifest.id, fingerprint: plugin.sha256, permissions: ['app:trusted'],
+          project: root, id: plugin.manifest.id, fingerprint: plugin.sha256, permissions: plugin.manifest.permissions,
         }]));
         const fixture = window.fixture = { paneStates: [], activations: 0 };
+        const replies = new Map();
+        let call = 0;
         window.isTauri = true;
         window.__TAURI_INTERNALS__ = {
           metadata: { currentWindow: { label: 'main' } },
@@ -78,6 +82,28 @@ for (const mobile of [false, true]) {
               case 'community_settings': return { enabled: true, safeMode: false, officialRepository: 'lode-notes/official-plugins' };
               case 'community_plugins': return [structuredClone(plugin)];
               case 'community_catalog': return { plugins: [], stale: false };
+              case 'community_run': {
+                if (args.invocation.command !== 'select-line') return null;
+                const request = async (operation, permission, ...values) => {
+                  const id = ++call;
+                  await args.requests.onmessage({ run: 1, call: id, operation, args: values, permissions: [permission] });
+                  const reply = replies.get(id);
+                  replies.delete(id);
+                  if (!reply?.ok) throw new Error(reply?.value ?? 'Missing editor reply');
+                  return reply.value;
+                };
+                const { portEditor } = await import('/templates/github-plugin/sdk/porting.ts');
+                const editor = await portEditor({
+                  snapshot: () => request('editor.snapshot', 'editor:read'),
+                  applyTransaction: (changes, selection) => request('editor.applyTransaction', 'editor:write', changes, selection),
+                });
+                if (!editor) throw new Error('Expected an editor for the command');
+                const { line } = editor.getCursor();
+                await editor.setSelection({ line, ch: 0 }, { line, ch: editor.getLine(line).length });
+                fixture.selectedLine = true;
+                return null;
+              }
+              case 'community_reply': replies.set(args.call, args); return;
               case 'community_save_plugin_settings':
                 if (args.id !== plugin.manifest.id || args.sha256 !== plugin.sha256 || !args.patch) throw new Error('Expected a profile settings patch');
                 return plugin.settings = { ...plugin.settings, ...args.values };
@@ -169,6 +195,16 @@ for (const mobile of [false, true]) {
       assert.doesNotMatch(await editor.innerText(), /@review-/);
       await page.keyboard.press('Control+z');
       assert.match(await editor.innerText(), /@review-/);
+
+      const before = await editor.innerText();
+      await (await findCommand('Select current line')).click();
+      await page.waitForFunction(() => window.fixture.selectedLine);
+      assert.equal(await editor.innerText(), before);
+      assert.equal(await page.evaluate(() => {
+        const { EditorView } = window.fixture.api.codeMirror.view;
+        const { doc, selection: { main: { from, to } } } = EditorView.findFromDOM(document.querySelector('.cm-editor')).state;
+        return doc.sliceString(from, to);
+      }), '@review-');
 
       assert.deepEqual(errors, []);
     } finally {

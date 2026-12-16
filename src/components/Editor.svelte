@@ -412,8 +412,10 @@
       transact(input: unknown, result?: PluginEditorRanges | null) {
         if (editor !== view || !view.dom.isConnected || readonly || fileChangePending || view.state.readOnly
             || view.compositionStarted || view.state.doc !== doc || !view.state.selection.eq(selection)) return false;
-        view.dispatch({ ...pluginEditorTransaction(view.state, input, result),
-          annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.plugin' });
+        const transaction = pluginEditorTransaction(view.state, input, result);
+        view.dispatch({ ...transaction, scrollIntoView: true,
+          annotations: transaction.changes.empty ? undefined : isolateHistory.of('full'),
+          userEvent: transaction.changes.empty ? 'select.plugin' : 'input.plugin' });
         return true;
       },
     };

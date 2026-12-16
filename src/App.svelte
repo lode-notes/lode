@@ -160,7 +160,7 @@
   import { dailyNoteDate, parseJournalDate, shiftDay, weeklyNoteDate } from './lib/journal';
   import type { JournalKind } from './lib/journal';
   import { cleanPaste, dailyNote } from './plugins';
-  import { CommunityPlugins, communityAfterHook, communityGrantCheck, communityProjectStorage, platformPluginPermissions, supportsPluginPlatform } from './plugins/community.svelte';
+  import { CommunityPlugins, communityAfterHook, communityGrantCheck, communityProjectStorage, platformPluginPermissions, supportsPluginApi, supportsPluginPlatform } from './plugins/community.svelte';
   import type { CheckedCommunityHost, InstalledPlugin } from './plugins/community.svelte';
   import { TrustedPlugins, pluginProtocolUrl } from './plugins/trusted.svelte';
   import { pluginGlobalUrl, type PluginExternalRequest } from './lib/plugin-platform';
@@ -4592,7 +4592,9 @@
     };
     const vault = model.vault!;
     const activeNote = attachment ? null : activePath || null;
-    const targetNote = target ? isMarkdown(target.path) && target.menu !== 'folder' ? target.path : null : activeNote;
+    const targetIsFolder = target?.menu === 'folder'
+      || (target?.menu === 'file-tree' && model.entries.some(({ path, kind }) => path === target.path && kind === 'folder'));
+    const targetNote = target ? isMarkdown(target.path) && !targetIsFolder ? target.path : null : activeNote;
     const workspaceContext: CommunityWorkspace | undefined = apiVersion >= 2 && permissions.includes('vault:read') ? {
       source, activeNote, targetNote, view: activeNote ? view : null, indexing: model.indexing, targetPath: target?.path ?? activeNote,
       menu: target?.menu ?? null, targetView: target?.targetView,
@@ -5933,7 +5935,8 @@
     for (const installed of community.plugins) {
       const category = installed.official ? 'Official plugins' : 'Community plugins';
       const terminal = installed.manifest.permissions.includes('terminal:open');
-      const reason = (!supportsPluginPlatform(installed) ? 'Unavailable on this platform.'
+      const reason = !supportsPluginApi(installed.manifest) ? community.diagnostic(installed, vaultKey)
+        : (!supportsPluginPlatform(installed) ? 'Unavailable on this platform.'
         : terminal && !terminalAvailable ? 'Open the terminal from a project window.' : mobileApp ? undefined : desktopOnly) ?? (installed.blocked ? 'This plugin is blocked.' :
         community.settings?.safeMode ? 'Downloaded plugins are disabled in safe mode.' :
         !community.enabledFor(!!installed.official) ? 'Enable community plugins in Settings.' :

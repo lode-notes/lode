@@ -141,7 +141,8 @@ impl Resolver<'_> {
         }
         // Keep every previously satisfied requirement of a plugin outside this transaction.
         for (id, prior) in &self.installed {
-            if self.targets.contains_key(*id) || selected.get(*id).is_some_and(Option::is_some) {
+            if self.targets.contains_key(*id) || selected.get(*id).is_some_and(Option::is_some)
+                || !supported_api(prior.manifest.api_version) {
                 continue;
             }
             for dependency in &prior.manifest.dependencies {
@@ -229,6 +230,7 @@ impl Resolver<'_> {
         let can_keep = prior.is_some_and(|old| {
             !self.disabled.contains(id.as_str())
                 && !old.blocked
+                && supported_api(old.manifest.api_version)
                 && old.manifest.runs_here()
                 && requirements
                     .iter()
@@ -453,7 +455,7 @@ mod tests {
     fn manifest(id: &str, dependencies: serde_json::Value) -> Manifest {
         serde_json::from_value(serde_json::json!({
             "id": id, "name": id, "author": "Test", "description": "Fixture",
-            "version": "1.0.0", "apiVersion": 6, "permissions": [], "dependencies": dependencies
+            "version": "1.0.0", "apiVersion": 15, "permissions": [], "dependencies": dependencies
         }))
         .unwrap()
     }
@@ -467,7 +469,7 @@ mod tests {
             manifest.version = version.into();
             let sha256 = digest(format!("{id}@{version}").as_bytes());
             let listing = serde_json::from_value(json!({
-                "id": id, "version": version, "sha256": sha256, "apiVersion": 6,
+                "id": id, "version": version, "sha256": sha256, "apiVersion": 15,
                 "repository": format!("maker/{id}"), "name": "Test", "author": "Test",
                 "description": "Fixture", "tag": format!("v{version}"), "asset": "test.lode-plugin"
             }))

@@ -6,7 +6,7 @@ type ProjectMarkdown = { notes: Pick<CommunityHostContextV7['notes'], 'read' | '
 
 /** Build an invocation-local file value, for example from a Lode note event. */
 export function portFile<Kind extends PluginFileInfo['kind']>(path: string, kind: Kind) {
-  path = projectPath(path);
+  if (path !== '' || kind !== 'folder') path = projectPath(path);
   const slash = path.lastIndexOf('/');
   const name = path.slice(slash + 1);
   const dot = name.lastIndexOf('.');
@@ -40,21 +40,32 @@ export function projectMarkdown({ notes }: ProjectMarkdown) {
 export function portVault(context: ProjectMarkdown & Pick<CommunityHostContextV7, 'files'>) {
   const io = projectMarkdown(context);
   const describe = (info: PluginFileInfo) => ({ ...info, ...portFile(info.path, info.kind) });
+  const getRoot = () => portFile('', 'folder');
+  const getAbstractFileByPath = async (path: string): Promise<ReturnType<typeof describe> | null> => {
+    if (path === '') return getRoot();
+    const info = await context.files.stat(projectPath(path));
+    return info ? describe(info) : null;
+  };
+  // A concurrent edit rejects the write. The callback runs once per call.
+  const process = async ({ path }: PortFile, transform: (text: string) => string) => {
+    const before = await io.readFile(path);
+    const after = transform(before);
+    if (after !== before) await io.updateFile(path, before, after);
+    return after;
+  };
   return {
     async getMarkdownFiles(offset?: number, limit?: number) {
       return (await context.notes.page(offset, limit)).map((note) => ({ ...note, ...portFile(note.path, 'note') }));
     },
-    async getAbstractFileByPath(path: string) {
-      const info = await context.files.stat(projectPath(path));
-      return info ? describe(info) : null;
-    },
+    getRoot,
+    getAbstractFileByPath,
     async getFileByPath(path: string) {
-      const info = await context.files.stat(projectPath(path));
-      return info && info.kind !== 'folder' ? describe(info) : null;
+      const file = await getAbstractFileByPath(path);
+      return file && file.kind !== 'folder' ? file : null;
     },
     async getFolderByPath(path: string) {
-      const info = await context.files.stat(projectPath(path));
-      return info?.kind === 'folder' ? describe(info) : null;
+      const folder = await getAbstractFileByPath(path);
+      return folder?.kind === 'folder' ? folder : null;
     },
     async listChildren(path = '', offset?: number, limit?: number) {
       return (await context.files.list(path ? projectPath(path) : '', offset, limit)).map(describe);
@@ -65,14 +76,14 @@ export function portVault(context: ProjectMarkdown & Pick<CommunityHostContextV7
       const note = await io.createFile(path, text);
       return { ...note, ...portFile(note.path, 'note') };
     },
-    modify: ({ path }: PortFile, expected: string, text: string) => io.updateFile(path, expected, text),
-    /** A concurrent edit rejects the write. The callback runs once per call. */
-    async process({ path }: PortFile, transform: (text: string) => string) {
-      const before = await io.readFile(path);
-      const after = transform(before);
-      if (after !== before) await io.updateFile(path, before, after);
-      return after;
+    async modify(file: PortFile, expectedOrText: string, text?: string) {
+      if (text === undefined) await process(file, () => expectedOrText);
+      else await io.updateFile(file.path, expectedOrText, text);
     },
+    async append(file: PortFile, text: string) {
+      await process(file, (before) => before + text);
+    },
+    process,
   };
 }
 
@@ -92,10 +103,16 @@ export function portFrontmatter(notes: Pick<PortNoteLookup, 'readFrontmatter' | 
 }
 
 function portAppBase(context: PortAppContext) {
+  const vault = portVault(context);
   const workspace = context.workspace;
   const noteFile = (path: string | null) => path ? portFile(path, 'note') : null;
+  const getTargetEntry = async (): ReturnType<typeof vault.getAbstractFileByPath> => {
+    const { targetNote, targetPath } = await workspace.getContext();
+    if (targetNote) return noteFile(targetNote);
+    return targetPath == null ? null : vault.getAbstractFileByPath(targetPath);
+  };
   return {
-    vault: portVault(context),
+    vault,
     fileManager: {
       renameFile: ({ path }: PortFile, to: string) => context.files.move(projectPath(path), projectPath(to)),
       trashFile: ({ path }: PortFile) => context.files.trash(projectPath(path)),
@@ -110,7 +127,11 @@ function portAppBase(context: PortAppContext) {
     },
     workspace: {
       async getActiveFile() { return noteFile((await workspace.getContext()).activeNote); },
-      async getTargetFile() { return noteFile((await workspace.getContext()).targetNote); },
+      getTargetEntry,
+      async getTargetFile() {
+        const target = await getTargetEntry();
+        return target && target.kind !== 'folder' ? target : null;
+      },
       async getLeaf(pane?: number) {
         const layout = await workspace.layout();
         const index = pane ?? layout.focusedPane;
@@ -163,6 +184,8 @@ export function portData(storage: PluginProjectStorage, key = 'data') {
 }
 
 export interface PortEditorPosition { line: number; ch: number }
+type PortEditorRange = { from: PortEditorPosition; to?: PortEditorPosition };
+type PortEditorSelection = { anchor: PortEditorPosition; head?: PortEditorPosition };
 
 /** Create synchronous editor reads over the v12 snapshot and an async write transaction. */
 export async function portEditor(editor: CommunityHostContextV12['editor']) {
@@ -171,28 +194,67 @@ export async function portEditor(editor: CommunityHostContextV12['editor']) {
   const { markdown, ranges, mainIndex } = snapshot;
   const document = editorCoordinates(markdown);
   const main = ranges[mainIndex];
+  const from = Math.min(main.anchor, main.head);
+  const to = Math.max(main.anchor, main.head);
+  const replace = (text: string, from: number, to: number) => editor.applyTransaction([{
+    from, to, insert: text.replace(/\r\n?/g, '\n'),
+  }]);
+  const setSelections = (selections: readonly PortEditorSelection[], mainIndex = 0) => editor.applyTransaction([], {
+    ranges: selections.map(({ anchor, head = anchor }) => ({
+      anchor: document.posToOffset(anchor), head: document.posToOffset(head),
+    })),
+    mainIndex,
+  });
   return {
     path: snapshot.path,
     mainIndex,
     getValue: () => markdown,
     getLine: (line: number) => document.lines[line],
     lineCount: () => document.lines.length,
-    getSelection: () => markdown.slice(Math.min(main.anchor, main.head), Math.max(main.anchor, main.head)),
+    lastLine: () => document.lines.length - 1,
+    getSelection: () => markdown.slice(from, to),
+    somethingSelected: () => ranges.some(({ anchor, head }) => anchor !== head),
+    getCursor: (side: 'from' | 'to' | 'anchor' | 'head' = 'head') =>
+      document.offsetToPos({ from, to, anchor: main.anchor, head: main.head }[side]),
+    getRange: (from: PortEditorPosition, to: PortEditorPosition) =>
+      markdown.slice(document.posToOffset(from), document.posToOffset(to)),
     listSelections: () => ranges.map(({ anchor, head }) => ({
       anchor: document.offsetToPos(anchor), head: document.offsetToPos(head),
     })),
     offsetToPos: document.offsetToPos,
     posToOffset: document.posToOffset,
+    setCursor: (position: PortEditorPosition | number, ch = 0) =>
+      setSelections([{ anchor: typeof position === 'number' ? { line: position, ch } : position }]),
+    setSelection: (anchor: PortEditorPosition, head?: PortEditorPosition) => setSelections([{ anchor, head }]),
+    setSelections,
+    setValue: (text: string) => replace(text, 0, markdown.length),
+    replaceSelection(text: string) {
+      const insert = text.replace(/\r\n?/g, '\n');
+      const cursor = from + insert.length;
+      const shift = (offset: number) => offset < to ? offset : offset + cursor - to;
+      return editor.applyTransaction([{ from, to, insert }], {
+        ranges: ranges.map(({ anchor, head }, index) => index === mainIndex
+          ? { anchor: cursor, head: cursor }
+          : { anchor: shift(anchor), head: shift(head) }),
+        mainIndex,
+      });
+    },
+    replaceRange: (text: string, from: PortEditorPosition, to = from) =>
+      replace(text, document.posToOffset(from), document.posToOffset(to)),
     async transaction(transaction: {
-      changes: readonly { from: PortEditorPosition; to?: PortEditorPosition; text: string }[];
-      selections?: readonly { from: PortEditorPosition; to?: PortEditorPosition }[];
+      changes?: readonly (PortEditorRange & { text: string })[];
+      selection?: PortEditorRange;
+      selections?: readonly PortEditorRange[];
       mainIndex?: number;
     }) {
-      const changes = transaction.changes.map(({ from, to = from, text }) => ({
+      const changes = (transaction.changes ?? []).map(({ from, to = from, text }) => ({
         from: document.posToOffset(from), to: document.posToOffset(to), insert: text.replace(/\r\n?/g, '\n'),
       })).sort((a, b) => a.from - b.from);
-      if (!changes.length) return;
-      if (!transaction.selections) return editor.applyTransaction(changes);
+      const selections = transaction.selection ? [transaction.selection] : transaction.selections;
+      if (!selections) {
+        if (changes.length) await editor.applyTransaction(changes);
+        return;
+      }
       let cursor = 0;
       let text = '';
       for (const { from, to, insert } of changes) {
@@ -201,7 +263,7 @@ export async function portEditor(editor: CommunityHostContextV12['editor']) {
       }
       const result = editorCoordinates(text + markdown.slice(cursor));
       return editor.applyTransaction(changes, {
-        ranges: transaction.selections.map(({ from, to = from }) => ({
+        ranges: selections.map(({ from, to = from }) => ({
           anchor: result.posToOffset(from), head: result.posToOffset(to),
         })),
         mainIndex: transaction.mainIndex ?? 0,

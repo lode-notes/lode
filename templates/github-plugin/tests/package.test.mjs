@@ -52,7 +52,7 @@ test('the bundled default export matches the declared hooks', async () => {
   assert.equal(typeof plugin.postprocess, manifest.postprocess ? 'function' : 'undefined', 'Markdown hook must match postprocess');
 });
 
-test('v6 through v15 packages bundle the trusted entry with host CodeMirror modules', async (t) => {
+test('v15 packages bundle the trusted entry with host CodeMirror modules', async (t) => {
   const parent = await realpath(tmpdir());
   const fixture = await mkdtemp(join(parent, 'lode-trusted-package-'));
   t.after(async () => {
@@ -61,7 +61,7 @@ test('v6 through v15 packages bundle the trusted entry with host CodeMirror modu
   await mkdir(join(fixture, 'src'));
   const manifest = {
     id: 'example.trusted', name: 'Trusted example', author: 'Example',
-    description: 'Fixture', version: '1.0.0', permissions: ['app:trusted'], platforms: ['desktop'],
+    description: 'Fixture', version: '1.0.0', apiVersion: 15, permissions: ['app:trusted'], platforms: ['desktop'],
   };
   await writeFile(join(fixture, 'src/index.ts'), 'export default {};');
   await writeFile(join(fixture, 'src/webview.ts'), [
@@ -75,42 +75,32 @@ test('v6 through v15 packages bundle the trusted entry with host CodeMirror modu
     permissions: ['app:trusted', 'jobs:os', 'secrets:device', 'folders:external', 'cli:hook', 'protocol:global'],
     backgroundTasks: ['refresh'], cliHooks: ['import'], protocolHandlers: ['open'],
   };
-  for (const apiVersion of [6, 8, 9, 10, 11, 12, 13, 14, 15]) {
-    const fields = apiVersion >= 9 ? { platforms: ['desktop', 'mobile'], permissions: ['app:trusted', 'editor:extensions'],
-      markdownBlocks: [{ id: 'card', body: 'markdown' }] } : {};
-    await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...manifest, apiVersion, ...(apiVersion >= 11 ? platformFields : fields) }));
-    build();
-    const bundle = await readJson(join(fixture, 'dist/example.trusted-1.0.0.lode-plugin'));
-    assert.equal(bundle.manifest.apiVersion, apiVersion);
-    const extension = {};
-    const vm = { lodeCodeMirror: { view: { EditorView: { lineWrapping: extension } } } };
-    runInNewContext(bundle.webview, vm, { timeout: 1000 });
-    vm.LodeWebviewPlugin.activate({ codeMirror: { register: (registered) => assert.equal(registered, extension) } });
-  }
+  await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...manifest, ...platformFields }));
+  build();
+  const bundle = await readJson(join(fixture, 'dist/example.trusted-1.0.0.lode-plugin'));
+  assert.equal(bundle.manifest.apiVersion, 15);
+  const extension = {};
+  const vm = { lodeCodeMirror: { view: { EditorView: { lineWrapping: extension } } } };
+  runInNewContext(bundle.webview, vm, { timeout: 1000 });
+  vm.LodeWebviewPlugin.activate({ codeMirror: { register: (registered) => assert.equal(registered, extension) } });
   const vaultEvents = { ...manifest, platforms: ['desktop', 'mobile'], permissions: ['vault:read'],
     events: ['vault-change', 'note-cache-change'] };
   await writeFile(join(fixture, 'src/index.ts'), "export default { events: { 'vault-change'() {}, 'note-cache-change'() {} } };");
-  await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...vaultEvents, apiVersion: 14 }));
+  await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...vaultEvents }));
   build();
-  await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...vaultEvents, apiVersion: 13 }));
-  assert.throws(build, /Invalid plugin contributions/);
+  await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...vaultEvents, apiVersion: 14 }));
+  assert.throws(build, /Set apiVersion to 15/);
   await writeFile(join(fixture, 'src/index.ts'), 'export default {};');
   const inline = { ...manifest, platforms: ['desktop', 'mobile'], permissions: ['app:trusted', 'editor:extensions'],
     markdownSyntax: [{ id: 'label', style: 'muted', body: 'markdown' }] };
-  await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...inline, apiVersion: 15 }));
+  await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...inline }));
   build();
-  await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...inline, apiVersion: 14 }));
-  assert.throws(build, /Invalid Plugin API v7 contributions/);
-  await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...manifest, apiVersion: 8, platforms: ['mobile'] }));
-  assert.throws(build, /Invalid API v4 menus, queries, services, platforms, or permissions/);
-  await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...manifest, apiVersion: 9,
+  await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...manifest,
     markdownBlocks: [{ id: 'card', body: 'markdown' }] }));
-  assert.throws(build, /Markdown blocks require Plugin API v9/);
-  await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...manifest, ...platformFields, apiVersion: 10 }));
-  assert.throws(build, /Invalid manifest/);
-  await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...manifest, ...platformFields, apiVersion: 11, cliHooks: [] }));
+  assert.throws(build, /Markdown blocks require editor extensions access/);
+  await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...manifest, ...platformFields, cliHooks: [] }));
   assert.throws(build, /matching hook declarations/);
-  await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...manifest, ...platformFields, apiVersion: 11,
+  await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...manifest, ...platformFields,
     permissions: platformFields.permissions.slice(1) }));
   assert.throws(build, /require trusted access/);
 });

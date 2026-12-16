@@ -1,23 +1,23 @@
-import type { CommunityPluginManifestV7, CommunityPluginModuleV7 } from '../../sdk/index';
+import type { CommunityPluginManifestV15, CommunityPluginModuleV15 } from '../../sdk/index';
 import { portApp } from '../../sdk/porting';
 
 export const manifest = {
   id: 'example.porting', name: 'Porting example', author: 'Example', description: 'Inspect a project note.',
-  version: '1.0.0', apiVersion: 7, platforms: ['desktop', 'mobile'],
+  version: '1.0.0', apiVersion: 15, platforms: ['desktop', 'mobile'],
   permissions: ['vault:read', 'editor:extensions'],
   commands: [{ id: 'inspect', title: 'Inspect note' }],
   panels: [{ id: 'inspect', title: 'Note information' }],
   menus: [{ command: 'inspect', surface: 'file-tree' }],
   markdownSyntax: [{ id: 'term', style: 'highlight' }],
-} satisfies CommunityPluginManifestV7;
+} satisfies CommunityPluginManifestV15;
 
 export default {
   commands: {
     async inspect(context) {
       const app = portApp(context);
-      const { targetNote } = await context.workspace.getContext();
-      if (!targetNote) return context.notice('Choose a Markdown note.');
-      await app.workspace.openModal('inspect', targetNote);
+      const file = await app.workspace.getTargetFile();
+      if (file?.kind !== 'note') return context.notice('Choose a Markdown note.');
+      await app.workspace.openModal('inspect', file.path);
     },
   },
   panels: {
@@ -33,4 +33,4 @@ export default {
       ] };
     },
   },
-} satisfies CommunityPluginModuleV7;
+} satisfies CommunityPluginModuleV15;

@@ -1290,8 +1290,14 @@ fn valid_args(operation: &str, args: &[Value]) -> bool {
             matches!(args, [changes] if changes.as_array().is_some_and(|changes| (1..=64).contains(&changes.len())))
         }
         "editor.applyTransaction" => {
-            matches!(args, [changes, selection] if valid_args("editor.transact", std::slice::from_ref(changes))
-                && (selection.is_null() || (selection.is_object() && selection.to_string().len() <= 4096)))
+            let [changes, selection] = args else {
+                return false;
+            };
+            let Some(changes) = changes.as_array() else {
+                return false;
+            };
+            let has_selection = selection.is_object() && selection.to_string().len() <= 4096;
+            changes.len() <= 64 && (has_selection || (!changes.is_empty() && selection.is_null()))
         }
         "storage.get" | "storage.delete" => args.len() == 1 && storage_key,
         "storage.set" => args.len() == 2 && storage_key && string(1, MAX_STORAGE_VALUE),
@@ -1528,6 +1534,25 @@ mod tests {
             assert!(!allowed_for_version(&[Permission::Read], 12, operation));
             assert!(allowed_for_version(&[permission], 12, operation));
         }
+
+        let selection = json!({"ranges": [{"anchor": 2, "head": 0}], "mainIndex": 0});
+        assert!(valid_args(
+            "editor.applyTransaction",
+            &[json!([]), selection.clone()]
+        ));
+        assert!(!valid_args(
+            "editor.applyTransaction",
+            &[json!([]), Value::Null]
+        ));
+        assert!(!valid_args(
+            "editor.applyTransaction",
+            &[json!([]), json!("selection")]
+        ));
+        assert!(!valid_args(
+            "editor.applyTransaction",
+            &[json!(null), selection]
+        ));
+        assert!(!valid_args("editor.transact", &[json!([])]));
     }
 
     #[test]
@@ -2231,8 +2256,9 @@ mod tests {
                 "author": "Lode",
                 "description": "Exercises the host AI command bridge.",
                 "version": "1.0.0",
-                "apiVersion": 1,
+                "apiVersion": 15,
                 "permissions": ["ai:ask"],
+                "platforms": ["desktop"],
                 "commands": [{ "id": "ask-note", "title": "Ask about note", "noteMenu": true }]
             },
             "code": r#"globalThis.LodePlugin = {
@@ -2251,7 +2277,7 @@ mod tests {
             &Invocation::Command {
                 command: "ask-note".into(),
             },
-            1,
+            bundle.manifest.api_version,
             &settings::Values::new(),
             Arc::new(|| false),
             |operation, args| {
