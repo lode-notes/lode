@@ -373,6 +373,11 @@ test('phone workspace saves, prints, publishes and records in managed projects',
     await editor.filter({ hasText: 'Phone autosave test' }).waitFor();
     await runCommand('Record audio');
     const stop = page.getByRole('button', { name: 'Stop recording' });
+    await stop.waitFor();
+    await page.waitForFunction(() => {
+      const files = JSON.parse(sessionStorage.getItem('files') ?? '[]');
+      return files.some(([path, data]) => /\/\.Recording-[^/]+\.(webm|m4a|ogg)\.partial$/.test(path) && data);
+    });
     await stop.tap();
     await page.waitForFunction(() => {
       const files = JSON.parse(sessionStorage.getItem('files') ?? '[]');
