@@ -135,7 +135,7 @@ fn open(path: &Path, folder: bool, delete: bool) -> io::Result<fs::File> {
         || folded(&dunce::simplified(&final_path(&handle)?).to_string_lossy())
             != folded(&dunce::simplified(path).to_string_lossy())
     {
-        return Err(io::Error::other("Unsafe or changed Lode Sync vault path"));
+        return Err(io::Error::other("Unsafe or changed Lode Sync project path"));
     }
     Ok(handle)
 }
@@ -178,7 +178,7 @@ fn identity(handle: &fs::File) -> io::Result<Identity> {
 #[cfg(windows)]
 pub(in crate::lode_sync) fn open_entry(root: &Path, relative: &str, folder: bool) -> io::Result<(fs::File, Vec<fs::File>)> {
     if !relative_path_ok(relative) {
-        return Err(invalid("Unsafe Lode Sync vault path"));
+        return Err(invalid("Unsafe Lode Sync project path"));
     }
     let (path, _pins) = parents(root, relative, false)?;
     Ok((open(&path, folder, false)?, _pins))

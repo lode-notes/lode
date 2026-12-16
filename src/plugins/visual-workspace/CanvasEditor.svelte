@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { confirm } from '@tauri-apps/plugin-dialog';
+  import { confirm } from '../../lib/confirm-dialog';
   import Plus from '@lucide/svelte/icons/plus';
   import Link2 from '@lucide/svelte/icons/link-2';
   import Save from '@lucide/svelte/icons/save';

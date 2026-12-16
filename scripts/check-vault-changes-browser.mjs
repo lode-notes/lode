@@ -4,7 +4,7 @@ import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
 async function withProject(run, startInSample = false, pluginApi = 0, trusted = pluginApi === 6) {
-  const server = await createServer({ server: { port: 0 } });
+  const server = await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
     await server.listen();
@@ -469,7 +469,7 @@ test('Plugin API v14 resolves links, updates structured frontmatter with undo, a
       event?.type === 'note-cache-change' && event.path === path && event.origin === 'lode')
       && window.pluginInvocations.some(({ event }) => event?.type === 'vault-change'
         && event.changes.some((change) => change.path === path && change.operation === 'modify' && change.cursor > 0)), path);
-    await run('Undo last vault change');
+    await run('Undo last project change');
     await page.waitForFunction(({ path, original }) => window.fixture.read(path) === original, { path, original });
     // A later filesystem scan reports changes made outside Lode with their file kind and origin.
     await page.evaluate(() => window.fixture.write('images/outside.png', 'outside'));
@@ -925,7 +925,9 @@ test('Plugin API v6 mounts trusted UI, uses host CodeMirror, routes links, and r
     }, id);
     assert.deepEqual(completed, [{ id, path: 'images/resumed.txt', offset: 6 }]);
     assert.equal(await read('images/resumed.txt'), 'first second');
-    assert.equal(await page.evaluate(() => window.trustedFixture.files.deletePermanent('images/resumed.txt')), true);
+    const deletion = page.evaluate(() => window.trustedFixture.files.deletePermanent('images/resumed.txt'));
+    await page.getByRole('dialog', { name: 'Permanently delete project item' }).getByRole('button', { name: 'Delete permanently' }).click();
+    assert.equal(await deletion, true);
     assert.equal(await read('images/resumed.txt'), null);
     assert.equal(await page.evaluate(() => window.trustedFixture.workspace.setLayout({
       direction: 'horizontal', first: { pane: 0 }, second: { direction: 'vertical', first: { pane: 1 }, second: { pane: 2 } },
@@ -1031,7 +1033,7 @@ test('Plugin API v3 wires lifecycle, editor, rendering, docking, and undoable va
     assert.equal(original, unchanged);
     assert.match(await read('Copy.md'), /priority: 7 # keep/u);
     assert.equal(await read('Kept.md'), '# Edited');
-    await run('Undo last vault change');
+    await run('Undo last project change');
     await page.waitForFunction(() => window.fixture.read('Copy.md').includes('priority: "4"'));
     assert.equal(await read('Copy.md'), original);
     assert.equal(await read('Kept.md'), original);
@@ -1046,6 +1048,7 @@ test('Plugin API v3 wires lifecycle, editor, rendering, docking, and undoable va
       event?.type === 'note-rename' && event.previousPath === 'Copy.md' && event.path === 'Renamed.md'));
     await files.getByRole('button', { name: 'Renamed', exact: true }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Delete note' }).click();
+    await page.getByRole('dialog', { name: 'Delete note' }).getByRole('button', { name: 'Move to Trash' }).click();
     await page.waitForFunction(() => window.pluginInvocations.some(({ event }) => event?.type === 'note-trash' && event.path === 'Renamed.md'));
     assert.equal(await read('Renamed.md'), null);
     await page.waitForFunction(() => !document.querySelector('button[aria-label="Split notes"]')?.disabled);
@@ -1064,6 +1067,7 @@ test('Plugin API v3 reloads a watched local file and renews consent for changed 
     await page.getByRole('option', { name: /^Open community plugins/u }).click();
     await page.getByRole('button', { name: /^Installed/ }).click();
     await page.getByRole('button', { name: 'Watch local package…' }).click();
+    await page.getByRole('dialog', { name: 'Watch local plugin' }).getByRole('button', { name: 'Watch file' }).click();
     await page.getByRole('button', { name: 'Stop watching local plugin' }).waitFor();
     await page.getByText(/^Plugin logs/).click();
     const loaded = page.getByText('Loaded local package 1.0.0.', { exact: true });
@@ -1075,6 +1079,11 @@ test('Plugin API v3 reloads a watched local file and renews consent for changed 
     await loaded.nth(2).waitFor();
     await page.getByRole('switch', { name: 'Enable Shortcut Fixture for this project', checked: false }).waitFor();
     await page.getByText('This release or its capabilities changed. Allow it again in this project.').waitFor();
+    const enable = page.getByRole('switch', { name: 'Enable Shortcut Fixture for this project' });
+    await enable.click();
+    const consent = page.getByRole('dialog', { name: 'Enable plugin' });
+    await consent.getByRole('button', { name: 'Enable', exact: true }).click();
+    await page.getByRole('switch', { name: 'Enable Shortcut Fixture for this project', checked: true }).waitFor();
     await page.getByRole('button', { name: 'Stop watching local plugin' }).click();
     await page.getByRole('button', { name: 'Watch local package…' }).waitFor();
   }, false, 3));
@@ -1087,12 +1096,10 @@ test('Ctrl+K scopes tag rename, recovery, reload, export, and attachment actions
       window.fixture.write('Report.pdf', '%PDF fixture');
       const invoke = window.__TAURI_INTERNALS__.invoke;
       const calls = window.paletteCalls = [];
-      window.reloadResponse = 'Cancel';
       const printed = () => document.querySelector('.print-surface')?.textContent;
       window.print = () => { calls.push(['pdf', printed()]); window.dispatchEvent(new Event('afterprint')); };
       window.__TAURI_INTERNALS__.invoke = async (command, args, options) => {
         switch (command) {
-          case 'plugin:dialog|message': calls.push(['confirm', args.message]); return window.reloadResponse;
           case 'plugin:dialog|save': return `C:/Exports/${args.options.defaultPath}`;
           case 'plugin:fs|write_text_file': calls.push(['html', new TextDecoder().decode(args)]); return;
           case 'save_print_pdf': calls.push(['pdf', printed()]); return true;
@@ -1144,18 +1151,28 @@ test('Ctrl+K scopes tag rename, recovery, reload, export, and attachment actions
 
     await run('Reload note from disk');
     await page.getByText('Note reloaded from disk', { exact: true }).waitFor();
-    assert.deepEqual(await calls('confirm'), []);
+    const reload = page.getByRole('dialog', { name: 'Reload note' });
+    assert.equal(await reload.count(), 0);
     await editor.press('Control+End');
     await page.keyboard.insertText('Unsaved palette draft');
     await page.evaluate(() => window.fixture.write('Copy.md', '# Copy\n\nOutside palette edit.\n'));
     await page.getByText('This note also changed outside Lode.', { exact: true }).waitFor();
     await run('Reload note from disk');
-    await page.waitForFunction(() => window.paletteCalls.some(([name]) => name === 'confirm'));
+    await reload.waitFor();
+    assert.equal(await reload.evaluate((dialog) => {
+      const reference = document.createElement('dialog');
+      document.body.append(reference);
+      const matches = getComputedStyle(dialog).backgroundColor === getComputedStyle(reference).backgroundColor;
+      reference.remove();
+      return matches;
+    }), true);
     assert.match(await editor.innerText(), /Unsaved palette draft/u);
-    await page.evaluate(() => { window.reloadResponse = 'Reload'; });
+    await page.keyboard.press('Escape');
+    await reload.waitFor({ state: 'hidden' });
+    assert.match(await editor.innerText(), /Unsaved palette draft/u);
     await run('Reload note from disk');
+    await reload.getByRole('button', { name: 'Reload', exact: true }).click();
     await editor.filter({ hasText: 'Outside palette edit.' }).waitFor();
-    assert.equal((await calls('confirm')).length, 2);
     await run('File Recovery for current note');
     await recovery.getByRole('option', { name: /^Copy\.md · Your edits ·/u }).waitFor({ state: 'attached' });
     await page.keyboard.press('Escape');
@@ -1190,8 +1207,8 @@ test('reviews and undoes merges, property normalization, link repairs, and attac
       await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
     };
     const undo = async (title) => {
-      await run('Undo last vault change');
-      await page.getByText(`Vault change undone · ${title}`, { exact: true }).waitFor();
+      await run('Undo last project change');
+      await page.getByText(`Project change undone · ${title}`, { exact: true }).waitFor();
     };
     const reviewFile = (dialog, path) => dialog.getByLabel(/Review affected files/).selectOption(path);
 
@@ -1222,8 +1239,8 @@ test('reviews and undoes merges, property normalization, link repairs, and attac
     assert.equal(await read('00 Home.md'), home);
     assert.equal(await read('Board.canvas'), board);
 
-    await run('Browse vault properties');
-    const properties = page.getByRole('dialog', { name: 'Vault properties' });
+    await run('Browse project properties');
+    const properties = page.getByRole('dialog', { name: 'Project properties' });
     await properties.getByRole('button', { name: /priority.*2/u }).click();
     await properties.getByLabel('Property change').selectOption('convert');
     await properties.getByLabel('New property type').selectOption('number');
@@ -1247,7 +1264,7 @@ test('reviews and undoes merges, property normalization, link repairs, and attac
     await repair.getByRole('button', { name: 'Preview changes' }).click();
     await reviewFile(repair, '00 Home.md');
     assert.match(await repair.getByLabel('After', { exact: true }).inputValue(), /\[Fix me\]\(Kept\.md\)/u);
-    await repair.getByRole('button', { name: 'Apply vault change' }).click();
+    await repair.getByRole('button', { name: 'Apply project change' }).click();
     await repair.waitFor({ state: 'hidden' });
     assert.match(await read('00 Home.md'), /\(Kept\.md\)/u);
     await undo('Repair links');
@@ -1259,7 +1276,7 @@ test('reviews and undoes merges, property normalization, link repairs, and attac
     await consolidate.getByRole('button', { name: 'Preview changes' }).click();
     await reviewFile(consolidate, 'images/copy.png');
     await consolidate.getByText(/Move images\/copy\.png to Lode Trash/u).waitFor();
-    await consolidate.getByRole('button', { name: 'Apply vault change' }).click();
+    await consolidate.getByRole('button', { name: 'Apply project change' }).click();
     await consolidate.waitFor({ state: 'hidden' });
     assert.equal(await read('images/copy.png'), null);
     assert.match(await read('00 Home.md'), /\(images\/original\.png\)/u);
@@ -1320,8 +1337,8 @@ test('Ctrl+K previews selected project replacements and compares notes and recov
     await page.getByRole('option').filter({ has: page.getByText('Kept', { exact: true }) }).click();
     await page.getByRole('tab', { name: 'Kept', selected: true }).waitFor();
 
-    await run('Undo last vault change');
-    await page.getByText('Vault change undone · Replace Across Project', { exact: true }).waitFor();
+    await run('Undo last project change');
+    await page.getByText('Project change undone · Replace Across Project', { exact: true }).waitFor();
     assert.match(await read('Copy.md'), /Identical notes\./u);
   }));
 
@@ -1337,8 +1354,9 @@ test('Ctrl+K previews file paths, restores Trash, and opens project health repai
     await run('Run project health check');
     const health = page.getByRole('dialog', { name: 'Project health check' });
     const broken = health.getByRole('list', { name: 'Broken links', exact: true });
-    await broken.getByRole('button', { name: '00 Home.md' }).waitFor();
-    await broken.getByRole('button', { name: 'Repair link' }).click();
+    const finding = broken.getByRole('listitem').filter({ has: page.getByText('missing.md', { exact: true }) });
+    await finding.getByRole('button', { name: '00 Home.md', exact: true }).waitFor();
+    await finding.getByRole('button', { name: 'Repair link', exact: true }).click();
     const repair = page.getByRole('dialog', { name: 'Repair broken links' });
     await repair.getByRole('button', { name: 'Preview changes' }).waitFor();
     assert.equal(await repair.getByLabel('Broken link').inputValue(), JSON.stringify([false, 'missing.md']));
@@ -1351,7 +1369,7 @@ test('Ctrl+K previews file paths, restores Trash, and opens project health repai
     await health.getByRole('button', { name: 'Review consolidation' }).click();
     const consolidation = page.getByRole('dialog', { name: 'Consolidate duplicate attachments' });
     await consolidation.getByRole('button', { name: 'Preview changes' }).click();
-    await consolidation.getByRole('button', { name: 'Apply vault change' }).click();
+    await consolidation.getByRole('button', { name: 'Apply project change' }).click();
     await consolidation.waitFor({ state: 'hidden' });
     assert.equal(await read('images/original.png'), null);
 
@@ -1485,9 +1503,11 @@ test('creates notes and folders from the file tree and drags them between folder
 test('sorts project files by last edit, creation date, and file type', { timeout: 60_000 }, () =>
   withProject(async ({ page }) => {
     const sort = page.getByRole('combobox', { name: 'Sort files and folders' });
-    const rows = page.getByRole('navigation', { name: 'Project files' }).locator(':scope > [data-tree-path]');
+    const tree = page.getByRole('navigation', { name: 'Project files' });
+    const rows = tree.locator(':scope > [data-tree-path]');
+    const files = tree.locator(':scope > [data-file-kind]');
     const firstFile = async (path) => {
-      await rows.nth(1).and(page.locator(`[data-tree-path="${path}"]`)).waitFor();
+      await files.first().and(page.locator(`[data-tree-path="${path}"]`)).waitFor();
       assert.equal(await rows.first().getAttribute('data-tree-path'), 'images');
     };
     await sort.selectOption('modified-desc');

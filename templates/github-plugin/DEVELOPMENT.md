@@ -179,7 +179,7 @@ The hook receives `{ kind, path, text, settings }` and returns `{ text: 'Display
 
 Search results include `total`, `nextOffset`, `indexing`, known index read failures (`skipped`), and up to eight matching passages per result. Each passage provides one-based `line`, `from`/`to` UTF-16 offsets, and `before`, `text`, and `after` snippets. Filter-only matches can have no passages. `moreMatches` indicates omitted passages. Pages are evaluated against the current index, so edits or continued indexing can move results between requests.
 
-Read each note before editing and pass the returned text as `expected`. Lode checks the expected text before committing, preserves supported YAML formatting, and records the batch in its vault recovery journal. A conflict prevents the batch from applying. Run **Undo last vault change** to revert a successful edit; this history is separate from editor undo.
+Read each note before editing and pass the returned text as `expected`. Lode checks the expected text before committing, preserves supported YAML formatting, and records the batch in the project’s recovery journal. A conflict prevents the batch from applying. Run **Undo last project change** to revert a successful edit; this history is separate from editor undo.
 
 ## Plugin API v4
 
@@ -463,7 +463,7 @@ Call `api.bases.registerFormula(id, calculate)` with a synchronous function. It 
 
 `api.graph.registerNodeColor(id, color)` receives each visible note, attachment, or tag node and the optional local center ID. Return a six-digit hex color or `null` to keep the current color. Lode applies these styles on top of Color groups, in full contribution ID order. The last color returned for a node wins, and the graph's selection highlight takes precedence in the overview.
 
-`api.graph.registerLayout(id, title, layout)` adds a choice under **Graph layout** in the vault graph and local graph map. The callback receives filtered nodes with their default positions and sizes, their edges, and the optional local center ID. Return an array of `{ id, x, y }` in graph coordinates. Nodes without a valid position keep their default coordinates. Positions must be finite and between −10,000,000 and 10,000,000 on each axis. A failing layout uses the default positions.
+`api.graph.registerLayout(id, title, layout)` adds a choice under **Graph layout** in the project graph and local graph map. The callback receives filtered nodes with their default positions and sizes, their edges, and the optional local center ID. Return an array of `{ id, x, y }` in graph coordinates. Nodes without a valid position keep their default coordinates. Positions must be finite and between −10,000,000 and 10,000,000 on each axis. A failing layout uses the default positions.
 
 These registrations return cleanup handles and belong to the active project and window. Lode removes them when the plugin unloads. Keep formula, color, and layout callbacks synchronous and fast because Lode evaluates them on the UI thread.
 

@@ -1757,7 +1757,7 @@ export class Workspace {
   }
 
   runGitOperation<T>(expected: DesktopVault, action: () => Promise<T>, changesFiles = false): Promise<T> {
-    if (expected !== this.vault) return Promise.reject(new Error('The open project changed. Reopen Vault Git.'));
+    if (expected !== this.vault) return Promise.reject(new Error('The open project changed. Reopen Project Git.'));
     return this.manageVaultChange(async (vault) => {
       try { return await action(); }
       finally {
@@ -1771,7 +1771,7 @@ export class Workspace {
 
   private async commitVaultChange(vault: DesktopVault, change: VaultChange, check?: () => void, restoreFrom?: string) {
     const history = await this.recovery.vaultChanges(vault.root);
-    if (history.pending) throw new Error('Use Undo last vault change to recover the interrupted operation first.');
+    if (history.pending) throw new Error('Use Undo last project change to recover the interrupted operation first.');
     const archives = (change.archives ?? []).map((item) => ({ ...item, stored: restoreFrom ?? `${trashFolder}/${crypto.randomUUID()}/${fileName(item.path)}` }));
     const recorded: RecordedVaultChange = { title: change.title, updates: change.updates, archives, relocation: change.relocation,
       restoreArchives: restoreFrom ? true : undefined };
@@ -2412,7 +2412,7 @@ export class Workspace {
     return this.manageVaultChange(async (vault) => {
       if (vault !== expected) throw new Error('The active project changed. Reopen Lode Trash.');
       const history = await this.recovery.vaultChanges(vault.root);
-      if (history.pending) throw new Error('Use Undo last vault change to recover the interrupted operation first.');
+      if (history.pending) throw new Error('Use Undo last project change to recover the interrupted operation first.');
       await vault.restoreTrash(stored, destination);
       this.addImportedFile(destination);
       this.onPluginEvent?.(vault, { type: 'file-restore', path: destination, kind: isMarkdown(destination) ? 'note' : 'attachment' });

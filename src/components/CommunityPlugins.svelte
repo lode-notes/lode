@@ -2,7 +2,8 @@
   import { onMount, tick } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import type { Snippet } from 'svelte';
-  import { confirm, open } from '@tauri-apps/plugin-dialog';
+  import { open } from '@tauri-apps/plugin-dialog';
+  import { confirm } from '../lib/confirm-dialog';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import Download from '@lucide/svelte/icons/download';

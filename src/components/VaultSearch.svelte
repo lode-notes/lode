@@ -212,7 +212,7 @@
 
 <div class="vault-search">
   <div class="search-input">
-    <input id="vault-search-query" type="text" inputmode="search" placeholder="Search vault" aria-label="Search vault"
+    <input id="vault-search-query" type="text" inputmode="search" placeholder="Search project" aria-label="Search project"
       maxlength="2000" spellcheck="false" autocomplete="off" bind:this={input} bind:value={query}
       aria-invalid={Boolean(search.error)} aria-describedby={search.error ? 'vault-search-error' : undefined} onkeydown={inputKeys} />
     <button class="icon-button small" type="button" aria-label="Match case" title="Match case" aria-pressed={matchCase}
@@ -331,7 +331,7 @@
     {/if}
   {:else if history.length}
     <p class="muted summary">Recent searches</p>
-    <ul class="results" aria-label="Recent vault searches" bind:this={resultsNode}>
+    <ul class="results" aria-label="Recent project searches" bind:this={resultsNode}>
       {#each history as text (text)}
         <li><button class="file" onkeydown={resultKeys} onclick={() => { query = text; input.focus(); }}>{text}</button></li>
       {/each}

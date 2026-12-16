@@ -17,14 +17,14 @@ Community plugins run in the installed Lode app. Plugins can opt into Android an
 | Suggest completions, mark problems, decorate text, or render a custom fence or embed | An **editor hook** or **renderer** |
 | Add tabs, context-menu actions, interactive render buttons, or quick fixes | **Workspace and editor contributions** |
 | React to file, metadata, link, Sync, or query changes | An **event hook** |
-| Move files, write or stream attachments, subscribe to search, or call another plugin | **Vault, search, and service APIs** |
+| Move files, write or stream attachments, subscribe to search, or call another plugin | **Project, search, and service APIs** |
 | Add a persistent HTML/CSS tab, rearrange note panes, or contribute note toolbar or status actions | **Workspace and view extensions** |
 | Add CodeMirror shortcuts or literal marks, or transform Reading view HTML | **Editor contributions and Markdown post-processing** |
 | Keep state between hooks, schedule work, or request an HTTPS endpoint | **Processes, timers, and network grants** |
 | Replay file changes, write attachments across hooks, or negotiate a service dependency | **File journal, transfers, and dependencies** |
 | Render live Bases results, add formula functions, or customize Graph Explorer | **Trusted Bases and graph hooks** |
 | Schedule a Windows job, read an external mobile folder, store a credential, or handle a desktop launch request | **Trusted platform capabilities** |
-| Resolve a note link, locate Markdown syntax, react to file and cache changes, or transform nested frontmatter | **Vault and metadata APIs** |
+| Resolve a note link, locate Markdown syntax, react to file and cache changes, or transform nested frontmatter | **Project and metadata APIs** |
 | Render Markdown inside an inline directive, customize its HTML, or mount interactive content in nested note embeds | **Markdown extensions** |
 
 ## Start with a working example
@@ -39,10 +39,10 @@ Use `apiVersion: 15`, `CommunityPluginManifestV15`, and `CommunityPluginModuleV1
 
 - **Workspace and notes:** With `vault:read`, find the focused or clicked note, inspect open tabs, search notes, read tags and properties, or find notes connected by links.
 - **Note changes:** Use `vault:write` to create new notes and `vault:modify` to update existing notes with a check for conflicting changes.
-- **Structured vault access:** Search by tag or property, page through results with matching passages, read attachments, and update properties or edit multiple notes with one vault undo.
+- **Structured project access:** Search by tag or property, page through results with matching passages, read attachments, and update properties or edit multiple notes in one undoable change.
 - **Editor:** Use `editor:read` to read a Markdown selection and `editor:write` to replace it or insert text at the cursor. Changes can be undone in the editor.
 - **Project storage:** Use `storage:project` to remember data such as a panel’s last query on this device.
-- **Vault and search:** Use separate attachment grants to read or write chunks, move attachments, and search indexed PDF, image OCR, or transcript passages. Use `folders:write` for folder changes. Subscribe to search changes or undo and redo recorded vault changes.
+- **Project files and search:** Use separate attachment grants to read or write chunks, move attachments, and search indexed PDF, image OCR, or transcript passages. Use `folders:write` for folder changes. Subscribe to search changes or undo and redo recorded project changes.
 - **Automation:** Event hooks can observe changes with read grants. File mutations require the user to separately enable `vault:background-write` as well as granting permission for the underlying operation.
 
 Request only the permissions used by the plugin. Paste transforms receive the Markdown being pasted, its source type, and plugin settings. See the [development guide](https://github.com/lode-notes/lode/blob/main/templates/github-plugin/DEVELOPMENT.md) for API limits and working examples.

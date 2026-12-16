@@ -22,7 +22,7 @@ pub(super) fn open_root(root: &Path) -> io::Result<fs::File> {
         Mode::empty(),
     )?);
     if excluded_metadata(&root.metadata()?) {
-        return Err(io::Error::other("Unsafe Lode Sync vault root"));
+        return Err(io::Error::other("Unsafe Lode Sync project root"));
     }
     Ok(root)
 }
@@ -33,7 +33,7 @@ pub(super) fn binding_root(root: &Path) -> io::Result<(PathBuf, String)> {
     let actual = PathBuf::from(OsStr::from_bytes(name.as_bytes()));
     let key = actual
         .to_str()
-        .ok_or_else(|| io::Error::other("Non-UTF-8 vault root"))?
+        .ok_or_else(|| io::Error::other("Non-UTF-8 project root"))?
         .to_owned();
     // Do not fold case-sensitive volumes into one profile. Use the filesystem's
     // actual pathname rather than the spelling typed by the user.

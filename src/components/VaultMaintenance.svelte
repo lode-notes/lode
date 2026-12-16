@@ -119,7 +119,7 @@
   {#if plan}
     {#if plan.updates.length || plan.archives?.length}
       <VaultChangeReview change={plan} />
-      <button class="primary" disabled={loading || model.busy} onclick={apply}>Apply vault change</button>
+      <button class="primary" disabled={loading || model.busy} onclick={apply}>Apply project change</button>
     {:else}<p role="status">No files would change.</p>{/if}
   {/if}
 </div>

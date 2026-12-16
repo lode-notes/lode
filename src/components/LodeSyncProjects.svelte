@@ -468,7 +468,7 @@
     <div class="actions"><button class="secondary" disabled={blocked} onclick={retry}>Retry enrollment</button></div>
   {:else if missingProject}
     <p>Cloud project <code>{missingProject}</code> is unavailable here. Local files are still available.</p>
-    <div class="actions"><button class="secondary" disabled={blocked} onclick={disconnectMissingProject}>Disconnect this vault</button></div>
+    <div class="actions"><button class="secondary" disabled={blocked} onclick={disconnectMissingProject}>Disconnect this project</button></div>
   {:else if catalog?.state === 'enrolled' || catalog?.state === 'linked'}
     <p>{vault?.name} is {catalog.state} on this device.</p>
     <p class="muted">Cloud project ID: <code>{catalog.projectId}</code></p>

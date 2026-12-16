@@ -3,7 +3,7 @@ use crate::lode_sync::windows_beta::attachment::{Blob, Metadata};
 
 fn active(binding: &Binding) -> Result<()> {
     if binding.consent.paused() || (!binding.linked && !binding.consent.approved()) {
-        return Err("Start Lode Sync for this vault before accessing cloud attachments.".into());
+        return Err("Start Lode Sync for this project before accessing cloud attachments.".into());
     }
     Ok(())
 }
@@ -174,7 +174,7 @@ pub(in crate::lode_sync::windows_beta::project) async fn verify_download(
     if download().await? != json!({"path": path})
         || fs::read(root.join(path)).map_err(local_error)? != bytes
     {
-        return Err("The vault did not receive the verified attachment bytes.".into());
+        return Err("The local project did not receive the verified attachment bytes.".into());
     }
     fs::write(root.join(path), b"local edit").map_err(local_error)?;
     if download().await.is_ok() || fs::read(root.join(path)).map_err(local_error)? != b"local edit"

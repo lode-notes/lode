@@ -11,7 +11,7 @@ This release runs packages with `"apiVersion": 15`. An older installed package s
 | Project storage, form panels, workspace context, metadata and graph, selection edits, conflict-checked note updates | Available |
 | Project and note events, side docks, workspace toolbar, editor analysis and completion, fence and embed renderers, attachment reads, note search and batch edits | Available |
 | Per-capability grants, background writes, plugin services, custom tabs and menus, interactive rendering, lint fixes and multi-selection transactions | Available |
-| Folder and attachment mutations, attachment chunks, vault undo, live queries and attachment search | Available |
+| Folder and attachment mutations, attachment chunks, project undo, live queries and attachment search | Available |
 | Isolated HTML and CSS panels, persistent custom tabs, pane control, note toolbar and status actions, editor shortcuts and marks, Markdown post-processing | Available |
 | Project-scoped processes and timers, HTTPS origin grants, dependency checks and service discovery | Available |
 | File metadata and lifecycle, replayable filesystem changes, multi-hook attachment transfers, undoable plugin moves and trash operations | Available |
@@ -31,7 +31,7 @@ This release runs packages with `"apiVersion": 15`. An older installed package s
 | Custom HTML serializers for owned Markdown blocks in Live Preview, Reading view, note embeds, and rendered document export | `editor:extensions` and `app:trusted` |
 | Shared CodeMirror extension objects on Android and iPhone | mobile platform opt-in and `app:trusted` |
 | Live Bases layouts with saved view settings in files and embeds, plus custom formula functions | `app:trusted` |
-| Graph Explorer node colors and selectable layouts for vault and local maps | `app:trusted` and Visual Workspace |
+| Graph Explorer node colors and selectable layouts for project and local maps | `app:trusted` and Visual Workspace |
 | OS-managed one-shot jobs via Windows Task Scheduler | `app:trusted` and `jobs:os` |
 | Read-only external folder access on Android and iPhone for the active session | mobile opt-in, `app:trusted`, and `folders:external` |
 | Project- and release-scoped device credentials on desktop and mobile | `app:trusted` and `secrets:device` |
@@ -42,7 +42,7 @@ This release runs packages with `"apiVersion": 15`. An older installed package s
 | Asynchronous editor suggestions with custom triggers and replacement ranges | `app:trusted` |
 | Multiple custom view instances, mount and close lifecycles, and pane change subscriptions | `app:trusted`. Pane and window mutations require desktop. |
 | Project link resolution, positions for headings, blocks, links and embeds, and detailed file and note cache events | Sandbox with `vault:read`, including mobile opt-in |
-| Structured frontmatter transforms with conflict checking and vault undo | Sandbox with `vault:read` and `vault:modify`, plus `vault:background-write` for lifecycle writes |
+| Structured frontmatter transforms with conflict checking and project undo | Sandbox with `vault:read` and `vault:modify`, plus `vault:background-write` for lifecycle writes |
 | Inline Markdown bodies inside namespaced directives | `editor:extensions`, including mobile opt-in |
 | Custom HTML serializers for owned inline directives | `editor:extensions` and `app:trusted`, including mobile opt-in |
 | Render hooks for Reading view, Live Preview widgets, export, and nested note embeds, with per-mount cleanup | `app:trusted`, including mobile opt-in |

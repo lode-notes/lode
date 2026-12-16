@@ -629,6 +629,8 @@ kbd { font: .72rem var(--lode-meta-font); padding: 2px 4px; border: 1px solid va
 
 dialog:where(:not(.guided-tour)) { width: min(535px, calc(100vw - 36px)); max-height: 80vh; padding: 0 0 14px; margin: max(38px, 12vh) auto auto; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--lode-menu-radius); overflow: auto; box-shadow: var(--lode-menu-shadow); }
 dialog:where(:not(.guided-tour))::backdrop { background: var(--popup-scrim); backdrop-filter: var(--popup-blur); }
+dialog.confirmation-dialog p { white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog.confirmation-dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 dialog.recovery-dialog { width: min(820px, calc(100vw - 36px)); }
 dialog.attachment-inspector-dialog { width: min(690px, calc(100vw - 36px)); }
 dialog.visual-workspace-dialog { width: min(1100px, calc(100vw - 28px)); max-height: calc(100dvh - 32px); margin: auto; }

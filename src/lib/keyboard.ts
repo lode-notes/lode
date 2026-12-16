@@ -14,7 +14,7 @@ export const shortcutCatalog = [
   { id: 'palette', title: 'Open command palette', group: 'App', keys: ['Mod+k'] },
   { id: 'commands', title: 'Search commands', group: 'App', keys: ['Mod+p', 'Mod+Shift+p'] },
   { id: 'search-notes', title: 'Search notes', group: 'App' },
-  { id: 'vault-search', title: 'Search vault', group: 'App', keys: ['Mod+Shift+f'] },
+  { id: 'vault-search', title: 'Search project', group: 'App', keys: ['Mod+Shift+f'] },
   { id: 'keyboard', title: 'Open keyboard shortcuts', group: 'App' },
   { id: 'settings', title: 'Open settings', group: 'App' },
   { id: 'layout', title: 'Customize layout', group: 'App' },

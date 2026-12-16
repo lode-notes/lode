@@ -1,19 +1,19 @@
 ---
 title: Publish Markdown notes as a static website
-description: Export a searchable site with Vault Publish, exclude private notes, and deploy the files to a static host.
+description: Export a searchable site with Project Publish, exclude private notes, and deploy the files to a static host.
 sidebar:
   label: Publish notes as a website
 ---
 
 **Platforms:** Windows, Linux, and macOS export a site folder. Android and iPhone export a ZIP.
 
-Vault Publish exports selected notes as static files with search, backlinks, and heading and block links. It supports note embeds and can include referenced raster images.
+Project Publish exports selected notes as static files with search, backlinks, and heading and block links. It supports note embeds and can include referenced raster images.
 
 Run **Open Publish preview for current note** to prepare the export review with the focused Markdown note selected. Review the note and referenced files before choosing whether to export.
 
 ## Export the site
 
-1. Install **Vault Publish** in **Settings → Official plugins**, then run **Publish vault as website** in an open project.
+1. Install **Project Publish** in **Settings → Official plugins**, then run **Publish project as website** in an open project.
 2. Select notes and review their images. On desktop, choose a parent folder for the export. On Android and iPhone, choose **Export website ZIP** and unzip it.
 3. Open the exported `index.html` to check links, search, and included content before sharing.
 4. Deploy the entire export folder to your static host. Replace the previous export on each update so removed pages don't stay online.

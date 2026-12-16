@@ -30,7 +30,7 @@ Save articles, selections, links, and highlights as Markdown notes in a project.
 - Open **Appearance → Themes** to choose a built-in theme. Lode starts in Dark mode with **Graphite**, paired with **Paper** in Light mode. **Solarized** and **Rosé Pine** have translucent workspace bars and sidebars. **Appearance → Colors** keeps edits with the theme you edited and lets you reset to its defaults.
 - Use the palette icon next to a heading to color that heading in the current note. These overrides are saved locally per color mode.
 - **Ctrl+K** opens the command palette. Use `>` for commands, `#` for headings in the current note, the arrow keys to highlight, and **Enter** to open or run. **Ctrl+P** and **Ctrl+Shift+P** open directly to commands. Use **⌘** on macOS.
-- Use **Open tabs**, **Recently closed tabs**, **Recent files**, **Recently edited**, **Folders**, **Attachments**, **Tags**, **Saved searches**, or **Projects** to narrow the picker. Open and recently closed tabs show which pane each tab belongs to. **Open recently opened files** searches the current workspace’s tab history. **Open recently edited files** sorts project files by their last modification time. Saved searches include bookmarked palette and Vault Search queries. Search with an exact title, a shorthand such as `ptm` for **Paste to Markdown**, a YAML alias, a path such as `Writing/Paste`, or a phrase from a note. Recent files and commands break ties between equally ranked matches.
+- Use **Open tabs**, **Recently closed tabs**, **Recent files**, **Recently edited**, **Folders**, **Attachments**, **Tags**, **Saved searches**, or **Projects** to narrow the picker. Open and recently closed tabs show which pane each tab belongs to. **Open recently opened files** searches the current workspace’s tab history. **Open recently edited files** sorts project files by their last modification time. Saved searches include bookmarked palette and Project Search queries. Search with an exact title, a shorthand such as `ptm` for **Paste to Markdown**, a YAML alias, a path such as `Writing/Paste`, or a phrase from a note. Recent files and commands break ties between equally ranked matches.
 - Run **Reveal active file in project tree** to locate the focused pane’s file in **Files**. **Go to parent folder** takes you to its containing folder or the project root. With a local project open in Lode Desktop, use **Reveal active file in system file manager** to locate the file outside Lode or **Open project folder** to open the project root.
 - Run **New tab** and choose a file. Use **Go to tab 1**, **Go to tab 2**, and so on to jump to a position in the focused pane, or use **Search open tabs** to find a tab in either pane. **Move tab left** and **Move tab right** reorder the active tab within its pinned or unpinned group. **Close other tabs**, **Close tabs to the right**, and **Close unpinned tabs** work in the focused pane and preserve pinned tabs. Use **Browse recently closed tabs** to reopen a file in its previous pane.
 - Use the arrow keys or select the ellipsis beside a result to show its options. Choose **Pin command** to keep it at the top of the palette. Pinned and recent commands appear above the results when the search is empty. Use **Move up**, **Move down**, or **Unpin command** on a pinned result. Run **Repeat last command** to use the most recent command again in the active pane or selection, when available. Pins and history are saved in the local app profile.
@@ -107,9 +107,9 @@ Save articles, selections, links, and highlights as Markdown notes in a project.
 - Run **Export project archive** from the command palette in the installed app to save the open project’s notes, attachments, and folder structure as a ZIP.
 - Run **Export settings** or **Import settings** from the command palette or Settings. The JSON file includes appearance, note-specific colors, project-specific settings, bookmarks, saved workspaces, and project paths. Import replaces these settings after confirmation.
 
-## Vault search
+## Project search
 
-Open **Search** in the project sidebar or press **Ctrl+Shift+F** (**⌘⇧F** on macOS). If text is selected in the editor, the shortcut starts with that selection. Vault Search indexes Markdown, JSON Canvas cards, PDF pages, screenshot text, and timestamped `.vtt` and `.srt` transcripts alongside file names and paths. It runs locally with community plugins disabled.
+Open **Search** in the project sidebar or press **Ctrl+Shift+F** (**⌘⇧F** on macOS). If text is selected in the editor, the shortcut starts with that selection. Project Search indexes Markdown, JSON Canvas cards, PDF pages, screenshot text, and timestamped `.vtt` and `.srt` transcripts alongside file names and paths. It runs locally with community plugins disabled.
 
 - Open a Markdown excerpt to select it in the note, or a PDF excerpt to open its original page.
 - Choose **Set up OCR** in Search or enable OCR in **Paste Lab** to index raster images and PDFs with scanned pages. Search uses the installed language files or a local Tesseract installation. Extracted text is cached on the device.
@@ -127,7 +127,7 @@ Open **Search** in the project sidebar or press **Ctrl+Shift+F** (**⌘⇧F** on
 
 Results sort by relevance, name, path, number of matches, or file dates. Use the bookmark button to save a keyword query, or copy the matching file links. **Search syntax and options** explains the current query and lets you include hidden folders or collapse excerpts. Markdown edits in Lode enter the index as you type. Use **Refresh search index** after editing a closed note or attachment in another app.
 
-From **Ctrl+K**, run **Search selection** to look up selected text as a phrase. **Search current folder** starts with the active file’s folder and includes its subfolders. For a file at the project root, it searches root-level files. **Search backlinks** starts with a `linksto:` filter for the active note. Both commands add selected text when present. Edit any of these queries in Vault Search. **Search titles**, **Search aliases**, **Search tasks**, **Search properties**, and **Search attachments** open Vault Search with an example value selected for replacement. These keyword searches work offline.
+From **Ctrl+K**, run **Search selection** to look up selected text as a phrase. **Search current folder** starts with the active file’s folder and includes its subfolders. For a file at the project root, it searches root-level files. **Search backlinks** starts with a `linksto:` filter for the active note. Both commands add selected text when present. Edit any of these queries in Project Search. **Search titles**, **Search aliases**, **Search tasks**, **Search properties**, and **Search attachments** open Project Search with an example value selected for replacement. These keyword searches work offline.
 
 To look for related ideas, expand **Local semantic search** and choose **Search by meaning**. This mode takes a plain-language query and ranks up to 100 files by passage similarity. It requires Ollama running on this device at `127.0.0.1:11434` and an installed embedding model such as `nomic-embed-text`. Lode sends the query and eligible passages to that local service when you choose this mode. Embeddings stay in memory for the open project.
 
@@ -160,9 +160,9 @@ SORT spent DESC
 ```
 ````
 
-Run **Browse vault properties** to see each YAML property’s types and which notes use it. Select a property and preview a rename or a type conversion. The preview lists conflicting names, incompatible values, and unreadable YAML. If a saved query uses the old name, update the query after renaming the property.
+Run **Browse project properties** to see each YAML property’s types and which notes use it. Select a property and preview a rename or a type conversion. The preview lists conflicting names, incompatible values, and unreadable YAML. If a saved query uses the old name, update the query after renaming the property.
 
-## Vault-wide changes
+## Project-wide changes
 
 - Run **Replace Across Project** from Ctrl+K or the editor’s formatting toolbar. Enter literal, case-sensitive text to find in Markdown notes, including frontmatter and code. Leave the replacement blank to remove matches. Preview each note, choose which notes to change, and apply. File Recovery keeps their previous text.
 - Run **Move selected files**, **Rename files by pattern**, or **Archive files** with files selected in **Files** or with a file open in the focused pane. Review the destinations and resolve collisions before applying. A pattern such as `{n} - {name}` numbers files in path order, using each original name and keeping its extension. Archiving moves the files into the project’s **Archive** folder and creates the folder if needed.
@@ -171,13 +171,13 @@ Run **Browse vault properties** to see each YAML property’s types and which no
 - **Repair broken links** finds missing file targets, headings, and blocks. Choose one broken target and its replacement. The repair applies wherever that target is broken, including Markdown references and Canvas cards.
 - **Consolidate duplicate attachments** lets you choose which byte-identical copy to keep. Lode rewrites its Markdown and Canvas references and moves the extra copies to Lode Trash. The scan groups files by extension and skips Canvas, Bases, CSV files, and paired transcript files or recordings.
 
-Use **Review affected files** to inspect each text change before applying. Lode checks the preview against the project again before writing. Run **Undo last vault change** or **Redo vault change** from the command palette to step through up to ten recorded project replacements, merges, property changes, link repairs, consolidations, or plugin batches. The records stay available after a restart. History checks every affected file before writing and stops if a file has been edited or its original path has been reused. Previous note versions are also available in **File Recovery**.
+Use **Review affected files** to inspect each text change before applying. Lode checks the preview against the project again before writing. Run **Undo last project change** or **Redo project change** from the command palette to step through up to ten recorded project replacements, merges, property changes, link repairs, consolidations, or plugin batches. The records stay available after a restart. History checks every affected file before writing and stops if a file has been edited or its original path has been reused. Previous note versions are also available in **File Recovery**.
 
 ## Tasks and Planning
 
 **Platforms:** Windows, Linux, macOS, Android, and iPhone.
 
-Open **Settings → Official plugins** and install **Tasks and Planning**, then run **Open task planner** from the command palette. The planner works offline and reads Markdown checkboxes across the vault. Use **Add task** to save to an existing note or the project’s **Task Inbox.md**.
+Open **Settings → Official plugins** and install **Tasks and Planning**, then run **Open task planner** from the command palette. The planner works offline and reads Markdown checkboxes across the project. Use **Add task** to save to an existing note or the project’s **Task Inbox.md**.
 
 Run **Create task** to open the task form with the focused note selected when available. **Open Today tasks** and **Open Upcoming tasks** filter by due, scheduled, or start date. **Open Overdue tasks** shows incomplete tasks with a past due date.
 
@@ -252,28 +252,28 @@ Install **Visual Workspace** from **Settings → Official plugins**. It loads fr
 - **Canvas editor:** Run **New canvas** from the command palette or open a `.canvas` file from **Files** and choose **Edit canvas**. Add Markdown, project-file, or web-link cards and groups. Drag cards to move them, drag the corner to resize them, and use **Connect card** to connect two cards. The inspector edits labels, connector endpoints, arrows, colors, and geometry. Choose **Save canvas** to write the file. Moving a group also moves its contained cards.
 - **Canvas previews:** Drag to pan, scroll to zoom, or choose **Fit**. Open file cards in Lode or reveal local images with **Show image**. Choose **Copy embed link** and paste it into a note, or type `![[My canvas.canvas]]`. Live Preview and Read display the saved canvas inline with an **Open canvas** button.
 - **Canvas commands:** Search for the Canvas name and choose **Open Canvas**. With a Markdown note focused, choose **Add note to Canvas** and the Canvas name. Lode opens the Canvas editor with a file card for the note. Use **Save canvas** to keep the card.
-- **Graphs.** Run **Open vault graph** for the project overview or **Open local graph map** with a note open. Filter by name or path, include tags and attachments, or show or hide orphan nodes. Select a node to inspect its connections, open its file, or explore nearby nodes. In the local graph, set **Hops** to choose how far to follow links. Use **Color groups** to color notes that match Vault Search queries. Approved v10 plugins can also color nodes and add choices to **Graph layout**.
+- **Graphs.** Run **Open project graph** for the project overview or **Open local graph map** with a note open. Filter by name or path, include tags and attachments, or show or hide orphan nodes. Select a node to inspect its connections, open its file, or explore nearby nodes. In the local graph, set **Hops** to choose how far to follow links. Use **Color groups** to color notes that match Project Search queries. Approved v10 plugins can also color nodes and add choices to **Graph layout**.
 - **Property board:** Run **Open note property board** and choose a YAML property such as `status`. For example, a note with `status: In progress` in its frontmatter appears in **In progress**. Open a card and use **Edit note properties** to move it to another column.
 
-## Vault Git
+## Project Git
 
 **Platforms:** Windows, Linux, and macOS. Not available on Android or iPhone.
 
-Install **Vault Git** under **Settings → Official plugins** in Lode Desktop. With Git available on your PATH, open a project and run **Open Vault Git** from the command palette. Open an existing repository at its root or choose **Initialize Git** for a new project.
+Install **Project Git** under **Settings → Official plugins** in Lode Desktop. With Git available on your PATH, open a project and run **Open Project Git** from the command palette. Open an existing repository at its root or choose **Initialize Git** for a new project.
 
 Use **Changes** to review diffs for saved files, stage or unstage individual files, and commit the staged changes. Git uses your configured author name and email. Use **History** to browse commits reachable from the current branch and inspect their files. For a merge commit, the diff is relative to its first parent. These actions work offline.
 
 Use **Open Git diff for current note** to inspect working or staged changes for the focused note. Use **Open Git history for current note** to find commits for its current path on the checked-out branch. In builds with Lode Sync, **Open Sync status** opens Sync for the current project.
 
-To sync, configure a remote upstream and credentials in Git first. Vault Git supports a single HTTPS or SSH URL for both fetching and pushing. With a clean working tree, choose **Sync** and review the destination. Lode fetches the upstream branch and fast-forwards the local branch or pushes your local commits. If the histories have diverged, reconcile them in Git and refresh the panel.
+To sync, configure a remote upstream and credentials in Git first. Project Git supports a single HTTPS or SSH URL for both fetching and pushing. With a clean working tree, choose **Sync** and review the destination. Lode fetches the upstream branch and fast-forwards the local branch or pushes your local commits. If the histories have diverged, reconcile them in Git and refresh the panel.
 
-Vault Git works with regular checkouts. Use Git directly for linked worktrees, repositories requiring custom local Git helpers, hooks, or signed commits. File Recovery continues to keep local copies separately from Git history.
+Project Git works with regular checkouts. Use Git directly for linked worktrees, repositories requiring custom local Git helpers, hooks, or signed commits. File Recovery continues to keep local copies separately from Git history.
 
-## Vault Publish
+## Project Publish
 
 **Platforms:** Windows, Linux, and macOS export a site folder. Android and iPhone export a ZIP.
 
-Install **Vault Publish** under **Settings → Official plugins**. Open a local project and run **Publish vault as website** from the command palette. Select the Markdown notes to include and review the list and referenced images. On desktop, choose a parent folder for the export. On Android and iPhone, choose **Export website ZIP** and unzip the result before browsing or deploying the site.
+Install **Project Publish** under **Settings → Official plugins**. Open a local project and run **Publish project as website** from the command palette. Select the Markdown notes to include and review the list and referenced images. On desktop, choose a parent folder for the export. On Android and iPhone, choose **Export website ZIP** and unzip the result before browsing or deploying the site.
 
 Run **Open Publish preview for current note** to prepare the export review with just the focused Markdown note selected. You can review included files and images before choosing whether to export.
 
@@ -322,7 +322,7 @@ Sandboxed v12 editor commands can read the current Markdown buffer with `editor:
 
 Trusted v13 plugins can add context-aware commands and menus, interactive settings and dialogs, editor suggestions, and custom tabs that retain state when you switch between them. Look for plugin settings under **Installed → Settings**. See the [plugin compatibility matrix](https://docs.lodenotes.com/settings/plugin-compatibility/).
 
-Sandboxed v14 plugins can follow project links, locate Markdown headings, blocks, and embeds, and react to changes in the vault. Structured frontmatter edits made through v14 appear in vault undo history. See the [v14 author guide](../templates/github-plugin/DEVELOPMENT.md#plugin-api-v14).
+Sandboxed v14 plugins can follow project links, locate Markdown headings, blocks, and embeds, and react to changes in the project. Structured frontmatter edits made through v14 appear in the project’s undo history. See the [v14 author guide](../templates/github-plugin/DEVELOPMENT.md#plugin-api-v14).
 
 V15 plugins can add inline directives that contain formatted Markdown. Trusted plugins can customize their rendered HTML and add behavior to Reading view, Live Preview widgets, and nested note embeds. See the [v15 author guide](../templates/github-plugin/DEVELOPMENT.md#plugin-api-v15).
 
@@ -366,7 +366,7 @@ npm pack --workspace @lode/plugin-sdk
 15. Build the GitHub starter with `npm ci` and `npm test` in `templates/github-plugin`. In a disposable project, verify that **Install from file** is unavailable until community plugins are turned on. Install the starter, confirm it starts disabled, change its greeting in **Settings**, then enable it and run the command. Confirm the saved greeting survives a restart and the command is absent in a second project and after launch with `--safe-mode`. Remove the plugin and confirm it disappears from **Installed**. With a test catalog, also check both screenshot and placeholder cards, and verify that **Download** leads to a disabled toggle in the gallery.
 16. In a disposable project, add a missing image embed, the same image under two names, and an unlinked file. Run **Attachment inspector → Check now** and confirm that all three findings appear. Set **Every 1 minute**, close the inspector, and add the missing image. Reopen the inspector after a minute and confirm the broken embed no longer appears. Switch projects to verify that results and schedules stay separate. Run `npm run check:attachment-inspector` for automated scanner tests.
 17. Install **Offline Charts** in Plugins. Chart the example spending table, add a row, and confirm the chart updates in Live Preview and Split. Chart a project CSV, edit it outside Lode, and confirm the chart redraws. Reload the app and verify both charts render, then uninstall the plugin and verify their Markdown settings are still in the note. Run `npm run check:offline-charts` for automated tests.
-18. Install **Visual Workspace**. Open a `.canvas` with Markdown cards, groups, and linked files in a disposable project. Verify pan, zoom, Fit, reload, and opening a file card. Open the vault graph and the local graph map, select a node, then choose **Open note**. Give some notes `status` properties and check their board columns. Uninstall the plugin and verify `.canvas` files still open as attachments. Run `npm run check:visual-workspace` and `npm run check:visual-workspace-browser` for automated tests.
+18. Install **Visual Workspace**. Open a `.canvas` with Markdown cards, groups, and linked files in a disposable project. Verify pan, zoom, Fit, reload, and opening a file card. Open the project graph and the local graph map, select a node, then choose **Open note**. Give some notes `status` properties and check their board columns. Uninstall the plugin and verify `.canvas` files still open as attachments. Run `npm run check:visual-workspace` and `npm run check:visual-workspace-browser` for automated tests.
 
 ## Release milestones
 

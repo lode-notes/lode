@@ -54,7 +54,7 @@ npm.cmd run tauri -- build --no-bundle '--' --locked
 ./scripts/package-windows-store.ps1 -Executable src-tauri/target/release/lode.exe -OutputDirectory .local/windows-store
 ```
 
-The script uses the release version with a fourth component of `0` (`1.1.1` → `1.1.1.0`). Store packages are built unsigned; Microsoft signs them after certification. To test installation before submission, use a development-signed copy on a test machine. Smoke-test launch, opening and editing a local vault, and updating from the previous MSIX, including the Quick Capture shortcut if used.
+The script uses the release version with a fourth component of `0` (`1.1.1` → `1.1.1.0`). Store packages are built unsigned; Microsoft signs them after certification. To test installation before submission, use a development-signed copy on a test machine. Smoke-test launch, opening and editing a local project, and updating from the previous MSIX, including the Quick Capture shortcut if used.
 
 ### Connect Partner Center
 

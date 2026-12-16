@@ -11,7 +11,8 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
   let browser;
   try {
     browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.addInitScript(() => localStorage.setItem('lode.guided-tour.v1', 'seen'));
@@ -27,8 +28,12 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     assert.match(await token('--lode-heading-font'), /Georgia, serif$/);
     const activeTab = page.locator('.note-tab[aria-selected="true"]').first();
     assert.equal(await activeTab.evaluate((el) => getComputedStyle(el).borderRadius), '5px 5px 0px 0px');
+    const otherWindow = await context.newPage();
+    await otherWindow.goto(server.resolvedUrls.local[0]);
+    await otherWindow.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
     await page.getByRole('button', { name: 'Light', exact: true }).click();
     await expectValue('--paper', '#faf9f5');
+    await otherWindow.waitForFunction(() => document.documentElement.dataset.theme === 'light');
     assert.equal(await token('--accent'), '#52663c');
     assert.equal(await builtIn.getByRole('button', { name: 'Paper', exact: true }).getAttribute('aria-pressed'), 'true');
     await page.getByRole('button', { name: 'Dark', exact: true }).click();
@@ -78,6 +83,8 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     await page.getByRole('button', { name: 'Save snippet' }).click();
     await page.getByRole('checkbox', { name: 'Test layer' }).check();
     await expectValue('--accent', '#336699');
+    await otherWindow.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#336699');
+    await otherWindow.close();
     await page.getByRole('button', { name: 'Restore bundled version' }).click();
     await expectValue('--reading-size', '15px');
     await page.getByRole('checkbox', { name: 'Test layer' }).uncheck();

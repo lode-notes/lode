@@ -73,7 +73,7 @@
   <label>Find a property <input type="search" bind:value={filter} oninput={() => more = 60} /></label>
   <p class="muted" role="status">{matching.length} {matching.length === 1 ? 'property' : 'properties'}{model.indexing ? ' · Indexing…' : ''}</p>
   <div class="inventory-columns">
-    <ul aria-label="Vault properties">
+    <ul aria-label="Project properties">
       {#each matching.slice(0, more) as entry (entry.name)}
         <li>
           <button class="property-select" aria-pressed={entry.name === selected} disabled={checking || model.busy} onclick={() => select(entry.name)}>

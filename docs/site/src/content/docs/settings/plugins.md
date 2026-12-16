@@ -29,8 +29,8 @@ Once released, install it from **Settings → Official plugins → Browse offici
 | [Visual Workspace](../workflows/visual-workspace.md) | Available | Available |
 | [Import Inbox](../workflows/import-inbox.md) | Available | Available; watches a folder inside the local project while Lode is active |
 | [Reading Highlight Sync](../workflows/reading-highlights.md) | Available | Available; reads exports inside the local project while Lode is active |
-| [Vault Publish](../import-export/publish.md) | Available; exports a folder | Available; exports a ZIP |
-| [Vault Git](../workflows/git.md) | Available with Git on `PATH` | Not available |
+| [Project Publish](../import-export/publish.md) | Available; exports a folder | Available; exports a ZIP |
+| [Project Git](../workflows/git.md) | Available with Git on `PATH` | Not available |
 | Plugin packages | API v15, including trusted plugins | API v15 packages that declare mobile support |
 
 ## Install and enable a community plugin
@@ -53,7 +53,7 @@ The **Community plugins** category in the command palette lists installed comman
 
 Trusted desktop v7 plugins can request permission to remember a folder you select. A saved mount is specific to the current project and exact plugin release. Review read and write access or revoke an entry under **Installed → Project access → Saved external folders**.
 
-Sandboxed v14 plugins can resolve links, read Markdown source ranges, and react to file and note cache changes with project read access. Plugins with modify access can update structured frontmatter. Undo these edits with **Undo last vault change**. Changes made from lifecycle hooks also require background-write access. See [Build a plugin](build-a-plugin.md).
+Sandboxed v14 plugins can resolve links, read Markdown source ranges, and react to file and note cache changes with project read access. Plugins with modify access can update structured frontmatter. Undo these edits with **Undo last project change**. Changes made from lifecycle hooks also require background-write access. See [Build a plugin](build-a-plugin.md).
 
 Trusted v11 plugins can ask to read a folder you select on Android or iPhone for the current session. They can also store secrets in your device credential store. On Windows, Lode asks before scheduling a plugin job that can open the app. Desktop CLI and system links show a confirmation before passing the request to an approved plugin in the open project. Review these capabilities under **Installed → Project access**.
 

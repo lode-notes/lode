@@ -21,7 +21,7 @@ Canvas editors and full-size previews use GPU compositing for pan and zoom when 
 
 ## Explore connections with the graph
 
-Run **Open vault graph** for the project or **Open local graph map** for the current note. Select a node to see its links. **Hops** sets the local graph's depth. **Color groups** takes [Vault Search queries](../notes/search.md#search-syntax-by-example).
+Run **Open project graph** for the whole project or **Open local graph map** for the current note. Select a node to see its links. **Hops** sets the local graph's depth. **Color groups** takes [Project Search queries](../notes/search.md#search-syntax-by-example).
 
 Approved v10 plugins can supply node colors and extra layouts. Choose a contributed layout in **Graph layout** or select **Default** for Lode's layout. Plugin node colors apply on top of Color groups. See the [plugin compatibility matrix](../settings/plugin-compatibility.md).
 

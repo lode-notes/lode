@@ -278,7 +278,7 @@ fn check_link_destination(root: &Path) -> Result<()> {
         .transpose()
         .map_err(|_| PREVIEW_FAILED)?;
     if content.is_some() {
-        return Err("Open a new, empty vault to link this cloud project.".into());
+        return Err("Open a new, empty local project to link this cloud project.".into());
     }
     Ok(())
 }
@@ -474,7 +474,7 @@ async fn disconnect_missing_project(
     let binding = consent::load_bound(path, api, session)?;
     if binding.project != expected {
         return Err(
-            "This vault's Lode Sync project changed. Refresh settings and try again.".into(),
+            "This local project's Lode Sync link changed. Refresh settings and try again.".into(),
         );
     }
     if list(api, session)
@@ -487,7 +487,7 @@ async fn disconnect_missing_project(
         );
     }
     // Remove only the app-private association. Preserve the vault, key and recovery journal.
-    fs::remove_file(path).map_err(|_| "Could not disconnect this vault on this device.".into())
+    fs::remove_file(path).map_err(|_| "Could not disconnect this local project.".into())
 }
 
 async fn create(api: &Api, session: &Session, path: &Path, mut binding: Binding) -> Result<Value> {
@@ -562,7 +562,7 @@ fn link(
                     })
                 {
                     return Err(
-                        "This cloud project is already set up in another vault on this device."
+                        "This cloud project is already linked to another local project on this device."
                             .into(),
                     );
                 }
@@ -823,7 +823,7 @@ pub(in crate::lode_sync) async fn dispatch(
             exclusive,
         } => {
             if !exclusive {
-                return Err("Confirm this vault is not synced by another service.".into());
+                return Err("Confirm this local project is not synced by another service.".into());
             }
             let (root, path) = project_paths(&window, &root)?;
             let id = Uuid::parse_str(&project_id).map_err(|_| "Invalid Lode Sync project ID.")?;

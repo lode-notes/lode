@@ -710,7 +710,7 @@ impl Manifest {
             .any(|event| !matches!(event, LifecycleType::Timer | LifecycleType::Job));
         let job_event = self.events.contains(&LifecycleType::Job);
         if self.api_version < 14 && self.events.iter().any(|event| event.v14()) {
-            return Err("Vault changes and note cache events require Plugin API v14.".into());
+            return Err("The vault-change and note-cache-change events require Plugin API v14.".into());
         }
         let custom_panels = [&self.settings_pages, &self.base_views, &self.graph_panels];
         let v7_events = self.events.iter().any(|event| {

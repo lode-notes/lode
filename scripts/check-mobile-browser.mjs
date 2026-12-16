@@ -119,7 +119,6 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
           case 'community_settings': return { enabled: pluginEnabled, safeMode: false, officialRepository: 'lode-notes/official-plugins' };
           case 'community_plugins': return pluginEnabled ? [fixturePlugin] : [];
           case 'community_catalog': return { plugins: [], stale: false };
-          case 'plugin:dialog|message': return 'Trust release';
           case 'community_activate_webview':
             window.pluginActivation = args;
             window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail: () => ({
@@ -349,11 +348,11 @@ test('phone workspace saves, prints, publishes and records in managed projects',
 
     await runCommand('Manage plugins');
     await page.getByRole('button', { name: 'Bundled', exact: true }).tap();
-    await page.getByRole('button', { name: 'Install Vault Publish' }).tap();
-    await page.getByRole('button', { name: 'Uninstall Vault Publish' }).waitFor();
+    await page.getByRole('button', { name: 'Install Project Publish' }).tap();
+    await page.getByRole('button', { name: 'Uninstall Project Publish' }).waitFor();
     await page.keyboard.press('Escape');
-    await runCommand('Publish vault as website');
-    const publish = page.getByRole('dialog', { name: 'Vault Publish' });
+    await runCommand('Publish project as website');
+    const publish = page.getByRole('dialog', { name: 'Project Publish' });
     await publish.getByRole('button', { name: 'Select shown' }).tap();
     await publish.getByRole('button', { name: 'Review export' }).tap();
     await publish.getByText(/1 note marked/).waitFor().catch(async (error) => {
@@ -452,6 +451,7 @@ test('mobile v15 runs inline serializers and cleans up nested render scopes on t
     await page.locator('.reading-pane mark strong').getByText('Portable syntax').waitFor();
     assert.equal(await page.evaluate(() => window.pluginActivation), undefined);
     await (await trust()).tap();
+    await page.getByRole('dialog', { name: 'Trust this plugin release' }).getByRole('button', { name: 'Trust release' }).tap();
     await page.keyboard.press('Escape');
     const nested = page.locator('[data-portable-depth="2"] .portable-inline strong');
     await nested.getByText('Portable syntax').waitFor();
@@ -481,6 +481,7 @@ test('mobile v9 composes block grammars and scopes serializers and CodeMirror to
       return page.getByRole('checkbox', { name: /^Run trusted code in the app window/ });
     };
     await (await settings()).tap();
+    await page.getByRole('dialog', { name: 'Trust this plugin release' }).getByRole('button', { name: 'Trust release' }).tap();
     const extension = page.locator('[data-mobile-extension="active"]');
     await extension.waitFor();
     assert.deepEqual(await page.evaluate(() => window.pluginPlatform),
@@ -521,6 +522,7 @@ test('mobile v10 evaluates a live inline Bases view after project trust', { time
     await page.getByRole('option', { name: /^Open community plugins/ }).tap();
     await page.getByRole('button', { name: /^Installed/ }).tap();
     await page.getByRole('checkbox', { name: /^Run trusted code in the app window/ }).tap();
+    await page.getByRole('dialog', { name: 'Trust this plugin release' }).getByRole('button', { name: 'Trust release' }).tap();
     await page.keyboard.press('Escape');
     await embed.getByText('Mobile result 42', { exact: true }).waitFor();
     assert.deepEqual(await page.evaluate(() => window.pluginPlatform),
@@ -536,6 +538,7 @@ test('mobile v11 exposes external folders and secrets after their individual pro
     await page.getByRole('option', { name: /^Open community plugins/ }).tap();
     await page.getByRole('button', { name: /^Installed/ }).tap();
     await page.getByRole('checkbox', { name: /^Run trusted code in the app window/ }).tap();
+    await page.getByRole('dialog', { name: 'Trust this plugin release' }).getByRole('button', { name: 'Trust release' }).tap();
     await page.waitForFunction(() => window.pluginPlatformApi);
     assert.equal(await page.evaluate(() => !!window.pluginPlatformApi.externalFolders || !!window.pluginPlatformApi.secrets), false);
     const folders = page.getByRole('checkbox', { name: /^Read folders you choose/ });

@@ -5,6 +5,7 @@ import type { StyleLibrary, StylePackage, StyleRelease } from './style-library';
 import type { ThemeMode, ThemePreferences } from './theme';
 
 const suspensionKey = 'lode.css-appearance-suspended';
+const libraryChangeKey = 'lode.style-library-change';
 function suspended() {
   try { return localStorage.getItem(suspensionKey) === 'true'; } catch { return false; }
 }
@@ -61,6 +62,17 @@ export class StyleManager {
   async save(library: StyleLibrary) {
     await writeStyleLibrary(library);
     this.library = library;
+    try { localStorage.setItem(libraryChangeKey, crypto.randomUUID()); } catch { /* Notify other windows when storage is available. */ }
+  }
+
+  syncStorage(key: string | null) {
+    if (key === suspensionKey) this.suspended = suspended();
+    if (key === libraryChangeKey) void this.refreshLibrary();
+  }
+
+  async refreshLibrary() {
+    try { this.library = await readStyleLibrary(); }
+    catch (error) { this.error = String(error); }
   }
 
   async install(release: StyleRelease) {
