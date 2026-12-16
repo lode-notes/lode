@@ -15,7 +15,7 @@
   import type { VaultLink } from '../lib/paths';
 
   let { source = '', sanitizedMarkup, title, onrename, path, vault, resolver, readNote, heading, headingColors, onselection, onnavigate,
-    ontoggletask, tasksDisabled = false, offlineCharts, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, postprocess, trustedMarkdown, oncontextmenu,
+    ontoggletask, tasksDisabled = false, offlineCharts, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, postprocess, trustedMarkdown, oncontextmenu,
     renderInBackground, afterEditor, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers }: MarkdownPreviewOptions & {
     source?: string;
     pluginSyntax?: readonly MarkdownSyntaxRule[];
@@ -116,7 +116,7 @@
     if (html === undefined) return;
     const controller = new AbortController();
     const mount = createMarkdownHydrator(attachments, {
-      path, resolver, vault, readNote, offlineCharts, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, postprocess,
+      path, resolver, vault, readNote, offlineCharts, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, postprocess,
       trustedMarkdown, pluginSyntax, pluginSerializers, signal: controller.signal,
     });
     mount(node, renderedText ?? '', 'reading');

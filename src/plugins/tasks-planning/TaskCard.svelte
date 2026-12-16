@@ -4,8 +4,8 @@
   import type { TaskStatus } from './metadata';
   import type { PlannedTask } from './tasks';
 
-  let { task, today, busy, eventLabel, draggable = false, onstatus, onedit, onopen, ondragstart, ondragend }: {
-    task: PlannedTask; today: string; busy: boolean; eventLabel?: string; draggable?: boolean;
+  let { task, today, busy, blocked, eventLabel, draggable = false, onstatus, onedit, onopen, ondragstart, ondragend }: {
+    task: PlannedTask; today: string; busy: boolean; blocked?: string; eventLabel?: string; draggable?: boolean;
     onstatus: (task: PlannedTask, status: TaskStatus) => void;
     onedit: (task: PlannedTask) => void; onopen: (task: PlannedTask) => void;
     ondragstart?: (event: DragEvent, task: PlannedTask) => void; ondragend?: () => void;
@@ -30,6 +30,7 @@
     {#if task.completed && task.checked}<span>Done <time datetime={task.completed}>{task.completed}</time></span>{/if}
     {#if priority?.symbol}<span class="priority" data-priority={priority.id}>{priority.label} priority</span>{/if}
     {#if task.repeat}<span title={task.repeat}>↻ {task.repeat}</span>{/if}
+    {#if blocked}<span class="blocked">Blocked · {blocked}</span>{/if}
   </div>
   <select aria-label={'Status for ' + title} value={task.status} disabled={busy}
     onchange={(event) => { const next = event.currentTarget.value as TaskStatus; event.currentTarget.value = task.status; onstatus(task, next); }}>
@@ -49,5 +50,5 @@
   .task-detail span { overflow-wrap: anywhere; }
   .task-link { color: var(--accent); padding: 0; overflow-wrap: anywhere; text-align: start; }
   select { grid-column: 2; grid-row: 1; font-size: .76em; padding: 2px 4px; }
-  .overdue, .priority[data-priority='highest'], .priority[data-priority='high'] { color: var(--warning); }
+  .overdue, .blocked, .priority[data-priority='highest'], .priority[data-priority='high'] { color: var(--warning); }
 </style>

@@ -13,7 +13,7 @@ export const taskPriorities = [
 export type TaskPriority = typeof taskPriorities[number]['id'];
 
 const emojiFields = { '📅': 'due', '⏳': 'scheduled', '🛫': 'start', '✅': 'completion', '➕': 'created', '🔁': 'repeat', '❌': 'cancelled' } as const;
-type Field = typeof emojiFields[keyof typeof emojiFields] | 'priority' | 'status' | 'spawned' | 'id' | 'extra';
+type Field = typeof emojiFields[keyof typeof emojiFields] | 'priority' | 'status' | 'spawned' | 'id' | 'dependencies' | 'extra';
 export type TaskFields = Partial<Record<Field, string>>;
 export interface TaskField { key: Field; value: string; from: number; to: number; raw: string; format: 'emoji' | 'inline' | 'comment' }
 type Range = { from: number; to: number };
@@ -21,6 +21,12 @@ const priorityBySymbol = new Map<string, TaskPriority>(taskPriorities.filter(({ 
 const emojiByField = new Map<Field, string>(Object.entries(emojiFields).map(([mark, field]) => [field, mark]));
 const tokenStart = /(?:\[(?:due|scheduled|start|completion|created|repeat|priority|cancelled)\s*::|<!--\s*lode-(?:task:|repeat)|📅|⏳|🛫|✅|➕|🔁|❌|🆔|⛔|🏁|🔺|⏫|🔼|🔽|⏬)/giu;
 const blockId = /[ \t]+\^[\w-]+(?=[ \t]*$)/u;
+
+export const validTaskId = (value: string) => /^[A-Za-z0-9_-]+$/u.test(value);
+
+export function taskDependencyIds(value: string) {
+  return value.split(',').map((id) => id.trim());
+}
 
 export function taskParts(body: string, base: number, protectedRanges: readonly Range[]) {
   const block = blockId.exec(body);
@@ -48,7 +54,10 @@ export function taskParts(body: string, base: number, protectedRanges: readonly 
       add('priority', priorityBySymbol.get(symbol)!, symbol, 'emoji');
     } else if (/^(?:🆔|⛔|🏁)$/u.test(symbol)) {
       const value = fragment.slice(symbol.length).trim();
-      if (value) add(symbol === '🆔' ? 'id' : 'extra', value, fragment, 'emoji');
+      if (value) {
+        const key = symbol === '🆔' ? 'id' : symbol === '⛔' && taskDependencyIds(value).every(validTaskId) ? 'dependencies' : 'extra';
+        add(key, value, fragment, 'emoji');
+      }
     } else {
       const key = emojiFields[symbol as keyof typeof emojiFields];
       if (key === 'repeat') {
@@ -66,6 +75,10 @@ export function taskParts(body: string, base: number, protectedRanges: readonly 
     title = title.slice(0, token.from).trimEnd() + (title.slice(token.to).trimStart() ? ' ' : '') + title.slice(token.to).trimStart();
   }
   const fields: TaskFields = Object.fromEntries(tokens.map(({ key, value }) => [key, value]));
+  const dependencies = tokens.filter(({ key }) => key === 'dependencies');
+  if (dependencies.length > 1) {
+    fields.dependencies = [...new Set(dependencies.flatMap(({ value }) => taskDependencyIds(value)))].join(', ');
+  }
   const priority = taskPriorities.find(({ id }) => id === fields.priority)?.id ?? 'normal';
   return { fields, tokens, raw, tail: body.slice(tailFrom), title: title.trim(), priority };
 }
@@ -76,6 +89,8 @@ function writeToken(key: Field, value: string | null, format: TaskField['format'
   if (!value) return '';
   if (key === 'status') return doingTaskComment;
   if (key === 'spawned') return '<!-- lode-repeat -->';
+  if (key === 'id') return '🆔 ' + value;
+  if (key === 'dependencies') return '⛔ ' + value;
   if (key === 'priority') {
     if (value === 'normal') return '';
     return format === 'inline' ? '[priority:: ' + value + ']' : taskPriorities.find(({ id }) => id === value)?.symbol ?? '';

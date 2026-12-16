@@ -10,6 +10,8 @@ import { hydrateMermaid } from './mermaid';
 import type { LinkResolver } from './paths';
 import { destroySearchEmbeds, hydrateSearchEmbeds } from './search-embed';
 import type { SearchEmbedContext } from './search-embed';
+import { hydrateTaskQueries } from './task-query-embed';
+import type { TaskQueryContext } from './task-query-embed';
 import type { DesktopVault } from './vault';
 import { pluginMarkdownHydrator } from './plugin-render';
 import type { PluginMarkdownRenderer, TrustedMarkdownHooks } from './plugin-render';
@@ -23,6 +25,7 @@ export interface MarkdownPreviewOptions {
   offlineCharts?: boolean;
   searchEmbeds?: SearchEmbedContext;
   baseEmbeds?: BaseEmbedContext;
+  taskQueries?: TaskQueryContext;
   canvasEmbeds?: CanvasEmbedContext;
   pluginRenderer?: PluginMarkdownRenderer;
   postprocess?: (path: string, html: string, signal: AbortSignal) => Promise<string>;
@@ -30,7 +33,7 @@ export interface MarkdownPreviewOptions {
 }
 
 export function createMarkdownHydrator(attachments: MarkdownAttachments, {
-  path, resolver, vault, readNote, offlineCharts = false, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, postprocess,
+  path, resolver, vault, readNote, offlineCharts = false, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, postprocess,
   trustedMarkdown, pluginSyntax, pluginSerializers, draft, signal, onLayout,
 }: MarkdownPreviewOptions & { pluginSyntax: readonly MarkdownSyntaxRule[]; pluginSerializers: readonly MarkdownSerializer[];
   draft?: string; signal: AbortSignal; onLayout?: () => void }) {
@@ -45,6 +48,7 @@ export function createMarkdownHydrator(attachments: MarkdownAttachments, {
     charts(root, markdown);
     hydrateSearchEmbeds(root, origin, searchEmbeds, signal, onLayout);
     hydrateBaseEmbeds(root, origin, resolver, baseEmbeds, signal, onLayout);
+    if (taskQueries) hydrateTaskQueries(root, origin, taskQueries, lifetime, onLayout);
     hydrateCanvasEmbeds(root, origin, resolver, canvasEmbeds, signal, onLayout);
     plugins(root, origin, lifetime);
   }

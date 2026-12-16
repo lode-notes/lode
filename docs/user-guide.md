@@ -191,13 +191,25 @@ Run **Create task** to open the task form with the focused note selected when av
 - **Calendar** shows due, scheduled, and start dates. Select a day to see its tasks. **Agenda** lists dated tasks over a 7- or 30-day window.
 - **Kanban** moves tasks among **To do**, **In progress**, and **Done**. Drag cards between columns or use each card’s status selector.
 
-Dates, priorities, and recurrence live on the checkbox line. Lode reads Obsidian Tasks emoji fields and common Dataview-style fields such as `[due:: 2026-12-31]`. [Obsidian Tasks date fields](https://github.com/obsidian-tasks-group/obsidian-tasks/blob/main/docs/Getting%20Started/Dates.md)
+Dates, priorities, and recurrence live on the checkbox line. Use emoji fields or inline fields such as `[due:: 2026-12-31]`.
 
 ```markdown
 - [ ] Review the budget ⏫ 🔁 every month on the last day ⏳ 2026-12-28 📅 2026-12-31
 ```
 
-Completing a recurring task keeps the completed line and adds the next occurrence. Supported rules include daily, weekday, weekly, monthly, and yearly repeats, intervals such as `every 2 weeks`, and selected weekdays or month days. Add `when done` to count from completion. [Obsidian Tasks recurrence syntax](https://github.com/obsidian-tasks-group/obsidian-tasks/blob/main/docs/Getting%20Started/Recurring%20Tasks.md)
+Completing a recurring task keeps the completed line and adds the next occurrence. Supported rules include daily, weekday, weekly, monthly, and yearly repeats, intervals such as `every 2 weeks`, and selected weekdays or month days. Add `when done` to count from completion.
+
+Use a fenced `tasks` block in a note for a live project checklist. Live Preview and Reading view show the results. Checking a result updates its original note.
+
+```tasks
+not done
+is not blocked
+due on or before today
+sort by due
+group by folder
+```
+
+Use **Task dependencies** in the task form to assign a unique **Task ID** or enter a comma-separated list of prerequisite IDs. The Inbox can filter blocked tasks. See the [task query reference](site/src/content/docs/workflows/tasks.md#build-a-task-dashboard) for the full list of filters and examples.
 
 ## Flashcard Review
 

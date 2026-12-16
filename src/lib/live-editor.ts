@@ -427,7 +427,7 @@ class RenderedBlock extends WidgetType {
       };
       container.addEventListener('click', (event) => {
         const element = event.target as Element;
-        if (element.closest('button, summary, a[href^="#"]:not([data-target]), .note-embed-content, .lode-base-embed, .lode-canvas-embed, input[data-task-offset]') ||
+        if (element.closest('button, summary, a[href^="#"]:not([data-target]), .note-embed-content, .lode-base-embed, .lode-canvas-embed, .lode-task-query input, input[data-task-offset]') ||
           element.closest('a.note-embed-title') || event.ctrlKey || event.metaKey) return;
         event.preventDefault();
         edit(event.target);

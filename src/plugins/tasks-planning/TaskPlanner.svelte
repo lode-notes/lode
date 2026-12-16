@@ -15,16 +15,17 @@
   import { taskPriorities, taskStatuses } from './metadata';
   import type { TaskPriority, TaskStatus } from './metadata';
   import { taskDate } from './recurrence';
-  import { applyTaskEdits, changeTaskStatus, editTaskDetails, newTaskLine, TaskIndex } from './tasks';
-  import type { PlannedTask, TaskDetails, TaskEdit } from './tasks';
+  import { changeTaskStatus, editTaskDetails, newTaskLine, saveTaskEdits } from './tasks';
+  import type { PlannedTask, TaskDetails } from './tasks';
   import { compareTasks, taskEvents, taskKey } from './timeline';
   import type { PlanningDate, TaskEvent } from './timeline';
   import TaskCalendar from './TaskCalendar.svelte';
   import TaskCard from './TaskCard.svelte';
   import TaskForm from './TaskForm.svelte';
 
-  let { model, initialNote, initialCalendarDate, initialFilter, createTask, onopen, onrefresh, onjournal }: {
+  let { model, tasks, blocked, initialNote, initialCalendarDate, initialFilter, createTask, onopen, onrefresh, onjournal }: {
     model: Workspace; initialNote?: string; initialCalendarDate?: Date;
+    tasks: readonly PlannedTask[]; blocked: ReadonlyMap<PlannedTask, string>;
     initialFilter?: 'today' | 'upcoming' | 'overdue'; createTask?: boolean;
     onopen: (task: PlannedTask) => void; onrefresh: () => void | Promise<void>;
     onjournal?: (kind: JournalKind, date: Date) => void | Promise<void>;
@@ -39,17 +40,16 @@
   const dragType = 'application/x-lode-planned-task';
   const pageSize = 40;
   const readableDay = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
-  const index = new TaskIndex();
   const now = new Date();
   const today = templateDate(now);
   const calendarStart = untrack(() => initialCalendarDate ?? now);
-  const tasks = $derived(index.read(model.searchCorpus));
   let view = $state<typeof views[number]['id']>(untrack(() => initialCalendarDate ? 'calendar' : 'inbox'));
   let query = $state('');
   let priority = $state<TaskPriority | ''>('');
   let showDone = $state(false);
   let dateMode = $state<PlanningDate>('all');
   let inboxFilter = $state(untrack(() => initialFilter ?? ''));
+  let dependencyFilter = $state('');
   let month = $state(calendarDate(calendarStart.getFullYear(), calendarStart.getMonth(), 1));
   let day = $state(templateDate(calendarStart));
   let agendaStart = $state(today);
@@ -82,6 +82,8 @@
   });
   const agendaCount = $derived(agendaDays.reduce((total, current) => total + current.tasks.length, 0));
   const inbox = $derived(visible.filter((task) => {
+    if (dependencyFilter === 'blocked' && !blocked.has(task)) return false;
+    if (dependencyFilter === 'unblocked' && (task.checked || blocked.has(task))) return false;
     if (inboxFilter === 'overdue') return !task.checked && task.due && task.due < today;
     const dates = [task.due, task.scheduled, task.start];
     if (inboxFilter === 'today') return dates.includes(today);
@@ -121,22 +123,18 @@
     finally { saving = false; }
   }
 
-  function saveEdits(task: PlannedTask, edits: TaskEdit[]) {
-    return edits.length ? model.editPlannedTask(task.path, task.source, (source) => applyTaskEdits(source, edits)) : Promise.resolve();
-  }
-
   function save(details: TaskDetails, path?: string) {
     const current = form;
     if (!current) return;
     return mutate(async () => {
-      if (current.task) await saveEdits(current.task, editTaskDetails(current.task, details));
+      if (current.task) await saveTaskEdits(model, current.task, editTaskDetails(current.task, details));
       else await model.addPlannedTask(newTaskLine(details), path);
       form = undefined;
     }, current.task ? 'Task saved' : 'Task added');
   }
 
   function statusTask(task: PlannedTask, status: TaskStatus) {
-    return mutate(() => saveEdits(task, changeTaskStatus(task, status)));
+    return mutate(() => saveTaskEdits(model, task, changeTaskStatus(task, status)));
   }
 
   function beginDrag(event: DragEvent, task: PlannedTask) {
@@ -170,7 +168,7 @@
 {#snippet taskRows(items: readonly PlannedTask[], label: string)}
   <ul class="task-rows" aria-label={label}>
     {#each items as task (taskKey(task))}
-      <TaskCard {task} {today} {busy} onstatus={statusTask} onedit={edit} {onopen} />
+      <TaskCard {task} {today} {busy} blocked={blocked.get(task)} onstatus={statusTask} onedit={edit} {onopen} />
     {/each}
   </ul>
 {/snippet}
@@ -178,7 +176,7 @@
 {#snippet datedRows(items: readonly TaskEvent[], label: string)}
   <ul class="task-rows" aria-label={label}>
     {#each items as item (taskKey(item.task))}
-      <TaskCard task={item.task} eventLabel={item.kinds.join(' · ')} {today} {busy} onstatus={statusTask} onedit={edit} {onopen} />
+      <TaskCard task={item.task} eventLabel={item.kinds.join(' · ')} {today} {busy} blocked={blocked.get(item.task)} onstatus={statusTask} onedit={edit} {onopen} />
     {/each}
   </ul>
 {/snippet}
@@ -209,6 +207,9 @@
       <select aria-label="Filter by date" bind:value={inboxFilter} onchange={() => limit = pageSize}>
         <option value="">All dates</option><option value="today">Today</option>
         <option value="upcoming">Upcoming</option><option value="overdue">Overdue</option>
+      </select>
+      <select aria-label="Filter by dependencies" bind:value={dependencyFilter} onchange={() => limit = pageSize}>
+        <option value="">All dependencies</option><option value="unblocked">Unblocked</option><option value="blocked">Blocked</option>
       </select>
     {/if}
     {#if view === 'calendar' || view === 'agenda'}
@@ -247,7 +248,7 @@
           <h3>{lane.label} <small class="muted">{lane.tasks.length}</small></h3>
           <ul class="task-rows" aria-label={lane.label + ' tasks'}>
             {#each lane.tasks.slice(0, limit) as task (taskKey(task))}
-              <TaskCard {task} {today} {busy} draggable={!busy} onstatus={statusTask} onedit={edit} {onopen}
+              <TaskCard {task} {today} {busy} blocked={blocked.get(task)} draggable={!busy} onstatus={statusTask} onedit={edit} {onopen}
                 ondragstart={beginDrag} ondragend={endDrag} />
             {/each}
           </ul>

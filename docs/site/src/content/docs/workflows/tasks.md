@@ -1,6 +1,6 @@
 ---
 title: Markdown tasks, calendar, and Kanban
-description: View Markdown checkboxes in Lode's task planner. Set due dates, priorities, and recurrence.
+description: Plan Markdown tasks in Lode and build live dashboards with dates, priorities, recurrence, and dependencies.
 sidebar:
   label: Tasks and Planning
 ---
@@ -20,10 +20,54 @@ Use **Create task** in the palette to open the form with the focused note select
 
 ## Store dates and recurrence in Markdown
 
-Store dates, priority, and recurrence on the checkbox line. Lode reads Obsidian Tasks emoji fields and fields such as `[due:: 2026-12-31]`.
+Store dates, priority, and recurrence on the checkbox line. Use emoji fields or inline fields such as `[due:: 2026-12-31]`.
 
 ```markdown
 - [ ] Review the budget ⏫ 🔁 every month on the last day ⏳ 2026-12-28 📅 2026-12-31
 ```
 
 Completing a recurring task keeps the checked line and adds the next occurrence. Use rules such as `every 2 weeks` or `every month on the last day`. Add `when done` to count from completion. The calendar can also open [daily and weekly notes](../notes/templates-and-journal.md#open-a-daily-or-weekly-note).
+
+## Build a task dashboard
+
+Add a fenced `tasks` block to any note. Live Preview and Reading view replace the block with matching checkboxes from across the project. Check a result to complete it in its original note, or click the note name to jump to the source.
+
+````markdown
+```tasks
+not done
+is not blocked
+due on or before today
+sort by due
+sort by priority
+group by folder
+limit 25
+```
+````
+
+Write one instruction per line. Tasks must match every filter. Lines starting with `#` are comments.
+
+| Match by | Example instructions |
+| --- | --- |
+| Status and dependencies | `not done`, `done`, `in progress`, `is blocked`, `is not blocked` |
+| Recurrence | `is recurring`, `is not recurring` |
+| Dates | `overdue`, `has due date`, `no scheduled date`, `scheduled after today`, `done on yesterday`, `happens before in 7 days` |
+| Priority | `priority is high` |
+| Text or location | `description includes review`, `path does not include Archive/`, `filename includes Meeting`, `folder includes Work` |
+| Current note or folder | `path here`, `folder here` |
+| Task tags | `tags include #work` also matches `#work/review` |
+
+Date filters accept `due`, `scheduled`, `start`, `done`, and `created`. Use `happens` to match any due, scheduled, or start date. Dates can be written as `YYYY-MM-DD`, `today`, `tomorrow`, `yesterday`, `in 7 days`, or `7 days ago`. Use `on`, `before`, `after`, `on or before`, or `on or after` to compare dates. Dates without a comparison match the exact day.
+
+Add multiple `sort by` lines to break ties, and one `group by` line to add headings. Both support status, priority, path, filename, folder, and the five date fields. Sorting also supports `description`. Append `reverse` to reverse an order. `limit 25` keeps the first 25 matches after sorting.
+
+## Track task dependencies
+
+Open **Task dependencies** in the task form. Assign a unique **Task ID** to each prerequisite and enter those IDs, separated by commas, on the task waiting for them. Tasks can depend on checkboxes in other notes.
+
+```markdown
+- [ ] Draft the proposal 🆔 proposal-draft
+- [ ] Check the figures 🆔 check-figures
+- [ ] Send the proposal ⛔ proposal-draft, check-figures
+```
+
+The planner shows **Blocked** while a prerequisite is open or its ID is missing or duplicated. Complete the prerequisites to clear the blocked status. Use the Inbox dependency filter or a task query to focus on blocked or unblocked tasks.

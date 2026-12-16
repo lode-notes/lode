@@ -180,6 +180,7 @@
   import { loadTaskActions, loadTaskPlanner, setTaskPlannerInstalled, taskPlannerInstalled } from './plugins/tasks-planning';
   import { frontmatterMigrationsInstalled, setFrontmatterMigrationsInstalled } from './plugins/frontmatter-migrations';
   import type { PlannedTask } from './plugins/tasks-planning/tasks';
+  import type { TaskQueryContext } from './lib/task-query-embed';
   import { flashcardsInstalled, loadFlashcardForm, loadFlashcardReview, loadFlashcardTools, setFlashcardsInstalled } from './plugins/flashcards';
   import type { Flashcard, FlashcardDraft, flashcardEdit } from './plugins/flashcards/cards';
   import { importInboxInstalled, loadImportInbox, loadImportInboxSession, setImportInboxInstalled } from './plugins/import-inbox';
@@ -438,6 +439,21 @@
   });
   let planningTaskActions = $state.raw<Awaited<ReturnType<typeof loadTaskActions>>>();
   const planningCheckbox = $derived(planningTaskActions?.planCheckbox);
+  const taskIndex = $derived(planningTaskActions && new planningTaskActions.TaskIndex());
+  const plannedTasks = $derived(taskIndex?.read(model.searchCorpus) ?? []);
+  const blockedTasks = $derived(planningTaskActions?.blockedTasks(plannedTasks) ?? new Map<PlannedTask, string>());
+  const taskQueries: TaskQueryContext[] = paneIndices.map((pane) => ({
+    tasks: () => plannedTasks,
+    blocked: () => blockedTasks,
+    busy: () => model.busy,
+    indexing: () => model.indexing,
+    open: (task) => openTaskSource(task, pane),
+    async toggle(task, checked) {
+      const actions = planningTaskActions;
+      if (!actions || !taskPlanner) return;
+      await actions.saveTaskEdits(model, task, actions.changeTaskStatus(task, checked ? 'done' : 'todo'));
+    },
+  }));
   $effect(() => {
     if (!taskPlanner) { planningTaskActions = undefined; return; }
     let active = true;
@@ -5379,12 +5395,16 @@
     } catch (error) { modalError = message(error); }
   }
 
-  async function openPlannedTask(task: PlannedTask) {
+  function openPlannedTask(task: PlannedTask) {
     closeModal();
-    await openSearchResult(task.path, {
+    return openTaskSource(task);
+  }
+
+  function openTaskSource(task: PlannedTask, pane = focusedPane) {
+    return openSearchResult(task.path, {
       from: task.marker - 1, to: task.to, line: 0, before: '', text: task.title, after: '',
       anchor: task.line, anchorOffset: task.marker - 1 - task.from,
-    });
+    }, pane);
   }
 
   function openVisualWorkspace(mode: typeof visualMode) {
@@ -6952,6 +6972,7 @@
                {@const previewOptions = {
                  path: document.active, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote, offlineCharts, pluginSyntax, pluginSerializers,
                  searchEmbeds: searchEmbeds[index], baseEmbeds: baseEmbeds[index],
+                 taskQueries: taskPlanner ? taskQueries[index] : undefined,
                   canvasEmbeds: visualWorkspace ? canvasEmbeds[index] : undefined, pluginRenderer: communityRenderer, postprocess: postprocessMarkdown,
                   trustedMarkdown,
                }}
@@ -7527,7 +7548,7 @@
     {#await loadTaskPlanner()}
       <p class="modal-form muted" role="status">Opening task planner…</p>
     {:then { default: TaskPlanner }}
-      <TaskPlanner {model} initialNote={activePath || undefined} initialCalendarDate={plannerCalendarDate}
+      <TaskPlanner {model} tasks={plannedTasks} blocked={blockedTasks} initialNote={activePath || undefined} initialCalendarDate={plannerCalendarDate}
         initialFilter={plannerFilter} createTask={plannerCreate}
         onopen={openPlannedTask} onrefresh={refresh} onjournal={model.vault ? openCalendarNote : undefined} />
     {:catch}

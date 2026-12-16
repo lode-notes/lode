@@ -18,11 +18,13 @@
   let scheduled = $state(untrack(() => task ? task.scheduled ?? '' : initialDay ?? ''));
   let start = $state(untrack(() => task?.start ?? ''));
   let repeat = $state(untrack(() => task?.repeat ?? ''));
+  let id = $state(untrack(() => task?.parts.fields.id ?? ''));
+  let dependencies = $state(untrack(() => task?.parts.fields.dependencies ?? ''));
   let path = $state(untrack(() => initialNote && model.notes.some((entry) => entry.path === initialNote)
     ? initialNote : model.vault ? '' : model.notes[0]?.path ?? ''));
 </script>
 
-<form class="task-form" onsubmit={(event) => { event.preventDefault(); onsubmit({ title, priority, due, scheduled, start, repeat }, path || undefined); }}>
+<form class="task-form" onsubmit={(event) => { event.preventDefault(); onsubmit({ title, priority, due, scheduled, start, repeat, id, dependencies }, path || undefined); }}>
   <h3>{task ? 'Edit task' : 'Add task'}</h3>
   <label>Task title <input required maxlength="2000" bind:value={title} /></label>
   {#if !task}
@@ -46,6 +48,13 @@
   <details class="muted">
     <summary>Repeat rule examples</summary>
     <p>Try <code>every week on Monday and Thursday</code>. Add <code>when done</code> to repeat from completion. See <DocsLink path="/workflows/tasks/#store-dates-and-recurrence-in-markdown">how recurrence is stored in Markdown</DocsLink>.</p>
+  </details>
+  <details open={Boolean(task?.parts.fields.id || task?.parts.fields.dependencies)}>
+    <summary>Task dependencies</summary>
+    <div class="fields">
+      <label>Task ID <input placeholder="review-draft" maxlength="80" bind:value={id} /></label>
+      <label>Prerequisite task IDs <input placeholder="draft, fact-check" maxlength="500" bind:value={dependencies} /></label>
+    </div>
   </details>
   <div class="task-actions">
     <button class="primary" type="submit" disabled={busy || !title.trim()}>{task ? 'Save task' : 'Add task'}</button>

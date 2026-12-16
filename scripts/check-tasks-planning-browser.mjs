@@ -9,6 +9,63 @@ async function runCommand(page, name) {
   await page.getByRole('option').filter({ has: page.locator('strong').and(page.getByText(name, { exact: true })) }).click();
 }
 
+test('task queries update other notes and refresh dependencies in Reading view and Live Preview', { timeout: 90_000 }, async () => {
+  const outDir = process.env.LODE_TEST_TASKS_DIST;
+  const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
+    : await createServer({ server: { port: 0 } });
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1320, height: 880 }, locale: 'en-US' });
+    page.setDefaultTimeout(12_000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.addInitScript(() => {
+      const fence = String.fromCharCode(96).repeat(3);
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', '# Task dashboard\n\n' +
+        fence + 'tasks\nnot done\nis not blocked\ngroup by filename\n' + fence + '\n\n' +
+        fence + 'tasks\nnot done\ndue before someday\n' + fence + '\n');
+      localStorage.setItem('lode.sample-notes.v1.Daily notes.md',
+        '# Daily notes\n\n- [ ] Draft 🆔 draft\n- [ ] Review ⛔ draft 🔁 every week 📅 2026-12-15\n');
+    });
+    await page.goto(server.resolvedUrls.local[0], { timeout: 45_000 });
+    await page.locator('.cm-content').first().waitFor();
+    const run = (name) => runCommand(page, name);
+    await run('Switch to Read');
+    const preview = page.getByRole('article', { name: 'Markdown preview' });
+    await preview.locator('code.language-tasks').first().waitFor();
+    assert.equal(await preview.getByRole('region', { name: 'Task query' }).count(), 0);
+    await run('Manage plugins');
+    await page.getByRole('button', { name: 'Install Tasks and Planning', exact: true }).click();
+    await page.getByRole('button', { name: 'Uninstall Tasks and Planning', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    const results = preview.getByRole('region', { name: 'Task query' }).first();
+    const draft = results.getByRole('checkbox', { name: 'Complete Draft' });
+    await draft.waitFor();
+    assert.equal(await results.getByRole('checkbox', { name: 'Complete Review' }).count(), 0);
+    await preview.getByRole('alert').filter({ hasText: /Line 2.*Use a date/u }).waitFor();
+    await draft.click();
+    await results.getByRole('checkbox', { name: 'Complete Review' }).waitFor();
+    assert.match(await page.evaluate(() => localStorage.getItem('lode.sample-notes.v1.Daily notes.md')), /\[x\] Draft.*✅ \d{4}-\d{2}-\d{2}/u);
+
+    await run('Switch to Live Preview');
+    const live = page.locator('.cm-live-block').getByRole('region', { name: 'Task query' }).first();
+    const review = live.getByRole('checkbox', { name: 'Complete Review' });
+    await review.click();
+    await live.getByText('2026-12-22', { exact: true }).waitFor();
+    const recurring = await page.evaluate(() => localStorage.getItem('lode.sample-notes.v1.Daily notes.md'));
+    assert.match(recurring, /\[x\] Review.*✅.*\n- \[ \] Review ⛔ draft 🔁 every week 📅 2026-12-22/u);
+    await live.getByRole('button', { name: 'Open note for Review' }).click();
+    await page.locator('[data-note-path="Daily notes.md"] .cm-content').getByText(/Review/, { exact: false }).first().waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test('on-demand task planner edits Markdown, browses dates, and moves Kanban cards', { timeout: 90_000 }, async () => {
   const outDir = process.env.LODE_TEST_TASKS_DIST;
   const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })

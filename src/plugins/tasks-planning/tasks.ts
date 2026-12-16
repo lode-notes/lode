@@ -1,13 +1,17 @@
 import { parser, GFM } from '@lezer/markdown';
 import { frontmatter } from '../../lib/frontmatter';
 import { nextTaskStatus } from '../../lib/markdown-tasks';
+import { inlineTagAt, tagKey } from '../../lib/note-tags';
 import { isMarkdown } from '../../lib/paths';
 import { templateDate } from '../../lib/templates';
 import type { SearchDocument } from '../../lib/vault-search';
-import { taskParts, updateTaskParts } from './metadata';
+import type { Workspace } from '../../lib/workspace.svelte';
+import { taskDependencyIds, taskParts, updateTaskParts, validTaskId } from './metadata';
 import type { TaskFieldUpdates, TaskPriority, TaskStatus } from './metadata';
 import { nextOccurrence, parseRepeat, taskDate } from './recurrence';
 import type { TaskDates } from './recurrence';
+
+export { blockedTasks } from './dependencies';
 
 const markdown = parser.configure(GFM);
 
@@ -29,6 +33,7 @@ export interface PlannedTask {
   start?: string;
   repeat?: string;
   completed?: string;
+  tags: readonly string[];
   parts: ReturnType<typeof taskParts>;
 }
 
@@ -58,12 +63,20 @@ export function scanTasks(path: string, source: string) {
       protectedRanges.push({ from: start + child.from, to: start + child.to });
       return false;
     });
-    const parts = taskParts(source.slice(content, to), content, protectedRanges);
+    const body = source.slice(content, to);
+    const parts = taskParts(body, content, protectedRanges);
+    const tags = new Set<string>();
+    for (const { index } of body.matchAll(/#/gu)) {
+      if (protectedRanges.some((range) => content + index >= range.from && content + index < range.to) ||
+          parts.tokens.some((token) => index >= token.from && index < token.to) || index >= parts.raw.length) continue;
+      const tag = inlineTagAt(body.slice(index), body[index - 1]);
+      if (tag) tags.add(tagKey(tag.name));
+    }
     const checked = source[marker] !== ' ';
     const { due, scheduled, start: earliest, repeat, completion } = parts.fields;
     results.push({ path, source, line, from, to, marker, content, itemEnd: start + parent.to,
       title: parts.title, checked, status: checked ? 'done' : parts.fields.status === 'doing' ? 'doing' : 'todo',
-      priority: parts.priority, due, scheduled, start: earliest, repeat, completed: completion, parts });
+      priority: parts.priority, due, scheduled, start: earliest, repeat, completed: completion, tags: [...tags], parts });
   } });
   return results;
 }
@@ -87,6 +100,8 @@ export interface TaskDetails extends TaskDates {
   title: string;
   priority: TaskPriority;
   repeat?: string;
+  id?: string;
+  dependencies?: string;
 }
 
 export interface TaskEdit { from: number; to: number; insert: string }
@@ -95,12 +110,34 @@ export type TaskCheckboxHandler = (source: string, offset: number, checked: bool
 
 const mark = (status: TaskStatus) => status === 'done' ? 'x' : ' ';
 
-function detailsFields(details: TaskDetails, validateRepeat = true) {
-  const { title, due, scheduled, start, priority, repeat } = details;
+function detailsFields(details: TaskDetails, previous?: PlannedTask) {
+  const { title, due, scheduled, start, priority, repeat, id, dependencies } = details;
   if (!title.trim() || /[\r\n]/u.test(title)) throw new Error('Enter a task title on one line.');
   if ([due, scheduled, start].some((value) => value && !taskDate(value))) throw new Error('Use valid task dates.');
-  if (validateRepeat && repeat && !parseRepeat(repeat)) throw new Error('Use a supported repeat rule, such as “every week” or “every 2 months”.');
-  return { due: due || null, scheduled: scheduled || null, start: start || null, priority, repeat: repeat?.trim() || null };
+  if (repeat && repeat.trim() !== previous?.repeat?.trim() && !parseRepeat(repeat)) {
+    throw new Error('Use a supported repeat rule, such as “every week” or “every 2 months”.');
+  }
+  const fields: TaskFieldUpdates = { due: due || null, scheduled: scheduled || null, start: start || null, priority, repeat: repeat?.trim() || null };
+  const nextId = id?.trim();
+  const nextDependencies = dependencies?.trim();
+  const previousId = previous?.parts.fields.id ?? '';
+  const previousDependencies = previous?.parts.fields.dependencies ?? '';
+  if (nextId !== undefined && nextId !== previousId) {
+    if (nextId && !validTaskId(nextId)) throw new Error('Use letters, numbers, hyphens, or underscores in a task ID.');
+    fields.id = nextId || null;
+  }
+  if (nextDependencies !== undefined && nextDependencies !== previousDependencies) {
+    const ids = nextDependencies ? taskDependencyIds(nextDependencies) : [];
+    if (ids.some((value) => !validTaskId(value))) throw new Error('Enter prerequisite task IDs separated by commas.');
+    fields.dependencies = [...new Set(ids)].join(', ') || null;
+  }
+  if ('id' in fields || 'dependencies' in fields) {
+    const effectiveId = nextId ?? previousId;
+    if (effectiveId && taskDependencyIds(nextDependencies ?? previousDependencies).includes(effectiveId)) {
+      throw new Error('A task cannot depend on itself.');
+    }
+  }
+  return fields;
 }
 
 function buildLine(task: PlannedTask, status: TaskStatus, updates: TaskFieldUpdates, title?: string, newOccurrence = false) {
@@ -116,15 +153,19 @@ export function applyTaskEdits(source: string, edits: readonly TaskEdit[]) {
   return next;
 }
 
+export async function saveTaskEdits(model: Workspace, task: PlannedTask, edits: readonly TaskEdit[]) {
+  if (edits.length) await model.editPlannedTask(task.path, task.source, (source) => applyTaskEdits(source, edits));
+}
+
 function lineEdit(task: PlannedTask, line: string): TaskEdit[] {
   return line === task.line ? [] : [{ from: task.from, to: task.to, insert: line }];
 }
 
 export function editTaskDetails(task: PlannedTask, details: TaskDetails) {
-  const fields = detailsFields(details, details.repeat?.trim() !== task.repeat?.trim());
-  const fromTask = { ...task, repeat: task.repeat?.trim() };
+  const fields = detailsFields(details, task);
+  const fromTask = { ...task.parts.fields, ...task, repeat: task.repeat?.trim() };
   const updates: TaskFieldUpdates = {};
-  for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
+  for (const key of Object.keys(fields) as (keyof TaskFieldUpdates)[]) {
     if (fields[key] !== (fromTask[key] ?? null)) updates[key] = fields[key];
   }
   const title = details.title.trim() === task.title ? undefined : details.title.trim();

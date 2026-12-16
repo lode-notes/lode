@@ -8,9 +8,10 @@ const server = await createServer({
   server: { middlewareMode: true, ws: false, watch: null },
 });
 after(() => server.close());
-const { TaskIndex, scanTasks, applyTaskEdits, changeTaskStatus, editTaskDetails } = await server.ssrLoadModule('/src/plugins/tasks-planning/tasks.ts');
+const { TaskIndex, scanTasks, applyTaskEdits, blockedTasks, changeTaskStatus, editTaskDetails } = await server.ssrLoadModule('/src/plugins/tasks-planning/tasks.ts');
 const { nextOccurrence, parseRepeat } = await server.ssrLoadModule('/src/plugins/tasks-planning/recurrence.ts');
 const { taskEvents } = await server.ssrLoadModule('/src/plugins/tasks-planning/timeline.ts');
+const { parseTaskQuery } = await server.ssrLoadModule('/src/plugins/tasks-planning/query.ts');
 
 test('indexes nested and quoted Markdown tasks and ignores frontmatter, examples, and attachments', () => {
   const fence = String.fromCharCode(96).repeat(3);
@@ -74,4 +75,43 @@ test('supports calendar dates, timing from completion, weekdays, and month-end s
   assert.equal(nextOccurrence({ due: '2026-12-14' }, 'every week on Monday and Wednesday', '2026-12-14').due, '2026-12-16');
   assert.equal(parseRepeat('every 0 days'), undefined);
   assert.throws(() => nextOccurrence({}, 'at random', '2026-12-09'), /unsupported/);
+});
+
+test('dependencies resolve across notes and surface incomplete, missing, and duplicate IDs', () => {
+  const [draft, review, publish, copy] = [
+    ...scanTasks('Draft.md', '- [ ] Draft 🆔 draft'),
+    ...scanTasks('Review.md', '- [ ] Review 🆔 review ⛔ draft\n- [ ] Publish ⛔ draft, review, signoff\n- [ ] Copy ⛔ draft'),
+  ];
+  assert.equal(blockedTasks([draft, review, publish]).get(publish), 'Draft, Review, Missing task ID: signoff');
+  const [done] = scanTasks(draft.path, applyTaskEdits(draft.source, changeTaskStatus(draft, 'done', '2026-12-15')));
+  assert.equal(blockedTasks([done, review, publish]).has(review), false);
+  assert.equal(blockedTasks([done, draft, copy]).get(copy), 'Duplicate task ID: draft');
+  assert.equal(applyTaskEdits(review.source, editTaskDetails(review, { ...review, id: 'check', dependencies: 'draft, fact-check' })),
+    review.source.replace('🆔 review ⛔ draft', '🆔 check ⛔ draft, fact-check'));
+  assert.throws(() => editTaskDetails(review, { ...review, dependencies: 'review' }), /depend on itself/);
+  const [repeat] = scanTasks('Repeat.md', '- [ ] Verify 🔁 every day 📅 2026-12-15 🆔 verify ⛔ draft ^verify');
+  const repeats = scanTasks(repeat.path, applyTaskEdits(repeat.source, changeTaskStatus(repeat, 'done', '2026-12-15')));
+  assert.deepEqual(repeats.map(({ parts }) => [parts.fields.id, parts.fields.dependencies]), [['verify', 'draft'], [undefined, 'draft']]);
+});
+
+test('task queries combine relative dates, tags, dependencies, grouping, sorting, and limits', () => {
+  const code = String.fromCharCode(96);
+  const tasks = [
+    ...scanTasks('Work/One.md', '- [ ] Draft #work 📅 2026-12-14 🆔 draft\n' +
+      '- [ ] Release #work/release ⏫ 📅 2026-12-16\n- [ ] Review #work 📅 2026-12-15 ⛔ draft\n' +
+      '- [ ] Example ' + code + '#work' + code + ' 📅 2026-12-16\n- [x] Finished #work 📅 2026-12-16'),
+    ...scanTasks('Work/Two.md', '- [ ] Write #work 📅 2026-12-16\n- [ ] Letter #working 📅 2026-12-16'),
+    ...scanTasks('Home.md', '- [ ] Mail #work ⏳ 2026-12-16'),
+  ];
+  const blocked = blockedTasks(tasks);
+  const run = (query) => parseTaskQuery(query, 'Work/One.md', '2026-12-15')(tasks, blocked);
+  const titles = (groups) => groups.flatMap(({ tasks }) => tasks.map(({ title }) => title));
+  const query = 'not done\nhappens on or after today\nhappens before in 2 days\ntags include #work\nis not blocked\n' +
+    'folder here\nsort by priority\nsort by due reverse\ngroup by filename';
+  assert.deepEqual(run(query).map(({ label, tasks }) => [label, tasks.map(({ title }) => title)]),
+    [['One.md', ['Release #work/release']], ['Two.md', ['Write #work']]]);
+  assert.deepEqual(titles(run('path here\nis blocked')), ['Review #work']);
+  assert.deepEqual(titles(run('not done\ndue tomorrow\nsort by priority\nlimit 1')), ['Release #work/release']);
+  assert.throws(() => run('not done\ndue before 2026-02-30'), /Line 2/);
+  assert.throws(() => run('sort by constructor'), /Line 1/);
 });
