@@ -39,6 +39,7 @@
   import { editorPluginResults, pluginCompletion, pluginDecorations, pluginEditorMarks, pluginEditorTransaction, setPluginDecorations } from '../lib/plugin-editor';
   import type { PluginEditorHooks } from '../lib/plugin-editor';
   import NoteTitle from './NoteTitle.svelte';
+  import type { ProjectIcon } from '../lib/project-icons';
   import PdfProgressIndicator from './PdfProgress.svelte';
   import { attachmentBlock } from '../lib/attachments';
   import type { AttachmentInput } from '../lib/attachments';
@@ -89,7 +90,7 @@
   import type { VimMode } from '../lib/vim-keys';
 
   let {
-    value, title, readonly = false, fileChangePending, live, showLineNumbers, toolbar, typewriter, writingContext,
+    value, title, titleIcon, readonly = false, fileChangePending, live, showLineNumbers, toolbar, typewriter, writingContext,
     path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr, offlineCharts,
     markdownLint = false, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, pluginEditor, planningCheckbox, planningCycle, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite,
@@ -97,6 +98,7 @@
   }: MarkdownPreviewOptions & {
     value: string;
     title?: string;
+    titleIcon?: ProjectIcon;
     readonly?: boolean;
     fileChangePending: boolean;
     live: boolean;
@@ -979,6 +981,7 @@
       element.className = 'cm-document-title';
       this.component = mount(NoteTitle, { target: element, props: {
         title: this.title,
+        get titleIcon() { return titleIcon; },
         get onrename() { return readonly ? undefined : onrename; },
         get disabled() { return fileChangePending; },
       } });

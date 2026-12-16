@@ -1,8 +1,11 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import ProjectIcon from './ProjectIcon.svelte';
+  import type { ProjectIcon as Icon } from '../lib/project-icons';
 
-  let { title, onrename, disabled = false }: {
+  let { title, titleIcon, onrename, disabled = false }: {
     title: string;
+    titleIcon?: Icon;
     onrename?: (title: string) => Promise<void>;
     disabled?: boolean;
   } = $props();
@@ -38,6 +41,7 @@
 </script>
 
 <h1 class="note-title" data-lode-part="note-title" dir="auto">
+  {#if titleIcon && !editing}<ProjectIcon icon={titleIcon} size={24} /> {/if}
   {#if editing}
     <input class="note-title-input" aria-label="Note title" type="text" bind:this={input} bind:value={draft}
       dir="auto" autocomplete="off" {disabled} onkeydown={titleKeys} onblur={() => finish(true)} />

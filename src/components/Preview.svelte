@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
   import NoteTitle from './NoteTitle.svelte';
+  import type { ProjectIcon } from '../lib/project-icons';
   import { emptyMarkdownSerializers, emptyMarkdownSyntax, withMarkdownSerializers, withMarkdownSyntax } from '../lib/plugin-markdown';
   import type { MarkdownSerializer, MarkdownSyntaxRule } from '../lib/plugin-markdown';
   import { headingId, renderMarkdown } from '../lib/markdown';
@@ -14,7 +15,7 @@
   import type { HeadingJump } from '../lib/outline';
   import type { VaultLink } from '../lib/paths';
 
-  let { source = '', sanitizedMarkup, title, onrename, path, vault, resolver, readNote, heading, headingColors, onselection, onnavigate,
+  let { source = '', sanitizedMarkup, title, titleIcon, onrename, path, vault, resolver, readNote, heading, headingColors, onselection, onnavigate,
     ontoggletask, tasksDisabled = false, offlineCharts, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, postprocess, trustedMarkdown, oncontextmenu,
     renderInBackground, afterEditor, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers }: MarkdownPreviewOptions & {
     source?: string;
@@ -22,6 +23,7 @@
     pluginSerializers?: readonly MarkdownSerializer[];
     sanitizedMarkup?: string;
     title?: string;
+    titleIcon?: ProjectIcon;
     onrename?: (title: string) => Promise<void>;
     heading?: HeadingJump;
     headingColors?: ReadonlyMap<number, string>;
@@ -188,7 +190,7 @@
 
 <div class="reading-pane" data-lode-part="reading-pane" role="presentation" tabindex="-1" onclick={linkClicked} onauxclick={linkClicked} {oncontextmenu}>
   <div class="reading-content">
-    {#if title}<NoteTitle {title} {onrename} disabled={tasksDisabled} />{/if}
+    {#if title}<NoteTitle {title} {titleIcon} {onrename} disabled={tasksDisabled} />{/if}
     <article class="markdown-body" data-lode-part="markdown" aria-label="Markdown preview" bind:this={node} onchange={taskChanged}>
       {#if html !== undefined}
         {@html html}

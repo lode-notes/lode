@@ -25,6 +25,7 @@ Once released, install it from **Settings → Official plugins → Browse offici
 | [Clean Paste](../import-export/paste.md) | Available | Available; use system Paste |
 | [Tasks and Planning](../workflows/tasks.md) | Available | Available |
 | [Frontmatter Migrations](../notes/properties-and-bases.md#change-a-property-across-the-project) | Available | Available |
+| [Project Icons](appearance-and-layout.md#project-icons) | Available | Available; use the file actions menu |
 | [Flashcard Review](../workflows/flashcards.md) | Available | Available |
 | [Offline Charts](../workflows/charts.md) | Available | Available |
 | [Visual Workspace](../workflows/visual-workspace.md) | Available | Available |

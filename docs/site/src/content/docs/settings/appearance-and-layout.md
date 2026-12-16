@@ -7,6 +7,12 @@ sidebar:
 
 Choose a theme in **Appearance → Themes**. **Colors** saves adjustments per theme. **Typography** sets fonts, sizes, and line spacing. Set smart punctuation under **As you type**. Press **Backspace** right after a substitution to keep the original characters.
 
+## Project icons
+
+Install **Project Icons** in **Settings → Official plugins**. Right-click a file, folder, or open tab and choose **Customize icon**. Choose an outline icon or enter one emoji. Outline icons accept a custom color. A folder icon can also be the default for items inside it.
+
+Icons appear in the file explorer, tabs, and note titles. Assignments made through the picker are stored in the local Lode profile for that project. To carry an icon with a Markdown note, add the `icon` property with an emoji or an icon name such as `book`, `star`, or `target`. Add `icon-color` with a quoted hex color for an outline icon. Direct assignments take precedence over the note property, followed by the nearest folder default.
+
 Open **Appearance → Style settings** for controls provided by the active theme and enabled CSS snippets. Changes apply immediately. Use the undo button beside a control to restore its default, or **Reset all** to restore defaults for that theme or snippet. **Export preset** and **Import preset** share settings for the same stylesheet between Lode profiles.
 
 ## Arrange the editor and sidebars

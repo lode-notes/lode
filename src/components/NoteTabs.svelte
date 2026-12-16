@@ -10,8 +10,10 @@
   import X from '@lucide/svelte/icons/x';
   import { isMarkdown, fileName, noteTitle } from '../lib/paths';
   import type { NotePane, NoteTab } from '../lib/note-tabs';
+  import ProjectIcon from './ProjectIcon.svelte';
+  import type { ProjectIcon as Icon } from '../lib/project-icons';
 
-  let { pane, id, label, emptyLabel, focused, disabled, customTitle, onfocuspane, onopen, onclose, onpin, onstep, onreopen, onstack, ondetach, oncontextmenu }: {
+  let { pane, id, label, emptyLabel, focused, disabled, customTitle, iconFor, onfocuspane, onopen, onclose, onpin, onstep, onreopen, onstack, ondetach, oncontextmenu }: {
     pane: NotePane;
     id: string;
     label: string;
@@ -19,6 +21,7 @@
     focused: boolean;
     disabled: boolean;
     customTitle?: (path: string) => string | undefined;
+    iconFor?: (path: string) => Icon | undefined;
     onfocuspane: () => void;
     onopen: (path: string) => void;
     onclose: (path: string) => void;
@@ -76,6 +79,11 @@
   }
 </script>
 
+{#snippet tabIcon(path: string)}
+  {@const icon = iconFor?.(path)}
+  {#if icon}<ProjectIcon {icon} size={14} />{/if}
+{/snippet}
+
 <svelte:window onpointerdown={dismissMenu} onresize={() => { menuOpen = false; revealActiveTab(); }}
   onkeydowncapture={(event) => {
     if (menuOpen && event.key === 'Escape') {
@@ -88,7 +96,7 @@
 <div class="note-tabs" id={`${id}-tabs`} data-lode-part="note-tabs" data-active={focused ? '' : undefined}
   role="group" aria-label={pane.tabs.length ? undefined : label} onfocusin={onfocuspane} onpointerdown={onfocuspane}>
   {#if pane.stacked && pane.active}
-    <span class="note-tabs-empty note-stack-name" title={pane.active}>{titleFor(pane.active)}</span>
+    <span class="note-tabs-empty note-stack-name" title={pane.active}>{@render tabIcon(pane.active)} {titleFor(pane.active)}</span>
   {:else}
   <div class="note-tab-strip" role={pane.tabs.length ? 'tablist' : undefined} aria-label={pane.tabs.length ? label : undefined} bind:this={strip}>
     {#each pane.tabs as tab, index (tab.path)}
@@ -96,7 +104,7 @@
       <button class="note-tab" data-lode-part="note-tab" data-pinned={tab.pinned ? '' : undefined} role="tab" aria-selected={pane.active === tab.path} aria-controls={`${id}-content`}
         id={`${id}-tab-${index}`} tabindex={pane.active === tab.path ? 0 : -1} title={tab.path} {disabled}
         onclick={() => onopen(tab.path)} onkeydown={(event) => tabKeys(event, index)} oncontextmenu={(event) => oncontextmenu(event, tab)}>
-        {#if tab.pinned}<Pin size={12} aria-hidden="true" />{/if}<span>{title}</span>
+        {#if tab.pinned}<Pin size={12} aria-hidden="true" />{/if}{@render tabIcon(tab.path)}<span>{title}</span>
       </button>
     {:else}
       <span class="note-tabs-empty" title={emptyLabel}>{emptyLabel}</span>
@@ -116,7 +124,7 @@
           <li class="note-menu-row">
             <button class="note-menu-file" aria-current={pane.active === tab.path ? 'true' : undefined}
               title={tab.path} {disabled} onclick={() => closeMenu(() => onopen(tab.path))}>
-              <Check size={14} aria-hidden="true" /><span>{title}</span>
+              <Check size={14} aria-hidden="true" />{@render tabIcon(tab.path)}<span>{title}</span>
             </button>
             <button class="icon-button small" aria-label={`${tab.pinned ? 'Unpin' : 'Pin'} ${title}`} aria-pressed={tab.pinned}
               title={tab.pinned ? 'Unpin tab' : 'Pin tab'} {disabled} onclick={() => onpin(tab.path)}><Pin size={14} /></button>

@@ -123,6 +123,7 @@
   import { decodeSettings, decodeTheme, encodeSettings, encodeTheme, exportSettingsFile, importSettingsFile, storeImportedTheme, storeSettings } from './lib/settings-transfer';
   import type { SettingsFileKind, SettingsSnapshot } from './lib/settings-transfer';
   import VaultTree from './components/VaultTree.svelte';
+  import ProjectIconPicker from './components/ProjectIconPicker.svelte';
   import PluginSuggestionPicker from './components/PluginSuggestionPicker.svelte';
   import type { PluginActionContext, PluginCleanup, PluginContextMenuSurface, PluginCustomModal, PluginJson,
     PluginMount, PluginPaneState, PluginSuggestionOptions, PluginWindowFileOptions } from '@lode/plugin-sdk';
@@ -156,6 +157,8 @@
   import { addNoteMetadata, copyNoteProperties, frontmatter } from './lib/frontmatter';
   import { favoriteVaultsStorageKey, folderContains, loadFavoriteVaults, loadRecentVaults, loadTreePreferences, planPatternRename, planRelocation, projectArchiveFolder, recentVaultsStorageKey, RelocationError, rememberVault, storedTreeVaults, toggleFavoriteVault, treeSortLabels, writeTreePreferences } from './lib/vault-organization';
   import type { AttachmentCheckInterval, TreePreferences, TreeSort } from './lib/vault-organization';
+  import { frontmatterIcon, loadProjectIcons, projectIconKey, projectIconsInstalled, projectIconsInstalledKey, resolveProjectIcon, saveProjectIcons } from './lib/project-icons';
+  import type { IconAssignment } from './lib/project-icons';
   import { expandTemplate, folderTemplatePath, renderTemplate, templateFields, templateFolderPath, templatePaths, type RenderedTemplate } from './lib/templates';
   import { dailyNoteDate, journalNote, parseJournalDate, shiftDay, weeklyNoteDate } from './lib/journal';
   import type { JournalKind } from './lib/journal';
@@ -344,7 +347,7 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'keyboard' | 'capture' | 'journal-calendar' | 'plugins' | 'community-plugins' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'new-canvas' | 'edit-canvas' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'lode-sync' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'copy-note-selection' | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'keyboard' | 'capture' | 'journal-calendar' | 'plugins' | 'community-plugins' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'new-canvas' | 'edit-canvas' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'lode-sync' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'copy-note-selection' | 'project-icon' | keyof typeof modalTitles | keyof typeof projectModalTitles;
   let layout = $state.raw(loadLayout());
   let focusMode = $state.raw<{ drawer?: Panel; localGraphOpen: boolean }>();
   let distractionFree = $state(false);
@@ -398,6 +401,7 @@
   let canvasConfirming = false;
   let taskPlanner = $state(taskPlannerInstalled());
   let frontmatterMigrations = $state(frontmatterMigrationsInstalled());
+  let showProjectIcons = $state(projectIconsInstalled());
   let flashcards = $state(flashcardsInstalled());
   let importInbox = $state(importInboxInstalled());
   let readingHighlightSync = $state(readingHighlightSyncInstalled());
@@ -526,6 +530,7 @@
   let footnoteBody = $state('');
   let appearanceSection = $state<AppearanceSection>('colors');
   let newTitle = $state('');
+  let projectIconTarget = $state.raw<{ root: string | null; path: string; folder: boolean }>();
   let linkedNotePath = $state('');
   let extraction = $state.raw<{ path: string; text: string; range: NoteRange }>();
   let extractionFolder = $state('');
@@ -564,6 +569,7 @@
     : currentModal === 'lode-sync' ? 'Lode Sync (beta)'
     : currentModal === 'vault-properties' ? 'Project properties' : currentModal === 'keyboard' ? 'Keyboard shortcuts'
     : currentModal === 'copy-note-selection' ? 'Copy selection to another note'
+    : currentModal === 'project-icon' ? 'Customize file icon'
     : currentModal === 'plugins' ? 'Official plugins'
     : currentModal === 'community-plugins' ? 'Community plugins'
     : currentModal === 'community-panel' ? communityPanel?.title ?? 'Plugin panel'
@@ -745,6 +751,38 @@
   const draft = $derived(note?.draft ?? '');
   const attachment = $derived.by(() => activeItem && !activeItem.startsWith(pluginTabPrefix) && !isMarkdown(activeItem) ? activeItem : '');
   const vaultKey = $derived(model.vault?.root ?? null);
+  let iconStorageRevision = $state(0);
+  const projectIcons = $derived.by(() => {
+    iconStorageRevision;
+    return loadProjectIcons(vaultKey);
+  });
+
+  function projectIconFor(path: string, kind?: VaultEntry['kind']) {
+    if (!showProjectIcons || path.startsWith(pluginTabPrefix)) return;
+    const property = (kind === undefined ? isMarkdown(path) : kind === 'note') && !projectIcons.has(path)
+      ? frontmatterIcon(model.currentNoteSource(path)) : undefined;
+    return resolveProjectIcon(projectIcons, path, property);
+  }
+
+  function changeProjectIcons(next: ReadonlyMap<string, IconAssignment>) {
+    saveProjectIcons(vaultKey, next);
+    iconStorageRevision++;
+  }
+
+  function openProjectIcon(path: string, folder = false) {
+    projectIconTarget = { root: vaultKey, path, folder };
+    return showModal('project-icon');
+  }
+
+  function assignProjectIcon(icon: IconAssignment | undefined) {
+    const target = projectIconTarget;
+    if (!target || target.root !== vaultKey) { closeModal(); return; }
+    const next = new Map(projectIcons);
+    if (icon) next.set(target.path, icon);
+    else next.delete(target.path);
+    try { changeProjectIcons(next); closeModal(); }
+    catch (error) { modalError = message(error); }
+  }
   const activeCommunity = $derived(community.forProject(vaultKey));
   const pluginBaseViews = $derived.by(() => {
     const views = trustedPlugins.baseViews.map(({ type, title, options }) => ({ type, title, options }));
@@ -1907,6 +1945,7 @@
     else if (kind === 'plugin-suggestion') dialog.querySelector<HTMLInputElement>('[data-plugin-suggestion-search]')?.focus();
     else if (kind === 'insert-project-link' || kind === 'insert-attachment') dialog.querySelector<HTMLInputElement>('[data-link-picker-focus]')?.focus();
     else if (kind === 'keyboard') dialog.querySelector<HTMLInputElement>('[data-shortcut-search]')?.focus();
+    else if (kind === 'project-icon') dialog.querySelector<HTMLInputElement>('[data-project-icon-focus]')?.focus();
     else if (isSettingsPage(kind)) dialog.querySelector<HTMLElement>('#modal-title')?.focus();
     else if (kind === 'journal-calendar') dialog.querySelector<HTMLInputElement>('[data-journal-focus]')?.focus();
     else if (kind === 'append-note') appendField?.focus();
@@ -2362,7 +2401,7 @@
       { label: tab.pinned ? 'Unpin tab' : 'Pin tab', run: () => setPane(index, pinTab(panes[index], tab.path)) },
       { label: 'Open in other pane', run: () => openInOtherPane(tab.path) },
       ...(!mobileApp && !tab.path.startsWith(pluginTabPrefix) ? [{ label: 'Move tab to new window', run: () => detachNoteTab(tab.path, index) }] : []),
-    ], [
+    ], showProjectIcons && !tab.path.startsWith(pluginTabPrefix) ? [{ label: 'Customize icon', run: () => openProjectIcon(tab.path) }] : [], [
       { label: 'Close tab', run: () => activateTabs(closeTab(panes[index], tab.path), index) },
     ], trustedMenuActions('tab', tab.path, index)]);
   }
@@ -2555,6 +2594,7 @@
     }
     if (folder) management.push({ label: hiddenFolders.has(path) ? 'Unhide folder' : 'Hide folder', run: () => toggleHiddenFolder(path) });
     sidebarContextMenu(event, 'explorer', [treeCreationActions(folder ? path : parentPath(path)), primary,
+      showProjectIcons ? [{ label: 'Customize icon', run: () => openProjectIcon(path, kind === 'folder') }] : [],
       pluginNoteActions(path, kind), pluginNoteActions(path, 'file-tree'), extra, management], path);
   }
 
@@ -4096,6 +4136,12 @@
     if (!paths.size) return;
     const root = vaultKey;
     const target = (path: string) => paths.get(path) ?? path;
+    if ([...projectIcons.keys()].some((path) => paths.has(path))) {
+      const next = new Map([...projectIcons].filter(([path]) => !paths.has(path)));
+      for (const [path, icon] of projectIcons) if (paths.has(path)) next.set(target(path), icon);
+      try { changeProjectIcons(next); }
+      catch (error) { uiError = message(error); }
+    }
     if (recordingNote) recordingNote = target(recordingNote);
     panes = panes.map((current) => retargetTabs(current, paths));
     if (selectedFiles) selectedFiles = new Set([...selectedFiles].map(target));
@@ -5321,6 +5367,16 @@
     } catch (error) { modalError = message(error); }
   }
 
+  function toggleProjectIcons() {
+    modalError = '';
+    try {
+      if (showProjectIcons) localStorage.removeItem(projectIconsInstalledKey);
+      else localStorage.setItem(projectIconsInstalledKey, 'installed');
+      showProjectIcons = !showProjectIcons;
+      notify(showProjectIcons ? 'Project Icons installed' : 'Project Icons uninstalled');
+    } catch (error) { modalError = message(error); }
+  }
+
   function toggleFlashcards() {
     modalError = '';
     try {
@@ -5813,7 +5869,10 @@
       keywords: 'add import upload local files attachments images', run: openLocalAttachmentPicker });
     add(desktop ? undefined : 'Available in the installed app.',
       { id: 'quick-capture', title: 'Quick capture', detail: quickCapturePath, category: 'Journal', icon: Inbox, run: openCapture, keywords: 'inbox jot timestamp journal' });
-    entries.push({ id: 'plugins', title: 'Manage plugins', detail: 'Official plugins', icon: Settings, run: () => showModal('plugins'), keywords: 'official built-in install extensions updates offline charts canvas visual workspace graph exploration tasks planning flashcards import inbox publish website git' });
+    entries.push({ id: 'plugins', title: 'Manage plugins', detail: 'Official plugins', icon: Settings, run: () => showModal('plugins'), keywords: 'official built-in install extensions updates offline charts canvas visual workspace graph exploration tasks planning flashcards import inbox publish website git project icons' });
+    addPlugin(plugin(showProjectIcons, 'Project Icons') ?? (!activeItem || activeItem.startsWith(pluginTabPrefix) ? 'Open a project file first.' : undefined),
+      { id: 'project-icon', title: 'Customize current file icon', detail: 'Project Icons', icon: Palette,
+        run: () => openProjectIcon(activeItem), keywords: 'emoji symbol color appearance' });
     addPlugin(plugin(frontmatterMigrations, 'Frontmatter Migrations') ?? project,
       { id: 'frontmatter-migrations', title: 'Migrate project frontmatter', detail: 'Frontmatter Migrations', icon: List,
         run: () => showModal('vault-properties'), keywords: 'yaml migrate migration bulk rename convert property metadata preview undo' });
@@ -6661,6 +6720,8 @@
   onkeydown={dismissDrawer} onpointerdowncapture={dismissAutoSidebar}
   onafterprint={releasePrintSurface}
   onstorage={(event) => {
+    if (event.key === projectIconKey(vaultKey) || event.key === null) iconStorageRevision++;
+    if (event.key === projectIconsInstalledKey || event.key === null) showProjectIcons = projectIconsInstalled();
     if (event.key === themeStorageKey) displayTheme(loadTheme());
     styleManager.syncStorage(event.key);
     if (event.key === recentVaultsStorageKey) recentVaults = loadRecentVaults();
@@ -6720,7 +6781,7 @@
     </div>
     <div class="workspace-tabs">
       {#each panes as current, index (paneUI[index])}
-         <NoteTabs pane={current} id={paneUI[index].id} disabled={model.busy} customTitle={pluginViewTitle}
+         <NoteTabs pane={current} id={paneUI[index].id} disabled={model.busy} customTitle={pluginViewTitle} iconFor={projectIconFor}
           label={panes.length === 1 ? 'Open files' : panes.length > 2 ? `Open files in note pane ${index + 1}`
             : index === 0 ? 'Open files in first note pane' : 'Open files in second note pane'}
           emptyLabel={panes.length === 1 ? model.vault?.name ?? 'Workspace' : 'No open files'}
@@ -6835,7 +6896,7 @@
           {#key vaultKey}
             <VaultTree entries={treeEntries} active={activeItem} contextPath={menuRequest?.surface === 'explorer' ? menuRequest.row : undefined} disabled={model.busy} {selectedFiles} sort={treePreferences.sort}
               {hiddenFolders} folderNotes={treePreferences.folderNotes} reveal={revealFolder} touch={mobileApp} ontoggleselection={toggleFileSelection}
-              badges={trustedPlugins.fileTreeBadges} pluginDropTarget={(path, source) => trustedPlugins.findDropTarget(path, source)}
+              badges={trustedPlugins.fileTreeBadges} iconFor={projectIconFor} pluginDropTarget={(path, source) => trustedPlugins.findDropTarget(path, source)}
               onselect={selectFromTree} oncontextmenu={treeContextMenu} onrootmenu={treeRootContextMenu} onmove={moveTreeEntry} />
           {/key}
         </div>
@@ -6970,6 +7031,7 @@
               {/if}
 
                {@const title = noteTitle(document.active)}
+               {@const titleIcon = projectIconFor(document.active, 'note')}
                {@const onrename = (title: string) => renameInlineTitle(document, title)}
                {@const previewOptions = {
                  path: document.active, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote, offlineCharts, pluginSyntax, pluginSerializers,
@@ -7005,7 +7067,7 @@
                       <p class="pane-placeholder">Opening editor…</p>
                     {:then { default: Editor }}
                       {#key JSON.stringify([vaultKey, document.active, document.documentRevision])}
-                          <Editor bind:this={ui.editor} value={document.draft} {title} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
+                          <Editor bind:this={ui.editor} value={document.draft} {title} {titleIcon} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
                           showLineNumbers={layout.lineNumbers && !distractionFree} toolbar={singlePane ? 'hidden' : layout.formattingToolbar}
                           typewriter={layout.typewriter} writingContext={distractionFree && index === focusedPane ? layout.writingContext : undefined}
                             {...previewOptions} pluginEditor={communityEditor} heading={ui.heading} {markdownLint} {planningCheckbox} planningCycle={planningTaskActions?.planTaskCycle}
@@ -7035,7 +7097,7 @@
                 {/if}
                 {#if mode === 'read' || mode === 'split'}
                   {#key JSON.stringify([vaultKey, document.active])}
-                      <Preview {...previewOptions} source={document.draft} title={mode === 'read' ? title : undefined} {onrename} heading={ui.heading}
+                      <Preview {...previewOptions} source={document.draft} title={mode === 'read' ? title : undefined} {titleIcon} {onrename} heading={ui.heading}
                       renderInBackground={renderLargePreview} afterEditor={mode === 'split' && document.draft.length >= backgroundNoteLength ? loadEditor() : undefined}
                       tasksDisabled={model.busy} ontoggletask={(source, offset, checked) => togglePreviewTask(document, index, source, offset, checked)}
                       headingColors={colors && new Map(coloredSections.flatMap((section, index) => colors[section.id] ? [[index, colors[section.id]]] : []))}
@@ -7393,6 +7455,11 @@
     {/key}
   {:else if currentModal === 'plugin-suggestion' && pluginSuggestion}
     <PluginSuggestionPicker options={pluginSuggestion.options} onchoose={choosePluginSuggestion} />
+  {:else if currentModal === 'project-icon' && projectIconTarget}
+    {#key projectIconTarget}
+      <ProjectIconPicker path={projectIconTarget.path} folder={projectIconTarget.folder}
+        initial={projectIcons.get(projectIconTarget.path)} onsave={assignProjectIcon} />
+    {/key}
   {:else if currentModal === 'name-command' && commandNameDraft}
     <form class="modal-form" onsubmit={submitNamedCommand}>
       <p>{commandNameDraft.source.title}</p>
@@ -7956,6 +8023,7 @@
       ] : []),
       { name: 'Tasks and Planning', description: 'Plan Markdown tasks across the project.', installed: !!taskPlanner, hint: 'Open task planner', toggle: toggleTaskPlanner },
       { name: 'Frontmatter Migrations', description: 'Preview and apply a sequence of property renames and type conversions across the project.', installed: !!frontmatterMigrations, hint: 'Migrate project frontmatter', toggle: toggleFrontmatterMigrations },
+      { name: 'Project Icons', description: 'Customize icons for folders, files, tabs, and note titles.', installed: showProjectIcons, hint: 'Customize current file icon', toggle: toggleProjectIcons },
       { name: 'Flashcard Review', description: 'Make flashcards from notes and review them with spaced repetition.', installed: !!flashcards, hint: 'Turn line into flashcard or Review flashcards', toggle: toggleFlashcards },
       { name: 'Visual Workspace', description: 'Explore note graphs, edit canvases, and group notes by property.', installed: !!visualWorkspace, hint: 'Open project graph, New canvas, or Open note property board', toggle: toggleVisualWorkspace },
       { name: 'Offline Charts', description: 'Chart Markdown tables and local CSV files.', installed: !!offlineCharts, hint: 'Create offline chart in an editable note', toggle: toggleOfflineCharts, pending: installingCharts },

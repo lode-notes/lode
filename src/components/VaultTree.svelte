@@ -14,9 +14,11 @@
   import { folderContains } from '../lib/vault-organization';
   import type { TreeSort } from '../lib/vault-organization';
   import type { PluginFileTreeBadge, PluginFileTreeDropTarget, PluginFileTreeItem } from '@lode/plugin-sdk';
+  import ProjectIcon from './ProjectIcon.svelte';
+  import type { ProjectIcon as Icon } from '../lib/project-icons';
 
   let { entries, active, contextPath, disabled, touch = false, selectedFiles, sort, hiddenFolders, folderNotes, reveal,
-    badges, pluginDropTarget, ontoggleselection, onselect, oncontextmenu, onrootmenu, onmove }: {
+    badges, iconFor, pluginDropTarget, ontoggleselection, onselect, oncontextmenu, onrootmenu, onmove }: {
     entries: readonly VaultEntry[];
     active: string;
     contextPath?: string;
@@ -28,6 +30,7 @@
     folderNotes: boolean;
     reveal: { path: string; target?: string };
     badges?: ReadonlyMap<string, readonly PluginFileTreeBadge[]>;
+    iconFor?: (path: string, kind: VaultEntry['kind']) => Icon | undefined;
     pluginDropTarget?: (path: string, source: PluginFileTreeItem) => PluginFileTreeDropTarget | undefined;
     ontoggleselection: (path: string) => void;
     onselect: (entry: VaultEntry) => void;
@@ -170,8 +173,9 @@
     if (event.key === 'Escape' && dragging) { event.preventDefault(); endDrag(); }
   }} />
 
-{#snippet folderLabel(path: string, open: boolean)}
-  {#if open}<FolderOpen size={16} />{:else}<Folder size={16} />{/if}
+{#snippet folderLabel(path: string, open: boolean, notePath?: string)}
+  {@const icon = iconFor?.(path, 'folder') ?? (notePath ? iconFor?.(notePath, 'note') : undefined)}
+  {#if icon}<ProjectIcon {icon} />{:else if open}<FolderOpen size={16} />{:else}<Folder size={16} />{/if}
   <span>{fileName(path)}</span>
   {#if hiddenFolders.has(path)}<EyeOff size={13} aria-label="Hidden folder" />{/if}
   {@render rowBadges(path)}
@@ -220,7 +224,7 @@
           </button>
           <button class="tree-folder-label" aria-current={current ? 'page' : undefined} title={note.path}
             {disabled} onpointerdown={(event) => startDrag(event, entry)} onclick={() => onselect(note)} oncontextmenu={menu}>
-            {@render folderLabel(entry.path, open)}
+            {@render folderLabel(entry.path, open, note.path)}
           </button>
         </div>
       {:else}
@@ -235,9 +239,11 @@
       {@render rowActions(entry.path, menu, folderRow)}
       {#if open}{@render level(entry.path, depth + 1)}{/if}
     {:else}
+      {@const icon = iconFor?.(entry.path, entry.kind)}
       {#if selectedFiles}
         <label class="tree-row tree-file" data-lode-part="tree-row" data-kind="file" data-tree-path={entry.path} data-revealed={revealed} data-selected={selectedFiles.has(entry.path) ? '' : undefined} class:current={selectedFiles.has(entry.path)} style:--depth={depth} title={entry.path}>
           <input type="checkbox" checked={selectedFiles.has(entry.path)} {disabled} onchange={() => ontoggleselection(entry.path)} />
+          {#if icon}<ProjectIcon {icon} />{/if}
           <span>{entry.kind === 'note' ? noteTitle(entry.path) : fileName(entry.path)}</span>
           {@render rowBadges(entry.path)}
         </label>
@@ -250,7 +256,7 @@
           data-active={entry.path === active ? '' : undefined} class:current={entry.path === active} style:--depth={depth}
           aria-current={entry.path === active ? 'page' : undefined} title={entry.path} {disabled}
           onclick={() => onselect(entry)} oncontextmenu={menu}>
-          {#if entry.kind === 'note'}<FileText size={16} />{:else}<Paperclip size={16} />{/if}
+          {#if icon}<ProjectIcon {icon} />{:else if entry.kind === 'note'}<FileText size={16} />{:else}<Paperclip size={16} />{/if}
           <span>{entry.kind === 'note' ? noteTitle(entry.path) : fileName(entry.path)}</span>
           {@render rowBadges(entry.path)}
         </button>

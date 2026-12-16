@@ -561,6 +561,10 @@ export class Workspace {
       return [[entry.path, { text: source.toLowerCase(), source, ...analyzeNote(source) }]];
     }),
   );
+
+  currentNoteSource(path: string) {
+    return this.documents.get(path)?.draft ?? this.index.get(path)?.source;
+  }
   readonly noteAnalysis = new NoteAnalysisClient();
   private readonly noteReads = new WeakMap<DesktopVault, Map<string, Promise<string>>>();
   private noteNavigation?: Promise<void>;
