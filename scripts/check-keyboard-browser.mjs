@@ -3,8 +3,79 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer, preview } from 'vite';
 
+const serverOptions = { port: 0, strictPort: false };
+const testServer = () => process.env.LODE_TEST_PRODUCTION ? preview({ preview: serverOptions }) : createServer({ server: serverOptions });
+
+test('outline shortcuts and drag handles edit Markdown branches in the note pane', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const source = '# Outline\n\n- Parent\n  - Child\n- Second\n- Last';
+    await page.addInitScript((markdown) => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', markdown);
+    }, source);
+    await page.goto(server.resolvedUrls.local[0]);
+    const switchMode = async (name) => {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+      await page.getByRole('button', { name: 'Commands', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
+      await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
+    };
+    await switchMode('Switch to Source');
+    const editor = page.getByRole('textbox', { name: 'Markdown editor' });
+    const lines = editor.locator('.cm-line');
+    const parent = lines.filter({ hasText: /Parent/ });
+    const child = lines.filter({ hasText: /Child/ });
+    const press = (chord) => page.keyboard.press(chord);
+    const mod = await page.evaluate(() => /Mac/.test(navigator.platform) ? 'Meta' : 'Control');
+
+    await parent.click();
+    await press('End');
+    await press(`${mod}+ArrowUp`);
+    await child.waitFor({ state: 'detached' });
+    await press(`${mod}+ArrowDown`);
+    await child.waitFor();
+    await press('Enter');
+    await page.keyboard.insertText('New branch');
+    assert.deepEqual((await lines.allTextContents()).slice(2, 5), ['- Parent', '  - New branch', '  - Child']);
+    await press('Shift+Enter');
+    await page.keyboard.insertText('Detail');
+    assert.deepEqual((await lines.allTextContents()).slice(3, 6), ['  - New branch', '    Detail', '  - Child']);
+
+    await child.click();
+    const selected = () => page.evaluate(() => window.getSelection().toString());
+    await press(`${mod}+a`);
+    assert.equal(await selected(), 'Child');
+    await press(`${mod}+a`);
+    assert.match(await selected(), /New branch[\s\S]*Child/);
+    await press(`${mod}+a`);
+    assert.match(await selected(), /Outline[\s\S]*Last/);
+
+    const last = lines.filter({ hasText: /Last/ });
+    const handle = page.locator('.cm-list-drag .list-drag-handle').first();
+    const bounds = await last.boundingBox();
+    await handle.dragTo(last, { targetPosition: { x: 30, y: Math.floor(bounds.height * 0.75) } });
+    assert.deepEqual((await lines.allTextContents()).slice(2), ['- Second', '- Last', '- Parent', '  - New branch', '    Detail', '  - Child']);
+    await press(`${mod}+z`);
+    assert.equal((await lines.allTextContents())[2], '- Parent');
+    await switchMode('Switch to Live Preview');
+    await child.locator('.cm-live-list-guide').waitFor();
+    await editor.focus();
+    await press(`${mod}+End`);
+    await press('ArrowUp');
+    await press('ArrowUp');
+    await press('End');
+    await press('Shift+Home');
+    assert.equal(await selected(), 'Child');
+  } finally { await browser?.close(); await server.close(); }
+});
+
 test('keyboard navigation switches tabs and panes and scrolls the focused note', { timeout: 90000 }, async () => {
-  const server = process.env.LODE_TEST_PRODUCTION ? await preview({ preview: { port: 0 } }) : await createServer({ server: { port: 0 } });
+  const server = await testServer();
   if ('listen' in server) await server.listen();
   let browser;
   try {
@@ -106,7 +177,7 @@ test('keyboard navigation switches tabs and panes and scrolls the focused note',
 });
 
 test('writing modes support scrolling past the end, typewriter centering, and a clean fullscreen editor', { timeout: 90000 }, async () => {
-  const server = process.env.LODE_TEST_PRODUCTION ? await preview({ preview: { port: 0 } }) : await createServer({ server: { port: 0 } });
+  const server = await testServer();
   if ('listen' in server) await server.listen();
   let browser;
   try {

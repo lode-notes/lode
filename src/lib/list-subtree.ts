@@ -1,5 +1,6 @@
-import { countColumn } from '@codemirror/state';
-import type { EditorState, TransactionSpec } from '@codemirror/state';
+import { syntaxTree } from '@codemirror/language';
+import { countColumn, findColumn } from '@codemirror/state';
+import type { EditorState, Text, TransactionSpec } from '@codemirror/state';
 import type { Parser, SyntaxNode } from '@lezer/common';
 import { frontmatter } from './frontmatter';
 
@@ -16,58 +17,197 @@ function listItem(node: SyntaxNode | null) {
 
 const leadingSpace = (line: string) => /^[ \t]*/.exec(line)![0];
 const column = (text: string) => countColumn(text, 4);
+const listTypes = ['BulletList', 'OrderedList'];
+const frontmatterEnds = new WeakMap<Text, number>();
+
+function itemSpan(doc: Text, item: SyntaxNode, offset = 0) {
+  const first = doc.lineAt(offset + item.from);
+  return { from: first.from, to: doc.lineAt(offset + item.to).to,
+    prefix: first.text.slice(0, offset + item.from - first.from), first };
+}
+
+function bodyStart(state: EditorState) {
+  if (!/^\uFEFF?---[ \t]*$/.test(state.doc.line(1).text)) return 0;
+  const cached = frontmatterEnds.get(state.doc);
+  if (cached !== undefined) return cached;
+  const end = frontmatter(state.doc.toString())?.end ?? 0;
+  frontmatterEnds.set(state.doc, end);
+  return end;
+}
+
+export function listItemOnLine(state: EditorState, lineFrom: number) {
+  const line = state.doc.lineAt(lineFrom);
+  const marker = line.from + leadingSpace(line.text).length;
+  const item = listItem(syntaxTree(state).resolveInner(marker, 1));
+  if (item?.from === marker && item.getChild('ListMark') && marker >= bodyStart(state)) return item;
+}
+
+function indentAfterMarker(line: string, end: number) {
+  const markerColumn = column(line.slice(0, end));
+  const contentColumn = column(line.slice(0, end + leadingSpace(line.slice(end)).length));
+  // Markdown treats more than four spaces after a marker as indented code.
+  return contentColumn > markerColumn && contentColumn <= markerColumn + 4 ? contentColumn : markerColumn + 1;
+}
+
+function listPrefix(doc: Text, item: SyntaxNode) {
+  const line = doc.lineAt(item.from);
+  const mark = item.getChild('ListMark')!;
+  const end = mark.to - line.from;
+  const indent = indentAfterMarker(line.text, end);
+  const task = item.getChild('Task')?.getChild('TaskMarker');
+  const emptyTask = /^[ \t]+\[[ xX]\][ \t]*$/.test(line.text.slice(end));
+  const text = emptyTask ? line.to : task?.to ?? mark.to;
+  return { line, mark, indent, task: !!task || emptyTask, content: text + leadingSpace(line.text.slice(text - line.from)).length };
+}
+
+function reordered(doc: Text, item: SyntaxNode, sibling: SyntaxNode, anchor: number, head: number, offset = 0): TransactionSpec {
+  const { from, to } = itemSpan(doc, item, offset);
+  const other = itemSpan(doc, sibling, offset);
+  const text = doc.sliceString(from, to);
+  let start = from, end = to, insert: string, shift: number;
+  if (sibling.from < item.from) {
+    const previous = itemSpan(doc, item.prevSibling!, offset);
+    start = other.from;
+    insert = text + doc.sliceString(previous.to, from) + doc.sliceString(start, previous.to);
+    shift = start - from;
+  } else {
+    const next = itemSpan(doc, item.nextSibling!, offset);
+    end = other.to;
+    const before = doc.sliceString(next.from, end) + doc.sliceString(to, next.from);
+    insert = before + text;
+    shift = before.length;
+  }
+  return { changes: { from: start, to: end, insert },
+    selection: { anchor: anchor + shift, head: head + shift }, scrollIntoView: true };
+}
+
+function childList(item: SyntaxNode) {
+  for (let child = item.firstChild; child; child = child.nextSibling) {
+    if (listTypes.includes(child.name)) return child;
+  }
+}
+
+export function listSubtreeDrop(state: EditorState, sourceFrom: number, targetFrom: number, after: boolean) {
+  if (state.readOnly || sourceFrom === targetFrom) return;
+  const item = listItemOnLine(state, sourceFrom);
+  const target = listItemOnLine(state, targetFrom);
+  if (!item || !target || target.parent?.from !== item.parent?.from || target.parent?.to !== item.parent?.to) return;
+  const sibling = target.from < item.from ? (after ? target.nextSibling : target)
+    : (after ? target : target.prevSibling);
+  if (sibling?.name !== 'ListItem' || sibling.from === item.from) return;
+  return () => {
+    const { content } = listPrefix(state.doc, item);
+    return reordered(state.doc, item, sibling, content, content);
+  };
+}
+
+export function listNewline(state: EditorState, parser: Parser, continuation = false): TransactionSpec | undefined {
+  if (state.readOnly || state.selection.ranges.length !== 1) return;
+  const { doc, selection: { main } } = state;
+  const item = listItemOnLine(state, doc.lineAt(main.from).from);
+  if (!item) return;
+  const { content, line, indent } = listPrefix(doc, item);
+  if (main.from < content || main.to > line.to) return;
+
+  if (continuation) {
+    const insert = '\n' + ' '.repeat(indent);
+    return { changes: { from: main.from, to: main.to, insert }, selection: { anchor: main.from + insert.length }, scrollIntoView: true };
+  }
+  if (!main.empty || main.head !== line.to) return;
+
+  const child = childList(item)?.getChild('ListItem');
+  if (child) {
+    const next = listPrefix(doc, child);
+    if (next.line.number <= line.number || !/^[ \t]*$/.test(doc.sliceString(next.line.from, child.from))) return;
+    const marker = doc.sliceString(next.line.from, next.mark.to) + (next.task ? ' [ ] ' : ' ');
+    return { changes: { from: next.line.from, insert: marker + '\n' },
+      selection: { anchor: next.line.from + marker.length }, scrollIntoView: true };
+  }
+  if (content !== line.to || item.to > line.to) return;
+  if (listItem(item.parent)) return listSubtreeEdit(state, parser, 'outdent');
+  return { changes: { from: line.from, to: line.to }, selection: { anchor: line.from }, scrollIntoView: true };
+}
+
+export function listSelection(state: EditorState): TransactionSpec | undefined {
+  if (state.selection.ranges.length !== 1) return;
+  const { doc, selection: { main } } = state;
+  const item = listItemOnLine(state, doc.lineAt(main.from).from);
+  if (!item?.parent) return;
+  const first = doc.lineAt(item.parent.from).from, last = doc.lineAt(item.parent.to).to;
+  if (main.to > last || (main.from === first && main.to === last)) return;
+  const { content, line } = listPrefix(doc, item);
+  const child = childList(item);
+  const end = child && child.from > line.to ? doc.lineAt(child.from).number - 1 : doc.lineAt(item.to).number;
+  const textEnd = Math.max(content, doc.line(end).to);
+  if (content < textEnd && main.to <= textEnd && (content !== main.from || textEnd !== main.to)) {
+    return { selection: { anchor: content, head: textEnd }, scrollIntoView: true };
+  }
+  return { selection: { anchor: first, head: last }, scrollIntoView: true };
+}
+
+export function listContentHome(state: EditorState, extend: boolean): TransactionSpec | undefined {
+  if (state.selection.ranges.length !== 1) return;
+  const { doc, selection: { main } } = state;
+  const item = listItemOnLine(state, doc.lineAt(main.head).from);
+  if (!item) return;
+  const { content } = listPrefix(doc, item);
+  if (main.head > content) return { selection: { anchor: extend ? main.anchor : content, head: content }, scrollIntoView: true };
+}
+
+export function listGuideOffsets(doc: Text, marker: SyntaxNode) {
+  const line = doc.lineAt(marker.from);
+  const prefix = line.text.slice(0, marker.from - line.from);
+  const offsets: number[] = [];
+  if (!prefix || !/^[ \t]+$/.test(prefix)) return offsets;
+  let inner = column(prefix);
+  for (let parent = listItem(marker.parent?.parent ?? null); parent; parent = listItem(parent.parent)) {
+    const ancestorIndent = doc.sliceString(doc.lineAt(parent.from).from, parent.from);
+    if (!/^[ \t]*$/.test(ancestorIndent)) break;
+    const outer = column(ancestorIndent);
+    if (outer < inner) {
+      let offset = findColumn(prefix, outer, 4);
+      if (column(prefix.slice(0, offset)) > outer) offset--;
+      if (offsets.at(-1) !== offset) offsets.push(offset);
+      inner = outer;
+    }
+  }
+  return offsets;
+}
 
 export function listSubtreeEdit(state: EditorState, parser: Parser, action: ListSubtreeAction): TransactionSpec | undefined {
   if (state.readOnly || state.selection.ranges.length !== 1) return;
   const { doc, selection: { main } } = state;
   const source = doc.toString();
-  const start = frontmatter(source)?.end ?? 0;
+  const start = bodyStart(state);
   if (main.from < start) return;
   const line = doc.lineAt(main.head);
   const cursor = Math.max(main.head, line.from + leadingSpace(line.text).length) - start;
   const tree = parser.parse(source.slice(start));
-  const item = listItem(tree.resolveInner(cursor, 1)) ?? listItem(tree.resolveInner(cursor, -1));
+  // At a child item's end, resolving to the right may find only its parent.
+  const side = main.head === line.to ? -1 : 1;
+  const item = listItem(tree.resolveInner(cursor, side)) ?? listItem(tree.resolveInner(cursor, side === 1 ? -1 : 1));
   if (!item || !item.getChild('ListMark')) return;
 
-  function span(node: SyntaxNode) {
-    const first = doc.lineAt(start + node.from);
-    return {
-      from: first.from, to: doc.lineAt(start + node.to).to,
-      prefix: first.text.slice(0, start + node.from - first.from), first,
-    };
-  }
+  const span = (node: SyntaxNode) => itemSpan(doc, node, start);
 
   const { from, to, prefix, first } = span(item);
   if (main.from < from || main.to > to || !/^[ \t]*$/.test(prefix)) return;
-  const text = source.slice(from, to);
-  let replacementFrom = from;
-  let replacementTo = to;
-  let before = '';
-  let after = '';
-  let delta = 0;
-
   if (action === 'up' || action === 'down') {
     const sibling = action === 'up' ? item.prevSibling : item.nextSibling;
-    if (sibling?.name !== 'ListItem') return;
-    const other = span(sibling);
-    if (action === 'up') {
-      replacementFrom = other.from;
-      after = source.slice(other.to, from) + source.slice(other.from, other.to);
-    } else {
-      replacementTo = other.to;
-      before = source.slice(other.from, other.to) + source.slice(to, other.from);
-    }
-  } else if (action === 'indent') {
+    return sibling?.name === 'ListItem' ? reordered(doc, item, sibling, main.anchor, main.head, start) : undefined;
+  }
+  const text = source.slice(from, to);
+  let replacementTo = to;
+  let before = '';
+  let delta = 0;
+
+  if (action === 'indent') {
     const sibling = item.prevSibling;
     const mark = sibling?.getChild('ListMark');
     if (!sibling || !mark) return;
     const { first } = span(sibling);
     const markerEnd = start + mark.to - first.from;
-    const whitespace = leadingSpace(first.text.slice(markerEnd));
-    // Markdown treats more than four spaces after a marker as indented code.
-    const markerColumn = column(first.text.slice(0, markerEnd));
-    const contentColumn = column(first.text.slice(0, markerEnd + whitespace.length));
-    delta = (contentColumn > markerColumn && contentColumn <= markerColumn + 4 ? contentColumn : markerColumn + 1) - column(prefix);
+    delta = indentAfterMarker(first.text, markerEnd) - column(prefix);
     if (delta <= 0) return;
   } else {
     const parent = listItem(item.parent);
@@ -86,23 +226,23 @@ export function listSubtreeEdit(state: EditorState, parser: Parser, action: List
 
   const prefixChanges = new Map<number, number>();
   let netChange = 0;
-  const shifted = delta ? text.split('\n').map((value, index) => {
+  const shifted = text.split('\n').map((value, index) => {
     const indent = leadingSpace(value);
     const replacement = value.trim() ? ' '.repeat(Math.max(0, column(indent) + delta)) : indent;
     netChange += replacement.length - indent.length;
     prefixChanges.set(first.number + index, netChange);
     return replacement + value.slice(indent.length);
-  }) : [];
+  });
 
   function position(at: number) {
     const current = doc.lineAt(at);
     const prior = prefixChanges.get(current.number - 1) ?? 0;
     const shift = (prefixChanges.get(current.number) ?? 0) - prior;
-    return replacementFrom + before.length + at - from + prior + Math.max(current.from - at, shift);
+    return before.length + at + prior + Math.max(current.from - at, shift);
   }
 
   return {
-    changes: { from: replacementFrom, to: replacementTo, insert: before + (delta ? shifted.join('\n') : text) + after },
+    changes: { from, to: replacementTo, insert: before + shifted.join('\n') },
     selection: { anchor: position(main.anchor), head: position(main.head) },
     scrollIntoView: true,
   };

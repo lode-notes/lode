@@ -20,6 +20,7 @@ import { taskCheckboxOffset, taskMarkerChange, taskPlanningComment } from './mar
 import { externalUrl } from './paths';
 import type { VaultLink } from './paths';
 import { frontmatter } from './frontmatter';
+import { listGuideOffsets } from './list-subtree';
 import type { TaskCheckboxHandler } from '../plugins/tasks-planning/tasks';
 
 export { markdownEditor } from './markdown-syntax';
@@ -53,6 +54,7 @@ const hide = Decoration.replace({});
 const deactivate = Decoration.mark({ class: 'cm-live-syntax' });
 const highlight = Decoration.mark({ class: 'cm-live-highlight' });
 const quote = Decoration.line({ class: 'cm-live-quote' });
+const listGuide = Decoration.mark({ class: 'cm-live-list-guide' });
 const code = Decoration.line({ class: 'cm-live-code-line' });
 const setextRule = Decoration.line({ class: 'cm-live-setext-rule' });
 
@@ -314,6 +316,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
         add(hide, marks[1].from, to);
       }
     } else if (name === 'ListMark') {
+      for (const offset of listGuideOffsets(doc, node)) add(listGuide, first.from + offset, first.from + offset + 1);
       const task = node.parent?.getChild('Task')?.getChild('TaskMarker');
       if (task) {
         if (!view.hasFocus || !selectionTouches(state, from, task.to)) {

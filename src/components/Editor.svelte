@@ -55,8 +55,9 @@
   import type { CaretPreferences } from '../lib/editor-caret';
   import { pasteShortcuts, shortcutCatalog, shortcutLabel } from '../lib/keyboard';
   import type { EditorShortcutId, KeyboardSettings } from '../lib/keyboard';
-  import { listSubtreeActions, listSubtreeEdit } from '../lib/list-subtree';
+  import { listContentHome, listItemOnLine, listNewline, listSelection, listSubtreeActions, listSubtreeEdit } from '../lib/list-subtree';
   import type { ListSubtreeAction } from '../lib/list-subtree';
+  import { listDragging } from '../lib/list-drag';
   import type { Visibility, WritingContext } from '../lib/layout';
   import { limitWritingContext, typewriterScrolling } from '../lib/editor-writing';
   import { formatMarkdownLines, insertCommandTable, insertMarkdownAction, markdownActions, textStyleSelection } from '../lib/editor-commands';
@@ -874,6 +875,36 @@
     return true;
   }
 
+  function continueList(view: EditorView, continuation = false) {
+    if (readonly || fileChangePending || view.compositionStarted || vimEnabled) return false;
+    const change = listNewline(view.state, language.language.parser, continuation);
+    if (!change) return false;
+    view.dispatch({ ...change, userEvent: 'input.list' });
+    return true;
+  }
+
+  function selectList(view: EditorView) {
+    if (view.compositionStarted || vimEnabled) return false;
+    const change = listSelection(view.state);
+    if (!change) return false;
+    view.dispatch(change);
+    return true;
+  }
+
+  function goToListContent(view: EditorView, extend = false) {
+    if (view.compositionStarted || vimEnabled) return false;
+    const change = listContentHome(view.state, extend);
+    if (!change) return false;
+    view.dispatch(change);
+    return true;
+  }
+
+  function foldList(view: EditorView, command: typeof foldCode) {
+    const { state } = view;
+    return !vimEnabled && !view.compositionStarted && state.selection.main.empty && state.selection.ranges.length === 1 &&
+      !!listItemOnLine(state, state.doc.lineAt(state.selection.main.head).from) && command(view);
+  }
+
   function textPositionAtPointer(view: EditorView, event: MouseEvent) {
     const line = event.target instanceof Element ? event.target.closest('.cm-line') : null;
     if (!line || !view.contentDOM.contains(line)) return;
@@ -1033,11 +1064,17 @@
         EditorState.transactionExtender.of((transaction) => transaction.docChanged && transaction.isUserEvent('input.paste')
           ? { annotations: isolateHistory.of('full') } : null),
         display.of([]), colors.of([]), numbers.of(showLineNumbers ? numbering : []), vim.of([]), writing.of([]), folding, typingInput, smartTypography,
+        listDragging(() => !readonly && !fileChangePending),
         editorMenu(editorCommands, linkSuggestions, (error) => oncommanderror(error)),
         Prec.highest(keymap.of([
           { key: 'Tab', run: (view) => tableNavigation('next')(view) || editListSubtree(view, 'indent'),
             shift: (view) => tableNavigation('previous')(view) || editListSubtree(view, 'outdent') },
-          { key: 'Enter', run: tableNavigation('row'), shift: tableNavigation('leave') },
+          { key: 'Enter', run: (view) => tableNavigation('row')(view) || continueList(view),
+            shift: (view) => tableNavigation('leave')(view) || continueList(view, true) },
+          { key: 'Mod-a', run: selectList },
+          { key: 'Home', run: goToListContent, shift: (view) => goToListContent(view, true) },
+          { key: 'Mod-ArrowUp', run: (view) => foldList(view, foldCode) },
+          { key: 'Mod-ArrowDown', run: (view) => foldList(view, unfoldCode) },
           { key: 'Mod-Shift-ArrowUp', run: (view) => editListSubtree(view, 'up') },
           { key: 'Mod-Shift-ArrowDown', run: (view) => editListSubtree(view, 'down') },
         ])),

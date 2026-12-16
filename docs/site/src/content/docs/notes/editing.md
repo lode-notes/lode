@@ -16,6 +16,15 @@ Switch views in **Layout** or from the command palette. Each view uses the same 
 
 ![Split view: raw Markdown on the left and the same heading, bold text, and checkboxes rendered on the right.](../../../assets/screenshots/split-view.webp)
 
+## Edit nested lists
+
+- Drag the grip beside a list item to the upper or lower half of another item in the same list. The item moves with its nested items. You can also move it one position with **Ctrl+Shift+↑/↓** (**⌘⇧↑/↓** on macOS).
+- Press **Tab** to nest an item and its children under the previous item. Press **Shift+Tab** to move the branch up one level.
+- Press **Enter** at the end of a parent item to add a child above its existing children. Press **Enter** on an empty item to outdent it or exit the top-level list. **Shift+Enter** adds an indented continuation line.
+- Click the fold arrow beside a parent, or press **Ctrl+↑/↓** (**⌘↑/↓** on macOS) to fold or unfold its branch.
+- Press **Ctrl+A** (**⌘A** on macOS) in a list item to select its text. Press again to select the containing list, then the entire note.
+- In a list item, **Home** moves to the start of its text. Press it again to reach the Markdown marker. Live Preview shows indentation guides beside nested items.
+
 ## Style text and links
 
 Select text or a Markdown link on one line and open **Text styling** in the formatting toolbar. Choose any combination of text color, highlight color, font size, superscript or subscript, underline, and small caps. You can also type the syntax in Source or Live Preview.

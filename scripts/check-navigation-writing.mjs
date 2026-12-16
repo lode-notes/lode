@@ -19,7 +19,7 @@ const { noteBlockAt, noteFootnotes, noteFragment } = await server.ssrLoadModule(
 const { linkMention, mentionOccurrences, mentionPattern } = await server.ssrLoadModule('/src/lib/note-links.ts');
 const { markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts');
 const { navigateTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
-const { listSubtreeEdit } = await server.ssrLoadModule('/src/lib/list-subtree.ts');
+const { listNewline, listSelection, listSubtreeDrop, listSubtreeEdit } = await server.ssrLoadModule('/src/lib/list-subtree.ts');
 const { closeTab, notePane } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
 const { normalizeSavedWorkspaces, restoreWorkspace } = await server.ssrLoadModule('/src/lib/saved-workspaces.ts');
 const { expandTemplate, folderTemplatePath, renderTemplate, templateFields } = await server.ssrLoadModule('/src/lib/templates.ts');
@@ -208,6 +208,49 @@ test('outliner indents under a previous sibling and outdents after the original 
   assert.equal(editList('- Parent\n  - Target\n    - Child\n  - Keep\n- Next', 'Target', 'outdent'),
     '- Parent\n  - Keep\n- Target\n  - Child\n- Next');
   assert.equal(editList('---\n- Target\n---\n', 'Target', 'indent'), undefined);
+});
+
+test('list Enter adds a child, Shift+Enter adds continuation text, and empty items outdent', () => {
+  const parser = markdownEditor.language.parser;
+  const source = '- Parent\n  - [x] Existing\n    - Grandchild\n- Keep';
+  const state = tableEditor(source, '- Parent'.length);
+  const child = state.update(listNewline(state, parser)).state;
+  assert.equal(child.doc.toString(), '- Parent\n  - [ ] \n  - [x] Existing\n    - Grandchild\n- Keep');
+  assert.equal(child.selection.main.head, '- Parent\n  - [ ] '.length);
+  assert.equal(child.update(listNewline(child, parser)).state.doc.toString(),
+    '- Parent\n  - [x] Existing\n    - Grandchild\n- [ ] \n- Keep');
+
+  const continued = state.update(listNewline(state, parser, true)).state;
+  assert.equal(continued.doc.toString(), '- Parent\n  \n  - [x] Existing\n    - Grandchild\n- Keep');
+  const empty = tableEditor('- [ ] ');
+  assert.equal(empty.update(listNewline(empty, parser)).state.doc.toString(), '');
+  for (const source of ['```md\n- Not a list\n```', '---\n- YAML\n---', '> - Quoted']) {
+    const cursor = source.indexOf('\n', source.indexOf('- '));
+    assert.equal(listNewline(tableEditor(source, cursor < 0 ? source.length : cursor), parser), undefined, source);
+  }
+});
+
+test('list selection expands from item text to its containing list', () => {
+  let state = tableEditor('# Draft\n\n- Parent\n  - [ ] Child\n  - Sibling\n- End', 28);
+  state = state.update(listSelection(state)).state;
+  const selected = () => state.sliceDoc(state.selection.main.from, state.selection.main.to);
+  assert.equal(selected(), 'Child');
+  state = state.update(listSelection(state)).state;
+  assert.equal(selected(), '  - [ ] Child\n  - Sibling');
+  assert.equal(listSelection(state), undefined);
+});
+
+test('dropping a list branch reorders multiple siblings and rejects other list levels', () => {
+  const source = '- One\n  - Child\n\n- Two\n- Three\n- Four';
+  const state = tableEditor(source);
+  assert.equal(listSubtreeDrop(state, 0, source.indexOf('  - Child'), true), undefined);
+  assert.equal(listSubtreeDrop(state, 0, source.indexOf('- Two'), false), undefined);
+  const move = listSubtreeDrop(state, 0, source.indexOf('- Three'), true);
+  const moved = state.update(move()).state;
+  assert.equal(moved.doc.toString(), '- Two\n- Three\n\n- One\n  - Child\n- Four');
+  assert.equal(moved.selection.main.head, moved.doc.toString().indexOf('One'));
+  const back = listSubtreeDrop(moved, moved.doc.toString().indexOf('- One'), 0, false);
+  assert.equal(moved.update(back()).state.doc.toString(), '- One\n  - Child\n\n- Two\n- Three\n- Four');
 });
 
 test('a saved tab group restores its stack setting and retains it after the last tab closes', () => {
