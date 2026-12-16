@@ -1,0 +1,34 @@
+---
+title: General settings in Lode
+description: Find Markdown linting, date and time formats, file tree preferences, attachment folders, and performance controls.
+sidebar:
+  label: General settings
+---
+
+Open **Settings** from the tool rail or run **Open settings** from the command palette. The **General** page groups editor preferences and options for the open project.
+
+## Editor and menus
+
+- Turn on **Editor → Markdown linting** to show diagnostics as you write. The formatter controls optional checks and can preview changes across the project. [Lint and format Markdown](../notes/editing.md#lint-and-format-markdown)
+- Choose **Editor → Configure date and time formats** to set how Lode inserts the local date, time, and timestamp. Clear a field and save to restore its default. [Date and time tokens](../notes/editing.md#edit-text-headings-and-tasks-from-the-palette)
+- Under **Editor caret**, choose a bar, block, or underline for the insert caret. **Typing mode → Overwrite** uses a block caret and replaces characters as you type. The **Insert** key toggles modes by default. **Blink caret** follows the animation and reduced-motion settings.
+- Under **Menus**, choose **Simple** or **Advanced** for the right-click menu. Advanced adds formatting, note search, and link and file actions.
+
+## Links and project files
+
+- **Links → New wiki link paths** sets how the link picker and suggestions write new wiki links. Choose **Shortest unique path** or **Full project path**. **Update links after file changes** preserves existing targets when you move a file, rename it, or create a conflicting name. [Wiki links and backlinks](../notes/links.md)
+- Under **File tree**, **Folder notes** opens a matching Markdown note when you click a folder. **Hide duplicate folder note rows** keeps that file under the folder row until you reveal it. [Folder notes](../start/projects.md#folder-notes)
+- With a local project open, use **Attachments** to save new files beside the note, in an Attachments subfolder, or in a shared project folder. This section also opens **Attachment inspector**. [Attachments and inspection](../notes/attachments.md)
+
+## Performance and preferences
+
+Under **Performance**, toggle **Interface animations**, **Blur behind dialogs**, **Hover previews**, and **Smooth navigation scrolling**. Windows has a separate **Hardware acceleration** switch that takes effect after restarting. The graph and Canvas switches control their own acceleration. [GPU acceleration](appearance-and-layout.md#gpu-acceleration)
+
+Use **Settings backup → Export settings** or **Import settings** to transfer supported preferences as JSON. The **Backups** page controls automatic note copies. [Projects and backups](../start/projects.md#back-up-notes-and-preferences-separately) · [File Recovery](../notes/file-recovery.md)
+
+| Settings page | Controls |
+| --- | --- |
+| [Appearance and Layout](appearance-and-layout.md) | Themes, CSS snippets, typography, editor panes, toolbars, sidebars, and writing statistics |
+| [Keyboard shortcuts](keyboard-shortcuts.md) | Command bindings, contextual keys, tab switching, and Vim-style editing |
+| [Lode Sync](sync.md) | Account, project links, and upload controls in supported builds |
+| [Official and Community plugins](plugins.md) | Bundled features, installed packages, plugin settings, and project access |

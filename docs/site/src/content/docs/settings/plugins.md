@@ -5,11 +5,18 @@ sidebar:
   label: Official and community plugins
 ---
 
-Install bundled features such as [Tasks and Planning](../workflows/tasks.md), [Visual Workspace](../workflows/visual-workspace.md), [Note Relationships](../notes/links.md#navigate-note-relationships), or [Offline Charts](../workflows/charts.md) under **Settings → Official plugins**. Run their commands from the command palette.
+Open **Settings → Official plugins → Bundled with Lode** to install built-in tools. Daily Notes is ready to use, and Clean Paste has its own **Enable** and **Disable** controls. Run plugin commands from **Official plugins** in the command palette, or assign keys in [Keyboard shortcuts](keyboard-shortcuts.md#change-a-binding). Daily and weekly note commands are grouped under **Journal**.
 
-The [official catalog](https://github.com/lode-notes/official-plugins) and [community catalog](https://github.com/lode-notes/community-plugins) are both empty.
+## Downloadable official plugins
 
-[Lode AI](https://github.com/lode-notes/official-plugins/tree/main/lode-ai) is source available. See its README to build and test it locally. Review the note context before sending it to a provider.
+Under **Settings → Official plugins → Browse official**, check the [official catalog](https://github.com/lode-notes/official-plugins/blob/main/catalog.json) for compatible releases. Lode requires Plugin API v15. After installing, use **Installed → Project access** to enable the plugin and **Settings** on the installed plugin when it offers configuration.
+
+| Plugin | Where to use it | Package availability |
+| --- | --- | --- |
+| [Linked Glossaries](https://github.com/lode-notes/official-plugins/tree/main/lode-glossaries) | Click the information button beside a glossary term in Live Preview or Reading view on desktop. Definitions come from the linked Markdown note and work offline. | API v15 in the official catalog |
+| [Bases Map](../notes/properties-and-bases.md#plot-places-on-a-map) | Choose **Map** and configure the coordinate and marker properties in a desktop Base view. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-bases-map). Build a local package to install from file. |
+| [Lode AI](https://github.com/lode-notes/official-plugins/tree/main/lode-ai) | **Ask AI…** opens the model and context controls on desktop. Review the selected note context before sending it to a provider. | API v15 in the official catalog starting with v0.1.1 |
+| [Zotero Citations](https://github.com/lode-notes/official-plugins/tree/main/lode-zotero) | On desktop, set **Zotero library path** in the plugin settings, then insert citations or use the bibliography export commands. | API v15 in the official catalog starting with v0.1.1 |
 
 ## Project Terminal
 
@@ -31,11 +38,20 @@ Once released, install it from **Settings → Official plugins → Browse offici
 | [Offline Charts](../workflows/charts.md) | Available | Available |
 | [Visual Workspace](../workflows/visual-workspace.md) | Available | Available |
 | [Note Relationships](../notes/links.md#navigate-note-relationships) | Available | Available |
+| [Dictionary & Thesaurus](#look-up-definitions-and-synonyms) | Available | Available |
 | [Import Inbox](../workflows/import-inbox.md) | Available | Available; watches a folder inside the local project while Lode is active |
 | [Reading Highlight Sync](../workflows/reading-highlights.md) | Available | Available; reads exports inside the local project while Lode is active |
 | [Project Publish](../import-export/publish.md) | Available; exports a folder | Available; exports a ZIP |
 | [Project Git](../workflows/git.md) | Available with Git on `PATH` | Not available |
 | Plugin packages | API v15, including trusted plugins | API v15 packages that declare mobile support |
+
+## Look up definitions and synonyms
+
+Install **Dictionary & Thesaurus** under **Settings → Official plugins → Bundled with Lode**. Select a word in the editor or in Reading view and choose **Define** or **Find synonyms** from the right-click menu. Run **Open lookup panel** to search in the note sidebar. The bundled Open English WordNet dictionary works offline.
+
+Open the plugin’s **Settings** button to show or hide the **Lookup** tab, install a WordNet WN-LMF `.xml` or `.xml.gz` file, or remove an imported dictionary. Extract other archive formats first. Switch dictionaries using the selector in the lookup panel.
+
+In Reading view, select a term or phrase and choose **Look up on Wikipedia**. Lode sends the selected text to English Wikipedia over the internet and shows matching article summaries.
 
 ## Install and enable a community plugin
 

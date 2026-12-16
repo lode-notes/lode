@@ -2,13 +2,14 @@
   import { tick } from 'svelte';
   import Search from '@lucide/svelte/icons/search';
   import { rankEntries } from '../lib/commands';
-  import { bindingsFor, changeShortcut, formatChord, shortcutCatalog } from '../lib/keyboard';
-  import type { CommandShortcut, KeyboardSettings } from '../lib/keyboard';
+  import { bindingsFor, changeShortcut, contextualShortcuts, formatChord, shortcutCatalog } from '../lib/keyboard';
+  import type { CommandShortcut, ContextualShortcut, KeyboardSettings } from '../lib/keyboard';
   import ShortcutCapture from './ShortcutCapture.svelte';
 
-  let { settings, additional, commandTitles, onchange }: {
+  let { settings, additional, contextual, commandTitles, onchange }: {
     settings: KeyboardSettings;
     additional: CommandShortcut[];
+    contextual: ContextualShortcut[];
     commandTitles: ReadonlyMap<string, string>;
     onchange: (settings: KeyboardSettings) => void;
   } = $props();
@@ -18,15 +19,19 @@
   let search: HTMLInputElement;
   let list: HTMLUListElement | undefined = $state();
   const rows = $derived.by(() => {
-    const available = new Map([...shortcutCatalog, ...additional].map(({ id, title, group }) =>
-      [id, { id, title, group, canChange: true }]));
+    const available = new Map([...shortcutCatalog, ...additional].map((item) =>
+      [item.id, { ...item, canChange: true }]));
     const inactive = Object.keys(settings.overrides).filter((id) => !available.has(id)).map((id) =>
       ({ id, title: commandTitles.get(id) ?? id, group: 'Unavailable commands', canChange: false }));
     return rankEntries([...available.values(), ...inactive].map((item) => {
       const keys = bindingsFor(settings, item.id).map((key) => formatChord(key));
-      return { ...item, keys, detail: item.group, keywords: keys.join(' ') };
+      return { ...item, keys, detail: item.group, keywords: `${keys.join(' ')} ${'keywords' in item ? item.keywords ?? '' : ''}` };
     }), query);
   });
+  const contextualRows = $derived(rankEntries([...contextualShortcuts, ...contextual].map((item) => {
+    const keys = item.keys.map((key) => formatChord(key));
+    return { ...item, keys, detail: item.group, keywords: `${keys.join(' ')} ${item.keys.join(' ')}` };
+  }), query));
 
   function record(id: string) {
     recording = id;
@@ -104,7 +109,22 @@
         </li>
       {/each}
     </ul>
-  {:else}
+  {/if}
+  {#if contextualRows.length}
+    <fieldset class="palette-group shortcut-options">
+      <legend>Contextual shortcuts</legend>
+      <p class="muted setting-description">These keys apply in the indicated view or tool.</p>
+      <ul class="shortcut-list" aria-label="Contextual shortcuts">
+        {#each contextualRows as row}
+          <li>
+            <div class="shortcut-label"><strong>{row.title}</strong><small>{row.group}</small></div>
+            <div class="shortcut-keys">{#each row.keys as key}<kbd>{key}</kbd>{/each}</div>
+          </li>
+        {/each}
+      </ul>
+    </fieldset>
+  {/if}
+  {#if !rows.length && !contextualRows.length}
     <p class="muted setting-description">No matching shortcuts.</p>
   {/if}
 </div>

@@ -6,6 +6,48 @@ import { createServer, preview } from 'vite';
 const serverOptions = { port: 0, strictPort: false };
 const testServer = () => process.env.LODE_TEST_PRODUCTION ? preview({ preview: serverOptions }) : createServer({ server: serverOptions });
 
+test('settings expose editor preferences, bundled plugins, and contextual keys offline', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const url = new URL(server.resolvedUrls.local[0]);
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
+    await page.addInitScript(() => localStorage.setItem('lode.guided-tour.v1', 'seen'));
+    await page.goto(url.href);
+    const openSettings = () => page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const general = page.getByRole('dialog', { name: 'General', exact: true });
+    await openSettings();
+    assert.equal(await general.getByRole('link', { name: 'General guide' }).getAttribute('href'), 'https://docs.lodenotes.com/settings/general/');
+    await general.getByRole('switch', { name: 'Markdown linting' }).check();
+    await general.getByRole('button', { name: 'Configure date and time formats' }).click();
+    await page.getByRole('dialog', { name: 'Configure date and time formats' }).getByLabel('Date format').waitFor();
+    await page.keyboard.press('Escape');
+
+    await openSettings();
+    await general.getByRole('button', { name: 'Official plugins', exact: true }).click();
+    const plugins = page.getByRole('list', { name: 'Bundled plugins' });
+    await plugins.getByRole('heading', { name: 'Daily Notes', exact: true }).waitFor();
+    await plugins.getByRole('button', { name: 'Enable Clean Paste', exact: true }).click();
+    await plugins.getByRole('button', { name: 'Disable Clean Paste', exact: true }).waitFor();
+    await page.reload();
+    await openSettings();
+    await general.getByRole('switch', { name: 'Markdown linting', checked: true }).waitFor();
+    await general.getByRole('button', { name: 'Official plugins', exact: true }).click();
+    await plugins.getByRole('button', { name: 'Disable Clean Paste', exact: true }).waitFor();
+    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Keyboard shortcuts' }).click();
+    const search = page.getByRole('searchbox', { name: 'Search keyboard shortcuts' });
+    await search.fill('F12');
+    const contextual = page.getByRole('list', { name: 'Contextual shortcuts' });
+    await contextual.getByText('Pause community themes and CSS snippets', { exact: true }).waitFor();
+    assert.equal(await contextual.getByRole('button').count(), 0);
+    await search.fill('Inline Properties');
+    await page.getByRole('button', { name: 'Change shortcut for Insert inline property example' }).waitFor();
+  } finally { await browser?.close(); await server.close(); }
+});
+
 test('the palette jumps to project headings and note symbols and finds linked notes offline', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;

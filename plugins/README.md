@@ -2,8 +2,8 @@
 
 | Repository | Owns | In Lode |
 | --- | --- | --- |
-| [`lode-notes/official-plugins`](https://github.com/lode-notes/official-plugins) | Lode-maintained plugin source and the official catalog. [Lode AI](https://github.com/lode-notes/official-plugins/tree/main/lode-ai) is source available. | **Official plugins → Browse official** (empty) |
-| [`lode-notes/community-plugins`](https://github.com/lode-notes/community-plugins) | Third-party plugin listings and submissions. Authors publish from their own repositories. | **Community plugins → Browse community** (empty) |
+| [`lode-notes/official-plugins`](https://github.com/lode-notes/official-plugins) | Lode-maintained plugin source and the official catalog. See [downloadable official plugins](../docs/site/src/content/docs/settings/plugins.md#downloadable-official-plugins) for release requirements. | **Official plugins → Browse official** |
+| [`lode-notes/community-plugins`](https://github.com/lode-notes/community-plugins) | Third-party plugin listings and submissions. Authors publish from their own repositories. | **Community plugins → Browse community** |
 | [`lode-notes/lode`](https://github.com/lode-notes/lode) | Editor, sandbox, catalogs' shared browser, [Plugin SDK](../packages/plugin-sdk/README.md), and bundled tools. | **Official plugins → Bundled with Lode** |
 
 See the [Plugin API compatibility matrix](../docs/site/src/content/docs/settings/plugin-compatibility.md) for API versions and mobile support, and the [Obsidian migration guide](../docs/site/src/content/docs/settings/migrate-obsidian-plugin.md) for porting an existing plugin.

@@ -37,24 +37,61 @@ Run **Insert link from project** to pick a note, heading, or block. Use **Attach
 
 ![Typing >switch to split selects Switch to Split in the Commands tab.](../../../assets/screenshots/command-palette.webp)
 
+## Default bindings
+
 | Action | Windows / Linux | macOS |
 | --- | --- | --- |
 | Open the command palette | Ctrl+K | ⌘K |
 | Go straight to commands | Ctrl+P or Ctrl+Shift+P | ⌘P or ⌘⇧P |
 | Search the project | Ctrl+Shift+F | ⌘⇧F |
-| Find in the current note | Ctrl+F | ⌘F |
-| Insert emoji | Ctrl+Shift+. | ⌘⇧. |
 | Save note | Ctrl+S | ⌘S |
-| Paste without formatting | Ctrl+Shift+V | ⌘⇧V |
 | Open Quick capture | Ctrl+Shift+Enter | ⌘⇧Enter |
-| Switch note tabs | Ctrl+Tab | Control+Tab |
+| Toggle fullscreen | F11 | F11 |
+| Toggle distraction-free mode | Ctrl+Shift+D | ⌘⇧D |
+| Reopen closed tab | Ctrl+Shift+T | ⌘⇧T |
+| Switch note tab | Ctrl+Tab | Control+Tab |
+| Next note tab | Ctrl+Page Down | ⌘Page Down |
+| Previous note tab | Ctrl+Shift+Tab or Ctrl+Page Up | Control+Shift+Tab or ⌘Page Up |
 | Focus the other split pane | Alt+Q | Option+Q |
+| Scroll note a page | Alt+Page Up or Alt+Page Down | Option+Page Up or Option+Page Down |
+| Scroll to top or bottom of note | Alt+Home or Alt+End | Option+Home or Option+End |
+| Find in the current note | Ctrl+F | ⌘F |
+| Undo | Ctrl+Z | ⌘Z |
+| Redo | Ctrl+Y or Ctrl+Shift+Z | ⌘⇧Z or ⌘Y |
+| Fold or unfold section | Ctrl+Shift+[ or Ctrl+Shift+] | ⌘⌥[ or ⌘⌥] |
+| Fold or unfold all sections | Ctrl+Alt+[ or Ctrl+Alt+] | Control+Option+[ or Control+Option+] |
+| Delete line | Ctrl+Shift+K | ⌘⇧K |
+| Insert emoji | Ctrl+Shift+. | ⌘⇧. |
+| Paste without formatting | Ctrl+Shift+V | ⌘⇧V |
+| Toggle overwrite | Insert | Insert |
 
 ## Change a binding
 
-Highlight a command in the palette, choose **Assign shortcut** or **Change shortcut**, and press the new keys. If the shortcut is taken, Lode names the conflicting action. Community plugin commands can receive shortcuts when the plugin is allowed in the active project.
+Highlight a palette command, choose **Assign shortcut** or **Change shortcut**, and press the new keys. Lode names any conflicting action. Installed plugin commands and panels can receive shortcuts when the plugin is allowed in the active project. Detected Pandoc formats can also receive shortcuts on desktop.
 
-In **Settings → Keyboard shortcuts**, search by action or key to change, clear, or restore a binding. **Switch note tab** defaults to the two most recently used tabs in the focused pane. Set **Switch note tab behavior** to cycle through all tabs instead.
+In **Settings → Keyboard shortcuts**, search by action, plugin name, or key. Use **Change** to assign a binding, **Clear** to remove it, and **Reset** to restore the default for that action. **Reset shortcuts** restores defaults for the whole profile. Commands such as **Insert inline property example** and **Show note relationships** can receive keys there even when a bundled feature is turned off. They run once the feature is available in the current note or project.
+
+**Switch note tab** defaults to the two most recently used tabs in the focused pane. Set **Switch note tab behavior** to cycle through all tabs instead.
+
+## Contextual shortcuts
+
+The same search lists keys that apply inside a particular editor, panel, or dialog. Use **Option** for **Alt** on macOS. In the list below, **Mod** means **Ctrl** on Windows or Linux and **Command** on macOS.
+
+| Where | Keys |
+| --- | --- |
+| Command palette | **↑/↓** and **Enter** to choose a result. **Shift+Enter** starts file selection. **Alt+Right/Left** opens note symbols or goes back. |
+| Emoji picker | **↑/↓** selects a result. **Enter** inserts it. |
+| Markdown lists | **Tab/Shift+Tab** nests or unnests a branch. **Enter/Shift+Enter** edits list structure. **Mod+A** selects the item text, then its list. **Home** goes to the start of the item text. **Shift+Home** selects to that point. **Mod+↑/↓** folds or unfolds a branch. **Mod+Shift+↑/↓** moves it among siblings. |
+| Markdown tables | **Tab/Shift+Tab** moves between cells. **Enter** advances to the next row. **Shift+Enter** leaves the table. |
+| Outline | Focus a heading and press **Alt+↑/↓** to move its section. |
+| Tab strip | **←/→** moves focus. **Home/End** focuses the first or last tab. |
+| Bases tables | **Arrow keys** move between cells. **Home/End** moves within the row. Hold **Shift** with the arrow keys to select a range. **Enter** opens a cell action. |
+| Slides | **Arrow keys** change slides. **Esc** ends the presentation. |
+| Appearance | **Mod+Shift+F12** pauses custom themes and CSS snippets. |
+| Distraction-free mode | **Esc** returns to the previous layout. |
+| Project Terminal | **Shift+Esc** closes the terminal dialog when a compatible release is available. |
+
+Trusted desktop plugins can register contextual shortcuts for the workspace, editor, Reading view, Files, or a custom plugin view. Those registered in the current project appear with the plugin’s name under **Contextual shortcuts**. App command bindings take priority over these keys.
 
 ## Enable Vim-style editing
 

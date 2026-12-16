@@ -116,7 +116,7 @@ Select Markdown in the active editor and run **Copy selection to another note**,
 
 ## Lint and format Markdown
 
-Run **Enable Markdown linting** to flag skipped heading levels, inconsistent bullet markers, trailing whitespace, and any spacing, final newline, or code fence language rules you enable in the formatter. Click a finding to jump to it.
+Turn on **Settings → General → Editor → Markdown linting** or run **Enable Markdown linting** from the command palette. It flags skipped heading levels, inconsistent bullet markers, trailing whitespace, and any spacing, final newline, or code fence language rules you enable in the formatter. Click a finding to jump to it.
 
 In a local project, run **Format Markdown** for the current note, use **Files → Select files → Format selected** for several notes, or run **Format project Markdown** to review changes across the project and choose which notes to update.
 

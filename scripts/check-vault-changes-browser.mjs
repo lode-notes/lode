@@ -67,6 +67,7 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
       if (pluginApi === 2) {
         plugin.manifest.commands.push({ id: 'inspect-target', title: 'Inspect fixture target' });
         plugin.manifest.menus = [{ command: 'inspect-target', surface: 'file-tree' }];
+        plugin.manifest.settingsPages = ['form'];
       }
       if (pluginApi === 3) {
         plugin.manifest.panels[0].dock = 'right';
@@ -659,6 +660,9 @@ test('Ctrl+K binds a community command only while its project grant is active', 
       await page.getByRole('button', { name: /^Installed/ }).click();
       const toggle = page.getByRole('switch', { name: 'Enable Shortcut Fixture for this project' });
       await toggle.click();
+      if (allowed) {
+        await page.getByRole('dialog', { name: 'Enable plugin' }).getByRole('button', { name: 'Enable', exact: true }).click();
+      }
       await page.getByRole('switch', { name: 'Enable Shortcut Fixture for this project', checked: allowed }).waitFor();
       await page.keyboard.press('Escape');
     };
@@ -771,7 +775,14 @@ test('Plugin API v2 integrates note menus, undoable editor edits, and persistent
     assert.match(form.stale, /note changed/u);
     assert.equal(await read('Copy.md'), '# Edited from a panel');
     await panel.getByRole('button', { name: 'Close dialog' }).click();
-    await run('Open fixture form');
+    await run('Open keyboard shortcuts');
+    const keyboard = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    await keyboard.getByRole('searchbox', { name: 'Search keyboard shortcuts' }).fill('Open fixture form');
+    await keyboard.getByRole('button', { name: 'Change shortcut for Open fixture form' }).click();
+    await page.keyboard.press('Alt+Shift+8');
+    await keyboard.getByRole('button', { name: 'Reset shortcut for Open fixture form' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Alt+Shift+8');
     assert.equal(await panel.getByRole('textbox', { name: 'Note title' }).inputValue(), 'Edited from a panel');
     await panel.getByRole('button', { name: 'Close dialog' }).click();
 
@@ -790,6 +801,10 @@ test('Plugin API v2 integrates note menus, undoable editor edits, and persistent
     assert.equal(await older.isChecked(), false);
     assert.equal(await older.isEnabled(), false);
     await page.getByText('This plugin uses API v14. Update it to API v15.').waitFor();
+    await page.getByRole('button', { name: 'Settings for Shortcut Fixture' }).click();
+    await page.getByRole('heading', { name: 'Shortcut Fixture settings' }).waitFor();
+    await page.getByText('Open fixture form', { exact: true }).click();
+    assert.equal(await page.getByRole('textbox', { name: 'Note title' }).inputValue(), 'Edited from a panel');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Control+k');
     await input.fill('>Run older fixture command');
@@ -1327,7 +1342,15 @@ test('Ctrl+K scopes tag rename, recovery, reload, export, and attachment actions
     await run('Export note as PDF');
     await page.waitForFunction(() => window.paletteCalls.some(([name]) => name === 'pdf'));
     assert.match((await calls('pdf'))[0][1], /Outside palette edit\./u);
-    await run('Export note as Word');
+    await run('Open keyboard shortcuts');
+    const keyboard = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    await keyboard.getByRole('searchbox', { name: 'Search keyboard shortcuts' }).fill('Pandoc');
+    await keyboard.getByRole('button', { name: 'Change shortcut for Export note as Word' }).click();
+    await page.keyboard.press('Control+Alt+F9');
+    await keyboard.getByRole('button', { name: 'Reset shortcut for Export note as Word' }).waitFor();
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('lode.keyboard.v1')).overrides['export-pandoc:docx']), 'Mod+Alt+F9');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+Alt+F9');
     await page.getByText('Word exported', { exact: true }).waitFor();
     const [[, word]] = await calls('pandoc');
     assert.equal(word.name, 'Copy');
@@ -2057,8 +2080,15 @@ test('trusted v8 manages panes, opens native windows, and selects suggestions fr
     await page.keyboard.press('Control+Alt+j');
     assert.equal(await page.evaluate(() => window.v8WorkspaceHits), 1);
     await page.keyboard.press('Control+k');
-    await page.getByRole('combobox', { name: 'Search the command palette' }).waitFor();
+    const paletteSearch = page.getByRole('combobox', { name: 'Search the command palette' });
+    await paletteSearch.fill('>Open keyboard shortcuts');
     assert.equal(await page.evaluate(() => window.v8WorkspaceHits), 1);
+    await page.getByRole('option', { name: /^Open keyboard shortcuts/u }).click();
+    const keyboard = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    await keyboard.getByRole('searchbox', { name: 'Search keyboard shortcuts' }).fill('Ctrl+Alt+J');
+    const contextual = keyboard.getByRole('list', { name: 'Contextual shortcuts' });
+    await contextual.getByText('Workspace', { exact: true }).waitFor();
+    assert.equal(await contextual.getByText('Markdown editor', { exact: true }).count(), 0);
   }, false, 8, true));
 
 test('trusted v8 contributes file tree badges and file drag targets', { timeout: 60_000 }, () =>

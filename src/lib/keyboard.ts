@@ -63,7 +63,41 @@ export interface CommandShortcut {
   id: string;
   title: string;
   group: 'Commands' | 'Editor commands' | 'Official plugins' | 'Community plugins';
+  keywords?: string;
 }
+
+export interface ContextualShortcut {
+  title: string;
+  group: string;
+  keys: readonly string[];
+}
+
+const pauseCssShortcut = { title: 'Pause community themes and CSS snippets', group: 'Appearance', keys: ['Mod+Shift+F12'] };
+
+export const contextualShortcuts: readonly ContextualShortcut[] = [
+  pauseCssShortcut,
+  { title: 'Select or open a result', group: 'Command palette', keys: ['ArrowUp', 'ArrowDown', 'Enter'] },
+  { title: 'Select multiple file results', group: 'Command palette', keys: ['Shift+Enter'] },
+  { title: 'Search note symbols', group: 'Command palette', keys: ['Alt+ArrowRight'] },
+  { title: 'Return from note symbols', group: 'Command palette', keys: ['Alt+ArrowLeft'] },
+  { title: 'Select or insert an emoji', group: 'Emoji picker', keys: ['ArrowUp', 'ArrowDown', 'Enter'] },
+  { title: 'Cut, copy, paste, or select all', group: 'Text editing', keys: ['Mod+x', 'Mod+c', 'Mod+v', 'Mod+a'] },
+  { title: 'Indent or outdent a list branch', group: 'Markdown lists', keys: ['Tab', 'Shift+Tab'] },
+  { title: 'Continue a list item or its child', group: 'Markdown lists', keys: ['Enter', 'Shift+Enter'] },
+  { title: 'Select item text, then the list', group: 'Markdown lists', keys: ['Mod+a'] },
+  { title: 'Fold or unfold a list branch', group: 'Markdown lists', keys: ['Mod+ArrowUp', 'Mod+ArrowDown'] },
+  { title: 'Move a list branch up or down', group: 'Markdown lists', keys: ['Mod+Shift+ArrowUp', 'Mod+Shift+ArrowDown'] },
+  { title: 'Go to the start of list item text', group: 'Markdown lists', keys: ['Home', 'Shift+Home'] },
+  { title: 'Navigate Markdown table cells', group: 'Markdown tables', keys: ['Tab', 'Shift+Tab', 'Enter', 'Shift+Enter'] },
+  { title: 'Move a heading section up or down', group: 'Outline', keys: ['Alt+ArrowUp', 'Alt+ArrowDown'] },
+  { title: 'Focus another tab on the tab strip', group: 'Note tabs', keys: ['ArrowLeft', 'ArrowRight', 'Home', 'End'] },
+  { title: 'Move between Base cells', group: 'Bases tables', keys: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'] },
+  { title: 'Extend a Base cell selection', group: 'Bases tables', keys: ['Shift+ArrowUp', 'Shift+ArrowDown', 'Shift+ArrowLeft', 'Shift+ArrowRight'] },
+  { title: 'Open a Base cell action', group: 'Bases tables', keys: ['Enter'] },
+  { title: 'Change slides', group: 'Presentation', keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] },
+  { title: 'End the presentation', group: 'Presentation', keys: ['Escape'] },
+  { title: 'Leave distraction-free mode', group: 'Workspace', keys: ['Escape'] },
+];
 export interface KeyboardSettings {
   overrides: Partial<Record<string, string | null>>;
   vim: boolean;
@@ -80,7 +114,7 @@ const storageKey = 'lode.keyboard.v1';
 export { storageKey as keyboardStorageKey };
 
 export function canBindCommand(id: string) {
-  return /^(?:[a-z][a-z\d-]{0,95}|(?:community|trusted):[a-z\d][a-z\d.-]{0,95}:[a-z\d][a-z\d-]{0,47})$/.test(id);
+  return /^(?:[a-z][a-z\d-]{0,95}|export-pandoc:[a-z][a-z\d-]{0,31}|(?:community|community-panel|trusted):[a-z\d][a-z\d.-]{0,95}:[a-z\d][a-z\d-]{0,47})$/.test(id);
 }
 
 export function normalizeChord(value: string, platform = keyboardPlatform) {
@@ -126,7 +160,7 @@ export function bindingsFor(settings: KeyboardSettings, id: string, platform = k
 }
 
 function shortcutConflict(settings: KeyboardSettings, id: string, keys: readonly string[], additional: CommandShortcut[], platform: Platform) {
-  if (keys.some((key) => ['Mod+Shift+F12', 'Ctrl+Shift+F12', 'Meta+Shift+F12'].includes(key))) return 'Pause community themes and CSS snippets';
+  if (keys.some((key) => ['Mod+Shift+F12', 'Ctrl+Shift+F12', 'Meta+Shift+F12'].includes(key))) return pauseCssShortcut.title;
   const known = [...shortcutCatalog, ...additional];
   const assigned = new Set([...known.map((item) => item.id), ...Object.keys(settings.overrides)]);
   for (const other of assigned) {
@@ -155,6 +189,7 @@ export function formatChord(chord: string, platform = keyboardPlatform) {
   return chord.split('+').map((part) => {
     if (part === 'Mod') return platform === 'mac' ? 'Cmd' : 'Ctrl';
     if (part === 'Meta') return platform === 'mac' ? 'Cmd' : 'Meta';
+    if (part === 'Alt' && platform === 'mac') return 'Option';
     return part.length === 1 ? part.toUpperCase() : part;
   }).join('+');
 }

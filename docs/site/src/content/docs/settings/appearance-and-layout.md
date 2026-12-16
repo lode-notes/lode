@@ -13,6 +13,10 @@ Install **Project Icons** in **Settings → Official plugins**. Right-click a fi
 
 Icons appear in the file explorer, tabs, and note titles. Assignments made through the picker are stored in the local Lode profile for that project. To carry an icon with a Markdown note, add the `icon` property with an emoji or an icon name such as `book`, `star`, or `target`. Add `icon-color` with a quoted hex color for an outline icon. Direct assignments take precedence over the note property, followed by the nearest folder default.
 
+## Add CSS snippets
+
+Open **Appearance → Themes → CSS snippets**, then choose **New snippet** to paste CSS or **Import snippet** to load a local file. Use each snippet’s checkbox to enable or pause it. The arrow buttons change the application order. Snippets load after the active theme and your personal appearance values.
+
 Open **Appearance → Style settings** for controls provided by the active theme and enabled CSS snippets. Changes apply immediately. Use the undo button beside a control to restore its default, or **Reset all** to restore defaults for that theme or snippet. **Export preset** and **Import preset** share settings for the same stylesheet between Lode profiles.
 
 ## Arrange the editor and sidebars
@@ -45,4 +49,4 @@ Markdown parsing and editing run on the CPU. The optional **Smooth navigation sc
 
 ## Pause custom CSS
 
-Press **Ctrl+Shift+F12** (**⌘⇧F12** on macOS) to pause custom themes and snippets. To build a theme, see the [theme authoring guide](https://github.com/lode-notes/lode/blob/main/docs/theme-authoring.md).
+Press **Ctrl+Shift+F12** (**⌘⇧F12** on macOS) to pause custom themes and snippets. Choose **Resume custom styles** under **Appearance → Themes** to restore them. To build a theme, see the [theme authoring guide](https://github.com/lode-notes/lode/blob/main/docs/theme-authoring.md).

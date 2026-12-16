@@ -257,7 +257,8 @@
       }} />
       <span>{project ? active ? 'On for this project' : 'Off for this project' : 'Open a project to enable'}</span>
     </label>
-    {#if plugin.manifest.settings?.length || hasTrustedSettings?.(plugin.manifest.id)}
+    {#if plugin.manifest.settings?.length || hasTrustedSettings?.(plugin.manifest.id) ||
+      (plugin.manifest.settingsPages?.length && manager.canRun(plugin, project))}
       <button id={`${panelId}-settings-${plugin.manifest.id}`} class="secondary" disabled={busy || refreshing}
         aria-label={`Settings for ${plugin.manifest.name}`} onclick={() => openSettings(plugin)}>Settings</button>
     {/if}
@@ -353,6 +354,7 @@
     {:else}
       <h3 tabindex="-1" bind:this={settingsHeading}>{settingsPlugin.manifest.name} settings</h3>
     {/if}
+    {@render settingsPages?.(settingsPlugin)}
     {@render trustedSettingsPages?.(settingsPlugin)}
   {:else if page === 'bundled' && bundled}
     {@render bundled()}
@@ -389,7 +391,6 @@
           {@render installedActions(plugin)}
           <p class="description">{manifest.description}</p>
           {@render access(plugin)}
-          {@render settingsPages?.(plugin)}
         </article>
       {:else}
         {#if !busy}

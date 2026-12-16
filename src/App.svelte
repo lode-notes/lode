@@ -60,7 +60,7 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import X from '@lucide/svelte/icons/x';
   import PenLine from '@lucide/svelte/icons/pen-line';
-  import type { AiScope, CommunityHostContextV4, CommunityPluginManifestV5, PasteContext, PluginEventV14, PluginFileChange, PluginLayoutAction, PluginMenuSurface, PluginModule, PluginPermissionV5, PluginSearchOptionsV4, PluginVaultChange, PluginWorkspaceTree } from '@lode/plugin-sdk';
+  import type { AiScope, CommunityHostContextV4, CommunityPluginManifestV5, PasteContext, PluginEventV14, PluginFileChange, PluginLayoutAction, PluginMenuSurface, PluginPermissionV5, PluginSearchOptionsV4, PluginVaultChange, PluginWorkspaceTree } from '@lode/plugin-sdk';
   import { PluginTransfers } from './lib/plugin-transfers';
   import { resolveAiScope, utf8Size } from './lib/ai-context';
   import Preview from './components/Preview.svelte';
@@ -258,7 +258,8 @@
   const fullSaveTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'long', timeStyle: 'short' });
   const guidedTourKey = 'lode.guided-tour.v1';
   const markdownLintKey = 'lode.markdown-lint.v1';
-  let markdownLint = $state(loadMarkdownLint());
+  const cleanPasteKey = 'lode.clean-paste.v1';
+  let markdownLint = $state(loadEnabledPreference(markdownLintKey));
   let markdownFormatOptions = $state.raw(loadMarkdownFormatOptions());
   const model = new Workspace();
   let sampleProjectRoot = $state(loadSampleProjectRoot());
@@ -743,7 +744,7 @@
   let nativeOcrLanguage = $state('eng');
   let ocrSetupBusy = $state(false);
   let ocrSetupStatus = $state('');
-  let transform = $state<PluginModule['paste']>();
+  let cleanPasteEnabled = $state(loadEnabledPreference(cleanPasteKey));
   let modalError = $state('');
   let uiError = $state('');
   let importingAttachments = $state(false);
@@ -1304,7 +1305,7 @@
     communityDocks = docks;
     return () => community.stopWatching();
   });
-  const pasteTransform = $derived(transform || community.forProject(vaultKey).some((plugin) => plugin.manifest.pasteTransform)
+  const pasteTransform = $derived(cleanPasteEnabled || community.forProject(vaultKey).some((plugin) => plugin.manifest.pasteTransform)
     ? applyPasteTransforms : undefined);
   const templateFolder = $derived(templateFolderPath(model.entries));
   const availableTemplates = $derived(templatePaths(model.entries, templateFolder));
@@ -4892,21 +4893,25 @@
     if (!currentModal && focusedPane === origin.pane && activeItem === origin.path && model.vault === origin.vault) focusNotePane(origin.pane);
   }
 
-  async function toggleCleanPaste() {
-    if (transform) transform = undefined;
-    else transform = (await cleanPaste.load()).default.paste;
-    notify(transform ? 'Clean Paste enabled' : 'Clean Paste disabled');
+  function toggleCleanPaste() {
+    cleanPasteEnabled = !cleanPasteEnabled;
+    saveEnabledPreference(cleanPasteKey, cleanPasteEnabled);
+    notify(cleanPasteEnabled ? 'Clean Paste enabled' : 'Clean Paste disabled');
   }
 
-  function loadMarkdownLint() {
-    try { return localStorage.getItem(markdownLintKey) === 'true'; }
+  function loadEnabledPreference(key: string) {
+    try { return localStorage.getItem(key) === 'true'; }
     catch { return false; }
+  }
+
+  function saveEnabledPreference(key: string, enabled: boolean) {
+    try { localStorage.setItem(key, String(enabled)); }
+    catch { /* Keep the setting for this session. */ }
   }
 
   function toggleMarkdownLint() {
     markdownLint = !markdownLint;
-    try { localStorage.setItem(markdownLintKey, String(markdownLint)); }
-    catch { /* Keep the setting for this session. */ }
+    saveEnabledPreference(markdownLintKey, markdownLint);
     notify(markdownLint ? 'Markdown linting enabled' : 'Markdown linting disabled');
   }
 
@@ -4931,6 +4936,7 @@
   async function applyPasteTransforms(input: PasteContext) {
     const project = vaultKey;
     const vault = model.vault;
+    const transform = cleanPasteEnabled ? (await cleanPaste.load()).default.paste : undefined;
     const markdown = await transform?.(input) ?? input.markdown;
     return project && vault === model.vault ? community.paste({ ...input, markdown }, project, () => vault === model.vault) : markdown;
   }
@@ -6176,7 +6182,7 @@
       return installed ? undefined : `Install ${name} in Settings → Official plugins.`;
     }
     function addPlugin(unavailable: string | undefined, ...commands: PaletteEntry[]) {
-      add(unavailable, ...commands.map((entry): PaletteEntry => ({ nameable: 'profile', ...entry })));
+      add(unavailable, ...commands.map((entry): PaletteEntry => ({ nameable: 'profile', category: 'Official plugins', ...entry })));
     }
     add(undefined,
       { id: 'palette', title: 'Open command palette', detail: 'Command palette', icon: Command, run: () => openPalette() },
@@ -6220,7 +6226,7 @@
       { id: 'footnotes', title: 'Show footnotes', detail: 'Note sidebar', icon: List, run: () => showSidebar('footnotes'), keywords: 'references definitions' },
       { id: 'backlinks', title: 'Show backlinks', detail: 'Note sidebar', icon: Link2, run: () => showSidebar('backlinks'), keywords: 'linked mentions incoming links' },
       { id: 'outgoing-links', title: 'Show outgoing links', detail: 'Note sidebar', icon: Link2, run: () => showSidebar('outgoing'), keywords: 'outgoing unresolved missing links' },
-      { id: 'clean-paste', title: `${transform ? 'Disable' : 'Enable'} Clean Paste`, detail: 'Paste transform', icon: ClipboardPaste, run: toggleCleanPaste, keywords: 'normalize clipboard whitespace' },
+      { id: 'clean-paste', title: `${cleanPasteEnabled ? 'Disable' : 'Enable'} Clean Paste`, detail: 'Paste transform', category: 'Official plugins', icon: ClipboardPaste, run: toggleCleanPaste, keywords: 'normalize clipboard whitespace' },
       { id: 'markdown-lint', title: `${markdownLint ? 'Disable' : 'Enable'} Markdown linting`, detail: 'Editor', icon: ListChecks, run: toggleMarkdownLint, keywords: 'heading levels list markers trailing whitespace diagnostics' },
       { id: 'guided-tour', title: 'Take the guided tour', detail: 'Help', icon: Compass, run: openGuidedTour, keywords: 'welcome onboarding tutorial field guide quick start' },
       { id: 'web-clipper-guide', title: 'Set up Lode Web Clipper', detail: 'Help', icon: Globe,
@@ -6565,7 +6571,8 @@
         })),
         ...(installed.manifest.panels ?? []).map((panel) => ({
           id: `community-panel:${installed.manifest.id}:${panel.id}`, title: panel.title, category,
-          detail: `${installed.manifest.name} · Plugin panel`, icon: PanelsTopLeft, run: () => openCommunityPanel(installed, panel),
+          detail: `${installed.manifest.name} · Plugin panel`, icon: PanelsTopLeft, shortcutEligible: community.active(installed, vaultKey),
+          run: () => openCommunityPanel(installed, panel),
         })),
       );
     }
@@ -6712,10 +6719,19 @@
 
   const additionalShortcuts = $derived(paletteCommands.flatMap((entry): CommandShortcut[] =>
     builtInShortcuts.has(entry.id) || !canBindCommand(entry.id) || entry.shortcutEligible === false ? [] :
-      [{ id: entry.id, title: entry.title, group: entry.editorOnly ? 'Editor commands'
-        : /^(community|trusted):/.test(entry.id) ? entry.category === 'Official plugins' ? 'Official plugins' : 'Community plugins'
+      [{ id: entry.id, title: entry.title, keywords: `${entry.detail} ${entry.keywords ?? ''}`, group: entry.editorOnly ? 'Editor commands'
+        : entry.category === 'Official plugins' || entry.category === 'Community plugins' ? entry.category
         : 'Commands' }]));
   const shortcutsByKey = $derived(shortcutMap(keyboard, additionalShortcuts));
+  const pluginHotkeyScopes = { editor: 'Markdown editor', reading: 'Reading view', 'file-tree': 'Files', workspace: 'Workspace' };
+  const contextualPluginShortcuts = $derived([
+    ...(paletteCommands.some(({ id, unavailable }) => id === 'community:lode-tools.terminal:open' && !unavailable)
+      ? [{ title: 'Close Project Terminal', group: 'Project Terminal', keys: ['Shift+Escape'] }] : []),
+    ...trustedPlugins.hotkeys.map(({ key, scope, pluginName }) => ({
+      title: pluginName, group: typeof scope === 'object' ? `Plugin view · ${scope.view.slice(scope.view.lastIndexOf('/') + 1)}` : pluginHotkeyScopes[scope],
+      keys: [key],
+    })),
+  ]);
 
   function headingPaletteEntries(path: string, sections: readonly Section[], recency?: number): PaletteEntry[] {
     return sections.map((section) => ({
@@ -7244,6 +7260,8 @@
     if (event.key === commandActivityStorageKey) commandActivity = loadCommandActivity();
     if (event.key === namedCommandsStorageKey) namedCommands = loadNamedCommands();
     if (event.key === keyboardStorageKey) keyboard = loadKeyboard();
+    if (event.key === markdownLintKey) markdownLint = loadEnabledPreference(markdownLintKey);
+    if (event.key === cleanPasteKey) cleanPasteEnabled = loadEnabledPreference(cleanPasteKey);
     if (event.key === sampleProjectStorageKey || event.key?.startsWith(sampleNoteStoragePrefix)) retargetVaultPaths(model.syncSamples());
   }}
   onfocus={() => { if (sortTreeByDate) treeDateRefresh++; void checkEditorFile(true); void checkVaultTree(); void model.runScheduledBackups(); }}
@@ -7951,7 +7969,7 @@
   }}
   onpaste={convertPaste} ondragover={dragPdfOver} ondrop={dropPdf} aria-labelledby="modal-title">
   {#if isSettingsPage(currentModal)}
-    <SettingsWindow page={currentModal} desktop={desktopWindow} {showSync} disabled={model.managingFiles || exportBusy || settingsTransferBusy || mobileSyncEditing} onpage={showModal} onclose={closeModal}>
+    <SettingsWindow page={currentModal} showCommunity={desktopWindow || mobileApp} {showSync} disabled={model.managingFiles || exportBusy || settingsTransferBusy || mobileSyncEditing} onpage={showModal} onclose={closeModal}>
       {@render dialogContent()}
     </SettingsWindow>
   {:else}
@@ -8514,10 +8532,25 @@
       </div>
     </dialog>
   {:else if currentModal === 'keyboard'}
-    <KeyboardSettingsPanel settings={keyboard} additional={additionalShortcuts}
+    <KeyboardSettingsPanel settings={keyboard} additional={additionalShortcuts} contextual={contextualPluginShortcuts}
       commandTitles={new Map(paletteCommands.map(({ id, title }) => [id, title]))} onchange={updateKeyboard} />
   {:else if currentModal === 'settings'}
     <div class="layout-settings">
+      <fieldset class="palette-group">
+        <legend>Editor</legend>
+        <div class="settings-row">
+          <div>
+            <label for="markdown-lint">Markdown linting</label>
+            <p id="markdown-lint-description" class="muted setting-description">Show diagnostics for heading levels, list markers, and whitespace.</p>
+          </div>
+          <input id="markdown-lint" type="checkbox" class="settings-switch" role="switch" checked={markdownLint}
+            aria-describedby="markdown-lint-description" onchange={toggleMarkdownLint} />
+        </div>
+        <div class="settings-row settings-group-row">
+          <div><strong>Date and time formats</strong><p class="muted setting-description">Set the formats used by the editor’s date and time insertion commands.</p></div>
+          <button class="secondary" onclick={openDateFormats}>Configure date and time formats</button>
+        </div>
+      </fieldset>
       <fieldset class="palette-group">
         <legend>Performance</legend>
         <div class="performance-options">
@@ -8671,6 +8704,8 @@
       ...(desktopWindow ? [
         { name: 'Project Git', description: 'View Git history and diffs. Commit or sync changes.', installed: !!vaultGit, hint: 'Open Project Git', toggle: toggleVaultGit },
       ] : []),
+      { name: 'Daily Notes', description: 'Open or create daily and weekly journal notes.', installed: true, hint: 'Open today’s note or Open this week’s note' },
+      { name: 'Clean Paste', description: 'Normalize whitespace when pasting Markdown.', installed: cleanPasteEnabled, hint: 'Disable Clean Paste', toggle: toggleCleanPaste, enable: true },
       { name: 'Tasks and Planning', description: 'Plan Markdown tasks across the project.', installed: !!taskPlanner, hint: 'Open task planner', toggle: toggleTaskPlanner },
       { name: 'Frontmatter Migrations', description: 'Preview and apply a sequence of property renames and type conversions across the project.', installed: !!frontmatterMigrations, hint: 'Migrate project frontmatter', toggle: toggleFrontmatterMigrations },
       { name: 'Note Relationships', description: 'Navigate note hierarchies and sequences using typed property links.', installed: !!relationshipIndex, hint: 'Show note relationships', toggle: toggleNoteRelationships },
@@ -8696,10 +8731,12 @@
               <button type="button" class="secondary" aria-label="Dictionary & Thesaurus settings" aria-expanded={lookupSettingsOpen}
                 onclick={() => lookupSettingsOpen = !lookupSettingsOpen}>Settings</button>
             {/if}
-            <button class="secondary" disabled={plugin.pending}
-              aria-label={`${plugin.installed ? 'Uninstall' : 'Install'} ${plugin.name}`} onclick={plugin.toggle}>
-              {plugin.pending ? 'Working…' : plugin.installed ? 'Uninstall' : 'Install'}
-            </button>
+            {#if plugin.toggle}
+              {@const action = plugin.enable ? (plugin.installed ? 'Disable' : 'Enable') : (plugin.installed ? 'Uninstall' : 'Install')}
+              <button class="secondary" disabled={plugin.pending} aria-label={`${action} ${plugin.name}`} onclick={plugin.toggle}>
+                {plugin.pending ? 'Working…' : action}
+              </button>
+            {/if}
             {#if plugin.settings && plugin.installed && lookupSettingsOpen}
               <div style:flex-basis="100%">
                 <WordLookupSettings library={dictionaryLibrary} panel={wordLookup.panel}

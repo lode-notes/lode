@@ -45,7 +45,7 @@ Linux supports [Lode Sync](../settings/sync.md) in Sync-enabled builds. Use a de
 2. Open the APK from your downloads. If Android prompts you, allow installs from the browser or file manager opening the APK, then tap **Install**.
 3. Open Lode. To update, open the newer APK and install it over the existing app.
 
-Android supports [read-only Sync for existing cloud notes](../settings/sync.md#read-synced-notes-on-android), including offline reading after download. Local projects are editable.
+Android opens local projects for editing. Configured Sync previews also support [offline reading and editing of synced Markdown notes](../settings/sync.md#edit-synced-notes-on-mobile).
 
 ### macOS and iPhone
 

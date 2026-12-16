@@ -88,7 +88,7 @@ In **Column summaries**, assign calculations such as **Sum**, **Average**, **Med
 
 ### Plot places on a map
 
-The optional **Bases Map** plugin adds a desktop **Map** layout. After installing it, add a **Map** view and include a property with coordinates in latitude, longitude order. The view accepts comma-separated text or a two-item list. Select a marker to see the note’s displayed properties. The included world map works offline.
+The optional **Bases Map** plugin adds a desktop **Map** layout. [Check package availability](../settings/plugins.md#downloadable-official-plugins) before installing. Add a **Map** view and select a column under **Marker coordinates property**. The view accepts comma-separated latitude and longitude text or a two-item list. **Marker title property** and **Marker color property** can use other columns. Select a marker to see its properties, drag to pan, or use the arrow keys and **+** or **−** while the map is focused. The included world map works offline.
 
 Approved plugins can add live layouts and formula functions. Lode stores the layout options in the Base YAML so the same configuration works when embedded. See [Build a plugin](../settings/build-a-plugin.md#use-the-plugin-api).
 

@@ -22,6 +22,8 @@ Lode opens folders of Markdown notes and attachments. Editing, linking, and sear
 | Convert a document to Markdown | [PDF import](import-export/pdf-and-ocr.md) or [rich text paste](import-export/paste.md) |
 | Share a note or publish a site | [Print and export](import-export/export.md) or [Project Publish](import-export/publish.md) |
 | Restore a draft or deleted note | [File Recovery](notes/file-recovery.md) |
+| Find a setting or change a key binding | [General settings](settings/general.md) or [Keyboard shortcuts](settings/keyboard-shortcuts.md) |
+| Enable a bundled or downloadable plugin | [Official and community plugins](settings/plugins.md) |
 | Make a command, panel, or paste cleanup rule | [Build a plugin](settings/build-a-plugin.md) |
 
 Want to help improve Lode? Read the [contribution guide on GitHub](https://github.com/lode-notes/lode/blob/main/CONTRIBUTING.md).

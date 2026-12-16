@@ -83,7 +83,7 @@ export class TrustedPlugins {
   graphLayouts = $state.raw<GraphLayoutContribution[]>([]);
   baseFunctions: BaseFunctions = $derived(new Map(this.baseFormulas.map(({ id, calculate }) => [id, calculate])));
   dropTargets: PluginFileTreeDropTarget[] = [];
-  hotkeys: PluginScopedHotkey[] = [];
+  hotkeys = $state.raw<(PluginScopedHotkey & { pluginName: string })[]>([]);
   fileTreeBadges = $derived.by(() => {
     const badges = new Map<string, FileTreeBadge[]>();
     for (const badge of this.badges) {
@@ -392,7 +392,7 @@ export class TrustedPlugins {
                 } else if (scope !== 'workspace' && scope !== 'editor' && scope !== 'reading' && scope !== 'file-tree') {
                   throw new Error('Choose a shortcut scope or a custom view ID.');
                 }
-                return add('hotkeys', { key: chord, scope, run: () => run(handler) });
+                return add('hotkeys', { key: chord, scope, pluginName: plugin.manifest.name, run: () => run(handler) });
               },
             },
             fileTree: {

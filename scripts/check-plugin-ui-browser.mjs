@@ -5,7 +5,7 @@ import { createServer } from 'vite';
 
 for (const mobile of [false, true]) {
   test(`plugin porting adapters and trusted UI on ${mobile ? 'mobile' : 'desktop'}`, { timeout: 90_000 }, async () => {
-    const server = await createServer({ server: { port: 0 } });
+    const server = await createServer({ server: { port: 0, strictPort: false } });
     let browser;
     try {
       await server.listen();
@@ -215,7 +215,8 @@ for (const mobile of [false, true]) {
         await page.getByText('Reviewing Home.md in pane 1').waitFor();
       }
 
-      await (await findCommand('Open community plugins')).click();
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Community plugins', exact: true }).click();
       await page.getByRole('button', { name: /^Installed/ }).click();
       await page.getByRole('button', { name: 'Settings for Review fixture' }).click();
       const labelButton = page.getByRole('button', { name: /^Change review label/ });
