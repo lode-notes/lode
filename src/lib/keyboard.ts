@@ -48,6 +48,7 @@ export const shortcutCatalog = [
   { id: 'fold-all', title: 'Fold all sections', group: 'Editor', keys: ['Mod+Alt+['], mac: ['Ctrl+Alt+['] },
   { id: 'unfold-all', title: 'Unfold all sections', group: 'Editor', keys: ['Mod+Alt+]'], mac: ['Ctrl+Alt+]'] },
   { id: 'delete-line', title: 'Delete line', group: 'Editor', keys: ['Mod+Shift+k'] },
+  { id: 'insert-emoji', title: 'Insert emoji', group: 'Editor', keys: ['Mod+Shift+.'] },
   ...pasteShortcuts,
   { id: 'overwrite', title: 'Toggle overwrite', group: 'Editor', keys: ['Insert'] },
   { id: 'insert-bold', title: 'Bold', group: 'Editor' },

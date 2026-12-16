@@ -39,6 +39,7 @@ export default defineConfig({
       this.emitFile({ type: 'asset', fileName: 'licenses/xterm-addon-fit.txt', source: readFileSync(require.resolve('@xterm/addon-fit/LICENSE')) });
       this.emitFile({ type: 'asset', fileName: 'licenses/lode-terminal.txt', source: readFileSync(new URL('./src/plugins/terminal/LICENSE', import.meta.url)) });
       this.emitFile({ type: 'asset', fileName: 'licenses/english-wordnet.txt', source: readFileSync(new URL('./src/plugins/word-lookup/LICENSE.txt', import.meta.url)) });
+      this.emitFile({ type: 'asset', fileName: 'licenses/unicode-emoji.txt', source: readFileSync(new URL('./docs/licenses/unicode-emoji.txt', import.meta.url)) });
     },
   }],
   clearScreen: false,

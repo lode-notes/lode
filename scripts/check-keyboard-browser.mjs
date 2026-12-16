@@ -6,6 +6,64 @@ import { createServer, preview } from 'vite';
 const serverOptions = { port: 0, strictPort: false };
 const testServer = () => process.env.LODE_TEST_PRODUCTION ? preview({ preview: serverOptions }) : createServer({ server: serverOptions });
 
+test('the emoji picker searches offline and inserts into the active editor', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const url = new URL(server.resolvedUrls.local[0]);
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Status: draft');
+    });
+    await page.goto(url.href);
+
+    const editor = page.getByRole('textbox', { name: 'Markdown editor' });
+    const picker = page.getByRole('dialog', { name: 'Insert emoji' });
+    const search = picker.getByRole('combobox', { name: 'Search emojis' });
+    const toolbarButton = page.getByRole('group', { name: 'Markdown formatting' }).getByRole('button', { name: 'Insert emoji' });
+    const mod = await page.evaluate(() => /Mac/.test(navigator.platform) ? 'Meta' : 'Control');
+    const press = (chord) => page.keyboard.press(chord);
+
+    await editor.locator('.cm-line').filter({ hasText: 'Status: draft' }).click();
+    await press('End');
+    for (const _ of 'draft') await press('Shift+ArrowLeft');
+    await press(`${mod}+Shift+Period`);
+    await picker.locator('input:focus').waitFor();
+    await search.fill('tada');
+    await picker.getByRole('option', { name: 'party popper', exact: true, selected: true }).waitFor();
+    await press('Enter');
+    await editor.locator('.cm-line').getByText('Status: 🎉', { exact: true }).waitFor();
+    assert.equal(await editor.evaluate((element) => element === document.activeElement), true);
+    await press(`${mod}+z`);
+    await editor.locator('.cm-line').getByText('Status: draft', { exact: true }).waitFor();
+
+    await toolbarButton.click();
+    assert.equal(await picker.getByRole('option').first().textContent(), '🎉party popper');
+    await search.fill('no-such-emoji-zzz');
+    await picker.getByRole('status').getByText('No matching emojis.').waitFor();
+    await press('Escape');
+    await picker.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+    await page.getByRole('button', { name: 'Commands', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('insert emoji');
+    const command = page.getByRole('option').filter({ has: page.getByText('Insert emoji', { exact: true }) });
+    assert.equal(await command.isEnabled(), true, await command.innerText());
+    await command.click();
+    await search.fill('thumbs up');
+    const plainThumb = picker.getByRole('option', { name: 'thumbs up', exact: true });
+    assert.equal(await plainThumb.getAttribute('aria-selected'), 'true');
+    await press('ArrowDown');
+    assert.equal(await plainThumb.getAttribute('aria-selected'), 'false');
+    await search.fill(':thumbs_up_medium_skin_tone:');
+    await picker.getByRole('option', { name: 'thumbs up: medium skin tone', exact: true, selected: true }).click();
+    await editor.locator('.cm-line').getByText('Status: 👍🏽', { exact: true }).waitFor();
+  } finally { await browser?.close(); await server.close(); }
+});
+
 test('outline shortcuts and drag handles edit Markdown branches in the note pane', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;

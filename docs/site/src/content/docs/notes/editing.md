@@ -51,6 +51,10 @@ If a complete attribute list contains an unknown attribute or an invalid value, 
 
 Live Preview and Read render these styles. The `.md` file stores the original syntax, so other Markdown editors may display the brackets and braces. See [Print and export](../import-export/export.md) for rendered formats.
 
+## Insert emojis
+
+While editing, click **Insert emoji** in the formatting toolbar or press **Ctrl+Shift+.** (**⌘⇧.** on macOS). You can also run **Insert emoji** from the command palette. Search by name, keyword, or emoji. Click a result or use the arrow keys and press **Enter** to insert it at the cursor or replace selected text. The picker works offline and shows recently used emojis when you open it.
+
 ## Write without distractions
 
 In an editing view, scroll below the end of a note to bring its last line to the top of the editor. Enable **Layout → Writing controls → Typewriter mode** to keep the cursor near the middle as you type or move through the note.

@@ -41,6 +41,7 @@ Run **Insert link from project** to pick a note, heading, or block. Use **Attach
 | Go straight to commands | Ctrl+P or Ctrl+Shift+P | ⌘P or ⌘⇧P |
 | Search the project | Ctrl+Shift+F | ⌘⇧F |
 | Find in the current note | Ctrl+F | ⌘F |
+| Insert emoji | Ctrl+Shift+. | ⌘⇧. |
 | Save note | Ctrl+S | ⌘S |
 | Paste without formatting | Ctrl+Shift+V | ⌘⇧V |
 | Open Quick capture | Ctrl+Shift+Enter | ⌘⇧Enter |

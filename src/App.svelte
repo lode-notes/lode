@@ -125,6 +125,7 @@
   import type { SettingsFileKind, SettingsSnapshot } from './lib/settings-transfer';
   import VaultTree from './components/VaultTree.svelte';
   import ProjectIconPicker from './components/ProjectIconPicker.svelte';
+  import EmojiPicker from './components/EmojiPicker.svelte';
   import PluginSuggestionPicker from './components/PluginSuggestionPicker.svelte';
   import type { PluginActionContext, PluginCleanup, PluginContextMenuSurface, PluginCustomModal, PluginJson,
     PluginMount, PluginPaneState, PluginSuggestionOptions, PluginWindowFileOptions } from '@lode/plugin-sdk';
@@ -356,7 +357,7 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'keyboard' | 'capture' | 'journal-calendar' | 'plugins' | 'community-plugins' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'new-canvas' | 'edit-canvas' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'lode-sync' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'copy-note-selection' | 'project-icon' | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'keyboard' | 'capture' | 'journal-calendar' | 'plugins' | 'community-plugins' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'new-canvas' | 'edit-canvas' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'lode-sync' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'copy-note-selection' | 'project-icon' | keyof typeof modalTitles | keyof typeof projectModalTitles;
   let layout = $state.raw(loadLayout());
   let focusMode = $state.raw<{ drawer?: Panel; localGraphOpen: boolean }>();
   let distractionFree = $state(false);
@@ -575,6 +576,7 @@
     : currentModal === 'insert-footnote' ? 'Insert named footnote'
     : currentModal === 'insert-project-link' ? 'Insert link from project'
     : currentModal === 'insert-attachment' ? 'Insert existing attachment'
+    : currentModal === 'insert-emoji' ? 'Insert emoji'
     : currentModal === 'new-base' ? 'Create base'
     : currentModal === 'new-canvas' ? 'Create canvas'
     : currentModal === 'edit-canvas' ? 'Edit ' + fileName(canvasTarget?.path ?? 'canvas')
@@ -1944,7 +1946,7 @@
     if (kind !== 'format-markdown') formatTarget = undefined;
     if (kind !== 'offline-chart') chartTarget = undefined;
     if (kind !== 'create-flashcard') flashcardTarget = undefined;
-    if (kind !== 'insert-footnote' && kind !== 'insert-project-link' && kind !== 'insert-attachment') insertionTarget = undefined;
+    if (kind !== 'insert-footnote' && kind !== 'insert-project-link' && kind !== 'insert-attachment' && kind !== 'insert-emoji') insertionTarget = undefined;
     if (currentModal === 'paste' && kind !== 'paste') resetPasteJob();
     if (kind !== 'insert-template') templateTarget = undefined;
     if (kind !== 'named-template') namedTemplate = undefined;
@@ -1980,6 +1982,7 @@
     if (kind === 'palette') dialog.querySelector<HTMLInputElement>('[data-palette-input]')?.focus();
     else if (kind === 'plugin-suggestion') dialog.querySelector<HTMLInputElement>('[data-plugin-suggestion-search]')?.focus();
     else if (kind === 'insert-project-link' || kind === 'insert-attachment') dialog.querySelector<HTMLInputElement>('[data-link-picker-focus]')?.focus();
+    else if (kind === 'insert-emoji') dialog.querySelector<HTMLInputElement>('[data-emoji-picker-focus]')?.focus();
     else if (kind === 'keyboard') dialog.querySelector<HTMLInputElement>('[data-shortcut-search]')?.focus();
     else if (kind === 'project-icon') dialog.querySelector<HTMLInputElement>('[data-project-icon-focus]')?.focus();
     else if (isSettingsPage(kind)) dialog.querySelector<HTMLElement>('#modal-title')?.focus();
@@ -5767,6 +5770,23 @@
     if (target) applyNoteInsertion(target, formatLocalDate(new Date(), dateFormats[kind]));
   }
 
+  function openEmojiPicker(index: number) {
+    focusedPane = index;
+    insertionTarget = captureNoteInsertion();
+    if (insertionTarget) void showModal('insert-emoji');
+  }
+
+  function insertPickedEmoji(glyph: string) {
+    const target = insertionTarget;
+    if (!target || !applyNoteInsertion(target, glyph)) {
+      modalError = 'The active note changed. Reopen the picker to insert here.';
+      return false;
+    }
+    closeModal();
+    target.editor.focus();
+    return true;
+  }
+
   function openDateFormats() {
     dateFormatDraft = { ...dateFormats };
     return showModal('insertion-date-formats');
@@ -7298,6 +7318,7 @@
                           onprojectreplace={model.vault ? () => { focusedPane = index; return openProjectReplace(); } : undefined}
                           onattach={(files, insert) => importAttachments(document, files, insert)}
                           oncopy={copy} oninserttemplate={(slash) => { focusedPane = index; return openInsertTemplate(slash); }}
+                          oninsertemoji={() => openEmojiPicker(index)}
                           onchange={(value, changes) => { ui.heading = undefined; document.change(value, changes); }}
                           onselection={(position, counts) => { ui.cursor = position; ui.editorSelection = counts; }}
                           onnavigate={(link) => navigate(link, index)}
@@ -7709,6 +7730,8 @@
         files={currentModal === 'insert-attachment' ? paletteProjectEntries.attachments : model.notes.map(({ path }) => paletteFiles.get(path)!)}
         initialLabel={initialLinkLabel} readNote={readPreviewNote} oninsert={insertPickedLink} />
     {/key}
+  {:else if currentModal === 'insert-emoji'}
+    <EmojiPicker oninsert={insertPickedEmoji} />
   {:else if currentModal === 'plugin-suggestion' && pluginSuggestion}
     <PluginSuggestionPicker options={pluginSuggestion.options} onchoose={choosePluginSuggestion} />
   {:else if currentModal === 'project-icon' && projectIconTarget}

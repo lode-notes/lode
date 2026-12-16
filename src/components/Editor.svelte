@@ -32,6 +32,7 @@
   import Palette from '@lucide/svelte/icons/palette';
   import Quote from '@lucide/svelte/icons/quote';
   import Search from '@lucide/svelte/icons/search';
+  import Smile from '@lucide/svelte/icons/smile';
   import Strikethrough from '@lucide/svelte/icons/strikethrough';
   import Table2 from '@lucide/svelte/icons/table-2';
   import Type from '@lucide/svelte/icons/type';
@@ -97,7 +98,7 @@
     path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr, offlineCharts,
     markdownLint = false, markdownFormatOptions, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, pluginEditor, planningCheckbox, planningCycle, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite,
-    oncommanderror, oncopy, oninserttemplate, onprojectreplace, transform,
+    oncommanderror, oncopy, oninserttemplate, oninsertemoji, onprojectreplace, transform,
   }: MarkdownPreviewOptions & {
     value: string;
     title?: string;
@@ -135,6 +136,7 @@
     onprojectreplace?: () => void;
     oncopy: (value: string) => Promise<void>;
     oninserttemplate: (slash?: SlashQuery) => void | Promise<void>;
+    oninsertemoji: () => void;
     transform?: PluginModule['paste'];
   } = $props();
 
@@ -468,6 +470,9 @@
       case 'overwrite':
         if (!repeat && !readonly && !fileChangePending) ontoggleoverwrite();
         break;
+      case 'insert-emoji':
+        if (!repeat && !readonly && !fileChangePending) oninsertemoji();
+        break;
       case 'insert-bold':
       case 'insert-italic':
       case 'insert-highlight': {
@@ -570,7 +575,10 @@
     const view = editor;
     const state = tableState;
     if (!view || !state || readonly || fileChangePending) return [];
-    return shortcutCatalog.flatMap(({ id, title, group }) => {
+    return shortcutCatalog.flatMap<PaletteEntry>(({ id, title, group }) => {
+      if (id === 'insert-emoji' && state.selection.ranges.length === 1) {
+        return [{ id, title, detail: 'Editor', icon: Smile, keywords: 'search emoji smiley emoticon', run: oninsertemoji }];
+      }
       if (group !== 'Editor' || (id !== 'overwrite' && !(id in editorShortcuts))) return [];
       const unavailable = id === 'undo' && !undoDepth(state) ? 'No edits to undo in the active note.'
         : id === 'redo' && !redoDepth(state) ? 'No edits to redo in the active note.' : undefined;
@@ -1190,8 +1198,12 @@
             onclick={() => useToolbar(item)}><item.icon size={16} /></button>
         {/each}
         {#if index === 1}
+          {@const emojiShortcut = shortcutLabel(keyboard, 'insert-emoji')}
           <button class="icon-button small" type="button" title="Text styling" aria-label="Text styling" aria-haspopup="dialog"
             disabled={fileChangePending || !tableState} onclick={openTextStyle}><Palette size={16} /></button>
+          <button class="icon-button small" type="button" title={emojiShortcut ? `Insert emoji (${emojiShortcut})` : 'Insert emoji'}
+            aria-label="Insert emoji" aria-haspopup="dialog" disabled={fileChangePending || !tableState}
+            onclick={oninsertemoji}><Smile size={16} /></button>
         {/if}
       </div>
     {/each}
