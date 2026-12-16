@@ -21,7 +21,7 @@
       "backgroundColor": "#262624"
     }],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' pdf-engine: http://pdf-engine.localhost/pdf.min.mjs mermaid-engine: http://mermaid-engine.localhost/mermaid.min.js; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data:; media-src blob: vault-media: http://vault-media.localhost; connect-src ipc: http://ipc.localhost https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0/tesseract-core-lstm.wasm.js https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/4.1.0/; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' pdf-engine: http://pdf-engine.localhost/pdf.min.mjs mermaid-engine: http://mermaid-engine.localhost/mermaid.min.js; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data:; media-src blob: vault-media: http://vault-media.localhost; connect-src ipc: http://ipc.localhost https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0/tesseract-core-lstm.wasm.js https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/4.1.0/ https://en.wikipedia.org/w/api.php; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
     }
   },
   "plugins": {

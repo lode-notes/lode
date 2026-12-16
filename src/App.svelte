@@ -177,6 +177,12 @@
   import type { PluginEditorHooks } from './lib/plugin-editor';
   import type { PluginMarkdownRenderer } from './lib/plugin-render';
   import { offlineChartsInstalled, setOfflineChartsInstalled } from './plugins/offline-charts';
+  import { loadWordLookupSettings, saveWordLookupSettings, selectedLookupWord, wikipediaSearchTerm, type LookupQuery } from './plugins/word-lookup';
+  import { DictionaryLibrary } from './plugins/word-lookup/library.svelte';
+  import LookupPopover from './plugins/word-lookup/LookupPopover.svelte';
+  import WikipediaLookup from './plugins/word-lookup/WikipediaLookup.svelte';
+  import WordLookup from './plugins/word-lookup/WordLookup.svelte';
+  import WordLookupSettings from './plugins/word-lookup/WordLookupSettings.svelte';
   import type { ChartEdit } from './plugins/offline-charts/data';
   import { isCanvas, loadCanvasEditor, loadCanvasPreview, loadGraphExplorer, loadPropertyBoard, setVisualWorkspaceInstalled, visualWorkspaceInstalled } from './plugins/visual-workspace';
   import type { CanvasEmbedContext } from './plugins/visual-workspace/canvas-embeds';
@@ -340,7 +346,7 @@
 
   const modalTitles = { new: 'New note', 'linked-note': 'Create linked note', rename: 'Rename note', 'rename-attachment': 'Rename attachment', move: 'Move files', 'format-markdown': 'Format Markdown', 'new-folder': 'New folder', 'rename-folder': 'Rename folder', duplicate: 'Duplicate note', 'recent-vaults': 'Open project', paste: 'Paste Lab', 'import-pdf': 'Import PDF', appearance: 'Appearance', 'heading-color': 'Heading color', layout: 'Layout', settings: 'Settings', advanced: 'Advanced settings', recovery: 'File Recovery', compare: 'Compare versions', workspaces: 'Workspaces', export: 'Print and export', properties: 'Note properties', 'add-alias': 'Add alias', 'add-tag': 'Add tag', 'rename-tag': 'Rename tag', 'insert-template': 'Insert template', 'new-template': 'Create template', 'note-from-template': 'New note from template', 'daily-template': 'Create today’s note', 'extract-note': 'Extract to a new note', 'merge-notes': 'Merge notes' };
   const explorerLabels: Record<Layout['explorerTab'], string> = { files: 'Files', search: 'Search', bookmarks: 'Bookmarks', tags: 'Tags' };
-  const detailsLabels: Record<Layout['detailsTab'], string> = { outline: 'Outline', backlinks: 'Backlinks', outgoing: 'Outgoing', footnotes: 'Footnotes' };
+  const detailsLabels: Record<Layout['detailsTab'], string> = { outline: 'Outline', backlinks: 'Backlinks', outgoing: 'Outgoing', footnotes: 'Footnotes', lookup: 'Lookup' };
   const linkTabs = ['backlinks', 'outgoing'] as const;
   const projectModalTitles = { 'project-replace': 'Replace Across Project', 'compare-notes': 'Compare notes', 'compare-recovery': 'Compare with recovery snapshot',
     'project-trash': 'Lode Trash', 'rename-pattern': 'Rename files by pattern', 'archive-files': 'Archive files', 'project-health': 'Project health check',
@@ -394,6 +400,14 @@
   let palettePluginSelection = '';
   let offlineCharts = $state(offlineChartsInstalled());
   let installingCharts = $state(false);
+  let wordLookup = $state.raw(loadWordLookupSettings());
+  let lookupQuery = $state.raw<LookupQuery>({ word: '', mode: 'dictionary' });
+  let lookupAnchor = $state.raw<{
+    x: number; y: number; restoreFocus: () => void;
+    wikipedia?: { term: string; pane: number; path: string; project: string | null };
+  }>();
+  let lookupSettingsOpen = $state(false);
+  const dictionaryLibrary = new DictionaryLibrary();
   let visualWorkspace = $state(visualWorkspaceInstalled());
   let canvasFolder = $state('');
   let canvasTarget = $state.raw<{ path: string; vault: NonNullable<typeof model.vault>; notePath?: string }>();
@@ -712,7 +726,9 @@
   const currentUI = $derived(paneUI[focusedPane]);
   const activeEditor = $derived(currentUI.editor);
   const view = $derived(pane.view ?? layout.view);
-  const sidebarTab = $derived(layout.detailsTab);
+  const showLookupTab = $derived(wordLookup.installed && wordLookup.panel);
+  const sidebarTab = $derived(!showLookupTab && layout.detailsTab === 'lookup' ? 'outline' : layout.detailsTab);
+  const sidebarTabs = $derived(showLookupTab ? detailsTabs : detailsTabs.filter((tab) => tab !== 'lookup'));
   const stacked = $derived(layout.splitDirection === 'rows' || viewportWidth < 620);
   const notePanesStacked = $derived(layout.noteSplitDirection === 'rows' || layout.noteSplitDirection === 'auto' && viewportWidth < 750);
   const order = $derived(compact || singlePane ? ['document'] as const : dockOrder(docks));
@@ -751,6 +767,12 @@
   const draft = $derived(note?.draft ?? '');
   const attachment = $derived.by(() => activeItem && !activeItem.startsWith(pluginTabPrefix) && !isMarkdown(activeItem) ? activeItem : '');
   const vaultKey = $derived(model.vault?.root ?? null);
+  $effect(() => {
+    const lookup = lookupAnchor?.wikipedia;
+    if (lookup && (view !== 'read' || lookup.pane !== focusedPane || lookup.path !== activePath || lookup.project !== vaultKey)) {
+      closeLookup(false);
+    }
+  });
   let iconStorageRevision = $state(0);
   const projectIcons = $derived.by(() => {
     iconStorageRevision;
@@ -1899,6 +1921,7 @@
 
   async function showModal(kind: Modal | 'plugin-suggestion', trigger?: HTMLButtonElement) {
     if (workspaceDeleteDialog?.open || mobileProjectBusy || mobileSyncEditing || settingsTransferBusy || model.managingFiles || canvasDraftDirty && kind !== 'edit-canvas') return;
+    closeLookup(false);
     defaultTemplateRequest = undefined;
     if (kind !== 'plugin-suggestion') pluginSuggestion?.finish(null);
     pluginModal?.finish();
@@ -2508,15 +2531,48 @@
     if (actions.length) openContextMenu(event, [actions]);
   }
 
+  function wordLookupActions(text: string, event: MouseEvent, context?: {
+    caret?: Pick<DOMRect, 'left' | 'bottom'> | null;
+    restoreFocus: () => void;
+    wikipedia?: boolean;
+  }): ContextAction[] {
+    if (!wordLookup.installed) return [];
+    const word = selectedLookupWord(text);
+    const term = context?.wikipedia ? wikipediaSearchTerm(text) : undefined;
+    if (!word && !term) return [];
+    const origin = event.currentTarget as HTMLElement;
+    const pointer = pointerContext(event);
+    const bounds = context?.caret ?? origin.getBoundingClientRect();
+    const anchor = {
+      x: pointer ? event.clientX : bounds.left + 4,
+      y: pointer ? event.clientY : bounds.bottom,
+      restoreFocus: context?.restoreFocus ?? (() => origin.focus({ preventScroll: true })),
+    };
+    const lookup = (query: LookupQuery) => {
+      lookupQuery = query;
+      lookupAnchor = linksPanel && sidebarTab === 'lookup' && !localGraphOpen ? undefined : anchor;
+    };
+    const actions: ContextAction[] = [];
+    if (word) actions.push(
+      { label: 'Define', run: () => lookup({ word, mode: 'dictionary' }) },
+      { label: 'Find synonyms', run: () => lookup({ word, mode: 'thesaurus' }) },
+    );
+    if (term) {
+      const wikipedia = { term, pane: focusedPane, path: activePath, project: vaultKey };
+      actions.push({ label: 'Look up on Wikipedia', run: () => { lookupAnchor = { ...anchor, wikipedia }; } });
+    }
+    return actions;
+  }
+
   function editorContextMenu(event: MouseEvent, index: number) {
     if (model.busy || (event.target as Element).closest('input, textarea, select')) return;
     focusedPane = index;
-    const context = activeEditor?.contextActions(event, modKey, contextMenuMode);
+    const context = activeEditor?.contextActions(event, modKey, contextMenuMode, wordLookup.installed);
     if (!context) return;
     const table: ContextAction[] = context.table ? [{ label: 'Table actions…', run: () => openPalette('commands', 'table') }] : [];
     const selection = activeEditor?.selectedRange();
     const extract: ContextAction[] = model.vault && selection ? [{ label: 'Extract selection to a new note', run: () => openExtraction(selection) }] : [];
-    openContextMenu(event, [linkContextActions(context.link), table, ...context.groups, [
+    openContextMenu(event, [linkContextActions(context.link), wordLookupActions(context.lookupText, event, context), table, ...context.groups, [
       { label: 'Bookmark block', run: () => bookmarkCurrentBlock(context.position) }, ...extract,
       ...(flashcards ? [{ label: 'Turn line into flashcard', run: openFlashcard }] : []),
     ], pluginNoteActions(activePath, 'editor'), noteContextActions(), mobileApp ? [] : [{
@@ -2538,7 +2594,11 @@
         await tick();
         activeEditor?.focus();
       } },
-    ], pluginNoteActions(activePath, 'preview'), noteContextActions()]);
+    ], wordLookupActions(text, event, text && selection?.rangeCount ? {
+      caret: selection.getRangeAt(0).getBoundingClientRect(),
+      restoreFocus: () => pane.focus({ preventScroll: true }),
+      wikipedia: view === 'read',
+    } : undefined), pluginNoteActions(activePath, 'preview'), noteContextActions()]);
   }
 
   function togglePreviewTask(document: NoteDocument, index: number, source: string, offset: number, checked: boolean) {
@@ -2618,6 +2678,12 @@
 
   function shortcuts(event: KeyboardEvent) {
     if (pluginModal || document.querySelector('.confirmation-dialog[open]')) return;
+    if (lookupAnchor && !currentModal && event.key === 'Escape' && !event.isComposing) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeLookup(true);
+      return;
+    }
     if (event.target instanceof HTMLInputElement && event.target.hasAttribute('data-shortcut-capture')) return;
     if (event.code === 'F12' && (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey) {
       event.preventDefault();
@@ -5186,6 +5252,41 @@
     showPanel('details', { ...layout, detailsTab: tab });
   }
 
+  function closeLookup(restoreFocus: boolean) {
+    const anchor = lookupAnchor;
+    lookupAnchor = undefined;
+    if (restoreFocus) anchor?.restoreFocus();
+  }
+
+  function setLookupPanel(panel: boolean) {
+    const next = { ...wordLookup, panel };
+    saveWordLookupSettings(next);
+    wordLookup = next;
+    if (!panel && layout.detailsTab === 'lookup') applyLayout({ ...layout, detailsTab: 'outline' });
+  }
+
+  async function openLookupPanel() {
+    if (!wordLookup.installed) return;
+    if (!wordLookup.panel) setLookupPanel(true);
+    if (distractionFree) await leaveDistractionFree();
+    closeLookup(false);
+    showSidebar('lookup');
+    await tick();
+    document.getElementById('word-lookup-term')?.focus();
+  }
+
+  function updateLookupPanelSetting(panel: boolean) {
+    try { setLookupPanel(panel); }
+    catch (error) { modalError = message(error); }
+  }
+
+  async function openDictionarySource(url: string) {
+    try {
+      if (desktop) await openUrl(url);
+      else window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (error) { modalError = message(error); }
+  }
+
   async function findUnlinkedMentions() {
     if (!activePath || model.busy || model.indexing) return;
     mentionSearch = { project: vaultKey, path: activePath };
@@ -5383,6 +5484,20 @@
       setFlashcardsInstalled(!flashcards);
       flashcards = !flashcards;
       notify(flashcards ? 'Flashcard Review installed' : 'Flashcard Review uninstalled');
+    } catch (error) { modalError = message(error); }
+  }
+
+  function toggleWordLookup() {
+    modalError = '';
+    try {
+      const next = { ...wordLookup, installed: !wordLookup.installed };
+      saveWordLookupSettings(next);
+      wordLookup = next;
+      if (!next.installed) {
+        closeLookup(false);
+        lookupSettingsOpen = false;
+      }
+      notify(next.installed ? 'Dictionary & Thesaurus installed' : 'Dictionary & Thesaurus uninstalled');
     } catch (error) { modalError = message(error); }
   }
 
@@ -6061,6 +6176,10 @@
         run: () => exportCurrentNote(format), keywords: `${format.extension} ${format.writer}`,
       })),
     );
+    addPlugin(plugin(wordLookup.installed, 'Dictionary & Thesaurus'), {
+      id: 'word-lookup', title: 'Open lookup panel', detail: 'Dictionary & Thesaurus', icon: BookOpen,
+      run: openLookupPanel, keywords: 'define dictionary lookup thesaurus synonyms panel',
+    });
     addPlugin(plugin(offlineCharts, 'Offline Charts') ?? editor, { id: 'offline-chart', title: 'Create offline chart',
       detail: 'Offline Charts', icon: ChartColumn, run: openOfflineChart, keywords: 'table csv plot graph bar line scatter axis' });
     entries.push(...editorPaletteCommands(editor, project));
@@ -7198,11 +7317,11 @@
           {:else}<p class="panel-empty">Open a note to see its direct links.</p>{/if}
         </div>
       {:else}
-        <div class="section-tabs sidebar-tabs" role="tablist" aria-label="Note sidebar views">
-          {#each detailsTabs as tab (tab)}
+        <div class="section-tabs sidebar-tabs" class:with-lookup={showLookupTab} role="tablist" aria-label="Note sidebar views">
+          {#each sidebarTabs as tab (tab)}
             <button id={`tab-${tab}`} role="tab" aria-controls={`panel-${tab}`} aria-selected={sidebarTab === tab}
               tabindex={sidebarTab === tab ? 0 : -1} onclick={() => showSidebar(tab)}
-              onkeydown={(event) => sidebarKeys(event, detailsTabs, sidebarTab, showSidebar)}>{detailsLabels[tab]}</button>
+              onkeydown={(event) => sidebarKeys(event, sidebarTabs, sidebarTab, showSidebar)}>{detailsLabels[tab]}</button>
           {/each}
         </div>
         <div class="sidebar-content" id="panel-outline" role="tabpanel" aria-labelledby="tab-outline" hidden={sidebarTab !== 'outline'}>
@@ -7222,6 +7341,13 @@
             <FootnotesPanel footnotes={activeFootnotes} disabled={model.busy} onjump={jumpToFootnote} />
           {:else}<p class="panel-empty">Open a note to see its footnotes.</p>{/if}
         </div>
+        {#if showLookupTab}
+          <div class="sidebar-content" id="panel-lookup" role="tabpanel" aria-labelledby="tab-lookup" hidden={sidebarTab !== 'lookup'}>
+            {#if sidebarTab === 'lookup' && linksPanel}
+              <WordLookup library={dictionaryLibrary} query={lookupQuery} onquery={(query) => lookupQuery = query} />
+            {/if}
+          </div>
+        {/if}
         {#each linkTabs as tab (tab)}
           <div class="sidebar-content backlinks" id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`} hidden={sidebarTab !== tab}>
             {#if sidebarTab === tab && activePath}
@@ -7314,6 +7440,23 @@
 {/if}
 
 {#if !currentModal}{@render appContextMenu()}{/if}
+{#if wordLookup.installed && lookupAnchor && !currentModal}
+  {#key lookupAnchor}
+    {#if lookupAnchor.wikipedia}
+      <LookupPopover anchor={lookupAnchor} title="Wikipedia" label="Wikipedia lookup" onclose={closeLookup}>
+        <WikipediaLookup term={lookupAnchor.wikipedia.term} />
+      </LookupPopover>
+    {:else}
+      <LookupPopover anchor={lookupAnchor} title={lookupQuery.word} label="Word lookup" onclose={closeLookup}>
+        {#snippet actions()}
+          <button class="icon-button small" type="button" aria-label="Open lookup panel" title="Open lookup panel"
+            onclick={() => openLookupPanel().catch((error) => uiError = message(error))}><PanelRight size={16} /></button>
+        {/snippet}
+        <WordLookup library={dictionaryLibrary} query={lookupQuery} onquery={(query) => lookupQuery = query} showSearch={false} />
+      </LookupPopover>
+    {/if}
+  {/key}
+{/if}
 
 {#if printable}
   <div class="print-surface" bind:this={printSurface}>{@html printable.markup}</div>
@@ -8027,6 +8170,7 @@
       { name: 'Flashcard Review', description: 'Make flashcards from notes and review them with spaced repetition.', installed: !!flashcards, hint: 'Turn line into flashcard or Review flashcards', toggle: toggleFlashcards },
       { name: 'Visual Workspace', description: 'Explore note graphs, edit canvases, and group notes by property.', installed: !!visualWorkspace, hint: 'Open project graph, New canvas, or Open note property board', toggle: toggleVisualWorkspace },
       { name: 'Offline Charts', description: 'Chart Markdown tables and local CSV files.', installed: !!offlineCharts, hint: 'Create offline chart in an editable note', toggle: toggleOfflineCharts, pending: installingCharts },
+      { name: 'Dictionary & Thesaurus', description: 'Look up definitions and synonyms offline. Preview Wikipedia articles in Reading view.', installed: wordLookup.installed, hint: 'Open lookup panel', toggle: toggleWordLookup, settings: true },
     ]}
     {#snippet bundledPlugins()}
       <h3 class="settings-section-title">Bundled with Lode</h3>
@@ -8039,10 +8183,20 @@
               <p>{plugin.description}</p>
               {#if plugin.installed}<p>Command palette: {plugin.hint}</p>{/if}
             </div>
+            {#if plugin.settings && plugin.installed}
+              <button type="button" class="secondary" aria-label="Dictionary & Thesaurus settings" aria-expanded={lookupSettingsOpen}
+                onclick={() => lookupSettingsOpen = !lookupSettingsOpen}>Settings</button>
+            {/if}
             <button class="secondary" disabled={plugin.pending}
               aria-label={`${plugin.installed ? 'Uninstall' : 'Install'} ${plugin.name}`} onclick={plugin.toggle}>
               {plugin.pending ? 'Working…' : plugin.installed ? 'Uninstall' : 'Install'}
             </button>
+            {#if plugin.settings && plugin.installed && lookupSettingsOpen}
+              <div style:flex-basis="100%">
+                <WordLookupSettings library={dictionaryLibrary} panel={wordLookup.panel}
+                  onpanel={updateLookupPanelSetting} openExternal={openDictionarySource} />
+              </div>
+            {/if}
           </li>
         {/each}
       </ul>

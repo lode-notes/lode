@@ -1,13 +1,27 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { atRule } from 'postcss';
 
 const require = createRequire(import.meta.url);
+const wordLookupModule = 'virtual:word-lookup-english';
+const wordLookupFile = fileURLToPath(new URL('./src/plugins/word-lookup/english-wordnet-2025.json.gz', import.meta.url));
 
 export default defineConfig({
   plugins: [svelte(), {
+    name: 'word-lookup-data',
+    resolveId(id) {
+      if (id === wordLookupModule) return `\0${id}`;
+    },
+    load(id) {
+      // Serve the compressed data as a lazy app module under Tauri's script policy.
+      if (id !== `\0${wordLookupModule}`) return;
+      this.addWatchFile(wordLookupFile);
+      return `export default "${readFileSync(wordLookupFile).toString('base64')}";`;
+    },
+  }, {
     name: 'on-demand-engines',
     apply: 'build',
     generateBundle(_, bundle) {
@@ -24,6 +38,7 @@ export default defineConfig({
       this.emitFile({ type: 'asset', fileName: 'licenses/xterm.txt', source: readFileSync(require.resolve('@xterm/xterm/LICENSE')) });
       this.emitFile({ type: 'asset', fileName: 'licenses/xterm-addon-fit.txt', source: readFileSync(require.resolve('@xterm/addon-fit/LICENSE')) });
       this.emitFile({ type: 'asset', fileName: 'licenses/lode-terminal.txt', source: readFileSync(new URL('./src/plugins/terminal/LICENSE', import.meta.url)) });
+      this.emitFile({ type: 'asset', fileName: 'licenses/english-wordnet.txt', source: readFileSync(new URL('./src/plugins/word-lookup/LICENSE.txt', import.meta.url)) });
     },
   }],
   clearScreen: false,

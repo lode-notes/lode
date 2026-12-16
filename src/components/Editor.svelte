@@ -874,12 +874,29 @@
     return true;
   }
 
-  export function contextActions(event: MouseEvent, modKey: string, mode: ContextMenuMode) {
+  function textPositionAtPointer(view: EditorView, event: MouseEvent) {
+    const line = event.target instanceof Element ? event.target.closest('.cm-line') : null;
+    if (!line || !view.contentDOM.contains(line)) return;
+    const { clientX: x, clientY: y } = event;
+    const doc = view.contentDOM.ownerDocument;
+    const caret = doc.caretPositionFromPoint?.(x, y);
+    const fallback = caret ? null : doc.caretRangeFromPoint?.(x, y);
+    const node = caret?.offsetNode ?? fallback?.startContainer;
+    if (node?.nodeType !== Node.TEXT_NODE || !line.contains(node) || node.parentElement?.closest('[contenteditable="false"]')) return;
+    const range = doc.createRange();
+    range.selectNodeContents(node);
+    if (![...range.getClientRects()].some((rect) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom)) return;
+    return view.posAtDOM(node, caret?.offset ?? fallback?.startOffset);
+  }
+
+  export function contextActions(event: MouseEvent, modKey: string, mode: ContextMenuMode, lookupEnabled = false) {
     const view = editor;
     if (!view) return;
     const pointer = pointerContext(event);
+    // Rendered heading heights can shift CodeMirror's coordinate estimate.
+    const textPosition = pointer && lookupEnabled ? textPositionAtPointer(view, event) : undefined;
     const position = pointer
-      ? renderedTablePosition(view, event.target) ?? view.posAtCoords({ x: event.clientX, y: event.clientY }, false)
+      ? renderedTablePosition(view, event.target) ?? textPosition ?? view.posAtCoords({ x: event.clientX, y: event.clientY }, false)
       : null;
     const original = view.state.selection.main;
     if (position !== null && (position < original.from || position > original.to)) {
@@ -920,8 +937,10 @@
     if (subtree.some(({ disabled }) => !disabled)) groups.push(subtree);
     const link = contextLink(event.target) ?? ((!pointer || position !== null) ? sourceLink(view, position ?? head) : undefined);
     const bounds = pointer ? null : view.coordsAtPos(head);
+    const word = from === to && textPosition !== undefined ? view.state.wordAt(textPosition) : undefined;
     return {
       groups, link, caret: bounds, position: position ?? head, table: !readonly && !fileChangePending && Boolean(tableAt(view.state)),
+      lookupText: view.state.selection.ranges.length === 1 ? (word ? doc.sliceString(word.from, word.to) : selection) : '',
       restoreFocus: () => { if (editor === view) view.focus(); },
     };
   }

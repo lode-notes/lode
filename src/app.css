@@ -541,9 +541,10 @@ kbd { font: .72rem var(--lode-meta-font); padding: 2px 4px; border: 1px solid va
 .section-tabs > button[aria-selected='true'] { color: var(--accent); background: var(--highlight); border-color: var(--lode-edge); }
 .section-tabs > button:focus-visible { outline-offset: -3px; }
 .sidebar-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); flex: none; gap: 0; padding-inline: 4px; border-bottom: 1px solid var(--lode-divider); }
+.sidebar-tabs.with-lookup { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .sidebar-tabs > button { min-height: 34px; padding-inline: 4px; overflow-wrap: anywhere; }
 @container (max-width: 17em) {
-  .sidebar-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sidebar-tabs, .sidebar-tabs.with-lookup { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .workspace :is(.vault-tabs, .sidebar-tabs) > button { border: 0; border-radius: 0; }
 .workspace :is(.vault-tabs, .sidebar-tabs) > button[aria-selected='true'] { background: var(--lode-section-active, transparent); box-shadow: var(--lode-section-indicator, inset 0 -2px var(--accent)); }
