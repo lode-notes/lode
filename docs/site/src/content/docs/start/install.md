@@ -53,4 +53,4 @@ On macOS 13.3 or later, download the **Apple silicon preview** or **Intel previe
 
 There's no installable iPhone download yet. If you have Xcode on an Apple silicon Mac, the **iOS Simulator** ZIP on GitHub Releases lets you try Lode in Simulator without building it. Unzip the download and drag `Lode.app` onto a booted iPhone simulator running iOS 16.4 or later.
 
-See [plugin platform support](../settings/plugins.md#plugin-platform-support) and the [platform compatibility notes](https://github.com/lode-notes/lode/blob/v1.2.1/docs/platform-compatibility.md) for prerequisites and test results.
+See [plugin platform support](../settings/plugins.md#plugin-platform-support) and the [platform compatibility notes](https://github.com/lode-notes/lode/blob/v1.3.0/docs/platform-compatibility.md) for prerequisites and test results.
