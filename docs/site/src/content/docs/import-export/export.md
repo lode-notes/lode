@@ -35,4 +35,4 @@ Separate slides with a top-level `---` and blank lines on both sides. Run **Pres
 
 When Lode detects Pandoc on desktop, you can run commands such as **Export note as Word** and **Export note as EPUB 3** directly from the palette. Use **Print and export** to choose a reference document.
 
-Conversion runs locally. Check image links in the exported file. To share several linked notes as a site, use [Vault Publish](publish.md).
+Conversion runs locally. Check image links in the exported file. To share several linked notes as a site, use [Project Publish](publish.md).

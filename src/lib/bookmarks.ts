@@ -23,7 +23,7 @@ export function bookmarkId(target: BookmarkTarget | BookmarkGroup) {
 }
 
 export function bookmarkLabel(bookmark: BookmarkTarget) {
-  if (bookmark.kind === 'search') return { title: bookmark.query, detail: bookmark.mode === 'vault' ? 'Vault search' : 'Saved search' };
+  if (bookmark.kind === 'search') return { title: bookmark.query, detail: bookmark.mode === 'vault' ? 'Project search' : 'Saved search' };
   if (bookmark.kind === 'heading' || bookmark.kind === 'block') return { title: bookmark.title, detail: bookmark.path };
   return {
     title: isMarkdown(bookmark.path) ? noteTitle(bookmark.path) : fileName(bookmark.path),

@@ -1,13 +1,13 @@
 ---
-title: Vault Search for notes and attachments
+title: Project Search for notes and attachments
 description: Search notes, PDFs, and screenshots offline. Filter by phrase, folder, tag, property, or task.
 sidebar:
-  label: Vault Search
+  label: Project Search
 ---
 
 Open **Search** in the project sidebar or press **Ctrl+Shift+F** (**⌘⇧F** on macOS). Selected text becomes the initial query. Lode searches file names, paths, Markdown, JSON Canvas cards, PDF text, and transcripts locally. For the current note only, use **Ctrl+F** (**⌘F** on macOS).
 
-Use **Ctrl+K** (**⌘K** on macOS) and choose **Saved searches** to reopen a bookmarked Vault Search or note search. The [command palette](../settings/keyboard-shortcuts.md) also finds files, folders, and tags by name and previews supported files as you browse.
+Use **Ctrl+K** (**⌘K** on macOS) and choose **Saved searches** to reopen a bookmarked Project Search or note search. The [command palette](../settings/keyboard-shortcuts.md) also finds files, folders, and tags by name and previews supported files as you browse.
 
 ## Start a search from the command palette
 
@@ -16,13 +16,13 @@ Use **Ctrl+K** (**⌘K** on macOS) and choose **Saved searches** to reopen a boo
 - **Search backlinks** fills in a `linksto:` filter for the active note. The folder and backlink commands add selected text when present.
 - **Search titles**, **Search aliases**, **Search tasks**, **Search properties**, and **Search attachments** start queries with `file:`, `alias:`, `task:`, `[property]`, and `ext:` respectively. Type over the highlighted example value to start searching.
 
-The queries open in Vault Search for editing and run offline. Run **Find orphan notes**, **Find notes with no outgoing links**, or **Find duplicate titles** to browse and open audit results in the palette. Orphans have no resolved links to or from another note. The outgoing check looks for resolved links to other notes. Duplicate titles match Markdown filenames, ignoring case and the `.md` extension.
+The queries open in Project Search for editing and run offline. Run **Find orphan notes**, **Find notes with no outgoing links**, or **Find duplicate titles** to browse and open audit results in the palette. Orphans have no resolved links to or from another note. The outgoing check looks for resolved links to other notes. Duplicate titles match Markdown filenames, ignoring case and the `.md` extension.
 
 ## Replace text across a project
 
 Open a local project and choose **Replace Across Project** from the command palette or the editor’s formatting toolbar. Enter literal, case-sensitive text to match in Markdown notes, including frontmatter and code. Leave **Replace with** blank to remove matches.
 
-Choose **Preview changes** to review the before and after text for each matching note. Uncheck any notes to skip, then apply the change. Previous versions are available in File Recovery. [Undo a vault-wide change](file-recovery.md#undo-a-vault-wide-change)
+Choose **Preview changes** to review the before and after text for each matching note. Uncheck any notes to skip, then apply the change. Previous versions are available in File Recovery. [Undo a project-wide change](file-recovery.md#undo-a-project-wide-change)
 
 ## Search syntax by example
 

@@ -32,7 +32,7 @@
   });
 </script>
 
-<section class="note-query" aria-label="Embedded vault search">
+<section class="note-query" aria-label="Embedded project search">
   <div class="query-header">
     <button class="secondary" onclick={() => context.showSearch(query)} title={query}>Open in Search</button>
     {#if page && !error}<span class="muted">{page.paths.length} {page.paths.length === 1 ? 'file' : 'files'}</span>{/if}

@@ -53,4 +53,4 @@ SORT spent DESC
 
 ## Change a property across the project
 
-Run **Browse vault properties** to see where a field is used and preview a rename or type conversion. Check conflicts before applying. After a rename, update saved queries that use the old name. To revert the operation, use [Undo last vault change](file-recovery.md#undo-a-vault-wide-change).
+Run **Browse project properties** to see where a field is used and preview a rename or type conversion. Check conflicts before applying. After a rename, update saved queries that use the old name. To revert the operation, use [Undo last project change](file-recovery.md#undo-a-project-wide-change).

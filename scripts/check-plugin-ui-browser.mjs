@@ -4,7 +4,7 @@ import { chromium, devices } from 'playwright-core';
 import { createServer } from 'vite';
 
 for (const mobile of [false, true]) {
-  test(`trusted v13 plugin UI on ${mobile ? 'mobile' : 'desktop'}`, { timeout: 90_000 }, async () => {
+  test(`plugin porting adapters and trusted UI on ${mobile ? 'mobile' : 'desktop'}`, { timeout: 90_000 }, async () => {
     const server = await createServer({ server: { port: 0 } });
     let browser;
     try {
@@ -26,16 +26,31 @@ for (const mobile of [false, true]) {
         const plugin = {
           manifest: {
             id: 'example.review', name: 'Review fixture', author: 'Example', description: 'Test the review UI',
-            version: '1.0.0', apiVersion: 13, platforms: ['desktop', 'mobile'], permissions: ['app:trusted'],
+            version: '1.0.0', apiVersion: 15, platforms: ['desktop', 'mobile'],
+            permissions: ['app:trusted', 'editor:read', 'editor:write', 'vault:read'],
+            commands: [{ id: 'select-line', title: 'Select current line' }],
             settings: [{ id: 'label', label: 'Review label', type: 'text', default: 'Review' }],
           },
           sha256: 'a'.repeat(64), repository: null, catalog: null, previousVersion: null, blocked: false, settings: { label: 'Review' },
         };
+        const terminal = {
+          ...plugin, official: true, sha256: 'c'.repeat(64), settings: {},
+          manifest: {
+            id: 'lode-tools.terminal', name: 'Project Terminal', author: 'Lode', description: 'Open a project shell',
+            version: '1.0.0', apiVersion: 15, platforms: ['desktop'], permissions: ['terminal:open'],
+            commands: [{ id: 'open', title: 'Open Project Terminal' }],
+          },
+        };
         localStorage.setItem('lode.guided-tour.v1', 'seen');
         localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([{
-          project: root, id: plugin.manifest.id, fingerprint: plugin.sha256, permissions: ['app:trusted'],
+          project: root, id: plugin.manifest.id, fingerprint: plugin.sha256, permissions: plugin.manifest.permissions,
+        }, {
+          project: root, id: terminal.manifest.id, fingerprint: terminal.sha256, permissions: [],
         }]));
         const fixture = window.fixture = { paneStates: [], activations: 0 };
+        let imported;
+        const replies = new Map();
+        let call = 0;
         window.isTauri = true;
         window.__TAURI_INTERNALS__ = {
           metadata: { currentWindow: { label: 'main' } },
@@ -76,12 +91,56 @@ for (const mobile of [false, true]) {
               case 'plugin:fs|remove': files.delete(path); return;
               case 'plugin:resources|close': handles.delete(rid); return;
               case 'community_settings': return { enabled: true, safeMode: false, officialRepository: 'lode-notes/official-plugins' };
-              case 'community_plugins': return [structuredClone(plugin)];
+              case 'community_plugins': return structuredClone(imported ? [plugin, terminal, imported] : [plugin, terminal]);
               case 'community_catalog': return { plugins: [], stale: false };
+              case 'community_install': {
+                if (args.source.kind !== 'file') throw new Error('Expected a local package');
+                const { manifest } = JSON.parse(args.source.package);
+                return imported = { ...plugin, manifest, sha256: (manifest.version === '1.0.0' ? 'b' : 'd').repeat(64), settings: {} };
+              }
+              case 'community_run': {
+                if (args.invocation.command !== 'select-line') return null;
+                const request = async (operation, permission, ...values) => {
+                  const id = ++call;
+                  await args.requests.onmessage({ run: 1, call: id, operation, args: values, permissions: [permission] });
+                  const reply = replies.get(id);
+                  replies.delete(id);
+                  if (!reply?.ok) throw new Error(reply?.value ?? 'Missing editor reply');
+                  return reply.value;
+                };
+                const { portApp, portEditor } = await import('/templates/github-plugin/sdk/porting.ts');
+                const { metadataCache } = portApp({
+                  notes: {
+                    resolveLink: (sourcePath, target) => request('notes.resolveLink', 'vault:read', sourcePath, target, true),
+                  },
+                  workspace: {},
+                });
+                fixture.linkDestinations = await Promise.all([
+                  metadataCache.getFirstLinkpathDest('Today', ''),
+                  metadataCache.getFirstLinkpathDest('Today', 'Home.md'),
+                  metadataCache.getFirstLinkpathDest('#Heading', ''),
+                ]);
+                const editor = await portEditor({
+                  snapshot: () => request('editor.snapshot', 'editor:read'),
+                  applyTransaction: (changes, selection) => request('editor.applyTransaction', 'editor:write', changes, selection),
+                });
+                if (!editor) throw new Error('Expected an editor for the command');
+                const { line } = editor.getCursor();
+                await editor.setSelection({ line, ch: 0 }, { line, ch: editor.getLine(line).length });
+                fixture.selectedLine = true;
+                return null;
+              }
+              case 'community_reply': replies.set(args.call, args); return;
               case 'community_save_plugin_settings':
                 if (args.id !== plugin.manifest.id || args.sha256 !== plugin.sha256 || !args.patch) throw new Error('Expected a profile settings patch');
                 return plugin.settings = { ...plugin.settings, ...args.values };
               case 'community_activate_webview': {
+                if (args.id === imported?.manifest.id) {
+                  window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail: () => ({
+                    activate() { fixture.importedTrustedReleases = (fixture.importedTrustedReleases ?? 0) + 1; },
+                  }) }));
+                  return;
+                }
                 const { activate } = await import('/templates/github-plugin/src/examples/review-ui.ts');
                 window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail: () => ({
                   activate(api) {
@@ -169,6 +228,81 @@ for (const mobile of [false, true]) {
       assert.doesNotMatch(await editor.innerText(), /@review-/);
       await page.keyboard.press('Control+z');
       assert.match(await editor.innerText(), /@review-/);
+
+      const before = await editor.innerText();
+      await (await findCommand('Select current line')).click();
+      await page.waitForFunction(() => window.fixture.selectedLine);
+      assert.deepEqual(await page.evaluate(() => window.fixture.linkDestinations.map((file) => file?.path ?? null)),
+        ['Today.md', 'Today.md', null]);
+      assert.equal(await editor.innerText(), before);
+      assert.equal(await page.evaluate(() => {
+        const { EditorView } = window.fixture.api.codeMirror.view;
+        const { doc, selection: { main: { from, to } } } = EditorView.findFromDOM(document.querySelector('.cm-editor')).state;
+        return doc.sliceString(from, to);
+      }), '@review-');
+
+      await (await findCommand('Open community plugins')).click();
+      const importAccessPackage = (version) => page.locator('input[type=file][accept=".lode-plugin"]').setInputFiles({
+        name: 'access.lode-plugin', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+          manifest: {
+            id: 'example.access', name: 'Access fixture', author: 'Example', description: 'Review requested access',
+            version, apiVersion: 15, platforms: ['desktop', 'mobile'],
+            permissions: ['vault:read', 'editor:read', 'network:request', 'app:trusted', 'process:run'],
+            networkOrigins: ['https://example.com', 'https://example.org:8443'], pasteTransform: true,
+            editor: ['analyze'], events: ['note-open', 'timer'], timers: ['check'],
+          },
+        })),
+      });
+      await importAccessPackage('1.0.0');
+      const enable = page.getByRole('switch', { name: 'Enable Access fixture for this project' });
+      const access = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Access fixture' }) });
+      const row = (container, capability) => container.getByRole('row').filter({ hasText: capability });
+      await access.getByText('Runs with Lode’s app-window privileges', { exact: true }).waitFor();
+      assert.match(await row(access, 'Send HTTPS requests').innerText(), /https:\/\/example\.com, https:\/\/example\.org:8443\s+Off/);
+      await access.getByRole('checkbox', { name: 'Grant permission to read the active editor' }).uncheck();
+      assert.match(await row(access, 'Analyze notes').innerText(), /Off$/);
+      await enable.click();
+      const review = page.getByRole('dialog', { name: 'Enable plugin' });
+      await review.getByRole('table', { name: 'Project access' }).waitFor();
+      assert.equal(await review.evaluate((dialog) => dialog.scrollTop), 0);
+      assert.match(await row(review, 'Read, search, and open notes').innerText(), /Allow on enable$/);
+      assert.match(await row(review, 'Process and transform pasted text').innerText(), /Enabled with plugin$/);
+      assert.match(await row(review, 'React to project activity').innerText(), /opened note paths/);
+      assert.match(await row(review, 'Run timer or job hooks').innerText(), /Off$/);
+      assert.match(await review.innerText(), /Lode does not vet community plugins for security/);
+      await review.getByRole('button', { name: 'Cancel' }).click();
+      assert.equal(await enable.isChecked(), false);
+      await enable.click();
+      await review.getByRole('button', { name: 'Enable', exact: true }).click();
+      await row(access, 'Process and transform pasted text').getByText('Allowed', { exact: true }).waitFor();
+      assert.match(await row(access, 'Read the active editor').innerText(), /Off$/);
+      assert.match(await row(access, 'Run with Lode’s app-window privileges').innerText(), /Off$/);
+      assert.equal(await page.evaluate(() => window.fixture.importedTrustedReleases), undefined);
+
+      await access.getByRole('checkbox', { name: 'Grant permission to run with Lode’s app-window privileges' }).click();
+      const trustRelease = page.getByRole('dialog', { name: 'Trust this plugin release' });
+      await trustRelease.getByRole('button', { name: 'Trust release' }).click();
+      await row(access, 'Run with Lode’s app-window privileges').getByText('Allowed', { exact: true }).waitFor();
+      await page.waitForFunction(() => window.fixture.importedTrustedReleases === 1);
+
+      await importAccessPackage('1.0.1');
+      await access.getByText(/^v1\.0\.1/).waitFor();
+      await row(access, 'Run with Lode’s app-window privileges').getByText('Off', { exact: true }).waitFor();
+      assert.equal(await enable.isChecked(), false);
+      assert.equal(await page.evaluate(() => window.fixture.importedTrustedReleases), 1);
+
+      if (!mobile) {
+        await page.getByRole('button', { name: 'Close dialog' }).click();
+        const terminalCommand = await findCommand('Open Project Terminal');
+        assert.equal(await terminalCommand.getAttribute('aria-disabled'), 'true');
+        assert.match(await terminalCommand.innerText(), /Allow terminal access for this project/);
+        await page.keyboard.press('Escape');
+        await (await findCommand('Manage plugins')).click();
+        await page.getByRole('button', { name: /^Installed/ }).click();
+        await page.getByRole('checkbox', { name: 'Grant permission to open a local shell' }).check();
+        await page.getByRole('button', { name: 'Close dialog' }).click();
+        assert.equal(await (await findCommand('Open Project Terminal')).getAttribute('aria-disabled'), null);
+      }
 
       assert.deepEqual(errors, []);
     } finally {

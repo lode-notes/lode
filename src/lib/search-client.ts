@@ -53,7 +53,7 @@ export class VaultSearchClient {
       else job.finish(new Error(data.message));
     });
     worker.addEventListener('error', (event) => {
-      if (worker === this.worker) this.reset(new Error(event.message || 'The vault search worker could not start.'));
+      if (worker === this.worker) this.reset(new Error(event.message || 'The project search worker could not start.'));
     });
     this.worker = worker;
     return worker;

@@ -1,6 +1,6 @@
-import type { TrustedPluginContextV13 } from '../../sdk/index';
+import type { TrustedPluginContextV15 } from '../../sdk/index';
 
-export function activate(api: TrustedPluginContextV13) {
+export function activate(api: TrustedPluginContextV15) {
   const openReview = async (path: string) => {
     const label = typeof api.settings.label === 'string' ? api.settings.label : 'Review';
     await api.workspace.createView('review', { state: { path, label } });

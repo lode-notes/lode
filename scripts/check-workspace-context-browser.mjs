@@ -151,7 +151,7 @@ test('Ctrl+K finds note audits and starts editable scoped searches', { timeout: 
   await seedPaletteNotes(page);
   const editor = page.locator('.document-pane[data-active] .cm-content');
   const run = (title) => runPaletteCommand(page, title);
-  const search = page.getByRole('textbox', { name: 'Search vault' });
+  const search = page.getByRole('textbox', { name: 'Search project' });
   const results = page.getByRole('list', { name: 'Search results' });
   await editor.waitFor();
   for (const [title, label, expected] of [
@@ -1091,7 +1091,7 @@ test('tab, search, and bookmark menus act on the selected item', { timeout: 6000
   assert.equal(await tab.getAttribute('data-pinned'), '');
 
   await page.getByRole('tab', { name: 'Search', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Search vault' }).fill('daily');
+  await page.getByRole('textbox', { name: 'Search project' }).fill('daily');
   const result = page.getByRole('list', { name: 'Search results' }).getByRole('button', { name: 'Daily notes.md', exact: true });
   await result.click({ button: 'right' });
   await menu.getByRole('menuitem', { name: 'Bookmark file', exact: true }).click();

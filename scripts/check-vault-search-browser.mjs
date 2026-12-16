@@ -25,10 +25,10 @@ test('vault search links the sidebar, editor, saved searches, and query blocks',
       localStorage.setItem('lode.sample-notes.v1.Daily notes.md', 'a'.repeat(85));
     });
     await page.goto(server.resolvedUrls.local[0]);
-    const embedded = page.getByRole('region', { name: 'Embedded vault search' });
+    const embedded = page.getByRole('region', { name: 'Embedded project search' });
     await embedded.getByRole('button', { name: /Wiki links\.md/ }).waitFor();
     await embedded.getByRole('button', { name: 'Open in Search' }).click();
-    const search = page.getByRole('textbox', { name: 'Search vault', exact: true });
+    const search = page.getByRole('textbox', { name: 'Search project', exact: true });
     assert.equal(await search.inputValue(), '[status:ready] tag:#work');
     const results = page.getByRole('list', { name: 'Search results', exact: true });
     await results.getByRole('button', { name: 'Wiki links.md Writing' }).waitFor();
@@ -41,7 +41,7 @@ test('vault search links the sidebar, editor, saved searches, and query blocks',
     await page.keyboard.press('Control+Shift+F');
     assert.equal(await search.inputValue(), '"NASA"');
     await page.getByRole('tab', { name: 'Bookmarks' }).click();
-    await page.getByRole('button', { name: query + ' Vault search', exact: true }).click();
+    await page.getByRole('button', { name: query + ' Project search', exact: true }).click();
     assert.equal(await search.inputValue(), query);
     await search.fill('(');
     await page.getByText('Expected a search term', { exact: false }).waitFor();
@@ -190,7 +190,7 @@ test('vault search opens original PDF pages, OCR images, and transcript timestam
     await page.waitForFunction(() => document.querySelector('.palette-preview img')?.naturalWidth === 32);
     await paletteSearch.press('Escape');
     await page.getByRole('tab', { name: 'Search', exact: true }).click();
-    const search = page.getByRole('textbox', { name: 'Search vault', exact: true });
+    const search = page.getByRole('textbox', { name: 'Search project', exact: true });
     const results = page.getByRole('list', { name: 'Search results', exact: true });
     await search.fill('manual');
     await results.getByRole('button', { name: /Page 2 Searchable manual excerpt/ }).click();

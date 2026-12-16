@@ -454,7 +454,7 @@ export interface PluginDependency {
   minVersion: string;
   /** Exclusive upper bound. Versions are numeric major.minor.patch triplets. */
   maxVersion?: string;
-  minApiVersion?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
+  minApiVersion?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15;
 }
 
 export interface PluginFileInfo {
@@ -1047,7 +1047,8 @@ export interface CommunityHostContextV12 extends CommunityHostContextV7 {
   editor: CommunityHostContextV7['editor'] & {
     /** Invocation snapshot, up to 256 KiB of Markdown and 64 ranges. Requires editor:read. */
     snapshot(): Promise<PluginEditorDocument | null>;
-    /** One undo step. Changes use snapshot offsets and selections use result offsets.
+    /** Text changes form one undo step. Pass [] with a selection to move the cursor without changing text.
+     * Changes use snapshot offsets and selections use result offsets.
      * Requires editor:write. Rejects if the original editor, text, or selection changed. */
     applyTransaction(changes: readonly PluginTextChange[], selection?: PluginEditorRanges): Promise<void>;
   };
@@ -1109,7 +1110,7 @@ export interface PluginFrontmatterSnapshot {
 
 export type CommunityNoteOperationsV14 = Omit<CommunityHostContextV12['notes'], 'metadata'> & {
   metadata(path: string): Promise<PluginNoteMetadataV14>;
-  /** Resolve a raw destination from a project note. Defaults to wiki-link rules. */
+  /** Resolve a raw destination from a project note, or from the project root with an empty source path. Defaults to wiki-link rules. */
   resolveLink(sourcePath: string, target: string, wiki?: boolean): Promise<PluginLinkDestination | null>;
   readFrontmatter(path: string): Promise<PluginFrontmatterSnapshot>;
   /** Replace the mapping as one undoable edit if the note still matches expected. */

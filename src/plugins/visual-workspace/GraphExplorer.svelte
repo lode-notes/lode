@@ -144,7 +144,7 @@
       <label>Hops <select bind:value={hops}>
         {#each [1, 2, 3, 4, 5] as depth (depth)}<option value={depth}>{depth}</option>{/each}
       </select></label>
-      <button class="secondary" onclick={showVault}>Show vault graph</button>
+      <button class="secondary" onclick={showVault}>Show project graph</button>
     {/if}
     <button class="secondary" disabled={model.busy} onclick={refreshProject}>Refresh graph</button>
   </div>
@@ -155,7 +155,7 @@
     {#if local}<p class="scope">Near <strong>{graph.nodes.get(local)?.label}</strong></p>{/if}
     {#if view.nodes.length}
       <div class="graph-layout">
-        <SpatialView label={local ? 'Local graph' : 'Vault graph'} {nodes} edges={view.edges} {focusNode} {hardwareAcceleration}
+        <SpatialView label={local ? 'Local graph' : 'Project graph'} {nodes} edges={view.edges} {focusNode} {hardwareAcceleration}
           graph={{ colors: nodeColors, selected: active?.id, onselect: (id) => selectNode(id, true) }}>
           {#snippet card(id)}
             {@const node = graph?.nodes.get(id)}

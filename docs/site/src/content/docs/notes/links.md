@@ -29,8 +29,8 @@ Run **Find unlinked mentions** from the command palette to open Backlinks and st
 
 **Outgoing** lists links from the current note. **Show local graph** lists up to 30 directly connected notes and shows which way the links point. For a graph view, use [Visual Workspace](../workflows/visual-workspace.md).
 
-Run **Search backlinks** to start an editable Vault Search for notes linking to the active note. Use **Find orphan notes** or **Find notes with no outgoing links** for a project-wide check. [Palette search commands](search.md#start-a-search-from-the-command-palette)
+Run **Search backlinks** to start an editable Project Search for notes linking to the active note. Use **Find orphan notes** or **Find notes with no outgoing links** for a project-wide check. [Palette search commands](search.md#start-a-search-from-the-command-palette)
 
 ## Repair broken links
 
-Renaming or moving notes in **Files** updates wiki links and relative Markdown links. Search for **Run project health check** to list broken links and open each source file. Choose **Repair link** on a finding, or run **Repair broken links** to pick a target yourself. Choose the replacement file and, if needed, a heading or block, then use **Review affected files** before applying. [Undo a vault-wide change](file-recovery.md#undo-a-vault-wide-change)
+Renaming or moving notes in **Files** updates wiki links and relative Markdown links. Search for **Run project health check** to list broken links and open each source file. Choose **Repair link** on a finding, or run **Repair broken links** to pick a target yourself. Choose the replacement file and, if needed, a heading or block, then use **Review affected files** before applying. [Undo a project-wide change](file-recovery.md#undo-a-project-wide-change)

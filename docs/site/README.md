@@ -76,7 +76,7 @@ Once the docs are live, prefix these paths with the public docs URL, such as `ht
 | First-run tour | Write your first note | `start/quick-start/` |
 | Open project | Where Lode stores your notes | `start/projects/` |
 | Layout | Compare editor views | `notes/editing/` |
-| Vault Search syntax | Search syntax examples | `notes/search/#search-syntax-by-example` |
+| Project Search syntax | Search syntax examples | `notes/search/#search-syntax-by-example` |
 | Settings → Attachments | Choose where attachments are saved | `notes/attachments/#choose-where-attachments-are-saved` |
 | Settings → Backups | How automatic backups work | `notes/file-recovery/#set-an-automatic-backup-schedule` |
 | File Recovery or conflict prompt | Recover an earlier version | `notes/file-recovery/` |

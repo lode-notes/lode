@@ -1204,7 +1204,7 @@ fn valid_args(operation: &str, args: &[Value]) -> bool {
         "notes.updateFrontmatter" => matches!(args, [_, _, data] if string(0, 1024) && string(1, MAX_OUTPUT)
             && data.is_object() && data.to_string().len() <= MAX_OUTPUT),
         "files.list" => matches!(args, [_, offset, limit] if string(0, 1024)
-            && offset.as_u64().is_some_and(|value| value <= u32::MAX.into())
+            && offset.as_u64().is_some_and(|value| value <= u64::from(u32::MAX))
             && matches!(limit.as_u64(), Some(1..=200))),
         "files.changes" => {
             matches!(args, [after] if after.is_null() || after.as_u64().is_some_and(|value| value <= 9_007_199_254_740_991))
@@ -1212,12 +1212,12 @@ fn valid_args(operation: &str, args: &[Value]) -> bool {
         "files.move" => args.len() == 2 && string(0, 1024) && string(1, 1024),
         "files.restoreTo" => args.len() == 2 && storage_key && string(1, 1024),
         "graph.page" => {
-            matches!(args, [offset, limit] if offset.as_u64().is_some_and(|value| value <= u32::MAX.into())
+            matches!(args, [offset, limit] if offset.as_u64().is_some_and(|value| value <= u64::from(u32::MAX))
             && matches!(limit.as_u64(), Some(1..=50)))
         }
         "bases.query" => {
             matches!(args, [_, view, offset, limit] if string(0, 1024) && (view.is_null() || string(1, 100))
-            && offset.as_u64().is_some_and(|value| value <= u32::MAX.into()) && matches!(limit.as_u64(), Some(1..=50)))
+            && offset.as_u64().is_some_and(|value| value <= u64::from(u32::MAX)) && matches!(limit.as_u64(), Some(1..=50)))
         }
         "jobs.schedule" => {
             matches!(args, [_, data, delay] if storage_key && data.to_string().len() <= 8192
@@ -1271,7 +1271,7 @@ fn valid_args(operation: &str, args: &[Value]) -> bool {
         "notes.read" | "notes.open" | "notes.graph" | "notes.metadata" | "notes.search"
         | "attachments.read" => args.len() == 1 && string(0, 1024),
         "notes.page" | "attachments.page" | "folders.page" => {
-            matches!(args, [offset, limit] if offset.as_u64().is_some_and(|value| value <= u32::MAX.into())
+            matches!(args, [offset, limit] if offset.as_u64().is_some_and(|value| value <= u64::from(u32::MAX))
             && matches!(limit.as_u64(), Some(1..=200)))
         }
         "notes.create" => args.len() == 2 && string(0, 1024) && string(1, MAX_OUTPUT),
@@ -1290,8 +1290,14 @@ fn valid_args(operation: &str, args: &[Value]) -> bool {
             matches!(args, [changes] if changes.as_array().is_some_and(|changes| (1..=64).contains(&changes.len())))
         }
         "editor.applyTransaction" => {
-            matches!(args, [changes, selection] if valid_args("editor.transact", std::slice::from_ref(changes))
-                && (selection.is_null() || (selection.is_object() && selection.to_string().len() <= 4096)))
+            let [changes, selection] = args else {
+                return false;
+            };
+            let Some(changes) = changes.as_array() else {
+                return false;
+            };
+            let has_selection = selection.is_object() && selection.to_string().len() <= 4096;
+            changes.len() <= 64 && (has_selection || (!changes.is_empty() && selection.is_null()))
         }
         "storage.get" | "storage.delete" => args.len() == 1 && storage_key,
         "storage.set" => args.len() == 2 && storage_key && string(1, MAX_STORAGE_VALUE),
@@ -1528,6 +1534,25 @@ mod tests {
             assert!(!allowed_for_version(&[Permission::Read], 12, operation));
             assert!(allowed_for_version(&[permission], 12, operation));
         }
+
+        let selection = json!({"ranges": [{"anchor": 2, "head": 0}], "mainIndex": 0});
+        assert!(valid_args(
+            "editor.applyTransaction",
+            &[json!([]), selection.clone()]
+        ));
+        assert!(!valid_args(
+            "editor.applyTransaction",
+            &[json!([]), Value::Null]
+        ));
+        assert!(!valid_args(
+            "editor.applyTransaction",
+            &[json!([]), json!("selection")]
+        ));
+        assert!(!valid_args(
+            "editor.applyTransaction",
+            &[json!(null), selection]
+        ));
+        assert!(!valid_args("editor.transact", &[json!([])]));
     }
 
     #[test]
@@ -2231,8 +2256,9 @@ mod tests {
                 "author": "Lode",
                 "description": "Exercises the host AI command bridge.",
                 "version": "1.0.0",
-                "apiVersion": 1,
+                "apiVersion": 15,
                 "permissions": ["ai:ask"],
+                "platforms": ["desktop"],
                 "commands": [{ "id": "ask-note", "title": "Ask about note", "noteMenu": true }]
             },
             "code": r#"globalThis.LodePlugin = {
@@ -2251,7 +2277,7 @@ mod tests {
             &Invocation::Command {
                 command: "ask-note".into(),
             },
-            1,
+            bundle.manifest.api_version,
             &settings::Values::new(),
             Arc::new(|| false),
             |operation, args| {

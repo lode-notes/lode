@@ -6,7 +6,7 @@ import { createServer, preview } from 'vite';
 test('project palette opens Bases, Canvases, and scoped plugin views', { timeout: 90_000 }, async () => {
   const outDir = process.env.LODE_TEST_BASES_DIST;
   const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
-    : await createServer({ server: { port: 0 } });
+    : await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
     if ('listen' in server) await server.listen();
@@ -25,7 +25,7 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
       const encoder = new TextEncoder();
       const decoder = new TextDecoder();
       const plugin = {
-        manifest: { id: 'fixture.data', name: 'Data Fixture', version: '1.0.0', apiVersion: 10, permissions: ['app:trusted'] },
+        manifest: { id: 'fixture.data', name: 'Data Fixture', version: '1.0.0', apiVersion: 15, permissions: ['app:trusted'] },
         sha256: 'b'.repeat(64), repository: null, catalog: null, previousVersion: null, blocked: false, settings: {},
       };
       localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([
@@ -122,7 +122,7 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
             case 'community_settings': return { enabled: true, safeMode: false,
               defaultRepository: 'fixture/catalog', officialRepository: 'lode-notes/official-plugins' };
             case 'community_plugins': return [plugin];
-            case 'community_catalog': return { stale: false, plugins: [11, 10].map((apiVersion) => ({
+            case 'community_catalog': return { stale: false, plugins: [16, 15, 14].map((apiVersion) => ({
               id: 'fixture.listed', name: 'Catalog fixture', author: 'Example', description: 'Catalog package',
               apiVersion, repository: 'fixture/listed', version: `${apiVersion}.0.0`, sha256: String(apiVersion).repeat(32),
             })) };
@@ -203,8 +203,8 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
     await page.getByRole('region', { name: 'Composed.base', exact: true }).getByRole('table', { name: 'Table' }).waitFor();
     assert.match(await page.evaluate(() => window.fixture.read('Composed.base')), /type: table/);
 
-    await run('Browse vault properties');
-    const inventory = page.getByRole('dialog', { name: 'Vault properties' });
+    await run('Browse project properties');
+    const inventory = page.getByRole('dialog', { name: 'Project properties' });
     await inventory.getByRole('button', { name: /status.*2/ }).click();
     await inventory.getByLabel('New property name').fill('price');
     await inventory.getByRole('button', { name: 'Preview rename' }).click();
@@ -243,7 +243,7 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
     await page.locator('.document-pane[data-active] .cm-content').filter({ hasText: 'Atlas' }).focus();
 
     await run('Open Git diff for current note');
-    const git = page.getByRole('dialog', { name: 'Vault Git' });
+    const git = page.getByRole('dialog', { name: 'Project Git' });
     await git.getByLabel('Unified diff').getByText('+Changed Atlas.md', { exact: true }).waitFor();
     assert.equal(await git.getByText('Cedar.md', { exact: true }).count(), 0);
     await page.keyboard.press('Escape');
@@ -255,7 +255,7 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
     await page.keyboard.press('Escape');
 
     await run('Open Publish preview for current note');
-    await page.getByRole('dialog', { name: 'Vault Publish' }).getByText(/Ready to export 1 note and 0 images/).waitFor();
+    await page.getByRole('dialog', { name: 'Project Publish' }).getByText(/Ready to export 1 note and 0 images/).waitFor();
     await page.keyboard.press('Escape');
     await run('Open Sync status');
     await page.getByRole('dialog', { name: 'Lode Sync (beta)' }).getByText(/Sync paused on this device/).waitFor();
@@ -295,7 +295,7 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
     await base.getByRole('button', { name: 'Save property' }).click();
     await customEmbed.filter({ hasText: 'Live | Updated | 18, 10 | hidden' }).waitFor();
 
-    await run('Open vault graph');
+    await run('Open project graph');
     const graph = page.getByRole('dialog', { name: 'Note graph', exact: true });
     const atlas = graph.getByRole('button', { name: 'Select Atlas.md', exact: true });
     await atlas.waitFor();
@@ -323,7 +323,7 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
 
     await run('Open community plugins');
     const catalog = page.getByRole('article', { name: 'Catalog fixture' });
-    await catalog.getByText('Example · v10.0.0 in catalog', { exact: true }).waitFor();
+    await catalog.getByText('Example · v15.0.0 in catalog', { exact: true }).waitFor();
     await catalog.getByRole('button', { name: 'Install', exact: true }).waitFor();
     await page.keyboard.press('Escape');
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { confirm } from '@tauri-apps/plugin-dialog';
+  import { confirm } from '../../lib/confirm-dialog';
   import GitBranch from '@lucide/svelte/icons/git-branch';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';

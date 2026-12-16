@@ -212,8 +212,14 @@ impl Permission {
     }
 }
 
+const PLUGIN_API_VERSION: u32 = 15;
+
 fn supported_api(version: u32) -> bool {
-    matches!(version, 1..=15)
+    version == PLUGIN_API_VERSION
+}
+
+fn unsupported_api(version: u32) -> String {
+    format!("This package uses Plugin API v{version}. Install a package that uses Plugin API v{PLUGIN_API_VERSION}.")
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -432,6 +438,7 @@ struct Dependency {
 impl Dependency {
     fn accepts(&self, manifest: &Manifest) -> bool {
         manifest.id == self.id
+            && supported_api(manifest.api_version)
             && manifest.api_version >= self.min_api_version.unwrap_or(1)
             && version_parts(&manifest.version) >= version_parts(&self.min_version)
             && self
@@ -543,42 +550,52 @@ struct TerminalEngine {
 
 impl Bundle {
     fn decode(bytes: &[u8]) -> Result<Self> {
-        let mut bundle: Self = serde_json::from_slice(bytes)
-            .map_err(|err| format!("Invalid plugin package: {err}"))?;
-        if bundle.format != 1 || !supported_api(bundle.manifest.api_version) {
-            return Err(
-                "This package needs a different Lode plugin API or package version.".into(),
-            );
+        let bundle = Self::parse(bytes)?;
+        if !supported_api(bundle.manifest.api_version) {
+            return Err(unsupported_api(bundle.manifest.api_version));
         }
-        bundle.manifest.validate()?;
-        if bundle
+        bundle.validate()
+    }
+
+    fn validate(mut self) -> Result<Self> {
+        self.manifest.validate()?;
+        if self
             .manifest
             .permissions
             .contains(&Permission::TrustedApp)
-            != bundle
+            != self
                 .webview
                 .as_ref()
                 .is_some_and(|source| !source.trim().is_empty())
-            || bundle
+            || self
                 .webview
                 .as_ref()
                 .is_some_and(|source| source.trim().is_empty())
         {
             return Err("Trusted app access requires a bundled WebView entry point.".into());
         }
-        if bundle.code.trim().is_empty() {
+        if self.code.trim().is_empty() {
             return Err("The plugin package contains no JavaScript.".into());
         }
-        let terminal_permission = bundle
+        let terminal_permission = self
             .manifest
             .permissions
             .contains(&Permission::OpenTerminal);
-        if terminal_permission != bundle.terminal_engine.is_some()
-            || terminal_permission && bundle.manifest.id != TERMINAL_PLUGIN
+        if terminal_permission != self.terminal_engine.is_some()
+            || terminal_permission && self.manifest.id != TERMINAL_PLUGIN
         {
             return Err("Only the Project Terminal package can provide a terminal engine.".into());
         }
-        bundle.manifest.permissions.sort_unstable();
+        self.manifest.permissions.sort_unstable();
+        Ok(self)
+    }
+
+    fn parse(bytes: &[u8]) -> Result<Self> {
+        let bundle: Self = serde_json::from_slice(bytes)
+            .map_err(|err| format!("Invalid plugin package: {err}"))?;
+        if bundle.format != 1 {
+            return Err("This package uses an unsupported package format.".into());
+        }
         Ok(bundle)
     }
 }
@@ -693,7 +710,7 @@ impl Manifest {
             .any(|event| !matches!(event, LifecycleType::Timer | LifecycleType::Job));
         let job_event = self.events.contains(&LifecycleType::Job);
         if self.api_version < 14 && self.events.iter().any(|event| event.v14()) {
-            return Err("Vault changes and note cache events require Plugin API v14.".into());
+            return Err("The vault-change and note-cache-change events require Plugin API v14.".into());
         }
         let custom_panels = [&self.settings_pages, &self.base_views, &self.graph_panels];
         let v7_events = self.events.iter().any(|event| {
@@ -791,7 +808,7 @@ impl Manifest {
                     && item.max_version.as_ref().is_none_or(|max| {
                         valid_version(max) && version_parts(max) > version_parts(&item.min_version)
                     })
-                    && item.min_api_version.is_none_or(supported_api)
+                    && item.min_api_version.is_none_or(|minimum| (1..=PLUGIN_API_VERSION).contains(&minimum))
             })
             || self.network_origins.len() > 16
             || self.network_origins.iter().collect::<HashSet<_>>().len()
@@ -1070,7 +1087,7 @@ fn package_path(folder: &Path, sha256: &str) -> Result<PathBuf> {
     Ok(folder.join(format!("{sha256}.lode-plugin")))
 }
 
-fn load_bundle(folder: &Path, release: &Release) -> Result<Bundle> {
+fn read_package(folder: &Path, release: &Release) -> Result<Vec<u8>> {
     let bytes = read_limited(
         File::open(package_path(folder, &release.sha256)?).map_err(error)?,
         MAX_PACKAGE,
@@ -1078,7 +1095,11 @@ fn load_bundle(folder: &Path, release: &Release) -> Result<Bundle> {
     if digest(&bytes) != release.sha256 {
         return Err("The installed plugin file no longer matches its checksum.".into());
     }
-    Bundle::decode(&bytes)
+    Ok(bytes)
+}
+
+fn load_bundle(folder: &Path, release: &Release) -> Result<Bundle> {
+    Bundle::decode(&read_package(folder, release)?)
 }
 
 #[cfg(desktop)]
@@ -1155,7 +1176,13 @@ pub(crate) fn terminal_engine(
 }
 
 fn installed(root: &Path, folder: &Path, selected: Selection) -> Result<Installed> {
-    let manifest = load_bundle(folder, &selected.active)?.manifest;
+    // Keep older installs visible for catalog updates and uninstall. Execution uses load_bundle.
+    let bundle = Bundle::parse(&read_package(folder, &selected.active)?)?;
+    let manifest = if supported_api(bundle.manifest.api_version) {
+        bundle.validate()?.manifest
+    } else {
+        bundle.manifest
+    };
     Ok(Installed {
         settings: settings::load(folder, &manifest.settings),
         manifest,
@@ -1493,7 +1520,7 @@ mod tests {
             "format": 1,
             "manifest": {
                 "id": "example.platform", "name": "Platform example", "author": "Example",
-                "description": "Fixture", "version": "1.0.0", "apiVersion": 11,
+                "description": "Fixture", "version": "1.0.0", "apiVersion": 15,
                 "platforms": ["desktop", "mobile"], "permissions": [
                     "app:trusted", "jobs:os", "secrets:device", "folders:external", "cli:hook", "protocol:global"
                 ],
@@ -1504,9 +1531,6 @@ mod tests {
         });
         let valid = |value: &serde_json::Value| Bundle::decode(&serde_json::to_vec(value).unwrap()).is_ok();
         assert!(valid(&fixture));
-        fixture["manifest"]["apiVersion"] = 10.into();
-        assert!(!valid(&fixture));
-        fixture["manifest"]["apiVersion"] = 11.into();
         fixture["manifest"]["cliHooks"] = serde_json::json!(["import", "import"]);
         assert!(!valid(&fixture));
         fixture["manifest"]["cliHooks"] = serde_json::json!([]);
@@ -1522,7 +1546,7 @@ mod tests {
             "format": 1,
             "manifest": {
                 "id": "example.trusted", "name": "Trusted example", "author": "Example",
-                "description": "Fixture", "version": "1.0.0", "apiVersion": 6,
+                "description": "Fixture", "version": "1.0.0", "apiVersion": 15,
                 "platforms": ["desktop"], "permissions": ["app:trusted"]
             },
             "code": "var LodePlugin = {};",
@@ -1531,30 +1555,13 @@ mod tests {
         let decode =
             |value: &serde_json::Value| Bundle::decode(&serde_json::to_vec(value).unwrap());
         assert!(decode(&fixture).is_ok());
-        fixture["manifest"]["apiVersion"] = 8.into();
-        assert!(decode(&fixture).is_ok());
-        fixture["manifest"]["apiVersion"] = 9.into();
-        fixture["manifest"]["platforms"] = serde_json::json!(["desktop", "mobile"]);
-        assert!(decode(&fixture).is_ok());
-        fixture["manifest"]["apiVersion"] = 10.into();
-        assert!(decode(&fixture).is_ok());
-        fixture["manifest"]["apiVersion"] = 12.into();
-        assert!(decode(&fixture).is_ok());
-        fixture["manifest"]["apiVersion"] = 13.into();
-        assert!(decode(&fixture).is_ok());
-        fixture["manifest"]["apiVersion"] = 14.into();
-        assert!(decode(&fixture).is_ok());
+        for version in (0..15).chain([16]) {
+            fixture["manifest"]["apiVersion"] = version.into();
+            assert!(matches!(decode(&fixture), Err(err) if err == unsupported_api(version)));
+        }
         fixture["manifest"]["apiVersion"] = 15.into();
-        assert!(decode(&fixture).is_ok());
-        fixture["manifest"]["apiVersion"] = 16.into();
-        assert!(decode(&fixture).is_err());
-        fixture["manifest"]["platforms"] = serde_json::json!(["desktop"]);
-        fixture["manifest"]["apiVersion"] = 5.into();
-        assert!(decode(&fixture).is_err());
-        fixture["manifest"]["apiVersion"] = 6.into();
         fixture["manifest"]["platforms"] = serde_json::json!(["desktop", "mobile"]);
-        assert!(decode(&fixture).is_err());
-        fixture["manifest"]["platforms"] = serde_json::json!(["desktop"]);
+        assert!(decode(&fixture).is_ok());
         fixture["manifest"]["permissions"] = serde_json::json!([]);
         fixture["manifest"]["commands"] = serde_json::json!([{ "id": "run", "title": "Run" }]);
         assert!(decode(&fixture).is_err());
@@ -1570,16 +1577,13 @@ mod tests {
             "format": 1, "code": "var LodePlugin = {};",
             "manifest": {
                 "id": "example.blocks", "name": "Blocks", "author": "Example",
-                "description": "Fixture", "version": "1.0.0", "apiVersion": 9,
+                "description": "Fixture", "version": "1.0.0", "apiVersion": 15,
                 "platforms": ["desktop", "mobile"], "permissions": ["editor:extensions"],
                 "markdownBlocks": [{ "id": "card", "body": "markdown" }, { "id": "query", "body": "literal" }]
             }
         });
         let decode = |value: &serde_json::Value| Bundle::decode(&serde_json::to_vec(value).unwrap());
         assert!(decode(&fixture).is_ok());
-        fixture["manifest"]["apiVersion"] = 8.into();
-        assert!(decode(&fixture).is_err());
-        fixture["manifest"]["apiVersion"] = 9.into();
         fixture["manifest"]["permissions"] = json!([]);
         assert!(decode(&fixture).is_err());
         fixture["manifest"]["permissions"] = json!(["editor:extensions"]);
@@ -1600,14 +1604,11 @@ mod tests {
         });
         let decode = |value: &serde_json::Value| Bundle::decode(&serde_json::to_vec(value).unwrap());
         assert!(decode(&fixture).is_ok());
-        fixture["manifest"]["apiVersion"] = 14.into();
-        assert!(decode(&fixture).is_err());
         fixture["manifest"]["markdownSyntax"][0]
             .as_object_mut()
             .unwrap()
             .remove("body");
         assert!(decode(&fixture).is_ok());
-        fixture["manifest"]["apiVersion"] = 15.into();
         fixture["manifest"]["markdownSyntax"][0]["body"] = serde_json::Value::Null;
         assert!(decode(&fixture).is_err());
         fixture["manifest"]["markdownSyntax"][0]["body"] = "markdown".into();
@@ -1624,6 +1625,8 @@ mod tests {
         state.safe_mode = false;
         let mut terminal: serde_json::Value = serde_json::from_slice(&package("0.1.0")).unwrap();
         terminal["manifest"]["id"] = json!(TERMINAL_PLUGIN);
+        terminal["manifest"]["apiVersion"] = json!(15);
+        terminal["manifest"]["platforms"] = json!(["desktop"]);
         terminal["manifest"]["permissions"] = json!(["terminal:open"]);
         terminal["terminalEngine"] =
             json!({"helpers": {"fixture": "GwcA+CUAwpD45QA="}, "licenses": "MIT"});
@@ -1631,7 +1634,7 @@ mod tests {
         let sha256 = digest(&data);
         let listing: catalog::Entry = serde_json::from_value(json!({
             "id": TERMINAL_PLUGIN, "name": "Terminal", "author": "Lode", "description": "Terminal fixture",
-            "apiVersion": 1, "repository": OFFICIAL_REPOSITORY, "version": "0.1.0",
+            "apiVersion": 15, "repository": OFFICIAL_REPOSITORY, "version": "0.1.0",
             "tag": "lode-terminal-v0.1.0", "asset": "terminal.lode-plugin", "sha256": sha256,
         })).unwrap();
 
@@ -1661,7 +1664,7 @@ mod tests {
     fn package(version: &str) -> Vec<u8> {
         serde_json::to_vec(&json!({ "format": 1, "code": "var LodePlugin = {};", "manifest": {
             "id": "maker.test", "name": "Test", "author": "Maker", "description": "Example package", "version": version,
-            "apiVersion": 1, "permissions": [], "commands": [{ "id": "hello", "title": "Hello" }],
+            "apiVersion": 15, "permissions": [], "commands": [{ "id": "hello", "title": "Hello" }],
         }})).unwrap()
     }
 
@@ -1723,32 +1726,26 @@ mod tests {
     }
 
     #[test]
-    fn v2_packages_install_with_matching_catalog_api_version() {
+    fn older_installed_packages_can_update_but_cannot_run_or_install() {
         let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
         let mut bundle: serde_json::Value = serde_json::from_slice(&package("1.0.0")).unwrap();
-        bundle["manifest"]["apiVersion"] = json!(2);
-        bundle["manifest"]["permissions"] = json!(["editor:read", "storage:project"]);
+        bundle["manifest"]["apiVersion"] = json!(1);
         let bytes = serde_json::to_vec(&bundle).unwrap();
-        let mut entry: catalog::Entry = serde_json::from_value(json!({
-            "id": "maker.test", "name": "Test", "author": "Maker", "description": "Example package",
-            "apiVersion": 1, "repository": "maker/plugin", "version": "1.0.0",
-            "tag": "v1.0.0", "asset": "test.lode-plugin", "sha256": digest(&bytes),
-        }))
-        .unwrap();
-        assert!(install(
-            dir.path(),
-            &bytes,
-            Some((COMMUNITY_REPOSITORY.into(), entry.clone()))
-        )
-        .is_err());
-        entry.api_version = 2;
-        let installed = install(
-            dir.path(),
-            &bytes,
-            Some((COMMUNITY_REPOSITORY.into(), entry)),
-        )
-        .unwrap();
-        assert_eq!(installed.manifest.api_version, 2);
+        assert!(matches!(install(root, &bytes, None), Err(err) if err == unsupported_api(1)));
+
+        let folder = plugin_folder(root, "maker.test").unwrap();
+        fs::create_dir_all(&folder).unwrap();
+        let release = Release { sha256: digest(&bytes), repository: None, catalog: None };
+        fs::write(package_path(&folder, &release.sha256).unwrap(), bytes).unwrap();
+        let selected = Selection { active: release.clone(), previous: None };
+        fs::write(folder.join("selection.json"), serde_json::to_vec(&selected).unwrap()).unwrap();
+
+        assert_eq!(list_plugins_at(root).unwrap()[0].manifest.api_version, 1);
+        assert!(matches!(load_bundle(&folder, &release), Err(err) if err == unsupported_api(1)));
+        let updated = install(root, &package("2.0.0"), None).unwrap();
+        assert_eq!(updated.manifest.api_version, PLUGIN_API_VERSION);
+        assert!(updated.previous_version.is_none());
     }
 
     #[test]

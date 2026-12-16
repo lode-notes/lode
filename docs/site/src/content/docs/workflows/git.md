@@ -1,13 +1,13 @@
 ---
-title: Track note history with Vault Git
+title: Track note history with Project Git
 description: Review diffs, stage and commit changes, and sync a Markdown project with a Git remote.
 sidebar:
-  label: Vault Git
+  label: Project Git
 ---
 
 **Platforms:** Windows, Linux, and macOS. Not available on Android or iPhone.
 
-With Git on your `PATH`, install **Vault Git** in **Settings → Official plugins**. Open the repository root as a project and run **Open Vault Git**. For a new repository, click **Initialize Git**. Commits use your Git author name and email.
+With Git on your `PATH`, install **Project Git** in **Settings → Official plugins**. Open the repository root as a project and run **Open Project Git**. For a new repository, click **Initialize Git**. Commits use your Git author name and email.
 
 ## Review and commit changes offline
 
@@ -17,6 +17,6 @@ Run **Open Git diff for current note** to see working or staged changes for the 
 
 ## Sync with a Git remote
 
-Set an upstream and credentials in Git. Vault Git needs one HTTPS or SSH URL for fetch and push. With a clean working tree, choose **Sync** and confirm the destination. Vault Git fetches and fast-forwards or pushes local commits. If the branches diverge, reconcile them in Git and refresh the panel.
+Set an upstream and credentials in Git. Project Git needs one HTTPS or SSH URL for fetch and push. With a clean working tree, choose **Sync** and confirm the destination. Project Git fetches and fast-forwards or pushes local commits. If the branches diverge, reconcile them in Git and refresh the panel.
 
 Use Git directly for linked worktrees, custom helpers, hooks, or signed commits. Don't enroll a Git project in [Lode Sync beta](../settings/sync.md).

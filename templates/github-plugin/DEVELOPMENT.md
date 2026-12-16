@@ -1,10 +1,10 @@
 # Plugin development
 
-Start with the [README](README.md) to build and install the starter. Use [`sdk/index.d.ts`](sdk/index.d.ts) as the API reference while editing [`manifest.json`](manifest.json) and [`src/index.ts`](src/index.ts). Plugin hooks run in Lode’s sandbox, not in Node.js or the app’s web page. There is no direct filesystem, network, browser DOM, editor, or Tauri API.
+Start with the [README](README.md) to build and install the starter. Use [`sdk/index.d.ts`](sdk/index.d.ts) as the API reference while editing [`manifest.json`](manifest.json) and [`src/index.ts`](src/index.ts). Sandboxed hooks run in QuickJS. Use the host context for filesystem, network, and editor operations. Browser and Node globals such as `document` and `process`, and the `Intl` API, are unavailable there.
 
 ## Match the manifest to your code
 
-Replace `example.greeting` with a stable, lowercase `publisher.plugin-name` ID (segments up to 48 characters, total up to 96; `lode.` is reserved). Use a `major.minor.patch` version, a name, author, and short description. The starter uses `apiVersion: 2`; use `apiVersion: 3` and `CommunityPluginModuleV3` for the [v3 additions](#plugin-api-v3). In your module’s default export:
+Replace `example.greeting` with a stable, lowercase `publisher.plugin-name` ID (segments up to 48 characters, total up to 96; `lode.` is reserved). Use a `major.minor.patch` version, a name, author, and short description. Use `apiVersion: 15`, `CommunityPluginManifestV15`, and `CommunityPluginModuleV15`. In your module’s default export:
 
 | Hook | In `manifest.json` | In `src/index.ts` |
 | --- | --- | --- |
@@ -14,11 +14,11 @@ Replace `example.greeting` with a stable, lowercase `publisher.plugin-name` ID (
 
 Remove declarations and handlers you don’t use. A paste-only plugin can omit `commands` and `panels` and use `"permissions": []`. Return the input Markdown unchanged for paste cases you don’t handle, and don’t retain pasted text.
 
-Lode still accepts v1 packages. To support older hosts, use `apiVersion: 1` and `CommunityPluginModuleV1`. V1 supports `notes.list/read/create/open`, command notices, AI dialog commands, paste transforms, and panels with headings, text, and buttons. Only v1 AI commands can use `noteMenu`. An API version upgrade requires new project approval.
+The starter builds API v15 packages. Older packages need a v15 release to run in current Lode. See the [compatibility guide](https://docs.lodenotes.com/settings/plugin-compatibility/). If you upgrade an installed plugin to API v15, test its hooks and ask users to approve its new project grants.
 
 ## Host API and permissions
 
-Commands and panels share the following v2 host APIs, except `ai.open`, which is command-only.
+Commands and panels share the host APIs below. Only commands can call `ai.open`.
 
 | In your hook | Manifest permission | Behavior |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ Stay well below 150 ms for paste or 5 s for commands and panels. Paste input/out
 Declare `"permissions": ["editor:read", "editor:write"]` and a command with ID `uppercase`. Run it from the command palette or editor context menu after selecting text in Source or Live Preview. Explorer and Reading view note menus can target the note but don't capture an editor selection.
 
 ```ts
-import type { CommunityPluginModule } from '../sdk/index';
+import type { CommunityPluginModuleV15 } from '../sdk/index';
 
 export default {
   commands: {
@@ -58,7 +58,7 @@ export default {
       await editor.replaceSelection(selection.text.toUpperCase());
     },
   },
-} satisfies CommunityPluginModule;
+} satisfies CommunityPluginModuleV15;
 ```
 
 ## Build a panel form
@@ -66,7 +66,7 @@ export default {
 Declare up to 16 panels. Panel titles appear in the command palette. Declare `"panels": [{ "id": "find", "title": "Find notes" }]` and `"permissions": ["vault:read"]` for this example:
 
 ```ts
-import type { CommunityPluginModule } from '../sdk/index';
+import type { CommunityPluginModuleV15 } from '../sdk/index';
 
 export default {
   panels: {
@@ -82,7 +82,7 @@ export default {
       };
     },
   },
-} satisfies CommunityPluginModule;
+} satisfies CommunityPluginModuleV15;
 ```
 
 The first call gets `action: null`, `state: null`, and empty `values`. Clicking a button submits every current field by ID along with the action and optional previous state (up to 16 KiB of UTF-8). The new view replaces the old one; return field values explicitly to keep them across renders. `input` fields default to an empty string, `checkbox` to `false`, and `select` to its first option. Use unique lowercase slug IDs and action names up to 48 characters, at most 32 options per select, and at most 64 items per list. Text field values and list items may be up to 1 KiB of UTF-8 each. Views can have up to 64 blocks and 256 KiB of serialized output. For a button-only example, see [Custom panels in the SDK guide](https://github.com/lode-notes/lode/tree/main/packages/plugin-sdk#custom-panels).
@@ -93,16 +93,18 @@ Declare up to 16 fields in the optional `settings` array. Use a stable, unique l
 
 Lode renders the settings screen and stores the values in the app profile. Commands, panels, and paste transforms get a read-only snapshot keyed by ID. Keep IDs and options stable so saved preferences carry over.
 
+This guide groups capabilities by the version that introduced them. All examples target API v15.
+
 ## Plugin API v3
 
-Use `apiVersion: 3` in the manifest and the `CommunityPluginModuleV3` type for your default export. V3 commands and panels inherit the v2 APIs.
+Use `apiVersion: 15` in the manifest and the `CommunityPluginModuleV15` type for your default export. Commands and panels also have access to the host APIs described above.
 
 ### Lifecycle hooks
 
 Declare `"events": ["project-open", "note-open", "note-save", "note-rename", "note-trash"]` (only the ones you need) and request `vault:read`. Implement the matching functions under `events`.
 
 ```ts
-import type { CommunityPluginModuleV3 } from '../sdk/index';
+import type { CommunityPluginModuleV15 } from '../sdk/index';
 
 export default {
   events: {
@@ -110,7 +112,7 @@ export default {
       await log('info', `${event.previousPath} → ${event.path}`);
     },
   },
-} satisfies CommunityPluginModuleV3;
+} satisfies CommunityPluginModuleV15;
 ```
 
 - `project-open` runs when an enabled plugin becomes available in an open project, including after a grant or reload. It carries no file path.
@@ -146,7 +148,7 @@ export default {
       };
     },
   },
-} satisfies CommunityPluginModuleV3;
+} satisfies CommunityPluginModuleV15;
 ```
 
 Suggestions appear for a typed word prefix or via **Ctrl+Space** and replace the prefix on selection. `complete` also receives `cursor` and `explicit`. Built-in wiki-link and slash completion take precedence. Return up to 30 suggestions. `analyze` runs after a short editing pause; return up to 100 diagnostics and 100 decorations, using `highlight`, `underline`, or `muted`. Hooks receive at most 256 KiB of Markdown. Each has a 150 ms budget and no host calls.
@@ -177,11 +179,11 @@ The hook receives `{ kind, path, text, settings }` and returns `{ text: 'Display
 
 Search results include `total`, `nextOffset`, `indexing`, known index read failures (`skipped`), and up to eight matching passages per result. Each passage provides one-based `line`, `from`/`to` UTF-16 offsets, and `before`, `text`, and `after` snippets. Filter-only matches can have no passages. `moreMatches` indicates omitted passages. Pages are evaluated against the current index, so edits or continued indexing can move results between requests.
 
-Read each note before editing and pass the returned text as `expected`. Lode checks the expected text before committing, preserves supported YAML formatting, and records the batch in its vault recovery journal. A conflict prevents the batch from applying. Run **Undo last vault change** to revert a successful edit; this history is separate from editor undo.
+Read each note before editing and pass the returned text as `expected`. Lode checks the expected text before committing, preserves supported YAML formatting, and records the batch in the project’s recovery journal. A conflict prevents the batch from applying. Run **Undo last project change** to revert a successful edit; this history is separate from editor undo.
 
 ## Plugin API v4
 
-Set `apiVersion: 4` and use `CommunityPluginManifestV4` and `CommunityPluginModuleV4`. See the [compatibility matrix](https://docs.lodenotes.com/settings/plugin-compatibility/) and [Obsidian migration guide](https://docs.lodenotes.com/settings/migrate-obsidian-plugin/). All hooks start with fresh JavaScript state.
+Set `apiVersion: 15` and use `CommunityPluginManifestV15` and `CommunityPluginModuleV15`. See the [compatibility matrix](https://docs.lodenotes.com/settings/plugin-compatibility/) and [Obsidian migration guide](https://docs.lodenotes.com/settings/migrate-obsidian-plugin/). All hooks start with fresh JavaScript state.
 
 ### Lifecycle and background writes
 
@@ -222,7 +224,7 @@ Set `"platforms": ["desktop", "mobile"]` to opt into both platform families. Mob
 
 ## Plugin API v5
 
-Use `apiVersion: 5`, `CommunityPluginManifestV5`, and `CommunityPluginModuleV5`. The starter package format is still 1. Enable individual capabilities in **Installed → Project access**. Process execution, network access, and background writes start off. Opt into mobile with `platforms` and exercise the hooks on your supported devices.
+Use `apiVersion: 15`, `CommunityPluginManifestV15`, and `CommunityPluginModuleV15`. The starter package format is still 1. Enable individual capabilities in **Installed → Project access**. Process execution, network access, and background writes start off. Opt into mobile with `platforms` and exercise the hooks on your supported devices.
 
 ### Views, editor, and layout
 
@@ -255,19 +257,19 @@ Declare `files-changed` to receive a signal when the journal advances. The devic
 
 ### Versioned dependencies
 
-Declare required providers with `dependencies: [{ "id": "author.provider", "minVersion": "1.2.0", "maxVersion": "2.0.0", "minApiVersion": 4 }]`. `maxVersion` is optional and exclusive. Catalog installs and updates reuse compatible installed providers and resolve missing ones across the installation catalog, the official catalog when available, and enabled catalogs already used by the profile. Format 2 catalogs support multiple releases. Publish a compatible release of each provider and keep its publisher stable. File imports use the installed dependency set. Each provider needs its own project approval before the dependent can run. A missing or incompatible release or dependency cycle appears in the installed plugin’s diagnostics. With `plugins:call`, `plugins.resolve(id)` returns an active provider’s version, API version, and service IDs, or `null`. Exchange JSON through `plugins.call` and handle a provider becoming unavailable.
+Declare required providers with `dependencies: [{ "id": "author.provider", "minVersion": "1.2.0", "maxVersion": "2.0.0" }]`. `maxVersion` is optional and exclusive. Catalog installs and updates reuse compatible installed providers and resolve missing ones across the installation catalog, the official catalog when available, and enabled catalogs already used by the profile. Format 2 catalogs support multiple releases. Publish a compatible release of each provider and keep its publisher stable. File imports use the installed dependency set. Each provider needs its own project approval before the dependent can run. A missing or incompatible release or dependency cycle appears in the installed plugin’s diagnostics. With `plugins:call`, `plugins.resolve(id)` returns an active provider’s version, API version, and service IDs, or `null`. Exchange JSON through `plugins.call` and handle a provider becoming unavailable.
 
 ## Plugin API v6
 
-Use `apiVersion: 6` and `CommunityPluginManifestV6`. Keep inherited sandboxed hooks in the default export of `src/index.ts` using `CommunityPluginModuleV6`. For an entirely trusted plugin, use `export default {};` in that file.
+Use `apiVersion: 15` and `CommunityPluginManifestV15`. Keep inherited sandboxed hooks in the default export of `src/index.ts` using `CommunityPluginModuleV15`. For an entirely trusted plugin, use `export default {};` in that file.
 
 To run code in Lode’s desktop WebView, add `"app:trusted"` to `permissions`, set `"platforms": ["desktop"]`, and export a named `activate` from `src/webview.ts`. Trust is off by default and granted per project and exact release checksum. Each rebuilt or updated trusted package requires approval. This code has access to the window, Lode’s DOM, and desktop APIs available to the app. Publish sandboxed hooks when they cover your use case. Never evaluate code obtained from project notes, protocol arguments, or remote services.
 
 ```ts
 import { EditorView } from '@codemirror/view';
-import type { TrustedPluginContext } from '../sdk/index';
+import type { TrustedPluginContextV15 } from '../sdk/index';
 
-export function activate(api: TrustedPluginContext) {
+export function activate(api: TrustedPluginContextV15) {
   api.addStyle('.example-panel { padding: 1rem; }');
   api.codeMirror.register(EditorView.lineWrapping);
   api.workspace.registerView('summary', 'Project summary', (container) => {
@@ -325,7 +327,7 @@ Use the installed app for live UI, filesystem, and project permission prompts.
 For release steps and an optional gallery screenshot, see the [starter README](README.md#publish-a-plugin). Submit the catalog entry from the release with its SHA-256 intact.
 ## Plugin API v7
 
-Use `CommunityPluginManifestV7` and `CommunityPluginModuleV7` with `apiVersion: 7`. Add `"platforms": ["desktop", "mobile"]` for portable sandboxed contributions. Use [the v6 WebView entry point](#plugin-api-v6) for desktop integrations that need direct DOM access or raw CodeMirror extensions.
+Use `CommunityPluginManifestV15` and `CommunityPluginModuleV15` with `apiVersion: 15`. Add `"platforms": ["desktop", "mobile"]` for portable sandboxed contributions. Use [the v6 WebView entry point](#plugin-api-v6) for desktop integrations that need direct DOM access or raw CodeMirror extensions.
 
 ### Settings pages, modals, and workspace events
 
@@ -354,7 +356,7 @@ The profile stores queued work across restarts. Dispatch runs while the matching
 
 ### Saved external folders on desktop
 
-Use `TrustedPluginContextV7` from a trusted desktop entry point. `api.files.mounts.request()` opens a native consent prompt and folder picker. It requests read access by default. Pass `"read-write"` for a workflow that writes files. The result contains an opaque grant ID. Use `mounts.list()` to find grants for this project and exact release, then `mounts.open(id)` to obtain a handle. Use `list(folder, offset, limit)` for pages of up to 200 entries and `read(path)` or `write(path, bytes)` for files up to 16 MiB. Close the handle when finished. The app closes handles when the trusted plugin unloads.
+Use `TrustedPluginContextV15` from a trusted desktop entry point. `api.files.mounts.request()` opens a native consent prompt and folder picker. It requests read access by default. Pass `"read-write"` for a workflow that writes files. The result contains an opaque grant ID. Use `mounts.list()` to find grants for this project and exact release, then `mounts.open(id)` to obtain a handle. Use `list(folder, offset, limit)` for pages of up to 200 entries and `read(path)` or `write(path, bytes)` for files up to 16 MiB. Close the handle when finished. The app closes handles when the trusted plugin unloads.
 
 Saved mount paths are relative to the selected folder. Lode checks the project, release, physical directory identity, and access mode on each request. Users can revoke grants for any release under **Installed → Project access → Saved external folders**. The v6 `files.mount()` picker continues to provide session mounts with native watch support.
 
@@ -364,7 +366,7 @@ The [typed porting example](src/examples/porting.ts) uses the [async adapters](s
 
 ## Plugin API v8
 
-Use `CommunityPluginManifestV8` with `"apiVersion": 8`. For the UI APIs below, declare `"platforms": ["desktop"]` and `"permissions": ["app:trusted"]`, and export `activate(api: TrustedPluginContextV8)` from `src/webview.ts`. Existing sandboxed hooks retain the v7 contract. Trusted registrations belong to the current window and project. Use their returned cleanup functions to remove individual registrations, or rely on Lode to remove them when the entry point unloads.
+Use `CommunityPluginManifestV15` with `"apiVersion": 15`. For the UI APIs below, declare `"platforms": ["desktop"]` and `"permissions": ["app:trusted"]`, and export `activate(api: TrustedPluginContextV15)` from `src/webview.ts`. Trusted registrations belong to the current window and project. Use their returned cleanup functions to remove individual registrations, or rely on Lode to remove them when the entry point unloads.
 
 | API | Behavior |
 | --- | --- |
@@ -379,9 +381,9 @@ Use `CommunityPluginManifestV8` with `"apiVersion": 8`. For the UI APIs below, d
 | `fileTree.registerDropTarget({ path, label, accepts?, onDrop })` | Handle project-tree pointer drags onto a particular row. Return a synchronous boolean from `accepts(source)` to limit which items highlight the target. The first accepting registration handles the drop. Its handler receives project-relative source and target paths and their kinds. Lode’s ordinary move action applies when no plugin accepts the drop. Use an empty path for the project root. |
 
 ```ts
-import type { TrustedPluginContextV8 } from '../sdk/index';
+import type { TrustedPluginContextV15 } from '../sdk/index';
 
-export function activate(api: TrustedPluginContextV8) {
+export function activate(api: TrustedPluginContextV15) {
   api.fileTree.registerBadge('Inbox.md', { text: 'Inbox', tooltip: 'Review unfiled notes', tone: 'accent' });
   api.hotkeys.register({
     key: 'Mod+Alt+I',
@@ -406,7 +408,7 @@ export function activate(api: TrustedPluginContextV8) {
 
 ## Plugin API v9
 
-Use `CommunityPluginManifestV9` with `"apiVersion": 9`. Declare `editor:extensions` and a `markdownBlocks` array of up to 16 unique IDs. Each declaration has a `body` of `"markdown"` or `"literal"`. For example, a package named `example.notebook` can declare `"markdownBlocks": [{ "id": "card", "body": "markdown" }, { "id": "query", "body": "literal" }]`.
+Use `CommunityPluginManifestV15` with `"apiVersion": 15`. Declare `editor:extensions` and a `markdownBlocks` array of up to 16 unique IDs. Each declaration has a `body` of `"markdown"` or `"literal"`. For example, a package named `example.notebook` can declare `"markdownBlocks": [{ "id": "card", "body": "markdown" }, { "id": "query", "body": "literal" }]`.
 
 Start a block with three to twelve colons, a space, `publisher.plugin/id`, and an optional single-line argument. Close it with the same number of colons on a line by themselves. Use a longer fence outside a shorter fence to nest blocks. Markdown bodies can contain ordinary Markdown and blocks declared by any active plugin. Literal bodies display as code. An open block extends to the end of its container until the closing fence is entered. Lode preserves the fence and body in the saved note. A package that only declares syntax can export `{}` from `src/index.ts`.
 
@@ -426,9 +428,9 @@ Trusted v9 plugins can also register one synchronous HTML serializer for each of
 
 ```ts
 import { EditorView } from '@codemirror/view';
-import type { TrustedPluginContextV9 } from '../sdk/index';
+import type { TrustedPluginContextV15 } from '../sdk/index';
 
-export function activate(api: TrustedPluginContextV9) {
+export function activate(api: TrustedPluginContextV15) {
   api.codeMirror.register(EditorView.editorAttributes.of({ 'data-notebook-editor': 'true' }));
   api.markdown.registerSerializer('card', ({ argument, closed, html }) => {
     if (!closed) return null;
@@ -443,7 +445,7 @@ Declare `"platforms": ["desktop", "mobile"]` or `["mobile"]` to run a v9 package
 
 ## Plugin API v10
 
-Set `apiVersion` to `10` and declare `app:trusted` for live Bases views, formula functions, and Visual Workspace graph hooks. Export `activate(api: TrustedPluginContextV10)` from `src/webview.ts`. Users grant trusted access for the exact package release in each project. Declare `mobile` in `platforms` to enable these hooks on Android and iPhone. Use the existing sandboxed `CommunityPluginModuleV10` contract for declared commands, events, and panels.
+Set `apiVersion` to `15` and declare `app:trusted` for live Bases views, formula functions, and Visual Workspace graph hooks. Export `activate(api: TrustedPluginContextV15)` from `src/webview.ts`. Users grant trusted access for the exact package release in each project. Declare `mobile` in `platforms` to enable these hooks on Android and iPhone. Use the existing sandboxed `CommunityPluginModuleV15` contract for declared commands, events, and panels.
 
 ### Live Bases views
 
@@ -461,7 +463,7 @@ Call `api.bases.registerFormula(id, calculate)` with a synchronous function. It 
 
 `api.graph.registerNodeColor(id, color)` receives each visible note, attachment, or tag node and the optional local center ID. Return a six-digit hex color or `null` to keep the current color. Lode applies these styles on top of Color groups, in full contribution ID order. The last color returned for a node wins, and the graph's selection highlight takes precedence in the overview.
 
-`api.graph.registerLayout(id, title, layout)` adds a choice under **Graph layout** in the vault graph and local graph map. The callback receives filtered nodes with their default positions and sizes, their edges, and the optional local center ID. Return an array of `{ id, x, y }` in graph coordinates. Nodes without a valid position keep their default coordinates. Positions must be finite and between −10,000,000 and 10,000,000 on each axis. A failing layout uses the default positions.
+`api.graph.registerLayout(id, title, layout)` adds a choice under **Graph layout** in the project graph and local graph map. The callback receives filtered nodes with their default positions and sizes, their edges, and the optional local center ID. Return an array of `{ id, x, y }` in graph coordinates. Nodes without a valid position keep their default coordinates. Positions must be finite and between −10,000,000 and 10,000,000 on each axis. A failing layout uses the default positions.
 
 These registrations return cleanup handles and belong to the active project and window. Lode removes them when the plugin unloads. Keep formula, color, and layout callbacks synchronous and fast because Lode evaluates them on the UI thread.
 
@@ -489,7 +491,7 @@ Embed the file with **Copy embed** or paste the YAML into a fenced `base` block.
 
 ## Plugin API v11
 
-Use `CommunityPluginManifestV11` and `TrustedPluginContextV11` with `apiVersion: 11`. Declare `app:trusted` and each platform permission you use. Users enable these permissions individually under **Installed → Project access**. The corresponding property on the trusted context is optional. Check it before offering the feature and keep your sandboxed entry point on the `CommunityPluginModuleV11` contract. Declare `mobile` in `platforms` to activate the trusted entry point on phones.
+Use `CommunityPluginManifestV15` and `TrustedPluginContextV15` with `apiVersion: 15`. Declare `app:trusted` and each platform permission you use. Users enable these permissions individually under **Installed → Project access**. The corresponding property on the trusted context is optional. Check it before offering the feature and keep your sandboxed entry point on the `CommunityPluginModuleV15` contract. Declare `mobile` in `platforms` to activate the trusted entry point on phones.
 
 | Capability | Permission and declaration | Platforms |
 | --- | --- | --- |
@@ -529,22 +531,22 @@ Test with a disposable project. Check dispatch with Lode open and after quitting
 
 ## Plugin API v12
 
-Set `apiVersion: 12` and use `CommunityPluginManifestV12` and `CommunityPluginModuleV12`. Commands and panels can use the following editor APIs on desktop and on opted-in mobile platforms.
+Set `apiVersion: 15` and use `CommunityPluginManifestV15` and `CommunityPluginModuleV15`. Commands and panels can use the following editor APIs on desktop and on opted-in mobile platforms.
 
 | Editor method | Permission and behavior |
 | --- | --- |
 | `editor.snapshot()` | `editor:read`. Returns `{ path, markdown, ranges, mainIndex }` for the Markdown editor at invocation, or `null` when there is no eligible editor. Limits are 256 KiB of UTF-8 text and 64 ranges. |
-| `editor.applyTransaction(changes, selection?)` | `editor:write`. Applies 1–64 ordered, nonoverlapping replacements with up to 256 KiB of replacement text in one undo step. Rejects if the original editor, text, or selection changed before the request. |
+| `editor.applyTransaction(changes, selection?)` | `editor:write`. Applies 1–64 ordered, nonoverlapping replacements with up to 256 KiB of replacement text in one undo step. Pass `[]` with a selection to move the cursor or update selections without changing text. Rejects if the original editor, text, or selection changed before the request. |
 
 Both methods use UTF-16 offsets in LF-normalized text. Pass changes as `{ from, to, insert }` in the original document. To set selections, pass `{ ranges, mainIndex }` with `{ anchor, head }` offsets in the resulting text and a zero-based primary range index. CodeMirror normalizes overlapping selections. Omit the selection to let CodeMirror map the current one through the edit.
 
-To port a source integration, await `portEditor(context.editor)` from the bundled [porting helpers](sdk/porting.ts). The adapter provides synchronous `getValue`, `getLine`, `getSelection`, `listSelections`, and offset conversion against that snapshot. Await `transaction` to apply changes expressed as zero-based `{ line, ch }` positions. The selection positions refer to the resulting text. Create a fresh adapter for each hook invocation.
+To port a source integration, await `portEditor(context.editor)` from the bundled [porting helpers](sdk/porting.ts). Its synchronous reads, including `getCursor`, `getRange`, and `listSelections`, always use the invocation snapshot. Await writes such as `setValue`, `replaceRange`, or `setSelection`. `replaceSelection` replaces the primary selection and places the cursor after the replacement. Use `transaction({ changes, selections, mainIndex })` to combine text and selection updates. The adapter takes zero-based `{ line, ch }` positions, and the transaction’s selection positions refer to the resulting text. Combine multiple changes into one transaction; a second write based on the same snapshot can be stale.
 
-Use `portVault` inside v7 lifecycle hooks to port synchronous Markdown transforms with `vault.process(file, transform)`. The host checks the original text at write time. Use `portApp` in v7 commands and panels for file lookup, paged folder entries, metadata, backlinks, and existing panes. Both helpers use visible project-relative paths and the existing vault and layout grants. Use `portData` with `storage:project` for JSON project data.
+Use `portVault` in commands, panels, and lifecycle hooks to port Markdown writes. `vault.process(file, transform)`, `vault.append(file, text)`, and `vault.modify(file, text)` read the current note before writing. Use `vault.process` for read-modify-write logic, or `vault.modify(file, expected, text)` when the replacement is based on an earlier read. The host checks the original text at write time. These writes need `vault:read` and `vault:modify` for the read-and-write workflow, plus `vault:background-write` in lifecycle hooks. Use `portApp` in commands and panels for file lookup, paged folder entries, metadata, backlinks, and existing panes. For file menus, use `workspace.getTargetFile()` for notes and attachments or `getTargetEntry()` to include folders and the project root. List the project root with `vault.listChildren()`; `vault.getRoot().path` is `""`. Both helpers use visible project-relative paths and the existing vault and layout grants. Use `portData` with `storage:project` for JSON project data.
 
 ## Plugin API v13
 
-Set `apiVersion: 13`, declare `app:trusted`, and export `activate(api: TrustedPluginContextV13)` from `src/webview.ts`. Keep optional QuickJS hooks in `src/index.ts` on the `CommunityPluginModuleV13` contract. Approve the exact release in a disposable project. Add `mobile` to `platforms` to include Android and iPhone. Use a unique lowercase ID of up to 48 characters in each registration namespace. Each registration returns a cleanup function. Lode also disposes these registrations when the project closes, the package changes, or its grant is revoked.
+Set `apiVersion: 15`, declare `app:trusted`, and export `activate(api: TrustedPluginContextV15)` from `src/webview.ts`. Keep optional QuickJS hooks in `src/index.ts` on the `CommunityPluginModuleV15` contract. Approve the exact release in a disposable project. Add `mobile` to `platforms` to include Android and iPhone. Use a unique lowercase ID of up to 48 characters in each registration namespace. Each registration returns a cleanup function. Lode also disposes these registrations when the project closes, the package changes, or its grant is revoked.
 
 ### Commands and menus
 
@@ -582,11 +584,11 @@ From the Lode host checkout, run `node --test scripts/check-plugin-ui-browser.mj
 
 ## Plugin API v14
 
-Set `apiVersion: 14` and use `CommunityPluginManifestV14` and `CommunityPluginModuleV14`. These methods are available to sandboxed commands, panels, and lifecycle hooks in the open project. Set `platforms` to `["desktop", "mobile"]` after testing on both. A trusted entry point can continue to use `TrustedPluginContextV13`.
+Set `apiVersion: 15` and use `CommunityPluginManifestV15` and `CommunityPluginModuleV15`. These methods are available to sandboxed commands, panels, and lifecycle hooks in the open project. Set `platforms` to `["desktop", "mobile"]` after testing on both.
 
 | API | Project grant | Behavior |
 | --- | --- | --- |
-| `notes.resolveLink(sourcePath, target, wiki = true)` | `vault:read` | Pass a project note path and the destination text inside a link. Uses Lode’s relative path, wiki name, and alias rules. Pass `false` for Markdown destinations. Returns `{ path, kind, fragment }` for a note or attachment, or `null` for a missing, ambiguous, or external target. A fragment-only link resolves to the source note. The fragment is decoded and may refer to a missing heading or block. Aliases may become available as indexing completes. |
+| `notes.resolveLink(sourcePath, target, wiki = true)` | `vault:read` | Pass a project note path and the destination text inside a link. Pass `""` as the source path to resolve from the project root without a source note. Uses Lode’s relative path, wiki name, and alias rules. Pass `false` for Markdown destinations. Returns `{ path, kind, fragment }` for a note or attachment, or `null` for a missing, ambiguous, or external target. A fragment-only link resolves to the source note if one was supplied. The fragment is decoded and may refer to a missing heading or block. Aliases may become available as indexing completes. |
 | `notes.metadata(path)` | `vault:read` | Includes `positions` for the frontmatter boundary, outline headings, named blocks, links, and embeds. Every range is half-open and uses UTF-16 offsets in BOM-free, LF-normalized text. Links and embeds include their target, label, wiki flag, and resolved destination or `null`. For a standalone block ID, the range covers the referenced block. As with `notes.read`, an open note can expose its current draft. |
 | `notes.readFrontmatter(path)` | `vault:read` | Returns `{ data, expected }`, with an empty mapping for a note without a recognized frontmatter block. Use `expected` as the original text for the update. |
 | `notes.updateFrontmatter(path, expected, data)` | `vault:modify` | Writes the full mapping as one vault undo step. A changed note rejects the update. Lifecycle writes also require `vault:background-write`. |
@@ -596,7 +598,7 @@ The frontmatter mapping accepts string keys, nested maps and arrays, strings, bo
 `portApp(context).metadataCache.getFirstLinkpathDest(target, sourcePath)` adapts wiki lookup to an asynchronous file value. `getFileCache(file)` returns the v14 metadata and positions. Use `portApp(context).fileManager.processFrontMatter` in a command or panel, or `portFrontmatter(context.notes)` in a lifecycle hook. The callback receives a mutable mapping and runs once. The helper skips unchanged results and propagates callback errors and write conflicts.
 
 ```ts
-import type { CommunityPluginModuleV14 } from '../sdk/index';
+import type { CommunityPluginModuleV15 } from '../sdk/index';
 import { portApp, portFile } from '../sdk/porting';
 
 export default {
@@ -611,7 +613,7 @@ export default {
       });
     },
   },
-} satisfies CommunityPluginModuleV14;
+} satisfies CommunityPluginModuleV15;
 ```
 
 Declare the event names you use in `manifest.json` with `vault:read`.

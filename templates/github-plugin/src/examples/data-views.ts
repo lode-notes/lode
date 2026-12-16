@@ -1,4 +1,4 @@
-import type { CommunityPluginManifestV10, TrustedPluginContextV10 } from '../../sdk/index';
+import type { CommunityPluginManifestV15, TrustedPluginContextV15 } from '../../sdk/index';
 
 export const manifest = {
   id: 'example.data-views',
@@ -6,12 +6,12 @@ export const manifest = {
   author: 'Example',
   description: 'Add a live Bases list, a formula, and a graph layout.',
   version: '1.0.0',
-  apiVersion: 10,
+  apiVersion: 15,
   permissions: ['app:trusted'],
   platforms: ['desktop', 'mobile'],
-} satisfies CommunityPluginManifestV10;
+} satisfies CommunityPluginManifestV15;
 
-export function activate(api: TrustedPluginContextV10) {
+export function activate(api: TrustedPluginContextV15) {
   api.bases.registerFormula('discounted', ([price, rate]) =>
     typeof price === 'number' && typeof rate === 'number' ? price * (1 - rate) : null);
 

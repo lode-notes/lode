@@ -47,7 +47,7 @@
     try {
       if (!await model.flush()) throw new Error('Resolve unsaved note changes before preparing the export.');
       signal.throwIfAborted();
-      if (model.vault !== vault) throw new Error('The project changed. Open Vault Publish again.');
+      if (model.vault !== vault) throw new Error('The project changed. Open Project Publish again.');
       review = await buildSite({
         title: title.trim() || vault.name,
         paths,

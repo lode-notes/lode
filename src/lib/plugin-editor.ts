@@ -75,7 +75,9 @@ export function pluginTextChanges(input: unknown, length: number): PluginTextCha
 }
 
 export function pluginEditorTransaction(state: EditorState, input: unknown, result?: PluginEditorRanges | null) {
-  const changes = state.changes(pluginTextChanges(input, state.doc.length));
+  const changes = result != null && Array.isArray(input) && input.length === 0
+    ? state.changes([])
+    : state.changes(pluginTextChanges(input, state.doc.length));
   if (result == null) return { changes };
   const { ranges, mainIndex } = result;
   if (!Array.isArray(ranges) || ranges.length < 1 || ranges.length > 64
@@ -166,7 +168,7 @@ export function editorSuggestionSource(path: string, provider: EditorSuggestionP
           const changes = current.changes({ from: start, to: end, insert: typeof option.apply === 'string' ? option.apply : option.label });
           const { ranges, mainIndex } = current.selection;
           const selection = EditorSelection.create(ranges.map((range, index) => index === mainIndex
-            ? EditorSelection.cursor(changes.mapPos(start, 1)) : range.map(changes)), mainIndex);
+            ? EditorSelection.cursor(changes.mapPos(end, 1)) : range.map(changes)), mainIndex);
           view.dispatch({ changes, selection, scrollIntoView: true, userEvent: 'input.complete',
             annotations: [pickedCompletion.of(completion), isolateHistory.of('full')] });
         },

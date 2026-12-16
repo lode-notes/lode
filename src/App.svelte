@@ -3,7 +3,7 @@
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import { join } from '@tauri-apps/api/path';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { confirm } from '@tauri-apps/plugin-dialog';
+  import { confirm } from './lib/confirm-dialog';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
@@ -160,7 +160,7 @@
   import { dailyNoteDate, parseJournalDate, shiftDay, weeklyNoteDate } from './lib/journal';
   import type { JournalKind } from './lib/journal';
   import { cleanPaste, dailyNote } from './plugins';
-  import { CommunityPlugins, communityAfterHook, communityGrantCheck, communityProjectStorage, platformPluginPermissions, supportsPluginPlatform } from './plugins/community.svelte';
+  import { CommunityPlugins, communityAfterHook, communityGrantCheck, communityProjectStorage, platformPluginPermissions, supportsPluginApi, supportsPluginPlatform } from './plugins/community.svelte';
   import type { CheckedCommunityHost, InstalledPlugin } from './plugins/community.svelte';
   import { TrustedPlugins, pluginProtocolUrl } from './plugins/trusted.svelte';
   import { pluginGlobalUrl, type PluginExternalRequest } from './lib/plugin-platform';
@@ -195,7 +195,7 @@
   import { selectionEditCommands } from './lib/selection-transforms';
   import type { HeadingJump, Section } from './lib/outline';
   import type { NoteOccurrence, OutgoingOccurrence } from './lib/note-links';
-  import { applyTheme, colorValue, headingColorKey, isHexColor, loadTheme, saveTheme, switchThemeMode } from './lib/theme';
+  import { applyTheme, colorValue, headingColorKey, isHexColor, loadTheme, saveTheme, switchThemeMode, themeStorageKey } from './lib/theme';
   import type { ThemeDefaults, ThemePreferences } from './lib/theme';
   import { StyleManager } from './lib/style-manager.svelte';
   import { backgroundNoteLength } from './lib/note-analysis-client';
@@ -535,11 +535,11 @@
     : currentModal === 'flashcard-review' ? 'Flashcard Review'
     : currentModal === 'import-inbox' ? 'Import Inbox'
     : currentModal === 'reading-highlight-sync' ? 'Reading Highlight Sync'
-    : currentModal === 'vault-publish' ? 'Vault Publish'
-    : currentModal === 'vault-git' ? 'Vault Git'
+    : currentModal === 'vault-publish' ? 'Project Publish'
+    : currentModal === 'vault-git' ? 'Project Git'
     : currentModal === 'terminal' ? 'Project Terminal'
     : currentModal === 'lode-sync' ? 'Lode Sync (beta)'
-    : currentModal === 'vault-properties' ? 'Vault properties' : currentModal === 'keyboard' ? 'Keyboard shortcuts'
+    : currentModal === 'vault-properties' ? 'Project properties' : currentModal === 'keyboard' ? 'Keyboard shortcuts'
     : currentModal === 'copy-note-selection' ? 'Copy selection to another note'
     : currentModal === 'plugins' ? 'Official plugins'
     : currentModal === 'community-plugins' ? 'Community plugins'
@@ -1528,7 +1528,7 @@
       settings.backups.large.copies < model.backupSettings.large.copies;
     const warning = 'Replace settings, bookmarks, saved workspaces, and recent projects?' +
       (model.vault && lowerRetention ? ' Lower copy limits delete older automatic backups in this project.' : '');
-    return desktop ? confirm(warning, { title: 'Import settings', kind: 'warning', okLabel: 'Import' }) : window.confirm(warning);
+    return confirm(warning, { title: 'Import settings', kind: 'warning', okLabel: 'Import' });
   }
 
   async function transferSettings(kind: SettingsFileKind, action: 'import' | 'export') {
@@ -2547,7 +2547,7 @@
   }
 
   function shortcuts(event: KeyboardEvent) {
-    if (pluginModal) return;
+    if (pluginModal || document.querySelector('.confirmation-dialog[open]')) return;
     if (event.target instanceof HTMLInputElement && event.target.hasAttribute('data-shortcut-capture')) return;
     if (event.code === 'F12' && (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey) {
       event.preventDefault();
@@ -3708,7 +3708,7 @@
       pruneSelection(visibleTree);
       closeModal();
       await select({ path: preview.destination, kind: 'note' });
-      notify('Notes merged. Use Undo last vault change to revert.');
+      notify('Notes merged. Use Undo last project change to revert.');
     } catch (error) {
       mergePreview = undefined;
       modalError = message(error);
@@ -3725,7 +3725,7 @@
     try {
       const title = await model.undoVaultChange(redo, undefined, undefined, undefined, retargetVaultPaths);
       await reconcileTabs();
-      notify(title ? `Vault change ${redo ? 'redone' : 'undone'} · ${title}` : `No vault change to ${redo ? 'redo' : 'undo'}`);
+      notify(title ? `Project change ${redo ? 'redone' : 'undone'} · ${title}` : `No project change to ${redo ? 'redo' : 'undo'}`);
     } catch (error) {
       await reconcileTabs();
       uiError = message(error);
@@ -3741,7 +3741,7 @@
     panes.forEach(({ active }, index) => { if (edited.has(active)) paneUI[index].reset(); });
     closeModal();
     await reconcileTabs();
-    notify('Changes applied. Use Undo last vault change to revert.');
+    notify('Changes applied. Use Undo last project change to revert.');
   }
 
   function openVaultMaintenance(kind: 'repair-vault-links' | 'consolidate-attachments', initial?: string) {
@@ -4592,7 +4592,9 @@
     };
     const vault = model.vault!;
     const activeNote = attachment ? null : activePath || null;
-    const targetNote = target ? isMarkdown(target.path) && target.menu !== 'folder' ? target.path : null : activeNote;
+    const targetIsFolder = target?.menu === 'folder'
+      || (target?.menu === 'file-tree' && model.entries.some(({ path, kind }) => path === target.path && kind === 'folder'));
+    const targetNote = target ? isMarkdown(target.path) && !targetIsFolder ? target.path : null : activeNote;
     const workspaceContext: CommunityWorkspace | undefined = apiVersion >= 2 && permissions.includes('vault:read') ? {
       source, activeNote, targetNote, view: activeNote ? view : null, indexing: model.indexing, targetPath: target?.path ?? activeNote,
       menu: target?.menu ?? null, targetView: target?.targetView,
@@ -4880,9 +4882,10 @@
     if (!vault || !project || model.busy) return;
     const inProject = () => model.vault === vault && community.canRun(plugin, project);
     if (plugin.manifest.permissions.includes('terminal:open')) {
+      const terminalActive = () => model.vault === vault && community.hasPermission(plugin, project, 'terminal:open');
       if (!terminalAvailable || !plugin.official || plugin.manifest.id !== 'lode-tools.terminal' || command !== 'open'
-          || !inProject() || settingsTransferBusy || currentModal) return;
-      terminalTarget = { root: vault.root, sha256: plugin.sha256, active: inProject };
+          || !terminalActive() || settingsTransferBusy || currentModal) return;
+      terminalTarget = { root: vault.root, sha256: plugin.sha256, active: terminalActive };
       return showModal('terminal');
     }
     const abort = new AbortController();
@@ -5288,7 +5291,7 @@
     try {
       setVaultPublishInstalled(!vaultPublish);
       vaultPublish = !vaultPublish;
-      notify(vaultPublish ? 'Vault Publish installed' : 'Vault Publish uninstalled');
+      notify(vaultPublish ? 'Project Publish installed' : 'Project Publish uninstalled');
     } catch (error) { modalError = message(error); }
   }
 
@@ -5297,7 +5300,7 @@
     try {
       setVaultGitInstalled(!vaultGit);
       vaultGit = !vaultGit;
-      notify(vaultGit ? 'Vault Git installed' : 'Vault Git uninstalled');
+      notify(vaultGit ? 'Project Git installed' : 'Project Git uninstalled');
     } catch (error) { modalError = message(error); }
   }
 
@@ -5621,8 +5624,8 @@
       { id: 'explorer', title: `${explorer ? 'Hide' : 'Show'} project sidebar`, detail: 'Workspace', icon: PanelLeft, run: () => togglePanel('explorer'), keywords: 'file explorer panel' },
       { id: 'sidebar', title: `${linksPanel ? 'Hide' : 'Show'} note sidebar`, detail: 'Workspace', icon: PanelRight, run: () => togglePanel('details'), keywords: 'outline backlinks panel' },
       { id: 'files', title: 'Show files', detail: 'Project sidebar', icon: FolderOpen, run: () => showExplorer('files'), keywords: 'file tree explorer' },
-      { id: 'vault-search', title: 'Search vault', detail: 'Project sidebar', icon: Search, run: () => showVaultSearch(), keywords: 'project full text search' },
-      { id: 'vault-properties', title: 'Browse vault properties', detail: 'Properties', icon: List, run: () => showModal('vault-properties'), keywords: 'all YAML frontmatter metadata bulk normalize rename convert types fields' },
+      { id: 'vault-search', title: 'Search project', detail: 'Project sidebar', icon: Search, run: () => showVaultSearch(), keywords: 'vault full text search' },
+      { id: 'vault-properties', title: 'Browse project properties', detail: 'Properties', icon: List, run: () => showModal('vault-properties'), keywords: 'vault all YAML frontmatter metadata bulk normalize rename convert types fields' },
       { id: 'bookmarks', title: 'Show bookmarks', detail: 'Project sidebar', icon: BookmarkIcon, run: () => showExplorer('bookmarks'), keywords: 'saved favorites' },
       { id: 'tags', title: 'Browse tags', detail: 'Project sidebar', icon: Tag, run: () => showTag(''), keywords: 'frontmatter hashtag labels' },
       { id: 'outline', title: 'Show outline', detail: 'Note sidebar', icon: ListTree, run: () => showSidebar('outline'), keywords: 'table of contents headings toc' },
@@ -5654,11 +5657,11 @@
       { id: 'find-no-outgoing-links', title: 'Find notes with no outgoing links', detail: 'Project search', icon: Search,
         keywords: 'outbound unlinked notes dangling', run: () => openNoteAudit('no-outgoing', 'Notes with no outgoing links', 'All indexed notes link to another note.') });
     add(busy ?? (searchSelection ? undefined : 'Select text in the active note.'),
-      { id: 'search-selection', title: 'Search selection', detail: 'Vault Search', icon: Search,
+      { id: 'search-selection', title: 'Search selection', detail: 'Project Search', icon: Search,
         keywords: 'selected text phrase across project', run: () => searchSelection ? startVaultSearch(searchSelection) : undefined });
-    add(file, { id: 'search-current-folder', title: 'Search current folder', detail: 'Vault Search', icon: Search,
+    add(file, { id: 'search-current-folder', title: 'Search current folder', detail: 'Project Search', icon: Search,
       keywords: 'path directory active file project', run: () => searchActiveFolder(searchSelection) });
-    add(markdown, { id: 'search-backlinks', title: 'Search backlinks', detail: 'Vault Search', icon: Search,
+    add(markdown, { id: 'search-backlinks', title: 'Search backlinks', detail: 'Project Search', icon: Search,
       keywords: 'incoming links linked mentions active note', run: () => searchActiveBacklinks(searchSelection) });
     add(busy, ...([
       ['titles', 'ext:md file:"title"', 'title', 'note name filename'],
@@ -5667,7 +5670,7 @@
       ['properties', '[property]', 'property', 'yaml frontmatter metadata field'],
       ['attachments', 'ext:pdf', 'pdf', 'file type extension images audio PDFs'],
     ] as const).map(([kind, query, example, keywords]) => ({
-      id: `search-${kind}`, title: `Search ${kind}`, detail: 'Vault Search', icon: Search, keywords,
+      id: `search-${kind}`, title: `Search ${kind}`, detail: 'Project Search', icon: Search, keywords,
       run: () => startVaultSearch(query, example),
     })));
     add(busy,
@@ -5721,16 +5724,16 @@
     addPlugin((desktop ? undefined : 'Available in the installed app.') ?? plugin(readingHighlightSync, 'Reading Highlight Sync') ?? project,
       { id: 'reading-highlight-sync', title: 'Open Reading Highlight Sync', detail: 'Watched KOReader exports', category: 'Official plugins', icon: BookOpen,
       run: () => showModal('reading-highlight-sync'), keywords: 'ebook e-reader book article highlights annotations JSON folder import' });
-    addPlugin((desktop ? undefined : 'Available in the installed app.') ?? plugin(vaultPublish, 'Vault Publish') ?? project, { id: 'vault-publish', title: 'Publish vault as website', detail: 'Vault Publish', icon: Globe,
+    addPlugin((desktop ? undefined : 'Available in the installed app.') ?? plugin(vaultPublish, 'Project Publish') ?? project, { id: 'vault-publish', title: 'Publish project as website', detail: 'Project Publish', icon: Globe,
       run: () => openVaultPublish(), keywords: 'export static HTML notes wiki links backlinks searchable site' });
-    addPlugin((desktop ? undefined : 'Available in the installed app.') ?? plugin(vaultPublish, 'Vault Publish') ?? project ?? markdown,
-      { id: 'publish-note-preview', title: 'Open Publish preview for current note', detail: 'Vault Publish', icon: Globe,
+    addPlugin((desktop ? undefined : 'Available in the installed app.') ?? plugin(vaultPublish, 'Project Publish') ?? project ?? markdown,
+      { id: 'publish-note-preview', title: 'Open Publish preview for current note', detail: 'Project Publish', icon: Globe,
         run: () => openVaultPublish(activePath), keywords: 'review export website active note' });
-    addPlugin(desktopOnly ?? plugin(vaultGit, 'Vault Git') ?? project, { id: 'vault-git', title: 'Open Vault Git', detail: 'Vault Git', icon: History,
+    addPlugin(desktopOnly ?? plugin(vaultGit, 'Project Git') ?? project, { id: 'vault-git', title: 'Open Project Git', detail: 'Project Git', icon: History,
       run: () => openVaultGit(), keywords: 'version control history changes diff commit stage sync fetch pull push' });
-    addPlugin(desktopOnly ?? plugin(vaultGit, 'Vault Git') ?? project ?? markdown,
-      { id: 'git-note-diff', title: 'Open Git diff for current note', detail: 'Vault Git', icon: History, run: () => openVaultGit('changes') },
-      { id: 'git-note-history', title: 'Open Git history for current note', detail: 'Vault Git', icon: History, run: () => openVaultGit('history') });
+    addPlugin(desktopOnly ?? plugin(vaultGit, 'Project Git') ?? project ?? markdown,
+      { id: 'git-note-diff', title: 'Open Git diff for current note', detail: 'Project Git', icon: History, run: () => openVaultGit('changes') },
+      { id: 'git-note-history', title: 'Open Git history for current note', detail: 'Project Git', icon: History, run: () => openVaultGit('history') });
     add(showSync ? undefined : 'Available in a Lode app workspace.',
       { id: 'open-sync-status', title: 'Open Sync status', detail: 'Lode Sync', icon: Cloud,
         keywords: 'project cloud sync status paused sign in sign up account', run: () => showModal('lode-sync') });
@@ -5752,7 +5755,7 @@
         detail: 'Flashcard Review', icon: FileText, run: openFlashcard, keywords: 'create edit flashcard question answer study selection' });
     const visual = plugin(visualWorkspace, 'Visual Workspace');
     addPlugin(visual ?? busy,
-      { id: 'vault-graph', title: 'Open vault graph', detail: 'Visual Workspace', icon: Network,
+      { id: 'vault-graph', title: 'Open project graph', detail: 'Visual Workspace', icon: Network,
         run: () => openVisualWorkspace('graph'), keywords: 'project-wide backlinks connections network map tags attachments orphans' },
       { id: 'property-board', title: 'Open note property board', detail: 'Visual Workspace', icon: Columns2,
         run: () => openVisualWorkspace('board'), keywords: 'kanban yaml status frontmatter columns' },
@@ -5933,11 +5936,13 @@
     for (const installed of community.plugins) {
       const category = installed.official ? 'Official plugins' : 'Community plugins';
       const terminal = installed.manifest.permissions.includes('terminal:open');
-      const reason = (!supportsPluginPlatform(installed) ? 'Unavailable on this platform.'
+      const reason = !supportsPluginApi(installed.manifest) ? community.diagnostic(installed, vaultKey)
+        : (!supportsPluginPlatform(installed) ? 'Unavailable on this platform.'
         : terminal && !terminalAvailable ? 'Open the terminal from a project window.' : mobileApp ? undefined : desktopOnly) ?? (installed.blocked ? 'This plugin is blocked.' :
         community.settings?.safeMode ? 'Downloaded plugins are disabled in safe mode.' :
         !community.enabledFor(!!installed.official) ? 'Enable community plugins in Settings.' :
-        project ?? (!community.active(installed, vaultKey) ? 'Allow this plugin in the current project.' : undefined));
+        project ?? (!community.active(installed, vaultKey) ? 'Allow this plugin in the current project.' :
+          terminal && !community.hasPermission(installed, vaultKey!, 'terminal:open') ? 'Allow terminal access for this project.' : undefined));
       addPlugin(reason,
         ...(installed.manifest.commands ?? []).map((command) => ({
           id: `community:${installed.manifest.id}:${command.id}`, title: command.title, category,
@@ -5976,8 +5981,8 @@
     add(project,
       { id: 'new', title: 'New note', detail: 'Project', icon: Plus, run: () => openNewNoteDialog(), keywords: 'create markdown file' },
       { id: 'new-base', title: 'Create base', detail: 'Project', icon: List, run: () => showModal('new-base'), keywords: 'database saved view table properties' },
-      { id: 'undo-vault-change', title: 'Undo last vault change', detail: 'Project', icon: History, run: undoVaultChange, keywords: 'undo bulk merge normalization links attachments restore' },
-      { id: 'redo-vault-change', title: 'Redo vault change', detail: 'Project', icon: History, run: () => undoVaultChange(true), keywords: 'redo bulk merge normalization links attachments' },
+      { id: 'undo-vault-change', title: 'Undo last project change', detail: 'Project', icon: History, run: undoVaultChange, keywords: 'undo bulk merge normalization links attachments restore' },
+      { id: 'redo-vault-change', title: 'Redo project change', detail: 'Project', icon: History, run: () => undoVaultChange(true), keywords: 'redo bulk merge normalization links attachments' },
       { id: 'project-replace', title: 'Replace Across Project', detail: 'Project Markdown', icon: Search,
         run: openProjectReplace, keywords: 'find search replace text all notes bulk preview' },
       { id: 'repair-vault-links', title: 'Repair broken links', detail: 'Project', icon: Link2,
@@ -6448,7 +6453,7 @@
 
   async function removeNamedCommand(command: NamedCommand) {
     const prompt = `Remove the named command “${command.title}” and its shortcut?`;
-    if (!(desktop ? await confirm(prompt, { title: 'Remove named command', okLabel: 'Remove' }) : window.confirm(prompt))) return;
+    if (!await confirm(prompt, { title: 'Remove named command', okLabel: 'Remove' })) return;
     const next = namedCommands.filter(({ id }) => id !== command.id);
     saveNamedCommands(next);
     namedCommands = next;
@@ -6552,6 +6557,8 @@
   onkeydown={dismissDrawer} onpointerdowncapture={dismissAutoSidebar}
   onafterprint={releasePrintSurface}
   onstorage={(event) => {
+    if (event.key === themeStorageKey) displayTheme(loadTheme());
+    styleManager.syncStorage(event.key);
     if (event.key === recentVaultsStorageKey) recentVaults = loadRecentVaults();
     if (event.key === sampleProjectRootKey) sampleProjectRoot = loadSampleProjectRoot();
     if (event.key === favoriteVaultsStorageKey) favoriteVaults = loadFavoriteVaults();
@@ -7374,13 +7381,13 @@
     {/if}
   {:else if currentModal === 'vault-git' && vaultGit && model.vault}
     {#await loadVaultGit()}
-      <p class="modal-form muted" role="status">Opening Vault Git…</p>
+      <p class="modal-form muted" role="status">Opening Project Git…</p>
     {:then { default: VaultGit }}
       {#key model.vault}
         <VaultGit {model} vault={model.vault} notePath={gitNote?.path} initialMode={gitNote?.mode} onSync={reconcileTabs} />
       {/key}
     {:catch}
-      <p class="modal-error" role="alert">Could not open Vault Git.</p>
+      <p class="modal-error" role="alert">Could not open Project Git.</p>
     {/await}
   {:else if currentModal === 'terminal' && terminalTarget}
     {#await import('./plugins/terminal/ProjectTerminal.svelte')}
@@ -7394,13 +7401,13 @@
     {/await}
   {:else if currentModal === 'vault-publish' && vaultPublish && model.vault}
     {#await loadVaultPublish()}
-      <p class="modal-form muted" role="status">Opening Vault Publish…</p>
+      <p class="modal-form muted" role="status">Opening Project Publish…</p>
     {:then { default: VaultPublish }}
       {#key model.vault}
         <VaultPublish {model} vault={model.vault} initialNote={publishNote} />
       {/key}
     {:catch}
-      <p class="modal-error" role="alert">Could not open Vault Publish.</p>
+      <p class="modal-error" role="alert">Could not open Project Publish.</p>
     {/await}
   {:else if currentModal === 'import-inbox' && importInbox}
     {#if inboxLoadError}
@@ -7476,11 +7483,11 @@
   {:else if currentModal === 'repair-vault-links' || currentModal === 'consolidate-attachments'}
     {#key currentModal}
       {#await import('./components/VaultMaintenance.svelte')}
-        <p class="modal-form muted" role="status">Opening vault changes…</p>
+        <p class="modal-form muted" role="status">Opening project changes…</p>
       {:then { default: VaultMaintenance }}
         <VaultMaintenance {model} mode={currentModal === 'repair-vault-links' ? 'repair' : 'consolidate'} initial={maintenanceSelection} onapply={maintenanceApplied} />
       {:catch}
-        <p class="modal-error" role="alert">Could not open vault changes.</p>
+        <p class="modal-error" role="alert">Could not open project changes.</p>
       {/await}
     {/key}
   {:else if currentModal === 'vault-properties'}
@@ -7489,7 +7496,7 @@
     {:then { default: VaultProperties }}
       <VaultProperties {model} onopen={async (path) => { if (await openFileTab(path)) closeModal(); }} />
     {:catch}
-      <p class="modal-error" role="alert">Could not open vault properties.</p>
+      <p class="modal-error" role="alert">Could not open project properties.</p>
     {/await}
   {:else if currentModal === 'properties' && note}
     {#key note}
@@ -7835,19 +7842,19 @@
       ...(desktop ? [
         { name: 'Import Inbox', description: 'Review files from a watched folder before importing them as notes.', installed: !!importInbox, hint: 'Open Import Inbox', toggle: toggleImportInbox },
         { name: 'Reading Highlight Sync', description: 'Import KOReader highlights into book or article notes.', installed: !!readingHighlightSync, hint: 'Open Reading Highlight Sync', toggle: toggleReadingHighlightSync },
-        { name: 'Vault Publish', description: 'Export notes as a searchable site with wiki links and backlinks.', installed: !!vaultPublish, hint: 'Publish vault as website', toggle: toggleVaultPublish },
+        { name: 'Project Publish', description: 'Export notes as a searchable site with wiki links and backlinks.', installed: !!vaultPublish, hint: 'Publish project as website', toggle: toggleVaultPublish },
       ] : []),
       ...(desktopWindow ? [
-        { name: 'Vault Git', description: 'View Git history and diffs. Commit or sync changes.', installed: !!vaultGit, hint: 'Open Vault Git', toggle: toggleVaultGit },
+        { name: 'Project Git', description: 'View Git history and diffs. Commit or sync changes.', installed: !!vaultGit, hint: 'Open Project Git', toggle: toggleVaultGit },
       ] : []),
       { name: 'Tasks and Planning', description: 'Plan Markdown tasks across the project.', installed: !!taskPlanner, hint: 'Open task planner', toggle: toggleTaskPlanner },
       { name: 'Flashcard Review', description: 'Make flashcards from notes and review them with spaced repetition.', installed: !!flashcards, hint: 'Turn line into flashcard or Review flashcards', toggle: toggleFlashcards },
-      { name: 'Visual Workspace', description: 'Explore note graphs, edit canvases, and group notes by property.', installed: !!visualWorkspace, hint: 'Open vault graph, New canvas, or Open note property board', toggle: toggleVisualWorkspace },
+      { name: 'Visual Workspace', description: 'Explore note graphs, edit canvases, and group notes by property.', installed: !!visualWorkspace, hint: 'Open project graph, New canvas, or Open note property board', toggle: toggleVisualWorkspace },
       { name: 'Offline Charts', description: 'Chart Markdown tables and local CSV files.', installed: !!offlineCharts, hint: 'Create offline chart in an editable note', toggle: toggleOfflineCharts, pending: installingCharts },
     ]}
     {#snippet bundledPlugins()}
       <h3 class="settings-section-title">Bundled with Lode</h3>
-       {#if mobileApp}<p class="muted setting-description">Downloadable plugins must declare mobile support. Vault Git is available on desktop.</p>{/if}
+       {#if mobileApp}<p class="muted setting-description">Downloadable plugins must declare mobile support. Project Git is available on desktop.</p>{/if}
       <ul class="settings-plugin-list" aria-label="Bundled plugins">
         {#each plugins as plugin (plugin.name)}
           <li class="settings-plugin-row">

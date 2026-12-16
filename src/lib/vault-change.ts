@@ -153,7 +153,7 @@ export async function writeVaultChange(vault: ChangeVault, change: RecordedVault
       catch { failed.push(step.path); }
     }
     const detail = error instanceof Error ? error.message : String(error);
-    if (failed.length) throw new VaultChangeError(`Could not restore ${failed.join(', ')}. Use Undo last vault change to recover the interrupted operation. ${detail}`, false);
+    if (failed.length) throw new VaultChangeError(`Could not restore ${failed.join(', ')}. Use Undo last project change to recover the interrupted operation. ${detail}`, false);
     throw new VaultChangeError(detail, true);
   }
 }

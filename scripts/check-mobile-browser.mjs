@@ -27,7 +27,7 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
       const fixtureProject = '/private/Projects/Portable plugin';
       const fixturePlugin = {
         manifest: {
-          id: 'fixture.portable', name: 'Portable fixture', version: '1.0.0', apiVersion: 8, platforms: ['desktop', 'mobile'],
+          id: 'fixture.portable', name: 'Portable fixture', version: '1.0.0', apiVersion: 15, platforms: ['desktop', 'mobile'],
           permissions: ['vault:read', 'attachments:read', 'editor:extensions'],
           markdownSyntax: [{ id: 'term', style: 'highlight' }],
           panels: [{ id: 'reader', title: 'Portable attachment viewer' }],
@@ -39,17 +39,14 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
         ':::: fixture.portable/card wrapper', '**Outer content**', '::: fixture.portable/query', 'Literal *text*', ':::', '::::',
       ].join('\n');
       if (trustedFixture) {
-        fixturePlugin.manifest.apiVersion = platformFixture ? 11 : dataViews ? 10 : 9;
         fixturePlugin.manifest.permissions.push('app:trusted');
         fixturePlugin.manifest.markdownBlocks = [{ id: 'card', body: 'markdown' }, { id: 'query', body: 'literal' }];
       }
       if (platformFixture) fixturePlugin.manifest.permissions.push('folders:external', 'secrets:device');
       if (markdownFixture) {
-        fixturePlugin.manifest.apiVersion = 15;
         fixturePlugin.manifest.markdownSyntax[0].body = 'markdown';
       }
       if (vaultFixture) {
-        fixturePlugin.manifest.apiVersion = 14;
         fixturePlugin.manifest.commands = [{ id: 'inspect', title: 'Inspect project link' }];
       }
       if (pluginEnabled) {
@@ -122,13 +119,16 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
           case 'community_settings': return { enabled: pluginEnabled, safeMode: false, officialRepository: 'lode-notes/official-plugins' };
           case 'community_plugins': return pluginEnabled ? [fixturePlugin] : [];
           case 'community_catalog': return { plugins: [], stale: false };
-          case 'plugin:dialog|message': return 'Trust release';
           case 'community_activate_webview':
             window.pluginActivation = args;
             window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail: () => ({
               activate(api) {
                 const { EditorView } = api.codeMirror.view;
-                window.pluginPlatform = { platform: api.platform, desktopApi: 'workspace' in api };
+                window.pluginPlatform = {
+                  platform: api.platform,
+                  sharedWorkspace: typeof api.workspace?.getPanes === 'function',
+                  desktopApi: 'windows' in api || typeof api.workspace?.splitPane === 'function',
+                };
                 if (platformFixture) window.pluginPlatformApi = api;
                 api.codeMirror.register(EditorView.editorAttributes.of({ 'data-mobile-extension': 'active' }));
                 api.markdown.registerSerializer('card', ({ html, closed, argument }) =>
@@ -348,11 +348,11 @@ test('phone workspace saves, prints, publishes and records in managed projects',
 
     await runCommand('Manage plugins');
     await page.getByRole('button', { name: 'Bundled', exact: true }).tap();
-    await page.getByRole('button', { name: 'Install Vault Publish' }).tap();
-    await page.getByRole('button', { name: 'Uninstall Vault Publish' }).waitFor();
+    await page.getByRole('button', { name: 'Install Project Publish' }).tap();
+    await page.getByRole('button', { name: 'Uninstall Project Publish' }).waitFor();
     await page.keyboard.press('Escape');
-    await runCommand('Publish vault as website');
-    const publish = page.getByRole('dialog', { name: 'Vault Publish' });
+    await runCommand('Publish project as website');
+    const publish = page.getByRole('dialog', { name: 'Project Publish' });
     await publish.getByRole('button', { name: 'Select shown' }).tap();
     await publish.getByRole('button', { name: 'Review export' }).tap();
     await publish.getByText(/1 note marked/).waitFor().catch(async (error) => {
@@ -373,6 +373,11 @@ test('phone workspace saves, prints, publishes and records in managed projects',
     await editor.filter({ hasText: 'Phone autosave test' }).waitFor();
     await runCommand('Record audio');
     const stop = page.getByRole('button', { name: 'Stop recording' });
+    await stop.waitFor();
+    await page.waitForFunction(() => {
+      const files = JSON.parse(sessionStorage.getItem('files') ?? '[]');
+      return files.some(([path, data]) => /\/\.Recording-[^/]+\.(webm|m4a|ogg)\.partial$/.test(path) && data);
+    });
     await stop.tap();
     await page.waitForFunction(() => {
       const files = JSON.parse(sessionStorage.getItem('files') ?? '[]');
@@ -422,7 +427,7 @@ test('Android Sync keeps cached notes read-only and queues captures across an of
     assert.equal(await sync.getByRole('button', { name: /^Inbox\// }).count(), 1);
   }, true));
 
-test('mobile v8 retains sandboxed inline syntax and attachment viewers', { timeout: 45_000 }, () =>
+test('mobile v8 retains sandboxed inline syntax and attachment viewers', { timeout: 60_000 }, () =>
   withMobile(async (page, tools) => {
     await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
     const projects = page.getByRole('dialog', { name: 'Projects on this device' });
@@ -445,12 +450,13 @@ test('mobile v15 runs inline serializers and cleans up nested render scopes on t
     const trust = async () => {
       await command('Open community plugins');
       await page.getByRole('button', { name: /^Installed/ }).tap();
-      return page.getByRole('checkbox', { name: /^Run trusted code in the app window/ });
+      return page.getByRole('checkbox', { name: 'Grant permission to run with Lode’s app-window privileges' });
     };
     await command('Switch to Read');
     await page.locator('.reading-pane mark strong').getByText('Portable syntax').waitFor();
     assert.equal(await page.evaluate(() => window.pluginActivation), undefined);
     await (await trust()).tap();
+    await page.getByRole('dialog', { name: 'Trust this plugin release' }).getByRole('button', { name: 'Trust release' }).tap();
     await page.keyboard.press('Escape');
     const nested = page.locator('[data-portable-depth="2"] .portable-inline strong');
     await nested.getByText('Portable syntax').waitFor();
@@ -477,12 +483,14 @@ test('mobile v9 composes block grammars and scopes serializers and CodeMirror to
     const settings = async () => {
       await command('Open community plugins');
       await page.getByRole('button', { name: /^Installed/ }).tap();
-      return page.getByRole('checkbox', { name: /^Run trusted code in the app window/ });
+      return page.getByRole('checkbox', { name: 'Grant permission to run with Lode’s app-window privileges' });
     };
     await (await settings()).tap();
+    await page.getByRole('dialog', { name: 'Trust this plugin release' }).getByRole('button', { name: 'Trust release' }).tap();
     const extension = page.locator('[data-mobile-extension="active"]');
     await extension.waitFor();
-    assert.deepEqual(await page.evaluate(() => window.pluginPlatform), { platform: 'mobile', desktopApi: false });
+    assert.deepEqual(await page.evaluate(() => window.pluginPlatform),
+      { platform: 'mobile', sharedWorkspace: true, desktopApi: false });
     assert.equal(await page.evaluate(() => window.pluginActivation.project), null);
     await page.keyboard.press('Escape');
 
@@ -518,10 +526,12 @@ test('mobile v10 evaluates a live inline Bases view after project trust', { time
     await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Open community plugins');
     await page.getByRole('option', { name: /^Open community plugins/ }).tap();
     await page.getByRole('button', { name: /^Installed/ }).tap();
-    await page.getByRole('checkbox', { name: /^Run trusted code in the app window/ }).tap();
+    await page.getByRole('checkbox', { name: 'Grant permission to run with Lode’s app-window privileges' }).tap();
+    await page.getByRole('dialog', { name: 'Trust this plugin release' }).getByRole('button', { name: 'Trust release' }).tap();
     await page.keyboard.press('Escape');
     await embed.getByText('Mobile result 42', { exact: true }).waitFor();
-    assert.deepEqual(await page.evaluate(() => window.pluginPlatform), { platform: 'mobile', desktopApi: false });
+    assert.deepEqual(await page.evaluate(() => window.pluginPlatform),
+      { platform: 'mobile', sharedWorkspace: true, desktopApi: false });
   }, false, 'v10'));
 
 test('mobile v11 exposes external folders and secrets after their individual project grants', { timeout: 45_000 }, () =>
@@ -532,12 +542,13 @@ test('mobile v11 exposes external folders and secrets after their individual pro
     await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Open community plugins');
     await page.getByRole('option', { name: /^Open community plugins/ }).tap();
     await page.getByRole('button', { name: /^Installed/ }).tap();
-    await page.getByRole('checkbox', { name: /^Run trusted code in the app window/ }).tap();
+    await page.getByRole('checkbox', { name: 'Grant permission to run with Lode’s app-window privileges' }).tap();
+    await page.getByRole('dialog', { name: 'Trust this plugin release' }).getByRole('button', { name: 'Trust release' }).tap();
     await page.waitForFunction(() => window.pluginPlatformApi);
     assert.equal(await page.evaluate(() => !!window.pluginPlatformApi.externalFolders || !!window.pluginPlatformApi.secrets), false);
-    const folders = page.getByRole('checkbox', { name: /^Read folders you choose/ });
+    const folders = page.getByRole('checkbox', { name: 'Grant permission to read folders outside the project' });
     await folders.tap();
-    await page.getByRole('checkbox', { name: /^Read and save private credentials/ }).tap();
+    await page.getByRole('checkbox', { name: 'Grant permission to read, save, and delete credentials' }).tap();
     await page.waitForFunction(() => window.pluginPlatformApi?.externalFolders && window.pluginPlatformApi?.secrets);
     const result = await page.evaluate(async () => {
       const api = window.pluginPlatformApi;

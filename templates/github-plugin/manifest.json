@@ -4,7 +4,7 @@
   "author": "Your name",
   "description": "Show a greeting and trim trailing whitespace while keeping Markdown hard line breaks.",
   "version": "1.0.0",
-  "apiVersion": 2,
+  "apiVersion": 15,
   "permissions": [],
   "commands": [{ "id": "hello", "title": "Say hello from Lode Greeting" }],
   "pasteTransform": true,

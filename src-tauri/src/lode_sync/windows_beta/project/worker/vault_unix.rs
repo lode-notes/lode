@@ -38,7 +38,7 @@ fn entry(dir: &fs::File, name: &str, folder: bool) -> io::Result<fs::File> {
             info.is_file()
         })
     {
-        return Err(invalid("Unsafe Lode Sync vault entry"));
+        return Err(invalid("Unsafe Lode Sync project entry"));
     }
     Ok(file)
 }
@@ -56,7 +56,7 @@ fn parent<'a>(
     create: bool,
 ) -> io::Result<(fs::File, fs::File, &'a str)> {
     if !relative_path_ok(relative) {
-        return Err(invalid("Unsafe Lode Sync vault path"));
+        return Err(invalid("Unsafe Lode Sync project path"));
     }
     let root = unix::open_root(root)?;
     let device = root.metadata()?.dev();
@@ -72,7 +72,7 @@ fn parent<'a>(
         dir = entry(&dir, name, true)?;
         if dir.metadata()?.dev() != device {
             return Err(invalid(
-                "Lode Sync does not cross mounted volumes within a vault",
+                "Lode Sync does not cross mounted volumes within a project",
             ));
         }
     }
@@ -88,7 +88,7 @@ pub(in crate::lode_sync) fn open_entry(
     let file = entry(&dir, name, folder)?;
     if file.metadata()?.dev() != root.metadata()?.dev() {
         return Err(invalid(
-            "Lode Sync does not cross mounted volumes within a vault",
+            "Lode Sync does not cross mounted volumes within a project",
         ));
     }
     Ok((file, vec![]))
@@ -141,7 +141,7 @@ pub(in crate::lode_sync::windows_beta::project::worker) fn create(
         mkdir(&dir, name, Mode::from_raw_mode(0o777))?;
         if entry(&dir, name, true)?.metadata()?.dev() != root.metadata()?.dev() {
             return Err(invalid(
-                "Lode Sync does not cross mounted volumes within a vault",
+                "Lode Sync does not cross mounted volumes within a project",
             ));
         }
     }

@@ -23,7 +23,7 @@ Choose **Select results** and click files, or press **Shift+Enter** to select th
 
 Use **Copy note link** or **Copy project-relative path** to copy a reference to the active note or file. **Open current file in other pane** creates a split when needed and keeps the original pane open. While editing, you can also run **Find in note**, **Undo**, **Redo**, the fold and unfold commands, **Delete line**, and **Toggle overwrite**.
 
-The palette can copy selected Markdown to another note, add properties to the active note, and start an editable Vault Search from a selection, folder, or backlinks. [Selection commands](../notes/editing.md#copy-selected-markdown-to-another-note) · [Properties](../notes/properties-and-bases.md#add-or-copy-properties) · [Search commands](../notes/search.md#start-a-search-from-the-command-palette)
+The palette can copy selected Markdown to another note, add properties to the active note, and start an editable Project Search from a selection, folder, or backlinks. [Selection commands](../notes/editing.md#copy-selected-markdown-to-another-note) · [Properties](../notes/properties-and-bases.md#add-or-copy-properties) · [Search commands](../notes/search.md#start-a-search-from-the-command-palette)
 
 Run **New tab** and choose a file. Use **Go to tab 1**, **Go to tab 2**, and so on in the focused pane, or **Search open tabs** to search both panes. Use **Move tab left** and **Move tab right** to reorder within the pinned or unpinned group. **Close other tabs**, **Close tabs to the right**, and **Close unpinned tabs** preserve pinned tabs and affect only the focused pane. Use **Browse recently closed tabs** to reopen a file in its previous pane.
 

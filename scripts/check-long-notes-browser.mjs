@@ -136,7 +136,7 @@ test('long vault notes are editable during indexing and before the split preview
     await page.waitForFunction(() => window.indexFixture.saved('03 Quick.md').includes('Editing while indexing'));
 
     await page.getByRole('tab', { name: 'Search', exact: true }).click();
-    const search = page.getByRole('textbox', { name: 'Search vault', exact: true });
+    const search = page.getByRole('textbox', { name: 'Search project', exact: true });
     const results = page.getByRole('list', { name: 'Search results', exact: true });
     await search.fill('linksto:"01 Journal.md"');
     await page.evaluate(() => window.indexFixture.release('analyze'));

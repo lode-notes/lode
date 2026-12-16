@@ -56,7 +56,7 @@ test('Visual Workspace inherits the old graph install and owns both graphs and t
     assert.equal(await page.getByRole('heading', { name: 'Graph Exploration', exact: true }).count(), 0);
     await close();
 
-    await run('Open vault graph');
+    await run('Open project graph');
     await graph.getByText('Color groups (1)', { exact: true }).waitFor();
     await graph.getByRole('checkbox', { name: 'Tags', exact: true }).check();
     await graph.getByRole('button', { name: 'Select #project', exact: true }).waitFor();
@@ -79,7 +79,7 @@ test('Visual Workspace inherits the old graph install and owns both graphs and t
     await close();
 
     await run('Open local graph map');
-    await graph.getByRole('button', { name: 'Show vault graph', exact: true }).waitFor();
+    await graph.getByRole('button', { name: 'Show project graph', exact: true }).waitFor();
     await graph.locator('[data-graph-renderer="canvas"]').waitFor();
     assert.equal(await graph.locator('[data-graph-renderer="webgl"]').count(), 0);
     await graph.getByRole('button', { name: 'Select Daily notes.md', exact: true }).click();
@@ -98,7 +98,7 @@ test('Visual Workspace inherits the old graph install and owns both graphs and t
     await page.getByRole('button', { name: 'Install Visual Workspace', exact: true }).waitFor();
     await close();
 
-    for (const command of ['Open vault graph', 'Open local graph map', 'Open note property board']) {
+    for (const command of ['Open project graph', 'Open local graph map', 'Open note property board']) {
       assert.equal(await (await search(command)).and(page.locator(':not([aria-disabled="true"])')).count(), 0);
       await close();
     }

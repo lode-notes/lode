@@ -5,7 +5,7 @@ sidebar:
   label: Projects and local files
 ---
 
-A project (or vault) is a local folder. Lode stores notes as `.md` files and keeps attachments in the same folder tree.
+A project is a local folder. Lode stores notes as `.md` files and keeps attachments in the same folder tree.
 
 ## Open or switch projects
 

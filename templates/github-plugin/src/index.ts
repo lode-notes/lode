@@ -1,4 +1,4 @@
-import type { CommunityPluginModule } from '../sdk/index';
+import type { CommunityPluginModuleV15 } from '../sdk/index';
 
 export default {
   commands: {
@@ -11,4 +11,4 @@ export default {
     return settings?.['trim-paste'] === false ? markdown
       : markdown.replace(/[\t ]+(?=\r?$)/gm, (spaces) => spaces.endsWith('  ') ? spaces : '');
   },
-} satisfies CommunityPluginModule;
+} satisfies CommunityPluginModuleV15;

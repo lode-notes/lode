@@ -4,7 +4,7 @@
   "author": "Artem Sapegin and contributors",
   "description": "Keep the first Markdown heading in sync with a renamed note.",
   "version": "1.0.0",
-  "apiVersion": 7,
+  "apiVersion": 15,
   "platforms": ["desktop", "mobile"],
   "permissions": ["vault:read", "vault:modify", "vault:background-write"],
   "events": ["note-rename"]

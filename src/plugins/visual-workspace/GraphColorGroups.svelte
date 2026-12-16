@@ -15,7 +15,7 @@
     event.preventDefault();
     const text = query.trim();
     try {
-      if (!text || !parseSearch(text)) throw new Error('Enter a Vault Search query.');
+      if (!text || !parseSearch(text)) throw new Error('Enter a Project Search query.');
       const next = [...groups];
       if (editing === undefined) {
         if (next.length >= colorGroupLimit) return;

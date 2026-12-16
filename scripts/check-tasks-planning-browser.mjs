@@ -110,7 +110,7 @@ test('on-demand task planner edits Markdown, browses dates, and moves Kanban car
 test('planner opens the selected journal day and ISO week, with a standalone fallback', { timeout: 90_000 }, async () => {
   const outDir = process.env.LODE_TEST_TASKS_DIST;
   const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
-    : await createServer({ server: { port: 0 } });
+    : await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
     if ('listen' in server) await server.listen();
@@ -145,7 +145,6 @@ test('planner opens the selected journal day and ISO week, with a standalone fal
             case 'export_project_archive': window.archivedProject = args.root; return true;
             case 'plugin:dialog|open': return args.options.directory ? root : settingsPath;
             case 'plugin:dialog|save': return settingsPath;
-            case 'plugin:dialog|message': return { 'Grant project access': 'Allow', 'Import settings': 'Import' }[args.title] ?? null;
             case 'plugin:path|join': return args.paths.join('/');
             case 'plugin:event|listen': return 1;
             case 'plugin:fs|exists': return dirs.has(path) || files.has(path);
@@ -189,8 +188,10 @@ test('planner opens the selected journal day and ISO week, with a standalone fal
     await page.getByText('Settings exported', { exact: true }).waitFor();
     assert.ok(await page.evaluate(() => JSON.parse(window.exportedSettings).settings.appearance));
     await run('Import settings');
+    await page.getByRole('dialog', { name: 'Import settings' }).getByRole('button', { name: 'Import', exact: true }).click();
     await page.getByText('Settings imported', { exact: true }).waitFor();
     await run('Manage plugins');
+    await page.getByRole('button', { name: 'Bundled', exact: true }).click();
     await page.getByRole('button', { name: 'Install Tasks and Planning', exact: true }).click();
     await page.keyboard.press('Escape');
     await run('Open journal calendar');
@@ -200,6 +201,7 @@ test('planner opens the selected journal day and ISO week, with a standalone fal
     const jan1 = planner.getByRole('button', { name: /January 1, 2021, 0 tasks/ });
     await jan1.click();
     await planner.getByRole('button', { name: 'Open daily note', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Grant project access' }).getByRole('button', { name: 'Allow', exact: true }).click();
     await noteOpen('A saved daily note');
 
     await run('Open journal calendar');
@@ -213,6 +215,7 @@ test('planner opens the selected journal day and ISO week, with a standalone fal
     assert.equal(await page.evaluate(() => window.readFixture('Weekly/2020-W53.md')), '# 2020-W53\n\nWeek of 2020-12-28\n\nWeekly focus');
 
     await run('Manage plugins');
+    await page.getByRole('button', { name: 'Bundled', exact: true }).click();
     await page.getByRole('button', { name: 'Uninstall Tasks and Planning', exact: true }).click();
     await page.keyboard.press('Escape');
     await run('Open journal calendar');
