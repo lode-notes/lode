@@ -1204,7 +1204,7 @@ fn valid_args(operation: &str, args: &[Value]) -> bool {
         "notes.updateFrontmatter" => matches!(args, [_, _, data] if string(0, 1024) && string(1, MAX_OUTPUT)
             && data.is_object() && data.to_string().len() <= MAX_OUTPUT),
         "files.list" => matches!(args, [_, offset, limit] if string(0, 1024)
-            && offset.as_u64().is_some_and(|value| value <= u32::MAX.into())
+            && offset.as_u64().is_some_and(|value| value <= u64::from(u32::MAX))
             && matches!(limit.as_u64(), Some(1..=200))),
         "files.changes" => {
             matches!(args, [after] if after.is_null() || after.as_u64().is_some_and(|value| value <= 9_007_199_254_740_991))
@@ -1212,12 +1212,12 @@ fn valid_args(operation: &str, args: &[Value]) -> bool {
         "files.move" => args.len() == 2 && string(0, 1024) && string(1, 1024),
         "files.restoreTo" => args.len() == 2 && storage_key && string(1, 1024),
         "graph.page" => {
-            matches!(args, [offset, limit] if offset.as_u64().is_some_and(|value| value <= u32::MAX.into())
+            matches!(args, [offset, limit] if offset.as_u64().is_some_and(|value| value <= u64::from(u32::MAX))
             && matches!(limit.as_u64(), Some(1..=50)))
         }
         "bases.query" => {
             matches!(args, [_, view, offset, limit] if string(0, 1024) && (view.is_null() || string(1, 100))
-            && offset.as_u64().is_some_and(|value| value <= u32::MAX.into()) && matches!(limit.as_u64(), Some(1..=50)))
+            && offset.as_u64().is_some_and(|value| value <= u64::from(u32::MAX)) && matches!(limit.as_u64(), Some(1..=50)))
         }
         "jobs.schedule" => {
             matches!(args, [_, data, delay] if storage_key && data.to_string().len() <= 8192
@@ -1271,7 +1271,7 @@ fn valid_args(operation: &str, args: &[Value]) -> bool {
         "notes.read" | "notes.open" | "notes.graph" | "notes.metadata" | "notes.search"
         | "attachments.read" => args.len() == 1 && string(0, 1024),
         "notes.page" | "attachments.page" | "folders.page" => {
-            matches!(args, [offset, limit] if offset.as_u64().is_some_and(|value| value <= u32::MAX.into())
+            matches!(args, [offset, limit] if offset.as_u64().is_some_and(|value| value <= u64::from(u32::MAX))
             && matches!(limit.as_u64(), Some(1..=200)))
         }
         "notes.create" => args.len() == 2 && string(0, 1024) && string(1, MAX_OUTPUT),
