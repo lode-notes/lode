@@ -491,14 +491,16 @@
     const state = editor?.state;
     if (!state || state.selection.ranges.length !== 1) return;
     const { from, to } = state.selection.main;
-    return { document: state.doc, offset: to, selection: state.sliceDoc(from, to) };
+    return { document: state.doc, from, to, selection: state.sliceDoc(from, to) };
   }
 
-  export function insertAiResult(target: NonNullable<ReturnType<typeof aiTarget>>, markdown: string) {
+  export function insertAiResult(target: NonNullable<ReturnType<typeof aiTarget>>, markdown: string, replaceSelection = false) {
     const view = editor;
     if (!view?.dom.isConnected || readonly || fileChangePending || view.state.doc !== target.document) return false;
+    if (replaceSelection && target.from === target.to) return false;
+    const from = replaceSelection ? target.from : target.to;
     const insert = view.state.toText(markdown);
-    view.dispatch({ changes: { from: target.offset, insert }, selection: { anchor: target.offset + insert.length },
+    view.dispatch({ changes: { from, to: target.to, insert }, selection: { anchor: from + insert.length },
       annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.ai' });
     return true;
   }
