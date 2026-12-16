@@ -5009,8 +5009,8 @@
         },
         search: (term) => { check(); return model.search(term).map((hit) => hit.path).filter((candidate) => paths.has(candidate)); },
         copy: async (text) => { check(); await navigator.clipboard.writeText(text); notify('Copied to clipboard'); },
-        insert: editor && cursor ? (text) => {
-          if (!inProject() || model.busy || activePath !== path || activeEditor !== editor || !editor.insertAiResult(cursor, text)) return false;
+        insert: editor && cursor ? (text, replaceSelection) => {
+          if (!inProject() || model.busy || activePath !== path || activeEditor !== editor || !editor.insertAiResult(cursor, text, replaceSelection)) return false;
           closeModal();
           editor.focus();
           return true;

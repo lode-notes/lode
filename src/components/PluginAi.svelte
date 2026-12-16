@@ -1,10 +1,17 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
-  import { onDestroy, onMount, untrack } from 'svelte';
-  import { aiContextBytes, aiExcerpt, aiNoteLimit, aiQuestionBytes, utf8Size, type AiSource, type SelectedAiScope } from '../lib/ai-context';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import { aiContextBytes, aiExcerpt, aiNoteLimit, aiQuestionBytes, aiRecentTurns, utf8Size, type AiSource, type AiTurn, type SelectedAiScope } from '../lib/ai-context';
 
   type Provider = 'local' | 'open-ai' | 'gemini' | 'claude' | 'hugging-face';
   type Connection = { model?: string; endpoint?: string };
+  type Prompt = { id: string; name: string; text: string };
+  type ConversationTurn = AiTurn & { links: { path: string; label: string }[]; scope: SelectedAiScope };
+  const presetPrompts: Prompt[] = [
+    { id: 'summarize', name: 'Summarize', text: 'Summarize the attached material and list any action items.' },
+    { id: 'rewrite', name: 'Rewrite for clarity', text: 'Rewrite the attached text for clarity while preserving its meaning and Markdown formatting. Return only the revised Markdown.' },
+    { id: 'outline', name: 'Create an outline', text: 'Organize the main points in the attached material into a Markdown outline.' },
+  ];
   const providers: { id: Provider; label: string; host: string }[] = [
     { id: 'local', label: 'Local server', host: 'this device' },
     { id: 'open-ai', label: 'OpenAI', host: 'api.openai.com' },
@@ -24,18 +31,26 @@
     search: (term: string) => readonly string[];
     active: () => boolean;
     copy: (text: string) => Promise<void>;
-    insert?: (text: string) => boolean;
+    insert?: (text: string, replaceSelection?: boolean) => boolean;
     save: (title: string, text: string) => Promise<boolean>;
     openNote: (path: string) => Promise<void>;
   };
   let { id, sha256, initialScope, path, selection, notes, checkNote, read, search, active, copy, insert, save, openNote }: Props = $props();
 
   const preference = 'lode.ai-connection.v1';
+  const promptStorage = 'lode.ai-prompts.v1';
   function load() {
     try { return JSON.parse(localStorage.getItem(preference) ?? '{}') ?? {}; }
     catch { return {}; }
   }
   const preferences = load();
+  function loadPrompts(): Prompt[] {
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(promptStorage) ?? '[]');
+      return Array.isArray(stored) ? stored.filter((item) => typeof item?.id === 'string'
+        && typeof item.name === 'string' && typeof item.text === 'string').slice(0, 30) : [];
+    } catch { return []; }
+  }
   const defaultProvider = providers.find((item) => item.id === preferences.provider)?.id ?? 'local';
   let provider = $state<Provider>(defaultProvider);
   const connection = (id: Provider): Connection => {
@@ -51,12 +66,19 @@
   let filter = $state('');
   let term = $state('');
   let question = $state('');
+  let savedPrompts = $state.raw(loadPrompts());
+  let promptId = $state('');
+  let promptName = $state('');
+  let namingPrompt = $state(false);
   let key = $state('');
   let hasKey = $state(false);
   let keyBusy = $state(false);
   let showKey = $state(false);
   let sources = $state.raw<AiSource[]>([]);
-  let result = $state('');
+  let turns = $state.raw<ConversationTurn[]>([]);
+  let transcript = $state<HTMLElement>();
+  const latest = $derived(turns.at(-1));
+  const history = $derived(aiRecentTurns(turns));
   let title = $state('');
   let saving = $state(false);
   let error = $state('');
@@ -68,7 +90,7 @@
   const candidates = $derived(notes.filter((note) => note.toLowerCase().includes(filter.trim().toLowerCase())).slice(0, 50));
   const canPreview = $derived(scope === 'selection' ? !!selection.trim() : scope === 'note' ? !!path
     : scope === 'selected-notes' ? chosen.length > 0 : !!term.trim());
-  const canSend = $derived(sources.length > 0 && !!question.trim() && utf8Size(question) <= aiQuestionBytes && !!model.trim()
+  const canSend = $derived((scope === 'none' || sources.length > 0) && !!question.trim() && utf8Size(question) <= aiQuestionBytes && !!model.trim()
     && (provider === 'local' ? !!endpoint.trim() : hasKey) && !keyBusy && !loading && !request && !saving);
   const describe = (err: unknown) => err instanceof Error ? err.message : String(err);
 
@@ -97,7 +119,6 @@
     showKey = false;
     key = '';
     hasKey = false;
-    result = '';
     error = '';
     remember();
     void updateKey('status');
@@ -107,7 +128,6 @@
     reads?.abort();
     loading = false;
     sources = [];
-    result = '';
     error = '';
   }
 
@@ -123,7 +143,7 @@
       if (mode === 'selection') {
         await checkNote(path, controller.signal);
         list.push({ markdown: selection });
-      } else {
+      } else if (mode !== 'none') {
         const paths = mode === 'note' ? [path] : mode === 'selected-notes' ? chosen : search(query);
         for (const candidate of paths) {
           if (controller.signal.aborted || !active() || list.length >= aiNoteLimit) break;
@@ -153,27 +173,67 @@
     void invoke('community_ai_cancel', { request }).catch(() => {});
   }
 
+  function newChat() {
+    turns = [];
+    question = title = error = '';
+  }
+
+  function storePrompts(prompts: Prompt[]) {
+    try {
+      localStorage.setItem(promptStorage, JSON.stringify(prompts));
+      savedPrompts = prompts;
+      return true;
+    } catch {
+      error = 'Could not update saved prompts on this device.';
+      return false;
+    }
+  }
+
+  function savePrompt() {
+    if (!promptName.trim() || !question.trim() || utf8Size(question) > aiQuestionBytes || savedPrompts.length >= 30) return;
+    const prompt = { id: crypto.randomUUID(), name: promptName.trim(), text: question.trim() };
+    if (storePrompts([...savedPrompts, prompt])) {
+      promptId = prompt.id;
+      namingPrompt = false;
+      promptName = '';
+    }
+  }
+
   async function send() {
     if (!canSend || !active()) return;
     const current = request = crypto.randomUUID();
-    result = title = error = '';
+    const message = question.trim();
+    const included = sources;
+    const mode = scope;
+    error = '';
     remember();
     try {
       const answer = await invoke<string>('community_ai_ask', { id, sha256, request: current, ask: {
-        provider, model: model.trim(), localEndpoint: provider === 'local' ? endpoint.trim() : null, question: question.trim(),
-        sources: sources.map(({ label, markdown }) => ({ label: label ?? null, markdown })),
+        provider, model: model.trim(), localEndpoint: provider === 'local' ? endpoint.trim() : null, question: message, history,
+        sources: included.map(({ label, markdown }) => ({ label: label ?? null, markdown })),
       } });
-      if (mounted && active() && request === current) result = answer;
+      if (mounted && active() && request === current) {
+        const links = mode === 'project-search' ? included.flatMap(({ path, label }, index) =>
+          path ? [{ path, label: `[${index + 1}] ${label ?? path}` }] : []) : [];
+        turns = [...turns, { question: message, answer, links, scope: mode }];
+        question = title = '';
+        await tick();
+        if (transcript) transcript.scrollTop = transcript.scrollHeight;
+      }
     } catch (err) { if (mounted && active()) error = describe(err); }
     finally { if (mounted && request === current) request = ''; }
   }
 
-  async function saveNote() {
-    if (!title.trim() || !result || !active() || saving) return;
+  async function saveNote(text: string) {
+    if (!title.trim() || !text || !active() || saving) return;
     saving = true;
-    try { await save(title, result); }
+    try { await save(title, text); }
     catch (err) { if (mounted) error = describe(err); }
     finally { if (mounted) saving = false; }
+  }
+
+  function insertReply(text: string, replaceSelection = false) {
+    if (!insert?.(text, replaceSelection)) error = 'The editor changed. Copy the response or save it as a new note.';
   }
 
   onMount(() => {
@@ -184,7 +244,10 @@
 </script>
 
 <div class="modal-form ai-panel">
-  <fieldset disabled={!!request || saving}>
+  {#if turns.length}
+    <button class="secondary" disabled={!!request || saving} onclick={newChat}>New chat</button>
+  {/if}
+  <fieldset disabled={!!request || saving || turns.length > 0}>
     <legend>Connection</legend>
     <div class="ai-row">
       <label>Provider
@@ -216,6 +279,7 @@
     <legend>Context</legend>
     <label>Include
       <select bind:value={scope} onchange={invalidate}>
+        <option value="none">No notes</option>
         <option value="selection" disabled={!selection.trim()}>Selection</option>
         <option value="note" disabled={!path}>One note</option>
         <option value="selected-notes">Selected notes</option>
@@ -235,7 +299,9 @@
       <label>Search words or phrase <input bind:value={term} oninput={invalidate} placeholder="Search local notes" /></label>
       <p class="muted">Review up to five matching excerpts before sending.</p>
     {/if}
-    <button class="secondary" disabled={!canPreview || loading} onclick={preview}>{loading ? 'Preparing…' : 'Preview context'}</button>
+    {#if scope !== 'none'}
+      <button class="secondary" disabled={!canPreview || loading} onclick={preview}>{loading ? 'Preparing…' : 'Preview context'}</button>
+    {/if}
     {#each sources as source, index (source)}
       <details>
         <summary>{source.label ? `[${index + 1}] ${source.label}` : 'Selected text'}</summary>
@@ -244,10 +310,70 @@
     {/each}
   </fieldset>
 
-  <label>Question <textarea rows="3" maxlength="8192" bind:value={question} disabled={!!request || saving} placeholder="Summarize this note and list action items." ></textarea></label>
+  {#if turns.length}
+    <section class="ai-conversation" aria-label="Conversation" aria-live="polite" bind:this={transcript}>
+      {#each turns as turn (turn)}
+        <div class="ai-turn">
+          <strong>You</strong>
+          <pre>{turn.question}</pre>
+          <strong>Response</strong>
+          <pre>{turn.answer}</pre>
+          {#if turn.links.length}
+            <div class="ai-actions">
+              {#each turn.links as link (link.path)}
+                <button class="secondary" disabled={!!request || saving} onclick={() => openNote(link.path)}>{link.label}</button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {/each}
+    </section>
+  {/if}
+
+  <fieldset disabled={!!request || saving}>
+    <legend>{turns.length ? 'Follow-up' : 'Question'}</legend>
+    <details>
+      <summary>Prompts</summary>
+      <div class="ai-prompts">
+        <label for="plugin-ai-prompt">Prompt</label>
+        <select id="plugin-ai-prompt" bind:value={promptId}>
+          <option value="">Choose a prompt</option>
+          {#each presetPrompts as prompt (prompt.id)}<option value={prompt.id}>{prompt.name}</option>{/each}
+          {#if savedPrompts.length}
+            <optgroup label="Saved on this device">
+              {#each savedPrompts as prompt (prompt.id)}<option value={prompt.id}>{prompt.name}</option>{/each}
+            </optgroup>
+          {/if}
+        </select>
+        <div class="ai-actions">
+          <button class="secondary" disabled={!promptId} onclick={() => {
+            const prompt = [...presetPrompts, ...savedPrompts].find((item) => item.id === promptId);
+            if (prompt) question = prompt.text;
+          }}>Use prompt</button>
+          {#if savedPrompts.some((item) => item.id === promptId)}
+            <button class="secondary" onclick={() => {
+              if (storePrompts(savedPrompts.filter((item) => item.id !== promptId))) promptId = '';
+            }}>Delete saved prompt</button>
+          {/if}
+          <button class="secondary" disabled={!question.trim() || utf8Size(question) > aiQuestionBytes || savedPrompts.length >= 30}
+            onclick={() => { namingPrompt = !namingPrompt; }}>{namingPrompt ? 'Cancel saving prompt' : 'Save question as prompt'}</button>
+        </div>
+        {#if namingPrompt}
+          <label>Prompt name <input maxlength="80" bind:value={promptName} /></label>
+          <button class="secondary" disabled={!promptName.trim() || !question.trim() || utf8Size(question) > aiQuestionBytes} onclick={savePrompt}>Save prompt</button>
+        {/if}
+      </div>
+    </details>
+    <textarea aria-label={turns.length ? 'Follow-up question' : 'Question'} rows="3" maxlength="8192" bind:value={question}
+      placeholder={turns.length ? 'Ask a follow-up question' : 'What would you like to ask?'}></textarea>
+  </fieldset>
+  {#if utf8Size(question) > aiQuestionBytes}<p class="modal-error" role="alert">Keep the question under 8 KiB.</p>{/if}
   <p class="muted">
-    {#if provider === 'local'}Your question and the previewed context go to your local server.
-    {:else}Your question and the previewed context go to {destination.label} ({destination.host}).{/if}
+    You’ll send your question{scope === 'none' ? '' : ' and the previewed context'} to {provider === 'local' ? 'your local server' : `${destination.label} (${destination.host})`}.
+    {#if turns.length}
+      {#if history.length}This request includes the last {history.length} question and reply {history.length === 1 ? 'pair' : 'pairs'}.{/if}
+      {#if history.length < turns.length}Earlier messages are outside the request limit.{/if}
+    {/if}
   </p>
   <div class="ai-actions">
     <button class="primary" disabled={!canSend} onclick={send}>{request ? 'Waiting for model…' : provider === 'local' ? 'Send to local server' : `Send to ${destination.label}`}</button>
@@ -255,23 +381,22 @@
   </div>
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
 
-  {#if result}
-    <fieldset disabled={saving}>
-      <legend>Response</legend>
-      <pre>{result}</pre>
-      {#if scope === 'project-search'}
-        <div class="ai-actions">
-          {#each sources as source, index (source)}
-            {#if source.path}<button class="secondary" onclick={() => openNote(source.path!)}>[{index + 1}] {source.label}</button>{/if}
-          {/each}
-        </div>
-      {/if}
+  {#if latest}
+    <fieldset disabled={saving || !!request}>
+      <legend>Use latest response</legend>
       <div class="ai-actions">
-        <button class="secondary" onclick={() => copy(result).catch((err) => { error = describe(err); })}>Copy</button>
-        {#if insert}<button class="secondary" onclick={() => { if (!insert?.(result)) error = 'The editor changed. Copy the response or save it as a new note.'; }}>Insert at cursor</button>{/if}
+        <button class="secondary" onclick={() => copy(latest!.answer).catch((err) => { error = describe(err); })}>Copy</button>
+        {#if insert}
+          <button class="secondary" onclick={() => insertReply(latest!.answer)}>Insert at cursor</button>
+          {#if latest.scope === 'selection'}<button class="secondary" onclick={() => insertReply(latest!.answer, true)}>Replace selection</button>{/if}
+        {/if}
       </div>
       <label>New note title <input bind:value={title} /></label>
-      <button class="secondary" disabled={!title.trim()} onclick={saveNote}>Save as new note</button>
+      <div class="ai-actions">
+        <button class="secondary" disabled={!title.trim()} onclick={() => saveNote(latest!.answer)}>Save response as note</button>
+        <button class="secondary" disabled={!title.trim()} onclick={() => saveNote(turns.map((turn) =>
+          `## Question\n\n${turn.question}\n\n## Response\n\n${turn.answer}`).join('\n\n---\n\n'))}>Save conversation as note</button>
+      </div>
     </fieldset>
   {/if}
 </div>
@@ -283,6 +408,10 @@
   label { display: grid; gap: .2rem; min-width: 0; }
   .ai-row { display: grid; gap: .55rem; grid-template-columns: 1fr 1.2fr; }
   .ai-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+  .ai-prompts, .ai-turn { display: grid; gap: .45rem; }
+  .ai-prompts { padding-block: .45rem; }
+  .ai-conversation { display: grid; gap: .75rem; max-height: 22rem; overflow: auto; }
+  .ai-turn + .ai-turn { border-top: 1px solid var(--line); padding-top: .75rem; }
   .ai-notes { display: grid; gap: .2rem; max-height: 9rem; overflow: auto; }
   .ai-notes label { display: flex; gap: .35rem; align-items: baseline; overflow-wrap: anywhere; }
   .ai-notes input { width: auto; }

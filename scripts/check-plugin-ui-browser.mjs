@@ -41,13 +41,24 @@ for (const mobile of [false, true]) {
             commands: [{ id: 'open', title: 'Open Project Terminal' }],
           },
         };
+        const ai = {
+          ...terminal, sha256: 'e'.repeat(64),
+          manifest: {
+            id: 'lode-tools.ai', name: 'Lode AI', author: 'Lode', description: 'Ask AI',
+            version: '0.3.0', apiVersion: 15, platforms: ['desktop'], permissions: ['ai:ask'],
+            commands: [{ id: 'ask', title: 'Ask AI…', noteMenu: true }],
+            toolbar: [{ kind: 'command', id: 'ask', location: 'workspace' }],
+          },
+        };
         localStorage.setItem('lode.guided-tour.v1', 'seen');
         localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([{
           project: root, id: plugin.manifest.id, fingerprint: plugin.sha256, permissions: plugin.manifest.permissions,
         }, {
           project: root, id: terminal.manifest.id, fingerprint: terminal.sha256, permissions: [],
+        }, {
+          project: root, id: ai.manifest.id, fingerprint: ai.sha256, permissions: ['ai:ask'],
         }]));
-        const fixture = window.fixture = { paneStates: [], activations: 0 };
+        const fixture = window.fixture = { paneStates: [], activations: 0, questions: [] };
         let imported;
         const replies = new Map();
         let call = 0;
@@ -91,7 +102,11 @@ for (const mobile of [false, true]) {
               case 'plugin:fs|remove': files.delete(path); return;
               case 'plugin:resources|close': handles.delete(rid); return;
               case 'community_settings': return { enabled: true, safeMode: false, officialRepository: 'lode-notes/official-plugins' };
-              case 'community_plugins': return structuredClone(imported ? [plugin, terminal, imported] : [plugin, terminal]);
+              case 'community_plugins': return structuredClone([plugin, terminal, ai, ...(imported ? [imported] : [])]);
+              case 'community_ai_key': return false;
+              case 'community_ai_ask':
+                fixture.questions.push(args.ask);
+                return `Answer ${fixture.questions.length}`;
               case 'community_catalog': return { plugins: [], stale: false };
               case 'community_install': {
                 if (args.source.kind !== 'file') throw new Error('Expected a local package');
@@ -99,7 +114,6 @@ for (const mobile of [false, true]) {
                 return imported = { ...plugin, manifest, sha256: (manifest.version === '1.0.0' ? 'b' : 'd').repeat(64), settings: {} };
               }
               case 'community_run': {
-                if (args.invocation.command !== 'select-line') return null;
                 const request = async (operation, permission, ...values) => {
                   const id = ++call;
                   await args.requests.onmessage({ run: 1, call: id, operation, args: values, permissions: [permission] });
@@ -108,6 +122,11 @@ for (const mobile of [false, true]) {
                   if (!reply?.ok) throw new Error(reply?.value ?? 'Missing editor reply');
                   return reply.value;
                 };
+                if (args.id === ai.manifest.id) {
+                  await request('ai.open', 'ai:ask', 'auto');
+                  return null;
+                }
+                if (args.invocation.command !== 'select-line') return null;
                 const { portApp, portEditor } = await import('/templates/github-plugin/sdk/porting.ts');
                 const { metadataCache } = portApp({
                   notes: {
@@ -240,6 +259,53 @@ for (const mobile of [false, true]) {
         const { doc, selection: { main: { from, to } } } = EditorView.findFromDOM(document.querySelector('.cm-editor')).state;
         return doc.sliceString(from, to);
       }), '@review-');
+
+      if (!mobile) {
+        const launch = page.getByRole('button', { name: 'Lode AI: Ask AI…' });
+        const dialog = page.getByRole('dialog', { name: 'Ask AI' });
+        await launch.click();
+        assert.equal(await dialog.getByLabel('Include').inputValue(), 'selection');
+        await dialog.getByLabel('Model ID').fill('test-model');
+        await dialog.getByText('Prompts', { exact: true }).click();
+        await dialog.getByLabel('Prompt', { exact: true }).selectOption({ label: 'Rewrite for clarity' });
+        await dialog.getByRole('button', { name: 'Use prompt', exact: true }).click();
+        const question = dialog.getByRole('textbox', { name: 'Question', exact: true });
+        assert.match(await question.inputValue(), /Rewrite the attached text/);
+        await question.fill('Improve this label.');
+        await dialog.getByRole('button', { name: 'Save question as prompt' }).click();
+        await dialog.getByLabel('Prompt name').fill('Improve label');
+        await dialog.getByRole('button', { name: 'Save prompt', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Send to local server' }).click();
+        await dialog.getByText('Answer 1', { exact: true }).waitFor();
+        assert.equal(await dialog.getByLabel('Provider').isDisabled(), true);
+        await dialog.getByRole('textbox', { name: 'Follow-up question' }).fill('Make it shorter.');
+        await dialog.getByRole('button', { name: 'Send to local server' }).click();
+        await dialog.getByText('Answer 2', { exact: true }).waitFor();
+        const [, followUp] = await page.evaluate(() => window.fixture.questions);
+        assert.deepEqual(followUp.history, [{ question: 'Improve this label.', answer: 'Answer 1' }]);
+        assert.deepEqual(followUp.sources, [{ label: null, markdown: '@review-' }]);
+        await dialog.getByRole('button', { name: 'Replace selection' }).click();
+        await dialog.waitFor({ state: 'hidden' });
+        assert.match(await editor.innerText(), /Answer 2/);
+        assert.doesNotMatch(await editor.innerText(), /@review-/);
+        await page.keyboard.press('Control+z');
+        assert.equal(await editor.innerText(), before);
+
+        await launch.click();
+        await dialog.getByLabel('Include').selectOption({ label: 'No notes' });
+        await dialog.getByText('Prompts', { exact: true }).click();
+        await dialog.getByLabel('Prompt', { exact: true }).selectOption({ label: 'Improve label' });
+        await dialog.getByRole('button', { name: 'Use prompt', exact: true }).click();
+        assert.equal(await question.inputValue(), 'Improve this label.');
+        await dialog.getByRole('button', { name: 'Send to local server' }).click();
+        await dialog.getByText('Answer 3', { exact: true }).waitFor();
+        const chat = await page.evaluate(() => window.fixture.questions.at(-1));
+        assert.deepEqual([chat.history, chat.sources], [[], []]);
+        await dialog.getByRole('button', { name: 'New chat' }).click();
+        assert.equal(await dialog.getByRole('region', { name: 'Conversation' }).count(), 0);
+        assert.equal(await dialog.getByLabel('Provider').isEnabled(), true);
+        await dialog.getByRole('button', { name: 'Close dialog' }).click();
+      }
 
       await (await findCommand('Open community plugins')).click();
       const importAccessPackage = (version) => page.locator('input[type=file][accept=".lode-plugin"]').setInputFiles({
