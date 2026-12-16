@@ -105,6 +105,8 @@
   import type { PerformanceSetting } from './lib/performance-settings';
   import type { ContextAction, ContextMenuItem, ContextMenuMode, ContextMenuRequest } from './lib/context-menu';
   import type { ExportLayout, ExportSource, PandocFormat, PandocInfo } from './lib/document-export';
+  import PrintOptions from './components/PrintOptions.svelte';
+  import { defaultPrintSettings, printPageStyle, printSettingsError } from './lib/print-settings';
   import { loadCaretPreferences, saveCaretPreferences } from './lib/editor-caret';
   import type { CaretPreferences } from './lib/editor-caret';
   import { bookmarkId, bookmarkLabel, bookmarksStorageKey, loadBookmarks, normalizeBookmarks, saveBookmarks } from './lib/bookmarks';
@@ -371,6 +373,9 @@
   let workspaceDeleteDialog = $state<HTMLDialogElement>();
   let cancelWorkspaceDelete = $state<HTMLButtonElement>();
   let exportSource = $state.raw<ExportSource>();
+  let exportGroup = $state.raw<{ name: string; sources: ExportSource[] }>();
+  let exportSeparately = $state(false);
+  let printSettings = $state({ ...defaultPrintSettings });
   let presentation = $state.raw<ExportSource>();
   let fullscreenPending = false;
   let exportLayout = $state<ExportLayout>('note');
@@ -392,6 +397,10 @@
   let settingsTransferStatus = $state('');
   let printable = $state.raw<{ markup: string; dispose: () => void }>();
   let printSurface = $state<HTMLDivElement>();
+  let printStyle = $state('');
+  let previousPrintTitle: string | undefined;
+  let savingPrintPdf = false;
+  let restorePrintDialog: (() => void) | undefined;
   let viewportWidth = $state(window.innerWidth);
   let drawer = $state<Panel>();
   let localGraphOpen = $state(false);
@@ -2152,12 +2161,40 @@
     const source = currentExportSource();
     if (!source) return;
     exportSource = source;
+    exportGroup = undefined;
     exportLayout = 'note';
+    printSettings = { ...defaultPrintSettings };
     exportStatus = '';
     pandocWarning = '';
     const opened = showModal('export');
     if (desktopWindow) void checkPandoc();
     return opened;
+  }
+
+  async function openGroupExport(paths: readonly string[], name = 'Selected notes') {
+    if (exportBusy || settingsTransferBusy || model.managingFiles || !model.vault) return;
+    const vault = model.vault;
+    const resolver = model.resolver;
+    const readNote = readPreviewNote;
+    const sources: ExportSource[] = [];
+    exportBusy = true;
+    try {
+      for (const path of [...new Set(paths)].sort()) {
+        const markdown = await readNote(path);
+        if (markdown === undefined) throw new Error(`Could not read ${path}.`);
+        sources.push({ title: noteTitle(path), path, markdown, vault, resolver, readNote, trustedMarkdown, pluginSyntax, pluginSerializers });
+      }
+      if (model.vault !== vault || !sources.length) return;
+      exportSource = sources[0];
+      exportGroup = { name, sources };
+      exportSeparately = false;
+      exportLayout = 'note';
+      printSettings = { ...defaultPrintSettings };
+      exportStatus = '';
+      pandocWarning = '';
+      await showModal('export');
+    } catch (error) { uiError = message(error); }
+    finally { exportBusy = false; }
   }
 
   async function checkPandoc(locate = false) {
@@ -2224,6 +2261,11 @@
   function releasePrintSurface() {
     printable?.dispose();
     printable = undefined;
+    printStyle = '';
+    if (previousPrintTitle !== undefined) document.title = previousPrintTitle;
+    previousPrintTitle = undefined;
+    restorePrintDialog?.();
+    restorePrintDialog = undefined;
   }
 
   function dialogClosed() {
@@ -2252,6 +2294,7 @@
     canvasTarget = undefined;
     finishJournalTemplate();
     exportSource = undefined;
+    exportGroup = undefined;
     if (!exportBusy) releasePrintSurface();
   }
 
@@ -2265,12 +2308,15 @@
   async function exportDocument(action: ExportAction, directSource?: ExportSource) {
     const source = directSource ?? exportSource;
     if (!source || exportBusy) return;
+    const group = directSource ? undefined : exportGroup;
+    const settings = directSource ? undefined : { ...printSettings };
+    const layout = directSource ? 'note' : exportLayout;
+    if (settings && layout === 'note' && (action === 'print' || action === 'pdf') && printSettingsError(settings)) return;
     exportBusy = true;
     modalError = '';
     exportStatus = '';
     pandocWarning = '';
     releasePrintSurface();
-    const layout = directSource ? 'note' : exportLayout;
     const report = (status: string, warning = '') => {
       if (directSource) {
         notify(status);
@@ -2280,8 +2326,9 @@
         pandocWarning = warning;
       }
     };
+    let saved = 0;
     try {
-      const { prepareExport, preparePandocSource, saveStandaloneHtml, standaloneHtml, exportFileName } = await import('./lib/document-export');
+      const { preparePrintExport, preparePandocSource, saveStandaloneHtml, standaloneHtml, exportFileName, printDocumentTitle, pickPdfFolder } = await import('./lib/document-export');
       if (typeof action !== 'string') {
         const useReference = !directSource && pandocReference && canUseReference;
         const citations = !directSource && pandocCitations && action.writer !== 'pptx';
@@ -2303,20 +2350,49 @@
         await printMobileDocument(exportFileName(source.title), await standaloneHtml(source, layout), layout === 'slides');
         return;
       }
-      printable = await prepareExport(source, layout, false);
-      await tick();
-      await Promise.all([...printSurface?.querySelectorAll('img') ?? []].map((image) => image.decode().catch(() => undefined)));
-      if (action === 'pdf' && windowsDesktop) {
-        if (await invoke<boolean>('save_print_pdf', { name: exportFileName(source.title), slides: layout === 'slides' })) report('PDF saved');
-      } else {
-        window.print();
+      const nativePdf = action === 'pdf' && windowsDesktop;
+      const batch = nativePdf && group && exportSeparately;
+      const folder = batch ? await pickPdfFolder() : undefined;
+      if (batch && !folder) return;
+      const jobs = batch ? group.sources.map((note) => [note]) : [group?.sources ?? [source]];
+      savingPrintPdf = nativePdf;
+      for (const sources of jobs) {
+        if (batch) exportStatus = `Saving PDF ${saved + 1} of ${jobs.length}…`;
+        releasePrintSurface();
+        const title = !batch && group ? group.name : printDocumentTitle(sources[0]);
+        previousPrintTitle = document.title;
+        document.title = title;
+        if (settings && layout === 'note') printStyle = printPageStyle(settings);
+        printable = await preparePrintExport(sources, layout, false);
+        await tick();
+        await Promise.all([...printSurface?.querySelectorAll('img') ?? []].map((image) => image.decode().catch(() => undefined)));
+        // A modal dialog makes the print surface inert, which removes its headings from the tagged PDF.
+        if (currentModal === 'export' && dialog.matches(':modal')) {
+          const focused = document.activeElement;
+          dialog.close();
+          dialog.show();
+          restorePrintDialog = () => {
+            if (currentModal !== 'export' || !dialog.open) return;
+            dialog.close();
+            dialog.showModal();
+            if (focused instanceof HTMLElement && dialog.contains(focused)) focused.focus();
+          };
+        }
+        if (!nativePdf) { window.print(); break; }
+        if (await invoke<boolean>('save_print_pdf', {
+          name: exportFileName(batch ? sources[0].title : group?.name ?? source.title), slides: layout === 'slides',
+          options: settings && layout === 'note' ? { folder, outline: settings.outline, backgrounds: settings.backgrounds } : undefined,
+        })) saved++;
       }
+      if (saved) report(batch ? `${saved} ${saved === 1 ? 'PDF' : 'PDFs'} saved` : 'PDF saved');
     } catch (error) {
       releasePrintSurface();
+      exportStatus = '';
       if (directSource) uiError = message(error);
-      else modalError = message(error);
+      else modalError = saved ? `${saved} of ${group?.sources.length} PDFs saved. ${message(error)}` : message(error);
     } finally {
-      if (action === 'pdf' && windowsDesktop) releasePrintSurface();
+      if (savingPrintPdf) releasePrintSurface();
+      savingPrintPdf = false;
       exportBusy = false;
     }
   }
@@ -2688,6 +2764,10 @@
     if (model.vault) {
       const vault = model.vault;
       if (kind === 'note') management.push(...fileCommands(path).map(({ title, run }) => ({ label: title, run })));
+      if (desktopWindow && folder) {
+        const paths = model.entries.filter((entry) => entry.kind === 'note' && pathInFolder(entry.path, path)).map((entry) => entry.path);
+        if (paths.length) management.push({ label: 'Export folder as PDF', run: () => openGroupExport(paths, fileName(path)) });
+      }
       if (!mobileApp && kind === 'attachment' && isPdf(path)) management.push({ label: 'Open in system viewer', run: () => vault.openPdfAttachment(path) });
       if (visualWorkspace && kind === 'attachment' && isCanvas(path)) management.push({ label: 'Edit canvas', run: () => openCanvasEditor(path) });
       if (kind === 'attachment') management.push({ label: 'Move file', run: () => openMoveDialog([path]) });
@@ -6989,7 +7069,7 @@
   ondragover={preventFileNavigation} ondrop={preventFileNavigation}
   onresize={async () => { if (recentVaultTrigger) { await tick(); positionRecentVaults(); } }}
   onkeydown={dismissDrawer} onpointerdowncapture={dismissAutoSidebar}
-  onafterprint={releasePrintSurface}
+  onafterprint={() => { if (!savingPrintPdf) releasePrintSurface(); }}
   onstorage={(event) => {
     if (event.key === projectIconKey(vaultKey) || event.key === null) iconStorageRevision++;
     if (event.key === projectIconsInstalledKey || event.key === null) showProjectIcons = projectIconsInstalled();
@@ -7161,6 +7241,7 @@
             <div class="file-selection">
               <button class="secondary" disabled={!selectedFiles.size || model.busy} onclick={() => openMoveDialog([...selectedFiles ?? []])}>Move selected ({selectedFiles.size})</button>
               <button class="secondary" disabled={!selectedMarkdownPaths.length || model.busy} onclick={() => openMarkdownFormatting()}>Format selected</button>
+              {#if desktopWindow}<button class="secondary" disabled={!selectedMarkdownPaths.length || model.busy || exportBusy} onclick={() => openGroupExport(selectedMarkdownPaths)}>Export PDF</button>{/if}
               <button class="icon-button small" title="Clear selection" aria-label="Clear selection" disabled={model.busy} onclick={() => selectedFiles = undefined}><X size={15} /></button>
             </div>
           {/if}
@@ -7626,7 +7707,10 @@
 {/if}
 
 {#if printable}
-  <div class="print-surface" bind:this={printSurface}>{@html printable.markup}</div>
+  <div class="print-surface" bind:this={printSurface}>
+    {#if printStyle}<svelte:element this={'style'}>{printStyle}</svelte:element>{/if}
+    {@html printable.markup}
+  </div>
 {/if}
 
 {#snippet settingsTransfer(kind: SettingsFileKind)}
@@ -8064,24 +8148,42 @@
         {tagMerge.length ? 'Merge tags' : 'Rename tag'}
       </button>
     </form>
-  {:else if currentModal === 'export'}
+  {:else if currentModal === 'export' && exportSource}
+    {@const invalidPage = !mobileApp && exportLayout === 'note' && !!printSettingsError(printSettings)}
     <div class="modal-form">
-       <label for="export-layout">{mobileApp && !mobilePrintAvailable ? 'HTML layout' : 'Print, PDF, and HTML layout'}</label>
-      <select id="export-layout" bind:value={exportLayout} disabled={exportBusy}>
-        <option value="note">Note</option>
-        <option value="slides">Slides</option>
-      </select>
-       {#if exportLayout === 'slides'}<p class="muted">To start a new slide, add a blank line, then <code>---</code> on its own line.</p>{/if}
-      <div class="recovery-actions" aria-busy={exportBusy}>
-         {#if mobilePrintAvailable}
-           <button class="primary" disabled={exportBusy} onclick={() => exportDocument('print')}><Printer size={15} /> Print or save as PDF</button>
-         {:else if !mobileApp}
-          <button class="primary" disabled={exportBusy} onclick={() => exportDocument('print')}><Printer size={15} /> Print</button>
-          <button class="secondary" disabled={exportBusy} onclick={() => exportDocument('pdf')}>{windowsDesktop ? 'Save as PDF' : 'Print to PDF'}</button>
+      {#if exportGroup}
+        <p>{exportGroup.name} · {exportGroup.sources.length} {exportGroup.sources.length === 1 ? 'note' : 'notes'}</p>
+        {#if windowsDesktop && exportGroup.sources.length > 1}
+          <label for="export-group-mode">PDF output</label>
+          <select id="export-group-mode" bind:value={exportSeparately} disabled={exportBusy}>
+            <option value={false}>Combine into one PDF</option>
+            <option value={true}>One PDF per note</option>
+          </select>
         {/if}
-        <button class="secondary" disabled={exportBusy} onclick={() => exportDocument('html')}>Export HTML</button>
+      {:else}
+        <label for="export-layout">{mobileApp && !mobilePrintAvailable ? 'HTML layout' : 'Print, PDF, and HTML layout'}</label>
+        <select id="export-layout" bind:value={exportLayout} disabled={exportBusy}>
+          <option value="note">Note</option>
+          <option value="slides">Slides</option>
+        </select>
+        {#if exportLayout === 'slides'}<p class="muted">To start a new slide, add a blank line, then <code>---</code> on its own line.</p>{/if}
+      {/if}
+      {#if !mobileApp}
+        <PrintOptions bind:settings={printSettings} sources={exportGroup?.sources ?? [exportSource]} layout={exportLayout}
+          title={exportGroup?.name ?? exportSource.title} busy={exportBusy} windows={windowsDesktop} separate={!!exportGroup && exportSeparately} />
+      {/if}
+      <div class="recovery-actions" aria-busy={exportBusy}>
+        {#if mobilePrintAvailable}
+          <button class="primary" disabled={exportBusy} onclick={() => exportDocument('print')}><Printer size={15} /> Print or save as PDF</button>
+        {:else if !mobileApp}
+          {#if !exportGroup || !exportSeparately}
+            <button class="primary" disabled={exportBusy || invalidPage} onclick={() => exportDocument('print')}><Printer size={15} /> Print</button>
+          {/if}
+          <button class="secondary" disabled={exportBusy || invalidPage} onclick={() => exportDocument('pdf')}>{windowsDesktop ? exportGroup && exportSeparately ? 'Save PDFs to folder…' : 'Save as PDF' : 'Print to PDF'}</button>
+        {/if}
+        {#if !exportGroup}<button class="secondary" disabled={exportBusy} onclick={() => exportDocument('html')}>Export HTML</button>{/if}
       </div>
-      {#if desktopWindow}
+      {#if desktopWindow && !exportGroup}
         <fieldset class="pandoc-export" disabled={exportBusy}>
           <legend>More formats with Pandoc</legend>
           <p class="muted" role="status">{pandocChecking ? 'Checking for Pandoc…' : pandoc?.version ?? 'Install Pandoc to export to Word, EPUB, PowerPoint, and more.'}</p>

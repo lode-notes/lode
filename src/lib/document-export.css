@@ -40,6 +40,7 @@
 .export-slide h1 { font-size: 34pt; }
 .export-slide h2 { font-size: 26pt; }
 .export-slide img { max-height: 3.3in; }
+.export-chapter + .export-chapter { margin-top: 2.5em; }
 
 @media screen {
   .standalone-export { background: #edf1ed; margin: 0; }
@@ -57,9 +58,10 @@
   .print-surface { display: block; }
   .export-content { page: lode-note; print-color-adjust: exact; }
   .export-content.slides { page: lode-slide; }
+  .export-chapter + .export-chapter { margin-top: 0; break-before: page; }
   .export-slide { box-sizing: border-box; padding: .55in .65in; break-after: page; }
   .export-slide:last-child { break-after: auto; }
-  .export-content :is(h1, h2, h3, h4, h5, h6) { break-after: avoid; }
+  .export-content :is(h1, h2, h3, h4, h5, h6) { break-after: avoid; line-height: normal; }
   .export-content :is(img, tr) { break-inside: avoid; }
   .export-content :is(p, li) { widows: 2; orphans: 2; }
 }

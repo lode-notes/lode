@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { chromium } from 'playwright-core';
+import { createServer } from 'vite';
+
+test('print settings affect the PDF and combined notes preserve links and bookmarks', { timeout: 180_000 }, async () => {
+  const cacheDir = await mkdtemp(join(tmpdir(), 'lode-print-'));
+  const server = await createServer({ cacheDir, server: { host: '127.0.0.1', port: 4176, strictPort: false, hmr: false, watch: null } });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage();
+    page.setDefaultTimeout(60_000);
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', '---\ntitle: PDF test title\n---\n\n# Export preview test\n\nBody text.');
+      window.print = () => { window.lodePrintCalled = true; };
+    });
+    await page.goto(server.resolvedUrls.local[0]);
+    await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Print and export');
+    await page.getByRole('option', { name: /Print and export/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Print and export' });
+    await dialog.getByText('Page settings', { exact: true }).click();
+    await dialog.getByLabel('Paper size').selectOption('custom');
+    await dialog.getByLabel('Width (mm)').fill('40');
+    await dialog.getByRole('alert').getByText('Enter page dimensions from 50 to 1,200 mm.').waitFor();
+    assert.equal(await dialog.getByRole('button', { name: 'Print', exact: true }).isEnabled(), false);
+    await dialog.getByLabel('Width (mm)').fill('150');
+    await dialog.getByLabel('Height (mm)').fill('200');
+    await dialog.getByLabel('Orientation').selectOption({ label: 'Landscape' });
+    await dialog.getByLabel('Top (mm)').fill('20');
+    await dialog.getByLabel('Page numbers').check();
+    await dialog.getByRole('button', { name: 'Preview document' }).click();
+    await dialog.getByRole('region', { name: /Document preview/ }).getByRole('heading', { name: 'Export preview test' }).waitFor();
+    await dialog.getByRole('button', { name: 'Print', exact: true }).click();
+    await page.waitForFunction(() => window.lodePrintCalled);
+    const singleTask = getDocument({ data: new Uint8Array(await page.pdf({ preferCSSPageSize: true, outline: true, tagged: true })) });
+    try {
+      const single = await singleTask.promise;
+      const first = await single.getPage(1);
+      assert.equal(single.numPages, 1);
+      assert.ok(Math.abs(first.view[2] - 200 * 72 / 25.4) < 1, first.view.toString());
+      assert.ok(Math.abs(first.view[3] - 150 * 72 / 25.4) < 1, first.view.toString());
+      const text = (await first.getTextContent()).items.map((item) => item.str);
+      assert.ok(text.includes('1'), text.join(' '));
+      assert.ok(text.includes('Export preview test'), text.join(' '));
+      assert.equal((await single.getMetadata()).info.Title, 'PDF test title');
+      assert.deepEqual((await single.getOutline())?.map((item) => item.title), ['Export preview test']);
+    } finally { await singleTask.destroy(); }
+
+    await page.evaluate(async () => {
+      window.dispatchEvent(new Event('afterprint'));
+      document.querySelector('dialog[open]')?.close();
+      const { preparePrintExport } = await import('/src/lib/document-export.ts');
+      const { LinkResolver } = await import('/src/lib/paths.ts');
+      const resolver = new LinkResolver(['A.md', 'B.md']);
+      const notes = [
+        { path: 'A.md', title: 'A', markdown: '# Chapter A\n\n[[B#Heading|Next topic]] and [[#Heading|This topic]].\n\n## Heading\n\nA footnote.[^1]\n\n[^1]: First footnote.' },
+        { path: 'B.md', title: 'B', markdown: '# Chapter B\n\n## Heading\n\nAnother footnote.[^1]\n\n[^1]: Second footnote.' },
+      ].map((note) => ({ ...note, resolver, vault: null }));
+      const { markup, dispose } = await preparePrintExport(notes, 'note', true);
+      dispose();
+      const surface = document.createElement('div');
+      surface.className = 'print-surface';
+      surface.innerHTML = markup;
+      document.querySelector('#app').append(surface);
+    });
+    const surface = page.locator('#app > .print-surface');
+    const chapters = surface.locator('.export-chapter');
+    assert.equal(await chapters.count(), 2);
+    const sectionTarget = await chapters.nth(1).locator('h2').getAttribute('id');
+    assert.equal(await chapters.first().locator('a', { hasText: 'Next topic' }).getAttribute('href'), `#${sectionTarget}`);
+    const ids = await surface.locator('[id]').evaluateAll((elements) => elements.map((element) => element.id));
+    assert.equal(new Set(ids).size, ids.length);
+    const combinedTask = getDocument({ data: new Uint8Array(await page.pdf({ preferCSSPageSize: true, outline: true, tagged: true })) });
+    try {
+      const combined = await combinedTask.promise;
+      assert.equal(combined.numPages, 2);
+      assert.deepEqual((await combined.getOutline()).map((item) => item.title), ['Chapter A', 'Chapter B']);
+      const first = await combined.getPage(1);
+      const links = (await first.getAnnotations()).filter((annotation) => annotation.subtype === 'Link');
+      const destination = await combined.getDestination(sectionTarget);
+      assert.ok(destination, 'the chapter heading is a PDF destination');
+      assert.equal(await combined.getPageIndex(destination[0]), 1);
+      assert.ok(links.some((link) => link.dest === sectionTarget), 'the link points to that destination');
+    } finally { await combinedTask.destroy(); }
+  } finally {
+    await browser?.close();
+    await server.close();
+    await rm(cacheDir, { recursive: true, force: true });
+  }
+});

@@ -9,6 +9,14 @@ Run **Export note as HTML** or **Export note as PDF** from the command palette t
 
 HTML, PDF, and print render [inline text styling](../notes/editing.md#style-text-and-links), including styled link labels, custom colors and highlights, and font sizes. The same formatting is used for the note and slide layouts.
 
+## Set up a PDF on desktop
+
+In **Print and export**, open **Page settings** to set the paper size, orientation, and each margin in millimetres. You can enter custom page dimensions, add page numbers, and toggle background colors. Page numbers reserve at least 10 mm of bottom margin. Use **Preview document** to review the formatted content before printing or saving.
+
+On Windows, **Save as PDF** uses headings as bookmarks when the option is enabled. The PDF uses the note’s `title` property as its document title when present. Links to headings and blocks within the exported notes remain clickable.
+
+In the Files sidebar, turn on **Select files**, select Markdown notes, and choose **Export PDF**. To export every note in a folder and its subfolders, use **Export folder as PDF** from the folder’s context menu. In a combined PDF, notes appear in project path order and each starts on a new page. On Windows, **One PDF per note** saves the notes in a folder you choose. If a filename already exists, Lode adds a numbered suffix.
+
 On Android, PDF export opens the system print dialog. Select a printer or **Save as PDF**. On iPhone, use **Export note as HTML**.
 
 For a ZIP of the open project, run **Export project archive** in the installed app. [Back up projects and preferences](../start/projects.md#back-up-notes-and-preferences-separately)

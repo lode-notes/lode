@@ -1,4 +1,4 @@
-import { save } from '@tauri-apps/plugin-dialog';
+import { open, save } from '@tauri-apps/plugin-dialog';
 import { writeTextFile } from '@tauri-apps/plugin-fs';
 import { isScalar, isSeq, parseDocument } from 'yaml';
 import { frontmatter } from './frontmatter';
@@ -16,6 +16,8 @@ import { externalUrl, isMarkdown, linkFragment } from './paths';
 import type { LinkResolver } from './paths';
 import type { DesktopVault } from './vault';
 import stylesheet from './document-export.css?raw';
+
+export const exportStylesheet = stylesheet;
 
 export interface ExportSource {
   title: string;
@@ -51,6 +53,16 @@ interface PandocMetadata {
   date?: string;
 }
 
+interface ExportChapter {
+  id: string;
+  anchors?: Map<string, string>;
+}
+
+interface ExportCollection {
+  chapters: Map<string, ExportChapter>;
+  links: { link: HTMLAnchorElement; chapter: ExportChapter; fragment: string }[];
+}
+
 function encodeImage(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -64,8 +76,12 @@ export function exportFileName(title: string) {
   return title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^[. ]+|[. ]+$/g, '').slice(0, 160) || 'Note';
 }
 
-async function prepareExportContent(source: ExportSource, layout: ExportLayout, standalone: boolean, addTitle = true) {
-  const content = document.createElement('main');
+export function pickPdfFolder() {
+  return open({ title: 'Choose a folder for exported PDFs', directory: true });
+}
+
+async function prepareExportContent(source: ExportSource, layout: ExportLayout, standalone: boolean, addTitle = true, collection?: ExportCollection) {
+  const content = document.createElement(collection ? 'section' : 'main');
   content.className = layout === 'slides' ? 'export-content slides' : 'export-content';
   const syntax = source.pluginSyntax ?? markdownSyntax();
   const serializers = source.pluginSerializers ?? markdownSerializers();
@@ -93,12 +109,25 @@ async function prepareExportContent(source: ExportSource, layout: ExportLayout, 
   }
 
   const anchors = new Map<HTMLElement, Map<string, string>>();
-  const ids = new Set<string>();
+  const chapter = collection?.chapters.get(source.path);
+  const prefix = chapter ? `${chapter.id}-` : '';
+  if (chapter) {
+    const originalIds = new Map<string, string>();
+    for (const element of content.querySelectorAll<HTMLElement>('[id]')) {
+      originalIds.set(element.id, `${prefix}${element.id}`);
+      element.id = originalIds.get(element.id)!;
+    }
+    for (const link of content.querySelectorAll<HTMLAnchorElement>('a[href^="#"]:not([data-target])')) {
+      const id = originalIds.get(link.hash.slice(1));
+      if (id) link.setAttribute('href', `#${id}`);
+    }
+  }
+  const ids = new Set([...content.querySelectorAll('[id]')].map((element) => element.id));
   for (const anchor of content.querySelectorAll<HTMLElement>('[data-heading], [data-block]')) {
     const scope = anchor.closest<HTMLElement>('[data-embed-path]') ?? content;
     const slug = anchor.dataset.block ? `^${anchor.dataset.block}` : anchor.dataset.heading || 'heading';
-    let id = `export-${slug}`;
-    for (let suffix = 2; ids.has(id); suffix++) id = `export-${slug}-${suffix}`;
+    let id = `${prefix}export-${slug}`;
+    for (let suffix = 2; ids.has(id); suffix++) id = `${prefix}export-${slug}-${suffix}`;
     ids.add(id);
     if (!anchors.has(scope)) anchors.set(scope, new Map());
     const scopeAnchors = anchors.get(scope)!;
@@ -107,16 +136,19 @@ async function prepareExportContent(source: ExportSource, layout: ExportLayout, 
     anchor.removeAttribute('data-heading');
     anchor.removeAttribute('data-block');
   }
+  if (chapter) chapter.anchors = anchors.get(content);
   for (const link of content.querySelectorAll<HTMLAnchorElement>('a[data-target]')) {
     const target = link.dataset.target ?? '';
     if (!externalUrl(target)) {
       const scope = link.closest<HTMLElement>('[data-embed-path]') ?? content;
       const origin = scope.dataset.embedPath ?? source.path;
-      const local = source.resolver.resolve(origin, { target, wiki: link.dataset.kind === 'wiki' }) === origin;
+      const destination = source.resolver.resolve(origin, { target, wiki: link.dataset.kind === 'wiki' });
       const fragment = linkFragment(target);
       const scopeAnchors = anchors.get(scope);
-      const anchor = local ? scopeAnchors?.get(fragment) ?? scopeAnchors?.get(headingId(fragment)) : undefined;
+      const anchor = destination === origin ? scopeAnchors?.get(fragment) ?? scopeAnchors?.get(headingId(fragment)) : undefined;
+      const otherChapter = destination ? collection?.chapters.get(destination) : undefined;
       if (anchor) link.setAttribute('href', `#${encodeURIComponent(anchor)}`);
+      else if (collection && otherChapter) collection.links.push({ link, chapter: otherChapter, fragment });
       else if (link.classList.contains('note-embed-title')) {
         const title = document.createElement('span');
         title.className = link.className;
@@ -171,6 +203,47 @@ export async function prepareExport(source: ExportSource, layout: ExportLayout, 
   const { content, detach, dispose } = await prepareExportContent(source, layout, standalone);
   try { return { markup: content.outerHTML, dispose }; }
   finally { detach(); }
+}
+
+export async function preparePrintExport(sources: readonly ExportSource[], layout: ExportLayout, standalone: boolean) {
+  if (sources.length === 1) return prepareExport(sources[0], layout, standalone);
+  const collection: ExportCollection = {
+    chapters: new Map(sources.map(({ path }, index) => [path, { id: `export-chapter-${index + 1}` }])), links: [],
+  };
+  const documentContent = document.createElement('main');
+  documentContent.className = 'export-content';
+  const prepared: Awaited<ReturnType<typeof prepareExportContent>>[] = [];
+  const dispose = () => prepared.forEach((chapter) => chapter.dispose());
+  try {
+    for (const source of sources) {
+      const chapter = await prepareExportContent(source, 'note', standalone, true, collection);
+      prepared.push(chapter);
+      chapter.content.className = 'export-chapter';
+      chapter.content.id = collection.chapters.get(source.path)!.id;
+      documentContent.append(chapter.content);
+    }
+    for (const { link, chapter, fragment } of collection.links) {
+      const id = fragment ? chapter.anchors?.get(fragment) ?? chapter.anchors?.get(headingId(fragment)) : chapter.id;
+      if (id) link.setAttribute('href', `#${encodeURIComponent(id)}`);
+      else link.replaceWith(...link.childNodes);
+    }
+    return { markup: documentContent.outerHTML, dispose };
+  } catch (error) {
+    dispose();
+    throw error;
+  } finally {
+    prepared.forEach((chapter) => chapter.detach());
+  }
+}
+
+export function printDocumentTitle(source: ExportSource) {
+  const header = frontmatter(source.markdown);
+  if (header) {
+    const properties = parseDocument(header.text, { logLevel: 'silent' });
+    const title = properties.errors.length ? undefined : properties.get('title');
+    if (typeof title === 'string' && title.trim()) return title.trim();
+  }
+  return source.title;
 }
 
 export async function preparePandocHtml(source: ExportSource, writer: string, hasTitle = false) {
@@ -232,8 +305,12 @@ export async function preparePandocSource(note: ExportSource, writer: string, ci
 
 export async function standaloneHtml(source: ExportSource, layout: ExportLayout) {
   const { markup } = await prepareExport(source, layout, true);
+  return exportHtmlDocument(markup, source.title);
+}
+
+function exportHtmlDocument(markup: string, name: string) {
   const title = document.createElement('title');
-  title.textContent = source.title;
+  title.textContent = name;
   const mathStylesheet = markup.includes('<math') ? temmlStylesheet : '';
   return `<!doctype html>
 <html lang="${navigator.language.replace(/[^\w-]/g, '') || 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
