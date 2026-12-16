@@ -17,7 +17,7 @@
   import ProjectIcon from './ProjectIcon.svelte';
   import type { ProjectIcon as Icon } from '../lib/project-icons';
 
-  let { entries, active, contextPath, disabled, touch = false, selectedFiles, sort, hiddenFolders, folderNotes, reveal,
+  let { entries, active, contextPath, disabled, touch = false, selectedFiles, sort, hiddenFolders, folderNotes, hideFolderNoteFiles, reveal,
     badges, iconFor, pluginDropTarget, ontoggleselection, onselect, oncontextmenu, onrootmenu, onmove }: {
     entries: readonly VaultEntry[];
     active: string;
@@ -27,7 +27,8 @@
     selectedFiles?: ReadonlySet<string>;
     sort: TreeSort;
     hiddenFolders: ReadonlySet<string>;
-    folderNotes: boolean;
+    folderNotes?: ReadonlyMap<string, VaultEntry>;
+    hideFolderNoteFiles: boolean;
     reveal: { path: string; target?: string };
     badges?: ReadonlyMap<string, readonly PluginFileTreeBadge[]>;
     iconFor?: (path: string, kind: VaultEntry['kind']) => Icon | undefined;
@@ -95,9 +96,12 @@
   });
 
   function folderNote(path: string) {
-    if (!folderNotes || selectedFiles || !path) return;
-    const name = fileName(path);
-    return byParent.get(path)?.find((entry) => entry.kind === 'note' && noteTitle(entry.path) === name);
+    return selectedFiles ? undefined : folderNotes?.get(path);
+  }
+
+  function hideNoteRow(entry: VaultEntry) {
+    return hideFolderNoteFiles && entry.kind === 'note' && reveal.target !== entry.path
+      && folderNote(parentPath(entry.path))?.path === entry.path;
   }
 
   function toggleFolder(path: string) {
@@ -214,7 +218,7 @@
       {@const dropTarget = entry.path === dropFolder || entry.path === dropPlugin?.path ? '' : undefined}
       {#snippet folderRow()}
       {#if note}
-        {@const current = !open && note.path === active}
+        {@const current = note.path === active && (!open || hideNoteRow(note))}
         <div class="tree-row tree-folder-note" data-lode-part="tree-row" data-kind="folder" data-tree-path={entry.path} data-context-target={contextTarget}
           data-drag-source={dragSource} data-drop-target={dropTarget} data-revealed={revealed}
           data-active={current ? '' : undefined} class:current style:--depth={depth}>
@@ -238,7 +242,7 @@
       {/snippet}
       {@render rowActions(entry.path, menu, folderRow)}
       {#if open}{@render level(entry.path, depth + 1)}{/if}
-    {:else}
+    {:else if !hideNoteRow(entry)}
       {@const icon = iconFor?.(entry.path, entry.kind)}
       {#if selectedFiles}
         <label class="tree-row tree-file" data-lode-part="tree-row" data-kind="file" data-tree-path={entry.path} data-revealed={revealed} data-selected={selectedFiles.has(entry.path) ? '' : undefined} class:current={selectedFiles.has(entry.path)} style:--depth={depth} title={entry.path}>

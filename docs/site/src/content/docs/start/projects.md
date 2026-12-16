@@ -21,6 +21,14 @@ Run **Reveal active file in project tree** in the [command palette](../settings/
 
 Use [Lode Web Clipper](../import-export/web-clipper.md) to save a page or selection from your browser directly into this folder as a Markdown note.
 
+## Folder notes
+
+In **Files**, open a folder’s menu and choose **Create folder note**. The note uses the folder’s name, for example `Projects/Projects.md`. You can start with the folder’s default template or choose a different template. Click the folder name to open its note and use the chevron to expand or collapse the folder.
+
+Run **Open containing folder note** from the command palette to open the folder note for the current file. From a folder note, the same command opens the parent folder’s note when one exists.
+
+Under **Settings → General → File tree**, turn on **Hide duplicate folder note rows** to show folder notes on their folder rows. To work with the file itself in the tree, use **Reveal folder note file** from the folder menu or switch on **Select files**.
+
 ## Move, rename, or archive selected files
 
 Use **Select files** in the Files sidebar, then run **Move selected files**, **Rename files by pattern**, or **Archive files** from Ctrl+K. With no selection, the commands use the file in the focused pane. You can also select file results directly in the palette and use its batch actions.

@@ -172,6 +172,7 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
       window.fixture = {
         read: (name) => files.get(root + '/' + name) ?? null,
         write: (name, text) => { files.set(root + '/' + name, text); persist(); },
+        mkdir: (name) => { directories.add(root + '/' + name); persist(); },
         rebuild: (newPermissions) => {
           const bundle = JSON.parse(files.get(localPackage));
           bundle.code += ' rebuilt';
@@ -370,6 +371,73 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
     await server.close();
   }
 }
+
+test('creates, opens, hides, and reveals folder notes in Files', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const tree = page.getByRole('navigation', { name: 'Project files' });
+    const row = (path) => tree.locator(`[data-tree-path="${path}"]`);
+    const run = async (command) => {
+      await page.keyboard.press('Control+k');
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(command);
+      await page.keyboard.press('Enter');
+    };
+    const createFromFolder = async (path) => {
+      await row(path).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Create folder note', exact: true }).click();
+      return page.getByRole('dialog', { name: 'Create folder note' });
+    };
+
+    const plain = await createFromFolder('images');
+    assert.equal(await plain.getByLabel('File name').inputValue(), 'images');
+    await plain.getByRole('button', { name: 'Create note', exact: true }).click();
+    await plain.waitFor({ state: 'hidden' });
+    assert.equal(await read('images/images.md'), '# images\n\n');
+
+    await page.evaluate(() => {
+      for (const folder of ['images/Planning.md', 'Templates', 'Templates/_defaults', 'Templates/_defaults/images']) window.fixture.mkdir(folder);
+      window.fixture.write('images/Planning.md/Child.md', '# Child\n');
+      window.fixture.write('Templates/_defaults/images/Default.md', '# {{title}}\n\nOwner: {{prompt: Owner}}\n');
+    });
+    await page.getByRole('button', { name: 'Refresh project', exact: true }).click();
+    await row('images').getByRole('button', { name: 'Expand images' }).click();
+    const nested = await createFromFolder('images/Planning.md');
+    await nested.getByRole('button', { name: 'Create note', exact: true }).click();
+    const template = page.getByRole('dialog', { name: 'New note from template' });
+    assert.equal(await template.getByLabel('File name').inputValue(), 'Planning.md');
+    assert.equal(await template.getByLabel('File name').getAttribute('readonly'), '');
+    await template.getByLabel('Owner').fill('Pat');
+    await template.getByRole('button', { name: 'Create note', exact: true }).click();
+    await template.waitFor({ state: 'hidden' });
+    const nestedPath = 'images/Planning.md/Planning.md.md';
+    assert.equal(await read(nestedPath), '# Planning.md\n\nOwner: Pat\n');
+
+    await row('images/Planning.md').getByRole('button', { name: 'Expand Planning.md' }).click();
+    await row(nestedPath).waitFor();
+    await row('images/Planning.md/Child.md').click();
+    await run('Open containing folder note');
+    await page.getByRole('tab', { name: 'Planning.md', exact: true, selected: true }).waitFor();
+    await run('Open containing folder note');
+    await page.getByRole('tab', { name: 'images', exact: true, selected: true }).waitFor();
+
+    await run('Open settings');
+    const settings = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'General', exact: true }) });
+    await settings.getByRole('switch', { name: 'Hide duplicate folder note rows' }).check();
+    await settings.getByRole('button', { name: 'Close dialog' }).click();
+    await row(nestedPath).waitFor({ state: 'hidden' });
+    const folderLabel = row('images/Planning.md').getByRole('button', { name: 'Planning.md', exact: true });
+    await folderLabel.click();
+    await row('images/Planning.md/Child.md').waitFor();
+    assert.equal(await folderLabel.getAttribute('aria-current'), 'page');
+
+    await page.getByRole('button', { name: 'Select files', exact: true }).click();
+    await row(nestedPath).getByRole('checkbox').waitFor();
+    await page.getByRole('button', { name: 'Clear selection', exact: true }).click();
+    await row(nestedPath).waitFor({ state: 'hidden' });
+    await folderLabel.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Reveal folder note file', exact: true }).click();
+    await row(nestedPath).waitFor();
+    assert.equal(await row(nestedPath).getAttribute('aria-current'), 'page');
+  }));
 
 test('opens wiki path suffixes and keeps links intact when creating a same-name note', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {

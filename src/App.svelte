@@ -147,7 +147,7 @@
   import type { NoteDocument } from './lib/workspace.svelte';
   import type { MergePlacement, MergePreview, NoteRange } from './lib/note-composition';
   import type { RecoveryItem } from './lib/recovery';
-  import { externalUrl, fileName, isBase, isMarkdown, isProjectCsvPath, linkFragment, newFolderPath, newNotePath, noteTitle, parentPath, pathInFolder, renameAttachmentPath, safeRelative } from './lib/paths';
+  import { externalUrl, fileName, isBase, isMarkdown, isProjectCsvPath, linkFragment, newFolderPath, newNotePath, noteTitle, parentPath, pathInFolder, projectFileDestination, renameAttachmentPath, safeRelative } from './lib/paths';
   import type { VaultLink } from './lib/paths';
   import type { VaultEntry } from './lib/vault';
   import type { SearchDocument, SearchMatch } from './lib/vault-search';
@@ -157,7 +157,7 @@
   import type { BaseEmbedContext } from './lib/base-embed';
   import { DesktopVault, imageType, isPdf, trashFolder } from './lib/vault';
   import { addNoteMetadata, copyNoteProperties, frontmatter } from './lib/frontmatter';
-  import { favoriteVaultsStorageKey, folderContains, loadFavoriteVaults, loadRecentVaults, loadTreePreferences, planPatternRename, planRelocation, projectArchiveFolder, recentVaultsStorageKey, RelocationError, rememberVault, storedTreeVaults, toggleFavoriteVault, treeSortLabels, writeTreePreferences } from './lib/vault-organization';
+  import { favoriteVaultsStorageKey, folderContains, folderNoteFilePath, indexFolderNotes, loadFavoriteVaults, loadRecentVaults, loadTreePreferences, planPatternRename, planRelocation, projectArchiveFolder, recentVaultsStorageKey, RelocationError, rememberVault, storedTreeVaults, toggleFavoriteVault, treeSortLabels, writeTreePreferences } from './lib/vault-organization';
   import type { AttachmentCheckInterval, TreePreferences, TreeSort } from './lib/vault-organization';
   import { frontmatterIcon, loadProjectIcons, projectIconKey, projectIconsInstalled, projectIconsInstalledKey, resolveProjectIcon, saveProjectIcons } from './lib/project-icons';
   import type { IconAssignment } from './lib/project-icons';
@@ -354,7 +354,7 @@
   const projectModalTitles = { 'project-replace': 'Replace Across Project', 'compare-notes': 'Compare notes', 'compare-recovery': 'Compare with recovery snapshot',
     'project-trash': 'Lode Trash', 'rename-pattern': 'Rename files by pattern', 'archive-files': 'Archive files', 'project-health': 'Project health check',
     'project-writing-stats': 'Project writing statistics',
-    'journal-date': 'Open journal note by date', 'append-note': 'Append to a note',
+    'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
   type Modal = 'palette' | 'keyboard' | 'capture' | 'journal-calendar' | 'plugins' | 'community-plugins' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'new-canvas' | 'edit-canvas' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'lode-sync' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'copy-note-selection' | 'project-icon' | keyof typeof modalTitles | keyof typeof projectModalTitles;
@@ -568,6 +568,7 @@
   let selectionTemplate: NoteInsertionTarget | undefined;
   let templateNoteFolder = $state('');
   let templateNoteName = $state('');
+  let templateFolderNotePath = $state<string>();
   let templateNoteSource = $state<string>();
   let defaultTemplateRequest = $state.raw<object>();
   type TemplateAnswers = ReadonlyMap<string, string>;
@@ -1250,7 +1251,14 @@
     ? applyPasteTransforms : undefined);
   const templateFolder = $derived(templateFolderPath(model.entries));
   const availableTemplates = $derived(templatePaths(model.entries, templateFolder));
-  const newNoteDefaultTemplate = $derived(currentModal === 'new' ? folderTemplatePath(availableTemplates, templateFolder, newNoteFolder) : undefined);
+  const creatingNote = $derived(currentModal === 'new' || currentModal === 'new-folder-note');
+  const newNoteDefaultTemplate = $derived(creatingNote ? folderTemplatePath(availableTemplates, templateFolder, newNoteFolder) : undefined);
+  const folderNotes = $derived(treePreferences.folderNotes ? indexFolderNotes(model.entries) : undefined);
+  const containingFolderNote = $derived.by(() => {
+    const folder = parentPath(activeItem);
+    const note = folderNotes?.get(folder);
+    return note?.path === activeItem ? folderNotes?.get(parentPath(folder)) : note;
+  });
   const hiddenFolders = $derived(new Set(treePreferences.hidden));
   const visibleTree = $derived(showHiddenFolders || !hiddenFolders.size ? model.entries : model.entries.filter(({ path }) => !hiddenInTree(path)));
   const sortTreeByDate = $derived(treePreferences.sort.startsWith('modified-') || treePreferences.sort.startsWith('created-'));
@@ -2660,6 +2668,15 @@
     const primary = folder ? [{ label: folder.open ? 'Collapse folder' : 'Expand folder', run: folder.toggle }]
       : [{ label: 'Open', run: () => selectFromTree(entry) },
         { label: 'Open in other pane', run: () => openInOtherPane(path) }, fileBookmarkAction(path)];
+    if (folder && folderNotes && !selectedFiles) {
+      const note = folderNotes.get(path);
+      if (note) primary.push({ label: 'Open folder note', run: () => selectFromTree(note) },
+        { label: 'Reveal folder note file', run: async () => {
+          revealInFiles(note.path, 'note');
+          await focusFiles(note.path);
+        } });
+      else if (model.vault) primary.push({ label: 'Create folder note', run: () => openNewFolderNoteDialog(path) });
+    }
     const extra: ContextAction[] = [];
     if (contextMenuMode === 'advanced') {
       if (kind === 'note') extra.push({ label: 'Copy note link', run: () => copyNoteLink(path) });
@@ -3920,26 +3937,35 @@
     return showModal('new');
   }
 
+  function openNewFolderNoteDialog(folder: string) {
+    newNoteFolder = folder;
+    const shown = showModal('new-folder-note');
+    if (currentModal === 'new-folder-note') newTitle = fileName(folder);
+    return shown;
+  }
+
   async function createNote(event: SubmitEvent) {
     event.preventDefault();
     if (defaultTemplateRequest || model.busy) return;
     if (currentModal === 'new-template') return createNamedNote(newTitle, templateFolder, () => '# {{title}}\n\n');
     const title = newTitle;
     const folder = newNoteFolder;
+    const modal = currentModal;
+    const fixedPath = modal === 'new-folder-note' ? folderNoteFilePath(folder) : undefined;
     const template = event.submitter?.getAttribute('value') === 'plain' ? undefined : newNoteDefaultTemplate;
-    if (!template) return createNamedNote(title, folder, (path) => `# ${noteTitle(path)}\n\n`);
+    if (!template) return createNamedNote(title, folder, (path) => `# ${noteTitle(path)}\n\n`, fixedPath);
 
     const request = {};
     defaultTemplateRequest = request;
     modalError = '';
     try {
-      newNotePath(title, folder);
+      if (!fixedPath) newNotePath(title, folder);
       const markdown = await readTemplate(template);
-      if (defaultTemplateRequest !== request || currentModal !== 'new' || model.busy) return;
+      if (defaultTemplateRequest !== request || currentModal !== modal || model.busy) return;
       if (templateFields(markdown).length) return openNoteFromTemplate(markdown);
-      await createNamedNote(title, folder, (path) => renderTemplate(markdown, path, new Map()));
+      await createNamedNote(title, folder, (path) => renderTemplate(markdown, path, new Map()), fixedPath);
     } catch (error) {
-      if (defaultTemplateRequest === request && currentModal === 'new') modalError = message(error);
+      if (defaultTemplateRequest === request && currentModal === modal) modalError = message(error);
     } finally {
       if (defaultTemplateRequest === request) defaultTemplateRequest = undefined;
     }
@@ -3973,14 +3999,17 @@
     if (view === 'read') setView('live');
   }
 
-  async function createNamedNote(title: string, folder: string, content: (path: string) => string | RenderedTemplate) {
+  async function createNamedNote(title: string, folder: string, content: (path: string) => string | RenderedTemplate, fixedPath?: string) {
     if (model.busy) return;
     const vault = model.vault;
     let path: string;
     let cursor: number | undefined;
     modalError = '';
     try {
-      path = newNotePath(title, folder);
+      if (fixedPath && !model.entries.some((entry) => entry.path === folder && entry.kind === 'folder')) {
+        throw new Error('The folder is no longer available.');
+      }
+      path = fixedPath ? projectFileDestination(fixedPath, fileName(fixedPath), folder) : newNotePath(title, folder);
       const result = content(path);
       if (typeof result !== 'string') cursor = result.cursor;
       await model.createNote(path, typeof result === 'string' ? result : result.markdown);
@@ -4096,8 +4125,9 @@
 
   function openNoteFromTemplate(markdown?: string) {
     if (!model.vault || model.busy) return;
-    templateNoteFolder = currentModal === 'new' ? newNoteFolder : pathInFolder(activePath, templateFolder) ? '' : parentPath(activePath);
-    templateNoteName = currentModal === 'new' ? newTitle : '';
+    templateNoteFolder = creatingNote ? newNoteFolder : pathInFolder(activePath, templateFolder) ? '' : parentPath(activePath);
+    templateNoteName = creatingNote ? newTitle : '';
+    templateFolderNotePath = currentModal === 'new-folder-note' ? folderNoteFilePath(newNoteFolder) : undefined;
     templateNoteSource = markdown;
     return showModal('note-from-template');
   }
@@ -4110,7 +4140,7 @@
   }
 
   function createNoteFromTemplate(markdown: string, answers: TemplateAnswers, title: string) {
-    return createNamedNote(title, templateNoteFolder, (path) => renderTemplate(markdown, path, answers));
+    return createNamedNote(title, templateNoteFolder, (path) => renderTemplate(markdown, path, answers), templateFolderNotePath);
   }
 
   function openNewFolderDialog(parent = '') {
@@ -6217,6 +6247,9 @@
         { id: `close-tabs-${mode}`, title, detail: 'Tabs', icon: X, keywords: 'close multiple tabs active pane',
           run: async () => { await activateTabs(closeTabs(pane, mode)); } });
     }
+    add(file ?? (!containingFolderNote ? 'There is no containing folder note.' : undefined),
+      { id: 'open-containing-folder-note', title: 'Open containing folder note', detail: 'Files', icon: FolderOpen,
+        keywords: 'parent directory overview index', run: () => containingFolderNote && selectFromTree(containingFolderNote) });
     add(file,
       { id: 'close-tab', title: 'Close current tab', detail: 'Tabs', icon: X, run: async () => { await activateTabs(closeTab(pane, activeItem)); } },
       { id: 'move-tab-other-pane', title: 'Move current tab to other pane', detail: 'Tabs', icon: ArrowLeftRight,
@@ -7133,7 +7166,7 @@
           {/if}
           {#key vaultKey}
             <VaultTree entries={treeEntries} active={activeItem} contextPath={menuRequest?.surface === 'explorer' ? menuRequest.row : undefined} disabled={model.busy} {selectedFiles} sort={treePreferences.sort}
-              {hiddenFolders} folderNotes={treePreferences.folderNotes} reveal={revealFolder} touch={mobileApp} ontoggleselection={toggleFileSelection}
+              {hiddenFolders} {folderNotes} hideFolderNoteFiles={treePreferences.hideFolderNoteFiles} reveal={revealFolder} touch={mobileApp} ontoggleselection={toggleFileSelection}
               badges={trustedPlugins.fileTreeBadges} iconFor={projectIconFor} pluginDropTarget={(path, source) => trustedPlugins.findDropTarget(path, source)}
               onselect={selectFromTree} oncontextmenu={treeContextMenu} onrootmenu={treeRootContextMenu} onmove={moveTreeEntry} />
           {/key}
@@ -8262,6 +8295,14 @@
           <input id="folder-notes" type="checkbox" class="settings-switch" role="switch" checked={treePreferences.folderNotes} aria-describedby="folder-notes-description"
             onchange={(event) => setTreePreferences({ ...treePreferences, folderNotes: event.currentTarget.checked })} />
         </div>
+        <div class="settings-row settings-group-row">
+          <div><label for="hide-folder-note-files">Hide duplicate folder note rows</label>
+            <p id="hide-folder-note-files-description" class="muted setting-description">Show folder notes on their folder rows in Files. Use Reveal folder note file from the folder menu to show the Markdown file.</p>
+          </div>
+          <input id="hide-folder-note-files" type="checkbox" class="settings-switch" role="switch" checked={treePreferences.hideFolderNoteFiles}
+            disabled={!treePreferences.folderNotes} aria-describedby="hide-folder-note-files-description"
+            onchange={(event) => setTreePreferences({ ...treePreferences, hideFolderNoteFiles: event.currentTarget.checked })} />
+        </div>
       </fieldset>
       {#if model.vault}
         {@const location = treePreferences.attachments}
@@ -8567,7 +8608,7 @@
     </form>
   {:else if currentModal === 'note-from-template'}
     <TemplateForm paths={availableTemplates} read={readTemplate} busy={model.busy} folder={templateNoteFolder} name={templateNoteName}
-      fixedSource={templateNoteSource} apply={createNoteFromTemplate} />
+      fixedName={!!templateFolderNotePath} fixedSource={templateNoteSource} apply={createNoteFromTemplate} />
   {:else if currentModal === 'daily-template' && journalTemplate}
     <TemplateForm fixedSource={journalTemplate.markdown} submitLabel="Create note" busy={model.busy} apply={(_, answers) => { finishJournalTemplate(answers); closeModal(); }} />
   {:else if currentModal === 'journal-calendar'}
@@ -8609,13 +8650,14 @@
       <p>Create <strong>{linkedNotePath}</strong>?</p>
       <button class="primary" disabled={model.busy} type="submit"><Plus size={16} /> Create note</button>
     </form>
-  {:else if currentModal === 'new' || currentModal === 'new-template'}
+  {:else if currentModal === 'new' || currentModal === 'new-folder-note' || currentModal === 'new-template'}
     <form class="modal-form" onsubmit={createNote}>
       <label for="new-title">File name</label>
-      <input id="new-title" bind:this={field} bind:value={newTitle} required autocomplete="off" placeholder="Untitled" disabled={!!defaultTemplateRequest} />
+      <input id="new-title" bind:this={field} bind:value={newTitle} required readonly={currentModal === 'new-folder-note'}
+        autocomplete="off" placeholder="Untitled" disabled={!!defaultTemplateRequest} />
       <p class="muted">Create in {(currentModal === 'new-template' ? templateFolder : newNoteFolder) || 'the project root'}.</p>
       <button class="primary" disabled={model.busy || !!defaultTemplateRequest} type="submit"><Plus size={16} /> {currentModal === 'new-template' ? 'Create template' : 'Create note'}</button>
-      {#if currentModal === 'new'}
+      {#if creatingNote}
         {#if newNoteDefaultTemplate}
           <p class="muted">Default template · {newNoteDefaultTemplate}</p>
           <button class="secondary" type="submit" value="plain" disabled={model.busy || !!defaultTemplateRequest}>Create without template</button>

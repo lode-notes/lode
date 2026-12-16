@@ -1,6 +1,6 @@
 import { normalizeAttachmentLocation } from './attachments';
 import type { AttachmentLocation } from './attachments';
-import { fileName, parentPath, pathInFolder, projectFileDestination, safeRelative } from './paths';
+import { fileName, noteTitle, parentPath, pathInFolder, projectFileDestination, safeRelative } from './paths';
 import type { VaultEntry } from './vault';
 
 export interface VaultMove {
@@ -28,6 +28,22 @@ export function folderContains(folder: string, path: string) {
   const root = pathKey(folder);
   const target = pathKey(path);
   return root === target || pathInFolder(target, root);
+}
+
+export function folderNoteFilePath(folder: string) {
+  return `${folder}/${fileName(folder)}.md`;
+}
+
+export function indexFolderNotes(entries: readonly VaultEntry[]) {
+  const notes = new Map<string, VaultEntry>();
+  for (const entry of entries) {
+    if (entry.kind !== 'note') continue;
+    const folder = parentPath(entry.path);
+    if (folder && noteTitle(entry.path) === fileName(folder) && (!notes.has(folder) || entry.path === folderNoteFilePath(folder))) {
+      notes.set(folder, entry);
+    }
+  }
+  return notes;
 }
 
 export function planRelocation(entries: readonly VaultEntry[], requested: ReadonlyMap<string, string>) {
@@ -99,6 +115,7 @@ export interface TreePreferences {
   attachments: AttachmentLocation;
   attachmentCheckMinutes: AttachmentCheckInterval;
   folderNotes: boolean;
+  hideFolderNoteFiles: boolean;
 }
 
 const treeKeyPrefix = 'lode.file-tree.v1.';
@@ -127,6 +144,7 @@ export function normalizeTreePreferences(value: unknown): TreePreferences {
     attachments: normalizeAttachmentLocation(saved?.attachments),
     attachmentCheckMinutes: attachmentCheckIntervals.find((minutes) => minutes === saved?.attachmentCheckMinutes) ?? 0,
     folderNotes: saved?.folderNotes !== false,
+    hideFolderNoteFiles: saved?.hideFolderNoteFiles === true,
   };
 }
 

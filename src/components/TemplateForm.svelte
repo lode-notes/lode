@@ -2,12 +2,13 @@
   import { templateFields, templatesFolder } from '../lib/templates';
   import { message } from '../lib/workspace.svelte';
 
-  let { paths = [], read, busy, folder, name = '', fixedSource, submitLabel = folder === undefined ? 'Insert template' : 'Create note', apply }: {
+  let { paths = [], read, busy, folder, name = '', fixedName = false, fixedSource, submitLabel = folder === undefined ? 'Insert template' : 'Create note', apply }: {
     paths?: readonly string[];
     read?: (path: string) => Promise<string>;
     busy: boolean;
     folder?: string;
     name?: string;
+    fixedName?: boolean;
     fixedSource?: string;
     submitLabel?: string;
     apply: (markdown: string, answers: ReadonlyMap<string, string>, name: string) => void | Promise<void>;
@@ -60,7 +61,7 @@
     {/if}
     {#if folder !== undefined}
       <label for="template-note-name">File name</label>
-      <input id="template-note-name" name="name" value={name} placeholder="Untitled" autocomplete="off" required disabled={busy}
+      <input id="template-note-name" name="name" value={name} placeholder="Untitled" autocomplete="off" required readonly={fixedName} disabled={busy}
         data-template-focus={fixedSource !== undefined && (!name || !fields.length) ? '' : undefined} />
       <p class="muted">Create in {folder || 'the project root'}.</p>
     {/if}
