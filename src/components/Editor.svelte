@@ -62,7 +62,7 @@
   import type { CaretPreferences } from '../lib/editor-caret';
   import { headingShortcuts, pasteShortcuts, shortcutCatalog, shortcutLabel } from '../lib/keyboard';
   import type { EditorShortcutId, KeyboardSettings } from '../lib/keyboard';
-  import { listContentHome, listItemOnLine, listNewline, listSelection, listSubtreeActions, listSubtreeEdit } from '../lib/list-subtree';
+  import { detachOrderedListItem, listContentHome, listItemOnLine, listNewline, listSelection, listSubtreeActions, listSubtreeEdit, startTypedOrderedList } from '../lib/list-subtree';
   import type { ListSubtreeAction } from '../lib/list-subtree';
   import { listDragging } from '../lib/list-drag';
   import type { Visibility, WritingContext } from '../lib/layout';
@@ -1039,6 +1039,14 @@
     return true;
   }
 
+  function detachListItem(view: EditorView, forward = false) {
+    if (readonly || fileChangePending || view.compositionStarted || vimMode === 'Normal') return false;
+    const change = detachOrderedListItem(view.state, live ? listPattern : undefined, forward);
+    if (!change) return false;
+    view.dispatch({ ...change, annotations: isolateHistory.of('full') });
+    return true;
+  }
+
   function selectList(view: EditorView) {
     if (view.compositionStarted || vimEnabled) return false;
     const change = listSelection(view.state);
@@ -1139,6 +1147,14 @@
     const { main, ranges } = state.selection;
     if (state.readOnly || fileChangePending || view.compositionStarted || ranges.length !== 1 || !text || /[\r\n]/.test(text)) return false;
 
+    if (live && !caret.overwrite && from === main.from && to === main.to) {
+      const list = startTypedOrderedList(state, language.language.parser, from, to, text);
+      if (list && insert().isUserEvent('input.type')) {
+        view.dispatch(list);
+        return true;
+      }
+    }
+
     let end = to;
     if (caret.overwrite && from === to && main.empty && from === main.head) {
       const line = state.doc.lineAt(from);
@@ -1229,6 +1245,8 @@
             shift: (view) => tableNavigation('previous')(view) || editListSubtree(view, 'outdent') },
           { key: 'Enter', run: (view) => tableNavigation('row')(view) || continueList(view),
             shift: (view) => tableNavigation('leave')(view) || continueList(view, true) },
+          { key: 'Backspace', run: detachListItem },
+          { key: 'Delete', run: (view) => detachListItem(view, true) },
           { key: 'Mod-a', run: selectList },
           { key: 'Home', run: goToListContent, shift: (view) => goToListContent(view, true) },
           { key: 'Mod-ArrowUp', run: (view) => foldList(view, foldCode) },

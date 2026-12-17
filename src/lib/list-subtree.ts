@@ -3,6 +3,8 @@ import { ChangeSet, countColumn, findColumn } from '@codemirror/state';
 import type { EditorState, Text, TransactionSpec } from '@codemirror/state';
 import type { Parser, SyntaxNode } from '@lezer/common';
 import { frontmatter } from './frontmatter';
+import { orderedListDirective, orderedListDirectiveMarker, orderedListLabel, typedOrderedListMarker } from './ordered-list-style';
+import type { OrderedListMarker } from './ordered-list-style';
 
 export const listSubtreeActions = [
   ['up', 'Move list subtree up'], ['down', 'Move list subtree down'],
@@ -40,6 +42,109 @@ export function listItemOnLine(state: EditorState, lineFrom: number) {
   const marker = line.from + leadingSpace(line.text).length;
   const item = listItem(syntaxTree(state).resolveInner(marker, 1));
   if (item?.getChild('ListMark')?.from === marker && marker >= bodyStart(state)) return item;
+}
+
+function listDirective(doc: Text, list: SyntaxNode) {
+  const first = doc.lineAt(list.from);
+  const comment = list.prevSibling;
+  if (first.number === 1 || comment?.name !== 'CommentBlock') return;
+  const line = doc.line(first.number - 1);
+  const marker = orderedListDirectiveMarker(line.text);
+  if (marker && line.from <= comment.from && comment.to === line.to) return { line, marker };
+}
+
+export function orderedItemLabel(doc: Text, item: SyntaxNode, pattern?: readonly OrderedListMarker[],
+  cache?: Map<number, number>): { text: string; explicit: boolean } {
+  const list = item.parent!;
+  const mark = item.getChild('ListMark')!;
+  const explicit = listDirective(doc, list)?.marker;
+  if (!explicit && !pattern?.length) return { text: doc.sliceString(mark.from, mark.to), explicit: false };
+  let depth = 0;
+  for (let ancestor = list.parent; ancestor; ancestor = ancestor.parent) {
+    if (ancestor.name === 'OrderedList') depth++;
+  }
+  const style = explicit ?? pattern?.[depth % pattern.length] ?? '1';
+  const first = list.getChild('ListItem')!.getChild('ListMark')!;
+  if (explicit === '1' && first.from === mark.from) return { text: doc.sliceString(mark.from, mark.to), explicit: true };
+  let ordinal = Number(doc.sliceString(first.from, first.to - 1));
+  for (let previous = item.prevSibling, count = 1; previous; previous = previous.prevSibling) {
+    if (previous.name !== 'ListItem') continue;
+    const known = cache?.get(previous.from);
+    if (known !== undefined) { ordinal = known + count; break; }
+    ordinal++;
+    count++;
+  }
+  cache?.set(item.from, ordinal);
+  const delimiter = explicit ? doc.sliceString(mark.to - 1, mark.to) : '.';
+  return { text: `${orderedListLabel(style, ordinal)}${delimiter}`, explicit: !!explicit };
+}
+
+export function startTypedOrderedList(state: EditorState, parser: Parser, from: number, to: number, text: string): TransactionSpec | undefined {
+  if (!/[ \t]/.test(text)) return;
+  const { doc } = state;
+  const line = doc.lineAt(from);
+  const start = bodyStart(state);
+  if (line.from < start || to > line.to || /\S[ \t]/.test(doc.sliceString(line.from, from))) return;
+  const prefix = doc.sliceString(line.from, from) + text;
+  const match = /^([ \t]*)([\dA-Za-z]{1,9})([.)])([ \t]+)(.*)$/.exec(prefix);
+  const typed = match && typedOrderedListMarker(match[2]);
+  if (!match || !typed) return;
+  const [, indent, label, delimiter, gap, content] = match;
+  const marker = `${typed.marker === '1' ? label : typed.ordinal}${delimiter}`;
+  const itemText = indent + marker + gap + content;
+  const previous = line.number > 1 ? doc.line(line.number - 1) : undefined;
+  if (previous?.text.trim()) {
+    const source = doc.replace(line.from, to, state.toText(itemText)).sliceString(start);
+    const at = line.from - start + indent.length;
+    const item = listItem(parser.parse(source).resolveInner(at, 1));
+    const list = item?.parent;
+    if (item?.from === at && list?.name === 'OrderedList' && item.prevSibling?.name === 'ListItem') {
+      if (typed.marker === '1') return;
+      const directive = list.prevSibling;
+      if (directive?.name === 'CommentBlock' && orderedListDirectiveMarker(source.slice(directive.from, directive.to)) === typed.marker) {
+        return { changes: { from: line.from, to, insert: itemText }, selection: { anchor: line.from + itemText.length },
+          scrollIntoView: true, userEvent: 'input.type' };
+      }
+    }
+  }
+  const directiveLine = previous && leadingSpace(previous.text) === indent && orderedListDirectiveMarker(previous.text) ? previous : undefined;
+  const replaceFrom = directiveLine?.from ?? line.from;
+  const directive = indent + orderedListDirective(typed.marker) + '\n';
+  const insert = directive + itemText;
+  const source = doc.replace(replaceFrom, to, state.toText(insert)).sliceString(start);
+  const at = replaceFrom - start + directive.length + indent.length;
+  const item = listItem(parser.parse(source).resolveInner(at, 1));
+  if (item?.from !== at || item.parent?.name !== 'OrderedList' || item.parent.prevSibling?.name !== 'CommentBlock') return;
+  return { changes: { from: replaceFrom, to, insert }, selection: { anchor: replaceFrom + insert.length },
+    scrollIntoView: true, userEvent: 'input.type' };
+}
+
+export function detachOrderedListItem(state: EditorState, pattern?: readonly OrderedListMarker[], forward = false): TransactionSpec | undefined {
+  if (state.readOnly || state.selection.ranges.length !== 1 || !state.selection.main.empty) return;
+  const { doc, selection: { main } } = state;
+  const line = doc.lineAt(main.head);
+  const item = listItemOnLine(state, line.from);
+  const list = item?.parent;
+  if (!item || list?.name !== 'OrderedList') return;
+  const { mark } = listPrefix(doc, item);
+  const gap = leadingSpace(doc.sliceString(mark.to, line.to));
+  const content = mark.to + gap.length;
+  const atMarker = main.head >= mark.to && main.head <= content;
+  if (forward ? main.head !== mark.from && !(atMarker && content === line.to) : !atMarker) return;
+
+  const directive = list.getChild('ListItem')?.from === item.from ? listDirective(doc, list)?.line : undefined;
+  const firstLine = directive ?? line;
+  const previous = firstLine.number > 1 ? doc.line(firstLine.number - 1) : undefined;
+  const breakBefore = previous?.text.trim() ? '\n' : '';
+  const { text } = orderedItemLabel(doc, item, pattern);
+  const plain = /^\d+[.)]$/.test(text) ? `${text.slice(0, -1)}\\${text.at(-1)}` : text;
+  const prefix = breakBefore + plain + gap;
+  const tail = doc.sliceString(content, line.to);
+  const next = line.number < doc.lines ? doc.line(line.number + 1) : undefined;
+  const breakAfter = next?.text.trim() ? '\n' : '';
+  const carryDirective = directive && item.nextSibling && next ? '\n' + directive.text : '';
+  return { changes: { from: firstLine.from, to: line.to, insert: prefix + tail + breakAfter + carryDirective },
+    selection: { anchor: firstLine.from + prefix.length }, scrollIntoView: true, userEvent: forward ? 'delete.forward' : 'delete.backward' };
 }
 
 function indentAfterMarker(line: string, end: number) {
@@ -180,7 +285,9 @@ export function listNewline(state: EditorState, parser: Parser, continuation = f
   }
   if (content !== line.to || item.to > line.to) return;
   if (listItem(item.parent)) return listSubtreeEdit(state, parser, 'outdent');
-  return { changes: { from: line.from, to: line.to }, selection: { anchor: line.from }, scrollIntoView: true };
+  const directive = item.parent?.getChild('ListItem')?.from === item.from && !item.nextSibling ? listDirective(doc, item.parent) : undefined;
+  const from = directive?.line.from ?? line.from;
+  return { changes: { from, to: line.to }, selection: { anchor: from }, scrollIntoView: true };
 }
 
 export function listSelection(state: EditorState): TransactionSpec | undefined {
@@ -295,14 +402,17 @@ export function listSubtreeEdit(state: EditorState, parser: Parser, action: List
   const changes = listMarkupChanges(doc, item, start, marker, delta);
   const moved = state.changes(changes);
   const insert = moved.apply(doc).sliceString(from, moved.mapPos(to, 1));
+  const currentItem = action === 'outdent' && !item.prevSibling && !item.nextSibling ? listItemOnLine(state, from) : undefined;
+  const directive = currentItem?.parent && listDirective(doc, currentItem.parent);
+  const replaceFrom = directive?.line.from ?? from;
   function position(at: number) {
     const { to: markerEnd, insert: newPrefix } = changes[0];
-    if (at > from && at < markerEnd) return from + before.length + Math.min(at - from, newPrefix.length);
-    return before.length + moved.mapPos(at, 1);
+    if (at > from && at < markerEnd) return replaceFrom + before.length + Math.min(at - from, newPrefix.length);
+    return replaceFrom - from + before.length + moved.mapPos(at, 1);
   }
 
   return {
-    changes: { from, to: replacementTo, insert: before + insert },
+    changes: { from: replaceFrom, to: replacementTo, insert: before + insert },
     selection: { anchor: position(main.anchor), head: position(main.head) },
     scrollIntoView: true,
   };

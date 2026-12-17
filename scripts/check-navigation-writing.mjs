@@ -273,6 +273,13 @@ test('ordered Markdown renders repeating patterns while keeping list boundaries 
   assert.equal(parseOrderedListPattern('a, 2'), undefined);
   assert.equal(orderedListLabel('A', 27), 'AA');
   assert.equal(orderedListLabel('i', 49), 'xlix');
+  const explicit = '<!-- lode-list:I -->\n4. Roman\n   <!-- lode-list:a -->\n   1. Child\n\n<!-- lode-list:1 -->\n7. Decimal';
+  for (const pattern of [outlinePattern, ['1'], undefined]) {
+    const html = renderMarkdownMarkup(explicit, { listPattern: pattern, interactiveTasks: true });
+    assert.deepEqual(html.match(/<ol[^>]*>/g), ['<ol type="I" start="4">', '<ol type="a">', '<ol start="7">']);
+    assert.doesNotMatch(html, /lode-list:/);
+  }
+  assert.match(renderMarkdownMarkup('<!-- lode-list:I -->\n1. '), /<ol type="I">/);
 });
 
 test('list Enter adds a child, Shift+Enter adds continuation text, and empty items outdent', () => {

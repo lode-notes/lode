@@ -13,7 +13,7 @@
   <div>
     <label for="ordered-list-style">Numbered list style</label>
     <p class="muted setting-description" id="ordered-list-style-description">
-      Numbering in Live Preview and Reading view. The pattern repeats at deeper levels. Notes use standard Markdown.
+      The pattern repeats at deeper levels in Live Preview and Reading view. Lists started by typing a marker in Live Preview keep that style.
     </p>
   </div>
   <select id="ordered-list-style" value={settings.mode} aria-describedby="ordered-list-style-description"

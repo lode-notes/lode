@@ -21,10 +21,9 @@ import { taskCheckboxOffset, taskMarkerChange, taskPlanningComment } from './mar
 import { externalUrl } from './paths';
 import type { VaultLink } from './paths';
 import { frontmatter } from './frontmatter';
-import { listGuideOffsets } from './list-subtree';
-import { orderedListLabel } from './ordered-list-style';
+import { listGuideOffsets, orderedItemLabel } from './list-subtree';
+import { orderedListDirectiveMarker } from './ordered-list-style';
 import type { OrderedListMarker } from './ordered-list-style';
-import type { SyntaxNode } from '@lezer/common';
 import type { TaskCheckboxHandler } from '../plugins/tasks-planning/tasks';
 
 export { markdownEditor } from './markdown-syntax';
@@ -189,20 +188,6 @@ function textAttributeMark(attributes: TextAttributes, link?: Record<string, str
   return Decoration.mark({ tagName: attributes.script, class: className, attributes: { ...link, style: css.filter(Boolean).join('; ') } });
 }
 
-function listOrdinal(state: EditorState, item: SyntaxNode, cache: Map<number, number>) {
-  let offset = 0;
-  let first = item;
-  for (let previous = item.prevSibling; previous; previous = previous.prevSibling) {
-    if (previous.name !== 'ListItem') continue;
-    first = previous;
-    offset++;
-    const known = cache.get(previous.from);
-    if (known !== undefined) return known + offset;
-  }
-  const mark = first.getChild('ListMark')!;
-  return Number(state.sliceDoc(mark.from, mark.to - 1)) + offset;
-}
-
 function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate, navigate: (link: VaultLink) => void): DecorationSet {
   const { state, viewport } = view;
   const doc = state.doc;
@@ -338,6 +323,8 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
         add(link, marks[0].to, marks[1].from);
         add(hide, marks[1].from, to);
       }
+    } else if (name === 'Escape' && /^\d{1,9}$/.test(doc.sliceString(first.from, from)) && /^\\[.)]$/.test(doc.sliceString(from, to))) {
+      add(hide, from, from + 1);
     } else if (name === 'ListMark') {
       for (const offset of listGuideOffsets(doc, node)) add(listGuide, first.from + offset, first.from + offset + 1);
       const item = node.parent;
@@ -348,17 +335,11 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
           const checked = /x/i.test(doc.sliceString(task.from, task.to));
           add(Decoration.replace({ widget: new TaskCheckbox(task.from + 1, checked, setTask) }), from, task.to);
         }
-      } else if (item && list?.name === 'OrderedList' && pattern?.length) {
-        const ordinal = listOrdinal(state, item, ordinals);
-        ordinals.set(item.from, ordinal);
-        if (view.hasFocus && selectionTouches(state, from, to)) return;
-        let depth = 0;
-        for (let ancestor = list.parent; ancestor; ancestor = ancestor.parent) {
-          if (ancestor.name === 'OrderedList') depth++;
-        }
-        const label = `${orderedListLabel(pattern[depth % pattern.length], ordinal)}.`;
-        if (label !== doc.sliceString(from, to)) {
-          add(Decoration.replace({ widget: new Glyph(label, true) }), from, to);
+      } else if (item && list?.name === 'OrderedList') {
+        const label = orderedItemLabel(doc, item, pattern, ordinals);
+        if (!label.explicit && view.hasFocus && selectionTouches(state, from, to)) return;
+        if (label.text !== doc.sliceString(from, to)) {
+          add(Decoration.replace({ widget: new Glyph(label.text, true) }), from, to);
         }
       } else if (!active && !/^[0-9]/.test(doc.sliceString(from, to))) {
         add(Decoration.replace({ widget: new Glyph('•') }), from, to);
@@ -526,6 +507,14 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
     const headerEnd = state.field(frontmatterEnd);
     const rendering = state.facet(livePluginMarkdown);
     const listPattern = state.facet(liveListPattern)[0];
+    syntaxTree(state).iterate({ enter({ name, from, to }) {
+      if (name === 'Document' || name === 'BulletList' || name === 'OrderedList' || name === 'ListItem') return;
+      if (name === 'CommentBlock' && from >= headerEnd && orderedListDirectiveMarker(state.sliceDoc(from, to))) {
+        const line = state.doc.lineAt(from);
+        decorations.push(Decoration.replace({ block: true }).range(line.from, line.to));
+      }
+      return false;
+    } });
     for (let node = syntaxTree(state).topNode.firstChild; node; node = node.nextSibling) {
       const { from, to, name } = node;
       if (from < headerEnd) continue;
@@ -556,7 +545,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
         rendering, !state.readOnly && (callout || plugin), listPattern, hydrate, navigate, setTask);
       decorations.push(Decoration.replace({ block: true, widget }).range(start, to));
     }
-    return RangeSet.of(decorations);
+    return RangeSet.of(decorations, true);
   }
 
   const blocks = StateField.define({

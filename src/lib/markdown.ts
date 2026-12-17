@@ -18,11 +18,14 @@ import type { TextAttributes } from './markdown-text-attributes';
 import { chartInstallHint, chartLanguage, chartTableMarker } from '../plugins/offline-charts';
 import { pluginRendererReference } from './plugin-render';
 import { insidePluginBlock, isPluginBlockRule, markdownSerializers, markdownSyntax, pluginBlockClose, pluginBlockOpen, pluginInlineAt } from './plugin-markdown';
+import { orderedListDirectiveMarker } from './ordered-list-style';
 import type { OrderedListMarker } from './ordered-list-style';
 
 interface ListRenderOptions {
   outline?: { pattern: readonly OrderedListMarker[]; depth: number };
 }
+
+type StyledList = Tokens.List & { explicitMarker?: OrderedListMarker };
 
 function link(target: string, label: string, kind: string) {
   return `<a href="${externalUrl(target) ? escape(target) : '#'}" data-target="${escape(target)}" data-kind="${kind}">${label}</a>`;
@@ -251,16 +254,17 @@ const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, o
   renderer: {
     list(token) {
       const { outline } = this.options as ListRenderOptions;
-      if (!outline || !token.ordered) return false;
-      const marker = outline.pattern[outline.depth++ % outline.pattern.length];
+      if (!token.ordered) return false;
+      const preferred = outline && outline.pattern[outline.depth++ % outline.pattern.length];
+      const marker = (token as StyledList).explicitMarker ?? preferred;
       try {
         const html = Renderer.prototype.list.call(this, token);
-        return marker === '1' ? html : html.replace(/^<ol/, `<ol type="${marker}"`);
+        return !marker || marker === '1' ? html : html.replace(/^<ol/, `<ol type="${marker}"`);
       } finally {
-        outline.depth--;
+        if (outline) outline.depth--;
       }
     },
-    html: ({ text }) => tableFormulaComment.test(text.trim()) || chartTableMarker.test(text.trim()) || taskPlanningComment.test(text.trim()) || tocMarkers.includes(text.trim())
+    html: ({ text }) => orderedListDirectiveMarker(text) || tableFormulaComment.test(text.trim()) || chartTableMarker.test(text.trim()) || taskPlanningComment.test(text.trim()) || tocMarkers.includes(text.trim())
       ? '' : escape(text),
     code({ lang, text }) {
       const language = lang?.trim().toLowerCase();
@@ -323,7 +327,7 @@ export function renderMarkdown(source: string, options?: MarkdownRenderOptions) 
 // Workers generate markup without a DOM. Sanitize it on the UI thread before inserting it.
 export function renderMarkdownMarkup(source: string, { interactiveTasks = false, listPattern }: MarkdownRenderOptions = {}) {
   const note = interactiveTasks ? noteSourceOffsets(source) : undefined;
-  const tokens = note ? markdown.lexer(note.text) : lexNote(source);
+  const tokens = note ? markdownBlockTokens(note.text) : lexNote(source);
   if (note) positionTaskCheckboxes(tokens, note.text, note.offset);
   indexMarkdownBlocks(tokens);
   return renderWithFootnotes(tokens, footnoteDefinitions(tokens, walkTokens), noteRenderOptions(listPattern));
@@ -361,7 +365,36 @@ function lexNote(source: string) {
   return markdownBlockTokens(source.slice(frontmatter(source)?.end ?? 0));
 }
 
-export function markdownBlockTokens(body: string) { return markdown.lexer(body); }
+export function markdownBlockTokens(body: string) {
+  const tokens = markdown.lexer(body);
+  function applyListStyles(blocks: Token[]) {
+    let marker: OrderedListMarker | undefined;
+    for (let index = 0; index < blocks.length; index++) {
+      let token = blocks[index];
+      // Marked treats an isolated marker with a trailing space as a paragraph.
+      if (marker && (token.type === 'paragraph' || token.type === 'text') && /^ {0,3}\d{1,9}[.)][ \t]+\n?$/.test(token.raw)) {
+        const [empty] = markdown.lexer(token.raw.trimEnd());
+        if (empty?.type === 'list') {
+          const list = empty as Tokens.List;
+          list.items[0].raw = list.raw = token.raw;
+          token = blocks[index] = list;
+        }
+      }
+      if (token.type === 'list') {
+        const list = token as StyledList;
+        if (list.ordered && marker) list.explicitMarker = marker;
+        for (const item of list.items) applyListStyles(item.tokens);
+      } else if (token.type === 'blockquote') {
+        applyListStyles((token as Tokens.Blockquote).tokens);
+      } else if (token.type === 'pluginBlock' && Array.isArray(token.tokens)) {
+        applyListStyles(token.tokens);
+      }
+      marker = token.type === 'html' ? orderedListDirectiveMarker(token.raw) : undefined;
+    }
+  }
+  applyListStyles(tokens);
+  return tokens;
+}
 
 function tokenLink(token: Token): VaultLink | undefined {
   if (token.type === 'wiki' && typeof token.target === 'string') return { target: token.target, wiki: true };

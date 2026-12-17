@@ -365,6 +365,57 @@ test('numbered outlines repeat by level and remember custom and classic styles',
     await closeSettings();
     await switchMode('Switch to Live Preview');
     await line(/New outline$/).getByText('I.', { exact: true }).waitFor();
+
+    await line(/New outline$/).click();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText('\n\n');
+    await page.keyboard.type('1. Typed decimal');
+    await line(/Typed decimal$/).filter({ hasText: /^1\. / }).waitFor();
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Next decimal');
+    await line(/Next decimal$/).filter({ hasText: /^2\. / }).waitFor();
+    await page.keyboard.insertText('\n\n');
+    await page.keyboard.type('4. Starts at four');
+    await line(/Starts at four$/).filter({ hasText: /^4\. / }).waitFor();
+
+    await page.keyboard.insertText('\n\n');
+    await page.keyboard.type('I. Typed Roman');
+    await line(/Typed Roman$/).filter({ hasText: /^I\. / }).waitFor();
+    await page.keyboard.press('Enter');
+    await line(/^II\.\s*$/).waitFor();
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('Nested item');
+    await line(/Nested item$/).filter({ hasText: /^\s*A\. / }).waitFor();
+    await page.keyboard.press('Enter');
+    await line(/^\s*B\.\s*$/).waitFor();
+    await page.keyboard.press('Backspace');
+    const detached = line(/^B\.\s*$/);
+    await detached.waitFor();
+    assert.equal(await detached.locator('.cm-live-glyph').count(), 0);
+    await page.keyboard.press('ControlOrMeta+z');
+    await line(/^\s*B\.\s*$/).getByText('B.', { exact: true }).waitFor();
+    await page.keyboard.press('Delete');
+    await detached.waitFor();
+    await page.keyboard.type('Plain text');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Still plain');
+    await line(/^B\. Plain text$/).waitFor();
+    await line(/^Still plain$/).waitFor();
+
+    await page.keyboard.insertText('\n\n');
+    await page.keyboard.type('7. ');
+    await line(/^7\.\s*$/).waitFor();
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('Detached decimal');
+    await line(/^7\. Detached decimal$/).waitFor();
+
+    await switchMode('Switch to Read');
+    await lists.filter({ hasText: 'Typed decimal' }).waitFor();
+    assert.equal(await lists.filter({ hasText: 'Typed decimal' }).getAttribute('type'), null);
+    assert.equal(await lists.filter({ hasText: 'Starts at four' }).getAttribute('start'), '4');
+    assert.equal(await lists.filter({ hasText: 'Typed Roman' }).getAttribute('type'), 'I');
+    await page.getByRole('article', { name: 'Markdown preview' }).locator('p').filter({ hasText: /^B\. Plain text/ }).waitFor();
+    await page.getByRole('article', { name: 'Markdown preview' }).locator('p').filter({ hasText: /^7\. Detached decimal$/ }).waitFor();
   } finally { await browser?.close(); await server.close(); }
 });
 

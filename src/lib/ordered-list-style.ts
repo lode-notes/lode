@@ -47,6 +47,34 @@ const romanDigits = [
   [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I'],
 ] as const;
 
+// Store the style beside a standard Markdown list so it survives saving and reopening.
+export function orderedListDirective(marker: OrderedListMarker) {
+  return `<!-- lode-list:${marker} -->`;
+}
+
+export function orderedListDirectiveMarker(text: string): OrderedListMarker | undefined {
+  const marker = /^<!-- lode-list:([IA1ai]) -->$/.exec(text.trim())?.[1];
+  if (isMarker(marker)) return marker;
+}
+
+export function typedOrderedListMarker(label: string): { marker: OrderedListMarker; ordinal: number } | undefined {
+  if (/^\d{1,9}$/.test(label)) return { marker: '1', ordinal: Number(label) };
+  const upper = label.toUpperCase();
+  if (upper === 'I' || (/^[IVXLCDM]{2,9}$/.test(upper) && (label === upper || label === upper.toLowerCase()))) {
+    const marker = label === upper ? 'I' : 'i';
+    let ordinal = 0;
+    let index = 0;
+    for (const [value, digits] of romanDigits) {
+      while (upper.startsWith(digits, index)) {
+        ordinal += value;
+        index += digits.length;
+      }
+    }
+    if (orderedListLabel(marker, ordinal) === label) return { marker, ordinal };
+  }
+  if (/^[A-Z]$/i.test(label)) return { marker: label === upper ? 'A' : 'a', ordinal: upper.charCodeAt(0) - 64 };
+}
+
 export function orderedListLabel(marker: OrderedListMarker, number: number) {
   if (marker === '1' || number < 1) return String(number);
   let label = '';
