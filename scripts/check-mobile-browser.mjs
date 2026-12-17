@@ -389,11 +389,13 @@ test('phone workspace saves, prints, publishes and records in managed projects',
     await runCommand('Manage plugins');
     const official = page.getByRole('dialog', { name: 'Official plugins', exact: true });
     await official.getByRole('button', { name: /^Installed/ }).tap();
+    await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Dictionary & Thesaurus/ }).tap();
     const dictionary = official.getByRole('article', { name: 'Dictionary & Thesaurus' });
     await dictionary.getByRole('button', { name: 'Dictionary & Thesaurus settings' }).tap();
     await dictionary.getByText('Add a dictionary', { exact: true }).waitFor();
     assert.equal(await dictionary.getByRole('button', { name: 'View on GitHub' }).count(), 0);
     assert.equal(await official.getByRole('button', { name: 'Bundled', exact: true }).count(), 0);
+    await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Project Publish/ }).tap();
     const profile = official.getByRole('article', { name: 'Project Publish' });
     await profile.getByRole('button', { name: 'Settings for Project Publish' }).tap();
     await profile.getByLabel('Profile name').fill('Portable site');

@@ -47,7 +47,7 @@ Use `apiVersion: 15`, `CommunityPluginManifestV15`, and `CommunityPluginModuleV1
 
 Request only the permissions used by the plugin. Paste transforms receive the Markdown being pasted, its source type, and plugin settings. See the [development guide](https://github.com/lode-notes/lode/blob/main/templates/github-plugin/DEVELOPMENT.md) for API limits and working examples.
 
-Run `npm run watch` from the starter and use **Settings → Community plugins → Installed → Watch local package…** to try rebuilds in a disposable project. The **Installed** page also shows plugin logs and project access diagnostics. The development guide includes a compatibility harness that runs your bundle in Lode’s QuickJS runtime with mock host replies. For reusable adapters and real source ports, see the [Obsidian migration guide](migrate-obsidian-plugin.md#run-two-community-plugin-ports).
+Run `npm run watch` from the starter and use **Watch local package…** in **Settings → Community plugins** to try rebuilds in a disposable project. Select the plugin to see its project access diagnostics, and expand **Plugin logs** below the list for session messages. The development guide includes a compatibility harness that runs your bundle in Lode’s QuickJS runtime with mock host replies. For reusable adapters and real source ports, see the [Obsidian migration guide](migrate-obsidian-plugin.md#run-two-community-plugin-ports).
 
 ## Share it when it’s ready
 

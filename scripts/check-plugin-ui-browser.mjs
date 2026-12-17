@@ -31,10 +31,10 @@ for (const mobile of [false, true]) {
             commands: [{ id: 'select-line', title: 'Select current line' }],
             settings: [{ id: 'label', label: 'Review label', type: 'text', default: 'Review' }],
           },
-          sha256: 'a'.repeat(64), repository: null, catalog: null, previousVersion: null, blocked: false, settings: { label: 'Review' },
+          sha256: 'a'.repeat(64), repository: 'example/review', catalog: 'example/catalog', previousVersion: null, blocked: false, settings: { label: 'Review' },
         };
         const terminal = {
-          ...plugin, official: true, sha256: 'c'.repeat(64), settings: {},
+          ...plugin, official: true, sha256: 'c'.repeat(64), repository: null, catalog: null, settings: {},
           manifest: {
             id: 'lode-tools.terminal', name: 'Project Terminal', author: 'Lode', description: 'Open a project shell',
             version: '1.0.0', apiVersion: 15, platforms: ['desktop'], permissions: ['terminal:open'],
@@ -101,17 +101,28 @@ for (const mobile of [false, true]) {
               case 'plugin:fs|rename': files.set(args.newPath, files.get(args.oldPath)); files.delete(args.oldPath); return;
               case 'plugin:fs|remove': files.delete(path); return;
               case 'plugin:resources|close': handles.delete(rid); return;
-              case 'community_settings': return { enabled: true, safeMode: false, officialRepository: 'lode-notes/official-plugins' };
+              case 'community_settings': return {
+                enabled: true, safeMode: false, defaultRepository: 'example/catalog', officialRepository: 'lode-notes/official-plugins',
+              };
               case 'community_plugins': return structuredClone([plugin, terminal, ai, ...(imported ? [imported] : [])]);
               case 'community_ai_key': return false;
               case 'community_ai_ask':
                 fixture.questions.push(args.ask);
                 return `Answer ${fixture.questions.length}`;
-              case 'community_catalog': return { plugins: [], stale: false };
+              case 'community_catalog': {
+                if (args.repositoryName !== 'example/catalog') return { plugins: [], stale: false };
+                if (fixture.catalogOffline) throw new Error('Catalog is offline');
+                return { plugins: [
+                  { ...plugin.manifest, repository: plugin.repository, sha256: plugin.sha256 },
+                  { id: 'example.catalog-only', name: 'Catalog-only fixture', author: 'Example', description: 'A downloadable plugin',
+                    version: '1.0.0', apiVersion: 15, repository: 'example/catalog-only', sha256: 'f'.repeat(64) },
+                ], stale: false };
+              }
               case 'community_install': {
                 if (args.source.kind !== 'file') throw new Error('Expected a local package');
                 const { manifest } = JSON.parse(args.source.package);
-                return imported = { ...plugin, manifest, sha256: (manifest.version === '1.0.0' ? 'b' : 'd').repeat(64), settings: {} };
+                return imported = { ...plugin, manifest, repository: null, catalog: null,
+                  sha256: (manifest.version === '1.0.0' ? 'b' : 'd').repeat(64), settings: {} };
               }
               case 'community_run': {
                 const request = async (operation, permission, ...values) => {
@@ -217,8 +228,33 @@ for (const mobile of [false, true]) {
 
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Community plugins', exact: true }).click();
-      await page.getByRole('button', { name: /^Installed/ }).click();
-      await page.getByRole('button', { name: 'Settings for Review fixture' }).click();
+      const community = page.getByRole('dialog', { name: 'Community plugins' });
+      const pluginList = community.getByRole('list', { name: 'Community plugins' });
+      const pluginSettings = community.getByRole('button', { name: 'Settings for Review fixture' });
+      const installedFilter = community.getByRole('button', { name: /^Installed/ });
+      const catalogOnly = pluginList.getByRole('button', { name: /Catalog-only fixture/ });
+      const searchPlugins = community.getByRole('searchbox', { name: 'Search community plugins' });
+      await catalogOnly.waitFor();
+      assert.equal(await pluginList.getByRole('button', { name: /Review fixture/ }).count(), 1);
+      await catalogOnly.click();
+      await community.getByRole('article', { name: 'Catalog-only fixture' }).getByRole('button', { name: 'Install', exact: true }).waitFor();
+      await searchPlugins.fill('fixture');
+      await installedFilter.click();
+      assert.equal(await searchPlugins.inputValue(), 'fixture');
+      await catalogOnly.waitFor({ state: 'hidden' });
+      const details = community.getByRole('article', { name: 'Review fixture' });
+      const listBox = await pluginList.boundingBox();
+      const detailBox = await details.boundingBox();
+      assert.ok(mobile ? listBox.y + listBox.height <= detailBox.y : listBox.x + listBox.width <= detailBox.x);
+      await pluginSettings.click();
+      await installedFilter.click();
+      await catalogOnly.waitFor();
+      assert.equal(await pluginSettings.getAttribute('aria-expanded'), 'true');
+      await page.evaluate(() => { window.fixture.catalogOffline = true; });
+      await community.getByRole('button', { name: 'Refresh catalog' }).click();
+      await community.getByRole('alert').filter({ hasText: 'Catalog is offline' }).waitFor();
+      await details.getByRole('switch', { name: 'Enable Review fixture for this project' }).waitFor();
+      await page.evaluate(() => { window.fixture.catalogOffline = false; });
       const labelButton = page.getByRole('button', { name: /^Change review label/ });
       await labelButton.click();
       const pluginDialog = page.getByRole('dialog', { name: 'Review label' });
@@ -238,10 +274,8 @@ for (const mobile of [false, true]) {
       await page.keyboard.press('Escape');
       await pluginDialog.waitFor({ state: 'hidden' });
       await labelButton.waitFor();
-      const community = page.getByRole('dialog', { name: 'Community plugins' });
-      const pluginSettings = community.getByRole('button', { name: 'Settings for Review fixture' });
-      await community.getByRole('button', { name: 'Back to plugins' }).click();
-      await pluginSettings.and(page.locator(':focus')).waitFor();
+      await pluginSettings.click();
+      await labelButton.waitFor({ state: 'hidden' });
       await community.getByRole('button', { name: 'Back to settings', exact: true }).click();
       await page.getByRole('dialog', { name: 'General' }).getByRole('button', { name: 'Close dialog' }).click();
 
@@ -359,6 +393,7 @@ for (const mobile of [false, true]) {
       }
 
       await (await findCommand('Open community plugins')).click();
+      await searchPlugins.fill('Review fixture');
       const importAccessPackage = (version) => page.locator('input[type=file][accept=".lode-plugin"]').setInputFiles({
         name: 'access.lode-plugin', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
           manifest: {
@@ -371,6 +406,8 @@ for (const mobile of [false, true]) {
         })),
       });
       await importAccessPackage('1.0.0');
+      await pluginList.getByRole('button', { name: /Access fixture/ }).waitFor();
+      assert.equal(await searchPlugins.inputValue(), '');
       const enable = page.getByRole('switch', { name: 'Enable Access fixture for this project' });
       const access = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Access fixture' }) });
       const row = (container, capability) => container.getByRole('row').filter({ hasText: capability });
@@ -416,6 +453,7 @@ for (const mobile of [false, true]) {
         await page.keyboard.press('Escape');
         await (await findCommand('Manage plugins')).click();
         await page.getByRole('button', { name: /^Installed/ }).click();
+        await page.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Project Terminal/ }).click();
         await page.getByRole('checkbox', { name: 'Grant permission to open a local shell' }).check();
         await page.getByRole('button', { name: 'Close dialog' }).click();
         assert.equal(await (await findCommand('Open Project Terminal')).getAttribute('aria-disabled'), null);

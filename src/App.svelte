@@ -506,6 +506,10 @@
       { kind: 'reading-highlights', name: 'Reading Highlight Sync', icon: BookOpen, requiresProject: true },
     ] as const : []),
   ] as const;
+  const bundledPluginList = [
+    { id: 'dictionary', name: 'Dictionary & Thesaurus' },
+    ...appPlugins.map(({ kind, name }) => ({ id: kind, name })),
+  ];
   const builtInSettings = $derived.by(() => {
     void builtInSettingsRevision;
     return {
@@ -9139,54 +9143,62 @@
         {/if}
       </article>
     {/snippet}
-    {#snippet builtInPlugins()}
-      {@render dictionaryPlugin()}
-      {#each appPlugins as plugin (plugin.kind)}
-        <article class="settings-plugin-row" aria-labelledby={`built-in-${plugin.kind}`}>
-          <div class="settings-plugin-summary">
-            <span class="settings-plugin-icon" aria-hidden="true"><plugin.icon size={19} /></span>
-            <h3 id={`built-in-${plugin.kind}`}>{plugin.name}</h3>
+    {#snippet builtInPlugin(plugin: typeof appPlugins[number])}
+      <article class="settings-plugin-row" aria-labelledby={`built-in-${plugin.kind}`}>
+        <div class="settings-plugin-summary">
+          <span class="settings-plugin-icon" aria-hidden="true"><plugin.icon size={19} /></span>
+          <h3 id={`built-in-${plugin.kind}`}>{plugin.name}</h3>
+        </div>
+        <div class="settings-plugin-actions">
+          <button id={`built-in-${plugin.kind}-settings`} type="button" class="secondary" aria-label={`Settings for ${plugin.name}`}
+            aria-expanded={builtInPluginOpen === plugin.kind} onclick={() => builtInPluginOpen = builtInPluginOpen === plugin.kind ? undefined : plugin.kind}>Settings</button>
+        </div>
+        {#if builtInPluginOpen === plugin.kind}
+          <div class="settings-plugin-details">
+            <SettingsBackButton label="Back to plugins" onclick={() => {
+              builtInPluginOpen = undefined;
+              document.getElementById(`built-in-${plugin.kind}-settings`)?.focus();
+            }} />
+            {#if 'requiresProject' in plugin && !vaultKey}
+              <p>Open a local project to edit these settings.</p>
+            {:else if plugin.kind === 'import-inbox'}
+              {#if inboxSession}
+                {#await import('./plugins/import-inbox/InboxConfiguration.svelte') then { default: InboxConfiguration }}
+                  {#key inboxSession}<InboxConfiguration session={inboxSession} showRules />{/key}
+                {/await}
+              {:else}<p>{inboxLoadError || 'Starting the inbox…'}</p>{/if}
+            {:else if plugin.kind === 'reading-highlights'}
+              {#if readingHighlightSession}
+                {#await loadReadingHighlightSync() then { default: ReadingHighlightSync }}
+                  {#key readingHighlightSession}<ReadingHighlightSync session={readingHighlightSession} />{/key}
+                {/await}
+              {:else}<p>{readingHighlightLoadError || 'Starting Reading Highlight Sync…'}</p>{/if}
+            {:else}
+              {#key vaultKey}
+                <BuiltInPluginSettings kind={plugin.kind} project={vaultKey} notes={model.notes.map(({ path }) => path)}
+                  onsave={() => builtInSettingsRevision++} />
+              {/key}
+            {/if}
           </div>
-          <div class="settings-plugin-actions">
-            <button id={`built-in-${plugin.kind}-settings`} type="button" class="secondary" aria-label={`Settings for ${plugin.name}`}
-              aria-expanded={builtInPluginOpen === plugin.kind} onclick={() => builtInPluginOpen = builtInPluginOpen === plugin.kind ? undefined : plugin.kind}>Settings</button>
-          </div>
-          {#if builtInPluginOpen === plugin.kind}
-            <div class="settings-plugin-details">
-              <SettingsBackButton label="Back to plugins" onclick={() => {
-                builtInPluginOpen = undefined;
-                document.getElementById(`built-in-${plugin.kind}-settings`)?.focus();
-              }} />
-              {#if 'requiresProject' in plugin && !vaultKey}
-                <p>Open a local project to edit these settings.</p>
-              {:else if plugin.kind === 'import-inbox'}
-                {#if inboxSession}
-                  {#await import('./plugins/import-inbox/InboxConfiguration.svelte') then { default: InboxConfiguration }}
-                    {#key inboxSession}<InboxConfiguration session={inboxSession} showRules />{/key}
-                  {/await}
-                {:else}<p>{inboxLoadError || 'Starting the inbox…'}</p>{/if}
-              {:else if plugin.kind === 'reading-highlights'}
-                {#if readingHighlightSession}
-                  {#await loadReadingHighlightSync() then { default: ReadingHighlightSync }}
-                    {#key readingHighlightSession}<ReadingHighlightSync session={readingHighlightSession} />{/key}
-                  {/await}
-                {:else}<p>{readingHighlightLoadError || 'Starting Reading Highlight Sync…'}</p>{/if}
-              {:else}
-                {#key vaultKey}
-                  <BuiltInPluginSettings kind={plugin.kind} project={vaultKey} notes={model.notes.map(({ path }) => path)}
-                    onsave={() => builtInSettingsRevision++} />
-                {/key}
-              {/if}
-            </div>
-          {/if}
-        </article>
-      {/each}
+        {/if}
+      </article>
+    {/snippet}
+    {#snippet bundledDetails(id: string)}
+      {#if id === 'dictionary'}
+        {@render dictionaryPlugin()}
+      {:else}
+        {@const plugin = appPlugins.find(({ kind }) => kind === id)}
+        {#if plugin}{@render builtInPlugin(plugin)}{/if}
+      {/if}
     {/snippet}
     {#if desktopWindow || mobileApp}
-      <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} official appPlugins={builtInPlugins} appPluginCount={appPlugins.length + 1}
+      <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} official bundledPlugins={bundledPluginList} {bundledDetails}
         settingsPages={pluginSettingsPages} {trustedSettingsPages} hasTrustedSettings={(id) => trustedPlugins.settingsPages.some(({ owner }) => owner === id)} />
     {:else}
-      <div class="settings-built-ins">{@render builtInPlugins()}</div>
+      <div class="settings-built-ins">
+        {@render dictionaryPlugin()}
+        {#each appPlugins as plugin (plugin.kind)}{@render builtInPlugin(plugin)}{/each}
+      </div>
     {/if}
    {:else if currentModal === 'community-plugins' && (desktopWindow || mobileApp)}
     <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} settingsPages={pluginSettingsPages}

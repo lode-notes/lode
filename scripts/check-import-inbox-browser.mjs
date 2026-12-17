@@ -144,6 +144,7 @@ test('imports watched files with saved rules, editable metadata, per-file retry,
     const inbox = page.getByRole('dialog', { name: 'Import Inbox' });
     const official = page.getByRole('dialog', { name: 'Official plugins' });
     await official.getByRole('button', { name: /^Installed/ }).click();
+    await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Import Inbox/ }).click();
     const settings = official.getByRole('article', { name: 'Import Inbox' });
     await settings.getByRole('button', { name: 'Settings for Import Inbox' }).click();
     await settings.getByLabel('Watched folder').fill('Drop');

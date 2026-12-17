@@ -5,7 +5,6 @@
   import { open } from '@tauri-apps/plugin-dialog';
   import { confirm } from '../lib/confirm-dialog';
   import { openUrl } from '@tauri-apps/plugin-opener';
-  import Compass from '@lucide/svelte/icons/compass';
   import Download from '@lucide/svelte/icons/download';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import PackageCheck from '@lucide/svelte/icons/package-check';
@@ -20,19 +19,19 @@
   import PluginAccessTable from './PluginAccessTable.svelte';
   import PluginCover from './PluginCover.svelte';
   import PluginMountGrants from './PluginMountGrants.svelte';
-  import SettingsBackButton from './SettingsBackButton.svelte';
   import type { CommunityPlugins, InstalledPlugin, CatalogPlugin } from '../plugins/community.svelte';
   import { supportsPluginApi, pluginPermissionDefault, supportsPluginPlatform } from '../plugins/community.svelte';
   import { mobileApp } from '../lib/mobile';
 
-  let { manager, project, projectName, official = false, appPlugins, appPluginCount = 0, settingsPages, trustedSettingsPages, hasTrustedSettings }: {
+  let { manager, project, projectName, official = false, bundledPlugins = [], bundledDetails, settingsPages, trustedSettingsPages, hasTrustedSettings }: {
     manager: CommunityPlugins; project: string | null; projectName?: string; official?: boolean;
-    appPlugins?: Snippet; appPluginCount?: number; settingsPages?: Snippet<[InstalledPlugin]>;
+    bundledPlugins?: readonly { id: string; name: string }[]; bundledDetails?: Snippet<[string]>;
+    settingsPages?: Snippet<[InstalledPlugin]>;
     trustedSettingsPages?: Snippet<[InstalledPlugin]>; hasTrustedSettings?: (id: string) => boolean;
   } = $props();
   const panelId = $props.id();
   const backLabel = 'Back to plugins';
-  let page = $state<'browse' | 'installed'>('browse');
+  let installedOnly = $state(false);
   let fileInput = $state<HTMLInputElement>();
   let repository = $state('');
   let query = $state('');
@@ -53,13 +52,41 @@
   const sourceRepository = $derived(official ? manager.officialRepository : manager.repository);
   const installedPlugins = $derived(manager.plugins.filter((plugin) => !!plugin.official === official));
   const pluginsById = $derived(new Map(manager.plugins.map((plugin) => [plugin.manifest.id, plugin])));
-  const settingsPlugin = $derived(installedPlugins.find((plugin) => plugin.manifest.id === settingsId));
   const logs = $derived(manager.logs.filter((entry) => !!pluginsById.get(entry.plugin)?.official === official).slice().reverse());
-  const results = $derived(catalog?.plugins.filter((item) => `${item.id} ${item.name} ${item.author} ${item.description}`.toLowerCase().includes(query.trim().toLowerCase())) ?? []);
-  const visibleListings = $derived(results.filter((item, index) => !index || item.id !== results[index - 1].id));
-  const selectedId = $derived(visibleListings.find((item) => item.id === selection)?.id ?? visibleListings[0]?.id);
-  const versions = $derived(results.filter((item) => item.id === selectedId));
+  const catalogVersions = $derived.by(() => {
+    const grouped = new Map<string, CatalogPlugin[]>();
+    for (const release of catalog?.plugins ?? []) {
+      const versions = grouped.get(release.id);
+      if (versions) versions.push(release);
+      else grouped.set(release.id, [release]);
+    }
+    return grouped;
+  });
+  const plugins = $derived.by(() => {
+    const entries = new Map<string, {
+      id: string; name: string; author: string; description?: string; installed?: InstalledPlugin; bundled?: string;
+    }>();
+    for (const releases of catalogVersions.values()) {
+      const { id, name, author, description } = releases[0];
+      entries.set(id, { id, name, author, description });
+    }
+    for (const installed of installedPlugins) {
+      const { id, name, author, description } = installed.manifest;
+      entries.set(id, { id, name, author, description, installed });
+    }
+    for (const { id, name } of bundledPlugins) {
+      const key = `bundled:${id}`;
+      entries.set(key, { id: key, name, author: 'Built in', bundled: id });
+    }
+    return [...entries.values()];
+  });
+  const search = $derived(query.trim().toLowerCase());
+  const visiblePlugins = $derived(plugins.filter(({ id, name, author, description, installed, bundled }) =>
+    (!installedOnly || installed || bundled) && `${id} ${name} ${author} ${description ?? ''}`.toLowerCase().includes(search)));
+  const selected = $derived(visiblePlugins.find((item) => item.id === selection) ?? visiblePlugins[0]);
+  const versions = $derived(selected ? catalogVersions.get(selected.id) ?? [] : []);
   const listing = $derived(versions.find((item) => item.sha256 === selectedVersion) ?? versions.find(supportsPluginApi) ?? versions[0]);
+  const settingsPlugin = $derived(settingsId === selected?.id ? selected?.installed : undefined);
 
   onMount(() => {
     void initialize();
@@ -71,7 +98,7 @@
       await manager.reload();
       repository = manager.repository;
     });
-    if (!error && page === 'browse') await loadCatalog();
+    if (!error) await loadCatalog();
   }
 
   async function act(work: () => Promise<void>) {
@@ -83,9 +110,17 @@
     finally { busy = false; }
   }
 
-  async function browse() {
-    page = 'browse';
-    if (!catalog) await loadCatalog();
+  function selectPlugin(id: string) {
+    selection = id;
+    selectedVersion = '';
+    settingsId = null;
+  }
+
+  function toggleInstalledFilter() {
+    const previous = selected?.id;
+    if (previous) selection = previous;
+    installedOnly = !installedOnly;
+    if (selected?.id !== previous) selectPlugin(selected?.id ?? '');
   }
 
   async function loadCatalog(source = sourceRepository) {
@@ -110,9 +145,9 @@
     if (!file || !manager.enabled) return;
     await act(async () => {
       const plugin = await manager.installFile(file);
-      page = 'installed';
       status = `${plugin.manifest.name} installed. ${project ? 'Enable it for this project when ready.' : 'Open a project to enable it.'}`;
-      selection = plugin.manifest.id;
+      selectPlugin(plugin.manifest.id);
+      if (selected?.id !== selection) query = '';
     });
     if (!error) await focusPlugin(selection);
   }
@@ -126,8 +161,10 @@
       if (!await confirm('Allow Lode to reload code from this file while this project is open? Sandboxed rebuilds with the same manifest keep this project’s grant. Trusted rebuilds require approval for each new checksum.',
         { title: 'Watch local plugin', kind: 'warning', okLabel: 'Watch file', cancelLabel: backLabel }) || current !== project) return;
       const id = await manager.watchLocal(path, current);
-      page = 'installed';
-      if (id) selection = id;
+      if (id) {
+        selectPlugin(id);
+        if (selected?.id !== selection) query = '';
+      }
       status = 'Watching the package. Rebuild it to reload.';
     });
   }
@@ -135,6 +172,8 @@
   async function install(item: CatalogPlugin) {
     await act(async () => {
       const plugin = await manager.installListing(item, official);
+      selectPlugin(plugin.manifest.id);
+      selectedVersion = item.sha256;
       status = `${plugin.manifest.name} installed. ${project ? 'Enable it for this project when ready.' : 'Open a project to enable it.'}`;
     });
     if (!error) await focusPlugin(item.id);
@@ -207,18 +246,15 @@
   }
 
   async function openSettings(plugin: InstalledPlugin) {
+    if (settingsId === plugin.manifest.id) {
+      settingsId = null;
+      return;
+    }
     draft = {};
     settingsId = plugin.manifest.id;
     error = status = '';
     await tick();
     settingsHeading?.focus();
-  }
-
-  async function closeSettings(id: string) {
-    settingsId = null;
-    error = status = '';
-    await tick();
-    document.getElementById(`${panelId}-settings-${id}`)?.focus();
   }
 
   function saveSettings(event: SubmitEvent) {
@@ -278,7 +314,7 @@
     </label>
     {#if plugin.manifest.settings?.length || hasTrustedSettings?.(plugin.manifest.id) ||
       (plugin.manifest.settingsPages?.length && manager.canRun(plugin, project))}
-      <button id={`${panelId}-settings-${plugin.manifest.id}`} class="secondary" disabled={busy || refreshing}
+      <button class="secondary" disabled={busy || refreshing} aria-expanded={settingsId === plugin.manifest.id}
         aria-label={`Settings for ${plugin.manifest.name}`} onclick={() => openSettings(plugin)}><Settings size={15} aria-hidden="true" /> Settings</button>
     {/if}
     {#if plugin.previousVersion}<button class="secondary" disabled={busy || refreshing} onclick={() => manage(plugin, 'rollback')}>Switch to {plugin.previousVersion}</button>{/if}
@@ -287,70 +323,37 @@
 {/snippet}
 
 <div class="community-plugins">
-  {#if !settingsPlugin}
-    {#if !official}
-      <div class="trust-panel">
-        <span class="settings-plugin-icon" aria-hidden="true"><ShieldAlert size={21} /></span>
-        <div class="trust-copy">
-          <label for="community-opt-in">Turn on community plugins</label>
-          <p class="muted" id="community-trust">Plugins run third-party code. Lode does not vet community plugins for security. Check the author and review the source before enabling.</p>
-          {#if manager.settings?.safeMode}<p class="warning">Safe mode is on. Restart without <code>--safe-mode</code> to use community plugins.</p>{/if}
-        </div>
-        <input id="community-opt-in" type="checkbox" class="settings-switch" role="switch" aria-describedby="community-trust"
-          checked={manager.enabled} disabled={!manager.settings || manager.settings.safeMode || busy || refreshing}
-          onchange={(event) => {
-            const enabled = event.currentTarget.checked;
-            event.currentTarget.checked = manager.enabled;
-            void act(() => manager.setEnabled(enabled));
-          }} />
+  {#if !official}
+    <div class="trust-panel">
+      <span class="settings-plugin-icon" aria-hidden="true"><ShieldAlert size={21} /></span>
+      <div class="trust-copy">
+        <label for="community-opt-in">Allow community plugins in this Lode profile</label>
+        <p class="muted" id="community-trust">Plugins run third-party code. Lode does not vet community plugins for security. Check the author and review the source before enabling.</p>
+        {#if manager.settings?.safeMode}<p class="warning">Safe mode is on. Restart without <code>--safe-mode</code> to use community plugins.</p>{/if}
       </div>
-    {:else if manager.settings?.safeMode}
-      <p class="notice warning">Safe mode is on. Restart without <code>--safe-mode</code> to use downloaded plugins.</p>
-    {/if}
-    <div class="plugin-toolbar">
-      <div class="plugin-views" role="group" aria-label="Plugin manager views">
-        <button aria-pressed={page === 'browse'} disabled={busy} onclick={browse}><Compass size={16} aria-hidden="true" /> Browse</button>
-        <button aria-pressed={page === 'installed'} disabled={busy} onclick={() => page = 'installed'}><PackageCheck size={16} aria-hidden="true" /> Installed <span>({installedPlugins.length + appPluginCount})</span></button>
-      </div>
-      {#if !official}
-        <button class="secondary" disabled={!enabled || busy || refreshing} onclick={() => fileInput?.click()}><Upload size={15} aria-hidden="true" /> Install from file</button>
-        <input type="file" hidden bind:this={fileInput} accept=".lode-plugin" onchange={(event) => {
-          const file = event.currentTarget.files?.[0];
-          event.currentTarget.value = '';
-          void importFile(file);
+      <input id="community-opt-in" type="checkbox" class="settings-switch" role="switch" aria-describedby="community-trust"
+        checked={manager.enabled} disabled={!manager.settings || manager.settings.safeMode || busy || refreshing}
+        onchange={(event) => {
+          const enabled = event.currentTarget.checked;
+          event.currentTarget.checked = manager.enabled;
+          void act(() => manager.setEnabled(enabled));
         }} />
-      {/if}
     </div>
-    {#if page === 'installed'}
-      <div class="plugin-toolbar updates-panel">
-        <label><input class="settings-switch" type="checkbox" role="switch" checked={manager.autoUpdates} disabled={manager.settings?.safeMode || busy}
-          onchange={(event) => {
-            const checked = event.currentTarget.checked;
-            event.currentTarget.checked = manager.autoUpdates;
-            void act(async () => {
-              manager.setAutoUpdates(checked);
-              if (checked) status = `${await manager.checkUpdates(true)} catalog packages updated.`;
-            });
-          }} /> Automatically update catalog plugins</label>
-        <button class="secondary" disabled={manager.settings?.safeMode || busy || refreshing} onclick={() => act(async () => {
-          status = `${await manager.checkUpdates(true)} catalog packages updated.`;
-        })}><RefreshCw size={15} aria-hidden="true" /> Check for plugin updates</button>
-      </div>
-    {/if}
+  {:else if manager.settings?.safeMode}
+    <p class="notice warning">Safe mode is on. Restart without <code>--safe-mode</code> to use downloaded plugins.</p>
   {/if}
   {#if error}<p class="notice warning" role="alert">{error}</p>{/if}
   {#if status || busy}<p class="notice muted" role="status">{busy ? 'Working…' : status}</p>{/if}
 
-  {#if settingsPlugin}
-    {@const fields = settingsPlugin.manifest.settings ?? []}
-    <SettingsBackButton label={backLabel} disabled={busy} onclick={() => closeSettings(settingsPlugin.manifest.id)} />
+  {#snippet pluginSettings(plugin: InstalledPlugin)}
+    {@const fields = plugin.manifest.settings ?? []}
     {#if fields.length}
     <form class="plugin-settings" onsubmit={saveSettings}>
       <fieldset class="palette-group" disabled={busy}>
-        <legend tabindex="-1" bind:this={settingsHeading}>{settingsPlugin.manifest.name} settings</legend>
+        <legend tabindex="-1" bind:this={settingsHeading}>{plugin.manifest.name} settings</legend>
         <p class="muted">Applies to all projects using this plugin in this profile.</p>
         {#each fields as field (field.id)}
-          {@const value = draft[field.id] ?? settingsPlugin.settings[field.id] ?? field.default}
+          {@const value = draft[field.id] ?? plugin.settings[field.id] ?? field.default}
           <label class="setting-field settings-row">
             <span>{field.label}{#if field.description}<small class="muted">{field.description}</small>{/if}</span>
             {#if field.type === 'toggle'}
@@ -371,159 +374,178 @@
       </fieldset>
     </form>
     {:else}
-      <h3 tabindex="-1" bind:this={settingsHeading}>{settingsPlugin.manifest.name} settings</h3>
+      <h3 tabindex="-1" bind:this={settingsHeading}>{plugin.manifest.name} settings</h3>
     {/if}
-    {@render settingsPages?.(settingsPlugin)}
-    {@render trustedSettingsPages?.(settingsPlugin)}
-  {:else if page === 'installed'}
-    <div class="installed-list">
-      {@render appPlugins?.()}
-      {#each installedPlugins as plugin (plugin.manifest.id)}
-        {@const { manifest } = plugin}
-        <article class="installed-row">
-          {@render pluginHeading(manifest.id, manifest.name, `v${manifest.version} · ${manifest.author} · ${official ? 'Official catalog' : plugin.repository ? 'Community catalog' : 'Local file'}`)}
-          <p class="description">{manifest.description}</p>
-          {@render installedActions(plugin)}
-          {@render access(plugin)}
-        </article>
-      {:else}
-        {#if !busy && !appPluginCount}
-          <div class="plugin-empty">
-            <span class="settings-plugin-icon" aria-hidden="true"><PackageCheck size={21} /></span>
-            <h3>No {official ? 'official downloads' : 'community plugins'} installed</h3>
-            <p class="muted">{official ? 'Browse the official catalog to find downloads.' : 'Browse the catalog or install a local package.'}</p>
-          </div>
-        {/if}
-      {/each}
-    </div>
-    {#if !official && enabled && !busy && !refreshing}
-      <div class="drop-area" role="region" aria-label="Plugin package drop area" ondragover={(event) => event.preventDefault()}
-        ondrop={(event) => { event.preventDefault(); void importFile(event.dataTransfer?.files[0]); }}><Upload size={15} aria-hidden="true" /> <span>Drop a <code>.lode-plugin</code> package here</span></div>
-    {/if}
-    {#if !official && !mobileApp}
-      <div class="actions">
-        {#if manager.watchedFile}
-          <button class="secondary" onclick={() => manager.stopWatching()}>Stop watching local plugin</button>
-          <span class="muted watched-file" title={manager.watchedFile}>{manager.watchedFile.split(/[/\\]/).at(-1)}</span>
-        {:else}
-          <button class="secondary" disabled={!enabled || !project || busy || refreshing} onclick={watchLocal}>Watch local package…</button>
-        {/if}
-      </div>
-    {/if}
-    <details class="plugin-logs">
-      <summary>Plugin logs ({logs.length})</summary>
-      <button class="secondary" disabled={!manager.logs.length} onclick={() => manager.clearLogs()}>Clear session logs</button>
-      <ul>
-        {#each logs as entry}
-          <li><time>{new Date(entry.at).toLocaleTimeString()}</time> <strong>{entry.plugin} · {entry.level}</strong><p>{entry.message}</p></li>
-        {:else}
-          <li class="muted">No messages for these plugins in this session.</li>
-        {/each}
-      </ul>
-    </details>
-  {:else}
-    <div class="catalog-browser">
-      <div class="catalog-toolbar actions">
-        {#if catalog?.plugins.length}
-          <label class="search-field">
-            <Search size={17} aria-hidden="true" />
-            <input aria-label={official ? 'Search official plugins' : 'Search community plugins'} type="search" placeholder="Search plugins…" bind:value={query} />
-          </label>
-        {/if}
-        <button class="secondary catalog-refresh" aria-label="Refresh catalog" title="Refresh catalog"
-          disabled={busy || refreshing || !sourceRepository} onclick={() => loadCatalog()}><RefreshCw size={16} aria-hidden="true" /></button>
-      </div>
-      {#if refreshing}<p class="notice muted" role="status">Loading catalog…</p>{/if}
-      {#if catalogError}<p class="notice warning" role="alert">{catalogError}</p>{/if}
-      {#if catalog?.stale}<p class="notice muted">Showing the saved catalog for {catalogRepository}.</p>{/if}
-      {#if catalog && !catalog.plugins.length}
-        <div class="plugin-empty">
-          <span class="settings-plugin-icon" aria-hidden="true"><Puzzle size={21} /></span>
-          <h3>{official ? 'No official releases in the catalog' : 'No community plugins in this catalog'}</h3>
-          <p class="muted">{official
-            ? 'The catalog lists published packages. Use Official plugin source to see projects such as Lode AI.'
-            : 'Published listings will appear here. You can also install a package you already have.'}</p>
-        </div>
-      {:else if catalog}
-        <div class="catalog-layout">
-          <div class="catalog-sidebar">
-            <div class="catalog-count" role="status">{visibleListings.length} {visibleListings.length === 1 ? 'plugin' : 'plugins'}{query.trim() ? ' found' : ''}</div>
-            <ul class="catalog-results" aria-label={official ? 'Official catalog results' : 'Community catalog results'}>
-              {#each visibleListings as item (item.id)}
-                {@const installed = pluginsById.get(item.id)}
-                <li><button aria-current={listing?.id === item.id ? 'true' : undefined} disabled={busy} onclick={() => { selection = item.id; selectedVersion = ''; }}>
-                  <span class="catalog-result-copy"><strong>{item.name}</strong><small>{item.author}</small></span>
-                  {#if installed?.repository === item.repository && !!installed?.official === official}<span class="installed-label">Installed</span>{/if}
-                </button></li>
-              {/each}
-            </ul>
-          </div>
-          {#if listing}
-            {@const installed = pluginsById.get(listing.id)}
-            {@const differentSource = !!installed && (installed.repository !== listing.repository || !!installed.official !== official)}
-            {@const sameRelease = !differentSource && installed?.sha256 === listing.sha256 && !installed.blocked}
-            {@const compatible = supportsPluginApi(listing)}
-            <article class="catalog-detail" aria-labelledby={`${panelId}-plugin-${listing.id}`}>
-              {@render pluginHeading(listing.id, listing.name, `${listing.author} · ${sameRelease ? `v${listing.version} installed` : `v${listing.version} in catalog`}`)}
-              <p class="description">{listing.description}</p>
-              <div class="actions">
-                {#if !sameRelease && !differentSource && compatible && enabled}
-                  <button class="primary" disabled={busy || refreshing} onclick={() => install(listing)}>
-                    <Download size={15} aria-hidden="true" /> {installed ? 'Install listed version' : 'Install'}
-                  </button>
-                {/if}
-                <button class="secondary" disabled={busy || refreshing} onclick={() => act(() => openUrl(`https://github.com/${listing.repository}`))}>View on GitHub <ExternalLink size={13} aria-hidden="true" /></button>
-                {#if versions.length > 1}
-                  <label class="release-field">Release <select value={listing.sha256} disabled={busy} onchange={(event) => selectedVersion = event.currentTarget.value}>
-                    {#each versions as release (release.sha256)}
-                      <option value={release.sha256}>v{release.version}{supportsPluginApi(release) ? '' : ' (requires another app version)'}</option>
-                    {/each}
-                  </select></label>
-                {/if}
-              </div>
-              {#if differentSource}
-                <p class="muted setting-description">Uninstall the copy from {installed?.official ? 'Official' : 'Community'} plugins → Installed before switching sources.</p>
-              {:else if !compatible && !sameRelease}
-                <p class="muted setting-description">This version is incompatible with this release of Lode.</p>
-              {:else if !official && !enabled && !sameRelease && !manager.settings?.safeMode}
-                <p class="muted setting-description">Turn on community plugins to install.</p>
-              {/if}
-              {#if installed && !differentSource}
-                {#if !sameRelease}<p class="muted setting-description">Installed version: v{installed.manifest.version}</p>{/if}
-                {@render installedActions(installed)}
-                {@render access(installed)}
-              {/if}
-              {#if listing.image}<div class="catalog-preview"><PluginCover item={listing} catalog={catalogRepository} /></div>{/if}
-            </article>
-          {:else}
-            <div class="plugin-empty">
-              <span class="settings-plugin-icon" aria-hidden="true"><Search size={21} /></span>
-              <h3>No matching plugins</h3>
-              <p class="muted">Try another name, author, or keyword.</p>
-            </div>
-          {/if}
-        </div>
+    {@render settingsPages?.(plugin)}
+    {@render trustedSettingsPages?.(plugin)}
+  {/snippet}
+
+  {#snippet catalogActions(release: CatalogPlugin)}
+    {@const installed = pluginsById.get(release.id)}
+    {@const differentSource = !!installed && (installed.repository !== release.repository || !!installed.official !== official)}
+    {@const sameRelease = !differentSource && installed?.sha256 === release.sha256 && !installed.blocked}
+    {@const compatible = supportsPluginApi(release)}
+    <div class="actions">
+      {#if !sameRelease && !differentSource && compatible && enabled}
+        <button class="primary" disabled={busy || refreshing} onclick={() => install(release)}>
+          <Download size={15} aria-hidden="true" /> {installed ? 'Install listed version' : 'Install'}
+        </button>
+      {/if}
+      <button class="secondary" disabled={busy || refreshing} onclick={() => act(() => openUrl(`https://github.com/${release.repository}`))}>View on GitHub <ExternalLink size={13} aria-hidden="true" /></button>
+      {#if versions.length > 1}
+        <label class="release-field">Release <select value={release.sha256} disabled={busy} onchange={(event) => selectedVersion = event.currentTarget.value}>
+          {#each versions as option (option.sha256)}
+            <option value={option.sha256}>v{option.version}{supportsPluginApi(option) ? '' : ' (requires another app version)'}</option>
+          {/each}
+        </select></label>
       {/if}
     </div>
-    {#if !official}
-      <details class="catalog-source" open={!catalog && !busy && !refreshing && !catalogError}>
-        <summary>Catalog source{#if catalogRepository}<span class="muted">{catalogRepository}</span>{/if}</summary>
-        <form class="catalog-form" onsubmit={(event) => { event.preventDefault(); void loadCatalog(repository.trim()); }}>
-          <label for="community-repository">Catalog repository</label>
-          <div class="actions">
-            <input id="community-repository" placeholder="owner/repository" maxlength="140" bind:value={repository} required />
-            <button class="secondary" type="submit" disabled={busy || refreshing || !repository.trim()}>Load source</button>
+    {#if differentSource}
+      <p class="muted setting-description">To install this catalog listing, first uninstall the existing copy{installed?.official !== official ? ` in ${installed?.official ? 'Official' : 'Community'} plugins` : ''}.</p>
+    {:else if !compatible && !sameRelease}
+      <p class="muted setting-description">This version is incompatible with this release of Lode.</p>
+    {:else if !official && !enabled && !sameRelease && !manager.settings?.safeMode}
+      <p class="muted setting-description">Allow community plugins in this profile to install.</p>
+    {/if}
+    {#if installed && !differentSource && !sameRelease}
+      <p class="muted setting-description">Catalog version: v{release.version}</p>
+    {/if}
+  {/snippet}
+
+  <div class="catalog-browser">
+    <div class="catalog-toolbar actions">
+      <label class="search-field">
+        <Search size={17} aria-hidden="true" />
+        <input aria-label={official ? 'Search official plugins' : 'Search community plugins'} type="search" placeholder="Search plugins…" bind:value={query} />
+      </label>
+      <button type="button" class="secondary installed-filter" aria-pressed={installedOnly} disabled={busy} onclick={toggleInstalledFilter}>
+        <PackageCheck size={16} aria-hidden="true" /> Installed <span>({installedPlugins.length + bundledPlugins.length})</span>
+      </button>
+      <button class="secondary catalog-refresh" aria-label="Refresh catalog" title="Refresh catalog"
+        disabled={busy || refreshing || !sourceRepository} onclick={() => loadCatalog()}><RefreshCw size={16} aria-hidden="true" /></button>
+      {#if !official}
+        <button class="secondary" disabled={!enabled || busy || refreshing} onclick={() => fileInput?.click()}><Upload size={15} aria-hidden="true" /> Install from file</button>
+        <input type="file" hidden bind:this={fileInput} accept=".lode-plugin" onchange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          void importFile(file);
+        }} />
+      {/if}
+    </div>
+    {#if refreshing}<p class="notice muted" role="status">Loading catalog…</p>{/if}
+    {#if catalogError}<p class="notice warning" role="alert">{catalogError}</p>{/if}
+    {#if catalog?.stale}<p class="notice muted">Showing the saved catalog for {catalogRepository}.</p>{/if}
+    {#if selected}
+      <div class="catalog-layout">
+        <div class="catalog-sidebar">
+          <div class="catalog-count" role="status">{visiblePlugins.length} {visiblePlugins.length === 1 ? 'plugin' : 'plugins'}</div>
+          <ul class="catalog-results" aria-label={official ? 'Official plugins' : 'Community plugins'}>
+            {#each visiblePlugins as item (item.id)}
+              <li><button aria-current={selected.id === item.id ? 'true' : undefined} disabled={busy} onclick={() => selectPlugin(item.id)}>
+                <span class="catalog-result-copy"><strong>{item.name}</strong><small>{item.author}</small></span>
+                {#if !installedOnly && item.installed}<span class="installed-label">Installed</span>{/if}
+              </button></li>
+            {/each}
+          </ul>
+        </div>
+        {#key selected.id}
+          <div class="catalog-detail">
+            {#if selected.bundled}
+              {@render bundledDetails?.(selected.bundled)}
+            {:else}
+              {@const plugin = selected.installed}
+              <article class="plugin-detail" aria-labelledby={`${panelId}-plugin-${selected.id}`}>
+                {@render pluginHeading(selected.id, plugin?.manifest.name ?? listing?.name ?? selected.name, plugin
+                  ? `v${plugin.manifest.version} · ${selected.author} · ${official ? 'Official catalog' : plugin.repository ? 'Community catalog' : 'Local file'}`
+                  : `${listing?.author} · v${listing?.version} in catalog`)}
+                <p class="description">{plugin?.manifest.description ?? listing?.description}</p>
+                {#if plugin}
+                  {@render installedActions(plugin)}
+                  {#if settingsPlugin}{@render pluginSettings(settingsPlugin)}{/if}
+                  {@render access(plugin)}
+                {/if}
+                {#if listing}
+                  {@render catalogActions(listing)}
+                  {#if listing.image}<div class="catalog-preview"><PluginCover item={listing} catalog={catalogRepository} /></div>{/if}
+                {/if}
+              </article>
+            {/if}
           </div>
-          <p class="muted">Use the catalog’s public GitHub repository.</p>
-          {#if catalog}<button class="secondary back-button" type="button" disabled={busy || refreshing} onclick={() => act(() => openUrl(`https://github.com/${catalogRepository}/issues`))}>Report a catalog listing <ExternalLink size={13} aria-hidden="true" /></button>{/if}
-        </form>
-      </details>
+        {/key}
+      </div>
+    {:else if !busy && !refreshing}
+      <div class="plugin-empty">
+        <span class="settings-plugin-icon" aria-hidden="true"><Search size={21} /></span>
+        {#if search}
+          <h3>No matching plugins</h3>
+          <p class="muted">Try another name, author, or keyword.</p>
+        {:else if installedOnly}
+          <h3>No plugins installed</h3>
+          <button class="secondary" onclick={toggleInstalledFilter}>Show all plugins</button>
+        {:else}
+          <h3>{catalog ? 'No plugins in this catalog' : 'Catalog unavailable'}</h3>
+        {/if}
+      </div>
     {/if}
-    {#if official && sourceRepository}
-      <button class="secondary back-button" disabled={busy || refreshing} onclick={() => act(() => openUrl(`https://github.com/${sourceRepository}`))}>Official plugin source <ExternalLink size={13} aria-hidden="true" /></button>
-    {:else if !official && manager.settings?.defaultRepository}
-      <button class="secondary back-button" disabled={busy || refreshing} onclick={() => act(() => openUrl(`https://github.com/${manager.settings?.defaultRepository}#submit-a-plugin`))}>Submit a plugin <ExternalLink size={13} aria-hidden="true" /></button>
-    {/if}
+  </div>
+
+  <div class="plugin-toolbar updates-panel">
+    <label><input class="settings-switch" type="checkbox" role="switch" checked={manager.autoUpdates} disabled={manager.settings?.safeMode || busy || refreshing}
+      onchange={(event) => {
+        const checked = event.currentTarget.checked;
+        event.currentTarget.checked = manager.autoUpdates;
+        void act(async () => {
+          manager.setAutoUpdates(checked);
+          if (checked) status = `${await manager.checkUpdates(true)} catalog packages updated.`;
+        });
+      }} /> Automatically update catalog plugins</label>
+    <button class="secondary" disabled={manager.settings?.safeMode || busy || refreshing} onclick={() => act(async () => {
+      status = `${await manager.checkUpdates(true)} catalog packages updated.`;
+    })}><RefreshCw size={15} aria-hidden="true" /> Check for plugin updates</button>
+  </div>
+  {#if !official && enabled && !busy && !refreshing}
+    <div class="drop-area" role="region" aria-label="Plugin package drop area" ondragover={(event) => event.preventDefault()}
+      ondrop={(event) => { event.preventDefault(); void importFile(event.dataTransfer?.files[0]); }}><Upload size={15} aria-hidden="true" /> <span>Drop a <code>.lode-plugin</code> package here</span></div>
+  {/if}
+  {#if !official && !mobileApp}
+    <div class="actions">
+      {#if manager.watchedFile}
+        <button class="secondary" onclick={() => manager.stopWatching()}>Stop watching local plugin</button>
+        <span class="muted watched-file" title={manager.watchedFile}>{manager.watchedFile.split(/[/\\]/).at(-1)}</span>
+      {:else}
+        <button class="secondary" disabled={!enabled || !project || busy || refreshing} onclick={watchLocal}>Watch local package…</button>
+      {/if}
+    </div>
+  {/if}
+  <details class="plugin-logs">
+    <summary>Plugin logs ({logs.length})</summary>
+    <button class="secondary" disabled={!manager.logs.length} onclick={() => manager.clearLogs()}>Clear session logs</button>
+    <ul>
+      {#each logs as entry}
+        <li><time>{new Date(entry.at).toLocaleTimeString()}</time> <strong>{entry.plugin} · {entry.level}</strong><p>{entry.message}</p></li>
+      {:else}
+        <li class="muted">No messages for these plugins in this session.</li>
+      {/each}
+    </ul>
+  </details>
+  {#if !official}
+    <details class="catalog-source" open={!catalog && !busy && !refreshing && !catalogError}>
+      <summary>Catalog source{#if catalogRepository}<span class="muted">{catalogRepository}</span>{/if}</summary>
+      <form class="catalog-form" onsubmit={(event) => { event.preventDefault(); void loadCatalog(repository.trim()); }}>
+        <label for="community-repository">Catalog repository</label>
+        <div class="actions">
+          <input id="community-repository" placeholder="owner/repository" maxlength="140" bind:value={repository} required />
+          <button class="secondary" type="submit" disabled={busy || refreshing || !repository.trim()}>Load source</button>
+        </div>
+        <p class="muted">Use the catalog’s public GitHub repository.</p>
+        {#if catalog}<button class="secondary back-button" type="button" disabled={busy || refreshing} onclick={() => act(() => openUrl(`https://github.com/${catalogRepository}/issues`))}>Report a catalog listing <ExternalLink size={13} aria-hidden="true" /></button>{/if}
+      </form>
+    </details>
+  {/if}
+  {#if official && sourceRepository}
+    <button class="secondary back-button" disabled={busy || refreshing} onclick={() => act(() => openUrl(`https://github.com/${sourceRepository}`))}>Official plugin source <ExternalLink size={13} aria-hidden="true" /></button>
+  {:else if !official && manager.settings?.defaultRepository}
+    <button class="secondary back-button" disabled={busy || refreshing} onclick={() => act(() => openUrl(`https://github.com/${manager.settings?.defaultRepository}#submit-a-plugin`))}>Submit a plugin <ExternalLink size={13} aria-hidden="true" /></button>
   {/if}
 </div>
 
@@ -535,16 +557,7 @@
   p, h3 { margin: 0; }
   .actions, .plugin-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .plugin-toolbar { justify-content: space-between; }
-  .plugin-views {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    padding: 4px;
-    border: 1px solid var(--line);
-    border-radius: var(--lode-panel-radius);
-    background: var(--sidebar);
-  }
-  .plugin-views button span { font-size: .75rem; font-weight: 500; }
+  .installed-filter span { font-size: .75rem; font-weight: 500; }
   .trust-panel, .updates-panel {
     padding: 12px;
     border: 1px solid var(--line);
@@ -577,10 +590,9 @@
   .plugin-empty h3 { font-size: .98rem; }
   .plugin-empty p { max-width: 35ch; font-size: .86rem; line-height: 1.55; }
   .drop-area { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 12px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: var(--lode-panel-radius); }
-  .installed-list { display: grid; gap: 12px; min-width: 0; }
-  .installed-list:empty { display: none; }
-  .installed-row, .catalog-detail { display: grid; align-content: start; gap: 12px; min-width: 0; padding: 16px; overflow-wrap: anywhere; }
-  .installed-row, .installed-list > .plugin-empty { border: 1px solid var(--line); border-radius: var(--lode-panel-radius); }
+  .catalog-detail { min-width: 0; padding: 16px; overflow-wrap: anywhere; }
+  .catalog-detail > :global(.settings-plugin-row) { padding: 0; border: 0; }
+  .plugin-detail { display: grid; align-content: start; gap: 12px; }
   .description { line-height: 1.55; white-space: pre-wrap; }
   .access { display: grid; gap: 8px; min-width: 0; padding: 10px 12px; background: var(--sidebar); border-radius: var(--lode-control-radius); font-size: .86rem; }
   :global(.access-review) { display: grid; gap: 8px; min-width: 0; }
@@ -614,6 +626,6 @@
     .catalog-layout { grid-template-columns: minmax(0, 1fr); }
     .catalog-sidebar { border-inline-end: none; border-bottom: 1px solid var(--line); }
     .catalog-results { max-height: 148px; }
-    .catalog-detail, .installed-row { padding: 12px; }
+    .catalog-detail { padding: 12px; }
   }
 </style>

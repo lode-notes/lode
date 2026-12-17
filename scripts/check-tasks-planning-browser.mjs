@@ -406,6 +406,7 @@ test('task and journal calendars open the selected journal day and ISO week', { 
     await run('Manage plugins');
     const official = page.getByRole('dialog', { name: 'Official plugins' });
     await official.getByRole('button', { name: /^Installed/ }).click();
+    await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Daily Notes/ }).click();
     const journalSettings = official.getByRole('article', { name: 'Daily Notes' });
     await journalSettings.getByRole('button', { name: 'Settings for Daily Notes' }).click();
     const dailySettings = journalSettings.getByRole('group', { name: 'Daily notes', exact: true });
@@ -421,6 +422,7 @@ test('task and journal calendars open the selected journal day and ISO week', { 
     await page.locator('[data-note-path="Journal/Days/19-02-2026.md"] .cm-line').filter({ hasText: 'Meeting brief' }).waitFor();
     await run('Manage plugins');
     await official.getByRole('button', { name: /^Installed/ }).click();
+    await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Tasks and Planning/ }).click();
     const taskSettings = official.getByRole('article', { name: 'Tasks and Planning' });
     await taskSettings.getByRole('button', { name: 'Settings for Tasks and Planning' }).click();
     await taskSettings.getByLabel('Default task inbox note').fill('Planning/Tasks.md');

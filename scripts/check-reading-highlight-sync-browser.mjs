@@ -123,6 +123,7 @@ test('keeps a disabled legacy watch paused, syncs after opt-in, and resumes acro
     await command('Manage plugins');
     const official = page.getByRole('dialog', { name: 'Official plugins' });
     await official.getByRole('button', { name: /^Installed/ }).click();
+    await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Reading Highlight Sync/ }).click();
     const config = official.getByRole('article', { name: 'Reading Highlight Sync' });
     await config.getByRole('button', { name: 'Settings for Reading Highlight Sync' }).click();
     await config.getByLabel('Destination folder').fill('Library/Highlights');
@@ -140,6 +141,7 @@ test('keeps a disabled legacy watch paused, syncs after opt-in, and resumes acro
     const [first] = await page.evaluate(() => window.fixture.notes());
     await command('Manage plugins');
     await official.getByRole('button', { name: /^Installed/ }).click();
+    await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Reading Highlight Sync/ }).click();
     if (await config.getByRole('button', { name: 'Settings for Reading Highlight Sync' }).getAttribute('aria-expanded') === 'false') {
       await config.getByRole('button', { name: 'Settings for Reading Highlight Sync' }).click();
     }

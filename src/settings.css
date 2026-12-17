@@ -128,25 +128,26 @@ dialog.settings-dialog {
 .settings-page .shortcut-list li { padding: 8px 4px; }
 .settings-page .shortcut-list li:focus-within { background: var(--highlight); }
 
-.community-plugins :is(.plugin-views, .catalog-results) button {
+.community-plugins .catalog-results button {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 48px;
+  width: 100%;
+  padding: 6px 8px;
   border: 1px solid transparent;
   border-radius: var(--lode-control-radius);
   color: var(--muted);
   text-align: start;
 }
-.community-plugins .plugin-views button { min-height: 34px; padding: 5px 9px; font-size: .85rem; font-weight: 600; }
-.community-plugins .catalog-results button { min-height: 48px; width: 100%; padding: 6px 8px; }
 .community-plugins .catalog-results button:focus-visible { outline-offset: -2px; }
-.community-plugins :is(.plugin-views, .catalog-results) button:hover:enabled { color: var(--text); background: var(--highlight); }
+.community-plugins .catalog-results button:hover:enabled { color: var(--text); background: var(--highlight); }
 .community-plugins button:is([aria-pressed='true'], [aria-current='true']) {
   color: var(--text);
   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
   border-color: var(--lode-edge);
 }
-.community-plugins .plugin-views button[aria-pressed='true'] svg { color: var(--accent); }
+.community-plugins .installed-filter[aria-pressed='true'] svg { color: var(--accent); }
 .community-plugins .catalog-results button[aria-current='true'] { border-inline-start-color: var(--accent); }
 .community-plugins .catalog-refresh { inline-size: 36px; padding-inline: 0; }
 .settings-plugin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px; border: 1px solid var(--line); border-radius: var(--lode-panel-radius); }

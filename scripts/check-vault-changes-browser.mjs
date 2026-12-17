@@ -797,11 +797,13 @@ test('Plugin API v2 integrates note menus, undoable editor edits, and persistent
       assert.equal(await install.count(), 0);
     }
     await page.getByRole('button', { name: /^Installed/ }).click();
+    await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Older installed fixture/ }).click();
     const older = page.getByRole('switch', { name: 'Enable Older installed fixture for this project' });
     await older.waitFor();
     assert.equal(await older.isChecked(), false);
     assert.equal(await older.isEnabled(), false);
     await page.getByText('This plugin uses API v14. Update it to API v15.').waitFor();
+    await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Shortcut Fixture/ }).click();
     await page.getByRole('button', { name: 'Settings for Shortcut Fixture' }).click();
     await page.getByRole('heading', { name: 'Shortcut Fixture settings' }).waitFor();
     await page.getByText('Open fixture form', { exact: true }).click();

@@ -9,7 +9,7 @@ Lode’s built-in commands are available from the command palette. Daily and wee
 
 ## Built-in settings
 
-Open **Settings → Official plugins → Installed**, then choose **Settings** on a tool. These preferences apply to the open project in this Lode installation. You can use the tools directly from the command palette.
+Open **Settings → Official plugins**, select a built-in tool in the list, then choose **Settings**. These preferences apply to the open project in this Lode installation. You can use the tools directly from the command palette.
 
 | Tool | Settings |
 | --- | --- |
@@ -26,7 +26,7 @@ Dictionary & Thesaurus settings apply to the app profile and include the Lookup 
 
 ## Downloadable official plugins
 
-Under **Settings → Official plugins → Browse**, check the [official catalog](https://github.com/lode-notes/official-plugins/blob/main/catalog.json) for compatible releases. Lode requires Plugin API v15. After installing, use **Installed → Project access** to enable the plugin and **Settings** on the installed plugin when it offers configuration.
+Open **Settings → Official plugins** to browse compatible releases from the [official catalog](https://github.com/lode-notes/official-plugins/blob/main/catalog.json). Lode requires Plugin API v15. After installing, review **Project access** and turn on the plugin for the open project. Choose **Settings** in the same pane when the plugin offers configuration.
 
 | Plugin | Where to use it | Package availability |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ Use **Copy**, **Insert at cursor**, **Save response as note**, or **Save convers
 
 Project Terminal is in development for Windows, Linux, and macOS. It opens a shell in your project folder.
 
-Once released, install it from **Settings → Official plugins → Browse**. Enable it for the project, then run **Open Project Terminal** from the command palette. [Follow development on GitHub](https://github.com/lode-notes/official-plugins/pull/1).
+Once released, install it from **Settings → Official plugins**. Enable it for the project, then run **Open Project Terminal** from the command palette. [Follow development on GitHub](https://github.com/lode-notes/official-plugins/pull/1).
 
 ## Feature and plugin platform support
 
@@ -74,7 +74,7 @@ Once released, install it from **Settings → Official plugins → Browse**. Ena
 
 ## Look up definitions and synonyms
 
-Open **Settings → Official plugins → Installed** and choose **Enable** on **Dictionary & Thesaurus**. Select a word in the editor or in Reading view and choose **Define** or **Find synonyms** from the right-click menu to see results in a popup. Run **Open lookup panel** to search in the note sidebar. The bundled Open English WordNet dictionary works offline.
+Open **Settings → Official plugins**, select **Dictionary & Thesaurus**, then choose **Enable**. Select a word in the editor or in Reading view and choose **Define** or **Find synonyms** from the right-click menu to see results in a popup. Run **Open lookup panel** to search in the note sidebar. The bundled Open English WordNet dictionary works offline.
 
 Open the plugin’s **Settings** and set **Right-click lookup results** to **Lookup sidebar** to send results directly to the sidebar. You can also show or hide the **Lookup** tab, install a WordNet WN-LMF `.xml` or `.xml.gz` file, or remove an imported dictionary. Extract other archive formats first. Switch dictionaries using the selector in the lookup panel.
 
@@ -86,7 +86,7 @@ You can install a `.lode-plugin` package that uses API v15. Older installs stay 
 
 1. Open **Settings → Community plugins** and turn on community plugins.
 2. Choose **Install from file** and select the package. Installing doesn't run the plugin.
-3. Review **Installed → Project access**, then toggle the plugin on for the open project. The confirmation shows the access you’re about to allow. Enable the plugin or cancel to leave it off.
+3. Review **Project access** for the selected plugin, then toggle it on for the open project. The confirmation shows the access you’re about to allow. Enable the plugin or cancel to leave it off.
 
 The access table uses the validated package, including offline installs. Each row shows grant scope or data passed to a hook, such as pasted Markdown. Trusted plugins can run with app-window privileges and require approval for each release.
 
@@ -94,19 +94,21 @@ Check the author and source before granting access. Lode does not vet community 
 
 ### Manage installs and updates
 
+Turn on **Installed** beside the search field to show only installed plugins. Select any plugin in the list to see its details.
+
 | Task | Where to go |
 | --- | --- |
-| Browse or pick a release | **Browse**. Catalogs with multiple releases show a release picker. |
-| Review access, missing dependencies, or logs | **Installed → Project access** or the installed package details |
-| Change plugin preferences | **Installed → Settings** on the package |
+| Browse or pick a release | Turn off **Installed** to see the full list. Catalogs with multiple releases show a release picker. |
+| Review access, missing dependencies, or logs | **Project access** for the selected plugin or **Plugin logs** below the list |
+| Change plugin preferences | **Settings** for the selected plugin |
 | Update manually or automatically | **Check for plugin updates** or **Automatically update catalog plugins** |
-| Revert or uninstall | **Rollback** or **Remove** in **Installed** |
+| Revert or uninstall | **Switch to** the previous version or **Uninstall** in the selected plugin’s details |
 | Temporarily disable downloaded plugins | Launch Lode with `--safe-mode`. |
 
 Packages and settings are shared by the app profile. Grants are per project. Catalog installs can resolve providers across participating catalogs and the official catalog. File installs use installed providers. Grant each dependency access separately. Rollback skips the reverted release on background checks until a newer release arrives.
 
 Commands for downloaded plugins appear in the palette under **Community plugins**. You can assign shortcuts where the command permits it. A shortcut still requires project access to run.
 
-Review saved desktop mounts under **Installed → Project access → Saved external folders**. Mounts and sensitive grants depend on the project and release. The [compatibility matrix](plugin-compatibility.md) lists which capabilities require desktop, mobile opt-in, or trusted access.
+Review saved desktop mounts under **Project access → Saved external folders** for the selected plugin. Mounts and sensitive grants depend on the project and release. The [compatibility matrix](plugin-compatibility.md) lists which capabilities require desktop, mobile opt-in, or trusted access.
 
 To make a plugin, start with [Build a plugin](build-a-plugin.md). Publish it from your own repository, then [submit a listing](https://github.com/lode-notes/community-plugins#submit-a-plugin) for the community store.
