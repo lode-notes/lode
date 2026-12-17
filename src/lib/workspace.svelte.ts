@@ -8,7 +8,7 @@ import type { AttachmentInput } from './attachments';
 import { timestampedName } from './journal';
 import type { MergePlacement, MergePreview, NoteComposition, NoteRange } from './note-composition';
 import { writeNoteComposition } from './note-composition-write';
-import { analyzeNote, noteAttachmentReferences, noteMetadata, noteOutline } from './markdown';
+import { analyzeNote, noteAttachmentReferences, noteMetadata, noteOutline, replaceEmbeddedBlock } from './markdown';
 import { backgroundNoteLength, NoteAnalysisClient } from './note-analysis-client';
 import { frontmatter, frontmatterMetadata, migrateNoteProperties, noteProperties, readStructuredFrontmatter, removeNoteProperty, setNoteProperty, updateStructuredFrontmatter } from './frontmatter';
 import type { PropertyChangeRequest, PropertyValue } from './frontmatter';
@@ -30,7 +30,7 @@ import type { LinkSettings } from './link-settings';
 import { attachmentSearchKey, extractSearchAttachment, searchableAttachment } from './search-attachments';
 import { SearchAttachmentCache } from './search-attachment-cache';
 import type { CachedAttachment } from './search-attachment-cache';
-import { emptyMarkdownSyntax } from './plugin-markdown';
+import { emptyMarkdownSyntax, withMarkdownSyntax } from './plugin-markdown';
 import type { MarkdownSyntaxRule } from './plugin-markdown';
 import type { SearchDocument } from './vault-search';
 import { VaultSearchClient } from './search-client';
@@ -554,6 +554,7 @@ export class Workspace {
 
   readonly searchCorpus = $derived.by(() => [...this.searchDocuments()]);
   readonly baseRevisions = new SvelteMap<string, number>();
+  blockEmbedRevision = $state(0);
 
   readonly documents = new SvelteMap<string, NoteDocument>(
     this.sampleStartPath ? [[this.sampleStartPath, new NoteDocument(this, this.sampleStartPath, this.sampleText(this.sampleStartPath) ?? '')]] : [],
@@ -1664,6 +1665,15 @@ export class Workspace {
       const next = update(source);
       return next === source ? raw : diskText(next, raw);
     });
+  }
+
+  async saveBlockEmbed(vault: DesktopVault | null, path: string, id: string, expected: string, markdown: string) {
+    if (this.vault !== vault || this.busy || !this.notes.some((note) => note.path === path)) {
+      throw new Error('The source note cannot be edited right now.');
+    }
+    await this.editStoredNote(path, (raw) => withMarkdownSyntax(this.pluginMarkdownSyntax,
+      () => replaceEmbeddedBlock(raw, id, expected, markdown)));
+    this.blockEmbedRevision++;
   }
 
   async copyNoteSelection(origin: string, source: string, range: NoteRange, destination: string, placement: MergePlacement) {

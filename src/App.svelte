@@ -347,9 +347,14 @@
   const trustedGrid = $derived(trustedLayout && pluginLayoutGrid(trustedLayout));
   const pluginTransfers = new PluginTransfers();
   const readPreviewNote = $derived.by(() => {
+    model.blockEmbedRevision;
     const vault = model.vault;
     const drafts = new Map([...model.documents].map(([path, document]) => [path, document.draft]));
     return (path: string) => drafts.get(path) ?? model.previewNote(path, vault);
+  });
+  const saveBlockEmbed = $derived.by((): import('./lib/block-embed-editor').SaveBlockEmbed => {
+    const vault = model.vault;
+    return (path, id, expected, markdown) => model.saveBlockEmbed(vault, path, id, expected, markdown);
   });
   let editorModule: Promise<typeof import('./components/Editor.svelte')> | undefined;
   function loadEditor() {
@@ -3026,6 +3031,7 @@
 
   function shortcuts(event: KeyboardEvent) {
     if (pluginModal || document.querySelector('.confirmation-dialog[open]')) return;
+    if (event.target instanceof Element && event.target.closest('.note-embed-editor')) return;
     if (lookupAnchor && !currentModal && event.key === 'Escape' && !event.isComposing) {
       event.preventDefault();
       event.stopPropagation();
@@ -7753,7 +7759,7 @@
                {@const editorKey = { document, revision: document.documentRevision }}
                {@const onrename = (title: string) => renameInlineTitle(document, title)}
                {@const previewOptions = {
-                 path: document.active, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote, pluginSyntax, pluginSerializers,
+                 path: document.active, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote, saveBlockEmbed, pluginSyntax, pluginSerializers,
                  searchEmbeds: searchEmbeds[index], baseEmbeds: baseEmbeds[index],
                  taskQueries: taskQueries[index],
                   canvasEmbeds: canvasEmbeds[index], pluginRenderer: communityRenderer, postprocess: postprocessMarkdown,

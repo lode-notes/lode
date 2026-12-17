@@ -15,7 +15,7 @@ const server = await createServer({
 after(() => server.close());
 
 const { bookmarkId, normalizeBookmarks } = await server.ssrLoadModule('/src/lib/bookmarks.ts');
-const { noteBlockAt, noteFootnotes, noteFragment, noteOutline, renderMarkdownMarkup } = await server.ssrLoadModule('/src/lib/markdown.ts');
+const { noteBlockAt, noteFootnotes, noteFragment, noteOutline, prepareMarkdownNote, renderMarkdownMarkup, replaceEmbeddedBlock } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { outlinePattern, orderedListLabel, parseOrderedListPattern } = await server.ssrLoadModule('/src/lib/ordered-list-style.ts');
 const { linkMention, mentionOccurrences, mentionPattern } = await server.ssrLoadModule('/src/lib/note-links.ts');
 const { markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts');
@@ -120,6 +120,29 @@ test('block bookmarks reuse anchors and can add one to list items and code block
     assert.equal(noteFragment(updated, '^new-block').from, updated.indexOf(expected));
     assert.equal(noteBlockAt(updated, updated.indexOf(value), () => 'unused').block, 'new-block');
   }
+});
+
+test('embedded block edits preserve siblings, standalone anchors, and source line endings', () => {
+  const source = '\ufeff---\r\ntitle: Plan\r\n---\r\n\r\n- Parent\r\n  - Agenda ^agenda\r\n    - First step\r\n  - Sibling\r\n\r\n> Status\r\n\r\n^status\r\n\r\nEnd\r\n';
+  const note = prepareMarkdownNote(source);
+  assert.equal(note.blockSource('agenda'), '- Agenda ^agenda\r\n    - First step');
+  const withAgenda = replaceEmbeddedBlock(source, 'agenda', note.blockSource('agenda'), '- Updated agenda ^agenda\n    - Second step\n    - Third step');
+  assert.equal(withAgenda, source.replace('Agenda ^agenda\r\n    - First step', 'Updated agenda ^agenda\r\n    - Second step\r\n    - Third step'));
+  assert.equal(note.blockSource('status'), '> Status');
+  assert.equal(replaceEmbeddedBlock(withAgenda, 'status', '> Status', '> In progress'), withAgenda.replace('> Status', '> In progress'));
+  const bom = '\ufeffFirst block ^first\r\n\r\nNext paragraph.';
+  assert.equal(prepareMarkdownNote(bom).blockSource('first'), 'First block ^first');
+  assert.equal(replaceEmbeddedBlock(bom, 'first', 'First block ^first', 'Updated ^first'), '\ufeffUpdated ^first\r\n\r\nNext paragraph.');
+});
+
+test('embedded block edits reject stale blocks, missing anchors, and escaped list items', () => {
+  const source = '- Agenda ^agenda\n  - First step\n- Sibling\n';
+  const expected = '- Agenda ^agenda\n  - First step';
+  assert.throws(() => replaceEmbeddedBlock(source.replace('First step', 'External edit'), 'agenda', expected, '- Updated ^agenda'), /changed in the source note/);
+  assert.throws(() => replaceEmbeddedBlock(source, 'agenda', expected, '- Agenda'), /preserve \^agenda/);
+  assert.throws(() => replaceEmbeddedBlock(source, 'agenda', expected, '- Agenda ^agenda\n- Escaped child'), /single block/);
+  assert.throws(() => replaceEmbeddedBlock(source, 'agenda', expected, ''), /single block/);
+  assert.equal(replaceEmbeddedBlock(source, 'agenda', expected, expected), source);
 });
 
 test('linking a mention preserves its spelling and rejects changed or already linked text', () => {

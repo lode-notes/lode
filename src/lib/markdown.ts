@@ -586,23 +586,23 @@ export function noteHoverExcerpt(source: string, fragment = '') {
 }
 
 export function prepareMarkdownNote(source: string, listPattern?: readonly OrderedListMarker[]) {
-  return renderNoteTokens(lexNote(source), listPattern);
-}
-
-function renderNoteTokens(tokens: Token[], listPattern?: readonly OrderedListMarker[]) {
-  const blocks = indexMarkdownBlocks(tokens);
+  const { tokens, block } = indexedMarkdownNote(source);
   const definitions = footnoteDefinitions(tokens, walkTokens);
   const headings = tokens.flatMap((token, index) => {
     const title = tokenHeading(token);
     return title !== undefined && token.type === 'heading' ? [{ title, level: token.depth, index }] : [];
   });
   return {
+    blockSource(id: string) {
+      const range = block(id);
+      if (range) return source.slice(range.from, range.to);
+    },
     render(fragment = '') {
       let content: Token[] = tokens;
       if (fragment.startsWith('^')) {
-        const block = blocks.get(fragment.slice(1));
-        if (!block) return;
-        content = [block.token];
+        const range = block(fragment.slice(1));
+        if (!range) return;
+        content = [range.token];
       } else if (fragment) {
         const index = findHeading(headings, fragment);
         if (index === -1) return;
@@ -613,6 +613,37 @@ function renderNoteTokens(tokens: Token[], listPattern?: readonly OrderedListMar
       return sanitizeMarkdown(renderWithFootnotes(content, definitions, noteRenderOptions(listPattern)));
     },
   };
+}
+
+function indexedMarkdownNote(source: string) {
+  const { text, offset } = noteSourceOffsets(source);
+  const tokens = markdownBlockTokens(text);
+  const blocks = indexMarkdownBlocks(tokens, text);
+  return {
+    tokens,
+    block(id: string) {
+      const block = blocks.get(id);
+      if (block) return { token: block.token, from: offset(block.from), to: offset(block.to) };
+    },
+  };
+}
+
+export function replaceEmbeddedBlock(source: string, id: string, expected: string, markdown: string) {
+  const current = indexedMarkdownNote(source).block(id);
+  if (!current || source.slice(current.from, current.to).replace(/\r\n?/g, '\n') !== expected.replace(/\r\n?/g, '\n')) {
+    throw new Error('This block changed in the source note. Refresh the note before trying again.');
+  }
+  const original = source.slice(current.from, current.to);
+  const normalized = markdown.replace(/\r\n?/g, '\n').trimEnd();
+  if (normalized === original.replace(/\r\n?/g, '\n')) return source;
+  const newline = original.match(/\r\n?|\n/)?.[0] ?? source.match(/\r\n?|\n/)?.[0] ?? '\n';
+  const replacement = normalized.replace(/\n/g, newline);
+  const next = source.slice(0, current.from) + replacement + source.slice(current.to);
+  const block = indexedMarkdownNote(next).block(id);
+  if (!block || block.from !== current.from || block.to !== current.from + replacement.length) {
+    throw new Error(`Keep the Markdown in a single block with its children and preserve ^${id}.`);
+  }
+  return next;
 }
 
 export function noteFragment(source: string, fragment: string): HeadingJump | undefined {
@@ -757,7 +788,7 @@ export function noteTocRange(source: string) {
 }
 
 function noteSourceOffsets(source: string) {
-  const start = frontmatter(source)?.end ?? 0;
+  const start = frontmatter(source)?.end ?? (source.startsWith('\ufeff') ? 1 : 0);
   const crlf: number[] = [];
   const text = source.slice(start).replace(/\r\n?/g, (newline, index: number) => {
     if (newline.length === 2) crlf.push(index - crlf.length);

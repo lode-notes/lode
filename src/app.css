@@ -479,6 +479,12 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .markdown-body .note-embed-status { display: block; font-size: .84em; color: var(--muted); }
 .markdown-body .note-embed-content { margin-top: .55em; }
 .markdown-body .note-embed-content > :last-child { margin-bottom: 0; }
+.note-embed-edit { margin-inline-start: .75em; }
+.note-embed-edit[hidden] { display: none; }
+.note-embed-editor { margin-top: .55em; }
+.note-embed-editor textarea { display: block; width: 100%; resize: vertical; margin-bottom: .55em; padding: 8px 10px; font: max(1rem, 16px)/1.5 var(--mono); background: var(--field); border: 1px solid var(--line); border-radius: var(--lode-control-radius); }
+.note-embed-editor button + button { margin-inline-start: .5em; }
+.note-embed-edit-error:not(:empty) { margin-top: .55em; color: var(--danger); font-size: .88em; }
 .markdown-body .block-anchor { display: inline-block; width: 0; height: 0; scroll-margin-top: 24px; }
 .markdown-body > .block-anchor, .note-embed-content > .block-anchor { display: block; }
 .markdown-body .footnotes { margin-top: 2em; padding-top: .7em; border-top: 1px solid var(--line); font-size: .9em; }

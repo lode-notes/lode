@@ -8,7 +8,8 @@ import type { OrderedListMarker } from './ordered-list-style';
 export type ReadMarkdownNote = (path: string) => string | undefined | Promise<string | undefined>;
 type Cleanup = () => void;
 export type MarkdownEmbedLocation = { path: string; fragment: string; depth: number };
-type EmbedContent = (root: HTMLElement, source: string, location: MarkdownEmbedLocation) => void | Cleanup;
+type EmbedContent = (root: HTMLElement, source: string, location: MarkdownEmbedLocation,
+  title: HTMLAnchorElement, blockSource?: string) => void | Cleanup;
 
 const maxDepth = 3;
 const maxEmbeds = 24;
@@ -146,7 +147,8 @@ export class MarkdownEmbeds {
       content.dataset.embedPath = path;
       content.innerHTML = markup;
       element.append(content);
-      const cleanup = onContent?.(content, note.source, { path, fragment, depth: trail.length });
+      const cleanup = onContent?.(content, note.source, { path, fragment, depth: trail.length }, link,
+        fragment.startsWith('^') ? note.note.blockSource(fragment.slice(1)) : undefined);
       if (cleanup) undo?.(cleanup);
       if (root.contains(content)) await this.expandLevel(content, path, [...trail, key], onContent, signal, undo);
     }

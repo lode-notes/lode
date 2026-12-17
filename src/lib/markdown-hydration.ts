@@ -1,6 +1,8 @@
 import { chartHydrator } from '../plugins/offline-charts';
 import { destroyCanvasEmbeds, hydrateCanvasEmbeds } from '../plugins/visual-workspace/canvas-embeds';
 import type { CanvasEmbedContext } from '../plugins/visual-workspace/canvas-embeds';
+import { addBlockEmbedEditor } from './block-embed-editor';
+import type { SaveBlockEmbed } from './block-embed-editor';
 import { destroyBaseEmbeds, hydrateBaseEmbeds } from './base-embed';
 import type { BaseEmbedContext } from './base-embed';
 import type { MarkdownAttachments } from './markdown-attachments';
@@ -23,6 +25,7 @@ export interface MarkdownPreviewOptions {
   resolver: LinkResolver;
   vault: DesktopVault | null;
   readNote?: ReadMarkdownNote;
+  saveBlockEmbed?: SaveBlockEmbed;
   listPattern?: readonly OrderedListMarker[];
   searchEmbeds?: SearchEmbedContext;
   baseEmbeds?: BaseEmbedContext;
@@ -34,7 +37,7 @@ export interface MarkdownPreviewOptions {
 }
 
 export function createMarkdownHydrator(attachments: MarkdownAttachments, {
-  path, resolver, vault, readNote, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, postprocess,
+  path, resolver, vault, readNote, saveBlockEmbed, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, postprocess,
   trustedMarkdown, pluginSyntax, pluginSerializers, listPattern, draft, signal, onLayout,
 }: MarkdownPreviewOptions & { pluginSyntax: readonly MarkdownSyntaxRule[]; pluginSerializers: readonly MarkdownSerializer[];
   draft?: string; signal: AbortSignal; onLayout?: () => void }) {
@@ -81,8 +84,12 @@ export function createMarkdownHydrator(attachments: MarkdownAttachments, {
     const expand = () => {
       embeds ??= new MarkdownEmbeds(path, resolver, (target) =>
         target === path && draft !== undefined ? draft : loadNote?.(target), signal, postprocess, pluginSyntax, pluginSerializers, listPattern);
-      void embeds.expand(root, (content, source, location) => {
+      void embeds.expand(root, (content, source, location, title, blockSource) => {
         const child = new AbortController();
+        if (saveBlockEmbed && blockSource !== undefined) {
+          const id = location.fragment.slice(1);
+          addBlockEmbedEditor(title, content, blockSource, (markdown) => saveBlockEmbed(location.path, id, blockSource, markdown), onLayout);
+        }
         hydrate(content, source, location.path, child.signal);
         trustedMarkdown?.scoped?.(content, { ...location, surface, hostPath: path, scope: 'embed', signal: child.signal });
         onLayout?.();

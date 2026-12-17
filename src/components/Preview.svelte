@@ -17,7 +17,7 @@
   import type { HeadingJump } from '../lib/outline';
   import type { VaultLink } from '../lib/paths';
 
-  let { source = '', sanitizedMarkup, title, titleIcon, onrename, path, vault, resolver, readNote, heading, headingColors, onselection, onnavigate,
+  let { source = '', sanitizedMarkup, title, titleIcon, onrename, path, vault, resolver, readNote, saveBlockEmbed, heading, headingColors, onselection, onnavigate,
     ontoggletask, tasksDisabled = false, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, postprocess, trustedMarkdown, oncontextmenu, onclosefind,
     renderInBackground, afterEditor, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers }: MarkdownPreviewOptions & {
     source?: string;
@@ -124,7 +124,7 @@
     if (html === undefined) return;
     const controller = new AbortController();
     const mount = createMarkdownHydrator(attachments, {
-      path, resolver, vault, readNote, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, postprocess,
+      path, resolver, vault, readNote, saveBlockEmbed, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, postprocess,
       trustedMarkdown, pluginSyntax, pluginSerializers, listPattern, signal: controller.signal,
     });
     mount(node, renderedText ?? '', 'reading');
