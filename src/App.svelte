@@ -7470,15 +7470,15 @@
 
   {#if !singlePane && (mobileApp || layout.toolRail !== 'hidden')}
   <nav class="rail" class:auto-hide={!mobileApp && layout.toolRail === 'auto'} class:revealed={guidedTourOpen} data-lode-part="tool-rail" aria-label="Workspace tools">
-    <button class="icon-button" title="Workspaces" aria-label="Workspaces" disabled={workspaceBusy} onclick={showWorkspaces}><Layers size={19} /></button>
+    <button class="icon-button" title="Workspaces" aria-label="Workspaces" data-tour="workspaces" disabled={workspaceBusy} onclick={showWorkspaces}><Layers size={19} /></button>
     {@render paletteControl()}
-    {#if desktop}<button class="icon-button" title="Quick capture" aria-label="Quick capture" disabled={workspaceBusy} onclick={openCapture}><Inbox size={18} /></button>{/if}
+    {#if desktop}<button class="icon-button" title="Quick capture" aria-label="Quick capture" data-tour="quick-capture" disabled={workspaceBusy} onclick={openCapture}><Inbox size={18} /></button>{/if}
     <div class="rail-spacer"></div>
     {#if showSync}
       <button class="icon-button" title="Lode Sync" aria-label="Lode Sync" aria-haspopup="dialog" data-tour="sync"
         onclick={() => showModal('lode-sync')}><Cloud size={18} /></button>
     {/if}
-    <button class="icon-button" title="Settings" aria-label="Settings" onclick={() => showModal('settings')}><Settings size={18} /></button>
+    <button class="icon-button" title="Settings" aria-label="Settings" data-tour="settings" onclick={() => showModal('settings')}><Settings size={18} /></button>
     {#if !mobileApp}
       <button class="icon-button" title="Layout" aria-label="Layout" onclick={() => showModal('layout')}><PanelsTopLeft size={18} /></button>
       <button class="icon-button" title="Appearance" aria-label="Appearance" onclick={() => openAppearance()}><Palette size={18} /></button>
@@ -8001,7 +8001,8 @@
 </div>
 
 {#if guidedTourOpen}
-  <GuidedTour paletteShortcut={mobileApp ? undefined : shortcutLabel(keyboard, 'palette')} fromSettings={!!guidedTourReturn}
+  <GuidedTour platform={mobileApp ? 'mobile' : desktop ? 'desktop' : 'browser'} capturePath={quickCapturePath}
+    paletteShortcut={mobileApp ? undefined : shortcutLabel(keyboard, 'palette')} fromSettings={!!guidedTourReturn}
     onclose={() => closeGuidedTour()} opensync={showSync ? () => closeGuidedTour(true) : undefined} />
 {/if}
 
@@ -8053,7 +8054,7 @@
 
 <input type="file" hidden multiple bind:this={attachmentPicker} onchange={attachPickedFiles} oncancel={() => attachmentPickerTarget = undefined} />
 {#snippet projectPickerControl()}
-  <button class="icon-button" title="Open project" aria-label="Open project" aria-haspopup="dialog" disabled={workspaceBusy}
+  <button class="icon-button" title="Open project" aria-label="Open project" aria-haspopup="dialog" data-tour="open-project" disabled={workspaceBusy}
     onclick={(event) => showModal('recent-vaults', event.currentTarget)}><FolderOpen size={19} /></button>
 {/snippet}
 
@@ -8852,7 +8853,7 @@
         <p class="muted setting-description">Advanced adds formatting, note search, and link and file actions.</p>
       </fieldset>
       <div class="settings-row">
-         <div><strong>Guided tour</strong><p class="muted setting-description">Find notes, edit Markdown, and link between notes. See also the <DocsLink path="/start/quick-start/">quick start guide</DocsLink>.</p></div>
+         <div><strong>Guided tour</strong><p class="muted setting-description">Open a project, write in Markdown, and get to know the workspace. See also the <DocsLink path="/start/quick-start/">quick start guide</DocsLink>.</p></div>
          <button id="start-settings-tour" class="secondary" disabled={model.managingFiles || settingsTransferBusy}
            onclick={(event) => openGuidedTour(event.currentTarget)}>Start tour</button>
       </div>

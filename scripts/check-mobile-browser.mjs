@@ -300,6 +300,9 @@ test('guided tour points to phone controls and ends in Sync', { timeout: 60_000 
       }, target);
     }
     const next = () => tour.getByRole('button', { name: 'Next' }).tap();
+    await checkStep('Open a project', '[data-tour="open-project"]');
+    assert.match(await tour.innerText(), /import a ZIP/);
+    await next();
     await checkStep('Find your notes', '#toggle-project-sidebar');
     await next();
     await checkStep('Write in Markdown', '.editor-pane');
@@ -309,7 +312,14 @@ test('guided tour points to phone controls and ends in Sync', { timeout: 60_000 
     await next();
     await checkStep('Link your notes', '#toggle-note-sidebar');
     await next();
+    await checkStep('Save your workspace', '[data-tour="workspaces"]');
+    await next();
+    await checkStep('Quick Capture', '[data-tour="quick-capture"]');
+    assert.match(await tour.innerText(), /Quick Capture\.md/);
+    await next();
     await checkStep('Find notes and commands', '[data-tour="commands"]');
+    await next();
+    await checkStep('Settings', '[data-tour="settings"]');
     await next();
     await checkStep('Lode Sync', '[data-tour="sync"]');
     assert.match(await tour.innerText(), /Sync across devices and save encrypted backups to the cloud/);

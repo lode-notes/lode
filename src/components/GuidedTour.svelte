@@ -1,24 +1,46 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import type { Snippet } from 'svelte';
   import { clamp } from '../lib/layout';
   import SettingsBackButton from './SettingsBackButton.svelte';
 
-  let { paletteShortcut, fromSettings, onclose, opensync }: {
+  let { platform, capturePath, paletteShortcut, fromSettings, onclose, opensync }: {
+    platform: 'desktop' | 'mobile' | 'browser';
+    capturePath: string;
     paletteShortcut?: string;
     fromSettings: boolean;
     onclose: () => void;
     opensync?: () => void;
   } = $props();
 
-  const steps = [
-    { id: 'files', title: 'Find your notes', targets: ['#dock-explorer.revealed #tab-files', '#toggle-project-sidebar'] },
-    { id: 'editor', title: 'Write in Markdown', targets: ['[data-lode-part="note-pane"][data-active] .editor-pane'] },
-    { id: 'links', title: 'Link your notes', targets: ['#dock-details.revealed #tab-backlinks', '#toggle-note-sidebar'] },
-    { id: 'commands', title: 'Find notes and commands', targets: ['[data-tour="commands"]'] },
-    { id: 'sync', title: 'Lode Sync', targets: ['[data-tour="sync"]'] },
-  ] as const;
-
   type Side = 'left' | 'right' | 'top' | 'bottom';
+  type TourStep = {
+    title: string;
+    description: Snippet;
+    targets: string[];
+    spotlightHeight?: number;
+    preferredSides?: Side[];
+  };
+
+  const steps: TourStep[] = [
+    { title: 'Open a project', description: openProject, targets: ['[data-tour="open-project"]'] },
+    { title: 'Find your notes', description: findNotes, targets: ['#dock-explorer.revealed #tab-files', '#toggle-project-sidebar'] },
+    {
+      title: 'Write in Markdown',
+      description: writeMarkdown,
+      targets: ['[data-lode-part="note-pane"][data-active] .editor-pane'],
+      spotlightHeight: 130,
+      preferredSides: ['bottom', 'right', 'left', 'top'],
+    },
+    { title: 'Link your notes', description: linkNotes, targets: ['#dock-details.revealed #tab-backlinks', '#toggle-note-sidebar'] },
+    { title: 'Save your workspace', description: saveWorkspace, targets: ['[data-tour="workspaces"]'] },
+    { title: 'Quick Capture', description: quickCapture, targets: ['[data-tour="quick-capture"]'] },
+    { title: 'Find notes and commands', description: findCommands, targets: ['[data-tour="commands"]'] },
+    { title: 'Settings', description: openSettings, targets: ['[data-tour="settings"]'] },
+    { title: 'Lode Sync', description: sync, targets: ['[data-tour="sync"]'] },
+  ];
+
+  const defaultSides: Side[] = ['right', 'left', 'bottom', 'top'];
   const margin = 12;
   const gap = 15;
   let index = $state(0);
@@ -36,7 +58,7 @@
   });
 
   $effect(() => {
-    const { targets, id } = step;
+    const { targets, spotlightHeight = Infinity, preferredSides = defaultSides } = step;
     function place() {
       const width = dialog.clientWidth;
       const height = dialog.clientHeight;
@@ -57,14 +79,13 @@
         const x = Math.max(0, rect.left - 3);
         const y = Math.max(0, rect.top - 3);
         const right = Math.min(width, rect.right + 3);
-        const bottom = Math.min(height, rect.bottom + 3, id === 'editor' ? y + 130 : height);
+        const bottom = Math.min(height, rect.bottom + 3, y + spotlightHeight);
         if (right > x && bottom > y) {
           spotlight = new DOMRect(x, y, right - x, bottom - y);
           const centerX = (x + right) / 2;
           const centerY = (y + bottom) / 2;
           const room = { left: x, right: width - right, top: y, bottom: height - bottom };
-          const choices: Side[] = id === 'editor' ? ['bottom', 'right', 'left', 'top'] : ['right', 'left', 'bottom', 'top'];
-          side = choices.find((edge) => room[edge] >= margin + gap + (edge === 'left' || edge === 'right' ? cardWidth : cardHeight));
+          side = preferredSides.find((edge) => room[edge] >= margin + gap + (edge === 'left' || edge === 'right' ? cardWidth : cardHeight));
 
           if (side === 'left' || side === 'right') {
             left = side === 'left' ? x - gap - cardWidth : right + gap;
@@ -103,6 +124,49 @@
   }
 </script>
 
+{#snippet openProject()}
+  {#if platform === 'mobile'}
+    A project holds your Markdown notes and attachments. Open one on this device, create a new one, or import a ZIP.
+  {:else if platform === 'desktop'}
+    A project is a folder of Markdown notes and attachments. Choose <strong>Open folder…</strong> to use an existing folder or start with an empty one.
+  {:else}
+    You’re in the sample project. In Lode Desktop, <strong>Open project</strong> lets you choose a folder of Markdown notes and attachments.
+  {/if}
+{/snippet}
+
+{#snippet findNotes()}
+  Open the project sidebar and choose a note from <strong>Files</strong>.
+{/snippet}
+
+{#snippet writeMarkdown()}
+  Try <code># Heading</code>, <code>**bold**</code>, or <code>- List item</code>.
+  Live Preview formats as you type. Lode saves automatically.
+{/snippet}
+
+{#snippet linkNotes()}
+  Type <code>[[</code> and pick a note. <strong>Backlinks</strong> shows which notes link here.
+{/snippet}
+
+{#snippet saveWorkspace()}
+  Use <strong>Workspaces</strong> to save your open tabs, note views, and sidebars. Restore them when you want to pick up where you left off.
+{/snippet}
+
+{#snippet quickCapture()}
+  Quick Capture {#if platform === 'browser'}in the installed app {/if}adds a timestamped entry to <code>{capturePath}</code>. Jot something down and get back to your note.
+{/snippet}
+
+{#snippet findCommands()}
+  Use the command palette to open notes or run commands.{#if paletteShortcut} Press <kbd>{paletteShortcut}</kbd> to open it.{/if}
+{/snippet}
+
+{#snippet openSettings()}
+  Change editor preferences, switch themes, or set your own keyboard shortcuts.
+{/snippet}
+
+{#snippet sync()}
+  Sync across devices and save encrypted backups to the cloud.
+{/snippet}
+
 <dialog class="guided-tour" aria-label="Lode guided tour" aria-describedby="tour-description" bind:this={dialog}
   oncancel={(event) => { event.preventDefault(); dismiss(); }}>
   {#if spotlight}
@@ -125,20 +189,7 @@
         {/if}
       </header>
       <h2 tabindex="-1" bind:this={heading}>{step.title}</h2>
-      <p id="tour-description">
-        {#if step.id === 'files'}
-          Open a note from <strong>Files</strong>. Each project is a folder of notes on your device.
-        {:else if step.id === 'editor'}
-          Try <code># Heading</code>, <code>**bold**</code>, or <code>- List item</code>.
-          Live Preview formats as you type. Lode saves automatically.
-        {:else if step.id === 'links'}
-          Type <code>[[</code> and pick a note. <strong>Backlinks</strong> shows which notes link here.
-        {:else if step.id === 'commands'}
-          Use the command palette to open notes or run commands.{#if paletteShortcut} Press <kbd>{paletteShortcut}</kbd> to open it.{/if}
-        {:else}
-          Sync across devices and save encrypted backups to the cloud.
-        {/if}
-      </p>
+      <p id="tour-description">{@render step.description()}</p>
       <footer>
         {#if index > 0}<button class="tour-quiet" type="button" onclick={() => goTo(index - 1)}>Back</button>{/if}
         <div class="tour-actions">

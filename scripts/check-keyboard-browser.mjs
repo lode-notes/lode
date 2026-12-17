@@ -53,6 +53,8 @@ test('settings expose editor preferences, bundled plugins, and contextual keys o
     const startTour = general.getByRole('button', { name: 'Start tour' });
     await startTour.click();
     const tour = page.getByRole('dialog', { name: 'Lode guided tour' });
+    await tour.getByRole('heading', { name: 'Open a project', exact: true }).waitFor();
+    assert.match(await tour.innerText(), /You’re in the sample project/);
     await tour.getByRole('button', { name: 'Back to settings' }).click();
     await startTour.and(page.locator(':focus')).waitFor();
 
