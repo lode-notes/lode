@@ -54,6 +54,22 @@ tag:#work task-todo:invoice
 ```
 ````
 
+## Collect matching blocks in a note
+
+Choose **Insert → Insert block query** in an editing view, or run **Insert block query** from the command palette. Fill in any combination of **Tag**, **Contains text**, and **Source folder**. A block must match every field you fill in.
+
+In Live Preview and Read view, the query shows one result per matching Markdown block, including separate rows for matches in the same note. Select a result to jump to its source. Results update when notes change and can include blocks from the note that holds the query. Hidden folders and query fences are skipped.
+
+You can also write or edit the query in Markdown. This example collects decisions from the `Meetings` folder and its subfolders.
+
+````markdown
+```query-blocks
+path:/^Meetings\// tag:#decision
+```
+````
+
+`tag:#decision` and `#decision` look for an inline tag on the matching block. Use `OR`, quoted phrases, or `-` to combine filters, as in `(#decision OR #action) "launch plan" -draft`. Text terms in this example must match within the same Markdown block. File and property filters apply to the source note.
+
 ## Find text in images, scans, and recordings
 
 - Choose **Set up OCR** to index screenshots and scanned PDFs. See [OCR setup](../import-export/pdf-and-ocr.md#recognize-text-with-ocr).

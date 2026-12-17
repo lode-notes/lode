@@ -14,11 +14,13 @@ interface SearchOptions {
   sort: SearchSort;
   excludedFolders: readonly string[];
   excludePath?: string;
+  mode?: 'blocks';
 }
 
 export interface SearchPage {
   paths: string[];
   results: VaultSearchResult[];
+  totalBlocks?: number;
 }
 
 export type SearchRequest = { type: 'sync'; remove: string[]; upsert: SearchDocument[] }

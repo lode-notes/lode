@@ -57,6 +57,35 @@ test('scopes text to Markdown structure and ignores checkbox syntax inside code'
   assert.deepEqual(search('task-todo:example', fixture), []);
 });
 
+test('returns distinct Markdown blocks with inline tags and source ranges', () => {
+  const source = [
+    '---', 'tags: [decision]', 'status: Ready', '---', '# Meeting #Decision', '',
+    '😀 Approve launch #decision #decision', 'on Tuesday.', '',
+    '- Review agenda', '  - Schedule follow-up #decision/next', '  - [ ] Send launch plan #decision',
+    '- Postpone launch #decisions', '', 'Use `#decision` in your notes.', '',
+    '```query-blocks', '#decision', '```', '', '~~~query', '#decision', '~~~', '',
+    '```md', '#decision', '```',
+  ].join('\n');
+  const doc = new IndexedSearchDocument({ path: 'Meetings/Launch.md', source });
+  const run = (query, offset = 0, limit = 20) => doc.blockResults(parseSearch(query), false, () => undefined, offset, limit);
+  const { count, matches } = run('path:Meetings/ [status:Ready] #decision');
+  assert.equal(count, 4);
+  assert.deepEqual(matches.map(({ text }) => text), [
+    '# Meeting #Decision', '😀 Approve launch #decision #decision\non Tuesday.',
+    'Schedule follow-up #decision/next', '[ ] Send launch plan #decision',
+  ]);
+  assert.deepEqual(run('tag:#decision', 1, 2).matches, matches.slice(1, 3));
+  assert.deepEqual(run('#decision launch Tuesday').matches, matches.slice(1, 2));
+  assert.deepEqual(run('task-todo:launch #decision').matches, matches.slice(3));
+  assert.equal(run('#decision agenda').count, 0);
+  assert.equal(run('content:#decision').count, 7);
+  assert.equal(run('match-case:tag:"#decision"').count, 2);
+  const match = matches[1];
+  assert.deepEqual(locateSearchMatch('Intro\n' + source, match), { from: match.from + 6, to: match.to + 6 });
+  const attachment = new IndexedSearchDocument({ path: 'Manual.pdf', source });
+  assert.equal(attachment.blockResults(parseSearch('#decision'), false, () => undefined, 0, 20).count, 0);
+});
+
 test('plugin Markdown shares literal payloads and keeps search matches in source coordinates', () => {
   const markdownSyntax = [{ name: 'example.plugin/term', style: 'highlight' }];
   const source = '# :example.plugin/term[Active <term>]\n\n`:example.plugin/term[code]`\n\n:other.plugin/term[other]';

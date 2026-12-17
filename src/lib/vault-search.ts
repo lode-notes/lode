@@ -1,8 +1,9 @@
 import { parser, Table, TaskList } from '@lezer/markdown';
 import { frontmatter, searchProperties } from './frontmatter';
 import type { SearchProperty } from './frontmatter';
-import { fileName, noteTitle } from './paths';
+import { fileName, isMarkdown, noteTitle } from './paths';
 import type { VaultLink } from './paths';
+import { noteTagSyntax, tagName } from './note-tags';
 import { literalPattern } from './search-query';
 import type { SearchExpression, SearchScope, SearchTerm } from './search-query';
 import { pluginMarkdownConfig } from './plugin-markdown';
@@ -61,9 +62,10 @@ export interface VaultSearchResult {
 }
 
 type Region = Extract<SearchScope, 'line' | 'block' | 'section' | 'heading' | 'task' | 'task-todo' | 'task-done' | 'syntax'>;
+type IndexedRegion = Region | 'result-block' | 'inline-tag';
 type Field = Extract<SearchScope, 'file' | 'path' | 'ext' | 'tag' | 'alias' | 'content' | 'linksto'>;
 type ResolveSearchLink = (from: string, link: VaultLink) => string | undefined;
-type Context = { range?: Range; field?: Field; values?: SearchProperty[]; matchCase: boolean; resolveLink?: ResolveSearchLink };
+type Context = { range?: Range; field?: Field; values?: SearchProperty[]; matchCase: boolean; resolveLink?: ResolveSearchLink; blockQuery?: boolean };
 type Found = ScoredMatch;
 
 const matchLimit = 100;
@@ -71,7 +73,7 @@ const filterMatch: Found = { score: 0, ranges: [] };
 const regionTypes = new Set<string>(['line', 'block', 'section', 'heading', 'task', 'task-todo', 'task-done', 'syntax']);
 const blockTypes = new Set(['Paragraph', 'FencedCode', 'CodeBlock', 'HTMLBlock', 'Table', 'LinkReference', 'Task']);
 const patterns = new WeakMap<SearchTerm, Map<string, RegExp>>();
-const markdownParser = parser.configure([Table, TaskList]);
+const markdownParser = parser.configure([Table, TaskList, noteTagSyntax]);
 
 function getPattern(term: SearchTerm, matchCase: boolean, glob: boolean) {
   const key = String(matchCase) + String(glob);
@@ -138,7 +140,7 @@ function sameText(left: string, right: string, matchCase: boolean) {
 
 export class IndexedSearchDocument {
   private properties?: ReturnType<typeof searchProperties>;
-  private structure?: Map<Region, Range[]>;
+  private structure?: Map<IndexedRegion, Range[]>;
   private lines?: Range[];
   private lineStarts?: number[];
   private readonly source?: string;
@@ -157,7 +159,7 @@ export class IndexedSearchDocument {
     }
   }
 
-  private regions(type: Region) {
+  private regions(type: IndexedRegion) {
     const source = this.source;
     if (source === undefined) return [];
     if (type === 'line') {
@@ -174,6 +176,8 @@ export class IndexedSearchDocument {
       const headings: Range[] = [];
       const sections: Range[] = [];
       const blocks: Range[] = [];
+      const resultBlocks: Range[] = [];
+      const tags: Range[] = [];
       const todo: Range[] = [];
       const done: Range[] = [];
       const syntax: Range[] = [];
@@ -184,10 +188,15 @@ export class IndexedSearchDocument {
         if (/^(ATX|Setext)Heading\d$/u.test(node.name)) {
           headings.push(range);
           blocks.push(range);
+          resultBlocks.push(range);
           if (node.node.parent?.name === 'Document') sections.push(range);
         } else if (blockTypes.has(node.name)) {
           blocks.push(range);
+          const info = node.name === 'FencedCode' ? node.node.getChild('CodeInfo') : null;
+          const language = info && source.slice(start + info.from, start + info.to).trim().split(/\s/u, 1)[0];
+          if (language !== 'query' && language !== 'query-blocks' && node.name !== 'LinkReference') resultBlocks.push(range);
         }
+        if (node.name === 'NoteTag') tags.push(range);
         if (node.name === 'Task') {
           const marker = node.node.getChild('TaskMarker');
           if (!marker) return;
@@ -198,11 +207,23 @@ export class IndexedSearchDocument {
       const sectionStarts = [start, ...sections.map(({ from }) => from)].filter((from, index, all) => !index || all[index - 1] !== from);
       this.structure = new Map([
         ['heading', headings], ['block', blocks], ['task-todo', todo], ['task-done', done], ['syntax', syntax],
+        ['result-block', resultBlocks], ['inline-tag', tags],
         ['task', [...todo, ...done].sort((left, right) => left.from - right.from)],
         ['section', sectionStarts.map((from, index) => ({ from, to: sectionStarts[index + 1] ?? source.length }))],
       ]);
     }
     return this.structure.get(type) ?? [];
+  }
+
+  private *containedRegions(type: IndexedRegion, within?: Range) {
+    const regions = this.regions(type);
+    if (!within) { yield* regions; return; }
+    const first = floorIndex(regions, within.from - 1, ({ from }) => from);
+    for (let index = first; index < regions.length; index++) {
+      const range = regions[index];
+      if (range.from > within.to) break;
+      if (range.from >= within.from && range.to <= within.to) yield range;
+    }
   }
 
   private starts() {
@@ -233,17 +254,23 @@ export class IndexedSearchDocument {
     };
   }
 
-  private term(term: SearchTerm, { range, field, values, matchCase, resolveLink }: Context): Found | undefined {
+  private term(term: SearchTerm, { range, field, values, matchCase, resolveLink, blockQuery }: Context): Found | undefined {
     if (values) return values.some((value) => matchesValue(value, term, matchCase)) ? filterMatch : undefined;
     const { path, aliases, tags } = this.document;
     const source = this.source;
     const name = fileName(path);
     const pattern = getPattern(term, matchCase, field === 'file' || field === 'path');
-    if (field === 'tag') {
+    if (field === 'tag' || (blockQuery && !field && term.kind === 'word' && term.value.startsWith('#') && tagName(term.value))) {
       const needle = term.value.replace(/^#/u, '').normalize('NFC');
-      const hasTag = tags?.some((tag) => term.kind === 'regex' ? test(pattern, '#' + tag)
-        : sameText(tag, needle, matchCase) || (term.kind === 'word' && sameText(tag.slice(0, needle.length + 1), needle + '/', matchCase)));
-      return hasTag ? filterMatch : undefined;
+      const matchesTag = (tag: string) => term.kind === 'regex' ? test(pattern, '#' + tag)
+        : sameText(tag, needle, matchCase) || (term.kind === 'word' && sameText(tag.slice(0, needle.length + 1), needle + '/', matchCase));
+      if (blockQuery && range) {
+        for (const tag of this.containedRegions('inline-tag', range)) {
+          if (matchesTag(source!.slice(tag.from + 1, tag.to).normalize('NFC'))) return filterMatch;
+        }
+        return;
+      }
+      return tags?.some(matchesTag) ? filterMatch : undefined;
     }
     if (field === 'ext') {
       const dot = name.lastIndexOf('.');
@@ -301,9 +328,8 @@ export class IndexedSearchDocument {
         if (!regionTypes.has(scope)) return this.evaluate(child, { ...context, field: scope as Field });
         const matches: Found[] = [];
         let rangeCount = 0;
-        for (const range of this.regions(scope as Region)) {
-          if (context.range && (range.from < context.range.from || range.to > context.range.to)) continue;
-          const result = this.evaluate(child, { matchCase: context.matchCase, resolveLink: context.resolveLink, range });
+        for (const range of this.containedRegions(scope as Region, context.range)) {
+          const result = this.evaluate(child, { matchCase: context.matchCase, resolveLink: context.resolveLink, blockQuery: context.blockQuery, range });
           if (!result) continue;
           matches.push(result);
           rangeCount += result.ranges.length;
@@ -342,6 +368,18 @@ export class IndexedSearchDocument {
 
   search(expression: SearchExpression, matchCase: boolean, resolveLink?: ResolveSearchLink) {
     return this.evaluate(expression, { matchCase, resolveLink });
+  }
+
+  blockResults(expression: SearchExpression, matchCase: boolean, resolveLink: ResolveSearchLink, offset: number, limit: number) {
+    const matches: SearchMatch[] = [];
+    let count = 0;
+    if (isMarkdown(this.document.path) && !this.document.canvas && !this.passages) {
+      for (const range of this.regions('result-block')) {
+        if (!this.evaluate(expression, { range, matchCase, resolveLink, blockQuery: true })) continue;
+        if (++count > offset && matches.length < limit) matches.push(this.snippet(range));
+      }
+    }
+    return { count, matches };
   }
 
   *semanticChunks() {

@@ -1,3 +1,5 @@
+import type { MarkdownConfig } from '@lezer/markdown';
+
 const tagPath = /[\p{L}\p{M}\p{N}_-]+(?:\/[\p{L}\p{M}\p{N}_-]+)*/u.source;
 const fullTag = new RegExp(`^${tagPath}$`, 'u');
 const inlineTag = new RegExp(`^#(${tagPath})(?![\\p{L}\\p{M}\\p{N}_/-])`, 'u');
@@ -41,3 +43,14 @@ export function nextInlineTag(source: string) {
   }
   return -1;
 }
+export const noteTagSyntax = {
+  defineNodes: ['NoteTag'],
+  parseInline: [{
+    name: 'NoteTag',
+    parse(context, next, from) {
+      if (next !== 35 || context.hasOpenLink) return -1;
+      const tag = inlineTagAt(context.slice(from, context.end), context.slice(Math.max(context.offset, from - 1), from));
+      return tag ? context.addElement(context.elt('NoteTag', from, from + tag.raw.length)) : -1;
+    },
+  }],
+} satisfies MarkdownConfig;

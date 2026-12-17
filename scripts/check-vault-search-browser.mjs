@@ -63,6 +63,71 @@ test('vault search links the sidebar, editor, saved searches, and query blocks',
   }
 });
 
+test('block queries can be built, browsed, and updated offline', { timeout: 90_000 }, async () => {
+  const outDir = process.env.LODE_TEST_SEARCH_DIST;
+  const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
+    : await createServer({ server: { port: 0, strictPort: false } });
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.setDefaultTimeout(15_000);
+    const url = new URL(server.resolvedUrls.local[0]);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', '# Dashboard\n\nLocal approval #decision\n\n' +
+        '```query-blocks\n#decision\n```');
+      localStorage.setItem('lode.sample-notes.v1.Daily notes.md', '# Daily notes\n\nApprove launch #decision\n');
+      localStorage.setItem('lode.sample-notes.v1.Writing/Wiki links.md', '# Team meeting\n\n- Approve launch #decision\n- Confirm budget #decision');
+      localStorage.setItem('lode.sample-notes.v1.Writing/Paste to Markdown.md', '# More decisions\n\n' +
+        Array.from({ length: 20 }, (_, index) => `- Follow-up ${index + 1} #decision`).join('\n'));
+    });
+    await page.goto(url.href);
+
+    const original = page.getByRole('region', { name: 'Block query', exact: true }).first();
+    const local = original.getByRole('button', { name: /Local approval #decision/ });
+    await original.getByText('24 blocks', { exact: true }).waitFor();
+    const results = original.getByRole('list', { name: 'Matching blocks' });
+    assert.equal(await results.getByRole('listitem').count(), 20);
+    await original.getByRole('button', { name: 'Show more' }).click();
+    await original.getByRole('button', { name: /Confirm budget #decision/ }).waitFor();
+    assert.equal(await results.getByRole('listitem').count(), 24);
+    await local.click();
+    await page.waitForFunction(() => window.getSelection()?.toString() === 'Local approval #decision');
+    await page.keyboard.insertText('Local approval');
+    await original.getByText('23 blocks', { exact: true }).waitFor();
+    assert.equal(await local.count(), 0);
+
+    await page.locator('.cm-content').press('Control+End');
+    await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Insert block query');
+    await page.getByRole('option', { name: /^Insert block query/ }).click();
+    const builder = page.getByRole('dialog', { name: 'Insert block query', exact: true });
+    await builder.getByLabel('Tag', { exact: true }).fill('#decision');
+    await builder.getByLabel('Contains text', { exact: true }).fill('launch');
+    await builder.getByLabel('Source folder', { exact: true }).fill('Writing');
+    await builder.getByRole('button', { name: 'Insert query', exact: true }).click();
+    await builder.waitFor({ state: 'hidden' });
+
+    await page.getByRole('button', { name: 'Note view: Live Preview' }).click();
+    await page.getByRole('menuitemradio', { name: 'Read', exact: true }).click();
+    await page.getByText('23 blocks', { exact: true }).waitFor();
+    const inserted = page.getByRole('region', { name: 'Block query', exact: true }).filter({ hasText: '1 block' });
+    const result = inserted.getByRole('button', { name: /Approve launch #decision Writing\/Wiki links\.md · Line 3/ });
+    await result.click();
+    await page.locator('[data-note-path="Writing/Wiki links.md"]').waitFor();
+    await page.waitForFunction(() => window.getSelection()?.toString() === 'Approve launch #decision');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 function guidePdf() {
   const stream = 'BT /F1 18 Tf 72 700 Td (Searchable manual excerpt) Tj ET\n';
   const page = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]';

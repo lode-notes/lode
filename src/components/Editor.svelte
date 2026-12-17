@@ -459,6 +459,20 @@
     return { note: editor.state.doc.toString(), selection: { from, to }, inTable: Boolean(tableAt(editor.state, from)) };
   }
 
+  export function insertMarkdownBlock(markdown: string, source: string, position: number, bodyStart: number) {
+    if (!editor) return false;
+    const { state } = editor;
+    if (state.doc.toString() !== source) return false;
+    const tree = syntaxTree(state);
+    const at = Math.max(bodyStart, position);
+    let node = tree.resolve(at, 1);
+    if (!node.parent) node = tree.resolve(at, -1);
+    while (node.parent?.parent) node = node.parent;
+    const from = Math.max(bodyStart, state.doc.lineAt(node.parent ? node.from : at).from);
+    const insert = attachmentBlock(markdown, source.slice(Math.max(0, from - 2), from), source.slice(from, from + 2));
+    return applySourceEdits([{ from, insert }], source, from + insert.length);
+  }
+
   export function pluginSelection() {
     const view = editor;
     if (!view?.dom.isConnected || readonly || fileChangePending || view.state.readOnly

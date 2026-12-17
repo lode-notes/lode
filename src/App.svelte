@@ -417,7 +417,7 @@
   const detailsLabels: Record<Layout['detailsTab'], string> = {
     outline: 'Outline', backlinks: 'Backlinks', outgoing: 'Outgoing', relationships: 'Relations', lookup: 'Lookup',
   };
-  const projectModalTitles = { 'find-replace': 'Find and Replace', 'compare-notes': 'Compare notes', 'compare-recovery': 'Compare with recovery snapshot',
+  const projectModalTitles = { 'find-replace': 'Find and Replace', 'insert-block-query': 'Insert block query', 'compare-notes': 'Compare notes', 'compare-recovery': 'Compare with recovery snapshot',
     'project-trash': 'Lode Trash', 'rename-pattern': 'Rename files by pattern', 'archive-files': 'Archive files', 'project-health': 'Project health check',
     'project-writing-stats': 'Project writing statistics',
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
@@ -634,6 +634,7 @@
   let dateFormats = loadDateFormats();
   let dateFormatDraft = $state({ ...dateFormats });
   let insertionTarget: NoteInsertionTarget | undefined;
+  let blockQueryDraft = $state({ tag: '', text: '', folder: '' });
   let attachmentPicker: HTMLInputElement;
   let attachmentPickerTarget: NoteInsertionTarget | undefined;
   let initialLinkLabel = $state('');
@@ -2155,7 +2156,7 @@
     if (kind !== 'find-replace') findReplaceTarget = undefined;
     if (kind !== 'offline-chart') chartTarget = undefined;
     if (kind !== 'create-flashcard') flashcardTarget = undefined;
-    if (kind !== 'insert-footnote' && kind !== 'insert-project-link' && kind !== 'insert-attachment' && kind !== 'insert-emoji') insertionTarget = undefined;
+    if (kind !== 'insert-footnote' && kind !== 'insert-project-link' && kind !== 'insert-attachment' && kind !== 'insert-emoji' && kind !== 'insert-block-query') insertionTarget = undefined;
     if (currentModal === 'paste' && kind !== 'paste') resetPasteJob();
     if (kind !== 'insert-template') templateTarget = undefined;
     if (kind !== 'named-template') namedTemplate = undefined;
@@ -6211,6 +6212,37 @@
     target.editor.focus();
   }
 
+  function openBlockQuery() {
+    insertionTarget = captureNoteInsertion();
+    if (!insertionTarget) return;
+    blockQueryDraft = { tag: '', text: '', folder: '' };
+    return showModal('insert-block-query');
+  }
+
+  function insertBlockQuery(event: SubmitEvent) {
+    event.preventDefault();
+    const target = insertionTarget;
+    const tag = tagName(blockQueryDraft.tag);
+    const text = blockQueryDraft.text.trim();
+    const folder = blockQueryDraft.folder.trim().replace(/\\/gu, '/').replace(/^\/+|\/+$/gu, '');
+    if (blockQueryDraft.tag.trim() && !tag) { modalError = 'Enter a valid tag, such as #decision.'; return; }
+    if (folder && !safeRelative(folder)) { modalError = 'Enter a path relative to the project.'; return; }
+    const filters = [
+      tag && `tag:#${tag}`,
+      text && `content:${quoteSearchTerm(text)}`,
+      folder && `path:/^${literalPattern(folder).replaceAll('/', '\\/')}\\//`,
+    ].filter(Boolean);
+    if (!filters.length) { modalError = 'Enter a tag, text, or source folder.'; return; }
+    const markdown = '```query-blocks\n' + filters.join(' ') + '\n```';
+    if (!target || !canApplyNoteInsertion(target) ||
+      !target.editor.insertMarkdownBlock(markdown, target.note, target.selection.from, frontmatter(target.note)?.end ?? 0)) {
+      modalError = 'The active note changed. Reopen the command to insert here.';
+      return;
+    }
+    closeModal();
+    target.editor.focus();
+  }
+
   async function openNamedFootnote() {
     insertionTarget = captureNoteInsertion();
     if (!insertionTarget) return;
@@ -6479,6 +6511,8 @@
         editorOnly: true, keywords: 'current now date time timestamp', run: () => insertLocalDate(kind) })),
       { id: 'insert-table-of-contents', title: 'Insert or refresh table of contents', detail: 'Editor', icon: ListTree, editorOnly: true,
         keywords: 'insert update regenerate linked toc outline headings', run: insertContents },
+      { id: 'insert-block-query', title: 'Insert block query', detail: 'Editor', icon: Search, editorOnly: true,
+        keywords: 'live search collect matching markdown paragraphs list items tags', run: openBlockQuery },
       { id: 'jump-between-footnotes', title: 'Jump between footnote reference and definition', detail: 'Editor', icon: List, editorOnly: true,
         keywords: 'go to citation endnote backlink', run: jumpBetweenFootnotes,
         unavailable: footnoteDestination(activeFootnotes, currentUI.cursor) ? undefined : 'Place the cursor on a linked footnote reference or definition.' },
@@ -6929,6 +6963,7 @@
       panelCommandItem('attach-local-file', 'Attach file', index),
       panelCommandItem('insert-template', 'Insert template', index),
       panelCommandItem('table-insert', 'Insert table', index),
+      panelCommandItem('insert-block-query', 'Insert block query', index),
     ]], 'formatting', paneUI[index].id);
   }
 
@@ -8420,6 +8455,16 @@
       <textarea id="named-footnote-definition" bind:value={footnoteBody} rows="4" aria-describedby="named-footnote-help"></textarea>
       <p class="muted" id="named-footnote-help">Leave the definition empty to reuse an existing footnote.</p>
       <button class="primary" type="submit">Insert footnote</button>
+    </form>
+  {:else if currentModal === 'insert-block-query'}
+    <form class="modal-form" onsubmit={insertBlockQuery}>
+      <label for="block-query-tag">Tag</label>
+      <input id="block-query-tag" bind:this={field} bind:value={blockQueryDraft.tag} placeholder="#decision" maxlength="200" autocomplete="off" />
+      <label for="block-query-text">Contains text</label>
+      <input id="block-query-text" bind:value={blockQueryDraft.text} maxlength="250" />
+      <label for="block-query-folder">Source folder</label>
+      <input id="block-query-folder" bind:value={blockQueryDraft.folder} placeholder="Meetings" maxlength="250" autocomplete="off" />
+      <button class="primary" type="submit">Insert query</button>
     </form>
   {:else if currentModal === 'new-base'}
     <form class="modal-form" onsubmit={submitBase}>

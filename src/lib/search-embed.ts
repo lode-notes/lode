@@ -13,21 +13,23 @@ export interface SearchEmbedContext {
 }
 
 const hydrated = new WeakMap<HTMLElement, () => void>();
+const queryFences = 'pre > code.language-query, pre > code.language-query-blocks';
 
 export function hydrateSearchEmbeds(root: HTMLElement, path: string, context: SearchEmbedContext | undefined,
   signal: AbortSignal, onresize?: () => void) {
   if (!context || signal.aborted) return;
-  for (const code of root.querySelectorAll<HTMLElement>('pre > code.language-query')) {
+  for (const code of root.querySelectorAll<HTMLElement>(queryFences)) {
     const pre = code.parentElement!;
     if (hydrated.has(pre)) continue;
     const query = code.textContent?.trim();
-    if (!query) continue;
+    const blocks = code.classList.contains('language-query-blocks');
+    if (!query && !blocks) continue;
     const origin = code.closest<HTMLElement>('[data-embed-path]')?.dataset.embedPath ?? path;
     const target = document.createElement('div');
     target.className = 'query-output';
     pre.after(target);
     pre.hidden = true;
-    const component = mount(SearchEmbed, { target, props: { context, origin, query, onresize } });
+    const component = mount(SearchEmbed, { target, props: { context, origin, query: query ?? '', blocks, onresize } });
     const cleanup = () => {
       hydrated.delete(pre);
       signal.removeEventListener('abort', cleanup);
@@ -41,7 +43,7 @@ export function hydrateSearchEmbeds(root: HTMLElement, path: string, context: Se
 }
 
 export function destroySearchEmbeds(root: HTMLElement) {
-  for (const code of root.querySelectorAll<HTMLElement>('pre > code.language-query')) {
+  for (const code of root.querySelectorAll<HTMLElement>(queryFences)) {
     if (code.parentElement) hydrated.get(code.parentElement)?.();
   }
 }

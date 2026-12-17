@@ -4,13 +4,13 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { wikiSyntax } from './markdown';
 import { displayMathDelimiter, inlineMathAt, singleLineMath } from './markdown-math';
 import { highlightSyntax, inlineCommentSyntax } from './markdown-obsidian';
-import { inlineTagAt } from './note-tags';
+import { noteTagSyntax } from './note-tags';
 import { textAttributeLabelEnd, textAttributeSuffixAt } from './markdown-text-attributes';
 import { emptyMarkdownSyntax, pluginMarkdownConfig } from './plugin-markdown';
 import type { MarkdownSyntaxRule } from './plugin-markdown';
 
 const lodeSyntax = {
-    defineNodes: ['WikiLink', 'WikiImage', 'NoteTag', 'ObsidianHighlight', 'ObsidianInlineComment', 'InlineMath',
+    defineNodes: ['WikiLink', 'WikiImage', 'ObsidianHighlight', 'ObsidianInlineComment', 'InlineMath',
       'TextAttributes', 'TextAttributeLabel', 'TextAttributeSuffix', 'LiteralTextAttributes',
       { name: 'ObsidianBlockComment', block: true }, { name: 'DisplayMath', block: true }],
     parseBlock: [{
@@ -94,13 +94,6 @@ const lodeSyntax = {
         return context.addElement(context.elt('TextAttributes', from, to, children));
       },
     }, {
-      name: 'NoteTag',
-      parse(context, next, from) {
-        if (next !== 35 || context.hasOpenLink) return -1;
-        const tag = inlineTagAt(context.slice(from, context.end), context.slice(Math.max(context.offset, from - 1), from));
-        return tag ? context.addElement(context.elt('NoteTag', from, from + tag.raw.length)) : -1;
-      },
-    }, {
       name: 'ObsidianHighlight',
       parse(context, next, from) {
         if (next !== 61 || context.char(from + 1) !== 61) return -1;
@@ -125,7 +118,7 @@ const lodeSyntax = {
 } satisfies MarkdownConfig;
 
 export function markdownWithPluginSyntax(syntax: readonly MarkdownSyntaxRule[] = emptyMarkdownSyntax) {
-  return markdown({ base: markdownLanguage, extensions: [lodeSyntax, pluginMarkdownConfig(syntax)] });
+  return markdown({ base: markdownLanguage, extensions: [lodeSyntax, noteTagSyntax, pluginMarkdownConfig(syntax)] });
 }
 
 export const markdownEditor = markdownWithPluginSyntax();
