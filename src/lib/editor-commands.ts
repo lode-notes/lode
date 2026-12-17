@@ -32,6 +32,11 @@ const callouts = ['Note', 'Tip', 'Info', 'Important', 'Warning', 'Caution', 'Suc
 
 const markdownLinkDestinationPrefix = '](https://';
 
+export const inlineFootnoteAction: MarkdownAction = {
+  id: 'insert-inline-footnote', title: 'Inline footnote', detail: 'Formatting',
+  keywords: 'add citation endnote reference', prefix: '^[', suffix: ']',
+};
+
 export const markdownActions: readonly MarkdownAction[] = [
   ...headings.slice(0, 2),
   { id: 'insert-task', title: 'Task', detail: 'List', keywords: 'checkbox todo check task list', prefix: '- [ ] ', continuation: '- [ ] ', block: true },
@@ -60,7 +65,7 @@ export const markdownActions: readonly MarkdownAction[] = [
   { id: 'insert-strikethrough', title: 'Strikethrough', detail: 'Formatting', keywords: 'strike crossed out', prefix: '~~', placeholder: 'Struck text', suffix: '~~' },
   { id: 'insert-highlight', title: 'Highlight', detail: 'Formatting', keywords: 'mark emphasized', prefix: '==', placeholder: 'Highlighted text', suffix: '==' },
   { id: 'insert-markdown-comment', title: 'Markdown comment', detail: 'Formatting', keywords: 'hidden obsidian comment', prefix: '%%', placeholder: 'Comment', suffix: '%%' },
-  { id: 'insert-inline-footnote', title: 'Inline footnote', detail: 'Formatting', keywords: 'reference citation endnote', prefix: '^[', placeholder: 'Footnote text', suffix: ']' },
+  inlineFootnoteAction,
   { id: 'insert-inline-code', title: 'Inline code', detail: 'Formatting', keywords: 'monospace backtick', prefix: '`', placeholder: 'code', suffix: '`' },
 ];
 

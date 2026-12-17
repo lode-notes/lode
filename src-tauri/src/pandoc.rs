@@ -455,7 +455,7 @@ fn convert(
         // cannot set file-bearing metadata or pass raw markup to the writer.
         "markdown-yaml_metadata_block-pandoc_title_block-raw_html-raw_tex-raw_attribute"
     } else {
-        "html"
+        "html+epub_html_exts"
     };
     command
         .env_remove("PANDOC_DATA_DIRS")
@@ -533,12 +533,19 @@ mod tests {
         );
         let has_entry =
             |bytes: &[u8], name: &[u8]| bytes.windows(name.len()).any(|part| part == name);
-        let epub = html.replace("<head>", "<head><title>Example</title>");
+        let note = html.replace(
+            "café text.</p>",
+            concat!(
+                "café text.<a href='#note' epub:type='noteref'>1</a></p>",
+                "<aside id='note' epub:type='footnote'><p>Footnote evidence.</p></aside>",
+            ),
+        );
+        let epub = note.replace("<head>", "<head><title>Example</title>");
         for format in &info.formats {
-            let html = if format.writer == "epub3" {
-                &epub
-            } else {
-                html
+            let html = match format.writer {
+                "epub3" => &epub,
+                "pptx" => html,
+                _ => &note,
             };
             let path = work
                 .path()
@@ -554,6 +561,19 @@ mod tests {
             .unwrap_or_else(|error| panic!("{}: {error}", format.writer));
             let bytes = fs::read(&path).unwrap();
             assert!(!bytes.is_empty(), "{}: empty export", format.writer);
+            if format.writer == "docx" {
+                let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+                let mut footnotes = String::new();
+                archive
+                    .by_name("word/footnotes.xml")
+                    .unwrap()
+                    .read_to_string(&mut footnotes)
+                    .unwrap();
+                assert!(footnotes.contains("Footnote evidence."));
+            }
+            if format.writer == "latex" {
+                assert!(String::from_utf8_lossy(&bytes).contains("\\footnote{Footnote evidence.}"));
+            }
             let entry: &[u8] = match format.writer {
                 "docx" => b"word/media/",
                 "odt" => b"Pictures/",

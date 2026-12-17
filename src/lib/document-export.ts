@@ -248,6 +248,28 @@ export function printDocumentTitle(source: ExportSource) {
   return source.title;
 }
 
+// Pandoc's HTML reader turns EPUB note markup into native footnotes.
+function preparePandocFootnotes(content: HTMLElement) {
+  const sections = [...content.querySelectorAll('section.footnotes')].reverse();
+  for (const section of sections) {
+    const notes = [...section.querySelectorAll(':scope > ol > li[id^="lode-fn-"]')];
+    if (!notes.length) continue;
+    section.replaceWith(...notes.map((note) => {
+      const aside = document.createElement('aside');
+      aside.id = note.id;
+      aside.setAttribute('epub:type', 'footnote');
+      note.querySelector(':scope > .footnote-backlinks')?.remove();
+      aside.replaceChildren(...note.childNodes);
+      return aside;
+    }));
+  }
+  for (const link of content.querySelectorAll('a.footnote-ref[id^="lode-fn-"]')) {
+    link.setAttribute('epub:type', 'noteref');
+    const sup = link.parentElement;
+    if (sup?.matches('sup') && sup.childNodes.length === 1) sup.replaceWith(link);
+  }
+}
+
 export async function preparePandocHtml(source: ExportSource, writer: string, hasTitle = false) {
   const slides = writer === 'pptx';
   const { content, detach } = await prepareExportContent(source, slides ? 'slides' : 'note', true, slides || !hasTitle);
@@ -276,6 +298,8 @@ export async function preparePandocHtml(source: ExportSource, writer: string, ha
         for (const rule of slide.querySelectorAll('hr')) rule.remove();
         slide.replaceWith(heading, ...slide.childNodes);
       }
+    } else {
+      preparePandocFootnotes(content);
     }
     const title = document.createElement('title');
     title.textContent = source.title;

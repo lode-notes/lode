@@ -2,6 +2,8 @@
   import { tick } from 'svelte';
   import { noteProperties, propertyTypes, removeNoteProperty, setNoteProperty } from '../lib/frontmatter';
   import type { PropertyType, PropertyValue } from '../lib/frontmatter';
+  import { footnotePlacement, footnotePlacementProperty, footnotePlacements, setFootnotePlacement } from '../lib/footnote-placement';
+  import type { FootnotePlacement } from '../lib/footnote-placement';
 
   let { source, disabled, onchange, ontag }: {
     source: string;
@@ -12,6 +14,9 @@
 
   const labels: Record<PropertyType, string> = { text: 'Text', number: 'Number', checkbox: 'Checkbox', date: 'Date', list: 'List' };
   const properties = $derived(noteProperties(source));
+  const fields = $derived(properties.fields.filter(({ name }) => name !== footnotePlacementProperty));
+  const placement = $derived(footnotePlacement(properties.fields));
+  let placementError = $state('');
   let name = $state('');
   let type = $state<PropertyType>('text');
   let input = $state('');
@@ -19,6 +24,15 @@
   let error = $state('');
   let nameField = $state<HTMLInputElement>();
   let valueField = $state<HTMLElement>();
+
+  function changeFootnotePlacement(select: HTMLSelectElement) {
+    placementError = '';
+    try { onchange(setFootnotePlacement(source, select.value as FootnotePlacement)); }
+    catch (failure) {
+      select.value = placement;
+      placementError = failure instanceof Error ? failure.message : String(failure);
+    }
+  }
 
   function clear() {
     name = '';
@@ -59,6 +73,14 @@
   <p class="modal-error" role="alert">{properties.error}</p>
 {:else}
   <div class="modal-form">
+    <label>Footnote placement
+      <select value={placement} {disabled} onchange={(event) => changeFootnotePlacement(event.currentTarget)}>
+        {#each footnotePlacements as option (option)}
+          <option value={option}>{option === 'document' ? 'End of note' : option === 'heading' ? 'After each heading section' : `After Heading ${option[1]} sections`}</option>
+        {/each}
+      </select>
+    </label>
+    {#if placementError}<p class="property-error" role="alert">{placementError}</p>{/if}
     {#if properties.tags.length}
       <div class="property-tags" role="group" aria-label="Note tags">
         {#each new Set(properties.tags) as tag (tag)}
@@ -66,9 +88,9 @@
         {/each}
       </div>
     {/if}
-    {#if properties.fields.length}
+    {#if fields.length}
       <ul class="property-list">
-        {#each properties.fields as field (field.name)}
+        {#each fields as field (field.name)}
           <li>
             {#if field.value}
               {@const value = field.value}

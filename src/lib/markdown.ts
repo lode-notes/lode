@@ -10,7 +10,8 @@ import { positionTaskCheckboxes, taskPlanningComment } from './markdown-tasks';
 import type { HeadingJump, Section, SectionChange } from './outline';
 import { calloutHeader, calloutTitle, escape, footnoteDefinitions, obsidianFootnotes, obsidianFormatting, renderWithFootnotes } from './markdown-obsidian';
 import type { Callout } from './markdown-obsidian';
-import { frontmatter, frontmatterMetadata } from './frontmatter';
+import { frontmatter, frontmatterMetadata, noteProperties } from './frontmatter';
+import { footnotePlacement } from './footnote-placement';
 import { inlineTagAt, nextInlineTag, tagKey } from './note-tags';
 import { markdownMath } from './markdown-math';
 import { renderTextAttributes, textAttributeLabelEnd, textAttributeSuffixAt } from './markdown-text-attributes';
@@ -334,7 +335,8 @@ export function renderMarkdownMarkup(source: string, { interactiveTasks = false,
   const tokens = note ? markdownBlockTokens(note.text) : lexNote(source);
   if (note) positionTaskCheckboxes(tokens, note.text, note.offset);
   indexMarkdownBlocks(tokens, note?.text, note && (({ from, item }) => item.blockOffset = note.offset(from)));
-  return renderWithFootnotes(tokens, footnoteDefinitions(tokens, walkTokens), noteRenderOptions(listPattern));
+  const placement = source.includes('^[') || source.includes('[^') ? footnotePlacement(noteProperties(source).fields) : undefined;
+  return renderWithFootnotes(tokens, footnoteDefinitions(tokens, walkTokens), noteRenderOptions(listPattern), placement);
 }
 
 export function renderMarkdownInline(source: string) {
@@ -592,6 +594,7 @@ export function noteHoverExcerpt(source: string, fragment = '') {
 export function prepareMarkdownNote(source: string, listPattern?: readonly OrderedListMarker[]) {
   const { tokens, block } = indexedMarkdownNote(source);
   const definitions = footnoteDefinitions(tokens, walkTokens);
+  const placement = footnotePlacement(noteProperties(source).fields);
   const headings = tokens.flatMap((token, index) => {
     const title = tokenHeading(token);
     return title !== undefined && token.type === 'heading' ? [{ title, level: token.depth, index }] : [];
@@ -614,7 +617,7 @@ export function prepareMarkdownNote(source: string, listPattern?: readonly Order
         const next = headings.slice(index + 1).find(({ level }) => level <= heading.level);
         content = tokens.slice(heading.index, next?.index);
       }
-      return sanitizeMarkdown(renderWithFootnotes(content, definitions, noteRenderOptions(listPattern)));
+      return sanitizeMarkdown(renderWithFootnotes(content, definitions, noteRenderOptions(listPattern), placement));
     },
   };
 }

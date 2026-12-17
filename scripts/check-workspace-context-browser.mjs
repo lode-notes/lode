@@ -47,6 +47,39 @@ async function runPaletteCommand(page, title) {
   await input.press('Enter');
 }
 
+test('footnote placement is saved in the note and changes its reading view', { timeout: 60000 }, () => withApp(async (page) => {
+  await runPaletteCommand(page, 'Switch to Read');
+  const preview = page.getByRole('article', { name: 'Markdown preview' });
+  const groups = preview.locator('section.footnotes');
+  await groups.filter({ hasText: 'Beta note.' }).waitFor();
+  assert.equal(await groups.count(), 1);
+
+  await runPaletteCommand(page, 'Edit note properties');
+  const properties = page.getByRole('dialog', { name: 'Note properties' });
+  const placement = properties.getByLabel('Footnote placement');
+  assert.equal(await placement.inputValue(), 'document');
+  await placement.selectOption('h2');
+  await properties.getByRole('button', { name: 'Close dialog' }).click();
+  await preview.locator('section.footnotes + h2').filter({ hasText: 'Beta' }).waitFor();
+  assert.equal(await groups.count(), 2);
+  assert.equal(await groups.last().locator('ol').getAttribute('start'), '3');
+  const secondReference = preview.getByRole('link', { name: 'Footnote 1', exact: true }).last();
+  await secondReference.click();
+  await groups.first().getByRole('link', { name: 'Back to reference 2 for footnote 1' }).click();
+  assert.equal(await secondReference.evaluate((element) => document.activeElement === element), true);
+
+  await runPaletteCommand(page, 'Save note');
+  await page.reload();
+  await runPaletteCommand(page, 'Edit note properties');
+  assert.equal(await placement.inputValue(), 'h2');
+}, () => {
+  if (localStorage.getItem('lode.sample-notes.v1.Start here.md')) return;
+  localStorage.setItem('lode.sample-notes.v1.Start here.md', [
+    '# Chapter', '', '## Alpha', '', 'First claim.[^a]', '', '### Detail', '', 'More detail.^[Detail note.]', '',
+    '## Beta', '', 'Second claim.[^a] Other claim.^[Beta note.]', '', '[^a]: Shared note.',
+  ].join('\n'));
+}));
+
 test('writing statistics follow the selection and include section and project totals', { timeout: 90000 }, () => withApp(async (page) => {
   const status = page.getByLabel('Status bar');
   const wordCount = status.locator('.status-word-count');
@@ -384,25 +417,28 @@ test('Ctrl+K inserts local dates, a refreshable TOC, footnotes, and Markdown blo
   await run('Jump between footnote reference and definition');
   assert.equal(await page.evaluate(() => getSelection()?.toString().trimEnd()), '[^source-1]');
 
-  const addFootnote = page.getByRole('group', { name: 'Markdown formatting' }).getByRole('button', { name: 'Add footnote' });
-  const footnoteDialog = page.getByRole('dialog', { name: 'Insert named footnote' });
-  assert.equal(await addFootnote.getAttribute('title'), 'Add footnote (Ctrl+Alt+Shift+F)');
-  await editor.press('Control+Home');
-  await editor.press('Shift+End');
-  await addFootnote.click();
-  await footnoteDialog.getByLabel('Footnote name').fill('source-2');
-  await footnoteDialog.getByLabel('Definition', { exact: true }).fill('More reference material.');
-  await footnoteDialog.getByRole('button', { name: 'Insert footnote' }).click();
-  assert.match(await read(), /^Claim\.\[\^source-1\]\[\^source-2\]\n/);
-
   await editor.press('Control+Home');
   await editor.press('ArrowDown');
   await editor.press('ArrowDown');
   await editor.press('End');
+  await run('Insert named footnote');
+  await page.getByLabel('Footnote name').fill('source-1');
+  await page.getByRole('button', { name: 'Insert footnote' }).click();
+  assert.equal(await read(), 'Claim.[^source-1]\n\nKeep this paragraph.[^source-1]\n\n[^source-1]: The reference material.\n');
+
+  const addFootnote = page.getByRole('group', { name: 'Markdown formatting' }).getByRole('button', { name: 'Add footnote' });
+  assert.equal(await addFootnote.getAttribute('title'), 'Add footnote (Ctrl+Alt+Shift+F)');
+  await replace('Claim.');
+  await editor.press('End');
+  await addFootnote.click();
+  assert.equal(await read(), 'Claim.^[]');
+  await page.keyboard.insertText('A source.');
+  assert.equal(await read(), 'Claim.^[A source.]');
+
+  await replace('Selected text');
+  await editor.press('Control+a');
   await editor.press('Control+Alt+Shift+F');
-  await footnoteDialog.getByLabel('Footnote name').fill('source-2');
-  await footnoteDialog.getByRole('button', { name: 'Insert footnote' }).click();
-  assert.equal(await read(), 'Claim.[^source-1][^source-2]\n\nKeep this paragraph.[^source-2]\n\n[^source-1]: The reference material.\n\n[^source-2]: More reference material.\n');
+  assert.equal(await read(), '^[Selected text]');
 
   await replace('x^2');
   await editor.press('Control+a');

@@ -49,6 +49,8 @@ Conversion runs locally. Check image links in the exported file. To share severa
 
 Pandoc uses rendered HTML by default. HTML and EPUB can preserve inline colors, highlights, and font sizes. Word, OpenDocument, PowerPoint, and RTF may omit those styles. Plain text keeps the words. Choose Lode’s HTML or PDF export when the visual formatting matters.
 
+Word export uses native footnotes for both inline and named notes. LaTeX and Typst exports can render those footnotes when compiled to PDF. Lode’s direct print and PDF export follows the note’s **Footnote placement** setting.
+
 ### Assemble a document from several notes
 
 Put note embeds on separate lines in the order you want them to appear. Pandoc exports their contents in place, including section embeds and images from the project. Use **Add a table of contents** where available. EPUB always includes a table of contents.

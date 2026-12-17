@@ -68,7 +68,8 @@
   import { listDragging } from '../lib/list-drag';
   import type { Visibility, WritingContext } from '../lib/layout';
   import { limitWritingContext, typewriterScrolling } from '../lib/editor-writing';
-  import { blockStyleActive, changeHeadingStyle, formatMarkdownLines, headingStyle, inlineStyleRange, insertCommandTable, insertMarkdownAction, markdownActions, textStyleSelection } from '../lib/editor-commands';
+  import { blockStyleActive, changeHeadingStyle, formatMarkdownLines, headingStyle, inlineFootnoteAction, inlineStyleRange, insertCommandTable, insertMarkdownAction, markdownActions, textStyleSelection } from '../lib/editor-commands';
+  import type { MarkdownAction } from '../lib/editor-commands';
   import { maxTextAttributeSize, textAttributeColor, textAttributeSource } from '../lib/markdown-text-attributes';
   import type { TextAttributes } from '../lib/markdown-text-attributes';
   import { markdownEditor, markdownWithPluginSyntax } from '../lib/markdown-syntax';
@@ -216,7 +217,7 @@
   const [boldTool, italicTool, strikeTool, codeTool] = inlineTools;
   const [highlightTool] = toolbarItems({ 'insert-highlight': Highlighter });
   const emojiShortcut = $derived(shortcutLabel(keyboard, 'insert-emoji'));
-  const footnoteShortcut = $derived(shortcutLabel(keyboard, 'insert-named-footnote'));
+  const footnoteShortcut = $derived(shortcutLabel(keyboard, inlineFootnoteAction.id));
   const listTools = toolbarItems({ 'insert-bulleted-list': List, 'insert-numbered-list': ListOrdered, 'insert-task': ListChecks });
   const [quoteTool] = toolbarItems({ 'insert-quote': Quote });
   type ToolbarItem = (typeof inlineTools)[number];
@@ -550,6 +551,9 @@
       case 'insert-emoji':
         if (!repeat && !readonly && !fileChangePending) oninsertemoji();
         break;
+      case 'insert-inline-footnote':
+        if (!repeat) insertAction(inlineFootnoteAction);
+        break;
       case 'insert-named-footnote':
         if (!repeat && !readonly && !fileChangePending && view.state.selection.ranges.length === 1) void oninsertfootnote();
         break;
@@ -708,15 +712,7 @@
     if (readonly || fileChangePending || state.selection.ranges.length !== 1) return [];
     const entries = markdownActions.map((action): EditorPaletteEntry => ({
       id: action.id, title: action.title, detail: action.detail, keywords: action.keywords, icon: actionIcons[action.detail],
-      run(slash) {
-        const view = editor;
-        if (!view || readonly || fileChangePending) return;
-        const change = insertMarkdownAction(view.state, action, slash);
-        if (change) {
-          view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.command' });
-          view.focus();
-        }
-      },
+      run: (slash) => insertAction(action, slash),
     }));
     const table = tableEntries(state).find(({ id }) => id === 'table-insert');
     if (table) {
@@ -729,6 +725,16 @@
     if (vault) entries.splice(5, 0, { id: 'insert-template', title: 'Insert template', detail: 'Templates', icon: FileText,
       keywords: 'reuse markdown snippet', run: (slash) => oninserttemplate(slash) });
     return entries;
+  }
+
+  function insertAction(action: MarkdownAction, slash?: SlashQuery) {
+    const view = editor;
+    if (!view || readonly || fileChangePending || view.compositionStarted) return;
+    const change = insertMarkdownAction(view.state, action, slash);
+    if (change) {
+      view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.command' });
+      view.focus();
+    }
   }
 
   export function insertTemplate({ markdown, cursor }: RenderedTemplate, target: NonNullable<ReturnType<typeof sourceSelection>>, slash?: SlashQuery) {
@@ -1474,7 +1480,7 @@
         <button class="icon-button small" type="button" title={emojiShortcut ? `Insert emoji (${emojiShortcut})` : 'Insert emoji'}
           aria-label="Insert emoji" aria-haspopup="dialog" disabled={toolbarDisabled} onclick={oninsertemoji}><Smile size={16} /></button>
         <button class="icon-button small" type="button" title={footnoteShortcut ? `Add footnote (${footnoteShortcut})` : 'Add footnote'}
-          aria-label="Add footnote" aria-haspopup="dialog" disabled={toolbarDisabled} onclick={oninsertfootnote}><Asterisk size={16} /></button>
+          aria-label="Add footnote" disabled={toolbarDisabled} onclick={() => insertAction(inlineFootnoteAction)}><Asterisk size={16} /></button>
       </div>
 
       <div class="format-group format-editing" role="group" aria-label="Editing">

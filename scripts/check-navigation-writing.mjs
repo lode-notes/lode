@@ -175,7 +175,7 @@ test('linking a mention preserves its spelling and rejects changed or already li
 test('footnotes track repeated, inline, missing, and unused entries with source ranges', () => {
   const source = [
     '---', 'title: "[^hidden]"', '---', '',
-    '`[^ref]` then [^ref] and **[^REF]**. ^[Inline [text]]. Missing [^missing].', '',
+    '`[^ref]` then [^ref] and **[^REF]**. ^[Inline', '[text]]. Missing [^missing].', '',
     '[^ref]: A definition.', '    A continuation.', '', '[^unused]: An unused note.', '',
     '```md', '[^code]: Only code.', '```',
   ].join('\r\n');
@@ -184,10 +184,26 @@ test('footnotes track repeated, inline, missing, and unused entries with source 
   assert.equal(named.references[0].from, source.indexOf('then [') + 5);
   assert.deepEqual(named.references.map(({ from, to }) => source.slice(from, to)), ['[^ref]', '[^REF]']);
   assert.equal(source.slice(named.definition.from, named.definition.to), '[^ref]: A definition.\r\n    A continuation.');
-  assert.equal(inline.text, 'Inline [text]');
+  assert.equal(inline.text, 'Inline\n[text]');
   assert.equal(missing.definition, undefined);
   assert.equal(unused.references.length, 0);
   assert.equal(noteFootnotes(source).length, 4);
+});
+
+test('heading footnotes keep global numbering and fall back to the end outside matching sections', () => {
+  const note = [
+    'Intro^[Introduction note].', '', '# Chapter', '', 'Chapter text^[Chapter note].', '',
+    '## Detail', '', 'Detail text^[Detail note].', '', '# Closing', '', 'Closing text^[Closing note].', '',
+    '```md', '## Ignored heading', '^[Ignored footnote]', '```', '', 'After code.',
+  ].join('\n');
+  const render = (placement) => renderMarkdownMarkup(`---\nlode-footnotes: ${placement}\n---\n\n${note}`);
+  const heading = render('heading');
+  assert.match(heading, /Chapter note[\s\S]*?<\/section>\s*<h2/);
+  assert.match(heading, /Detail note[\s\S]*?<\/section>\s*<h1/);
+  const secondLevel = render('h2');
+  assert.match(secondLevel, /<ol start="3">[\s\S]*?Detail note[\s\S]*?<\/section>\s*<h1/);
+  assert.match(secondLevel, /After code\.[\s\S]*?Introduction note[\s\S]*?Chapter note[\s\S]*?value="4">Closing note/);
+  assert.equal((render('h3').match(/<section class="footnotes"/g) ?? []).length, 1);
 });
 
 function editList(source, word, action) {

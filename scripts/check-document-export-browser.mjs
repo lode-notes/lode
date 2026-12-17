@@ -54,14 +54,15 @@ test('print settings affect the PDF and combined notes preserve links and bookma
       assert.deepEqual((await single.getOutline())?.map((item) => item.title), ['Export preview test']);
     } finally { await singleTask.destroy(); }
 
-    await page.evaluate(async () => {
+    const { pandocHtml, slidesHtml, inline } = await page.evaluate(async () => {
       window.dispatchEvent(new Event('afterprint'));
       document.querySelector('dialog[open]')?.close();
-      const { preparePrintExport } = await import('/src/lib/document-export.ts');
+      const { preparePandocHtml, preparePrintExport } = await import('/src/lib/document-export.ts');
+      const { renderMarkdownInline } = await import('/src/lib/markdown.ts');
       const { LinkResolver } = await import('/src/lib/paths.ts');
       const resolver = new LinkResolver(['A.md', 'B.md']);
       const notes = [
-        { path: 'A.md', title: 'A', markdown: '# Chapter A\n\n[[B#Heading|Next topic]] and [[#Heading|This topic]].\n\n## Heading\n\nA footnote.[^1]\n\n[^1]: First footnote.' },
+        { path: 'A.md', title: 'A', markdown: '---\nlode-footnotes: h2\n---\n\n# Chapter A\n\n[[B#Heading|Next topic]] and [[#Heading|This topic]].\n\n## Heading\n\nA footnote.[^1] Inline.^[An *inline* footnote.]\n\n[^1]: First footnote.\n\n## Closing\n\nClosing text.' },
         { path: 'B.md', title: 'B', markdown: '# Chapter B\n\n## Heading\n\nAnother footnote.[^1]\n\n[^1]: Second footnote.' },
       ].map((note) => ({ ...note, resolver, vault: null }));
       const { markup, dispose } = await preparePrintExport(notes, 'note', true);
@@ -70,10 +71,23 @@ test('print settings affect the PDF and combined notes preserve links and bookma
       surface.className = 'print-surface';
       surface.innerHTML = markup;
       document.querySelector('#app').append(surface);
+      return {
+        pandocHtml: await preparePandocHtml(notes[0], 'docx'),
+        slidesHtml: await preparePandocHtml(notes[0], 'pptx'),
+        inline: renderMarkdownInline('Cell.^[Inline note.]'),
+      };
     });
+    assert.match(pandocHtml, /<a[^>]+href="#(lode-fn-\d+-1)"[^>]+epub:type="noteref"[^>]*>1<\/a>/);
+    assert.match(pandocHtml, /<aside id="lode-fn-\d+-1" epub:type="footnote"><p>First footnote\.<\/p>/);
+    assert.match(pandocHtml, /<aside id="lode-fn-\d+-2" epub:type="footnote">An <em>inline<\/em> footnote\./);
+    assert.doesNotMatch(pandocHtml, /footnote-backlinks|<sup><a class="footnote-ref"/);
+    assert.match(slidesHtml, /<section class="footnotes"/);
+    assert.doesNotMatch(slidesHtml, /epub:type=/);
+    assert.equal(inline, 'Cell.^[Inline note.]');
     const surface = page.locator('#app > .print-surface');
     const chapters = surface.locator('.export-chapter');
     assert.equal(await chapters.count(), 2);
+    assert.equal(await chapters.first().locator('.footnotes + h2').textContent(), 'Closing');
     const sectionTarget = await chapters.nth(1).locator('h2').getAttribute('id');
     assert.equal(await chapters.first().locator('a', { hasText: 'Next topic' }).getAttribute('href'), `#${sectionTarget}`);
     const ids = await surface.locator('[id]').evaluateAll((elements) => elements.map((element) => element.id));
@@ -84,6 +98,8 @@ test('print settings affect the PDF and combined notes preserve links and bookma
       assert.equal(combined.numPages, 2);
       assert.deepEqual((await combined.getOutline()).map((item) => item.title), ['Chapter A', 'Chapter B']);
       const first = await combined.getPage(1);
+      const pageText = (await first.getTextContent()).items.map((item) => item.str).join(' ');
+      assert.match(pageText, /First footnote\.[\s\S]*?Closing text\./);
       const links = (await first.getAnnotations()).filter((annotation) => annotation.subtype === 'Link');
       const destination = await combined.getDestination(sectionTarget);
       assert.ok(destination, 'the chapter heading is a PDF destination');

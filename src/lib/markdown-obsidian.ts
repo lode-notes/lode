@@ -1,5 +1,6 @@
 import { Parser } from 'marked';
 import type { MarkedExtension, MarkedOptions, Token, Tokens } from 'marked';
+import type { FootnotePlacement } from './footnote-placement';
 
 export function escape(value: string) {
   return value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
@@ -61,7 +62,7 @@ export const footnoteReferenceSyntax = /^\[\^([^\]\s]+)\]/;
 function inlineFootnote(source: string) {
   if (!source.startsWith('^[')) return;
   let depth = 1;
-  for (let index = 2; index < source.length && source[index] !== '\n'; index++) {
+  for (let index = 2; index < source.length; index++) {
     const char = source[index];
     if (char === '\\' && source[index + 1] !== '\n') index++;
     else if (char === '[') depth++;
@@ -108,6 +109,7 @@ export const obsidianFootnotes: MarkedExtension = {
         const inline = inlineFootnote(source);
         if (inline) return { type: 'obsidianFootnoteReference', raw: inline.raw, tokens: this.lexer.inlineTokens(inline.text) };
       },
+      renderer: (token) => escape(token.raw),
     },
   ],
 };
@@ -145,9 +147,28 @@ export function followRenderedFootnote(event: MouseEvent, root: HTMLElement) {
   return true;
 }
 
-export function renderWithFootnotes(tokens: Token[], definitions: ReadonlyMap<string, FootnoteDefinition>, options: MarkedOptions) {
+interface RenderedFootnote {
+  number: number;
+  references: number;
+  group: RenderedFootnote[];
+  body?: string;
+}
+
+export function renderWithFootnotes(tokens: Token[], definitions: ReadonlyMap<string, FootnoteDefinition>, options: MarkedOptions, placement: FootnotePlacement = 'document') {
   const scope = `lode-fn-${++footnoteScope}`;
-  const entries = new Map<FootnoteDefinition | Tokens.Generic, { number: number; references: number; body?: string }>();
+  const entries = new Map<FootnoteDefinition | Tokens.Generic, RenderedFootnote>();
+  const endnotes: RenderedFootnote[] = [];
+  const sections = [{ start: 0, notes: endnotes }];
+  if (placement !== 'document') {
+    const level = placement === 'heading' ? 6 : Number(placement[1]);
+    tokens.forEach((token, start) => {
+      if (token.type !== 'heading' || token.depth > level) return;
+      const section = { start, notes: placement === 'heading' || token.depth === level ? [] : endnotes };
+      if (start === 0) sections[0] = section;
+      else sections.push(section);
+    });
+  }
+  let group = endnotes;
   const extensions = options.extensions!;
   const parser = new Parser({
     ...options,
@@ -160,8 +181,9 @@ export function renderWithFootnotes(tokens: Token[], definitions: ReadonlyMap<st
           if (!definition) return escape(token.raw);
           let entry = entries.get(definition);
           if (!entry) {
-            entry = { number: entries.size + 1, references: 0 };
+            entry = { number: entries.size + 1, references: 0, group };
             entries.set(definition, entry);
+            group.push(entry);
           }
           const id = `${scope}-${entry.number}`;
           return `<sup><a class="footnote-ref" id="${id}-ref-${++entry.references}" href="#${id}" aria-label="Footnote ${entry.number}">${entry.number}</a></sup>`;
@@ -169,17 +191,30 @@ export function renderWithFootnotes(tokens: Token[], definitions: ReadonlyMap<st
       },
     },
   });
-  const html = parser.parse(tokens);
-  if (!entries.size) return html;
+  // Collect references from every section before writing the return links.
+  const sectionsHtml = sections.map(({ start, notes }, index) => {
+    group = notes;
+    return parser.parse(sections.length === 1 ? tokens : tokens.slice(start, sections[index + 1]?.start));
+  });
   for (const [definition, entry] of entries) {
+    group = entry.group;
     const body = definition.tokens ?? [];
     entry.body = definition.type === 'obsidianFootnoteDefinition' ? parser.parse(body) : parser.parseInline(body);
   }
-  const items = [...entries.values()].map(({ number, references, body }) => {
-    const id = `${scope}-${number}`;
-    const links = Array.from({ length: references }, (_, index) =>
-      `<a href="#${id}-ref-${index + 1}" aria-label="Back to reference ${index + 1} for footnote ${number}">↩${references > 1 ? index + 1 : ''}</a>`);
-    return `<li id="${id}">${body} <span class="footnote-backlinks">${links.join(' ')}</span></li>`;
-  });
-  return `${html}<section class="footnotes" aria-label="Footnotes"><div class="footnotes-title">Footnotes</div><ol>${items.join('')}</ol></section>\n`;
+
+  function renderGroup(notes: RenderedFootnote[]) {
+    if (!notes.length) return '';
+    const items = notes.map(({ number, references, body }, index) => {
+      const id = `${scope}-${number}`;
+      const value = index && number !== notes[index - 1].number + 1 ? ` value="${number}"` : '';
+      const links = Array.from({ length: references }, (_, index) =>
+        `<a href="#${id}-ref-${index + 1}" aria-label="Back to reference ${index + 1} for footnote ${number}">↩${references > 1 ? index + 1 : ''}</a>`);
+      return `<li id="${id}"${value}>${body} <span class="footnote-backlinks">${links.join(' ')}</span></li>`;
+    });
+    const start = notes[0].number === 1 ? '' : ` start="${notes[0].number}"`;
+    return `<section class="footnotes" aria-label="Footnotes"><div class="footnotes-title">Footnotes</div><ol${start}>${items.join('')}</ol></section>\n`;
+  }
+
+  const html = sections.map(({ notes }, index) => sectionsHtml[index] + (notes === endnotes ? '' : renderGroup(notes))).join('');
+  return html + renderGroup(endnotes);
 }

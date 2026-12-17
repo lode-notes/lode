@@ -91,9 +91,11 @@ Add `+` after a callout type to make it collapsible and initially open.
 
 ## Follow footnotes
 
-Click **Add footnote** in the formatting toolbar or press **Ctrl+Alt+Shift+F** (**⌘⌥⇧F** on macOS). Enter a name and definition. Lode inserts a reference at the cursor or after the selection and adds the definition at the end of the note. Leave the definition empty to reuse an existing footnote.
+Click **Add footnote** in the formatting toolbar or press **Ctrl+Alt+Shift+F** (**⌘⌥⇧F** on macOS). Lode inserts `^[]` with the cursor between the brackets. Type the footnote there, or select text first to use it as the footnote.
 
-You can also write `[^name]` in the text and add a matching `[^name]: Footnote text` definition. For a short note, write `^[Inline footnote text]`.
+Use **Insert named footnote** from the command palette to add a `[^name]` reference and its `[^name]: Footnote text` definition. Leave the definition empty to reuse an existing footnote.
+
+Footnotes appear at the end of the rendered note by default, including in print and PDF. Open **Edit note properties → Footnote placement** to put them at the end of each heading section or of sections at a chosen heading level. A footnote used more than once appears in the section where it is first cited. Footnotes outside the selected sections appear at the end of the note. The setting is saved in the note’s `lode-footnotes` YAML property.
 
 In **Read** or the rendered side of **Split**, click the superscript number to jump to the footnote. Click **↩** beside the footnote to return to the text. If several references share the same footnote, choose the return arrow for the reference you want.
 

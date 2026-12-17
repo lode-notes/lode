@@ -6699,7 +6699,7 @@
       { id: 'local-graph', title: 'Show local graph', detail: 'Note sidebar', icon: Network, run: showLocalGraph,
         keywords: 'connections neighbors incoming outgoing backlinks linked notes' },
       { id: 'note-properties', title: 'Edit note properties', detail: 'Note', icon: List,
-        run: () => showModal('properties'), keywords: 'yaml frontmatter metadata aliases tags' },
+        run: () => showModal('properties'), keywords: 'yaml frontmatter metadata aliases tags footnote placement' },
       { id: 'add-note-property', title: 'Add property', detail: 'Note properties', icon: List,
         run: () => showModal('properties'), keywords: 'new yaml frontmatter metadata field' },
       { id: 'add-note-alias', title: 'Add alias', detail: 'Note properties', icon: List,
