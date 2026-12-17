@@ -25,6 +25,18 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     ]);
     const hiddenDividers = ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)'];
     assert.deepEqual(await dividerColors(), hiddenDividers);
+    const editor = page.getByRole('textbox', { name: 'Markdown editor' });
+    await editor.waitFor();
+    assert.equal(await page.locator('.cm-lineNumbers').count(), 0);
+    const firstLine = editor.getByText('This is an editable sample project.', { exact: false });
+    await firstLine.click();
+    assert.equal(await editor.evaluate((el) => getComputedStyle(el).outlineStyle), 'none');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Test edit.');
+    await editor.getByText('Test edit.', { exact: false }).waitFor();
+    assert.equal(await editor.evaluate((el) => getComputedStyle(el).outlineStyle), 'none');
+    assert.deepEqual(await dividerColors(), hiddenDividers);
+    await page.keyboard.press('Control+z');
     const appearance = page.getByRole('button', { name: 'Appearance', exact: true });
     await appearance.click();
     const builtIn = page.getByRole('group', { name: 'Built-in themes' });

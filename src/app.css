@@ -359,7 +359,7 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 }
 .source-editor { flex: 1; min-height: 0; container-type: size; }
 .source-editor .cm-editor { height: 100%; }
-.source-editor .cm-editor.cm-focused { outline: none; }
+.source-editor :is(.cm-editor.cm-focused, .cm-content:focus-visible) { outline: none; }
 .source-editor .cm-scroller { font-family: var(--mono); font-size: var(--source-size, 13px); line-height: 1.8; }
 .source-editor .cm-gutters { background: var(--paper); color: var(--muted); border: 0; }
 .source-editor .cm-lineNumbers .cm-gutterElement { padding-inline: 8px 4px; font-variant-numeric: tabular-nums; }
