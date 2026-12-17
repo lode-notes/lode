@@ -85,15 +85,15 @@ test('default fence language only labels untagged top-level fences and supports 
 });
 
 test('text attributes render inline Markdown and keep styled links in the project index', () => {
-  const link = '[Next **note**](<Folder/Next note.md> "Continue"){#FF5733,u}';
+  const link = '[Next **note**](<Folder/Next note.md> "Continue"){#FF5733,u,SC}';
   const source = '# [Styled heading]{green}\n\n' +
-    '[Hello]{ red, u, BG:yellow, size:18, smallcaps }, [Important]{red,bold}, [Aside]{italic}, H[2]{sub}O, x[2]{sup,red}, ~~struck~~.\n\n' +
+    '[Hello]{ red, u, BG:yellow, size:18, sc }, [Important]{red,bold}, [Aside]{italic}, H[2]{sub}O, x[2]{sup,red}, ~~struck~~.\n\n' +
     link + '\n\n' + String.raw`[*Emphasis* and \] and \[ and ` + '`code]`]{darkslategrey}';
   const html = renderMarkdownMarkup(source);
   assert.match(html, /data-heading="styled-heading"/u);
   assert.match(html, /style="color: red; background-color: yellow; font-size: 18px"><u><span class="smallcaps"[^>]*>Hello<\/span><\/u>/u);
   assert.match(html, /<strong>Important<\/strong>.*<em>Aside<\/em>.*H<sub>2<\/sub>O.*color: red"><sup>2<\/sup>.*<del>struck<\/del>/u);
-  assert.match(html, /data-target="Folder\/Next note.md"[^>]*><span [^>]*style="color: #ff5733"><u>Next <strong>note<\/strong><\/u><\/span><\/a>/u);
+  assert.match(html, /data-target="Folder\/Next note.md"[^>]*><span [^>]*style="color: #ff5733"><u><span class="smallcaps"[^>]*>Next <strong>note<\/strong><\/span><\/u><\/span><\/a>/u);
   assert.match(html, /<em>Emphasis<\/em> and \] and \[ and <code>code\]<\/code>/u);
   assert.deepEqual(noteMetadata(source).links, [{ target: 'Folder/Next note.md', wiki: false }]);
   assert.deepEqual(noteLinkRanges(source).map(({ from, to }) => source.slice(from, to)), [link.slice(0, link.lastIndexOf('{'))]);
@@ -107,6 +107,7 @@ test('text attributes render inline Markdown and keep styled links in the projec
   assert.match(renderMarkdownMarkup('*before [a*]{red} after*'), /<em>before <span [^>]+>a\*<\/span> after<\/em>/u);
   assert.match(renderMarkdownMarkup('*before [a*]{unknown} after*'), /<em>before \[a\*\]\{unknown\} after<\/em>/u);
   assert.match(renderMarkdownMarkup('[x]{green,red,size:1,size:512,sup,sub,bg:#abcd}'), /color: red; background-color: #abcd; font-size: 512px"><sub>x<\/sub>/u);
+  assert.equal(renderMarkdownMarkup('[x]{red,smallcaps}'), renderMarkdownMarkup('[x]{red,sc}'));
 });
 
 test('unknown or unsafe text attributes remain literal and code, images, and wiki links retain their syntax', () => {

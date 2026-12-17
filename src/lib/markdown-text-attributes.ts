@@ -40,7 +40,7 @@ export function parseTextAttributes(source: string): TextAttributes | undefined 
     else if (attribute === 'bold') attributes.bold = true;
     else if (attribute === 'italic') attributes.italic = true;
     else if (attribute === 'sup' || attribute === 'sub') attributes.script = attribute;
-    else if (attribute === 'smallcaps') attributes.smallCaps = true;
+    else if (attribute === 'sc' || attribute === 'smallcaps') attributes.smallCaps = true;
     else {
       const value = /^(bg|size):\s*(\S+)$/u.exec(attribute);
       if (value?.[1] === 'bg' && textAttributeColor(value[2])) attributes.backgroundColor = value[2];
@@ -118,7 +118,7 @@ export function textAttributeSource(attributes: TextAttributes) {
   if (attributes.underline) values.push('u');
   if (attributes.bold) values.push('bold');
   if (attributes.italic) values.push('italic');
-  if (attributes.smallCaps) values.push('smallcaps');
+  if (attributes.smallCaps) values.push('sc');
   if (attributes.script) values.push(attributes.script);
   return values.join(',');
 }

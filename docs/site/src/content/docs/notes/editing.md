@@ -46,10 +46,12 @@ Use **Paragraph style** to choose Normal or Heading 1–6. **Increase level** ch
 | Superscript | `x[2]{sup}` |
 | Subscript | `H[2]{sub}O` |
 | Font size | `[Text]{size:18}` |
-| Small caps | `[Hello]{smallcaps}` |
+| Small caps | `[Hello]{sc}` |
 | Strikethrough | `~~Hello~~` |
 
 Put multiple attributes inside the same braces, as in `[Hello]{red,u,bg:yellow}` or `[Formula]{sup,red}`. Enter a CSS color name or a 3-, 4-, 6-, or 8-digit hex color. Font sizes use whole CSS pixels from 1 to 512. Attribute names and colors are case-insensitive, and spaces around commas are optional. If you repeat a setting or specify both `sup` and `sub`, the last value takes effect.
+
+Existing notes using `{smallcaps}` still render. The toolbar writes `{sc}` when applying small caps.
 
 Prefer `**bold**` and `*italic*` for emphasis. You can use them in the label, as in `[**Important**]{red}`, or combine `bold` and `italic` with other attributes, as in `[Important]{red,bold}`. Keep `==text==` for the default highlight. Attach braces directly to the closing bracket or to the closing parenthesis of a Markdown link.
 
