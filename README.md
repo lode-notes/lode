@@ -2,7 +2,7 @@
 
 Lode is an offline-first Markdown editor for Windows, Linux, macOS, and mobile. A project is a folder of plain Markdown files and attachments. Editing, linking, and search work offline without an account.
 
-**[Download Lode 1.3.0 beta](https://github.com/lode-notes/lode/releases/tag/v1.3.0)** · [Install guide](https://docs.lodenotes.com/start/install/) · [Documentation](https://docs.lodenotes.com/)
+**[Download Lode 1.4.0](https://github.com/lode-notes/lode/releases/tag/v1.4.0)** · [Install guide](https://docs.lodenotes.com/start/install/) · [Documentation](https://docs.lodenotes.com/)
 
 ![Lode's editor with a project file tree, a Markdown note with an embedded map, and a heading outline](docs/readme/workspace.webp)
 
@@ -28,22 +28,22 @@ Lode is an offline-first Markdown editor for Windows, Linux, macOS, and mobile. 
 
 ## Downloads
 
-| Platform | Available in 1.3.0 beta |
+| Platform | Availability |
 | --- | --- |
 | Windows x64 | Installer and portable executable. Both require Edge WebView2. |
-| Linux x86-64 | Debian/Ubuntu `.deb` and Flatpak bundle. |
-| Android 8.0+ | Signed APK for ARM64 and x86-64. |
-| macOS 13.3+ | Local-use previews for Apple silicon and Intel. |
-| iPhone | Xcode Simulator preview. |
+| Linux x86-64 (beta) | Debian/Ubuntu `.deb` and Flatpak bundle. |
+| Android 8.0+ (beta) | Signed APK for ARM64 and x86-64. |
+| macOS 13.3+ | Contributors wanted for testing, signing, and distribution. |
+| iPhone | Contributors wanted for device testing and distribution. |
 
-See the [release notes](https://github.com/lode-notes/lode/releases/tag/v1.3.0) for checksums and the [platform compatibility guide](docs/platform-compatibility.md) for requirements. [Lode Sync beta](docs/site/src/content/docs/settings/sync.md) is optional. Windows and Linux support two-way sync in 1.3.0. Android supports reading synced notes and sending Inbox captures.
+See the [release notes](https://github.com/lode-notes/lode/releases/tag/v1.4.0) for checksums and Apple development builds. See the [platform compatibility guide](docs/platform-compatibility.md) for requirements. Windows and Linux support two-way [Lode Sync](docs/site/src/content/docs/settings/sync.md). Android can edit downloaded Markdown notes offline, upload edits when it reconnects, and send new Inbox captures.
 
 ## Build from source
 
 Install Node.js 22.13+, Rust 1.93+, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
 
 ```sh
-git clone --branch v1.3.0 https://github.com/lode-notes/lode.git
+git clone --branch v1.4.0 https://github.com/lode-notes/lode.git
 cd lode
 npm ci
 npm run tauri -- dev

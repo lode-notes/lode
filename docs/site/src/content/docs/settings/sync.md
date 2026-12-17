@@ -9,10 +9,10 @@ Lode Sync is an optional paid service. App settings and plugin data stay local. 
 
 | Platform | Sync support |
 | --- | --- |
-| Windows | The beta supports uploading and downloading selected notes and folders, with attachments on demand. |
-| Linux | The Sync-enabled preview supports the same desktop Sync features. Use a local project on Linux kernel 5.6 or later and an unlocked Secret Service keyring (such as GNOME Keyring). If the keyring is locked, unlock it and retry. |
-| Android | The 1.3.0 beta reads downloaded notes offline and sends new Inbox captures. Newer configured previews also edit downloaded Markdown notes. |
-| macOS | Sync requires a configured preview build. The public 1.3.0 preview is for local projects. |
+| Windows | Upload and download selected notes and folders, with attachments on demand. |
+| Linux (beta) | Supports the same desktop Sync features. Use a local project on Linux kernel 5.6 or later and an unlocked Secret Service keyring (such as GNOME Keyring). |
+| Android (beta) | Read and edit downloaded Markdown notes offline. Lode queues edits and new Inbox captures for upload. |
+| macOS | The public preview is for local projects. Sync requires a configured test build. |
 | iPhone | Sync is available in configured test builds. See [GitHub Releases](https://github.com/lode-notes/lode/releases) for distribution. |
 
 ## Sync a project and link a second device
@@ -31,7 +31,7 @@ Open **Lode Sync** again to check the current project's Sync status.
 
 ## Edit synced notes on mobile
 
-In a build with mobile editing, choose **Edit note → Save note** on a downloaded note. The saved Markdown stays on the phone and queues for upload while Lode is open and connected. Attachments, renaming, and deletion require desktop.
+On Android, choose **Edit note → Save note** on a downloaded note. The saved Markdown stays on the phone and uploads when Lode is open, connected, and allowed to upload. Attachments, renaming, and deletion require desktop.
 
 If another device edits, renames, or deletes the same note before your edit syncs, open **Saved conflict**. Choose **Save as a new Inbox note** to upload your draft as a separate file.
 
