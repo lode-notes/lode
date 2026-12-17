@@ -458,9 +458,8 @@ test('Ctrl+K runs file, editor, and unlinked mention actions', { timeout: 60000 
     await page.keyboard.press('Control+k');
     const input = page.getByRole('combobox', { name: 'Search the command palette' });
     await input.fill(query);
-    const option = page.getByRole('option').filter({ has: page.getByText(title, { exact: true }) });
+    const option = page.getByRole('option', { selected: true }).filter({ has: page.getByText(title, { exact: true }) });
     await option.waitFor();
-    assert.equal(await option.getAttribute('aria-selected'), 'true');
     await input.press('Enter');
   };
 
@@ -978,6 +977,39 @@ test('Ctrl+K opens notes and locations in all five destinations', { timeout: 600
   await popup.close();
 }));
 
+test('Ctrl+K searches across tabs in All and reveals matches past the initial list', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.locator('.cm-content').first().waitFor();
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  const input = palette.getByRole('combobox', { name: 'Search the command palette' });
+  const group = (name) => palette.getByRole('group', { name, exact: true });
+  const showMore = palette.getByRole('button', { name: 'Show more results', exact: true });
+  const headings = group('Project headings').getByRole('option');
+  await palette.getByRole('button', { name: 'All', exact: true, pressed: true }).waitFor();
+  await group('Open tabs').getByRole('option', { name: /Start here/ }).waitFor();
+  await group('Linked notes').getByRole('option', { name: /Paste to Markdown.*Outgoing link/ }).waitFor();
+  await group('Saved searches').getByRole('option', { name: /Palette fixture bookmark/ }).waitFor();
+  assert.equal(await headings.count(), 5);
+
+  await input.fill('Palette fixture');
+  await headings.filter({ hasText: 'Palette fixture section 20' }).waitFor();
+  assert.equal(await headings.count(), 20);
+  await showMore.click();
+  await headings.filter({ hasText: 'Palette fixture section 35' }).waitFor();
+  assert.equal(await headings.count(), 35);
+  assert.equal(await input.inputValue(), 'Palette fixture');
+  assert.equal(await input.evaluate((element) => element === document.activeElement), true);
+  await palette.getByRole('button', { name: 'Saved searches', exact: true }).click();
+  await group('Saved searches').getByRole('option', { name: /Palette fixture bookmark/ }).waitFor();
+  assert.equal(await headings.count(), 0);
+  assert.equal(await input.inputValue(), 'Palette fixture');
+}, () => {
+  localStorage.setItem('lode.sample-notes.v1.Start here.md', '[[Writing/Paste to Markdown]]');
+  const headings = Array.from({ length: 35 }, (_, index) => `# Palette fixture section ${index + 1}`).join('\n\n');
+  localStorage.setItem('lode.sample-notes.v1.Writing/Paste to Markdown.md', headings);
+  localStorage.setItem('lode.bookmarks.v1', JSON.stringify([{ kind: 'search', vault: null, query: 'Palette fixture bookmark' }]));
+}));
+
 test('Ctrl+K ranks, previews, and acts on scoped results and file selections', { timeout: 60000 }, () => withApp(async (page) => {
   await page.addInitScript(() => {
     localStorage.setItem('lode.sample-notes.v1.Daily notes.md',
@@ -990,6 +1022,8 @@ test('Ctrl+K ranks, previews, and acts on scoped results and file selections', {
   const palette = page.getByRole('dialog', { name: 'Command palette' });
   const input = palette.getByRole('combobox', { name: 'Search the command palette' });
   const option = (title) => palette.getByRole('option').filter({ has: page.getByText(title, { exact: true }) });
+  const note = (title) => palette.getByRole('group', { name: 'Notes', exact: true }).getByRole('option')
+    .filter({ has: page.getByText(title, { exact: true }) });
   const scope = (name) => palette.getByRole('button', { name, exact: true }).click();
   const button = (name) => palette.getByRole('button', { name, exact: true });
   const tabs = page.locator('.workspace-bar .note-tabs');
@@ -1059,15 +1093,15 @@ test('Ctrl+K ranks, previews, and acts on scoped results and file selections', {
   await input.fill('Paste to Markdown');
   await input.press('Shift+Enter');
   await input.fill('Wiki links');
-  await option('Wiki links').click();
+  await note('Wiki links').click();
   await button('Move selected').click();
   const move = page.getByRole('dialog', { name: 'Move files' });
   await move.getByLabel('Destination folder').selectOption('Archive');
   await move.getByRole('button', { name: 'Move', exact: true }).click();
-  await option('Wiki links').getByText('Archive', { exact: true }).waitFor();
+  await note('Wiki links').getByText('Archive', { exact: true }).waitFor();
   assert.equal(await input.inputValue(), 'Wiki links');
   await input.fill('Archive/Paste');
-  await option('Paste to Markdown').getByText('Archive', { exact: true }).waitFor();
+  await note('Paste to Markdown').getByText('Archive', { exact: true }).waitFor();
 }));
 
 test('Ctrl+K manages workspace tabs and layout', { timeout: 60000 }, () => withApp(async (page) => {

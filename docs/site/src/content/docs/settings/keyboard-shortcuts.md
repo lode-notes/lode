@@ -7,6 +7,8 @@ sidebar:
 
 Press **Ctrl+K** (**⌘K** on macOS). Type a title, alias, path, note excerpt, or shorthand such as `ptm` for **Paste to Markdown**. Use the arrow keys and **Enter**.
 
+**All** is the default tab. It searches across the other tabs and groups the matches by type. Choose **Show more results** to reveal more matches, or select a tab to narrow the search.
+
 | To find | Use |
 | --- | --- |
 | Commands | `>` or **Commands**. Categories group related actions. Unavailable results explain their requirements. |

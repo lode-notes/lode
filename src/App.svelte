@@ -6843,7 +6843,7 @@
   let linkedNotes = $state.raw<PaletteEntry[]>([]);
   let linkedNotesStatus = $state('');
   $effect(() => {
-    if (currentModal !== 'palette' || shownPaletteScope !== 'linked-notes') return;
+    if (currentModal !== 'palette' || (shownPaletteScope !== 'all' && shownPaletteScope !== 'linked-notes')) return;
     const path = activePath;
     linkedNotes = [];
     linkedNotesStatus = path ? 'Finding linked notes…' : 'Open a note to find linked notes.';
@@ -6893,13 +6893,13 @@
   let recentEditDates = $state.raw<readonly { path: string; modifiedAt?: number }[]>([]);
   let recentEditStatus = $state('');
   $effect(() => {
-    if (currentModal !== 'palette' || shownPaletteScope !== 'recent-edits') return;
+    if (currentModal !== 'palette' || (shownPaletteScope !== 'all' && shownPaletteScope !== 'recent-edits')) return;
     const files = model.entries.filter(({ kind }) => kind !== 'folder');
     if (!model.vault) { recentEditDates = files; recentEditStatus = ''; return; }
     const request = new AbortController();
     recentEditDates = [];
     recentEditStatus = 'Reading file dates…';
-    void model.searchDatedCorpus(files.map(({ path }) => ({ path })), request.signal, false).then((dated) => {
+    void model.searchDatedCorpus(files.map(({ path }) => ({ path })), request.signal, shownPaletteScope === 'all').then((dated) => {
       if (request.signal.aborted) return;
       recentEditDates = dated;
       recentEditStatus = '';
@@ -6907,7 +6907,7 @@
     return () => request.abort();
   });
   const fileRecency = $derived(new Map(recentPalettePaths.map((path, index) => [path, recentPalettePaths.length - index])));
-  const paletteProjectHeadings = $derived(shownPaletteScope === 'project-headings'
+  const paletteProjectHeadings = $derived(shownPaletteScope === 'all' || shownPaletteScope === 'project-headings'
     ? model.notes.flatMap(({ path }) => headingPaletteEntries(path, model.noteSections(path) ?? [], fileRecency.get(path))) : []);
   const paletteFiles = $derived.by(() => {
     const files = new Map<string, PaletteEntry>();
@@ -6986,7 +6986,7 @@
   function paletteNotes(query: string): PaletteEntry[] {
     const term = query.toLowerCase();
     return rankPaletteEntries(model.notes.map(({ path }) => paletteFiles.get(path)!), query,
-      (entry) => model.matchesNoteText(entry.id, term)).slice(0, 30);
+      (entry) => model.matchesNoteText(entry.id, term));
   }
 
   function paletteTagPages(query: string): PaletteEntry[] {

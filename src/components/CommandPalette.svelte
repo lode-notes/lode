@@ -62,6 +62,7 @@
   let mode = $state<PaletteScope>('all');
   let query = $state('');
   let index = $state(0);
+  let moreResults = $state(0);
   let category = $state('');
   let recording = $state<string>();
   let destination = $state<ResultDestination>('new-tab');
@@ -79,6 +80,7 @@
     mode = initialScope;
     query = initialQuery;
     index = 0;
+    moreResults = 0;
     category = '';
     recording = undefined;
     destination = 'new-tab';
@@ -130,50 +132,58 @@
       unavailable: 'This command is unavailable in the current project or context.', run: () => {},
     };
   }
-  const groups = $derived.by(() => {
+  const rankedGroups = $derived.by(() => {
     if (scope === 'symbols' || scope === 'project-headings') {
       const entries = rankPaletteEntries(scope === 'symbols' ? symbols : projectHeadings, term).slice(0, 50);
-      return entries.length ? [{ title: scope === 'symbols' ? 'Symbols' : 'Project headings', entries, start: 0 }] : [];
+      return entries.length ? [{ title: scope === 'symbols' ? 'Symbols' : 'Project headings', entries }] : [];
     }
     if (scope === 'note-results') {
       const entries = rankPaletteEntries(noteResults?.entries ?? [], term);
-      return entries.length ? [{ title: noteResults?.title ?? 'Notes', entries, start: 0 }] : [];
+      return entries.length ? [{ title: noteResults?.title ?? 'Notes', entries }] : [];
     }
     if (scope === 'new-tab') {
       const entries = rankPaletteEntries(projectEntries['new-tab'], term).slice(0, 40);
-      return entries.length ? [{ title: 'New tab', entries, start: 0 }] : [];
+      return entries.length ? [{ title: 'New tab', entries }] : [];
     }
     if (scope === 'rename-tag') {
       const entries = rankPaletteEntries(tagRenames, term).slice(0, 40);
-      return entries.length ? [{ title: 'Tags', entries, start: 0 }] : [];
+      return entries.length ? [{ title: 'Tags', entries }] : [];
     }
-    const showCommands = scope === 'all' || scope === 'commands';
+    const all = scope === 'all';
+    const showCommands = all || scope === 'commands';
     const browse = scope === 'commands' && categories.includes(category) ? category : '';
     const favorites = showCommands && !term && !browse ? pinned.map(commandReference) : [];
     const usedRecently = showCommands && !term && !browse ? recent.filter(({ id }) => !pinnedIds.has(id)).map(commandReference) : [];
     const featured = new Set([...favorites, ...usedRecently].map(({ id }) => id));
     const commandRecency = new Map(recent.map(({ id }, index) => [id, recent.length - index]));
     const matchingCommands = showCommands ? rankPaletteEntries(commands.filter((entry) =>
-      !featured.has(entry.id) && (!browse || entry.category === browse) &&
-      (scope !== 'all' || term || (!entry.unavailable && entry.category !== 'Command palette'))
+      !featured.has(entry.id) && (!browse || entry.category === browse)
     ).map((entry) => ({ ...entry, recency: term ? commandRecency.get(entry.id) : undefined })), term) : [];
-    const matchingNotes = scope === 'all' || scope === 'notes' ? notes(term) : [];
-    const matchingHeadings = scope === 'headings' || (scope === 'all' && term) ? rankPaletteEntries(headings, term) : [];
-    const matchingBookmarks = scope === 'bookmarks' || (scope === 'all' && term)
-      ? rankPaletteEntries(scope === 'all' ? bookmarks.filter(({ file }) => file) : bookmarks, term) : [];
+    if (all && !term) {
+      const lessUseful = (entry: PaletteEntry) => Number(Boolean(entry.unavailable || entry.category === 'Command palette'));
+      matchingCommands.sort((a, b) => lessUseful(a) - lessUseful(b));
+    }
+    const matchingNotes = all || scope === 'notes' ? notes(term) : [];
+    const matchingHeadings = all || scope === 'headings' ? rankPaletteEntries(headings, term) : [];
+    const matchingBookmarks = all || scope === 'bookmarks'
+      ? rankPaletteEntries(all ? bookmarks.filter(({ file }) => file) : bookmarks, term) : [];
     const result = [
-      { title: 'Commands', entries: matchingCommands.slice(0, term ? 8 : 5) },
-      { title: 'Notes', entries: matchingNotes.slice(0, scope === 'all' ? (term ? 7 : 4) : 30) },
+      { title: 'Commands', entries: matchingCommands },
+      { title: 'Notes', entries: all ? matchingNotes : matchingNotes.slice(0, 30) },
       { title: 'Tag pages', entries: scope === 'headings' && query.startsWith('#') ? tagPages(term).slice(0, 40) : [] },
-      { title: 'Headings', entries: matchingHeadings.slice(0, scope === 'all' ? 5 : 40) },
-      { title: 'Bookmarks', entries: matchingBookmarks.slice(0, scope === 'all' ? 5 : 40) },
+      { title: 'Headings', entries: all ? matchingHeadings : matchingHeadings.slice(0, 40) },
+      { title: 'Bookmarks', entries: all ? matchingBookmarks : matchingBookmarks.slice(0, 40) },
     ];
     for (const [value, title] of paletteScopes) {
-      if (value in projectEntries && (scope === value || (scope === 'all' && term && value !== 'recent-files' && value !== 'recent-edits' && value !== 'open-tabs' && value !== 'closed-tabs' && value !== 'linked-notes'))) {
-        result.push({ title, entries: rankPaletteEntries(projectEntries[value as ProjectPaletteScope], term).slice(0, scope === 'all' ? 5 : 40) });
+      if (all && value === 'project-headings') {
+        const currentHeadings = new Set(matchingHeadings.map(({ id }) => id));
+        result.push({ title, entries: rankPaletteEntries(projectHeadings.filter(({ id }) => !currentHeadings.has(id)), term) });
+      } else if ((all || scope === value) && value in projectEntries) {
+        const entries = rankPaletteEntries(projectEntries[value as ProjectPaletteScope], term);
+        result.push({ title, entries: all ? entries : entries.slice(0, 40) });
       }
     }
-    if (scope === 'all' && term) {
+    if (all && term) {
       const best = (entries: PaletteEntry[]) => entries[0] ? paletteMatchScore(entries[0], term) : -1;
       result.sort((a, b) => best(b.entries) - best(a.entries));
     }
@@ -185,13 +195,20 @@
       result.splice(0, 1, ...commandGroups);
     }
     result.unshift({ title: 'Pinned commands', entries: favorites }, { title: 'Recent commands', entries: usedRecently });
+    return result.filter(({ entries }) => entries.length);
+  });
+  const allLimit = $derived((term ? 20 : 5) + moreResults);
+  const groups = $derived.by(() => {
     let offset = 0;
-    return result.filter(({ entries }) => entries.length).map((group) => {
+    return rankedGroups.map(({ title, entries }) => {
+      const hasMore = scope === 'all' && title !== 'Pinned commands' && title !== 'Recent commands' && entries.length > allLimit;
+      const shown = hasMore ? entries.slice(0, allLimit) : entries;
       const start = offset;
-      offset += group.entries.length;
-      return { ...group, start };
+      offset += shown.length;
+      return { title, entries: shown, start, hasMore };
     });
   });
+  const hasMoreResults = $derived(groups.some(({ hasMore }) => hasMore));
   const results = $derived(groups.flatMap(({ entries }) => entries));
   const active = $derived(Math.min(index, Math.max(results.length - 1, 0)));
   const selected = $derived(results[active]);
@@ -204,7 +221,7 @@
   const canDrill = $derived(!selecting && !actionPending && scope !== 'symbols' && scope !== 'new-tab' && scope !== 'note-results' &&
     Boolean(selected?.file && !selected.unavailable && isMarkdown(selected.file.path)));
   const emptyStatus = $derived((scope === 'symbols' ? symbolStatus || (!term && 'No symbols in this note.')
-    : scope === 'project-headings' ? projectIndexing && 'Indexing project headings…'
+    : (scope === 'project-headings' || scope === 'all') && projectIndexing ? 'Indexing project headings…'
     : scope === 'linked-notes' ? linkedNotesStatus || (!term && 'No notes link to or from this note.')
     : scope === 'recent-edits' ? recentEditStatus
     : !term && scope === 'note-results' ? noteResults?.empty
@@ -274,10 +291,21 @@
     drill = undefined;
     mode = next;
     index = 0;
+    moreResults = 0;
     category = '';
     recording = undefined;
     actionError = '';
     input.focus();
+  }
+
+  async function showMoreResults() {
+    const group = groups.find(({ start, entries }) => active >= start && active < start + entries.length);
+    const position = active - (group?.start ?? 0);
+    moreResults += 30;
+    index = (groups.find(({ title }) => title === group?.title)?.start ?? 0) + position;
+    input.focus();
+    await tick();
+    list.querySelector('[data-highlighted]')?.scrollIntoView({ block: 'nearest' });
   }
 
   function drillIntoNote() {
@@ -329,7 +357,7 @@
 <h2 id="modal-title" class="visually-hidden">{scope === 'note-results' ? noteResults?.title : scope === 'rename-tag' ? 'Choose a tag to rename' : 'Command palette'}</h2>
 <div class="palette-input-row">
   {#if scope === 'commands'}<Command size={20} />{:else}<Search size={20} />{/if}
-  <input data-palette-input bind:this={input} bind:value={query} oninput={() => { index = 0; actionError = ''; }} onkeydown={keys}
+  <input data-palette-input bind:this={input} bind:value={query} oninput={() => { index = 0; moreResults = 0; actionError = ''; }} onkeydown={keys}
     role="combobox" aria-label="Search the command palette" aria-controls="palette-results" aria-expanded="true"
     aria-autocomplete="list" aria-activedescendant={results.length ? `palette-choice-${active}` : undefined}
     placeholder={placeholders[scope]}
@@ -468,6 +496,7 @@
   {#if actionError}<span role="alert">{actionError}</span>{:else if feedback}<span role="status">{feedback}</span>{/if}
   <div class="palette-keys">
     <span><kbd>↑</kbd><kbd>↓</kbd> highlight</span><span><kbd>Enter</kbd> {selecting ? 'toggle selection' : scope === 'rename-tag' ? 'choose tag' : scope === 'note-results' && !selected?.file ? 'choose note' : 'open'}</span><span><kbd>Esc</kbd> close</span>
+    {#if hasMoreResults}<button class="secondary" disabled={actionPending} onclick={showMoreResults}>Show more results</button>{/if}
     {#if canSelect && !selecting && !shortcutEntry}
       <button class="secondary" disabled={actionPending} title="Shift+Enter selects the highlighted file" onclick={() => { selecting = true; input.focus(); }}>Select results</button>
     {/if}
