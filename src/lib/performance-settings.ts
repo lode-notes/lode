@@ -1,5 +1,5 @@
 export interface PerformanceSettings {
-  animations: boolean;
+  animations: boolean | 'system';
   popupBlur: boolean;
   hoverPreviews: boolean;
   smoothScrolling: boolean;
@@ -20,7 +20,7 @@ export const performanceStorageKeys: Record<PerformanceSetting, string> = {
 
 export function normalizePerformanceSettings(settings: Partial<Record<PerformanceSetting, unknown>>): PerformanceSettings {
   return {
-    animations: settings.animations !== false,
+    animations: typeof settings.animations === 'boolean' ? settings.animations : 'system',
     popupBlur: settings.popupBlur === true,
     hoverPreviews: settings.hoverPreviews === true,
     smoothScrolling: settings.smoothScrolling === true,
@@ -40,7 +40,7 @@ export function loadPerformanceSettings(): PerformanceSettings {
   } catch { return normalizePerformanceSettings({}); }
 }
 
-export function savePerformanceSetting(setting: PerformanceSetting, enabled: boolean) {
-  try { localStorage.setItem(performanceStorageKeys[setting], String(enabled)); }
+export function savePerformanceSetting<K extends PerformanceSetting>(setting: K, value: PerformanceSettings[K]) {
+  try { localStorage.setItem(performanceStorageKeys[setting], String(value)); }
   catch { /* The setting still applies for this session. */ }
 }

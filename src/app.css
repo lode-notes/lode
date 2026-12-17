@@ -300,9 +300,7 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .editor-pane, .reading-pane { flex: 1; min-width: 0; min-height: 0; }
 .editor-pane { position: relative; display: flex; flex-direction: column; }
 .reading-pane { overflow: auto; }
-@media (prefers-reduced-motion: no-preference) {
-  :root[data-smooth-scrolling] :is(.reading-pane, .vault-tree, .sidebar-content) { scroll-behavior: smooth; }
-}
+:root[data-smooth-scrolling] :is(.reading-pane, .vault-tree, .sidebar-content) { scroll-behavior: smooth; }
 .split .editor-pane { background: var(--paper); }
 .format-toolbar {
   display: flex; flex: none; flex-wrap: wrap; row-gap: 4px; min-width: 0; padding: 6px 8px 4px;
@@ -370,9 +368,6 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .source-editor[data-caret-shape='underline'] .cm-cursor { border-bottom: 3px solid var(--editor-caret); }
 .source-editor.steady-caret .cm-cursorLayer,
 :root[data-no-animations] .source-editor .cm-cursorLayer { animation: none !important; }
-@media (prefers-reduced-motion: reduce) {
-  .source-editor .cm-cursorLayer { animation: none !important; }
-}
 .source-editor .cm-line { padding: 0; }
 .source-editor .cm-focused .cm-selectionBackground, .source-editor .cm-selectionBackground { background: var(--selection); }
 .source-editor .cm-panels { background: var(--sidebar); color: var(--text); }
@@ -952,22 +947,21 @@ dialog.command-dialog[open] { display: grid; grid-template-rows: auto auto minma
 .layout-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 13px; }
 .layout-controls label, .layout-dock-control { display: grid; gap: 5px; min-width: 0; font-size: .85rem; }
 .layout-controls .check-label { display: flex; color: var(--text); }
-.layout-controls :is(select,input[type='number']) { min-width: 0; width: 100%; padding: 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--field); color: var(--text); font: inherit; }
+.layout-controls :is(select,input[type='number']), .performance-options select { min-width: 0; padding: 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--field); color: var(--text); font: inherit; }
+.layout-controls :is(select,input[type='number']) { width: 100%; }
 .setting-description { margin: 0; font-size: .85rem; }
 .settings-transfer { display: grid; gap: 7px; }
 .layout-controls input[type='range'] { width: 100%; margin: 0; accent-color: var(--accent); }
 .layout-controls label span { display: flex; justify-content: space-between; gap: 4px; }
 .layout-controls output { color: var(--muted); font: .75rem/1.2 var(--mono); }
 
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-no-animations]) .dock-panel.drawer {
-    animation: lode-drawer-enter 120ms ease-out;
-    --drawer-enter-offset: -6px;
-  }
-  :root:not([data-no-animations]) .dock-panel.drawer.dock-right { --drawer-enter-offset: 6px; }
-  @keyframes lode-drawer-enter {
-    from { transform: translateX(var(--drawer-enter-offset)); }
-  }
+:root:not([data-no-animations]) .dock-panel.drawer {
+  animation: lode-drawer-enter 120ms ease-out;
+  --drawer-enter-offset: -6px;
+}
+:root:not([data-no-animations]) .dock-panel.drawer.dock-right { --drawer-enter-offset: 6px; }
+@keyframes lode-drawer-enter {
+  from { transform: translateX(var(--drawer-enter-offset)); }
 }
 
 .note-tabs-trigger[aria-expanded='true'] > svg { transform: rotate(180deg); }

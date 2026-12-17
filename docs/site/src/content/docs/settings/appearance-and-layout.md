@@ -53,7 +53,7 @@ Lode uses GPU acceleration by default when your device and system webview suppor
 - **Accelerate graph rendering** uses WebGL for [Visual Workspace graphs](../workflows/visual-workspace.md#explore-connections-with-the-graph). The graph switches to Canvas 2D if WebGL is unavailable or stops working.
 - **Accelerate Canvas pan and zoom** lets the webview composite the board as a layer in full-size Canvas previews.
 
-Markdown parsing and editing run on the CPU. The optional **Smooth navigation scrolling** setting animates jumps in Reading view and sidebars and respects the system’s reduced-motion setting.
+Markdown parsing and editing run on the CPU. Turn on **Smooth navigation scrolling** to animate jumps in Reading view and sidebars, even when your system has reduced motion enabled.
 
 ## Pause custom CSS
 

@@ -197,6 +197,66 @@ test('settings expose editor preferences, built-in commands, and contextual keys
   } finally { await browser?.close(); await server.close(); }
 });
 
+test('explicit motion settings work with system reduced motion enabled', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 850, height: 800 }, reducedMotion: 'reduce' });
+    await page.addInitScript(() => localStorage.setItem('lode.guided-tour.v1', 'seen'));
+    await page.goto(server.resolvedUrls.local[0]);
+
+    const openSettings = () => page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const animations = page.getByRole('combobox', { name: 'Interface animations' });
+    const smoothScrolling = page.getByRole('switch', { name: 'Smooth navigation scrolling' });
+    const sidebar = page.getByRole('button', { name: 'Toggle project sidebar' });
+    const drawer = page.locator('#dock-explorer.drawer');
+    const expectDrawer = (name) => page.waitForFunction((name) => {
+      const drawer = document.querySelector('#dock-explorer.drawer');
+      return drawer && getComputedStyle(drawer).animationName === name;
+    }, name);
+    const scrollBehavior = () => drawer.locator('.vault-tree').evaluate((tree) => getComputedStyle(tree).scrollBehavior);
+
+    await sidebar.click();
+    await expectDrawer('none');
+    assert.equal(await scrollBehavior(), 'auto');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await expectDrawer('lode-drawer-enter');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expectDrawer('none');
+    await sidebar.click();
+
+    await openSettings();
+    assert.equal(await animations.inputValue(), 'system');
+    await animations.selectOption({ label: 'On' });
+    await smoothScrolling.check();
+    await page.reload();
+    await page.getByRole('textbox', { name: 'Markdown editor', exact: true }).focus();
+    await page.waitForFunction(() => {
+      const cursor = document.querySelector('.cm-focused .cm-cursorLayer');
+      return cursor && getComputedStyle(cursor).animationName !== 'none';
+    });
+    await sidebar.click();
+    await expectDrawer('lode-drawer-enter');
+    assert.equal(await scrollBehavior(), 'smooth');
+    await sidebar.click();
+
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await openSettings();
+    assert.equal(await animations.locator('option:checked').textContent(), 'On');
+    await animations.selectOption({ label: 'Off' });
+    await smoothScrolling.uncheck();
+    await page.getByRole('button', { name: 'Close dialog' }).click();
+    await sidebar.click();
+    await expectDrawer('none');
+    assert.equal(await scrollBehavior(), 'auto');
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test('the palette jumps to project headings and note symbols and finds linked notes offline', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;

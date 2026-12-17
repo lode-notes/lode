@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
+  import { prefersReducedMotion } from 'svelte/motion';
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import { join } from '@tauri-apps/api/path';
   import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -111,7 +112,7 @@
   import { contextLink, loadContextMenuMode, pointerContext, saveContextMenuMode, textFieldContextActions } from './lib/context-menu';
   import { dismissOnBackdrop } from './lib/dialog-backdrop';
   import { loadPerformanceSettings, normalizePerformanceSettings, savePerformanceSetting } from './lib/performance-settings';
-  import type { PerformanceSetting } from './lib/performance-settings';
+  import type { PerformanceSetting, PerformanceSettings } from './lib/performance-settings';
   import type { ContextAction, ContextMenuItem, ContextMenuMode, ContextMenuRequest } from './lib/context-menu';
   import type { ExportLayout, ExportSource, PandocFormat, PandocInfo } from './lib/document-export';
   import PrintOptions from './components/PrintOptions.svelte';
@@ -397,10 +398,9 @@
     { id: 'read', title: 'Read', icon: BookOpen },
   ] as const;
   const performanceOptions = [
-    ['animations', 'Interface animations', 'Animate sidebar drawers and the editor caret. Respects reduced motion.'],
     ['popupBlur', 'Blur behind dialogs', 'Blur the workspace behind dialogs and sidebar drawers.'],
     ['hoverPreviews', 'Hover previews', 'Preview linked notes on hover.'],
-    ['smoothScrolling', 'Smooth navigation scrolling', 'Animate jumps in Reading view and sidebars. Respects system reduced motion.'],
+    ['smoothScrolling', 'Smooth navigation scrolling', 'Animate jumps in Reading view and sidebars.'],
     ['graphAcceleration', 'Accelerate graph rendering', 'On by default. Use WebGL for graph lines and distant nodes when supported, with a Canvas 2D fallback.'],
     ['canvasAcceleration', 'Accelerate Canvas pan and zoom', 'On by default. Let the webview composite Canvas cards and connections as one layer while panning and zooming.'],
   ] as const;
@@ -604,7 +604,8 @@
   const graphicsAcceleration = $derived(graphics?.enabledAtLaunch !== false);
   $effect(() => {
     const root = document.documentElement;
-    root.toggleAttribute('data-no-animations', !performanceSettings.animations);
+    const { animations } = performanceSettings;
+    root.toggleAttribute('data-no-animations', animations === false || (animations === 'system' && prefersReducedMotion.current));
     root.toggleAttribute('data-no-popup-blur', !performanceSettings.popupBlur);
     root.toggleAttribute('data-smooth-scrolling', performanceSettings.smoothScrolling);
     root.toggleAttribute('data-canvas-acceleration', graphicsAcceleration && performanceSettings.canvasAcceleration);
@@ -1694,9 +1695,9 @@
     saveTheme(next);
   }
 
-  function updatePerformance(setting: PerformanceSetting, enabled: boolean) {
-    performanceSettings = { ...performanceSettings, [setting]: enabled };
-    savePerformanceSetting(setting, enabled);
+  function updatePerformance<K extends PerformanceSetting>(setting: K, value: PerformanceSettings[K]) {
+    performanceSettings = { ...performanceSettings, [setting]: value };
+    savePerformanceSetting(setting, value);
   }
 
   async function updateGraphics(enabled?: boolean) {
@@ -8748,6 +8749,23 @@
               <p class="muted setting-description" role="status">Restart Lode to apply hardware acceleration changes.</p>
             {/if}
           {/if}
+          <div class="settings-row">
+            <div>
+              <label for="setting-animations">Interface animations</label>
+              <p id="performance-animations" class="muted setting-description">
+                Animate sidebar drawers and allow the editor caret to blink. System follows your device’s reduced-motion preference.
+              </p>
+            </div>
+            <select id="setting-animations" value={String(performanceSettings.animations)} aria-describedby="performance-animations"
+              onchange={(event) => {
+                const { value } = event.currentTarget;
+                updatePerformance('animations', value === 'system' ? 'system' : value === 'true');
+              }}>
+              <option value="system">System</option>
+              <option value="true">On</option>
+              <option value="false">Off</option>
+            </select>
+          </div>
           {#each performanceOptions as [setting, label, description]}
             <div class="settings-row">
               <div>
@@ -8842,7 +8860,7 @@
           <label class="check-label"><input type="checkbox" class="settings-switch" checked={caretPreferences.blink}
             onchange={(event) => updateCaret({ blink: event.currentTarget.checked })} /> Blink caret</label>
         </div>
-        <p class="muted setting-description">Overwrite uses a block caret. It won’t blink with animations off or reduced motion on.</p>
+        <p class="muted setting-description">Overwrite uses a block caret. Blinking also requires Interface animations to be active.</p>
       </fieldset>
       <fieldset class="palette-group">
         <legend>Menus</legend>
