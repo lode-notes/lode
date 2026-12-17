@@ -1,9 +1,10 @@
+import { insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import { ChangeSet, countColumn, findColumn } from '@codemirror/state';
 import type { EditorState, Text, TransactionSpec } from '@codemirror/state';
 import type { Parser, SyntaxNode } from '@lezer/common';
 import { frontmatter } from './frontmatter';
-import { orderedListDirective, orderedListDirectiveMarker, orderedListLabel, typedOrderedListMarker } from './ordered-list-style';
+import { isOrderedListDirective, orderedListDirective, orderedListDirectiveMarker, orderedListLabel, orderedListSeparator, typedOrderedListMarker } from './ordered-list-style';
 import type { OrderedListMarker } from './ordered-list-style';
 
 export const listSubtreeActions = [
@@ -44,13 +45,25 @@ export function listItemOnLine(state: EditorState, lineFrom: number) {
   if (item?.getChild('ListMark')?.from === marker && marker >= bodyStart(state)) return item;
 }
 
+// Blank lines can make a Markdown list loose without ending it.
+export function orderedListBreak(state: EditorState, parser: Parser, doc: Text, markerAt: number) {
+  const line = doc.lineAt(markerAt);
+  if (line.number < 3 || doc.line(line.number - 1).text.trim()) return '';
+  const start = bodyStart(state);
+  if (line.from < start) return '';
+  const item = listItem(parser.parse(doc.sliceString(start, line.to)).resolveInner(markerAt - start, 1));
+  return item?.from === markerAt - start && item.parent?.name === 'OrderedList' && item.prevSibling?.name === 'ListItem'
+    ? orderedListSeparator + '\n' + doc.sliceString(line.from, markerAt) : '';
+}
+
 function listDirective(doc: Text, list: SyntaxNode) {
   const first = doc.lineAt(list.from);
   const comment = list.prevSibling;
   if (first.number === 1 || comment?.name !== 'CommentBlock') return;
   const line = doc.line(first.number - 1);
-  const marker = orderedListDirectiveMarker(line.text);
-  if (marker && line.from <= comment.from && comment.to === line.to) return { line, marker };
+  if (line.from <= comment.from && comment.to === line.to && isOrderedListDirective(line.text)) {
+    return { line, marker: orderedListDirectiveMarker(line.text) };
+  }
 }
 
 export function orderedItemLabel(doc: Text, item: SyntaxNode, pattern?: readonly OrderedListMarker[],
@@ -116,7 +129,7 @@ export function startTypedOrderedList(state: EditorState, parser: Parser, from: 
       }
     }
   }
-  const directiveLine = previous && leadingSpace(previous.text) === indent && orderedListDirectiveMarker(previous.text) ? previous : undefined;
+  const directiveLine = previous && leadingSpace(previous.text) === indent && isOrderedListDirective(previous.text) ? previous : undefined;
   const replaceFrom = directiveLine?.from ?? line.from;
   const directive = indent + orderedListDirective(typed.marker) + '\n';
   const insert = directive + itemText;
@@ -260,7 +273,7 @@ export function listNewline(state: EditorState, parser: Parser, continuation = f
   const { doc, selection: { main } } = state;
   const item = listItemOnLine(state, doc.lineAt(main.from).from);
   if (!item) return;
-  const { content, line, indent } = listPrefix(doc, item);
+  const { content, line, indent, mark } = listPrefix(doc, item);
   if (main.from < content || main.to > line.to) return;
 
   if (continuation) {
@@ -277,7 +290,21 @@ export function listNewline(state: EditorState, parser: Parser, continuation = f
     return { changes: { from: next.line.from, insert: marker + '\n' },
       selection: { anchor: next.line.from + marker.length }, scrollIntoView: true };
   }
-  if (content !== line.to || item.to > line.to) return;
+  if (content !== line.to) {
+    if (item.parent?.name !== 'OrderedList' || /^ {1,3}$/.test(doc.sliceString(mark.to, content))) return;
+    // CodeMirror can omit the gap when the previous marker used four spaces or a tab.
+    let change: TransactionSpec | undefined;
+    insertNewlineContinueMarkup({ state, dispatch(transaction) {
+      const { newDoc, newSelection } = transaction;
+      const { head } = newSelection.main;
+      const next = newDoc.lineAt(head);
+      if (next.number <= line.number || head !== next.to || !/^[ \t]*\d{1,9}[.)]$/.test(next.text)) return;
+      const space = ChangeSet.of({ from: head, insert: ' ' }, newDoc.length);
+      change = { changes: transaction.changes.compose(space), selection: { anchor: head + 1 }, scrollIntoView: true };
+    } });
+    return change;
+  }
+  if (item.to > line.to) return;
   if (listItem(item.parent)) return listSubtreeEdit(state, parser, 'outdent');
   const directive = item.parent?.getChild('ListItem')?.from === item.from && !item.nextSibling ? listDirective(doc, item.parent) : undefined;
   const from = directive?.line.from ?? line.from;
@@ -347,7 +374,7 @@ export function listSubtreeEdit(state: EditorState, parser: Parser, action: List
 
   const span = (node: SyntaxNode) => itemSpan(doc, node, start);
 
-  const { from, to, prefix } = span(item);
+  const { from, to, prefix, first } = span(item);
   if (main.from < from || main.to > to || !/^[ \t]*$/.test(prefix)) return;
   if (action === 'up' || action === 'down') {
     const sibling = action === 'up' ? item.prevSibling : item.nextSibling;
@@ -399,7 +426,9 @@ export function listSubtreeEdit(state: EditorState, parser: Parser, action: List
   const currentItem = action === 'outdent' && !item.prevSibling && !item.nextSibling ? listItemOnLine(state, from) : undefined;
   const directive = currentItem?.parent && listDirective(doc, currentItem.parent);
   const replaceFrom = directive?.line.from ?? from;
+  const emptyMarkerLine = main.empty && main.head <= first.to && !doc.sliceString(start + mark.to, first.to).trim();
   function position(at: number) {
+    if (emptyMarkerLine) at = first.to;
     const { to: markerEnd, insert: newPrefix } = changes[0];
     if (at > from && at < markerEnd) return replaceFrom + before.length + Math.min(at - from, newPrefix.length);
     return replaceFrom - from + before.length + moved.mapPos(at, 1);

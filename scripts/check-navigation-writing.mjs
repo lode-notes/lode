@@ -22,6 +22,7 @@ const { markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts')
 const { tagRename } = await server.ssrLoadModule('/src/lib/note-tag-rename.ts');
 const { noteMetadata } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { navigateTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
+const { insertMarkdownAction, markdownActions } = await server.ssrLoadModule('/src/lib/editor-commands.ts');
 const { listNewline, listSelection, listSubtreeEdit } = await server.ssrLoadModule('/src/lib/list-subtree.ts');
 const { closeTab, notePane } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
 const { normalizeSavedWorkspaces, restoreWorkspace } = await server.ssrLoadModule('/src/lib/saved-workspaces.ts');
@@ -337,6 +338,16 @@ test('ordered Markdown renders repeating patterns while keeping list boundaries 
   const nestedStart = '1. Default\n   <!-- lode-list:1 -->\n   1. Decimal\n      1. Child\n\nParagraph\n\n1. Default again';
   assert.deepEqual(renderMarkdownMarkup(nestedStart, { listPattern: outlinePattern }).match(/<ol[^>]*>/g),
     ['<ol type="I">', '<ol>', '<ol type="a">', '<ol type="I">']);
+
+  const state = tableEditor('1. First\n\n');
+  const numbered = markdownActions.find(({ id }) => id === 'insert-numbered-list');
+  const restarted = state.update(insertMarkdownAction(state, numbered, markdownEditor.language.parser)).state;
+  assert.equal(restarted.selection.main.head, restarted.doc.length);
+  for (const [pattern, tag] of [[outlinePattern, '<ol type="I">'], [['1'], '<ol>']]) {
+    const html = renderMarkdownMarkup(restarted.doc.toString(), { listPattern: pattern });
+    assert.deepEqual(html.match(/<ol[^>]*>/g), [tag, tag]);
+    assert.doesNotMatch(html, /lode-list:/);
+  }
 });
 
 test('list Enter adds a child, Shift+Enter adds continuation text, and empty items outdent', () => {

@@ -19,7 +19,7 @@ import type { TextAttributes } from './markdown-text-attributes';
 import { chartLanguage, chartTableMarker } from '../plugins/offline-charts';
 import { pluginRendererReference } from './plugin-render';
 import { insidePluginBlock, isPluginBlockRule, markdownSerializers, markdownSyntax, pluginBlockClose, pluginBlockOpen, pluginInlineAt } from './plugin-markdown';
-import { orderedListDirectiveMarker } from './ordered-list-style';
+import { isOrderedListDirective, orderedListDirectiveMarker } from './ordered-list-style';
 import type { OrderedListMarker } from './ordered-list-style';
 
 interface ListRenderOptions {
@@ -274,7 +274,7 @@ const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, o
         if (outline) outline.depth = depth;
       }
     },
-    html: ({ text }) => orderedListDirectiveMarker(text) || tableFormulaComment.test(text.trim()) || chartTableMarker.test(text.trim()) || taskPlanningComment.test(text.trim()) || tocMarkers.includes(text.trim())
+    html: ({ text }) => isOrderedListDirective(text) || tableFormulaComment.test(text.trim()) || chartTableMarker.test(text.trim()) || taskPlanningComment.test(text.trim()) || tocMarkers.includes(text.trim())
       ? '' : escape(text),
     code({ lang, text }) {
       const language = lang?.trim().toLowerCase();
@@ -379,11 +379,12 @@ function lexNote(source: string) {
 export function markdownBlockTokens(body: string) {
   const tokens = markdown.lexer(body);
   function applyListStyles(blocks: Token[]) {
+    let directive = false;
     let marker: OrderedListMarker | undefined;
     for (let index = 0; index < blocks.length; index++) {
       let token = blocks[index];
       // Marked treats an isolated marker with a trailing space as a paragraph.
-      if (marker && (token.type === 'paragraph' || token.type === 'text') && /^ {0,3}\d{1,9}[.)][ \t]+\n?$/.test(token.raw)) {
+      if (directive && (token.type === 'paragraph' || token.type === 'text') && /^ {0,3}\d{1,9}[.)][ \t]+\n?$/.test(token.raw)) {
         const [empty] = markdown.lexer(token.raw.trimEnd());
         if (empty?.type === 'list') {
           const list = empty as Tokens.List;
@@ -400,7 +401,8 @@ export function markdownBlockTokens(body: string) {
       } else if (token.type === 'pluginBlock' && Array.isArray(token.tokens)) {
         applyListStyles(token.tokens);
       }
-      marker = token.type === 'html' ? orderedListDirectiveMarker(token.raw) : undefined;
+      directive = token.type === 'html' && isOrderedListDirective(token.raw);
+      marker = directive ? orderedListDirectiveMarker(token.raw) : undefined;
     }
   }
   applyListStyles(tokens);

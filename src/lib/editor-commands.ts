@@ -1,7 +1,8 @@
 import type { EditorState, TransactionSpec } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
-import type { SyntaxNode } from '@lezer/common';
+import type { Parser, SyntaxNode } from '@lezer/common';
 import type { PaletteEntry } from './commands';
+import { orderedListBreak } from './list-subtree';
 import { insertTable } from './markdown-tables';
 import { matchesSlashQuery } from './slash-menu';
 import type { SlashQuery } from './slash-menu';
@@ -69,7 +70,7 @@ export const markdownActions: readonly MarkdownAction[] = [
   { id: 'insert-inline-code', title: 'Inline code', detail: 'Formatting', keywords: 'monospace backtick', prefix: '`', placeholder: 'code', suffix: '`' },
 ];
 
-export function insertMarkdownAction(state: EditorState, action: MarkdownAction, slash?: SlashQuery): TransactionSpec | undefined {
+export function insertMarkdownAction(state: EditorState, action: MarkdownAction, parser: Parser, slash?: SlashQuery): TransactionSpec | undefined {
   if (state.readOnly || state.selection.ranges.length !== 1 || (slash && !matchesSlashQuery(state, slash))) return;
   let { from, to } = slash ?? state.selection.main;
   const selected = slash || action.standalone ? '' : state.sliceDoc(from, to);
@@ -86,8 +87,11 @@ export function insertMarkdownAction(state: EditorState, action: MarkdownAction,
     : end.number < state.doc.lines && state.doc.line(end.number + 1).text.trim() ? '\n' : '';
   const content = selected || action.placeholder || '';
   const body = action.continuation ? content.replace(/\n/g, `\n${action.continuation}`) : content;
-  const insert = before + action.prefix + body + (action.suffix ?? '') + after;
-  const anchor = from + before.length + action.prefix.length;
+  const item = action.prefix + body + (action.suffix ?? '') + after;
+  const separator = action.id === 'insert-numbered-list'
+    ? orderedListBreak(state, parser, state.doc.replace(from, to, state.toText(before + item)), from + before.length) : '';
+  const insert = before + separator + item;
+  const anchor = from + before.length + separator.length + action.prefix.length;
   const bodyEnd = anchor + body.length;
   const cursor = action.id === 'insert-link' ? bodyEnd + markdownLinkDestinationPrefix.length : bodyEnd;
   return {
@@ -260,7 +264,7 @@ export function blockStyleActive(state: EditorState, id: string) {
   return active;
 }
 
-export function formatMarkdownLines(state: EditorState, action: MarkdownAction): TransactionSpec | undefined {
+export function formatMarkdownLines(state: EditorState, action: MarkdownAction, parser: Parser): TransactionSpec | undefined {
   if (state.readOnly || state.selection.ranges.length !== 1) return;
   const { start, end } = selectedLineNumbers(state);
   const changes = [];
@@ -280,6 +284,11 @@ export function formatMarkdownLines(state: EditorState, action: MarkdownAction):
     changes.push({ from, to: from + (existing?.length ?? 0), insert: prefix });
   }
   if (!changes.length) return;
+  if (!remove && action.id === 'insert-numbered-list') {
+    const first = changes[0];
+    const doc = state.doc.replace(first.from, first.to, state.toText(first.insert));
+    first.insert = orderedListBreak(state, parser, doc, first.from) + first.insert;
+  }
   const edits = state.changes(changes);
   const { main } = state.selection;
   const selection = action.detail === 'List' && !remove && main.empty

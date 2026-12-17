@@ -52,6 +52,12 @@ export function orderedListDirective(marker: OrderedListMarker) {
   return `<!-- lode-list:${marker} -->`;
 }
 
+export const orderedListSeparator = '<!-- lode-list:auto -->';
+
+export function isOrderedListDirective(text: string) {
+  return text.trim() === orderedListSeparator || orderedListDirectiveMarker(text) !== undefined;
+}
+
 export function orderedListDirectiveMarker(text: string): OrderedListMarker | undefined {
   const marker = /^<!-- lode-list:([IA1ai]) -->$/.exec(text.trim())?.[1];
   if (isMarker(marker)) return marker;

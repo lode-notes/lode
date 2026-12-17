@@ -24,7 +24,7 @@ import { externalUrl } from './paths';
 import type { VaultLink } from './paths';
 import { frontmatter } from './frontmatter';
 import { listGuideOffsets, orderedItemLabel } from './list-subtree';
-import { orderedListDirectiveMarker } from './ordered-list-style';
+import { isOrderedListDirective } from './ordered-list-style';
 import type { OrderedListMarker } from './ordered-list-style';
 import type { TaskCheckboxHandler } from '../plugins/tasks-planning/tasks';
 
@@ -592,7 +592,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
           tables.push(range);
         }
       }
-      if (name === 'CommentBlock' && from >= headerEnd && orderedListDirectiveMarker(state.sliceDoc(from, to))) {
+      if (name === 'CommentBlock' && from >= headerEnd && isOrderedListDirective(state.sliceDoc(from, to))) {
         const line = state.doc.lineAt(from);
         decorations.push(Decoration.replace({ block: true }).range(line.from, line.to));
       }

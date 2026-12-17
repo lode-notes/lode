@@ -548,6 +548,7 @@ test('numbered outlines repeat by level and remember custom and classic styles',
     await page.route('**/*', (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
     await page.addInitScript((markdown) => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.layout.v1', JSON.stringify({ formattingToolbar: 'shown' }));
       if (!localStorage.getItem('lode.sample-notes.v1.Start here.md')) localStorage.setItem('lode.sample-notes.v1.Start here.md', markdown);
     }, source);
     await page.goto(url.href);
@@ -555,7 +556,7 @@ test('numbered outlines repeat by level and remember custom and classic styles',
       await page.getByRole('button', { name: 'Command palette', exact: true }).click();
       await page.getByRole('button', { name: 'Commands', exact: true }).click();
       await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
-      const option = page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) });
+      const option = page.getByRole('option', { name: new RegExp(`^${name}(?: |$)`) });
       if (await option.isEnabled()) await option.click();
       else await page.keyboard.press('Escape');
     };
@@ -625,6 +626,13 @@ test('numbered outlines repeat by level and remember custom and classic styles',
     await page.getByRole('button', { name: 'Numbered list', exact: true }).click();
     await page.keyboard.type('Toolbar outline');
     await line(/Toolbar outline$/).filter({ hasText: /^I\. Toolbar outline$/ }).waitFor({ timeout: 5000 });
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Numbered list', exact: true }).click();
+    await page.keyboard.type('Restarted outline');
+    await line(/Restarted outline$/).filter({ hasText: /^I\. Restarted outline$/ }).waitFor({ timeout: 5000 });
     await page.keyboard.insertText('\n\n');
     await page.keyboard.type('1. Typed decimal');
     await line(/Typed decimal$/).filter({ hasText: /^1\. / }).waitFor();
@@ -646,13 +654,19 @@ test('numbered outlines repeat by level and remember custom and classic styles',
     await page.keyboard.press('Enter');
     await line(/^II\.\s*$/).waitFor();
     await page.keyboard.press('Tab');
-    // Continuing an item with four spaces after its marker can produce a marker with no space.
-    await page.keyboard.type('   Nested item');
+    await page.keyboard.type('Nested item');
     await line(/Nested item$/).filter({ hasText: /^\s*A\. / }).waitFor();
     await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('Tab');
     await page.keyboard.type('Nested decimal');
     await line(/Nested decimal$/).filter({ hasText: /^\s*1\. Nested decimal$/ }).waitFor({ timeout: 5000 });
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('   Wide decimal');
+    await line(/Wide decimal$/).filter({ hasText: /^\s*2\. {4}Wide decimal$/ }).waitFor();
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Next nested decimal');
+    await line(/Next nested decimal$/).filter({ hasText: /^\s*3\. Next nested decimal$/ }).waitFor({ timeout: 5000 });
     await page.keyboard.press('Enter');
     await page.keyboard.press('Shift+Tab');
     await line(/^\s*B\.\s*$/).waitFor();
@@ -678,6 +692,11 @@ test('numbered outlines repeat by level and remember custom and classic styles',
     await line(/^7\. Detached decimal$/).waitFor();
 
     await switchMode('Switch to Read');
+    const restarted = lists.filter({ hasText: 'Restarted outline' });
+    await restarted.waitFor();
+    assert.equal((await restarted.textContent()).trim(), 'Restarted outline');
+    assert.equal(await restarted.getAttribute('start'), null);
+    assert.equal(await restarted.getAttribute('type'), 'I');
     await lists.filter({ hasText: 'Typed decimal' }).waitFor();
     assert.equal(await lists.filter({ hasText: 'Typed decimal' }).getAttribute('type'), null);
     assert.equal(await lists.filter({ hasText: 'Typed decimal' }).locator('ol').getAttribute('type'), 'a');

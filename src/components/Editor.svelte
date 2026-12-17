@@ -734,7 +734,7 @@
   function insertAction(action: MarkdownAction, slash?: SlashQuery) {
     const view = editor;
     if (!view || readonly || fileChangePending || view.compositionStarted) return;
-    const change = insertMarkdownAction(view.state, action, slash);
+    const change = insertMarkdownAction(view.state, action, language.language.parser, slash);
     if (change) {
       view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.command' });
       view.focus();
@@ -986,7 +986,8 @@
         formatSelection(view, action.prefix, action.placeholder ?? '');
       }
     } else {
-      const change = action.block ? formatMarkdownLines(view.state, action) : insertMarkdownAction(view.state, action);
+      const parser = language.language.parser;
+      const change = action.block ? formatMarkdownLines(view.state, action, parser) : insertMarkdownAction(view.state, action, parser);
       if (change) view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.format' });
     }
     view.focus();
