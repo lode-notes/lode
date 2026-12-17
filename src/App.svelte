@@ -145,6 +145,8 @@
   import type { AttachmentReport } from './lib/attachment-inspector';
   import { importPdfFile, isPdfFile, noPdfText, pdfImportDetails } from './lib/pdf-file';
   import type { PdfImportDetails } from './lib/pdf-file';
+  import { pdfDestination } from './lib/pdf-highlight';
+  import type { PdfDestination } from './lib/pdf-highlight';
   import { installOcr, ocrCore, ocrModel, removeLegacyFastOcr, removeOcrDownloads } from './lib/ocr-assets';
   import { loadPdfOcr, ocrLanguages, savePdfOcr } from './lib/ocr-settings';
   import type { ManagedOcr, OcrLanguage, PdfOcrOptions } from './lib/ocr-settings';
@@ -369,6 +371,7 @@
     readonly id: string;
     heading = $state<HeadingJump>();
     attachmentMatch = $state.raw<SearchMatch>();
+    pdfLink = $state.raw<PdfDestination>();
     baseView = $state.raw<{ name: string }>();
     cursor = $state(0);
     editorSelection = $state.raw<ReturnType<typeof selectionCounts>>();
@@ -378,6 +381,7 @@
     reset() {
       this.heading = undefined;
       this.attachmentMatch = undefined;
+      this.pdfLink = undefined;
       this.baseView = undefined;
       this.cursor = 0;
       this.editorSelection = this.previewSelection = undefined;
@@ -3806,7 +3810,13 @@
   }
 
   async function openFileAtFragment(path: string, fragment: string, index = focusedPane) {
-    if (!(await openFileTab(path, index))) return;
+    if (!(await openFileTab(path, index)) || panes[index]?.active !== path) return;
+    if (isPdf(path)) {
+      paneUI[index].attachmentMatch = undefined;
+      paneUI[index].pdfLink = pdfDestination(fragment) ?? { page: 1 };
+      if (compact) drawer = undefined;
+      return;
+    }
     if (isBase(path)) {
       paneUI[index].baseView = { name: fragment };
       return;
@@ -3893,6 +3903,7 @@
     const note = model.documents.get(path);
     if (!note) {
       paneUI[index].attachmentMatch = match?.location ? { ...match } : undefined;
+      paneUI[index].pdfLink = undefined;
       return;
     }
     if (!match) return;
@@ -7797,7 +7808,8 @@
                     <p class="pane-placeholder" role="alert">Could not load the Canvas preview.</p>
                   {/await}
                 {:else}
-                  <NoteAttachment path={current.active} vault={model.vault} match={ui.attachmentMatch}
+                  <NoteAttachment path={current.active} vault={model.vault} match={ui.attachmentMatch} pdfLink={ui.pdfLink}
+                    oncopy={(markdown) => copy(markdown, false)}
                     oncontextmenu={(event, actions) => openContextMenu(event, [actions, [{ label: 'Copy project path', run: () => copy(current.active) }]])} />
                 {/if}
               {/key}

@@ -9,6 +9,14 @@ sidebar:
 
 Pages with selectable text convert offline without a download. Lode uses heading tags when present and otherwise infers structure from the layout. Check the result against the PDF, especially tables and multi-column pages.
 
+## Link to a PDF highlight
+
+Open a PDF attachment from the project explorer or a PDF search result. Select text on the page, or choose **Select region** and drag a box around a figure, table, or passage on a scanned page.
+
+Choose **Copy highlight**, then paste into a Markdown note. A text highlight pastes a quote and a link. A region highlight pastes a link. Follow the link in Lode to reopen the page and see the highlighted passage or region.
+
+The note stores the reference as a Markdown link. References use the page's layout, so replacing the PDF with a version that rearranges pages or text can shift the highlight.
+
 ## Recognize text with OCR
 
 **Import PDF** uses optical character recognition (OCR) on pages without selectable text. Choose **Re-OCR all pages** to ignore the embedded text. Select the document language. The first run may download the engine and language files; later runs use the local copies.

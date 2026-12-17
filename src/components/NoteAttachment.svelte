@@ -5,6 +5,7 @@
   import { mediaKind } from '../lib/attachments';
   import type { ContextAction } from '../lib/context-menu';
   import { fileName } from '../lib/paths';
+  import type { PdfDestination } from '../lib/pdf-highlight';
   import { imageType, isPdf } from '../lib/vault';
   import type { DesktopVault } from '../lib/vault';
   import { searchMatchLabel } from '../lib/vault-search';
@@ -12,19 +13,24 @@
   import { message } from '../lib/workspace.svelte';
   import { mobileApp } from '../lib/mobile';
 
-  let { path, vault, match, oncontextmenu }: {
+  let { path, vault, match, pdfLink, oncopy, oncontextmenu }: {
     path: string;
     vault: DesktopVault;
     match?: SearchMatch;
+    pdfLink?: PdfDestination;
+    oncopy: (markdown: string) => Promise<void>;
     oncontextmenu: (event: MouseEvent, actions: ContextAction[]) => void;
   } = $props();
   let url = $state('');
   let error = $state('');
   let loading = $state(false);
   let exportStatus = $state('');
+  let pane = $state<HTMLDivElement>();
   let player = $state<HTMLMediaElement>();
   const media = $derived(mediaKind(path));
-  const canOpenSystemViewer = $derived(isPdf(path) && !mobileApp);
+  const pdf = $derived(isPdf(path));
+  const canOpenSystemViewer = $derived(pdf && !mobileApp);
+  const pdfTarget = $derived(pdfLink ?? (match?.location?.kind === 'pdf' ? { page: match.location.page } : undefined));
 
   async function openSystemViewer() {
     try { await vault.openPdfAttachment(path); }
@@ -78,21 +84,18 @@
   });
 </script>
 
-<div class="attachment-pane" role="presentation" tabindex="-1" oncontextmenu={attachmentContextMenu}>
+<div class="attachment-pane" class:pdf-attachment={pdf} bind:this={pane} role="presentation" tabindex="-1" oncontextmenu={attachmentContextMenu}>
   {#if match?.location}
     <p class="search-passage"><strong>{searchMatchLabel(match)}</strong> {match.before}<mark>{match.text}</mark>{match.after}</p>
   {/if}
-  {#if match?.location?.kind === 'pdf' || (mobileApp && isPdf(path))}
-    {@const number = match?.location?.kind === 'pdf' ? match.location.page : 1}
-    {#key `${path}:${number}`}
-      {#await import('./PdfSearchPage.svelte')}
-        <p role="status">Opening page {number}…</p>
-      {:then { default: PdfSearchPage }}
-        <PdfSearchPage {vault} {path} {number} />
-      {:catch}
-        <p role="alert">Could not load PDF preview.</p>
-      {/await}
-    {/key}
+  {#if pdf}
+    {#await import('./PdfViewer.svelte')}
+      <p role="status">Opening PDF…</p>
+    {:then { default: PdfViewer }}
+      <PdfViewer {vault} {path} destination={pdfTarget} scrollPane={pane} {oncopy} />
+    {:catch}
+      <p role="alert">Could not load the PDF viewer.</p>
+    {/await}
   {:else if url && media}
     <div class="empty-state"><h1>{fileName(path)}</h1></div>
     {#if media === 'audio'}

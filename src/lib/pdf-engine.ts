@@ -2,7 +2,7 @@ import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFWorker } from 'pdfjs-dist';
 
 type Engine = {
-  pdfjs: Pick<typeof import('pdfjs-dist'), 'getDocument' | 'PDFWorker'>;
+  pdfjs: Pick<typeof import('pdfjs-dist'), 'getDocument' | 'PDFWorker' | 'TextLayer'>;
   createWorker: () => Worker;
 };
 

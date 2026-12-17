@@ -8,7 +8,7 @@ import { createServer, preview } from 'vite';
 test('vault search links the sidebar, editor, saved searches, and query blocks', { timeout: 60_000 }, async () => {
   const outDir = process.env.LODE_TEST_SEARCH_DIST;
   const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
-    : await createServer({ server: { port: 0 } });
+    : await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
     if ('listen' in server) await server.listen();
@@ -91,15 +91,16 @@ function voiceWav() {
   return wav;
 }
 
-test('vault search opens original PDF pages, OCR images, and transcript timestamps', { timeout: 90_000 }, async () => {
+test('PDF highlight links round-trip alongside original PDF, OCR, and transcript search results', { timeout: 90_000 }, async () => {
   const outDir = process.env.LODE_TEST_SEARCH_DIST;
   const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
-    : await createServer({ server: { port: 0 } });
+    : await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
     if ('listen' in server) await server.listen();
     browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
     const page = await browser.newPage({ viewport: { width: 1320, height: 880 } });
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     const require = createRequire(import.meta.url);
     await page.route('**/__search-fixture/*.mjs', (route) => route.fulfill({
       path: require.resolve('pdfjs-dist/legacy/build/' + route.request().url().split('/').pop()), contentType: 'text/javascript',
@@ -145,7 +146,8 @@ test('vault search opens original PDF pages, OCR images, and transcript timestam
         metadata: { currentWindow: { label: 'main' } },
         transformCallback: () => 1,
         convertFileSrc: (path, protocol) => location.origin + '/__search-fixture/' + (protocol === 'vault-media' ? 'voice.wav' : path),
-        invoke: async (command, { path, paths, rid, len, inputs } = {}, options) => {
+        invoke: async (command, args = {}, options) => {
+          const { path, paths, rid, len, inputs, oldPath, newPath } = args;
           switch (command) {
             case 'plugin:dialog|open': return root;
             case 'plugin:path|join': return paths.join('/').replace(/\\/gu, '/');
@@ -163,6 +165,16 @@ test('vault search opens original PDF pages, OCR images, and transcript timestam
               new DataView(count.buffer).setBigUint64(0, BigInt(bytes.length));
               return [...bytes, ...count];
             }
+            case 'plugin:fs|write': {
+              const file = handles.get(rid);
+              const bytes = Uint8Array.from(args.data);
+              write(nameOf(file.path), bytes);
+              return bytes.length;
+            }
+            case 'plugin:fs|rename':
+              files.set(nameOf(newPath), files.get(nameOf(oldPath)));
+              files.delete(nameOf(oldPath));
+              return;
             case 'plugin:resources|close': handles.delete(rid); return;
             case 'prepare_pdf_engine': return (await fetch('/__search-fixture/pdf.worker.min.mjs')).arrayBuffer();
             case 'start_pdf_ocr': return ++serial;
@@ -180,7 +192,13 @@ test('vault search opens original PDF pages, OCR images, and transcript timestam
     await page.getByRole('button', { name: 'Open project', exact: true }).click();
     await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
     await page.locator('.cm-content').filter({ hasText: 'Home' }).first().waitFor();
-    await page.keyboard.press('Control+k');
+    const firstPage = page.locator('canvas[aria-label="PDF page 1"]');
+    const files = page.getByRole('navigation', { name: 'Project files' });
+    await files.getByRole('button', { name: 'Guide.pdf', exact: true }).click();
+    await firstPage.waitFor();
+    await page.getByRole('tab', { name: /Home/ }).click();
+    const openPalette = page.getByRole('button', { name: 'Command palette', exact: true });
+    await openPalette.click();
     const palette = page.getByRole('dialog', { name: 'Command palette' });
     await palette.getByRole('button', { name: 'Attachments', exact: true }).click();
     const paletteSearch = palette.getByRole('combobox', { name: 'Search the command palette' });
@@ -195,7 +213,60 @@ test('vault search opens original PDF pages, OCR images, and transcript timestam
     await search.fill('manual');
     await results.getByRole('button', { name: /Page 2 Searchable manual excerpt/ }).click();
     await page.locator('canvas[aria-label="PDF page 2"]').waitFor();
-    await page.keyboard.press('Control+k');
+
+    const copyHighlight = page.getByRole('button', { name: 'Copy highlight', exact: true });
+    const readClipboard = async () => (await page.evaluate(() => navigator.clipboard.readText())).replaceAll('\r\n', '\n');
+    const text = page.locator('.text-layer').getByText('Searchable manual excerpt', { exact: true });
+    const glyphs = await text.evaluate((span) => {
+      const range = document.createRange();
+      range.setStart(span.firstChild, 11);
+      range.setEnd(span.firstChild, 17);
+      const { left, right, top, height } = range.getBoundingClientRect();
+      return { left, right, y: top + height / 2 };
+    });
+    await page.mouse.move(glyphs.left + .1, glyphs.y);
+    await page.mouse.down();
+    await page.mouse.move(glyphs.right - .1, glyphs.y, { steps: 8 });
+    await page.mouse.up();
+    assert.equal(await page.evaluate(() => String(window.getSelection())), 'manual');
+    await copyHighlight.click();
+    await page.getByText('Highlight copied', { exact: true }).waitFor();
+    const quote = await readClipboard();
+    assert.match(quote, /^> manual\n\n\[Guide\.pdf · Page 2\]\(<\/Guide\.pdf#page%3D2%26highlight%3D/);
+    const copiedBox = await page.locator('.pdf-highlight').getAttribute('style');
+
+    await page.getByRole('button', { name: 'Previous page', exact: true }).click();
+    await firstPage.waitFor();
+    await page.getByRole('button', { name: 'Select region', exact: true }).click();
+    const { x, y, width } = await firstPage.boundingBox();
+    await page.mouse.move(x + width * .2, y + 80);
+    await page.mouse.down();
+    await page.mouse.move(x + width * .5, y + 155, { steps: 8 });
+    await page.mouse.up();
+    await copyHighlight.click();
+    await page.getByText('Highlight copied', { exact: true }).waitFor();
+    const region = await readClipboard();
+    assert.match(region, /^\[Guide\.pdf · Page 1\]\(<\/Guide\.pdf#page%3D1%26highlight%3D/);
+    const regionBox = await page.locator('.pdf-highlight').getAttribute('style');
+
+    await page.getByRole('tab', { name: /Home/ }).click();
+    const editor = page.locator('.cm-content');
+    await editor.press('Control+End');
+    await page.keyboard.insertText('\n\n');
+    await page.evaluate((markdown) => navigator.clipboard.writeText(markdown), quote + '\n\n' + region);
+    await page.keyboard.press('Control+v');
+    await editor.getByText('Guide.pdf · Page 2', { exact: true }).waitFor();
+    await editor.getByText('Guide.pdf · Page 2', { exact: true }).click({ modifiers: ['Control'] });
+    await page.locator('canvas[aria-label="PDF page 2"]').waitFor();
+    assert.equal(await page.locator('.pdf-highlight').getAttribute('style'), copiedBox);
+    await page.getByRole('tab', { name: /Home/ }).click();
+    await page.getByRole('button', { name: 'Note view: Live Preview' }).click();
+    await page.getByRole('menuitemradio', { name: 'Read', exact: true }).click();
+    await page.getByRole('link', { name: 'Guide.pdf · Page 1', exact: true }).click();
+    await firstPage.waitFor();
+    assert.equal(await page.locator('.pdf-highlight').getAttribute('style'), regionBox);
+
+    await openPalette.click();
     await palette.getByRole('button', { name: 'Attachments', exact: true }).click();
     await paletteSearch.fill('Guide.pdf');
     await preview.getByText(/Page [12]/).waitFor();
