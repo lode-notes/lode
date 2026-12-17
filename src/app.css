@@ -341,6 +341,7 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .source-editor .fold-marker::before { content: ''; inline-size: 6px; block-size: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-1px) rotate(45deg); }
 .source-editor .fold-marker.is-folded::before { transform: translateX(-1px) rotate(-45deg); }
 .source-editor .fold-marker.is-folded, .source-editor .cm-gutterElement:hover > .fold-marker { color: var(--accent); background: var(--highlight); }
+.live-editor .cm-foldGutter > .cm-heading-gutter > .fold-marker { visibility: hidden; }
 .source-editor .cm-foldPlaceholder { margin-inline: .4em; padding-inline: .4em; background: var(--highlight); border-color: var(--lode-edge); border-radius: var(--lode-control-radius); color: var(--accent); }
 .source-editor .cm-foldPlaceholder:hover { background: var(--surface); border-color: var(--accent); }
 .source-editor .list-drag-handle { display: inline-grid; place-items: center; inline-size: 15px; color: var(--muted); cursor: grab; }
@@ -416,7 +417,12 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
   --lode-note-spacing: var(--lode-note-padding-top) var(--lode-writing-gutter) var(--lode-note-padding-bottom);
   max-width: var(--note-max-width, calc(690px + 2 * var(--lode-writing-gutter)));
 }
-.live-editor .cm-line.cm-live-heading { font-size: var(--heading-size); font-family: var(--font-heading, inherit); font-weight: 650; line-height: 1.19; letter-spacing: -.022em; padding-block: .27em .14em; color: var(--heading-override, var(--heading-color)); }
+.live-editor .cm-line.cm-live-heading { position: relative; font-size: var(--heading-size); font-family: var(--font-heading, inherit); font-weight: 650; line-height: 1.19; letter-spacing: -.022em; padding-block: .27em .14em; color: var(--heading-override, var(--heading-color)); }
+.live-editor .fold-marker.cm-heading-fold { position: absolute; inset-inline-end: 100%; inset-block-start: .27em; inline-size: 18px; block-size: max(18px, 1lh); padding: 0; }
+.live-editor .cm-heading-fold:hover { color: var(--accent); background: var(--highlight); }
+@media (hover: hover) {
+  .live-editor .cm-live-heading:not(:hover) > .cm-heading-fold:not(:focus-visible) { opacity: 0; }
+}
 .live-editor .cm-line.heading-1 { font-family: var(--font-heading, var(--lode-heading-font)); letter-spacing: var(--lode-heading-tracking); }
 .live-editor .cm-line.heading-1 span { font-weight: inherit; }
 .live-editor .cm-line.cm-live-setext-rule { font-size: .3em; }

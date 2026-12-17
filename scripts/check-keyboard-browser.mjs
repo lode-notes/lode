@@ -6,6 +6,78 @@ import { createServer, preview } from 'vite';
 const serverOptions = { port: 0, strictPort: false };
 const testServer = () => process.env.LODE_TEST_PRODUCTION ? preview({ preview: serverOptions }) : createServer({ server: serverOptions });
 
+test('Live Preview heading fold arrows appear on hover only while the heading is rendered', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const url = new URL(server.resolvedUrls.local[0]);
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Intro\n\n## Section\n\nSection body\n\nSetext heading\n--------------\n\nSetext body\n\n## Empty');
+    });
+    await page.goto(url.href);
+    const switchMode = async (name) => {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+      await page.getByRole('button', { name: 'Commands', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
+      const option = page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) });
+      if (await option.isEnabled()) await option.click();
+      else await page.keyboard.press('Escape');
+    };
+    await switchMode('Switch to Live Preview');
+
+    const editor = page.getByRole('textbox', { name: 'Markdown editor', exact: true });
+    const intro = editor.getByText('Intro', { exact: true });
+    const headings = editor.locator('.cm-live-heading');
+    const heading = headings.filter({ hasText: 'Section' });
+    const arrow = heading.locator('.cm-heading-fold');
+    const opacity = () => arrow.evaluate((button) => getComputedStyle(button).opacity);
+    await intro.click();
+    assert.equal(await opacity(), '0');
+    await heading.hover();
+    assert.equal(await opacity(), '1');
+    assert.ok((await arrow.boundingBox()).x < (await heading.boundingBox()).x);
+    assert.equal(await headings.filter({ hasText: 'Empty' }).locator('.cm-heading-fold').count(), 0);
+    await page.locator('.cm-foldGutter .cm-heading-gutter .fold-marker').first().waitFor({ state: 'hidden' });
+
+    await heading.click();
+    await heading.filter({ hasText: '## Section' }).waitFor();
+    await arrow.waitFor({ state: 'detached' });
+    await intro.click();
+    await arrow.click();
+    const body = editor.getByText('Section body', { exact: true });
+    await body.waitFor({ state: 'detached' });
+    assert.equal(await arrow.getAttribute('aria-expanded'), 'false');
+    await intro.hover();
+    assert.equal(await opacity(), '0');
+    await heading.hover();
+    assert.equal(await opacity(), '1');
+    await arrow.click();
+    await body.waitFor();
+    assert.equal(await arrow.getAttribute('aria-expanded'), 'true');
+
+    const setext = headings.filter({ hasText: 'Setext heading' });
+    const setextArrow = setext.locator('.cm-heading-fold');
+    const setextBody = editor.getByText('Setext body', { exact: true });
+    await setextArrow.click();
+    await setextBody.waitFor({ state: 'detached' });
+    await setext.waitFor();
+    await setextArrow.click();
+    await setextBody.waitFor();
+
+    await switchMode('Switch to Source');
+    await editor.getByText('## Section', { exact: true }).waitFor();
+    await page.locator('.cm-foldGutter [title="Fold line"]').first().waitFor();
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test('Live Preview tables stay rendered while editing, resizing, and leaving the table', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;

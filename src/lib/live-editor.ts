@@ -1,8 +1,8 @@
 import { Facet, RangeSet, StateEffect, StateField } from '@codemirror/state';
 import type { EditorState, Range } from '@codemirror/state';
-import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
+import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, gutterLineClass } from '@codemirror/view';
 import type { DecorationSet, ViewUpdate } from '@codemirror/view';
-import { syntaxTree } from '@codemirror/language';
+import { foldEffect, foldable, foldedRanges, syntaxTree, unfoldEffect } from '@codemirror/language';
 import { isolateHistory } from '@codemirror/commands';
 import { mediaKind } from './attachments';
 import { noteFootnotes, renderMarkdown, renderMarkdownInline, wikiSyntax } from './markdown';
@@ -63,6 +63,33 @@ const quote = Decoration.line({ class: 'cm-live-quote' });
 const listGuide = Decoration.mark({ class: 'cm-live-list-guide' });
 const code = Decoration.line({ class: 'cm-live-code-line' });
 const setextRule = Decoration.line({ class: 'cm-live-setext-rule' });
+const headingName = /^(ATX|Setext)Heading([1-6])$/;
+const headingGutter = new class extends GutterMarker {
+  elementClass = 'cm-heading-gutter';
+}();
+
+class HeadingFold extends WidgetType {
+  constructor(readonly range: { from: number; to: number }, readonly folded: boolean) { super(); }
+  eq(other: HeadingFold) {
+    return this.folded === other.folded && this.range.from === other.range.from && this.range.to === other.range.to;
+  }
+  toDOM(view: EditorView) {
+    const button = view.dom.ownerDocument.createElement('button');
+    button.type = 'button';
+    button.onmousedown = (event) => event.preventDefault();
+    this.updateDOM(button, view);
+    return button;
+  }
+  updateDOM(button: HTMLButtonElement, view: EditorView) {
+    const label = this.folded ? 'Expand section' : 'Collapse section';
+    button.className = this.folded ? 'fold-marker cm-heading-fold is-folded' : 'fold-marker cm-heading-fold';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.setAttribute('aria-expanded', String(!this.folded));
+    button.onclick = () => view.dispatch({ effects: (this.folded ? unfoldEffect : foldEffect).of(this.range) });
+    return true;
+  }
+}
 
 class Glyph extends WidgetType {
   constructor(readonly label: string, readonly ordered = false) { super(); }
@@ -227,7 +254,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
     const first = doc.lineAt(from);
     const last = doc.lineAt(to);
     const active = view.hasFocus && selectionTouches(state, first.from, last.to);
-    const heading = /^(ATX|Setext)Heading([1-6])$/.exec(name);
+    const heading = headingName.exec(name);
     if (heading) {
       const color = colors?.get(first.from);
       const attributes: Record<string, string> = { 'data-lode-part': 'note-heading', 'data-level': heading[2] };
@@ -235,6 +262,14 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
       const style = Decoration.line({ class: `cm-live-heading heading-${heading[2]}`, attributes });
       const lastLine = heading[1] === 'Setext' ? last.number - 1 : last.number;
       for (let n = first.number; n <= lastLine; n++) ranges.push(style.range(doc.line(n).from));
+      if (!active) {
+        let folded: { from: number; to: number } | undefined;
+        foldedRanges(state).between(first.to, last.to, (from, to) => {
+          if (from >= first.to) { folded = { from, to }; return false; }
+        });
+        const range = folded ?? foldable(state, first.from, last.to);
+        if (range) ranges.push(Decoration.widget({ widget: new HeadingFold(range, Boolean(folded)), side: -1 }).range(first.from));
+      }
     } else if (name === 'HeaderMark') {
       if (active) add(deactivate, from, to);
       else if (node.parent?.name.startsWith('Setext')) {
@@ -514,6 +549,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
     update(update: ViewUpdate) {
       if (update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged ||
         syntaxTree(update.startState) !== syntaxTree(update.state) ||
+        foldedRanges(update.startState) !== foldedRanges(update.state) || update.startState.readOnly !== update.state.readOnly ||
         update.startState.facet(livePluginMarkdown) !== update.state.facet(livePluginMarkdown) ||
         update.startState.facet(liveListPattern) !== update.state.facet(liveListPattern) ||
         update.startState.facet(liveHeadingColors) !== update.state.facet(liveHeadingColors)) {
@@ -525,6 +561,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
   function renderBlocks(state: EditorState) {
     const decorations: Range<Decoration>[] = [];
     const tables: Range<Decoration>[] = [];
+    const headings: Range<GutterMarker>[] = [];
     const headerEnd = state.field(frontmatterEnd);
     const rendering = state.facet(livePluginMarkdown);
     const listPattern = state.facet(liveListPattern)[0];
@@ -538,6 +575,10 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
       (!state.readOnly && selectedTable.name === 'Table' && from <= selectedTable.from && selectedTable.to <= to);
     tree.iterate({ enter({ name, from, to, node }) {
       if (name === 'Document' || name === 'BulletList' || name === 'OrderedList' || name === 'ListItem') return;
+      if (from >= headerEnd && headingName.test(name)) {
+        const last = state.doc.lineAt(to).number;
+        for (let n = state.doc.lineAt(from).number; n <= last; n++) headings.push(headingGutter.range(state.doc.line(n).from));
+      }
       if (name === 'Blockquote') {
         const start = state.doc.lineAt(from).from;
         if (node.parent?.name !== 'Document' || !calloutHeader.test(state.doc.lineAt(from).text) || editingBlock(start, to)) return;
@@ -591,7 +632,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
         rendering, !state.readOnly && (callout || plugin), listPattern, hydrate, navigate, setTask, tableStarts);
       decorations.push(Decoration.replace({ block: true, widget }).range(start, to));
     }
-    return { decorations: RangeSet.of(decorations, true), tables: RangeSet.of(tables, true) };
+    return { decorations: RangeSet.of(decorations, true), tables: RangeSet.of(tables, true), headings: RangeSet.of(headings, true) };
   }
 
   const blocks = StateField.define({
@@ -604,6 +645,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
         ? renderBlocks(transaction.state) : previous;
     },
     provide: (field) => [EditorView.decorations.from(field, (blocks) => blocks.decorations),
+      gutterLineClass.from(field, (blocks) => blocks.headings),
       EditorView.atomicRanges.of((view) => view.state.field(field).tables)],
   });
 

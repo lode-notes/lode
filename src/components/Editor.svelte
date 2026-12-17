@@ -197,12 +197,17 @@
   const numbers = new Compartment();
   const writing = new Compartment();
   const numbering = lineNumbers();
-  const folding = foldGutter({ markerDOM(open) {
-    const marker = document.createElement('span');
-    marker.className = open ? 'fold-marker' : 'fold-marker is-folded';
-    marker.title = open ? 'Fold line' : 'Unfold line';
-    return marker;
-  } });
+  const folding = foldGutter({
+    markerDOM(open) {
+      const marker = document.createElement('span');
+      marker.className = open ? 'fold-marker' : 'fold-marker is-folded';
+      marker.title = open ? 'Fold line' : 'Unfold line';
+      return marker;
+    },
+    domEventHandlers: {
+      click: (_view, _line, event) => event.target instanceof Element && Boolean(event.target.closest('.cm-heading-gutter')),
+    },
+  });
   const editorShortcuts = { find: openSearchPanel, undo, redo, fold: foldCode, unfold: unfoldCode, 'fold-all': foldAll, 'unfold-all': unfoldAll, 'delete-line': deleteLine };
   const remappedCommands = new Set(Object.values(editorShortcuts));
   const standardKeys = [...defaultKeymap, ...historyKeymap, ...searchKeymap, ...foldKeymap]
