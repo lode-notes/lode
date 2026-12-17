@@ -78,6 +78,7 @@ export type ThemePreferences = {
   presetColors: Partial<Record<ThemePresetId, PaletteColors>>;
   headings: Record<string, Record<string, string>>;
   typography: Typography;
+  editorSideDividers: boolean;
   styles: Partial<Record<ThemeMode, string>>;
   styleColors: Record<string, Partial<Record<ThemeMode, PaletteColors>>>;
   styleTypography: Record<string, Typography>;
@@ -184,6 +185,7 @@ export function normalizeTheme(value: unknown): ThemePreferences {
   const saved = value as Partial<ThemePreferences> | null;
   const theme: ThemePreferences = {
     mode: 'dark', colors: { dark: {}, light: {} }, presets: {}, presetColors: {}, headings: {}, typography: {},
+    editorSideDividers: saved?.editorSideDividers === true,
     styles: {}, styleColors: {}, styleTypography: {}, styleSettings: normalizeStyleSettings(saved?.styleSettings),
   };
   if (!saved) return theme;

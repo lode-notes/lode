@@ -117,7 +117,8 @@
   </div>
   <div class="appearance-panel" id={`${id}-panel-typography`} role="tabpanel" aria-labelledby={`${id}-tab-typography`} hidden={section !== 'typography'}>
     {#if section === 'typography'}
-      <TypographySettings typography={appearanceTypography(effective)} typing={theme.typography} {defaults} disabled={watching}
+      <TypographySettings typography={appearanceTypography(effective)} typing={theme.typography} editorSideDividers={theme.editorSideDividers} {defaults} disabled={watching}
+        oneditorsidedividers={(editorSideDividers) => onchange({ ...theme, editorSideDividers })}
         ontyping={(key, value) => onchange({ ...theme, typography: { ...theme.typography, [key]: value } })}
         onchange={(typography) => onchange({ ...setAppearanceTypography(effective, typography), styles: theme.styles })}
         onreset={() => onchange({ ...setAppearanceTypography(effective, Object.fromEntries(typingOptions.flatMap(([key]) =>

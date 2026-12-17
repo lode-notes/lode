@@ -19,6 +19,12 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     await page.goto(server.resolvedUrls.local[0]);
     const token = (name) => page.evaluate((key) => getComputedStyle(document.documentElement).getPropertyValue(key).trim(), name);
     const expectValue = (name, expected) => page.waitForFunction(([name, value]) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() === value, [name, expected]);
+    const dividerColors = (target = page) => Promise.all([
+      target.locator('.explorer').evaluate((el) => getComputedStyle(el).borderInlineEndColor),
+      target.locator('.note-sidebar').evaluate((el) => getComputedStyle(el).borderInlineStartColor),
+    ]);
+    const hiddenDividers = ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)'];
+    assert.deepEqual(await dividerColors(), hiddenDividers);
     const appearance = page.getByRole('button', { name: 'Appearance', exact: true });
     await appearance.click();
     const builtIn = page.getByRole('group', { name: 'Built-in themes' });
@@ -59,6 +65,15 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     await page.getByRole('button', { name: 'Reset colors to theme defaults' }).click();
     await expectValue('--accent', '#6beacb');
     await page.getByRole('tab', { name: 'Typography' }).click();
+    const dividers = page.getByRole('checkbox', { name: 'Show editor side dividers' });
+    assert.equal(await dividers.isChecked(), false);
+    await dividers.check();
+    const visibleDividers = await dividerColors();
+    for (const color of visibleDividers) assert.notEqual(color, hiddenDividers[0]);
+    await otherWindow.reload();
+    assert.deepEqual(await dividerColors(otherWindow), visibleDividers);
+    await dividers.uncheck();
+    assert.deepEqual(await dividerColors(), hiddenDividers);
     assert.equal(await page.getByLabel('Note text size').inputValue(), '15');
     await page.getByLabel('Note font', { exact: true }).fill('Times New Roman');
     await expectValue('--font-note', '"Times New Roman"');

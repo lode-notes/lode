@@ -623,6 +623,7 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .note-sidebar { grid-area: details; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); container-type: inline-size; }
 .dock-panel { position: relative; border-inline-end: 1px solid var(--lode-divider); }
 .dock-panel.dock-right { border-inline-start: 1px solid var(--lode-divider); border-inline-end: 0; }
+.dock-panel.hide-editor-side-divider { border-inline-color: transparent; }
 .dock-panel.drawer { position: absolute; top: var(--workspace-bar-height); bottom: var(--status-bar-height); left: var(--rail-space); width: min(290px, calc(100% - var(--rail-space) - 16px)); z-index: 3; }
 .dock-panel.drawer.dock-right { left: auto; right: 0; }
 .dock-panel.auto-hide {

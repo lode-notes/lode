@@ -849,12 +849,14 @@
   const stacked = $derived(layout.splitDirection === 'rows' || viewportWidth < 620);
   const notePanesStacked = $derived(layout.noteSplitDirection === 'rows' || layout.noteSplitDirection === 'auto' && viewportWidth < 750);
   const order = $derived(compact || singlePane ? ['document'] as const : dockOrder(docks));
+  const documentDockIndex = $derived(order.indexOf('document'));
+  const editorEdgeDocks = $derived([order[documentDockIndex - 1], order[documentDockIndex + 1]]);
   const railWidth = $derived(compact ? 46 : 48);
   const railSpace = $derived(!singlePane && layout.toolRail === 'shown' && !mobileApp ? railWidth : 0);
   const statusBar = $derived(singlePane ? 'off' : layout.statusBar);
   const widths = $derived(dockWidths(docks, viewportWidth, railSpace));
   const columns = $derived(`${railSpace}px ${order.map((id) => id === 'document' ? 'minmax(0, 1fr)' : `${widths[id]}px`).join(' ')}`);
-  const documentStart = $derived(railSpace + order.slice(0, order.indexOf('document'))
+  const documentStart = $derived(railSpace + order.slice(0, documentDockIndex)
     .reduce((offset, id) => offset + (id === 'document' ? 0 : widths[id]), 0));
   const activeItem = $derived(pane.active);
   const displayPath = $derived.by(() => activeItem.startsWith(pluginTabPrefix)
@@ -6433,7 +6435,7 @@
       { id: 'search-projects', title: 'Search projects and workspaces', detail: 'Command palette', icon: Search,
         run: () => openPalette('projects'), keywords: 'switch open load project vault saved workspace' },
       { id: 'paste-lab', title: 'Open Paste Lab', detail: 'Paste / Import PDF', icon: ClipboardPaste, run: () => showModal('paste'), keywords: 'convert HTML rich text clipboard extract PDF import file' },
-      { id: 'typography', title: 'Open typography settings', detail: 'Appearance', icon: Type, run: () => openAppearance('typography'), keywords: 'fonts text size heading scale line height smart curly quotes apostrophes dashes ellipses arrows' },
+      { id: 'typography', title: 'Open typography settings', detail: 'Appearance', icon: Type, run: () => openAppearance('typography'), keywords: 'fonts text size heading scale line height editor side dividers smart curly quotes apostrophes dashes ellipses arrows' },
       { id: 'appearance', title: 'Open appearance settings', detail: 'Appearance', icon: Palette, run: () => openAppearance(), keywords: 'theme presets nord colors palettes preferences' },
       { id: 'community-themes', title: 'Browse themes and CSS snippets', detail: 'Appearance', icon: Palette, run: () => openAppearance('themes'), keywords: 'install catalog custom stylesheet author live reload' },
       { id: 'theme', title: `Switch to ${theme.mode === 'dark' ? 'light' : 'dark'} mode`, detail: 'Appearance', icon: Palette, run: () => updateTheme(switchThemeMode(theme, theme.mode === 'dark' ? 'light' : 'dark', activeStyle)), keywords: 'toggle theme' },
@@ -7701,6 +7703,7 @@
   {#if explorer || autoExplorer}
     <aside id="dock-explorer" class="explorer dock-panel" data-lode-part="explorer" data-side={layout.panels.explorer.side} data-drawer={compact ? '' : undefined}
       class:dock-right={layout.panels.explorer.side === 'right'} class:drawer={compact && explorer} class:auto-hide={autoExplorer}
+      class:hide-editor-side-divider={!theme.editorSideDividers && editorEdgeDocks.includes('explorer')}
       class:revealed={explorer || menuRequest?.surface === 'explorer'} class:edge-top={sharedAutoEdge}
       style:--dock-width={`${compact ? 290 : layout.panels.explorer.width}px`} aria-label="Project sidebar"
       oncontextmenu={(event) => sidebarContextMenu(event, 'explorer')}>
@@ -8085,6 +8088,7 @@
   {#if linksPanel || autoDetails}
     <aside id="dock-details" class="note-sidebar dock-panel" data-lode-part="note-sidebar" data-side={layout.panels.details.side} data-drawer={compact ? '' : undefined}
       class:dock-right={layout.panels.details.side === 'right'} class:drawer={compact && linksPanel} class:auto-hide={autoDetails}
+      class:hide-editor-side-divider={!theme.editorSideDividers && editorEdgeDocks.includes('details')}
       class:revealed={linksPanel || menuRequest?.surface === 'details'} class:edge-bottom={sharedAutoEdge}
       style:--dock-width={`${compact ? 290 : layout.panels.details.width}px`} aria-label="Note sidebar"
       oncontextmenu={(event) => sidebarContextMenu(event, 'details')}>
