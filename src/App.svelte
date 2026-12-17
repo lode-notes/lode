@@ -202,7 +202,7 @@
   import WordLookup from './plugins/word-lookup/WordLookup.svelte';
   import WordLookupSettings from './plugins/word-lookup/WordLookupSettings.svelte';
   import type { ChartEdit } from './plugins/offline-charts/data';
-  import { isCanvas, loadCanvasEditor, loadCanvasPreview, loadGraphExplorer, loadPropertyBoard } from './plugins/visual-workspace';
+  import { isCanvas, loadCanvasPreview, loadGraphExplorer, loadPropertyBoard } from './plugins/visual-workspace';
   import type { CanvasEmbedContext } from './plugins/visual-workspace/canvas-embeds';
   import { loadTaskActions, loadTaskPlanner } from './plugins/tasks-planning';
   import { compatible, fieldValue, inlinePropertyExample, inlinePropertySerializers, inlinePropertySyntax, setFieldValue } from './plugins/inline-properties/fields';
@@ -417,7 +417,7 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'new-canvas' | 'edit-canvas' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'copy-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'copy-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
   type SettingsLocation = { page: SettingsPage; triggerId?: string; scrollTop: number };
   let layout = $state.raw(loadLayout());
   let commandButtonLocation = $state<PanelButtonLocation>('header');
@@ -507,10 +507,6 @@
     };
   });
   const dictionaryLibrary = new DictionaryLibrary();
-  let canvasFolder = $state('');
-  let canvasTarget = $state.raw<{ path: string; vault: NonNullable<typeof model.vault>; notePath?: string }>();
-  let canvasDraftDirty = $state(false);
-  let canvasConfirming = false;
   const relationshipIndex = new RelationshipIndex();
   let gitNote = $state.raw<{ path: string; mode: 'changes' | 'history' }>();
   let publishNote = $state<string>();
@@ -664,8 +660,6 @@
     : currentModal === 'insert-attachment' ? 'Insert existing attachment'
     : currentModal === 'insert-emoji' ? 'Insert emoji'
     : currentModal === 'new-base' ? 'Create base'
-    : currentModal === 'new-canvas' ? 'Create canvas'
-    : currentModal === 'edit-canvas' ? 'Edit ' + fileName(canvasTarget?.path ?? 'canvas')
     : currentModal === 'command-buttons' ? 'Custom buttons'
     : currentModal === 'tasks-planning' ? 'Tasks and Planning'
     : currentModal === 'create-flashcard' ? flashcardTarget?.draft.id ? 'Edit flashcard' : 'Create flashcard'
@@ -1883,10 +1877,6 @@
       notify(settingsTransferBusy ? 'Finishing settings transfer…' : exportBusy ? 'Finishing export…' : 'Finishing project changes…');
       return;
     }
-    if (canvasDraftDirty) {
-      notify('Save or discard your canvas edits before closing Lode.');
-      return;
-    }
     const vault = model.vault;
     const hasCloseHook = vault && activeCommunity.some((plugin) => plugin.manifest.events?.includes('project-close'));
     const needsSave = [...model.documents.values()].some((document) => document.dirty || document.saving);
@@ -2078,7 +2068,7 @@
   }
 
   async function showModal(kind: Modal | 'plugin-suggestion', trigger?: HTMLButtonElement) {
-    if (workspaceDeleteDialog?.open || mobileProjectBusy || mobileSyncEditing || settingsTransferBusy || model.managingFiles || canvasDraftDirty && kind !== 'edit-canvas') return;
+    if (workspaceDeleteDialog?.open || mobileProjectBusy || mobileSyncEditing || settingsTransferBusy || model.managingFiles) return;
     closeLookup(false);
     defaultTemplateRequest = undefined;
     if (kind !== 'plugin-suggestion') pluginSuggestion?.finish(null);
@@ -2197,10 +2187,6 @@
 
   function closeModal() {
     if (mobileProjectBusy || mobileSyncEditing) return;
-    if (currentModal === 'edit-canvas' && canvasDraftDirty) {
-      void confirmCloseCanvas();
-      return;
-    }
     if (currentModal === 'paste') resetPasteJob();
     if (resumePalette) {
       const { scope, query } = resumePalette;
@@ -2231,7 +2217,6 @@
     mergePreview = undefined;
     selectionCopy = undefined;
     appendTarget = undefined;
-    canvasTarget = undefined;
     finishJournalTemplate();
   }
 
@@ -2445,7 +2430,6 @@
     extraction = undefined;
     mergePreview = undefined;
     selectionCopy = undefined;
-    canvasTarget = undefined;
     finishJournalTemplate();
     exportSource = undefined;
     exportGroup = undefined;
@@ -2970,11 +2954,9 @@
         if (paths.length) management.push({ label: 'Export folder as PDF', run: () => openGroupExport(paths, fileName(path)) });
       }
       if (!mobileApp && kind === 'attachment' && isPdf(path)) management.push({ label: 'Open in system viewer', run: () => vault.openPdfAttachment(path) });
-      if (kind === 'attachment' && isCanvas(path)) management.push({ label: 'Edit canvas', run: () => openCanvasEditor(path) });
       if (kind === 'attachment') management.push({ label: 'Move file', run: () => openMoveDialog([path]) });
       if (folder) management.push({ label: 'Rename folder', run: () => openRenameDialog('rename-folder', path) },
         { label: 'Move folder', run: () => openMoveDialog([path]) });
-      if (folder) management.push({ label: 'New canvas here', run: () => openNewCanvas(path) });
     }
     if (folder) management.push({ label: hiddenFolders.has(path) ? 'Unhide folder' : 'Hide folder', run: () => toggleHiddenFolder(path) });
     sidebarContextMenu(event, 'explorer', [treeCreationActions(folder ? path : parentPath(path)), primary,
@@ -3026,7 +3008,7 @@
       }
       return;
     }
-    if (event.defaultPrevented || guidedTourOpen || presentation || exportBusy || settingsTransferBusy || currentModal === 'keyboard' || currentModal === 'edit-canvas') return;
+    if (event.defaultPrevented || guidedTourOpen || presentation || exportBusy || settingsTransferBusy || currentModal === 'keyboard') return;
     if (distractionFree && event.key === 'Escape' && !event.isComposing && !currentModal && !menuRequest &&
         !notePaneElement()?.querySelector('.cm-search, .slash-menu, .wiki-menu')) {
       event.preventDefault();
@@ -6004,42 +5986,6 @@
     } catch (error) { modalError = message(error); }
   }
 
-  function openNewCanvas(folder = parentPath(activeItem)) {
-    if (!model.vault || model.busy) return;
-    canvasFolder = folder;
-    return showModal('new-canvas');
-  }
-
-  function openCanvasEditor(path: string, notePath?: string) {
-    const vault = model.vault;
-    if (!vault || model.busy || canvasDraftDirty || !isCanvas(path)) return;
-    canvasTarget = { path, vault, notePath };
-    return showModal('edit-canvas');
-  }
-
-  async function submitCanvas(event: SubmitEvent) {
-    event.preventDefault();
-    if (!model.vault || model.busy) return;
-    try {
-      const path = await model.createCanvas(newTitle, canvasFolder);
-      closeModal();
-      if (await openFileTab(path)) await openCanvasEditor(path);
-    } catch (error) { modalError = message(error); }
-  }
-
-  async function confirmCloseCanvas() {
-    if (canvasConfirming || model.managingFiles) return;
-    canvasConfirming = true;
-    try {
-      const discard = await confirm('Discard unsaved canvas edits?', { title: 'Close canvas editor', kind: 'warning' });
-      if (discard && currentModal === 'edit-canvas') {
-        canvasDraftDirty = false;
-        closeModal();
-      }
-    } catch (error) { modalError = message(error); }
-    finally { canvasConfirming = false; }
-  }
-
   function openOfflineChart() {
     const editor = activeEditor;
     const target = editor?.sourceSelection();
@@ -6470,20 +6416,11 @@
     );
     addNameable(markdown, { id: 'local-graph-map', title: 'Open local graph map', detail: 'Visual Workspace', icon: Network,
       run: () => openVisualWorkspace('local'), keywords: 'incoming outgoing linked notes spatial canvas' });
-    addNameable(project,
-      { id: 'new-canvas', title: 'New canvas', detail: 'Visual Workspace', icon: Layers,
-        run: () => openNewCanvas(), keywords: 'create JSON Canvas file cards groups connectors' },
-      { id: 'edit-canvas', title: 'Edit canvas', detail: activeItem || 'Canvas', category: 'Visual Workspace', icon: Pencil,
-        unavailable: isCanvas(activeItem) ? undefined : 'Open a Canvas file in the active pane.',
-        run: () => openCanvasEditor(activeItem), keywords: 'edit JSON Canvas cards groups connectors' },
-    );
     for (const { path, kind } of model.entries) {
       if (kind !== 'attachment' || !isCanvas(path)) continue;
       const name = fileName(path).replace(/\.canvas$/i, '');
       add(project, { id: `open-canvas:${path}`, title: `Open Canvas · ${name}`, detail: path, category: 'Visual Workspace',
         icon: Layers, searchPath: path, run: async () => { await openFileTab(path); } });
-      add(project ?? markdown, { id: `add-note-to-canvas:${path}`, title: `Add note to Canvas · ${name}`, detail: path,
-        category: 'Visual Workspace', icon: Plus, searchPath: path, run: () => openCanvasEditor(path, activePath) });
     }
     for (const { path } of projectBases) {
       const name = fileName(path).replace(/\.base$/i, '');
@@ -7869,7 +7806,7 @@
                   {:then { default: CanvasPreview }}
                     {#key model.canvasChange}
                       <CanvasPreview path={current.active} vault={model.vault} entries={model.entries}
-                        onedit={() => openCanvasEditor(current.active)} oncopy={copy}
+                        oncopy={copy}
                         onopen={(path, subpath) => openFileAtFragment(path, linkFragment(subpath ?? ''), index)} onnavigate={(link) => navigate(link, index)} />
                     {/key}
                   {:catch}
@@ -8162,7 +8099,7 @@
 
 <dialog data-lode-part="dialog" data-dialog={currentModal} class:command-dialog={currentModal === 'palette'} class:settings-dialog={isSettingsPage(currentModal)}
   class:attachment-inspector-dialog={currentModal === 'attachment-inspector' || currentModal === 'format-markdown' || currentModal === 'find-replace' || currentModal === 'project-health'}
-  class:visual-workspace-dialog={currentModal === 'visual-workspace' || currentModal === 'vault-properties' || currentModal === 'tasks-planning' || currentModal === 'import-inbox' || currentModal === 'vault-git' || currentModal === 'terminal' || currentModal === 'edit-canvas'}
+  class:visual-workspace-dialog={currentModal === 'visual-workspace' || currentModal === 'vault-properties' || currentModal === 'tasks-planning' || currentModal === 'import-inbox' || currentModal === 'vault-git' || currentModal === 'terminal'}
   class:recent-vault-dialog={currentModal === 'recent-vaults'} class:anchored={currentModal === 'recent-vaults' && !!recentVaultAnchor}
   class:project-picker-dialog={currentModal === 'recent-vaults' && !mobileApp}
   class:above={recentVaultAnchor?.above} style:--vault-trigger-left={recentVaultAnchor && `${recentVaultAnchor.rect.left}px`}
@@ -8171,7 +8108,6 @@
   class:recovery-dialog={currentModal === 'recovery' || currentModal === 'compare' || currentModal === 'compare-notes' || currentModal === 'compare-recovery' || currentModal === 'merge-notes' || currentModal === 'repair-vault-links' || currentModal === 'consolidate-attachments'} bind:this={dialog}
   use:dismissOnBackdrop onclose={dialogClosed} oncancel={(event) => {
     if (mobileProjectBusy || mobileSyncEditing || model.managingFiles || exportBusy || settingsTransferBusy || currentModal === 'terminal') event.preventDefault();
-    else if (currentModal === 'edit-canvas' && canvasDraftDirty) { event.preventDefault(); closeModal(); }
     else if (settingsReturn) { event.preventDefault(); void backToSettings(); }
     else if (resumePalette || currentModal === 'palette' || currentModal === 'community-panel' || currentModal === 'plugin-suggestion'
       || isSettingsPage(currentModal)) { event.preventDefault(); closeModal(); }
@@ -8316,24 +8252,6 @@
       <p class="muted">Create in {parentPath(activeItem) || 'the project root'}.</p>
       <button class="primary" type="submit" disabled={model.busy || !newTitle.trim()}>Create base</button>
     </form>
-  {:else if currentModal === 'new-canvas'}
-    <form class="modal-form" onsubmit={submitCanvas}>
-      <label for="canvas-name">Canvas name</label>
-      <input id="canvas-name" bind:this={field} bind:value={newTitle} maxlength="160" required disabled={model.busy} />
-      <p class="muted">Create in {canvasFolder || 'the project root'}.</p>
-      <button class="primary" type="submit" disabled={model.busy || !newTitle.trim()}>Create canvas</button>
-    </form>
-  {:else if currentModal === 'edit-canvas' && canvasTarget}
-    {#await loadCanvasEditor()}
-      <p class="modal-form muted" role="status">Opening canvas editor…</p>
-    {:then { default: CanvasEditor }}
-      {#key canvasTarget}
-        <CanvasEditor {model} path={canvasTarget.path} vault={canvasTarget.vault} initialNote={canvasTarget.notePath}
-          bind:dirty={canvasDraftDirty} oncopy={copy} />
-      {/key}
-    {:catch}
-      <p class="modal-error" role="alert">Could not load the canvas editor.</p>
-    {/await}
   {:else if currentModal === 'community-panel' && communityPanel}
     {#key communityPanel}<CommunityPanel run={communityPanel.run} />{/key}
   {:else if currentModal === 'compare-notes' || currentModal === 'compare-recovery'}

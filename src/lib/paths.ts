@@ -5,10 +5,9 @@ export const isMarkdown = (path: string) => /\.md$/i.test(path);
 export const isBase = (path: string) => /\.base$/i.test(path);
 export const isCanvas = (path: string) => /\.canvas$/i.test(path);
 
-export function newCanvasPath(input: string, folder = '') {
-  const name = input.trim().replace(/\.canvas$/i, '').trim();
-  if (!validName(name)) throw new Error('Enter a file name that works on Windows, macOS, and Linux.');
-  return `${folder ? `${folder}/` : ''}${name}.canvas`;
+export function canvasEmbedLink(path: string) {
+  if (!/[\[\]#|\r\n]/u.test(path)) return `![[/${path}]]`;
+  return `![Canvas](</${path.split('/').map(encodeURIComponent).join('/')}>)`;
 }
 
 export function newBasePath(input: string, folder = '') {

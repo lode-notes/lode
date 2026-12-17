@@ -1,6 +1,6 @@
 ---
 title: Save web pages with Lode Web Clipper
-description: Install the browser extension from GitHub and save articles, selections, links, and highlights as Markdown notes in a Lode project.
+description: Install the Lode Web Clipper browser extension and save articles, selections, links, and highlights as Markdown notes in a Lode project.
 editUrl: https://github.com/lode-notes/lode/edit/next-release/docs/site/src/content/docs/import-export/web-clipper.md
 sidebar:
   label: Lode Web Clipper
@@ -8,9 +8,16 @@ sidebar:
 
 Lode Web Clipper is a browser extension that turns web pages into editable Markdown drafts. Save a draft in your [Lode project folder](../start/projects.md) to open, edit, link, and search it like any other note. No Lode plugin, account, or Sync subscription is required.
 
+## Install from a browser store
+
+<!-- Firefox icon © Mozilla. Licensed under MPL 2.0 (https://mozilla.org/MPL/2.0/). -->
+
+- [![](../../../assets/firefox.png) Firefox Add-ons](https://addons.mozilla.org/addon/lode-web-clipper/)
+- [Chrome Web Store](https://chromewebstore.google.com/detail/lode-web-clipper/cnabdafhljmbbknampjiiefcipiejmng)
+
 ## Install from GitHub
 
-Lode Web Clipper is currently awaiting submission to the browser extension stores. Until then, install it manually from [GitHub Releases](https://github.com/lode-notes/lode-web-clipper/releases/latest). Download the ZIP for your browser from the release assets.
+For a manual installation, download the ZIP for your browser from [GitHub Releases](https://github.com/lode-notes/lode-web-clipper/releases/latest).
 
 | Browser | Manual installation |
 | --- | --- |

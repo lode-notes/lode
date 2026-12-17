@@ -6,13 +6,11 @@
   import { drawGraph, graphSegments, intersectsGraphArea, visibleGraphArea } from './graph-drawing';
   import { createGraphRenderer } from './graph-webgl';
 
-  let { label, nodes, edges, card, graph, focusNode, fitOnChange = true, wheelZoom = true, connector, hardwareAcceleration = false }: {
-    label: string; nodes: readonly SceneNode[]; edges: readonly SceneEdge[]; card: Snippet<[string, number]>;
+  let { label, nodes, edges, card, graph, focusNode, wheelZoom = true, hardwareAcceleration = false }: {
+    label: string; nodes: readonly SceneNode[]; edges: readonly SceneEdge[]; card: Snippet<[string]>;
     graph?: { colors: ReadonlyMap<string, string>; selected?: string; onselect: (id: string) => void };
     focusNode?: { id: string };
-    fitOnChange?: boolean;
     wheelZoom?: boolean;
-    connector?: { selected?: string; onselect: (id: string) => void };
     hardwareAcceleration?: boolean;
   } = $props();
 
@@ -46,14 +44,7 @@
   const showGraphCards = $derived(!graphMode || camera.scale >= .42 && inFrame.length <= 360);
 
   function fit() { camera = fitView(bounds, width, height); }
-  $effect(() => {
-    if (fitOnChange) fit();
-    else if (width && height) untrack(fit);
-  });
-
-  export function center() {
-    return { x: (width / 2 - camera.x) / camera.scale, y: (height / 2 - camera.y) / camera.scale };
-  }
+  $effect(fit);
 
   $effect(() => {
     const request = focusNode;
@@ -111,11 +102,16 @@
     camera = { x: x - (x - camera.x) * ratio, y: y - (y - camera.y) * ratio, scale };
   }
 
+  function scrollableCard(target: EventTarget | null) {
+    const card = target instanceof Element ? target.closest<HTMLElement>('[data-spatial-scroll]') : null;
+    return card && (card.scrollHeight > card.clientHeight || card.scrollWidth > card.clientWidth);
+  }
+
   $effect(() => {
     const surface = frame;
     if (!surface || !wheelZoom) return;
     function wheel(event: WheelEvent) {
-      if (!surface) return;
+      if (!surface || (!event.ctrlKey && !event.metaKey && scrollableCard(event.target))) return;
       event.preventDefault();
       const rect = surface.getBoundingClientRect();
       const delta = event.deltaY * (event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? rect.height : 1);
@@ -127,11 +123,7 @@
 
   function begin(event: PointerEvent) {
     if (event.button !== 0 || drag) return;
-    if (event.target instanceof Element) {
-      const edge = event.target.getAttribute('data-connector');
-      if (edge !== null) { connector?.onselect(edge); return; }
-      if (event.target.closest('button, a')) return;
-    }
+    if (event.target instanceof Element && event.target.closest('button, a, [data-spatial-scroll]')) return;
     frame?.focus({ preventScroll: true });
     frame?.setPointerCapture(event.pointerId);
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
@@ -201,11 +193,7 @@
           </marker>
         </defs>
         {#each links as edge (edge.id)}
-          {#if connector}
-            <path data-connector={edge.id} class="connector-hit" d={edge.path} stroke="transparent" stroke-width="14" fill="none" />
-          {/if}
-          <path d={edge.path} stroke={connector?.selected === edge.id ? 'var(--accent)' : edge.color ?? 'var(--muted)'}
-            stroke-width={connector?.selected === edge.id ? 4 : 2} fill="none"
+          <path d={edge.path} stroke={edge.color ?? 'var(--muted)'} stroke-width="2" fill="none"
             marker-start={edge.fromArrow ? `url(#${arrow})` : undefined} marker-end={edge.toArrow ? `url(#${arrow})` : undefined} />
           {#if edge.label}<text x={edge.x} y={edge.y} text-anchor="middle" dominant-baseline="central">{edge.label}</text>{/if}
         {/each}
@@ -213,7 +201,7 @@
       {/if}
       {#each showGraphCards ? inFrame : [] as node (node.id)}
         <div class="card-position" style:left={`${node.x}px`} style:top={`${node.y}px`} style:width={`${node.width}px`} style:height={`${node.height}px`}>
-          {@render card(node.id, camera.scale)}
+          {@render card(node.id)}
         </div>
       {/each}
     </div>
@@ -235,7 +223,6 @@
   }
   .graph-drawing { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .connections { position: absolute; z-index: 1; overflow: visible; pointer-events: none; }
-  .connector-hit { pointer-events: stroke; cursor: pointer; }
   .connections text { font-size: 14px; fill: var(--text); stroke: var(--paper); stroke-width: 5px; paint-order: stroke; }
   .card-position { position: absolute; }
 </style>

@@ -43,7 +43,7 @@ Lode uses GPU acceleration by default when your device and system webview suppor
 
 - **Hardware acceleration** (Windows) lets WebView2 use the GPU for the interface and scrolling. Turn it off to use software rendering, then restart Lode to apply the change. On other platforms, the system webview manages interface acceleration.
 - **Accelerate graph rendering** uses WebGL for [Visual Workspace graphs](../workflows/visual-workspace.md#explore-connections-with-the-graph). The graph switches to Canvas 2D if WebGL is unavailable or stops working.
-- **Accelerate Canvas pan and zoom** lets the webview composite the board as a layer. Canvas cards and connections remain editable on devices without GPU acceleration.
+- **Accelerate Canvas pan and zoom** lets the webview composite the board as a layer in full-size Canvas previews.
 
 Markdown parsing and editing run on the CPU. The optional **Smooth navigation scrolling** setting animates jumps in Reading view and sidebars and respects the system’s reduced-motion setting.
 

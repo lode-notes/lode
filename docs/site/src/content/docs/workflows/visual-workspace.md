@@ -1,6 +1,6 @@
 ---
 title: JSON Canvas, note graphs, and property boards
-description: Edit and embed Canvas files, explore note links, or group notes by a YAML property in Visual Workspace.
+description: View and embed Canvas files, explore note links, or group notes by a YAML property in Visual Workspace.
 sidebar:
   label: Visual Workspace
 ---
@@ -9,15 +9,15 @@ sidebar:
 
 **Visual Workspace** works offline.
 
-## Make or embed a Canvas
+## View or embed a Canvas
 
-Run **New canvas**, or open a `.canvas` file and choose **Edit canvas**. Add Markdown, file, or web-link cards. Use **Connect card** to join cards and **Save canvas** to write the JSON Canvas file. Dragging a group moves its cards with it.
+Open an existing `.canvas` file from **Files**, or search for its name in the command palette and choose **Open Canvas**. Lode displays it in a read-only preview.
 
-Search the palette for a Canvas name and choose **Open Canvas**. While a Markdown note is focused, choose **Add note to Canvas** and the Canvas name to open its editor with a file card for that note. Select **Save canvas** to keep the card.
+Drag the board to pan, scroll the board to zoom, or choose **Fit** to see the whole Canvas. Scroll inside a Markdown card to read longer text.
 
-Use **Copy embed link** or type `![[My canvas.canvas]]` to preview the saved Canvas in **Live Preview** or **Read**. Drag to pan, scroll to zoom, or choose **Fit** to see the whole Canvas.
+Use **Copy embed link** or type `![[My canvas.canvas]]` to preview the saved Canvas in **Live Preview** or **Read**.
 
-Canvas editors and full-size previews use GPU compositing for pan and zoom when the webview supports it. This is enabled by default in [Performance settings](../settings/appearance-and-layout.md#gpu-acceleration).
+Full-size previews use GPU compositing for pan and zoom when the webview supports it. This is enabled by default in [Performance settings](../settings/appearance-and-layout.md#gpu-acceleration).
 
 ## Explore connections with the graph
 

@@ -1,17 +1,16 @@
 <script lang="ts">
   import { renderMarkdown } from '../../lib/markdown';
-  import { fileName, isMarkdown, noteTitle, safeRelative } from '../../lib/paths';
+  import { canvasEmbedLink, fileName, isMarkdown, noteTitle, safeRelative } from '../../lib/paths';
   import type { VaultLink } from '../../lib/paths';
   import { imageType } from '../../lib/vault';
   import type { DesktopVault, VaultEntry } from '../../lib/vault';
   import { canvasByteLimit, parseCanvas } from './scene';
-  import { canvasEmbedLink } from './canvas-document';
   import SpatialView from './SpatialView.svelte';
 
-  let { path, vault, entries, onopen, onnavigate, onedit, oncopy, embedded = false, fileRevision = 0, onLayout }: {
+  let { path, vault, entries, onopen, onnavigate, oncopy, embedded = false, fileRevision = 0, onLayout }: {
     path: string; vault: DesktopVault; entries: readonly VaultEntry[];
     onopen: (path: string, subpath?: string) => void; onnavigate: (link: VaultLink) => void;
-    onedit?: () => void; oncopy?: (text: string) => void;
+    oncopy?: (text: string) => void;
     embedded?: boolean; fileRevision?: number; onLayout?: () => void;
   } = $props();
 
@@ -105,7 +104,6 @@
       <button class="secondary" onclick={() => onopen(path)}>Open canvas</button>
     {:else}
       {#if canvas}<span class="muted">{canvas.nodes.length} cards</span>{/if}
-      {#if onedit && canvas}<button class="primary" onclick={onedit}>Edit canvas</button>{/if}
       {#if oncopy}<button class="secondary" onclick={() => oncopy?.(canvasEmbedLink(path))}>Copy embed link</button>{/if}
       <button class="secondary" onclick={() => revision++}>Reload canvas</button>
       <button class="secondary" onclick={saveCopy}>Save a copy</button>
@@ -128,7 +126,7 @@
                 <strong>{node.text || 'Group'}</strong>
               {:else if node.type === 'text'}
                 {@const html = formatCard(node.text)}
-                <div class="canvas-markdown">{#if html === undefined}{node.text}{:else}{@html html}{/if}</div>
+                <div class="canvas-markdown" data-spatial-scroll>{#if html === undefined}{node.text}{:else}{@html html}{/if}</div>
               {:else if node.type === 'file'}
                 {@const found = safeRelative(node.text) && files.has(node.text)}
                 <small>Project file</small>
@@ -175,6 +173,6 @@
   .canvas-card strong { max-width: 100%; }
   .canvas-card small { color: var(--muted); }
   .canvas-card img { min-height: 0; max-width: 100%; object-fit: contain; }
-  .canvas-markdown { max-width: 100%; }
+  .canvas-markdown { width: 100%; min-height: 0; overflow: auto; overscroll-behavior: contain; cursor: text; user-select: text; }
   .canvas-markdown :global(:first-child) { margin-top: 0; }
 </style>

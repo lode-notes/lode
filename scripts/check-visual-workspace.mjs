@@ -8,12 +8,10 @@ const server = await createServer({
   server: { middlewareMode: true, ws: false, watch: null },
 });
 after(() => server.close());
-const { parseCanvas, readCanvasDocument, canvasScene, boundsFor, edgeGeometry, fitView } = await server.ssrLoadModule('/src/plugins/visual-workspace/scene.ts');
-const { addCanvasNode, addCanvasEdge, moveCanvasNodes, removeCanvasItem, updateCanvasItem, serializeCanvas, canvasEmbedLink } =
-  await server.ssrLoadModule('/src/plugins/visual-workspace/canvas-document.ts');
+const { parseCanvas, boundsFor, edgeGeometry, fitView } = await server.ssrLoadModule('/src/plugins/visual-workspace/scene.ts');
 const { boardColumns } = await server.ssrLoadModule('/src/plugins/visual-workspace/notes.ts');
 const { noteProperties } = await server.ssrLoadModule('/src/lib/frontmatter.ts');
-const { LinkResolver } = await server.ssrLoadModule('/src/lib/paths.ts');
+const { canvasEmbedLink, LinkResolver } = await server.ssrLoadModule('/src/lib/paths.ts');
 
 test('JSON Canvas preview preserves signed positions, groups, colors, and port geometry', () => {
   const parsed = parseCanvas(JSON.stringify({ nodes: [
@@ -42,33 +40,16 @@ test('JSON Canvas preview preserves signed positions, groups, colors, and port g
   assert.throws(() => parseCanvas(JSON.stringify({ nodes: Array(2001).fill(null), edges: [] })), /up to 2,000/);
 });
 
-test('editing Canvas keeps extension data, moves group contents, and removes incident connectors', () => {
+test('JSON Canvas preview accepts a BOM, extension fields, and omitted arrays', () => {
   const source = '\uFEFF' + JSON.stringify({ metadata: { app: 'external' }, nodes: [
-    { id: 'foreign', type: 'future' }, { id: 'group', type: 'group', x: 0, y: 0, width: 600, height: 350, background: 'photo.png' },
+    { id: 'foreign', type: 'future' },
     { id: 'one', type: 'text', x: 10, y: 20, width: 200, height: 140, text: '# One', extension: ['keep'] },
-    { id: 'two', type: 'file', x: 800, y: 20, width: 200, height: 140, file: 'Notes/Two.md', subpath: '#Later' },
   ] }, null, 2).replaceAll('\n', '\r\n');
-  const original = readCanvasDocument(source);
-  const scene = canvasScene(original);
-  let doc = moveCanvasNodes(original, scene.nodes[0], scene, -100, 200);
-  assert.deepEqual(doc.nodes.slice(1, 4).map(({ x, y }) => [x, y]), [[-100, 200], [-90, 220], [800, 20]]);
-  assert.equal(doc.nodes[1].background, 'photo.png');
-  assert.equal(original.nodes[2].x, 10);
-  doc = updateCanvasItem(doc, 'nodes', doc.nodes[2], { text: '# Updated' });
-  const { data, id } = addCanvasEdge(doc, 'one', 'two');
-  doc = updateCanvasItem(data, 'edges', data.edges[0], { fromSide: 'bottom', toEnd: 'none', label: 'Later' });
-  assert.equal(canvasScene(doc).edges[0].id, id);
-  assert.equal(canvasScene(doc).edges[0].toArrow, false);
-  const added = addCanvasNode(doc, 'file', -12.6, 16.9, 'Notes/New.md');
-  doc = removeCanvasItem(added.data, 'nodes', 'one');
-  const encoded = serializeCanvas(doc, source);
-  assert.match(encoded, /^\uFEFF\{\r\n/u);
-  const saved = readCanvasDocument(encoded);
-  assert.deepEqual(saved.metadata, original.metadata);
-  assert.deepEqual(saved.nodes[0], original.nodes[0]);
-  assert.deepEqual(saved.edges, []);
-  assert.deepEqual(saved.nodes.at(-1), { id: added.id, type: 'file', x: -13, y: 17, width: 250, height: 150, file: 'Notes/New.md' });
-  assert.deepEqual(readCanvasDocument('{}'), { nodes: [], edges: [] });
+  const scene = parseCanvas(source);
+  assert.deepEqual(scene.nodes.map(({ id, text }) => [id, text]), [['one', '# One']]);
+  assert.deepEqual(scene.edges, []);
+  assert.equal(scene.skipped, 1);
+  assert.deepEqual(parseCanvas('{}'), { nodes: [], edges: [], skipped: 0 });
 });
 
 test('canvas embed links resolve project paths and filenames with wiki syntax characters', () => {

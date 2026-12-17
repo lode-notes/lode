@@ -15,7 +15,7 @@ import type { PropertyChangeRequest, PropertyValue } from './frontmatter';
 import type { MarkdownFormatOptions, MarkdownLineChange } from './markdown-quality';
 import type { LinkOccurrence, NoteOccurrence, OccurrenceScan, OutgoingOccurrence } from './note-links';
 import { tagInBranch, tagKey, tagName } from './note-tags';
-import { externalUrl, fileName, isBase, isCanvas, isMarkdown, LinkResolver, newBasePath, newCanvasPath, newNotePath, noteTitle, parentPath, pathInFolder } from './paths';
+import { externalUrl, fileName, isBase, isCanvas, isMarkdown, LinkResolver, newBasePath, newNotePath, noteTitle, parentPath, pathInFolder } from './paths';
 import type { VaultLink } from './paths';
 import { FileRecovery } from './recovery';
 import type { RecoveryDraft, RecoveryItem, RecoveryVersion } from './recovery';
@@ -1603,32 +1603,6 @@ export class Workspace {
       const path = await vault.createBase(newBasePath(name, folder), text);
       this.addImportedFile(path, vault);
       return path;
-    });
-  }
-
-  async createCanvas(name: string, folder: string) {
-    return this.manageFiles(async (vault) => {
-      const { emptyCanvas } = await import('../plugins/visual-workspace/canvas-document');
-      const path = await vault.createCanvas(newCanvasPath(name, folder), emptyCanvas);
-      this.addImportedFile(path, vault);
-      this.startIndex(vault, this.indexMisses);
-      return path;
-    });
-  }
-
-  async saveCanvas(expectedVault: DesktopVault, path: string, previous: string, source: string) {
-    if (expectedVault !== this.vault || !isCanvas(path)) throw new Error('Open the canvas in the current project before saving.');
-    return this.manageVaultChange(async (vault) => {
-      const { canvasByteLimit } = await import('../plugins/visual-workspace/scene');
-      if (new TextEncoder().encode(source).byteLength > canvasByteLimit) throw new Error('Canvases can be up to 8 MiB.');
-      try { await vault.saveChangeText(path, previous, source); }
-      catch (error) {
-        if (error instanceof OutsideEdit) throw new Error('This canvas changed on disk. Reload it before saving.');
-        throw error;
-      }
-      this.canvasIndex.delete(path);
-      this.canvasChange++;
-      this.startIndex(vault, this.indexMisses);
     });
   }
 

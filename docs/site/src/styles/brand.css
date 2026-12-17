@@ -9,3 +9,10 @@
   --sl-color-accent: #326147;
   --sl-color-accent-high: #234632;
 }
+
+.sl-markdown-content a[href^='https://addons.mozilla.org/'] > img {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+}

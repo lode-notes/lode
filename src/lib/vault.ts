@@ -368,11 +368,6 @@ export class DesktopVault {
     return this.createProjectAttachment(path, text);
   }
 
-  async createCanvas(path: string, text: string) {
-    if (!isCanvas(path) || !safeRelative(path)) throw new Error('Choose a .canvas file inside the project.');
-    return this.createProjectAttachment(path, text);
-  }
-
   private async createProjectAttachment(path: string, text: string) {
     const folder = await this.prepareAttachmentFolder(parentPath(path));
     const destination = (folder ? folder + '/' : '') + fileName(path);
