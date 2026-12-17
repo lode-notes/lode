@@ -15,7 +15,7 @@
   import ShieldAlert from '@lucide/svelte/icons/shield-alert';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Upload from '@lucide/svelte/icons/upload';
-  import type { PluginPermissionV11, PluginSettingValue } from '@lode/plugin-sdk';
+  import type { PluginPermission, PluginSettingValue } from '@lode/plugin-sdk';
   import PluginAccessTable from './PluginAccessTable.svelte';
   import PluginCover from './PluginCover.svelte';
   import PluginMountGrants from './PluginMountGrants.svelte';
@@ -45,7 +45,7 @@
   let settingsId = $state<string | null>(null);
   let settingsHeading = $state<HTMLElement>();
   let draft = $state<Record<string, PluginSettingValue>>({});
-  const pendingGrants = new SvelteMap<string, PluginPermissionV11[]>();
+  const pendingGrants = new SvelteMap<string, PluginPermission[]>();
   const enabled = $derived(manager.enabledFor(official));
   const catalog = $derived(official ? manager.officialCatalog : manager.catalog);
   const catalogRepository = $derived(official ? manager.officialRepository : manager.catalogRepository);
@@ -224,7 +224,7 @@
     return enabled && !plugin.blocked && supportsPluginApi(plugin.manifest) && supportsPluginPlatform(plugin);
   }
 
-  async function selectPermission(plugin: InstalledPlugin, current: string, key: PluginPermissionV11, checked: boolean) {
+  async function selectPermission(plugin: InstalledPlugin, current: string, key: PluginPermission, checked: boolean) {
     if (current !== project) return;
     const active = manager.granted(plugin, current);
     if (active && checked && key === 'app:trusted' && (!await confirm(
@@ -238,7 +238,7 @@
     else pendingGrants.set(grantKey(plugin, current), next);
   }
 
-  async function reviewProjectAccess(plugin: InstalledPlugin, targetName: string | undefined, requested: readonly PluginPermissionV11[], justInstalled = false) {
+  async function reviewProjectAccess(plugin: InstalledPlugin, targetName: string | undefined, requested: readonly PluginPermission[], justInstalled = false) {
     const accessTable = document.createElement('div');
     accessTable.className = 'access-review';
     const details = justInstalled ? document.createElement('details') : accessTable;
@@ -299,7 +299,7 @@
     const plugin = settingsPlugin;
     if (!plugin) return;
     void act(async () => {
-      const patch = plugin.manifest.apiVersion >= 13 && plugin.manifest.permissions.includes('app:trusted');
+      const patch = plugin.manifest.permissions.includes('app:trusted');
       const values = patch ? { ...draft } : Object.fromEntries((plugin.manifest.settings ?? [])
         .map(({ id, default: fallback }) => [id, draft[id] ?? plugin.settings[id] ?? fallback]));
       await manager.savePluginSettings(plugin, values, patch);

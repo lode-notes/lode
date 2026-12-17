@@ -14,7 +14,7 @@ Replace `example.greeting` with a stable, lowercase `publisher.plugin-name` ID (
 
 Remove declarations and handlers you don’t use. A paste-only plugin can omit `commands` and `panels` and use `"permissions": []`. Return the input Markdown unchanged for paste cases you don’t handle, and don’t retain pasted text.
 
-The starter builds API v15 packages. It also accepts an older API number in a source manifest and writes v15 into the package and catalog entry. Lode loads previously built packages that declare an earlier API as v15. Test their hooks with the current host and review project grants during the transition. See the [compatibility guide](https://docs.lodenotes.com/settings/plugin-compatibility/).
+The starter builds packages with `apiVersion: 15`. See the [compatibility guide](https://docs.lodenotes.com/settings/plugin-compatibility/).
 
 ## Host API and permissions
 
@@ -219,8 +219,8 @@ For background vault mutations, request both `vault:background-write` and the op
 - Declare a panel with `"dock": "tab"` for a custom tab. Omit `dock` for a dialog or use `"left"`/`"right"` for docked views. Open any declared panel with the command palette, `toolbar`, or `workspace.openView(id)` from a foreground hook. `workspace.openDialog(id)` opens the same panel as a modal regardless of its placement. The host opens the requested view after the hook completes; button actions and form values are sent to later panel invocations. Custom tabs are session views.
 - Declare `menus: [{ "command": "your-command", "surface": "editor" }]` using a declared command ID. Surfaces are `note`, `editor`, `preview`, `folder`, and `attachment`. `workspace.getContext()` includes `menu` and the project-relative `targetPath`; an attachment or folder is not considered a `targetNote`.
 - `editor.selections()` (`editor:read`) returns ranges and the primary index. Use `editor.transact(changes)` (`editor:write`) for up to 64 sorted, nonoverlapping `{ from, to, insert }` changes, all in original UTF-16 document coordinates. The transaction is one editor undo step and is rejected when the snapshot is stale.
-- V4 diagnostics can contain up to four `fixes: [{ label, changes }]`. Request `editor:read` to analyze and `editor:quick-fix` to show the fixes. Use **Plugin quick fixes** below the editor to review them. A fix applies only after the user chooses it and while the original Markdown is still current.
-- V4 renderers can return `buttons: [{ label, action }]` (up to eight) and a string `state` (up to 16 KiB). A button calls the same renderer with `interaction: { action, state }`. Initial renders receive `interaction: null`. Output remains plain text and host-owned buttons, and renderer hooks still have no host calls.
+- Diagnostics can contain up to four `fixes: [{ label, changes }]`. Request `editor:read` to analyze and `editor:quick-fix` to show the fixes. Use **Plugin quick fixes** below the editor to review them. A fix applies only after the user chooses it and while the original Markdown is still current.
+- Renderers can return `buttons: [{ label, action }]` (up to eight) and a string `state` (up to 16 KiB). A button calls the same renderer with `interaction: { action, state }`. Initial renders receive `interaction: null`. Output remains plain text and host-owned buttons, and renderer hooks still have no host calls.
 
 ### Vault, search, and services
 

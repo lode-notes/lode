@@ -3,8 +3,8 @@ import { untrack } from 'svelte';
 import type { Extension } from '@codemirror/state';
 import type { PluginCleanup, PluginFileTreeBadge, PluginFileTreeDropTarget, PluginFileTreeItem, PluginMarkdownExtensions,
   PluginMarkdownRenderContext, PluginMarkdownSurface,
-  PluginBasesExtensions, PluginGraphExtensions, PluginMount, PluginScopedHotkey, TrustedPluginContext, TrustedPluginContextV8,
-  TrustedPluginContextV9, TrustedPluginContextV13, TrustedPluginContextV15, TrustedPluginModuleV15, PluginPermissionV11,
+  PluginBasesExtensions, PluginGraphExtensions, PluginMount, PluginScopedHotkey, TrustedPluginDesktop,
+  TrustedPluginContextV15, TrustedPluginModuleV15, PluginPermission,
   PluginActionContext, PluginContextMenuSurface, PluginCustomView, PluginDynamicCommand, PluginMenuItem,
   PluginPaneState, PluginSettings, PluginSettingValue, PluginViewWorkspace } from '@lode/plugin-sdk';
 import type { InstalledPlugin } from './community.svelte';
@@ -22,15 +22,16 @@ import type { GraphColorContribution, GraphLayoutContribution } from './visual-w
 import { ManagedPluginView, type PluginViewPosition } from '../lib/plugin-view-lifecycle';
 import type { EditorSuggestionProvider } from '../lib/plugin-editor';
 
-type Host = Pick<TrustedPluginContext, 'files' | 'transfers'> & {
-  workspace: Pick<TrustedPluginContext['workspace'], 'getLayout' | 'setLayout' | 'openView' | 'openFile'>;
-  panes: Omit<TrustedPluginContextV8['workspace'], keyof TrustedPluginContext['workspace']>;
-  windows: TrustedPluginContextV8['windows'];
-  dialogs: TrustedPluginContextV13['dialogs'];
+type Host = Pick<TrustedPluginDesktop, 'transfers'> & {
+  files: Omit<TrustedPluginDesktop['files'], 'mounts'>;
+  workspace: Pick<TrustedPluginDesktop['workspace'], 'getLayout' | 'setLayout' | 'openView' | 'openFile'>;
+  panes: Pick<TrustedPluginDesktop['workspace'], 'getPanes' | 'splitPane' | 'closePane' | 'focusPane' | 'setPaneView' | 'moveTab' | 'closeTab'>;
+  windows: TrustedPluginDesktop['windows'];
+  dialogs: TrustedPluginContextV15['dialogs'];
   viewPosition(path: string): PluginViewPosition | undefined;
   saveSettings(values: Readonly<Record<string, PluginSettingValue>>): Promise<void>;
 };
-type Session = { plugin: InstalledPlugin; controller: AbortController; grants: readonly PluginPermissionV11[];
+type Session = { plugin: InstalledPlugin; controller: AbortController; grants: readonly PluginPermission[];
   settingsChanged?: (values: PluginSettings) => void };
 type Mounted = { owner: string; mount: PluginMount };
 type View = Mounted & { path: string; title: string; scope?: string; managed?: ManagedPluginView; close?: PluginCleanup };
@@ -109,15 +110,14 @@ export class TrustedPlugins {
     private readonly confirmExternal: (request: PluginExternalRequest, plugin: InstalledPlugin) => Promise<boolean>) {}
 
   reconfigure(project: string | null, scope: object | undefined, plugins: InstalledPlugin[],
-    allowed: (plugin: InstalledPlugin) => boolean, platformGrants: Map<string, readonly PluginPermissionV11[]>,
+    allowed: (plugin: InstalledPlugin) => boolean, platformGrants: Map<string, readonly PluginPermission[]>,
     host: (owner: string, active: () => boolean, dispose: (fn: PluginCleanup) => PluginCleanup) => Host) {
     if (this.scope !== scope) this.stop();
     this.scope = scope;
     for (const [id, session] of this.sessions) {
       const replacement = plugins.find((plugin) => plugin.manifest.id === id && plugin.sha256 === session.plugin.sha256);
       const changed = replacement && JSON.stringify(replacement.settings) !== JSON.stringify(session.plugin.settings);
-      if (!replacement || (changed && replacement.manifest.apiVersion < 13)
-        || String(platformGrants.get(id) ?? []) !== String(session.grants)) {
+      if (!replacement || String(platformGrants.get(id) ?? []) !== String(session.grants)) {
         session.controller.abort();
         this.sessions.delete(id);
       } else {
@@ -207,8 +207,7 @@ export class TrustedPlugins {
       const modules = await editorModules();
       check();
       const token = crypto.randomUUID();
-      const savedMounts = !mobileApp && plugin.manifest.apiVersion >= 7 ? savedPluginMounts(token, active, dispose) : undefined;
-      const common: Pick<TrustedPluginContext, 'document' | 'signal' | 'project' | 'settings' | 'onDispose' | 'addStyle' | 'codeMirror'> = {
+      const common: Pick<TrustedPluginDesktop, 'document' | 'signal' | 'project' | 'settings' | 'onDispose' | 'addStyle' | 'codeMirror'> = {
         project, document, signal, settings: plugin.settings,
         onDispose: dispose,
         addStyle: (css) => {
@@ -335,281 +334,268 @@ export class TrustedPlugins {
           }, []) });
         },
       };
-      const exposedMarkdown = plugin.manifest.apiVersion >= 15 ? markdown : { registerSerializer: markdown.registerSerializer };
-      let api: TrustedPluginContext | TrustedPluginContextV9 = { ...common, platform: 'mobile', markdown: exposedMarkdown };
-      const host = !mobileApp || plugin.manifest.apiVersion >= 13 ? createHost(owner, active, dispose) : undefined;
-      if (!mobileApp && host) {
-        const desktop: TrustedPluginContext & { files: TrustedPluginContext['files'] & { mounts?: typeof savedMounts } } = {
-          ...common,
-          workspace: {
-            ...host.workspace,
-            ...(plugin.manifest.apiVersion >= 8 ? host.panes : {}),
-            registerView: (id, title, mount) => {
-              const path = `${prefix}${owner}/${id}`;
-              if (!validId.test(id) || !title.trim() || this.views.some((entry) => entry.path === path)) throw new Error('Use a unique view ID and a title.');
-              return add('views', { owner, path, title, mount: wrap(mount) });
-            },
-            openView: (id, pane) => {
-              check();
-              const path = `${prefix}${owner}/${id}`;
-              if (!this.views.some((entry) => entry.path === path)) throw new Error('Register this view before opening it.');
-              return host.workspace.openView(path, pane);
-            },
-            registerFileViewer: (extension, mount) => {
-              const normalized = extension.toLowerCase().replace(/^\./, '');
-              if (!validId.test(normalized)) throw new Error('Use a file extension such as csv.');
-              return add('fileViewers', { owner, extension: normalized, mount: wrap(mount) });
-            },
-            registerWidget: (location, mount) => add('widgets', { owner, location, mount: wrap(mount), key: this.nextWidget++ }),
+      const host = createHost(owner, active, dispose);
+      const desktop = mobileApp ? undefined : {
+        workspace: {
+          ...host.workspace,
+          ...host.panes,
+          registerView: (id, title, mount) => {
+            const path = `${prefix}${owner}/${id}`;
+            if (!validId.test(id) || !title.trim() || this.views.some((entry) => entry.path === path)) throw new Error('Use a unique view ID and a title.');
+            return add('views', { owner, path, title, mount: wrap(mount) });
           },
-          registerMarkdownHook: (surface, mount) => add('markdown', { owner, surface, mount: wrap(mount) }),
-          registerProtocolHandler: (action, handler) => {
+          openView: (id, pane) => {
             check();
-            const key = `/${owner}/${action}`;
-            if (!validId.test(action) || this.protocols.has(key)) throw new Error('Use a unique protocol action ID.');
-            const callback = (url: URL) => { if (active()) return handler(url); };
-            this.protocols.set(key, callback);
-            const pending = this.pendingUrls.filter(({ expires }) => expires > Date.now());
-            this.pendingUrls = pending.filter(({ value }) => pluginProtocolUrl(value)?.pathname !== key);
-            for (const { value } of pending) if (pluginProtocolUrl(value)?.pathname === key) {
-              queueMicrotask(() => { void this.dispatchProtocol(value); });
-            }
-            return dispose(() => { this.protocols.delete(key); });
+            const path = `${prefix}${owner}/${id}`;
+            if (!this.views.some((entry) => entry.path === path)) throw new Error('Register this view before opening it.');
+            return host.workspace.openView(path, pane);
           },
-          files: savedMounts ? { ...host.files, mounts: savedMounts } : host.files,
-          transfers: host.transfers,
-        };
-        if (plugin.manifest.apiVersion >= 8) {
-          Object.assign(desktop, {
-            windows: host.windows,
-            dialogs: host.dialogs,
-            hotkeys: {
-              register: ({ key, scope, run: handler }: PluginScopedHotkey) => {
-                const chord = normalizeChord(key);
-                if (!chord || typeof handler !== 'function') throw new Error('Use a valid shortcut and a handler.');
-                if (typeof scope === 'object' && scope && validId.test(scope.view)) {
-                  scope = { view: `${prefix}${owner}/${scope.view}` };
-                } else if (scope !== 'workspace' && scope !== 'editor' && scope !== 'reading' && scope !== 'file-tree') {
-                  throw new Error('Choose a shortcut scope or a custom view ID.');
-                }
-                return add('hotkeys', { key: chord, scope, pluginName: plugin.manifest.name, run: () => run(handler) });
-              },
-            },
-            fileTree: {
-              registerBadge: (path: string, { text, tooltip, tone }: PluginFileTreeBadge) => {
-                if ((path !== '' && !safeRelative(path)) || !text?.trim()) throw new Error('Choose a file-tree path and badge text.');
-                return add('badges', { path, text: text.trim().slice(0, 32), tooltip: tooltip?.slice(0, 240), tone });
-              },
-              registerDropTarget: ({ path, label, accepts, onDrop }: PluginFileTreeDropTarget) => {
-                if ((path !== '' && !safeRelative(path)) || !label?.trim() || typeof onDrop !== 'function') {
-                  throw new Error('Choose a file-tree path, a label, and a drop handler.');
-                }
-                return add('dropTargets', {
-                  path, label: label.trim().slice(0, 80),
-                  accepts: (source) => {
-                    if (!active()) return false;
-                    try { return accepts ? accepts({ ...source }) === true : true; }
-                    catch (error) { this.report(owner, message(error)); return false; }
-                  },
-                  onDrop: (event) => run(() => onDrop(event)),
-                });
-              },
-            },
-          } satisfies Pick<TrustedPluginContextV8, 'windows' | 'dialogs' | 'hotkeys' | 'fileTree'>);
-        }
-        api = desktop;
-        if (plugin.manifest.apiVersion >= 9) Object.assign(desktop, { platform: 'desktop', markdown: exposedMarkdown });
-      }
-      if (plugin.manifest.apiVersion >= 10) Object.assign(api, { bases, graph });
-      if (plugin.manifest.apiVersion >= 11) {
-        const register = (type: PluginExternalRequest['type'], action: string, callback: (request: PluginExternalRequest) => void | Promise<void>) => {
+          registerFileViewer: (extension, mount) => {
+            const normalized = extension.toLowerCase().replace(/^\./, '');
+            if (!validId.test(normalized)) throw new Error('Use a file extension such as csv.');
+            return add('fileViewers', { owner, extension: normalized, mount: wrap(mount) });
+          },
+          registerWidget: (location, mount) => add('widgets', { owner, location, mount: wrap(mount), key: this.nextWidget++ }),
+        },
+        registerMarkdownHook: (surface, mount) => add('markdown', { owner, surface, mount: wrap(mount) }),
+        registerProtocolHandler: (action, handler) => {
           check();
-          const declared = type === 'cli' ? plugin.manifest.cliHooks : plugin.manifest.protocolHandlers;
-          const key = `${type}:${owner}/${action}`;
-          if (!declared?.includes(action) || this.externalHooks.has(key)) throw new Error('Register one callback for a declared external hook.');
-          this.externalHooks.set(key, async (request) => {
-            if (active() && await this.confirmExternal(request, plugin) && active()) await callback(request);
-          });
-          const pending = this.pendingExternal.filter(({ expires }) => expires > Date.now());
-          const matches = ({ request }: typeof pending[number]) => request.type === type && request.owner === owner && request.action === action;
-          this.pendingExternal = pending.filter((entry) => !matches(entry));
-          for (const { request } of pending.filter(matches)) void this.dispatchExternal(request);
-          return dispose(() => { this.externalHooks.delete(key); });
-        };
-        Object.assign(api, pluginPlatform(plugin.manifest, token, platformGrants, active, dispose,
-          (error) => this.report(owner, message(error)),
-          (action, handler) => register('cli', action, (request) => { if (request.type === 'cli') return handler(request.args); }),
-          (action, handler) => register('protocol', action, (request) => { if (request.type === 'protocol') return handler(request.url); })));
-      }
-      if (plugin.manifest.apiVersion >= 13 && host) {
-        const settingsListeners = new Set<(values: PluginSettings) => void>();
-        const values = () => ({ ...untrack(() => session.plugin.settings) });
-        const invalidate = () => { if (active()) this.commandRevision = untrack(() => this.commandRevision) + 1; };
-        session.settingsChanged = () => {
-          invalidate();
-          for (const callback of settingsListeners) void run(() => callback(values()));
-        };
-        Object.defineProperty(api, 'settings', { get: values, enumerable: true });
-
-        const viewTypes = new Map<string, { type: PluginCustomView; closeViews: Set<PluginCleanup> }>();
-        const workspace: PluginViewWorkspace = {
-          getPanes: host.panes.getPanes,
-          onPaneChange: (listener) => {
-            check();
-            const receive = (state: PluginPaneState) => { void run(() => listener(state)); };
-            this.paneListeners.add(receive);
-            receive(host.panes.getPanes());
-            return dispose(() => { this.paneListeners.delete(receive); });
+          const key = `/${owner}/${action}`;
+          if (!validId.test(action) || this.protocols.has(key)) throw new Error('Use a unique protocol action ID.');
+          const callback = (url: URL) => { if (active()) return handler(url); };
+          this.protocols.set(key, callback);
+          const pending = this.pendingUrls.filter(({ expires }) => expires > Date.now());
+          this.pendingUrls = pending.filter(({ value }) => pluginProtocolUrl(value)?.pathname !== key);
+          for (const { value } of pending) if (pluginProtocolUrl(value)?.pathname === key) {
+            queueMicrotask(() => { void this.dispatchProtocol(value); });
+          }
+          return dispose(() => { this.protocols.delete(key); });
+        },
+        files: { ...host.files, mounts: savedPluginMounts(token, active, dispose) },
+        transfers: host.transfers,
+        windows: host.windows,
+        hotkeys: {
+          register: ({ key, scope, run: handler }: PluginScopedHotkey) => {
+            const chord = normalizeChord(key);
+            if (!chord || typeof handler !== 'function') throw new Error('Use a valid shortcut and a handler.');
+            if (typeof scope === 'object' && scope && validId.test(scope.view)) {
+              scope = { view: `${prefix}${owner}/${scope.view}` };
+            } else if (scope !== 'workspace' && scope !== 'editor' && scope !== 'reading' && scope !== 'file-tree') {
+              throw new Error('Choose a shortcut scope or a custom view ID.');
+            }
+            return add('hotkeys', { key: chord, scope, pluginName: plugin.manifest.name, run: () => run(handler) });
           },
-          registerViewType: (id, type) => {
-            registration(id, type.create, viewTypes.has(id));
-            if (!type.title.trim()) throw new Error('Enter a view title.');
-            const entry = { type: { ...type }, closeViews: new Set<PluginCleanup>() };
-            viewTypes.set(id, entry);
-            return dispose(() => {
-              viewTypes.delete(id);
-              for (const close of entry.closeViews) close();
-            });
+        },
+        fileTree: {
+          registerBadge: (path: string, { text, tooltip, tone }: PluginFileTreeBadge) => {
+            if ((path !== '' && !safeRelative(path)) || !text?.trim()) throw new Error('Choose a file-tree path and badge text.');
+            return add('badges', { path, text: text.trim().slice(0, 32), tooltip: tooltip?.slice(0, 240), tone });
           },
-          createView: async (id, { pane, state = null } = {}) => {
-            check();
-            const entry = viewTypes.get(id);
-            if (!entry) throw new Error('Register this view type before creating an instance.');
-            const instanceId = crypto.randomUUID();
-            const scope = `${prefix}${owner}/${id}`;
-            const path = `${scope}/${instanceId}`;
-            const managed = new ManagedPluginView(instanceId, path, entry.type, state, {
-              position: () => untrack(() => host.viewPosition(path)),
-              focus: async (index) => await host.workspace.openView(path, index) && host.panes.focusPane(index),
-              close: async (index) => {
-                const closed = await host.panes.closeTab(path, index);
-                if (closed && !host.viewPosition(path)) view.close?.();
-                return closed;
+          registerDropTarget: ({ path, label, accepts, onDrop }: PluginFileTreeDropTarget) => {
+            if ((path !== '' && !safeRelative(path)) || !label?.trim() || typeof onDrop !== 'function') {
+              throw new Error('Choose a file-tree path, a label, and a drop handler.');
+            }
+            return add('dropTargets', {
+              path, label: label.trim().slice(0, 80),
+              accepts: (source) => {
+                if (!active()) return false;
+                try { return accepts ? accepts({ ...source }) === true : true; }
+                catch (error) { this.report(owner, message(error)); return false; }
               },
-              refreshTitle: () => { this.views = untrack(() => [...this.views]); },
-            }, report);
-            const view: View = { owner, path, scope, managed, mount: managed.mount, get title() { return managed.title; } };
-            const unregister = add('views', view);
-            let close = pass;
-            close = dispose(() => {
-              entry.closeViews.delete(close);
-              unregister();
-              managed.dispose();
+              onDrop: (event) => run(() => onDrop(event)),
             });
-            view.close = close;
-            entry.closeViews.add(close);
-            try {
-              if (await host.workspace.openView(path, pane) && active() && managed.sync()) return managed.handle;
-              close();
-              return null;
-            } catch (error) { close(); throw error; }
           },
-          getViews: (id) => {
-            check();
-            return untrack(() => this.views.flatMap(({ owner: pluginId, scope, managed }) =>
-              pluginId === owner && managed && host.viewPosition(managed.handle.path) && (id === undefined || scope === `${prefix}${owner}/${id}`)
-                ? [managed.handle] : []));
-          },
-        };
-        const ui: Pick<TrustedPluginContextV13, 'commands' | 'menus' | 'settingsPages' | 'dialogs' | 'editor'> = {
-          commands: {
-            register: (id, command) => {
-              const key = `trusted:${owner}:${id}`;
-              registration(id, command.run, this.commands.some((entry) => entry.id === key));
-              if (!command.title.trim()) throw new Error('Enter a command title.');
-              const available = guardedHook((context: PluginActionContext) => {
-                const result = command.available ? command.available({ ...context }) : true;
-                if (result === null || typeof result === 'boolean' || typeof result === 'string') return result;
-                throw new Error('Command availability must return a boolean, explanation, or null synchronously.');
-              }, false);
-              const registered: Command = { id: key, plugin, title: command.title, keywords: command.keywords, available,
-                run: async (context) => {
-                  if (!active() || !untrack(() => this.commands.includes(registered)) || available(context) !== true) return false;
-                  try { await command.run({ ...context }); return true; }
-                  catch (error) { report(error); return false; }
-                },
-              };
-              return add('commands', registered);
+        },
+      } satisfies Omit<TrustedPluginDesktop, keyof TrustedPluginContextV15 | 'workspace'> & {
+        workspace: Omit<TrustedPluginDesktop['workspace'], 'onPaneChange' | 'registerViewType' | 'createView' | 'getViews'>;
+      };
+      const register = (type: PluginExternalRequest['type'], action: string, callback: (request: PluginExternalRequest) => void | Promise<void>) => {
+        check();
+        const declared = type === 'cli' ? plugin.manifest.cliHooks : plugin.manifest.protocolHandlers;
+        const key = `${type}:${owner}/${action}`;
+        if (!declared?.includes(action) || this.externalHooks.has(key)) throw new Error('Register one callback for a declared external hook.');
+        this.externalHooks.set(key, async (request) => {
+          if (active() && await this.confirmExternal(request, plugin) && active()) await callback(request);
+        });
+        const pending = this.pendingExternal.filter(({ expires }) => expires > Date.now());
+        const matches = ({ request }: typeof pending[number]) => request.type === type && request.owner === owner && request.action === action;
+        this.pendingExternal = pending.filter((entry) => !matches(entry));
+        for (const { request } of pending.filter(matches)) void this.dispatchExternal(request);
+        return dispose(() => { this.externalHooks.delete(key); });
+      };
+      const platformApi = pluginPlatform(plugin.manifest, token, platformGrants, active, dispose,
+        (error) => this.report(owner, message(error)),
+        (action, handler) => register('cli', action, (request) => { if (request.type === 'cli') return handler(request.args); }),
+        (action, handler) => register('protocol', action, (request) => { if (request.type === 'protocol') return handler(request.url); }));
+      const settingsListeners = new Set<(values: PluginSettings) => void>();
+      const values = () => ({ ...untrack(() => session.plugin.settings) });
+      const invalidate = () => { if (active()) this.commandRevision = untrack(() => this.commandRevision) + 1; };
+      session.settingsChanged = () => {
+        invalidate();
+        for (const callback of settingsListeners) void run(() => callback(values()));
+      };
+
+      const viewTypes = new Map<string, { type: PluginCustomView; closeViews: Set<PluginCleanup> }>();
+      const workspace: PluginViewWorkspace = {
+        getPanes: host.panes.getPanes,
+        onPaneChange: (listener) => {
+          check();
+          const receive = (state: PluginPaneState) => { void run(() => listener(state)); };
+          this.paneListeners.add(receive);
+          receive(host.panes.getPanes());
+          return dispose(() => { this.paneListeners.delete(receive); });
+        },
+        registerViewType: (id, type) => {
+          registration(id, type.create, viewTypes.has(id));
+          if (!type.title.trim()) throw new Error('Enter a view title.');
+          const entry = { type: { ...type }, closeViews: new Set<PluginCleanup>() };
+          viewTypes.set(id, entry);
+          return dispose(() => {
+            viewTypes.delete(id);
+            for (const close of entry.closeViews) close();
+          });
+        },
+        createView: async (id, { pane, state = null } = {}) => {
+          check();
+          const entry = viewTypes.get(id);
+          if (!entry) throw new Error('Register this view type before creating an instance.');
+          const instanceId = crypto.randomUUID();
+          const scope = `${prefix}${owner}/${id}`;
+          const path = `${scope}/${instanceId}`;
+          const managed = new ManagedPluginView(instanceId, path, entry.type, state, {
+            position: () => untrack(() => host.viewPosition(path)),
+            focus: async (index) => await host.workspace.openView(path, index) && host.panes.focusPane(index),
+            close: async (index) => {
+              const closed = await host.panes.closeTab(path, index);
+              if (closed && !host.viewPosition(path)) view.close?.();
+              return closed;
             },
-            invalidate,
+            refreshTitle: () => { this.views = untrack(() => [...this.views]); },
+          }, report);
+          const view: View = { owner, path, scope, managed, mount: managed.mount, get title() { return managed.title; } };
+          const unregister = add('views', view);
+          let close = pass;
+          close = dispose(() => {
+            entry.closeViews.delete(close);
+            unregister();
+            managed.dispose();
+          });
+          view.close = close;
+          entry.closeViews.add(close);
+          try {
+            if (await host.workspace.openView(path, pane) && active() && managed.sync()) return managed.handle;
+            close();
+            return null;
+          } catch (error) { close(); throw error; }
+        },
+        getViews: (id) => {
+          check();
+          return untrack(() => this.views.flatMap(({ owner: pluginId, scope, managed }) =>
+            pluginId === owner && managed && host.viewPosition(managed.handle.path) && (id === undefined || scope === `${prefix}${owner}/${id}`)
+              ? [managed.handle] : []));
+        },
+      };
+      const ui: Pick<TrustedPluginContextV15, 'commands' | 'menus' | 'settingsPages' | 'dialogs' | 'editor'> = {
+        commands: {
+          register: (id, command) => {
+            const key = `trusted:${owner}:${id}`;
+            registration(id, command.run, this.commands.some((entry) => entry.id === key));
+            if (!command.title.trim()) throw new Error('Enter a command title.');
+            const available = guardedHook((context: PluginActionContext) => {
+              const result = command.available ? command.available({ ...context }) : true;
+              if (result === null || typeof result === 'boolean' || typeof result === 'string') return result;
+              throw new Error('Command availability must return a boolean, explanation, or null synchronously.');
+            }, false);
+            const registered: Command = { id: key, plugin, title: command.title, keywords: command.keywords, available,
+              run: async (context) => {
+                if (!active() || !untrack(() => this.commands.includes(registered)) || available(context) !== true) return false;
+                try { await command.run({ ...context }); return true; }
+                catch (error) { report(error); return false; }
+              },
+            };
+            return add('commands', registered);
           },
-          menus: {
-            register: (id, surface, items) => {
-              const key = `${owner}/${id}`;
-              registration(id, items, this.menus.some((entry) => entry.id === key));
-              const entry: Menu = { id: key, surface, items: guardedHook((context: PluginActionContext) => {
-                const result = items({ ...context });
-                if (!Array.isArray(result)) throw new Error('Menu items must be returned synchronously.');
-                return (result as readonly PluginMenuItem[]).filter((item) => item?.label?.trim() && typeof item.run === 'function')
-                  .map(({ label, disabled, run: action }) => ({
-                    label, disabled, run: () => run(() => {
-                      if (untrack(() => this.menus.includes(entry))) return action({ ...context });
-                    }),
-                  }));
-              }, []) };
-              return add('menus', entry);
-            },
+          invalidate,
+        },
+        menus: {
+          register: (id, surface, items) => {
+            const key = `${owner}/${id}`;
+            registration(id, items, this.menus.some((entry) => entry.id === key));
+            const entry: Menu = { id: key, surface, items: guardedHook((context: PluginActionContext) => {
+              const result = items({ ...context });
+              if (!Array.isArray(result)) throw new Error('Menu items must be returned synchronously.');
+              return (result as readonly PluginMenuItem[]).filter((item) => item?.label?.trim() && typeof item.run === 'function')
+                .map(({ label, disabled, run: action }) => ({
+                  label, disabled, run: () => run(() => {
+                    if (untrack(() => this.menus.includes(entry))) return action({ ...context });
+                  }),
+                }));
+            }, []) };
+            return add('menus', entry);
           },
-          settingsPages: {
-            register: (id, page) => {
-              const key = `${owner}/${id}`;
-              registration(id, page.mount, this.settingsPages.some((entry) => entry.id === key));
-              if (!page.title.trim()) throw new Error('Enter a settings page title.');
-              const mount = wrap((root, { signal: pageSignal }) => page.mount(root, {
-                signal: pageSignal,
-                getValues: values,
-                update: async (patch) => {
-                  if (pageSignal.aborted) throw new Error('This settings page is closed.');
-                  check();
-                  await host.saveSettings({ ...patch });
-                },
-                onChange: (callback) => {
-                  if (pageSignal.aborted) return pass;
-                  const listener = (settings: PluginSettings) => callback(settings);
-                  settingsListeners.add(listener);
-                  const stop = () => {
-                    settingsListeners.delete(listener);
-                    pageSignal.removeEventListener('abort', stop);
-                  };
-                  pageSignal.addEventListener('abort', stop, { once: true });
-                  return stop;
-                },
-              }));
-              return add('settingsPages', { id: key, title: page.title, owner,
-                mount,
-              });
-            },
+        },
+        settingsPages: {
+          register: (id, page) => {
+            const key = `${owner}/${id}`;
+            registration(id, page.mount, this.settingsPages.some((entry) => entry.id === key));
+            if (!page.title.trim()) throw new Error('Enter a settings page title.');
+            const mount = wrap((root, { signal: pageSignal }) => page.mount(root, {
+              signal: pageSignal,
+              getValues: values,
+              update: async (patch) => {
+                if (pageSignal.aborted) throw new Error('This settings page is closed.');
+                check();
+                await host.saveSettings({ ...patch });
+              },
+              onChange: (callback) => {
+                if (pageSignal.aborted) return pass;
+                const listener = (settings: PluginSettings) => callback(settings);
+                settingsListeners.add(listener);
+                const stop = () => {
+                  settingsListeners.delete(listener);
+                  pageSignal.removeEventListener('abort', stop);
+                };
+                pageSignal.addEventListener('abort', stop, { once: true });
+                return stop;
+              },
+            }));
+            return add('settingsPages', { id: key, title: page.title, owner,
+              mount,
+            });
           },
-          dialogs: {
-            ...host.dialogs,
-            open: (modal) => host.dialogs.open({ title: modal.title, mount: (root, context) =>
-              wrap(modal.mount, () => context.close())(root, context) }),
+        },
+        dialogs: {
+          ...host.dialogs,
+          open: (modal) => host.dialogs.open({ title: modal.title, mount: (root, context) =>
+            wrap(modal.mount, () => context.close())(root, context) }),
+        },
+        editor: {
+          registerSuggestions: (id, provide) => {
+            const key = `${owner}/${id}`;
+            registration(id, provide, this.suggestions.some((entry) => entry.id === key));
+            const controller = new AbortController();
+            const provider: EditorSuggestionProvider = {
+              id: key, report, signal: controller.signal,
+              active: () => active() && !controller.signal.aborted,
+              provide,
+            };
+            const unregister = add('suggestions', provider);
+            return dispose(() => { controller.abort(); unregister(); });
           },
-          editor: {
-            registerSuggestions: (id, provide) => {
-              const key = `${owner}/${id}`;
-              registration(id, provide, this.suggestions.some((entry) => entry.id === key));
-              const controller = new AbortController();
-              const provider: EditorSuggestionProvider = {
-                id: key, report, signal: controller.signal,
-                active: () => active() && !controller.signal.aborted,
-                provide,
-              };
-              const unregister = add('suggestions', provider);
-              return dispose(() => { controller.abort(); unregister(); });
-            },
-          },
-        };
-        const desktopWorkspace = 'workspace' in api ? api.workspace : undefined;
-        Object.assign(api, ui, { workspace: { ...desktopWorkspace, ...workspace } });
-      }
+        },
+      };
+      const shared = { ...common, ...platformApi, ...ui, markdown, bases, graph };
+      const api: TrustedPluginContextV15 = desktop
+        ? { ...shared, ...desktop, platform: 'desktop', workspace: { ...desktop.workspace, ...workspace } }
+        : { ...shared, platform: 'mobile', workspace };
+      Object.defineProperty(api, 'settings', { get: values, enumerable: true });
       const event = `lode:trusted-plugin:${token}`;
       const load = (received: Event) => {
         if (!active()) return;
         clearTimeout(timer);
         try {
           const entry = (received as CustomEvent<(cm: typeof modules) => TrustedPluginModuleV15>).detail(modules);
-          Promise.resolve(entry.activate(api as TrustedPluginContextV15)).then((cleanup) => { if (cleanup) dispose(cleanup); }).catch(failed);
+          Promise.resolve(entry.activate(api)).then((cleanup) => { if (cleanup) dispose(cleanup); }).catch(failed);
         } catch (error) { failed(error); }
       };
       const failed = (error: unknown) => {
@@ -620,8 +606,8 @@ export class TrustedPlugins {
       window.addEventListener(event, load, { once: true, signal });
       dispose(() => clearTimeout(timer));
       await invoke('community_activate_webview', { id: owner, sha256: plugin.sha256, token,
-        project: savedMounts || platformGrants.length ? project : null, grants: platformGrants });
-      if (savedMounts) dispose(() => { void invoke('community_mount', { token, action: { type: 'stop' } }).catch(() => {}); });
+        project: desktop || platformGrants.length ? project : null, grants: platformGrants });
+      if (desktop) dispose(() => { void invoke('community_mount', { token, action: { type: 'stop' } }).catch(() => {}); });
       if (platformGrants.length) dispose(() => { void invoke('community_platform', { token, action: { type: 'stop' } }).catch(() => {}); });
     } catch (error) {
       if (!signal.aborted) this.report(owner, message(error));

@@ -1,14 +1,14 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import DOMPurify from 'dompurify';
-  import type { PluginPanelValue, PluginPanelValues, PluginPanelViewV7 } from '@lode/plugin-sdk';
+  import type { PluginPanelValue, PluginPanelValues, PluginPanelView } from '@lode/plugin-sdk';
   import { message } from '../lib/workspace.svelte';
 
   let { run }: {
-    run: (action: string | null, state: string | null, values: PluginPanelValues, request: AbortController) => Promise<PluginPanelViewV7 | null>;
+    run: (action: string | null, state: string | null, values: PluginPanelValues, request: AbortController) => Promise<PluginPanelView | null>;
   } = $props();
 
-  let view = $state.raw<PluginPanelViewV7>();
+  let view = $state.raw<PluginPanelView>();
   const frameDocument = $derived.by(() => {
     if (!view?.document) return;
     const { html, css } = view.document;

@@ -1,7 +1,7 @@
 import type { MarkdownConfig } from '@lezer/markdown';
-import type { PluginMarkdownBlock, PluginMarkdownBlockGrammar, PluginMarkdownInline, PluginMarkdownSyntaxV15 } from '@lode/plugin-sdk';
+import type { PluginMarkdownBlock, PluginMarkdownBlockGrammar, PluginMarkdownInline, PluginMarkdownSyntax } from '@lode/plugin-sdk';
 
-type InlineRule = Omit<PluginMarkdownSyntaxV15, 'id'> & { name: string };
+type InlineRule = Omit<PluginMarkdownSyntax, 'id'> & { name: string };
 type BlockRule = Omit<PluginMarkdownBlockGrammar, 'id'> & { name: string };
 export type MarkdownSyntaxRule = InlineRule | BlockRule;
 export type MarkdownSerializer = { name: string } & (

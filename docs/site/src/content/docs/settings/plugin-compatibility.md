@@ -3,9 +3,7 @@ title: Plugin API compatibility
 description: See which plugin packages and capabilities this Lode release supports.
 ---
 
-Lode runs plugins on API v15. Packages that declare v1 through v14 load as v15 from a file, a catalog, or an existing install. Previously installed packages that move to v15 need fresh approval in each project. Packages keep their original checksums and must still match their catalog entries. A package that declares a newer API requires a compatible Lode release.
-
-Use `"apiVersion": 15` for new manifests. If an older plugin relied on `vault:read` alone to read attachment contents, update its manifest to declare `attachments:read` and approve that access in the project.
+Lode runs plugin packages that declare `"apiVersion": 15`. Catalog entries must match the package manifest and checksum.
 
 | Capability | Requirements |
 | --- | --- |

@@ -14,11 +14,10 @@ struct Package {
 impl Package {
     async fn download(catalog: String, listing: catalog::Entry) -> Result<Self> {
         let bytes = catalog::download(&listing).await?;
-        let bundle = Bundle::decode(&bytes)?;
-        let manifest = bundle.manifest;
+        let manifest = Bundle::decode(&bytes)?.manifest;
         if manifest.id != listing.id
             || manifest.version != listing.version
-            || bundle.declared_api_version != listing.api_version
+            || manifest.api_version != listing.api_version
             || !manifest.runs_here()
         {
             return Err(format!(
@@ -460,12 +459,12 @@ mod tests {
     fn backtracks_across_catalogs_when_newest_provider_conflicts() {
         use serde_json::json;
 
-        let make = |source: &str, id: &str, version: &str, api_version, dependencies| {
+        let make = |source: &str, id: &str, version: &str, dependencies| {
             let mut manifest = manifest(id, dependencies);
             manifest.version = version.into();
             let sha256 = digest(format!("{id}@{version}").as_bytes());
             let listing = serde_json::from_value(json!({
-                "id": id, "version": version, "sha256": sha256, "apiVersion": api_version,
+                "id": id, "version": version, "sha256": sha256, "apiVersion": 15,
                 "repository": format!("maker/{id}"), "name": "Test", "author": "Test",
                 "description": "Fixture", "tag": format!("v{version}"), "asset": "test.lode-plugin"
             }))
@@ -481,19 +480,17 @@ mod tests {
             "test/apps",
             "test.app",
             "1.0.0",
-            15,
             json!([
-                { "id": "test.provider", "minVersion": "1.0.0", "minApiVersion": 15 },
+                { "id": "test.provider", "minVersion": "1.0.0" },
                 { "id": "test.helper", "minVersion": "1.0.0" }
             ]),
         );
-        let latest = make("test/providers", "test.provider", "2.0.0", 15, json!([]));
-        let compatible = make("test/providers", "test.provider", "1.0.0", 14, json!([]));
+        let latest = make("test/providers", "test.provider", "2.0.0", json!([]));
+        let compatible = make("test/providers", "test.provider", "1.0.0", json!([]));
         let helper = make(
             "test/apps",
             "test.helper",
             "1.0.0",
-            15,
             json!([
                 { "id": "test.provider", "minVersion": "1.0.0", "maxVersion": "2.0.0" }
             ]),
@@ -586,7 +583,7 @@ mod tests {
             "test.application",
             serde_json::json!([
                 { "id": "test.provider", "minVersion": "1.0.0", "maxVersion": "2.0.0" },
-                { "id": "test.shared", "minVersion": "1.0.0", "minApiVersion": 6 },
+                { "id": "test.shared", "minVersion": "1.0.0" },
             ]),
         );
         let mut provider = manifest(
@@ -625,7 +622,6 @@ mod tests {
             id: "test.application".into(),
             min_version: "1.0.0".into(),
             max_version: None,
-            min_api_version: None,
         });
         assert!(order(&provider, &shared).unwrap_err().contains("cycle"));
     }

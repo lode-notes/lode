@@ -26,10 +26,6 @@
         if (typeof output !== 'string') throw 'A paste transform must return Markdown text.';
         return output;
       }
-      const v2 = input.apiVersion >= 2;
-      const v3 = input.apiVersion >= 3;
-      const v4 = input.apiVersion >= 4;
-      const v5 = input.apiVersion >= 5;
       if (input.kind === 'postprocess') {
         if (typeof plugin?.postprocess !== 'function') throw 'Plugin is missing its declared Markdown postprocessor.';
         return stringify(await plugin.postprocess(freeze({ path: input.path, html: input.html, settings })));
@@ -53,153 +49,129 @@
         if (!renderers || !own(renderers, input.renderer) || typeof renderers[input.renderer] !== 'function') {
           throw 'Plugin is missing its declared renderer.';
         }
-        const snapshot = { kind: input.mode, path: input.path, text: input.text, settings };
-        if (v4) snapshot.interaction = input.interaction ?? null;
+        const snapshot = { kind: input.mode, path: input.path, text: input.text, settings, interaction: input.interaction ?? null };
         return stringify(await renderers[input.renderer](freeze(snapshot)));
       }
       const request = async (operation, ...args) => { await call(operation, ...args); };
-      const notes = {
+      const lifecycle = input.kind === 'event';
+      const notes = freeze({
         list: () => call('notes.list'),
         read: (path) => call('notes.read', path),
         create: (path, markdown) => call('notes.create', path, markdown),
-        open: (path) => call('notes.open', path),
-      };
-      const context = { settings, notes, notice: (text) => call('notice', text) };
-      if (v2) {
-        notes.open = (path) => request('notes.open', path);
-        notes.page = (offset = 0, limit = 100) => call('notes.page', offset, limit);
-        notes.search = (query) => call('notes.search', query);
-        notes.metadata = (path) => call('notes.metadata', path);
-        notes.graph = (path) => call('notes.graph', path);
-        notes.update = (path, expected, markdown) => request('notes.update', path, expected, markdown);
-        context.notice = (text) => request('notice', text);
-        context.workspace = freeze({ getContext: () => call('workspace.getContext') });
-        context.editor = freeze({
-          selection: () => call('editor.selection'),
-          replaceSelection: (markdown) => request('editor.replaceSelection', markdown),
-        });
-        context.storage = freeze({
+        ...(!lifecycle && { open: (path) => request('notes.open', path) }),
+        page: (offset = 0, limit = 100) => call('notes.page', offset, limit),
+        search: (query) => call('notes.search', query),
+        metadata: (path) => call('notes.metadata', path),
+        graph: (path) => call('notes.graph', path),
+        update: (path, expected, markdown) => request('notes.update', path, expected, markdown),
+        searchPage: (options = {}) => call('notes.searchPage', options),
+        editBatch: (edits) => request('notes.editBatch', edits),
+        updateProperties: (path, expected, properties) => request('notes.editBatch', [{ path, expected, properties }]),
+        resolveLink: (path, target, wiki = true) => call('notes.resolveLink', path, target, wiki),
+        readFrontmatter: (path) => call('notes.readFrontmatter', path),
+        updateFrontmatter: (path, expected, data) => request('notes.updateFrontmatter', path, expected, data),
+      });
+      const context = {
+        settings, notes,
+        notice: (text) => request('notice', text),
+        workspace: freeze({
+          getContext: () => call('workspace.getContext'),
+          ...(!lifecycle && {
+            openView: (id) => request('workspace.openView', id),
+            openDialog: (id) => request('workspace.openDialog', id),
+            layout: () => call('workspace.layout'),
+            apply: (action) => request('workspace.apply', action),
+            openModal: (id, state = null) => request('workspace.openModal', id, state),
+          }),
+        }),
+        storage: freeze({
           keys: () => call('storage.keys'),
           get: (key) => call('storage.get', key),
           set: (key, value) => request('storage.set', key, value),
           delete: (key) => request('storage.delete', key),
-        });
-      }
-      if (v3) {
-        notes.searchPage = (options = {}) => call('notes.searchPage', options);
-        notes.editBatch = (edits) => request('notes.editBatch', edits);
-        notes.updateProperties = (path, expected, properties) => request('notes.editBatch', [{ path, expected, properties }]);
-        context.attachments = freeze({
+        }),
+        attachments: freeze({
           page: (offset = 0, limit = 100) => call('attachments.page', offset, limit),
           read: (path) => call('attachments.read', path),
-        });
-        context.log = (level, message) => request('log', level, message);
-      }
-      if (v4) {
-        context.workspace = freeze({ ...context.workspace, ...(input.kind === 'event' ? {} : {
-          openView: (id) => request('workspace.openView', id),
-          openDialog: (id) => request('workspace.openDialog', id),
-        }) });
-        context.editor = freeze({ ...context.editor,
-          selections: () => call('editor.selections'),
-          transact: (changes) => request('editor.transact', changes),
-        });
-        context.attachments = freeze({ ...context.attachments,
           readChunk: (path, offset = 0, length = 512 * 1024, version = null) => call('attachments.readChunk', path, offset, length, version),
           move: (path, to) => request('attachments.move', path, to),
-          ...(input.kind === 'event' ? {} : {
+          ...(!lifecycle && {
             beginWrite: (path, expectedVersion = null) => request('attachments.beginWrite', path, expectedVersion),
             writeChunk: (data) => request('attachments.writeChunk', data),
             finishWrite: () => request('attachments.finishWrite'),
           }),
-        });
-        context.folders = freeze({
+        }),
+        log: (level, message) => request('log', level, message),
+        folders: freeze({
           page: (offset = 0, limit = 100) => call('folders.page', offset, limit),
           create: (path) => request('folders.create', path),
           move: (path, to) => request('folders.move', path, to),
-        });
-        context.search = freeze({
+        }),
+        search: freeze({
           page: (options = {}) => call('search.page', options),
           subscribe: (id, options = {}) => request('search.subscribe', id, options),
           unsubscribe: (id) => request('search.unsubscribe', id),
-        });
-        if (input.kind !== 'event') {
-          context.history = freeze({ undo: () => call('history.undo'), redo: () => call('history.redo') });
-          context.plugins = freeze({ call: (plugin, endpoint, data) => call('plugins.call', plugin, endpoint, data) });
-        }
-      }
-      if (v5) {
-        context.files = freeze({
+        }),
+        files: freeze({
           stat: (path) => call('files.stat', path),
           list: (folder = '', offset = 0, limit = 100) => call('files.list', folder, offset, limit),
           move: (path, to) => request('files.move', path, to),
           trash: (path) => call('files.trash', path),
           restore: (id) => call('files.restore', id),
+          restoreTo: (id, path) => call('files.restoreTo', id, path),
           changes: (after = null) => call('files.changes', after),
-        });
-        context.transfers = freeze({
+        }),
+        transfers: freeze({
           begin: (path, version = null) => call('transfers.begin', path, version),
           write: (id, offset, data) => call('transfers.write', id, offset, data),
           finish: (id) => request('transfers.finish', id),
           cancel: (id) => request('transfers.cancel', id),
-        });
-        context.process = freeze({
+        }),
+        process: freeze({
           schedule: (id, delay, repeat = false) => request('process.schedule', id, delay, repeat),
           cancel: (id) => request('process.cancel', id),
-        });
-        context.network = freeze({ request: (url, options = {}) => call('network.request', url, options) });
-        if (input.kind !== 'event') {
-          context.workspace = freeze({ ...context.workspace,
-            layout: () => call('workspace.layout'),
-            apply: (action) => request('workspace.apply', action),
-          });
-          context.plugins = freeze({ ...context.plugins, resolve: (id) => call('plugins.resolve', id) });
-        }
-      }
-      if (input.apiVersion >= 7) {
-        if (input.kind !== 'event') context.workspace = freeze({ ...context.workspace,
-          openModal: (id, state = null) => request('workspace.openModal', id, state),
-        });
-        context.files = freeze({ ...context.files, restoreTo: (id, path) => call('files.restoreTo', id, path) });
-        context.bases = freeze({ query: (path, view = null, offset = 0, limit = 20) => call('bases.query', path, view, offset, limit) });
-        context.graph = freeze({ neighborhood: (path) => call('notes.graph', path), page: (offset = 0, limit = 20) => call('graph.page', offset, limit) });
-        context.jobs = freeze({
+        }),
+        network: freeze({ request: (url, options = {}) => call('network.request', url, options) }),
+        bases: freeze({ query: (path, view = null, offset = 0, limit = 20) => call('bases.query', path, view, offset, limit) }),
+        graph: freeze({
+          neighborhood: (path) => call('notes.graph', path),
+          page: (offset = 0, limit = 20) => call('graph.page', offset, limit),
+        }),
+        jobs: freeze({
           schedule: (task, data, delay = 0) => call('jobs.schedule', task, data, delay),
-          list: () => call('jobs.list'), cancel: (key) => call('jobs.cancel', key),
-        });
-      }
-      if (input.apiVersion >= 14) {
-        notes.metadata = (path) => call('notes.metadataWithPositions', path);
-        notes.resolveLink = (path, target, wiki = true) => call('notes.resolveLink', path, target, wiki);
-        notes.readFrontmatter = (path) => call('notes.readFrontmatter', path);
-        notes.updateFrontmatter = (path, expected, data) => request('notes.updateFrontmatter', path, expected, data);
-      }
-      if (input.kind === 'event') {
+          list: () => call('jobs.list'),
+          cancel: (key) => call('jobs.cancel', key),
+        }),
+      };
+      if (lifecycle) {
         const events = plugin?.events;
         const event = freeze(input.event);
         if (!events || !own(events, event.type) || typeof events[event.type] !== 'function') {
           throw 'Plugin is missing its declared lifecycle hook.';
         }
-        delete context.editor;
-        delete notes.open;
-        if (!v4) for (const method of ['create', 'update', 'editBatch', 'updateProperties']) delete notes[method];
-        await events[event.type](freeze({ ...context, notes: freeze(notes), event }));
+        await events[event.type](freeze({ ...context, event }));
         return;
       }
-      if (input.apiVersion >= 12) {
-        context.editor = freeze({ ...context.editor,
-          snapshot: () => call('editor.snapshot'),
-          applyTransaction: (changes, selection = null) => request('editor.applyTransaction', changes, selection),
-        });
-      }
-      freeze(notes);
+      context.editor = freeze({
+        selection: () => call('editor.selection'),
+        replaceSelection: (markdown) => request('editor.replaceSelection', markdown),
+        selections: () => call('editor.selections'),
+        transact: (changes) => request('editor.transact', changes),
+        snapshot: () => call('editor.snapshot'),
+        applyTransaction: (changes, selection = null) => request('editor.applyTransaction', changes, selection),
+      });
+      context.history = freeze({ undo: () => call('history.undo'), redo: () => call('history.redo') });
+      context.plugins = freeze({
+        call: (plugin, endpoint, data) => call('plugins.call', plugin, endpoint, data),
+        resolve: (id) => call('plugins.resolve', id),
+      });
       if (input.kind === 'panel') {
         const panels = plugin?.panels;
         if (!panels || !own(panels, input.panel) || typeof panels[input.panel] !== 'function') {
           throw 'Plugin is missing its declared panel.';
         }
         const panel = { settings, notes, action: input.action, state: input.state };
-        const view = await panels[input.panel](freeze(v2 ? { ...context, ...panel, values } : panel));
+        const view = await panels[input.panel](freeze({ ...context, ...panel, values }));
         const output = stringify(view);
         if (typeof output !== 'string') throw 'A panel must return a view.';
         return output;

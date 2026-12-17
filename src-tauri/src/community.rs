@@ -176,46 +176,16 @@ pub enum Permission {
 }
 
 impl Permission {
-    fn v11(self) -> bool {
+    fn requires_trusted_app(self) -> bool {
         matches!(self, Self::OsJobs | Self::ExternalFolders | Self::DeviceSecrets | Self::CliHook | Self::GlobalProtocol)
     }
-    fn v5(self) -> bool {
-        matches!(
-            self,
-            Self::HtmlViews
-                | Self::EditorExtensions
-                | Self::MarkdownPostprocess
-                | Self::WorkspaceLayout
-                | Self::ProcessRun
-                | Self::NetworkRequest
-        )
-    }
 
-    fn v1(self) -> bool {
-        matches!(
-            self,
-            Self::Read | Self::Write | Self::AskAi | Self::OpenTerminal
-        )
-    }
-
-    fn v4(self) -> bool {
-        matches!(
-            self,
-            Self::BackgroundWrite
-                | Self::FolderWrite
-                | Self::AttachmentRead
-                | Self::AttachmentWrite
-                | Self::QuickFix
-                | Self::PluginCall
-                | Self::SyncEvents
-        )
-    }
 }
 
 const PLUGIN_API_VERSION: u32 = 15;
 
 fn supported_api(version: u32) -> bool {
-    (1..=PLUGIN_API_VERSION).contains(&version)
+    version == PLUGIN_API_VERSION
 }
 
 fn unsupported_api(version: u32) -> String {
@@ -248,20 +218,7 @@ enum LifecycleType {
 }
 
 impl LifecycleType {
-    fn v14(self) -> bool {
-        matches!(self, Self::VaultChange | Self::NoteCacheChange)
-    }
 
-    fn v4(self) -> bool {
-        !matches!(
-            self,
-            Self::ProjectOpen
-                | Self::NoteOpen
-                | Self::NoteSave
-                | Self::NoteRename
-                | Self::NoteTrash
-        )
-    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -432,7 +389,6 @@ struct Dependency {
     id: String,
     min_version: String,
     max_version: Option<String>,
-    min_api_version: Option<u32>,
 }
 
 impl Dependency {
@@ -443,7 +399,6 @@ impl Dependency {
 
     fn accepts_release(&self, version: &str, declared_api: u32) -> bool {
         supported_api(declared_api)
-            && PLUGIN_API_VERSION >= self.min_api_version.unwrap_or(1)
             && version_parts(version) >= version_parts(&self.min_version)
             && self
                 .max_version
@@ -537,8 +492,6 @@ enum ToolbarLocation {
 struct Bundle {
     format: u32,
     manifest: Manifest,
-    #[serde(skip)]
-    declared_api_version: u32,
     code: String,
     #[serde(default)]
     webview: Option<String>,
@@ -564,8 +517,6 @@ impl Bundle {
     }
 
     fn validate(mut self) -> Result<Self> {
-        // Use a single host API while preserving the version declared in the package bytes.
-        self.manifest.api_version = PLUGIN_API_VERSION;
         self.manifest.validate()?;
         if self
             .manifest
@@ -599,12 +550,11 @@ impl Bundle {
     }
 
     fn parse(bytes: &[u8]) -> Result<Self> {
-        let mut bundle: Self = serde_json::from_slice(bytes)
+        let bundle: Self = serde_json::from_slice(bytes)
             .map_err(|err| format!("Invalid plugin package: {err}"))?;
         if bundle.format != 1 {
             return Err("This package uses an unsupported package format.".into());
         }
-        bundle.declared_api_version = bundle.manifest.api_version;
         Ok(bundle)
     }
 }
@@ -630,10 +580,6 @@ impl Manifest {
             || !text(&self.author, 80)
             || !text(&self.description, 360)
             || !unique(&self.permissions)
-            || (self.permissions.contains(&Permission::TrustedApp)
-                && (self.api_version < 6
-                    || (self.api_version < 9 && self.platforms.contains(&PluginPlatform::Mobile))))
-            || (self.api_version == 1 && !self.permissions.iter().all(|permission| permission.v1()))
             || self.commands.len() > 32
             || (self.commands.is_empty()
                 && self.panels.is_empty()
@@ -653,8 +599,7 @@ impl Manifest {
         }
         let mut ids = HashSet::new();
         if !self.markdown_blocks.is_empty()
-            && (self.api_version < 9
-                || !self.permissions.contains(&Permission::EditorExtensions)
+            && (!self.permissions.contains(&Permission::EditorExtensions)
                 || self.markdown_blocks.len() > 16
                 || !self.markdown_blocks.iter().all(|rule| slug(&rule.id, 48) && ids.insert(&rule.id)))
         {
@@ -665,9 +610,6 @@ impl Manifest {
             slug(&command.id, 48)
                 && text(&command.title, 100)
                 && ids.insert(&command.id)
-                && (!command.note_menu
-                    || self.api_version >= 2
-                    || self.permissions.contains(&Permission::AskAi))
         }) {
             return Err("Invalid or duplicate plugin command ID or title.".into());
         }
@@ -679,18 +621,6 @@ impl Manifest {
         {
             return Err("Invalid or duplicate plugin panel ID or title.".into());
         }
-        if self.api_version < 3
-            && (!self.events.is_empty()
-                || !self.editor.is_empty()
-                || !self.renderers.is_empty()
-                || !self.toolbar.is_empty()
-                || self.panels.iter().any(|panel| panel.dock.is_some()))
-        {
-            return Err(
-                "Lifecycle, editor, rendering, and docking contributions require Plugin API v3."
-                    .into(),
-            );
-        }
         let mut renderer_ids = HashSet::new();
         let mut toolbar_ids = HashSet::new();
         let mut menus = HashSet::new();
@@ -699,16 +629,15 @@ impl Manifest {
                 && entries.iter().all(|entry| slug(entry, 48))
                 && entries.iter().collect::<HashSet<_>>().len() == entries.len()
         };
-        if (self.permissions.iter().any(|permission| permission.v11())
-            && (self.api_version < 11 || !self.permissions.contains(&Permission::TrustedApp)))
+        if (self.permissions.iter().any(|permission| permission.requires_trusted_app())
+            && !self.permissions.contains(&Permission::TrustedApp))
             || [
                 (&self.background_tasks, Permission::OsJobs),
                 (&self.cli_hooks, Permission::CliHook),
                 (&self.protocol_handlers, Permission::GlobalProtocol),
             ].into_iter().any(|(declared, permission)| {
                 let ids = declared.as_deref().unwrap_or_default();
-                (declared.is_some() && self.api_version < 11)
-                    || !valid_ids(ids) || ids.is_empty() == self.permissions.contains(&permission)
+                !valid_ids(ids) || ids.is_empty() == self.permissions.contains(&permission)
             })
         {
             return Err("Platform capabilities require trusted access and matching hook declarations.".into());
@@ -718,29 +647,8 @@ impl Manifest {
             .iter()
             .any(|event| !matches!(event, LifecycleType::Timer | LifecycleType::Job));
         let job_event = self.events.contains(&LifecycleType::Job);
-        if self.api_version < 14 && self.events.iter().any(|event| event.v14()) {
-            return Err("The vault-change and note-cache-change events require Plugin API v14.".into());
-        }
         let custom_panels = [&self.settings_pages, &self.base_views, &self.graph_panels];
-        let v7_events = self.events.iter().any(|event| {
-            matches!(
-                event,
-                LifecycleType::WorkspaceChange | LifecycleType::IndexReady | LifecycleType::Job
-            )
-        });
-        if (self.api_version < 7
-            && (v7_events
-                || custom_panels.iter().any(|list| !list.is_empty())
-                || !self.markdown_syntax.is_empty()
-                || !self.jobs.is_empty()
-                || !self.file_views.is_empty()
-                || self.menus.iter().any(|menu| {
-                    matches!(
-                        menu.surface,
-                        MenuSurface::FileTree | MenuSurface::FileTreeRoot
-                    )
-                })))
-            || custom_panels.iter().any(|list| {
+        if custom_panels.iter().any(|list| {
                 !valid_ids(list)
                     || list
                         .iter()
@@ -755,7 +663,6 @@ impl Manifest {
             )
             || (!self.markdown_syntax.is_empty()
                 && !self.permissions.contains(&Permission::EditorExtensions))
-            || (self.api_version < 15 && self.markdown_syntax.iter().any(|rule| rule.body.is_some()))
             || ((!self.base_views.is_empty() || !self.graph_panels.is_empty())
                 && !self.permissions.contains(&Permission::Read))
             || self.file_views.len() > 16
@@ -784,25 +691,7 @@ impl Manifest {
             return Err("Invalid panel, Markdown syntax, file viewer, or project job declarations or permissions.".into());
         }
         let timer_event = self.events.contains(&LifecycleType::Timer);
-        if (self.api_version < 5
-            && (timer_event
-                || self.events.contains(&LifecycleType::FilesChanged)
-                || self.permissions.iter().any(|permission| permission.v5())
-                || !self.dependencies.is_empty()
-                || !self.network_origins.is_empty()
-                || !self.timers.is_empty()
-                || self.postprocess
-                || !self.keybindings.is_empty()
-                || !self.editor_marks.is_empty()
-                || self
-                    .panels
-                    .iter()
-                    .any(|panel| panel.html || panel.persistent)
-                || self.toolbar.iter().any(|item| match item {
-                    ToolbarAction::Command { location, .. }
-                    | ToolbarAction::Panel { location, .. } => location.is_some(),
-                })))
-            || self.dependencies.len() > 16
+        if self.dependencies.len() > 16
             || self
                 .dependencies
                 .iter()
@@ -817,7 +706,6 @@ impl Manifest {
                     && item.max_version.as_ref().is_none_or(|max| {
                         valid_version(max) && version_parts(max) > version_parts(&item.min_version)
                     })
-                    && item.min_api_version.is_none_or(|minimum| (1..=PLUGIN_API_VERSION).contains(&minimum))
             })
             || self.network_origins.len() > 16
             || self.network_origins.iter().collect::<HashSet<_>>().len()
@@ -858,18 +746,7 @@ impl Manifest {
         {
             return Err("Invalid dependencies, timers, network origins, panel options, or editor or Markdown contributions.".into());
         }
-        if (self.api_version < 4
-            && (self.permissions.iter().any(|permission| permission.v4())
-                || self.events.iter().any(|event| event.v4())
-                || !self.menus.is_empty()
-                || !self.queries.is_empty()
-                || !self.services.is_empty()
-                || !self.platforms.is_empty()
-                || self
-                    .panels
-                    .iter()
-                    .any(|panel| matches!(panel.dock, Some(Dock::Tab)))))
-            || self.menus.len() > 32
+        if self.menus.len() > 32
             || !self.menus.iter().all(|menu| {
                 menus.insert((&menu.command, menu.surface))
                     && self
@@ -1064,8 +941,6 @@ struct Selection {
 #[serde(rename_all = "camelCase")]
 pub struct Installed {
     manifest: Manifest,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    promoted_from_api: Option<u32>,
     #[serde(flatten)]
     release: Release,
     previous_version: Option<String>,
@@ -1189,15 +1064,13 @@ pub(crate) fn terminal_engine(
 fn installed(root: &Path, folder: &Path, selected: Selection) -> Result<Installed> {
     // Keep unsupported installs visible for catalog updates and uninstall. Execution uses load_bundle.
     let bundle = Bundle::parse(&read_package(folder, &selected.active)?)?;
-    let declared_api = bundle.declared_api_version;
-    let manifest = if supported_api(declared_api) {
+    let manifest = if supported_api(bundle.manifest.api_version) {
         bundle.validate()?.manifest
     } else {
         bundle.manifest
     };
     Ok(Installed {
         settings: settings::load(folder, &manifest.settings),
-        promoted_from_api: (manifest.api_version != declared_api).then_some(declared_api),
         manifest,
         blocked: catalog::blocked(root, &selected.active),
         official: selected.active.official(),
@@ -1376,7 +1249,7 @@ fn prepare_install(
     if let Some((_, item)) = &listing {
         if item.id != bundle.manifest.id
             || item.version != bundle.manifest.version
-            || item.api_version != bundle.declared_api_version
+            || item.api_version != bundle.manifest.api_version
             || item.sha256 != sha256
         {
             return Err(
@@ -1528,7 +1401,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn v11_platform_capabilities_require_trusted_access_and_matching_hooks() {
+    fn platform_capabilities_require_trusted_access_and_matching_hooks() {
         let mut fixture = serde_json::json!({
             "format": 1,
             "manifest": {
@@ -1567,12 +1440,7 @@ mod tests {
         });
         let decode =
             |value: &serde_json::Value| Bundle::decode(&serde_json::to_vec(value).unwrap());
-        for version in 1..=PLUGIN_API_VERSION {
-            fixture["manifest"]["apiVersion"] = version.into();
-            let bundle = decode(&fixture).unwrap();
-            assert_eq!(bundle.declared_api_version, version);
-            assert_eq!(bundle.manifest.api_version, PLUGIN_API_VERSION);
-        }
+        assert!(decode(&fixture).is_ok());
         for version in [0, PLUGIN_API_VERSION + 1] {
             fixture["manifest"]["apiVersion"] = version.into();
             assert!(matches!(decode(&fixture), Err(err) if err == unsupported_api(version)));
@@ -1590,7 +1458,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn v9_markdown_blocks_require_editor_permission_and_unique_ids() {
+    fn markdown_blocks_require_editor_permission_and_unique_ids() {
         let mut fixture = json!({
             "format": 1, "code": "var LodePlugin = {};",
             "manifest": {
@@ -1610,7 +1478,7 @@ mod tests {
     }
 
     #[test]
-    fn v15_markdown_inline_bodies_require_matching_version_and_permission() {
+    fn markdown_inline_bodies_require_valid_syntax_and_permission() {
         let mut fixture = json!({
             "format": 1, "code": "var LodePlugin = {};",
             "manifest": {
@@ -1741,48 +1609,6 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(load_bundle(&folder, &previous), Err(err) if err.contains("checksum")));
-    }
-
-    #[test]
-    fn legacy_packages_use_v15_without_rewriting_the_release() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let mut bundle: serde_json::Value = serde_json::from_slice(&package("1.0.0")).unwrap();
-        bundle["manifest"]["apiVersion"] = json!(1);
-        let bytes = serde_json::to_vec(&bundle).unwrap();
-        let release = Release { sha256: digest(&bytes), repository: None, catalog: None };
-        let listing = |version| {
-            serde_json::from_value::<catalog::Entry>(json!({
-                "id": "maker.test", "name": "Test", "author": "Maker", "description": "Example package",
-                "version": "1.0.0", "apiVersion": version, "sha256": release.sha256,
-                "repository": "maker/test", "tag": "v1.0.0", "asset": "test.lode-plugin"
-            })).unwrap()
-        };
-        let catalog_dir = tempfile::tempdir().unwrap();
-        let downloaded = install(catalog_dir.path(), &bytes, Some(("maker/test".into(), listing(1)))).unwrap();
-        assert_eq!(downloaded.manifest.api_version, PLUGIN_API_VERSION);
-        assert_eq!(downloaded.release.sha256, release.sha256);
-        assert!(matches!(
-            prepare_install(catalog_dir.path(), &bytes, Some(("maker/test".into(), listing(15)))),
-            Err(err) if err.contains("does not match the catalog")
-        ));
-
-        let folder = plugin_folder(root, "maker.test").unwrap();
-        // Simulate an install created before Lode promoted legacy packages.
-        fs::create_dir_all(&folder).unwrap();
-        fs::write(package_path(&folder, &release.sha256).unwrap(), &bytes).unwrap();
-        let selected = Selection { active: release.clone(), previous: None };
-        fs::write(folder.join("selection.json"), serde_json::to_vec(&selected).unwrap()).unwrap();
-
-        let plugins = list_plugins_at(root).unwrap();
-        assert_eq!(plugins[0].manifest.api_version, PLUGIN_API_VERSION);
-        assert_eq!(plugins[0].promoted_from_api, Some(1));
-        assert_eq!(load_bundle(&folder, &release).unwrap().manifest.api_version, PLUGIN_API_VERSION);
-        assert_eq!(read_package(&folder, &release).unwrap(), bytes);
-        let updated = install(root, &package("2.0.0"), None).unwrap();
-        assert_eq!(updated.manifest.api_version, PLUGIN_API_VERSION);
-        assert_eq!(updated.promoted_from_api, None);
-        assert_eq!(updated.previous_version.as_deref(), Some("1.0.0"));
     }
 
     #[test]

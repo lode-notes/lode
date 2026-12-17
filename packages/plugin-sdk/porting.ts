@@ -1,8 +1,8 @@
-import type { CommunityHostContextV7, CommunityHostContextV12, CommunityNoteOperationsV14, PluginFileInfo,
+import type { CommunityHostContext, CommunityNoteOperations, PluginFileInfo,
   PluginFrontmatter, PluginJson, PluginProjectStorage } from './index';
 
 export type PortFile = { readonly path: string };
-type ProjectMarkdown = { notes: Pick<CommunityHostContextV7['notes'], 'read' | 'create' | 'update' | 'page'> };
+type ProjectMarkdown = { notes: Pick<CommunityHostContext['notes'], 'read' | 'create' | 'update' | 'page'> };
 
 /** Build an invocation-local file value, for example from a Lode note event. */
 export function portFile<Kind extends PluginFileInfo['kind']>(path: string, kind: Kind) {
@@ -37,7 +37,7 @@ export function projectMarkdown({ notes }: ProjectMarkdown) {
 }
 
 /** Build file and folder operations inside a command, panel, or lifecycle hook. */
-export function portVault(context: ProjectMarkdown & Pick<CommunityHostContextV7, 'files'>) {
+export function portVault(context: ProjectMarkdown & Pick<CommunityHostContext, 'files'>) {
   const io = projectMarkdown(context);
   const describe = (info: PluginFileInfo) => ({ ...info, ...portFile(info.path, info.kind) });
   const getRoot = () => portFile('', 'folder');
@@ -87,12 +87,9 @@ export function portVault(context: ProjectMarkdown & Pick<CommunityHostContextV7
   };
 }
 
-type PortAppContext = Pick<CommunityHostContextV7, 'notes' | 'workspace' | 'graph' | 'files'>;
-type PortNoteLookup = Pick<CommunityNoteOperationsV14, 'resolveLink' | 'readFrontmatter' | 'updateFrontmatter'>;
-type PortAppV14Context = Omit<PortAppContext, 'notes'> & { notes: CommunityNoteOperationsV14 };
-
+type PortAppContext = Pick<CommunityHostContext, 'notes' | 'workspace' | 'graph' | 'files'>;
 /** Run a frontmatter transform inside the current invocation, then commit against the original note. */
-export function portFrontmatter(notes: Pick<PortNoteLookup, 'readFrontmatter' | 'updateFrontmatter'>) {
+export function portFrontmatter(notes: Pick<CommunityNoteOperations, 'readFrontmatter' | 'updateFrontmatter'>) {
   return async ({ path }: PortFile, transform: (data: PluginFrontmatter) => void | Promise<void>) => {
     path = projectPath(path);
     const { expected, data } = await notes.readFrontmatter(path);
@@ -102,7 +99,8 @@ export function portFrontmatter(notes: Pick<PortNoteLookup, 'readFrontmatter' | 
   };
 }
 
-function portAppBase(context: PortAppContext) {
+/** Adapt a path-based subset of Obsidian's App APIs inside a command or panel. */
+export function portApp(context: PortAppContext) {
   const vault = portVault(context);
   const workspace = context.workspace;
   const noteFile = (path: string | null) => path ? portFile(path, 'note') : null;
@@ -116,9 +114,14 @@ function portAppBase(context: PortAppContext) {
     fileManager: {
       renameFile: ({ path }: PortFile, to: string) => context.files.move(projectPath(path), projectPath(to)),
       trashFile: ({ path }: PortFile) => context.files.trash(projectPath(path)),
+      processFrontMatter: portFrontmatter(context.notes),
     },
     metadataCache: {
       getFileCache: ({ path }: PortFile) => context.notes.metadata(projectPath(path)),
+      async getFirstLinkpathDest(target: string, sourcePath: string) {
+        const destination = await context.notes.resolveLink(sourcePath === '' ? '' : projectPath(sourcePath), target);
+        return destination ? portFile(destination.path, destination.kind) : null;
+      },
       getNeighbors: ({ path }: PortFile) => context.graph.neighborhood(projectPath(path)),
       async getBacklinksForFile({ path }: PortFile) {
         const result = await context.graph.neighborhood(projectPath(path));
@@ -149,29 +152,6 @@ function portAppBase(context: PortAppContext) {
   };
 }
 
-/** Adapt a path-based subset of Obsidian's App APIs inside a command or panel. */
-export function portApp(context: PortAppV14Context): ReturnType<typeof portAppV14>;
-export function portApp(context: PortAppContext): ReturnType<typeof portAppBase>;
-export function portApp(context: PortAppContext | PortAppV14Context) {
-  return 'resolveLink' in context.notes ? portAppV14(context as PortAppV14Context) : portAppBase(context);
-}
-
-function portAppV14(context: PortAppV14Context) {
-  const app = portAppBase(context);
-  return {
-    ...app,
-    fileManager: { ...app.fileManager, processFrontMatter: portFrontmatter(context.notes) },
-    metadataCache: {
-      ...app.metadataCache,
-      getFileCache: ({ path }: PortFile) => context.notes.metadata(projectPath(path)),
-      async getFirstLinkpathDest(target: string, sourcePath: string) {
-        const destination = await context.notes.resolveLink(sourcePath === '' ? '' : projectPath(sourcePath), target);
-        return destination ? portFile(destination.path, destination.kind) : null;
-      },
-    },
-  };
-}
-
 /** Store JSON data per project using the storage:project grant. */
 export function portData(storage: PluginProjectStorage, key = 'data') {
   return {
@@ -188,7 +168,7 @@ type PortEditorRange = { from: PortEditorPosition; to?: PortEditorPosition };
 type PortEditorSelection = { anchor: PortEditorPosition; head?: PortEditorPosition };
 
 /** Create synchronous editor reads over an editor snapshot and an async write transaction. */
-export async function portEditor(editor: CommunityHostContextV12['editor']) {
+export async function portEditor(editor: CommunityHostContext['editor']) {
   const snapshot = await editor.snapshot();
   if (!snapshot) return null;
   const { markdown, ranges, mainIndex } = snapshot;

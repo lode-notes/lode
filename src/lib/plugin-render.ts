@@ -1,7 +1,7 @@
-import type { PluginMarkdownRenderContext, PluginMarkdownSurface, PluginRenderAction, PluginRenderInput, PluginRenderViewV4 } from '@lode/plugin-sdk';
+import type { PluginMarkdownRenderContext, PluginMarkdownSurface, PluginRenderAction, PluginRenderInput, PluginRenderView } from '@lode/plugin-sdk';
 
 export type PluginMarkdownRenderer = (id: string, mode: PluginRenderInput['kind'], path: string, text: string,
-  signal: AbortSignal, interaction?: PluginRenderAction) => Promise<PluginRenderViewV4 | null>;
+  signal: AbortSignal, interaction?: PluginRenderAction) => Promise<PluginRenderView | null>;
 
 export interface TrustedMarkdownHooks {
   legacy?: (surface: PluginMarkdownSurface, root: HTMLElement, path: string, signal: AbortSignal) => void;

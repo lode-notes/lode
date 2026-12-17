@@ -88,11 +88,6 @@ test('v15 packages bundle the trusted entry with host CodeMirror modules', async
   await writeFile(join(fixture, 'src/index.ts'), "export default { events: { 'vault-change'() {}, 'note-cache-change'() {} } };");
   await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...vaultEvents }));
   build();
-  await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...vaultEvents, apiVersion: 14 }));
-  build();
-  assert.equal((await readJson(join(fixture, 'manifest.json'))).apiVersion, 14);
-  assert.equal((await readJson(join(fixture, 'dist/example.trusted-1.0.0.lode-plugin'))).manifest.apiVersion, 15);
-  assert.equal((await readJson(join(fixture, 'dist/catalog-entry.json'))).apiVersion, 15);
   for (const apiVersion of [0, 15.5, 16]) {
     await writeFile(join(fixture, 'manifest.json'), JSON.stringify({ ...vaultEvents, apiVersion }));
     assert.throws(build, /Set apiVersion to 15/);

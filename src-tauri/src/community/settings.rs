@@ -155,13 +155,12 @@ pub fn community_save_plugin_settings(
     }
     let patch = patch.unwrap_or_default();
     if patch
-        && (bundle.manifest.api_version < 13
-            || !bundle
-                .manifest
-                .permissions
-                .contains(&Permission::TrustedApp))
+        && !bundle
+            .manifest
+            .permissions
+            .contains(&Permission::TrustedApp)
     {
-        return Err("Patching settings requires a trusted API v13 plugin.".into());
+        return Err("Patching settings requires a trusted plugin.".into());
     }
     save(&folder, &bundle.manifest.settings, values, patch)
 }

@@ -1,5 +1,5 @@
 import { isTauri } from '@tauri-apps/api/core';
-import type { CommandContext, CommunityNoteOperationsV3, CommunityNoteOperationsV14, NoteInfo, NoteOperations, PluginAttachmentOperations, PluginEventV14, PluginFileChange, PluginFrontmatter, PluginNoteMetadataV14, PluginPermissionV5, PluginSearchOptionsV4, PluginSearchPageV4 } from '@lode/plugin-sdk';
+import type { CommandContext, CommunityNoteOperations, NoteInfo, NoteOperations, PluginAttachmentOperations, PluginEvent, PluginFileChange, PluginFrontmatter, PluginPermission, PluginSearchOptions, PluginSearchPage } from '@lode/plugin-sdk';
 import { SvelteMap } from 'svelte/reactivity';
 import { backupDue, backupTier, charactersChanged, loadBackupSettings, saveBackupSettings } from './backup-settings';
 import type { BackupSettings } from './backup-settings';
@@ -43,10 +43,6 @@ import type { RecordedVaultChange, VaultChange } from './vault-change';
 import type { ProjectText, RepairTarget } from './vault-change-links';
 
 export const quickCapturePath = 'Quick Capture.md';
-
-export type PluginNoteHost = CommunityNoteOperationsV3 & Pick<CommunityNoteOperationsV14, 'resolveLink' | 'readFrontmatter' | 'updateFrontmatter'> & {
-  metadataWithPositions(path: string): Promise<PluginNoteMetadataV14>;
-};
 
 interface IndexedNote extends Omit<ReturnType<typeof analyzeNote>, 'outline'> {
   text: string;
@@ -514,10 +510,10 @@ export class NoteDocument {
 }
 
 export class Workspace {
-  onPluginEvent?: (vault: DesktopVault, event: PluginEventV14) => void;
+  onPluginEvent?: (vault: DesktopVault, event: PluginEvent) => void;
   onPluginFileChange?: (vault: DesktopVault, event: Omit<PluginFileChange, 'origin'>) => void;
   onPluginProjectClose?: (vault: DesktopVault) => Promise<void>;
-  observesPluginEvent?: (type: PluginEventV14['type']) => boolean;
+  observesPluginEvent?: (type: PluginEvent['type']) => boolean;
   private pluginDiskStamps = new Map<string, string>();
   private pluginDiskOffset = 0;
   private checkingPluginDisk = false;
@@ -2684,12 +2680,12 @@ export class Workspace {
     });
   }
 
-  pluginContext(granted: readonly PluginPermissionV5[], open: (path: string) => Promise<void>): CommandContext;
-  pluginContext(granted: readonly PluginPermissionV5[], open: (path: string) => Promise<void>, scope: PluginScope & { apiVersion?: number }):
-    { notes: PluginNoteHost; attachments: PluginAttachmentOperations };
-  pluginContext(granted: readonly PluginPermissionV5[], open: (path: string) => Promise<void>, scope?: PluginScope & { apiVersion?: number }) {
+  pluginContext(granted: readonly PluginPermission[], open: (path: string) => Promise<void>): CommandContext;
+  pluginContext(granted: readonly PluginPermission[], open: (path: string) => Promise<void>, scope: PluginScope):
+    { notes: CommunityNoteOperations; attachments: Pick<PluginAttachmentOperations, 'page' | 'read'> };
+  pluginContext(granted: readonly PluginPermission[], open: (path: string) => Promise<void>, scope?: PluginScope) {
     const scopedVault = this.vault;
-    const check = (permission: PluginPermissionV5) => {
+    const check = (permission: PluginPermission) => {
       if (!scopedVault || this.vault !== scopedVault || !granted.includes(permission) || (scope && !scope.active())) {
         throw new Error(`This operation needs ${permission} in the current project.`);
       }
@@ -2734,7 +2730,7 @@ export class Workspace {
     };
     if (!scope) return { notes };
     const { active, signal } = scope;
-    const communityNotes: PluginNoteHost = {
+    const communityNotes: CommunityNoteOperations = {
       ...notes,
       page: async (offset = 0, size = 100) => {
         check('vault:read');
@@ -2762,8 +2758,7 @@ export class Workspace {
           })),
         };
       },
-      metadata: async (path) => pluginNoteMetadata(editorText(await notes.read(path))),
-      metadataWithPositions: async (path) => {
+      metadata: async (path) => {
         const source = editorText(await notes.read(path));
         const positions = await pluginMetadataPositions(source, path, this.resolver);
         check('vault:read');
@@ -2843,13 +2838,13 @@ export class Workspace {
         });
       },
     };
-    const attachments: PluginAttachmentOperations = {
+    const attachments: Pick<PluginAttachmentOperations, 'page' | 'read'> = {
       page: async (offset = 0, size = 100) => {
-        check((scope.apiVersion ?? 1) >= 4 ? 'attachments:read' : 'vault:read');
+        check('attachments:read');
         return this.entries.filter(({ kind }) => kind === 'attachment').slice(offset, offset + size).map(({ path }) => ({ path }));
       },
       read: async (path) => {
-        const permission = (scope.apiVersion ?? 1) >= 4 ? 'attachments:read' : 'vault:read';
+        const permission = 'attachments:read';
         const vault = check(permission);
         if (!this.entries.some((entry) => entry.path === path && entry.kind === 'attachment')) {
           throw new Error('Choose an attachment in the current project.');
@@ -2862,7 +2857,7 @@ export class Workspace {
     return { notes: communityNotes, attachments };
   }
 
-  async pluginSearchPage(input: PluginSearchOptionsV4, signal: AbortSignal, attachmentAccess: boolean): Promise<PluginSearchPageV4> {
+  async pluginSearchPage(input: PluginSearchOptions, signal: AbortSignal, attachmentAccess: boolean): Promise<PluginSearchPage> {
     const options = pluginSearchOptions(input);
     const scope = input.scope ?? 'notes';
     if (!['notes', 'attachments', 'all'].includes(scope)) throw new Error('Unknown search scope.');

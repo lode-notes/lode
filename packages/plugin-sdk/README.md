@@ -1,6 +1,6 @@
 # Lode Plugin SDK
 
-`@lode/plugin-sdk` defines manifests, TypeScript interfaces, and porting helpers for Lode plugins. Lode runs plugins on API v15, including packages that declared an earlier API. Sandboxed and trusted packages can opt into Android and iPhone.
+`@lode/plugin-sdk` defines manifests, TypeScript interfaces, and porting helpers for Lode plugins. Lode runs plugins on API v15. Sandboxed and trusted packages can opt into Android and iPhone.
 
 Use `apiVersion: 15` and `CommunityPluginManifestV15` for the manifest, `CommunityPluginModuleV15` for the sandboxed default export, and `TrustedPluginContextV15` for a trusted `activate` entry point. Trusted hooks require `app:trusted`. The [starter walkthrough](../../templates/github-plugin/README.md) shows how to build and install a working package.
 

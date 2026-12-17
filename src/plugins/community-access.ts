@@ -1,12 +1,12 @@
-import type { PluginEventV14, PluginPermissionV11 } from '@lode/plugin-sdk';
+import type { PluginEvent, PluginPermission } from '@lode/plugin-sdk';
 import type { InstalledManifest } from './community.svelte';
 
 export interface PluginAccessRow {
   id: string;
   action: string;
   scope: string;
-  permission?: PluginPermissionV11;
-  requires?: readonly PluginPermissionV11[];
+  permission?: PluginPermission;
+  requires?: readonly PluginPermission[];
 }
 
 const permissions = {
@@ -37,7 +37,7 @@ const permissions = {
   'secrets:device': ['Read, save, and delete credentials', 'This plugin’s entries for the current project in the device credential store.'],
   'cli:hook': ['Receive desktop command-line requests', 'Command arguments passed to declared handlers after approval.'],
   'protocol:global': ['Receive desktop system links', 'URLs passed to declared handlers after approval.'],
-} satisfies Record<PluginPermissionV11, [string, string]>;
+} satisfies Record<PluginPermission, [string, string]>;
 
 const eventLabels = {
   'project-open': 'project opens',
@@ -57,9 +57,9 @@ const eventLabels = {
   'index-ready': 'index readiness',
   'vault-change': 'file change journal entries',
   'note-cache-change': 'paths and origins of Markdown changes',
-} satisfies Record<Exclude<PluginEventV14['type'], 'sync' | 'timer' | 'job'>, string>;
+} satisfies Record<Exclude<PluginEvent['type'], 'sync' | 'timer' | 'job'>, string>;
 
-const prerequisites: Partial<Record<PluginPermissionV11, PluginPermissionV11[]>> = {
+const prerequisites: Partial<Record<PluginPermission, PluginPermission[]>> = {
   'editor:quick-fix': ['editor:read'],
   'sync:events': ['vault:read'],
   'jobs:os': ['app:trusted'],
@@ -70,22 +70,18 @@ const prerequisites: Partial<Record<PluginPermissionV11, PluginPermissionV11[]>>
 };
 
 export function pluginAccessRows(manifest: InstalledManifest): PluginAccessRow[] {
-  const { apiVersion, events = [] } = manifest;
+  const { events = [] } = manifest;
   const rows: PluginAccessRow[] = manifest.permissions.map((permission) => {
     const [action, scope] = permissions[permission];
     return { id: permission, action, scope, permission, requires: prerequisites[permission] };
   });
-  const setScope = (permission: PluginPermissionV11, scope: string) => {
+  const setScope = (permission: PluginPermission, scope: string) => {
     const row = rows.find((entry) => entry.permission === permission);
     if (row) row.scope = scope;
   };
   const trusted = rows.findIndex(({ permission }) => permission === 'app:trusted');
   if (trusted > 0) rows.unshift(...rows.splice(trusted, 1));
   setScope('network:request', manifest.networkOrigins?.length ? manifest.networkOrigins.join(', ') : 'No HTTPS origins declared.');
-  if (apiVersion < 12) {
-    setScope('editor:read', 'The active Markdown editor’s selections and the text passed to declared editor hooks.');
-    setScope('editor:write', 'Text changes in the active Markdown editor.');
-  }
 
   // Some hooks receive data directly from Lode, without making a host API call.
   if (manifest.pasteTransform) rows.push({ id: 'paste', action: 'Process and transform pasted text', scope: 'Markdown from text or HTML passed to its paste hook, including the source type.' });

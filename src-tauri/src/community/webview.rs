@@ -43,33 +43,23 @@ pub fn community_activate_webview(
         let source = bundle
             .webview
             .ok_or("This plugin has no trusted WebView entry point.")?;
-        #[cfg(mobile)]
-        if project.is_some() && bundle.manifest.api_version < 11 {
-            return Err("This activation does not use mobile platform capabilities.".into());
-        }
         #[cfg(desktop)]
-        if bundle.manifest.api_version >= 7 {
-            if let Some(project) = project.as_deref() {
-                let project = mounts::scoped_project(&app, Path::new(project))?;
-                let project_stamp = mounts::project_stamp(&project)?;
-                state.mounts.start(
-                    window.label(),
-                    token.clone(),
-                    mounts::Identity {
-                        id: id.clone(),
-                        sha256: sha256.clone(),
-                        project,
-                        project_stamp,
-                        plugin_name: bundle.manifest.name.clone(),
-                    },
-                )?;
-            }
+        if let Some(project) = project.as_deref() {
+            let project = mounts::scoped_project(&app, Path::new(project))?;
+            let project_stamp = mounts::project_stamp(&project)?;
+            state.mounts.start(
+                window.label(),
+                token.clone(),
+                mounts::Identity {
+                    id: id.clone(),
+                    sha256: sha256.clone(),
+                    project,
+                    project_stamp,
+                    plugin_name: bundle.manifest.name.clone(),
+                },
+            )?;
         }
-        if let (true, Some(project), Some(grants)) = (
-            bundle.manifest.api_version >= 11,
-            project.as_deref(),
-            grants,
-        ) {
+        if let (Some(project), Some(grants)) = (project.as_deref(), grants) {
             if !grants.is_empty() {
                 if let Err(problem) = state.platform.start(
                     &app,

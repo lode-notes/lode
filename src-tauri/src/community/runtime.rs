@@ -306,8 +306,7 @@ impl Invocation {
                         .as_ref()
                         .is_none_or(|value| value.len() <= MAX_PANEL_STATE)
                     && (values.is_empty()
-                        || (manifest.api_version >= 2
-                            && action.is_some()
+                        || (action.is_some()
                             && values.len() <= 64
                             && values.iter().all(|(id, value)| {
                                 slug(id, 48)
@@ -320,30 +319,25 @@ impl Invocation {
                             })))
             }
             Self::Event { event } => {
-                manifest.api_version >= 3
-                    && (matches!(
+                (matches!(
                         event,
                         LifecycleEvent::Timer { .. } | LifecycleEvent::Job { .. }
                     ) || manifest.permissions.contains(&Permission::Read))
                     && manifest.events.contains(&event.event_type())
-                    && (!event.event_type().v4() || manifest.api_version >= 4)
-                    && (!event.event_type().v14() || manifest.api_version >= 14)
                     && match event {
                         LifecycleEvent::QueryChange { id, page } => {
                             manifest.queries.contains(id) && page.to_string().len() <= MAX_OUTPUT
                         }
                         LifecycleEvent::Timer { id } => {
-                            manifest.api_version >= 5 && manifest.timers.contains(id)
+                            manifest.timers.contains(id)
                         }
-                        LifecycleEvent::FilesChanged => manifest.api_version >= 5,
                         LifecycleEvent::WorkspaceChange {
                             path,
                             view,
                             pane,
                             paths,
                         } => {
-                            manifest.api_version >= 7
-                                && path.as_ref().is_none_or(|path| path.len() <= 1024)
+                            path.as_ref().is_none_or(|path| path.len() <= 1024)
                                 && matches!(
                                     view.as_deref(),
                                     None | Some("source" | "live" | "read" | "split")
@@ -352,7 +346,6 @@ impl Invocation {
                                 && paths.len() <= 128
                                 && paths.iter().all(|path| path.len() <= 1024)
                         }
-                        LifecycleEvent::IndexReady => manifest.api_version >= 7,
                         LifecycleEvent::VaultChange { changes } => {
                             (1..=32).contains(&changes.len())
                                 && changes.iter().all(|change| {
@@ -371,8 +364,7 @@ impl Invocation {
                             data,
                             attempt,
                         } => {
-                            manifest.api_version >= 7
-                                && manifest.permissions.contains(&Permission::ProcessRun)
+                            manifest.permissions.contains(&Permission::ProcessRun)
                                 && manifest.jobs.contains(task)
                                 && slug(key, 48)
                                 && (1..=5).contains(attempt)
@@ -387,8 +379,7 @@ impl Invocation {
                 } else {
                     EditorHook::Complete
                 };
-                manifest.api_version >= 3
-                    && manifest.permissions.contains(&Permission::EditorRead)
+                manifest.permissions.contains(&Permission::EditorRead)
                     && manifest.editor.contains(&hook)
                     && path.len() <= 1024
                     && markdown.len() <= MAX_OUTPUT
@@ -406,8 +397,7 @@ impl Invocation {
                 text,
                 interaction,
             } => {
-                manifest.api_version >= 3
-                    && manifest.permissions.contains(&Permission::Read)
+                manifest.permissions.contains(&Permission::Read)
                     && manifest
                         .renderers
                         .iter()
@@ -415,8 +405,7 @@ impl Invocation {
                     && path.len() <= 1024
                     && text.len() <= 16 * 1024
                     && interaction.as_ref().is_none_or(|input| {
-                        manifest.api_version >= 4
-                            && slug(&input.action, 48)
+                        slug(&input.action, 48)
                             && input
                                 .state
                                 .as_ref()
@@ -428,14 +417,12 @@ impl Invocation {
                 caller,
                 data,
             } => {
-                manifest.api_version >= 4
-                    && manifest.services.contains(endpoint)
+                manifest.services.contains(endpoint)
                     && plugin_id(caller)
                     && data.to_string().len() <= 32 * 1024
             }
             Self::Postprocess { path, html } => {
-                manifest.api_version >= 5
-                    && manifest.postprocess
+                manifest.postprocess
                     && manifest
                         .permissions
                         .contains(&Permission::MarkdownPostprocess)
@@ -512,17 +499,15 @@ enum PanelBlock {
 }
 
 impl PanelView {
-    fn parse(output: &str, api_version: u32) -> Result<Self> {
+    fn parse(output: &str) -> Result<Self> {
         let view: Self = serde_json::from_str(output)
             .map_err(|_| "The plugin returned an invalid panel view.")?;
         let mut ids = HashSet::new();
         let mut field = |id: &String, label: &str| {
-            api_version >= 2 && slug(id, 48) && text(label, 100) && ids.insert(id.clone())
+            slug(id, 48) && text(label, 100) && ids.insert(id.clone())
         };
-        if (api_version < 7 && view.close.is_some())
-            || view.document.as_ref().is_some_and(|document| {
-                api_version < 5
-                    || document.html.len() > 128 * 1024
+        if view.document.as_ref().is_some_and(|document| {
+                document.html.len() > 128 * 1024
                     || document
                         .css
                         .as_ref()
@@ -534,8 +519,7 @@ impl PanelView {
                 PanelBlock::Text { text } => text.len() <= 32 * 1024,
                 PanelBlock::Button { label, action } => text(label, 100) && slug(action, 48),
                 PanelBlock::List { items } => {
-                    api_version >= 2
-                        && items.len() <= 64
+                    items.len() <= 64
                         && items.iter().all(|item| item.len() <= MAX_PANEL_FIELD)
                 }
                 PanelBlock::Input { id, label, value } => {
@@ -675,7 +659,6 @@ pub async fn community_run(
             return Err("Undeclared plugin entry point or invalid plugin input.".into());
         }
         let is_paste = matches!(invocation, Invocation::Paste { .. });
-        let api_version = bundle.manifest.api_version;
         let is_panel = matches!(invocation, Invocation::Panel { .. });
         let is_event = matches!(invocation, Invocation::Event { .. });
         let read_only = matches!(
@@ -706,8 +689,7 @@ pub async fn community_run(
         let permissions = bundle.manifest.permissions.clone();
         let network_origins = bundle.manifest.network_origins.clone();
         let session = session.filter(|token| {
-            api_version >= 5
-                && !pure
+            !pure
                 && !is_paste
                 && slug(token, 48)
                 && permissions.contains(&Permission::ProcessRun)
@@ -721,7 +703,7 @@ pub async fn community_run(
             if call > MAX_CALLS || Instant::now() >= deadline || args.len() > MAX_MESSAGE {
                 return reject("The plugin exceeded its request limit.");
             }
-            if !hook_allows(api_version, is_paste, is_panel, &operation)
+            if !hook_allows(is_paste, is_panel, &operation)
                 || pure
                 || (is_event
                     && !event_allows(
@@ -734,10 +716,10 @@ pub async fn community_run(
                     "{operation} is unavailable in this plugin hook or profile."
                 ));
             }
-            if !allowed_for_version(&permissions, api_version, &operation) {
+            if !allowed(&permissions, &operation) {
                 return reject(format!(
                     "{operation} requires {} in the plugin manifest.",
-                    required_permission(api_version, &operation)
+                    required_permission(&operation)
                         .unwrap_or("a supported permission")
                 ));
             }
@@ -754,7 +736,7 @@ pub async fn community_run(
                 return reject("The request URL is outside the plugin's declared HTTPS origins.");
             }
             let network = (operation == "network.request").then(|| args.clone());
-            let mut grants = required_grant(api_version, &operation)
+            let mut grants = required_grant(&operation)
                 .into_iter()
                 .collect::<Vec<_>>();
             if is_event && !event_allows(&operation, false) {
@@ -834,7 +816,6 @@ pub async fn community_run(
             let result = sandbox.run(
                 &bundle.code,
                 &invocation,
-                api_version,
                 &values,
                 stop,
                 bridge,
@@ -859,7 +840,6 @@ pub async fn community_run(
             execute(
                 &bundle.code,
                 &invocation,
-                api_version,
                 &values,
                 stop,
                 bridge,
@@ -947,70 +927,8 @@ async fn plugin_request(args: Vec<Value>, remaining: Duration) -> Result<Value> 
     Ok(json!({ "status": status, "contentType": content_type, "body": body }))
 }
 
-fn hook_allows(api_version: u32, is_paste: bool, is_panel: bool, operation: &str) -> bool {
-    if is_paste {
-        return false;
-    }
-    if api_version == 1 {
-        return matches!(
-            operation,
-            "notes.list" | "notes.read" | "notes.open" | "notes.create"
-        ) || (!is_panel && matches!(operation, "notice" | "ai.open"));
-    }
-    (!is_panel || operation != "ai.open")
-        && (api_version >= 3 || !v3_operation(operation))
-        && (api_version >= 4 || !v4_operation(operation))
-        && (api_version >= 5 || !v5_operation(operation))
-        && (api_version >= 12 || !matches!(operation, "editor.snapshot" | "editor.applyTransaction"))
-        && (api_version >= 14
-            || !matches!(operation, "notes.metadataWithPositions" | "notes.resolveLink" | "notes.readFrontmatter" | "notes.updateFrontmatter"))
-        && (api_version >= 7
-            || !matches!(
-                operation,
-                "workspace.openModal"
-                    | "files.restoreTo"
-                    | "bases.query"
-                    | "graph.page"
-                    | "jobs.schedule"
-                    | "jobs.list"
-                    | "jobs.cancel"
-            ))
-}
-
-fn v5_operation(operation: &str) -> bool {
-    ["files.", "transfers.", "process.", "network."]
-        .iter()
-        .any(|prefix| operation.starts_with(prefix))
-        || matches!(
-            operation,
-            "workspace.layout" | "workspace.apply" | "plugins.resolve"
-        )
-}
-
-fn v4_operation(operation: &str) -> bool {
-    matches!(
-        operation,
-        "editor.selections"
-            | "editor.transact"
-            | "workspace.openView"
-            | "workspace.openDialog"
-            | "workspace.openModal"
-            | "plugins.call"
-            | "attachments.readChunk"
-            | "attachments.beginWrite"
-            | "attachments.writeChunk"
-            | "attachments.finishWrite"
-            | "attachments.move"
-    ) || ["folders.", "search.", "history."]
-        .iter()
-        .any(|prefix| operation.starts_with(prefix))
-}
-
-fn v3_operation(operation: &str) -> bool {
-    matches!(
-        operation,
-        "notes.searchPage" | "notes.editBatch" | "attachments.page" | "attachments.read" | "log"
-    )
+fn hook_allows(is_paste: bool, is_panel: bool, operation: &str) -> bool {
+    !is_paste && (!is_panel || operation != "ai.open")
 }
 
 fn event_allows(operation: &str, background: bool) -> bool {
@@ -1056,8 +974,8 @@ fn event_allows(operation: &str, background: bool) -> bool {
         ))
 }
 
-fn required_grant(api_version: u32, operation: &str) -> Option<Permission> {
-    if allowed_for_version(&[], api_version, operation) {
+fn required_grant(operation: &str) -> Option<Permission> {
+    if allowed(&[], operation) {
         return None;
     }
     [
@@ -1077,11 +995,11 @@ fn required_grant(api_version: u32, operation: &str) -> Option<Permission> {
         Permission::NetworkRequest,
     ]
     .into_iter()
-    .find(|permission| allowed_for_version(&[*permission], api_version, operation))
+    .find(|permission| allowed(&[*permission], operation))
 }
 
-fn required_permission(api_version: u32, operation: &str) -> Option<&'static str> {
-    required_grant(api_version, operation).and_then(|permission| match permission {
+fn required_permission(operation: &str) -> Option<&'static str> {
+    required_grant(operation).and_then(|permission| match permission {
         Permission::Read => Some("vault:read"),
         Permission::Write => Some("vault:write"),
         Permission::Modify => Some("vault:modify"),
@@ -1100,12 +1018,7 @@ fn required_permission(api_version: u32, operation: &str) -> Option<&'static str
     })
 }
 
-#[cfg(test)]
 fn allowed(permissions: &[Permission], operation: &str) -> bool {
-    allowed_for_version(permissions, 3, operation)
-}
-
-fn allowed_for_version(permissions: &[Permission], api_version: u32, operation: &str) -> bool {
     match operation {
         "notes.list"
         | "notes.read"
@@ -1121,20 +1034,13 @@ fn allowed_for_version(permissions: &[Permission], api_version: u32, operation: 
         | "files.list"
         | "files.changes"
         | "notes.metadata"
-        | "notes.metadataWithPositions"
         | "notes.resolveLink"
         | "notes.readFrontmatter"
         | "notes.graph"
         | "graph.page"
         | "bases.query"
         | "workspace.getContext" => permissions.contains(&Permission::Read),
-        "attachments.page" | "attachments.read" | "attachments.readChunk" => permissions.contains(
-            &(if api_version >= 4 {
-                Permission::AttachmentRead
-            } else {
-                Permission::Read
-            }),
-        ),
+        "attachments.page" | "attachments.read" | "attachments.readChunk" => permissions.contains(&Permission::AttachmentRead),
         "attachments.beginWrite"
         | "attachments.writeChunk"
         | "attachments.finishWrite"
@@ -1199,7 +1105,7 @@ fn valid_args(operation: &str, args: &[Value]) -> bool {
             matches!(args, [action] if action.is_object() && action.to_string().len() <= 2048)
         }
         "files.stat" | "files.trash" => args.len() == 1 && string(0, 1024),
-        "notes.metadataWithPositions" | "notes.readFrontmatter" => args.len() == 1 && string(0, 1024),
+        "notes.readFrontmatter" => args.len() == 1 && string(0, 1024),
         "notes.resolveLink" => matches!(args, [_, _, wiki] if string(0, 1024) && string(1, 4096) && wiki.is_boolean()),
         "notes.updateFrontmatter" => matches!(args, [_, _, data] if string(0, 1024) && string(1, MAX_OUTPUT)
             && data.is_object() && data.to_string().len() <= MAX_OUTPUT),
@@ -1311,12 +1217,11 @@ fn valid_args(operation: &str, args: &[Value]) -> bool {
 fn execute(
     code: &str,
     invocation: &Invocation,
-    api_version: u32,
     values: &settings::Values,
     stop: Arc<dyn Fn() -> bool + Send + Sync>,
     bridge: impl FnMut(String, String) -> String + 'static,
 ) -> Result<Option<Output>> {
-    Sandbox::new()?.run(code, invocation, api_version, values, stop, bridge)
+    Sandbox::new()?.run(code, invocation, values, stop, bridge)
 }
 
 struct Sandbox {
@@ -1342,7 +1247,6 @@ impl Sandbox {
         &mut self,
         code: &str,
         invocation: &Invocation,
-        api_version: u32,
         values: &settings::Values,
         stop: Arc<dyn Fn() -> bool + Send + Sync>,
         bridge: impl FnMut(String, String) -> String + 'static,
@@ -1357,7 +1261,6 @@ impl Sandbox {
         let result = self.evaluate(
             code,
             invocation,
-            api_version,
             values,
             stop,
             move |operation, args| {
@@ -1379,7 +1282,6 @@ impl Sandbox {
         &self,
         code: &str,
         invocation: &Invocation,
-        api_version: u32,
         values: &settings::Values,
         stop: Arc<dyn Fn() -> bool + Send + Sync>,
         bridge: impl FnMut(String, String) -> String + 'static,
@@ -1390,13 +1292,10 @@ impl Sandbox {
                 #[serde(flatten)]
                 invocation: &'a Invocation,
                 settings: &'a settings::Values,
-                #[serde(rename = "apiVersion")]
-                api_version: u32,
             }
             let invocation_json = serde_json::to_string(&Input {
                 invocation,
                 settings: values,
-                api_version,
             })
             .map_err(error)?;
             let run = (|| -> rquickjs::Result<Option<String>> {
@@ -1431,7 +1330,7 @@ impl Sandbox {
                 return Err("The plugin returned too much text.".into());
             }
             if matches!(invocation, Invocation::Panel { .. }) {
-                return PanelView::parse(&output, api_version)
+                return PanelView::parse(&output)
                     .map(Output::Panel)
                     .map(Some);
             }
@@ -1451,8 +1350,7 @@ impl Sandbox {
                     Invocation::Render { .. } => {
                         value.is_null()
                             || value.as_object().is_some_and(|fields| {
-                                (api_version >= 4 || fields.len() == 1)
-                                    && fields.iter().all(|(key, value)| match key.as_str() {
+                                fields.iter().all(|(key, value)| match key.as_str() {
                                         "text" => true,
                                         "state" => value
                                             .as_str()
@@ -1522,17 +1420,16 @@ mod tests {
     }
 
     #[test]
-    fn v12_editor_transactions_are_scoped_to_user_hooks_and_editor_grants() {
+    fn editor_transactions_are_scoped_to_user_hooks_and_editor_grants() {
         for (operation, permission) in [
             ("editor.snapshot", Permission::EditorRead),
             ("editor.applyTransaction", Permission::EditorWrite),
         ] {
-            assert!(!hook_allows(11, false, false, operation));
-            assert!(hook_allows(12, false, false, operation));
-            assert!(hook_allows(12, false, true, operation));
+            assert!(hook_allows(false, false, operation));
+            assert!(hook_allows(false, true, operation));
             assert!(!event_allows(operation, true));
-            assert!(!allowed_for_version(&[Permission::Read], 12, operation));
-            assert!(allowed_for_version(&[permission], 12, operation));
+            assert!(!allowed(&[Permission::Read], operation));
+            assert!(allowed(&[permission], operation));
         }
 
         let selection = json!({"ranges": [{"anchor": 2, "head": 0}], "mainIndex": 0});
@@ -1556,26 +1453,25 @@ mod tests {
     }
 
     #[test]
-    fn v14_vault_api_checks_versions_grants_and_background_writes() {
+    fn vault_api_checks_grants_and_background_writes() {
         for (operation, permission) in [
-            ("notes.metadataWithPositions", Permission::Read),
+            ("notes.metadata", Permission::Read),
             ("notes.resolveLink", Permission::Read),
             ("notes.readFrontmatter", Permission::Read),
             ("notes.updateFrontmatter", Permission::Modify),
         ] {
-            assert!(!hook_allows(13, false, false, operation));
-            assert!(hook_allows(14, false, false, operation));
-            assert!(hook_allows(14, false, true, operation));
-            assert!(!hook_allows(14, true, false, operation));
-            assert!(required_grant(14, operation) == Some(permission));
+            assert!(hook_allows(false, false, operation));
+            assert!(hook_allows(false, true, operation));
+            assert!(!hook_allows(true, false, operation));
+            assert!(required_grant(operation) == Some(permission));
             assert_eq!(event_allows(operation, false), permission == Permission::Read);
             assert!(event_allows(operation, true));
         }
         assert!(!valid_args("notes.resolveLink", &[json!("A.md"), json!("B"), json!("true")]));
         assert!(!valid_args("notes.updateFrontmatter", &[json!("A.md"), json!(""), json!([])]));
-        let mut manifest: Manifest = serde_json::from_value(json!({
+        let manifest: Manifest = serde_json::from_value(json!({
             "id": "test.vault", "name": "Vault", "author": "Lode", "description": "Hooks",
-            "version": "1.0.0", "apiVersion": 14, "platforms": ["desktop", "mobile"],
+            "version": "1.0.0", "apiVersion": 15, "platforms": ["desktop", "mobile"],
             "permissions": ["vault:read"], "events": ["vault-change", "note-cache-change"],
         })).unwrap();
         manifest.validate().unwrap();
@@ -1592,33 +1488,29 @@ mod tests {
                 if (link.path !== 'B.md') throw 'missing link';
             } } } };
         "#;
-        execute(code, &event, 14, &Default::default(), Arc::new(|| false), |operation, args| {
+        execute(code, &event, &Default::default(), Arc::new(|| false), |operation, args| {
             assert_eq!(operation, "notes.resolveLink");
             assert_eq!(serde_json::from_str::<Value>(&args).unwrap(), json!(["B.md", "B", true]));
             serde_json::to_string(&json!({ "ok": true, "value": { "path": "B.md", "kind": "note", "fragment": "" } })).unwrap()
         }).unwrap();
-        manifest.api_version = 13;
-        assert!(manifest.validate().is_err());
-        assert!(!event.declared(&manifest));
     }
 
     #[test]
-    fn v5_manifest_gates_each_new_contribution() {
+    fn manifest_gates_each_new_contribution() {
         let manifest: Manifest = serde_json::from_value(json!({
             "id": "test.extensions", "name": "Extensions", "author": "Lode", "description": "Hooks",
-            "version": "1.0.0", "apiVersion": 5, "platforms": ["desktop", "mobile"],
+            "version": "1.0.0", "apiVersion": 15, "platforms": ["desktop", "mobile"],
             "permissions": ["process:run", "views:html", "storage:project", "editor:extensions", "markdown:postprocess", "network:request"],
             "networkOrigins": ["https://example.com"], "timers": ["tick"], "events": ["timer"],
             "postprocess": true, "commands": [{"id": "run", "title": "Run"}],
             "panels": [{"id": "main", "title": "Main", "dock": "tab", "html": true, "persistent": true}],
             "toolbar": [{"kind": "panel", "id": "main", "location": "status"}],
-            "dependencies": [{"id": "test.provider", "minVersion": "1.2.0", "maxVersion": "2.0.0", "minApiVersion": 4}],
+            "dependencies": [{"id": "test.provider", "minVersion": "1.2.0", "maxVersion": "2.0.0"}],
             "keybindings": [{"key": "Mod-Shift-Q", "command": "run"}],
             "editorMarks": [{"text": "fixture", "style": "underline"}],
         })).unwrap();
         manifest.validate().unwrap();
-        assert!(!hook_allows(4, false, false, "network.request"));
-        assert!(required_grant(5, "network.request")
+        assert!(required_grant("network.request")
             .is_some_and(|grant| grant == Permission::NetworkRequest));
         assert!(!event_allows("workspace.apply", true));
         assert!(!event_allows("transfers.begin", false));
@@ -1631,9 +1523,6 @@ mod tests {
             ]
         ));
         let mut invalid = manifest.clone();
-        invalid.api_version = 4;
-        assert!(invalid.validate().is_err());
-        invalid = manifest.clone();
         invalid.dependencies[0].max_version = Some("1.1.0".into());
         assert!(invalid.validate().is_err());
         invalid = manifest;
@@ -1642,10 +1531,10 @@ mod tests {
     }
 
     #[test]
-    fn v7_manifest_and_bridge_gate_mobile_contributions_and_jobs() {
-        let mut manifest: Manifest = serde_json::from_value(json!({
+    fn manifest_and_bridge_gate_mobile_contributions_and_jobs() {
+        let manifest: Manifest = serde_json::from_value(json!({
             "id": "example.mobile", "name": "Mobile", "author": "Example", "description": "Fixture",
-            "version": "1.0.0", "apiVersion": 7, "platforms": ["desktop", "mobile"],
+            "version": "1.0.0", "apiVersion": 15, "platforms": ["desktop", "mobile"],
             "permissions": ["vault:read", "attachments:read", "process:run"],
             "events": ["job", "index-ready", "workspace-change"], "jobs": ["index"],
             "panels": [{ "id": "view", "title": "View" }], "settingsPages": ["view"],
@@ -1661,23 +1550,18 @@ mod tests {
             },
         };
         assert!(job.declared(&manifest));
-        assert!(hook_allows(7, false, false, "files.restoreTo"));
-        assert!(!hook_allows(6, false, false, "files.restoreTo"));
+        assert!(hook_allows(false, false, "files.restoreTo"));
         assert!(valid_args(
             "files.restoreTo",
             &[json!("entry-1"), json!("Inbox/Renamed.md")]
         ));
         assert!(!event_allows("files.restoreTo", false));
         assert!(!event_allows("workspace.openModal", true));
-        assert!(PanelView::parse(r#"{"blocks":[],"close":true}"#, 7).is_ok());
-        assert!(PanelView::parse(r#"{"blocks":[],"close":true}"#, 6).is_err());
-        manifest.api_version = 6;
-        assert!(manifest.validate().is_err());
-        assert!(!job.declared(&manifest));
+        assert!(PanelView::parse(r#"{"blocks":[],"close":true}"#).is_ok());
     }
 
     #[test]
-    fn v5_process_retains_state_and_revokes_previous_hook_contexts() {
+    fn process_retains_state_and_revokes_previous_hook_contexts() {
         let mut guest = Sandbox::new().unwrap();
         let code = r#"globalThis.LodePlugin = { default: (() => {
           let count = 0, previous;
@@ -1698,7 +1582,6 @@ mod tests {
                 &Invocation::Command {
                     command: "run".into(),
                 },
-                5,
                 &settings,
                 Arc::new(|| false),
                 |_, _| panic!("unexpected bridge call"),
@@ -1710,7 +1593,6 @@ mod tests {
                 &Invocation::Event {
                     event: LifecycleEvent::Timer { id: "tick".into() },
                 },
-                5,
                 &settings,
                 Arc::new(|| false),
                 |operation, args| {
@@ -1723,24 +1605,23 @@ mod tests {
     }
 
     #[test]
-    fn v5_postprocess_is_pure_and_panel_document_requires_v5() {
+    fn postprocess_is_pure_and_panel_supports_documents() {
         let output = execute(r#"globalThis.LodePlugin = { default: { postprocess: ({ html }) => html + "<p>Extra</p>" } };"#,
-            &Invocation::Postprocess { path: "Fixture.md".into(), html: "<p>Note</p>".into() }, 5,
+            &Invocation::Postprocess { path: "Fixture.md".into(), html: "<p>Note</p>".into() },
             &settings::Values::new(), Arc::new(|| false), |_, _| panic!("unexpected bridge call")).unwrap();
         assert!(
             matches!(output, Some(Output::Extension(value)) if value == json!("<p>Note</p><p>Extra</p>"))
         );
         let panel =
             r#"{"blocks":[],"document":{"html":"<p>Fixture</p>","css":"p { color: red; }"}}"#;
-        assert!(PanelView::parse(panel, 5).is_ok());
-        assert!(PanelView::parse(panel, 4).is_err());
+        assert!(PanelView::parse(panel).is_ok());
     }
 
     #[test]
-    fn v3_contributions_run_with_scoped_contexts() {
+    fn contributions_run_with_scoped_contexts() {
         let manifest: Manifest = serde_json::from_value(json!({
             "id": "test.extensions", "name": "Extensions", "author": "Lode", "description": "Hooks",
-            "version": "1.0.0", "apiVersion": 3, "permissions": ["vault:read", "editor:read"],
+            "version": "1.0.0", "apiVersion": 15, "permissions": ["vault:read", "editor:read"],
             "events": ["note-rename"], "editor": ["analyze", "complete"],
             "panels": [{"id": "main", "title": "Main", "dock": "left"}],
             "toolbar": [{"kind": "panel", "id": "main"}],
@@ -1749,15 +1630,13 @@ mod tests {
         .unwrap();
         assert!(manifest.validate().is_ok());
         let mut incompatible = manifest.clone();
-        incompatible.api_version = 2;
-        assert!(incompatible.validate().is_err());
-        incompatible.api_version = 3;
         incompatible.permissions.clear();
         assert!(incompatible.validate().is_err());
 
         let code = r#"globalThis.LodePlugin = { default: {
           events: { 'note-rename': async ({ event, notes, log, editor }) => {
-            if (!Object.isFrozen(event) || event.previousPath !== 'Old.md' || notes.open || notes.editBatch || editor) throw 'bad event context';
+            if (!Object.isFrozen(event) || event.previousPath !== 'Old.md' || notes.open || editor) throw 'bad event context';
+            if (typeof notes.editBatch !== 'function') throw 'missing batch edits';
             await log('info', event.path);
           } },
           editor: {
@@ -1773,7 +1652,6 @@ mod tests {
         assert!(execute(
             code,
             &event,
-            3,
             &settings::Values::new(),
             Arc::new(|| false),
             |operation, args| {
@@ -1786,7 +1664,6 @@ mod tests {
         .is_none());
         assert!(!event_allows("notes.editBatch", false));
         assert!(allowed(&[Permission::Modify], "notes.editBatch"));
-        assert!(!hook_allows(2, false, false, "notes.editBatch"));
         assert!(!allowed(&[], "attachments.read"));
 
         for (input, expected) in [
@@ -1808,7 +1685,6 @@ mod tests {
             let output = execute(
                 code,
                 &invocation,
-                3,
                 &settings::Values::new(),
                 Arc::new(|| false),
                 |_, _| panic!("Pure hooks must not get host calls"),
@@ -2033,15 +1909,14 @@ mod tests {
                 5_000
             };
             let permissions: Vec<_> = manifest.permissions.iter().copied().filter(|permission| !without.contains(permission)).collect();
-            let api_version = manifest.api_version;
             let mut calls = 0;
-            let output = execute(&bundle.code, invocation, api_version, &values, Arc::new(move || start.elapsed() >= Duration::from_millis(budget)),
+            let output = execute(&bundle.code, invocation, &values, Arc::new(move || start.elapsed() >= Duration::from_millis(budget)),
                 move |operation, encoded| {
                     calls += 1;
                     if calls > MAX_CALLS || encoded.len() > MAX_MESSAGE { return reject("Request limit exceeded."); }
-                    if pure || !hook_allows(api_version, is_paste, is_panel, &operation)
+                    if pure || !hook_allows(is_paste, is_panel, &operation)
                          || (is_event && !event_allows(&operation, !read_only && permissions.contains(&Permission::BackgroundWrite)))
-                         || !allowed_for_version(&permissions, api_version, &operation) {
+                         || !allowed(&permissions, &operation) {
                         return reject(format!("Permission denied for {operation}"));
                     }
                     let args: Vec<Value> = serde_json::from_str(&encoded).unwrap();
@@ -2062,8 +1937,7 @@ mod tests {
                         "notes.create" => json!({ "path": args[0], "title": "Created note" }),
                          "notes.searchPage" => json!({ "total": 0, "nextOffset": null, "indexing": false, "skipped": 0, "results": [] }),
                          "search.page" => json!({ "total": 0, "nextOffset": null, "indexing": false, "skipped": 0, "results": [] }),
-                        "notes.metadata" => json!({ "tags": [], "aliases": [], "headings": ["Fixture"], "properties": [] }),
-                        "notes.metadataWithPositions" => json!({ "tags": [], "aliases": [], "headings": ["Fixture"], "properties": [],
+                        "notes.metadata" => json!({ "tags": [], "aliases": [], "headings": ["Fixture"], "properties": [],
                             "positions": { "frontmatter": null, "headings": [{ "from": 0, "to": 9, "title": "Fixture", "level": 1 }], "blocks": [], "links": [], "embeds": [] } }),
                         "notes.resolveLink" => json!({ "path": "Example.md", "kind": "note", "fragment": "" }),
                         "notes.readFrontmatter" => json!({ "expected": "# Fixture\n\nAn example note.\n", "data": {} }),
@@ -2095,34 +1969,27 @@ mod tests {
     }
 
     #[test]
-    fn v4_automation_permissions_and_pure_services_are_scoped() {
+    fn automation_permissions_and_pure_services_are_scoped() {
         let manifest: Manifest = serde_json::from_value(json!({
             "id": "test.automation", "name": "Automation", "author": "Lode", "description": "Hooks",
-            "version": "1.0.0", "apiVersion": 4, "platforms": ["desktop", "mobile"],
+            "version": "1.0.0", "apiVersion": 15, "platforms": ["desktop", "mobile"],
             "permissions": ["vault:read", "vault:write", "vault:background-write", "attachments:read", "sync:events"],
             "events": ["file-create", "sync", "query-change"], "queries": ["recent"], "services": ["echo"],
             "panels": [{"id": "view", "title": "View", "dock": "tab"}]
         })).unwrap();
         assert!(manifest.validate().is_ok());
         assert!(manifest.runs_here());
-        let mut older = manifest.clone();
-        older.api_version = 3;
-        assert!(older.validate().is_err());
-        assert!(!hook_allows(3, false, false, "attachments.readChunk"));
+        assert!(hook_allows(false, false, "attachments.readChunk"));
         assert!(!event_allows("notes.create", false));
         assert!(event_allows("notes.create", true));
         assert!(!event_allows("workspace.openView", true));
         assert_eq!(
-            required_permission(4, "attachments.read"),
+            required_permission("attachments.read"),
             Some("attachments:read")
         );
-        assert_eq!(
-            required_permission(3, "attachments.read"),
-            Some("vault:read")
-        );
-        assert!(!allowed_for_version(
+        assert!(!allowed(&[Permission::Read], "attachments.read"));
+        assert!(!allowed(
             &[Permission::BackgroundWrite],
-            4,
             "notes.create"
         ));
         assert!(valid_args(
@@ -2157,7 +2024,6 @@ mod tests {
         execute(
             code,
             &event,
-            4,
             &values,
             Arc::new(|| false),
             |operation, args| {
@@ -2173,7 +2039,7 @@ mod tests {
             data: json!([1, "test"]),
         };
         assert!(service.pure() && service.declared(&manifest));
-        let output = execute(code, &service, 4, &values, Arc::new(|| false), |_, _| {
+        let output = execute(code, &service, &values, Arc::new(|| false), |_, _| {
             panic!("Service cannot call the host")
         })
         .unwrap();
@@ -2194,7 +2060,6 @@ mod tests {
         let value = execute(
             code,
             &paste(),
-            1,
             &settings::Values::new(),
             Arc::new(|| false),
             |_, _| panic!("A paste hook must not call the bridge"),
@@ -2203,7 +2068,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_command_runs_with_v15_context_and_checks_capabilities() {
+    fn command_runs_with_scoped_context_and_checks_capabilities() {
         let code = r#"var LodePlugin = { default: { commands: { async test({ notes, editor, notice, settings }) {
           if (!Object.isFrozen(settings) || settings.greeting !== 'Hello') throw 'wrong command settings';
           if (typeof editor.snapshot !== 'function' || typeof notes.resolveLink !== 'function') throw 'missing v15 host API';
@@ -2219,8 +2084,8 @@ mod tests {
         let package = json!({
             "format": 1,
             "manifest": {
-                "id": "test.legacy", "name": "Legacy plugin", "author": "Test", "description": "Fixture",
-                "version": "1.0.0", "apiVersion": 1, "permissions": ["vault:read"],
+                "id": "test.command", "name": "Command plugin", "author": "Test", "description": "Fixture",
+                "version": "1.0.0", "apiVersion": 15, "permissions": ["vault:read"],
                 "commands": [{ "id": "test", "title": "Test" }]
             },
             "code": code
@@ -2230,7 +2095,6 @@ mod tests {
         let result = execute(
             &bundle.code,
             &job,
-            bundle.manifest.api_version,
             &settings,
             Arc::new(|| false),
             move |operation, args| {
@@ -2289,7 +2153,6 @@ mod tests {
             &Invocation::Command {
                 command: "ask-note".into(),
             },
-            bundle.manifest.api_version,
             &settings::Values::new(),
             Arc::new(|| false),
             |operation, args| {
@@ -2313,7 +2176,6 @@ mod tests {
         let result = execute(
             code,
             &paste(),
-            1,
             &settings,
             Arc::new(|| false),
             |_, _| unreachable!(),
@@ -2343,7 +2205,6 @@ mod tests {
                     state,
                     values: settings::Values::new(),
                 },
-                1,
                 &settings,
                 Arc::new(|| false),
                 |operation, args| {
@@ -2373,7 +2234,7 @@ mod tests {
     fn plugin_panel_rejects_undeclared_hooks_and_invalid_views() {
         let manifest: Manifest = serde_json::from_value(json!({
             "id": "test.review", "name": "Review", "author": "Lode", "description": "Review cards",
-            "version": "1.0.0", "apiVersion": 1, "permissions": ["vault:read"],
+            "version": "1.0.0", "apiVersion": 15, "permissions": ["vault:read"],
             "panels": [{ "id": "review", "title": "Review cards" }]
         }))
         .unwrap();
@@ -2399,24 +2260,18 @@ mod tests {
             json!({ "blocks": [], "state": "x".repeat(MAX_PANEL_STATE + 1) }),
             json!({ "blocks": vec![json!({ "type": "text", "text": "hi" }); 65] }),
         ] {
-            assert!(PanelView::parse(&output.to_string(), 1).is_err());
+            assert!(PanelView::parse(&output.to_string()).is_err());
         }
     }
 
     #[test]
-    fn v2_capabilities_are_checked_in_their_own_scope() {
-        let mut manifest: Manifest = serde_json::from_value(json!({
+    fn capabilities_are_checked_in_their_own_scope() {
+        let manifest: Manifest = serde_json::from_value(json!({
             "id": "test.edit", "name": "Edit", "author": "Lode", "description": "Edit a note",
-            "version": "1.0.0", "apiVersion": 2, "permissions": ["vault:modify", "editor:write"],
+            "version": "1.0.0", "apiVersion": 15, "permissions": ["vault:modify", "editor:write"],
             "commands": [{ "id": "edit", "title": "Edit note", "noteMenu": true }]
         }))
         .unwrap();
-        assert!(manifest.validate().is_ok());
-        manifest.api_version = 1;
-        assert!(manifest.validate().is_err());
-        manifest.permissions.clear();
-        assert!(manifest.validate().is_err()); // v1 note menus still require AI permission.
-        manifest.api_version = 2;
         assert!(manifest.validate().is_ok());
 
         for (operation, permission, args) in [
@@ -2441,13 +2296,12 @@ mod tests {
             assert!(valid_args(operation, &args));
             assert!(allowed(&[permission], operation));
             assert!(!allowed(&[], operation));
-            assert!(!hook_allows(1, false, false, operation));
-            assert!(!hook_allows(2, true, false, operation));
-            assert!(hook_allows(2, false, true, operation));
+            assert!(!hook_allows(true, false, operation));
+            assert!(hook_allows(false, true, operation));
         }
         assert!(!allowed(&[Permission::Write], "notes.update"));
         assert!(!allowed(&[Permission::EditorWrite], "editor.selection"));
-        assert!(!hook_allows(2, false, true, "ai.open"));
+        assert!(!hook_allows(false, true, "ai.open"));
         assert!(!valid_args("notes.page", &[json!(-1), json!(100)]));
         assert!(!valid_args("notes.page", &[json!(0), json!(201)]));
         assert!(!valid_args("storage.set", &[json!("bad/key"), json!("x")]));
@@ -2458,7 +2312,7 @@ mod tests {
     }
 
     #[test]
-    fn v2_form_values_and_workspace_calls_round_trip() {
+    fn form_values_and_workspace_calls_round_trip() {
         let code = r#"globalThis.LodePlugin = { default: { panels: { async check({ values, workspace, storage, action, state }) {
           if (!Object.isFrozen(values) || action !== 'save' || state !== 'prior' || values.remember !== true) throw 'missing form data';
           const context = await workspace.getContext();
@@ -2474,7 +2328,6 @@ mod tests {
                 values: serde_json::from_value(json!({ "remember": true, "query": "Test" }))
                     .unwrap(),
             },
-            2,
             &settings::Values::new(),
             Arc::new(|| false),
             |operation, args| match operation.as_str() {
@@ -2490,19 +2343,17 @@ mod tests {
         )
         .unwrap()
         .unwrap();
-        let view = serde_json::to_string(&output).unwrap();
         assert_eq!(
             serde_json::to_value(output).unwrap(),
             json!({
                 "blocks": [{ "type": "list", "items": ["Note.md", "Test"] }]
             })
         );
-        assert!(PanelView::parse(&view, 1).is_err());
         for blocks in [
             json!([{ "type": "select", "id": "a", "label": "A", "options": ["one"], "value": "two" }]),
             json!([{ "type": "input", "id": "a", "label": "A" }, { "type": "checkbox", "id": "a", "label": "B" }]),
         ] {
-            assert!(PanelView::parse(&json!({ "blocks": blocks }).to_string(), 2).is_err());
+            assert!(PanelView::parse(&json!({ "blocks": blocks }).to_string()).is_err());
         }
     }
 
@@ -2513,7 +2364,6 @@ mod tests {
         let result = execute(
             code,
             &paste(),
-            1,
             &settings::Values::new(),
             Arc::new(move || start.elapsed() > Duration::from_millis(50)),
             |_, _| unreachable!(),

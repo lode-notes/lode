@@ -1,4 +1,4 @@
-import type { PluginLinkDestination, PluginNoteMetadataV14 } from '@lode/plugin-sdk';
+import type { PluginLinkDestination, PluginNoteMetadata } from '@lode/plugin-sdk';
 import { frontmatter, noteProperties, propertyTypes, removeNoteProperty, setNoteProperty } from './frontmatter';
 import { noteBlockRanges, noteHeadings, noteMetadata } from './markdown';
 import { isMarkdown, linkFragment, type LinkResolver } from './paths';
@@ -87,12 +87,12 @@ export function pluginNoteMetadata(source: string) {
   return { tags, aliases, headings, properties, propertyError: error || undefined };
 }
 
-export async function pluginMetadataPositions(source: string, path: string, resolver: LinkResolver): Promise<PluginNoteMetadataV14['positions']> {
+export async function pluginMetadataPositions(source: string, path: string, resolver: LinkResolver): Promise<PluginNoteMetadata['positions']> {
   const { noteLinkRanges } = await import('./note-links');
   const header = frontmatter(source);
   const headings = noteHeadings(source).map(({ from, end, title, level }) => ({ from, to: end, title, level }));
   const blocks = noteBlockRanges(source).sort((a, b) => a.from - b.from);
-  const links: PluginNoteMetadataV14['positions']['links'][number][] = [];
+  const links: PluginNoteMetadata['positions']['links'][number][] = [];
   const embeds: typeof links = [];
   for (const { from, to, link: { target, wiki }, embed, label } of noteLinkRanges(source)) {
     (embed ? embeds : links).push({ from, to, target, wiki, label, destination: pluginLinkDestination(resolver, path, target, wiki) });

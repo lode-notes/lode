@@ -127,7 +127,7 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
             case 'community_settings': return { enabled: true, safeMode: false,
               defaultRepository: 'fixture/catalog', officialRepository: 'lode-notes/official-plugins' };
             case 'community_plugins': return [plugin];
-            case 'community_catalog': return { stale: false, plugins: [16, 15, 14].map((apiVersion) => ({
+            case 'community_catalog': return { stale: false, plugins: [16, 15].map((apiVersion) => ({
               id: 'fixture.listed', name: 'Catalog fixture', author: 'Example', description: 'Catalog package',
               apiVersion, repository: 'fixture/listed', version: `${apiVersion}.0.0`, sha256: String(apiVersion).repeat(32),
             })) };

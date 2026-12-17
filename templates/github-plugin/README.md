@@ -27,8 +27,8 @@ Use `apiVersion: 15` in `manifest.json` and type the default export with `Commun
 | [`manifest.json`](manifest.json) | Gives the plugin its ID, name, version, hooks, permissions, and settings. Replace the example identity with your own. |
 | [`src/index.ts`](src/index.ts) | Implements the declared hooks. Keep command and panel IDs identical to the manifest. |
 | [`sdk/index.d.ts`](sdk/index.d.ts) | The bundled TypeScript reference for the v15 manifest and hooks. |
-| [`src/examples/data-views.ts`](src/examples/data-views.ts) | A v10 trusted example with a Bases view, formula, and graph hooks. |
-| [`sdk/porting.ts`](sdk/porting.ts) and [`src/examples/porting.ts`](src/examples/porting.ts) | Adapters for vault files, workspace panes, metadata, project data, and the v12 editor. The v7 example reads metadata and opens a modal. |
+| [`src/examples/data-views.ts`](src/examples/data-views.ts) | A trusted example with a Bases view, formula, and graph hooks. |
+| [`sdk/porting.ts`](sdk/porting.ts) and [`src/examples/porting.ts`](src/examples/porting.ts) | Adapters for vault files, workspace panes, metadata, project data, and editor transactions. The example reads metadata and opens a modal. |
 | [`tests/plugin.test.mjs`](tests/plugin.test.mjs) | Tests plugin behavior. Replace the greeting-specific tests with tests for your plugin. |
 | [`tests/package.test.mjs`](tests/package.test.mjs) | Checks that the built package, catalog metadata, and declared hooks match. Keep this check. |
 

@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { PluginCleanup, PluginOsJob, PluginPermissionV11, TrustedPluginContextV11 } from '@lode/plugin-sdk';
+import type { PluginCleanup, PluginOsJob, PluginPermission, TrustedPluginContextV15 } from '@lode/plugin-sdk';
 import type { InstalledManifest } from '../plugins/community.svelte';
 import { mobileApp } from './mobile';
 
@@ -12,7 +12,7 @@ const windows = !mobileApp && (import.meta.env?.TAURI_ENV_PLATFORM === 'windows'
 const idPattern = '[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?';
 const globalPath = new RegExp(`^/(${idPattern}(?:\\.${idPattern})+)/(${idPattern})$`);
 
-export function supportsPluginPermissionOnPlatform(permission: PluginPermissionV11) {
+export function supportsPluginPermissionOnPlatform(permission: PluginPermission) {
   switch (permission) {
     case 'jobs:os': return windows;
     case 'folders:external': return mobileApp;
@@ -33,10 +33,10 @@ export function pluginGlobalUrl(value: string): PluginExternalRequest | undefine
   } catch { /* Invalid URL. */ }
 }
 
-export function pluginPlatform(manifest: InstalledManifest, token: string, grants: readonly PluginPermissionV11[],
+export function pluginPlatform(manifest: InstalledManifest, token: string, grants: readonly PluginPermission[],
   active: () => boolean, dispose: (cleanup: PluginCleanup) => PluginCleanup, report: (error: unknown) => void,
   registerCli: Registration<readonly string[]>, registerProtocol: Registration<URL>) {
-  const allowed = (permission: PluginPermissionV11) => supportsPluginPermissionOnPlatform(permission) && grants.includes(permission);
+  const allowed = (permission: PluginPermission) => supportsPluginPermissionOnPlatform(permission) && grants.includes(permission);
   const check = () => { if (!active()) throw new Error('This plugin session has ended.'); };
   const send = async <T>(type: string, details?: object) => {
     check();
@@ -44,7 +44,7 @@ export function pluginPlatform(manifest: InstalledManifest, token: string, grant
     check();
     return reply;
   };
-  const api: Pick<TrustedPluginContextV11, 'secrets' | 'externalFolders' | 'backgroundJobs' | 'cli' | 'protocol'> = {
+  const api: Pick<TrustedPluginContextV15, 'secrets' | 'externalFolders' | 'backgroundJobs' | 'cli' | 'protocol'> = {
     secrets: allowed('secrets:device') ? {
       get: (key) => send('secret-get', { key }),
       set: (key, value) => send('secret-set', { key, value }),
@@ -74,7 +74,7 @@ export function pluginPlatform(manifest: InstalledManifest, token: string, grant
   };
   return api;
 
-  function backgroundJobs(): NonNullable<TrustedPluginContextV11['backgroundJobs']> {
+  function backgroundJobs(): NonNullable<TrustedPluginContextV15['backgroundJobs']> {
     const handlers = new Map<string, (job: PluginOsJob) => void | Promise<void>>();
     const tasks = manifest.backgroundTasks ?? [];
     let polling = false;

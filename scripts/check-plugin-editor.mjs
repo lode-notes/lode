@@ -15,7 +15,7 @@ const { ManagedPluginView } = await server.ssrLoadModule('/src/lib/plugin-view-l
 const { portApp, portData, portEditor, portFrontmatter } = await server.ssrLoadModule('/packages/plugin-sdk/porting.ts');
 const { readStructuredFrontmatter, updateStructuredFrontmatter } = await server.ssrLoadModule('/src/lib/frontmatter.ts');
 
-test('v14 frontmatter supports nested values, empty maps, and callback failures', async () => {
+test('Plugin frontmatter supports nested values, empty maps, and callback failures', async () => {
   const body = '\ufeff# Note\r\n\r\nText.';
   const path = 'Note.md';
   const file = { path };

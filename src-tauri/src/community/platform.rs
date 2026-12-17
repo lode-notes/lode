@@ -45,7 +45,7 @@ impl Sessions {
         let project = scoped_project(app, Path::new(project))?;
         let grants = grants
             .into_iter()
-            .filter(|grant| grant.v11() && manifest.permissions.contains(grant))
+            .filter(|grant| grant.requires_trusted_app() && manifest.permissions.contains(grant))
             .collect();
         let mut sessions = self.0.lock().map_err(error)?;
         sessions

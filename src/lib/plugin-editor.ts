@@ -5,7 +5,7 @@ import { EditorSelection, StateEffect, StateField } from '@codemirror/state';
 import type { EditorState, Extension } from '@codemirror/state';
 import { Decoration, EditorView, MatchDecorator, ViewPlugin } from '@codemirror/view';
 import type { KeyBinding } from '@codemirror/view';
-import type { CommunityPluginManifestV5, PluginCompletion, PluginDecoration, PluginEditorAnalysisV4, PluginEditorRanges,
+import type { CommunityPluginManifestV15, PluginCompletion, PluginDecoration, PluginEditorAnalysis, PluginEditorRanges,
   PluginEditorSnapshot, PluginEditorSuggestionContext, PluginEditorSuggestionResult, PluginTextChange } from '@lode/plugin-sdk';
 
 export interface EditorSuggestionProvider {
@@ -19,10 +19,10 @@ export interface EditorSuggestionProvider {
 export interface PluginEditorHooks {
   extensions?: readonly Extension[];
   keybindings?: readonly KeyBinding[];
-  marks?: NonNullable<CommunityPluginManifestV5['editorMarks']>;
+  marks?: NonNullable<CommunityPluginManifestV15['editorMarks']>;
   suggestions?: readonly EditorSuggestionProvider[];
   analyze?: (snapshot: PluginEditorSnapshot, signal: AbortSignal) =>
-    Promise<readonly { name: string; analysis: PluginEditorAnalysisV4 | null; canFix?: () => boolean }[]>;
+    Promise<readonly { name: string; analysis: PluginEditorAnalysis | null; canFix?: () => boolean }[]>;
   complete?: (snapshot: PluginEditorSnapshot & { prefix: string; cursor: number; explicit: boolean }, signal: AbortSignal) =>
     Promise<readonly (readonly PluginCompletion[] | null)[]>;
 }

@@ -1,16 +1,16 @@
 <script lang="ts">
-  import type { PluginPermissionV11 } from '@lode/plugin-sdk';
+  import type { PluginPermission } from '@lode/plugin-sdk';
   import { supportsPluginPermissionOnPlatform } from '../lib/plugin-platform';
   import { pluginAccessRows, type PluginAccessRow } from '../plugins/community-access';
   import type { InstalledManifest } from '../plugins/community.svelte';
 
   let { manifest, selected, state, community, canChange, onchange }: {
     manifest: InstalledManifest;
-    selected: readonly PluginPermissionV11[];
+    selected: readonly PluginPermission[];
     state: 'no-project' | 'unavailable' | 'disabled' | 'enabled';
     community: boolean;
-    canChange?: (permission: PluginPermissionV11) => boolean;
-    onchange?: (permission: PluginPermissionV11, checked: boolean) => void;
+    canChange?: (permission: PluginPermission) => boolean;
+    onchange?: (permission: PluginPermission, checked: boolean) => void;
   } = $props();
 
   const rows = $derived(pluginAccessRows(manifest));

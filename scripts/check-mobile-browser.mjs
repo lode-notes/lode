@@ -17,11 +17,11 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.addInitScript(({ syncEnabled, pluginEnabled }) => {
-      const dataViews = pluginEnabled === 'v10';
-      const platformFixture = pluginEnabled === 'v11';
-      const vaultFixture = pluginEnabled === 'v14';
-      const markdownFixture = pluginEnabled === 'v15';
-      const trustedFixture = dataViews || platformFixture || markdownFixture || pluginEnabled === 'v9';
+      const dataViews = pluginEnabled === 'bases';
+      const platformFixture = pluginEnabled === 'platform';
+      const vaultFixture = pluginEnabled === 'vault';
+      const markdownFixture = pluginEnabled === 'markdown';
+      const trustedFixture = dataViews || platformFixture || markdownFixture || pluginEnabled === 'blocks';
       const projects = new Set(JSON.parse(sessionStorage.getItem('projects') ?? '[]'));
       const files = new Map(JSON.parse(sessionStorage.getItem('files') ?? '[]'));
       const fixtureProject = '/private/Projects/Portable plugin';
@@ -180,7 +180,7 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
             }
           case 'community_run':
             if (vaultFixture && args.invocation.command === 'inspect') {
-              await args.requests.onmessage({ run: 1, call: 1, operation: 'notes.metadataWithPositions', args: ['Home.md'], permissions: ['vault:read'] });
+              await args.requests.onmessage({ run: 1, call: 1, operation: 'notes.metadata', args: ['Home.md'], permissions: ['vault:read'] });
               if (!vaultReply?.ok) throw new Error(vaultReply?.value ?? 'Missing fixture reply');
               window.vaultMetadata = vaultReply.value;
             }
@@ -523,7 +523,7 @@ test('mobile Sync reopens offline edits and offers both versions of a conflict',
     assert.equal(await sync.getByRole('button', { name: /^Notes\/Cloud\.md/ }).count(), 0);
   }, true));
 
-test('mobile v8 retains sandboxed inline syntax and attachment viewers', { timeout: 60_000 }, () =>
+test('mobile plugin retains sandboxed inline syntax and attachment viewers', { timeout: 60_000 }, () =>
   withMobile(async (page, tools) => {
     await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
     const projects = page.getByRole('dialog', { name: 'Projects on this device' });
@@ -561,9 +561,9 @@ test('mobile v15 runs inline serializers and cleans up nested render scopes on t
     await nested.waitFor({ state: 'detached' });
     await page.waitForFunction(() => window.portableCleanup?.includes('Grandchild.md') && window.portableCleanup?.includes('Child.md'));
     await page.locator('.reading-pane mark strong').getByText('Portable syntax').waitFor();
-  }, false, 'v15'));
+  }, false, 'markdown'));
 
-test('mobile v9 composes block grammars and scopes serializers and CodeMirror to the trust grant', { timeout: 60_000 }, () =>
+test('mobile plugin composes block grammars and scopes serializers and CodeMirror to the trust grant', { timeout: 60_000 }, () =>
   withMobile(async (page, tools) => {
     await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
     await page.getByRole('button', { name: 'Portable plugin', exact: true }).tap();
@@ -610,9 +610,9 @@ test('mobile v9 composes block grammars and scopes serializers and CodeMirror to
     await command('Switch to Source');
     await page.locator('.cm-content').getByText(': fixture.portable/card wrapper', { exact: false }).waitFor();
     assert.equal(await extension.count(), 0);
-  }, false, 'v9'));
+  }, false, 'blocks'));
 
-test('mobile v10 evaluates a live inline Bases view after project trust', { timeout: 45_000 }, () =>
+test('mobile plugin evaluates a live inline Bases view after project trust', { timeout: 45_000 }, () =>
   withMobile(async (page, tools) => {
     await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
     await page.getByRole('button', { name: 'Portable plugin', exact: true }).tap();
@@ -628,9 +628,9 @@ test('mobile v10 evaluates a live inline Bases view after project trust', { time
     await embed.getByText('Mobile result 42', { exact: true }).waitFor();
     assert.deepEqual(await page.evaluate(() => window.pluginPlatform),
       { platform: 'mobile', sharedWorkspace: true, desktopApi: false });
-  }, false, 'v10'));
+  }, false, 'bases'));
 
-test('mobile v11 exposes external folders and secrets after their individual project grants', { timeout: 45_000 }, () =>
+test('mobile plugin exposes external folders and secrets after their individual project grants', { timeout: 45_000 }, () =>
   withMobile(async (page, tools) => {
     await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
     await page.getByRole('button', { name: 'Portable plugin', exact: true }).tap();
@@ -663,9 +663,9 @@ test('mobile v11 exposes external folders and secrets after their individual pro
     await folders.tap();
     await page.waitForFunction(() => !window.pluginPlatformApi?.externalFolders);
     await assert.rejects(page.evaluate(() => window.fixtureExternalFolder.entries()), /session has ended/);
-  }, false, 'v11'));
+  }, false, 'platform'));
 
-test('mobile v14 reads link destinations and source ranges with vault read access', { timeout: 45_000 }, () =>
+test('mobile plugin reads link destinations and source ranges with vault read access', { timeout: 45_000 }, () =>
   withMobile(async (page, tools) => {
     await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
     await page.getByRole('button', { name: 'Portable plugin', exact: true }).tap();
@@ -677,4 +677,4 @@ test('mobile v14 reads link destinations and source ranges with vault read acces
       from: 8, to: 23, target: 'Sample.log', wiki: true, label: 'Sample.log',
       destination: { path: 'Sample.log', kind: 'attachment', fragment: '' },
     }]);
-  }, false, 'v14'));
+  }, false, 'vault'));

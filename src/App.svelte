@@ -62,7 +62,7 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import X from '@lucide/svelte/icons/x';
   import PenLine from '@lucide/svelte/icons/pen-line';
-  import type { AiScope, CommunityHostContextV4, CommunityPluginManifestV5, PasteContext, PluginEventV14, PluginFileChange, PluginLayoutAction, PluginMenuSurface, PluginPermissionV5, PluginSearchOptionsV4, PluginVaultChange, PluginWorkspaceTree } from '@lode/plugin-sdk';
+  import type { AiScope, CommunityHostContext, CommunityPluginManifestV15, PasteContext, PluginEvent, PluginFileChange, PluginLayoutAction, PluginMenuSurface, PluginPermission, PluginSearchOptions, PluginVaultChange, PluginWorkspaceTree } from '@lode/plugin-sdk';
   import { PluginTransfers } from './lib/plugin-transfers';
   import { resolveAiScope, utf8Size } from './lib/ai-context';
   import Preview from './components/Preview.svelte';
@@ -593,7 +593,7 @@
     run: import('svelte').ComponentProps<typeof CommunityPanel>['run'];
     persistent: boolean;
   };
-  type PluginPanelContribution = NonNullable<CommunityPluginManifestV5['panels']>[number];
+  type PluginPanelContribution = NonNullable<CommunityPluginManifestV15['panels']>[number];
   type CommunityDockSide = 'left' | 'right';
   type CommunityDock = { plugin: string; panel: string; project: string };
   let communityPanel = $state.raw<CommunityPanelSession>();
@@ -964,10 +964,8 @@
   $effect(() => {
     const vault = model.vault;
     const granted = vault && desktop
-      ? activeCommunity.filter((plugin) => (!mobileApp || plugin.manifest.apiVersion >= 9)
-        && community.hasPermission(plugin, vault.root, 'app:trusted')) : [];
-    const platformGrants = new Map(granted.filter((plugin) => plugin.manifest.apiVersion >= 11)
-      .map((plugin) => [plugin.manifest.id, community.permissions(plugin, vault!.root)
+      ? activeCommunity.filter((plugin) => community.hasPermission(plugin, vault.root, 'app:trusted')) : [];
+    const platformGrants = new Map(granted.map((plugin) => [plugin.manifest.id, community.permissions(plugin, vault!.root)
         .filter((permission) => platformPluginPermissions.includes(permission))]));
     untrack(() => trustedPlugins.reconfigure(vault?.root ?? null, vault ?? undefined, granted,
       (plugin) => !!vault && model.vault === vault && community.hasPermission(plugin, vault.root, 'app:trusted'),
@@ -1084,7 +1082,7 @@
     const watchers = activeCommunity;
     const indexReady = vault && !model.indexing;
     const paths = panes.flatMap((pane) => pane.tabs.map(({ path }) => path)).filter((path) => !path.startsWith(pluginTabPrefix));
-    const event: PluginEventV14 = { type: 'workspace-change', path: activeItem && !activeItem.startsWith(pluginTabPrefix) ? activeItem : null,
+    const event: PluginEvent = { type: 'workspace-change', path: activeItem && !activeItem.startsWith(pluginTabPrefix) ? activeItem : null,
       view: activePath ? view : null, pane: focusedPane, paths: [...new Set(paths)].slice(0, 128) };
     const key = JSON.stringify([vault?.root, watchers.map((plugin) => plugin.sha256), event]);
     const changed = key !== lastWorkspaceEvent;
@@ -1127,7 +1125,7 @@
     }
   });
   let pluginQueries = $state.raw(new Map<string, {
-    vault: NonNullable<typeof model.vault>; plugin: InstalledPlugin; id: string; options: PluginSearchOptionsV4; last?: string;
+    vault: NonNullable<typeof model.vault>; plugin: InstalledPlugin; id: string; options: PluginSearchOptions; last?: string;
   }>());
   $effect(() => {
     const vault = model.vault;
@@ -1290,7 +1288,7 @@
   }
   const pendingPluginFiles = new Map<NonNullable<typeof model.vault>, PluginFileChange[]>();
   function logPluginFile(vault: NonNullable<typeof model.vault>, change: Omit<PluginFileChange, 'origin'>) {
-    if (!activeCommunity.some((plugin) => plugin.manifest.apiVersion >= 5 && community.hasPermission(plugin, vault.root, 'vault:read'))) return;
+    if (!activeCommunity.some((plugin) => community.hasPermission(plugin, vault.root, 'vault:read'))) return;
     let pending = pendingPluginFiles.get(vault);
     if (!pending) {
       pending = [];
@@ -1316,7 +1314,7 @@
   };
   $effect(() => {
     const vault = model.vault;
-    if (!vault || !activeCommunity.some((plugin) => plugin.manifest.apiVersion >= 5 && community.hasPermission(plugin, vault.root, 'vault:read'))) return;
+    if (!vault || !activeCommunity.some((plugin) => community.hasPermission(plugin, vault.root, 'vault:read'))) return;
     const controller = new AbortController();
     let first = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -5292,7 +5290,7 @@
     return project && vault === model.vault ? community.paste({ ...input, markdown }, project, () => vault === model.vault) : markdown;
   }
 
-  type CommunityWorkspace = Awaited<ReturnType<CommunityHostContextV4['workspace']['getContext']>>;
+  type CommunityWorkspace = Awaited<ReturnType<CommunityHostContext['workspace']['getContext']>>;
   type PluginTarget = { path: string; useSelection: boolean; menu?: PluginMenuSurface; targetView?: string };
   async function applyPluginLayout(action: PluginLayoutAction, plugin: InstalledPlugin, active: () => boolean, canRead: () => boolean) {
     if (!active() || model.busy || typeof action !== 'object' || action === null) throw new Error('The workspace is unavailable.');
@@ -5339,12 +5337,11 @@
   function communityHost(plugin: InstalledPlugin, project: string, scope: { active: () => boolean; signal: AbortSignal },
     open: (path: string) => Promise<void>, source: CommunityWorkspace['source'],
     target?: PluginTarget): CheckedCommunityHost {
-    const { apiVersion } = plugin.manifest;
     const { signal } = scope;
     const permissions = community.permissions(plugin, project);
     const active = () => scope.active() && community.permissions(plugin, project).join(',') === permissions.join(',');
-    const allowed = (permission: PluginPermissionV5) => active() && permissions.includes(permission);
-    const check = (permission: PluginPermissionV5) => {
+    const allowed = (permission: PluginPermission) => active() && permissions.includes(permission);
+    const check = (permission: PluginPermission) => {
       if (!allowed(permission)) throw new Error(`This operation needs ${permission} in the current project.`);
     };
     const vault = model.vault!;
@@ -5352,19 +5349,19 @@
     const targetIsFolder = target?.menu === 'folder'
       || (target?.menu === 'file-tree' && model.entries.some(({ path, kind }) => path === target.path && kind === 'folder'));
     const targetNote = target ? isMarkdown(target.path) && !targetIsFolder ? target.path : null : activeNote;
-    const workspaceContext: CommunityWorkspace | undefined = apiVersion >= 2 && permissions.includes('vault:read') ? {
+    const workspaceContext: CommunityWorkspace | undefined = permissions.includes('vault:read') ? {
       source, activeNote, targetNote, view: activeNote ? view : null, indexing: model.indexing, targetPath: target?.path ?? activeNote,
       menu: target?.menu ?? null, targetView: target?.targetView,
       openNotes: [...new Set(panes.flatMap((pane) => pane.tabs.map(({ path }) => path).filter(isMarkdown)))],
     } : undefined;
-    const editor = apiVersion >= 2 && source !== 'lifecycle' && (permissions.includes('editor:read') || permissions.includes('editor:write'))
+    const editor = source !== 'lifecycle' && (permissions.includes('editor:read') || permissions.includes('editor:write'))
       && activeNote && targetNote === activeNote && target?.useSelection !== false && view !== 'read' ? activeEditor : undefined;
     const selection = editor?.pluginSelection();
-    const selections = apiVersion >= 4 ? editor?.pluginSelections() : undefined;
+    const selections = editor?.pluginSelections();
     const editorCurrent = () => !model.busy && !settingsTransferBusy && !attachment && view !== 'read'
       && activePath === activeNote && activeEditor === editor;
-    const vaultContext = model.pluginContext(permissions.filter((permission): permission is PluginPermissionV5 =>
-      permission !== 'app:trusted' && !platformPluginPermissions.includes(permission)), open, { ...scope, active, apiVersion });
+    const vaultContext = model.pluginContext(permissions.filter((permission) =>
+      permission !== 'app:trusted' && !platformPluginPermissions.includes(permission)), open, { ...scope, active });
     let stream: Awaited<ReturnType<typeof vault.stagePluginAttachment>> | undefined;
     let streamWork: Promise<unknown> = Promise.resolve();
     signal.addEventListener('abort', () => {
@@ -5376,9 +5373,9 @@
     const relocate = async (kind: 'attachment' | 'folder' | 'note', path: string, to: string) => {
       const permission = filePermission(kind);
       check(permission);
-      await relocateVaultPaths(new Map([[path, to]]), false, { kind, active: () => allowed(permission), journal: apiVersion >= 5 });
+      await relocateVaultPaths(new Map([[path, to]]), false, { kind, active: () => allowed(permission), journal: true });
     };
-    const search = async (options: PluginSearchOptionsV4 = {}) => {
+    const search = async (options: PluginSearchOptions = {}) => {
       check('vault:read');
       const attachmentAccess = allowed('attachments:read');
       if (attachmentAccess && (options.scope === 'attachments' || options.scope === 'all')) attachmentSearchProject = vault;
@@ -5410,7 +5407,7 @@
       workspace: {
         getContext: async () => {
           check('vault:read');
-          if (!workspaceContext) throw new Error('Workspace context requires Plugin API v2.');
+          if (!workspaceContext) throw new Error('Workspace context requires project read access.');
           return workspaceContext;
         },
         openView: async (id) => requestView(id, false),
@@ -5617,7 +5614,7 @@
     };
   }
 
-  async function runLifecycle(plugin: InstalledPlugin, vault: NonNullable<typeof model.vault>, event: PluginEventV14, current = () => true) {
+  async function runLifecycle(plugin: InstalledPlugin, vault: NonNullable<typeof model.vault>, event: PluginEvent, current = () => true) {
     if (!plugin.manifest.events?.includes(event.type)) return false;
     const project = vault.root;
     const abort = new AbortController();

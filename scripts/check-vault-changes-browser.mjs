@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
-async function withProject(run, startInSample = false, pluginApi = 0, trusted = pluginApi === 6) {
+async function withProject(run, startInSample = false, pluginFixture = null, trusted = pluginFixture === 'trusted') {
   const server = await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
@@ -13,13 +13,13 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
     page.setDefaultTimeout(12_000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    if (pluginApi === 5) {
+    if (pluginFixture === 'services') {
       await page.route((url) => url.pathname === '/', async (route) => {
         const response = await route.fetch();
         await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': "frame-src 'none'" } });
       });
     }
-    await page.addInitScript(({ pluginApi, startInSample, trusted }) => {
+    await page.addInitScript(({ pluginFixture, startInSample, trusted }) => {
       if (window !== window.top) return;
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       const root = 'C:/Vault changes fixture';
@@ -30,12 +30,12 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
         'Board.canvas': '{"nodes":[{"type":"file","file":"Copy.md"},{"type":"file","file":"images/copy.png"}],"edges":[]}',
       }).map(([name, text]) => [root + '/' + name, text]);
       const files = new Map(JSON.parse(sessionStorage.getItem('fixture.files') ?? JSON.stringify(initial)));
-      if (pluginApi >= 3 && !sessionStorage.getItem('fixture.files')) {
+      if (pluginFixture && !['commands', 'forms'].includes(pluginFixture) && !sessionStorage.getItem('fixture.files')) {
         files.set(root + '/00 Home.md', '# Home\n\n```plugin:fixture.shortcuts/block\nexample\n```\n\n![[plugin:fixture.shortcuts/embed example]]\n');
         for (const name of ['Copy.md', 'Kept.md']) files.set(root + '/' + name, keptNote + '\n\n#work/review\n');
       }
       const directories = new Set(JSON.parse(sessionStorage.getItem('fixture.dirs') ?? JSON.stringify([root, root + '/images'])));
-      if (pluginApi === 2) directories.add(root + '/Folder.md');
+      if (pluginFixture === 'forms') directories.add(root + '/Folder.md');
       const handles = new Map();
       const encoder = new TextEncoder();
       const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
@@ -48,35 +48,29 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
         manifest: { id: 'fixture.provider', name: 'Fixture Provider', version: '1.2.0', apiVersion: 15, permissions: [], services: ['lookup'] },
         sha256: 'b'.repeat(64), repository: null, catalog: null, previousVersion: null, blocked: false, settings: {},
       };
-      const older = {
-        ...plugin, sha256: 'e'.repeat(64), promotedFromApi: 14,
-        manifest: { ...plugin.manifest, id: 'fixture.older', name: 'Older installed fixture',
-          commands: [{ id: 'old-command', title: 'Run older fixture command' }] },
-      };
-      if (pluginApi >= 2) {
+      if (pluginFixture && pluginFixture !== 'commands') {
         plugin.manifest.permissions = ['vault:read', 'vault:modify', 'editor:read', 'editor:write', 'storage:project'];
-        if (pluginApi === 3) plugin.manifest.permissions.push('attachments:read');
+        if (pluginFixture === 'hooks') plugin.manifest.permissions.push('attachments:read');
         plugin.manifest.commands[0].noteMenu = true;
         plugin.manifest.panels = [{ id: 'form', title: 'Open fixture form' }];
         const grants = [
           { id: plugin.manifest.id, project: root, fingerprint: plugin.sha256, permissions: plugin.manifest.permissions },
         ];
-        if (pluginApi === 2) grants.push({ id: older.manifest.id, project: root, fingerprint: older.sha256, permissions: [] });
         localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify(grants));
       }
-      if (pluginApi === 2) {
+      if (pluginFixture === 'forms') {
         plugin.manifest.commands.push({ id: 'inspect-target', title: 'Inspect fixture target' });
         plugin.manifest.menus = [{ command: 'inspect-target', surface: 'file-tree' }];
         plugin.manifest.settingsPages = ['form'];
       }
-      if (pluginApi === 3) {
+      if (pluginFixture === 'hooks') {
         plugin.manifest.panels[0].dock = 'right';
         plugin.manifest.toolbar = [{ kind: 'panel', id: 'form' }, { kind: 'command', id: 'run' }];
         plugin.manifest.events = ['project-open', 'note-open', 'note-save', 'note-rename', 'note-trash'];
         plugin.manifest.editor = ['analyze', 'complete'];
         plugin.manifest.renderers = [{ id: 'block', kind: 'block' }, { id: 'embed', kind: 'embed' }];
       }
-      if (pluginApi === 4) {
+      if (pluginFixture === 'automation') {
         plugin.manifest.panels[0].dock = 'tab';
         plugin.manifest.commands.push({ id: 'dialog', title: 'Open fixture as dialog' });
         plugin.manifest.commands.push({ id: 'edit', title: 'Run fixture transaction' });
@@ -90,7 +84,7 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
           permissions: plugin.manifest.permissions.filter((permission) => permission !== 'vault:background-write'),
         }]));
       }
-      if (pluginApi === 5) {
+      if (pluginFixture === 'services') {
         Object.assign(plugin.manifest, {
           panels: [{ id: 'form', title: 'Open fixture form', dock: 'tab', persistent: true, html: true }],
           toolbar: [{ kind: 'panel', id: 'form' }, { kind: 'command', id: 'run', location: 'status' }],
@@ -98,7 +92,7 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
           timers: ['tick'],
           postprocess: true,
           editorMarks: [{ text: 'Home', style: 'underline' }],
-          dependencies: [{ id: provider.manifest.id, minVersion: '1.1.0', maxVersion: '2.0.0', minApiVersion: 4 }],
+          dependencies: [{ id: provider.manifest.id, minVersion: '1.1.0', maxVersion: '2.0.0' }],
         });
         plugin.manifest.permissions.push('editor:extensions', 'views:html', 'markdown:postprocess', 'workspace:layout',
           'process:run', 'attachments:read', 'attachments:write', 'folders:write', 'plugins:call');
@@ -108,7 +102,7 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
       }
       if (trusted) {
         plugin.manifest.permissions = ['app:trusted'];
-        if (pluginApi === 15) {
+        if (pluginFixture === 'markdown') {
           plugin.manifest.permissions.push('editor:extensions');
           plugin.manifest.markdownSyntax = [{ id: 'term', style: 'highlight', body: 'markdown' }];
         }
@@ -117,8 +111,8 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
         localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([{
           id: plugin.manifest.id, project: root, fingerprint: plugin.sha256, permissions: plugin.manifest.permissions,
         }]));
-        files.set(root + '/00 Home.md', '# Home\n\n[Open plugin](lode://plugin/fixture.shortcuts/show)\n\n| A | B |\n| - | - |\n| a | b |\n');
-        if (pluginApi === 15) {
+        files.set(root + '/00 Home.md', '# Home\n\n[Open plugin](lode://plugin/fixture.shortcuts/show)\n\n| **A** | B |\n| --- | --- |\n| a | b |\n');
+        if (pluginFixture === 'markdown') {
           files.set(root + '/00 Home.md', '# Home\n\nA :fixture.shortcuts/term[**rich** [Visit child](Copy.md)] directive.\n\n![[Copy#Details]]\n');
           files.set(root + '/Copy.md', '# Details\n\n![[Kept#^probe]]\n\n## Subheading\n\nChild note.');
           files.set(root + '/Kept.md', ':fixture.shortcuts/term[**nested**] ^probe\n');
@@ -126,7 +120,7 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
         directories.add('C:/Trusted mount fixture');
         files.set('C:/Trusted mount fixture/Input.txt', 'external bytes');
       }
-      if (pluginApi === 7 && !trusted) {
+      if (pluginFixture === 'jobs' && !trusted) {
         Object.assign(plugin.manifest, {
           toolbar: [{ kind: 'command', id: 'run', location: 'status' }],
           events: ['workspace-change', 'index-ready', 'job'],
@@ -139,7 +133,7 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
         }]));
         if (!sessionStorage.getItem('fixture.files')) files.set(root + '/00 Home.md', '# Home\n\n:fixture.shortcuts/term[Portable term]\n');
       }
-      if (pluginApi === 14) {
+      if (pluginFixture === 'vault-events') {
         plugin.manifest.events = ['vault-change', 'note-cache-change', 'index-ready', 'files-changed'];
         localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([{
           id: plugin.manifest.id, project: root, fingerprint: plugin.sha256, permissions: plugin.manifest.permissions,
@@ -150,7 +144,7 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
         files.set(root + '/Copy.md', '---\naliases: [Shortcut]\n---\n# Details\n');
       }
       const localPackage = 'C:/fixture-local.lode-plugin';
-      if (pluginApi === 3) files.set(localPackage, JSON.stringify({ format: 1, manifest: plugin.manifest, code: 'build 1' }));
+      if (pluginFixture === 'hooks') files.set(localPackage, JSON.stringify({ format: 1, manifest: plugin.manifest, code: 'build 1' }));
       const savedMountKey = 'fixture.external-mount';
       let mountSession;
       const savedMount = { id: 'fixture-mount', name: 'Trusted mount fixture', access: 'read' };
@@ -202,10 +196,10 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
               return { root: sample, created };
             }
             case 'community_settings': return {
-              enabled: !!pluginApi, safeMode: false, defaultRepository: pluginApi === 2 ? 'fixture/catalog' : null,
+              enabled: !!pluginFixture, safeMode: false, defaultRepository: pluginFixture === 'forms' ? 'fixture/catalog' : null,
             };
-            case 'community_plugins': return pluginApi === 5 ? [plugin, provider]
-              : pluginApi === 2 ? [plugin, older] : pluginApi ? [plugin] : [];
+            case 'community_plugins': return pluginFixture === 'services' ? [plugin, provider]
+              : pluginFixture ? [plugin] : [];
             case 'open_detached_note':
             case 'open_project_window': {
               if (window.fixtureWindowError) throw new Error(window.fixtureWindowError);
@@ -233,7 +227,7 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
                     element.dataset.trustedMarkdown = surface;
                     return () => { delete element.dataset.trustedMarkdown; };
                   });
-                  if (pluginApi === 15) {
+                  if (pluginFixture === 'markdown') {
                     window.markdownMounts = [];
                     api.markdown.registerInlineSerializer('term', ({ html }) => `<span class="fixture-inline" onclick="throw 1">${html}</span>`);
                     window.removeMarkdownHooks = ['reading', 'live-preview', 'export'].map((surface) =>
@@ -267,7 +261,7 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
             }
             case 'community_install': {
               const trustedUpdate = source.kind === 'catalogBatch' ? source.releases[0] : source;
-              if (pluginApi === 6 && trustedUpdate?.id === 'fixture.shortcuts') {
+              if (pluginFixture === 'trusted' && trustedUpdate?.id === 'fixture.shortcuts') {
                 plugin = { ...plugin, manifest: { ...plugin.manifest, version: '1.1.0' }, previousVersion: plugin.manifest.version, sha256: trustedUpdate.sha256 };
                 return plugin;
               }
@@ -278,19 +272,17 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
             case 'community_catalog': return { stale: false, plugins: [
               { id: 'fixture.catalog-current', name: 'Current catalog package', author: 'Fixture', version: '1.0.0',
                 description: 'Compatible plugin', repository: 'fixture/plugin-current', sha256: 'b'.repeat(64), apiVersion: 15 },
-              { id: 'fixture.catalog-older', name: 'Older catalog package', author: 'Fixture', version: '1.0.0',
-                description: 'Older plugin', repository: 'fixture/plugin-older', sha256: 'c'.repeat(64), apiVersion: 14 },
               { id: 'fixture.catalog-future', name: 'Future catalog package', author: 'Fixture', version: '1.0.0',
                 description: 'Future plugin', repository: 'fixture/plugin-future', sha256: 'd'.repeat(64), apiVersion: 16 },
-              ...(pluginApi === 6 ? [{ id: 'fixture.shortcuts', name: 'Shortcut Fixture', author: 'Fixture', version: '1.1.0',
+              ...(pluginFixture === 'trusted' ? [{ id: 'fixture.shortcuts', name: 'Shortcut Fixture', author: 'Fixture', version: '1.1.0',
                 description: 'Trusted update', repository: 'fixture/trusted', sha256: '2'.repeat(64), apiVersion: 15 }] : []),
             ] };
             case 'community_run':
               window.pluginInvocations.push(session ? { ...invocation, session } : invocation);
               return await window.pluginHook?.(invocation, async (operation, ...args) => {
                 const call = ++requestId;
-                const permissions = pluginApi === 4 && invocation.kind === 'event' && operation === 'notes.create'
-                  ? ['vault:write', 'vault:background-write'] : pluginApi === 14 && operation === 'notes.updateFrontmatter' ? ['vault:modify'] : [];
+                const permissions = pluginFixture === 'automation' && invocation.kind === 'event' && operation === 'notes.create'
+                  ? ['vault:write', 'vault:background-write'] : pluginFixture === 'vault-events' && operation === 'notes.updateFrontmatter' ? ['vault:modify'] : [];
                 await requests.onmessage({ run: 1, call, operation, args, permissions });
                 const reply = replies.get(call);
                 replies.delete(call);
@@ -301,7 +293,7 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
             case 'plugin:dialog|open':
               if (options?.title === 'Choose an external folder for this plugin') return 'C:/Trusted mount fixture';
               return options?.filters?.[0]?.extensions?.includes('lode-plugin') ? localPackage : root;
-            case 'plugin:dialog|message': return pluginApi === 3 || pluginApi === 6 ? buttons?.OkCancelCustom?.[0] ?? 'Ok' : null;
+            case 'plugin:dialog|message': return pluginFixture === 'hooks' || pluginFixture === 'trusted' ? buttons?.OkCancelCustom?.[0] ?? 'Ok' : null;
             case 'plugin:path|join': return paths.join('/').replace(/\\/gu, '/');
             case 'plugin:event|listen': return 1;
             case 'plugin:fs|exists': return directories.has(path) || files.has(path);
@@ -355,7 +347,7 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
           }
         },
       };
-    }, { pluginApi, startInSample, trusted });
+    }, { pluginFixture, startInSample, trusted });
 
     const read = (path) => page.evaluate((name) => window.fixture.read(name), path);
     const openProject = async () => {
@@ -558,9 +550,9 @@ test('Plugin API v15 renders rich inline Markdown and cleans up each nested embe
     await run('Switch to Live');
     await widget.getByRole('link', { name: 'Visit child' }).click({ modifiers: ['Control'] });
     await page.locator('.note-panes[data-note-path="Copy.md"] .cm-content').waitFor();
-  }, false, 15, true));
+  }, false, 'markdown', true));
 
-test('Plugin API v14 resolves links, updates structured frontmatter with undo, and reports vault events', { timeout: 60_000 }, () =>
+test('Plugin resolves links, updates structured frontmatter with undo, and reports vault events', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {
     const path = '00 Home.md';
     const original = await read(path);
@@ -572,7 +564,7 @@ test('Plugin API v14 resolves links, updates structured frontmatter with undo, a
     await page.evaluate((path) => {
       window.pluginHook = async (invocation, call) => {
         if (invocation.kind !== 'command') return;
-        const metadata = await call('notes.metadataWithPositions', path);
+        const metadata = await call('notes.metadata', path);
         const resolved = await call('notes.resolveLink', path, 'Shortcut#Details', true);
         const attachment = await call('notes.resolveLink', path, './images/copy.png', false);
         const missing = await call('notes.resolveLink', path, 'missing', true);
@@ -619,7 +611,7 @@ test('Plugin API v14 resolves links, updates structured frontmatter with undo, a
     await page.waitForFunction(() => window.pluginInvocations.some(({ event }) => event?.type === 'vault-change'
       && event.changes.some((change) => change.path === 'images/outside.png'
         && change.kind === 'attachment' && change.operation === 'create' && change.origin === 'disk')));
-  }, false, 14));
+  }, false, 'vault-events'));
 
 test('Ctrl+K attaches local files and picks existing project attachments', { timeout: 60000 }, () =>
   withProject(async ({ page, read }) => {
@@ -689,14 +681,13 @@ test('Ctrl+K binds a community command only while its project grant is active', 
     await search(title);
     await command(title).getByText('Allow this plugin in the current project.').waitFor();
     assert.equal(await page.evaluate(() => window.pluginInvocations.length), 1);
-  }, false, 1));
+  }, false, 'commands'));
 
 test('Plugin commands, panels, and catalog compatibility use API v15', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {
     await page.evaluate(() => {
       window.pluginResults = [];
       window.pluginHook = async (invocation, call) => {
-        if (invocation.command === 'old-command') return null;
         const workspace = await call('workspace.getContext');
         if (invocation.kind === 'command') {
           const selection = await call('editor.selection');
@@ -792,43 +783,19 @@ test('Plugin commands, panels, and catalog compatibility use API v15', { timeout
     await page.getByRole('heading', { name: 'Current catalog package' }).waitFor();
     const install = page.getByRole('button', { name: 'Install', exact: true });
     assert.equal(await install.isEnabled(), true);
-    await page.getByRole('button', { name: 'Older catalog package Fixture' }).click();
-    assert.equal(await install.isEnabled(), true);
     await page.getByRole('button', { name: 'Future catalog package Fixture' }).click();
     await page.getByText('This version is incompatible with this release of Lode.').waitFor();
     assert.equal(await install.count(), 0);
     await page.getByRole('button', { name: /^Installed/ }).click();
-    await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Older installed fixture/ }).click();
-    const older = page.getByRole('switch', { name: 'Enable Older installed fixture for this project' });
-    await older.waitFor();
-    assert.equal(await older.isChecked(), false);
-    assert.equal(await older.isEnabled(), true);
-    await page.getByText('This release or its capabilities changed. Allow it again in this project.').waitFor();
     await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Shortcut Fixture/ }).click();
     await page.getByRole('button', { name: 'Settings for Shortcut Fixture' }).click();
     await page.getByRole('heading', { name: 'Shortcut Fixture settings' }).waitFor();
     await page.getByText('Open fixture form', { exact: true }).click();
     assert.equal(await page.getByRole('textbox', { name: 'Note title' }).inputValue(), 'Edited from a panel');
     await page.keyboard.press('Escape');
-    await page.keyboard.press('Control+k');
-    await input.fill('>Run older fixture command');
-    const olderCommand = page.getByRole('option', { name: /^Run older fixture command/ });
-    await olderCommand.waitFor();
-    assert.equal(await olderCommand.getAttribute('aria-disabled'), 'true');
-    await olderCommand.getByText('Allow this plugin in the current project.').waitFor();
-    await page.keyboard.press('Escape');
-    await run('Open community plugins');
-    await page.getByRole('button', { name: /^Installed/ }).click();
-    await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Older installed fixture/ }).click();
-    await older.click();
-    await page.getByRole('dialog', { name: 'Enable plugin' }).getByRole('button', { name: 'Enable', exact: true }).click();
-    await page.getByText('Allowed in this project (API v15).').waitFor();
-    await page.keyboard.press('Escape');
-    await run('Run older fixture command');
-    await page.waitForFunction(() => window.pluginInvocations.some(({ command }) => command === 'old-command'));
-  }, false, 2));
+  }, false, 'forms'));
 
-test('Plugin API v4 grants, custom tabs, live queries, streams, and vault history reach the app', { timeout: 60_000 }, () =>
+test('Plugin grants, custom tabs, live queries, streams, and vault history reach the app', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {
     await page.evaluate(() => {
       window.pluginResults = { denied: [], queries: [] };
@@ -916,9 +883,9 @@ test('Plugin API v4 grants, custom tabs, live queries, streams, and vault histor
     assert.equal(await read('Outputs/example.txt'), 'Hello world');
     await run('Open fixture as dialog');
     await page.getByRole('dialog', { name: 'Open fixture form' }).getByText('Plugin tab content', { exact: true }).waitFor();
-  }, false, 4));
+  }, false, 'automation'));
 
-test('Plugin API v5 extends the editor, views, timers, and the durable vault lifecycle', { timeout: 60_000 }, () =>
+test('Plugin extends the editor, views, timers, and the durable vault lifecycle', { timeout: 60_000 }, () =>
   withProject(async ({ page, read, openProject }) => {
     await page.evaluate(() => {
       const result = window.pluginResults = { tick: 0, phase: 0 };
@@ -939,7 +906,7 @@ test('Plugin API v5 extends the editor, views, timers, and the durable vault lif
           case 1:
             result.baseline = (await call('files.changes', null)).cursor;
             result.provider = await call('plugins.resolve', 'fixture.provider');
-            result.id = await call('transfers.begin', 'images/v5.txt', null);
+            result.id = await call('transfers.begin', 'images/transfer.txt', null);
             await call('workspace.apply', { type: 'split', direction: 'horizontal' });
             result.layout = await call('workspace.layout');
             await call('workspace.apply', { type: 'view', pane: 0, view: 'read' });
@@ -990,9 +957,9 @@ test('Plugin API v5 extends the editor, views, timers, and the durable vault lif
     await page.getByText('Processed by fixture').waitFor();
     await page.waitForFunction(() => window.pluginResults.tick > 0);
     await run(2);
-    assert.equal(await read('images/v5.txt'), null);
+    assert.equal(await read('images/transfer.txt'), null);
     await run(3);
-    assert.equal(await read('images/v5.txt'), 'v5 bytes');
+    assert.equal(await read('images/transfer.txt'), 'transfer bytes');
     assert.match(await read('Moved.md'), /Identical notes/u);
     await run(4);
     assert.equal(await read('Moved.md'), null);
@@ -1013,9 +980,9 @@ test('Plugin API v5 extends the editor, views, timers, and the durable vault lif
     assert.ok(result.changes.changes.some(({ operation, previousPath, path }) => operation === 'move' && previousPath === 'Copy.md' && path === 'Moved.md'));
     assert.ok(result.changes.changes.some(({ operation, path }) => operation === 'restore' && path === 'Moved.md'));
     await run(8);
-    assert.equal(await read('images/v5.txt'), null);
+    assert.equal(await read('images/transfer.txt'), null);
     await run(9);
-    assert.equal(await read('images/v5.txt'), 'v5 bytes');
+    assert.equal(await read('images/transfer.txt'), 'transfer bytes');
     const sessions = await page.evaluate(() => window.pluginInvocations
       .filter((entry) => entry.kind === 'command' || entry.event?.type === 'timer').map(({ session }) => session));
     assert.match(sessions[0], /^[\da-f-]{36}$/u);
@@ -1046,9 +1013,9 @@ test('Plugin API v5 extends the editor, views, timers, and the durable vault lif
     await page.waitForFunction(() => window.replayedFiles?.changes.some(({ operation, path }) => operation === 'restore' && path === 'images'));
     await openPanel.click();
     await page.getByText('View state 2').waitFor();
-  }, false, 5));
+  }, false, 'services'));
 
-test('Plugin API v6 mounts trusted UI, uses host CodeMirror, routes links, and resumes transfers', { timeout: 60_000 }, () =>
+test('Plugin mounts trusted UI, uses host CodeMirror, routes links, and resumes transfers', { timeout: 60_000 }, () =>
   withProject(async ({ page, read, openProject }) => {
     const widget = page.getByText('Trusted widget', { exact: true });
     await widget.waitFor();
@@ -1129,9 +1096,9 @@ test('Plugin API v6 mounts trusted UI, uses host CodeMirror, routes links, and r
     await page.getByText('This release or its capabilities changed. Allow it again in this project.').waitFor();
     await widget.waitFor({ state: 'detached' });
     assert.equal(await page.locator('style[data-lode-plugin="fixture.shortcuts"]').count(), 0);
-  }, false, 6));
+  }, false, 'trusted'));
 
-test('Plugin API v3 wires lifecycle, editor, rendering, docking, and undoable vault operations', { timeout: 60_000 }, () =>
+test('Plugin wires lifecycle, editor, rendering, docking, and undoable vault operations', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {
     await page.evaluate(() => {
       window.pluginHook = async (invocation, call) => {
@@ -1228,9 +1195,9 @@ test('Plugin API v3 wires lifecycle, editor, rendering, docking, and undoable va
     await page.getByText('Allowed in this project (API v15).').waitFor();
     await page.getByText(/^Plugin logs/).click();
     await page.getByText('Fixture batch complete', { exact: true }).waitFor();
-  }, false, 3));
+  }, false, 'hooks'));
 
-test('Plugin API v3 reloads a watched local file and renews consent for changed permissions', { timeout: 60_000 }, () =>
+test('Plugin reloads a watched local file and renews consent for changed permissions', { timeout: 60_000 }, () =>
   withProject(async ({ page }) => {
     await page.keyboard.press('Control+k');
     await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Open community plugins');
@@ -1256,7 +1223,7 @@ test('Plugin API v3 reloads a watched local file and renews consent for changed 
     await page.getByRole('switch', { name: 'Enable Shortcut Fixture for this project', checked: true }).waitFor();
     await page.getByRole('button', { name: 'Stop watching local plugin' }).click();
     await page.getByRole('button', { name: 'Watch local package…' }).waitFor();
-  }, false, 3));
+  }, false, 'hooks'));
 
 test('Ctrl+K scopes tag rename, recovery, reload, export, and attachment actions', { timeout: 90_000 }, () =>
   withProject(async ({ page, read }) => {
@@ -2054,7 +2021,7 @@ test('opens the legacy sample as a local folder with its edits and settings', { 
     await page.getByRole('button', { name: 'Remove bookmark for Start here' }).waitFor();
   }, true));
 
-test('Plugin API v7 renders shared syntax, restores to a renamed path, and resumes a job after reopening', { timeout: 60_000 }, () =>
+test('Plugin renders shared syntax, restores to a renamed path, and resumes a job after reopening', { timeout: 60_000 }, () =>
   withProject(async ({ page, read, openProject }) => {
     await page.addInitScript(() => {
       window.pluginHook = async ({ kind, event }) => {
@@ -2088,9 +2055,9 @@ test('Plugin API v7 renders shared syntax, restores to a renamed path, and resum
     await openProject();
     await page.waitForFunction(() => window.resumedJob?.data.path === 'images/Restored.md', undefined, { timeout: 12000 });
     assert.equal(await page.evaluate(() => window.resumedJob.attempt), 1);
-  }, false, 7));
+  }, false, 'jobs'));
 
-test('trusted v7 saved mount handles reopen across restart and stop after revocation', { timeout: 60_000 }, () =>
+test('Trusted plugin saved mount handles reopen across restart and stop after revocation', { timeout: 60_000 }, () =>
   withProject(async ({ page, openProject }) => {
     await page.waitForFunction(() => Boolean(window.trustedFixture?.files.mounts));
     const initial = await page.evaluate(async () => {
@@ -2123,9 +2090,9 @@ test('trusted v7 saved mount handles reopen across restart and stop after revoca
       catch (error) { return String(error); }
       return '';
     }), /grant is unavailable/u);
-  }, false, 7, true));
+  }, false, 'jobs', true));
 
-test('trusted v8 manages panes, opens native windows, and selects suggestions from scoped hotkeys', { timeout: 60_000 }, () =>
+test('Trusted plugin manages panes, opens native windows, and selects suggestions from scoped hotkeys', { timeout: 60_000 }, () =>
   withProject(async ({ page }) => {
     await page.waitForFunction(() => Boolean(window.trustedFixture?.dialogs));
     const state = await page.evaluate(async () => {
@@ -2213,9 +2180,9 @@ test('trusted v8 manages panes, opens native windows, and selects suggestions fr
     const contextual = keyboard.getByRole('list', { name: 'Contextual shortcuts' });
     await contextual.getByText('Workspace', { exact: true }).waitFor();
     assert.equal(await contextual.getByText('Markdown editor', { exact: true }).count(), 0);
-  }, false, 8, true));
+  }, false, 'panes', true));
 
-test('trusted v8 contributes file tree badges and file drag targets', { timeout: 60_000 }, () =>
+test('Trusted plugin contributes file tree badges and file drag targets', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {
     await page.waitForFunction(() => Boolean(window.trustedFixture?.fileTree));
     await page.evaluate(() => {
@@ -2251,4 +2218,4 @@ test('trusted v8 contributes file tree badges and file drag targets', { timeout:
     await page.evaluate(() => { window.v8Drop = null; });
     await source.dragTo(target);
     assert.equal(await page.evaluate(() => window.v8Drop), null);
-  }, false, 8, true));
+  }, false, 'panes', true));

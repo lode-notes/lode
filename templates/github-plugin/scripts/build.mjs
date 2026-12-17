@@ -38,10 +38,9 @@ const validVersion = (value) => typeof value === 'string' && /^(?:0|[1-9]\d*)(?:
   && value.split('.').every((part) => Number(part) <= 4294967295);
 const pluginId = (value) => typeof value === 'string' && value.length <= 96 && value.includes('.') && !value.startsWith('lode.')
   && value.split('.').every((part) => part.length <= 48 && slug.test(part));
-if (!Number.isInteger(apiVersion) || apiVersion < 1 || apiVersion > pluginApiVersion) {
+if (apiVersion !== pluginApiVersion) {
   throw new Error(`Set apiVersion to ${pluginApiVersion} in manifest.json.`);
 }
-manifest.apiVersion = pluginApiVersion;
 if (!pluginId(id) || !validVersion(version)
   || !text(manifest.name, 80) || !text(manifest.author, 80) || !text(manifest.description, 360)
   || !Array.isArray(permissions) || new Set(permissions).size !== permissions.length
@@ -128,10 +127,9 @@ const validKey = (value) => typeof value === 'string' && value.length <= 48
   && /(?:Mod|Ctrl|Alt|Meta)-/.test(value)
   && value.split('-').slice(0, -1).every((key) => ['Mod', 'Ctrl', 'Alt', 'Meta', 'Shift'].includes(key));
 if (!Array.isArray(dependencies) || dependencies.length > 16
-  || !dependencies.every((item) => item && knownKeys(item, ['id', 'minVersion', 'maxVersion', 'minApiVersion'])
+  || !dependencies.every((item) => item && knownKeys(item, ['id', 'minVersion', 'maxVersion'])
     && pluginId(item.id) && item.id !== id && validVersion(item.minVersion)
-    && (item.maxVersion === undefined || (validVersion(item.maxVersion) && compareVersions(item.maxVersion, item.minVersion) > 0))
-    && (item.minApiVersion === undefined || (Number.isInteger(item.minApiVersion) && item.minApiVersion >= 1 && item.minApiVersion <= pluginApiVersion)))
+    && (item.maxVersion === undefined || (validVersion(item.maxVersion) && compareVersions(item.maxVersion, item.minVersion) > 0)))
   || new Set(dependencies.map((item) => item.id)).size !== dependencies.length
   || !Array.isArray(networkOrigins) || networkOrigins.length > 16 || new Set(networkOrigins).size !== networkOrigins.length
   || !networkOrigins.every(httpsOrigin) || (networkOrigins.length && !permissions.includes('network:request'))

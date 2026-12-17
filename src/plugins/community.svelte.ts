@@ -1,23 +1,21 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { open, stat } from '@tauri-apps/plugin-fs';
-import type { AiScope, CommunityHostContextV4, CommunityHostContextV7, CommunityHostContextV12, CommunityCommandContext, CommunityPluginManifestV15,
-  PasteContext, PluginCompletion, PluginDependency, PluginEditorAnalysisV4, PluginEventV14, PluginFrontmatter, PluginJson, PluginNoteEdit, PluginPanelValues, PluginPanelViewV7,
-  PluginPermissionV5, PluginPermissionV11, PluginProjectStorage, PluginRenderAction, PluginRenderInput, PluginRenderViewV4,
-  PluginEditorRanges, PluginSearchOptionsV4, PluginSearchOptions, PluginSettingValue, PluginSettings, PluginTextChange } from '@lode/plugin-sdk';
+import type { AiScope, CommunityHostContext, CommunityCommandContext, CommunityPluginManifestV15,
+  PasteContext, PluginCompletion, PluginDependency, PluginEditorAnalysis, PluginEvent, PluginFrontmatter, PluginJson, PluginNoteEdit, PluginPanelValues, PluginPanelView,
+  PluginPermission, PluginProjectStorage, PluginRenderAction, PluginRenderInput, PluginRenderView,
+  PluginEditorRanges, PluginSearchOptions, PluginNoteSearchOptions, PluginSettingValue, PluginSettings, PluginTextChange } from '@lode/plugin-sdk';
 import { mobileApp } from '../lib/mobile';
-import type { PluginNoteHost } from '../lib/workspace.svelte';
 
 export const latestPluginApi: CommunityPluginManifestV15['apiVersion'] = 15;
 
 export const supportsPluginApi = ({ apiVersion }: { apiVersion: number }) =>
-  Number.isInteger(apiVersion) && apiVersion >= 1 && apiVersion <= latestPluginApi;
+  apiVersion === latestPluginApi;
 
-export type InstalledManifest = Omit<CommunityPluginManifestV15, 'apiVersion' | 'permissions'> & {
-  apiVersion: number; permissions: readonly PluginPermissionV11[];
+export type InstalledManifest = Omit<CommunityPluginManifestV15, 'apiVersion'> & {
+  apiVersion: number;
 };
 export interface InstalledPlugin {
   manifest: InstalledManifest;
-  promotedFromApi?: number;
   sha256: string;
   repository: string | null;
   catalog: string | null;
@@ -45,14 +43,14 @@ type HostArgs<T> = T extends (...args: infer Args) => unknown ? Args : never;
 type ExtensionGroup = 'files' | 'transfers' | 'process' | 'network' | 'workspace' | 'plugins' | 'bases' | 'graph' | 'jobs';
 type ExtensionRequest = {
   [Group in ExtensionGroup]: {
-    [Method in keyof CommunityHostContextV7[Group] & string]:
-      { operation: `${Group}.${Method}`; args: HostArgs<CommunityHostContextV7[Group][Method]> }
-  }[keyof CommunityHostContextV7[Group] & string]
+    [Method in keyof CommunityHostContext[Group] & string]:
+      { operation: `${Group}.${Method}`; args: HostArgs<CommunityHostContext[Group][Method]> }
+  }[keyof CommunityHostContext[Group] & string]
 }[ExtensionGroup];
-type HostRequest = { run: number; call: number; permissions: PluginPermissionV5[] } & (
+type HostRequest = { run: number; call: number; permissions: PluginPermission[] } & (
   | { operation: 'notes.list' | 'editor.selection' | 'editor.selections' | 'editor.snapshot' | 'storage.keys'
     | 'history.undo' | 'history.redo' | 'attachments.finishWrite'; args: [] }
-  | { operation: 'notes.read' | 'notes.open' | 'notes.search' | 'notes.graph' | 'notes.metadata' | 'notes.metadataWithPositions' | 'notes.readFrontmatter'
+  | { operation: 'notes.read' | 'notes.open' | 'notes.search' | 'notes.graph' | 'notes.metadata' | 'notes.readFrontmatter'
       | 'editor.replaceSelection' | 'storage.get' | 'storage.delete' | 'notice' | 'attachments.read'
       | 'attachments.writeChunk' | 'folders.create' | 'search.unsubscribe'; args: [string] }
   | { operation: 'attachments.beginWrite'; args: [string, string | undefined] }
@@ -62,32 +60,32 @@ type HostRequest = { run: number; call: number; permissions: PluginPermissionV5[
   | { operation: 'notes.updateFrontmatter'; args: [string, string, PluginFrontmatter] }
   | { operation: 'notes.page' | 'attachments.page' | 'folders.page'; args: [number, number] }
   | { operation: 'attachments.readChunk'; args: [string, number, number, string | undefined] }
-  | { operation: 'notes.searchPage'; args: [PluginSearchOptions] }
-  | { operation: 'search.page'; args: [PluginSearchOptionsV4] }
-  | { operation: 'search.subscribe'; args: [string, PluginSearchOptionsV4] }
+  | { operation: 'notes.searchPage'; args: [PluginNoteSearchOptions] }
+  | { operation: 'search.page'; args: [PluginSearchOptions] }
+  | { operation: 'search.subscribe'; args: [string, PluginSearchOptions] }
   | { operation: 'notes.editBatch'; args: [PluginNoteEdit[]] }
   | { operation: 'editor.transact'; args: [PluginTextChange[]] }
   | { operation: 'editor.applyTransaction'; args: [PluginTextChange[], PluginEditorRanges | null] }
-  | { operation: 'log'; args: Parameters<CommunityHostContextV4['log']> }
+  | { operation: 'log'; args: Parameters<CommunityHostContext['log']> }
   | { operation: 'ai.open'; args: [AiScope] }
   | ExtensionRequest
 );
 type CommandInvocation = { kind: 'command'; command: string };
 type PasteInvocation = { kind: 'paste' } & PasteContext;
 type PanelInvocation = { kind: 'panel'; panel: string; action: string | null; state: string | null; values?: PluginPanelValues };
-type EventInvocation = { kind: 'event'; event: PluginEventV14 };
+type EventInvocation = { kind: 'event'; event: PluginEvent };
 type AnalyzeInvocation = { kind: 'analyze'; path: string; markdown: string };
 type CompleteInvocation = { kind: 'complete'; path: string; markdown: string; cursor: number; prefix: string; explicit: boolean };
 type RenderInvocation = { kind: 'render'; renderer: string; mode: PluginRenderInput['kind']; path: string; text: string; interaction?: PluginRenderAction };
 type PostprocessInvocation = { kind: 'postprocess'; path: string; html: string };
 type Invocation = CommandInvocation | PasteInvocation | PanelInvocation | EventInvocation | AnalyzeInvocation | CompleteInvocation | RenderInvocation | PostprocessInvocation;
-type HookHost = CommunityHostContextV12 & { notes: PluginNoteHost };
+type HookHost = CommunityHostContext;
 type CommandHost = HookHost & Pick<CommunityCommandContext, 'ai'>;
 export interface PluginLog { at: number; plugin: string; level: 'debug' | 'info' | 'warn' | 'error'; message: string }
 type CatalogRelease = { repository: string; id: string; sha256: string };
 type Source = { kind: 'file'; package: string } | ({ kind: 'catalog' } & CatalogRelease)
   | { kind: 'catalogBatch'; releases: CatalogRelease[] };
-type Grant = { project: string; id: string; fingerprint: string; permissions?: PluginPermissionV11[] };
+type Grant = { project: string; id: string; fingerprint: string; permissions?: PluginPermission[] };
 type PluginProcess = {
   project: string; scope: object; plugin: InstalledPlugin; token: string; permissions: string;
   timers: Map<string, ReturnType<typeof setTimeout>>;
@@ -115,10 +113,7 @@ function loadGrants(): Grant[] {
 
 function fingerprint(plugin: InstalledPlugin) {
   // Unlisted updates have no catalog-pinned publisher. Require consent for every new file.
-  if (!plugin.repository || plugin.manifest.permissions.includes('app:trusted')) {
-    // Approve legacy packages again before running the same bytes with the current host API.
-    return plugin.promotedFromApi === undefined ? plugin.sha256 : JSON.stringify([plugin.sha256, plugin.manifest.apiVersion]);
-  }
+  if (!plugin.repository || plugin.manifest.permissions.includes('app:trusted')) return plugin.sha256;
   const identity = [plugin.catalog, plugin.repository, [...plugin.manifest.permissions].sort(), !!plugin.manifest.pasteTransform];
   const { events, editor, renderers, menus, platforms, queries, services, networkOrigins, dependencies, timers,
     panels, keybindings, editorMarks, postprocess, toolbar, settingsPages, baseViews, graphPanels, fileViews,
@@ -165,11 +160,11 @@ export function supportsPluginPlatform(plugin: InstalledPlugin) {
   return platforms?.length ? platforms.includes(mobileApp ? 'mobile' : 'desktop') : !mobileApp;
 }
 
-export const platformPluginPermissions: readonly PluginPermissionV11[] = [
+export const platformPluginPermissions: readonly PluginPermission[] = [
   'jobs:os', 'folders:external', 'secrets:device', 'cli:hook', 'protocol:global',
 ];
 
-export function pluginPermissionDefault(permission: PluginPermissionV11) {
+export function pluginPermissionDefault(permission: PluginPermission) {
   return ![...platformPluginPermissions, 'vault:background-write', 'network:request', 'process:run', 'app:trusted'].includes(permission);
 }
 
@@ -182,8 +177,7 @@ function compareVersions(a: string, b: string) {
 function satisfiesDependency(plugin: InstalledPlugin, requirement: PluginDependency) {
   const { manifest } = plugin;
   return compareVersions(manifest.version, requirement.minVersion) >= 0
-    && (!requirement.maxVersion || compareVersions(manifest.version, requirement.maxVersion) < 0)
-    && manifest.apiVersion >= (requirement.minApiVersion ?? 1);
+    && (!requirement.maxVersion || compareVersions(manifest.version, requirement.maxVersion) < 0);
 }
 
 export class CommunityPlugins {
@@ -458,7 +452,7 @@ export class CommunityPlugins {
     for (const requirement of plugin.manifest.dependencies ?? []) {
       const provider = this.plugins.find(({ manifest }) => manifest.id === requirement.id);
       if (!provider || !satisfiesDependency(provider, requirement)) {
-        return `Requires ${requirement.id} ${requirement.minVersion} or later${requirement.maxVersion ? `, below ${requirement.maxVersion}` : ''}${requirement.minApiVersion ? ` (API v${requirement.minApiVersion}+)` : ''}.`;
+        return `Requires ${requirement.id} ${requirement.minVersion} or later${requirement.maxVersion ? `, below ${requirement.maxVersion}` : ''}.`;
       }
       const problem = this.activationError(provider, project, visited, resolved);
       resolved.set(requirement.id, problem);
@@ -472,7 +466,7 @@ export class CommunityPlugins {
     return plugin.manifest.permissions.filter((permission) => grant.permissions?.includes(permission));
   }
 
-  hasPermission(plugin: InstalledPlugin, project: string, permission: PluginPermissionV11) {
+  hasPermission(plugin: InstalledPlugin, project: string, permission: PluginPermission) {
     return this.canRun(plugin, project) && this.permissions(plugin, project).includes(permission);
   }
 
@@ -490,7 +484,7 @@ export class CommunityPlugins {
     try { localStorage.setItem(grantsKey, JSON.stringify(grants)); } catch { /* Session-only if storage is unavailable. */ }
   }
 
-  grant(plugin: InstalledPlugin, project: string, allowed: boolean, permissions?: readonly PluginPermissionV11[]) {
+  grant(plugin: InstalledPlugin, project: string, allowed: boolean, permissions?: readonly PluginPermission[]) {
     const id = plugin.manifest.id;
     const grants = this.grants.filter((grant) => grant.id !== id || grant.project !== project);
     if (allowed && this.enabledFor(!!plugin.official) && !plugin.blocked && supportsPluginApi(plugin.manifest) && supportsPluginPlatform(plugin)) {
@@ -568,11 +562,11 @@ export class CommunityPlugins {
 
   run(plugin: InstalledPlugin, invocation: CommandInvocation, alive: () => boolean, context: CommandHost): Promise<null>;
   run(plugin: InstalledPlugin, invocation: PasteInvocation, alive: () => boolean): Promise<string | null>;
-  run(plugin: InstalledPlugin, invocation: PanelInvocation, alive: () => boolean, context: HookHost): Promise<PluginPanelViewV7 | null>;
+  run(plugin: InstalledPlugin, invocation: PanelInvocation, alive: () => boolean, context: HookHost): Promise<PluginPanelView | null>;
   run(plugin: InstalledPlugin, invocation: EventInvocation, alive: () => boolean, context: HookHost): Promise<null>;
-  run(plugin: InstalledPlugin, invocation: AnalyzeInvocation, alive: () => boolean): Promise<PluginEditorAnalysisV4 | null>;
+  run(plugin: InstalledPlugin, invocation: AnalyzeInvocation, alive: () => boolean): Promise<PluginEditorAnalysis | null>;
   run(plugin: InstalledPlugin, invocation: CompleteInvocation, alive: () => boolean): Promise<readonly PluginCompletion[] | null>;
-  run(plugin: InstalledPlugin, invocation: RenderInvocation, alive: () => boolean): Promise<PluginRenderViewV4 | null>;
+  run(plugin: InstalledPlugin, invocation: RenderInvocation, alive: () => boolean): Promise<PluginRenderView | null>;
   run(plugin: InstalledPlugin, invocation: PostprocessInvocation, alive: () => boolean): Promise<string | null>;
   async run(plugin: InstalledPlugin, invocation: Invocation, alive: () => boolean, context?: HookHost & Partial<CommandHost>) {
     const passive = (invocation.kind === 'event' && !['project-close', 'query-change'].includes(invocation.event.type))
@@ -655,7 +649,6 @@ export class CommunityPlugins {
           case 'plugins.call': value = await context.plugins.call(...args); break;
           case 'log': await context.log(...args); break;
           case 'notes.metadata': value = await context.notes.metadata(...args); break;
-          case 'notes.metadataWithPositions': value = await context.notes.metadataWithPositions(...args); break;
           case 'notes.resolveLink': value = await context.notes.resolveLink(...args); break;
           case 'notes.readFrontmatter': value = await context.notes.readFrontmatter(...args); break;
           case 'notes.updateFrontmatter': await context.notes.updateFrontmatter(...args); break;
@@ -687,7 +680,7 @@ export class CommunityPlugins {
     try {
       const process = this.processes.get(plugin.manifest.id);
       const session = context && process?.plugin.sha256 === plugin.sha256 && contextAllows(context, ['process:run']) ? process.token : undefined;
-      const result = await invoke<string | PluginPanelViewV7 | PluginEditorAnalysisV4 | readonly PluginCompletion[] | PluginRenderViewV4 | null>('community_run',
+      const result = await invoke<string | PluginPanelView | PluginEditorAnalysis | readonly PluginCompletion[] | PluginRenderView | null>('community_run',
         { id: plugin.manifest.id, sha256: plugin.sha256, invocation, requests, session });
       if (!alive()) return null;
       pending = false;
@@ -731,9 +724,9 @@ export class CommunityPlugins {
 export const communityGrantCheck = Symbol('communityGrantCheck');
 export const communityAfterHook = Symbol('communityAfterHook');
 export type CheckedCommunityHost = HookHost & {
-  [communityGrantCheck]: (permission: PluginPermissionV5) => boolean;
+  [communityGrantCheck]: (permission: PluginPermission) => boolean;
   [communityAfterHook]: () => Promise<void>;
 };
-function contextAllows(context: CommunityHostContextV4, permissions: readonly PluginPermissionV5[]) {
+function contextAllows(context: CommunityHostContext, permissions: readonly PluginPermission[]) {
   return permissions.every((permission) => (context as CheckedCommunityHost)[communityGrantCheck]?.(permission));
 }

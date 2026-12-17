@@ -88,7 +88,7 @@ In Reading view, select a term or phrase and choose **Look up on Wikipedia**. Lo
 
 ## Install and enable a community plugin
 
-Lode runs `.lode-plugin` packages on API v15. Files and catalog releases that declare an earlier API load as v15. To use an older package you already installed, find it under **Installed** and grant project access again. On Android or iPhone, choose a release that declares mobile support.
+Install a `.lode-plugin` package that declares Plugin API v15. On Android or iPhone, choose a release that declares mobile support.
 
 1. Open **Settings → Community plugins** and turn on community plugins.
 2. Select a catalog listing and choose **Install**, or choose **Install from file** and select a package.

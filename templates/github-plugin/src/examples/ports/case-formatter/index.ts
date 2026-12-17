@@ -1,4 +1,4 @@
-import type { CommunityCommandContextV12, CommunityPluginModuleV15 } from '../../../../sdk/index';
+import type { CommunityCommandContext, CommunityPluginModuleV15 } from '../../../../sdk/index';
 import { portEditor, type PortEditorPosition } from '../../../../sdk/porting';
 import { formatText, type CaseMode } from './format';
 
@@ -38,7 +38,7 @@ async function applyCase(editor: NonNullable<Awaited<ReturnType<typeof portEdito
   });
 }
 
-const command = (mode: CaseMode) => async ({ editor }: CommunityCommandContextV12) => {
+const command = (mode: CaseMode) => async ({ editor }: CommunityCommandContext) => {
   const snapshot = await portEditor(editor);
   if (snapshot) await applyCase(snapshot, mode);
 };
