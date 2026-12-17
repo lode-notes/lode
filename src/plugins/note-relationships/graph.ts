@@ -2,6 +2,7 @@ import { frontmatter, searchProperties } from '../../lib/frontmatter';
 import { markdownBlockTokens } from '../../lib/markdown';
 import { isMarkdown } from '../../lib/paths';
 import type { LinkResolver, VaultLink } from '../../lib/paths';
+import type { RelationshipFields } from '../../lib/built-in-settings';
 
 const inverse = new Map([
   ['up', 'down'], ['down', 'up'], ['prev', 'next'], ['next', 'prev'], ['same', 'same'],
@@ -13,10 +14,11 @@ type Groups = Map<string, Set<string>>;
 const noLinks: ReadonlySet<string> = new Set();
 const noGroups: ReadonlyMap<string, ReadonlySet<string>> = new Map();
 
-function readDeclarations(source: string): Declaration[] {
+function readDeclarations(source: string, fields: ReadonlyMap<string, string>): Declaration[] {
   const declarations: Declaration[] = [];
   for (const [name, values] of searchProperties(source)) {
-    const field = name.trim().toLowerCase();
+    const property = name.trim().toLowerCase();
+    const field = fields.get(property) ?? property;
     if (!inverse.has(field) && !/^relationship\.\S/u.test(field)) continue;
     for (const value of values) {
       if (typeof value !== 'string') continue;
@@ -78,8 +80,16 @@ export class RelationshipIndex {
   private notes = new Map<string, CachedNote>();
   private resolver?: LinkResolver;
   private graph = new RelationshipGraph();
+  private fieldKey = '';
 
-  update(notes: readonly { path: string }[], sourceFor: (path: string) => string | undefined, resolver: LinkResolver) {
+  update(notes: readonly { path: string }[], sourceFor: (path: string) => string | undefined, resolver: LinkResolver, aliases?: RelationshipFields) {
+    const key = JSON.stringify(aliases ?? null);
+    if (key !== this.fieldKey) {
+      this.fieldKey = key;
+      this.notes.clear();
+      this.resolver = undefined;
+    }
+    const fields = new Map(Object.entries(aliases ?? {}).map(([field, name]) => [name.trim().toLowerCase(), field]));
     const current = new Map<string, CachedNote>();
     let changed = this.resolver !== resolver || notes.length !== this.notes.size;
     for (const { path } of notes) {
@@ -90,7 +100,7 @@ export class RelationshipIndex {
         continue;
       }
       const header = source ? frontmatter(source)?.text : undefined;
-      const declarations = previous && previous.header === header ? previous.declarations : header && source ? readDeclarations(source) : [];
+      const declarations = previous && previous.header === header ? previous.declarations : header && source ? readDeclarations(source, fields) : [];
       if (declarations !== previous?.declarations) changed = true;
       current.set(path, { source, header, declarations });
     }

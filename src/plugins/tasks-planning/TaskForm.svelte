@@ -1,14 +1,16 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import DocsLink from '../../components/DocsLink.svelte';
+  import { defaultTasks } from '../../lib/built-in-settings';
   import type { Workspace } from '../../lib/workspace.svelte';
   import { taskPriorities } from './metadata';
   import type { TaskPriority } from './metadata';
   import { repeatPresets } from './recurrence';
   import type { PlannedTask, TaskDetails } from './tasks';
 
-  let { model, task, initialNote, initialDay, busy, onsubmit, oncancel }: {
+  let { model, task, initialNote, initialDay, inbox = defaultTasks.inbox, busy, onsubmit, oncancel }: {
     model: Workspace; task?: PlannedTask; initialNote?: string; initialDay?: string; busy: boolean;
+    inbox?: string;
     onsubmit: (details: TaskDetails, path?: string) => void; oncancel: () => void;
   } = $props();
   const choices = $props.id();
@@ -20,8 +22,11 @@
   let repeat = $state(untrack(() => task?.repeat ?? ''));
   let id = $state(untrack(() => task?.parts.fields.id ?? ''));
   let dependencies = $state(untrack(() => task?.parts.fields.dependencies ?? ''));
-  let path = $state(untrack(() => initialNote && model.notes.some((entry) => entry.path === initialNote)
-    ? initialNote : model.vault ? '' : model.notes[0]?.path ?? ''));
+  let path = $state(untrack(() => {
+    if (model.vault && (inbox !== defaultTasks.inbox || initialNote?.toLowerCase() === inbox.toLowerCase())) return '';
+    if (initialNote && model.notes.some((entry) => entry.path === initialNote)) return initialNote;
+    return model.vault ? '' : model.notes[0]?.path ?? '';
+  }));
 </script>
 
 <form class="task-form" onsubmit={(event) => { event.preventDefault(); onsubmit({ title, priority, due, scheduled, start, repeat, id, dependencies }, path || undefined); }}>
@@ -30,8 +35,10 @@
   {#if !task}
     <label>Save in
       <select bind:value={path}>
-        {#if model.vault}<option value="">Task Inbox.md</option>{/if}
-        {#each model.notes as { path: note } (note)}<option value={note}>{note}</option>{/each}
+        {#if model.vault}<option value="">{inbox}</option>{/if}
+        {#each model.notes as { path: note } (note)}
+          {#if !model.vault || note.toLowerCase() !== inbox.toLowerCase()}<option value={note}>{note}</option>{/if}
+        {/each}
       </select>
     </label>
   {/if}

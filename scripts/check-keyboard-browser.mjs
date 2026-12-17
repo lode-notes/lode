@@ -107,7 +107,7 @@ test('Live Preview tables stay rendered while editing, resizing, and leaving the
   }
 });
 
-test('settings expose editor preferences, bundled plugins, and contextual keys offline', { timeout: 90000 }, async () => {
+test('settings expose editor preferences, built-in commands, and contextual keys offline', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;
   try {
@@ -160,15 +160,32 @@ test('settings expose editor preferences, bundled plugins, and contextual keys o
     await startTour.and(page.locator(':focus')).waitFor();
 
     await general.getByRole('button', { name: 'Official plugins', exact: true }).click();
-    const plugins = page.getByRole('list', { name: 'Bundled plugins' });
-    await plugins.getByRole('heading', { name: 'Daily Notes', exact: true }).waitFor();
-    await plugins.getByRole('button', { name: 'Enable Clean Paste', exact: true }).click();
-    await plugins.getByRole('button', { name: 'Disable Clean Paste', exact: true }).waitFor();
+    const plugins = page.getByRole('dialog', { name: 'Official plugins', exact: true });
+    await plugins.getByRole('heading', { name: 'Dictionary & Thesaurus', exact: true }).waitFor();
+    assert.equal(await plugins.getByRole('button', { name: 'Bundled', exact: true }).count(), 0);
+    const taskSettings = plugins.getByRole('article', { name: 'Tasks and Planning' });
+    await taskSettings.getByRole('button', { name: 'Settings for Tasks and Planning' }).click();
+    await taskSettings.getByLabel('Default planner view').selectOption('calendar');
+    await taskSettings.getByLabel('First day of the week').selectOption('0');
+    await taskSettings.getByRole('button', { name: 'Save settings' }).click();
+    await taskSettings.getByText('Settings saved.', { exact: true }).waitFor();
+    await plugins.getByRole('button', { name: 'Close dialog' }).click();
+    const findCommand = async (title) => {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(title);
+      return page.getByRole('option', { name: new RegExp(`^${title}(?: |$)`, 'u') });
+    };
+    await (await findCommand('Disable Clean Paste')).click();
     await page.reload();
+    await (await findCommand('Open task planner')).click();
+    const planner = page.getByRole('dialog', { name: 'Tasks and Planning' });
+    await planner.getByLabel('Task calendar month').waitFor();
+    assert.equal(await planner.locator('.weekday').first().textContent(), 'Sun');
+    await page.keyboard.press('Escape');
+    await (await findCommand('Enable Clean Paste')).waitFor();
+    await page.keyboard.press('Escape');
     await openSettings();
     await general.getByRole('switch', { name: 'Markdown linting', checked: true }).waitFor();
-    await general.getByRole('button', { name: 'Official plugins', exact: true }).click();
-    await plugins.getByRole('button', { name: 'Disable Clean Paste', exact: true }).waitFor();
     await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Keyboard shortcuts' }).click();
     const search = page.getByRole('searchbox', { name: 'Search keyboard shortcuts' });
     await search.fill('F12');

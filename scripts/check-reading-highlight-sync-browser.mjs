@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
-test('loads on demand, syncs in the background, and remembers completed highlights across reloads', { timeout: 75_000 }, async () => {
-  const server = await createServer({ server: { port: 0 } });
+test('keeps a disabled legacy watch paused, syncs after opt-in, and resumes across reloads', { timeout: 75_000 }, async () => {
+  const server = await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
     await server.listen();
@@ -18,6 +18,7 @@ test('loads on demand, syncs in the background, and remembers completed highligh
     await page.addInitScript(() => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       const root = 'C:/Reading smoke';
+      localStorage.setItem('lode.reading-highlight-sync.v1.' + JSON.stringify(root), 'Exports');
       const dirs = new Set([root]);
       const files = new Map();
       const handles = new Map();
@@ -40,7 +41,7 @@ test('loads on demand, syncs in the background, and remembers completed highligh
       write('Home.md', '# Home');
       window.fixture = {
         write,
-        notes: () => [...files].filter(([path]) => path.startsWith(root + '/Reading Highlights/') && path.endsWith('.md'))
+        notes: () => [...files].filter(([path]) => path.startsWith(root + '/Library/Highlights/') && path.endsWith('.md'))
           .map(([path, file]) => ({ name: path.slice(root.length + 1), text: decoder.decode(file.bytes), stamp: file.mtime })),
         snapshot: () => ({ dirs: [...dirs], files: [...files].map(([path, file]) => [path, [...file.bytes]]) }),
         restore: (snapshot) => {
@@ -101,7 +102,7 @@ test('loads on demand, syncs in the background, and remembers completed highligh
     const command = async (name) => {
       await page.getByRole('button', { name: 'Command palette', exact: true }).click();
       await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
-      await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
+      await page.getByRole('option', { name: new RegExp(`^${name}(?: |$)`, 'u') }).click();
     };
     const openProject = async () => {
       await page.getByRole('button', { name: 'Open project', exact: true }).click();
@@ -113,15 +114,23 @@ test('loads on demand, syncs in the background, and remembers completed highligh
     await page.goto(server.resolvedUrls.local[0]);
     await openProject();
     await page.locator('.cm-content').filter({ hasText: 'Home' }).first().waitFor();
-    await command('Manage plugins');
-    assert.deepEqual(modules, []);
-    await page.getByRole('button', { name: 'Install Reading Highlight Sync', exact: true }).click();
-    await page.getByRole('button', { name: 'Close dialog' }).click();
     await command('Open Reading Highlight Sync');
-    await dialog.getByLabel('Export folder').fill('Exports');
+    assert.equal(await dialog.getByLabel('Export folder').inputValue(), 'Exports');
+    assert.equal(await dialog.getByRole('button', { name: 'Sync now' }).count(), 0);
     await dialog.getByRole('button', { name: 'Watch folder', exact: true }).click();
     await dialog.getByText('No JSON exports found.', { exact: false }).waitFor();
     await dialog.getByRole('button', { name: 'Close dialog' }).click();
+    await command('Manage plugins');
+    const official = page.getByRole('dialog', { name: 'Official plugins' });
+    await official.getByRole('button', { name: /^Installed/ }).click();
+    const config = official.getByRole('article', { name: 'Reading Highlight Sync' });
+    await config.getByRole('button', { name: 'Settings for Reading Highlight Sync' }).click();
+    await config.getByLabel('Destination folder').fill('Library/Highlights');
+    await config.getByRole('button', { name: 'Save destination' }).click();
+    await config.getByRole('button', { name: 'Pause watching' }).click();
+    await config.getByText('Paused.', { exact: false }).waitFor();
+    await config.getByRole('button', { name: 'Resume watching' }).click();
+    await official.getByRole('button', { name: 'Close dialog' }).click();
     await page.evaluate((book) => {
       window.fixture.write('Exports/book.json', JSON.stringify(book));
       window.fixture.write('Exports/broken.json', '{');
@@ -129,6 +138,15 @@ test('loads on demand, syncs in the background, and remembers completed highligh
     }, book);
     await page.waitForFunction(() => window.fixture.notes().some(({ text }) => text.includes('An original quote')));
     const [first] = await page.evaluate(() => window.fixture.notes());
+    await command('Manage plugins');
+    await official.getByRole('button', { name: /^Installed/ }).click();
+    if (await config.getByRole('button', { name: 'Settings for Reading Highlight Sync' }).getAttribute('aria-expanded') === 'false') {
+      await config.getByRole('button', { name: 'Settings for Reading Highlight Sync' }).click();
+    }
+    await config.getByLabel('Destination folder').fill('New highlights');
+    await config.getByRole('button', { name: 'Save destination' }).click();
+    await config.getByText('New highlights', { exact: true }).waitFor();
+    await official.getByRole('button', { name: 'Close dialog' }).click();
     await page.evaluate(({ first, update }) => {
       window.fixture.write(first.name, first.text + '\nMy own annotation.\n');
       window.fixture.write('Exports/book.json', JSON.stringify(update));
@@ -141,6 +159,7 @@ test('loads on demand, syncs in the background, and remembers completed highligh
     await dialog.getByText('Could not sync 1 of 3 exports.', { exact: false }).waitFor();
     const [saved, ...others] = await page.evaluate(() => window.fixture.notes());
     assert.equal(others.length, 0);
+    assert.ok(!(await page.evaluate(() => window.fixture.snapshot().files)).some(([path]) => path.includes('/New highlights/')));
     assert.equal(saved.text.match(/An original quote/gu)?.length, 1);
     assert.equal(saved.text.match(/A later quote/gu)?.length, 1);
     assert.match(saved.text, /My own annotation\./u);

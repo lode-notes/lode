@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
-test('installs bundled relationships and navigates the live hierarchy offline', { timeout: 90000 }, async () => {
+test('navigates the live hierarchy offline', { timeout: 90000 }, async () => {
   const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false } });
   await server.listen();
   let browser;
@@ -42,10 +42,6 @@ down: '[[Start here]]'
     const navigation = page.getByRole('navigation', { name: 'Note relationships' });
     const editor = page.getByRole('textbox', { name: 'Markdown editor' });
     await editor.waitFor();
-    assert.equal(await navigation.count(), 0);
-    await run('Manage plugins');
-    await page.getByRole('button', { name: 'Install Note Relationships', exact: true }).click();
-    await page.keyboard.press('Escape');
     await navigation.getByRole('list', { name: 'Ancestor trail' }).getByRole('button', { name: 'Paste to Markdown', exact: true }).waitFor();
 
     await run('Show note relationships');
@@ -75,11 +71,6 @@ down: '[[Start here]]'
     await navigation.getByRole('group', { name: 'Next' }).getByRole('button', { name: 'Wiki links', exact: true }).waitFor();
     await panel.getByRole('region', { name: 'Unresolved relationships' }).waitFor({ state: 'hidden' });
 
-    await run('Manage plugins');
-    await page.getByRole('button', { name: 'Uninstall Note Relationships', exact: true }).click();
-    await page.keyboard.press('Escape');
-    await relationsTab.waitFor({ state: 'hidden' });
-    await navigation.waitFor({ state: 'hidden' });
     assert.deepEqual(errors, []);
   } finally { await browser?.close(); await server.close(); }
 });

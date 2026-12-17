@@ -64,13 +64,14 @@ function literal(value: string) {
 
 const quote = (value: string) => literal(value).split('\n').map((line) => line ? '> ' + line : '>').join('\n');
 const documentMarker = (id: string) => `<!-- lode-reading-document: ${id} -->`;
+export const readingDocumentId = (source: string) => /^<!-- lode-reading-document: ([\da-f]{64}) -->\r?$/mu.exec(source)?.[1];
 
-export async function* readingNotes(documents: ReadingDocument[], signal: AbortSignal) {
+export async function* readingNotes(documents: ReadingDocument[], signal: AbortSignal, destination = highlightsFolder) {
   for (const { title, author, highlights } of documents) {
     signal.throwIfAborted();
     const id = await fingerprint(['koreader', title.toLowerCase(), author.toLowerCase()]);
     const stem = Array.from(attachmentName(title.replaceAll(/[\\/]/gu, '_'))).slice(0, 55).join('').trim();
-    const path = newNotePath(`${stem} (${id.slice(0, 12)})`, highlightsFolder);
+    const path = newNotePath(`${stem} (${id.slice(0, 12)})`, destination);
     const entries = new Map<string, string>();
     for (const highlight of highlights) {
       signal.throwIfAborted();
@@ -82,7 +83,7 @@ export async function* readingNotes(documents: ReadingDocument[], signal: AbortS
       entries.set(key, [`<!-- lode-reading-highlight: ${key} -->`, quote(text), location ? `*${literal(location)}*` : '',
         note ? '> **Reader note:**\n' + quote(note) : ''].filter(Boolean).join('\n\n'));
     }
-    yield { path, title, merge(previous?: string) {
+    yield { id, path, title, merge(previous?: string) {
       const marker = documentMarker(id);
       if (previous !== undefined && !previous.split(/\r?\n/u).includes(marker)) {
         throw new Error(`“${path}” is not a note created for this reading document. Move it to another name and retry.`);

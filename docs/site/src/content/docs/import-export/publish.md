@@ -13,7 +13,7 @@ Run **Open Publish preview for current note** to prepare the export review with 
 
 ## Export the site
 
-1. Install **Project Publish** in **Settings → Official plugins**, then run **Publish project as website** in an open project.
+1. Run **Publish project as website** in an open project.
 2. Select notes and review their images. On desktop, choose a parent folder for the export. On Android and iPhone, choose **Export website ZIP** and unzip it.
 3. Open the exported `index.html` to check links, search, and included content before sharing.
 4. Deploy the entire export folder to your static host. Replace the previous export on each update so removed pages don't stay online.

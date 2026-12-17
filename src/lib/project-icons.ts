@@ -40,12 +40,6 @@ export function resolveProjectIcon(icons: ReadonlyMap<string, IconAssignment>, p
 }
 
 export const projectIconKey = (root: string | null) => 'lode.project.icons.v1.' + JSON.stringify(root);
-export const projectIconsInstalledKey = 'lode.plugin.project-icons.v1';
-
-export function projectIconsInstalled() {
-  try { return localStorage.getItem(projectIconsInstalledKey) === 'installed'; }
-  catch { return false; }
-}
 
 export function loadProjectIcons(root: string | null) {
   const icons = new Map<string, IconAssignment>();

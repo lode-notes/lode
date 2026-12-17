@@ -3,11 +3,13 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { calendarDate, journalNote, monthWeeks } from '../lib/journal';
   import type { JournalKind } from '../lib/journal';
+  import type { JournalSettings } from '../lib/built-in-settings';
   import { templateDate } from '../lib/templates';
 
-  let { initial, paths, onopen }: {
+  let { initial, paths, settings, onopen }: {
     initial: Date;
     paths: ReadonlySet<string>;
+    settings: JournalSettings;
     onopen: (kind: JournalKind, date: Date) => void | Promise<void>;
   } = $props();
 
@@ -43,15 +45,15 @@
     <span>Week</span>
     {#each weekdays as day}<span>{day}</span>{/each}
     {#each weeks as days (templateDate(days[0]))}
-      {@const week = journalNote('weekly', days[0])}
+      {@const week = journalNote('weekly', days[0], settings.weekly)}
       {@const writtenWeek = paths.has(week.path)}
       <button class="calendar-week" class:written={writtenWeek} aria-label={`Open week ${week.title}${writtenWeek ? ', existing note' : ''}`}
-        onclick={() => onopen('weekly', days[0])}>{week.title.slice(-3)}</button>
+        onclick={() => onopen('weekly', days[0])}>W{week.weekNumber}</button>
       {#each days as day (templateDate(day))}
         {#if day.getMonth() === month.getMonth()}
-          {@const entry = journalNote('daily', day)}
+          {@const entry = journalNote('daily', day, settings.daily)}
           {@const written = paths.has(entry.path)}
-          <button class:written aria-current={entry.title === today ? 'date' : undefined}
+          <button class:written aria-current={templateDate(day) === today ? 'date' : undefined}
             aria-label={`${readableDate.format(day)}${written ? ', existing note' : ''}`}
             onclick={() => onopen('daily', day)}>{day.getDate()}</button>
         {:else}

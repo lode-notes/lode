@@ -4,7 +4,7 @@ import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
 test('on-demand flashcards capture note lines and remember review schedules across reloads', { timeout: 90_000 }, async () => {
-  const server = await createServer({ server: { port: 0 } });
+  const server = await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
     await server.listen();
@@ -42,11 +42,6 @@ test('on-demand flashcards capture note lines and remember review schedules acro
     await page.goto(server.resolvedUrls.local[0]);
     await editorLine('Study notes').waitFor();
     assert.deepEqual(modules, []);
-    await run('Manage plugins');
-    await page.getByRole('button', { name: 'Install Flashcard Review', exact: true }).click();
-    await page.getByRole('button', { name: 'Uninstall Flashcard Review', exact: true }).waitFor();
-    assert.deepEqual(modules, [], 'installing only enables the on-demand commands');
-    await page.keyboard.press('Escape');
 
     const editor = page.locator('.live-editor .cm-content');
     await editor.focus();
@@ -122,14 +117,24 @@ test('on-demand flashcards capture note lines and remember review schedules acro
     await page.keyboard.press('Escape');
 
     const saved = await note();
-    await run('Manage plugins');
-    await page.getByRole('button', { name: 'Uninstall Flashcard Review', exact: true }).click();
-    await page.getByRole('button', { name: 'Install Flashcard Review', exact: true }).waitFor();
+    await page.reload();
     assert.equal(await note(), saved);
-    await page.getByRole('button', { name: 'Install Flashcard Review', exact: true }).click();
-    await page.keyboard.press('Escape');
     await run('Review flashcards');
     await review.getByText('0 due · 2 cards').waitFor();
+    await page.keyboard.press('Escape');
+    await run('Manage plugins');
+    const settings = page.getByRole('article', { name: 'Flashcard Review' });
+    await settings.getByRole('button', { name: 'Settings for Flashcard Review' }).click();
+    await settings.getByLabel('Daily review limit').fill('1');
+    await settings.getByRole('button', { name: 'Save settings' }).click();
+    await settings.getByText('Settings saved.', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.advanceReviewTime(5 * 24 * 60 * 60_000));
+    await run('Review flashcards');
+    await review.getByText('1 due · 2 cards').waitFor();
+    await review.getByRole('button', { name: 'Reveal answer' }).click();
+    await review.getByRole('button', { name: /^Good/u }).click();
+    await review.getByText(/reached today’s limit/u).waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

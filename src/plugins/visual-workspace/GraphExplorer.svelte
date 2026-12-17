@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
   import { fileName } from '../../lib/paths';
+  import { defaultGraphFilters } from '../../lib/built-in-settings';
+  import type { GraphFilters, SavedGraphView } from '../../lib/built-in-settings';
   import { VaultSearchClient } from '../../lib/search-client';
   import type { Workspace } from '../../lib/workspace.svelte';
   import SpatialView from './SpatialView.svelte';
@@ -10,9 +12,10 @@
   import { graphColors, readColorGroups, writeColorGroups } from './graph-groups';
   import type { ColorGroup } from './graph-groups';
 
-  let { model, project, initialCenter, hardwareAcceleration, pluginStyles = [], pluginLayouts = [], onopen, ontag, onrefresh }: {
+  let { model, project, initialCenter, defaults = defaultGraphFilters, savedViews = [], hardwareAcceleration, pluginStyles = [], pluginLayouts = [], onopen, ontag, onrefresh }: {
     model: Workspace; project: string | null; initialCenter?: string;
     hardwareAcceleration: boolean;
+    defaults?: GraphFilters; savedViews?: SavedGraphView[];
     pluginStyles?: readonly GraphColorContribution[]; pluginLayouts?: readonly GraphLayoutContribution[];
     onopen: (path: string) => void; ontag: (tag: string) => void; onrefresh: () => Promise<void>;
   } = $props();
@@ -20,11 +23,11 @@
   const colorSearch = new VaultSearchClient();
   let projectGraph = $state.raw<ProjectGraph>();
   let center = $state(untrack(() => initialCenter));
-  let hops = $state(1);
-  let tags = $state(false);
-  let attachments = $state(false);
-  let orphans = $state<OrphanFilter>('all');
-  let filter = $state('');
+  let hops = $state(untrack(() => defaults.hops));
+  let tags = $state(untrack(() => defaults.tags));
+  let attachments = $state(untrack(() => defaults.attachments));
+  let orphans = $state<OrphanFilter>(untrack(() => defaults.orphans));
+  let filter = $state(untrack(() => defaults.query));
   let selected = $state<string>();
   let focusNode = $state.raw<{ id: string }>();
   let error = $state('');
@@ -121,11 +124,29 @@
 
   function showVault() { center = undefined; }
 
+  function applyView(filters: GraphFilters) {
+    hops = filters.hops;
+    tags = filters.tags || !!local?.startsWith('tag:');
+    attachments = filters.attachments || Boolean(local && graph?.nodes.get(local)?.kind === 'attachment');
+    orphans = filters.orphans;
+    filter = filters.query;
+  }
+
   async function refreshProject() { await onrefresh(); refresh++; }
 </script>
 
 <div class="explorer">
   <div class="toolbar">
+    {#if savedViews.length}
+      <label>Saved graph view <select value="" onchange={(event) => {
+        const view = savedViews.find(({ name }) => name === event.currentTarget.value);
+        if (view) applyView(view);
+        event.currentTarget.value = '';
+      }}>
+        <option value="" disabled>Choose saved view</option>
+        {#each savedViews as view (view.name)}<option value={view.name}>{view.name}</option>{/each}
+      </select></label>
+    {/if}
     <input type="search" placeholder="Filter by name or path" aria-label="Filter graph by name or path" bind:value={filter} />
     <label><input type="checkbox" bind:checked={tags} disabled={local?.startsWith('tag:')} /> Tags</label>
     <label><input type="checkbox" bind:checked={attachments} disabled={Boolean(local && graph?.nodes.get(local)?.kind === 'attachment')} /> Attachments</label>

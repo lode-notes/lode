@@ -11,10 +11,9 @@
   import { enterTemporaryFullscreen } from '../lib/temporary-fullscreen';
   import Preview from './Preview.svelte';
 
-  let { source, desktop, offlineCharts = false, onclose, onnavigate, onerror }: {
+  let { source, desktop, onclose, onnavigate, onerror }: {
     source: ExportSource;
     desktop: boolean;
-    offlineCharts?: boolean;
     onclose: () => void;
     onnavigate: (link: VaultLink) => Promise<void>;
     onerror: (error: unknown) => void;
@@ -96,7 +95,7 @@
   <div class="slide-frame" bind:this={frame}>
     <div class="slide-stage" bind:this={stage}>
       <Preview source={source.markdown} sanitizedMarkup={slides[index]} path={source.path} vault={source.vault} listPattern={source.listPattern}
-        resolver={source.resolver} readNote={source.readNote} {offlineCharts} onnavigate={navigate} />
+        resolver={source.resolver} readNote={source.readNote} onnavigate={navigate} />
     </div>
     <footer class="slide-controls">
       <div class="slide-note">

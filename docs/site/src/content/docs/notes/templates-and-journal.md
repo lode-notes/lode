@@ -46,7 +46,7 @@ To prefill new notes in `Projects/Client`, add `Templates/_defaults/Projects/Cli
 - **Open this week’s note** opens or creates the current ISO week’s note.
 - **Open journal note by date** accepts `YYYY-MM-DD`, `today`, `yesterday`, `tomorrow`, `last week`, `next week`, and inputs such as `3 days ago`, `in 2 weeks`, or `+3d`. Choose whether to open a daily or weekly note.
 - **Previous daily note**, **Next daily note**, **Previous weekly note**, and **Next weekly note** step from the journal note in the focused pane.
-- **Open journal calendar** opens daily or weekly notes by date. It uses the [task planner](../workflows/tasks.md) calendar if installed.
+- **Open journal calendar** opens daily or weekly notes by date. **Open task calendar** displays scheduled tasks and journal notes together. [Tasks and Planning](../workflows/tasks.md)
 - Weekly notes use `Weekly/YYYY-Www.md` and `Templates/Weekly.md`. In journal templates, `{{date}}` is the selected day or the Monday of the selected week.
 
 ## Capture an idea without switching notes

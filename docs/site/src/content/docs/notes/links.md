@@ -35,7 +35,7 @@ Run **Search backlinks** to start an editable Project Search for notes linking t
 
 ## Navigate note relationships
 
-Install **Note Relationships** in **Settings → Official plugins**. Add note links to frontmatter properties. Use `up` for parents, `down` for children, `prev` and `next` for a sequence, and `same` for peers. Lode shows the reverse relationship automatically, so a child with `up` also appears in its parent's **Children** list.
+Add note links to frontmatter properties. Use `up` for parents, `down` for children, `prev` and `next` for a sequence, and `same` for peers. Lode shows the reverse relationship automatically, so a child with `up` also appears in its parent's **Children** list.
 
 ```yaml
 ---

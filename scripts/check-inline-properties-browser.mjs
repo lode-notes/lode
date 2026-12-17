@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
-test('bundled inline properties edit YAML and refresh dependent controls offline', { timeout: 90000 }, async () => {
+test('built-in inline properties edit YAML and refresh dependent controls offline', { timeout: 90000 }, async () => {
   const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false } });
   await server.listen();
   let browser;
@@ -59,9 +59,6 @@ Owner :lode.properties/value[owner]
       await page.getByRole('option', { name: new RegExp(`^${command}(?: |$)`) }).click();
     }
 
-    await run('Manage plugins');
-    await page.getByRole('button', { name: 'Install Inline Properties', exact: true }).click();
-    await page.keyboard.press('Escape');
     await run('Switch to Read');
     const reading = page.locator('.reading-pane');
     const done = reading.getByRole('checkbox', { name: 'done', exact: true });
@@ -122,11 +119,6 @@ Owner :lode.properties/value[owner]
     assert.match(exported, /<span>7 \/ 10<\/span>/u);
     assert.match(exported, /<span>Sam<\/span>/u);
     assert.doesNotMatch(exported, /<[^>]+data-lode-property(?:-source)?=/u);
-    await run('Manage plugins');
-    await page.getByRole('button', { name: 'Uninstall Inline Properties', exact: true }).click();
-    await page.keyboard.press('Escape');
-    await done.waitFor({ state: 'detached' });
-    await reading.getByText(':lode.properties/button[done; Mark done; true]', { exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally { await browser?.close(); await server.close(); }
 });

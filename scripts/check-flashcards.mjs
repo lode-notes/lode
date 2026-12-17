@@ -55,6 +55,8 @@ test('schedules difficult cards earlier and lists cards only once due', () => {
   const next = ['Again', 'Hard', 'Good', 'Easy'].map((rating) => scheduleReview(rating, prior, prior.dueAt));
   assert.ok(next.every((review, i) => !i || review.dueAt > next[i - 1].dueAt));
   assert.equal(next[0].interval, 10 * 60_000);
+  assert.ok(scheduleReview('Good', prior, now, 'frequent').interval < scheduleReview('Good', prior, now, 'balanced').interval);
+  assert.ok(scheduleReview('Good', prior, now, 'relaxed').interval > scheduleReview('Good', prior, now, 'balanced').interval);
   assert.equal(next[3].reviews, 2);
   const cards = [{ id: 'due', path: 'B.md', from: 0 }, { id: 'new', path: 'A.md', from: 0 }, { id: 'later', path: 'A.md', from: 1 }];
   const progress = new Map([['due', { ...prior, dueAt: now - 1 }], ['later', prior]]);

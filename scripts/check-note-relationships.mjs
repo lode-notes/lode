@@ -37,6 +37,11 @@ other: '[[Guide]]'`)],
   assert.deepEqual([...graph.unresolved('Topics/Chap 1.md')].map(([field, targets]) => [field, [...targets]]),
     [['up', ['Missing']], ['relationship.cites', ['Photo.png']]]);
   assert.deepEqual(graph.ancestors('Topics/Chap 1.md'), ['Guide.md']);
+  const index = new RelationshipIndex();
+  const read = (fields) => index.update(paths(files), (path) => files.get(path), resolver, fields);
+  assert.deepEqual([...read().links('Topics/Chap 1.md', 'down')], []);
+  assert.deepEqual([...read({ down: 'other' }).links('Topics/Chap 1.md', 'down')], ['Guide.md']);
+  assert.deepEqual([...read().links('Topics/Chap 1.md', 'down')], []);
 });
 
 test('finds a root through multiple parents, bounds cycles, and updates when drafts or paths change', () => {

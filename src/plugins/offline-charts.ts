@@ -1,25 +1,10 @@
 import type { DesktopVault } from '../lib/vault';
 
-const key = 'lode.plugin.offline-charts.v1';
 export const chartLanguage = 'lode-chart';
 export const chartTableMarker = /^<!-- lode-chart-table: ([a-f0-9-]{36}) -->$/;
-export const chartInstallHint = 'Install Offline Charts from Plugins to display this chart.';
-
-export function offlineChartsInstalled() {
-  try { return localStorage.getItem(key) === 'installed'; }
-  catch { return false; }
-}
-
 export const loadOfflineCharts = () => import('./offline-charts/render');
 
-export async function setOfflineChartsInstalled(installed: boolean) {
-  if (installed) {
-    await loadOfflineCharts();
-    localStorage.setItem(key, 'installed');
-  } else localStorage.removeItem(key);
-}
-
-export function chartHydrator(installed: boolean, vault: DesktopVault | null, signal: AbortSignal, onLayout?: () => void) {
+export function chartHydrator(vault: DesktopVault | null, signal: AbortSignal, onLayout?: () => void) {
   const seen = new WeakSet<HTMLElement>();
   let session: ReturnType<typeof import('./offline-charts/render').chartSession> | undefined;
   return (root: HTMLElement, source: string) => {
@@ -39,10 +24,6 @@ export function chartHydrator(installed: boolean, vault: DesktopVault | null, si
         status.hidden = false;
         onLayout?.();
       };
-      if (!installed) {
-        showFallback(chartInstallHint);
-        continue;
-      }
       loadOfflineCharts().then(({ chartSession }) => {
         if (signal.aborted || !block.isConnected) return;
         fallback.hidden = true;

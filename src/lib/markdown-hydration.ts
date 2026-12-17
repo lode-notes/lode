@@ -24,7 +24,6 @@ export interface MarkdownPreviewOptions {
   vault: DesktopVault | null;
   readNote?: ReadMarkdownNote;
   listPattern?: readonly OrderedListMarker[];
-  offlineCharts?: boolean;
   searchEmbeds?: SearchEmbedContext;
   baseEmbeds?: BaseEmbedContext;
   taskQueries?: TaskQueryContext;
@@ -35,12 +34,12 @@ export interface MarkdownPreviewOptions {
 }
 
 export function createMarkdownHydrator(attachments: MarkdownAttachments, {
-  path, resolver, vault, readNote, offlineCharts = false, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, postprocess,
+  path, resolver, vault, readNote, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, postprocess,
   trustedMarkdown, pluginSyntax, pluginSerializers, listPattern, draft, signal, onLayout,
 }: MarkdownPreviewOptions & { pluginSyntax: readonly MarkdownSyntaxRule[]; pluginSerializers: readonly MarkdownSerializer[];
   draft?: string; signal: AbortSignal; onLayout?: () => void }) {
   const loadNote = readNote ?? vault?.readNote.bind(vault);
-  const charts = chartHydrator(offlineCharts, vault, signal, onLayout);
+  const charts = chartHydrator(vault, signal, onLayout);
   const plugins = pluginMarkdownHydrator(pluginRenderer, onLayout);
   let embeds: MarkdownEmbeds | undefined;
 

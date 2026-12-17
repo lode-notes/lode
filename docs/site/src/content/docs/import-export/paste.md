@@ -5,7 +5,7 @@ sidebar:
   label: Paste as Markdown
 ---
 
-**Clean Paste** normalizes Unicode, line endings, and nonbreaking spaces in Markdown pasted into the editor. Under **Settings → Official plugins → Bundled with Lode**, choose **Enable Clean Paste** or **Disable Clean Paste**. The command palette has the same controls, and Lode remembers your choice on this device. On mobile, use the system **Paste** action. Available formatting and files depend on what the system clipboard provides.
+**Clean Paste** normalizes Unicode, line endings, and nonbreaking spaces in Markdown pasted into the editor. Clean Paste is on by default. Use **Enable Clean Paste** or **Disable Clean Paste** in the command palette to change the preference for this device. On mobile, use the system **Paste** action. Available formatting and files depend on what the system clipboard provides.
 
 **Ctrl+V** (**⌘V** on macOS) converts rich text to Markdown. Switch to **Source** to inspect the result. In a project, pasted images become local [attachments](../notes/attachments.md).
 

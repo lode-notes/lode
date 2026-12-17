@@ -5,7 +5,6 @@
   import { open } from '@tauri-apps/plugin-dialog';
   import { confirm } from '../lib/confirm-dialog';
   import { openUrl } from '@tauri-apps/plugin-opener';
-  import Boxes from '@lucide/svelte/icons/boxes';
   import Compass from '@lucide/svelte/icons/compass';
   import Download from '@lucide/svelte/icons/download';
   import ExternalLink from '@lucide/svelte/icons/external-link';
@@ -26,13 +25,14 @@
   import { supportsPluginApi, pluginPermissionDefault, supportsPluginPlatform } from '../plugins/community.svelte';
   import { mobileApp } from '../lib/mobile';
 
-  let { manager, project, projectName, official = false, bundled, settingsPages, trustedSettingsPages, hasTrustedSettings }: {
-    manager: CommunityPlugins; project: string | null; projectName?: string; official?: boolean; bundled?: Snippet; settingsPages?: Snippet<[InstalledPlugin]>;
+  let { manager, project, projectName, official = false, appPlugins, appPluginCount = 0, settingsPages, trustedSettingsPages, hasTrustedSettings }: {
+    manager: CommunityPlugins; project: string | null; projectName?: string; official?: boolean;
+    appPlugins?: Snippet; appPluginCount?: number; settingsPages?: Snippet<[InstalledPlugin]>;
     trustedSettingsPages?: Snippet<[InstalledPlugin]>; hasTrustedSettings?: (id: string) => boolean;
   } = $props();
   const panelId = $props.id();
   const backLabel = 'Back to plugins';
-  let page = $state<'browse' | 'installed' | 'bundled'>('browse');
+  let page = $state<'browse' | 'installed'>('browse');
   let fileInput = $state<HTMLInputElement>();
   let repository = $state('');
   let query = $state('');
@@ -310,8 +310,7 @@
     <div class="plugin-toolbar">
       <div class="plugin-views" role="group" aria-label="Plugin manager views">
         <button aria-pressed={page === 'browse'} disabled={busy} onclick={browse}><Compass size={16} aria-hidden="true" /> Browse</button>
-        <button aria-pressed={page === 'installed'} disabled={busy} onclick={() => page = 'installed'}><PackageCheck size={16} aria-hidden="true" /> Installed <span>({installedPlugins.length})</span></button>
-        {#if bundled}<button aria-pressed={page === 'bundled'} disabled={busy} onclick={() => page = 'bundled'}><Boxes size={16} aria-hidden="true" /> Bundled</button>{/if}
+        <button aria-pressed={page === 'installed'} disabled={busy} onclick={() => page = 'installed'}><PackageCheck size={16} aria-hidden="true" /> Installed <span>({installedPlugins.length + appPluginCount})</span></button>
       </div>
       {#if !official}
         <button class="secondary" disabled={!enabled || busy || refreshing} onclick={() => fileInput?.click()}><Upload size={15} aria-hidden="true" /> Install from file</button>
@@ -376,10 +375,9 @@
     {/if}
     {@render settingsPages?.(settingsPlugin)}
     {@render trustedSettingsPages?.(settingsPlugin)}
-  {:else if page === 'bundled' && bundled}
-    {@render bundled()}
   {:else if page === 'installed'}
     <div class="installed-list">
+      {@render appPlugins?.()}
       {#each installedPlugins as plugin (plugin.manifest.id)}
         {@const { manifest } = plugin}
         <article class="installed-row">
@@ -389,7 +387,7 @@
           {@render access(plugin)}
         </article>
       {:else}
-        {#if !busy}
+        {#if !busy && !appPluginCount}
           <div class="plugin-empty">
             <span class="settings-plugin-icon" aria-hidden="true"><PackageCheck size={21} /></span>
             <h3>No {official ? 'official downloads' : 'community plugins'} installed</h3>

@@ -28,7 +28,7 @@ const historyKey = (root: string) => 'lode.import-inbox.receipts.v1.' + JSON.str
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 export class InboxSession {
-  settings = $state.raw<InboxSettings>({ folder: '', automatic: false, rules: [] });
+  settings = $state.raw<InboxSettings>({ folder: '', automatic: false, paused: false, rules: [] });
   items = $state.raw<InboxItem[]>([]);
   scanning = $state(false);
   error = $state('');
@@ -60,7 +60,7 @@ export class InboxSession {
   }
 
   start() {
-    this.stopPolling ??= pollWatchedFolder(() => this.scan());
+    if (!this.settings.paused) this.stopPolling ??= pollWatchedFolder(() => this.scan());
   }
 
   stop() {
@@ -112,6 +112,17 @@ export class InboxSession {
     await this.scan();
   }
 
+  setPaused(paused: boolean) {
+    this.assertActive();
+    if (this.busy || this.activePath || this.batch) throw new Error('Finish or cancel the current import first.');
+    if (paused === this.settings.paused) return;
+    this.configure({ ...this.settings, paused });
+    if (!paused) return this.start();
+    this.stopPolling?.();
+    this.stopPolling = undefined;
+    this.scanJob?.abort();
+  }
+
   setRules(rules: InboxRule[], automatic = this.settings.automatic) {
     this.assertActive();
     for (const rule of rules) {
@@ -121,7 +132,7 @@ export class InboxSession {
     this.configure({ ...this.settings, rules, automatic });
     this.items = this.items.map((item) => item.state === 'ready' || item.state === 'unmatched' || item.state === 'settling'
       ? this.pending(item.file, item.format, item.state === 'settling') : item);
-    if (automatic) void this.preparePending();
+    if (automatic && !this.settings.paused) void this.preparePending();
   }
 
   private configure(settings: InboxSettings) {
@@ -175,7 +186,7 @@ export class InboxSession {
       if (this.scanJob === job) {
         this.scanJob = undefined;
         this.scanning = false;
-        if (this.settings.automatic && !this.error) void this.preparePending();
+        if (this.settings.automatic && !this.settings.paused && !this.error) void this.preparePending();
       }
     }
   }

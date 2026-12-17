@@ -25,7 +25,7 @@ Run **Add property**, **Add alias**, or **Add tag** from **Ctrl+K** (**⌘K** on
 
 ## Edit properties in a note
 
-Install **Inline Properties** under **Settings → Official plugins → Bundled with Lode**. Run **Insert inline property example** in an editable note, or add directives like these in Source view. They become controls and values in Live Preview and Reading view, including the reading pane in Split view.
+Run **Insert inline property example** in an editable note, or add directives like these in Source view. They become controls and values in Live Preview and Reading view, including the reading pane in Split view.
 
 ```markdown
 Status: :lode.properties/input[status; select; Planned; In progress; Done]
@@ -109,4 +109,4 @@ SORT spent DESC
 
 Run **Browse project properties** to see where a field is used. Select a property to start a rename or type conversion across the project.
 
-To combine changes, install **Frontmatter Migrations** under **Settings → Official plugins → Bundled** and run **Migrate project frontmatter**. Use **Add step** to combine changes, then **Preview migration** to review the affected notes. Steps run from top to bottom, so a conversion after a rename uses the new name. Resolve any conflicts before applying. After a rename, update saved queries that use the old name. To revert all steps together, use [Undo last project change](file-recovery.md#undo-a-project-wide-change).
+To combine changes, run **Migrate project frontmatter**. Use **Add step** to combine changes, then **Preview migration** to review the affected notes. Steps run from top to bottom, so a conversion after a rename uses the new name. Resolve any conflicts before applying. After a rename, update saved queries that use the old name. To revert all steps together, use [Undo last project change](file-recovery.md#undo-a-project-wide-change).

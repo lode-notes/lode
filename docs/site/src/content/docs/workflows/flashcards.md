@@ -7,7 +7,7 @@ sidebar:
 
 **Platforms:** Windows, Linux, macOS, Android, and iPhone.
 
-Install **Flashcard Review** in **Settings → Official plugins**. Put the cursor on a line and run **Turn line into flashcard**. A line written as `Question :: Answer` fills both fields. Run the same command to edit a card.
+Put the cursor on a line and run **Turn line into flashcard**. A line written as `Question :: Answer` fills both fields. Run the same command to edit a card.
 
 ## Review cards that are due
 

@@ -16,7 +16,7 @@
     type: PropertyType;
   }
 
-  let { model, migrations, onopen }: { model: Workspace; migrations: boolean; onopen: (path: string) => void } = $props();
+  let { model, onopen }: { model: Workspace; onopen: (path: string) => void } = $props();
   let cache = new Map<string, BaseRow>();
   const inventory = $derived.by(() => {
     cache = baseRows(model.searchCorpus, cache);
@@ -158,13 +158,13 @@
             </fieldset>
           {/each}
           <div class="migration-actions">
-            {#if migrations}<button class="secondary" type="button" disabled={checking || model.busy} onclick={addStep}>Add step</button>{/if}
+            <button class="secondary" type="button" disabled={checking || model.busy} onclick={addStep}>Add step</button>
             <button class="secondary" type="submit" disabled={checking || model.busy || !canPreview}>
               {checking ? 'Checking notes…' : multiple ? 'Preview migration' : steps[0].mode === 'rename' ? 'Preview rename' : 'Preview conversion'}
             </button>
           </div>
         </form>
-      {:else if model.vault && migrations}
+      {:else if model.vault}
         <button class="secondary" type="button" disabled={model.busy} onclick={addStep}>Add step</button>
       {/if}
       {#if plan}

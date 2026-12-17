@@ -108,7 +108,7 @@ Save articles, selections, links, and highlights as Markdown notes in a project.
 - When Lode detects Pandoc on desktop, its supported formats appear in the palette and in **Keyboard shortcuts** as commands such as **Export note as Word** and **Export note as EPUB 3**.
 - **Ctrl+V** (Mac: **Cmd+V**) converts rich clipboard content to Markdown, turns clearly rectangular tab-separated grids into tables, and saves copied images as local attachments in a project. Paste a web URL over selected words to use them as the link label. **Ctrl+Shift+V** (Mac: **Cmd+Shift+V**) inserts only the clipboard’s plain text. Each paste has its own undo step.
 - Right-click in the editor or use the command palette for **Paste as table** (including CSV and single-column data), **Paste as code block**, **Paste as quote**, and **Paste as attachment** (save an available clipboard file instead of importing it). Assign or change their shortcuts in **Settings → Keyboard shortcuts**. The **Open Paste Lab** command is still available for previewing conversions and importing PDFs.
-- Under **Settings → Official plugins → Bundled with Lode**, enable **Clean Paste** to normalize whitespace, line endings, and Unicode in pasted Markdown. Lode remembers your choice on this device.
+- **Clean Paste** normalizes whitespace, line endings, and Unicode in pasted Markdown by default. Use **Enable Clean Paste** or **Disable Clean Paste** in the command palette to change the preference for this device.
 - Install **Dictionary & Thesaurus** on the same page. Right-click a selected word for **Define** or **Find synonyms**, or run **Open lookup panel**. The plugin settings manage offline WordNet dictionaries and the **Lookup** tab. [Dictionary and Wikipedia lookup](site/src/content/docs/settings/plugins.md#look-up-definitions-and-synonyms)
 - Run **Import PDF** from the command palette to create a Markdown note in the current note's folder or the project root. Import shows page progress and can be cancelled. You can also choose, drop, or paste a PDF in **Paste Lab**, or paste it directly into a note if the OS and WebView expose the file on the clipboard. The limit is one PDF up to 100 MiB. PDF.js uses heading tags where available and infers headings, paragraphs, and simple lists from the text layout otherwise. Complex layouts and some fonts may need cleanup.
 - To start a table, type `|` and the first heading on a blank line. Press **Tab** to add another heading and **Enter** to create the first data row. You can also run **Insert table** from the command palette.
@@ -176,9 +176,9 @@ SORT spent DESC
 
 Run **Browse project properties** to see each YAML property’s types and which notes use it. Select a property to start a rename or type conversion across the project.
 
-To combine changes, install **Frontmatter Migrations** under **Settings → Official plugins → Bundled** and run **Migrate project frontmatter**. Select a property or choose **Add step**. Steps run from top to bottom, so a conversion after a rename uses the new name. Review the before and after text in **Preview migration** and resolve conflicting names or incompatible values before applying. The preview lists notes skipped because of invalid YAML. Use **Undo last project change** to revert all steps together. Update saved queries that use renamed properties.
+To combine changes, run **Migrate project frontmatter**. Select a property or choose **Add step**. Steps run from top to bottom, so a conversion after a rename uses the new name. Review the before and after text in **Preview migration** and resolve conflicting names or incompatible values before applying. The preview lists notes skipped because of invalid YAML. Use **Undo last project change** to revert all steps together. Update saved queries that use renamed properties.
 
-Install **Inline Properties** under **Settings → Official plugins → Bundled with Lode** and run **Insert inline property example** from the command palette. Inputs, buttons, values, and progress bars in Live Preview or Reading view use the note’s YAML properties. The [Inline Properties syntax guide](https://docs.lodenotes.com/notes/properties-and-bases/#edit-properties-in-a-note) covers control types and binding to other notes.
+Run **Insert inline property example** from the command palette. Inputs, buttons, values, and progress bars in Live Preview or Reading view use the note’s YAML properties. The [Inline Properties syntax guide](https://docs.lodenotes.com/notes/properties-and-bases/#edit-properties-in-a-note) covers control types and binding to other notes.
 
 ## Project-wide changes
 
@@ -195,7 +195,7 @@ Use **Review affected files** to inspect each text change before applying. Lode 
 
 **Platforms:** Windows, Linux, macOS, Android, and iPhone.
 
-Open **Settings → Official plugins** and install **Tasks and Planning**, then run **Open task planner** from the command palette. The planner works offline and reads Markdown checkboxes across the project. Use **Add task** to save to an existing note or the project’s **Task Inbox.md**.
+Run **Open task planner** from the command palette. To go directly to its calendar, run **Open task calendar**. The planner works offline and reads Markdown checkboxes across the project. Use **Add task** to save to an existing note or the project’s **Task Inbox.md**.
 
 Run **Create task** to open the task form with the focused note selected when available. **Open Today tasks** and **Open Upcoming tasks** filter by due, scheduled, or start date. **Open Overdue tasks** shows incomplete tasks with a past due date.
 
@@ -227,7 +227,7 @@ Use **Task dependencies** in the task form to assign a unique **Task ID** or ent
 
 **Platforms:** Windows, Linux, macOS, Android, and iPhone.
 
-Install **Flashcard Review** under **Settings → Official plugins**. Place the cursor on a note line and choose **Turn line into flashcard** from the command palette or right-click menu. A line written as `Question :: Answer` fills in both fields. Edit them before saving, or run the same command on a card line to update it.
+Place the cursor on a note line and choose **Turn line into flashcard** from the command palette or right-click menu. A line written as `Question :: Answer` fills in both fields. Edit them before saving, or run the same command on a card line to update it.
 
 Run **Review flashcards**, reveal the answer, and rate your recall. **Again** brings the card back in ten minutes. **Hard** schedules it sooner than **Good**, and **Easy** gives it the longest break. The review dialog shows the next due time when the queue is empty.
 
@@ -239,7 +239,7 @@ Cards live in Markdown with a stable ID. Review history stays offline in this ap
 
 **Platforms:** Windows, Linux, macOS, Android, and iPhone. On mobile, Lode watches folders inside the local project only while the app is active.
 
-Install **Import Inbox** under **Settings → Official plugins**. Open a project and run **Open Import Inbox** from the command palette. Choose a folder inside the project. Use **Choose files** to copy PDFs, HTML, Markdown, text, CSV, TSV, or raster images into it. On desktop, you can also drop files into the folder or onto the inbox. The inbox dialog doesn't have to stay open.
+Open a project and run **Open Import Inbox** from the command palette. Choose a folder inside the project. Use **Choose files** to copy PDFs, HTML, Markdown, text, CSV, TSV, or raster images into it. On desktop, you can also drop files into the folder or onto the inbox. The inbox dialog doesn't have to stay open.
 
 - Use **Conversion rules** to match file types or filename prefixes and choose destination folders, OCR options, and what to save with the note. The first matching rule applies. Enable automatic preparation to send matching files straight to review.
 - Before importing, edit the Markdown, extracted metadata, note name, or destination. The first use of OCR may download the selected language. **Retry this file** reruns a failed or canceled conversion, and you can select a different rule first.
@@ -250,7 +250,7 @@ Install **Import Inbox** under **Settings → Official plugins**. Open a project
 
 **Platforms:** Windows, Linux, macOS, Android, and iPhone. On mobile, the export must be inside the local project, and Lode doesn't import while suspended.
 
-Install **Reading Highlight Sync** under **Settings → Official plugins**. Open a project, run **Open Reading Highlight Sync** from the command palette, and choose an export folder inside that project. Export highlights as **JSON** in KOReader and save or copy the export directly into that folder. KOReader still needs to produce the export; Lode doesn’t connect to your reader.
+Open a project, run **Open Reading Highlight Sync** from the command palette, and choose an export folder inside that project. Export highlights as **JSON** in KOReader and save or copy the export directly into that folder. KOReader still needs to produce the export; Lode doesn’t connect to your reader.
 
 Lode checks the folder offline while the project is open, even with the dialog closed. It supports single-book and multi-book KOReader JSON exports up to 8 MiB. Highlights, reader comments, and available page and chapter details go into Markdown notes in **Reading Highlights**, grouped by title and author. Later exports append unseen highlights and leave existing text alone. Keep the synced notes in place and retain their hidden markers so future exports can find them and skip duplicates.
 
@@ -277,7 +277,7 @@ Print and HTML export include rendered Mermaid diagrams if the renderer is insta
 
 **Platforms:** Windows, Linux, macOS, Android, and iPhone.
 
-Install **Visual Workspace** from **Settings → Official plugins**. It loads from the app and works offline. If you previously installed Graph Exploration, Visual Workspace is enabled automatically and keeps your graph color groups.
+**Visual Workspace** works offline and uses your saved graph color groups.
 
 - **Canvas editor:** Run **New canvas** from the command palette or open a `.canvas` file from **Files** and choose **Edit canvas**. Add Markdown, project-file, or web-link cards and groups. Drag cards to move them, drag the corner to resize them, and use **Connect card** to connect two cards. The inspector edits labels, connector endpoints, arrows, colors, and geometry. Choose **Save canvas** to write the file. Moving a group also moves its contained cards.
 - **Canvas previews:** Drag to pan, scroll to zoom, or choose **Fit**. Open file cards in Lode or reveal local images with **Show image**. Choose **Copy embed link** and paste it into a note, or type `![[My canvas.canvas]]`. Live Preview and Read display the saved canvas inline with an **Open canvas** button.
@@ -289,7 +289,7 @@ Install **Visual Workspace** from **Settings → Official plugins**. It loads fr
 
 **Platforms:** Windows, Linux, and macOS. Not available on Android or iPhone.
 
-Install **Project Git** under **Settings → Official plugins** in Lode Desktop. With Git available on your PATH, open a project and run **Open Project Git** from the command palette. Open an existing repository at its root or choose **Initialize Git** for a new project.
+With Git available on your PATH, open a project in Lode Desktop and run **Open Project Git** from the command palette. Open an existing repository at its root or choose **Initialize Git** for a new project.
 
 Use **Changes** to review diffs for saved files, stage or unstage individual files, and commit the staged changes. Git uses your configured author name and email. Use **History** to browse commits reachable from the current branch and inspect their files. For a merge commit, the diff is relative to its first parent. These actions work offline.
 
@@ -303,7 +303,7 @@ Project Git works with regular checkouts. Use Git directly for linked worktrees,
 
 **Platforms:** Windows, Linux, and macOS export a site folder. Android and iPhone export a ZIP.
 
-Install **Project Publish** under **Settings → Official plugins**. Open a local project and run **Publish project as website** from the command palette. Select the Markdown notes to include and review the list and referenced images. On desktop, choose a parent folder for the export. On Android and iPhone, choose **Export website ZIP** and unzip the result before browsing or deploying the site.
+Open a local project and run **Publish project as website** from the command palette. Select the Markdown notes to include and review the list and referenced images. On desktop, choose a parent folder for the export. On Android and iPhone, choose **Export website ZIP** and unzip the result before browsing or deploying the site.
 
 Run **Open Publish preview for current note** to prepare the export review with just the focused Markdown note selected. You can review included files and images before choosing whether to export.
 
@@ -315,9 +315,8 @@ The site includes full-text search, backlinks, heading and block links, and publ
 
 **Platforms:** Windows, Linux, macOS, Android, and iPhone.
 
-1. Open **Settings → Official plugins** and click **Install** on **Offline Charts**. The plugin loads from the app and works without internet access.
-2. In an editable note, select a Markdown table or place the cursor in it, then run **Create offline chart** from the command palette. To use a CSV instead, choose **Local CSV** and enter a path in the open project, such as `Data/spending.csv`. CSVs must be UTF-8, comma-separated, and have a header row.
-3. Choose **Bar**, **Line**, or **Scatter**, pick the X and Y columns, and click **Insert chart**. Bar and line charts use row order on the X axis. The Y axis, and both axes on a scatter chart, need numbers (for example, `42.50`).
+1. In an editable note, select a Markdown table or place the cursor in it, then run **Create offline chart** from the command palette. To use a CSV instead, choose **Local CSV** and enter a path in the open project, such as `Data/spending.csv`. CSVs must be UTF-8, comma-separated, and have a header row.
+2. Choose **Bar**, **Line**, or **Scatter**, pick the X and Y columns, and click **Insert chart**. Bar and line charts use row order on the X axis. The Y axis, and both axes on a scatter chart, need numbers (for example, `42.50`).
 
 ```markdown
 | Week | Spending |
@@ -326,7 +325,7 @@ The site includes full-text search, backlinks, heading and block links, and publ
 | Jun 8 | 55.00 |
 ```
 
-Set **Week** as X and **Spending** as Y. Add another row to the table and the chart updates in Live Preview or Split view. Linked CSV charts check for on-disk changes about once a second while displayed. The note stores the settings in a `lode-chart` block, so you can inspect or edit them in Source view. Keep the generated table marker above its table if you move the table. Uninstalling the plugin leaves the settings in the note; reinstalling restores the chart display.
+Set **Week** as X and **Spending** as Y. Add another row to the table and the chart updates in Live Preview or Split view. Linked CSV charts check for on-disk changes about once a second while displayed. The note stores the settings in a `lode-chart` block, so you can inspect or edit them in Source view. Keep the generated table marker above its table if you move the table.
 
 ## PDF import and OCR
 
@@ -395,8 +394,8 @@ npm pack --workspace @lode/plugin-sdk
 
 15. Build the GitHub starter with `npm ci` and `npm test` in `templates/github-plugin`. In a disposable project, verify that **Install from file** is unavailable until community plugins are turned on. Install the starter, confirm it starts disabled, change its greeting in **Settings**, then enable it and run the command. Confirm the saved greeting survives a restart and the command is absent in a second project and after launch with `--safe-mode`. Remove the plugin and confirm it disappears from **Installed**. With a test catalog, also check both screenshot and placeholder cards, and verify that **Download** leads to a disabled toggle in the gallery.
 16. In a disposable project, add a missing image embed, the same image under two names, and an unlinked file. Run **Attachment inspector → Check now** and confirm that all three findings appear. Set **Every 1 minute**, close the inspector, and add the missing image. Reopen the inspector after a minute and confirm the broken embed no longer appears. Switch projects to verify that results and schedules stay separate. Run `npm run check:attachment-inspector` for automated scanner tests.
-17. Install **Offline Charts** in Plugins. Chart the example spending table, add a row, and confirm the chart updates in Live Preview and Split. Chart a project CSV, edit it outside Lode, and confirm the chart redraws. Reload the app and verify both charts render, then uninstall the plugin and verify their Markdown settings are still in the note. Run `npm run check:offline-charts` for automated tests.
-18. Install **Visual Workspace**. Open a `.canvas` with Markdown cards, groups, and linked files in a disposable project. Verify pan, zoom, Fit, reload, and opening a file card. Open the project graph and the local graph map, select a node, then choose **Open note**. Give some notes `status` properties and check their board columns. Uninstall the plugin and verify `.canvas` files still open as attachments. Run `npm run check:visual-workspace` and `npm run check:visual-workspace-browser` for automated tests.
+17. Chart the example spending table, add a row, and confirm the chart updates in Live Preview and Split. Chart a project CSV, edit it outside Lode, and confirm the chart redraws. Reload the app and verify both charts render and their Markdown settings are still in the note. Run `npm run check:offline-charts` for automated tests.
+18. Open a `.canvas` with Markdown cards, groups, and linked files in a disposable project. Verify pan, zoom, Fit, reload, and opening a file card. Open the project graph and the local graph map, select a node, then choose **Open note**. Give some notes `status` properties and check their board columns. Run `npm run check:visual-workspace` and `npm run check:visual-workspace-browser` for automated tests.
 
 ## Release milestones
 

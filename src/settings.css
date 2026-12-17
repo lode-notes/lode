@@ -127,7 +127,6 @@ dialog.settings-dialog {
 .settings-page .shortcut-list li { padding: 8px 4px; }
 .settings-page .shortcut-list li:focus-within { background: var(--highlight); }
 
-.settings-section-title { margin: 0 0 8px; font-size: 1rem; }
 .community-plugins :is(.plugin-views, .catalog-results) button {
   display: flex;
   align-items: center;
@@ -149,9 +148,8 @@ dialog.settings-dialog {
 .community-plugins .plugin-views button[aria-pressed='true'] svg { color: var(--accent); }
 .community-plugins .catalog-results button[aria-current='true'] { border-inline-start-color: var(--accent); }
 .community-plugins .catalog-refresh { inline-size: 36px; padding-inline: 0; }
-.settings-plugin-list { margin: 8px 0 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--lode-panel-radius); }
-.settings-plugin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px; }
-.settings-plugin-row + .settings-plugin-row { border-top: 1px solid var(--line); }
+.settings-plugin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px; border: 1px solid var(--line); border-radius: var(--lode-panel-radius); }
+.settings-built-ins { display: grid; gap: 12px; }
 .settings-plugin-summary { display: flex; align-items: start; gap: 12px; flex: 1 1 15rem; min-width: 0; }
 .settings-plugin-summary > div { min-width: 0; overflow-wrap: anywhere; }
 .settings-plugin-icon {
@@ -165,9 +163,9 @@ dialog.settings-dialog {
   background: color-mix(in srgb, var(--accent) 9%, var(--sidebar));
   color: var(--accent);
 }
-.settings-plugin-row h4 { margin: 0 0 3px; font-size: .94rem; }
+.settings-plugin-row h3 { margin: 0 0 3px; font-size: .94rem; }
 .settings-plugin-row p { margin: 0; color: var(--muted); font-size: .85rem; line-height: 1.5; }
-.settings-plugin-row .settings-plugin-command { margin-top: 4px; font-size: .78rem; }
+.settings-plugin-details { flex: 1 1 100%; }
 .settings-plugin-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
 .settings-plugin-actions button { min-width: 80px; }
 

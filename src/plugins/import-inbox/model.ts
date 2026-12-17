@@ -29,6 +29,7 @@ export interface InboxRule {
 export interface InboxSettings {
   folder: string;
   automatic: boolean;
+  paused: boolean;
   rules: InboxRule[];
 }
 
@@ -104,8 +105,8 @@ export function loadInboxSettings(root: string): InboxSettings {
     const saved = JSON.parse(localStorage.getItem(settingsKey(root)) ?? 'null') as Partial<InboxSettings> | null;
     const folder = portableFolder(typeof saved?.folder === 'string' ? saved.folder : '');
     const rules = Array.isArray(saved?.rules) ? saved.rules.flatMap((rule) => storedRule(rule) ?? []) : [defaultInboxRule];
-    return { folder, automatic: saved?.automatic === true, rules: [...new Map(rules.map((rule) => [rule.id, rule])).values()] };
-  } catch { return { folder: '', automatic: false, rules: [defaultInboxRule] }; }
+    return { folder, automatic: saved?.automatic === true, paused: saved?.paused === true, rules: [...new Map(rules.map((rule) => [rule.id, rule])).values()] };
+  } catch { return { folder: '', automatic: false, paused: false, rules: [defaultInboxRule] }; }
 }
 
 export function saveInboxSettings(root: string, settings: InboxSettings) {

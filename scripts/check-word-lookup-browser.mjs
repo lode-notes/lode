@@ -115,8 +115,8 @@ test('word lookup supports offline dictionaries and in-reader Wikipedia previews
     await page.keyboard.press('Escape');
 
     await run('Manage plugins');
-    await page.getByRole('button', { name: 'Install Dictionary & Thesaurus', exact: true }).click();
-    await page.getByRole('button', { name: 'Uninstall Dictionary & Thesaurus', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Enable Dictionary & Thesaurus', exact: true }).click();
+    await page.getByRole('button', { name: 'Disable Dictionary & Thesaurus', exact: true }).waitFor();
     await page.keyboard.press('Escape');
     assert.deepEqual(datasetRequests, []);
 
@@ -217,7 +217,7 @@ test('word lookup supports offline dictionaries and in-reader Wikipedia previews
     await page.getByRole('button', { name: 'Dictionary & Thesaurus settings' }).click();
     await page.getByRole('button', { name: 'Remove German test dictionary' }).click();
     await page.getByText('Removed German test dictionary.').waitFor();
-    await page.getByRole('button', { name: 'Uninstall Dictionary & Thesaurus' }).click();
+    await page.getByRole('button', { name: 'Disable Dictionary & Thesaurus' }).click();
     await page.keyboard.press('Escape');
     assert.equal(await page.getByRole('tab', { name: 'Lookup' }).count(), 0);
     assert.equal(await page.evaluate((key) => localStorage.getItem(key), noteKey), note);

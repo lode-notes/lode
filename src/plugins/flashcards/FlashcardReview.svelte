@@ -1,15 +1,19 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { noteTitle } from '../../lib/paths';
+  import { templateDate } from '../../lib/templates';
+  import { defaultFlashcards } from '../../lib/built-in-settings';
+  import type { FlashcardSettings } from '../../lib/built-in-settings';
   import type { Workspace } from '../../lib/workspace.svelte';
   import { FlashcardIndex } from './cards';
   import type { Flashcard } from './cards';
-  import { loadReviews, recordReview } from './reviews';
+  import { loadReviews, recordReview, reviewActivity } from './reviews';
   import { dueFlashcards, intervalLabel, ratings, reviewInterval } from './schedule';
   import type { Rating, Review } from './schedule';
 
-  let { model, project, initialTag, onopen }: {
+  let { model, project, initialTag, settings = defaultFlashcards, onopen }: {
     model: Workspace; project: string | null; initialTag?: string; onopen: (card: Flashcard) => void;
+    settings?: FlashcardSettings;
   } = $props();
   const index = new FlashcardIndex();
   const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -23,6 +27,8 @@
   });
   let reviews = $state.raw(new Map<string, Review>());
   let now = $state(Date.now());
+  let activity = $state.raw({ day: '', fresh: 0, repeat: 0 });
+  const today = $derived(templateDate(new Date(now)));
   let loading = $state(true);
   let ready = $state(false);
   let saving = $state(false);
@@ -33,7 +39,13 @@
   let gradeButtons = $state<HTMLDivElement>();
   let mounted = false;
 
-  const due = $derived(dueFlashcards(cards, reviews, now));
+  const allDue = $derived(dueFlashcards(cards, reviews, now));
+  const due = $derived.by(() => {
+    let fresh = activity.day === today ? activity.fresh : 0;
+    let repeat = activity.day === today ? activity.repeat : 0;
+    return allDue.filter(({ id }) => reviews.has(id)
+      ? !settings.reviewLimit || repeat++ < settings.reviewLimit : !settings.newLimit || fresh++ < settings.newLimit);
+  });
   const card = $derived(due.find(({ id }) => id === revealed?.id) ?? due[0]);
   const showingAnswer = $derived(Boolean(card && revealed?.id === card.id && revealed.question === card.question && revealed.answer === card.answer));
   const nextDue = $derived.by(() => {
@@ -46,6 +58,16 @@
   });
 
   function updateClock() { now = Date.now(); }
+
+  $effect(() => {
+    const day = today;
+    const current = project;
+    let active = true;
+    void reviewActivity(current, day).then((counts) => {
+      if (active) activity = { day, ...counts };
+    }).catch(() => {});
+    return () => { active = false; };
+  });
 
   async function load() {
     loading = true;
@@ -82,15 +104,16 @@
     error = '';
     notice = '';
     try {
-      const result = await recordReview(project, id, reviews.get(id)?.reviews ?? 0, rating, Date.now());
+      const result = await recordReview(project, id, reviews.get(id)?.reviews ?? 0, rating, Date.now(), settings);
       if (!mounted) return;
       const updated = new Map(reviews);
       if (result.review) updated.set(id, result.review);
       else updated.delete(id);
       reviews = updated;
+      activity = { day: result.day, fresh: result.activity.fresh, repeat: result.activity.repeat };
       revealed = undefined;
       updateClock();
-      if (!result.saved) notice = 'The card schedule changed in another window.';
+      if (!result.saved) notice = result.limited ? 'You reached today’s limit.' : 'The card schedule changed in another window.';
     } catch { if (mounted) error = 'Could not save the review. Try rating this card again.'; }
     finally { if (mounted) saving = false; }
     await tick();
@@ -127,7 +150,7 @@
         <div class="grades" role="group" aria-label="Rate your recall" bind:this={gradeButtons}>
           {#each ratings as rating (rating)}
             <button type="button" class:primary={rating === 'Good'} class:secondary={rating !== 'Good'} disabled={saving} onclick={() => grade(rating)}>
-              {rating} <small>{intervalLabel(reviewInterval(rating, reviews.get(card.id)?.interval))}</small>
+              {rating} <small>{intervalLabel(reviewInterval(rating, reviews.get(card.id)?.interval, settings.preset))}</small>
             </button>
           {/each}
         </div>
@@ -137,6 +160,8 @@
       <button class="source muted" type="button" disabled={saving} title={card.path} onclick={() => onopen(card)}>Open {noteTitle(card.path)}</button>
     {:else if !model.indexing && !deck.cards.length}
       <p>On a note line, run <strong>Turn line into flashcard</strong>.</p>
+    {:else if allDue.length}
+      <p>You reached today’s limit. More cards will be available tomorrow.</p>
     {:else if Number.isFinite(nextDue)}
       <p>No cards are due. Next review {time.format(nextDue)}.</p>
     {/if}

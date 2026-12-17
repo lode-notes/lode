@@ -1785,7 +1785,7 @@ export class Workspace {
     });
   }
 
-  async addPlannedTask(line: string, path?: string) {
+  async addPlannedTask(line: string, path?: string, inbox = 'Task Inbox.md') {
     if (!line.startsWith('- [ ] ') || /[\r\n]/u.test(line)) throw new Error('Enter a task on one line.');
     const append = (raw: string) => {
       const source = editorText(raw);
@@ -1795,9 +1795,10 @@ export class Workspace {
     const destination = path || (!this.vault ? this.sampleStartPath : undefined);
     if (destination) return this.editStoredNote(destination, append);
     return this.manageFiles(async (vault) => {
-      const inbox = 'Task Inbox.md';
-      const existing = await vault.findFolderNote(inbox);
-      if (!existing) return void await this.createInVault(vault, inbox, '# Task Inbox\n\n' + line + '\n');
+      const folder = await vault.prepareAttachmentFolder(parentPath(inbox));
+      const name = fileName(inbox);
+      const existing = await vault.findFolderNote(name, folder);
+      if (!existing) return void await this.createInVault(vault, newNotePath(name, folder), `# ${noteTitle(inbox)}\n\n` + line + '\n');
       await this.writeStoredNote(vault, existing, append);
       this.addImportedFile(existing);
     });

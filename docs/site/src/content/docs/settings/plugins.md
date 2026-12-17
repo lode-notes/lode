@@ -1,15 +1,32 @@
 ---
 title: Official and community plugins
-description: Enable bundled tools, check what’s in the plugin catalogs, or install a plugin from a file.
+description: Configure built-in tools, browse plugin catalogs, or install a plugin from a file.
 sidebar:
   label: Official and community plugins
 ---
 
-Open **Settings → Official plugins → Bundled with Lode** to install built-in tools. Daily Notes is ready to use, and Clean Paste has its own **Enable** and **Disable** controls. Run plugin commands from **Official plugins** in the command palette, or assign keys in [Keyboard shortcuts](keyboard-shortcuts.md#change-a-binding). Daily and weekly note commands are grouped under **Journal**.
+Lode’s built-in commands are available from the command palette. Daily and weekly note commands are grouped under **Journal**. To assign keys, open [Keyboard shortcuts](keyboard-shortcuts.md#change-a-binding).
+
+## Built-in settings
+
+Open **Settings → Official plugins → Installed**, then choose **Settings** on a tool. These preferences apply to the open project in this Lode installation. You can use the tools directly from the command palette.
+
+| Tool | Settings |
+| --- | --- |
+| Daily Notes | Choose a folder, filename pattern, and template path for daily and weekly notes. Leave a folder blank to use the project root. Daily patterns use `{year}`, `{month}`, and `{day}`, and weekly patterns use the ISO `{year}` and `{week}`. Include each placeholder once and leave off `.md`. An empty template path uses Lode’s standard template lookup. |
+| Tasks and Planning | Set the default task inbox note, opening view, and first day of the task calendar week. The task inbox accepts a project-relative Markdown path and Lode creates the note when you first save a task to it. |
+| Flashcard Review | Set separate daily limits for first reviews and repeat reviews. Use `0` for unlimited. The Frequent, Balanced, and Relaxed presets affect intervals when you rate a card. |
+| Project Publish | Save named export profiles with a website title, selected notes, and the option to include referenced local images. Apply a profile in **Publish project as website** and review the selection before exporting. The export skips notes marked `publish: false`. |
+| Import Inbox | Set the watched folder and conversion rules, including the destination for each rule. **Pause watching** stops background scans and automatic preparation. You can still scan manually. |
+| Reading Highlight Sync | Set the export folder and the destination for new highlight notes. **Pause watching** keeps the chosen folder and stops sync until you resume. Existing highlight notes continue receiving updates in their current folders. |
+| Visual Workspace | Set default graph filters and the property board’s grouping field. Save named graph views and apply them with **Saved graph view** in the graph. |
+| Note Relationships | Add project-specific property names for parents, children, previous notes, next notes, and peers. Links using `up`, `down`, `prev`, `next`, and `same` remain valid. |
+
+Dictionary & Thesaurus settings apply to the app profile and include the Lookup tab and offline dictionary library.
 
 ## Downloadable official plugins
 
-Under **Settings → Official plugins → Browse official**, check the [official catalog](https://github.com/lode-notes/official-plugins/blob/main/catalog.json) for compatible releases. Lode requires Plugin API v15. After installing, use **Installed → Project access** to enable the plugin and **Settings** on the installed plugin when it offers configuration.
+Under **Settings → Official plugins → Browse**, check the [official catalog](https://github.com/lode-notes/official-plugins/blob/main/catalog.json) for compatible releases. Lode requires Plugin API v15. After installing, use **Installed → Project access** to enable the plugin and **Settings** on the installed plugin when it offers configuration.
 
 | Plugin | Where to use it | Package availability |
 | --- | --- | --- |
@@ -22,11 +39,11 @@ Under **Settings → Official plugins → Browse official**, check the [official
 
 Project Terminal is in development for Windows, Linux, and macOS. It opens a shell in your project folder.
 
-Once released, install it from **Settings → Official plugins → Browse official**. Enable it for the project, then run **Open Project Terminal** from the command palette. [Follow development on GitHub](https://github.com/lode-notes/official-plugins/pull/1).
+Once released, install it from **Settings → Official plugins → Browse**. Enable it for the project, then run **Open Project Terminal** from the command palette. [Follow development on GitHub](https://github.com/lode-notes/official-plugins/pull/1).
 
-## Plugin platform support
+## Feature and plugin platform support
 
-| Plugin | Windows, Linux, and macOS | Android and iPhone |
+| Feature or plugin | Windows, Linux, and macOS | Android and iPhone |
 | --- | --- | --- |
 | [Daily Notes](../notes/templates-and-journal.md#open-a-daily-or-weekly-note) | Available | Available |
 | [Clean Paste](../import-export/paste.md) | Available | Available; use system Paste |
@@ -47,7 +64,7 @@ Once released, install it from **Settings → Official plugins → Browse offici
 
 ## Look up definitions and synonyms
 
-Install **Dictionary & Thesaurus** under **Settings → Official plugins → Bundled with Lode**. Select a word in the editor or in Reading view and choose **Define** or **Find synonyms** from the right-click menu. Run **Open lookup panel** to search in the note sidebar. The bundled Open English WordNet dictionary works offline.
+Open **Settings → Official plugins → Installed** and choose **Enable** on **Dictionary & Thesaurus**. Select a word in the editor or in Reading view and choose **Define** or **Find synonyms** from the right-click menu. Run **Open lookup panel** to search in the note sidebar. The bundled Open English WordNet dictionary works offline.
 
 Open the plugin’s **Settings** button to show or hide the **Lookup** tab, install a WordNet WN-LMF `.xml` or `.xml.gz` file, or remove an imported dictionary. Extract other archive formats first. Switch dictionaries using the selector in the lookup panel.
 

@@ -27,7 +27,8 @@ function samplePdf() {
 
 test('imports watched files with saved rules, editable metadata, per-file retry, and durable duplicate detection', { timeout: 90_000 }, async () => {
   const outDir = process.env.LODE_TEST_IMPORT_INBOX_DIST;
-  const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } }) : await createServer({ server: { port: 0 } });
+  const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
+    : await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
     if ('listen' in server) await server.listen();
@@ -133,29 +134,30 @@ test('imports watched files with saved rules, editable metadata, per-file retry,
     const run = async (name) => {
       await page.keyboard.press('Control+Shift+P');
       await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
-      await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
+      await page.getByRole('option', { name: new RegExp(`^${name}(?: |$)`, 'u') }).click();
     };
     await page.goto(server.resolvedUrls.local[0]);
     await page.getByRole('button', { name: 'Open project', exact: true }).click();
     await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
     await page.locator('.cm-content').filter({ hasText: 'Home' }).first().waitFor();
     await run('Manage plugins');
-    assert.equal(moduleRequests.length, 0);
-    await page.getByRole('button', { name: 'Install Import Inbox', exact: true }).click();
-    await page.getByRole('button', { name: 'Close dialog' }).click();
-    await run('Open Import Inbox');
     const inbox = page.getByRole('dialog', { name: 'Import Inbox' });
-    await inbox.getByLabel('Watched folder').fill('Drop');
-    await inbox.getByRole('button', { name: 'Watch folder', exact: true }).click();
-    await inbox.getByRole('button', { name: 'Conversion rules' }).click();
-    await inbox.getByRole('button', { name: 'Add rule' }).click();
-    await inbox.getByLabel('Rule name').fill('Web clips');
-    await inbox.getByLabel('File type').selectOption('html');
-    await inbox.getByLabel('Filename starts with').fill('web-');
-    await inbox.getByLabel('Destination folder').fill('Clippings');
-    await inbox.getByRole('button', { name: 'Save rule' }).click();
-    await inbox.getByLabel('Prepare matching files automatically').check();
-    await inbox.getByRole('button', { name: 'Close dialog' }).click();
+    const official = page.getByRole('dialog', { name: 'Official plugins' });
+    await official.getByRole('button', { name: /^Installed/ }).click();
+    const settings = official.getByRole('article', { name: 'Import Inbox' });
+    await settings.getByRole('button', { name: 'Settings for Import Inbox' }).click();
+    await settings.getByLabel('Watched folder').fill('Drop');
+    await settings.getByRole('button', { name: 'Watch folder', exact: true }).click();
+    await settings.getByRole('button', { name: 'Pause watching', exact: true }).click();
+    await settings.getByRole('button', { name: 'Add rule' }).click();
+    await settings.getByLabel('Rule name').fill('Web clips');
+    await settings.getByLabel('File type').selectOption('html');
+    await settings.getByLabel('Filename starts with').fill('web-');
+    await settings.getByLabel('Destination folder').fill('Clippings');
+    await settings.getByRole('button', { name: 'Save rule' }).click();
+    await settings.getByLabel('Prepare matching files automatically').check();
+    await settings.getByRole('button', { name: 'Resume watching', exact: true }).click();
+    await official.getByRole('button', { name: 'Close dialog' }).click();
     const html = '<title>Original title</title><meta name="author" content="A. Author"><h1>Article</h1><p>Hello <strong>Cafe\u0301&nbsp;menu</strong>.</p>';
     await page.evaluate((source) => {
       window.fixture.write('Drop/web-page.html', source);
@@ -199,10 +201,6 @@ test('imports watched files with saved rules, editable metadata, per-file retry,
     await inbox.getByText('Extracted metadata', { exact: true }).click();
     assert.equal(await inbox.getByLabel('Document title').inputValue(), 'PDF fixture title');
     await inbox.getByRole('button', { name: 'Close dialog' }).click();
-    await run('Manage plugins');
-    await page.getByRole('button', { name: 'Uninstall Import Inbox', exact: true }).click();
-    await page.getByRole('button', { name: 'Install Import Inbox', exact: true }).click();
-    await page.getByRole('button', { name: 'Close dialog' }).click();
     await run('Open Import Inbox');
     assert.equal(await inbox.getByLabel('Watched folder').inputValue(), 'Drop');
     await inbox.getByRole('button', { name: 'Conversion rules' }).click();

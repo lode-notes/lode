@@ -35,12 +35,6 @@ test('task queries update other notes and refresh dependencies in Reading view a
     const run = (name) => runCommand(page, name);
     await run('Switch to Read');
     const preview = page.getByRole('article', { name: 'Markdown preview' });
-    await preview.locator('code.language-tasks').first().waitFor();
-    assert.equal(await preview.getByRole('region', { name: 'Task query' }).count(), 0);
-    await run('Manage plugins');
-    await page.getByRole('button', { name: 'Install Tasks and Planning', exact: true }).click();
-    await page.getByRole('button', { name: 'Uninstall Tasks and Planning', exact: true }).waitFor();
-    await page.keyboard.press('Escape');
     const results = preview.getByRole('region', { name: 'Task query' }).first();
     const draft = results.getByRole('checkbox', { name: 'Complete Draft' });
     await draft.waitFor();
@@ -79,10 +73,12 @@ test('on-demand task planner edits Markdown, browses dates, and moves Kanban car
     const loaded = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('request', (request) => {
-      if (/\/tasks-planning\/|\/(?:TaskPlanner|tasks)-[^/]+\.js/u.test(new URL(request.url()).pathname)) loaded.push(request.url());
+      if (/\/TaskPlanner(?:\.svelte|-[^/]+\.js)$/u.test(new URL(request.url()).pathname)) loaded.push(request.url());
     });
     await page.addInitScript(() => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
+      if (localStorage.getItem('fixture.task-planner')) return;
+      localStorage.setItem('fixture.task-planner', 'seeded');
       localStorage.setItem('lode.sample-notes.v1.Start here.md', '# Planning fixtures\n\n' +
         '- [ ] Review report 🔁 every week 📅 2026-12-15 ⏳ 2026-12-12\n' +
         '- [ ] Editor repeat 🔁 every month 📅 2026-12-20\n');
@@ -90,12 +86,8 @@ test('on-demand task planner edits Markdown, browses dates, and moves Kanban car
     });
     await page.goto(server.resolvedUrls.local[0]);
     await page.locator('.cm-content').first().waitFor();
-    assert.deepEqual(loaded, [], 'planner implementation stays unloaded until opt-in');
+    assert.deepEqual(loaded, [], 'the planner view loads when opened');
     const run = (name) => runCommand(page, name);
-    await run('Manage plugins');
-    await page.getByRole('button', { name: 'Install Tasks and Planning', exact: true }).click();
-    await page.getByRole('button', { name: 'Uninstall Tasks and Planning', exact: true }).waitFor();
-    await page.keyboard.press('Escape');
     for (const filter of ['Today', 'Upcoming', 'Overdue']) {
       await run(`Open ${filter} tasks`);
       assert.equal(await page.getByLabel('Filter by date').inputValue(), filter.toLowerCase());
@@ -153,9 +145,7 @@ test('on-demand task planner edits Markdown, browses dates, and moves Kanban car
     await page.getByRole('article', { name: 'Markdown preview' }).getByText(/Review report/).first().waitFor();
     assert.doesNotMatch(await page.getByRole('article', { name: 'Markdown preview' }).innerText(), /lode-repeat|lode-task/u);
     const updated = await page.evaluate(() => localStorage.getItem('lode.sample-notes.v1.Start here.md'));
-    await run('Manage plugins');
-    await page.getByRole('button', { name: 'Uninstall Tasks and Planning', exact: true }).click();
-    await page.getByRole('button', { name: 'Install Tasks and Planning', exact: true }).waitFor();
+    await page.reload();
     assert.equal(await page.evaluate(() => localStorage.getItem('lode.sample-notes.v1.Start here.md')), updated);
     assert.deepEqual(errors, []);
   } finally {
@@ -164,7 +154,7 @@ test('on-demand task planner edits Markdown, browses dates, and moves Kanban car
   }
 });
 
-test('planner opens the selected journal day and ISO week, with a standalone fallback', { timeout: 90_000 }, async () => {
+test('task and journal calendars open the selected journal day and ISO week', { timeout: 90_000 }, async () => {
   const outDir = process.env.LODE_TEST_TASKS_DIST;
   const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
     : await createServer({ server: { port: 0, strictPort: false } });
@@ -258,11 +248,7 @@ test('planner opens the selected journal day and ISO week, with a standalone fal
     await general.getByRole('button', { name: 'Import settings', exact: true }).click();
     await page.getByRole('dialog', { name: 'Import settings' }).getByRole('button', { name: 'Back to settings' }).click();
     await general.getByRole('button', { name: 'Close dialog' }).click();
-    await run('Manage plugins');
-    await page.getByRole('button', { name: 'Bundled', exact: true }).click();
-    await page.getByRole('button', { name: 'Install Tasks and Planning', exact: true }).click();
-    await page.keyboard.press('Escape');
-    await run('Open journal calendar');
+    await run('Open task calendar');
     const planner = page.getByRole('dialog', { name: 'Tasks and Planning' });
     const month = planner.getByLabel('Task calendar month');
     await month.fill('2021-01');
@@ -272,7 +258,7 @@ test('planner opens the selected journal day and ISO week, with a standalone fal
     await page.getByRole('dialog', { name: 'Grant project access' }).getByRole('button', { name: 'Allow', exact: true }).click();
     await noteOpen('A saved daily note');
 
-    await run('Open journal calendar');
+    await run('Open task calendar');
     await jan1.and(planner.getByRole('button', { pressed: true })).waitFor();
     assert.equal(await month.inputValue(), '2021-01');
     await planner.getByRole('button', { name: 'Open weekly note', exact: true }).click();
@@ -282,10 +268,6 @@ test('planner opens the selected journal day and ISO week, with a standalone fal
     await noteOpen('Weekly focus');
     assert.equal(await page.evaluate(() => window.readFixture('Weekly/2020-W53.md')), '# 2020-W53\n\nWeek of 2020-12-28\n\nWeekly focus');
 
-    await run('Manage plugins');
-    await page.getByRole('button', { name: 'Bundled', exact: true }).click();
-    await page.getByRole('button', { name: 'Uninstall Tasks and Planning', exact: true }).click();
-    await page.keyboard.press('Escape');
     await run('Open journal calendar');
     const standalone = page.getByRole('dialog', { name: 'Journal calendar', exact: true });
     await standalone.getByLabel('Journal month').fill('2021-01');
@@ -420,6 +402,36 @@ test('planner opens the selected journal day and ISO week, with a standalone fal
     await newFromTemplate.waitFor({ state: 'hidden' });
     await page.locator('[data-note-path="Daily/Named template result.md"] .cm-line').filter({ hasText: 'Meeting brief' }).waitFor();
     assert.equal(await page.evaluate(() => window.readFixture('Daily/Named template result.md')), 'Meeting brief\r\nNext item');
+
+    await run('Manage plugins');
+    const official = page.getByRole('dialog', { name: 'Official plugins' });
+    await official.getByRole('button', { name: /^Installed/ }).click();
+    const journalSettings = official.getByRole('article', { name: 'Daily Notes' });
+    await journalSettings.getByRole('button', { name: 'Settings for Daily Notes' }).click();
+    const dailySettings = journalSettings.getByRole('group', { name: 'Daily notes', exact: true });
+    await dailySettings.getByLabel('Folder', { exact: true }).fill('Journal/Days');
+    await dailySettings.getByLabel('Filename pattern').fill('{day}-{month}-{year}');
+    await dailySettings.getByLabel('Template path').fill('Templates/Meetings/Brief.md');
+    await journalSettings.getByRole('button', { name: 'Save settings' }).click();
+    await journalSettings.getByText('Settings saved.', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await run('Open today’s note');
+    await page.locator('[data-note-path="Journal/Days/18-02-2026.md"] .cm-line').filter({ hasText: 'Meeting brief' }).waitFor();
+    await run('Next daily note');
+    await page.locator('[data-note-path="Journal/Days/19-02-2026.md"] .cm-line').filter({ hasText: 'Meeting brief' }).waitFor();
+    await run('Manage plugins');
+    await official.getByRole('button', { name: /^Installed/ }).click();
+    const taskSettings = official.getByRole('article', { name: 'Tasks and Planning' });
+    await taskSettings.getByRole('button', { name: 'Settings for Tasks and Planning' }).click();
+    await taskSettings.getByLabel('Default task inbox note').fill('Planning/Tasks.md');
+    await taskSettings.getByRole('button', { name: 'Save settings' }).click();
+    await taskSettings.getByText('Settings saved.', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await run('Create task');
+    await planner.getByLabel('Task title').fill('Use the configured task inbox');
+    await planner.getByRole('button', { name: 'Add task', exact: true }).last().click();
+    await planner.getByText('Task added', { exact: true }).waitFor();
+    assert.match(await page.evaluate(() => window.readFixture('Planning/Tasks.md')), /- \[ \] Use the configured task inbox/u);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

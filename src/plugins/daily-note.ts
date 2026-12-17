@@ -1,11 +1,12 @@
 import type { CommandContext, NoteOperations, PluginModule } from '@lode/plugin-sdk';
 import { journalNote } from '../lib/journal';
 import type { JournalKind } from '../lib/journal';
+import type { JournalLocation } from '../lib/built-in-settings';
 
 type JournalTemplate = (read: NoteOperations['read'], title: string, date: Date) => Promise<string | undefined>;
 
-export async function prepareJournalNote(notes: NoteOperations, kind: JournalKind, day: Date, template?: JournalTemplate) {
-  const { path, title, date, markdown } = journalNote(kind, day);
+export async function prepareJournalNote(notes: NoteOperations, kind: JournalKind, day: Date, template?: JournalTemplate, location?: JournalLocation) {
+  const { path, title, date, markdown } = journalNote(kind, day, location);
   const find = async () => {
     const entries = await notes.list();
     return entries.find((note) => note.path === path) ?? entries.find((note) => note.path.toLowerCase() === path.toLowerCase());

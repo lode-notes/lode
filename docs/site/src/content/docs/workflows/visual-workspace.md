@@ -7,7 +7,7 @@ sidebar:
 
 **Platforms:** Windows, Linux, macOS, Android, and iPhone.
 
-Install **Visual Workspace** in **Settings → Official plugins**. It works offline.
+**Visual Workspace** works offline.
 
 ## Make or embed a Canvas
 

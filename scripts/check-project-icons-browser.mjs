@@ -27,9 +27,6 @@ test('project icons inherit, appear on note surfaces, and remember local overrid
       await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
       await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
     }
-    await chooseCommand('Manage plugins');
-    await page.getByRole('button', { name: 'Install Project Icons' }).click();
-    await page.getByRole('button', { name: 'Close dialog' }).click();
     const writing = page.locator('[data-tree-path="Writing"]').first();
     const wiki = page.locator('[data-tree-path="Writing/Wiki links.md"]');
     const paste = page.locator('[data-tree-path="Writing/Paste to Markdown.md"]');
@@ -69,10 +66,6 @@ test('project icons inherit, appear on note surfaces, and remember local overrid
     await openIcon(wiki);
     await dialog.getByRole('button', { name: 'Remove assignment' }).click();
     assert.equal(await wiki.locator('.project-icon').textContent(), '🧭');
-    await chooseCommand('Manage plugins');
-    await page.getByRole('button', { name: 'Uninstall Project Icons' }).click();
-    await page.getByRole('button', { name: 'Close dialog' }).click();
-    assert.equal(await wiki.locator('.project-icon').count(), 0);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

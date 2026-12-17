@@ -910,10 +910,6 @@ test('Ctrl+K names saved searches, workspaces, and plugin actions with a persist
   await input.press('Enter');
   await page.getByText('Workspace opened', { exact: true }).waitFor();
 
-  await runPaletteCommand(page, 'Manage plugins');
-  await button('Install Tasks and Planning').click();
-  await button('Uninstall Tasks and Planning').waitFor();
-  await page.keyboard.press('Escape');
   await page.keyboard.press('Control+k');
   await input.fill('>Create task');
   await create('Capture a follow-up');

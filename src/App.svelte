@@ -87,6 +87,9 @@
   import SettingsWindow, { isSettingsPage, type SettingsPage } from './components/SettingsWindow.svelte';
   import OrderedListSettings from './components/OrderedListSettings.svelte';
   import SettingsBackButton from './components/SettingsBackButton.svelte';
+  import BuiltInPluginSettings from './components/BuiltInPluginSettings.svelte';
+  import { builtInSettingsPrefix, loadBuiltInSettings } from './lib/built-in-settings';
+  import type { SettingsKind } from './lib/built-in-settings';
   import PluginSettingsPage from './components/PluginSettingsPage.svelte';
   import CommunityPluginsPanel from './components/CommunityPlugins.svelte';
   import CommunityPanel from './components/CommunityPanel.svelte';
@@ -170,7 +173,7 @@
   import { addNoteMetadata, copyNoteProperties, frontmatter, readStructuredFrontmatter, updateStructuredFrontmatter } from './lib/frontmatter';
   import { favoriteVaultsStorageKey, folderContains, folderNoteFilePath, indexFolderNotes, loadFavoriteVaults, loadRecentVaults, loadTreePreferences, planPatternRename, planRelocation, projectArchiveFolder, recentVaultsStorageKey, RelocationError, rememberVault, storedTreeVaults, toggleFavoriteVault, treeSortLabels, writeTreePreferences } from './lib/vault-organization';
   import type { AttachmentCheckInterval, TreePreferences, TreeSort } from './lib/vault-organization';
-  import { frontmatterIcon, loadProjectIcons, projectIconKey, projectIconsInstalled, projectIconsInstalledKey, resolveProjectIcon, saveProjectIcons } from './lib/project-icons';
+  import { frontmatterIcon, loadProjectIcons, projectIconKey, resolveProjectIcon, saveProjectIcons } from './lib/project-icons';
   import type { IconAssignment } from './lib/project-icons';
   import { expandTemplate, folderTemplatePath, renderTemplate, templateFields, templateFolderPath, templatePaths, type RenderedTemplate } from './lib/templates';
   import { dailyNoteDate, journalNote, parseJournalDate, shiftDay, weeklyNoteDate } from './lib/journal';
@@ -189,7 +192,6 @@
   import { pluginLayoutGrid, pluginPaneLimit, removePluginPane, splitPluginPane } from './lib/plugin-layout';
   import type { PluginEditorHooks } from './lib/plugin-editor';
   import type { PluginMarkdownRenderer } from './lib/plugin-render';
-  import { offlineChartsInstalled, setOfflineChartsInstalled } from './plugins/offline-charts';
   import { loadWordLookupSettings, saveWordLookupSettings, selectedLookupWord, wikipediaSearchTerm, type LookupQuery } from './plugins/word-lookup';
   import { DictionaryLibrary } from './plugins/word-lookup/library.svelte';
   import LookupPopover from './plugins/word-lookup/LookupPopover.svelte';
@@ -197,24 +199,21 @@
   import WordLookup from './plugins/word-lookup/WordLookup.svelte';
   import WordLookupSettings from './plugins/word-lookup/WordLookupSettings.svelte';
   import type { ChartEdit } from './plugins/offline-charts/data';
-  import { isCanvas, loadCanvasEditor, loadCanvasPreview, loadGraphExplorer, loadPropertyBoard, setVisualWorkspaceInstalled, visualWorkspaceInstalled } from './plugins/visual-workspace';
+  import { isCanvas, loadCanvasEditor, loadCanvasPreview, loadGraphExplorer, loadPropertyBoard } from './plugins/visual-workspace';
   import type { CanvasEmbedContext } from './plugins/visual-workspace/canvas-embeds';
-  import { loadTaskActions, loadTaskPlanner, setTaskPlannerInstalled, taskPlannerInstalled } from './plugins/tasks-planning';
-  import { frontmatterMigrationsInstalled, setFrontmatterMigrationsInstalled } from './plugins/frontmatter-migrations';
-  import { inlinePropertiesInstalled, setInlinePropertiesInstalled } from './plugins/inline-properties';
+  import { loadTaskActions, loadTaskPlanner } from './plugins/tasks-planning';
   import { compatible, fieldValue, inlinePropertyExample, inlinePropertySerializers, inlinePropertySyntax, setFieldValue } from './plugins/inline-properties/fields';
   import { mountInlineProperties } from './plugins/inline-properties/render';
   import type { InlinePropertyHost } from './plugins/inline-properties/render';
-  import { noteRelationshipsInstalled, setNoteRelationshipsInstalled } from './plugins/note-relationships';
   import { RelationshipIndex } from './plugins/note-relationships/graph';
   import type { PlannedTask } from './plugins/tasks-planning/tasks';
   import type { TaskQueryContext } from './lib/task-query-embed';
-  import { flashcardsInstalled, loadFlashcardForm, loadFlashcardReview, loadFlashcardTools, setFlashcardsInstalled } from './plugins/flashcards';
+  import { loadFlashcardForm, loadFlashcardReview, loadFlashcardTools } from './plugins/flashcards';
   import type { Flashcard, FlashcardDraft, flashcardEdit } from './plugins/flashcards/cards';
-  import { importInboxInstalled, loadImportInbox, loadImportInboxSession, setImportInboxInstalled } from './plugins/import-inbox';
-  import { loadReadingHighlightSession, loadReadingHighlightSync, readingHighlightSyncInstalled, setReadingHighlightSyncInstalled } from './plugins/reading-highlight-sync';
-  import { loadVaultPublish, setVaultPublishInstalled, vaultPublishInstalled } from './plugins/vault-publish';
-  import { loadVaultGit, setVaultGitInstalled, vaultGitInstalled } from './plugins/vault-git';
+  import { loadImportInbox, loadImportInboxSession } from './plugins/import-inbox';
+  import { loadReadingHighlightSession, loadReadingHighlightSync } from './plugins/reading-highlight-sync';
+  import { loadVaultPublish } from './plugins/vault-publish';
+  import { loadVaultGit } from './plugins/vault-git';
   import type { InboxSession } from './plugins/import-inbox/session.svelte';
   import type { ReadingHighlightSession } from './plugins/reading-highlight-sync/session.svelte';
   import { headingId, noteBlockAt, noteFootnotes, noteFragment, noteOutline, shiftSectionHeadingLevels } from './lib/markdown';
@@ -303,12 +302,10 @@
   const trustedMarkdown = $derived.by((): import('./lib/markdown-hydration').MarkdownPreviewOptions['trustedMarkdown'] => {
     const legacy = trustedPlugins.markdown.length > 0;
     const scoped = trustedPlugins.markdownHooks.length > 0;
-    const properties = inlineProperties;
-    if (!legacy && !scoped && !properties) return;
     return {
       legacy: legacy ? (surface, root, path, signal) => trustedPlugins.renderMarkdown(surface, root, path, signal) : undefined,
       scoped: (root, context) => {
-        if (properties) mountInlineProperties(root, context, inlinePropertyHost);
+        mountInlineProperties(root, context, inlinePropertyHost);
         if (scoped) trustedPlugins.renderMarkdownScope(root, context);
       },
     };
@@ -328,7 +325,7 @@
     async write(path, field, expected, value) {
       const document = model.documents.get(path);
       const { source, disabled } = inlinePropertyHost.snapshot(path);
-      if (!inlineProperties || disabled || source === undefined) throw new Error('The target note cannot be edited right now.');
+      if (disabled || source === undefined) throw new Error('The target note cannot be edited right now.');
       const data = readStructuredFrontmatter(source);
       const current = fieldValue(data, field.target.keys);
       if (current !== expected || !compatible(field, current)) throw new Error('The property changed. Try again with the current value.');
@@ -474,8 +471,6 @@
   let pluginModal = $state.raw<{ title: string; mount: PluginMount; finish: (result?: PluginJson) => void }>();
   let pluginDialog = $state<HTMLDialogElement>();
   let palettePluginSelection = '';
-  let offlineCharts = $state(offlineChartsInstalled());
-  let installingCharts = $state(false);
   let wordLookup = $state.raw(loadWordLookupSettings());
   let lookupQuery = $state.raw<LookupQuery>({ word: '', mode: 'dictionary' });
   let lookupAnchor = $state.raw<{
@@ -483,22 +478,35 @@
     wikipedia?: { term: string; pane: number; path: string; project: string | null };
   }>();
   let lookupSettingsOpen = $state(false);
+  type BuiltInPlugin = SettingsKind | 'import-inbox' | 'reading-highlights';
+  let builtInPluginOpen = $state<BuiltInPlugin>();
+  let builtInSettingsRevision = $state(0);
+  const appPlugins = [
+    { kind: 'journal', name: 'Daily Notes', icon: CalendarDays, requiresProject: true },
+    { kind: 'tasks', name: 'Tasks and Planning', icon: ListChecks },
+    { kind: 'flashcards', name: 'Flashcard Review', icon: Layers },
+    { kind: 'visual', name: 'Visual Workspace', icon: Network },
+    { kind: 'relationships', name: 'Note Relationships', icon: Link2 },
+    ...(desktop ? [
+      { kind: 'publish', name: 'Project Publish', icon: Globe, requiresProject: true },
+      { kind: 'import-inbox', name: 'Import Inbox', icon: Inbox, requiresProject: true },
+      { kind: 'reading-highlights', name: 'Reading Highlight Sync', icon: BookOpen, requiresProject: true },
+    ] as const : []),
+  ] as const;
+  const builtInSettings = $derived.by(() => {
+    void builtInSettingsRevision;
+    return {
+      journal: loadBuiltInSettings(vaultKey, 'journal'), tasks: loadBuiltInSettings(vaultKey, 'tasks'),
+      flashcards: loadBuiltInSettings(vaultKey, 'flashcards'), publish: loadBuiltInSettings(vaultKey, 'publish'),
+      visual: loadBuiltInSettings(vaultKey, 'visual'), relationships: loadBuiltInSettings(vaultKey, 'relationships'),
+    };
+  });
   const dictionaryLibrary = new DictionaryLibrary();
-  let visualWorkspace = $state(visualWorkspaceInstalled());
   let canvasFolder = $state('');
   let canvasTarget = $state.raw<{ path: string; vault: NonNullable<typeof model.vault>; notePath?: string }>();
   let canvasDraftDirty = $state(false);
   let canvasConfirming = false;
-  let taskPlanner = $state(taskPlannerInstalled());
-  let frontmatterMigrations = $state(frontmatterMigrationsInstalled());
-  let relationshipIndex = $state.raw(noteRelationshipsInstalled() ? new RelationshipIndex() : undefined);
-  let inlineProperties = $state(inlinePropertiesInstalled());
-  let showProjectIcons = $state(projectIconsInstalled());
-  let flashcards = $state(flashcardsInstalled());
-  let importInbox = $state(importInboxInstalled());
-  let readingHighlightSync = $state(readingHighlightSyncInstalled());
-  let vaultPublish = $state(vaultPublishInstalled());
-  let vaultGit = $state(vaultGitInstalled());
+  const relationshipIndex = new RelationshipIndex();
   let gitNote = $state.raw<{ path: string; mode: 'changes' | 'history' }>();
   let publishNote = $state<string>();
   let inboxSession = $state.raw<InboxSession>();
@@ -507,7 +515,7 @@
     const vault = model.vault;
     inboxSession = undefined;
     inboxLoadError = '';
-    if (!desktop || !importInbox || !vault) return;
+    if (!desktop || !vault) return;
     let session: InboxSession | undefined;
     let active = true;
     void loadImportInboxSession().then(({ InboxSession }) => {
@@ -524,7 +532,7 @@
     const vault = model.vault;
     readingHighlightSession = undefined;
     readingHighlightLoadError = '';
-    if (!desktop || !readingHighlightSync || !vault) return;
+    if (!desktop || !vault) return;
     let session: ReadingHighlightSession | undefined;
     let active = true;
     void loadReadingHighlightSession().then(({ ReadingHighlightSession }) => {
@@ -548,16 +556,15 @@
     open: (task) => openTaskSource(task, pane),
     async toggle(task, checked) {
       const actions = planningTaskActions;
-      if (!actions || !taskPlanner) return;
+      if (!actions) return;
       await actions.saveTaskEdits(model, task, actions.changeTaskStatus(task, checked ? 'done' : 'todo'));
     },
   }));
   $effect(() => {
-    if (!taskPlanner) { planningTaskActions = undefined; return; }
     let active = true;
     void loadTaskActions().then((actions) => {
       if (active) planningTaskActions = actions;
-    }).catch(() => { /* The planner reports plugin load errors when opened. */ });
+    }).catch(() => { /* The planner reports load errors when opened. */ });
     return () => { active = false; };
   });
   let visualMode = $state<'graph' | 'local' | 'board'>('graph');
@@ -765,7 +772,7 @@
   let nativeOcrLanguage = $state('eng');
   let ocrSetupBusy = $state(false);
   let ocrSetupStatus = $state('');
-  let cleanPasteEnabled = $state(loadEnabledPreference(cleanPasteKey));
+  let cleanPasteEnabled = $state(loadEnabledPreference(cleanPasteKey, true));
   let modalError = $state('');
   let uiError = $state('');
   let importingAttachments = $state(false);
@@ -813,10 +820,10 @@
   const activeEditor = $derived(currentUI.editor);
   const view = $derived(pane.view ?? layout.view);
   const showLookupTab = $derived(wordLookup.installed && wordLookup.panel);
-  const sidebarTabs = $derived(detailsTabs.filter((tab) => (tab !== 'lookup' || showLookupTab) && (tab !== 'relationships' || relationshipIndex)));
+  const sidebarTabs = $derived(detailsTabs.filter((tab) => (tab !== 'lookup' || showLookupTab)));
   const sidebarTab = $derived(sidebarTabs.includes(layout.detailsTab) ? layout.detailsTab : 'outline');
-  const relationshipGraph = $derived(relationshipIndex && !model.indexing
-    ? relationshipIndex.update(model.notes, (path) => model.currentNoteSource(path), model.resolver) : undefined);
+  const relationshipGraph = $derived(!model.indexing
+    ? relationshipIndex.update(model.notes, (path) => model.currentNoteSource(path), model.resolver, builtInSettings.relationships) : undefined);
   const stacked = $derived(layout.splitDirection === 'rows' || viewportWidth < 620);
   const notePanesStacked = $derived(layout.noteSplitDirection === 'rows' || layout.noteSplitDirection === 'auto' && viewportWidth < 750);
   const order = $derived(compact || singlePane ? ['document'] as const : dockOrder(docks));
@@ -849,8 +856,8 @@
   const defaultSharedFolder = $derived(model.entries.find(({ path, kind }) => kind === 'folder' && path.toLowerCase() === 'attachments')?.path ?? 'Attachments');
   const attachmentFolders = $derived([...new Set([defaultSharedFolder, ...model.entries.filter(({ kind }) => kind === 'folder').map(({ path }) => path),
     ...(treePreferences.attachments.mode === 'shared' ? [treePreferences.attachments.folder] : [])])].sort((a, b) => a.localeCompare(b)));
-  const currentDailyDate = $derived(dailyNoteDate(activePath));
-  const currentWeeklyDate = $derived(weeklyNoteDate(activePath));
+  const currentDailyDate = $derived(dailyNoteDate(activePath, builtInSettings.journal.daily));
+  const currentWeeklyDate = $derived(weeklyNoteDate(activePath, builtInSettings.journal.weekly));
   const activeTitle = $derived(activePath ? noteTitle(activePath) : '');
   const draft = $derived(note?.draft ?? '');
   const attachment = $derived.by(() => activeItem && !activeItem.startsWith(pluginTabPrefix) && !isMarkdown(activeItem) ? activeItem : '');
@@ -868,7 +875,7 @@
   });
 
   function projectIconFor(path: string, kind?: VaultEntry['kind']) {
-    if (!showProjectIcons || path.startsWith(pluginTabPrefix)) return;
+    if (path.startsWith(pluginTabPrefix)) return;
     const property = (kind === undefined ? isMarkdown(path) : kind === 'note') && !projectIcons.has(path)
       ? frontmatterIcon(model.currentNoteSource(path)) : undefined;
     return resolveProjectIcon(projectIcons, path, property);
@@ -910,7 +917,7 @@
     const rules = vaultKey ? activeCommunity.flatMap((plugin): MarkdownSyntaxRule[] => community.hasPermission(plugin, vaultKey!, 'editor:extensions')
       ? [...(plugin.manifest.markdownSyntax ?? []).map(({ id, style, body }) => ({ name: `${plugin.manifest.id}/${id}`, style, body })),
         ...(plugin.manifest.markdownBlocks ?? []).map(({ id, body }) => ({ name: `${plugin.manifest.id}/${id}`, body }))] : []) : [];
-    if (inlineProperties) rules.unshift(...inlinePropertySyntax);
+    rules.unshift(...inlinePropertySyntax);
     return rules.length ? rules : emptyMarkdownSyntax;
   });
   $effect(() => {
@@ -921,7 +928,7 @@
   const pluginSerializers = $derived.by(() => {
     const rules = new Set(pluginSyntax.map((rule) => `${isPluginBlockRule(rule) ? 'block' : 'inline'}:${rule.name}`));
     const serializers = trustedPlugins.serializers.filter(({ kind, name }) => rules.has(`${kind}:${name}`));
-    if (inlineProperties) serializers.unshift(...inlinePropertySerializers);
+    serializers.unshift(...inlinePropertySerializers);
     return serializers.length ? serializers : emptyMarkdownSerializers;
   });
   $effect(() => {
@@ -2668,7 +2675,7 @@
       { label: tab.pinned ? 'Unpin tab' : 'Pin tab', run: () => setPane(index, pinTab(panes[index], tab.path)) },
       { label: 'Open in other pane', run: () => openInOtherPane(tab.path) },
       ...(!mobileApp && !tab.path.startsWith(pluginTabPrefix) ? [{ label: 'Move tab to new window', run: () => detachNoteTab(tab.path, index) }] : []),
-    ], showProjectIcons && !tab.path.startsWith(pluginTabPrefix) ? [{ label: 'Customize icon', run: () => openProjectIcon(tab.path) }] : [], [
+    ], !tab.path.startsWith(pluginTabPrefix) ? [{ label: 'Customize icon', run: () => openProjectIcon(tab.path) }] : [], [
       { label: 'Close tab', run: () => activateTabs(closeTab(panes[index], tab.path), index) },
     ], trustedMenuActions('tab', tab.path, index)]);
   }
@@ -2818,7 +2825,7 @@
     const extract: ContextAction[] = model.vault && selection ? [{ label: 'Extract selection to a new note', run: () => openExtraction(selection) }] : [];
     openContextMenu(event, [linkContextActions(context.link), wordLookupActions(context.lookupText, event, context), table, ...context.groups, [
       { label: 'Bookmark block', run: () => bookmarkCurrentBlock(context.position) }, ...extract,
-      ...(flashcards ? [{ label: 'Turn line into flashcard', run: openFlashcard }] : []),
+      { label: 'Turn line into flashcard', run: openFlashcard },
     ], pluginNoteActions(activePath, 'editor'), noteContextActions(), mobileApp ? [] : [{
       label: `${distractionFree ? 'Leave' : 'Enter'} distraction-free mode`,
       shortcut: shortcutLabel(keyboard, 'toggle-distraction-free'), run: toggleDistractionFree,
@@ -2903,15 +2910,15 @@
         if (paths.length) management.push({ label: 'Export folder as PDF', run: () => openGroupExport(paths, fileName(path)) });
       }
       if (!mobileApp && kind === 'attachment' && isPdf(path)) management.push({ label: 'Open in system viewer', run: () => vault.openPdfAttachment(path) });
-      if (visualWorkspace && kind === 'attachment' && isCanvas(path)) management.push({ label: 'Edit canvas', run: () => openCanvasEditor(path) });
+      if (kind === 'attachment' && isCanvas(path)) management.push({ label: 'Edit canvas', run: () => openCanvasEditor(path) });
       if (kind === 'attachment') management.push({ label: 'Move file', run: () => openMoveDialog([path]) });
       if (folder) management.push({ label: 'Rename folder', run: () => openRenameDialog('rename-folder', path) },
         { label: 'Move folder', run: () => openMoveDialog([path]) });
-      if (visualWorkspace && folder) management.push({ label: 'New canvas here', run: () => openNewCanvas(path) });
+      if (folder) management.push({ label: 'New canvas here', run: () => openNewCanvas(path) });
     }
     if (folder) management.push({ label: hiddenFolders.has(path) ? 'Unhide folder' : 'Hide folder', run: () => toggleHiddenFolder(path) });
     sidebarContextMenu(event, 'explorer', [treeCreationActions(folder ? path : parentPath(path)), primary,
-      showProjectIcons ? [{ label: 'Customize icon', run: () => openProjectIcon(path, kind === 'folder') }] : [],
+      [{ label: 'Customize icon', run: () => openProjectIcon(path, kind === 'folder') }],
       pluginNoteActions(path, kind), pluginNoteActions(path, 'file-tree'), extra, management], path);
   }
 
@@ -4801,7 +4808,7 @@
   async function openVaultGit(mode?: 'changes' | 'history') {
     const path = activePath;
     const vault = model.vault;
-    if (!vault || !vaultGit || model.busy || mode && !path) return;
+    if (!vault || !desktopWindow || model.busy || mode && !path) return;
     if (mode === 'changes' && note && !await note.flush()) throw new Error('Resolve unsaved note changes before opening the diff.');
     if (model.vault !== vault || mode && activePath !== path) return;
     gitNote = mode ? { path, mode } : undefined;
@@ -4816,7 +4823,6 @@
   function openJournalCalendar() {
     if (!model.vault || model.busy || journalRunning) return;
     const date = currentDailyDate ?? currentWeeklyDate ?? new Date();
-    if (taskPlanner) return openTaskPlanner(date);
     journalMonth = date;
     return showModal('journal-calendar');
   }
@@ -4868,8 +4874,9 @@
       }
       const { prepareJournalNote } = await dailyNote.load();
       if (model.vault !== vault || model.busy || currentModal || settingsTransferBusy) return;
+      const location = builtInSettings.journal[kind];
       const expected = `${templateFolder}/${kind === 'daily' ? 'Daily' : 'Weekly'}.md`;
-      const path = availableTemplates.includes(expected) ? expected : availableTemplates.find((path) => path.toLowerCase() === expected.toLowerCase());
+      const path = location.template || (availableTemplates.includes(expected) ? expected : availableTemplates.find((path) => path.toLowerCase() === expected.toLowerCase()));
       const { notes } = model.pluginContext(dailyNote.manifest.permissions, async (path) => {
         if (paneUI[index] === ui && await openFileTab(path, index)) {
           ui.reset();
@@ -4886,11 +4893,11 @@
             void showModal('daily-template');
           }) : new Map<string, string>();
           if (answers) {
-            const rendered = renderTemplate(markdown, journalNote(kind, day).path, answers, { date });
+            const rendered = renderTemplate(markdown, journalNote(kind, day, location).path, answers, { date });
             cursor = rendered.cursor;
             return rendered.markdown;
           }
-        } : undefined,
+        } : undefined, location,
       );
       if (!target || model.vault !== vault || model.busy || currentModal || settingsTransferBusy) return;
       if (append !== undefined) await model.appendToNote(vault, target.path, append, { initial: target.markdown });
@@ -5629,7 +5636,6 @@
 
   async function showLocalGraph() {
     if (!activePath) return;
-    if (visualWorkspace) return openVisualWorkspace('local');
     leaveFocusMode();
     if (compact || autoDetails) drawer = 'details';
     localGraphOpen = true;
@@ -5822,48 +5828,6 @@
   const tablePaletteCommands = $derived(activePath && !attachment && view !== 'read' && !model.busy
     ? activeEditor?.tableActions() ?? [] : []);
 
-  async function toggleOfflineCharts() {
-    if (installingCharts) return;
-    installingCharts = true;
-    modalError = '';
-    try {
-      await setOfflineChartsInstalled(!offlineCharts);
-      offlineCharts = !offlineCharts;
-      notify(offlineCharts ? 'Offline Charts installed' : 'Offline Charts uninstalled');
-    } catch (error) { modalError = message(error); }
-    finally { installingCharts = false; }
-  }
-
-  function toggleVisualWorkspace() {
-    modalError = '';
-    try {
-      setVisualWorkspaceInstalled(!visualWorkspace);
-      visualWorkspace = !visualWorkspace;
-      notify(visualWorkspace ? 'Visual Workspace installed' : 'Visual Workspace uninstalled');
-    } catch (error) { modalError = message(error); }
-  }
-
-  function toggleNoteRelationships() {
-    modalError = '';
-    try {
-      const installed = !relationshipIndex;
-      setNoteRelationshipsInstalled(installed);
-      relationshipIndex = installed ? new RelationshipIndex() : undefined;
-      if (!installed && layout.detailsTab === 'relationships') applyLayout({ ...layout, detailsTab: 'outline' });
-      notify(installed ? 'Note Relationships installed' : 'Note Relationships uninstalled');
-    } catch (error) { modalError = message(error); }
-  }
-
-  function toggleInlineProperties() {
-    modalError = '';
-    try {
-      const installed = !inlineProperties;
-      setInlinePropertiesInstalled(installed);
-      inlineProperties = installed;
-      notify(installed ? 'Inline Properties installed' : 'Inline Properties uninstalled');
-    } catch (error) { modalError = message(error); }
-  }
-
   function insertInlinePropertyExample() {
     const selected = activeEditor?.sourceSelection();
     if (!selected || selected.inTable) return;
@@ -5873,43 +5837,6 @@
     const to = selection.from < headerEnd ? headerEnd : selection.to;
     const insert = `${from ? '\n\n' : ''}${inlinePropertyExample}${to < note.length ? '\n\n' : ''}`;
     activeEditor?.applySourceEdits([{ from, to, insert }], note, from + insert.length);
-  }
-
-  function toggleTaskPlanner() {
-    modalError = '';
-    try {
-      setTaskPlannerInstalled(!taskPlanner);
-      taskPlanner = !taskPlanner;
-      notify(taskPlanner ? 'Tasks and Planning installed' : 'Tasks and Planning uninstalled');
-    } catch (error) { modalError = message(error); }
-  }
-
-  function toggleFrontmatterMigrations() {
-    modalError = '';
-    try {
-      setFrontmatterMigrationsInstalled(!frontmatterMigrations);
-      frontmatterMigrations = !frontmatterMigrations;
-      notify(frontmatterMigrations ? 'Frontmatter Migrations installed' : 'Frontmatter Migrations uninstalled');
-    } catch (error) { modalError = message(error); }
-  }
-
-  function toggleProjectIcons() {
-    modalError = '';
-    try {
-      if (showProjectIcons) localStorage.removeItem(projectIconsInstalledKey);
-      else localStorage.setItem(projectIconsInstalledKey, 'installed');
-      showProjectIcons = !showProjectIcons;
-      notify(showProjectIcons ? 'Project Icons installed' : 'Project Icons uninstalled');
-    } catch (error) { modalError = message(error); }
-  }
-
-  function toggleFlashcards() {
-    modalError = '';
-    try {
-      setFlashcardsInstalled(!flashcards);
-      flashcards = !flashcards;
-      notify(flashcards ? 'Flashcard Review installed' : 'Flashcard Review uninstalled');
-    } catch (error) { modalError = message(error); }
   }
 
   function toggleWordLookup() {
@@ -5922,12 +5849,12 @@
         closeLookup(false);
         lookupSettingsOpen = false;
       }
-      notify(next.installed ? 'Dictionary & Thesaurus installed' : 'Dictionary & Thesaurus uninstalled');
+      notify(next.installed ? 'Dictionary & Thesaurus enabled' : 'Dictionary & Thesaurus disabled');
     } catch (error) { modalError = message(error); }
   }
 
   async function openFlashcard() {
-    if (!flashcards || model.busy || view === 'read' || !activePath) return;
+    if (model.busy || view === 'read' || !activePath) return;
     const editor = activeEditor;
     const context = editor?.sourceSelection();
     if (!editor || !context) { notify('Choose one line to make a flashcard'); return; }
@@ -5935,7 +5862,7 @@
     const vault = model.vault;
     try {
       const { prepareFlashcard } = await loadFlashcardTools();
-      if (!flashcards || model.busy || activeEditor !== editor || activePath !== path || model.vault !== vault) return;
+      if (model.busy || activeEditor !== editor || activePath !== path || model.vault !== vault) return;
       flashcardTarget = { editor, path, vault, source: context.note, draft: prepareFlashcard(context.note, context.selection) };
       await showModal('create-flashcard');
     } catch (error) { uiError = message(error); }
@@ -5943,7 +5870,7 @@
 
   function applyFlashcard(edit: ReturnType<typeof flashcardEdit>) {
     const target = flashcardTarget;
-    if (!target || !flashcards || model.busy || target.vault !== model.vault || target.path !== activePath ||
+    if (!target || model.busy || target.vault !== model.vault || target.path !== activePath ||
         target.editor !== activeEditor || !target.editor.applySourceChange(edit, target.source)) return false;
     closeModal();
     target.editor.focus();
@@ -5955,42 +5882,6 @@
     await openSearchResult(card.path, { from: card.from, to: card.from + card.line.length, line: 0, before: '', text: card.line,
       after: '', anchor: card.line, anchorOffset: 0 });
     if (currentModal === 'flashcard-review' && activePath === card.path) { closeModal(); await tick(); activeEditor?.focus(); }
-  }
-
-  function toggleImportInbox() {
-    modalError = '';
-    try {
-      setImportInboxInstalled(!importInbox);
-      importInbox = !importInbox;
-      notify(importInbox ? 'Import Inbox installed' : 'Import Inbox uninstalled');
-    } catch (error) { modalError = message(error); }
-  }
-
-  function toggleReadingHighlightSync() {
-    modalError = '';
-    try {
-      setReadingHighlightSyncInstalled(!readingHighlightSync);
-      readingHighlightSync = !readingHighlightSync;
-      notify(readingHighlightSync ? 'Reading Highlight Sync installed' : 'Reading Highlight Sync uninstalled');
-    } catch (error) { modalError = message(error); }
-  }
-
-  function toggleVaultPublish() {
-    modalError = '';
-    try {
-      setVaultPublishInstalled(!vaultPublish);
-      vaultPublish = !vaultPublish;
-      notify(vaultPublish ? 'Project Publish installed' : 'Project Publish uninstalled');
-    } catch (error) { modalError = message(error); }
-  }
-
-  function toggleVaultGit() {
-    modalError = '';
-    try {
-      setVaultGitInstalled(!vaultGit);
-      vaultGit = !vaultGit;
-      notify(vaultGit ? 'Project Git installed' : 'Project Git uninstalled');
-    } catch (error) { modalError = message(error); }
   }
 
   function openPlannedTask(task: PlannedTask) {
@@ -6006,7 +5897,7 @@
   }
 
   function openVisualWorkspace(mode: typeof visualMode) {
-    if (!visualWorkspace || model.busy || (mode === 'local' && (!activePath || attachment))) return;
+    if (model.busy || (mode === 'local' && (!activePath || attachment))) return;
     visualMode = mode;
     return showModal('visual-workspace');
   }
@@ -6027,21 +5918,21 @@
   }
 
   function openNewCanvas(folder = parentPath(activeItem)) {
-    if (!visualWorkspace || !model.vault || model.busy) return;
+    if (!model.vault || model.busy) return;
     canvasFolder = folder;
     return showModal('new-canvas');
   }
 
   function openCanvasEditor(path: string, notePath?: string) {
     const vault = model.vault;
-    if (!visualWorkspace || !vault || model.busy || canvasDraftDirty || !isCanvas(path)) return;
+    if (!vault || model.busy || canvasDraftDirty || !isCanvas(path)) return;
     canvasTarget = { path, vault, notePath };
     return showModal('edit-canvas');
   }
 
   async function submitCanvas(event: SubmitEvent) {
     event.preventDefault();
-    if (!visualWorkspace || !model.vault || model.busy) return;
+    if (!model.vault || model.busy) return;
     try {
       const path = await model.createCanvas(newTitle, canvasFolder);
       closeModal();
@@ -6065,14 +5956,14 @@
   function openOfflineChart() {
     const editor = activeEditor;
     const target = editor?.sourceSelection();
-    if (!offlineCharts || !editor || !target || model.busy || settingsTransferBusy) return;
+    if (!editor || !target || model.busy || settingsTransferBusy) return;
     chartTarget = { ...target, editor, vault: model.vault };
     return showModal('offline-chart');
   }
 
   function insertOfflineChart(changes: ChartEdit[]) {
     const target = chartTarget;
-    if (!target || !offlineCharts || model.busy || target.vault !== model.vault || target.editor !== activeEditor ||
+    if (!target || model.busy || target.vault !== model.vault || target.editor !== activeEditor ||
         !target.editor.insertChart(changes, target.note)) return false;
     closeModal();
     target.editor.focus();
@@ -6301,11 +6192,8 @@
     function add(unavailable: string | undefined, ...commands: PaletteEntry[]) {
       entries.push(...commands.map((entry) => unavailable ? { ...entry, unavailable } : entry));
     }
-    function plugin(installed: boolean, name: string) {
-      return installed ? undefined : `Install ${name} in Settings → Official plugins.`;
-    }
-    function addPlugin(unavailable: string | undefined, ...commands: PaletteEntry[]) {
-      add(unavailable, ...commands.map((entry): PaletteEntry => ({ nameable: 'profile', category: 'Official plugins', ...entry })));
+    function addNameable(unavailable: string | undefined, ...commands: PaletteEntry[]) {
+      add(unavailable, ...commands.map((entry): PaletteEntry => ({ nameable: 'profile', ...entry })));
     }
     add(undefined,
       { id: 'palette', title: 'Open command palette', detail: 'Command palette', icon: Command, run: () => openPalette() },
@@ -6352,7 +6240,7 @@
       { id: 'footnotes', title: 'Show footnotes', detail: 'Note sidebar', icon: List, run: () => showSidebar('footnotes'), keywords: 'references definitions' },
       { id: 'backlinks', title: 'Show backlinks', detail: 'Note sidebar', icon: Link2, run: () => showSidebar('backlinks'), keywords: 'linked mentions incoming links' },
       { id: 'outgoing-links', title: 'Show outgoing links', detail: 'Note sidebar', icon: Link2, run: () => showSidebar('outgoing'), keywords: 'outgoing unresolved missing links' },
-      { id: 'clean-paste', title: `${cleanPasteEnabled ? 'Disable' : 'Enable'} Clean Paste`, detail: 'Paste transform', category: 'Official plugins', icon: ClipboardPaste, run: toggleCleanPaste, keywords: 'normalize clipboard whitespace' },
+      { id: 'clean-paste', title: `${cleanPasteEnabled ? 'Disable' : 'Enable'} Clean Paste`, detail: 'Paste transform', icon: ClipboardPaste, run: toggleCleanPaste, keywords: 'normalize clipboard whitespace' },
       { id: 'markdown-lint', title: `${markdownLint ? 'Disable' : 'Enable'} Markdown linting`, detail: 'Editor', icon: ListChecks, run: toggleMarkdownLint, keywords: 'heading levels list markers trailing whitespace diagnostics' },
       { id: 'guided-tour', title: 'Take the guided tour', detail: 'Help', icon: Compass, run: openGuidedTour, keywords: 'welcome onboarding tutorial field guide quick start' },
       { id: 'web-clipper-guide', title: 'Set up Lode Web Clipper', detail: 'Help', icon: Globe,
@@ -6436,80 +6324,78 @@
       keywords: 'add import upload local files attachments images', run: openLocalAttachmentPicker });
     add(desktop ? undefined : 'Available in the installed app.',
       { id: 'quick-capture', title: 'Quick capture', detail: quickCapturePath, category: 'Journal', icon: Inbox, run: openCapture, keywords: 'inbox jot timestamp journal' });
-    entries.push({ id: 'plugins', title: 'Manage plugins', detail: 'Official plugins', icon: Settings, run: () => showModal('plugins'), keywords: 'official built-in install extensions updates offline charts canvas visual workspace graph exploration tasks planning flashcards import inbox publish website git project icons' });
-    addPlugin(plugin(showProjectIcons, 'Project Icons') ?? (!activeItem || activeItem.startsWith(pluginTabPrefix) ? 'Open a project file first.' : undefined),
+    entries.push({ id: 'plugins', title: 'Manage plugins', detail: 'Official plugins', icon: Settings, run: () => showModal('plugins'), keywords: 'official dictionary install extensions updates' });
+    addNameable(!activeItem || activeItem.startsWith(pluginTabPrefix) ? 'Open a project file first.' : undefined,
       { id: 'project-icon', title: 'Customize current file icon', detail: 'Project Icons', icon: Palette,
         run: () => openProjectIcon(activeItem), keywords: 'emoji symbol color appearance' });
-    addPlugin(plugin(frontmatterMigrations, 'Frontmatter Migrations') ?? project,
+    addNameable(project,
       { id: 'frontmatter-migrations', title: 'Migrate project frontmatter', detail: 'Frontmatter Migrations', icon: List,
         run: () => showModal('vault-properties'), keywords: 'yaml migrate migration bulk rename convert property metadata preview undo' });
-    addPlugin(plugin(!!relationshipIndex, 'Note Relationships') ?? markdown,
+    addNameable(markdown,
       { id: 'note-relationships', title: 'Show note relationships', detail: 'Note sidebar', icon: ListTree,
         run: () => showSidebar('relationships'), keywords: 'hierarchy ancestors descendants parents children typed links previous next' });
-    addPlugin(plugin(inlineProperties, 'Inline Properties') ?? markdown ?? (view === 'read' ? 'Switch to an editing view first.' : undefined),
+    addNameable(markdown ?? (view === 'read' ? 'Switch to an editing view first.' : undefined),
       { id: 'inline-property-example', title: 'Insert inline property example', detail: 'Inline Properties', icon: List,
         run: insertInlinePropertyExample, keywords: 'frontmatter properties controls select input value button' });
     add(mobileApp ? undefined : desktopOnly, { id: 'community-plugins', title: 'Open community plugins', detail: 'Settings', icon: Compass, run: () => showModal('community-plugins'), keywords: 'browse install catalog extensions marketplace' });
-    addPlugin((desktop ? undefined : 'Available in the installed app.') ?? plugin(importInbox, 'Import Inbox') ?? project,
-      { id: 'import-inbox', title: 'Open Import Inbox', detail: 'Watched folder and rules', category: 'Official plugins', icon: Inbox,
+    addNameable((desktop ? undefined : 'Available in the installed app.') ?? project,
+      { id: 'import-inbox', title: 'Open Import Inbox', detail: 'Watched folder and rules', icon: Inbox,
       run: () => showModal('import-inbox'), keywords: 'file import OCR PDF metadata batch duplicate retry' });
-    addPlugin((desktop ? undefined : 'Available in the installed app.') ?? plugin(readingHighlightSync, 'Reading Highlight Sync') ?? project,
-      { id: 'reading-highlight-sync', title: 'Open Reading Highlight Sync', detail: 'Watched KOReader exports', category: 'Official plugins', icon: BookOpen,
+    addNameable((desktop ? undefined : 'Available in the installed app.') ?? project,
+      { id: 'reading-highlight-sync', title: 'Open Reading Highlight Sync', detail: 'Watched KOReader exports', icon: BookOpen,
       run: () => showModal('reading-highlight-sync'), keywords: 'ebook e-reader book article highlights annotations JSON folder import' });
-    addPlugin((desktop ? undefined : 'Available in the installed app.') ?? plugin(vaultPublish, 'Project Publish') ?? project, { id: 'vault-publish', title: 'Publish project as website', detail: 'Project Publish', icon: Globe,
+    addNameable((desktop ? undefined : 'Available in the installed app.') ?? project, { id: 'vault-publish', title: 'Publish project as website', detail: 'Project Publish', icon: Globe,
       run: () => openVaultPublish(), keywords: 'export static HTML notes wiki links backlinks searchable site' });
-    addPlugin((desktop ? undefined : 'Available in the installed app.') ?? plugin(vaultPublish, 'Project Publish') ?? project ?? markdown,
+    addNameable((desktop ? undefined : 'Available in the installed app.') ?? project ?? markdown,
       { id: 'publish-note-preview', title: 'Open Publish preview for current note', detail: 'Project Publish', icon: Globe,
         run: () => openVaultPublish(activePath), keywords: 'review export website active note' });
-    addPlugin(desktopOnly ?? plugin(vaultGit, 'Project Git') ?? project, { id: 'vault-git', title: 'Open Project Git', detail: 'Project Git', icon: History,
+    addNameable(desktopOnly ?? project, { id: 'vault-git', title: 'Open Project Git', detail: 'Project Git', icon: History,
       run: () => openVaultGit(), keywords: 'version control history changes diff commit stage sync fetch pull push' });
-    addPlugin(desktopOnly ?? plugin(vaultGit, 'Project Git') ?? project ?? markdown,
+    addNameable(desktopOnly ?? project ?? markdown,
       { id: 'git-note-diff', title: 'Open Git diff for current note', detail: 'Project Git', icon: History, run: () => openVaultGit('changes') },
       { id: 'git-note-history', title: 'Open Git history for current note', detail: 'Project Git', icon: History, run: () => openVaultGit('history') });
     add(showSync ? undefined : 'Available in a Lode app workspace.',
       { id: 'open-sync-status', title: 'Open Sync status', detail: 'Lode Sync', icon: Cloud,
         keywords: 'project cloud sync status paused sign in sign up account', run: () => showModal('lode-sync') });
-    addPlugin(plugin(taskPlanner, 'Tasks and Planning') ?? busy,
+    addNameable(busy,
       { id: 'tasks-planning', title: 'Open task planner', detail: 'Tasks and Planning', icon: ListChecks,
         run: () => openTaskPlanner(), keywords: 'inbox due dates recurrence priority calendar agenda kanban board journal daily weekly' },
+      { id: 'task-calendar', title: 'Open task calendar', detail: 'Tasks and Planning', icon: CalendarDays,
+        run: () => openTaskPlanner(currentDailyDate ?? currentWeeklyDate ?? new Date()), keywords: 'month journal daily weekly' },
       { id: 'create-task', title: 'Create task', detail: 'Tasks and Planning', icon: Plus,
         run: () => openTaskPlanner(undefined, undefined, true), keywords: 'add task checkbox inbox' },
       ...taskDateFilters.map((filter) => ({ id: `tasks-${filter}`, title: `Open ${filter[0].toUpperCase() + filter.slice(1)} tasks`,
         detail: 'Tasks and Planning', icon: CalendarDays, run: () => openTaskPlanner(undefined, filter) })));
-    const flashcard = plugin(flashcards, 'Flashcard Review');
-    addPlugin(flashcard, { id: 'flashcard-review', title: 'Review flashcards', detail: 'Flashcard Review', icon: ListChecks,
+    addNameable(busy, { id: 'flashcard-review', title: 'Review flashcards', detail: 'Flashcard Review', icon: ListChecks,
         run: () => openFlashcardReview(), keywords: 'study cards spaced repetition recall due tag' });
-    if (flashcards) addPlugin(busy, ...[...model.tagIndex].map(([key, { name }]): PaletteEntry => ({
+    addNameable(busy, ...[...model.tagIndex].map(([key, { name }]): PaletteEntry => ({
       id: `review-flashcards-tag:${key}`, title: `Review flashcards · #${name}`, detail: 'Flashcard Review',
       icon: Tag, keywords: 'start study by tag', run: () => openFlashcardReview(key), nameable: 'project',
     })));
-    addPlugin(flashcard ?? editor, { id: 'create-flashcard', title: 'Turn line into flashcard',
+    addNameable(editor, { id: 'create-flashcard', title: 'Turn line into flashcard',
         detail: 'Flashcard Review', icon: FileText, run: openFlashcard, keywords: 'create edit flashcard question answer study selection' });
-    const visual = plugin(visualWorkspace, 'Visual Workspace');
-    addPlugin(visual ?? busy,
+    addNameable(busy,
       { id: 'vault-graph', title: 'Open project graph', detail: 'Visual Workspace', icon: Network,
         run: () => openVisualWorkspace('graph'), keywords: 'project-wide backlinks connections network map tags attachments orphans' },
       { id: 'property-board', title: 'Open note property board', detail: 'Visual Workspace', icon: Columns2,
         run: () => openVisualWorkspace('board'), keywords: 'kanban yaml status frontmatter columns' },
     );
-    addPlugin(visual ?? markdown, { id: 'local-graph-map', title: 'Open local graph map', detail: 'Visual Workspace', icon: Network,
+    addNameable(markdown, { id: 'local-graph-map', title: 'Open local graph map', detail: 'Visual Workspace', icon: Network,
       run: () => openVisualWorkspace('local'), keywords: 'incoming outgoing linked notes spatial canvas' });
-    addPlugin(visual ?? project,
+    addNameable(project,
       { id: 'new-canvas', title: 'New canvas', detail: 'Visual Workspace', icon: Layers,
         run: () => openNewCanvas(), keywords: 'create JSON Canvas file cards groups connectors' },
       { id: 'edit-canvas', title: 'Edit canvas', detail: activeItem || 'Canvas', category: 'Visual Workspace', icon: Pencil,
         unavailable: isCanvas(activeItem) ? undefined : 'Open a Canvas file in the active pane.',
         run: () => openCanvasEditor(activeItem), keywords: 'edit JSON Canvas cards groups connectors' },
     );
-    if (visualWorkspace) {
-      for (const { path, kind } of model.entries) {
-        if (kind !== 'attachment' || !isCanvas(path)) continue;
-        const name = fileName(path).replace(/\.canvas$/i, '');
-        add(project, { id: `open-canvas:${path}`, title: `Open Canvas · ${name}`, detail: path, category: 'Visual Workspace',
-          icon: Layers, searchPath: path, run: async () => { await openFileTab(path); } });
-        add(project ?? markdown, { id: `add-note-to-canvas:${path}`, title: `Add note to Canvas · ${name}`, detail: path,
-          category: 'Visual Workspace', icon: Plus, searchPath: path, run: () => openCanvasEditor(path, activePath) });
-      }
+    for (const { path, kind } of model.entries) {
+      if (kind !== 'attachment' || !isCanvas(path)) continue;
+      const name = fileName(path).replace(/\.canvas$/i, '');
+      add(project, { id: `open-canvas:${path}`, title: `Open Canvas · ${name}`, detail: path, category: 'Visual Workspace',
+        icon: Layers, searchPath: path, run: async () => { await openFileTab(path); } });
+      add(project ?? markdown, { id: `add-note-to-canvas:${path}`, title: `Add note to Canvas · ${name}`, detail: path,
+        category: 'Visual Workspace', icon: Plus, searchPath: path, run: () => openCanvasEditor(path, activePath) });
     }
     for (const { path } of projectBases) {
       const name = fileName(path).replace(/\.base$/i, '');
@@ -6641,11 +6527,11 @@
         run: () => exportCurrentNote(format), keywords: `${format.extension} ${format.writer}`,
       })),
     );
-    addPlugin(plugin(wordLookup.installed, 'Dictionary & Thesaurus'), {
-      id: 'word-lookup', title: 'Open lookup panel', detail: 'Dictionary & Thesaurus', icon: BookOpen,
+    addNameable(wordLookup.installed ? undefined : 'Enable Dictionary & Thesaurus in Settings → Official plugins → Installed.', {
+      id: 'word-lookup', title: 'Open lookup panel', detail: 'Dictionary & Thesaurus', category: 'Official plugins', icon: BookOpen,
       run: openLookupPanel, keywords: 'define dictionary lookup thesaurus synonyms panel',
     });
-    addPlugin(plugin(offlineCharts, 'Offline Charts') ?? editor, { id: 'offline-chart', title: 'Create offline chart',
+    addNameable(editor, { id: 'offline-chart', title: 'Create offline chart',
       detail: 'Offline Charts', icon: ChartColumn, run: openOfflineChart, keywords: 'table csv plot graph bar line scatter axis' });
     entries.push(...editorPaletteCommands(editor, project));
     entries.push(...headingEditCommands(editor));
@@ -6689,7 +6575,7 @@
         !community.enabledFor(!!installed.official) ? 'Enable community plugins in Settings.' :
         project ?? (!community.active(installed, vaultKey) ? 'Allow this plugin in the current project.' :
           terminal && !community.hasPermission(installed, vaultKey!, 'terminal:open') ? 'Allow terminal access for this project.' : undefined));
-      addPlugin(reason,
+      addNameable(reason,
         ...(installed.manifest.commands ?? []).map((command) => ({
           id: `community:${installed.manifest.id}:${command.id}`, title: command.title, category,
           detail: `${installed.manifest.name} · ${installed.official ? 'Official' : 'Community'} plugin`, icon: terminal ? TerminalIcon : Command, shortcutEligible: community.active(installed, vaultKey),
@@ -6711,7 +6597,7 @@
         const availability = command.available({ ...context, selection });
         if (availability === null) continue;
         const { manifest, official } = command.plugin;
-        addPlugin(project, {
+        addNameable(project, {
           id: command.id, title: command.title, detail: manifest.name, icon: Command, keywords: command.keywords,
           category: official ? 'Official plugins' : 'Community plugins',
           unavailable: availability === true ? undefined : availability || 'Unavailable in this context.',
@@ -7374,7 +7260,6 @@
   onafterprint={() => { if (!savingPrintPdf) releasePrintSurface(); }}
   onstorage={(event) => {
     if (event.key === projectIconKey(vaultKey) || event.key === null) iconStorageRevision++;
-    if (event.key === projectIconsInstalledKey || event.key === null) showProjectIcons = projectIconsInstalled();
     if (event.key === themeStorageKey) displayTheme(loadTheme());
     styleManager.syncStorage(event.key);
     if (event.key === recentVaultsStorageKey) recentVaults = loadRecentVaults();
@@ -7387,7 +7272,8 @@
     if (event.key === markdownLintKey) markdownLint = loadEnabledPreference(markdownLintKey);
     if (event.key === orderedListStorageKey || event.key === null) orderedLists = loadOrderedListSettings();
     if (event.key === closeToTrayStorageKey || event.key === null) closeToTray = loadEnabledPreference(closeToTrayStorageKey, true);
-    if (event.key === cleanPasteKey) cleanPasteEnabled = loadEnabledPreference(cleanPasteKey);
+    if (event.key === cleanPasteKey || event.key === null) cleanPasteEnabled = loadEnabledPreference(cleanPasteKey, true);
+    if (event.key === null || event.key.startsWith(builtInSettingsPrefix)) builtInSettingsRevision++;
     if (event.key === sampleProjectStorageKey || event.key?.startsWith(sampleNoteStoragePrefix)) retargetVaultPaths(model.syncSamples());
   }}
   onfocus={() => { if (sortTreeByDate) treeDateRefresh++; void checkEditorFile(true); void checkVaultTree(); void model.runScheduledBackups(); }}
@@ -7703,10 +7589,10 @@
                {@const editorKey = { document, revision: document.documentRevision }}
                {@const onrename = (title: string) => renameInlineTitle(document, title)}
                {@const previewOptions = {
-                 path: document.active, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote, offlineCharts, pluginSyntax, pluginSerializers,
+                 path: document.active, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote, pluginSyntax, pluginSerializers,
                  searchEmbeds: searchEmbeds[index], baseEmbeds: baseEmbeds[index],
-                 taskQueries: taskPlanner ? taskQueries[index] : undefined,
-                  canvasEmbeds: visualWorkspace ? canvasEmbeds[index] : undefined, pluginRenderer: communityRenderer, postprocess: postprocessMarkdown,
+                 taskQueries: taskQueries[index],
+                  canvasEmbeds: canvasEmbeds[index], pluginRenderer: communityRenderer, postprocess: postprocessMarkdown,
                   trustedMarkdown, listPattern,
                }}
                {#if !focusMode && (toolbarPlugins.some(({ location }) => location === 'note') || trustedPlugins.widgets.some(({ location }) => location === 'note'))}
@@ -7796,7 +7682,7 @@
                   {:catch}
                     <p class="pane-placeholder" role="alert">Could not load Bases.</p>
                   {/await}
-                {:else if visualWorkspace && isCanvas(current.active)}
+                {:else if isCanvas(current.active)}
                   {#await loadCanvasPreview()}
                     <p class="pane-placeholder">Opening Canvas preview…</p>
                   {:then { default: CanvasPreview }}
@@ -7902,23 +7788,21 @@
             <FootnotesPanel footnotes={activeFootnotes} disabled={workspaceBusy} onjump={jumpToFootnote} />
           {:else}<p class="panel-empty">Open a note to see its footnotes.</p>{/if}
         </div>
-        {#if relationshipIndex}
-          <div class="sidebar-content" id="panel-relationships" role="tabpanel" aria-labelledby="tab-relationships" hidden={sidebarTab !== 'relationships'}>
-            {#if sidebarTab === 'relationships'}
-              {#if !note || !activePath}
-                <p class="panel-empty">Open a note to see its relationships.</p>
-              {:else if !relationshipGraph}
-                <p class="panel-empty" role="status">Indexing project…</p>
-              {:else}
-                {#key JSON.stringify([vaultKey, activePath])}
-                  <NoteRelationships graph={relationshipGraph} path={activePath} sidebar disabled={workspaceBusy}
-                    onopen={(path) => openRelationship(path, focusedPane, true)} />
-                {/key}
-                {#if model.indexMisses}<p class="panel-empty">Some project items could not be indexed.</p>{/if}
-              {/if}
+        <div class="sidebar-content" id="panel-relationships" role="tabpanel" aria-labelledby="tab-relationships" hidden={sidebarTab !== 'relationships'}>
+          {#if sidebarTab === 'relationships'}
+            {#if !note || !activePath}
+              <p class="panel-empty">Open a note to see its relationships.</p>
+            {:else if !relationshipGraph}
+              <p class="panel-empty" role="status">Indexing project…</p>
+            {:else}
+              {#key JSON.stringify([vaultKey, activePath])}
+                <NoteRelationships graph={relationshipGraph} path={activePath} sidebar disabled={workspaceBusy}
+                  onopen={(path) => openRelationship(path, focusedPane, true)} />
+              {/key}
+              {#if model.indexMisses}<p class="panel-empty">Some project items could not be indexed.</p>{/if}
             {/if}
-          </div>
-        {/if}
+          {/if}
+        </div>
         {#if showLookupTab}
           <div class="sidebar-content" id="panel-lookup" role="tabpanel" aria-labelledby="tab-lookup" hidden={sidebarTab !== 'lookup'}>
             {#if sidebarTab === 'lookup' && linksPanel}
@@ -8310,7 +8194,7 @@
     {:else}
         <p class="modal-error" role="alert">Project changed. Reopen Markdown formatting.</p>
     {/if}
-  {:else if currentModal === 'vault-git' && vaultGit && model.vault}
+  {:else if currentModal === 'vault-git' && desktopWindow && model.vault}
     {#await loadVaultGit()}
       <p class="modal-form muted" role="status">Opening Project Git…</p>
     {:then { default: VaultGit }}
@@ -8330,17 +8214,17 @@
     {:catch}
       <p class="modal-error" role="alert">Could not open Project Terminal.</p>
     {/await}
-  {:else if currentModal === 'vault-publish' && vaultPublish && model.vault}
+  {:else if currentModal === 'vault-publish' && desktop && model.vault}
     {#await loadVaultPublish()}
       <p class="modal-form muted" role="status">Opening Project Publish…</p>
     {:then { default: VaultPublish }}
       {#key model.vault}
-        <VaultPublish {model} vault={model.vault} initialNote={publishNote} />
+        <VaultPublish {model} vault={model.vault} initialNote={publishNote} profiles={builtInSettings.publish} />
       {/key}
     {:catch}
       <p class="modal-error" role="alert">Could not open Project Publish.</p>
     {/await}
-  {:else if currentModal === 'import-inbox' && importInbox}
+  {:else if currentModal === 'import-inbox' && desktop}
     {#if inboxLoadError}
       <p class="modal-error" role="alert">{inboxLoadError}</p>
     {:else if inboxSession}
@@ -8356,7 +8240,7 @@
     {:else}
       <p class="modal-form muted" role="status">{model.vault ? 'Starting the inbox…' : 'Open a local project to use Import Inbox.'}</p>
     {/if}
-  {:else if currentModal === 'reading-highlight-sync' && readingHighlightSync}
+  {:else if currentModal === 'reading-highlight-sync' && desktop}
     {#if readingHighlightLoadError}
       <p class="modal-error" role="alert">{readingHighlightLoadError}</p>
     {:else if readingHighlightSession}
@@ -8372,17 +8256,17 @@
     {:else}
       <p class="modal-form muted" role="status">{model.vault ? 'Starting Reading Highlight Sync…' : 'Open a local project to sync highlights.'}</p>
     {/if}
-  {:else if currentModal === 'tasks-planning' && taskPlanner}
+  {:else if currentModal === 'tasks-planning'}
     {#await loadTaskPlanner()}
       <p class="modal-form muted" role="status">Opening task planner…</p>
     {:then { default: TaskPlanner }}
-      <TaskPlanner {model} tasks={plannedTasks} blocked={blockedTasks} initialNote={activePath || undefined} initialCalendarDate={plannerCalendarDate}
+      <TaskPlanner {model} settings={builtInSettings.tasks} tasks={plannedTasks} blocked={blockedTasks} initialNote={activePath || undefined} initialCalendarDate={plannerCalendarDate}
         initialFilter={plannerFilter} createTask={plannerCreate}
         onopen={openPlannedTask} onrefresh={refresh} onjournal={model.vault ? openCalendarNote : undefined} />
     {:catch}
       <p class="modal-error" role="alert">Could not open the task planner.</p>
     {/await}
-  {:else if currentModal === 'create-flashcard' && flashcards && flashcardTarget}
+  {:else if currentModal === 'create-flashcard' && flashcardTarget}
     {#await loadFlashcardForm()}
       <p class="modal-form muted" role="status">Opening flashcard editor…</p>
     {:then { default: FlashcardForm }}
@@ -8390,11 +8274,11 @@
     {:catch}
       <p class="modal-error" role="alert">Could not load Flashcard Review.</p>
     {/await}
-  {:else if currentModal === 'flashcard-review' && flashcards}
+  {:else if currentModal === 'flashcard-review'}
     {#await loadFlashcardReview()}
       <p class="modal-form muted" role="status">Opening Flashcard Review…</p>
     {:then { default: FlashcardReview }}
-      {#key vaultKey}<FlashcardReview {model} project={vaultKey} initialTag={flashcardTag} onopen={openFlashcardSource} />{/key}
+      {#key vaultKey}<FlashcardReview {model} project={vaultKey} settings={builtInSettings.flashcards} initialTag={flashcardTag} onopen={openFlashcardSource} />{/key}
     {:catch}
       <p class="modal-error" role="alert">Could not load Flashcard Review.</p>
     {/await}
@@ -8426,7 +8310,7 @@
       {#await import('./components/VaultProperties.svelte')}
         <p class="modal-form muted" role="status">Opening properties…</p>
       {:then { default: VaultProperties }}
-        <VaultProperties {model} migrations={frontmatterMigrations} onopen={async (path) => { if (await openFileTab(path)) closeModal(); }} />
+        <VaultProperties {model} onopen={async (path) => { if (await openFileTab(path)) closeModal(); }} />
       {:catch}
         <p class="modal-error" role="alert">Could not open project properties.</p>
       {/await}
@@ -8442,12 +8326,12 @@
       <label>{kind === 'alias' ? 'Alias' : 'Tag'}<input bind:this={field} bind:value={newTitle} required disabled={model.busy} autocomplete="off" /></label>
       <button class="primary" type="submit" disabled={model.busy || !newTitle.trim()}>Add {kind}</button>
     </form>
-  {:else if currentModal === 'visual-workspace' && visualWorkspace}
+  {:else if currentModal === 'visual-workspace'}
     {#if visualMode === 'board'}
       {#await loadPropertyBoard()}
         <p class="modal-form muted" role="status">Opening the property board…</p>
       {:then { default: PropertyBoard }}
-        <PropertyBoard {model} onopen={openVisualFile} />
+        <PropertyBoard {model} grouping={builtInSettings.visual.grouping} onopen={openVisualFile} />
       {:catch}
         <p class="modal-error" role="alert">Could not load the property board.</p>
       {/await}
@@ -8456,6 +8340,7 @@
         <p class="modal-form muted" role="status">Opening the note graph…</p>
       {:then { default: GraphExplorer }}
         {#key vaultKey}<GraphExplorer {model} project={vaultKey} initialCenter={visualMode === 'local' ? activePath : undefined}
+          defaults={builtInSettings.visual.filters} savedViews={builtInSettings.visual.views}
           pluginStyles={trustedPlugins.graphColors} pluginLayouts={trustedPlugins.graphLayouts}
           hardwareAcceleration={graphicsAcceleration && performanceSettings.graphAcceleration}
           onopen={openVisualFile} ontag={(tag) => { closeModal(); showTag(tag); }} onrefresh={refresh} />{/key}
@@ -8881,74 +8766,81 @@
       {/if}
     </div>
    {:else if currentModal === 'plugins'}
-    {@const plugins = [
-      ...(desktop ? [
-        { name: 'Import Inbox', icon: Inbox, description: 'Review files from a watched folder before importing them as notes.', installed: !!importInbox, hint: 'Open Import Inbox', toggle: toggleImportInbox },
-        { name: 'Reading Highlight Sync', icon: BookOpen, description: 'Import KOReader highlights into book or article notes.', installed: !!readingHighlightSync, hint: 'Open Reading Highlight Sync', toggle: toggleReadingHighlightSync },
-        { name: 'Project Publish', icon: Globe, description: 'Export notes as a searchable site with wiki links and backlinks.', installed: !!vaultPublish, hint: 'Publish project as website', toggle: toggleVaultPublish },
-      ] : []),
-      ...(desktopWindow ? [
-        { name: 'Project Git', icon: History, description: 'View Git history and diffs. Commit or sync changes.', installed: !!vaultGit, hint: 'Open Project Git', toggle: toggleVaultGit },
-      ] : []),
-      { name: 'Daily Notes', icon: CalendarDays, description: 'Open or create daily and weekly journal notes.', installed: true, hint: 'Open today’s note or Open this week’s note' },
-      { name: 'Clean Paste', icon: ClipboardPaste, description: 'Normalize whitespace when pasting Markdown.', installed: cleanPasteEnabled, hint: 'Disable Clean Paste', toggle: toggleCleanPaste, enable: true },
-      { name: 'Tasks and Planning', icon: ListChecks, description: 'Plan Markdown tasks across the project.', installed: !!taskPlanner, hint: 'Open task planner', toggle: toggleTaskPlanner },
-      { name: 'Frontmatter Migrations', icon: ArrowLeftRight, description: 'Preview and apply a sequence of property renames and type conversions across the project.', installed: !!frontmatterMigrations, hint: 'Migrate project frontmatter', toggle: toggleFrontmatterMigrations },
-      { name: 'Note Relationships', icon: Link2, description: 'Navigate note hierarchies and sequences using typed property links.', installed: !!relationshipIndex, hint: 'Show note relationships', toggle: toggleNoteRelationships },
-      { name: 'Inline Properties', icon: CodeXml, description: 'Edit and display note properties in Markdown with inputs, progress bars, and buttons.', installed: inlineProperties, hint: 'Insert inline property example', toggle: toggleInlineProperties },
-      { name: 'Project Icons', icon: Star, description: 'Customize icons for folders, files, tabs, and note titles.', installed: showProjectIcons, hint: 'Customize current file icon', toggle: toggleProjectIcons },
-      { name: 'Flashcard Review', icon: Layers, description: 'Make flashcards from notes and review them with spaced repetition.', installed: !!flashcards, hint: 'Turn line into flashcard or Review flashcards', toggle: toggleFlashcards },
-      { name: 'Visual Workspace', icon: Network, description: 'Explore note graphs, edit canvases, and group notes by property.', installed: !!visualWorkspace, hint: 'Open project graph, New canvas, or Open note property board', toggle: toggleVisualWorkspace },
-      { name: 'Offline Charts', icon: ChartColumn, description: 'Chart Markdown tables and local CSV files.', installed: !!offlineCharts, hint: 'Create offline chart in an editable note', toggle: toggleOfflineCharts, pending: installingCharts },
-      { name: 'Dictionary & Thesaurus', icon: BookOpen, description: 'Look up definitions and synonyms offline. Preview Wikipedia articles in Reading view.', installed: wordLookup.installed, hint: 'Open lookup panel', toggle: toggleWordLookup, settings: true },
-    ]}
-    {#snippet bundledPlugins()}
-      <div>
-        <h3 class="settings-section-title">Bundled with Lode</h3>
-        {#if mobileApp}<p class="muted setting-description">Downloadable plugins must declare mobile support. Project Git is available on desktop.</p>{/if}
-        <ul class="settings-plugin-list" aria-label="Bundled plugins">
-          {#each plugins as plugin (plugin.name)}
-            <li class="settings-plugin-row">
-              <div class="settings-plugin-summary">
-                <span class="settings-plugin-icon" aria-hidden="true"><plugin.icon size={19} /></span>
-                <div>
-                  <h4>{plugin.name}</h4>
-                  <p>{plugin.description}</p>
-                  {#if plugin.installed}<p class="settings-plugin-command">Command palette: {plugin.hint}</p>{/if}
-                </div>
-              </div>
-              {#if plugin.toggle}
-                {@const action = plugin.enable ? (plugin.installed ? 'Disable' : 'Enable') : (plugin.installed ? 'Uninstall' : 'Install')}
-                <div class="settings-plugin-actions">
-                  {#if plugin.settings && plugin.installed}
-                    <button id="dictionary-settings" type="button" class="secondary" aria-label="Dictionary & Thesaurus settings" aria-expanded={lookupSettingsOpen}
-                      onclick={() => lookupSettingsOpen = !lookupSettingsOpen}>Settings</button>
-                  {/if}
-                  <button class="secondary" disabled={plugin.pending} aria-label={`${action} ${plugin.name}`} onclick={plugin.toggle}>
-                    {plugin.pending ? 'Working…' : action}
-                  </button>
-                </div>
-              {/if}
-              {#if plugin.settings && plugin.installed && lookupSettingsOpen}
-                <div style:flex-basis="100%">
-                  <SettingsBackButton label="Back to plugins" onclick={() => {
-                    lookupSettingsOpen = false;
-                    document.getElementById('dictionary-settings')?.focus();
-                  }} />
-                  <WordLookupSettings library={dictionaryLibrary} panel={wordLookup.panel}
-                    onpanel={updateLookupPanelSetting} openExternal={openDictionarySource} />
-                </div>
-              {/if}
-            </li>
-          {/each}
-        </ul>
-      </div>
+    {#snippet dictionaryPlugin()}
+      {@const action = wordLookup.installed ? 'Disable' : 'Enable'}
+      <article class="settings-plugin-row" aria-labelledby="dictionary-plugin-name">
+        <div class="settings-plugin-summary">
+          <span class="settings-plugin-icon" aria-hidden="true"><BookOpen size={19} /></span>
+          <div>
+            <h3 id="dictionary-plugin-name">Dictionary &amp; Thesaurus</h3>
+            <p>Look up definitions and synonyms offline. Preview Wikipedia articles in Reading view.</p>
+          </div>
+        </div>
+        <div class="settings-plugin-actions">
+          <button id="dictionary-settings" type="button" class="secondary" aria-label="Dictionary &amp; Thesaurus settings"
+            aria-expanded={lookupSettingsOpen} onclick={() => lookupSettingsOpen = !lookupSettingsOpen}>Settings</button>
+          <button type="button" class="secondary" aria-label={action + ' Dictionary & Thesaurus'} onclick={toggleWordLookup}>{action}</button>
+        </div>
+        {#if lookupSettingsOpen}
+          <div class="settings-plugin-details">
+            <SettingsBackButton label="Back to plugins" onclick={() => {
+              lookupSettingsOpen = false;
+              document.getElementById('dictionary-settings')?.focus();
+            }} />
+            <WordLookupSettings library={dictionaryLibrary} panel={wordLookup.panel}
+              onpanel={updateLookupPanelSetting} openExternal={openDictionarySource} />
+          </div>
+        {/if}
+      </article>
     {/snippet}
-     {#if desktopWindow || mobileApp}
-      <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} official bundled={bundledPlugins}
+    {#snippet builtInPlugins()}
+      {@render dictionaryPlugin()}
+      {#each appPlugins as plugin (plugin.kind)}
+        <article class="settings-plugin-row" aria-labelledby={`built-in-${plugin.kind}`}>
+          <div class="settings-plugin-summary">
+            <span class="settings-plugin-icon" aria-hidden="true"><plugin.icon size={19} /></span>
+            <h3 id={`built-in-${plugin.kind}`}>{plugin.name}</h3>
+          </div>
+          <div class="settings-plugin-actions">
+            <button id={`built-in-${plugin.kind}-settings`} type="button" class="secondary" aria-label={`Settings for ${plugin.name}`}
+              aria-expanded={builtInPluginOpen === plugin.kind} onclick={() => builtInPluginOpen = builtInPluginOpen === plugin.kind ? undefined : plugin.kind}>Settings</button>
+          </div>
+          {#if builtInPluginOpen === plugin.kind}
+            <div class="settings-plugin-details">
+              <SettingsBackButton label="Back to plugins" onclick={() => {
+                builtInPluginOpen = undefined;
+                document.getElementById(`built-in-${plugin.kind}-settings`)?.focus();
+              }} />
+              {#if 'requiresProject' in plugin && !vaultKey}
+                <p>Open a local project to edit these settings.</p>
+              {:else if plugin.kind === 'import-inbox'}
+                {#if inboxSession}
+                  {#await import('./plugins/import-inbox/InboxConfiguration.svelte') then { default: InboxConfiguration }}
+                    {#key inboxSession}<InboxConfiguration session={inboxSession} showRules />{/key}
+                  {/await}
+                {:else}<p>{inboxLoadError || 'Starting the inbox…'}</p>{/if}
+              {:else if plugin.kind === 'reading-highlights'}
+                {#if readingHighlightSession}
+                  {#await loadReadingHighlightSync() then { default: ReadingHighlightSync }}
+                    {#key readingHighlightSession}<ReadingHighlightSync session={readingHighlightSession} />{/key}
+                  {/await}
+                {:else}<p>{readingHighlightLoadError || 'Starting Reading Highlight Sync…'}</p>{/if}
+              {:else}
+                {#key vaultKey}
+                  <BuiltInPluginSettings kind={plugin.kind} project={vaultKey} notes={model.notes.map(({ path }) => path)}
+                    onsave={() => builtInSettingsRevision++} />
+                {/key}
+              {/if}
+            </div>
+          {/if}
+        </article>
+      {/each}
+    {/snippet}
+    {#if desktopWindow || mobileApp}
+      <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} official appPlugins={builtInPlugins} appPluginCount={appPlugins.length + 1}
         settingsPages={pluginSettingsPages} {trustedSettingsPages} hasTrustedSettings={(id) => trustedPlugins.settingsPages.some(({ owner }) => owner === id)} />
     {:else}
-      {@render bundledPlugins()}
+      <div class="settings-built-ins">{@render builtInPlugins()}</div>
     {/if}
    {:else if currentModal === 'community-plugins' && (desktopWindow || mobileApp)}
     <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} settingsPages={pluginSettingsPages}
@@ -9136,7 +9028,7 @@
   {:else if currentModal === 'daily-template' && journalTemplate}
     <TemplateForm fixedSource={journalTemplate.markdown} submitLabel="Create note" busy={model.busy} apply={(_, answers) => { finishJournalTemplate(answers); closeModal(); }} />
   {:else if currentModal === 'journal-calendar'}
-    <JournalCalendar initial={journalMonth} paths={new Set(model.notes.map(({ path }) => path))} onopen={openCalendarNote} />
+    <JournalCalendar initial={journalMonth} settings={builtInSettings.journal} paths={new Set(model.notes.map(({ path }) => path))} onopen={openCalendarNote} />
   {:else if currentModal === 'journal-date'}
     <form class="modal-form" onsubmit={submitJournalDate}>
       <label for="journal-date">Date</label>
@@ -9266,6 +9158,6 @@
 {/snippet}
 
 {#if presentation}
-   <SlidePresentation source={presentation} desktop={desktopWindow} {offlineCharts} onclose={() => presentation = undefined} onnavigate={(link) => navigate(link)}
+   <SlidePresentation source={presentation} desktop={desktopWindow} onclose={() => presentation = undefined} onnavigate={(link) => navigate(link)}
     onerror={(error) => uiError = `Could not restore the window. ${message(error)}`} />
 {/if}

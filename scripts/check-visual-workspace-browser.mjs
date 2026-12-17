@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
-test('Visual Workspace inherits the old graph install and owns both graphs and the property board', { timeout: 90000 }, async () => {
+test('built-in Visual Workspace opens graphs and the property board with saved graph colors', { timeout: 90000 }, async () => {
   const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false } });
   await server.listen();
   let browser;
@@ -35,7 +35,6 @@ test('Visual Workspace inherits the old graph install and owns both graphs and t
       };
       if (localStorage.getItem('fixture.visual-workspace')) return;
       localStorage.setItem('fixture.visual-workspace', 'seeded');
-      localStorage.setItem('lode.plugin.graph-exploration.v1', 'installed');
       localStorage.setItem('lode.graph-colors.v1.null', JSON.stringify([{ query: 'tag:#project', color: '#5989d8' }]));
       localStorage.setItem('lode.sample-notes.v1.Start here.md', '---\nstatus: In progress\ntags: [project]\n---\n# Start here\n\n[[Daily notes]]\n');
     });
@@ -52,13 +51,16 @@ test('Visual Workspace inherits the old graph install and owns both graphs and t
     const board = page.getByRole('dialog', { name: 'Note property board', exact: true });
 
     await run('Manage plugins');
-    await page.getByRole('button', { name: 'Uninstall Visual Workspace', exact: true }).waitFor();
-    assert.equal(await page.getByRole('heading', { name: 'Graph Exploration', exact: true }).count(), 0);
+    const visual = page.getByRole('article', { name: 'Visual Workspace' });
+    await visual.getByRole('button', { name: 'Settings for Visual Workspace' }).click();
+    await visual.getByLabel('View name').fill('With tags');
+    await visual.getByRole('checkbox', { name: 'Show tags' }).last().check();
+    await visual.getByRole('button', { name: 'Save view' }).click();
+    await visual.getByText('Settings saved.', { exact: true }).waitFor();
     await close();
-
     await run('Open project graph');
     await graph.getByText('Color groups (1)', { exact: true }).waitFor();
-    await graph.getByRole('checkbox', { name: 'Tags', exact: true }).check();
+    await graph.getByLabel('Saved graph view').selectOption('With tags');
     await graph.getByRole('button', { name: 'Select #project', exact: true }).waitFor();
     await page.waitForFunction(() => window.graphPainted && window.graphRequestedHardware);
     const gpu = graph.locator('[data-graph-renderer="webgl"]');
@@ -91,17 +93,10 @@ test('Visual Workspace inherits the old graph install and owns both graphs and t
     await board.getByRole('region', { name: 'In progress', exact: true }).getByRole('button', { name: 'Start here', exact: true }).waitFor();
     await close();
 
-    await run('Manage plugins');
-    await page.getByRole('button', { name: 'Uninstall Visual Workspace', exact: true }).click();
     await page.reload();
-    await run('Manage plugins');
-    await page.getByRole('button', { name: 'Install Visual Workspace', exact: true }).waitFor();
+    await run('Open project graph');
+    await graph.getByText('Color groups (1)', { exact: true }).waitFor();
     await close();
-
-    for (const command of ['Open project graph', 'Open local graph map', 'Open note property board']) {
-      assert.equal(await (await search(command)).and(page.locator(':not([aria-disabled="true"])')).count(), 0);
-      await close();
-    }
     await run('Show local graph');
     await page.getByRole('button', { name: 'Close local graph', exact: true }).waitFor();
     assert.deepEqual(errors, []);

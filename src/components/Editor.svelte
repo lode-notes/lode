@@ -102,7 +102,7 @@
 
   let {
     value, title, titleIcon, readonly = false, fileChangePending, quietFileChange = false, live, showLineNumbers, toolbar, typewriter, writingContext,
-    path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr, offlineCharts,
+    path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr,
     markdownLint = false, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, pluginEditor, planningCheckbox, planningCycle, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite,
     oncommanderror, oncopy, oninserttemplate, oninsertemoji, onfindreplace, transform,
@@ -278,7 +278,7 @@
     const source = value;
     const controller = new AbortController();
     const mount = createMarkdownHydrator(attachments, {
-      path, resolver, vault, readNote, offlineCharts, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer,
+      path, resolver, vault, readNote, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer,
       trustedMarkdown, pluginSyntax, pluginSerializers, listPattern, draft: source, signal: controller.signal, onLayout: () => view.requestMeasure(),
     });
     const hydrated = new WeakSet<HTMLElement>();

@@ -387,13 +387,25 @@ test('phone workspace saves, prints, publishes and records in managed projects',
     await page.keyboard.press('Escape');
 
     await runCommand('Manage plugins');
-    await page.getByRole('button', { name: 'Bundled', exact: true }).tap();
-    await page.getByRole('button', { name: 'Install Project Publish' }).tap();
-    await page.getByRole('button', { name: 'Uninstall Project Publish' }).waitFor();
+    const official = page.getByRole('dialog', { name: 'Official plugins', exact: true });
+    await official.getByRole('button', { name: /^Installed/ }).tap();
+    const dictionary = official.getByRole('article', { name: 'Dictionary & Thesaurus' });
+    await dictionary.getByRole('button', { name: 'Dictionary & Thesaurus settings' }).tap();
+    await dictionary.getByText('Add a dictionary', { exact: true }).waitFor();
+    assert.equal(await dictionary.getByRole('button', { name: 'View on GitHub' }).count(), 0);
+    assert.equal(await official.getByRole('button', { name: 'Bundled', exact: true }).count(), 0);
+    const profile = official.getByRole('article', { name: 'Project Publish' });
+    await profile.getByRole('button', { name: 'Settings for Project Publish' }).tap();
+    await profile.getByLabel('Profile name').fill('Portable site');
+    await profile.getByLabel('Website title').fill('Field notes website');
+    for (const note of await profile.getByRole('group', { name: /Notes to publish/ }).getByRole('checkbox').all()) await note.check();
+    await profile.getByRole('button', { name: 'Save profile' }).tap();
+    await profile.getByText('Settings saved.', { exact: true }).waitFor();
     await page.keyboard.press('Escape');
     await runCommand('Publish project as website');
     const publish = page.getByRole('dialog', { name: 'Project Publish' });
-    await publish.getByRole('button', { name: 'Select shown' }).tap();
+    await publish.getByLabel('Export profile').selectOption('Portable site');
+    assert.equal(await publish.getByLabel('Website title').inputValue(), 'Field notes website');
     await publish.getByRole('button', { name: 'Review export' }).tap();
     await publish.getByText(/1 note marked/).waitFor().catch(async (error) => {
       throw new Error(await publish.innerText(), { cause: error });

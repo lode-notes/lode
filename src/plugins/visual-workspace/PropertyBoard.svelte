@@ -6,8 +6,8 @@
   import { boardColumns, compareNotes } from './notes';
   import type { BoardRow } from './notes';
 
-  let { model, onopen }: {
-    model: Workspace; onopen: (path: string) => void;
+  let { model, grouping = 'status', onopen }: {
+    model: Workspace; grouping?: string; onopen: (path: string) => void;
   } = $props();
 
   let rows = $state.raw<BoardRow[]>();
@@ -15,7 +15,7 @@
   let error = $state('');
   let refresh = $state(0);
   let query = $state('');
-  let property = $state('status');
+  let property = $state(untrack(() => grouping));
   let page = $state(0);
   const boardPageSize = 150;
   const columns = $derived(rows ? boardColumns(rows, property, query) : []);

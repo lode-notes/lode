@@ -1,16 +1,13 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import PdfProgress from '../../components/PdfProgress.svelte';
   import InboxReview from './InboxReview.svelte';
-  import InboxRules from './InboxRules.svelte';
+  import InboxConfiguration from './InboxConfiguration.svelte';
   import { inboxFormats } from './model';
   import type { InboxItem, InboxSession } from './session.svelte';
 
   let { session, onopen }: { session: InboxSession; onopen: (path: string) => void } = $props();
-  let folder = $state(untrack(() => session.settings.folder || 'Import Inbox'));
   let selectedPath = $state('');
   let choice = $state('');
-  let rulesOpen = $state(false);
   let error = $state('');
   let status = $state('');
   let limit = $state(60);
@@ -37,17 +34,6 @@
     catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
   }
 
-  function watch(event: SubmitEvent) {
-    event.preventDefault();
-    return run(async () => {
-      configuring = true;
-      try {
-        await session.watch(folder);
-        folder = session.settings.folder;
-      } finally { configuring = false; }
-    });
-  }
-
   function add(files: FileList | undefined | null) {
     if (!files?.length) return;
     status = '';
@@ -65,13 +51,7 @@
 </script>
 
 <div class="inbox">
-  <form class="inbox-tools" onsubmit={watch}>
-    <label>Watched folder <input bind:value={folder} placeholder="Project-relative path" required disabled={locked} /></label>
-    <button type="submit" class="primary" disabled={locked || !folder.trim()}>{session.settings.folder ? 'Update folder' : 'Watch folder'}</button>
-    <button type="button" class="secondary" aria-expanded={rulesOpen} onclick={() => rulesOpen = !rulesOpen}>Conversion rules</button>
-  </form>
-  {#if rulesOpen}<InboxRules {session} />{/if}
-  {#if session.error}<p class="modal-error" role="alert">{session.error}</p>{/if}
+  <InboxConfiguration {session} bind:configuring />
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
   {#if status}<p class="muted" role="status">{status}</p>{/if}
   {#if session.settings.folder}

@@ -5,14 +5,15 @@
   import { templateDate } from '../../lib/templates';
   import type { TaskEvent } from './timeline';
 
-  let { today, month, selected, events, onmonth, onselect }: {
+  let { today, month, selected, events, firstDay = 1, onmonth, onselect }: {
     today: string; month: Date; selected: string; events: ReadonlyMap<string, TaskEvent[]>;
+    firstDay?: number;
     onmonth: (month: Date) => void; onselect: (day: string) => void;
   } = $props();
   const format = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
   const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
-  const weekdays = Array.from({ length: 7 }, (_, day) => weekday.format(calendarDate(2024, 0, day + 1)));
-  const weeks = $derived(monthWeeks(month));
+  const weekdays = $derived(Array.from({ length: 7 }, (_, day) => weekday.format(calendarDate(2023, 0, day + firstDay + 1))));
+  const weeks = $derived(monthWeeks(month, firstDay));
   const value = $derived(templateDate(month).slice(0, 7));
   const move = (by: number) => onmonth(calendarDate(month.getFullYear(), month.getMonth() + by, 1));
 </script>

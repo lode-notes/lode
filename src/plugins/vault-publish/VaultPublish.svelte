@@ -4,11 +4,14 @@
   import type { DesktopVault } from '../../lib/vault';
   import { message } from '../../lib/workspace.svelte';
   import type { Workspace } from '../../lib/workspace.svelte';
+  import type { PublishProfile } from '../../lib/built-in-settings';
   import { saveSite } from './export';
   import { buildSite } from './site';
   import type { PublishedSite } from './site';
 
-  let { model, vault, initialNote }: { model: Workspace; vault: DesktopVault; initialNote?: string } = $props();
+  let { model, vault, initialNote, profiles = [] }: {
+    model: Workspace; vault: DesktopVault; initialNote?: string; profiles?: PublishProfile[];
+  } = $props();
   const maxNoteBytes = 4 * 1024 * 1024;
   const decoder = new TextDecoder('utf-8', { fatal: true });
   const controller = new AbortController();
@@ -33,6 +36,14 @@
       else next.delete(path);
     }
     selection = next;
+  }
+
+  function applyProfile(profile: PublishProfile) {
+    title = profile.title;
+    includeImages = profile.images;
+    selection = new Set(profile.notes);
+    query = '';
+    error = '';
   }
 
   onMount(() => { if (initialNote) void prepare(); });
@@ -116,6 +127,16 @@
   </div>
 {:else}
   <form class="modal-form" aria-busy={!!busy} onsubmit={prepare}>
+    {#if profiles.length}
+      <label>Export profile <select value="" disabled={!!busy} onchange={(event) => {
+        const profile = profiles.find(({ name }) => name === event.currentTarget.value);
+        if (profile) applyProfile(profile);
+        event.currentTarget.value = '';
+      }}>
+        <option value="" disabled>Choose export profile</option>
+        {#each profiles as profile (profile.name)}<option value={profile.name}>{profile.name}</option>{/each}
+      </select></label>
+    {/if}
     <label for="publish-title">Website title</label>
     <input id="publish-title" type="text" placeholder={vault.name} bind:value={title} maxlength="160" disabled={!!busy} />
     <label for="publish-filter">Find notes to include</label>

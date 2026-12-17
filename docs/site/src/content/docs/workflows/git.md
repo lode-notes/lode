@@ -7,7 +7,7 @@ sidebar:
 
 **Platforms:** Windows, Linux, and macOS. Not available on Android or iPhone.
 
-With Git on your `PATH`, install **Project Git** in **Settings → Official plugins**. Open the repository root as a project and run **Open Project Git**. For a new repository, click **Initialize Git**. Commits use your Git author name and email.
+With Git on your `PATH`, open the repository root as a project and run **Open Project Git**. For a new repository, click **Initialize Git**. Commits use your Git author name and email.
 
 ## Review and commit changes offline
 

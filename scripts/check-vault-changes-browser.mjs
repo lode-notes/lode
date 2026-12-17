@@ -1476,14 +1476,6 @@ test('previews ordered frontmatter migrations and undoes all their steps togethe
     await write('Copy.md', original);
     await write('Broken.md', invalid);
 
-    assert.equal(await (await command(migrationCommand)).getAttribute('aria-disabled'), 'true');
-    await page.keyboard.press('Escape');
-    await run('Manage plugins');
-    await page.getByRole('button', { name: 'Bundled', exact: true }).click();
-    await page.getByRole('button', { name: 'Install Frontmatter Migrations', exact: true }).click();
-    await page.getByRole('button', { name: 'Uninstall Frontmatter Migrations', exact: true }).waitFor();
-    await page.keyboard.press('Escape');
-
     await run(migrationCommand);
     const properties = page.getByRole('dialog', { name: 'Project properties' });
     await properties.getByRole('button', { name: /priority.*2/u }).click();
@@ -1525,13 +1517,6 @@ test('previews ordered frontmatter migrations and undoes all their steps togethe
 
     await page.reload();
     await openProject();
-    await run('Manage plugins');
-    await page.getByRole('button', { name: 'Bundled', exact: true }).click();
-    await page.getByRole('button', { name: 'Uninstall Frontmatter Migrations', exact: true }).click();
-    await page.getByRole('button', { name: 'Install Frontmatter Migrations', exact: true }).waitFor();
-    await page.keyboard.press('Escape');
-    assert.equal(await (await command(migrationCommand)).getAttribute('aria-disabled'), 'true');
-    await page.keyboard.press('Escape');
     await run('Undo last project change');
     await page.getByText('Project change undone · Migrate frontmatter', { exact: true }).waitFor();
     assert.equal(await read('Copy.md'), edited);

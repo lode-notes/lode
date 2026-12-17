@@ -10,6 +10,8 @@
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import { calendarDate, shiftDay } from '../../lib/journal';
   import type { JournalKind } from '../../lib/journal';
+  import { defaultTasks } from '../../lib/built-in-settings';
+  import type { TaskSettings } from '../../lib/built-in-settings';
   import { templateDate } from '../../lib/templates';
   import type { Workspace } from '../../lib/workspace.svelte';
   import { taskPriorities, taskStatuses } from './metadata';
@@ -23,9 +25,10 @@
   import TaskCard from './TaskCard.svelte';
   import TaskForm from './TaskForm.svelte';
 
-  let { model, tasks, blocked, initialNote, initialCalendarDate, initialFilter, createTask, onopen, onrefresh, onjournal }: {
+  let { model, settings = defaultTasks, tasks, blocked, initialNote, initialCalendarDate, initialFilter, createTask, onopen, onrefresh, onjournal }: {
     model: Workspace; initialNote?: string; initialCalendarDate?: Date;
     tasks: readonly PlannedTask[]; blocked: ReadonlyMap<PlannedTask, string>;
+    settings?: TaskSettings;
     initialFilter?: 'today' | 'upcoming' | 'overdue'; createTask?: boolean;
     onopen: (task: PlannedTask) => void; onrefresh: () => void | Promise<void>;
     onjournal?: (kind: JournalKind, date: Date) => void | Promise<void>;
@@ -43,7 +46,7 @@
   const now = new Date();
   const today = templateDate(now);
   const calendarStart = untrack(() => initialCalendarDate ?? now);
-  let view = $state<typeof views[number]['id']>(untrack(() => initialCalendarDate ? 'calendar' : 'inbox'));
+  let view = $state<typeof views[number]['id']>(untrack(() => initialCalendarDate ? 'calendar' : initialFilter ? 'inbox' : settings.view));
   let query = $state('');
   let priority = $state<TaskPriority | ''>('');
   let showDone = $state(false);
@@ -128,7 +131,7 @@
     if (!current) return;
     return mutate(async () => {
       if (current.task) await saveTaskEdits(model, current.task, editTaskDetails(current.task, details));
-      else await model.addPlannedTask(newTaskLine(details), path);
+      else await model.addPlannedTask(newTaskLine(details), path, settings.inbox);
       form = undefined;
     }, current.task ? 'Task saved' : 'Task added');
   }
@@ -222,7 +225,7 @@
 
   {#if form}
     {#key form}
-      <TaskForm {model} task={form.task} initialDay={form.day} {initialNote} {busy} onsubmit={save}
+      <TaskForm {model} task={form.task} initialDay={form.day} {initialNote} inbox={settings.inbox} {busy} onsubmit={save}
         oncancel={() => { form = undefined; error = ''; }} />
     {/key}
   {/if}
@@ -257,7 +260,7 @@
       {/each}
     </div>
   {:else if view === 'calendar'}
-    <TaskCalendar {today} {month} selected={day} {events} onmonth={chooseMonth} onselect={(value) => { day = value; limit = pageSize; }} />
+    <TaskCalendar {today} {month} selected={day} {events} firstDay={settings.weekStart} onmonth={chooseMonth} onselect={(value) => { day = value; limit = pageSize; }} />
     <section aria-label="Selected calendar date">
       <h3>{readableDay.format(selectedDate)}</h3>
       {#if onjournal}
