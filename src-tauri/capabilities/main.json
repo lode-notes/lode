@@ -57,6 +57,7 @@
     "fs:allow-unwatch",
     "allow-community-ai-key",
     "allow-community-ai-ask",
+    "allow-community-ai-model",
     "allow-community-ai-cancel",
     "dialog:allow-open",
     "dialog:allow-save",

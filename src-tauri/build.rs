@@ -55,6 +55,7 @@ fn main() {
                 "community_manage_mounts",
                 "community_ai_key",
                 "community_ai_ask",
+                "community_ai_model",
                 "community_ai_cancel",
             ])),
     )

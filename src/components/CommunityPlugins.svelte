@@ -88,6 +88,11 @@
   const listing = $derived(versions.find((item) => item.sha256 === selectedVersion) ?? versions.find(supportsPluginApi) ?? versions[0]);
   const settingsPlugin = $derived(settingsId === selected?.id ? selected?.installed : undefined);
 
+  function hasAiSettings(plugin: InstalledPlugin) {
+    return !mobileApp && plugin.manifest.id === 'lode-tools.ai'
+      && supportsPluginApi(plugin.manifest) && plugin.manifest.permissions.includes('ai:ask');
+  }
+
   onMount(() => {
     void initialize();
   });
@@ -344,7 +349,7 @@
       }} />
       <span>{project ? active ? 'On for this project' : 'Off for this project' : 'Open a project to enable'}</span>
     </label>
-    {#if plugin.manifest.settings?.length || hasTrustedSettings?.(plugin.manifest.id) ||
+    {#if plugin.manifest.settings?.length || hasAiSettings(plugin) || hasTrustedSettings?.(plugin.manifest.id) ||
       (plugin.manifest.settingsPages?.length && manager.canRun(plugin, project))}
       <button class="secondary" disabled={busy || refreshing} aria-expanded={settingsId === plugin.manifest.id}
         aria-label={`Settings for ${plugin.manifest.name}`} onclick={() => openSettings(plugin)}><Settings size={15} aria-hidden="true" /> Settings</button>
@@ -410,6 +415,19 @@
     {/if}
     {@render settingsPages?.(plugin)}
     {@render trustedSettingsPages?.(plugin)}
+    {#if hasAiSettings(plugin)}
+      {#if manager.enabledFor(!!plugin.official) && !plugin.blocked}
+        {#await import('./AiConnectionSettings.svelte')}
+          <p class="muted">Loading model settings…</p>
+        {:then { default: AiConnectionSettings }}
+          {#key plugin.sha256}
+            <AiConnectionSettings id={plugin.manifest.id} sha256={plugin.sha256} setup />
+          {/key}
+        {/await}
+      {:else}
+        <p class="muted">Enable this plugin source to configure its model.</p>
+      {/if}
+    {/if}
   {/snippet}
 
   {#snippet catalogActions(release: CatalogPlugin)}

@@ -3,21 +3,14 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { aiContextBytes, aiExcerpt, aiNoteLimit, aiQuestionBytes, aiRecentTurns, utf8Size, type AiSource, type AiTurn, type SelectedAiScope } from '../lib/ai-context';
 
-  type Provider = 'local' | 'open-ai' | 'gemini' | 'claude' | 'hugging-face';
-  type Connection = { model?: string; endpoint?: string };
+  import AiConnectionSettings from './AiConnectionSettings.svelte';
+  import { aiProvider, aiRequestConnection, customAiUrl, loadAiConnection, type AiConnection } from '../lib/ai-connection';
   type Prompt = { id: string; name: string; text: string };
   type ConversationTurn = AiTurn & { links: { path: string; label: string }[]; scope: SelectedAiScope };
   const presetPrompts: Prompt[] = [
     { id: 'summarize', name: 'Summarize', text: 'Summarize the attached material and list any action items.' },
     { id: 'rewrite', name: 'Rewrite for clarity', text: 'Rewrite the attached text for clarity while preserving its meaning and Markdown formatting. Return only the revised Markdown.' },
     { id: 'outline', name: 'Create an outline', text: 'Organize the main points in the attached material into a Markdown outline.' },
-  ];
-  const providers: { id: Provider; label: string; host: string }[] = [
-    { id: 'local', label: 'Local server', host: 'this device' },
-    { id: 'open-ai', label: 'OpenAI', host: 'api.openai.com' },
-    { id: 'gemini', label: 'Gemini', host: 'generativelanguage.googleapis.com' },
-    { id: 'claude', label: 'Claude', host: 'api.anthropic.com' },
-    { id: 'hugging-face', label: 'Hugging Face', host: 'router.huggingface.co' },
   ];
   type Props = {
     id: string;
@@ -37,13 +30,7 @@
   };
   let { id, sha256, initialScope, path, selection, notes, checkNote, read, search, active, copy, insert, save, openNote }: Props = $props();
 
-  const preference = 'lode.ai-connection.v1';
   const promptStorage = 'lode.ai-prompts.v1';
-  function load() {
-    try { return JSON.parse(localStorage.getItem(preference) ?? '{}') ?? {}; }
-    catch { return {}; }
-  }
-  const preferences = load();
   function loadPrompts(): Prompt[] {
     try {
       const stored: unknown = JSON.parse(localStorage.getItem(promptStorage) ?? '[]');
@@ -51,16 +38,16 @@
         && typeof item.name === 'string' && typeof item.text === 'string').slice(0, 30) : [];
     } catch { return []; }
   }
-  const defaultProvider = providers.find((item) => item.id === preferences.provider)?.id ?? 'local';
-  let provider = $state<Provider>(defaultProvider);
-  const connection = (id: Provider): Connection => {
-    const value = preferences.connections?.[id];
-    return { model: typeof value?.model === 'string' ? value.model : '', endpoint: typeof value?.endpoint === 'string' ? value.endpoint : undefined };
-  };
-  const defaultEndpoint = 'http://127.0.0.1:11434/v1';
-  let model = $state(connection(defaultProvider).model ?? '');
-  let endpoint = $state(connection(defaultProvider).endpoint ?? defaultEndpoint);
-  const destination = $derived(providers.find((item) => item.id === provider)!);
+  let connection = $state(loadAiConnection());
+  let connectionReady = $state(false);
+  const provider = $derived(connection.provider);
+  const destination = $derived(aiProvider(provider));
+  const destinationHost = $derived(provider === 'custom' ? customAiUrl(connection.endpoint)?.host : destination.host);
+  function updateConnection(value: AiConnection, ready: boolean) {
+    connection = value;
+    connectionReady = ready;
+  }
+
   let scope = $state<SelectedAiScope>(untrack(() => initialScope));
   let chosen = $state.raw<string[]>([]);
   let filter = $state('');
@@ -70,10 +57,6 @@
   let promptId = $state('');
   let promptName = $state('');
   let namingPrompt = $state(false);
-  let key = $state('');
-  let hasKey = $state(false);
-  let keyBusy = $state(false);
-  let showKey = $state(false);
   let sources = $state.raw<AiSource[]>([]);
   let turns = $state.raw<ConversationTurn[]>([]);
   let transcript = $state<HTMLElement>();
@@ -81,7 +64,6 @@
   let title = $state('');
   let saving = $state(false);
   let error = $state('');
-  let keyError = $state('');
   let loading = $state(false);
   let request = $state('');
   let side = $state(false);
@@ -107,39 +89,9 @@
   const candidates = $derived(notes.filter((note) => note.toLowerCase().includes(filter.trim().toLowerCase())).slice(0, 50));
   const canPreview = $derived(scope === 'selection' ? !!selection.trim() : scope === 'note' ? !!path
     : scope === 'selected-notes' ? chosen.length > 0 : !!term.trim());
-  const canSend = $derived((scope === 'none' || sources.length > 0) && !!draft.trim() && utf8Size(draft) <= aiQuestionBytes && !!model.trim()
-    && (provider === 'local' ? !!endpoint.trim() : hasKey) && !keyBusy && !loading && !request && !saving);
+  const canSend = $derived((scope === 'none' || sources.length > 0) && !!draft.trim() && utf8Size(draft) <= aiQuestionBytes
+    && connectionReady && !loading && !request && !saving);
   const describe = (err: unknown) => err instanceof Error ? err.message : String(err);
-
-  function remember() {
-    preferences.provider = provider;
-    preferences.connections = { ...preferences.connections, [provider]: { model: model.trim(), ...(provider === 'local' ? { endpoint: endpoint.trim() } : {}) } };
-    try { localStorage.setItem(preference, JSON.stringify(preferences)); } catch { /* Optional convenience. */ }
-  }
-
-  async function updateKey(action: 'status' | 'save' | 'remove') {
-    const current = provider;
-    keyBusy = true;
-    keyError = '';
-    try {
-      const value = await invoke<boolean>('community_ai_key', { id, sha256, provider: current, action, key: action === 'save' ? key : null });
-      if (mounted && current === provider) { hasKey = value; key = ''; }
-    } catch (err) { if (mounted && current === provider) keyError = describe(err); }
-    finally { if (mounted && current === provider) keyBusy = false; }
-  }
-
-  function changeProvider(event: Event) {
-    remember();
-    provider = (event.currentTarget as HTMLSelectElement).value as Provider;
-    model = connection(provider).model ?? '';
-    endpoint = connection(provider).endpoint ?? defaultEndpoint;
-    showKey = false;
-    key = '';
-    hasKey = false;
-    error = '';
-    remember();
-    void updateKey('status');
-  }
 
   function invalidate() {
     reads?.abort();
@@ -252,10 +204,9 @@
     const included = sources;
     const mode = scope;
     error = '';
-    remember();
     try {
       const answer = await invoke<string>('community_ai_ask', { id, sha256, request: current, ask: {
-        provider, model: model.trim(), localEndpoint: provider === 'local' ? endpoint.trim() : null, question: message, history,
+        ...aiRequestConnection(connection), question: message, history,
         sources: included.map(({ label, markdown }) => ({ label: label ?? null, markdown })),
       } });
       if (mounted && active() && request === current) {
@@ -289,7 +240,6 @@
   }
 
   onMount(() => {
-    void updateKey('status');
     if (scope === 'note' || scope === 'selection') void preview();
   });
   onDestroy(() => { mounted = false; reads?.abort(); cancel(); });
@@ -304,33 +254,7 @@
       </button>
     </div>
   {/if}
-  <fieldset disabled={!!request || saving || turns.length > 0}>
-    <legend>Connection</legend>
-    <div class="ai-row">
-      <label>Provider
-        <select value={provider} onchange={changeProvider} disabled={keyBusy}>
-          {#each providers as item (item.id)}<option value={item.id}>{item.label}</option>{/each}
-        </select>
-      </label>
-      <label>Model ID <input bind:value={model} maxlength="200" placeholder="Exact model ID" onblur={remember} /></label>
-    </div>
-    {#if provider === 'local'}
-      <label>Server URL <input bind:value={endpoint} maxlength="300" placeholder={defaultEndpoint} onblur={remember} /></label>
-      <p class="muted">Enter a model running in Ollama, LM Studio, or llama.cpp. In Ollama, you can use the Hugging Face repo URL after pulling its GGUF model.</p>
-    {/if}
-    <button class="secondary" type="button" onclick={() => { showKey = !showKey; key = ''; }}>
-      {showKey ? 'Hide key settings' : hasKey ? 'Manage API key' : provider === 'local' ? 'Set optional token' : 'Set API key'}
-    </button>
-    {#if showKey}
-      <label>{hasKey ? 'Replacement key or token' : 'Key or token'} <input type="password" bind:value={key} maxlength="2048" autocomplete="off" /></label>
-      <p class="muted">Windows saves keys in Credential Manager. Elsewhere, keys last for this session.</p>
-      <div class="ai-actions">
-        <button class="secondary" disabled={keyBusy || !key.trim()} onclick={() => updateKey('save')}>Save key</button>
-        {#if hasKey}<button class="secondary" disabled={keyBusy} onclick={() => updateKey('remove')}>Remove key</button>{/if}
-      </div>
-    {/if}
-    {#if keyError}<p class="modal-error" role="alert">{keyError}</p>{/if}
-  </fieldset>
+  <AiConnectionSettings {id} {sha256} disabled={!!request || saving || turns.length > 0} onchange={updateConnection} />
 
   <fieldset disabled={side || !!request || saving}>
     <legend>Context</legend>
@@ -445,14 +369,14 @@
   </fieldset>
   {#if utf8Size(draft) > aiQuestionBytes}<p class="modal-error" role="alert">Keep the question under 8 KiB.</p>{/if}
   <p class="muted">
-    You’ll send your question{scope === 'none' ? '' : ' and the previewed context'} to {provider === 'local' ? 'your local server' : `${destination.label} (${destination.host})`}.
+    You’ll send your question{scope === 'none' ? '' : ' and the previewed context'} to {provider === 'local' ? 'your local server' : destinationHost ? `${destination.label} (${destinationHost})` : 'the configured API endpoint'}.
     {#if totalTurns}
       {#if history.length}This request includes the last {history.length} question and reply {history.length === 1 ? 'pair' : 'pairs'}.{/if}
       {#if history.length < totalTurns}Earlier messages are outside the request limit.{/if}
     {/if}
   </p>
   <div class="ai-actions">
-    <button class="primary" disabled={!canSend} onclick={send}>{request ? 'Waiting for model…' : provider === 'local' ? 'Send to local server' : `Send to ${destination.label}`}</button>
+    <button class="primary" disabled={!canSend} onclick={send}>{request ? 'Waiting for model…' : provider === 'local' ? 'Send to local server' : `Send to ${provider === 'custom' ? destinationHost ?? destination.label : destination.label}`}</button>
     {#if request}<button class="secondary" onclick={cancel}>Cancel request</button>{/if}
   </div>
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
@@ -494,7 +418,6 @@
   fieldset { min-width: 0; display: grid; gap: .55rem; border: 1px solid var(--line); border-radius: .45rem; }
   legend { font-weight: 600; }
   label { display: grid; gap: .2rem; min-width: 0; }
-  .ai-row { display: grid; gap: .55rem; grid-template-columns: 1fr 1.2fr; }
   .ai-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
   .ai-prompts, .ai-turn { display: grid; gap: .45rem; }
   .ai-prompts { padding-block: .45rem; }
