@@ -11,4 +11,4 @@ sidebar:
 2. Export highlights as **JSON** in KOReader and copy the file into that folder. Lode reads single-book and multi-book exports up to 8 MiB while the project is open. It doesn't connect to the reader.
 3. Open **Reading Highlights**. Notes are grouped by title and author and include comments, pages, and chapters when available.
 
-Later exports append new highlights. Keep the notes and their hidden markers in place so Lode can skip duplicates. Use **Sync now** to check or retry, or **Stop watching** to pause imports. Uninstalling leaves the notes in place.
+Later exports append new highlights. Keep the notes and their hidden markers so Lode can skip duplicates. **Sync now** checks or retries. **Pause watching** keeps the folder configured. **Stop watching** clears it. Imported notes stay in the project.

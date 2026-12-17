@@ -93,11 +93,26 @@ Declare up to 16 fields in the optional `settings` array. Use a stable, unique l
 
 Lode renders the settings screen and stores the values in the app profile. Commands, panels, and paste transforms get a read-only snapshot keyed by ID. Keep IDs and options stable so saved preferences carry over.
 
-This guide groups capabilities by the version that introduced them. All examples target API v15.
+All examples target API v15. The section versions identify when each capability was introduced.
+
+| Topic | Reference |
+| --- | --- |
+| Lifecycle, workspace, note edits, and search | [v3](#plugin-api-v3), [v4](#plugin-api-v4) |
+| Sandboxed views, processes, files, and dependencies | [v5](#plugin-api-v5) |
+| Trusted desktop views and CodeMirror extensions | [v6](#plugin-api-v6) |
+| Settings, attachment views, mounts, and jobs | [v7](#plugin-api-v7) |
+| Desktop pane controls, scoped keys, and file tree | [v8](#plugin-api-v8) |
+| Nestable Markdown blocks and mobile editor extensions | [v9](#plugin-api-v9) |
+| Bases layouts, formulas, and graph hooks | [v10](#plugin-api-v10) |
+| OS jobs, mobile folders, credentials, and desktop launches | [v11](#plugin-api-v11) |
+| Sandboxed editor transactions | [v12](#plugin-api-v12) |
+| Dynamic commands, menus, dialogs, suggestions, and tabs | [v13](#plugin-api-v13) |
+| Link resolution, filesystem and cache events, frontmatter | [v14](#plugin-api-v14) |
+| Inline Markdown, serializers, and render hooks | [v15](#plugin-api-v15) |
+
+See [Check your work](#check-your-work) for build, runtime, and app verification.
 
 ## Plugin API v3
-
-Use `apiVersion: 15` in the manifest and the `CommunityPluginModuleV15` type for your default export. Commands and panels also have access to the host APIs described above.
 
 ### Lifecycle hooks
 

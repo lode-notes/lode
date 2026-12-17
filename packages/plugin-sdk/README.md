@@ -1,6 +1,6 @@
 # Lode Plugin SDK
 
-`@lode/plugin-sdk` defines manifests, TypeScript interfaces, and porting helpers for Lode plugins. Lode runs v15 packages. Sandboxed and trusted packages can opt into mobile.
+`@lode/plugin-sdk` defines manifests, TypeScript interfaces, and porting helpers for Lode plugins. Lode runs API v15 packages. Sandboxed and trusted packages can opt into Android and iPhone.
 
 Use `apiVersion: 15` and `CommunityPluginManifestV15` for the manifest, `CommunityPluginModuleV15` for the sandboxed default export, and `TrustedPluginContextV15` for a trusted `activate` entry point. Trusted hooks require `app:trusted`. The [starter walkthrough](../../templates/github-plugin/README.md) shows how to build and install a working package.
 
@@ -11,6 +11,8 @@ Commands and panels can work with project notes, look up the current workspace, 
 Lode builds with AI support accept the optional `ai:ask` permission. `context.ai.open(scope)` opens Lode's own confirmation and results dialog from a command; the plugin receives no note text, credentials, or model output from it. See the [Lode AI source](https://github.com/lode-notes/official-plugins/tree/main/lode-ai) for an example.
 
 `CommunityPluginManifest.settings` can declare `text`, `toggle`, or `select` fields. Lode renders those fields and handles saving and restoring defaults. Commands, paste transforms, and panels receive a read-only settings snapshot for each invocation. Values belong to the individual plugin and app profile, while permissions remain project-specific. See the starter’s [settings examples](../../templates/github-plugin#plugin-settings).
+
+To pack the SDK locally, run `npm pack --workspace @lode/plugin-sdk` from the Lode checkout. The archive includes the TypeScript declarations and porting entry point. The starter can use its local SDK copy.
 
 ## Custom panels
 

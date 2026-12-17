@@ -5,7 +5,9 @@ sidebar:
   label: Project Search
 ---
 
-Open **Search** in the project sidebar or press **Ctrl+Shift+F** (**⌘⇧F** on macOS). Selected text becomes the initial query. Lode searches file names, paths, Markdown, JSON Canvas cards, PDF text, and transcripts locally. For the current note only, use **Ctrl+F** (**⌘F** on macOS).
+Open **Search** in the project sidebar or press **Ctrl+Shift+F** (**⌘⇧F** on macOS). Selected text becomes the query. Lode searches file names, paths, Markdown, JSON Canvas cards, PDF text, and transcripts locally.
+
+For a single note, choose **Find in note** on the top bar or press **Ctrl+F** (**⌘F** on macOS). Read view searches rendered text and skips nested note embeds. Editing views search Markdown.
 
 Use **Ctrl+K** (**⌘K** on macOS) and choose **Saved searches** to reopen a bookmarked Project Search or note search. The [command palette](../settings/keyboard-shortcuts.md) also finds files, folders, and tags by name and previews supported files as you browse.
 
@@ -34,17 +36,17 @@ Try `path:Writing/ clipboard` in the sample project. It finds “clipboard” in
 
 | Find | Query |
 | --- | --- |
-| A phrase, excluding drafts | `"release checklist" -draft` |
+| Words, phrases, and exclusions | `launch (review OR "next steps") -draft` |
 | Markdown files tagged `#work` in Projects | `path:Projects/ file:*.md tag:#work` |
 | Notes with an alias or files by extension | `alias:Roadmap` or `ext:pdf` |
 | Notes that link to a file and contain a word | `linksto:"Projects/Roadmap.md" review` |
-| Two words in the same block | `block:(contact email)` |
-| Headings or incomplete tasks | `heading:Decisions` or `task-todo:invoice` |
+| Terms in the same line, block, or section | `line:(launch date)`, `block:(contact email)`, `section:(risks owners)` |
+| Headings or tasks | `heading:Decisions`, `task-todo:invoice`, `task-done:review` |
 | Text inside registered plugin Markdown syntax | `syntax:"example term"` |
-| YAML properties with a range or alternatives | `[status:Active OR Draft] [effort:<5]` |
-| Regular expression, ignoring case | `content:/ticket-\d+/i` |
+| YAML values, ranges, or missing values | `[status:Active OR Draft] [effort:<5]`, `[due:>=2026-01-01]`, `[owner:null]` |
+| Regular expression or exact case | `content:/ticket-\d+/i`, `match-case:NASA` |
 
-Click a result excerpt to jump to the match or PDF page. **Search syntax and options** shows how Lode parsed the query. Bookmark it to reuse it, or embed it in a note:
+Click an excerpt to open the match or PDF page. **Search syntax and options** shows how Lode parsed the query and lets you include hidden folders. Sort by relevance, name, path, match count, or file date. Bookmark a query or embed it in a note.
 
 ````markdown
 ```query
@@ -55,9 +57,9 @@ tag:#work task-todo:invoice
 ## Find text in images, scans, and recordings
 
 - Choose **Set up OCR** to index screenshots and scanned PDFs. See [OCR setup](../import-export/pdf-and-ocr.md#recognize-text-with-ocr).
-- Put a UTF-8 `.vtt` or `.srt` transcript beside its recording, for example `Interview.wav.vtt` beside `Interview.wav`. Click a result to seek to its timestamp.
+- Put a UTF-8 `.vtt` or `.srt` transcript beside its recording. For `Interview.wav`, use `Interview.wav.vtt` or `Interview.vtt` if the base name is unique in that folder. Click a cue to seek to its timestamp.
 - Use **Refresh search index** if edits to closed notes or attachments outside Lode don't appear. Edits in Lode are indexed as you type.
 
 ## Search by meaning with a local model
 
-**Local semantic search → Search by meaning** ranks files by related passages. Run Ollama on this device with an embedding model such as `nomic-embed-text`. Lode sends the query and eligible passages to the local service and keeps embeddings in memory while the project is open. Keyword search doesn't require Ollama.
+On desktop, run Ollama at `127.0.0.1:11434` with an embedding model such as `nomic-embed-text`. Choose **Local semantic search → Search by meaning** to rank up to 100 files by passage similarity. Lode sends the query and passages to local Ollama and keeps embeddings in memory while the project is open.

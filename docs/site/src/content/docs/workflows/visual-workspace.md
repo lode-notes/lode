@@ -5,15 +5,13 @@ sidebar:
   label: Visual Workspace
 ---
 
-**Platforms:** Windows, Linux, macOS, Android, and iPhone.
-
-**Visual Workspace** works offline.
+Visual Workspace works offline on desktop and mobile.
 
 ## View or embed a Canvas
 
 Open an existing `.canvas` file from **Files**, or search for its name in the command palette and choose **Open Canvas**. Lode displays it in a read-only preview.
 
-Drag the board to pan, scroll the board to zoom, or choose **Fit** to see the whole Canvas. Scroll inside a Markdown card to read longer text.
+Drag to pan, scroll to zoom, or choose **Fit** to frame the board. Scroll inside a Markdown card to read more text. Open a file card to go to its target.
 
 Use **Copy embed link** or type `![[My canvas.canvas]]` to preview the saved Canvas in **Live Preview** or **Read**.
 
@@ -23,7 +21,7 @@ Full-size previews use GPU compositing for pan and zoom when the webview support
 
 Run **Open project graph** for the whole project or **Open local graph map** for the current note. Select a node to see its links. **Hops** sets the local graph's depth. **Color groups** takes [Project Search queries](../notes/search.md#search-syntax-by-example).
 
-Approved v10 plugins can supply node colors and extra layouts. Choose a contributed layout in **Graph layout** or select **Default** for Lode's layout. Plugin node colors apply on top of Color groups. See the [plugin compatibility matrix](../settings/plugin-compatibility.md).
+Approved plugins can add node colors and layouts under **Graph layout**. Plugin node colors override color groups. See the [plugin compatibility matrix](../settings/plugin-compatibility.md).
 
 The graph toolbar shows **WebGL** when the accelerated renderer is active and **Canvas 2D** when using the fallback. Lode tries WebGL by default when the device and webview support it.
 

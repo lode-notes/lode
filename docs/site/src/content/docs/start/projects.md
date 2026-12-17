@@ -35,6 +35,12 @@ Use **Select files** in the Files sidebar, then run **Move selected files**, **R
 
 For a move, choose a destination folder. For a pattern rename, use `{name}` for the original name and `{n}` for the number in path order, as in `{n} - {name}`. Lode keeps the extension. Archiving moves the files into the project’s **Archive** folder and creates it when needed. Review the destination paths and any collisions before applying.
 
+## Split or merge notes
+
+Select Markdown and run **Extract selection to a new note**, or use the scissors button on an Outline heading to extract its whole section. Choose a name and folder. Lode leaves a link in the source, updates links to moved headings, and adjusts relative attachment paths.
+
+Run **Merge note into another note** from the palette or Files menu. Choose a destination, select **Append** or **Prepend**, and review the result. Lode updates links, adds suffixes to conflicting incoming headings, and moves the source to **Lode Trash**. [Undo a project-wide change](../notes/file-recovery.md#undo-a-project-wide-change)
+
 ## Move a project to another computer
 
 1. Let Lode finish saving, then copy the entire folder or run **Export project archive** in the installed app to save it as a ZIP. Both preserve relative paths.

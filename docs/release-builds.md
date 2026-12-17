@@ -1,6 +1,6 @@
 # Release builds
 
-Use one version for the app on all platforms. The first planned production release is `v1.0.0`. Before preparing a later production release, follow the [version-bump policy](../AGENTS.md#production-releases). Build from the same source revision for all platforms; rebuild from the final revision if there are changes after a local test build. The plugin SDK and standalone plugins have independent versions.
+Follow the [version-bump policy](../AGENTS.md#production-releases). Build every app package from the same final tagged revision. The plugin SDK and standalone plugins version independently.
 
 Install Node.js 22.13+ and Rust 1.93+ and run `npm ci` on each build host. See the [platform prerequisites and desktop checks](platform-compatibility.md) and [mobile prerequisites and device checklist](mobile.md#build-and-install).
 
@@ -12,7 +12,7 @@ Install Node.js 22.13+ and Rust 1.93+ and run `npm ci` on each build host. See t
 | Android | `npm run build:android -- --apk --aab --target aarch64 x86_64 --ci` | Use the release-signed APK for GitHub and the signed AAB for Play Console. Keep the release key outside the repo. With the default Tauri version-code calculation, `1.0.0` produces `1000000`; check it against any previously uploaded builds. |
 | iPhone | On a Mac with Xcode: `npm run build:ios -- --target aarch64 --ci` | Archive with the App Store Connect signing team and upload through Xcode for TestFlight or App Store distribution. Advance the build number for repeated uploads of the same version. |
 
-In PowerShell, use `npm.cmd` and quote the argument separator as `'--'` for npm commands that pass flags. Windows and macOS builds include the Sync client. To enable hosted sign-in, set `LODE_SYNC_URL` and `LODE_SYNC_PUBLISHABLE_KEY` for the intended service in the build environment. The Windows workflow reads these from the corresponding GitHub repository variables.
+In PowerShell, use `npm.cmd` and quote the argument separator as `'--'` for npm commands that pass flags. Hosted sign-in requires the build-time `LODE_SYNC_URL` and `LODE_SYNC_PUBLISHABLE_KEY`. See [Sync client builds](lode-sync.md#build-and-test-the-client).
 
 Before publishing, check versions, architectures, signatures where applicable, and installation on the target OS or device. Attach the Windows and macOS desktop packages and Android APK to the matching GitHub Release with SHA-256 checksums. Linux assets are attached automatically. Update the website and the install guide to point to those assets and the available mobile distribution links.
 
@@ -33,7 +33,7 @@ bash scripts/package-flatpak.sh src-tauri/target/release/bundle/deb/Lode_VERSION
 
 Attach `Lode_<version>_x64-setup.exe` and `Lode-portable.exe` to the draft release before publishing it. The **Windows package manifests** workflow runs when a release or prerelease is published and uploads a `windows-package-manifests-v<version>` Actions artifact. It uses the published asset URLs and SHA-256 digests from GitHub. If the assets were added afterward, run the workflow manually with the published tag.
 
-You can also generate and validate the manifests locally (replace `1.1.1` with the release version):
+You can also generate and validate the manifests locally with the release version in both commands.
 
 ```powershell
 node scripts/package-windows-manifests.mjs v1.1.1

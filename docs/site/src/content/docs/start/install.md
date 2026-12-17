@@ -45,7 +45,7 @@ Linux supports [Lode Sync](../settings/sync.md) in Sync-enabled builds. Use a de
 2. Open the APK from your downloads. If Android prompts you, allow installs from the browser or file manager opening the APK, then tap **Install**.
 3. Open Lode. To update, open the newer APK and install it over the existing app.
 
-Android opens local projects for editing. Configured Sync previews also support [offline reading and editing of synced Markdown notes](../settings/sync.md#edit-synced-notes-on-mobile).
+Android opens local projects for editing. For synced notes, see [Android Sync support](../settings/sync.md#read-synced-notes-on-android).
 
 ### macOS and iPhone
 
@@ -53,4 +53,4 @@ On macOS 13.3 or later, download the **Apple silicon preview** or **Intel previe
 
 There's no installable iPhone download yet. If you have Xcode on an Apple silicon Mac, the **iOS Simulator** ZIP on GitHub Releases lets you try Lode in Simulator without building it. Unzip the download and drag `Lode.app` onto a booted iPhone simulator running iOS 16.4 or later.
 
-See [plugin platform support](../settings/plugins.md#plugin-platform-support) and the [platform compatibility notes](https://github.com/lode-notes/lode/blob/v1.3.0/docs/platform-compatibility.md) for prerequisites and test results.
+See [plugin platform support](../settings/plugins.md#feature-and-plugin-platform-support) and the [platform compatibility notes](https://github.com/lode-notes/lode/blob/main/docs/platform-compatibility.md) for prerequisites and test coverage.

@@ -32,7 +32,7 @@ Use `apiVersion: 15` in `manifest.json` and type the default export with `Commun
 | [`tests/plugin.test.mjs`](tests/plugin.test.mjs) | Tests plugin behavior. Replace the greeting-specific tests with tests for your plugin. |
 | [`tests/package.test.mjs`](tests/package.test.mjs) | Checks that the built package, catalog metadata, and declared hooks match. Keep this check. |
 
-Use a **command** for an action from the palette or a note menu, a **panel** for a view with buttons and form fields, or a **paste transform** for Markdown cleanup. See [DEVELOPMENT.md](DEVELOPMENT.md) for editor, project, and storage APIs, permission rules, and examples. After changing the plugin, rerun `npm run check` and `npm test`, then install the rebuilt file and exercise the hook in Lode.
+After changing a hook, run `npm run check` and `npm test`. Install the rebuilt package and run the hook in Lode with the declared grants.
 
 For faster iteration, run `npm run watch` and choose the output file under **Settings → Community plugins → Installed → Watch local package…**. See [Check your work](DEVELOPMENT.md#check-your-work) for the compatibility harness and logs.
 
@@ -64,4 +64,4 @@ Add an optional `settings` array to `manifest.json`. Lode renders it in the plug
 }
 ```
 
-Commands, paste transforms, and panels receive a read-only `settings` object keyed by the field IDs. Read `settings.greeting` or `settings['trim-paste']` each time your hook runs. Lode supplies the saved value or the manifest default. Settings are plain local preferences shared by this plugin across projects in the same Lode profile. Removing a plugin removes its saved settings. Older Lode builds that predate plugin settings cannot install packages declaring `settings`.
+Each command, paste transform, and panel receives a read-only `settings` snapshot keyed by field ID. The snapshot uses the saved value or manifest default. Settings are shared across projects in the same app profile and removed when you uninstall the plugin.

@@ -5,7 +5,7 @@ sidebar:
   label: Editing and Markdown
 ---
 
-Switch views in **Layout** or from the command palette. Each view uses the same `.md` file.
+Switch views from the note view button, **Layout**, or the command palette. Lode starts in **Live Preview**. Editing views autosave to the same Markdown file.
 
 | View | Use it to |
 | --- | --- |
@@ -24,6 +24,10 @@ Switch views in **Layout** or from the command palette. Each view uses the same 
 - Click the fold arrow beside a parent, or press **Ctrl+↑/↓** (**⌘↑/↓** on macOS) to fold or unfold its branch.
 - Press **Ctrl+A** (**⌘A** on macOS) in a list item to select its text. Press again to select the containing list, then the entire note.
 - In a list item, **Home** moves to the start of its text. Press it again to reach the Markdown marker. Live Preview shows indentation guides beside nested items.
+
+In **Settings → General → Editor → Numbered list style**, choose **Outline** (`I. → A. → 1. → a. → i.`), **Classic Markdown** (`1.` at every level), or **Custom outline**. Enter custom levels as comma-separated markers, for example `1, a, i`. The pattern repeats at deeper levels.
+
+In Live Preview, type a marker such as `A.` followed by a space to start a list in that style. Lode saves the style in a comment such as `<!-- lode-list:A -->` above the Markdown list.
 
 ## Style text and links
 
@@ -114,7 +118,8 @@ Select Markdown in the active editor and run **Copy selection to another note**,
 - In **Outline**, drag a heading by its grip or press **Alt+↑** or **Alt+↓** with it focused. The whole section moves among sibling headings.
 - Type `|` and the first heading on a blank line. Press **Tab** to add another heading and **Enter** to create the first data row. You can also run **Insert table** from the command palette.
 - Click a cell in Live Preview to edit it, and click outside it to finish. **Tab** and **Shift+Tab** move between cells. **Enter** moves down a row and leaves the table from the last row. **Shift+Enter** leaves from any row. Click the **+** below the table to add a row or column, or choose how many to remove from the bottom or right. Right-click and choose **Table actions…** to align, sort, transpose, or copy as CSV.
-- Add a formula comment below the table and run **Recalculate table formulas** from a cell. `<!-- TBLFM: @2$3=@2$1*@2$2 -->` writes the product of the first two cells of the first data row into its third cell. Formulas also support `sum`, `mean`, `min`, `max`, and `count` over cell ranges.
+- Use **Table actions…** to insert, delete, and move rows or columns. In a blank cell, you can insert the sum or average of numeric cells above it.
+- Write `<!-- TBLFM: @2$3=@2$1*@2$2 -->` below a table and run **Recalculate table formulas** from a cell. This multiplies columns 1 and 2 in the first data row and writes to column 3. `@1` is the header, `@I` the first data row, and `@>` the last row. Use arithmetic or `sum`, `mean`, `min`, `max`, and `count` over a range. For example, `sum(@I..@-1)` sums the data above the destination in its column. Separate assignments with `::`.
 
 ## Lint and format Markdown
 
@@ -128,10 +133,14 @@ The formatter remembers your rules on this device. It can standardize bullets, t
 
 Use `$x^2$` for inline math or `$$\frac{a}{b}$$` for a display equation. Math works offline. For a `mermaid` block, select **Download Mermaid** once in Lode Desktop. Later renders use the local copy.
 
-Run **Insert math block** or **Insert Mermaid block** to add the delimiters at the cursor or wrap a selection. Both insertion commands work offline.
+Run **Insert math block** or **Insert Mermaid block** to add delimiters or wrap a selection. Set `layout: elk` under `config` in the diagram's frontmatter to choose ELK. [Export diagrams and equations](../import-export/export.md)
 
 ````markdown
 ```mermaid
+---
+config:
+  layout: elk
+---
 flowchart LR
   Draft --> Review --> Publish
 ```

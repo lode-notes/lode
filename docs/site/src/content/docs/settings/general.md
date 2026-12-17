@@ -11,6 +11,7 @@ On desktop, **Desktop → Close to tray** is on by default. When the system tray
 
 ## Editor and menus
 
+- Set **Editor → Numbered list style** to choose list markers in Live Preview and Read. [Edit nested lists](../notes/editing.md#edit-nested-lists)
 - Turn on **Editor → Markdown linting** to show diagnostics as you write. The formatter controls optional checks and can preview changes across the project. [Lint and format Markdown](../notes/editing.md#lint-and-format-markdown)
 - Choose **Editor → Configure date and time formats** to set how Lode inserts the local date, time, and timestamp. Clear a field and save to restore its default. [Date and time tokens](../notes/editing.md#edit-text-headings-and-tasks-from-the-palette)
 - Under **Editor caret**, choose a bar, block, or underline for the insert caret. **Typing mode → Overwrite** uses a block caret and replaces characters as you type. The **Insert** key toggles modes by default. **Blink caret** follows the animation and reduced-motion settings.
@@ -24,7 +25,7 @@ On desktop, **Desktop → Close to tray** is on by default. When the system tray
 
 ## Performance and preferences
 
-Under **Performance**, toggle **Interface animations**, **Blur behind dialogs**, **Hover previews**, and **Smooth navigation scrolling**. Windows has a separate **Hardware acceleration** switch that takes effect after restarting. The graph and Canvas switches control their own acceleration. [GPU acceleration](appearance-and-layout.md#gpu-acceleration)
+Under **Performance**, toggle animations, dialog blur, hover previews, smooth scrolling, graph rendering, or Canvas preview acceleration. Windows has a separate **Hardware acceleration** switch that takes effect after restart. [GPU acceleration](appearance-and-layout.md#gpu-acceleration)
 
 Use **Settings backup → Export settings** or **Import settings** to transfer supported preferences as JSON. The **Backups** page controls automatic note copies. [Projects and backups](../start/projects.md#back-up-notes-and-preferences-separately) · [File Recovery](../notes/file-recovery.md)
 

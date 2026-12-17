@@ -5,7 +5,7 @@ sidebar:
   label: Quick start
 ---
 
-To try Lode first, edit **Start here** in the sample. Sample edits stay separate from your files. To replay the tour, press **Ctrl+K** (**⌘K** on macOS) and run **Take the guided tour**.
+To try Lode first, edit **Start here** in **Sample project**. In the app, the sample is a separate local project. Run **Open sample project** to return to it or **Take the guided tour** to replay the walkthrough.
 
 ## Open a project and write a note
 

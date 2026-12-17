@@ -12,7 +12,7 @@ Copy your Obsidian vault, including attachments and subfolders. In Lode, choose 
 - Follow a [wiki link](../notes/links.md) and open a note with a local image or embed.
 - Check callouts, highlights, and math in [Read or Live Preview](../notes/editing.md).
 - Compare [.base files and Dataview queries](../notes/properties-and-bases.md) with the originals.
-- For JSON Canvas or tasks, use [Visual Workspace](../workflows/visual-workspace.md) or [Tasks and Planning](../workflows/tasks.md).
+- Preview existing JSON Canvas files in [Visual Workspace](../workflows/visual-workspace.md). Open Markdown checkboxes in [Tasks and Planning](../workflows/tasks.md).
 
 ## What does not automatically transfer?
 

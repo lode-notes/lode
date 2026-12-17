@@ -29,6 +29,8 @@ An enabled API v7 plugin with the appropriate file permissions can restore a rec
 
 ## Set an automatic backup schedule
 
-Under **Settings → Backups**, set a schedule and copy limit for saved notes. The defaults are three daily copies for notes under 1 MB and one weekly copy for larger notes (1 MB and up). The schedule starts with the first saved change and runs while the project is open. Drafts and external edits are tracked separately.
+Under **Settings → Backups**, set a schedule and copy limit for saved notes. Defaults are three daily copies under 1 MB and one weekly copy at 1 MB or more. Choose an interval from ten minutes to 30 days or a threshold of characters added or deleted. Set the copy limit to **0** to stop automatic backups for that group.
+
+The schedule starts with the first saved change while the project is open. Drafts and external edits have separate recovery entries.
 
 For attachments or disk failure, keep a [separate copy of the project folder](../start/projects.md#back-up-notes-and-preferences-separately).

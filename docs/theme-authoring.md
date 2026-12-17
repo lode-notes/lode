@@ -74,7 +74,7 @@ On `:root`, `data-theme` is `light` or `dark`. `data-lode-theme` is the active C
 | `--workspace-bar-height`, `--status-bar-height` | Sizes to set on the workspace; keep the status height at `0px` when `data-status-bar` is `off`. |
 | `--note-max-width`, `--note-padding` | Reading/Live Preview width and margins; `--note-padding` accepts CSS padding shorthand. |
 
-The cascade is **app defaults → CSS theme → personal Appearance values → enabled CSS snippets**. Later snippets take precedence over earlier snippets for normal rules. Avoid `!important`, and don't use it on Appearance tokens in a theme. Colors are remembered per theme and color mode. Typography edits are shared between a theme's light and dark modes. **Reset colors to theme defaults** discards all current palette edits in one click; the undo control beside an edited color resets that one value. The Typography tab has its own reset. Updating a package retains these preferences; resetting afterward reveals the new package's defaults.
+The cascade is **app defaults → CSS theme → personal Appearance values → enabled CSS snippets**. Put editable tokens on `:root` and keep them free of `!important`. Lode retains colors per theme and mode, and typography per theme. Use the reset controls to pick up changed package defaults.
 
 ## Add controls to Style settings
 
@@ -135,7 +135,7 @@ Save this as `manifest.json` next to `theme.css`. IDs have two or three dot-sepa
 
 Use relative paths for fonts and images (e.g. `url('./assets/paper.webp')`). The packer embeds them so the stylesheet works offline. `@import`, external URLs, and JavaScript are not supported. The limit is 4 MB per package. An optional PNG, JPEG, or WebP screenshot appears on the installed theme card. Include the licenses for any fonts or images you redistribute in the release repository.
 
-From the Lode source checkout after `npm install`:
+From the Lode source checkout after `npm ci`.
 
 ```sh
 npm run pack:theme -- path/to/notebook notebook-1.0.0.lode-theme screenshot.webp

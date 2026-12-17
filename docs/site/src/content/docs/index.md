@@ -3,7 +3,7 @@ title: Lode Markdown editor documentation
 description: Help for Lode, an offline desktop Markdown editor. Link notes, search attachments, or open an existing Obsidian vault.
 ---
 
-Lode opens folders of Markdown notes and attachments. Editing, linking, and search work offline without an account. Visit the [Lode website](https://lodenotes.com/) for an overview of the app and download options.
+Lode opens folders of Markdown notes and attachments. Editing, linking, and search work offline without an account. These guides cover current development. Check [GitHub Releases](https://github.com/lode-notes/lode/releases) for features in your installed version.
 
 ## Start with a folder of notes
 
@@ -24,6 +24,9 @@ Lode opens folders of Markdown notes and attachments. Editing, linking, and sear
 | Restore a draft or deleted note | [File Recovery](notes/file-recovery.md) |
 | Find a setting or change a key binding | [General settings](settings/general.md) or [Keyboard shortcuts](settings/keyboard-shortcuts.md) |
 | Enable a bundled or downloadable plugin | [Official and community plugins](settings/plugins.md) |
+| Review an AI rewrite or ask about selected notes | [Lode AI](settings/plugins.md#use-lode-ai) |
+| Plan tasks, review cards, or explore a note graph | [Tasks and Planning](workflows/tasks.md), [Flashcard Review](workflows/flashcards.md), or [Visual Workspace](workflows/visual-workspace.md) |
+| Link a second device | [Lode Sync](settings/sync.md) |
 | Make a command, panel, or paste cleanup rule | [Build a plugin](settings/build-a-plugin.md) |
 
 Want to help improve Lode? Read the [contribution guide on GitHub](https://github.com/lode-notes/lode/blob/main/CONTRIBUTING.md).

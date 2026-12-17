@@ -32,8 +32,18 @@ Under **Settings → Official plugins → Browse**, check the [official catalog]
 | --- | --- | --- |
 | [Linked Glossaries](https://github.com/lode-notes/official-plugins/tree/main/lode-glossaries) | Click the information button beside a glossary term in Live Preview or Reading view on desktop. Definitions come from the linked Markdown note and work offline. | API v15 in the official catalog |
 | [Bases Map](../notes/properties-and-bases.md#plot-places-on-a-map) | Choose **Map** and configure the coordinate and marker properties in a desktop Base view. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-bases-map). Build a local package to install from file. |
-| [Lode AI](https://github.com/lode-notes/official-plugins/tree/main/lode-ai) | **Ask AI…** opens the model and context controls on desktop. Review the selected note context before sending it to a provider. | API v15 in the official catalog starting with v0.1.1 |
+| [Lode AI](#use-lode-ai) | Ask a model about note context, draft Markdown, or review a proposed rewrite on desktop. | API v15 in the official catalog starting with v0.1.1 |
 | [Zotero Citations](https://github.com/lode-notes/official-plugins/tree/main/lode-zotero) | On desktop, set **Zotero library path** in the plugin settings, then insert citations or use the bibliography export commands. | API v15 in the official catalog starting with v0.1.1 |
+
+## Use Lode AI
+
+Install and enable **Lode AI** for the desktop project. Run **Ask AI…** and enter the exact **Model ID**. Choose **Local server** for a local OpenAI-compatible endpoint, such as Ollama at `http://127.0.0.1:11434/v1`, or select OpenAI, Gemini, Claude, or Hugging Face and set an API key. Windows uses Credential Manager. On Linux and macOS, keys last for the app session.
+
+1. Choose **No notes**, **Selection**, **One note**, **Selected notes**, or **Project search excerpts**. Run **Preview context** to see the Markdown before sending it. The limit is five chosen notes or five excerpts and 48 KiB of context.
+2. Type a question of up to 8 KiB. In current builds, type `/` to choose a prompt, or `@` on a new line to choose notes. Use **Save question as prompt** to reuse the text.
+3. Send the request. The chosen endpoint receives your question, previewed context, and recent turns shown in the dialog. **New chat** clears the conversation before you switch providers.
+
+Use **Copy**, **Insert at cursor**, **Save response as note**, or **Save conversation as note**. For a selection rewrite in current builds, choose **Review replacement**, compare the original and proposed Markdown, then choose **Replace selection** or **Keep original**. **Ask a side question** uses the current context and recent turns. **Return to conversation** discards the side exchange from the chat.
 
 ## Project Terminal
 
@@ -78,24 +88,25 @@ You can install a `.lode-plugin` package that uses API v15. Older installs stay 
 2. Choose **Install from file** and select the package. Installing doesn't run the plugin.
 3. Review **Installed → Project access**, then toggle the plugin on for the open project. The confirmation shows the access you’re about to allow. Enable the plugin or cancel to leave it off.
 
-Lode builds the access table from the validated package, including offline file installs. Each row shows the full scope of a grant or the data passed to a declared hook, such as pasted text. The table shows which capabilities are allowed, off, or will become available when you enable the plugin. Trusted plugins can run with Lode’s app-window privileges and need explicit approval for each release.
+The access table uses the validated package, including offline installs. Each row shows grant scope or data passed to a hook, such as pasted Markdown. Trusted plugins can run with app-window privileges and require approval for each release.
 
-The table cannot predict every behavior. Lode does not vet community plugins for security. Check the author and review the source before enabling a community plugin.
+Check the author and source before granting access. Lode does not vet community plugins.
 
-Packages and plugin settings are shared by the app profile. Access is per project. When you install from a catalog, Lode resolves compatible dependencies from the install catalog, participating installed catalogs, and the official catalog when available. Each dependency needs project access. Catalogs listing several releases show a release picker. The updater checks candidates across enabled sources together. File imports use installed providers. Use **Installed → Check for plugin updates** for a manual check or turn on **Automatically update catalog plugins** for background checks while Lode is open. Lode keeps the prior release for rollback. Rolling back skips that release during background checks until a newer release arrives. Choose **Remove** to uninstall a package or relaunch with `--safe-mode` to disable downloaded plugins temporarily.
+### Manage installs and updates
 
-Plugins can contribute tabs, settings pages, dialogs, file-tree commands, attachment viewers, Markdown syntax, Bases views, and graph panels. Sandboxed editor commands can read the current Markdown editor or change its text and selections in one undoable edit with the corresponding editor grants. Durable jobs resume in the project after reopening Lode. Trusted plugins can add live Bases layouts and settings, custom formulas, and node colors and layouts in Visual Workspace. Trusted desktop plugins can also change the interface, register CodeMirror extensions, add file viewers and dynamic widgets, mount folders you select, and request permanent deletion. Background writes, process execution, HTTPS access, and trusted access start off. **Installed** shows recent logs and reports missing or incompatible dependencies. See the [compatibility matrix](plugin-compatibility.md).
+| Task | Where to go |
+| --- | --- |
+| Browse or pick a release | **Browse**. Catalogs with multiple releases show a release picker. |
+| Review access, missing dependencies, or logs | **Installed → Project access** or the installed package details |
+| Change plugin preferences | **Installed → Settings** on the package |
+| Update manually or automatically | **Check for plugin updates** or **Automatically update catalog plugins** |
+| Revert or uninstall | **Rollback** or **Remove** in **Installed** |
+| Temporarily disable downloaded plugins | Launch Lode with `--safe-mode`. |
 
-Plugins can add inline directives with formatted Markdown. With trusted access, they can customize those directives’ HTML and add behavior to individual nested note embeds. See [Build a plugin](build-a-plugin.md).
+Packages and settings are shared by the app profile. Grants are per project. Catalog installs can resolve providers across participating catalogs and the official catalog. File installs use installed providers. Grant each dependency access separately. Rollback skips the reverted release on background checks until a newer release arrives.
 
-Trusted plugins can show commands and menu actions based on your current selection or clicked item, provide editor suggestions, and add interactive settings, dialogs, and tabs. Custom tabs can retain their state while you switch tabs or move between panes. Plugin settings appear under the plugin’s **Settings** button in **Installed**.
+Commands for downloaded plugins appear in the palette under **Community plugins**. You can assign shortcuts where the command permits it. A shortcut still requires project access to run.
 
-The **Community plugins** category in the command palette lists installed commands and explains missing project access. Highlight an eligible command to assign a keyboard shortcut. The shortcut runs only in projects where the plugin is allowed.
-
-Trusted desktop v7 plugins can request permission to remember a folder you select. A saved mount is specific to the current project and exact plugin release. Review read and write access or revoke an entry under **Installed → Project access → Saved external folders**.
-
-Sandboxed v14 plugins can resolve links, read Markdown source ranges, and react to file and note cache changes with project read access. Plugins with modify access can update structured frontmatter. Undo these edits with **Undo last project change**. Changes made from lifecycle hooks also require background-write access. See [Build a plugin](build-a-plugin.md).
-
-Trusted v11 plugins can ask to read a folder you select on Android or iPhone for the current session. They can also store secrets in your device credential store. On Windows, Lode asks before scheduling a plugin job that can open the app. Desktop CLI and system links show a confirmation before passing the request to an approved plugin in the open project. Review these capabilities under **Installed → Project access**.
+Review saved desktop mounts under **Installed → Project access → Saved external folders**. Mounts and sensitive grants depend on the project and release. The [compatibility matrix](plugin-compatibility.md) lists which capabilities require desktop, mobile opt-in, or trusted access.
 
 To make a plugin, start with [Build a plugin](build-a-plugin.md). Publish it from your own repository, then [submit a listing](https://github.com/lode-notes/community-plugins#submit-a-plugin) for the community store.

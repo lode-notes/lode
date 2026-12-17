@@ -5,13 +5,13 @@ sidebar:
   label: PDF import and OCR
 ---
 
-**Import PDF** accepts one PDF up to 100 MiB. It creates a Markdown note beside the current note or at the project root. To preview the conversion first, run **Open Paste Lab** and choose, drop, or paste the PDF.
+**Import PDF** accepts one PDF up to 100 MiB and creates a Markdown note beside the current note or at the project root. Cancel during page processing to stop without creating a note. To preview first, run **Open Paste Lab** and choose, drop, or paste the PDF.
 
 Pages with selectable text convert offline without a download. Lode uses heading tags when present and otherwise infers structure from the layout. Check the result against the PDF, especially tables and multi-column pages.
 
 ## Link to a PDF highlight
 
-Open a PDF attachment from the project explorer or a PDF search result. Select text on the page, or choose **Select region** and drag a box around a figure, table, or passage on a scanned page.
+Open a PDF from **Files** or Project Search. Use the page arrows or enter a page number. Select text, or choose **Select region** and drag around a figure or scanned passage.
 
 Choose **Copy highlight**, then paste into a Markdown note. A text highlight pastes a quote and a link. A region highlight pastes a link. Follow the link in Lode to reopen the page and see the highlighted passage or region.
 

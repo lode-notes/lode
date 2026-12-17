@@ -5,7 +5,9 @@ sidebar:
   label: Appearance and layout
 ---
 
-Choose a theme in **Appearance → Themes**. **Colors** saves adjustments per theme. **Typography** sets fonts, sizes, and line spacing. Set smart punctuation under **As you type**. Press **Backspace** right after a substitution to keep the original characters.
+Choose a theme in **Appearance → Themes**. Use **Colors** for per-theme adjustments or the palette button beside a heading for a local override per color mode. **Typography** controls interface, note, heading, and source fonts and line spacing.
+
+Set smart punctuation in **Typography → As you type**. Press **Backspace** immediately after a substitution to keep the original characters. Use **Export palette** and **Import palette** to transfer color and typography presets.
 
 ## Project icons
 
@@ -32,6 +34,12 @@ Run **Split right** to put two note panes side by side or **Split down** to stac
 Run **Toggle focus mode** to show the active note pane and hide the sidebars, formatting toolbar, tool rail, and status bar. Run it again or choose **Leave focus mode** to restore the layout. **Toggle reading width** cycles through narrow, standard, and wide for Live Preview and Read. Run **Focus editor** from an editing view, **Focus project tree** to reach **Files**, or **Focus note sidebar** to reach its current tab.
 
 For full-screen writing, configure how many lines appear above and below the cursor in **Layout → Distraction-free mode**. See [Write without distractions](../notes/editing.md#write-without-distractions) for the shortcut and controls.
+
+## Add or hide toolbar buttons
+
+Run **Manage custom buttons**, or right-click the top bar, tool rail, or status bar and choose **Custom buttons…**. Pick a command and location, enter an optional label, and choose **Add button**. Use **Saved button** to edit or remove it later.
+
+Right-click a bar to toggle its buttons. The formatting toolbar menu can hide **Insert**. Button settings apply across workspaces in the same app profile.
 
 ## Save a workspace for the project
 

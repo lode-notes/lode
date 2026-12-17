@@ -19,7 +19,9 @@ While editing, run **Insert link from project** from **Ctrl+K** (**⌘K** on mac
 
 Wiki links can use any unique ending of a project path. For example, `[[Planning/Roadmap]]` can open `Archive/Planning/Roadmap.md` even when another folder also contains a `Roadmap.md`. If the ending matches more than one file, add another folder to identify the target. In **Settings → General → Links**, choose **Shortest unique path** or **Full project path** for new wiki links inserted through suggestions or the project link picker.
 
-To link to a block, put its ID at the end of the target paragraph, for example `^first-release`. Add `!` to embed a note, heading, or block: `![[Roadmap#Milestones]]`. Embeds expand up to three levels. Circular or deeper embeds display as links. See also [image embeds](attachments.md).
+For wiki links with folder paths, Lode checks the project root before the current note's folder. Use a leading slash (`[[/Planning/Roadmap]]`) to require a project-root match. Markdown links are relative to the current note unless they start with a slash.
+
+Put a block ID at the end of its paragraph, such as `^first-release`. Add `!` to embed a note, heading, or block, as in `![[Roadmap#Milestones]]`. Previews expand up to three levels and show a link for circular or deeper embeds. See [image embeds](attachments.md).
 
 ## See what connects to a note
 

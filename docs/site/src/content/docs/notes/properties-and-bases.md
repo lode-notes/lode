@@ -38,17 +38,18 @@ Progress: :lode.properties/progress[pages; 250]
 Due: :lode.properties/input[due; date]
 ```
 
-Use `text`, `number`, `date`, `checkbox`, `select`, or `slider` for an input. Text, numbers, and dates save when you leave the field. Press Enter to commit a text or number field right away. A progress bar starts at zero and uses a maximum of 100 when you omit the maximum. Buttons set the property to a string, number, boolean, or `null`. Use quotes for numeric-looking strings, such as `"100"`.
+- **Inputs:** Use `text`, `number`, `date`, `checkbox`, `select`, or `slider`. Text, numbers, and dates save when you leave the field. **Enter** commits text or numbers immediately.
+- **Values:** Buttons set a string, number, boolean, or `null`. Quote numeric-looking strings such as `"100"`. Progress defaults to a range of 0 to 100.
+- **Targets:** Use `/review/status` for a nested YAML field or `Projects/July review.md::status` to bind to another note. In an embed, unqualified properties refer to the embedded note.
+- **Syntax:** Use one line per directive in Markdown text. Semicolons separate arguments. Square brackets enclose them.
 
-The first part of each directive names the target property. Use `/review/status` to reach `status` inside the `review` YAML mapping. Add a note name or project path followed by `::` to bind across notes, as in `:lode.properties/value[Projects/July review.md::status]`. A directive inside an embedded note uses the embedded note as its starting point. Place directives in ordinary Markdown text outside code spans and fences. Each directive fits on one line, with semicolons reserved as separators and square brackets reserved for the directive itself.
-
-Changing a control updates the same YAML used by the Properties panel and Bases. A missing property is created when its value changes. If a control reports a type mismatch, inspect the property in Source view. Rendered exports show static values. A plain Markdown export carries the directives as text.
+Controls write to YAML, creating missing properties on change. Check Source view for type mismatches. Rendered exports show static values. Markdown exports preserve directive text.
 
 ## Organize project tags
 
 Open **Tags** in the sidebar to browse nested tags. Selecting `#work` lists notes tagged `#work` or any of its subtags, with each note listed once. Use the tag’s actions menu or right-click a tag in a note to start a search, require or exclude the tag in your current search, or open a random matching note.
 
-Choose **Rename tag** from a tag’s actions, or run **Rename tag across project** from the command palette. Renaming `#work` to `#projects` also moves `#work/review` to `#projects/review`. Drag a tag onto another tag to fill in a new name under that branch, then review and submit it. Drag a tag from the sidebar or Reading view into the editor to insert it as text. Lode changes Markdown tags, YAML tags, and tag page aliases. If a destination tag already exists, choose **Merge tags** to apply the merge. Original versions of changed notes are available in File Recovery.
+Use **Rename tag** or **Rename tag across project** to update Markdown tags, YAML tags, and tag page aliases. Renaming `#work` to `#projects` also renames `#work/review` to `#projects/review`. Drag a tag onto another to fill in its new parent, or drag it into the editor to insert its text. If the target exists, review and choose **Merge tags**. Originals are available in File Recovery.
 
 Choose **Create tag page** to create a note for the tag. You can also associate an existing note by adding a quoted tag alias such as `aliases: ["#work/review"]` to its frontmatter. The alias stays with the note when it moves. Use **Open tag page**, find it by its alias in the command palette, or Alt-click (Option-click on Mac) the tag. When several notes share the alias, the Tags sidebar lists the matching pages.
 

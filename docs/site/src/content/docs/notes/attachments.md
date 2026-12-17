@@ -26,7 +26,7 @@ In **Settings → Attachments**, choose **Beside the note**, **In an Attachments
 
 ## Find missing or duplicate attachments
 
-Run **Attachment inspector → Check now** to find broken embeds, byte-identical images, and files with no resolved links from scanned notes. Click a result to open the note or file. The scan is read-only, works offline, and can run on a schedule while the project is open.
+Run **Attachment inspector → Check now** to find broken embeds, byte-identical images, and files with no resolved links from scanned notes. Click a result to open the note or file. The offline scan is read-only. Each project defaults to **Manual only**. Schedule scans from one minute to one hour while it is open.
 
 Choose **Run project health check** from Ctrl+K to check local Markdown and Canvas links and find byte-identical or potentially unused attachments. Open files directly from the report. For eligible duplicates, choose **Review consolidation**. For a file with no references in the scan, check how it is used and choose **Preview archive** if you want to move it to **Archive**. The unused report excludes Canvas, Bases, CSV, transcripts, and recordings with paired transcripts. [Repair broken links](links.md#repair-broken-links)
 

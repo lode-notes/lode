@@ -16,12 +16,7 @@ npm run dev
 
 ## Publish to docs.lodenotes.com
 
-GitHub Actions publishes changes to `docs/site/` pushed to `main` after the docs
-checks pass and both the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`
-repository secrets are configured. If either secret is missing, the workflow
-warns and skips publishing. Use a deployment token scoped to the Cloudflare
-account and zone that host the docs. Pull requests and manually dispatched
-checks do not deploy.
+The [docs workflow](../../.github/workflows/docs.yml) checks pull requests and manual runs. It deploys changes to `docs/site/` on `main` after the build passes and both `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` are configured. Scope the token to the docs account and zone.
 
 ### Publish manually
 
@@ -69,7 +64,7 @@ Deploy the contents of `dist/` at the mount path. For `/docs/`, serve `dist/inde
 
 ### Suggested in-app help links
 
-Once the docs are live, prefix these paths with the public docs URL, such as `https://www.example.com/docs/`.
+Prefix these paths with the public docs URL. Use the built page or heading anchor as it appears in the deployed site.
 
 | App surface | Suggested link label | Path relative to docs home |
 | --- | --- | --- |
