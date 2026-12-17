@@ -136,6 +136,18 @@ export function insertNoteSelection(resolver: LinkResolver, origin: string, sour
   return header + (header && !header.endsWith('\n') ? '\n' : '') + next;
 }
 
+export function moveNoteSelection(resolver: LinkResolver, origin: string, source: string, range: NoteRange,
+  destination: string, destinationText: string, leaveLink: boolean) {
+  const { from, to } = range;
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to > source.length || from >= to || !source.slice(from, to).trim()) {
+    throw new Error('Select Markdown text to move.');
+  }
+  const target = insertNoteSelection(resolver, origin, source, range, destination, destinationText, 'append');
+  const replacement = leaveLink ? replacementLink(source, range, markdownNoteLink(origin, destination)) : '';
+  const remaining = preserveReferenceLinks(source.slice(0, from) + replacement + source.slice(to), markdownReferences(source));
+  return { remaining, target };
+}
+
 export function planMerge(files: readonly string[], source: string, sourceText: string, destination: string, destinationText: string,
   placement: MergePlacement, aliases: readonly (readonly [string, readonly string[]])[] = []) {
   const before = new LinkResolver(files, aliases);

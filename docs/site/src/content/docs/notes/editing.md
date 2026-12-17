@@ -115,9 +115,11 @@ Press **Ctrl+K** (**⌘K** on macOS) while editing a note. Use **Undo** to rever
 - Put the cursor in a heading section and run **Promote heading section** or **Demote heading section** to change the level of its heading and all its descendants by one. **Move heading section up** and **Move heading section down** move the entire section among siblings at the same level.
 - Put the cursor on a task to run **Toggle task status** or **Cycle task status**. The cycle is **To do**, **In progress**, **Done**, then **To do** again. **Convert list item to task** adds an unchecked box to the current list item. These commands also work with the planner disabled.
 
-## Copy selected Markdown to another note
+## Copy or move selected Markdown to another note
 
 Select Markdown in the active editor and run **Copy selection to another note**, **Append selection to another note**, or **Prepend selection to another note**. Choose an existing note by name, alias, or path and confirm. **Copy selection** lets you choose the placement. Prepending inserts below the destination’s YAML frontmatter. The source note stays open.
+
+To move the selection, run **Move selection to another note** from the command palette or the editor’s context menu. Choose an existing note and confirm. Lode appends the text to that note and replaces the selection with a link. Clear **Leave a link in the source note** to remove the selection entirely. In a local project, **Undo last project change** restores both notes.
 
 ## Reorder headings and edit tables
 

@@ -1504,6 +1504,53 @@ test('previews ordered frontmatter migrations and undoes all their steps togethe
     assert.equal(await read('Broken.md'), invalid);
   }));
 
+test('rolls back a failed selection move and undoes a successful retry', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const run = async (name) => {
+      await page.keyboard.press('Control+Shift+P');
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
+      await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
+    };
+    const source = '\ufeff---\r\nstatus: Current\r\n---\r\n\r\nKeep this.\r\n\r\n![Photo](images/copy.png)';
+    await page.evaluate((markdown) => window.fixture.write('00 Home.md', markdown), source);
+    const destination = await read('Kept.md');
+    await page.locator('[data-tree-path="Copy.md"]').click();
+    await page.locator('[data-tree-path="00 Home.md"]').click();
+    await run('Reload note from disk');
+    await run('Switch to Source');
+    const editor = page.getByRole('textbox', { name: 'Markdown editor' });
+    await editor.getByText('![Photo](images/copy.png)', { exact: true }).waitFor();
+    await editor.press('Control+End');
+    await editor.press('Shift+Home');
+    await run('Move selection to another note');
+    const picker = page.getByRole('dialog', { name: 'Choose a destination note' });
+    await picker.getByRole('combobox').fill('Kept.md');
+    await picker.getByRole('option').filter({ hasText: 'Kept.md' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Move selection to another note' });
+    const submit = dialog.getByRole('button', { name: 'Move selection', exact: true });
+
+    await page.evaluate(() => {
+      window.fixtureBeforeRename = (_from, to) => {
+        if (to.endsWith('/00 Home.md')) throw new Error('Fixture source write failed');
+      };
+    });
+    await submit.click();
+    await dialog.getByRole('alert').filter({ hasText: 'Fixture source write failed' }).waitFor();
+    assert.equal(await read('00 Home.md'), source);
+    assert.equal(await read('Kept.md'), destination);
+
+    await page.evaluate(() => { delete window.fixtureBeforeRename; });
+    await submit.click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await read('00 Home.md'), source.replace('![Photo](images/copy.png)', '[Kept](Kept.md)'));
+    assert.equal(await read('Kept.md'), destination + '\n\n![Photo](images/copy.png)');
+
+    await run('Undo last project change');
+    await page.getByText('Project change undone · Move selection to another note', { exact: true }).waitFor();
+    assert.equal(await read('00 Home.md'), source);
+    assert.equal(await read('Kept.md'), destination);
+  }));
+
 test('reviews and undoes merges, property normalization, link repairs, and attachment consolidation', { timeout: 90_000 }, () =>
   withProject(async ({ page, read, openProject }) => {
     const run = async (name) => {

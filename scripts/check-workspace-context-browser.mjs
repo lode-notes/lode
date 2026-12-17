@@ -287,6 +287,60 @@ test('Ctrl+K copies selections and edits properties without leaving the active n
   assert.match(await saved('Start here.md'), /"status": "Current"\n"aliases": \["My note"\]\n"tags": \["projects\/active"\]\neffort: 3/u);
 }));
 
+test('moves selected Markdown to an existing note with or without a link', { timeout: 60000 }, () => withApp(async (page) => {
+  await seedPaletteNotes(page);
+  await runPaletteCommand(page, 'Switch to Source');
+  const editor = page.getByRole('textbox', { name: 'Markdown editor' });
+  const saved = () => page.evaluate(() => Object.fromEntries(
+    JSON.parse(localStorage.getItem('lode.sample-project.v1')).map(({ path, markdown }) => [path, markdown])));
+  const original = await saved();
+  const title = 'Move selection to another note';
+  const dialog = page.getByRole('dialog', { name: title });
+  const leaveLink = dialog.getByLabel('Leave a link in the source note');
+  const openFromContext = async () => {
+    await editor.press('Shift+F10');
+    await page.getByRole('menuitem', { name: title }).click();
+  };
+  const choose = async () => {
+    const picker = page.getByRole('dialog', { name: 'Choose a destination note' });
+    const input = picker.getByRole('combobox');
+    await picker.getByRole('option').first().waitFor();
+    assert.equal(await picker.getByRole('option').filter({ hasText: 'Start here.md' }).count(), 0);
+    await input.fill('Writing/Incoming.md');
+    await picker.getByRole('option').filter({ hasText: 'Writing/Incoming.md' }).click();
+  };
+  await editor.press('Control+Home');
+  await editor.press('Shift+End');
+  await runPaletteCommand(page, title);
+  await choose();
+  assert.equal(await leaveLink.isChecked(), true);
+  await dialog.getByRole('button', { name: 'Close dialog' }).click();
+  assert.deepEqual(await saved(), original);
+
+  await editor.press('Control+Home');
+  await editor.press('Shift+End');
+  await openFromContext();
+  await choose();
+  await dialog.getByRole('button', { name: 'Move selection', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await editor.getByText('[Incoming](Writing/Incoming.md)', { exact: true }).waitFor();
+  let notes = await saved();
+  assert.equal(notes['Start here.md'], '[Incoming](Writing/Incoming.md)\n\nRoot needle.');
+  assert.equal(notes['Writing/Incoming.md'], original['Writing/Incoming.md'] + '\n\n[Guide](Guide.md)');
+
+  await editor.press('Control+End');
+  await editor.press('Shift+Home');
+  await openFromContext();
+  await choose();
+  await leaveLink.uncheck();
+  await dialog.getByRole('button', { name: 'Move selection', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  notes = await saved();
+  assert.equal(notes['Start here.md'], '[Incoming](Writing/Incoming.md)\n\n');
+  assert.equal(notes['Writing/Incoming.md'], original['Writing/Incoming.md'] + '\n\n[Guide](Guide.md)\n\nRoot needle.');
+  assert.equal(await page.getByRole('tab', { name: 'Start here', selected: true, exact: true }).count(), 1);
+}));
+
 test('Ctrl+K finds note audits and starts editable scoped searches', { timeout: 60000 }, () => withApp(async (page) => {
   await seedPaletteNotes(page);
   const editor = page.locator('.document-pane[data-active] .cm-content');

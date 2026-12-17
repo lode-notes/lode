@@ -425,7 +425,7 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'copy-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
   type SettingsLocation = { page: SettingsPage; triggerId?: string; scrollTop: number };
   let layout = $state.raw(loadLayout());
   let temporaryDetailsTab = $state<Layout['detailsTab']>();
@@ -652,8 +652,9 @@
   let linkedNotePath = $state('');
   let extraction = $state.raw<{ path: string; text: string; range: NoteRange }>();
   let extractionFolder = $state('');
-  let selectionCopy = $state.raw<{ target: NoteInsertionTarget; destination: string; placement?: MergePlacement }>();
+  let selectionTransfer = $state.raw<{ target: NoteInsertionTarget; destination: string; mode: 'copy' | 'move'; placement?: MergePlacement }>();
   let selectionPlacement = $state<MergePlacement>('append');
+  let selectionLeaveLink = $state(true);
   let mergeSource = $state('');
   let mergeDestination = $state('');
   let mergePlacement = $state<MergePlacement>('append');
@@ -687,7 +688,7 @@
     : currentModal === 'terminal' ? 'Project Terminal'
     : currentModal === 'lode-sync' ? 'Lode Sync (beta)'
     : currentModal === 'vault-properties' ? 'Project properties' : currentModal === 'keyboard' ? 'Keyboard shortcuts'
-    : currentModal === 'copy-note-selection' ? 'Copy selection to another note'
+    : currentModal === 'transfer-note-selection' ? selectionTransfer?.mode === 'move' ? 'Move selection to another note' : 'Copy selection to another note'
     : currentModal === 'project-icon' ? 'Customize file icon'
     : currentModal === 'plugins' ? 'Official plugins'
     : currentModal === 'community-plugins' ? 'Community plugins'
@@ -2184,7 +2185,7 @@
     if (kind !== 'selection-template') selectionTemplate = undefined;
     if (kind !== 'extract-note') extraction = undefined;
     if (kind !== 'merge-notes') mergePreview = undefined;
-    if (kind !== 'copy-note-selection') selectionCopy = undefined;
+    if (kind !== 'transfer-note-selection') selectionTransfer = undefined;
     if (kind !== 'append-note') appendTarget = undefined;
     if (kind !== 'daily-template') finishJournalTemplate();
     menuRequest = undefined;
@@ -2223,7 +2224,7 @@
     else if (kind === 'append-note') appendField?.focus();
     else if (kind === 'import-pdf') dialog.querySelector<HTMLButtonElement>('[data-pdf-focus]')?.focus();
     else if (kind === 'insert-template' || kind === 'named-template' || kind === 'note-from-template' || kind === 'daily-template') dialog.querySelector<HTMLElement>('[data-template-focus]')?.focus();
-    else if (kind === 'copy-note-selection') dialog.querySelector<HTMLElement>('[data-selection-placement]')?.focus();
+    else if (kind === 'transfer-note-selection') dialog.querySelector<HTMLElement>('[data-selection-transfer-focus]')?.focus();
     else if (kind === 'properties') dialog.querySelector<HTMLInputElement>('[data-property-name]')?.focus();
     else if (kind === 'move' || kind === 'merge-notes') dialog.querySelector('select')?.focus();
     else {
@@ -2311,7 +2312,7 @@
     selectionTemplate = undefined;
     extraction = undefined;
     mergePreview = undefined;
-    selectionCopy = undefined;
+    selectionTransfer = undefined;
     appendTarget = undefined;
     finishJournalTemplate();
   }
@@ -2525,7 +2526,7 @@
     templateNoteSource = undefined;
     extraction = undefined;
     mergePreview = undefined;
-    selectionCopy = undefined;
+    selectionTransfer = undefined;
     finishJournalTemplate();
     exportSource = undefined;
     exportGroup = undefined;
@@ -2993,10 +2994,12 @@
     if (!context) return;
     const table: ContextAction[] = context.table ? [{ label: 'Table actions…', run: () => openPalette('commands', 'table') }] : [];
     const selection = activeEditor?.selectedRange();
+    const moveSelection: ContextAction[] = selection && draft.slice(selection.from, selection.to).trim()
+      ? [{ label: 'Move selection to another note', run: () => openSelectionTransfer('move') }] : [];
     const extract: ContextAction[] = model.vault && selection ? [{ label: 'Extract selection to a new note', run: () => openExtraction(selection) }] : [];
     openContextMenu(event, [linkContextActions(context.link), wordLookupActions(context.lookupText, event, context), table, ...context.groups, [
       { label: 'Focus block', run: () => focusMarkdownBlock(context.position, index) },
-      { label: 'Bookmark block', run: () => bookmarkCurrentBlock(context.position) }, ...extract,
+      { label: 'Bookmark block', run: () => bookmarkCurrentBlock(context.position) }, ...moveSelection, ...extract,
       { label: 'Turn line into flashcard', run: openFlashcard },
     ], pluginNoteActions(activePath, 'editor'), noteContextActions(), mobileApp ? [] : [{
       label: `${distractionFree ? 'Leave' : 'Enter'} distraction-free mode`,
@@ -4260,28 +4263,39 @@
     } catch (error) { modalError = message(error); }
   }
 
-  function openSelectionCopy(placement?: MergePlacement) {
+  function openSelectionTransfer(mode: 'copy' | 'move', placement?: MergePlacement) {
     const target = captureNoteInsertion();
     if (!target || !target.note.slice(target.selection.from, target.selection.to).trim()) return;
     return chooseProjectNote('Choose a destination note', (destination) => {
-      selectionCopy = { target, destination, placement };
+      selectionTransfer = { target, destination, mode, placement };
       selectionPlacement = placement ?? 'append';
-      return showModal('copy-note-selection');
+      selectionLeaveLink = true;
+      return showModal('transfer-note-selection');
     }, target.path);
   }
 
-  async function submitSelectionCopy(event: SubmitEvent) {
+  async function submitSelectionTransfer(event: SubmitEvent) {
     event.preventDefault();
-    if (!selectionCopy || model.busy) return;
-    const { target, destination } = selectionCopy;
+    if (!selectionTransfer || model.busy) return;
+    const { target, destination, mode } = selectionTransfer;
     modalError = '';
+    const revisions = panes.map(({ active }) => model.documents.get(active)?.documentRevision);
     try {
       if (!canApplyNoteInsertion(target) || target.note !== draft) throw new Error('The active note changed. Select the text again.');
-      await model.copyNoteSelection(target.path, target.note, target.selection, destination, selectionPlacement);
-      closeModal();
-      target.editor.focus();
-      notify(`Copied selection to ${destination}`);
-    } catch (error) { modalError = message(error); }
+      if (mode === 'move') await model.moveNoteSelection(target.path, target.note, target.selection, destination, selectionLeaveLink);
+      else await model.copyNoteSelection(target.path, target.note, target.selection, destination, selectionPlacement);
+    } catch (error) {
+      modalError = message(error);
+      return;
+    } finally {
+      if (mode === 'move') panes.forEach(({ active }, index) => {
+        if (revisions[index] !== model.documents.get(active)?.documentRevision) paneUI[index].reset();
+      });
+    }
+    closeModal();
+    await tick();
+    activeEditor?.focus();
+    notify(`${mode === 'move' ? 'Moved' : 'Copied'} selection to ${destination}`);
   }
 
   function extractSection(section?: Section) {
@@ -6904,12 +6918,14 @@
       ...selectionEditCommands.map(({ edit, ...entry }) => ({ ...entry, icon: Type, editorOnly: true,
         run: () => activeEditor?.transformSelection(edit) })));
     add(editor ?? (selectedMarkdown ? undefined : 'Select Markdown text in the active editor.'),
+      { id: 'move-note-selection', title: 'Move selection to another note', detail: 'Note composer', icon: Scissors,
+        keywords: 'move selected text existing note destination append leave link', run: () => openSelectionTransfer('move') },
       { id: 'copy-note-selection', title: 'Copy selection to another note', detail: 'Note composer', icon: Copy,
-        keywords: 'send selected text existing note destination append prepend', run: () => openSelectionCopy() },
+        keywords: 'send selected text existing note destination append prepend', run: () => openSelectionTransfer('copy') },
       { id: 'append-note-selection', title: 'Append selection to another note', detail: 'Note composer', icon: Copy,
-        keywords: 'copy selected text existing note destination end bottom', run: () => openSelectionCopy('append') },
+        keywords: 'copy selected text existing note destination end bottom', run: () => openSelectionTransfer('copy', 'append') },
       { id: 'prepend-note-selection', title: 'Prepend selection to another note', detail: 'Note composer', icon: Copy,
-        keywords: 'copy selected text existing note destination start top', run: () => openSelectionCopy('prepend') });
+        keywords: 'copy selected text existing note destination start top', run: () => openSelectionTransfer('copy', 'prepend') });
     add(project ?? editor ?? (selectedMarkdown ? undefined : 'Select Markdown text in the active editor.'),
       { id: 'extract-selection', title: 'Extract selection to a new note', detail: 'Note composer', icon: Scissors,
         keywords: 'split selected text separate', run: () => openExtraction(activeEditor?.selectedRange()) },
@@ -9304,17 +9320,22 @@
       <p class="muted">Leaves a link in {noteTitle(extraction.path)}.</p>
       <button class="primary" type="submit" disabled={model.busy}>Extract to new note</button>
     </form>
-  {:else if currentModal === 'copy-note-selection' && selectionCopy}
-    <form class="modal-form" onsubmit={submitSelectionCopy}>
-      <p class="muted">Destination: {selectionCopy.destination}</p>
-      {#if !selectionCopy.placement}
-        <label>Placement<select bind:value={selectionPlacement} disabled={model.busy} data-selection-placement>
+  {:else if currentModal === 'transfer-note-selection' && selectionTransfer}
+    <form class="modal-form" onsubmit={submitSelectionTransfer}>
+      <p class="muted">Destination: {selectionTransfer.destination}</p>
+      {#if selectionTransfer.mode === 'move'}
+        <label class="check-label">
+          <input type="checkbox" bind:checked={selectionLeaveLink} disabled={model.busy} data-selection-transfer-focus />
+          Leave a link in the source note
+        </label>
+      {:else if !selectionTransfer.placement}
+        <label>Placement<select bind:value={selectionPlacement} disabled={model.busy} data-selection-transfer-focus>
           <option value="append">Append to destination</option>
           <option value="prepend">Prepend to destination</option>
         </select></label>
       {/if}
-      <button class="primary" type="submit" disabled={model.busy} data-selection-placement>{selectionCopy.placement === 'append' ? 'Append selection'
-        : selectionCopy.placement === 'prepend' ? 'Prepend selection' : 'Copy selection'}</button>
+      <button class="primary" type="submit" disabled={model.busy} data-selection-transfer-focus>{selectionTransfer.mode === 'move' ? 'Move selection'
+        : selectionTransfer.placement === 'append' ? 'Append selection' : selectionTransfer.placement === 'prepend' ? 'Prepend selection' : 'Copy selection'}</button>
     </form>
   {:else if currentModal === 'merge-notes'}
     <form class="modal-form" onsubmit={submitMerge}>

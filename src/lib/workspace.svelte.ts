@@ -1685,6 +1685,50 @@ export class Workspace {
       insertNoteSelection(resolver, origin, source, range, destination, editorText(raw), placement), raw));
   }
 
+  async moveNoteSelection(origin: string, source: string, range: NoteRange, destination: string, leaveLink: boolean) {
+    if (origin === destination || ![origin, destination].every((path) => this.notes.some((note) => note.path === path))) {
+      throw new Error('Choose another note in the current project.');
+    }
+    const loadPlan = async () => {
+      const { moveNoteSelection } = await import('./note-composition');
+      return (sourceRaw: string, destinationRaw: string) => {
+        if (editorText(sourceRaw) !== source) throw new Error('The source note changed. Select the text again.');
+        const { remaining, target } = moveNoteSelection(this.resolver, origin, source, range, destination, editorText(destinationRaw), leaveLink);
+        return {
+          source: { path: origin, previous: sourceRaw, markdown: diskText(remaining, sourceRaw) },
+          destination: { path: destination, previous: destinationRaw, markdown: diskText(target, destinationRaw) },
+        };
+      };
+    };
+    if (this.vault) {
+      return this.manageVaultChange(async (vault) => {
+        const plan = await loadPlan();
+        const [sourceRaw, destinationRaw] = await Promise.all([vault.readChangeText(origin), vault.readChangeText(destination)]);
+        const updates = plan(sourceRaw, destinationRaw);
+        await this.commitVaultChange(vault, { title: 'Move selection to another note', updates: [updates.destination, updates.source] });
+      });
+    }
+    if (this.busy) throw new Error('Wait for the current project operation to finish.');
+    this.busy = this.managingFiles = true;
+    try {
+      if (!(await this.flush())) throw new Error('Save your sample notes before moving text.');
+      const plan = await loadPlan();
+      const entries = loadSampleProject();
+      const from = entries.find((entry) => entry.path === origin);
+      const to = entries.find((entry) => entry.path === destination);
+      if (from?.kind !== 'note' || to?.kind !== 'note') throw new Error('Choose another note in the current project.');
+      const updates = plan(from.markdown, to.markdown);
+      const modifiedAt = Date.now();
+      from.markdown = updates.source.markdown;
+      to.markdown = updates.destination.markdown;
+      from.modifiedAt = to.modifiedAt = modifiedAt;
+      saveSampleProject(entries);
+      this.syncSamples();
+    } finally {
+      this.busy = this.managingFiles = false;
+    }
+  }
+
   private async editStoredNote(path: string, update: (raw: string) => string) {
     if (!this.vault) {
       const document = this.documents.get(path);
