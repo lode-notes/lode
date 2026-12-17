@@ -60,6 +60,7 @@ icu_normalizer = { version = "2", default-features = false, features = ["compile
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+libloading = "0.8"
 secret-service = { version = "6", features = ["crypto-rust"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -74,6 +75,7 @@ windows = { version = "0.62.2", features = ["Win32_Graphics_DirectWrite", "Win32
 brotli = "9.1.3"
 cap-fs-ext = "4.0.3"
 cap-std = "4.0.3"
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-deep-link = "=2.6.0"
 tauri-plugin-single-instance = { version = "=2.5.1", features = ["deep-link"] }
 tauri-plugin-fs = { version = "=2.7.1", features = ["watch"] }

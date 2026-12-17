@@ -1,13 +1,14 @@
 <script module lang="ts">
   const pages = {
-    settings: { title: 'General', description: 'Editor, project files, and performance', guide: '/settings/general/' },
-    appearance: { title: 'Appearance', description: 'Themes, colors, and fonts', guide: '/settings/appearance-and-layout/' },
-    layout: { title: 'Layout', description: 'Toolbars, sidebars, and note panes', guide: '/settings/appearance-and-layout/#arrange-the-editor-and-sidebars' },
-    keyboard: { title: 'Keyboard shortcuts', description: 'Key bindings, tab switching, and Vim mode', guide: '/settings/keyboard-shortcuts/' },
-    advanced: { title: 'Backups', description: 'Backup frequency and copy limits', guide: '/notes/file-recovery/' },
-    'lode-sync': { title: 'Lode Sync (beta)', description: 'Account, subscription, and projects', guide: '/settings/sync/' },
-    plugins: { title: 'Official plugins', description: 'Bundled tools and downloads maintained by Lode', guide: '/settings/plugins/' },
-    'community-plugins': { title: 'Community plugins', description: 'Browse and manage third-party plugins', guide: '/settings/plugins/#install-and-enable-a-community-plugin' },
+    settings: { title: 'General', guide: '/settings/general/' },
+    appearance: { title: 'Appearance', guide: '/settings/appearance-and-layout/' },
+    layout: { title: 'Layout', guide: '/settings/appearance-and-layout/#arrange-the-editor-and-sidebars' },
+    keyboard: { title: 'Keyboard shortcuts', guide: '/settings/keyboard-shortcuts/' },
+    advanced: { title: 'Backups', guide: '/notes/file-recovery/' },
+    'lode-sync': { title: 'Lode Sync (beta)', guide: '/settings/sync/' },
+    plugins: { title: 'Official plugins', guide: '/settings/plugins/' },
+    'community-plugins': { title: 'Community plugins', guide: '/settings/plugins/#install-and-enable-a-community-plugin' },
+    about: { title: 'About', guide: null },
   } as const;
 
   export type SettingsPage = keyof typeof pages;
@@ -58,16 +59,22 @@
       <span class="settings-nav-label" aria-hidden="true">Extensions</span>
       {#each extensions as id (id)}{@render navItem(id)}{/each}
     </div>
+    <div class="settings-nav-group">
+      {@render navItem('about')}
+    </div>
   </nav>
   {#key page}
     <section class="settings-scroll" aria-labelledby="modal-title">
       <div class="settings-page">
         <header class="settings-page-header">
           <h2 id="modal-title" tabindex="-1">{active.title}</h2>
-          <p>{active.description}</p>
-          <p><DocsLink path={active.guide}>{active.title} guide</DocsLink></p>
         </header>
         {@render children()}
+        {#if active.guide}
+          <footer class="settings-page-footer">
+            <DocsLink path={active.guide}>{active.title} guide</DocsLink>
+          </footer>
+        {/if}
       </div>
     </section>
   {/key}

@@ -11,6 +11,7 @@ fn main() {
                 "mobile_print_document",
                 "open_detached_note",
                 "open_project_window",
+                "hide_to_tray",
                 "open_sample_project",
                 "take_capture_request",
                 "take_plugin_launches",

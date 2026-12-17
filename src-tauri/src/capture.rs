@@ -64,12 +64,11 @@ pub fn forward_launch(app: &tauri::AppHandle, args: Vec<String>, _cwd: String) {
     } else {
         app.get_webview_window("main")
             .or_else(|| launch_window(app))
+            .or_else(|| crate::tray::background_window(app))
     };
     if let Some(window) = window {
         if show_window {
-            let _ = window.unminimize();
-            let _ = window.show();
-            let _ = window.set_focus();
+            crate::tray::restore(&window);
         }
         if capture {
             let _ = window.emit_to(window.label(), "quick-capture-requested", ());

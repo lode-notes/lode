@@ -78,12 +78,13 @@
   import VaultSearch from './components/VaultSearch.svelte';
   import VaultChangeReview from './components/VaultChangeReview.svelte';
   import type { VaultChange } from './lib/vault-change';
+  import AboutSettings from './components/AboutSettings.svelte';
   import BackupSettings from './components/BackupSettings.svelte';
   import LodeSyncSettings from './components/LodeSyncSettings.svelte';
   import MobileSyncProjects from './components/MobileSyncProjects.svelte';
   import LayoutSettings from './components/LayoutSettings.svelte';
   import KeyboardSettingsPanel from './components/KeyboardSettings.svelte';
-  import SettingsWindow, { isSettingsPage } from './components/SettingsWindow.svelte';
+  import SettingsWindow, { isSettingsPage, type SettingsPage } from './components/SettingsWindow.svelte';
   import PluginSettingsPage from './components/PluginSettingsPage.svelte';
   import CommunityPluginsPanel from './components/CommunityPlugins.svelte';
   import CommunityPanel from './components/CommunityPanel.svelte';
@@ -124,7 +125,7 @@
   import type { NotePane, NoteTab } from './lib/note-tabs';
   import { loadSavedWorkspaces, restoreWorkspace, writeSavedWorkspaces } from './lib/saved-workspaces';
   import type { SavedWorkspace } from './lib/saved-workspaces';
-  import { decodeSettings, decodeTheme, encodeSettings, encodeTheme, exportSettingsFile, importSettingsFile, storeImportedTheme, storeSettings } from './lib/settings-transfer';
+  import { closeToTrayStorageKey, decodeSettings, decodeTheme, encodeSettings, encodeTheme, exportSettingsFile, importSettingsFile, storeImportedTheme, storeSettings } from './lib/settings-transfer';
   import type { SettingsFileKind, SettingsSnapshot } from './lib/settings-transfer';
   import VaultTree from './components/VaultTree.svelte';
   import ProjectIconPicker from './components/ProjectIconPicker.svelte';
@@ -259,6 +260,7 @@
   const guidedTourKey = 'lode.guided-tour.v1';
   const markdownLintKey = 'lode.markdown-lint.v1';
   const cleanPasteKey = 'lode.clean-paste.v1';
+  let closeToTray = $state(loadEnabledPreference(closeToTrayStorageKey, true));
   let markdownLint = $state(loadEnabledPreference(markdownLintKey));
   let markdownFormatOptions = $state.raw(loadMarkdownFormatOptions());
   const model = new Workspace();
@@ -403,7 +405,7 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'keyboard' | 'capture' | 'journal-calendar' | 'plugins' | 'community-plugins' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'new-canvas' | 'edit-canvas' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'lode-sync' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'copy-note-selection' | 'project-icon' | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'new-canvas' | 'edit-canvas' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'copy-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
   let layout = $state.raw(loadLayout());
   let focusMode = $state.raw<{ drawer?: Panel; localGraphOpen: boolean }>();
   let distractionFree = $state(false);
@@ -664,6 +666,7 @@
     : currentModal === 'named-template' && namedTemplate ? `Insert template · ${noteTitle(namedTemplate.path)}`
     : currentModal === 'recent-vaults' && mobileApp ? 'Projects on this device'
     : currentModal === 'export' && mobileApp ? 'Export note'
+    : currentModal === 'about' ? 'About'
     : currentModal && currentModal !== 'palette' ? { ...modalTitles, ...projectModalTitles }[currentModal] : '');
   let journalRunning = $state(false);
   let journalMonth = $state.raw(new Date());
@@ -1664,7 +1667,7 @@
     const vaults = new Set([...storedTreeVaults(), vaultKey]);
     return {
       appearance: theme, layout, caret: caretPreferences, keyboard, links: model.linkSettings, contextMenu: contextMenuMode,
-      ...performanceSettings, backups: model.backupSettings,
+      ...performanceSettings, closeToTray, backups: model.backupSettings,
       fileTrees: [...vaults].map((vault) => ({ vault, preferences: vault === vaultKey ? treePreferences : loadTreePreferences(vault) })),
       bookmarks, workspaces: savedWorkspaces, recentVaults,
     };
@@ -1680,6 +1683,7 @@
     keyboard = settings.keyboard;
     contextMenuMode = settings.contextMenu;
     performanceSettings = normalizePerformanceSettings(settings);
+    closeToTray = settings.closeToTray;
     model.updateBackupSettings(settings.backups, false);
     model.updateLinkSettings(settings.links, false);
     bookmarks = settings.bookmarks;
@@ -1810,6 +1814,32 @@
     updateTheme({ ...theme, headings: notes });
   }
 
+  async function closeDesktopWindow(allowTray: boolean) {
+    if (recordingPhase) {
+      notify('Finish the audio recording before closing Lode.');
+      return;
+    }
+    if (model.busy || exportBusy || settingsTransferBusy) {
+      notify(settingsTransferBusy ? 'Finishing settings transfer…' : exportBusy ? 'Finishing export…' : 'Finishing project changes…');
+      return;
+    }
+    if (canvasDraftDirty) {
+      notify('Save or discard your canvas edits before closing Lode.');
+      return;
+    }
+    const vault = model.vault;
+    const hasCloseHook = vault && activeCommunity.some((plugin) => plugin.manifest.events?.includes('project-close'));
+    const needsSave = [...model.documents.values()].some((document) => document.dirty || document.saving);
+    model.busy = model.managingFiles = true;
+    try {
+      if ((needsSave || hasCloseHook) && !await model.prepareToLeave()) return;
+      if (allowTray && await invoke<boolean>('hide_to_tray').catch(() => false)) return;
+      if (vault && (needsSave || hasCloseHook)) await model.onPluginProjectClose?.(vault);
+      await getCurrentWindow().destroy();
+    } catch (error) { uiError = message(error); }
+    finally { model.busy = model.managingFiles = false; }
+  }
+
   onMount(() => {
     void styleManager.load();
     if (windowsDesktop) void updateGraphics();
@@ -1823,6 +1853,7 @@
     }
     let unlisten: (() => void) | undefined;
     let unlistenCapture: (() => void) | undefined;
+    let unlistenTrayQuit: (() => void) | undefined;
     const visualViewport = mobileApp ? window.visualViewport : undefined;
     const updateMobileViewport = () => {
       if (visualViewport?.scale === 1) document.documentElement.style.setProperty('--mobile-height', `${Math.floor(visualViewport.height)}px`);
@@ -1914,34 +1945,14 @@
         await pluginLaunchStartup;
         await openStartupProject();
       });
-      void getCurrentWindow().onCloseRequested(async (event) => {
-        if (recordingPhase) {
-          event.preventDefault();
-          notify('Finish the audio recording before closing Lode.');
-          return;
-        }
-        if (model.busy || exportBusy || settingsTransferBusy) {
-          event.preventDefault();
-          notify(settingsTransferBusy ? 'Finishing settings transfer…' : exportBusy ? 'Finishing export…' : 'Finishing project changes…');
-          return;
-        }
-        if (canvasDraftDirty) {
-          event.preventDefault();
-          notify('Save or discard your canvas edits before closing Lode.');
-          return;
-        }
-        const vault = model.vault;
-        const hasCloseHook = vault && activeCommunity.some((plugin) => plugin.manifest.events?.includes('project-close'));
-        if (!hasCloseHook && ![...model.documents.values()].some((document) => document.dirty || document.saving)) return;
+      const desktopAppWindow = getCurrentWindow();
+      void desktopAppWindow.listen('tray-quit-requested', () => { void closeDesktopWindow(false); }).then((stop) => {
+        if (disposed) stop();
+        else unlistenTrayQuit = stop;
+      }).catch((error) => { if (!disposed) uiError = message(error); });
+      void desktopAppWindow.onCloseRequested(async (event) => {
         event.preventDefault();
-        model.busy = model.managingFiles = true;
-        try {
-          if (await model.prepareToLeave()) {
-            if (vault) await model.onPluginProjectClose?.(vault);
-            await getCurrentWindow().destroy();
-          }
-        }
-        finally { model.busy = model.managingFiles = false; }
+        await closeDesktopWindow(closeToTray && !!unlistenTrayQuit);
       }).then((stop) => {
         if (disposed) stop();
         else unlisten = stop;
@@ -1958,6 +1969,7 @@
       disposed = true;
       unlisten?.();
       unlistenCapture?.();
+      unlistenTrayQuit?.();
       visualViewport?.removeEventListener('resize', updateMobileViewport);
       if (visualViewport) document.documentElement.style.removeProperty('--mobile-height');
       clearInterval(outsideEdits);
@@ -4899,9 +4911,11 @@
     notify(cleanPasteEnabled ? 'Clean Paste enabled' : 'Clean Paste disabled');
   }
 
-  function loadEnabledPreference(key: string) {
-    try { return localStorage.getItem(key) === 'true'; }
-    catch { return false; }
+  function loadEnabledPreference(key: string, fallback = false) {
+    try {
+      const value = localStorage.getItem(key);
+      return value === null ? fallback : value === 'true';
+    } catch { return fallback; }
   }
 
   function saveEnabledPreference(key: string, enabled: boolean) {
@@ -7261,6 +7275,7 @@
     if (event.key === namedCommandsStorageKey) namedCommands = loadNamedCommands();
     if (event.key === keyboardStorageKey) keyboard = loadKeyboard();
     if (event.key === markdownLintKey) markdownLint = loadEnabledPreference(markdownLintKey);
+    if (event.key === closeToTrayStorageKey || event.key === null) closeToTray = loadEnabledPreference(closeToTrayStorageKey, true);
     if (event.key === cleanPasteKey) cleanPasteEnabled = loadEnabledPreference(cleanPasteKey);
     if (event.key === sampleProjectStorageKey || event.key?.startsWith(sampleNoteStoragePrefix)) retargetVaultPaths(model.syncSamples());
   }}
@@ -7937,12 +7952,12 @@
 {#snippet projectPickerRow(root: string, favorite: boolean)}
   {@const name = new DesktopVault(root).name}
   {@const active = root === vaultKey}
-  <li class="project-picker-row">
+  <li class="project-picker-row" class:current={active}>
     <button class="backlink" disabled={model.busy || active} aria-current={active ? 'true' : undefined} onclick={() => switchVault(root)}>
       <FolderOpen size={16} /><span><strong>{name}</strong><small title={root}>{root}</small></span>
-      {#if active}<CircleCheck size={15} />{/if}
+      {#if active}<span class="project-picker-current" title="Current project"><CircleCheck size={15} /></span>{/if}
     </button>
-    <button class="icon-button" aria-label={`${favorite ? 'Remove from favorites' : 'Add to favorites'}: ${name}`}
+    <button class="icon-button" class:favorite aria-label={`${favorite ? 'Remove from favorites' : 'Add to favorites'}: ${name}`}
       title={favorite ? 'Remove from favorites' : 'Add to favorites'} disabled={model.busy} onclick={() => favoriteProject(root)}>
       <Star size={16} fill={favorite ? 'currentColor' : 'none'} />
     </button>
@@ -7957,6 +7972,7 @@
   class:attachment-inspector-dialog={currentModal === 'attachment-inspector' || currentModal === 'format-markdown' || currentModal === 'project-replace' || currentModal === 'project-health'}
   class:visual-workspace-dialog={currentModal === 'visual-workspace' || currentModal === 'vault-properties' || currentModal === 'tasks-planning' || currentModal === 'import-inbox' || currentModal === 'vault-git' || currentModal === 'terminal' || currentModal === 'edit-canvas'}
   class:recent-vault-dialog={currentModal === 'recent-vaults'} class:anchored={currentModal === 'recent-vaults' && !!recentVaultAnchor}
+  class:project-picker-dialog={currentModal === 'recent-vaults' && !mobileApp}
   class:above={recentVaultAnchor?.above} style:--vault-trigger-left={recentVaultAnchor && `${recentVaultAnchor.rect.left}px`}
   style:--vault-trigger-top={recentVaultAnchor && `${recentVaultAnchor.rect.top}px`}
   style:--vault-trigger-bottom={recentVaultAnchor && `${recentVaultAnchor.rect.bottom}px`}
@@ -8464,26 +8480,36 @@
       {#if mobileProjectBusy || mobileProjectStatus}<p class="muted" role="status">{mobileProjectBusy ? 'Working…' : mobileProjectStatus}</p>{/if}
     </div>
   {:else if currentModal === 'recent-vaults'}
-    <div class="modal-form project-picker">
-      {#if favoriteVaults.length}
-        <h3 id="favorite-projects">Favorites</h3>
-        <ul class="saved-workspaces" aria-labelledby="favorite-projects">
-          {#each favoriteVaults as root (root)}{@render projectPickerRow(root, true)}{/each}
-        </ul>
-      {/if}
-      {#if unfavoritedRecents.length}
-        <h3 id="recent-projects">Recent projects</h3>
-        <ul class="saved-workspaces" aria-labelledby="recent-projects">
-          {#each unfavoritedRecents as root (root)}{@render projectPickerRow(root, false)}{/each}
-        </ul>
-      {/if}
-      {#if !desktop}<p class="muted">Use the Lode desktop app to open a local project.</p>{/if}
-      <div class="recovery-actions">
-        <button class="secondary" disabled={model.busy || !desktop} onclick={() => switchVault()}><FolderOpen size={16} /> Open folder…</button>
+    <div class="project-picker">
+      <div class="project-picker-history">
+        {#if favoriteVaults.length}
+          <div class="project-picker-group">
+            <h3 id="favorite-projects">Favorites</h3>
+            <ul aria-labelledby="favorite-projects">
+              {#each favoriteVaults as root (root)}{@render projectPickerRow(root, true)}{/each}
+            </ul>
+          </div>
+        {/if}
+        {#if unfavoritedRecents.length}
+          <div class="project-picker-group">
+            <h3 id="recent-projects">Recent projects</h3>
+            <ul aria-labelledby="recent-projects">
+              {#each unfavoritedRecents as root (root)}{@render projectPickerRow(root, false)}{/each}
+            </ul>
+          </div>
+        {/if}
+        {#if !desktop}
+          <p class="project-picker-message">Use the Lode desktop app to open a local project.</p>
+        {:else if !favoriteVaults.length && !unfavoritedRecents.length}
+          <p class="project-picker-message">No recent projects yet.</p>
+        {/if}
+      </div>
+      <div class="project-picker-actions">
+        <button class="primary" disabled={model.busy || !desktop} onclick={() => switchVault()}><FolderOpen size={16} /> Open folder…</button>
         {#if desktopWindow}
-          <button class="secondary" disabled={model.busy} onclick={() => openInNewProjectWindow()}><ExternalLink size={16} /> Open in new window…</button>
+          <button disabled={model.busy} onclick={() => openInNewProjectWindow()}><ExternalLink size={15} /> Open in new window…</button>
           {#if !sampleProjectRoot || !(recentVaults.includes(sampleProjectRoot) || favoriteVaults.includes(sampleProjectRoot))}
-            <button class="secondary" disabled={model.busy} onclick={openSampleProject}><FolderOpen size={16} /> Open sample project</button>
+            <button disabled={model.busy} onclick={openSampleProject}><BookOpen size={15} /> Open sample project</button>
           {/if}
         {/if}
       </div>
@@ -8536,6 +8562,22 @@
       commandTitles={new Map(paletteCommands.map(({ id, title }) => [id, title]))} onchange={updateKeyboard} />
   {:else if currentModal === 'settings'}
     <div class="layout-settings">
+      {#if desktopWindow}
+        <fieldset class="palette-group">
+          <legend>Desktop</legend>
+          <div class="settings-row">
+            <div>
+              <label for="close-to-tray">Close to tray</label>
+              <p id="close-to-tray-description" class="muted setting-description">Keep Lode running in the system tray when you close the last window.</p>
+            </div>
+            <input id="close-to-tray" type="checkbox" class="settings-switch" role="switch" checked={closeToTray}
+              aria-describedby="close-to-tray-description" onchange={(event) => {
+                closeToTray = event.currentTarget.checked;
+                saveEnabledPreference(closeToTrayStorageKey, closeToTray);
+              }} />
+          </div>
+        </fieldset>
+      {/if}
       <fieldset class="palette-group">
         <legend>Editor</legend>
         <div class="settings-row">
@@ -8758,6 +8800,8 @@
       {trustedSettingsPages} hasTrustedSettings={(id) => trustedPlugins.settingsPages.some(({ owner }) => owner === id)} />
   {:else if currentModal === 'advanced'}
     <BackupSettings settings={model.backupSettings} onchange={(settings) => model.updateBackupSettings(settings)} />
+  {:else if currentModal === 'about'}
+    <AboutSettings />
   {:else if currentModal === 'lode-sync'}
     {#if syncBeta && mobileApp}
       <LodeSyncSettings mobile editing={mobileSyncEditing}>

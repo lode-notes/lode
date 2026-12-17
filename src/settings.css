@@ -47,7 +47,7 @@ dialog.settings-dialog {
 .settings-page-header { margin-bottom: 24px; }
 .settings-page-header h2 { margin: 0; font-size: 1.65rem; letter-spacing: -.025em; line-height: 1.2; }
 .settings-page-header h2:focus { outline: none; }
-.settings-page-header p { margin: 4px 0 0; color: var(--muted); line-height: 1.5; }
+.settings-page-footer { margin-top: 24px; font-size: .9rem; }
 .settings-page > :is(.appearance, .layout-settings, .shortcut-settings) { padding: 0; gap: 24px; }
 .settings-page .appearance-panel { gap: 24px; }
 .settings-page .palette-group {

@@ -30,6 +30,8 @@ mod site_archive;
 #[cfg(desktop)]
 mod terminal;
 #[cfg(desktop)]
+mod tray;
+#[cfg(desktop)]
 mod vault_git;
 
 #[cfg(desktop)]
@@ -135,6 +137,7 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder.manage(terminal::Terminals::default())
         .manage(capture::PluginLaunches::from_arguments())
+        .on_menu_event(tray::on_menu_event)
         .plugin(tauri_plugin_single_instance::init(capture::forward_launch));
     #[cfg(target_os = "android")]
     let builder = builder
@@ -198,6 +201,8 @@ pub fn run() {
             open_detached_note,
             #[cfg(desktop)]
             open_project_window,
+            #[cfg(desktop)]
+            tray::hide_to_tray,
             capture::take_capture_request,
             #[cfg(desktop)]
             capture::take_plugin_launches,
@@ -262,6 +267,14 @@ pub fn run() {
             #[cfg(desktop)]
             community::ai::community_ai_cancel,
         ])
-        .run(context)
-        .expect("could not run Lode");
+        .build(context)
+        .expect("could not build Lode")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { has_visible_windows: false, .. } = _event {
+                if let Some(window) = tray::background_window(_app) {
+                    tray::restore(&window);
+                }
+            }
+        });
 }

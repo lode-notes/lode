@@ -7,6 +7,8 @@ sidebar:
 
 Open **Settings** from the tool rail or run **Open settings** from the command palette. The **General** page groups editor preferences and options for the open project.
 
+On desktop, **Desktop → Close to tray** is on by default. When the system tray is available, closing the last window keeps Lode running there. Use **Open Lode** to restore the window or **Quit Lode** to exit.
+
 ## Editor and menus
 
 - Turn on **Editor → Markdown linting** to show diagnostics as you write. The formatter controls optional checks and can preview changes across the project. [Lint and format Markdown](../notes/editing.md#lint-and-format-markdown)
