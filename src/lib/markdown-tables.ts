@@ -1,5 +1,6 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { EditorState, TransactionSpec } from '@codemirror/state';
+import type { SyntaxNode } from '@lezer/common';
 import { frontmatter } from './frontmatter';
 import { calculateTableFormulas, numericTableValue, summarizeTableValues, tableFormulaComment } from './markdown-table-formulas';
 
@@ -18,7 +19,7 @@ interface Row {
   cells: Cell[];
 }
 
-interface Table {
+export interface Table {
   rows: Row[];
   alignments: Alignment[];
   headerPrefix: string;
@@ -89,6 +90,10 @@ export function tableAt(state: EditorState, position = state.selection.main.head
   const line = state.doc.lineAt(position);
   const node = tableNodeAt(state, line.to);
   if (!node) return;
+  return readTable(state, node, position);
+}
+
+export function readTable(state: EditorState, node: SyntaxNode, position = node.from): Table | undefined {
   const header = node.getChild('TableHeader');
   const separator = node.getChild('TableDelimiter');
   if (!header || !separator) return;
@@ -156,24 +161,28 @@ function renderTable(rows: string[][], alignments: Alignment[], headerPrefix = '
   };
 }
 
+function tableTextChange(original: string, replacement: string, from: number) {
+  if (original === replacement) return;
+  let start = 0;
+  while (start < original.length && original[start] === replacement[start]) start++;
+  let end = 0;
+  while (end < Math.min(original.length, replacement.length) - start &&
+    original[original.length - end - 1] === replacement[replacement.length - end - 1]) end++;
+  return { from: from + start, to: from + original.length - end, insert: replacement.slice(start, replacement.length - end) };
+}
+
 function replaceTable(state: EditorState, table: Table, rows: string[][], alignments: Alignment[], row: number, column: number, offset?: number): TransactionSpec {
   const rendered = renderTable(rows, alignments, table.headerPrefix, table.continuation);
-  const original = state.sliceDoc(table.from, table.to);
-  let start = 0;
-  while (start < original.length && original[start] === rendered.text[start]) start++;
-  let end = 0;
-  while (end < Math.min(original.length, rendered.text.length) - start &&
-    original[original.length - end - 1] === rendered.text[rendered.text.length - end - 1]) end++;
   return {
-    changes: start === original.length && start === rendered.text.length ? undefined : {
-      from: table.from + start, to: table.to - end, insert: rendered.text.slice(start, rendered.text.length - end),
-    },
+    changes: tableTextChange(state.sliceDoc(table.from, table.to), rendered.text, table.from),
     selection: { anchor: table.from + rendered.position(row, column, offset) },
     scrollIntoView: true,
   };
 }
 
-export function insertTable(state: EditorState, columns = 2): TransactionSpec | undefined {
+export const defaultTableColumns = 3;
+
+export function insertTable(state: EditorState, columns = defaultTableColumns): TransactionSpec | undefined {
   if (state.readOnly || state.selection.ranges.length !== 1) return;
   const line = state.doc.lineAt(state.selection.main.to);
   const tree = ensureSyntaxTree(state, line.to, 15) ?? syntaxTree(state);
@@ -183,8 +192,8 @@ export function insertTable(state: EditorState, columns = 2): TransactionSpec | 
   const blank = !line.text.trim();
   const from = blank ? line.from : line.to;
   const before = blank ? (line.number > 1 && state.doc.line(line.number - 1).text.trim() ? '\n' : '') : '\n\n';
-  const after = line.number < state.doc.lines && state.doc.line(line.number + 1).text.trim() ? '\n' : '';
-  const rendered = renderTable([emptyRow(columns), emptyRow(columns)], Array<Alignment>(columns).fill(''));
+  const after = line.number === state.doc.lines ? '\n\n' : state.doc.line(line.number + 1).text.trim() ? '\n' : '';
+  const rendered = renderTable([emptyRow(columns), emptyRow(columns), emptyRow(columns)], Array<Alignment>(columns).fill(''));
   return {
     changes: { from, to: line.to, insert: before + rendered.text + after },
     selection: { anchor: from + before.length + rendered.position(0, 0) },
@@ -272,6 +281,63 @@ export function leaveTable(state: EditorState): TransactionSpec | undefined {
     selection: { anchor: last.to + 2 },
     scrollIntoView: true,
   };
+}
+
+export function enterTable(state: EditorState): TransactionSpec | undefined {
+  const table = tableAt(state);
+  if (table && table.row === table.rows.length - 1) return leaveTable(state);
+  return navigateTable(state, 'row');
+}
+
+export function editTableCell(state: EditorState, table: Table, row: number, column: number, value: string): TransactionSpec | undefined {
+  const line = table.rows[row];
+  const cell = line.cells[column];
+  const escaped = value.trim().replace(/(\\*)\|/g, (match, slashes: string) => slashes.length % 2 ? match : '\\' + match);
+  if (escaped === (cell?.value ?? '')) return;
+  const original = state.sliceDoc(line.from, line.to);
+  if (cell && original.startsWith('| ') && original.endsWith(' |')) {
+    const before = state.sliceDoc(cell.from - 1, cell.from);
+    const after = state.sliceDoc(cell.to, cell.to + 1);
+    if (before === ' ' && after === ' ') {
+      return { changes: tableTextChange(cell.value, escaped, cell.from), selection: { anchor: cell.from + escaped.length } };
+    }
+  }
+  // A compact or short row may need explicit separators to keep an empty cell in place.
+  const cells = line.cells.map((item) => item.value);
+  while (cells.length < table.alignments.length) cells.push('');
+  cells[column] = escaped;
+  const insert = '| ' + cells.join(' | ') + ' |';
+  return {
+    changes: tableTextChange(original, insert, line.from),
+    selection: { anchor: readRow(insert, line.from).cells[column].to },
+  };
+}
+
+export type TableResize = 'add-row' | 'add-column' | 'remove-row' | 'remove-column';
+
+export function resizeTable(state: EditorState, table: Table, action: TableResize, count: number): TransactionSpec | undefined {
+  const rows = tableValues(table);
+  const alignments = [...table.alignments];
+  if (!Number.isInteger(count) || count < 1) return;
+  switch (action) {
+    case 'add-row':
+      rows.push(emptyRow(alignments.length));
+      return replaceTable(state, table, rows, alignments, rows.length - 1, 0);
+    case 'add-column':
+      for (const row of rows) row.splice(alignments.length, 0, '');
+      alignments.push('');
+      return replaceTable(state, table, rows, alignments, 0, alignments.length - 1);
+    case 'remove-row':
+      if (count >= rows.length) return;
+      rows.splice(-count);
+      break;
+    case 'remove-column':
+      if (count >= alignments.length) return;
+      for (const row of rows) row.splice(alignments.length - count, count);
+      alignments.splice(-count);
+      break;
+  }
+  return replaceTable(state, table, rows, alignments, 0, 0);
 }
 
 function formatTable(state: EditorState, table: Table) {

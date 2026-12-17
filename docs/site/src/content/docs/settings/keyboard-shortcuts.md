@@ -83,7 +83,7 @@ The same search lists keys that apply inside a particular editor, panel, or dial
 | Command palette | **↑/↓** and **Enter** to choose a result. **Shift+Enter** starts file selection. **Alt+Right/Left** opens note symbols or goes back. |
 | Emoji picker | **↑/↓** selects a result. **Enter** inserts it. |
 | Markdown lists | **Tab/Shift+Tab** nests or unnests a branch. **Enter/Shift+Enter** edits list structure. **Mod+A** selects the item text, then its list. **Home** goes to the start of the item text. **Shift+Home** selects to that point. **Mod+↑/↓** folds or unfolds a branch. **Mod+Shift+↑/↓** moves it among siblings. |
-| Markdown tables | **Tab/Shift+Tab** moves between cells. **Enter** advances to the next row. **Shift+Enter** leaves the table. |
+| Markdown tables | **Tab/Shift+Tab** moves between cells. **Enter** moves down a row and leaves the table from the last row. **Shift+Enter** leaves from any row. |
 | Outline | Focus a heading and press **Alt+↑/↓** to move its section. |
 | Tab strip | **←/→** moves focus. **Home/End** focuses the first or last tab. |
 | Bases tables | **Arrow keys** move between cells. **Home/End** moves within the row. Hold **Shift** with the arrow keys to select a range. **Enter** opens a cell action. |

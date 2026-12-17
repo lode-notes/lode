@@ -6,6 +6,107 @@ import { createServer, preview } from 'vite';
 const serverOptions = { port: 0, strictPort: false };
 const testServer = () => process.env.LODE_TEST_PRODUCTION ? preview({ preview: serverOptions }) : createServer({ server: serverOptions });
 
+test('Live Preview tables stay rendered while editing, resizing, and leaving the table', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const url = new URL(server.resolvedUrls.local[0]);
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Table notes');
+    });
+    await page.goto(url.href);
+    const command = async (name) => {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+      await page.getByRole('button', { name: 'Commands', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
+      const option = page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) });
+      if (await option.isEnabled()) await option.click();
+      else await page.keyboard.press('Escape');
+    };
+    await command('Switch to Live Preview');
+    const editor = page.getByRole('textbox', { name: 'Markdown editor', exact: true });
+    const lines = editor.locator('.cm-line');
+    const intro = lines.getByText('Table notes', { exact: true });
+    await intro.click();
+    await command('Insert table');
+
+    const table = editor.getByRole('table');
+    const cellInput = (name) => editor.getByRole('textbox', { name, exact: true });
+    const first = cellInput('Header, column 1');
+    await first.and(page.locator(':focus')).waitFor();
+    assert.equal(await table.getByRole('row').count(), 3);
+    assert.equal(await table.getByRole('columnheader').count(), 3);
+    await first.pressSequentially('**Name** | label');
+    assert.equal(await first.inputValue(), '**Name** | label');
+    assert.equal(await lines.filter({ hasText: /\| ---/ }).count(), 0);
+    await first.press('Tab');
+    const second = cellInput('Header, column 2');
+    await second.and(page.locator(':focus')).waitFor();
+    await table.locator('strong').getByText('Name', { exact: true }).waitFor();
+    await second.fill('Temporary');
+    await second.press('ControlOrMeta+z');
+    assert.equal(await second.inputValue(), '');
+    await intro.click();
+    await second.waitFor({ state: 'detached' });
+
+    const options = editor.getByRole('button', { name: 'Table options' });
+    await options.click();
+    await editor.getByRole('button', { name: 'Add row', exact: true }).click();
+    await cellInput('Row 3, column 1').and(page.locator(':focus')).waitFor();
+    assert.equal(await table.getByRole('row').count(), 4);
+    await options.click();
+    await editor.getByRole('button', { name: 'Add column', exact: true }).click();
+    await cellInput('Header, column 4').and(page.locator(':focus')).waitFor();
+    assert.equal(await table.getByRole('columnheader').count(), 4);
+
+    await options.click();
+    await editor.getByRole('button', { name: 'Remove row', exact: true }).click();
+    await editor.getByRole('spinbutton', { name: 'Rows to remove from the bottom' }).fill('2');
+    await editor.getByRole('button', { name: 'Remove', exact: true }).click();
+    assert.equal(await table.getByRole('row').count(), 2);
+    await options.click();
+    await editor.getByRole('button', { name: 'Remove column', exact: true }).click();
+    const columns = editor.getByRole('spinbutton', { name: 'Columns to remove from the right' });
+    await editor.getByRole('button', { name: 'Increase count' }).click();
+    assert.equal(await columns.inputValue(), '2');
+    await columns.press('Enter');
+    assert.equal(await table.getByRole('columnheader').count(), 2);
+
+    await table.getByRole('cell').last().click();
+    const last = cellInput('Row 1, column 2');
+    await last.fill('Last cell');
+    await last.press('Enter');
+    await editor.and(page.locator(':focus')).waitFor();
+    await page.keyboard.insertText('Below the table');
+    await lines.getByText('Below the table', { exact: true }).waitFor();
+    assert.equal(await table.getByRole('row').count(), 2);
+
+    await command('Switch to Source');
+    await lines.filter({ hasText: '**Name** \\| label' }).waitFor();
+    await lines.filter({ hasText: /\|\s+\| Last cell\s+\|/ }).waitFor();
+    await lines.getByText('Below the table', { exact: true }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText('\n\n> [!note] Existing table\n>\n> | Header |\n> | --- |\n> | Inside |');
+    await lines.filter({ hasText: '| Inside |' }).waitFor();
+    await intro.click();
+    await command('Switch to Live Preview');
+    await editor.getByRole('cell', { name: 'Inside', exact: true }).click();
+    const inside = cellInput('Row 1, column 1');
+    await inside.and(page.locator(':focus')).waitFor();
+    await inside.fill('Edited inside a callout');
+    await intro.click();
+    await editor.getByRole('cell', { name: 'Edited inside a callout', exact: true }).waitFor();
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test('settings expose editor preferences, bundled plugins, and contextual keys offline', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;

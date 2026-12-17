@@ -16,7 +16,9 @@ import { contextLink, tagPageGesture } from './context-menu';
 import { dragTag } from './note-tags';
 import { tableFormulaComment } from './markdown-table-formulas';
 import { chartTableMarker } from '../plugins/offline-charts';
-import { tableCellPosition } from './markdown-tables';
+import { readTable, tableCellPosition } from './markdown-tables';
+import { focusLiveTableCell, LiveTableWidget } from './live-table';
+import type { TableRendering } from './live-table';
 import { taskCheckboxOffset, taskMarkerChange, taskPlanningComment } from './markdown-tasks';
 import { externalUrl } from './paths';
 import type { VaultLink } from './paths';
@@ -221,6 +223,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
     const { name, from, to, node } = ref;
     // The closing delimiter can look like a Setext underline to the Markdown parser.
     if (from < headerEnd) return to <= headerEnd ? false : undefined;
+    if (name === 'Table') return false;
     const first = doc.lineAt(from);
     const last = doc.lineAt(to);
     const active = view.hasFocus && selectionTouches(state, first.from, last.to);
@@ -426,12 +429,13 @@ export function renderedTablePosition(view: EditorView, target: EventTarget | nu
 }
 
 class RenderedBlock extends WidgetType {
-  constructor(readonly markdown: string, readonly from: number, readonly tableFrom: number | undefined,
+  constructor(readonly markdown: string, readonly from: number,
     readonly rendering: PluginMarkdownRendering, readonly tasks: boolean, readonly listPattern: readonly OrderedListMarker[] | undefined,
-    readonly hydrate: Hydrate, readonly navigate: (link: VaultLink) => void, readonly setTask: SetTask) { super(); }
+    readonly hydrate: Hydrate, readonly navigate: (link: VaultLink) => void, readonly setTask: SetTask,
+    readonly tableStarts: readonly number[]) { super(); }
   eq(other: RenderedBlock) {
     return this.rendering === other.rendering && this.tasks === other.tasks && this.markdown === other.markdown && this.listPattern === other.listPattern
-      && this.from === other.from && this.tableFrom === other.tableFrom;
+      && this.from === other.from;
   }
 
   toDOM(view: EditorView) {
@@ -439,13 +443,18 @@ class RenderedBlock extends WidgetType {
     container.className = 'markdown-body cm-live-block';
     container.innerHTML = withMarkdownSyntax(this.rendering.rules, () => withMarkdownSerializers(this.rendering.serializers,
       () => renderMarkdown(this.markdown, { interactiveTasks: this.tasks, listPattern: this.listPattern })));
-    if (this.tableFrom !== undefined) container.dataset.tableFrom = String(this.tableFrom);
+    if (this.tableStarts.length) {
+      const tables = container.querySelectorAll('table');
+      if (tables.length === this.tableStarts.length) tables.forEach((table, index) => { table.dataset.tableFrom = String(this.tableStarts[index]); });
+    }
     if (!view.state.readOnly) {
       container.tabIndex = 0;
       container.setAttribute('aria-label', 'Formatted block. Press Enter to edit Markdown.');
-      const edit = (target: EventTarget | null) => {
-        view.dispatch({ selection: { anchor: renderedTablePosition(view, target) ?? this.from } });
+      const edit = (target?: EventTarget | null) => {
+        const cell = renderedTablePosition(view, target ?? null);
+        view.dispatch({ selection: { anchor: cell ?? this.from } });
         view.focus();
+        if (cell !== undefined) focusLiveTableCell(view);
       };
       container.addEventListener('click', (event) => {
         const element = event.target as Element;
@@ -455,7 +464,7 @@ class RenderedBlock extends WidgetType {
         edit(event.target);
       });
       container.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' && event.target === container) { event.preventDefault(); edit(event.target); }
+        if (event.key === 'Enter' && event.target === container) { event.preventDefault(); edit(); }
       });
     }
     container.addEventListener('click', (event) => {
@@ -487,7 +496,18 @@ class RenderedBlock extends WidgetType {
   ignoreEvent() { return true; }
 }
 
-export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => void, setTask: SetTask) {
+export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => void, setTask: SetTask, canEdit: () => boolean) {
+  const tableRenderings = new WeakMap<PluginMarkdownRendering, TableRendering>();
+  const tableRendering = (rendering: PluginMarkdownRendering) => {
+    let options = tableRenderings.get(rendering);
+    if (!options) {
+      options = { hydrate, cleanup: destroyLiveMarkdown, navigate, canEdit,
+        renderCell: (source) => withMarkdownSyntax(rendering.rules, () => withMarkdownSerializers(rendering.serializers,
+          () => renderMarkdownInline(source))) };
+      tableRenderings.set(rendering, options);
+    }
+    return options;
+  };
   const inline = ViewPlugin.fromClass(class {
     decorations: DecorationSet;
     constructor(view: EditorView) { this.decorations = inlineDecorations(view, setTask, hydrate, navigate); }
@@ -504,18 +524,40 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
 
   function renderBlocks(state: EditorState) {
     const decorations: Range<Decoration>[] = [];
+    const tables: Range<Decoration>[] = [];
     const headerEnd = state.field(frontmatterEnd);
     const rendering = state.facet(livePluginMarkdown);
     const listPattern = state.facet(liveListPattern)[0];
-    syntaxTree(state).iterate({ enter({ name, from, to }) {
+    const tree = syntaxTree(state);
+    const selection = state.selection.main.head;
+    let selectedTable = tree.resolveInner(selection, -1);
+    while (selectedTable.parent && selectedTable.name !== 'Table') selectedTable = selectedTable.parent;
+    const focused = state.field(focusState, false);
+    const editingBlock = (from: number, to: number) =>
+      (focused && selectionTouches(state, from, to)) ||
+      (!state.readOnly && selectedTable.name === 'Table' && from <= selectedTable.from && selectedTable.to <= to);
+    tree.iterate({ enter({ name, from, to, node }) {
       if (name === 'Document' || name === 'BulletList' || name === 'OrderedList' || name === 'ListItem') return;
+      if (name === 'Blockquote') {
+        const start = state.doc.lineAt(from).from;
+        if (node.parent?.name !== 'Document' || !calloutHeader.test(state.doc.lineAt(from).text) || editingBlock(start, to)) return;
+      }
+      if (name === 'Table' && from >= headerEnd) {
+        const table = readTable(state, node);
+        if (table) {
+          const widget = new LiveTableWidget(table, state.sliceDoc(table.from, to), state.readOnly, tableRendering(rendering));
+          const range = Decoration.replace({ block: true, widget }).range(table.from, to);
+          decorations.push(range);
+          tables.push(range);
+        }
+      }
       if (name === 'CommentBlock' && from >= headerEnd && orderedListDirectiveMarker(state.sliceDoc(from, to))) {
         const line = state.doc.lineAt(from);
         decorations.push(Decoration.replace({ block: true }).range(line.from, line.to));
       }
       return false;
     } });
-    for (let node = syntaxTree(state).topNode.firstChild; node; node = node.nextSibling) {
+    for (let node = tree.topNode.firstChild; node; node = node.nextSibling) {
       const { from, to, name } = node;
       if (from < headerEnd) continue;
       const child = node.firstChild;
@@ -524,7 +566,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
       const lastLine = state.doc.lineAt(to);
       const comment = name === 'ObsidianBlockComment' && (to === lastLine.to || lastLine.from > start);
       if (metadata || comment) {
-        if (!state.field(focusState, false) || !selectionTouches(state, start, to)) {
+        if (!focused || !selectionTouches(state, start, to)) {
           const end = comment && to !== lastLine.to ? lastLine.from - 1 : to;
           decorations.push(Decoration.replace({ block: true }).range(start, end));
         }
@@ -539,13 +581,17 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
       const callout = name === 'Blockquote' && calloutHeader.test(state.doc.lineAt(from).text);
       const math = name === 'DisplayMath' && displayMathAt(state.sliceDoc(start, to));
       const plugin = name === 'PluginBlock';
-      if (name !== 'Table' && name !== 'FencedCode' && name !== 'CodeBlock' && name !== 'HorizontalRule' && !image && !media && !callout && !math && !plugin) continue;
-      if (state.field(focusState, false) && selectionTouches(state, start, to)) continue;
-      const widget = new RenderedBlock(state.doc.sliceString(start, to), start, name === 'Table' ? from : undefined,
-        rendering, !state.readOnly && (callout || plugin), listPattern, hydrate, navigate, setTask);
+      if (name !== 'FencedCode' && name !== 'CodeBlock' && name !== 'HorizontalRule' && !image && !media && !callout && !math && !plugin) continue;
+      if (editingBlock(start, to)) continue;
+      const tableStarts: number[] = [];
+      if (callout) node.cursor().iterate((child) => {
+        if (child.name === 'Table') { tableStarts.push(child.from); return false; }
+      });
+      const widget = new RenderedBlock(state.doc.sliceString(start, to), start,
+        rendering, !state.readOnly && (callout || plugin), listPattern, hydrate, navigate, setTask, tableStarts);
       decorations.push(Decoration.replace({ block: true, widget }).range(start, to));
     }
-    return RangeSet.of(decorations, true);
+    return { decorations: RangeSet.of(decorations, true), tables: RangeSet.of(tables, true) };
   }
 
   const blocks = StateField.define({
@@ -557,7 +603,8 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
         || transaction.startState.facet(liveListPattern) !== transaction.state.facet(liveListPattern)
         ? renderBlocks(transaction.state) : previous;
     },
-    provide: (field) => EditorView.decorations.from(field),
+    provide: (field) => [EditorView.decorations.from(field, (blocks) => blocks.decorations),
+      EditorView.atomicRanges.of((view) => view.state.field(field).tables)],
   });
 
   function target(event: MouseEvent, view: EditorView) {

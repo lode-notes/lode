@@ -74,11 +74,12 @@
   import { emptyMarkdownSerializers, emptyMarkdownSyntax, withMarkdownSyntax } from '../lib/plugin-markdown';
   import type { MarkdownSerializer, MarkdownSyntaxRule } from '../lib/plugin-markdown';
   import { liveHeadingColors, liveListPattern, livePluginMarkdown, livePreview, registerLiveMarkdownCleanup, renderedTablePosition, setEditorTask } from '../lib/live-editor';
+  import { focusLiveTableCell } from '../lib/live-table';
   import { lintMarkdown } from '../lib/markdown-quality';
   import type { MarkdownFormatOptions } from '../lib/markdown-format-options';
   import type { MarkdownIssue } from '../lib/markdown-quality';
   import { editBasicTaskStatus, editorTaskTarget, nextTaskStatus } from '../lib/markdown-tasks';
-  import { leaveTable, navigateTable, runTableCommand, tableAt, tableCommands } from '../lib/markdown-tables';
+  import { defaultTableColumns, enterTable, leaveTable, navigateTable, runTableCommand, tableAt, tableCommands } from '../lib/markdown-tables';
   import type { TableCommand } from '../lib/markdown-tables';
   import { wikiSyntax } from '../lib/markdown';
   import { MarkdownAttachments } from '../lib/markdown-attachments';
@@ -236,6 +237,7 @@
     (element) => { if (element.isConnected) hydrateLive?.(element); },
     (link) => onnavigate(link),
     applyCheckbox,
+    () => !readonly && !fileChangePending,
   );
 
   $effect(() => {
@@ -283,9 +285,12 @@
     hydrateLive = (root) => {
       if (hydrated.has(root)) return;
       hydrated.add(root);
-      registerLiveMarkdownCleanup(root, () => mount(root, source, 'live-preview'));
+      registerLiveMarkdownCleanup(root, () => {
+        const cleanup = mount(root, source, 'live-preview');
+        return () => { hydrated.delete(root); cleanup(); };
+      });
     };
-    for (const block of view.dom.querySelectorAll<HTMLElement>('.cm-live-block, .cm-live-asset, .cm-live-math, .cm-live-directive')) hydrateLive(block);
+    for (const block of view.dom.querySelectorAll<HTMLElement>('.cm-live-block, .cm-live-asset, .cm-live-math, .cm-live-directive, .cm-live-table-value:has(*)')) hydrateLive(block);
     return () => { controller.abort(); hydrateLive = undefined; };
   });
 
@@ -483,8 +488,9 @@
 
   export function shortcutTarget(id: EditorShortcutId, target: Element) {
     const view = editor;
+    const tableHistory = (id === 'undo' || id === 'redo') && target.classList.contains('cm-live-table-input');
     return Boolean(view && view.dom.contains(target) &&
-      (id === 'find' || (view.contentDOM.contains(target) && !target.closest('input, button'))));
+      (id === 'find' || (view.contentDOM.contains(target) && (tableHistory || !target.closest('input, button')))));
   }
 
   export function runShortcut(id: EditorShortcutId, target: Element, repeat: boolean) {
@@ -662,7 +668,7 @@
     const table = tableEntries(state).find(({ id }) => id === 'table-insert');
     if (table) {
       entries.splice(3, 0, table);
-      entries.push(...[3, 4].map((columns): EditorPaletteEntry => ({
+      entries.push(...[2, 3, 4].map((columns): EditorPaletteEntry => ({
         id: `insert-table-${columns}`, title: `Insert ${columns}-column table`, detail: 'Markdown table', icon: Table2,
         keywords: `grid ${columns} columns`, run: (slash) => editTable('insert', slash, columns),
       })));
@@ -703,7 +709,7 @@
     }));
   }
 
-  function editTable(command: TableCommand, slash?: SlashQuery, columns = 2) {
+  function editTable(command: TableCommand, slash?: SlashQuery, columns = defaultTableColumns) {
     const view = editor;
     if (!view || readonly || fileChangePending || view.compositionStarted) return;
     const change = command === 'insert' ? insertCommandTable(view.state, columns, slash) : runTableCommand(view.state, command);
@@ -711,14 +717,16 @@
     view.focus();
     if (typeof change === 'string') return oncopy(change);
     view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.table' });
+    if (live && command !== 'leave-table') focusLiveTableCell(view);
   }
 
   function tableNavigation(direction: Parameters<typeof navigateTable>[1] | 'leave') {
     return (view: EditorView) => {
       if (fileChangePending || view.compositionStarted) return false;
-      const change = direction === 'leave' ? leaveTable(view.state) : navigateTable(view.state, direction);
+      const change = direction === 'leave' ? leaveTable(view.state) : direction === 'row' ? enterTable(view.state) : navigateTable(view.state, direction);
       if (!change) return false;
       view.dispatch({ ...change, userEvent: 'input.table' });
+      if (live && direction !== 'leave') focusLiveTableCell(view);
       return true;
     };
   }
