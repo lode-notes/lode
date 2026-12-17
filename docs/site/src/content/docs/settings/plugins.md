@@ -26,7 +26,7 @@ Dictionary & Thesaurus settings apply to the app profile and include the Lookup 
 
 ## Downloadable official plugins
 
-Open **Settings → Official plugins** to browse compatible releases from the [official catalog](https://github.com/lode-notes/official-plugins/blob/main/catalog.json). Lode requires Plugin API v15. When you install with a project open, the confirmation lets you enable the plugin for that project. Choose **Settings** in the same pane when the plugin offers configuration.
+Open **Settings → Official plugins** to browse compatible releases from the [official catalog](https://github.com/lode-notes/official-plugins/blob/main/catalog.json). Lode runs these packages on Plugin API v15. When you install with a project open, the confirmation lets you enable the plugin for that project. Choose **Settings** in the same pane when the plugin offers configuration.
 
 | Plugin | Where to use it | Package availability |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ In Reading view, select a term or phrase and choose **Look up on Wikipedia**. Lo
 
 ## Install and enable a community plugin
 
-You can install a `.lode-plugin` package that uses API v15. Older installs stay visible in **Installed**. Update them to a v15 release and review project access again. On Android or iPhone, choose a release that declares mobile support.
+Lode runs `.lode-plugin` packages on API v15. Files and catalog releases that declare an earlier API load as v15. To use an older package you already installed, find it under **Installed** and grant project access again. On Android or iPhone, choose a release that declares mobile support.
 
 1. Open **Settings → Community plugins** and turn on community plugins.
 2. Select a catalog listing and choose **Install**, or choose **Install from file** and select a package.

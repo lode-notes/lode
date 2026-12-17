@@ -2203,9 +2203,10 @@ mod tests {
     }
 
     #[test]
-    fn command_waits_for_host_replies_and_checks_capabilities() {
-        let code = r#"var LodePlugin = { default: { commands: { async test({ notes, notice, settings }) {
+    fn legacy_command_runs_with_v15_context_and_checks_capabilities() {
+        let code = r#"var LodePlugin = { default: { commands: { async test({ notes, editor, notice, settings }) {
           if (!Object.isFrozen(settings) || settings.greeting !== 'Hello') throw 'wrong command settings';
+          if (typeof editor.snapshot !== 'function' || typeof notes.resolveLink !== 'function') throw 'missing v15 host API';
           const text = await notes.read('Note.md');
           try { await notes.create('Disallowed.md', 'test'); } catch (_) { await notice(text); return; }
           throw 'write should not be allowed';
@@ -2215,10 +2216,21 @@ mod tests {
             command: "test".into(),
         };
         let settings = serde_json::from_value(json!({ "greeting": "Hello" })).unwrap();
+        let package = json!({
+            "format": 1,
+            "manifest": {
+                "id": "test.legacy", "name": "Legacy plugin", "author": "Test", "description": "Fixture",
+                "version": "1.0.0", "apiVersion": 1, "permissions": ["vault:read"],
+                "commands": [{ "id": "test", "title": "Test" }]
+            },
+            "code": code
+        });
+        let bundle = Bundle::decode(package.to_string().as_bytes()).unwrap();
+        assert!(job.declared(&bundle.manifest));
         let result = execute(
-            code,
+            &bundle.code,
             &job,
-            1,
+            bundle.manifest.api_version,
             &settings,
             Arc::new(|| false),
             move |operation, args| {
@@ -2228,7 +2240,7 @@ mod tests {
                 match (
                     calls,
                     operation.as_str(),
-                    allowed(&[Permission::Read], &operation),
+                    allowed(&bundle.manifest.permissions, &operation),
                 ) {
                     (1, "notes.read", true) => {
                         assert_eq!(args[0], "Note.md");

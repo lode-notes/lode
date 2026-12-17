@@ -187,7 +187,7 @@ export interface PortEditorPosition { line: number; ch: number }
 type PortEditorRange = { from: PortEditorPosition; to?: PortEditorPosition };
 type PortEditorSelection = { anchor: PortEditorPosition; head?: PortEditorPosition };
 
-/** Create synchronous editor reads over the v12 snapshot and an async write transaction. */
+/** Create synchronous editor reads over an editor snapshot and an async write transaction. */
 export async function portEditor(editor: CommunityHostContextV12['editor']) {
   const snapshot = await editor.snapshot();
   if (!snapshot) return null;

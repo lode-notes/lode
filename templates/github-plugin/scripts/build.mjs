@@ -38,9 +38,10 @@ const validVersion = (value) => typeof value === 'string' && /^(?:0|[1-9]\d*)(?:
   && value.split('.').every((part) => Number(part) <= 4294967295);
 const pluginId = (value) => typeof value === 'string' && value.length <= 96 && value.includes('.') && !value.startsWith('lode.')
   && value.split('.').every((part) => part.length <= 48 && slug.test(part));
-if (apiVersion !== pluginApiVersion) {
+if (!Number.isInteger(apiVersion) || apiVersion < 1 || apiVersion > pluginApiVersion) {
   throw new Error(`Set apiVersion to ${pluginApiVersion} in manifest.json.`);
 }
+manifest.apiVersion = pluginApiVersion;
 if (!pluginId(id) || !validVersion(version)
   || !text(manifest.name, 80) || !text(manifest.author, 80) || !text(manifest.description, 360)
   || !Array.isArray(permissions) || new Set(permissions).size !== permissions.length

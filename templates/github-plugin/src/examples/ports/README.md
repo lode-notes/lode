@@ -5,7 +5,7 @@ These source ports target Lode’s sandbox on desktop and with mobile opt-in. Th
 | Port | Upstream revision and adaptation |
 | --- | --- |
 | [Title Sync](title-sync/index.ts) | [Artem Sapegin and contributors](https://github.com/sapegin/obsidian-title-sync/tree/0d143b071d8efc9ed99aa55af9d9ff2eb38f671e). The `note-rename` hook passes a Markdown file value to `portVault(context).process`. This uses Lode’s conflict-checked note update. |
-| [Case Formatter](case-formatter/index.ts) | [Dario Castellano, v1.0.1](https://github.com/dariocast/obsidian-case-formatter/tree/c94302abfdf3e9477f3c97120b00139080f57392). The four conversions use the v12 editor adapter. The manifest declares commands and static editor menu entries. Commands leave the note alone when there is no selection. Lode supplies the undo boundary. Sentence case uses punctuation and line boundaries in QuickJS. |
+| [Case Formatter](case-formatter/index.ts) | [Dario Castellano, v1.0.1](https://github.com/dariocast/obsidian-case-formatter/tree/c94302abfdf3e9477f3c97120b00139080f57392). The four conversions use the editor adapter. The manifest declares commands and static editor menu entries. Commands leave the note alone when there is no selection. Lode supplies the undo boundary. Sentence case uses punctuation and line boundaries in QuickJS. |
 
 The upstream MIT notices are in each port’s directory. Keep the relevant notice with redistributed source or packages.
 

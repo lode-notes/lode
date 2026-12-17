@@ -1,10 +1,10 @@
 # Lode Plugin SDK
 
-`@lode/plugin-sdk` defines manifests, TypeScript interfaces, and porting helpers for Lode plugins. Lode runs API v15 packages. Sandboxed and trusted packages can opt into Android and iPhone.
+`@lode/plugin-sdk` defines manifests, TypeScript interfaces, and porting helpers for Lode plugins. Lode runs plugins on API v15, including packages that declared an earlier API. Sandboxed and trusted packages can opt into Android and iPhone.
 
 Use `apiVersion: 15` and `CommunityPluginManifestV15` for the manifest, `CommunityPluginModuleV15` for the sandboxed default export, and `TrustedPluginContextV15` for a trusted `activate` entry point. Trusted hooks require `app:trusted`. The [starter walkthrough](../../templates/github-plugin/README.md) shows how to build and install a working package.
 
-The [development guide](../../templates/github-plugin/DEVELOPMENT.md) covers current features, including [editor transactions](../../templates/github-plugin/DEVELOPMENT.md#plugin-api-v12), [trusted UI hooks](../../templates/github-plugin/DEVELOPMENT.md#plugin-api-v13), [vault and metadata](../../templates/github-plugin/DEVELOPMENT.md#plugin-api-v14), and [Markdown extensions](../../templates/github-plugin/DEVELOPMENT.md#plugin-api-v15). Bundle the `@lode/plugin-sdk/porting` TypeScript entry point to use the adapters. The starter includes a local copy.
+The [development guide](../../templates/github-plugin/DEVELOPMENT.md) covers current features, including [editor transactions](../../templates/github-plugin/DEVELOPMENT.md#editor-transactions), [trusted UI hooks](../../templates/github-plugin/DEVELOPMENT.md#dynamic-commands-menus-dialogs-suggestions-and-tabs), [vault and metadata](../../templates/github-plugin/DEVELOPMENT.md#link-resolution-vault-events-and-frontmatter), and [Markdown extensions](../../templates/github-plugin/DEVELOPMENT.md#inline-markdown-serializers-and-render-hooks). Bundle the `@lode/plugin-sdk/porting` TypeScript entry point to use the adapters. The starter includes a local copy.
 
 Commands and panels can work with project notes, look up the current workspace, read or replace the active editor selection, keep local project data, and show plain-text notices. Each host call is checked against its permission and the grant for the active project. A command can set `noteMenu: true` to also appear in note context menus. Paste transforms receive Markdown, the clipboard source type, and settings, with no host calls.
 

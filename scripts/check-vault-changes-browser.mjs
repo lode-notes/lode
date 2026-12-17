@@ -49,8 +49,8 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
         sha256: 'b'.repeat(64), repository: null, catalog: null, previousVersion: null, blocked: false, settings: {},
       };
       const older = {
-        ...plugin, sha256: 'e'.repeat(64),
-        manifest: { ...plugin.manifest, id: 'fixture.older', name: 'Older installed fixture', apiVersion: 14,
+        ...plugin, sha256: 'e'.repeat(64), promotedFromApi: 14,
+        manifest: { ...plugin.manifest, id: 'fixture.older', name: 'Older installed fixture',
           commands: [{ id: 'old-command', title: 'Run older fixture command' }] },
       };
       if (pluginApi >= 2) {
@@ -691,11 +691,12 @@ test('Ctrl+K binds a community command only while its project grant is active', 
     assert.equal(await page.evaluate(() => window.pluginInvocations.length), 1);
   }, false, 1));
 
-test('Plugin API v2 integrates note menus, undoable editor edits, and persistent panel forms', { timeout: 60_000 }, () =>
+test('Plugin commands, panels, and catalog compatibility use API v15', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {
     await page.evaluate(() => {
       window.pluginResults = [];
       window.pluginHook = async (invocation, call) => {
+        if (invocation.command === 'old-command') return null;
         const workspace = await call('workspace.getContext');
         if (invocation.kind === 'command') {
           const selection = await call('editor.selection');
@@ -791,18 +792,18 @@ test('Plugin API v2 integrates note menus, undoable editor edits, and persistent
     await page.getByRole('heading', { name: 'Current catalog package' }).waitFor();
     const install = page.getByRole('button', { name: 'Install', exact: true });
     assert.equal(await install.isEnabled(), true);
-    for (const name of ['Older catalog package Fixture', 'Future catalog package Fixture']) {
-      await page.getByRole('button', { name }).click();
-      await page.getByText('This version is incompatible with this release of Lode.').waitFor();
-      assert.equal(await install.count(), 0);
-    }
+    await page.getByRole('button', { name: 'Older catalog package Fixture' }).click();
+    assert.equal(await install.isEnabled(), true);
+    await page.getByRole('button', { name: 'Future catalog package Fixture' }).click();
+    await page.getByText('This version is incompatible with this release of Lode.').waitFor();
+    assert.equal(await install.count(), 0);
     await page.getByRole('button', { name: /^Installed/ }).click();
     await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Older installed fixture/ }).click();
     const older = page.getByRole('switch', { name: 'Enable Older installed fixture for this project' });
     await older.waitFor();
     assert.equal(await older.isChecked(), false);
-    assert.equal(await older.isEnabled(), false);
-    await page.getByText('This plugin uses API v14. Update it to API v15.').waitFor();
+    assert.equal(await older.isEnabled(), true);
+    await page.getByText('This release or its capabilities changed. Allow it again in this project.').waitFor();
     await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Shortcut Fixture/ }).click();
     await page.getByRole('button', { name: 'Settings for Shortcut Fixture' }).click();
     await page.getByRole('heading', { name: 'Shortcut Fixture settings' }).waitFor();
@@ -814,7 +815,17 @@ test('Plugin API v2 integrates note menus, undoable editor edits, and persistent
     const olderCommand = page.getByRole('option', { name: /^Run older fixture command/ });
     await olderCommand.waitFor();
     assert.equal(await olderCommand.getAttribute('aria-disabled'), 'true');
-    await olderCommand.getByText('This plugin uses API v14. Update it to API v15.').waitFor();
+    await olderCommand.getByText('Allow this plugin in the current project.').waitFor();
+    await page.keyboard.press('Escape');
+    await run('Open community plugins');
+    await page.getByRole('button', { name: /^Installed/ }).click();
+    await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Older installed fixture/ }).click();
+    await older.click();
+    await page.getByRole('dialog', { name: 'Enable plugin' }).getByRole('button', { name: 'Enable', exact: true }).click();
+    await page.getByText('Allowed in this project (API v15).').waitFor();
+    await page.keyboard.press('Escape');
+    await run('Run older fixture command');
+    await page.waitForFunction(() => window.pluginInvocations.some(({ command }) => command === 'old-command'));
   }, false, 2));
 
 test('Plugin API v4 grants, custom tabs, live queries, streams, and vault history reach the app', { timeout: 60_000 }, () =>

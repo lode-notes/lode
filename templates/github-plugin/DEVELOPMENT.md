@@ -14,7 +14,7 @@ Replace `example.greeting` with a stable, lowercase `publisher.plugin-name` ID (
 
 Remove declarations and handlers you don’t use. A paste-only plugin can omit `commands` and `panels` and use `"permissions": []`. Return the input Markdown unchanged for paste cases you don’t handle, and don’t retain pasted text.
 
-The starter builds API v15 packages. Older packages need a v15 release to run in current Lode. See the [compatibility guide](https://docs.lodenotes.com/settings/plugin-compatibility/). If you upgrade an installed plugin to API v15, test its hooks and ask users to approve its new project grants.
+The starter builds API v15 packages. It also accepts an older API number in a source manifest and writes v15 into the package and catalog entry. Lode loads previously built packages that declare an earlier API as v15. Test their hooks with the current host and review project grants during the transition. See the [compatibility guide](https://docs.lodenotes.com/settings/plugin-compatibility/).
 
 ## Host API and permissions
 
@@ -93,26 +93,25 @@ Declare up to 16 fields in the optional `settings` array. Use a stable, unique l
 
 Lode renders the settings screen and stores the values in the app profile. Commands, panels, and paste transforms get a read-only snapshot keyed by ID. Keep IDs and options stable so saved preferences carry over.
 
-All examples target API v15. The section versions identify when each capability was introduced.
+All examples target Plugin API v15.
 
-| Topic | Reference |
-| --- | --- |
-| Lifecycle, workspace, note edits, and search | [v3](#plugin-api-v3), [v4](#plugin-api-v4) |
-| Sandboxed views, processes, files, and dependencies | [v5](#plugin-api-v5) |
-| Trusted desktop views and CodeMirror extensions | [v6](#plugin-api-v6) |
-| Settings, attachment views, mounts, and jobs | [v7](#plugin-api-v7) |
-| Desktop pane controls, scoped keys, and file tree | [v8](#plugin-api-v8) |
-| Nestable Markdown blocks and mobile editor extensions | [v9](#plugin-api-v9) |
-| Bases layouts, formulas, and graph hooks | [v10](#plugin-api-v10) |
-| OS jobs, mobile folders, credentials, and desktop launches | [v11](#plugin-api-v11) |
-| Sandboxed editor transactions | [v12](#plugin-api-v12) |
-| Dynamic commands, menus, dialogs, suggestions, and tabs | [v13](#plugin-api-v13) |
-| Link resolution, filesystem and cache events, frontmatter | [v14](#plugin-api-v14) |
-| Inline Markdown, serializers, and render hooks | [v15](#plugin-api-v15) |
+- [Lifecycle hooks, panels, and editor extensions](#lifecycle-hooks-panels-and-editor-extensions)
+- [Workspace, vault, search, and services](#workspace-vault-search-and-services)
+- [File operations, processes, and dependencies](#file-operations-processes-and-dependencies)
+- [Trusted WebView integrations](#trusted-webview-integrations)
+- [Settings, attachment views, mounts, and jobs](#settings-attachment-views-mounts-and-jobs)
+- [Desktop panes, hotkeys, and the file tree](#desktop-panes-hotkeys-and-the-file-tree)
+- [Nestable Markdown blocks and mobile editor extensions](#nestable-markdown-blocks-and-mobile-editor-extensions)
+- [Bases layouts, formulas, and graph hooks](#bases-layouts-formulas-and-graph-hooks)
+- [OS jobs, external folders, credentials, and desktop launches](#os-jobs-external-folders-credentials-and-desktop-launches)
+- [Editor transactions](#editor-transactions)
+- [Dynamic commands, menus, dialogs, suggestions, and tabs](#dynamic-commands-menus-dialogs-suggestions-and-tabs)
+- [Link resolution, vault events, and frontmatter](#link-resolution-vault-events-and-frontmatter)
+- [Inline Markdown, serializers, and render hooks](#inline-markdown-serializers-and-render-hooks)
 
 See [Check your work](#check-your-work) for build, runtime, and app verification.
 
-## Plugin API v3
+## Lifecycle hooks, panels, and editor extensions
 
 ### Lifecycle hooks
 
@@ -196,7 +195,7 @@ Search results include `total`, `nextOffset`, `indexing`, known index read failu
 
 Read each note before editing and pass the returned text as `expected`. Lode checks the expected text before committing, preserves supported YAML formatting, and records the batch in the project’s recovery journal. A conflict prevents the batch from applying. Run **Undo last project change** to revert a successful edit; this history is separate from editor undo.
 
-## Plugin API v4
+## Workspace, vault, search, and services
 
 Set `apiVersion: 15` and use `CommunityPluginManifestV15` and `CommunityPluginModuleV15`. See the [compatibility matrix](https://docs.lodenotes.com/settings/plugin-compatibility/) and [Obsidian migration guide](https://docs.lodenotes.com/settings/migrate-obsidian-plugin/). All hooks start with fresh JavaScript state.
 
@@ -228,7 +227,7 @@ For background vault mutations, request both `vault:background-write` and the op
 | API | Grants and behavior |
 | --- | --- |
 | `folders.page(offset?, limit?)`, `folders.create(path)`, `folders.move(path, destination)` | Listing uses `vault:read`; creation and relocation use `folders:write`. The parent must already exist. Moving a folder moves its contents and updates project links. |
-| `attachments.page`, `attachments.read`, `attachments.readChunk(path, offset?, length?, version?)` | `attachments:read` replaces `vault:read` for attachment APIs in v4. Chunk reads return base64 `data`, total `size`, `version`, and `nextOffset` (`null` at EOF). Pass the version when continuing and handle file changes. Each chunk is at most 512 KiB. |
+| `attachments.page`, `attachments.read`, `attachments.readChunk(path, offset?, length?, version?)` | Attachment reads require `attachments:read`. Chunk reads return base64 `data`, total `size`, `version`, and `nextOffset` (`null` at EOF). Pass the version when continuing and handle file changes. Each chunk is at most 512 KiB. |
 | `attachments.beginWrite(path, expectedVersion?)`, `writeChunk(data)`, `finishWrite()`, `move(path, destination)` | `attachments:write`. Create in an existing folder, or supply a version from `readChunk` to replace an existing file (also requires `attachments:read`). Chunks use base64, up to 512 KiB each, within one hook’s five seconds and 64 host calls. Unfinished writes are discarded on hook exit. Moves update project links. |
 | `history.undo()`, `history.redo()` | `vault:modify`, plus `attachments:write` for changes touching attachments. Replays the project’s last ten recorded vault changes (including `notes.editBatch`) with conflict checks. New recorded edits clear redo. File creation, relocation, and streams themselves are outside this history. |
 | `search.page({ query, scope, ... })` | `vault:read`. `scope` defaults to `notes`; `attachments` and `all` also need `attachments:read`. Results distinguish notes and attachments. Indexed PDF pages, image OCR and transcript matches include a `location`. Indexing and existing OCR settings determine which passages are available. |
@@ -237,7 +236,7 @@ For background vault mutations, request both `vault:background-write` and the op
 
 Set `"platforms": ["desktop", "mobile"]` to opt into both platform families. Mobile runs opted-in hooks in local projects while the app is open; use touch-friendly UI and test on the devices you advertise. Omit this field for desktop-only packages. AI and terminal permissions cannot be declared for mobile.
 
-## Plugin API v5
+## File operations, processes, and dependencies
 
 Use `apiVersion: 15`, `CommunityPluginManifestV15`, and `CommunityPluginModuleV15`. The starter package format is still 1. Enable individual capabilities in **Installed → Project access**. Process execution, network access, and background writes start off. Opt into mobile with `platforms` and exercise the hooks on your supported devices.
 
@@ -264,17 +263,17 @@ Request `network:request` and list exact HTTPS origins such as `https://api.exam
 | --- | --- |
 | `files.list(folder?, offset?, limit?)` and `files.stat(path)` | `vault:read`. The adapter covers regular project-relative files and folders. Use the existing note and attachment APIs to read or write contents. |
 | `files.move(path, destination)`, `files.trash(path)`, `files.restore(id)` | `vault:modify`, plus `attachments:write` or `folders:write` for that kind. Trash returns the ID accepted by restore. Restore uses the original available path. Folder trash covers up to 4,096 regular entries. A folder containing hidden files or symlinks is ineligible. Moves and their Markdown link changes share one undo entry. |
-| `attachments.move`, `folders.move` | In v5, these also record a vault change and keep their original operation grants. History replay needs `vault:modify` and the applicable kind grant. |
+| `attachments.move`, `folders.move` | These record a vault change and require their operation grants. History replay needs `vault:modify` and the applicable kind grant. |
 | `files.changes(after?)` | `vault:read`. Omit the cursor to get the current position. Pass a saved cursor to read up to 100 changes and continue while `more` is true. Keep the cursor only after successfully processing its page. A `reset` result means the cursor is outside the retained log. Rescan and save the returned position. |
 | `transfers.begin(path, expectedVersion?)`, `transfers.write(id, offset, data)`, `transfers.finish(id)`, `transfers.cancel(id)` | `attachments:write`, plus `attachments:read` for replacement. Data is base64. Start at offset 0 and use the next offset returned by each write. Transfers can span commands, panels, or timer callbacks in one open project. Size limits are 512 KiB per chunk and 256 MiB total. The destination is verified again at finish. Transfers expire after 10 minutes of inactivity or when project access ends. |
 
-Declare `files-changed` to receive a signal when the journal advances. The device retains up to 1,024 changes per project. Lode records editor and file actions and reconciles disk snapshots while a v5 reader has the project open. A later scan can report net changes made while the app was closed. Disk scans can coalesce intermediate changes and report external moves as deletion and creation. Treat `files-changed` as a wake-up and replay from your stored cursor. Its hook can read the project and update plugin storage.
+Declare `files-changed` to receive a signal when the journal advances. The device retains up to 1,024 changes per project. Lode records editor and file actions and reconciles disk snapshots while a plugin with file journal access has the project open. A later scan can report net changes made while the app was closed. Disk scans can coalesce intermediate changes and report external moves as deletion and creation. Treat `files-changed` as a wake-up and replay from your stored cursor. Its hook can read the project and update plugin storage.
 
 ### Versioned dependencies
 
 Declare required providers with `dependencies: [{ "id": "author.provider", "minVersion": "1.2.0", "maxVersion": "2.0.0" }]`. `maxVersion` is optional and exclusive. Catalog installs and updates reuse compatible installed providers and resolve missing ones across the installation catalog, the official catalog when available, and enabled catalogs already used by the profile. Format 2 catalogs support multiple releases. Publish a compatible release of each provider and keep its publisher stable. File imports use the installed dependency set. Each provider needs its own project approval before the dependent can run. A missing or incompatible release or dependency cycle appears in the installed plugin’s diagnostics. With `plugins:call`, `plugins.resolve(id)` returns an active provider’s version, API version, and service IDs, or `null`. Exchange JSON through `plugins.call` and handle a provider becoming unavailable.
 
-## Plugin API v6
+## Trusted WebView integrations
 
 Use `apiVersion: 15` and `CommunityPluginManifestV15`. Keep inherited sandboxed hooks in the default export of `src/index.ts` using `CommunityPluginModuleV15`. For an entirely trusted plugin, use `export default {};` in that file.
 
@@ -307,9 +306,9 @@ The starter resolves imports of `@codemirror/state`, `@codemirror/view`, and `@c
 | `document`, `addStyle(css)`, `signal`, `onDispose(fn)` | The activation signal aborts on project switch, deactivation, grant revocation, or release change. Registrations and styles added through the API are removed. Register cleanup for your listeners, timers, and direct DOM changes. |
 | `workspace.getLayout()`, `setLayout(tree)`, `openFile(path, pane?)` | A leaf is `{ pane: 0 }`. A split has `{ direction, first, second, ratio? }`. Horizontal places children side by side. Vertical stacks them. Use consecutive unique pane indices from 0, up to eight panes. Ratios range from 0.1 to 0.9. Pass `null` for the standard workspace layout. Saved workspaces retain the tree. |
 | `workspace.registerView`, `openView`, `registerFileViewer`, `registerWidget` | Mount callbacks receive an element and `{ path, signal }`. Return cleanup when needed. File viewers are matched by lowercase extension, with the first registered handler winning. Widgets mount in `workspace`, `note`, or `status` and remount on path changes. Scripted tabs are transient. |
-| `registerMarkdownHook(surface, mount)` | Use `reading` for the rendered note body, `live-preview` for rendered CodeMirror block and asset widgets, or `export` for the rendered document used in HTML, print, PDF, and Pandoc export. Hooks are synchronous. Export serializes the resulting HTML. Use [v15 render hooks](#render-hooks-and-cleanup) to receive a mount for each nested note embed. |
+| `registerMarkdownHook(surface, mount)` | Use `reading` for the rendered note body, `live-preview` for rendered CodeMirror block and asset widgets, or `export` for the rendered document used in HTML, print, PDF, and Pandoc export. Hooks are synchronous. Export serializes the resulting HTML. Use [render hooks](#render-hooks-and-cleanup) to receive a mount for each nested note embed. |
 | `registerProtocolHandler(action, fn)` | Handle `lode://plugin/<plugin-id>/<action>` from Markdown links and the desktop app’s registered scheme. Handlers receive a `URL`. Treat its parameters as external input. Desktop packaging controls OS scheme registration. |
-| `files.read(path)`, `files.attachmentVersion(path)`, `files.watch(fn)` | Read bytes up to 256 MiB, get an attachment replacement version, or subscribe to native project events. The watcher returns a cleanup function. Event ordering and grouping depend on the OS. Use the v5 file journal when you need replay. |
+| `files.read(path)`, `files.attachmentVersion(path)`, `files.watch(fn)` | Read bytes up to 256 MiB, get an attachment replacement version, or subscribe to native project events. The watcher returns a cleanup function. Event ordering and grouping depend on the OS. Use the file journal when you need replay. |
 | `files.mount()` | Opens a folder picker. The returned handle lists, reads, writes, and watches paths relative to that folder. Mounts are outside the project index and end when closed or when trusted access ends. Pick the folder again after restarting. |
 | `files.deletePermanent(path, options?)` | Requests confirmation for a project-relative path before deleting it outside Lode Trash. Set `{ recursive: true }` to request deletion of a folder and its contents. |
 | `transfers.begin`, `list`, `write`, `finish`, `cancel` | Restart-resumable attachment writes for the same project and installed plugin identity. Use `list()` to recover IDs and byte offsets. Write `Uint8Array` chunks of 1–512 KiB, up to 256 MiB per transfer. There are four pending transfers per plugin and project. Use `files.attachmentVersion(path)` when replacing a file. Lode checks the destination again at commit. |
@@ -340,9 +339,9 @@ The harness validates the native manifest and runs each declared sandboxed hook 
 Use the installed app for live UI, filesystem, and project permission prompts.
 
 For release steps and an optional gallery screenshot, see the [starter README](README.md#publish-a-plugin). Submit the catalog entry from the release with its SHA-256 intact.
-## Plugin API v7
+## Settings, attachment views, mounts, and jobs
 
-Use `CommunityPluginManifestV15` and `CommunityPluginModuleV15` with `apiVersion: 15`. Add `"platforms": ["desktop", "mobile"]` for portable sandboxed contributions. Use [the v6 WebView entry point](#plugin-api-v6) for desktop integrations that need direct DOM access or raw CodeMirror extensions.
+Use `CommunityPluginManifestV15` and `CommunityPluginModuleV15` with `apiVersion: 15`. Add `"platforms": ["desktop", "mobile"]` for portable sandboxed contributions. Use [the trusted WebView entry point](#trusted-webview-integrations) for desktop integrations that need direct DOM access or raw CodeMirror extensions.
 
 ### Settings pages, modals, and workspace events
 
@@ -373,13 +372,13 @@ The profile stores queued work across restarts. Dispatch runs while the matching
 
 Use `TrustedPluginContextV15` from a trusted desktop entry point. `api.files.mounts.request()` opens a native consent prompt and folder picker. It requests read access by default. Pass `"read-write"` for a workflow that writes files. The result contains an opaque grant ID. Use `mounts.list()` to find grants for this project and exact release, then `mounts.open(id)` to obtain a handle. Use `list(folder, offset, limit)` for pages of up to 200 entries and `read(path)` or `write(path, bytes)` for files up to 16 MiB. Close the handle when finished. The app closes handles when the trusted plugin unloads.
 
-Saved mount paths are relative to the selected folder. Lode checks the project, release, physical directory identity, and access mode on each request. Users can revoke grants for any release under **Installed → Project access → Saved external folders**. The v6 `files.mount()` picker continues to provide session mounts with native watch support.
+Saved mount paths are relative to the selected folder. Lode checks the project, release, physical directory identity, and access mode on each request. Users can revoke grants for any release under **Installed → Project access → Saved external folders**. The `files.mount()` picker continues to provide session mounts with native watch support.
 
 ### Porting existing plugins
 
 The [typed porting example](src/examples/porting.ts) uses the [async adapters](sdk/porting.ts) to read metadata and open a modal from a file-tree command. Replace the starter manifest with the example’s exported manifest and re-export its default from `src/index.ts` to package it. See the [Obsidian migration guide](https://docs.lodenotes.com/settings/migrate-obsidian-plugin/) for Node, Electron, and host object mappings.
 
-## Plugin API v8
+## Desktop panes, hotkeys, and the file tree
 
 Use `CommunityPluginManifestV15` with `"apiVersion": 15`. For the UI APIs below, declare `"platforms": ["desktop"]` and `"permissions": ["app:trusted"]`, and export `activate(api: TrustedPluginContextV15)` from `src/webview.ts`. Trusted registrations belong to the current window and project. Use their returned cleanup functions to remove individual registrations, or rely on Lode to remove them when the entry point unloads.
 
@@ -421,7 +420,7 @@ export function activate(api: TrustedPluginContextV15) {
 }
 ```
 
-## Plugin API v9
+## Nestable Markdown blocks and mobile editor extensions
 
 Use `CommunityPluginManifestV15` with `"apiVersion": 15`. Declare `editor:extensions` and a `markdownBlocks` array of up to 16 unique IDs. Each declaration has a `body` of `"markdown"` or `"literal"`. For example, a package named `example.notebook` can declare `"markdownBlocks": [{ "id": "card", "body": "markdown" }, { "id": "query", "body": "literal" }]`.
 
@@ -439,7 +438,7 @@ sample = river-12
 ::::
 ```
 
-Trusted v9 plugins can also register one synchronous HTML serializer for each of their declared blocks. Request `app:trusted` and export `activate` from `src/webview.ts`. The callback receives the namespaced `name`, `argument`, source `body`, `closed` flag, and `html` from Lode's default body rendering. Return HTML to customize Live Preview, Reading view, note embeds, and rendered document export. Returning `null` or throwing uses the default output. Lode sanitizes the resulting HTML. Use `textContent` or escape text when including a note's argument or literal body in HTML.
+Trusted plugins can also register one synchronous HTML serializer for each of their declared blocks. Request `app:trusted` and export `activate` from `src/webview.ts`. The callback receives the namespaced `name`, `argument`, source `body`, `closed` flag, and `html` from Lode's default body rendering. Return HTML to customize Live Preview, Reading view, note embeds, and rendered document export. Returning `null` or throwing uses the default output. Lode sanitizes the resulting HTML. Use `textContent` or escape text when including a note's argument or literal body in HTML.
 
 ```ts
 import { EditorView } from '@codemirror/view';
@@ -456,9 +455,9 @@ export function activate(api: TrustedPluginContextV15) {
 }
 ```
 
-Declare `"platforms": ["desktop", "mobile"]` or `["mobile"]` to run a v9 package on Android and iPhone. After users grant trusted access for that release and project, the same WebView entry point can register CodeMirror extensions for Source and Live Preview on phones. Use the starter's shared CodeMirror imports so extension objects use the host's modules. Check `api.platform === 'desktop'` before calling workspace, native file, window, or other desktop APIs. Registration handles remove contributions when called. Lode also removes registrations when the plugin unloads or the project changes. Test your extension with touch, hardware input, and text composition on the platforms you advertise.
+Declare `"platforms": ["desktop", "mobile"]` or `["mobile"]` to run a package on Android and iPhone. After users grant trusted access for that release and project, the same WebView entry point can register CodeMirror extensions for Source and Live Preview on phones. Use the starter's shared CodeMirror imports so extension objects use the host's modules. Check `api.platform === 'desktop'` before calling workspace, native file, window, or other desktop APIs. Registration handles remove contributions when called. Lode also removes registrations when the plugin unloads or the project changes. Test your extension with touch, hardware input, and text composition on the platforms you advertise.
 
-## Plugin API v10
+## Bases layouts, formulas, and graph hooks
 
 Set `apiVersion` to `15` and declare `app:trusted` for live Bases views, formula functions, and Visual Workspace graph hooks. Export `activate(api: TrustedPluginContextV15)` from `src/webview.ts`. Users grant trusted access for the exact package release in each project. Declare `mobile` in `platforms` to enable these hooks on Android and iPhone. Use the existing sandboxed `CommunityPluginModuleV15` contract for declared commands, events, and panels.
 
@@ -504,7 +503,7 @@ views:
 
 Embed the file with **Copy embed** or paste the YAML into a fenced `base` block. Edit a note's price and watch the list update. Change **List heading** in **Configure view** and save. Enable Visual Workspace and choose **Inventory columns** in the graph. Revoke the project grant to exercise removal of the view, formula, and graph hooks.
 
-## Plugin API v11
+## OS jobs, external folders, credentials, and desktop launches
 
 Use `CommunityPluginManifestV15` and `TrustedPluginContextV15` with `apiVersion: 15`. Declare `app:trusted` and each platform permission you use. Users enable these permissions individually under **Installed → Project access**. The corresponding property on the trusted context is optional. Check it before offering the feature and keep your sandboxed entry point on the `CommunityPluginModuleV15` contract. Declare `mobile` in `platforms` to activate the trusted entry point on phones.
 
@@ -522,7 +521,7 @@ Each hook array contains up to 16 unique IDs of up to 48 characters. IDs use low
 
 Register with `api.backgroundJobs.register(task, handler)`. Call `schedule(task, data, dueAt)` from a trusted control, where `dueAt` is Unix time in milliseconds and `data` is up to 16 KiB of JSON. Jobs can be scheduled 30 seconds to 30 days ahead. Lode asks for approval and returns a job ID or `null` on cancellation. Use `list()` to inspect the current release’s jobs for the project and `cancel(id)` to discard one. The project and release can have up to 32 pending jobs.
 
-On Windows, Task Scheduler runs a one-shot task under the current signed-in user. The task opens or wakes Lode. If the workspace is empty, Lode can reopen the job’s approved project. If another project is active, the job waits for its own project to open. An enabled plugin can claim a due job once, and the callback receives `{ id, task, data, dueAt }`. An interruption after claiming the job requires scheduling again. Jobs expire seven days after their due time. Revoking project access or replacing the release prevents its callback from running. Use `jobs` from v7 for durable project jobs on other platforms or when opening Lode at the due time is unnecessary.
+On Windows, Task Scheduler runs a one-shot task under the current signed-in user. The task opens or wakes Lode. If the workspace is empty, Lode can reopen the job’s approved project. If another project is active, the job waits for its own project to open. An enabled plugin can claim a due job once, and the callback receives `{ id, task, data, dueAt }`. An interruption after claiming the job requires scheduling again. Jobs expire seven days after their due time. Revoking project access or replacing the release prevents its callback from running. Use `jobs` for durable project jobs on other platforms or when opening Lode at the due time is unnecessary.
 
 ### Read a mobile external folder
 
@@ -540,11 +539,11 @@ Use `api.cli.register('import-item', handler)` with `cliHooks: ['import-item']` 
 lode --plugin-hook example.inbox import-item -- 'Meeting notes'
 ```
 
-Use `api.protocol.register('import-item', handler)` with `protocolHandlers: ['import-item']` for system links such as `lode://plugin-global/example.inbox/import-item?title=Meeting%20notes`. The callback receives a `URL` after confirmation. Lode uses one OS-registered scheme and routes by plugin ID and action. The trusted v6 `registerProtocolHandler` still handles the existing `lode://plugin/…` route. Both new entry points can wait briefly while the user opens a project or the trusted entry point loads. Treat arguments and query values as untrusted input.
+Use `api.protocol.register('import-item', handler)` with `protocolHandlers: ['import-item']` for system links such as `lode://plugin-global/example.inbox/import-item?title=Meeting%20notes`. The callback receives a `URL` after confirmation. Lode uses one OS-registered scheme and routes by plugin ID and action. The trusted `registerProtocolHandler` handles the `lode://plugin/…` route. Both new entry points can wait briefly while the user opens a project or the trusted entry point loads. Treat arguments and query values as untrusted input.
 
 Test with a disposable project. Check dispatch with Lode open and after quitting. On Windows, schedule a short job and verify that its project can reopen and that cancellation prevents delivery. On Android and iPhone, choose a folder outside the project, read a file, close the handle, and test a fresh activation. Verify secret reads, updates, removal, and release isolation. Confirm that denied grants and safe mode prevent execution. The QuickJS package harness checks sandboxed hooks. Device and OS integration checks need the installed app.
 
-## Plugin API v12
+## Editor transactions
 
 Set `apiVersion: 15` and use `CommunityPluginManifestV15` and `CommunityPluginModuleV15`. Commands and panels can use the following editor APIs on desktop and on opted-in mobile platforms.
 
@@ -559,7 +558,7 @@ To port a source integration, await `portEditor(context.editor)` from the bundle
 
 Use `portVault` in commands, panels, and lifecycle hooks to port Markdown writes. `vault.process(file, transform)`, `vault.append(file, text)`, and `vault.modify(file, text)` read the current note before writing. Use `vault.process` for read-modify-write logic, or `vault.modify(file, expected, text)` when the replacement is based on an earlier read. The host checks the original text at write time. These writes need `vault:read` and `vault:modify` for the read-and-write workflow, plus `vault:background-write` in lifecycle hooks. Use `portApp` in commands and panels for file lookup, paged folder entries, metadata, backlinks, and existing panes. For file menus, use `workspace.getTargetFile()` for notes and attachments or `getTargetEntry()` to include folders and the project root. List the project root with `vault.listChildren()`; `vault.getRoot().path` is `""`. Both helpers use visible project-relative paths and the existing vault and layout grants. Use `portData` with `storage:project` for JSON project data.
 
-## Plugin API v13
+## Dynamic commands, menus, dialogs, suggestions, and tabs
 
 Set `apiVersion: 15`, declare `app:trusted`, and export `activate(api: TrustedPluginContextV15)` from `src/webview.ts`. Keep optional QuickJS hooks in `src/index.ts` on the `CommunityPluginModuleV15` contract. Approve the exact release in a disposable project. Add `mobile` to `platforms` to include Android and iPhone. Use a unique lowercase ID of up to 48 characters in each registration namespace. Each registration returns a cleanup function. Lode also disposes these registrations when the project closes, the package changes, or its grant is revoked.
 
@@ -589,7 +588,7 @@ Register a type with `api.workspace.registerViewType(id, { title, create })`. Op
 
 Lode calls `create(handle)` once per instance. Return `mount(container, signal)`, optional `onChange(state)`, and optional `onClose()`. The instance holds its state across tab switches and pane moves. Lode mounts the DOM when the tab is shown and aborts the mount signal and runs mount cleanup when the DOM is removed. The instance signal stays active until the tab closes, the view type unregisters, or the plugin deactivates. Instance shutdown aborts the mount and then calls `onClose()`. Open tabs and their state are session-local.
 
-The view state includes `pane`, `selected`, `focused`, `visible`, `pinned`, `title`, and the plugin’s JSON `data`. Use `workspace.getPanes()` for a workspace snapshot and `workspace.onPaneChange(listener)` for the initial snapshot and subsequent layout, mode, tab, and focus changes. A pane index can change when the layout changes. Read the latest snapshot before targeting an index. Desktop plugins can use the v8 pane methods, including `splitPane`, `focusPane`, `closePane`, `moveTab(handle.path, from, to)`, and `closeTab`. On mobile, use the pane snapshot, lifecycle subscription, and view handle to open, focus, and close tabs.
+The view state includes `pane`, `selected`, `focused`, `visible`, `pinned`, `title`, and the plugin’s JSON `data`. Use `workspace.getPanes()` for a workspace snapshot and `workspace.onPaneChange(listener)` for the initial snapshot and subsequent layout, mode, tab, and focus changes. A pane index can change when the layout changes. Read the latest snapshot before targeting an index. Desktop plugins can use the pane methods, including `splitPane`, `focusPane`, `closePane`, `moveTab(handle.path, from, to)`, and `closeTab`. On mobile, use the pane snapshot, lifecycle subscription, and view handle to open, focus, and close tabs.
 
 ### Try the example
 
@@ -597,7 +596,7 @@ Copy [`src/examples/review-ui.ts`](src/examples/review-ui.ts) to `src/webview.ts
 
 From the Lode host checkout, run `node --test scripts/check-plugin-ui-browser.mjs` to exercise the review example with desktop and mobile browser fixtures. Use the installed app to check platform-specific input and window behavior.
 
-## Plugin API v14
+## Link resolution, vault events, and frontmatter
 
 Set `apiVersion: 15` and use `CommunityPluginManifestV15` and `CommunityPluginModuleV15`. These methods are available to sandboxed commands, panels, and lifecycle hooks in the open project. Set `platforms` to `["desktop", "mobile"]` after testing on both.
 
@@ -610,7 +609,7 @@ Set `apiVersion: 15` and use `CommunityPluginManifestV15` and `CommunityPluginMo
 
 The frontmatter mapping accepts string keys, nested maps and arrays, strings, booleans, null, finite numbers, and safe integers. Delete a key to remove it. Assign null to keep the key with a null value. Lode rejects malformed frontmatter, YAML tags, anchors and aliases, and keys or values outside the supported types. It preserves the Markdown body and existing BOM and line endings. YAML formatting can change when the mapping changes. Notes and resulting writes are limited to 256 KiB of UTF-8. Bridge responses are limited to 1 MiB.
 
-`portApp(context).metadataCache.getFirstLinkpathDest(target, sourcePath)` adapts wiki lookup to an asynchronous file value. `getFileCache(file)` returns the v14 metadata and positions. Use `portApp(context).fileManager.processFrontMatter` in a command or panel, or `portFrontmatter(context.notes)` in a lifecycle hook. The callback receives a mutable mapping and runs once. The helper skips unchanged results and propagates callback errors and write conflicts.
+`portApp(context).metadataCache.getFirstLinkpathDest(target, sourcePath)` adapts wiki lookup to an asynchronous file value. `getFileCache(file)` returns metadata and positions. Use `portApp(context).fileManager.processFrontMatter` in a command or panel, or `portFrontmatter(context.notes)` in a lifecycle hook. The callback receives a mutable mapping and runs once. The helper skips unchanged results and propagates callback errors and write conflicts.
 
 ```ts
 import type { CommunityPluginModuleV15 } from '../sdk/index';
@@ -640,7 +639,7 @@ Declare the event names you use in `manifest.json` with `vault:read`.
 
 Lifecycle delivery is best effort while the project is open. Resume from your last processed cursor with `files.changes(cursor)` if you need replay. Rebuild from the project if it returns `reset: true`. Handle `index-ready` when your results depend on the project index.
 
-## Plugin API v15
+## Inline Markdown, serializers, and render hooks
 
 Use `CommunityPluginManifestV15` to declare namespaced inline directives with Markdown bodies. The parser needs `editor:extensions`. A trusted WebView entry point uses `TrustedPluginContextV15` and needs `app:trusted` to serialize directives or mount render hooks. Add `mobile` to `platforms` after testing on Android and iPhone.
 
@@ -652,9 +651,9 @@ For a plugin with ID `example.review`, add this `markdownSyntax` entry to its ma
 "markdownSyntax": [{ "id": "label", "style": "highlight", "body": "markdown" }]
 ```
 
-Write `:example.review/label[**Review** [details](Details.md)]` in a note. The body is one line of up to 1,024 UTF-16 code units. In a Markdown body, brackets balance, `\[` and `\]` escape brackets, and links and other inline Markdown are parsed. Use `body: "literal"` or omit `body` to keep the original v7 literal grammar. The declared style provides the default markup in Reading view, Live Preview, note embeds, and rendered document export.
+Write `:example.review/label[**Review** [details](Details.md)]` in a note. The body is one line of up to 1,024 UTF-16 code units. In a Markdown body, brackets balance, `\[` and `\]` escape brackets, and links and other inline Markdown are parsed. Use `body: "literal"` or omit `body` to keep literal parsing. The declared style provides the default markup in Reading view, Live Preview, note embeds, and rendered document export.
 
-Use `api.markdown.registerInlineSerializer(id, callback)` to customize an owned inline rule. The callback receives the full namespaced `name`, the source `text` inside the brackets, and the default `html`. Return HTML synchronously or return `null` for Lode’s default. Lode sanitizes the resulting HTML. The v9 `registerSerializer` method handles owned block declarations and can be used with inline serializers in the same note.
+Use `api.markdown.registerInlineSerializer(id, callback)` to customize an owned inline rule. The callback receives the full namespaced `name`, the source `text` inside the brackets, and the default `html`. Return HTML synchronously or return `null` for Lode’s default. Lode sanitizes the resulting HTML. The `registerSerializer` method handles owned block declarations and can be used with inline serializers in the same note.
 
 ### Render hooks and cleanup
 

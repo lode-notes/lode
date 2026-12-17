@@ -1,3 +1,6 @@
+// Author new plugins with CommunityPluginManifestV15, CommunityPluginModuleV15, and TrustedPluginContextV15.
+// Earlier type names are available for existing TypeScript source.
+
 export type VaultPermission = 'vault:read' | 'vault:write';
 export type PluginPermissionV1 = VaultPermission | 'ai:ask' | 'terminal:open';
 export type PluginPermission = PluginPermissionV1 | 'vault:modify' | 'editor:read' | 'editor:write' | 'storage:project';

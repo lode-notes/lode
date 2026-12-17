@@ -215,11 +215,11 @@ impl Permission {
 const PLUGIN_API_VERSION: u32 = 15;
 
 fn supported_api(version: u32) -> bool {
-    version == PLUGIN_API_VERSION
+    (1..=PLUGIN_API_VERSION).contains(&version)
 }
 
 fn unsupported_api(version: u32) -> String {
-    format!("This package uses Plugin API v{version}. Install a package that uses Plugin API v{PLUGIN_API_VERSION}.")
+    format!("This package declares Plugin API v{version}, which this release of Lode does not support.")
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -438,13 +438,17 @@ struct Dependency {
 impl Dependency {
     fn accepts(&self, manifest: &Manifest) -> bool {
         manifest.id == self.id
-            && supported_api(manifest.api_version)
-            && manifest.api_version >= self.min_api_version.unwrap_or(1)
-            && version_parts(&manifest.version) >= version_parts(&self.min_version)
+            && self.accepts_release(&manifest.version, manifest.api_version)
+    }
+
+    fn accepts_release(&self, version: &str, declared_api: u32) -> bool {
+        supported_api(declared_api)
+            && PLUGIN_API_VERSION >= self.min_api_version.unwrap_or(1)
+            && version_parts(version) >= version_parts(&self.min_version)
             && self
                 .max_version
                 .as_ref()
-                .is_none_or(|max| version_parts(&manifest.version) < version_parts(max))
+                .is_none_or(|max| version_parts(version) < version_parts(max))
     }
 }
 
@@ -533,6 +537,8 @@ enum ToolbarLocation {
 struct Bundle {
     format: u32,
     manifest: Manifest,
+    #[serde(skip)]
+    declared_api_version: u32,
     code: String,
     #[serde(default)]
     webview: Option<String>,
@@ -558,6 +564,8 @@ impl Bundle {
     }
 
     fn validate(mut self) -> Result<Self> {
+        // Use a single host API while preserving the version declared in the package bytes.
+        self.manifest.api_version = PLUGIN_API_VERSION;
         self.manifest.validate()?;
         if self
             .manifest
@@ -591,11 +599,12 @@ impl Bundle {
     }
 
     fn parse(bytes: &[u8]) -> Result<Self> {
-        let bundle: Self = serde_json::from_slice(bytes)
+        let mut bundle: Self = serde_json::from_slice(bytes)
             .map_err(|err| format!("Invalid plugin package: {err}"))?;
         if bundle.format != 1 {
             return Err("This package uses an unsupported package format.".into());
         }
+        bundle.declared_api_version = bundle.manifest.api_version;
         Ok(bundle)
     }
 }
@@ -649,7 +658,7 @@ impl Manifest {
                 || self.markdown_blocks.len() > 16
                 || !self.markdown_blocks.iter().all(|rule| slug(&rule.id, 48) && ids.insert(&rule.id)))
         {
-            return Err("Markdown blocks require Plugin API v9, editor extensions access, and unique block IDs.".into());
+            return Err("Markdown blocks require editor extensions access and unique block IDs.".into());
         }
         ids.clear();
         if !self.commands.iter().all(|command| {
@@ -702,7 +711,7 @@ impl Manifest {
                     || !valid_ids(ids) || ids.is_empty() == self.permissions.contains(&permission)
             })
         {
-            return Err("Platform capabilities require Plugin API v11, trusted access, and matching hook declarations.".into());
+            return Err("Platform capabilities require trusted access and matching hook declarations.".into());
         }
         let project_events = self
             .events
@@ -772,7 +781,7 @@ impl Manifest {
             || job_event == self.jobs.is_empty()
             || (job_event && !self.permissions.contains(&Permission::ProcessRun))
         {
-            return Err("Invalid Plugin API v7 contributions or permissions.".into());
+            return Err("Invalid panel, Markdown syntax, file viewer, or project job declarations or permissions.".into());
         }
         let timer_event = self.events.contains(&LifecycleType::Timer);
         if (self.api_version < 5
@@ -847,7 +856,7 @@ impl Manifest {
                         .any(|command| command.id == item.command)
             })
         {
-            return Err("Invalid Plugin API v5 permissions or contributions.".into());
+            return Err("Invalid dependencies, timers, network origins, panel options, or editor or Markdown contributions.".into());
         }
         if (self.api_version < 4
             && (self.permissions.iter().any(|permission| permission.v4())
@@ -879,7 +888,7 @@ impl Manifest {
                     matches!(permission, Permission::OpenTerminal | Permission::AskAi)
                 }))
         {
-            return Err("Invalid Plugin API v4 permissions, platforms, or contributions.".into());
+            return Err("Invalid menu, query, service, platform, or permission declarations.".into());
         }
         if self.events.iter().collect::<HashSet<_>>().len() != self.events.len()
             || (project_events && !self.permissions.contains(&Permission::Read))
@@ -1055,6 +1064,8 @@ struct Selection {
 #[serde(rename_all = "camelCase")]
 pub struct Installed {
     manifest: Manifest,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    promoted_from_api: Option<u32>,
     #[serde(flatten)]
     release: Release,
     previous_version: Option<String>,
@@ -1176,15 +1187,17 @@ pub(crate) fn terminal_engine(
 }
 
 fn installed(root: &Path, folder: &Path, selected: Selection) -> Result<Installed> {
-    // Keep older installs visible for catalog updates and uninstall. Execution uses load_bundle.
+    // Keep unsupported installs visible for catalog updates and uninstall. Execution uses load_bundle.
     let bundle = Bundle::parse(&read_package(folder, &selected.active)?)?;
-    let manifest = if supported_api(bundle.manifest.api_version) {
+    let declared_api = bundle.declared_api_version;
+    let manifest = if supported_api(declared_api) {
         bundle.validate()?.manifest
     } else {
         bundle.manifest
     };
     Ok(Installed {
         settings: settings::load(folder, &manifest.settings),
+        promoted_from_api: (manifest.api_version != declared_api).then_some(declared_api),
         manifest,
         blocked: catalog::blocked(root, &selected.active),
         official: selected.active.official(),
@@ -1363,7 +1376,7 @@ fn prepare_install(
     if let Some((_, item)) = &listing {
         if item.id != bundle.manifest.id
             || item.version != bundle.manifest.version
-            || item.api_version != bundle.manifest.api_version
+            || item.api_version != bundle.declared_api_version
             || item.sha256 != sha256
         {
             return Err(
@@ -1554,8 +1567,13 @@ mod tests {
         });
         let decode =
             |value: &serde_json::Value| Bundle::decode(&serde_json::to_vec(value).unwrap());
-        assert!(decode(&fixture).is_ok());
-        for version in (0..15).chain([16]) {
+        for version in 1..=PLUGIN_API_VERSION {
+            fixture["manifest"]["apiVersion"] = version.into();
+            let bundle = decode(&fixture).unwrap();
+            assert_eq!(bundle.declared_api_version, version);
+            assert_eq!(bundle.manifest.api_version, PLUGIN_API_VERSION);
+        }
+        for version in [0, PLUGIN_API_VERSION + 1] {
             fixture["manifest"]["apiVersion"] = version.into();
             assert!(matches!(decode(&fixture), Err(err) if err == unsupported_api(version)));
         }
@@ -1726,26 +1744,45 @@ mod tests {
     }
 
     #[test]
-    fn older_installed_packages_can_update_but_cannot_run_or_install() {
+    fn legacy_packages_use_v15_without_rewriting_the_release() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let mut bundle: serde_json::Value = serde_json::from_slice(&package("1.0.0")).unwrap();
         bundle["manifest"]["apiVersion"] = json!(1);
         let bytes = serde_json::to_vec(&bundle).unwrap();
-        assert!(matches!(install(root, &bytes, None), Err(err) if err == unsupported_api(1)));
+        let release = Release { sha256: digest(&bytes), repository: None, catalog: None };
+        let listing = |version| {
+            serde_json::from_value::<catalog::Entry>(json!({
+                "id": "maker.test", "name": "Test", "author": "Maker", "description": "Example package",
+                "version": "1.0.0", "apiVersion": version, "sha256": release.sha256,
+                "repository": "maker/test", "tag": "v1.0.0", "asset": "test.lode-plugin"
+            })).unwrap()
+        };
+        let catalog_dir = tempfile::tempdir().unwrap();
+        let downloaded = install(catalog_dir.path(), &bytes, Some(("maker/test".into(), listing(1)))).unwrap();
+        assert_eq!(downloaded.manifest.api_version, PLUGIN_API_VERSION);
+        assert_eq!(downloaded.release.sha256, release.sha256);
+        assert!(matches!(
+            prepare_install(catalog_dir.path(), &bytes, Some(("maker/test".into(), listing(15)))),
+            Err(err) if err.contains("does not match the catalog")
+        ));
 
         let folder = plugin_folder(root, "maker.test").unwrap();
+        // Simulate an install created before Lode promoted legacy packages.
         fs::create_dir_all(&folder).unwrap();
-        let release = Release { sha256: digest(&bytes), repository: None, catalog: None };
-        fs::write(package_path(&folder, &release.sha256).unwrap(), bytes).unwrap();
+        fs::write(package_path(&folder, &release.sha256).unwrap(), &bytes).unwrap();
         let selected = Selection { active: release.clone(), previous: None };
         fs::write(folder.join("selection.json"), serde_json::to_vec(&selected).unwrap()).unwrap();
 
-        assert_eq!(list_plugins_at(root).unwrap()[0].manifest.api_version, 1);
-        assert!(matches!(load_bundle(&folder, &release), Err(err) if err == unsupported_api(1)));
+        let plugins = list_plugins_at(root).unwrap();
+        assert_eq!(plugins[0].manifest.api_version, PLUGIN_API_VERSION);
+        assert_eq!(plugins[0].promoted_from_api, Some(1));
+        assert_eq!(load_bundle(&folder, &release).unwrap().manifest.api_version, PLUGIN_API_VERSION);
+        assert_eq!(read_package(&folder, &release).unwrap(), bytes);
         let updated = install(root, &package("2.0.0"), None).unwrap();
         assert_eq!(updated.manifest.api_version, PLUGIN_API_VERSION);
-        assert!(updated.previous_version.is_none());
+        assert_eq!(updated.promoted_from_api, None);
+        assert_eq!(updated.previous_version.as_deref(), Some("1.0.0"));
     }
 
     #[test]

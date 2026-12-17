@@ -9,13 +9,15 @@ import type { PluginNoteHost } from '../lib/workspace.svelte';
 
 export const latestPluginApi: CommunityPluginManifestV15['apiVersion'] = 15;
 
-export const supportsPluginApi = ({ apiVersion }: { apiVersion: number }) => apiVersion === latestPluginApi;
+export const supportsPluginApi = ({ apiVersion }: { apiVersion: number }) =>
+  Number.isInteger(apiVersion) && apiVersion >= 1 && apiVersion <= latestPluginApi;
 
 export type InstalledManifest = Omit<CommunityPluginManifestV15, 'apiVersion' | 'permissions'> & {
   apiVersion: number; permissions: readonly PluginPermissionV11[];
 };
 export interface InstalledPlugin {
   manifest: InstalledManifest;
+  promotedFromApi?: number;
   sha256: string;
   repository: string | null;
   catalog: string | null;
@@ -113,7 +115,10 @@ function loadGrants(): Grant[] {
 
 function fingerprint(plugin: InstalledPlugin) {
   // Unlisted updates have no catalog-pinned publisher. Require consent for every new file.
-  if (!plugin.repository || plugin.manifest.permissions.includes('app:trusted')) return plugin.sha256;
+  if (!plugin.repository || plugin.manifest.permissions.includes('app:trusted')) {
+    // Approve legacy packages again before running the same bytes with the current host API.
+    return plugin.promotedFromApi === undefined ? plugin.sha256 : JSON.stringify([plugin.sha256, plugin.manifest.apiVersion]);
+  }
   const identity = [plugin.catalog, plugin.repository, [...plugin.manifest.permissions].sort(), !!plugin.manifest.pasteTransform];
   const { events, editor, renderers, menus, platforms, queries, services, networkOrigins, dependencies, timers,
     panels, keybindings, editorMarks, postprocess, toolbar, settingsPages, baseViews, graphPanels, fileViews,
@@ -501,7 +506,7 @@ export class CommunityPlugins {
   diagnostic(plugin: InstalledPlugin, project: string | null) {
     if (this.settings?.safeMode) return 'Safe mode blocks downloaded plugins.';
     if (plugin.blocked) return 'The catalog blocks this release.';
-    if (!supportsPluginApi(plugin.manifest)) return `This plugin uses API v${plugin.manifest.apiVersion}. Update it to API v${latestPluginApi}.`;
+    if (!supportsPluginApi(plugin.manifest)) return `This package declares API v${plugin.manifest.apiVersion}. This release of Lode runs API v${latestPluginApi}.`;
     if (!supportsPluginPlatform(plugin)) return 'This release does not support this platform.';
     if (!this.enabledFor(!!plugin.official)) return 'Community plugins are disabled.';
     if (!project) return 'Open a project to grant access.';

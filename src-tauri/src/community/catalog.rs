@@ -374,12 +374,17 @@ mod tests {
         atomic_write(&path, &serde_json::to_vec(&cache).unwrap()).unwrap();
         assert!(find(root, &repo, "maker.test", &hash).is_ok());
         assert!(find(root, &repo, "maker.test", &digest(b"different bytes")).is_err());
-        for version in (1..PLUGIN_API_VERSION).chain([PLUGIN_API_VERSION + 1]) {
+        for version in [1, PLUGIN_API_VERSION - 1] {
             cache.catalog.plugins[0].api_version = version;
             atomic_write(&path, &serde_json::to_vec(&cache).unwrap()).unwrap();
-            assert!(matches!(find(root, &repo, "maker.test", &hash), Err(err) if err == unsupported_api(version)));
-            assert!(candidates(root, &repo).is_empty());
+            assert_eq!(find(root, &repo, "maker.test", &hash).unwrap().api_version, version);
+            assert_eq!(candidates(root, &repo).len(), 1);
         }
+        let future = PLUGIN_API_VERSION + 1;
+        cache.catalog.plugins[0].api_version = future;
+        atomic_write(&path, &serde_json::to_vec(&cache).unwrap()).unwrap();
+        assert!(matches!(find(root, &repo, "maker.test", &hash), Err(err) if err == unsupported_api(future)));
+        assert!(candidates(root, &repo).is_empty());
         cache.catalog.plugins[0].api_version = PLUGIN_API_VERSION;
         let official_path = cache_path(root, OFFICIAL_REPOSITORY);
         atomic_write(&official_path, &serde_json::to_vec(&cache).unwrap()).unwrap();
