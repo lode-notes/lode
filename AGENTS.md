@@ -2,7 +2,7 @@
 
 Lode is an offline-first desktop editor. A project is a local folder of UTF-8 Markdown notes and attachments. Keep ordinary editing, saving, navigation, and search usable with an empty plugin profile and no network connection.
 
-Use **project** in Lode's UI and documentation. Use **vault** when referring to an Obsidian vault or an existing API or storage identifier.
+
 
 ## Find the smallest relevant scope
 
@@ -55,6 +55,8 @@ For bundled features, look up the feature’s `check:<name>` in [`package.json`]
 - For Rust changes, use `cargo test --locked --manifest-path src-tauri/Cargo.toml <test-filter>` with the narrowest relevant filter. For desktop verification, use a disposable project and the relevant [smoke check](docs/user-guide.md#windows-smoke-check).
 - Diagnose targeted failures before widening verification. Defer broad lint, full suites, end-to-end tests, and production builds until the feature works. Keep unrelated cleanup out of the change.
 - In the handoff, list changed files, checks and results, assumptions, and any unresolved issues. Ask before irreversible, security-sensitive, or materially broader work.
+
+- Keep branches simple. Unless it is a very special update, commit and merge all to main. 
 
 ## Production releases
 
