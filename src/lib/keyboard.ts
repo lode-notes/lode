@@ -10,11 +10,16 @@ export const pasteShortcuts = [
   { id: 'paste-quote', title: 'Paste as quote', group: 'Editor', mode: 'quote', keywords: 'blockquote quotation' },
 ] as const;
 
+export const headingShortcuts = ([1, 2, 3, 4, 5, 6] as const).map((level) => ({
+  id: `set-heading-${level}`, title: `Set heading level ${level}`, group: 'Editor', level, keys: [`Mod+${level}`],
+} as const));
+
 export const shortcutCatalog = [
   { id: 'palette', title: 'Open command palette', group: 'App', keys: ['Mod+k'] },
   { id: 'commands', title: 'Search commands', group: 'App', keys: ['Mod+p', 'Mod+Shift+p'] },
   { id: 'search-notes', title: 'Search notes', group: 'App' },
   { id: 'vault-search', title: 'Search project', group: 'App', keys: ['Mod+Shift+f'] },
+  { id: 'project-replace', title: 'Find and Replace', group: 'App', keys: ['Mod+h'], mac: ['Mod+Alt+f'] },
   { id: 'keyboard', title: 'Open keyboard shortcuts', group: 'App' },
   { id: 'settings', title: 'Open settings', group: 'App' },
   { id: 'layout', title: 'Customize layout', group: 'App' },
@@ -54,6 +59,7 @@ export const shortcutCatalog = [
   { id: 'insert-bold', title: 'Bold', group: 'Editor' },
   { id: 'insert-italic', title: 'Italic', group: 'Editor' },
   { id: 'insert-highlight', title: 'Highlight', group: 'Editor' },
+  ...headingShortcuts,
 ] as const;
 
 type Shortcut = (typeof shortcutCatalog)[number];
@@ -208,6 +214,11 @@ export function normalizeKeyboard(value: unknown, platform = keyboardPlatform): 
       const key = normalizeChord(value, platform);
       if (key) settings.overrides[id] = key;
     }
+  }
+  // Keep shortcuts assigned before heading defaults were added.
+  const assigned = new Set(Object.values(settings.overrides));
+  for (const { id, keys: [key] } of headingShortcuts) {
+    if (!Object.hasOwn(settings.overrides, id) && assigned.has(key)) settings.overrides[id] = null;
   }
   let changed: boolean;
   do {

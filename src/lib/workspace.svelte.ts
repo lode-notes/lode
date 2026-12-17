@@ -34,6 +34,8 @@ import { emptyMarkdownSyntax } from './plugin-markdown';
 import type { MarkdownSyntaxRule } from './plugin-markdown';
 import type { SearchDocument } from './vault-search';
 import { VaultSearchClient } from './search-client';
+import { findPattern, textMatchContext, textMatches } from './find-replace';
+import type { FindOptions, ProjectFindScope } from './find-replace';
 import { applyPluginProperties, pluginBatchEdits, pluginLinkDestination, pluginMetadataPositions, pluginNoteMetadata, pluginSearchOptions } from './plugin-vault';
 import type { PdfOcrOptions } from './ocr-settings';
 import { relocationPaths, sameVaultChange, VaultChangeError, writeVaultChange } from './vault-change';
@@ -1852,20 +1854,47 @@ export class Workspace {
     return document?.dirty ? diskText(document.draft, raw) : raw;
   }
 
-  async previewProjectReplacement(find: string, replacement: string, signal: AbortSignal) {
+  async findProjectText(options: FindOptions, scope: ProjectFindScope | undefined, signal: AbortSignal, replacement?: string) {
     const vault = this.vault;
-    if (!vault || this.busy || !find) throw new Error('Open a local project and enter text to find.');
-    const entries = await this.compositionEntries(vault, signal);
-    const updates: LinkUpdate[] = [];
-    for (const { path, kind } of entries) {
-      signal.throwIfAborted();
-      if (kind !== 'note') continue;
-      const previous = await this.vaultChangeNote(vault, path);
-      const markdown = previous.replaceAll(find, () => replacement);
-      if (previous !== markdown) updates.push({ path, previous, markdown });
+    if (this.busy || !options.text) throw new Error('Enter text to find and wait for the current project operation to finish.');
+    if (replacement !== undefined && !vault) throw new Error('Open a local project to replace text across notes.');
+    const listed = vault ? await vault.list(signal) : { entries: this.entries, unreadableFolders: [] };
+    if (scope && !listed.entries.some(({ path, kind }) => kind === 'folder' && path === scope.folder)) {
+      throw new Error('Choose a folder in the current project.');
     }
-    if (this.vault !== vault) throw new Error('The active project changed. Preview the replacement again.');
-    return { vault, title: 'Replace Across Project', updates };
+    const skipped = scope ? listed.unreadableFolders.filter((path) => !path || path === scope.folder ||
+      pathInFolder(scope.folder, path) || (scope.subfolders && pathInFolder(path, scope.folder))) : listed.unreadableFolders;
+    if (replacement !== undefined && skipped.length) throw new Error('Restore access to unreadable folders before replacing text in this scope.');
+    const sample = vault ? undefined : loadSampleNotes();
+    const updates: LinkUpdate[] = [];
+    const matches: { path: string; count: number; first: ReturnType<typeof textMatchContext> }[] = [];
+    const notes = listed.entries.filter(({ path, kind }) => kind === 'note' &&
+      (!scope || (scope.subfolders ? pathInFolder(path, scope.folder) : parentPath(path) === scope.folder)));
+    for (let offset = 0; offset < notes.length; offset += 8) {
+      signal.throwIfAborted();
+      if (this.vault !== vault) throw new Error('The active project changed. Search again.');
+      const batch = await Promise.all(notes.slice(offset, offset + 8).map(async ({ path }) => ({ path, previous: vault
+        ? await this.vaultChangeNote(vault, path) : this.documents.get(path)?.draft ?? sample?.get(path) ?? '' })));
+      for (const { path, previous } of batch) {
+        const source = editorText(previous);
+        let count = 0;
+        let first: ReturnType<typeof textMatchContext> | undefined;
+        for (const match of textMatches(source, options)) {
+          if (!first) first = textMatchContext(source, match);
+          count++;
+        }
+        if (!first) continue;
+        matches.push({ path, count, first });
+        if (replacement === undefined) continue;
+        const start = previous.startsWith('\uFEFF') ? 1 : 0;
+        const markdown = previous.slice(0, start) + previous.slice(start).replace(findPattern(options), () => replacement);
+        if (previous !== markdown) updates.push({ path, previous, markdown });
+      }
+    }
+    signal.throwIfAborted();
+    if (this.vault !== vault) throw new Error('The active project changed. Search again.');
+    const change = replacement !== undefined && vault ? { vault, title: scope ? `Replace in ${scope.folder}` : 'Replace in project', updates } : undefined;
+    return { matches, skipped: skipped.length, change };
   }
 
   async applyProjectReplacement(change: VaultChange & { vault: DesktopVault }) {

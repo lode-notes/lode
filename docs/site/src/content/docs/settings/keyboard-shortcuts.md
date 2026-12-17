@@ -61,6 +61,7 @@ Run **Insert link from project** to pick a note, heading, or block. Use **Attach
 | Fold or unfold section | Ctrl+Shift+[ or Ctrl+Shift+] | ⌘⌥[ or ⌘⌥] |
 | Fold or unfold all sections | Ctrl+Alt+[ or Ctrl+Alt+] | Control+Option+[ or Control+Option+] |
 | Delete line | Ctrl+Shift+K | ⌘⇧K |
+| Set heading level 1–6 on the current or selected lines | Ctrl+1 through Ctrl+6 | ⌘1 through ⌘6 |
 | Insert emoji | Ctrl+Shift+. | ⌘⇧. |
 | Paste without formatting | Ctrl+Shift+V | ⌘⇧V |
 | Toggle overwrite | Insert | Insert |

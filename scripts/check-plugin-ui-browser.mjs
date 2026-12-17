@@ -231,10 +231,19 @@ for (const mobile of [false, true]) {
       assert.deepEqual(await page.evaluate(() => [window.fixture.api.settings.label, window.fixture.activations]), ['Verify', 1]);
       await labelButton.click();
       await pluginDialog.waitFor();
+      await pluginDialog.getByRole('button', { name: 'Back to settings' }).click();
+      await labelButton.and(page.locator(':focus')).waitFor();
+      await labelButton.click();
+      await pluginDialog.waitFor();
       await page.keyboard.press('Escape');
       await pluginDialog.waitFor({ state: 'hidden' });
       await labelButton.waitFor();
-      await page.getByRole('button', { name: 'Close dialog' }).click();
+      const community = page.getByRole('dialog', { name: 'Community plugins' });
+      const pluginSettings = community.getByRole('button', { name: 'Settings for Review fixture' });
+      await community.getByRole('button', { name: 'Back to plugins' }).click();
+      await pluginSettings.and(page.locator(':focus')).waitFor();
+      await community.getByRole('button', { name: 'Back to settings', exact: true }).click();
+      await page.getByRole('dialog', { name: 'General' }).getByRole('button', { name: 'Close dialog' }).click();
 
       await page.getByRole('button', { name: 'Close review' }).click();
       const editor = page.locator('.cm-content');
@@ -337,7 +346,7 @@ for (const mobile of [false, true]) {
       assert.match(await row(review, 'React to project activity').innerText(), /opened note paths/);
       assert.match(await row(review, 'Run timer or job hooks').innerText(), /Off$/);
       assert.match(await review.innerText(), /Lode does not vet community plugins for security/);
-      await review.getByRole('button', { name: 'Cancel' }).click();
+      await review.getByRole('button', { name: 'Back to plugins' }).click();
       assert.equal(await enable.isChecked(), false);
       await enable.click();
       await review.getByRole('button', { name: 'Enable', exact: true }).click();

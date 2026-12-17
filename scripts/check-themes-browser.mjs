@@ -128,6 +128,11 @@ test('snippet style settings apply by mode, persist, and round-trip presets', { 
       getComputedStyle(document.documentElement).getPropertyValue('--style-test-tint').trim() === expected, color);
     await appearance.click();
     await button('New snippet').click();
+    await page.getByLabel('Snippet name').fill('Abandoned draft');
+    await button('Back to snippets').click();
+    await button('New snippet').and(page.locator(':focus')).waitFor();
+    await button('New snippet').click();
+    assert.equal(await page.getByLabel('Snippet name').inputValue(), '');
     await page.getByLabel('Snippet name').fill('Adjustable tint');
     await page.getByLabel('CSS', { exact: true }).fill(`/* @lode-settings
       { "title": "Note colors", "settings": [

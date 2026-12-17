@@ -85,6 +85,7 @@
   import LayoutSettings from './components/LayoutSettings.svelte';
   import KeyboardSettingsPanel from './components/KeyboardSettings.svelte';
   import SettingsWindow, { isSettingsPage, type SettingsPage } from './components/SettingsWindow.svelte';
+  import SettingsBackButton from './components/SettingsBackButton.svelte';
   import PluginSettingsPage from './components/PluginSettingsPage.svelte';
   import CommunityPluginsPanel from './components/CommunityPlugins.svelte';
   import CommunityPanel from './components/CommunityPanel.svelte';
@@ -155,6 +156,7 @@
   import type { VaultLink } from './lib/paths';
   import type { VaultEntry } from './lib/vault';
   import type { SearchDocument, SearchMatch } from './lib/vault-search';
+  import type { MatchRange } from './lib/find-replace';
   import { VaultSearchClient } from './lib/search-client';
   import { literalPattern, quoteSearchTerm } from './lib/search-query';
   import type { SearchEmbedContext } from './lib/search-embed';
@@ -399,13 +401,14 @@
     outline: 'Outline', backlinks: 'Backlinks', outgoing: 'Outgoing', footnotes: 'Footnotes', relationships: 'Relations', lookup: 'Lookup',
   };
   const linkTabs = ['backlinks', 'outgoing'] as const;
-  const projectModalTitles = { 'project-replace': 'Replace Across Project', 'compare-notes': 'Compare notes', 'compare-recovery': 'Compare with recovery snapshot',
+  const projectModalTitles = { 'find-replace': 'Find and Replace', 'compare-notes': 'Compare notes', 'compare-recovery': 'Compare with recovery snapshot',
     'project-trash': 'Lode Trash', 'rename-pattern': 'Rename files by pattern', 'archive-files': 'Archive files', 'project-health': 'Project health check',
     'project-writing-stats': 'Project writing statistics',
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
   type Modal = 'palette' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'new-canvas' | 'edit-canvas' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'copy-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type SettingsLocation = { page: SettingsPage; triggerId?: string; scrollTop: number };
   let layout = $state.raw(loadLayout());
   let focusMode = $state.raw<{ drawer?: Panel; localGraphOpen: boolean }>();
   let distractionFree = $state(false);
@@ -454,8 +457,10 @@
   let bookmarks = $state.raw(loadBookmarks());
   let vaultQuery = $state('');
   let vaultSearchMatchCase = $state(false);
+  let findReplaceTarget = $state.raw<{ pane: number; note?: NoteDocument; text: string; startAt: number; vault: typeof model.vault }>();
   let vaultSearch = $state.raw<ReturnType<typeof VaultSearch>>();
   let currentModal = $state<Modal | 'plugin-suggestion' | null>(null);
+  let settingsReturn = $state.raw<SettingsLocation>();
   let pluginSuggestion = $state.raw<{ options: PluginSuggestionOptions; finish: (id: string | null) => void }>();
   let pluginModal = $state.raw<{ title: string; mount: PluginMount; finish: (result?: PluginJson) => void }>();
   let pluginDialog = $state<HTMLDialogElement>();
@@ -568,6 +573,7 @@
     if (currentModal === 'terminal' && terminalTarget && !terminalTarget.active()) closeModal();
   });
   let guidedTourOpen = $state(false);
+  let guidedTourReturn = $state.raw<SettingsLocation>();
   let paletteButton: HTMLButtonElement;
   let recentVaultTrigger: HTMLButtonElement | undefined;
   let recentVaultAnchor = $state.raw<{ rect: DOMRect; above: boolean }>();
@@ -1698,7 +1704,8 @@
       settings.backups.large.copies < model.backupSettings.large.copies;
     const warning = 'Replace settings, bookmarks, saved workspaces, and recent projects?' +
       (model.vault && lowerRetention ? ' Lower copy limits delete older automatic backups in this project.' : '');
-    return confirm(warning, { title: 'Import settings', kind: 'warning', okLabel: 'Import' });
+    return confirm(warning, { title: 'Import settings', kind: 'warning', okLabel: 'Import',
+      cancelLabel: isSettingsPage(currentModal) ? 'Back to settings' : undefined });
   }
 
   async function transferSettings(kind: SettingsFileKind, action: 'import' | 'export') {
@@ -2012,6 +2019,11 @@
     recentVaultAnchor = rect?.width ? { rect, above: rect.top > window.innerHeight - rect.bottom } : undefined;
   }
 
+  function settingsLocation(trigger = document.activeElement): SettingsLocation | undefined {
+    if (!isSettingsPage(currentModal)) return;
+    return { page: currentModal, triggerId: trigger?.id, scrollTop: dialog.querySelector('.settings-scroll')?.scrollTop ?? 0 };
+  }
+
   async function showModal(kind: Modal | 'plugin-suggestion', trigger?: HTMLButtonElement) {
     if (workspaceDeleteDialog?.open || mobileProjectBusy || mobileSyncEditing || settingsTransferBusy || model.managingFiles || canvasDraftDirty && kind !== 'edit-canvas') return;
     closeLookup(false);
@@ -2022,6 +2034,7 @@
     if (kind !== 'terminal') terminalTarget = undefined;
     if (kind !== 'community-panel') communityPanel = undefined;
     if (kind !== 'format-markdown') formatTarget = undefined;
+    if (kind !== 'find-replace') findReplaceTarget = undefined;
     if (kind !== 'offline-chart') chartTarget = undefined;
     if (kind !== 'create-flashcard') flashcardTarget = undefined;
     if (kind !== 'insert-footnote' && kind !== 'insert-project-link' && kind !== 'insert-attachment' && kind !== 'insert-emoji') insertionTarget = undefined;
@@ -2038,6 +2051,7 @@
     menuRequest = undefined;
     recentVaultTrigger = kind === 'recent-vaults' && !mobileApp ? trigger : undefined;
     positionRecentVaults();
+    settingsReturn = kind !== 'palette' && !isSettingsPage(kind) ? settingsLocation(trigger) : undefined;
     currentModal = kind;
     modalError = '';
     settingsTransferStatus = '';
@@ -2061,6 +2075,7 @@
     else if (kind === 'plugin-suggestion') dialog.querySelector<HTMLInputElement>('[data-plugin-suggestion-search]')?.focus();
     else if (kind === 'insert-project-link' || kind === 'insert-attachment') dialog.querySelector<HTMLInputElement>('[data-link-picker-focus]')?.focus();
     else if (kind === 'insert-emoji') dialog.querySelector<HTMLInputElement>('[data-emoji-picker-focus]')?.focus();
+    else if (kind === 'find-replace') dialog.querySelector<HTMLInputElement>('[data-find-replace-query]')?.select();
     else if (kind === 'keyboard') dialog.querySelector<HTMLInputElement>('[data-shortcut-search]')?.focus();
     else if (kind === 'project-icon') dialog.querySelector<HTMLInputElement>('[data-project-icon-focus]')?.focus();
     else if (isSettingsPage(kind)) dialog.querySelector<HTMLElement>('#modal-title')?.focus();
@@ -2072,7 +2087,7 @@
     else if (kind === 'properties') dialog.querySelector<HTMLInputElement>('[data-property-name]')?.focus();
     else if (kind === 'move' || kind === 'merge-notes') dialog.querySelector('select')?.focus();
     else {
-      field?.focus();
+      (field ?? dialog.querySelector<HTMLButtonElement>('[data-settings-back]'))?.focus();
       if (kind === 'rename' || kind === 'rename-folder' || kind === 'rename-attachment' || kind === 'duplicate' || kind === 'name-command') field?.select();
     }
   }
@@ -2088,22 +2103,42 @@
     return showModal('palette');
   }
 
-  function openGuidedTour() {
-    if (guidedTourOpen || currentModal || presentation || model.managingFiles) return;
+  function openGuidedTour(trigger?: HTMLButtonElement) {
+    if (guidedTourOpen || presentation || model.managingFiles || settingsTransferBusy) return;
+    const origin = trigger ? settingsLocation(trigger) : undefined;
+    if (currentModal && !origin) return;
+    if (origin) closeModal();
+    guidedTourReturn = origin;
     menuRequest = undefined;
     guidedTourOpen = true;
   }
 
-  function closeGuidedTour() {
+  function closeGuidedTour(openSync = false) {
+    const origin = guidedTourReturn;
+    guidedTourReturn = undefined;
     guidedTourOpen = false;
     try { localStorage.setItem(guidedTourKey, 'seen'); }
     catch { /* The tour is dismissed for this session. */ }
-    if (document.activeElement === document.body) paletteButton?.focus({ preventScroll: true });
+    if (openSync) void showModal('lode-sync');
+    else if (origin) void restoreSettingsLocation(origin);
+    else if (document.activeElement === document.body) paletteButton?.focus({ preventScroll: true });
   }
 
   function openAppearance(section: AppearanceSection = 'themes') {
     appearanceSection = section;
     return showModal('appearance');
+  }
+
+  async function restoreSettingsLocation(location: SettingsLocation) {
+    await showModal(location.page);
+    if (currentModal !== location.page || !dialog.open) return;
+    const scroll = dialog.querySelector('.settings-scroll');
+    if (scroll) scroll.scrollTop = location.scrollTop;
+    if (location.triggerId) document.getElementById(location.triggerId)?.focus({ preventScroll: true });
+  }
+
+  function backToSettings() {
+    if (settingsReturn) return restoreSettingsLocation(settingsReturn);
   }
 
   function closeModal() {
@@ -2123,11 +2158,13 @@
     menuRequest = undefined;
     dialog.close();
     currentModal = null;
+    settingsReturn = undefined;
     paletteNoteResults = undefined;
     aiDialog = undefined;
     terminalTarget = undefined;
     communityPanel = undefined;
     formatTarget = undefined;
+    findReplaceTarget = undefined;
     chartTarget = undefined;
     flashcardTarget = undefined;
     insertionTarget = undefined;
@@ -2336,11 +2373,13 @@
     pluginSuggestion?.finish(null);
     menuRequest = undefined;
     currentModal = null;
+    settingsReturn = undefined;
     paletteNoteResults = undefined;
     aiDialog = undefined;
     terminalTarget = undefined;
     communityPanel = undefined;
     formatTarget = undefined;
+    findReplaceTarget = undefined;
     chartTarget = undefined;
     flashcardTarget = undefined;
     insertionTarget = undefined;
@@ -4943,8 +4982,37 @@
     return showModal('format-markdown');
   }
 
-  function openProjectReplace() {
-    if (model.vault && !model.busy && !settingsTransferBusy) return showModal('project-replace');
+  function openFindReplace(index = focusedPane) {
+    if (model.busy || settingsTransferBusy || !model.notes.length) return false;
+    const path = panes[index]?.active;
+    const document = path ? model.documents.get(path) : undefined;
+    const selection = paneUI[index]?.editor?.sourceSelection();
+    const text = selection?.note.slice(selection.selection.from, selection.selection.to) ?? '';
+    findReplaceTarget = { pane: index, note: document, text: /[\r\n]/u.test(text) ? '' : text,
+      startAt: selection?.selection.from ?? 0, vault: model.vault };
+    return showModal('find-replace');
+  }
+
+  async function replaceInCurrentNote(target: NonNullable<typeof findReplaceTarget>, source: string,
+    matches: readonly MatchRange[], replacement: string) {
+    const { note: document, pane, vault } = target;
+    const current = () => currentModal === 'find-replace' && findReplaceTarget === target && model.vault === vault && !model.busy &&
+      document && panes[pane]?.active === document.active && model.documents.get(document.active) === document && document.draft === source;
+    if (!current()) throw new Error('The current note changed. Open Find and Replace again.');
+    if ((panes[pane].view ?? layout.view) === 'read') {
+      await loadEditor();
+      if (!current()) throw new Error('The current note changed. Open Find and Replace again.');
+      setPane(pane, { ...panes[pane], view: 'source' });
+      await tick();
+    }
+    if (!current() || !paneUI[pane].editor?.applySourceEdits(matches.map((match) => ({ ...match, insert: replacement })), source,
+      matches[0].from + replacement.length)) throw new Error('The note changed or its editor is still opening. Try again.');
+  }
+
+  function openFindMatch(target: NonNullable<typeof findReplaceTarget>, path: string, match: SearchMatch) {
+    if (model.vault !== target.vault) return;
+    closeModal();
+    return openSearchResult(path, match, target.pane);
   }
 
   async function applyPasteTransforms(input: PasteContext) {
@@ -6015,9 +6083,9 @@
     return true;
   }
 
-  function openDateFormats() {
+  function openDateFormats(trigger?: HTMLButtonElement) {
     dateFormatDraft = { ...dateFormats };
-    return showModal('insertion-date-formats');
+    return showModal('insertion-date-formats', trigger);
   }
 
   function saveDateFormats(event: SubmitEvent) {
@@ -6029,7 +6097,8 @@
     };
     try { localStorage.setItem(dateFormatsKey, JSON.stringify(dateFormats)); }
     catch { notify('Date and time formats saved for this session.'); }
-    closeModal();
+    if (settingsReturn) void backToSettings();
+    else closeModal();
   }
 
   function insertContents() {
@@ -6233,6 +6302,9 @@
       { id: 'sidebar', title: `${linksPanel ? 'Hide' : 'Show'} note sidebar`, detail: 'Workspace', icon: PanelRight, run: () => togglePanel('details'), keywords: 'outline backlinks panel' },
       { id: 'files', title: 'Show files', detail: 'Project sidebar', icon: FolderOpen, run: () => showExplorer('files'), keywords: 'file tree explorer' },
       { id: 'vault-search', title: 'Search project', detail: 'Project sidebar', icon: Search, run: () => showVaultSearch(), keywords: 'vault full text search' },
+      { id: 'project-replace', title: 'Find and Replace', detail: 'Markdown text', icon: Search, run: () => openFindReplace(),
+        unavailable: busy ?? (!model.notes.length ? 'Open a project with Markdown notes.' : undefined),
+        keywords: 'find search replace across project current note folder text all notes bulk preview' },
       { id: 'vault-properties', title: 'Browse project properties', detail: 'Properties', icon: List, run: () => showModal('vault-properties'), keywords: 'vault all YAML frontmatter metadata bulk normalize rename convert types fields' },
       { id: 'bookmarks', title: 'Show bookmarks', detail: 'Project sidebar', icon: BookmarkIcon, run: () => showExplorer('bookmarks'), keywords: 'saved favorites' },
       { id: 'tags', title: 'Browse tags', detail: 'Project sidebar', icon: Tag, run: () => showTag(''), keywords: 'frontmatter hashtag labels' },
@@ -6618,8 +6690,6 @@
       { id: 'new-base', title: 'Create base', detail: 'Project', icon: List, run: () => showModal('new-base'), keywords: 'database saved view table properties' },
       { id: 'undo-vault-change', title: 'Undo last project change', detail: 'Project', icon: History, run: undoVaultChange, keywords: 'undo bulk merge normalization links attachments restore' },
       { id: 'redo-vault-change', title: 'Redo project change', detail: 'Project', icon: History, run: () => undoVaultChange(true), keywords: 'redo bulk merge normalization links attachments' },
-      { id: 'project-replace', title: 'Replace Across Project', detail: 'Project Markdown', icon: Search,
-        run: openProjectReplace, keywords: 'find search replace text all notes bulk preview' },
       { id: 'repair-vault-links', title: 'Repair broken links', detail: 'Project', icon: Link2,
         run: () => openVaultMaintenance('repair-vault-links'), keywords: 'fix broken embeds Markdown Canvas replace destination' },
       { id: 'consolidate-attachments', title: 'Consolidate duplicate attachments', detail: 'Project', icon: Paperclip,
@@ -7628,7 +7698,7 @@
                            headingColors={colors && new Map(coloredSections.flatMap((section) => colors[section.id] ? [[section.from, colors[section.id]]] : []))}
                            caret={caretPreferences} typography={theme.typography} {keyboard} {pdfOcr} ontoggleoverwrite={() => updateCaret({ overwrite: !caretPreferences.overwrite })}
                           oncommanderror={(error) => uiError = message(error)}
-                          onprojectreplace={model.vault ? () => { focusedPane = index; return openProjectReplace(); } : undefined}
+                          onfindreplace={() => { focusedPane = index; return openFindReplace(index); }}
                           onattach={(files, insert) => importAttachments(document, files, insert)}
                           oncopy={copy} oninserttemplate={(slash) => { focusedPane = index; return openInsertTemplate(slash); }}
                           oninsertemoji={() => openEmojiPicker(index)}
@@ -7893,8 +7963,8 @@
 </div>
 
 {#if guidedTourOpen}
-  <GuidedTour paletteShortcut={mobileApp ? undefined : shortcutLabel(keyboard, 'palette')} onclose={closeGuidedTour}
-    opensync={showSync ? () => showModal('lode-sync') : undefined} />
+  <GuidedTour paletteShortcut={mobileApp ? undefined : shortcutLabel(keyboard, 'palette')} fromSettings={!!guidedTourReturn}
+    onclose={() => closeGuidedTour()} opensync={showSync ? () => closeGuidedTour(true) : undefined} />
 {/if}
 
 {#if performanceSettings.hoverPreviews && notePanes && !model.busy && !currentModal && !guidedTourOpen && !menuRequest && !presentation && !distractionFree}
@@ -7969,7 +8039,7 @@
 {/snippet}
 
 <dialog data-lode-part="dialog" data-dialog={currentModal} class:command-dialog={currentModal === 'palette'} class:settings-dialog={isSettingsPage(currentModal)}
-  class:attachment-inspector-dialog={currentModal === 'attachment-inspector' || currentModal === 'format-markdown' || currentModal === 'project-replace' || currentModal === 'project-health'}
+  class:attachment-inspector-dialog={currentModal === 'attachment-inspector' || currentModal === 'format-markdown' || currentModal === 'find-replace' || currentModal === 'project-health'}
   class:visual-workspace-dialog={currentModal === 'visual-workspace' || currentModal === 'vault-properties' || currentModal === 'tasks-planning' || currentModal === 'import-inbox' || currentModal === 'vault-git' || currentModal === 'terminal' || currentModal === 'edit-canvas'}
   class:recent-vault-dialog={currentModal === 'recent-vaults'} class:anchored={currentModal === 'recent-vaults' && !!recentVaultAnchor}
   class:project-picker-dialog={currentModal === 'recent-vaults' && !mobileApp}
@@ -7980,6 +8050,7 @@
   use:dismissOnBackdrop onclose={dialogClosed} oncancel={(event) => {
     if (mobileProjectBusy || mobileSyncEditing || model.managingFiles || exportBusy || settingsTransferBusy || currentModal === 'terminal') event.preventDefault();
     else if (currentModal === 'edit-canvas' && canvasDraftDirty) { event.preventDefault(); closeModal(); }
+    else if (settingsReturn) { event.preventDefault(); void backToSettings(); }
     else if (resumePalette || currentModal === 'palette' || currentModal === 'community-panel' || currentModal === 'plugin-suggestion'
       || isSettingsPage(currentModal)) { event.preventDefault(); closeModal(); }
   }}
@@ -8002,6 +8073,11 @@
       <h2 id="trusted-modal-title">{request.title}</h2>
       <button class="icon-button" type="button" aria-label="Close dialog" onclick={() => request.finish()}><X size={19} /></button>
     </header>
+    {#if isSettingsPage(currentModal)}
+      <div class="modal-back">
+        <SettingsBackButton onclick={() => request.finish()} />
+      </div>
+    {/if}
     <div class="modal-form">
       <TrustedPluginMount mount={request.mount} path="" />
     </div>
@@ -8056,6 +8132,11 @@
     <h2 id="modal-title">{currentModalTitle}</h2>
     <button class="icon-button" aria-label="Close dialog" disabled={mobileProjectBusy || model.managingFiles || exportBusy || settingsTransferBusy} onclick={closeModal}><X size={19} /></button>
    </header>
+   {#if settingsReturn}
+     <div class="modal-back">
+       <SettingsBackButton disabled={model.managingFiles || exportBusy || settingsTransferBusy} onclick={backToSettings} />
+     </div>
+   {/if}
    {/if}
   {#if modalError}<p class="modal-error" role="alert">{modalError}</p>{/if}
 
@@ -8153,13 +8234,17 @@
     {:catch}
       <p class="modal-error" role="alert">Could not open Lode Trash.</p>
     {/await}
-  {:else if currentModal === 'project-replace' && model.vault}
-    {#await import('./components/ProjectReplace.svelte')}
-      <p class="modal-form muted" role="status">Opening project replacement…</p>
-    {:then { default: ProjectReplace }}
-      {#key model.vault}<ProjectReplace {model} onapply={maintenanceApplied} />{/key}
+  {:else if currentModal === 'find-replace' && findReplaceTarget}
+    {@const target = findReplaceTarget}
+    {#await import('./components/FindAndReplace.svelte')}
+      <p class="modal-form muted" role="status">Opening Find and Replace…</p>
+    {:then { default: FindAndReplace }}
+      {#key target}
+        <FindAndReplace {model} note={target.note} initialText={target.text} startAt={target.startAt} onapply={maintenanceApplied}
+          onopen={(path, match) => openFindMatch(target, path, match)} onreplace={(source, matches, replacement) => replaceInCurrentNote(target, source, matches, replacement)} />
+      {/key}
     {:catch}
-      <p class="modal-error" role="alert">Could not open project replacement.</p>
+      <p class="modal-error" role="alert">Could not open Find and Replace.</p>
     {/await}
   {:else if currentModal === 'format-markdown' && formatTarget}
     {#if formatTarget.vault === model.vault}
@@ -8590,7 +8675,8 @@
         </div>
         <div class="settings-row settings-group-row">
           <div><strong>Date and time formats</strong><p class="muted setting-description">Set the formats used by the editor’s date and time insertion commands.</p></div>
-          <button class="secondary" onclick={openDateFormats}>Configure date and time formats</button>
+          <button id="configure-date-formats" class="secondary"
+            onclick={(event) => openDateFormats(event.currentTarget)}>Configure date and time formats</button>
         </div>
       </fieldset>
       <fieldset class="palette-group">
@@ -8686,7 +8772,8 @@
             {/if}
           </div>
           {#if activePath}<p class="muted setting-description">Save new attachments to <strong>{attachmentFolder(activePath, location) || 'the project root'}</strong>.</p>{/if}
-          <button class="secondary" disabled={model.busy} onclick={() => showModal('attachment-inspector')}><Paperclip size={15} /> Attachment inspector</button>
+          <button id="open-attachment-inspector" class="secondary" disabled={model.busy}
+            onclick={(event) => showModal('attachment-inspector', event.currentTarget)}><Paperclip size={15} /> Attachment inspector</button>
         </fieldset>
       {/if}
       <fieldset class="palette-group">
@@ -8724,7 +8811,8 @@
       </fieldset>
       <div class="settings-row">
          <div><strong>Guided tour</strong><p class="muted setting-description">Find notes, edit Markdown, and link between notes. See also the <DocsLink path="/start/quick-start/">quick start guide</DocsLink>.</p></div>
-         <button class="secondary" onclick={() => { closeModal(); openGuidedTour(); }}>Start tour</button>
+         <button id="start-settings-tour" class="secondary" disabled={model.managingFiles || settingsTransferBusy}
+           onclick={(event) => openGuidedTour(event.currentTarget)}>Start tour</button>
       </div>
       {#if desktopWindow}
         <div class="settings-row">
@@ -8770,7 +8858,7 @@
               {#if plugin.installed}<p>Command palette: {plugin.hint}</p>{/if}
             </div>
             {#if plugin.settings && plugin.installed}
-              <button type="button" class="secondary" aria-label="Dictionary & Thesaurus settings" aria-expanded={lookupSettingsOpen}
+              <button id="dictionary-settings" type="button" class="secondary" aria-label="Dictionary & Thesaurus settings" aria-expanded={lookupSettingsOpen}
                 onclick={() => lookupSettingsOpen = !lookupSettingsOpen}>Settings</button>
             {/if}
             {#if plugin.toggle}
@@ -8781,6 +8869,10 @@
             {/if}
             {#if plugin.settings && plugin.installed && lookupSettingsOpen}
               <div style:flex-basis="100%">
+                <SettingsBackButton label="Back to plugins" onclick={() => {
+                  lookupSettingsOpen = false;
+                  document.getElementById('dictionary-settings')?.focus();
+                }} />
                 <WordLookupSettings library={dictionaryLibrary} panel={wordLookup.panel}
                   onpanel={updateLookupPanelSetting} openExternal={openDictionarySource} />
               </div>

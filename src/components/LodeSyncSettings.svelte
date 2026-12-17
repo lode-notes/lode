@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SettingsBackButton from './SettingsBackButton.svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { onMount, tick, type Snippet } from 'svelte';
   import type { DesktopVault } from '../lib/vault';
@@ -154,7 +155,7 @@
       <div class="sync-actions">
         <button type="submit" class="primary" disabled={busy}>Verify and continue</button>
         <button type="button" class="secondary" disabled={busy} onclick={sendCode}>Send a new code</button>
-        <button type="button" class="secondary" disabled={busy} onclick={changeEmail}>Use a different email</button>
+        <SettingsBackButton label="Back to email" disabled={busy} onclick={changeEmail} />
       </div>
     </form>
   {:else if account}

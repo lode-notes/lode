@@ -19,14 +19,43 @@ test('settings expose editor preferences, bundled plugins, and contextual keys o
     await page.goto(url.href);
     const openSettings = () => page.getByRole('button', { name: 'Settings', exact: true }).click();
     const general = page.getByRole('dialog', { name: 'General', exact: true });
+    const configureFormats = general.getByRole('button', { name: 'Configure date and time formats' });
+    const formats = page.getByRole('dialog', { name: 'Configure date and time formats' });
+    const dateFormat = formats.getByLabel('Date format', { exact: true });
     await openSettings();
     assert.equal(await general.getByRole('link', { name: 'General guide' }).getAttribute('href'), 'https://docs.lodenotes.com/settings/general/');
     await general.getByRole('switch', { name: 'Markdown linting' }).check();
-    await general.getByRole('button', { name: 'Configure date and time formats' }).click();
-    await page.getByRole('dialog', { name: 'Configure date and time formats' }).getByLabel('Date format').waitFor();
+    await configureFormats.click();
+    const originalFormat = await dateFormat.inputValue();
+    await dateFormat.fill('DD/MM/YYYY');
+    await formats.getByRole('button', { name: 'Back to settings' }).click();
+    await configureFormats.and(page.locator(':focus')).waitFor();
+    await configureFormats.click();
+    assert.equal(await dateFormat.inputValue(), originalFormat);
     await page.keyboard.press('Escape');
+    await configureFormats.and(page.locator(':focus')).waitFor();
+    await configureFormats.click();
+    await dateFormat.fill('DD/MM/YYYY');
+    await formats.getByRole('button', { name: 'Save formats' }).click();
+    await configureFormats.and(page.locator(':focus')).waitFor();
+    await configureFormats.click();
+    assert.equal(await dateFormat.inputValue(), 'DD/MM/YYYY');
+    await formats.getByRole('button', { name: 'Close dialog' }).click();
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
 
     await openSettings();
+    const sections = general.getByRole('navigation', { name: 'Settings sections' });
+    for (const name of ['Appearance', 'Layout', 'Keyboard shortcuts', 'Backups', 'Official plugins', 'About']) {
+      await sections.getByRole('button', { name, exact: true }).click();
+      await page.getByRole('dialog', { name, exact: true }).getByRole('button', { name: 'Back to settings' }).click();
+      await general.waitFor();
+    }
+    const startTour = general.getByRole('button', { name: 'Start tour' });
+    await startTour.click();
+    const tour = page.getByRole('dialog', { name: 'Lode guided tour' });
+    await tour.getByRole('button', { name: 'Back to settings' }).click();
+    await startTour.and(page.locator(':focus')).waitFor();
+
     await general.getByRole('button', { name: 'Official plugins', exact: true }).click();
     const plugins = page.getByRole('list', { name: 'Bundled plugins' });
     await plugins.getByRole('heading', { name: 'Daily Notes', exact: true }).waitFor();
@@ -254,6 +283,59 @@ test('outline shortcuts and drag handles edit Markdown branches in the note pane
     await press('End');
     await press('Shift+Home');
     assert.equal(await selected(), 'Child');
+  } finally { await browser?.close(); await server.close(); }
+});
+
+test('heading shortcuts set Markdown heading levels in the focused editor', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Heading text\n\nOther text\n\n');
+    });
+    await page.goto(server.resolvedUrls.local[0]);
+    const choose = async (name) => {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
+      await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
+    };
+    await choose('Switch to Source');
+    const editor = page.getByRole('textbox', { name: 'Markdown editor' });
+    const lines = editor.locator('.cm-line');
+    const mod = await page.evaluate(() => /Mac/.test(navigator.platform) ? 'Meta' : 'Control');
+    await lines.first().click();
+    for (let level = 1; level <= 6; level++) {
+      await page.keyboard.press(`${mod}+${level}`);
+      assert.equal(await lines.first().textContent(), `${'#'.repeat(level)} Heading text`);
+    }
+    await page.keyboard.press(`${mod}+a`);
+    await page.keyboard.press(`${mod}+2`);
+    assert.equal(await lines.first().textContent(), '## Heading text');
+    assert.equal(await lines.nth(2).textContent(), '## Other text');
+    await page.keyboard.press(`${mod}+z`);
+    assert.equal(await lines.first().textContent(), '###### Heading text');
+    assert.equal(await lines.nth(2).textContent(), 'Other text');
+
+    await lines.last().click();
+    await page.keyboard.press(`${mod}+3`);
+    await page.keyboard.insertText('New heading');
+    assert.equal(await lines.last().textContent(), '### New heading');
+
+    await choose('Open keyboard shortcuts');
+    await page.getByRole('searchbox', { name: 'Search keyboard shortcuts' }).fill('Set heading level 6');
+    await page.getByRole('button', { name: 'Change shortcut for Set heading level 6' }).click();
+    await page.keyboard.press(`${mod}+Shift+6`);
+    await page.getByRole('button', { name: 'Reset shortcut for Set heading level 6' }).waitFor();
+    await page.keyboard.press('Escape');
+    await lines.last().click();
+    await page.keyboard.press(`${mod}+6`);
+    assert.equal(await lines.last().textContent(), '### New heading');
+    await page.keyboard.press(`${mod}+Shift+6`);
+    assert.equal(await lines.last().textContent(), '###### New heading');
   } finally { await browser?.close(); await server.close(); }
 });
 

@@ -27,7 +27,9 @@ Switch views in **Layout** or from the command palette. Each view uses the same 
 
 ## Style text and links
 
-Select text or a Markdown link on one line and open **Text styling** in the formatting toolbar. Choose any combination of text color, highlight color, font size, superscript or subscript, underline, and small caps. To use a preset, right-click the selection and open **Highlight color**. Right-click inside an existing colored highlight to pick another color or use **Remove highlight**. You can also type the syntax in Source or Live Preview.
+Select text or a Markdown link on one line and use the **Font** controls in the toolbar. Bold, italic, strikethrough, underline, small caps, superscript, and subscript show when they’re active. Use **Text color**, **Highlight color**, and **Font size** to set or reset those values. The highlight button toggles the default highlight, and its arrow opens the color presets. You can also type the syntax in Source or Live Preview.
+
+Use **Paragraph style** to choose Normal or Heading 1–6. **Increase level** changes Heading 1 to Heading 2 or nests a list item under the previous item. **Decrease level** raises a heading or moves a nested list item and its children out one level.
 
 ![Split view showing the Markdown for colored text, a highlighted instruction, subscripts, superscripts, and small caps alongside the rendered note.](../../../assets/screenshots/inline-formatting.webp)
 
@@ -47,7 +49,7 @@ Put multiple attributes inside the same braces, as in `[Hello]{red,u,bg:yellow}`
 
 Prefer `**bold**` and `*italic*` for emphasis. You can use them in the label, as in `[**Important**]{red}`, or combine `bold` and `italic` with other attributes, as in `[Important]{red,bold}`. Keep `==text==` for the default highlight. Attach braces directly to the closing bracket or to the closing parenthesis of a Markdown link.
 
-If a complete attribute list contains an unknown attribute or an invalid value, Lode displays the original syntax, including brackets and braces. Inline code and fenced code blocks display the syntax as code. To edit an existing style from the toolbar, put the cursor inside it and open **Text styling** again.
+If a complete attribute list contains an unknown attribute or an invalid value, Lode displays the original syntax, including brackets and braces. Inline code and fenced code blocks display the syntax as code. To edit an existing style from the toolbar, put the cursor inside the styled text and use its formatting control.
 
 Live Preview and Read render these styles. The `.md` file stores the original syntax, so other Markdown editors may display the brackets and braces. See [Print and export](../import-export/export.md) for rendered formats.
 

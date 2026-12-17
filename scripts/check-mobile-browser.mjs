@@ -424,6 +424,9 @@ test('mobile Sync reopens offline edits and offers both versions of a conflict',
     await openSync();
     await sync.getByLabel('Email address').fill('fixture@example.com');
     await sync.getByRole('button', { name: 'Email me a code' }).tap();
+    await sync.getByRole('button', { name: 'Back to email' }).tap();
+    assert.equal(await sync.getByLabel('Email address').inputValue(), 'fixture@example.com');
+    await sync.getByRole('button', { name: 'Email me a code' }).tap();
     await sync.getByLabel('Six-digit code').fill('123456');
     await sync.getByRole('button', { name: 'Verify and continue' }).tap();
     await sync.getByRole('button', { name: 'List cloud projects' }).tap();
@@ -444,6 +447,10 @@ test('mobile Sync reopens offline edits and offers both versions of a conflict',
     assert.equal(await sync.getByRole('button', { name: 'Close dialog' }).isDisabled(), true);
     await page.keyboard.press('Escape');
     assert.equal(await sync.isVisible(), true);
+    await sync.getByRole('button', { name: 'Discard changes and go back' }).tap();
+    await reader.getByText('Cached on mobile.').waitFor();
+    await sync.getByRole('button', { name: 'Edit note' }).tap();
+    await editor.fill((await editor.inputValue()).replace('Cached on mobile.', 'Offline phone edit.'));
     await sync.getByRole('button', { name: 'Save note' }).tap();
     await sync.getByRole('button', { name: 'Notes/Cloud.md · Queued', exact: true }).waitFor();
     const savedText = await page.evaluate(() => JSON.parse(sessionStorage.getItem('sync-edit')).text);

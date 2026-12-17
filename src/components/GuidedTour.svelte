@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { clamp } from '../lib/layout';
+  import SettingsBackButton from './SettingsBackButton.svelte';
 
-  let { paletteShortcut, onclose, opensync }: {
+  let { paletteShortcut, fromSettings, onclose, opensync }: {
     paletteShortcut?: string;
+    fromSettings: boolean;
     onclose: () => void;
     opensync?: () => void;
   } = $props();
@@ -95,9 +97,9 @@
     heading.focus({ preventScroll: true });
   }
 
-  function dismiss() {
+  function dismiss(next = onclose) {
     dialog.close();
-    onclose();
+    next();
   }
 </script>
 
@@ -116,7 +118,11 @@
     <div class="tour-content">
       <header>
         <span class="tour-progress">Quick start · {index + 1}/{steps.length}</span>
-        <button class="tour-quiet" type="button" onclick={dismiss}>Skip tour</button>
+        {#if fromSettings}
+          <SettingsBackButton onclick={() => dismiss()} />
+        {:else}
+          <button class="tour-quiet" type="button" onclick={() => dismiss()}>Skip tour</button>
+        {/if}
       </header>
       <h2 tabindex="-1" bind:this={heading}>{step.title}</h2>
       <p id="tour-description">
@@ -139,7 +145,7 @@
           <button class={last && opensync ? 'secondary' : 'primary'} type="button"
             onclick={() => last ? dismiss() : goTo(index + 1)}>{last ? 'Done' : 'Next'}</button>
           {#if last && opensync}
-            <button class="primary" type="button" onclick={() => { dismiss(); opensync?.(); }}>Open Sync</button>
+            <button class="primary" type="button" onclick={() => dismiss(opensync)}>Open Sync</button>
           {/if}
         </div>
       </footer>

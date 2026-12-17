@@ -18,11 +18,13 @@ Use **Ctrl+K** (**⌘K** on macOS) and choose **Saved searches** to reopen a boo
 
 The queries open in Project Search for editing and run offline. Run **Find orphan notes**, **Find notes with no outgoing links**, or **Find duplicate titles** to browse and open audit results in the palette. Orphans have no resolved links to or from another note. The outgoing check looks for resolved links to other notes. Duplicate titles match Markdown filenames, ignoring case and the `.md` extension.
 
-## Replace text across a project
+## Find and Replace
 
-Open a local project and choose **Replace Across Project** from the command palette or the editor’s formatting toolbar. Enter literal, case-sensitive text to match in Markdown notes, including frontmatter and code. Leave **Replace with** blank to remove matches.
+Open **Find and Replace** from the formatting toolbar or command palette, or press **Ctrl+H** (**⌘⌥F** on macOS). In **Look in**, choose **Current note**, **Entire project**, or **Folder**. Folder searches can include subfolders. Enter literal text to match anywhere in Markdown, including frontmatter and code. Use **Match case** and **Whole words** to control what matches. Leave **Replace with** blank to remove matches.
 
-Choose **Preview changes** to review the before and after text for each matching note. Uncheck any notes to skip, then apply the change. Previous versions are available in File Recovery. [Undo a project-wide change](file-recovery.md#undo-a-project-wide-change)
+In the current note, use **Find next** and **Find previous** to browse matches, or click the excerpt to go to it. Replace the current match or replace all matches in the note. Use the editor’s Undo to revert a note replacement.
+
+For a folder or the entire project, use **Find all** to list matching notes. In a local project, choose **Preview changes** to review the before and after text for each matching note. Uncheck any notes to skip, then apply the change. Previous versions are available in File Recovery. [Undo a project-wide change](file-recovery.md#undo-a-project-wide-change)
 
 ## Search syntax by example
 

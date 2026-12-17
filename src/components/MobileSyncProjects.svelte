@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SettingsBackButton from './SettingsBackButton.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { mobileSync, restoreSyncedNoteLineEndings } from '../lib/mobile-sync';
   import { renderMarkdown } from '../lib/markdown';
@@ -217,7 +218,7 @@
 <section class="modal-form mobile-sync" aria-label="Synced projects" aria-busy={busy}>
   {#if project}
     <div class="sync-actions">
-      <button class="secondary" disabled={busy || captureOpen || edit !== undefined} onclick={() => select('')}>Choose synced project</button>
+      <SettingsBackButton label="Back to synced projects" disabled={busy || captureOpen || edit !== undefined} onclick={() => select('')} />
       <button class="secondary" disabled={busy} onclick={onsync}>Sync now</button>
     </div>
     <p class="muted">Project ID: <code>{project}</code></p>
@@ -228,9 +229,8 @@
         </label>
         <div class="sync-actions">
           <button class="primary" type="submit" disabled={busy || !draft.trim()}>Save to Inbox</button>
-          <button class="secondary" type="button" disabled={busy} onclick={() => { draft = ''; captureOpen = false; }}>
-            {draft ? 'Discard draft' : 'Cancel'}
-          </button>
+          <SettingsBackButton label={draft ? 'Discard draft and go back' : 'Back to synced notes'} disabled={busy}
+            onclick={() => { draft = ''; captureOpen = false; }} />
         </div>
       </form>
     {:else if openNote}
@@ -243,12 +243,13 @@
           </label>
           <div class="sync-actions">
             <button class="primary" type="submit" disabled={busy || edit === normalizeLineEndings(note.text)}>Save note</button>
-            <button class="secondary" type="button" disabled={busy} onclick={finishEdit}>Discard unsaved changes</button>
+            <SettingsBackButton label={edit === normalizeLineEndings(note.text) ? 'Back to note' : 'Discard changes and go back'}
+              disabled={busy} onclick={finishEdit} />
           </div>
         </form>
       {:else}
         <div class="sync-actions">
-          <button class="secondary" disabled={busy} onclick={() => { openNote = undefined; }}>Back to synced notes</button>
+          <SettingsBackButton label="Back to synced notes" disabled={busy} onclick={() => { openNote = undefined; }} />
           {#if note.conflict}
             <button class="primary" disabled={busy} onclick={() => recover(note)}>Save as a new Inbox note</button>
           {:else}

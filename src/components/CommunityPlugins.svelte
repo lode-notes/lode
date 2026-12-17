@@ -5,7 +5,6 @@
   import { open } from '@tauri-apps/plugin-dialog';
   import { confirm } from '../lib/confirm-dialog';
   import { openUrl } from '@tauri-apps/plugin-opener';
-  import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import Download from '@lucide/svelte/icons/download';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
@@ -15,6 +14,7 @@
   import PluginAccessTable from './PluginAccessTable.svelte';
   import PluginCover from './PluginCover.svelte';
   import PluginMountGrants from './PluginMountGrants.svelte';
+  import SettingsBackButton from './SettingsBackButton.svelte';
   import type { CommunityPlugins, InstalledPlugin, CatalogPlugin } from '../plugins/community.svelte';
   import { supportsPluginApi, pluginPermissionDefault, supportsPluginPlatform } from '../plugins/community.svelte';
   import { mobileApp } from '../lib/mobile';
@@ -24,6 +24,7 @@
     trustedSettingsPages?: Snippet<[InstalledPlugin]>; hasTrustedSettings?: (id: string) => boolean;
   } = $props();
   const panelId = $props.id();
+  const backLabel = 'Back to plugins';
   let page = $state<'browse' | 'installed' | 'bundled'>('browse');
   let fileInput = $state<HTMLInputElement>();
   let repository = $state('');
@@ -116,7 +117,7 @@
       const path = await open({ title: 'Watch a local plugin package', filters: [{ name: 'Lode plugin', extensions: ['lode-plugin'] }] });
       if (typeof path !== 'string' || current !== project) return;
       if (!await confirm('Allow Lode to reload code from this file while this project is open? Sandboxed rebuilds with the same manifest keep this project’s grant. Trusted rebuilds require approval for each new checksum.',
-        { title: 'Watch local plugin', kind: 'warning', okLabel: 'Watch file', cancelLabel: 'Cancel' }) || current !== project) return;
+        { title: 'Watch local plugin', kind: 'warning', okLabel: 'Watch file', cancelLabel: backLabel }) || current !== project) return;
       const id = await manager.watchLocal(path, current);
       page = 'installed';
       if (id) selection = id;
@@ -157,7 +158,7 @@
     const active = manager.granted(plugin, current);
     if (active && checked && key === 'app:trusted' && (!await confirm(
       `Trust ${plugin.manifest.name} to run code with Lode’s privileges in this window?`,
-      { title: 'Trust this plugin release', kind: 'warning', okLabel: 'Trust release' },
+      { title: 'Trust this plugin release', kind: 'warning', okLabel: 'Trust release', cancelLabel: backLabel },
     ) || !isCurrentRelease(plugin, current) || !manager.granted(plugin, current))) return;
     if (!active && key === 'vault:background-write') return;
     const selected = selectedPermissions(plugin, current);
@@ -180,7 +181,8 @@
         const projectLabel = projectName ? `“${projectName}”` : 'this project';
         try {
           if (!await confirm(`Allow ${plugin.manifest.name} in ${projectLabel}?`, {
-            title: 'Enable plugin', kind: trusted ? 'warning' : 'info', okLabel: trusted ? 'Enable and trust release' : 'Enable', details,
+            title: 'Enable plugin', kind: trusted ? 'warning' : 'info', okLabel: trusted ? 'Enable and trust release' : 'Enable',
+            cancelLabel: backLabel, details,
           })) return;
         } finally { await unmount(table); }
       }
@@ -191,7 +193,7 @@
   function manage(plugin: InstalledPlugin, action: 'remove' | 'rollback') {
     return act(async () => {
       if (action === 'remove' && !await confirm(`Uninstall ${plugin.manifest.name} from this Lode profile?`,
-        { title: 'Uninstall plugin', kind: 'warning', okLabel: 'Uninstall', cancelLabel: 'Cancel' })) return;
+        { title: 'Uninstall plugin', kind: 'warning', okLabel: 'Uninstall', cancelLabel: backLabel })) return;
       await manager.manage(plugin.manifest.id, action);
       status = action === 'remove' ? 'Plugin uninstalled.' : 'Switched to the previous plugin version.';
     });
@@ -324,7 +326,7 @@
 
   {#if settingsPlugin}
     {@const fields = settingsPlugin.manifest.settings ?? []}
-    <button class="secondary back-button" disabled={busy} onclick={() => closeSettings(settingsPlugin.manifest.id)}><ArrowLeft size={15} aria-hidden="true" /> Back to plugins</button>
+    <SettingsBackButton label={backLabel} disabled={busy} onclick={() => closeSettings(settingsPlugin.manifest.id)} />
     {#if fields.length}
     <form class="plugin-settings" onsubmit={saveSettings}>
       <fieldset class="palette-group" disabled={busy}>

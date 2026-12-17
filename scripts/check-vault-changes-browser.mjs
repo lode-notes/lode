@@ -1666,7 +1666,7 @@ test('project Markdown formatting previews saved rules and updates only included
     await format.getByText('1 Markdown note selected.').waitFor();
   }));
 
-test('Ctrl+K previews selected project replacements and compares notes and recovery snapshots', { timeout: 90_000 }, () =>
+test('Find and Replace searches notes, folders, and the project and previews bulk replacements', { timeout: 90_000 }, () =>
   withProject(async ({ page, read }) => {
     const input = page.getByRole('combobox', { name: 'Search the command palette' });
     const run = async (name) => {
@@ -1674,8 +1674,70 @@ test('Ctrl+K previews selected project replacements and compares notes and recov
       await input.fill(name);
       await page.getByRole('option', { name: new RegExp(`^${name}(?: |$)`, 'u') }).click();
     };
-    await run('Replace Across Project');
-    const replace = page.getByRole('dialog', { name: 'Replace Across Project' });
+    await page.evaluate(() => {
+      window.fixture.mkdir('images/nested');
+      window.fixture.write('images/Scoped.md', 'Token tokens TOKEN\r\nToken.');
+      window.fixture.write('images/nested/Nested.md', 'TOKEN');
+    });
+    await page.keyboard.press('Control+h');
+    const replace = page.getByRole('dialog', { name: 'Find and Replace' });
+    const scope = replace.getByLabel('Look in');
+    const find = replace.getByLabel('Find text');
+    assert.equal(await scope.inputValue(), 'note');
+    await find.fill('Copy');
+    await replace.getByText(/Match 1 of 3/u).waitFor();
+    await replace.getByRole('button', { name: 'Find next' }).click();
+    await replace.getByText(/Match 2 of 3/u).waitFor();
+    await replace.getByRole('button', { name: 'Find previous' }).click();
+    await replace.getByText(/Match 1 of 3/u).waitFor();
+    await replace.getByRole('button', { name: 'Go to match' }).click();
+    await replace.waitFor({ state: 'hidden' });
+    await page.keyboard.press('Control+h');
+    assert.equal(await find.inputValue(), 'Copy');
+    await find.fill('Home');
+    await replace.getByLabel('Replace with').fill('Updated Home');
+    await replace.getByRole('button', { name: 'Replace', exact: true }).click();
+    await replace.getByText('Replaced 1 match.').waitFor();
+    await replace.getByRole('button', { name: 'Close dialog' }).click();
+    await page.locator('.cm-content').filter({ hasText: 'Updated Home' }).waitFor();
+    await page.locator('.cm-content').press('Control+z');
+    await page.locator('.cm-content').filter({ hasNotText: 'Updated Home' }).waitFor();
+
+    await run('Switch to Read');
+    await page.keyboard.press('Control+h');
+    await find.fill('Home');
+    await replace.getByLabel('Replace with').fill('Read replacement');
+    await replace.getByRole('button', { name: 'Replace all in note' }).click();
+    await replace.getByText('Replaced 1 match.').waitFor();
+    await replace.getByRole('button', { name: 'Close dialog' }).click();
+    await page.locator('.cm-content').filter({ hasText: 'Read replacement' }).waitFor();
+    await page.locator('.cm-content').press('Control+z');
+    await page.locator('.cm-content').filter({ hasNotText: 'Read replacement' }).waitFor();
+
+    await run('Find and Replace');
+    await scope.selectOption('folder');
+    await replace.getByLabel('Folder', { exact: true }).selectOption('images');
+    await find.fill('token');
+    await replace.getByLabel('Match case').uncheck();
+    await replace.getByLabel('Whole words').check();
+    await replace.getByLabel('Include subfolders').uncheck();
+    await replace.getByRole('button', { name: 'Find all' }).click();
+    await replace.getByText('3 matches in 1 note.').waitFor();
+    await replace.getByLabel('Include subfolders').check();
+    await replace.getByRole('button', { name: 'Find all' }).click();
+    await replace.getByText('4 matches in 2 notes.').waitFor();
+    await replace.getByLabel('Include subfolders').uncheck();
+    await replace.getByLabel('Replace with').fill('Changed');
+    await replace.getByRole('button', { name: 'Preview changes' }).click();
+    await replace.getByLabel(/Review affected files/).selectOption('images/Scoped.md');
+    assert.equal(await read('images/Scoped.md'), 'Token tokens TOKEN\r\nToken.');
+    await replace.getByRole('button', { name: 'Apply to 1 note' }).click();
+    await replace.waitFor({ state: 'hidden' });
+    assert.equal(await read('images/Scoped.md'), 'Changed tokens Changed\r\nChanged.');
+    assert.equal(await read('images/nested/Nested.md'), 'TOKEN');
+
+    await run('Find and Replace');
+    await scope.selectOption('project');
     await replace.getByLabel('Find text').fill('Identical notes.');
     await replace.getByLabel('Replace with').fill('Replaced $& literally.');
     await replace.getByRole('button', { name: 'Preview changes' }).click();
@@ -1687,7 +1749,7 @@ test('Ctrl+K previews selected project replacements and compares notes and recov
     assert.match(await read('Copy.md'), /Replaced \$& literally\./u);
     assert.match(await read('Kept.md'), /Identical notes\./u);
 
-    await page.getByRole('group', { name: 'Markdown formatting' }).getByRole('button', { name: 'Replace Across Project' }).click();
+    await page.getByRole('group', { name: 'Markdown formatting' }).getByRole('button', { name: 'Find and Replace' }).click();
     await replace.getByLabel('Find text').waitFor();
     await replace.getByRole('button', { name: 'Close dialog' }).click();
 
@@ -1717,7 +1779,7 @@ test('Ctrl+K previews selected project replacements and compares notes and recov
     await page.getByRole('tab', { name: 'Kept', selected: true }).waitFor();
 
     await run('Undo last project change');
-    await page.getByText('Project change undone · Replace Across Project', { exact: true }).waitFor();
+    await page.getByText('Project change undone · Replace in project', { exact: true }).waitFor();
     assert.match(await read('Copy.md'), /Identical notes\./u);
   }));
 

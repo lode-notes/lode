@@ -192,7 +192,12 @@ test('word lookup supports offline dictionaries and in-reader Wikipedia previews
     assert.equal(await popup.count(), 0);
 
     await run('Manage plugins');
-    await page.getByRole('button', { name: 'Dictionary & Thesaurus settings' }).click();
+    const dictionarySettings = page.getByRole('button', { name: 'Dictionary & Thesaurus settings' });
+    await dictionarySettings.click();
+    await page.getByRole('button', { name: 'Back to plugins' }).click();
+    await dictionarySettings.and(page.locator(':focus')).waitFor();
+    assert.equal(await dictionarySettings.getAttribute('aria-expanded'), 'false');
+    await dictionarySettings.click();
     const file = page.locator('input[type=file][accept=".xml,.gz"]');
     await file.setInputFiles({ name: 'invalid.xml', mimeType: 'application/xml', buffer: Buffer.from('<wrong />') });
     await page.getByText('Choose a WordNet WN-LMF XML or XML.GZ file.').waitFor();

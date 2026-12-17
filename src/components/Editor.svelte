@@ -18,10 +18,12 @@
   import ClipboardPaste from '@lucide/svelte/icons/clipboard-paste';
   import CodeXml from '@lucide/svelte/icons/code-xml';
   import Bold from '@lucide/svelte/icons/bold';
+  import CaseUpper from '@lucide/svelte/icons/case-upper';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import Heading from '@lucide/svelte/icons/heading';
-  import Heading1 from '@lucide/svelte/icons/heading-1';
-  import Heading2 from '@lucide/svelte/icons/heading-2';
   import Highlighter from '@lucide/svelte/icons/highlighter';
+  import IndentDecrease from '@lucide/svelte/icons/indent-decrease';
+  import IndentIncrease from '@lucide/svelte/icons/indent-increase';
   import Italic from '@lucide/svelte/icons/italic';
   import FileText from '@lucide/svelte/icons/file-text';
   import Link2 from '@lucide/svelte/icons/link-2';
@@ -29,13 +31,17 @@
   import List from '@lucide/svelte/icons/list';
   import ListOrdered from '@lucide/svelte/icons/list-ordered';
   import MessageSquareText from '@lucide/svelte/icons/message-square-text';
-  import Palette from '@lucide/svelte/icons/palette';
   import Quote from '@lucide/svelte/icons/quote';
+  import Redo2 from '@lucide/svelte/icons/redo-2';
   import Search from '@lucide/svelte/icons/search';
   import Smile from '@lucide/svelte/icons/smile';
   import Strikethrough from '@lucide/svelte/icons/strikethrough';
+  import Subscript from '@lucide/svelte/icons/subscript';
+  import Superscript from '@lucide/svelte/icons/superscript';
   import Table2 from '@lucide/svelte/icons/table-2';
   import Type from '@lucide/svelte/icons/type';
+  import Underline from '@lucide/svelte/icons/underline';
+  import Undo2 from '@lucide/svelte/icons/undo-2';
   import type { PasteContext, PluginEditorRanges, PluginModule } from '@lode/plugin-sdk';
   import { editorPluginResults, pluginCompletion, pluginDecorations, pluginEditorMarks, pluginEditorTransaction, setPluginDecorations } from '../lib/plugin-editor';
   import type { PluginEditorHooks } from '../lib/plugin-editor';
@@ -54,14 +60,14 @@
   import { contextLink, pointerContext, tagPageGesture } from '../lib/context-menu';
   import type { ContextMenuItem, ContextMenuMode, ContextSubmenu } from '../lib/context-menu';
   import type { CaretPreferences } from '../lib/editor-caret';
-  import { pasteShortcuts, shortcutCatalog, shortcutLabel } from '../lib/keyboard';
+  import { headingShortcuts, pasteShortcuts, shortcutCatalog, shortcutLabel } from '../lib/keyboard';
   import type { EditorShortcutId, KeyboardSettings } from '../lib/keyboard';
   import { listContentHome, listItemOnLine, listNewline, listSelection, listSubtreeActions, listSubtreeEdit } from '../lib/list-subtree';
   import type { ListSubtreeAction } from '../lib/list-subtree';
   import { listDragging } from '../lib/list-drag';
   import type { Visibility, WritingContext } from '../lib/layout';
   import { limitWritingContext, typewriterScrolling } from '../lib/editor-writing';
-  import { formatMarkdownLines, insertCommandTable, insertMarkdownAction, markdownActions, textStyleSelection } from '../lib/editor-commands';
+  import { blockStyleActive, changeHeadingStyle, formatMarkdownLines, headingStyle, inlineStyleRange, insertCommandTable, insertMarkdownAction, markdownActions, textStyleSelection } from '../lib/editor-commands';
   import { maxTextAttributeSize, textAttributeColor, textAttributeSource } from '../lib/markdown-text-attributes';
   import type { TextAttributes } from '../lib/markdown-text-attributes';
   import { markdownEditor, markdownWithPluginSyntax } from '../lib/markdown-syntax';
@@ -98,7 +104,7 @@
     path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr, offlineCharts,
     markdownLint = false, markdownFormatOptions, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, pluginEditor, planningCheckbox, planningCycle, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite,
-    oncommanderror, oncopy, oninserttemplate, oninsertemoji, onprojectreplace, transform,
+    oncommanderror, oncopy, oninserttemplate, oninsertemoji, onfindreplace, transform,
   }: MarkdownPreviewOptions & {
     value: string;
     title?: string;
@@ -133,7 +139,7 @@
     onattach: (files: AttachmentInput[], insert: (markdown: string) => boolean) => Promise<void>;
     ontoggleoverwrite: () => void;
     oncommanderror: (error: unknown) => void;
-    onprojectreplace?: () => void;
+    onfindreplace: () => void;
     oncopy: (value: string) => Promise<void>;
     oninserttemplate: (slash?: SlashQuery) => void | Promise<void>;
     oninsertemoji: () => void;
@@ -193,21 +199,37 @@
   const attachments = new MarkdownAttachments();
   let hydrateLive: ((element: HTMLElement) => void) | undefined;
   const actionIcons = { Heading, Callout: MessageSquareText, List: ListChecks, Link: Link2, Block: CodeXml, Formatting: Type };
-  const toolbarGroups = [
-    { 'insert-heading-1': Heading1, 'insert-heading-2': Heading2 },
-    { 'insert-bold': Bold, 'insert-italic': Italic, 'insert-strikethrough': Strikethrough, 'insert-highlight': Highlighter, 'insert-inline-code': CodeXml },
-    { 'insert-bulleted-list': List, 'insert-numbered-list': ListOrdered, 'insert-task': ListChecks, 'insert-quote': Quote },
-    { 'insert-link': Link2, 'table-insert': Table2 },
-  ].map((group) => Object.entries(group).map(([id, icon]) => ({ id, icon, action: markdownActions.find((action) => action.id === id) })));
+  function toolbarItems(icons: Record<string, typeof Bold>) {
+    return Object.entries(icons).map(([id, icon]) => ({ id, icon, action: markdownActions.find((action) => action.id === id) }));
+  }
+  const inlineTools = toolbarItems({ 'insert-bold': Bold, 'insert-italic': Italic, 'insert-strikethrough': Strikethrough, 'insert-inline-code': CodeXml });
+  const [boldTool, italicTool, strikeTool, codeTool] = inlineTools;
+  const [highlightTool] = toolbarItems({ 'insert-highlight': Highlighter });
+  const emojiShortcut = $derived(shortcutLabel(keyboard, 'insert-emoji'));
+  const listTools = toolbarItems({ 'insert-bulleted-list': List, 'insert-numbered-list': ListOrdered, 'insert-task': ListChecks });
+  const [quoteTool] = toolbarItems({ 'insert-quote': Quote });
+  const insertTools = toolbarItems({ 'insert-link': Link2, 'table-insert': Table2 });
+  type ToolbarItem = (typeof inlineTools)[number];
   const highlightColors = [
     ['Yellow', '#facc1566'], ['Orange', '#fb923c66'], ['Red', '#ef444466'], ['Pink', '#ec489966'], ['Purple', '#a855f766'],
     ['Blue', '#3b82f666'], ['Cyan', '#06b6d466'], ['Green', '#22c55e66'], ['Lime', '#84cc1666'], ['Gray', '#94a3b866'],
   ] as const;
-  let textStyleDialog = $state<HTMLDialogElement>();
-  let textStyleDoc: EditorState['doc'] | undefined;
-  let textStyleError = $state('');
-  let textStyle = $state({ color: '', backgroundColor: '', fontSize: undefined as number | undefined,
-    underline: false, smallCaps: false, script: '' as '' | 'sup' | 'sub' });
+  const textColors = [
+    ['Black', 'black'], ['Gray', 'gray'], ['White', 'white'], ['Red', 'red'], ['Orange', 'darkorange'],
+    ['Green', 'green'], ['Teal', 'teal'], ['Blue', 'royalblue'], ['Purple', 'purple'], ['Pink', 'deeppink'],
+  ] as const;
+  const styleLabels = { color: 'Text color', backgroundColor: 'Highlight color', fontSize: 'Font size' };
+  type StyleField = keyof typeof styleLabels;
+  let styleDialog = $state<HTMLDialogElement>();
+  let styleTarget = $state.raw<{ field: StyleField; state: EditorState; selection: NonNullable<ReturnType<typeof textStyleSelection>> }>();
+  let styleValue = $state('');
+  let styleError = $state('');
+  const toolbarDisabled = $derived(fileChangePending || !tableState || tableState.selection.ranges.length !== 1);
+  const styleSelection = $derived(tableState && toolbar !== 'hidden' ? textStyleSelection(tableState) : undefined);
+  const activeAttributes = $derived(styleSelection?.attributes);
+  const activeHeading = $derived(tableState && toolbar !== 'hidden' ? headingStyle(tableState) : undefined);
+  const increaseLevel = $derived(levelEdit(tableState, 'indent'));
+  const decreaseLevel = $derived(levelEdit(tableState, 'outdent'));
   const preview = livePreview(
     (element) => { if (element.isConnected) hydrateLive?.(element); },
     (link) => onnavigate(link),
@@ -476,7 +498,7 @@
       case 'insert-bold':
       case 'insert-italic':
       case 'insert-highlight': {
-        const item = toolbarGroups.flat().find((item) => item.id === id);
+        const item = id === 'insert-highlight' ? highlightTool : inlineTools.find((item) => item.id === id);
         if (item) useToolbar(item);
         break;
       }
@@ -489,6 +511,14 @@
         if (!repeat && action) void paste(view, action.mode).catch(oncommanderror);
         break;
       }
+      case 'set-heading-1':
+      case 'set-heading-2':
+      case 'set-heading-3':
+      case 'set-heading-4':
+      case 'set-heading-5':
+      case 'set-heading-6':
+        if (!repeat) setHeading(Number(id.at(-1)));
+        break;
       default:
         editorShortcuts[id](view);
     }
@@ -575,7 +605,11 @@
     const view = editor;
     const state = tableState;
     if (!view || !state || readonly || fileChangePending) return [];
-    return shortcutCatalog.flatMap<PaletteEntry>(({ id, title, group }) => {
+    return shortcutCatalog.flatMap<PaletteEntry>((shortcut) => {
+      const { id, title, group } = shortcut;
+      if ('level' in shortcut && state.selection.ranges.length === 1) {
+        return [{ id, title, detail: 'Editor', icon: Heading, run: () => { if (view === editor) setHeading(shortcut.level); } }];
+      }
       if (id === 'insert-emoji' && state.selection.ranges.length === 1) {
         return [{ id, title, detail: 'Editor', icon: Smile, keywords: 'search emoji smiley emoticon', run: oninsertemoji }];
       }
@@ -820,6 +854,15 @@
 
   function formatSelection(view: EditorView, marker: string, placeholder: string) {
     const { from, to } = view.state.selection.main;
+    const active = inlineStyleRange(view.state, marker);
+    if (active) {
+      const { from: start, to: end, bodyFrom, bodyTo } = active;
+      const inside = (position: number) => start + Math.max(0, Math.min(position, bodyTo) - bodyFrom);
+      view.dispatch({ changes: [{ from: start, to: bodyFrom }, { from: bodyTo, to: end }],
+        selection: { anchor: inside(view.state.selection.main.anchor), head: inside(view.state.selection.main.head) },
+        annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.format' });
+      return;
+    }
     const selected = view.state.sliceDoc(from, to);
     const text = selected.trim() || placeholder;
     const leading = selected.length - selected.trimStart().length;
@@ -838,15 +881,37 @@
     });
   }
 
-  function useToolbar({ id, action }: (typeof toolbarGroups)[number][number]) {
+  function editableView() {
     const view = editor;
     if (!view || view.state.readOnly || readonly || fileChangePending || view.compositionStarted || view.state.selection.ranges.length !== 1) return;
+    return view;
+  }
+
+  function toolbarPressed({ action }: ToolbarItem) {
+    const state = tableState;
+    if (!state || !action) return undefined;
+    if (action.block) return blockStyleActive(state, action.id);
+    if (action.detail !== 'Formatting') return undefined;
+    if (action.id === 'insert-bold' && activeAttributes?.bold || action.id === 'insert-italic' && activeAttributes?.italic ||
+      action.id === 'insert-highlight' && activeAttributes?.backgroundColor) return true;
+    return Boolean(inlineStyleRange(state, action.prefix));
+  }
+
+  function useToolbar({ id, action }: ToolbarItem) {
+    const view = editableView();
+    if (!view) return;
     if (id === 'table-insert') return editTable('insert');
     if (!action) return;
     if (action.detail === 'Formatting') {
       const { from, to } = view.state.selection.main;
       if (id === 'insert-inline-code' && view.state.doc.lineAt(from).number !== view.state.doc.lineAt(to).number) return;
-      formatSelection(view, action.prefix, action.placeholder ?? '');
+      const attribute = id === 'insert-bold' ? 'bold' : id === 'insert-italic' ? 'italic' : id === 'insert-highlight' ? 'backgroundColor' : undefined;
+      const target = attribute && textStyleSelection(view.state);
+      if (attribute && target && target.attributes?.[attribute]) {
+        applyTextAttributes(view, target, { ...target.attributes, [attribute]: undefined });
+      } else {
+        formatSelection(view, action.prefix, action.placeholder ?? '');
+      }
     } else {
       const change = action.block ? formatMarkdownLines(view.state, action) : insertMarkdownAction(view.state, action);
       if (change) view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.format' });
@@ -854,35 +919,75 @@
     view.focus();
   }
 
-  function openTextStyle() {
-    const view = editor;
-    if (!view || !textStyleDialog || view.state.readOnly || fileChangePending || readonly || view.compositionStarted) return;
-    const target = textStyleSelection(view.state);
-    const attributes = target?.attributes;
-    textStyle = { color: attributes?.color ?? '', backgroundColor: attributes?.backgroundColor ?? '',
-      fontSize: attributes?.fontSize, underline: !!attributes?.underline, smallCaps: !!attributes?.smallCaps, script: attributes?.script ?? '' };
-    textStyleDoc = view.state.doc;
-    textStyleError = target ? '' : 'Select text on one line with balanced Markdown brackets.';
-    textStyleDialog.showModal();
+  function levelEdit(state: EditorState | undefined, action: 'indent' | 'outdent') {
+    if (!state || toolbar === 'hidden' || readonly || fileChangePending) return;
+    const heading = changeHeadingStyle(state, action === 'indent' ? 1 : -1, true);
+    if (heading) return heading;
+    const line = state.doc.lineAt(state.selection.main.head);
+    if (listItemOnLine(state, line.from)) return listSubtreeEdit(state, language.language.parser, action);
   }
 
-  function applyTextStyle(event: SubmitEvent) {
-    event.preventDefault();
-    const view = editor;
-    if (!view || readonly || fileChangePending || view.state.doc !== textStyleDoc) {
-      textStyleError = 'The note changed. Reopen Text styling to apply the style.';
-      return;
-    }
+  function applyLevel(action: 'indent' | 'outdent') {
+    const view = editableView();
+    if (!view) return;
+    const change = levelEdit(view.state, action);
+    if (change) view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.format' });
+    view.focus();
+  }
+
+  function setHeading(level: number) {
+    const view = editableView();
+    if (!view) return false;
+    const change = changeHeadingStyle(view.state, level);
+    if (change) view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.format' });
+    view.focus();
+    return Boolean(change);
+  }
+
+  function applyHeading(event: Event & { currentTarget: HTMLSelectElement }) {
+    const select = event.currentTarget;
+    if (!setHeading(Number(select.value))) select.value = String(activeHeading ?? '');
+  }
+
+  function toggleTextAttribute(key: 'underline' | 'smallCaps' | 'script', value: true | 'sup' | 'sub') {
+    const view = editableView();
+    if (!view) return;
     const target = textStyleSelection(view.state);
-    if (!target) return;
-    const color = textStyle.color.trim().toLowerCase();
-    const backgroundColor = textStyle.backgroundColor.trim().toLowerCase();
-    if ([color, backgroundColor].some((value) => value && !textAttributeColor(value))) {
-      textStyleError = 'Enter a CSS color name or a hex color such as #FF5733.';
+    if (target) applyTextAttributes(view, target, { ...target.attributes, [key]: target.attributes?.[key] === value ? undefined : value });
+    view.focus();
+  }
+
+  function openTextStyle(field: StyleField) {
+    const view = editableView();
+    if (!view || !styleDialog) return;
+    const selection = textStyleSelection(view.state);
+    if (!selection) return;
+    styleTarget = { field, state: view.state, selection };
+    styleValue = String(selection.attributes?.[field] ?? '');
+    styleError = '';
+    styleDialog.showModal();
+    styleDialog.querySelector('input')?.focus();
+  }
+
+  function applyStyleValue(input: string) {
+    const view = editableView();
+    if (!view || !styleTarget || view.state.doc !== styleTarget.state.doc) {
+      styleError = 'The note changed. Reopen this control to apply the style.';
       return;
     }
-    applyTextAttributes(view, target, { ...target.attributes, ...textStyle, color, backgroundColor, script: textStyle.script || undefined });
-    textStyleDialog?.close();
+    const { field, selection } = styleTarget;
+    const value = input.trim().toLowerCase();
+    if (field === 'fontSize' && value && (!/^\d+$/u.test(value) || +value < 1 || +value > maxTextAttributeSize)) {
+      styleError = `Enter a whole number from 1 to ${maxTextAttributeSize}.`;
+      return;
+    }
+    if (field !== 'fontSize' && value && !textAttributeColor(value)) {
+      styleError = 'Enter a CSS color name or a hex color such as #FF5733.';
+      return;
+    }
+    const next = value ? (field === 'fontSize' ? Number(value) : value) : undefined;
+    if (selection.attributes?.[field] !== next) applyTextAttributes(view, selection, { ...selection.attributes, [field]: next });
+    styleDialog?.close();
     view.focus();
   }
 
@@ -1188,56 +1293,145 @@
   });
 </script>
 
+{#snippet formatButton(item: ToolbarItem)}
+  {@const label = item.action?.title ?? 'Insert table'}
+  <button class="icon-button small" type="button" title={label} aria-label={label} aria-pressed={toolbarPressed(item)}
+    disabled={toolbarDisabled} onclick={() => useToolbar(item)}><item.icon size={16} /></button>
+{/snippet}
+
 {#if toolbar !== 'hidden' && !readonly}
   <div class="format-toolbar" class:auto-hide={toolbar === 'auto'} data-lode-part="format-toolbar" role="group" aria-label="Markdown formatting">
-    {#each toolbarGroups as group, index}
-      <div class="format-group">
-        {#each group as item (item.id)}
-          <button class="icon-button small" type="button" title={item.action?.title ?? 'Insert table'}
-            aria-label={item.action?.title ?? 'Insert table'} disabled={fileChangePending || !tableState}
-            onclick={() => useToolbar(item)}><item.icon size={16} /></button>
-        {/each}
-        {#if index === 1}
-          {@const emojiShortcut = shortcutLabel(keyboard, 'insert-emoji')}
-          <button class="icon-button small" type="button" title="Text styling" aria-label="Text styling" aria-haspopup="dialog"
-            disabled={fileChangePending || !tableState} onclick={openTextStyle}><Palette size={16} /></button>
-          <button class="icon-button small" type="button" title={emojiShortcut ? `Insert emoji (${emojiShortcut})` : 'Insert emoji'}
-            aria-label="Insert emoji" aria-haspopup="dialog" disabled={fileChangePending || !tableState}
-            onclick={oninsertemoji}><Smile size={16} /></button>
-        {/if}
+    <div class="format-tools">
+      <div class="format-group" role="group" aria-label="History">
+        <div class="format-row">
+          <button class="icon-button small" type="button" title="Undo" aria-label="Undo"
+            disabled={fileChangePending || !tableState || !undoDepth(tableState)} onclick={() => { if (editor) { undo(editor); editor.focus(); } }}>
+            <Undo2 size={17} />
+          </button>
+        </div>
+        <div class="format-row">
+          <button class="icon-button small" type="button" title="Redo" aria-label="Redo"
+            disabled={fileChangePending || !tableState || !redoDepth(tableState)} onclick={() => { if (editor) { redo(editor); editor.focus(); } }}>
+            <Redo2 size={17} />
+          </button>
+        </div>
+        <span class="format-label" aria-hidden="true">History</span>
       </div>
-    {/each}
-    {#if onprojectreplace}
-      <div class="format-group">
-        <button class="secondary project-replace-button" type="button" disabled={fileChangePending} onclick={onprojectreplace}>
-          <Search size={16} /> Replace Across Project
+
+      <div class="format-group" role="group" aria-label="Font">
+        <div class="format-row">
+          {@render formatButton(boldTool)}
+          {@render formatButton(italicTool)}
+          <button class="icon-button small" type="button" title="Underline" aria-label="Underline" aria-pressed={!!activeAttributes?.underline}
+            disabled={toolbarDisabled || !styleSelection} onclick={() => toggleTextAttribute('underline', true)}><Underline size={16} /></button>
+          {@render formatButton(strikeTool)}
+          <button class="icon-button small" type="button" title="Subscript" aria-label="Subscript" aria-pressed={activeAttributes?.script === 'sub'}
+            disabled={toolbarDisabled || !styleSelection} onclick={() => toggleTextAttribute('script', 'sub')}><Subscript size={16} /></button>
+          <button class="icon-button small" type="button" title="Superscript" aria-label="Superscript" aria-pressed={activeAttributes?.script === 'sup'}
+            disabled={toolbarDisabled || !styleSelection} onclick={() => toggleTextAttribute('script', 'sup')}><Superscript size={16} /></button>
+          <button class="icon-button small" type="button" title="Small caps" aria-label="Small caps" aria-pressed={!!activeAttributes?.smallCaps}
+            disabled={toolbarDisabled || !styleSelection} onclick={() => toggleTextAttribute('smallCaps', true)}><CaseUpper size={17} /></button>
+        </div>
+        <div class="format-row">
+          <button class="format-value" type="button" title={activeAttributes?.fontSize ? `Font size (${activeAttributes.fontSize} px)` : 'Font size'}
+            aria-label="Font size" aria-haspopup="dialog"
+            class:format-active={activeAttributes?.fontSize !== undefined} disabled={toolbarDisabled || !styleSelection} onclick={() => openTextStyle('fontSize')}>
+            {activeAttributes?.fontSize ? activeAttributes.fontSize + ' px' : 'Size'} <ChevronDown size={12} />
+          </button>
+          <button class="format-value" type="button" title={activeAttributes?.color ? `Text color (${activeAttributes.color})` : 'Text color'}
+            aria-label="Text color" aria-haspopup="dialog"
+            class:format-active={!!activeAttributes?.color} disabled={toolbarDisabled || !styleSelection} onclick={() => openTextStyle('color')}>
+            <span class="format-color" style:--format-swatch={activeAttributes?.color ?? 'var(--accent)'}><Type size={16} /></span>
+            <ChevronDown size={12} />
+          </button>
+          <div class="format-split">
+            {@render formatButton(highlightTool)}
+            <button class="icon-button small format-arrow" type="button"
+              title={activeAttributes?.backgroundColor ? `Highlight color (${activeAttributes.backgroundColor})` : 'Highlight color'}
+              aria-label="Highlight color" aria-haspopup="dialog"
+              class:format-active={!!activeAttributes?.backgroundColor}
+              style:--format-swatch={activeAttributes?.backgroundColor} disabled={toolbarDisabled || !styleSelection}
+              onclick={() => openTextStyle('backgroundColor')}><ChevronDown size={12} /></button>
+          </div>
+          {@render formatButton(codeTool)}
+        </div>
+        <span class="format-label" aria-hidden="true">Font</span>
+      </div>
+
+      <div class="format-group" role="group" aria-label="Paragraph">
+        <div class="format-row">
+          {#each listTools as item (item.id)}{@render formatButton(item)}{/each}
+        </div>
+        <div class="format-row">
+          <button class="icon-button small" type="button" title="Decrease level (outdent or raise heading)" aria-label="Decrease level"
+            disabled={toolbarDisabled || !decreaseLevel} onclick={() => applyLevel('outdent')}><IndentDecrease size={17} /></button>
+          <button class="icon-button small" type="button" title="Increase level (indent or deepen heading)" aria-label="Increase level"
+            disabled={toolbarDisabled || !increaseLevel} onclick={() => applyLevel('indent')}><IndentIncrease size={17} /></button>
+          {@render formatButton(quoteTool)}
+        </div>
+        <span class="format-label" aria-hidden="true">Paragraph</span>
+      </div>
+
+      <div class="format-group" role="group" aria-label="Styles">
+        <div class="format-row">
+          <select class="format-style" title="Paragraph style" aria-label="Paragraph style" value={activeHeading ?? ''}
+            disabled={toolbarDisabled} onchange={applyHeading}>
+            <option value="" disabled>Mixed styles</option>
+            <option value={0}>Normal</option>
+            {#each headingShortcuts as { level } (level)}
+              <option value={level}>Heading {level}</option>
+            {/each}
+          </select>
+        </div>
+        <span class="format-label" aria-hidden="true">Styles</span>
+      </div>
+
+      <div class="format-group" role="group" aria-label="Insert">
+        <div class="format-row">
+          {#each insertTools as item (item.id)}{@render formatButton(item)}{/each}
+          <button class="icon-button small" type="button" title={emojiShortcut ? `Insert emoji (${emojiShortcut})` : 'Insert emoji'}
+            aria-label="Insert emoji" aria-haspopup="dialog" disabled={toolbarDisabled} onclick={oninsertemoji}><Smile size={16} /></button>
+        </div>
+        <span class="format-label" aria-hidden="true">Insert</span>
+      </div>
+    </div>
+
+    <div class="format-group format-editing" role="group" aria-label="Editing">
+      <div class="format-row">
+        <button class="format-value" type="button" aria-haspopup="dialog" disabled={fileChangePending} onclick={onfindreplace}>
+          <Search size={16} /> Find and Replace
         </button>
       </div>
-    {/if}
+      <span class="format-label" aria-hidden="true">Editing</span>
+    </div>
   </div>
-  <dialog bind:this={textStyleDialog} aria-label="Text styling">
-    <header class="modal-heading"><h2>Text styling</h2></header>
-    {#if textStyleError}<p class="modal-error" role="alert">{textStyleError}</p>{/if}
-    <form class="modal-form text-style-form" onsubmit={applyTextStyle}>
-      <label>Text color <input type="text" placeholder="green or #FF5733" bind:value={textStyle.color} spellcheck="false" /></label>
-      <label>Highlight color <input type="text" placeholder="yellow or #FFD700" bind:value={textStyle.backgroundColor} spellcheck="false" /></label>
-      <label>Font size (px) <input type="number" min="1" max={maxTextAttributeSize} step="1" bind:value={textStyle.fontSize} /></label>
-      <label>Baseline
-        <select bind:value={textStyle.script}>
-          <option value="">Normal</option>
-          <option value="sup">Superscript</option>
-          <option value="sub">Subscript</option>
-        </select>
-      </label>
-      <div class="text-style-options">
-        <label><input type="checkbox" bind:checked={textStyle.underline} /> Underline</label>
-        <label><input type="checkbox" bind:checked={textStyle.smallCaps} /> Small caps</label>
-      </div>
-      <footer class="text-style-options">
-        <button class="secondary" type="button" onclick={() => textStyleDialog?.close()}>Cancel</button>
-        <button class="primary" type="submit">Apply</button>
-      </footer>
-    </form>
+  <dialog class="format-style-dialog" bind:this={styleDialog} aria-label={styleTarget && styleLabels[styleTarget.field]}
+    onclose={() => { if (!styleDialog?.open) styleTarget = undefined; }}>
+    {#if styleTarget}
+      {@const field = styleTarget.field}
+      <header class="modal-heading"><h2>{styleLabels[field]}</h2></header>
+      <form class="modal-form" onsubmit={(event) => { event.preventDefault(); applyStyleValue(styleValue); }}>
+        {#if field !== 'fontSize'}
+          <div class="format-swatches" role="group" aria-label={styleLabels[field] + ' presets'}>
+            {#each field === 'color' ? textColors : highlightColors as [name, swatch] (swatch)}
+              <button type="button" title={name} aria-label={name} style:--format-swatch={swatch}
+                aria-pressed={activeAttributes?.[field] === swatch} onclick={() => applyStyleValue(swatch)}></button>
+            {/each}
+          </div>
+        {/if}
+        <label>
+          {field === 'fontSize' ? 'Font size (px)' : 'Custom color'}
+          <input type="text" inputmode={field === 'fontSize' ? 'numeric' : 'text'} bind:value={styleValue}
+            placeholder={field === 'fontSize' ? '18' : 'green or #FF5733'} spellcheck="false" />
+        </label>
+        {#if styleError}<p class="modal-error" role="alert">{styleError}</p>{/if}
+        <footer class="format-style-actions">
+          <button class="secondary" type="button" onclick={() => styleDialog?.close()}>Cancel</button>
+          <button class="secondary" type="button" disabled={activeAttributes?.[field] === undefined} onclick={() => applyStyleValue('')}>Reset</button>
+          <button class="primary" type="submit">Apply</button>
+        </footer>
+      </form>
+    {/if}
   </dialog>
 {/if}
 {#if pdfProgress}
@@ -1273,10 +1467,14 @@
 {#if vimMode}<output class="vim-mode" aria-label="Vim editing mode">{vimMode}</output>{/if}
 
 <style>
-  .text-style-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .text-style-options { display: flex; flex-wrap: wrap; gap: 10px; grid-column: 1 / -1; }
-  .text-style-options label { display: flex; align-items: center; gap: 5px; }
-  footer.text-style-options { justify-content: flex-end; }
+  .format-style-dialog { width: min(390px, calc(100vw - 36px)); }
+  .format-swatches, .format-style-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .format-style-actions { justify-content: flex-end; }
+  .format-swatches button {
+    width: 26px; height: 26px; padding: 0; border: 1px solid var(--lode-divider);
+    border-radius: 4px; background: var(--format-swatch);
+  }
+  .format-swatches button[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
   :global(.cm-markdown-warning) { text-decoration: underline wavy var(--warning); text-underline-offset: .2em; }
   .markdown-lint { border-top: 1px solid var(--line); padding: 4px 10px; font-size: .85rem; }
   summary { cursor: pointer; color: var(--muted); }

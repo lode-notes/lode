@@ -339,6 +339,7 @@ test('Ctrl+K inserts local dates, a refreshable TOC, footnotes, and Markdown blo
   await page.getByLabel('Time format', { exact: true }).fill('[ time=]HH:mm');
   await page.getByLabel('Timestamp format', { exact: true }).fill('[ timestamp=]YYYY-MM-DD[T]HH:mm:ssZ');
   await page.getByRole('button', { name: 'Save formats' }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await page.reload();
   await editor.waitFor();
   await replace('replace me');
@@ -549,6 +550,20 @@ test('Ctrl+K switches to named projects and cross-project workspaces', { timeout
   await select('Fieldnotes', true);
   await page.getByRole('tab', { name: 'Journal', exact: true, selected: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.projectDialogRequests), ['/Projects/Fieldnotes', '/Projects/Studio']);
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const general = page.getByRole('dialog', { name: 'General', exact: true });
+  const openInspector = general.getByRole('button', { name: 'Attachment inspector', exact: true });
+  const scroll = general.locator('.settings-scroll');
+  await openInspector.scrollIntoViewIfNeeded();
+  const scrollTop = await scroll.evaluate((element) => element.scrollTop);
+  assert.ok(scrollTop > 0);
+  await openInspector.click();
+  const inspector = page.getByRole('dialog', { name: 'Attachment inspector', exact: true });
+  await inspector.getByRole('button', { name: 'Check now' }).waitFor();
+  await inspector.getByRole('button', { name: 'Back to settings' }).click();
+  await openInspector.and(page.locator(':focus')).waitFor();
+  assert.equal(await scroll.evaluate((element) => element.scrollTop), scrollTop);
 }));
 
 test('project picker keeps favorites and opens a second workspace with Sync sign-in', { timeout: 60000 }, () => withApp(async (page) => {
@@ -560,6 +575,7 @@ test('project picker keeps favorites and opens a second workspace with Sync sign
     let email = null;
     window.chooseFolder = (folder) => { nextFolder = folder; };
     window.syncActions = [];
+    window.discardedSyncDrafts = [];
     window.isTauri = true;
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label }, currentWebview: { label } },
@@ -578,7 +594,10 @@ test('project picker keeps favorites and opens a second workspace with Sync sign
             window.syncActions.push(args.action);
             if (args.action.type === 'verify_code') email = args.action.email;
             return { signedIn: Boolean(email), email, usage: null };
-          case 'lode_sync_project': return { state: 'available', entries: [] };
+          case 'lode_sync_project':
+            if (args.action.type === 'prepare') return { draftId: 'preview', entries: [], recoveryKey: 'fixture key' };
+            if (args.action.type === 'discard') window.discardedSyncDrafts.push(args.action.draftId);
+            return { state: 'available', entries: [] };
           default: return null;
         }
       },
@@ -607,16 +626,29 @@ test('project picker keeps favorites and opens a second workspace with Sync sign
   assert.equal(await syncButton.evaluate((button) => button.nextElementSibling?.getAttribute('aria-label')), 'Settings');
   await syncButton.click();
   const sync = second.getByRole('dialog', { name: 'Lode Sync (beta)' });
+  await sync.getByRole('button', { name: 'Back to settings' }).click();
+  const general = second.getByRole('dialog', { name: 'General', exact: true });
+  await general.getByRole('button', { name: 'Lode Sync (beta)', exact: true }).click();
   await sync.getByText('Sign in or create an account').waitFor();
   await sync.getByLabel('Email address').fill('reader@example.test');
   await sync.getByRole('button', { name: 'Email me a code' }).click();
   await sync.getByLabel('Six-digit code').fill('123456');
   await sync.getByRole('button', { name: 'Verify and continue' }).click();
   await sync.getByText('Signed in as reader@example.test').waitFor();
-  assert.deepEqual(await second.evaluate(() => window.syncActions.slice(1, 3)), [
+  assert.deepEqual(await second.evaluate(() => window.syncActions.filter(({ type }) => type === 'send_code' || type === 'verify_code')), [
     { type: 'send_code', email: 'reader@example.test' },
     { type: 'verify_code', email: 'reader@example.test', code: '123456' },
   ]);
+  const entireProject = sync.getByRole('checkbox', { name: /Entire project/ });
+  await entireProject.check();
+  await sync.getByRole('checkbox', { name: /This project is not synced/ }).check();
+  await sync.getByLabel('Sync passphrase', { exact: true }).fill('fixture passphrase');
+  await sync.getByLabel('Confirm sync passphrase').fill('fixture passphrase');
+  await sync.getByRole('button', { name: 'Preview upload and create recovery key' }).click();
+  await sync.getByRole('button', { name: 'Back to selection' }).click();
+  assert.equal(await entireProject.isChecked(), true);
+  assert.equal(await sync.getByLabel('Sync passphrase', { exact: true }).inputValue(), '');
+  assert.deepEqual(await second.evaluate(() => window.discardedSyncDrafts), ['preview']);
   await second.close();
 
   await openPicker();

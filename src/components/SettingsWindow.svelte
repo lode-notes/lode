@@ -22,6 +22,7 @@
   import X from '@lucide/svelte/icons/x';
   import type { Snippet } from 'svelte';
   import DocsLink from './DocsLink.svelte';
+  import SettingsBackButton from './SettingsBackButton.svelte';
 
   let { page, showCommunity, showSync, disabled, children, onpage, onclose }: {
     page: SettingsPage;
@@ -46,7 +47,11 @@
 
 <div class="settings-window">
   <header class="settings-titlebar">
-    <span>Settings</span>
+    {#if page === 'settings'}
+      <span>Settings</span>
+    {:else}
+      <SettingsBackButton {disabled} onclick={() => onpage('settings')} />
+    {/if}
     <button class="icon-button" aria-label="Close dialog" title="Close settings" {disabled} onclick={onclose}><X size={19} /></button>
   </header>
   <nav class="settings-nav" aria-label="Settings sections">

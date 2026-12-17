@@ -16,7 +16,7 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     await page.addInitScript(() => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
-      localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Styled words\n\n[Daily notes](<Daily notes.md>){green}\n\n[Colored bold]{green,bold}\n\n[*Literal*]{red,unknown}\n\nQuick color\n\n[Quick styled]{teal,bg:yellow,u}\n\nEnd.');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Styled words\n\n[Daily notes](<Daily notes.md>){green}\n\n[Colored bold]{green,bold}\n\n[*Literal*]{red,unknown}\n\nQuick color\n\n[Quick styled]{teal,bg:yellow,u}\n\n# Levels\n\n- Parent\n- Child\n\nUnderlined heading\n------------------\n\n**Styled heading**\n\nEnd.');
     });
     await page.goto(server.resolvedUrls.local[0]);
     const editor = page.locator('.cm-content');
@@ -25,19 +25,36 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     await editor.press('Shift+End');
     const toolbar = page.getByRole('group', { name: 'Markdown formatting' });
     assert.equal(await toolbar.getByRole('button', { name: 'Strikethrough' }).count(), 1);
-    await toolbar.getByRole('button', { name: 'Text styling' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Text styling' });
-    await dialog.getByLabel('Text color').fill('red; color: blue');
-    await dialog.getByRole('button', { name: 'Apply' }).click();
-    await dialog.getByRole('alert').waitFor();
-    await dialog.getByLabel('Text color').fill('#FF5733');
-    await dialog.getByLabel('Highlight color').fill('yellow');
-    await dialog.getByLabel('Font size (px)').fill('18');
-    await dialog.getByLabel('Baseline').selectOption('sup');
-    await dialog.getByLabel('Underline').check();
-    await dialog.getByLabel('Small caps').check();
-    await dialog.getByRole('button', { name: 'Apply' }).click();
-    await dialog.waitFor({ state: 'hidden' });
+    const button = (name, pressed) => toolbar.getByRole('button', { name, exact: true, pressed });
+    const toolbarBounds = await toolbar.boundingBox();
+    const searchBounds = await button('Find and Replace').boundingBox();
+    assert.ok(searchBounds.x + searchBounds.width <= toolbarBounds.x + toolbarBounds.width);
+    const setValue = async (name, label, value) => {
+      await button(name).click();
+      const dialog = page.getByRole('dialog', { name, exact: true });
+      await dialog.getByLabel(label).fill(value);
+      await dialog.getByRole('button', { name: 'Apply' }).click();
+      await dialog.waitFor({ state: 'hidden' });
+    };
+    await button('Bold', false).click();
+    await button('Bold', true).waitFor();
+    await button('Bold', true).click();
+    await button('Bold', false).waitFor();
+    await button('Text color').click();
+    const colorDialog = page.getByRole('dialog', { name: 'Text color', exact: true });
+    await colorDialog.getByLabel('Custom color').fill('red; color: blue');
+    await colorDialog.getByRole('button', { name: 'Apply' }).click();
+    await colorDialog.getByRole('alert').waitFor();
+    await colorDialog.getByRole('button', { name: 'Cancel' }).click();
+    await setValue('Text color', 'Custom color', '#FF5733');
+    await setValue('Highlight color', 'Custom color', 'yellow');
+    await setValue('Font size', 'Font size (px)', '18');
+    await button('Underline', false).click();
+    await button('Underline', true).waitFor();
+    await button('Small caps', false).click();
+    await button('Small caps', true).waitFor();
+    await button('Superscript', false).click();
+    await button('Superscript', true).waitFor();
     assert.match(await editor.innerText(), /\[Styled words\]\{#ff5733,bg:yellow,size:18,u,smallcaps,sup\}/u);
     await editor.press('Control+End');
     const text = editor.locator('sup.cm-live-text-attributes');
@@ -57,11 +74,10 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
 
     await editor.press('Control+Home');
     await editor.press('ArrowRight');
-    await toolbar.getByRole('button', { name: 'Text styling' }).click();
-    assert.equal(await dialog.getByLabel('Text color').inputValue(), '#ff5733');
-    await dialog.getByLabel('Text color').fill('purple');
-    await dialog.getByRole('button', { name: 'Apply' }).click();
-    await dialog.waitFor({ state: 'hidden' });
+    await button('Text color').click();
+    assert.equal(await colorDialog.getByLabel('Custom color').inputValue(), '#ff5733');
+    await colorDialog.getByRole('button', { name: 'Purple' }).click();
+    await colorDialog.waitFor({ state: 'hidden' });
     assert.match(await editor.innerText(), /\[Styled words\]\{purple,bg:yellow,size:18,u,smallcaps,sup\}/u);
     await editor.press('Control+z');
     assert.match(await editor.innerText(), /\[Styled words\]\{#ff5733,bg:yellow,size:18,u,smallcaps,sup\}/u);
@@ -95,6 +111,32 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     assert.match(await editor.innerText(), /\[Quick styled\]\{teal,u\}/u);
     await editor.press('Control+z');
     assert.match(await editor.innerText(), /\[Quick styled\]\{teal,bg:#ec489966,u\}/u);
+
+    await editor.getByText('Levels', { exact: true }).click();
+    const paragraphStyle = toolbar.getByLabel('Paragraph style');
+    assert.equal(await paragraphStyle.inputValue(), '1');
+    await button('Increase level').click();
+    assert.equal(await paragraphStyle.inputValue(), '2');
+    await button('Decrease level').click();
+    assert.equal(await paragraphStyle.inputValue(), '1');
+    await paragraphStyle.selectOption('6');
+    assert.equal(await button('Increase level').isDisabled(), true);
+    await paragraphStyle.selectOption('0');
+    assert.equal(await paragraphStyle.inputValue(), '0');
+    await editor.locator('.cm-line').filter({ hasText: 'Child' }).click();
+    await button('Bulleted list', true).waitFor();
+    await button('Increase level').click();
+    assert.match(await editor.innerText(), /  - Child/u);
+    await button('Decrease level').click();
+    assert.doesNotMatch(await editor.innerText(), /  - Child/u);
+    await editor.locator('.cm-line').filter({ hasText: 'Underlined heading' }).click();
+    assert.equal(await paragraphStyle.inputValue(), '2');
+    await button('Increase level').click();
+    assert.equal(await paragraphStyle.inputValue(), '3');
+    assert.match(await editor.innerText(), /### Underlined heading/u);
+    await editor.locator('.cm-line').filter({ hasText: 'Styled heading' }).click();
+    await paragraphStyle.selectOption('2');
+    assert.match(await editor.innerText(), /## \*\*Styled heading\*\*/u);
 
     const choose = async (name) => {
       await page.getByRole('button', { name: 'Command palette', exact: true }).click();

@@ -11,7 +11,7 @@ This is an editable sample project. Each note is a Markdown file.
 - Follow a wiki link like [[Writing/Paste to Markdown|Paste to Markdown]] to jump between notes.
 - Use **Go to note** to open a note by name, or **Search** to find text across the project.
 - Use **Backlinks** to see which notes link here.
-- Select text on one line and use **Text styling** in the formatting toolbar, or type \`[example]{green,u}\` in Markdown.
+- Select text on one line and use **Text color**, **Underline**, or other font controls in the formatting toolbar. You can also type \`[example]{green,u}\` in Markdown.
 
 ## Open your own notes
 

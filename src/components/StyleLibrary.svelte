@@ -6,6 +6,7 @@
   import type { CatalogView, CssSnippet, InstalledStyle, StylePackage } from '../lib/style-library';
   import type { StyleManager } from '../lib/style-manager.svelte';
   import type { ThemeMode } from '../lib/theme';
+  import SettingsBackButton from './SettingsBackButton.svelte';
 
   let { manager, mode, selected, onselect }: {
     manager: StyleManager; mode: ThemeMode; selected?: string; onselect: (theme: StylePackage) => void;
@@ -21,12 +22,19 @@
   let editing = $state(false);
   let snippetName = $state('');
   let snippetCss = $state('');
+  let snippetTrigger: HTMLButtonElement;
 
-  function editSnippet(item?: CssSnippet) {
+  function editSnippet(trigger: HTMLButtonElement, item?: CssSnippet) {
+    snippetTrigger = trigger;
     snippet = item;
     snippetName = item?.name ?? '';
     snippetCss = item?.css ?? '';
     editing = true;
+  }
+
+  function backToSnippets() {
+    editing = false;
+    snippetTrigger.focus();
   }
 
   async function saveSnippet() {
@@ -145,7 +153,7 @@
   <legend>CSS snippets</legend>
   <p class="muted">Snippets apply in this order, after theme and appearance settings.</p>
   <div class="style-actions">
-    <button class="secondary" disabled={!manager.ready || manager.busy} onclick={() => editSnippet()}>New snippet</button>
+    <button class="secondary" disabled={!manager.ready || manager.busy} onclick={(event) => editSnippet(event.currentTarget)}>New snippet</button>
     <button class="secondary" disabled={!manager.ready || manager.busy} onclick={() => manager.action(importSnippet)}>Import snippet</button>
   </div>
   {#each manager.library.snippets as item, index (item.id)}
@@ -153,7 +161,7 @@
       <label class="check-label"><input type="checkbox" checked={item.enabled} disabled={manager.busy} onchange={() => manager.action(() =>
         updateSnippets(manager.library.snippets.map((old) => old.id === item.id ? { ...item, enabled: !item.enabled } : old)))} /> {item.name}</label>
       <div class="style-actions">
-        <button class="secondary" disabled={manager.busy} onclick={() => editSnippet(item)}>Edit</button>
+        <button class="secondary" disabled={manager.busy} onclick={(event) => editSnippet(event.currentTarget, item)}>Edit</button>
         <button class="secondary" disabled={manager.busy || index === 0} aria-label={`Move ${item.name} earlier`} onclick={() => manager.action(() => moveSnippet(index, -1))}>↑</button>
         <button class="secondary" disabled={manager.busy || index === manager.library.snippets.length - 1} aria-label={`Move ${item.name} later`} onclick={() => manager.action(() => moveSnippet(index, 1))}>↓</button>
         <button class="secondary" disabled={manager.busy} onclick={() => manager.action(async () => {
@@ -169,7 +177,7 @@
       <label>CSS<textarea spellcheck="false" bind:value={snippetCss} rows="8" placeholder={':root { --accent: #5688cc; }'}></textarea></label>
       <div class="style-actions">
         <button class="secondary" disabled={manager.busy}>Save snippet</button>
-        <button class="secondary" type="button" onclick={() => editing = false}>Cancel</button>
+        <SettingsBackButton label="Back to snippets" disabled={manager.busy} onclick={backToSnippets} />
       </div>
     </form>
   {/if}

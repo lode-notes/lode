@@ -253,6 +253,11 @@ test('planner opens the selected journal day and ISO week, with a standalone fal
     await run('Import settings');
     await page.getByRole('dialog', { name: 'Import settings' }).getByRole('button', { name: 'Import', exact: true }).click();
     await page.getByText('Settings imported', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const general = page.getByRole('dialog', { name: 'General', exact: true });
+    await general.getByRole('button', { name: 'Import settings', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Import settings' }).getByRole('button', { name: 'Back to settings' }).click();
+    await general.getByRole('button', { name: 'Close dialog' }).click();
     await run('Manage plugins');
     await page.getByRole('button', { name: 'Bundled', exact: true }).click();
     await page.getByRole('button', { name: 'Install Tasks and Planning', exact: true }).click();

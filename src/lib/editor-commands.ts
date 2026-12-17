@@ -1,5 +1,6 @@
 import type { EditorState, TransactionSpec } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
+import type { SyntaxNode } from '@lezer/common';
 import type { PaletteEntry } from './commands';
 import { insertTable } from './markdown-tables';
 import { matchesSlashQuery } from './slash-menu';
@@ -92,8 +93,8 @@ export function textStyleSelection(state: EditorState): {
 } | undefined {
   if (state.readOnly || state.selection.ranges.length !== 1) return;
   const selected = state.selection.main;
+  if (state.doc.lineAt(selected.from).number !== state.doc.lineAt(selected.to).number) return;
   const text = state.sliceDoc(selected.from, selected.to);
-  if (text.includes('\n')) return;
   const from = selected.from + text.length - text.trimStart().length;
   const to = Math.max(from, selected.from + text.trimEnd().length);
   const node = syntaxTree(state).resolveInner(from, 1);
@@ -119,6 +120,106 @@ export function textStyleSelection(state: EditorState): {
   return { from, to, body: `[${body}]`, labelFrom: 1, labelTo: body.length + 1 };
 }
 
+const inlineStyles: Record<string, string> = {
+  '**': 'StrongEmphasis', '*': 'Emphasis', '~~': 'Strikethrough', '==': 'ObsidianHighlight', '`': 'InlineCode',
+};
+
+export function inlineStyleRange(state: EditorState, marker: string) {
+  const { from, to } = state.selection.main;
+  const text = state.sliceDoc(from, to);
+  const start = to - text.trimStart().length;
+  const end = from + text.trimEnd().length;
+  if (end < start) return;
+  let node: SyntaxNode | null = syntaxTree(state).resolveInner(start, 1);
+  while (node && (node.name !== inlineStyles[marker] || node.to < end)) node = node.parent;
+  if (!node) return;
+  const first = node.firstChild;
+  const last = node.lastChild;
+  let bodyFrom = first && first.name.endsWith('Mark') ? first.to : node.from + marker.length;
+  let bodyTo = last && last.name.endsWith('Mark') ? last.from : node.to - marker.length;
+  if (node.name === 'InlineCode' && /^ [\s\S]*\S[\s\S]* $/u.test(state.sliceDoc(bodyFrom, bodyTo))) {
+    bodyFrom++;
+    bodyTo--;
+  }
+  return { from: node.from, to: node.to, bodyFrom, bodyTo };
+}
+
+function selectedLineNumbers(state: EditorState) {
+  const { from, to, empty } = state.selection.main;
+  return { start: state.doc.lineAt(from).number, end: state.doc.lineAt(empty ? to : to - 1).number };
+}
+
+function selectedHeading(state: EditorState, number: number) {
+  const line = state.doc.line(number);
+  const position = line.to - line.text.trimStart().length;
+  let node: SyntaxNode | null = syntaxTree(state).resolveInner(position, 1);
+  while (node && !/^(?:ATX|Setext)Heading[1-6]$/u.test(node.name)) node = node.parent;
+  if (!node) return;
+  return { node, level: Number(node.name.at(-1)) };
+}
+
+export function headingStyle(state: EditorState) {
+  const { start, end } = selectedLineNumbers(state);
+  let level: number | undefined;
+  for (let line = start; line <= end; line++) {
+    if (!state.doc.line(line).text.trim()) continue;
+    const current = selectedHeading(state, line)?.level ?? 0;
+    if (level !== undefined && current !== level) return;
+    level = current;
+  }
+  return level ?? 0;
+}
+
+export function changeHeadingStyle(state: EditorState, style: number, relative = false): TransactionSpec | undefined {
+  if (state.readOnly || state.selection.ranges.length !== 1) return;
+  const { start, end } = selectedLineNumbers(state);
+  const changes = [];
+  for (let number = start; number <= end; number++) {
+    const line = state.doc.line(number);
+    const heading = selectedHeading(state, number);
+    const level = relative ? (heading ? heading.level + style : -1) : style;
+    if (level < 0 || level > 6 || level === heading?.level || (relative && level === 0)) continue;
+    const prefix = level ? '#'.repeat(level) + ' ' : '';
+    if (heading?.node.name.startsWith('Setext')) {
+      const { node } = heading;
+      const underline = state.doc.lineAt(node.to);
+      number = underline.number;
+      const first = state.doc.lineAt(node.from);
+      if (level > 0 && level < 3 && first.number < underline.number - 1) {
+        const mark = node.getChild('HeaderMark');
+        if (mark) changes.push({ from: mark.from, to: mark.to, insert: (level === 1 ? '=' : '-').repeat(mark.to - mark.from) });
+      } else if (level && first.number < underline.number - 1) {
+        const content = state.sliceDoc(node.from, underline.from - 1).replace(/\n[ \t]*/gu, ' ');
+        changes.push({ from: node.from, to: node.to, insert: prefix + content });
+      } else {
+        if (prefix) changes.push({ from: node.from, insert: prefix });
+        changes.push({ from: underline.from - 1, to: node.to });
+      }
+    } else if (heading) {
+      const marks = heading.node.getChildren('HeaderMark');
+      const opening = marks[0];
+      if (!opening) continue;
+      const content = opening.to + state.sliceDoc(opening.to, line.to).match(/^[ \t]*/u)![0].length;
+      changes.push({ from: opening.from, to: content, insert: prefix });
+      if (!level && marks.length > 1) {
+        const closing = marks[1];
+        changes.push({ from: Math.max(content, opening.from + state.sliceDoc(opening.from, closing.from).trimEnd().length), to: line.to });
+      }
+    } else if (level && (start === end || line.text.trim())) {
+      const from = line.to - line.text.trimStart().length;
+      let node: SyntaxNode | null = syntaxTree(state).resolveInner(from, 1);
+      if (node.name !== 'Document') {
+        while (node && node.name !== 'Paragraph') node = node.parent;
+      }
+      if (node) changes.push({ from, insert: prefix });
+    }
+  }
+  if (changes.length) {
+    const edits = state.changes(changes);
+    return { changes: edits, selection: state.selection.map(edits, 1), scrollIntoView: true };
+  }
+}
+
 export function insertCommandTable(state: EditorState, columns: number, slash?: SlashQuery): TransactionSpec | undefined {
   if (!slash) return insertTable(state, columns);
   if (!matchesSlashQuery(state, slash)) return;
@@ -129,23 +230,43 @@ export function insertCommandTable(state: EditorState, columns: number, slash?: 
   return { changes: removed.changes.compose(inserted.changes), selection: inserted.newSelection, scrollIntoView: true };
 }
 
+export function blockStyleActive(state: EditorState, id: string) {
+  const { start, end } = selectedLineNumbers(state);
+  let active = false;
+  for (let number = start; number <= end; number++) {
+    const line = state.doc.line(number);
+    if (!line.text.trim()) continue;
+    const text = line.text.trimStart();
+    let node: SyntaxNode | null = syntaxTree(state).resolveInner(line.to - text.length, 1);
+    const name = id === 'insert-quote' ? 'Blockquote' : 'ListItem';
+    while (node && node.name !== name) node = node.parent;
+    if (!node || node.from !== line.to - text.length) return false;
+    if (name === 'ListItem') {
+      const style = node.parent?.name === 'OrderedList' ? 'insert-numbered-list'
+        : /^[-+*][ \t]+\[[ xX]\](?:[ \t]|$)/u.test(text) ? 'insert-task' : 'insert-bulleted-list';
+      if (id !== style) return false;
+    }
+    active = true;
+  }
+  return active;
+}
+
 export function formatMarkdownLines(state: EditorState, action: MarkdownAction): TransactionSpec | undefined {
   if (state.readOnly || state.selection.ranges.length !== 1) return;
-  const range = state.selection.main;
-  const end = state.doc.lineAt(range.empty ? range.to : range.to - 1).number;
-  const start = state.doc.lineAt(range.from).number;
+  const { start, end } = selectedLineNumbers(state);
   const changes = [];
+  const remove = blockStyleActive(state, action.id);
   let ordinal = 1;
   for (let number = start; number <= end; number++) {
     const line = state.doc.line(number);
     if (start !== end && !line.text.trim() && action.id !== 'insert-quote') continue;
     const indent = /^[ \t]*/.exec(line.text)![0].length;
     const text = line.text.slice(indent);
-    const prefix = action.id === 'insert-numbered-list' ? `${ordinal++}. ` : action.prefix;
+    const prefix = remove ? '' : action.id === 'insert-numbered-list' ? `${ordinal++}. ` : action.prefix;
     const existing = action.detail === 'Heading' ? /^#{1,6}(?:[ \t]+|$)/.exec(text)?.[0]
-      : action.detail === 'List' ? /^(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/.exec(text)?.[0]
+      : action.detail === 'List' ? /^(?:[-+*]|\d{1,9}[.)])(?:[ \t]+(?:\[[ xX]\](?:[ \t]+|$))?|$)/.exec(text)?.[0]
       : /^>[ \t]?/.exec(text)?.[0];
-    if (prefix === existing || (action.id === 'insert-task' && existing && /\[[ xX]\]/.test(existing))) continue;
+    if (prefix === existing || (!remove && action.id === 'insert-task' && existing && /\[[ xX]\]/.test(existing))) continue;
     const from = line.from + indent;
     changes.push({ from, to: from + (existing?.length ?? 0), insert: prefix });
   }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SettingsBackButton from './SettingsBackButton.svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { onDestroy } from 'svelte';
   import type { DesktopVault } from '../lib/vault';
@@ -395,7 +396,7 @@
     {#if !canEnroll}<p class="muted">Enrollment requires a subscription. After checkout, refresh its status above.</p>{/if}
     <div class="actions">
       <button class="primary" disabled={blocked || !canEnroll || !recoverySaved} onclick={enroll}>Enroll project</button>
-      <button class="secondary" disabled={blocked} onclick={inspect}>Discard preview</button>
+      <SettingsBackButton label="Back to selection" disabled={blocked} onclick={() => { resetDraft(); error = notice = ''; }} />
     </div>
   {:else if uploadDraft}
     <h4>First-upload preview: {vault?.name}</h4>
@@ -407,10 +408,10 @@
     </ul>
     <div class="actions">
       <button class="primary" disabled={blocked} onclick={confirmUpload}>Approve this upload selection</button>
-      <button class="secondary" disabled={blocked} onclick={() => {
+      <SettingsBackButton label="Back to selection" disabled={blocked} onclick={() => {
         if (uploadDraft) void discard(uploadDraft.draftId);
         uploadDraft = undefined;
-      }}>Back to selection</button>
+      }} />
     </div>
   {:else if uploadCatalog || catalog?.state === 'available'}
     <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void (uploadCatalog ? previewUpload() : prepare()); }}>
@@ -457,7 +458,7 @@
       <div class="actions">
         <button class="primary" type="submit" disabled={blocked || !folders.length || !exclusive}>{uploadCatalog ? 'Preview first upload' : 'Preview upload and create recovery key'}</button>
         {#if uploadCatalog}
-          <button class="secondary" type="button" disabled={blocked} onclick={() => { uploadCatalog = undefined; }}>Cancel</button>
+          <SettingsBackButton label="Back to project sync" disabled={blocked} onclick={() => { uploadCatalog = undefined; }} />
         {:else}
           <button class="secondary" type="button" disabled={blocked} onclick={inspect}>Refresh project list</button>
         {/if}
@@ -600,7 +601,7 @@
           </label>
           <div class="actions">
             <button class="secondary" type="submit" disabled={blocked || deletionConfirmation.trim() !== deleteProjectId}>Permanently delete cloud project</button>
-            <button class="secondary" type="button" disabled={blocked} onclick={cancelDeletion}>Cancel deletion</button>
+            <SettingsBackButton label="Back to cloud project" disabled={blocked} onclick={cancelDeletion} />
           </div>
         </form>
       {:else if selectedCloud}
