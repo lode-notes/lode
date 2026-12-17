@@ -229,6 +229,8 @@ test('inline titles rename files and retarget links without changing Markdown he
 
   await page.reload();
   await titleButton('Project overview').waitFor();
+}, () => {
+  localStorage.setItem('lode.sample-notes.v1.Start here.md', '# Start here\n\nThis heading should survive a rename.\n');
 }));
 
 test('Ctrl+K copies selections and edits properties without leaving the active note', { timeout: 60000 }, () => withApp(async (page) => {
@@ -426,10 +428,12 @@ test('Ctrl+K inserts local dates, a refreshable TOC, footnotes, and Markdown blo
   await page.getByRole('button', { name: 'Insert footnote' }).click();
   assert.equal(await read(), 'Claim.[^source-1]\n\nKeep this paragraph.[^source-1]\n\n[^source-1]: The reference material.\n');
 
-  const addFootnote = page.getByRole('group', { name: 'Markdown formatting' }).getByRole('button', { name: 'Add footnote' });
+  const toolbar = page.getByRole('group', { name: 'Markdown formatting' });
+  const addFootnote = toolbar.getByRole('button', { name: 'Add footnote' });
   assert.equal(await addFootnote.getAttribute('title'), 'Add footnote (Ctrl+Alt+Shift+F)');
   await replace('Claim.');
   await editor.press('End');
+  await toolbar.hover({ position: { x: 4, y: 2 } });
   await addFootnote.click();
   assert.equal(await read(), 'Claim.^[]');
   await page.keyboard.insertText('A source.');

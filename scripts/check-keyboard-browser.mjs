@@ -430,7 +430,8 @@ test('the emoji picker searches offline and inserts into the active editor', { t
     const editor = page.getByRole('textbox', { name: 'Markdown editor' });
     const picker = page.getByRole('dialog', { name: 'Insert emoji' });
     const search = picker.getByRole('combobox', { name: 'Search emojis' });
-    const toolbarButton = page.getByRole('group', { name: 'Markdown formatting' }).getByRole('button', { name: 'Insert emoji' });
+    const toolbar = page.getByRole('group', { name: 'Markdown formatting' });
+    const toolbarButton = toolbar.getByRole('button', { name: 'Insert emoji' });
     const mod = await page.evaluate(() => /Mac/.test(navigator.platform) ? 'Meta' : 'Control');
     const press = (chord) => page.keyboard.press(chord);
 
@@ -447,6 +448,7 @@ test('the emoji picker searches offline and inserts into the active editor', { t
     await press(`${mod}+z`);
     await editor.locator('.cm-line').getByText('Status: draft', { exact: true }).waitFor();
 
+    await toolbar.hover({ position: { x: 4, y: 2 } });
     await toolbarButton.click();
     assert.equal(await picker.getByRole('option').first().textContent(), '🎉party popper');
     await search.fill('no-such-emoji-zzz');

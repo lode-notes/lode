@@ -98,6 +98,7 @@
   import TemplateForm from './components/TemplateForm.svelte';
   import JournalCalendar from './components/JournalCalendar.svelte';
   import NoteTabs from './components/NoteTabs.svelte';
+  import WindowControls from './components/WindowControls.svelte';
   import NoteAttachment from './components/NoteAttachment.svelte';
   import NoteProperties from './components/NoteProperties.svelte';
   import PdfImport from './components/PdfImport.svelte';
@@ -249,6 +250,7 @@
   const projectToken = windowTransferToken(location.hash, 'project');
   const showSync = desktop && (!desktopWindow || !getCurrentWindow().label.startsWith('note-'));
   const windowsDesktop = desktop && /Win/.test(navigator.platform);
+  let customWindowFrame = $state(false);
   let syncBeta = $state<boolean>();
   let syncIssue = $state('');
   let mobileSyncIssue = $state('');
@@ -852,6 +854,8 @@
   const statusBar = $derived(singlePane ? 'off' : layout.statusBar);
   const widths = $derived(dockWidths(docks, viewportWidth, railSpace));
   const columns = $derived(`${railSpace}px ${order.map((id) => id === 'document' ? 'minmax(0, 1fr)' : `${widths[id]}px`).join(' ')}`);
+  const documentStart = $derived(railSpace + order.slice(0, order.indexOf('document'))
+    .reduce((offset, id) => offset + (id === 'document' ? 0 : widths[id]), 0));
   const activeItem = $derived(pane.active);
   const displayPath = $derived.by(() => activeItem.startsWith(pluginTabPrefix)
     ? pluginViewTitle(activeItem) ?? 'Plugin view' : activeItem || model.vault?.name || 'Lode');
@@ -1553,11 +1557,15 @@
   }
 
   function toggleNoteViewMenu(trigger: HTMLButtonElement) {
+    const formattingShown = layout.formattingToolbar === 'shown';
     toggleButtonMenu(trigger, 'Note view', [views.map(({ id, title }) => ({
       label: title,
       checked: view === id,
       run: () => { if (!model.busy && note && view !== id) setView(id); },
-    }))]);
+    })), !mobileApp && !singlePane && view !== 'read' ? [{
+      label: 'Keep formatting toolbar visible', checked: formattingShown, checkbox: true,
+      run: () => applyLayout({ ...layout, formattingToolbar: formattingShown ? 'auto' : 'shown' }),
+    }] : []]);
   }
 
   function toggleButtonMenu(trigger: HTMLButtonElement, label: string, groups: ContextMenuItem[][], surface?: MenuSurface, row?: string) {
@@ -2083,9 +2091,17 @@
       void desktopAppWindow.onCloseRequested(async (event) => {
         event.preventDefault();
         await closeDesktopWindow(closeToTray && !!unlistenTrayQuit);
-      }).then((stop) => {
+      }).then(async (stop) => {
         if (disposed) stop();
-        else unlisten = stop;
+        else {
+          unlisten = stop;
+          if (windowsDesktop) {
+            try {
+              await desktopAppWindow.setDecorations(false);
+              if (!disposed) customWindowFrame = true;
+            } catch { /* Keep the native frame if custom window controls are unavailable. */ }
+          }
+        }
       }).catch((error) => { uiError = message(error); });
     } else if (mobileApp) void openStartupProject();
     else offerTour();
@@ -7559,7 +7575,8 @@
 <div class="workspace" inert={movingTreeEntry} class:mobile-workspace={mobileApp} class:focus-mode={singlePane} class:distraction-free={distractionFree} data-lode-part="workspace" data-status-bar={statusBar} class:status-hidden={statusBar === 'off' || layout.statusBarAutoHide} style:--workspace-columns={columns}
   class:default-writing-width={layout.editorWidth === 'default' && layout.readingWidth === 'standard'}
   style:--workspace-areas={`"topbar ${order.map(() => 'topbar').join(' ')}" "rail ${order.join(' ')}"`}
-  style:--rail-width={`${railWidth}px`} style:--rail-space={`${railSpace}px`} style:--sidebar-edge={`${!focusMode && layout.toolRail === 'auto' ? 5 : railSpace}px`}
+  style:--rail-width={`${railWidth}px`} style:--rail-space={`${railSpace}px`} style:--document-start={`${documentStart}px`}
+  style:--sidebar-edge={`${!focusMode && layout.toolRail === 'auto' ? 5 : railSpace}px`}
   style:--workspace-reading-width={readingWidths[layout.readingWidth]} style:--workspace-editor-width={editorWidths[layout.editorWidth]}>
   <div class="workspace-bar" data-lode-part="workspace-bar" role="banner" aria-label="Workspace layout" hidden={distractionFree}
     oncontextmenu={(event) => panelButtonContextMenu(event, 'header')}>
@@ -7582,7 +7599,7 @@
         {/if}
       {/if}
     </div>
-    <div class="workspace-center">
+    <div class="workspace-center" class:custom-window-frame={customWindowFrame}>
       <div class="workspace-tabs">
         {#each panes as current, index (paneUI[index])}
           <NoteTabs pane={current} id={paneUI[index].id} disabled={workspaceBusy} customTitle={pluginViewTitle} iconFor={projectIconFor}
@@ -7602,6 +7619,7 @@
           {@render customCommandButtons('header')}
         </div>
       {/if}
+      {#if customWindowFrame}<div class="window-drag-region" data-tauri-drag-region aria-hidden="true"></div>{/if}
     </div>
     <div class="workspace-tools">
       {#if (toolbarPlugins.some(({ location }) => location === 'workspace') || trustedPlugins.widgets.some(({ location }) => location === 'workspace')) && !focusMode}
@@ -7643,6 +7661,7 @@
             onclick={(event) => toggleNoteViewMenu(event.currentTarget)}><mode.icon size={17} /><ChevronDown size={11} /></button>
         {/if}
       {/if}
+      {#if customWindowFrame}<WindowControls onerror={(error) => uiError = message(error)} />{/if}
     </div>
   </div>
 
@@ -7652,7 +7671,6 @@
     <button class="icon-button" title="Workspaces" aria-label="Workspaces" data-tour="workspaces" disabled={workspaceBusy} onclick={showWorkspaces}><Layers size={19} /></button>
     {@render paletteControl()}
     {#if desktop}<button class="icon-button" title="Quick capture" aria-label="Quick capture" data-tour="quick-capture" disabled={workspaceBusy} onclick={openCapture}><Inbox size={18} /></button>{/if}
-    <div class="rail-spacer"></div>
     {#if panelButtonVisible('tasks')}
       <button class="icon-button" type="button" title="Tasks" aria-label="Tasks" disabled={workspaceBusy}
         onclick={() => runPanelCommand('tasks-planning')}><ListChecks size={18} /></button>
@@ -8169,7 +8187,7 @@
       data-lode-part="status-bar" aria-label="Status bar" oncontextmenu={statusContextMenu}>
       <div class="status-left">
         <span class="status-feedback" role={layout.statusBarAutoHide ? undefined : 'status'} title={feedback || undefined}>{feedback}</span>
-        {#if !feedback}<span title={vaultStatus}>{vaultStatus}</span>{/if}
+        {#if !feedback && (!explorer || vaultStatus !== projectName)}<span title={vaultStatus}>{vaultStatus}</span>{/if}
       </div>
       {#if layout.panelButtons.custom.some((button) => button.location === 'status' && button.visible)}
         <div class="workspace-plugin-actions" role="group" aria-label="Status bar custom buttons">

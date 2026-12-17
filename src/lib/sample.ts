@@ -2,16 +2,14 @@ import { safeRelative } from './paths';
 
 export const firstSampleNote = 'Start here.md';
 const sampleNotes: Record<string, string> = {
-  'Start here.md': `# Start here
-
-This is an editable sample project. Each note is a Markdown file.
+  'Start here.md': `This is an editable sample project. Each note is a Markdown file.
 
 ## Try the workspace
 
 - Follow a wiki link like [[Writing/Paste to Markdown|Paste to Markdown]] to jump between notes.
 - Use **Go to note** to open a note by name, or **Search** to find text across the project.
 - Use **Backlinks** to see which notes link here.
-- Select text on one line and use **Text color**, **Underline**, or other font controls in the formatting toolbar. You can also type \`[example]{green,u}\` in Markdown.
+- Hover at the top of the editor for formatting tools like **Text color** and **Underline**. You can also type \`[example]{green,u}\` in Markdown.
 
 ## Open your own notes
 

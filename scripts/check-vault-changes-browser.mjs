@@ -1737,7 +1737,9 @@ test('Find and Replace searches notes, folders, and the project and previews bul
     assert.match(await read('Copy.md'), /Replaced \$& literally\./u);
     assert.match(await read('Kept.md'), /Identical notes\./u);
 
-    await page.getByRole('group', { name: 'Markdown formatting' }).getByRole('button', { name: 'Find and Replace' }).click();
+    const toolbar = page.getByRole('group', { name: 'Markdown formatting' });
+    await toolbar.hover({ position: { x: 4, y: 2 } });
+    await toolbar.getByRole('button', { name: 'Find and Replace' }).click();
     await replace.getByLabel('Find text').waitFor();
     await replace.getByRole('button', { name: 'Close dialog' }).click();
 
@@ -2030,7 +2032,7 @@ test('opens the legacy sample as a local folder with its edits and settings', { 
     await page.getByRole('tab', { name: 'Start here', exact: true, selected: true }).waitFor();
     assert.equal(await sort.inputValue(), 'type');
     assert.equal(await row('Archive/Start here.md').getAttribute('aria-current'), 'page');
-    assert.match(await read('Sample project/Archive/Start here.md'), /^# Start here/u);
+    assert.match(await read('Sample project/Archive/Start here.md'), /## Try the workspace/u);
     assert.match(await read('Sample project/Writing/Paste to Markdown.md'), /\[\[Start here\]\]/u);
     assert.equal(await read('images/copy.png'), 'same bytes');
 

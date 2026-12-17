@@ -27,7 +27,7 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     assert.equal(await token('--accent'), '#c1d298');
     assert.match(await token('--lode-heading-font'), /Georgia, serif$/);
     const activeTab = page.locator('.note-tab[aria-selected="true"]').first();
-    assert.equal(await activeTab.evaluate((el) => getComputedStyle(el).borderRadius), '5px 5px 0px 0px');
+    assert.equal(await activeTab.evaluate((el) => getComputedStyle(el).borderRadius), '6px');
     const otherWindow = await context.newPage();
     await otherWindow.goto(server.resolvedUrls.local[0]);
     await otherWindow.waitForFunction(() => document.documentElement.dataset.theme === 'dark');

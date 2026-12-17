@@ -16,6 +16,7 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     await page.addInitScript(() => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.layout.v1', JSON.stringify({ formattingToolbar: 'shown' }));
       localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Styled words\n\n[Daily notes](<Daily notes.md>){green}\n\n[Colored bold]{green,bold}\n\n[*Literal*]{red,unknown}\n\nQuick color\n\n[Quick styled]{teal,bg:yellow,u}\n\n# Levels\n\n- Parent\n- Child\n\nUnderlined heading\n------------------\n\n**Styled heading**\n\nEnd.');
     });
     await page.goto(server.resolvedUrls.local[0]);
