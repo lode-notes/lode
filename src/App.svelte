@@ -7413,6 +7413,7 @@
 </svelte:head>
 
 <div class="workspace" inert={movingTreeEntry} class:mobile-workspace={mobileApp} class:focus-mode={singlePane} class:distraction-free={distractionFree} data-lode-part="workspace" data-status-bar={statusBar} class:status-hidden={statusBar === 'off' || layout.statusBarAutoHide} style:--workspace-columns={columns}
+  class:default-writing-width={layout.editorWidth === 'default' && layout.readingWidth === 'standard'}
   style:--workspace-areas={`"topbar ${order.map(() => 'topbar').join(' ')}" "rail ${order.join(' ')}"`}
   style:--rail-width={`${railWidth}px`} style:--rail-space={`${railSpace}px`} style:--sidebar-edge={`${!focusMode && layout.toolRail === 'auto' ? 5 : railSpace}px`}
   style:--workspace-reading-width={readingWidths[layout.readingWidth]} style:--workspace-editor-width={editorWidths[layout.editorWidth]}>
@@ -8742,7 +8743,7 @@
               <div>
                 <label for="setting-hardware-acceleration">Hardware acceleration</label>
                 <p id="performance-hardware-acceleration" class="muted setting-description">
-                  On by default. Let Windows use the GPU for the app interface and scrolling when available. Changes take effect after restarting Lode.
+                  Let Windows use the GPU for the app interface and scrolling when available. Changes take effect after restarting Lode.
                 </p>
               </div>
               <input id="setting-hardware-acceleration" type="checkbox" class="settings-switch" role="switch"

@@ -1331,106 +1331,84 @@
   <div class="format-toolbar" class:auto-hide={toolbar === 'auto'} data-lode-part="format-toolbar" role="group" aria-label="Markdown formatting">
     <div class="format-tools">
       <div class="format-group" role="group" aria-label="History">
-        <div class="format-row">
-          <button class="icon-button small" type="button" title="Undo" aria-label="Undo"
-            disabled={controlsDisabled || !tableState || !undoDepth(tableState)} onclick={() => { if (editor) { undo(editor); editor.focus(); } }}>
-            <Undo2 size={17} />
-          </button>
-        </div>
-        <div class="format-row">
-          <button class="icon-button small" type="button" title="Redo" aria-label="Redo"
-            disabled={controlsDisabled || !tableState || !redoDepth(tableState)} onclick={() => { if (editor) { redo(editor); editor.focus(); } }}>
-            <Redo2 size={17} />
-          </button>
-        </div>
-        <span class="format-label" aria-hidden="true">History</span>
+        <button class="icon-button small" type="button" title="Undo" aria-label="Undo"
+          disabled={controlsDisabled || !tableState || !undoDepth(tableState)} onclick={() => { if (editor) { undo(editor); editor.focus(); } }}>
+          <Undo2 size={17} />
+        </button>
+        <button class="icon-button small" type="button" title="Redo" aria-label="Redo"
+          disabled={controlsDisabled || !tableState || !redoDepth(tableState)} onclick={() => { if (editor) { redo(editor); editor.focus(); } }}>
+          <Redo2 size={17} />
+        </button>
       </div>
 
       <div class="format-group" role="group" aria-label="Font">
-        <div class="format-row">
-          {@render formatButton(boldTool)}
-          {@render formatButton(italicTool)}
-          <button class="icon-button small" type="button" title="Underline" aria-label="Underline" aria-pressed={!!activeAttributes?.underline}
-            disabled={toolbarDisabled || !styleSelection} onclick={() => toggleTextAttribute('underline', true)}><Underline size={16} /></button>
-          {@render formatButton(strikeTool)}
-          <button class="icon-button small" type="button" title="Subscript" aria-label="Subscript" aria-pressed={activeAttributes?.script === 'sub'}
-            disabled={toolbarDisabled || !styleSelection} onclick={() => toggleTextAttribute('script', 'sub')}><Subscript size={16} /></button>
-          <button class="icon-button small" type="button" title="Superscript" aria-label="Superscript" aria-pressed={activeAttributes?.script === 'sup'}
-            disabled={toolbarDisabled || !styleSelection} onclick={() => toggleTextAttribute('script', 'sup')}><Superscript size={16} /></button>
-          <button class="icon-button small" type="button" title="Small caps" aria-label="Small caps" aria-pressed={!!activeAttributes?.smallCaps}
-            disabled={toolbarDisabled || !styleSelection} onclick={() => toggleTextAttribute('smallCaps', true)}><CaseUpper size={17} /></button>
+        {@render formatButton(boldTool)}
+        {@render formatButton(italicTool)}
+        <button class="icon-button small" type="button" title="Underline" aria-label="Underline" aria-pressed={!!activeAttributes?.underline}
+          disabled={toolbarDisabled || !styleSelection} onclick={() => toggleTextAttribute('underline', true)}><Underline size={16} /></button>
+        {@render formatButton(strikeTool)}
+        <button class="icon-button small" type="button" title="Subscript" aria-label="Subscript" aria-pressed={activeAttributes?.script === 'sub'}
+          disabled={toolbarDisabled || !styleSelection} onclick={() => toggleTextAttribute('script', 'sub')}><Subscript size={16} /></button>
+        <button class="icon-button small" type="button" title="Superscript" aria-label="Superscript" aria-pressed={activeAttributes?.script === 'sup'}
+          disabled={toolbarDisabled || !styleSelection} onclick={() => toggleTextAttribute('script', 'sup')}><Superscript size={16} /></button>
+        <button class="icon-button small" type="button" title="Small caps" aria-label="Small caps" aria-pressed={!!activeAttributes?.smallCaps}
+          disabled={toolbarDisabled || !styleSelection} onclick={() => toggleTextAttribute('smallCaps', true)}><CaseUpper size={17} /></button>
+        <button class="format-value" type="button" title={activeAttributes?.fontSize ? `Font size (${activeAttributes.fontSize} px)` : 'Font size'}
+          aria-label="Font size" aria-haspopup="dialog"
+          class:format-active={activeAttributes?.fontSize !== undefined} disabled={toolbarDisabled || !styleSelection} onclick={() => openTextStyle('fontSize')}>
+          {activeAttributes?.fontSize ? activeAttributes.fontSize + ' px' : 'Size'} <ChevronDown size={12} />
+        </button>
+        <button class="format-value" type="button" title={activeAttributes?.color ? `Text color (${activeAttributes.color})` : 'Text color'}
+          aria-label="Text color" aria-haspopup="dialog"
+          class:format-active={!!activeAttributes?.color} disabled={toolbarDisabled || !styleSelection} onclick={() => openTextStyle('color')}>
+          <span class="format-color" style:--format-swatch={activeAttributes?.color ?? 'var(--accent)'}><Type size={16} /></span>
+          <ChevronDown size={12} />
+        </button>
+        <div class="format-split">
+          {@render formatButton(highlightTool)}
+          <button class="icon-button small format-arrow" type="button"
+            title={activeAttributes?.backgroundColor ? `Highlight color (${activeAttributes.backgroundColor})` : 'Highlight color'}
+            aria-label="Highlight color" aria-haspopup="dialog"
+            class:format-active={!!activeAttributes?.backgroundColor}
+            style:--format-swatch={activeAttributes?.backgroundColor} disabled={toolbarDisabled || !styleSelection}
+            onclick={() => openTextStyle('backgroundColor')}><ChevronDown size={12} /></button>
         </div>
-        <div class="format-row">
-          <button class="format-value" type="button" title={activeAttributes?.fontSize ? `Font size (${activeAttributes.fontSize} px)` : 'Font size'}
-            aria-label="Font size" aria-haspopup="dialog"
-            class:format-active={activeAttributes?.fontSize !== undefined} disabled={toolbarDisabled || !styleSelection} onclick={() => openTextStyle('fontSize')}>
-            {activeAttributes?.fontSize ? activeAttributes.fontSize + ' px' : 'Size'} <ChevronDown size={12} />
-          </button>
-          <button class="format-value" type="button" title={activeAttributes?.color ? `Text color (${activeAttributes.color})` : 'Text color'}
-            aria-label="Text color" aria-haspopup="dialog"
-            class:format-active={!!activeAttributes?.color} disabled={toolbarDisabled || !styleSelection} onclick={() => openTextStyle('color')}>
-            <span class="format-color" style:--format-swatch={activeAttributes?.color ?? 'var(--accent)'}><Type size={16} /></span>
-            <ChevronDown size={12} />
-          </button>
-          <div class="format-split">
-            {@render formatButton(highlightTool)}
-            <button class="icon-button small format-arrow" type="button"
-              title={activeAttributes?.backgroundColor ? `Highlight color (${activeAttributes.backgroundColor})` : 'Highlight color'}
-              aria-label="Highlight color" aria-haspopup="dialog"
-              class:format-active={!!activeAttributes?.backgroundColor}
-              style:--format-swatch={activeAttributes?.backgroundColor} disabled={toolbarDisabled || !styleSelection}
-              onclick={() => openTextStyle('backgroundColor')}><ChevronDown size={12} /></button>
-          </div>
-          {@render formatButton(codeTool)}
-        </div>
-        <span class="format-label" aria-hidden="true">Font</span>
-      </div>
-
-      <div class="format-group" role="group" aria-label="Paragraph">
-        <div class="format-row">
-          {#each listTools as item (item.id)}{@render formatButton(item)}{/each}
-        </div>
-        <div class="format-row">
-          <button class="icon-button small" type="button" title="Decrease level (outdent or raise heading)" aria-label="Decrease level"
-            disabled={toolbarDisabled || !decreaseLevel} onclick={() => applyLevel('outdent')}><IndentDecrease size={17} /></button>
-          <button class="icon-button small" type="button" title="Increase level (indent or deepen heading)" aria-label="Increase level"
-            disabled={toolbarDisabled || !increaseLevel} onclick={() => applyLevel('indent')}><IndentIncrease size={17} /></button>
-          {@render formatButton(quoteTool)}
-        </div>
-        <span class="format-label" aria-hidden="true">Paragraph</span>
-      </div>
-
-      <div class="format-group" role="group" aria-label="Styles">
-        <div class="format-row">
-          <select class="format-style" title="Paragraph style" aria-label="Paragraph style" value={activeHeading ?? ''}
-            disabled={toolbarDisabled} onchange={applyHeading}>
-            <option value="" disabled>Mixed styles</option>
-            <option value={0}>Normal</option>
-            {#each headingShortcuts as { level } (level)}
-              <option value={level}>Heading {level}</option>
-            {/each}
-          </select>
-        </div>
-        <span class="format-label" aria-hidden="true">Styles</span>
-      </div>
-
-      <div class="format-group" role="group" aria-label="Insert">
-        <div class="format-row">
-          {#each insertTools as item (item.id)}{@render formatButton(item)}{/each}
-          <button class="icon-button small" type="button" title={emojiShortcut ? `Insert emoji (${emojiShortcut})` : 'Insert emoji'}
-            aria-label="Insert emoji" aria-haspopup="dialog" disabled={toolbarDisabled} onclick={oninsertemoji}><Smile size={16} /></button>
-        </div>
-        <span class="format-label" aria-hidden="true">Insert</span>
+        {@render formatButton(codeTool)}
       </div>
     </div>
 
-    <div class="format-group format-editing" role="group" aria-label="Editing">
-      <div class="format-row">
+    <div class="format-tools">
+      <div class="format-group" role="group" aria-label="Paragraph">
+        {#each listTools as item (item.id)}{@render formatButton(item)}{/each}
+        <button class="icon-button small" type="button" title="Decrease level (outdent or raise heading)" aria-label="Decrease level"
+          disabled={toolbarDisabled || !decreaseLevel} onclick={() => applyLevel('outdent')}><IndentDecrease size={17} /></button>
+        <button class="icon-button small" type="button" title="Increase level (indent or deepen heading)" aria-label="Increase level"
+          disabled={toolbarDisabled || !increaseLevel} onclick={() => applyLevel('indent')}><IndentIncrease size={17} /></button>
+        {@render formatButton(quoteTool)}
+      </div>
+
+      <div class="format-group" role="group" aria-label="Styles">
+        <select class="format-style" title="Paragraph style" aria-label="Paragraph style" value={activeHeading ?? ''}
+          disabled={toolbarDisabled} onchange={applyHeading}>
+          <option value="" disabled>Mixed styles</option>
+          <option value={0}>Normal</option>
+          {#each headingShortcuts as { level } (level)}
+            <option value={level}>Heading {level}</option>
+          {/each}
+        </select>
+      </div>
+
+      <div class="format-group" role="group" aria-label="Insert">
+        {#each insertTools as item (item.id)}{@render formatButton(item)}{/each}
+        <button class="icon-button small" type="button" title={emojiShortcut ? `Insert emoji (${emojiShortcut})` : 'Insert emoji'}
+          aria-label="Insert emoji" aria-haspopup="dialog" disabled={toolbarDisabled} onclick={oninsertemoji}><Smile size={16} /></button>
+      </div>
+
+      <div class="format-group format-editing" role="group" aria-label="Editing">
         <button class="format-value" type="button" aria-haspopup="dialog" disabled={controlsDisabled} onclick={onfindreplace}>
           <Search size={16} /> Find and Replace
         </button>
       </div>
-      <span class="format-label" aria-hidden="true">Editing</span>
     </div>
   </div>
   <dialog class="format-style-dialog" bind:this={styleDialog} aria-label={styleTarget && styleLabels[styleTarget.field]}
