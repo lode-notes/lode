@@ -100,7 +100,7 @@
   import type { VimMode } from '../lib/vim-keys';
 
   let {
-    value, title, titleIcon, readonly = false, fileChangePending, live, showLineNumbers, toolbar, typewriter, writingContext,
+    value, title, titleIcon, readonly = false, fileChangePending, quietFileChange = false, live, showLineNumbers, toolbar, typewriter, writingContext,
     path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr, offlineCharts,
     markdownLint = false, markdownFormatOptions, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, pluginEditor, planningCheckbox, planningCycle, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite,
@@ -111,6 +111,7 @@
     titleIcon?: ProjectIcon;
     readonly?: boolean;
     fileChangePending: boolean;
+    quietFileChange?: boolean;
     live: boolean;
     showLineNumbers: boolean;
     toolbar: Visibility;
@@ -224,7 +225,8 @@
   let styleTarget = $state.raw<{ field: StyleField; state: EditorState; selection: NonNullable<ReturnType<typeof textStyleSelection>> }>();
   let styleValue = $state('');
   let styleError = $state('');
-  const toolbarDisabled = $derived(fileChangePending || !tableState || tableState.selection.ranges.length !== 1);
+  const controlsDisabled = $derived(fileChangePending && !quietFileChange);
+  const toolbarDisabled = $derived(controlsDisabled || !tableState || tableState.selection.ranges.length !== 1);
   const styleSelection = $derived(tableState && toolbar !== 'hidden' ? textStyleSelection(tableState) : undefined);
   const activeAttributes = $derived(styleSelection?.attributes);
   const activeHeading = $derived(tableState && toolbar !== 'hidden' ? headingStyle(tableState) : undefined);
@@ -1189,7 +1191,7 @@
         title: this.title,
         get titleIcon() { return titleIcon; },
         get onrename() { return readonly ? undefined : onrename; },
-        get disabled() { return fileChangePending; },
+        get disabled() { return controlsDisabled; },
       } });
       return element;
     }
@@ -1305,13 +1307,13 @@
       <div class="format-group" role="group" aria-label="History">
         <div class="format-row">
           <button class="icon-button small" type="button" title="Undo" aria-label="Undo"
-            disabled={fileChangePending || !tableState || !undoDepth(tableState)} onclick={() => { if (editor) { undo(editor); editor.focus(); } }}>
+            disabled={controlsDisabled || !tableState || !undoDepth(tableState)} onclick={() => { if (editor) { undo(editor); editor.focus(); } }}>
             <Undo2 size={17} />
           </button>
         </div>
         <div class="format-row">
           <button class="icon-button small" type="button" title="Redo" aria-label="Redo"
-            disabled={fileChangePending || !tableState || !redoDepth(tableState)} onclick={() => { if (editor) { redo(editor); editor.focus(); } }}>
+            disabled={controlsDisabled || !tableState || !redoDepth(tableState)} onclick={() => { if (editor) { redo(editor); editor.focus(); } }}>
             <Redo2 size={17} />
           </button>
         </div>
@@ -1398,7 +1400,7 @@
 
     <div class="format-group format-editing" role="group" aria-label="Editing">
       <div class="format-row">
-        <button class="format-value" type="button" aria-haspopup="dialog" disabled={fileChangePending} onclick={onfindreplace}>
+        <button class="format-value" type="button" aria-haspopup="dialog" disabled={controlsDisabled} onclick={onfindreplace}>
           <Search size={16} /> Find and Replace
         </button>
       </div>
@@ -1445,7 +1447,7 @@
   data-caret-shape={vimMode === 'Normal' || caret.overwrite ? 'block' : caret.shape} bind:this={parent}></div>
 {#if hasPluginFixes && !readonly && !writingContext}
   <div class="markdown-lint">
-    <button type="button" disabled={fileChangePending} onclick={() => { if (editor) openLintPanel(editor); }}>Plugin quick fixes</button>
+    <button type="button" disabled={controlsDisabled} onclick={() => { if (editor) openLintPanel(editor); }}>Plugin quick fixes</button>
   </div>
 {/if}
 {#if markdownLint && !readonly && !writingContext}
@@ -1454,7 +1456,7 @@
     {#if showWarnings && lintResult?.issues.length}
       <ul aria-label="Markdown issues">
         {#each lintResult.issues as issue}
-          <li><button type="button" disabled={fileChangePending || lintResult.source !== value} onclick={() => openWarning(issue)}>
+          <li><button type="button" disabled={controlsDisabled || lintResult.source !== value} onclick={() => openWarning(issue)}>
             <span>Line {issue.line}</span> {issue.message}
           </button></li>
         {/each}

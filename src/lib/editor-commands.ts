@@ -30,6 +30,8 @@ const callouts = ['Note', 'Tip', 'Info', 'Important', 'Warning', 'Caution', 'Suc
     keywords: 'admonition blockquote', prefix: `> [!${type.toUpperCase()}]\n> `, placeholder: 'Callout text', continuation: '> ', block: true,
   }));
 
+const markdownLinkDestinationPrefix = '](https://';
+
 export const markdownActions: readonly MarkdownAction[] = [
   ...headings.slice(0, 2),
   { id: 'insert-task', title: 'Task', detail: 'List', keywords: 'checkbox todo check task list', prefix: '- [ ] ', continuation: '- [ ] ', block: true },
@@ -42,7 +44,7 @@ export const markdownActions: readonly MarkdownAction[] = [
   { id: 'insert-bulleted-list', title: 'Bulleted list', detail: 'List', keywords: 'unordered item bullet', prefix: '- ', continuation: '- ', block: true },
   { id: 'insert-numbered-list', title: 'Numbered list', detail: 'List', keywords: 'ordered item numbered steps', prefix: '1. ', continuation: '1. ', block: true },
   { id: 'insert-quote', title: 'Blockquote', detail: 'Block', keywords: 'quotation quote', prefix: '> ', continuation: '> ', block: true },
-  { id: 'insert-link', title: 'Markdown link', detail: 'Link', keywords: 'url external web hyperlink', prefix: '[', placeholder: 'Link text', suffix: '](https://)' },
+  { id: 'insert-link', title: 'Markdown link', detail: 'Link', keywords: 'url external web hyperlink', prefix: '[', placeholder: 'Link text', suffix: `${markdownLinkDestinationPrefix})` },
   { id: 'insert-alias-link', title: 'Wiki link with alias', detail: 'Link', keywords: 'internal note label display text', prefix: '[[', placeholder: 'Note name', suffix: '|Label]]' },
   { id: 'insert-heading-link', title: 'Link to heading', detail: 'Link', keywords: 'wiki section anchor internal', prefix: '[[', placeholder: 'Note name', suffix: '#Heading]]' },
   { id: 'insert-block-link', title: 'Link to block', detail: 'Link', keywords: 'wiki block id anchor reference', prefix: '[[', placeholder: 'Note name', suffix: '#^block-id]]' },
@@ -81,9 +83,11 @@ export function insertMarkdownAction(state: EditorState, action: MarkdownAction,
   const body = action.continuation ? content.replace(/\n/g, `\n${action.continuation}`) : content;
   const insert = before + action.prefix + body + (action.suffix ?? '') + after;
   const anchor = from + before.length + action.prefix.length;
+  const bodyEnd = anchor + body.length;
+  const cursor = action.id === 'insert-link' ? bodyEnd + markdownLinkDestinationPrefix.length : bodyEnd;
   return {
     changes: { from, to, insert },
-    selection: selected ? { anchor: anchor + body.length } : { anchor, head: anchor + body.length },
+    selection: selected ? { anchor: cursor } : { anchor, head: bodyEnd },
     scrollIntoView: true,
   };
 }

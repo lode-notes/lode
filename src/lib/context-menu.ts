@@ -6,6 +6,7 @@ export interface ContextAction {
   label: string;
   shortcut?: string;
   disabled?: boolean;
+  checked?: boolean;
   swatch?: string;
   run: () => void | boolean | Promise<void | boolean>;
 }
@@ -21,6 +22,8 @@ export type ContextMenuItem = ContextAction | ContextSubmenu;
 export interface ContextMenuRequest {
   x: number;
   y: number;
+  label?: string;
+  trigger?: HTMLElement;
   groups: ContextMenuItem[][];
   restoreFocus: () => void;
 }

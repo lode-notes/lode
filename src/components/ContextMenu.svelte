@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import Check from '@lucide/svelte/icons/check';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import type { ContextAction, ContextMenuRequest, ContextSubmenu } from '../lib/context-menu';
 
@@ -47,7 +48,8 @@
   }
 
   function pointerdown(event: PointerEvent) {
-    if (!menu.contains(event.target as Node)) onclose();
+    const target = event.target as Node;
+    if (!menu.contains(target) && !request.trigger?.contains(target)) onclose();
   }
 
   function scroll(event: Event) {
@@ -88,7 +90,7 @@
 
 <svelte:window onpointerdowncapture={pointerdown} onscrollcapture={scroll} onblur={onclose} onresize={onclose} />
 
-<div class="context-menu" data-lode-part="context-menu" role="menu" aria-label={submenu?.label ?? 'Context menu'} tabindex="-1" bind:this={menu}
+<div class="context-menu" data-lode-part="context-menu" role="menu" aria-label={submenu?.label ?? request.label ?? 'Context menu'} tabindex="-1" bind:this={menu}
   style:left={`${left}px`} style:top={`${top}px`} onkeydown={keydown} oncontextmenu={(event) => event.preventDefault()}>
   {#if submenu}
     <button role="menuitem" tabindex="-1" onclick={() => changeSubmenu()}>Back</button>
@@ -98,10 +100,13 @@
     {#if group.length}
       {#if index > 0}<div class="context-separator" role="separator"></div>{/if}
       {#each group as action (action.label)}
-        <button role="menuitem" tabindex="-1" disabled={action.disabled} aria-haspopup={'actions' in action ? 'menu' : undefined}
+        {@const checked = 'checked' in action ? action.checked : undefined}
+        <button role={checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={checked}
+          tabindex="-1" disabled={action.disabled} aria-haspopup={'actions' in action ? 'menu' : undefined}
           onclick={(event) => 'actions' in action ? changeSubmenu(action, event.currentTarget) : onchoose(action)}>
           <span>{action.label}</span>
           {#if 'actions' in action}<ChevronRight size={14} aria-hidden="true" />
+          {:else if checked}<Check size={14} aria-hidden="true" />
           {:else if action.swatch}<span class="swatch" style:background-color={action.swatch} aria-hidden="true"></span>
           {:else if action.shortcut}<kbd>{action.shortcut}</kbd>{/if}
         </button>

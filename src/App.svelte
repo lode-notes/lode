@@ -697,6 +697,9 @@
   let renamePattern = $state('');
   let maintenanceSelection = $state<string>();
   let movePaths = $state.raw<string[]>([]);
+  let movingTreeEntry = $state(false);
+  // The workspace is inert during a drop, so its controls can retain their normal appearance.
+  const workspaceBusy = $derived(model.busy && !movingTreeEntry);
   let selectedFiles = $state.raw<ReadonlySet<string>>();
   const selectedMarkdownPaths = $derived([...selectedFiles ?? []].filter(isMarkdown));
   let formatTarget = $state.raw<{ vault: NonNullable<typeof model.vault>; paths: string[] }>();
@@ -1507,6 +1510,27 @@
   function setView(view: NoteView) {
     applyLayout({ ...layout, view });
     setPane(focusedPane, { ...pane, view });
+  }
+
+  function toggleNoteViewMenu(trigger: HTMLButtonElement) {
+    if (menuRequest?.trigger === trigger) {
+      menuRequest = undefined;
+      trigger.focus({ preventScroll: true });
+      return;
+    }
+    const { right, bottom } = trigger.getBoundingClientRect();
+    menuRequest = {
+      x: right,
+      y: bottom,
+      label: 'Note view',
+      trigger,
+      groups: [views.map(({ id, title }) => ({
+        label: title,
+        checked: view === id,
+        run: () => { if (!model.busy && note && view !== id) setView(id); },
+      }))],
+      restoreFocus: () => trigger.focus({ preventScroll: true }),
+    };
   }
 
   function updateLayoutSettings(next: Layout) {
@@ -4406,6 +4430,7 @@
 
   async function moveTreeEntry(entry: VaultEntry, folder: string) {
     if (model.busy) return;
+    movingTreeEntry = true;
     uiError = '';
     try {
       const to = folder ? `${folder}/${fileName(entry.path)}` : fileName(entry.path);
@@ -4414,6 +4439,7 @@
       revealFolder = { path: folder };
       notifyRelocation(entry.kind === 'folder' ? 'Folder moved' : entry.kind === 'note' ? 'Note moved' : 'File moved', updated);
     } catch (error) { uiError = message(error); }
+    finally { movingTreeEntry = false; }
   }
 
   async function renameInlineTitle(document: NoteDocument, title: string) {
@@ -4435,12 +4461,7 @@
     plugin?: Parameters<typeof model.relocateFiles>[2]) {
     const revisions = panes.map(({ active }) => model.documents.get(active)?.documentRevision);
     try {
-      const result = await model.relocateFiles(requested, createArchive, plugin);
-      retargetVaultPaths(result.paths);
-      return result;
-    } catch (error) {
-      if (error instanceof RelocationError) retargetVaultPaths(error.paths);
-      throw error;
+      return await model.relocateFiles(requested, createArchive, plugin, retargetVaultPaths);
     } finally {
       panes.forEach(({ active }, index) => {
         if (revisions[index] !== model.documents.get(active)?.documentRevision) paneUI[index].reset();
@@ -4489,6 +4510,7 @@
     }
 
     const headings = { ...theme.headings };
+    let headingsMoved = false;
     for (const [path, destination] of paths) {
       for (const mode of ['light', 'dark']) {
         const oldKey = JSON.stringify([mode, root, path]);
@@ -4496,9 +4518,10 @@
         const newKey = JSON.stringify([mode, root, destination]);
         headings[newKey] = { ...headings[newKey], ...headings[oldKey] };
         delete headings[oldKey];
+        headingsMoved = true;
       }
     }
-    updateTheme({ ...theme, headings });
+    if (headingsMoved) updateTheme({ ...theme, headings });
   }
 
   async function deleteNote(path: string) {
@@ -7371,7 +7394,7 @@
   {#if !desktop}<title>{windowTitle(displayPath === 'Lode' ? '' : displayPath)}</title>{/if}
 </svelte:head>
 
-<div class="workspace" class:mobile-workspace={mobileApp} class:focus-mode={singlePane} class:distraction-free={distractionFree} data-lode-part="workspace" data-status-bar={statusBar} class:status-hidden={statusBar === 'off' || layout.statusBarAutoHide} style:--workspace-columns={columns}
+<div class="workspace" inert={movingTreeEntry} class:mobile-workspace={mobileApp} class:focus-mode={singlePane} class:distraction-free={distractionFree} data-lode-part="workspace" data-status-bar={statusBar} class:status-hidden={statusBar === 'off' || layout.statusBarAutoHide} style:--workspace-columns={columns}
   style:--workspace-areas={`"topbar ${order.map(() => 'topbar').join(' ')}" "rail ${order.join(' ')}"`}
   style:--rail-width={`${railWidth}px`} style:--rail-space={`${railSpace}px`} style:--sidebar-edge={`${!focusMode && layout.toolRail === 'auto' ? 5 : railSpace}px`}
   style:--workspace-reading-width={readingWidths[layout.readingWidth]} style:--workspace-editor-width={editorWidths[layout.editorWidth]}>
@@ -7397,7 +7420,7 @@
     </div>
     <div class="workspace-tabs">
       {#each panes as current, index (paneUI[index])}
-         <NoteTabs pane={current} id={paneUI[index].id} disabled={model.busy} customTitle={pluginViewTitle} iconFor={projectIconFor}
+         <NoteTabs pane={current} id={paneUI[index].id} disabled={workspaceBusy} customTitle={pluginViewTitle} iconFor={projectIconFor}
           label={panes.length === 1 ? 'Open files' : panes.length > 2 ? `Open files in note pane ${index + 1}`
             : index === 0 ? 'Open files in first note pane' : 'Open files in second note pane'}
           emptyLabel={panes.length === 1 ? model.vault?.name ?? 'Workspace' : 'No open files'}
@@ -7417,7 +7440,7 @@
           {/each}
           {#each toolbarPlugins.filter(({ location }) => location === 'workspace') as { plugin, kind, contribution } (`${plugin.manifest.id}:${kind}:${contribution.id}`)}
             <button class="icon-button" title={`${plugin.manifest.name}: ${contribution.title}`} aria-label={`${plugin.manifest.name}: ${contribution.title}`}
-              disabled={model.busy || settingsTransferBusy}
+              disabled={workspaceBusy || settingsTransferBusy}
               onclick={() => kind === 'panel' ? openCommunityPanel(plugin, contribution)
                 : runCommunityCommand(plugin, contribution.id, undefined, true).catch((error) => uiError = message(error))}>
               {#if kind === 'panel'}<PanelsTopLeft size={17} />{:else}<Command size={17} />{/if}
@@ -7426,17 +7449,23 @@
         </div>
       {/if}
       <button class="icon-button" title={panes.length > 1 ? 'Join note panes' : 'Split notes'} aria-label={panes.length > 1 ? 'Join note panes' : 'Split notes'}
-        aria-pressed={panes.length > 1} disabled={model.busy} onclick={toggleNoteSplit}><Columns2 size={18} /></button>
+        aria-pressed={panes.length > 1} disabled={workspaceBusy} onclick={toggleNoteSplit}><Columns2 size={18} /></button>
       <button id="toggle-note-sidebar" class="icon-button" title={linksPanel ? 'Hide note sidebar' : 'Show note sidebar'} aria-label="Toggle note sidebar"
         aria-pressed={linksPanel} onclick={() => togglePanel('details')} oncontextmenu={(event) => sidebarContextMenu(event, 'details')}><PanelRight size={18} /></button>
+      {#if note}
+        {@const mode = views.find(({ id }) => id === view) ?? views[0]}
+        <button id="note-view-button" type="button" class="icon-button" title={`Note view: ${mode.title}`} aria-label={`Note view: ${mode.title}`}
+          aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'note-view-button'} disabled={workspaceBusy}
+          onclick={(event) => toggleNoteViewMenu(event.currentTarget)}><mode.icon size={18} /></button>
+      {/if}
     </div>
   </header>
 
   {#if !singlePane && (mobileApp || layout.toolRail !== 'hidden')}
   <nav class="rail" class:auto-hide={!mobileApp && layout.toolRail === 'auto'} class:revealed={guidedTourOpen} data-lode-part="tool-rail" aria-label="Workspace tools">
-    <button class="icon-button" title="Workspaces" aria-label="Workspaces" disabled={model.busy} onclick={showWorkspaces}><Layers size={19} /></button>
+    <button class="icon-button" title="Workspaces" aria-label="Workspaces" disabled={workspaceBusy} onclick={showWorkspaces}><Layers size={19} /></button>
     {@render paletteControl()}
-    {#if desktop}<button class="icon-button" title="Quick capture" aria-label="Quick capture" disabled={model.busy} onclick={openCapture}><Inbox size={18} /></button>{/if}
+    {#if desktop}<button class="icon-button" title="Quick capture" aria-label="Quick capture" disabled={workspaceBusy} onclick={openCapture}><Inbox size={18} /></button>{/if}
     <div class="rail-spacer"></div>
     {#if showSync}
       <button class="icon-button" title="Lode Sync" aria-label="Lode Sync" aria-haspopup="dialog" data-tour="sync"
@@ -7488,30 +7517,30 @@
             </select>
             <div class="section-actions">
               {#if model.vault}
-                <button class="icon-button small" aria-label="New note" title="New note" disabled={model.busy} onclick={() => openNewNoteDialog()}><Plus size={17} /></button>
-                <button class="icon-button small" aria-label="New folder" title="New folder" disabled={model.busy} onclick={() => openNewFolderDialog()}><FolderPlus size={15} /></button>
+                <button class="icon-button small" aria-label="New note" title="New note" disabled={workspaceBusy} onclick={() => openNewNoteDialog()}><Plus size={17} /></button>
+                <button class="icon-button small" aria-label="New folder" title="New folder" disabled={workspaceBusy} onclick={() => openNewFolderDialog()}><FolderPlus size={15} /></button>
                 <button class="icon-button small" aria-label="Select files" title="Select files" aria-pressed={!!selectedFiles}
-                  disabled={model.busy} onclick={() => selectedFiles = selectedFiles ? undefined : new Set()}><ListChecks size={15} /></button>
+                  disabled={workspaceBusy} onclick={() => selectedFiles = selectedFiles ? undefined : new Set()}><ListChecks size={15} /></button>
               {/if}
               {#if hiddenFolders.size}
                 <button class="icon-button small" title={showHiddenFolders ? 'Hide hidden folders' : 'Show hidden folders'} aria-label="Show hidden folders"
                   aria-pressed={showHiddenFolders} onclick={toggleShowHidden}><EyeOff size={15} /></button>
               {/if}
               {#if model.vault}
-                <button class="icon-button small" aria-label="Refresh project" title="Refresh project" disabled={model.busy} onclick={refresh}><RefreshCw size={15} /></button>
+                <button class="icon-button small" aria-label="Refresh project" title="Refresh project" disabled={workspaceBusy} onclick={refresh}><RefreshCw size={15} /></button>
               {/if}
             </div>
           </div>
           {#if selectedFiles}
             <div class="file-selection">
-              <button class="secondary" disabled={!selectedFiles.size || model.busy} onclick={() => openMoveDialog([...selectedFiles ?? []])}>Move selected ({selectedFiles.size})</button>
-              <button class="secondary" disabled={!selectedMarkdownPaths.length || model.busy} onclick={() => openMarkdownFormatting()}>Format selected</button>
-              {#if desktopWindow}<button class="secondary" disabled={!selectedMarkdownPaths.length || model.busy || exportBusy} onclick={() => openGroupExport(selectedMarkdownPaths)}>Export PDF</button>{/if}
-              <button class="icon-button small" title="Clear selection" aria-label="Clear selection" disabled={model.busy} onclick={() => selectedFiles = undefined}><X size={15} /></button>
+              <button class="secondary" disabled={!selectedFiles.size || workspaceBusy} onclick={() => openMoveDialog([...selectedFiles ?? []])}>Move selected ({selectedFiles.size})</button>
+              <button class="secondary" disabled={!selectedMarkdownPaths.length || workspaceBusy} onclick={() => openMarkdownFormatting()}>Format selected</button>
+              {#if desktopWindow}<button class="secondary" disabled={!selectedMarkdownPaths.length || workspaceBusy || exportBusy} onclick={() => openGroupExport(selectedMarkdownPaths)}>Export PDF</button>{/if}
+              <button class="icon-button small" title="Clear selection" aria-label="Clear selection" disabled={workspaceBusy} onclick={() => selectedFiles = undefined}><X size={15} /></button>
             </div>
           {/if}
           {#key vaultKey}
-            <VaultTree entries={treeEntries} active={activeItem} contextPath={menuRequest?.surface === 'explorer' ? menuRequest.row : undefined} disabled={model.busy} {selectedFiles} sort={treePreferences.sort}
+            <VaultTree entries={treeEntries} active={activeItem} contextPath={menuRequest?.surface === 'explorer' ? menuRequest.row : undefined} disabled={workspaceBusy} {selectedFiles} sort={treePreferences.sort}
               {hiddenFolders} {folderNotes} hideFolderNoteFiles={treePreferences.hideFolderNoteFiles} reveal={revealFolder} touch={mobileApp} ontoggleselection={toggleFileSelection}
               badges={trustedPlugins.fileTreeBadges} iconFor={projectIconFor} pluginDropTarget={(path, source) => trustedPlugins.findDropTarget(path, source)}
               onselect={selectFromTree} oncontextmenu={treeContextMenu} onrootmenu={treeRootContextMenu} onmove={moveTreeEntry} />
@@ -7526,7 +7555,7 @@
         </div>
         <div id="panel-bookmarks" class="sidebar-content" role="tabpanel" aria-labelledby="tab-bookmarks" hidden={layout.explorerTab !== 'bookmarks'}>
           {#if layout.explorerTab === 'bookmarks'}
-            <BookmarksPanel bookmarks={currentBookmarks} groups={bookmarkGroups} disabled={model.busy} onopen={openBookmark}
+            <BookmarksPanel bookmarks={currentBookmarks} groups={bookmarkGroups} disabled={workspaceBusy} onopen={openBookmark}
               onremove={toggleBookmark} ongroup={updateBookmarkGroup} onremovegroup={removeBookmarkGroup} onmove={moveBookmark}
               oncontextmenu={bookmarkContextMenu} />
           {/if}
@@ -7534,7 +7563,7 @@
         <div id="panel-tags" class="sidebar-content" role="tabpanel" aria-labelledby="tab-tags" hidden={layout.explorerTab !== 'tags'}>
           {#if layout.explorerTab === 'tags'}
             {#key vaultKey}
-              <TagBrowser tags={model.tagBranches} selected={selectedTag} indexing={model.indexing} canRename={Boolean(model.vault)} disabled={model.busy}
+              <TagBrowser tags={model.tagBranches} selected={selectedTag} indexing={model.indexing} canRename={Boolean(model.vault)} disabled={workspaceBusy}
                 onselect={(name) => selectedTag = name} onopen={(path) => selectFromTree({ kind: 'note', path })}
                 onpage={openTagPage} onrename={openTagRename} onmenu={tagContextMenu} />
             {/key}
@@ -7602,7 +7631,7 @@
               {#each current.tabs as tab, tabIndex (tab.path)}
                 <button id={`${id}-tab-${tabIndex}`} class="stacked-note-tab" data-lode-part="note-tab" data-pinned={tab.pinned ? '' : undefined}
                   role="tab" aria-selected={tabIndex === activeTab} aria-controls={`${id}-content`} tabindex={tabIndex === activeTab ? 0 : -1}
-                  style:grid-column={tabIndex + 1} title={tab.path} disabled={model.busy} onclick={() => openFileTab(tab.path, index)}
+                  style:grid-column={tabIndex + 1} title={tab.path} disabled={workspaceBusy} onclick={() => openFileTab(tab.path, index)}
                   onkeydown={(event) => stackedTabKeys(event, index, tabIndex)} oncontextmenu={(event) => tabContextMenu(event, index, tab)}>
                    <span>{pluginViewTitle(tab.path) ?? (isMarkdown(tab.path) ? noteTitle(tab.path) : fileName(tab.path))}</span>
                 </button>
@@ -7626,9 +7655,9 @@
               {#if document.outsideVersion !== undefined}
                 <div class="notice" role="status">
                   <span>This note also changed outside Lode.</span>
-                  <button disabled={model.busy} onclick={() => resolveConflict('mine', document)}>Keep my edits</button>
-                  <button disabled={model.busy} onclick={() => resolveConflict('outside', document)}>Use the other version</button>
-                  <button disabled={model.busy} onclick={() => { focusedPane = index; void showModal('compare'); }}>Compare</button>
+                  <button disabled={workspaceBusy} onclick={() => resolveConflict('mine', document)}>Keep my edits</button>
+                  <button disabled={workspaceBusy} onclick={() => resolveConflict('outside', document)}>Use the other version</button>
+                  <button disabled={workspaceBusy} onclick={() => { focusedPane = index; void showModal('compare'); }}>Compare</button>
                 </div>
               {:else if document.recoveredDraft && !document.recoveryError}
                 <div class="notice" role="status">
@@ -7652,6 +7681,7 @@
 
                {@const title = noteTitle(document.active)}
                {@const titleIcon = projectIconFor(document.active, 'note')}
+               {@const editorKey = { document, revision: document.documentRevision }}
                {@const onrename = (title: string) => renameInlineTitle(document, title)}
                {@const previewOptions = {
                  path: document.active, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote, offlineCharts, pluginSyntax, pluginSerializers,
@@ -7667,7 +7697,7 @@
                    {/each}
                    {#each toolbarPlugins.filter(({ location }) => location === 'note') as { plugin, kind, contribution } (`${plugin.manifest.id}:${kind}:${contribution.id}`)}
                      <button type="button" class="icon-button" title={contribution.title} aria-label={contribution.title}
-                       disabled={model.busy || settingsTransferBusy}
+                       disabled={workspaceBusy || settingsTransferBusy}
                        onclick={() => {
                          focusedPane = index;
                          if (kind === 'panel') void openCommunityPanel(plugin, contribution);
@@ -7678,7 +7708,7 @@
                  </div>
                {/if}
                {#if !focusMode && !distractionFree && relationshipGraph}
-                 <NoteRelationships graph={relationshipGraph} path={document.active} disabled={model.busy}
+                 <NoteRelationships graph={relationshipGraph} path={document.active} disabled={workspaceBusy}
                    onopen={(path) => openRelationship(path, index)} />
                {/if}
                <div class="note-panes" role="presentation" data-lode-part="note" data-note-view={mode} data-note-path={document.active} class:split={mode === 'split'} class:stacked={stacked || (panes.length > 1 && viewportWidth < 1200)}
@@ -7690,8 +7720,9 @@
                     {#await loadEditor()}
                       <p class="pane-placeholder">Opening editor…</p>
                     {:then { default: Editor }}
-                      {#key JSON.stringify([vaultKey, document.active, document.documentRevision])}
+                      {#key editorKey}
                           <Editor bind:this={ui.editor} value={document.draft} {title} {titleIcon} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
+                          quietFileChange={movingTreeEntry}
                           showLineNumbers={layout.lineNumbers && !distractionFree} toolbar={singlePane ? 'hidden' : layout.formattingToolbar}
                           typewriter={layout.typewriter} writingContext={distractionFree && index === focusedPane ? layout.writingContext : undefined}
                             {...previewOptions} pluginEditor={communityEditor} heading={ui.heading} {markdownLint} {markdownFormatOptions} {planningCheckbox} planningCycle={planningTaskActions?.planTaskCycle}
@@ -7721,10 +7752,10 @@
                     oncommit={() => saveLayout(layout)} />
                 {/if}
                 {#if mode === 'read' || mode === 'split'}
-                  {#key JSON.stringify([vaultKey, document.active])}
+                  {#key document}
                       <Preview {...previewOptions} source={document.draft} title={mode === 'read' ? title : undefined} {titleIcon} {onrename} heading={ui.heading}
                       renderInBackground={renderLargePreview} afterEditor={mode === 'split' && document.draft.length >= backgroundNoteLength ? loadEditor() : undefined}
-                      tasksDisabled={model.busy} ontoggletask={(source, offset, checked) => togglePreviewTask(document, index, source, offset, checked)}
+                      tasksDisabled={workspaceBusy} ontoggletask={(source, offset, checked) => togglePreviewTask(document, index, source, offset, checked)}
                       headingColors={colors && new Map(coloredSections.flatMap((section, index) => colors[section.id] ? [[index, colors[section.id]]] : []))}
                       onselection={(text) => {
                         ui.previewSelection = selectionCounts(text);
@@ -7769,16 +7800,16 @@
                   <h1>Open a project</h1>
                   <p>A project is a folder of Markdown notes and attachments.</p>
                   <div class="empty-state-actions">
-                    <button class="primary" disabled={model.busy || mobileProjectBusy} onclick={openFolder}>Choose project</button>
-                    <button class="secondary" disabled={model.busy || mobileProjectBusy} onclick={openSampleProject}>Open sample project</button>
+                    <button class="primary" disabled={workspaceBusy || mobileProjectBusy} onclick={openFolder}>Choose project</button>
+                    <button class="secondary" disabled={workspaceBusy || mobileProjectBusy} onclick={openSampleProject}>Open sample project</button>
                   </div>
                 {:else if model.vault && !model.notes.length}
                   <h1>No notes in this project</h1>
-                  <button class="primary" disabled={model.busy} onclick={() => { focusedPane = index; void openNewNoteDialog(); }}>New note</button>
+                  <button class="primary" disabled={workspaceBusy} onclick={() => { focusedPane = index; void openNewNoteDialog(); }}>New note</button>
                 {:else}
                   <h1>{current.active ? 'Note unavailable' : 'Open a note'}</h1>
                   <p>{current.active ? 'Try another tab or open a note from Files.' : 'Choose a note from Files or jump to one by name.'}</p>
-                  <button class="primary" disabled={model.busy} onclick={() => { focusedPane = index; void openPalette('notes'); }}>Find a note</button>
+                  <button class="primary" disabled={workspaceBusy} onclick={() => { focusedPane = index; void openPalette('notes'); }}>Find a note</button>
                 {/if}
               </div>
             {/if}
@@ -7836,7 +7867,7 @@
         <div class="sidebar-content" id="panel-outline" role="tabpanel" aria-labelledby="tab-outline" hidden={sidebarTab !== 'outline'}>
           {#if sidebarTab === 'outline' && activePath && !attachment}
             {#key activePath}
-              <Outline {sections} source={layout.outlineWordCounts ? draft : undefined} colors={previewColors} readonly={model.busy}
+              <Outline {sections} source={layout.outlineWordCounts ? draft : undefined} colors={previewColors} readonly={workspaceBusy}
                 updating={note?.outlineUpdating} selected={currentHeading} bookmarked={bookmarkedSections}
                 contextRow={menuRequest?.surface === 'details' ? menuRequest.row : undefined}
                 onjump={jumpFromOutline} onmove={reorderSection} oncontextmenu={outlineContextMenu}
@@ -7848,7 +7879,7 @@
         </div>
         <div class="sidebar-content" id="panel-footnotes" role="tabpanel" aria-labelledby="tab-footnotes" hidden={sidebarTab !== 'footnotes'}>
           {#if sidebarTab === 'footnotes' && note && !attachment}
-            <FootnotesPanel footnotes={activeFootnotes} disabled={model.busy} onjump={jumpToFootnote} />
+            <FootnotesPanel footnotes={activeFootnotes} disabled={workspaceBusy} onjump={jumpToFootnote} />
           {:else}<p class="panel-empty">Open a note to see its footnotes.</p>{/if}
         </div>
         {#if relationshipIndex}
@@ -7860,7 +7891,7 @@
                 <p class="panel-empty" role="status">Indexing project…</p>
               {:else}
                 {#key JSON.stringify([vaultKey, activePath])}
-                  <NoteRelationships graph={relationshipGraph} path={activePath} sidebar disabled={model.busy}
+                  <NoteRelationships graph={relationshipGraph} path={activePath} sidebar disabled={workspaceBusy}
                     onopen={(path) => openRelationship(path, focusedPane, true)} />
                 {/key}
                 {#if model.indexMisses}<p class="panel-empty">Some project items could not be indexed.</p>{/if}
@@ -7909,7 +7940,7 @@
           <TrustedPluginMount mount={widget.mount} path={activeItem} />
         {/each}
         {#each toolbarPlugins.filter(({ location }) => location === 'status') as { plugin, kind, contribution } (`${plugin.manifest.id}:${kind}:${contribution.id}`)}
-          <button type="button" class="plugin-status-button" disabled={model.busy || settingsTransferBusy}
+          <button type="button" class="plugin-status-button" disabled={workspaceBusy || settingsTransferBusy}
             onclick={() => kind === 'panel' ? openCommunityPanel(plugin, contribution)
               : runCommunityCommand(plugin, contribution.id, undefined, true).catch((error) => uiError = message(error))}>{contribution.title}</button>
         {/each}
@@ -8015,7 +8046,7 @@
 
 <input type="file" hidden multiple bind:this={attachmentPicker} onchange={attachPickedFiles} oncancel={() => attachmentPickerTarget = undefined} />
 {#snippet projectPickerControl()}
-  <button class="icon-button" title="Open project" aria-label="Open project" aria-haspopup="dialog" disabled={model.busy}
+  <button class="icon-button" title="Open project" aria-label="Open project" aria-haspopup="dialog" disabled={workspaceBusy}
     onclick={(event) => showModal('recent-vaults', event.currentTarget)}><FolderOpen size={19} /></button>
 {/snippet}
 
@@ -8023,17 +8054,17 @@
   {@const name = new DesktopVault(root).name}
   {@const active = root === vaultKey}
   <li class="project-picker-row" class:current={active}>
-    <button class="backlink" disabled={model.busy || active} aria-current={active ? 'true' : undefined} onclick={() => switchVault(root)}>
+    <button class="backlink" disabled={workspaceBusy || active} aria-current={active ? 'true' : undefined} onclick={() => switchVault(root)}>
       <FolderOpen size={16} /><span><strong>{name}</strong><small title={root}>{root}</small></span>
       {#if active}<span class="project-picker-current" title="Current project"><CircleCheck size={15} /></span>{/if}
     </button>
     <button class="icon-button" class:favorite aria-label={`${favorite ? 'Remove from favorites' : 'Add to favorites'}: ${name}`}
-      title={favorite ? 'Remove from favorites' : 'Add to favorites'} disabled={model.busy} onclick={() => favoriteProject(root)}>
+      title={favorite ? 'Remove from favorites' : 'Add to favorites'} disabled={workspaceBusy} onclick={() => favoriteProject(root)}>
       <Star size={16} fill={favorite ? 'currentColor' : 'none'} />
     </button>
     {#if desktopWindow}
       <button class="icon-button" aria-label={`Open ${name} in new window`} title="Open in new window"
-        disabled={model.busy} onclick={() => openInNewProjectWindow(root)}><ExternalLink size={16} /></button>
+        disabled={workspaceBusy} onclick={() => openInNewProjectWindow(root)}><ExternalLink size={16} /></button>
     {/if}
   </li>
 {/snippet}

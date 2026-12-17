@@ -146,10 +146,10 @@ export class NoteDocument {
 
   matchesDisk(raw: string) { return this.raw === raw; }
 
-  applyFileChange(path: string, raw: string) {
-    if (raw !== this.raw) this.lastSavedAt = Date.now();
+  applyFileChange(path: string, raw: string, { preserveEditor = false, savedAt = Date.now() } = {}) {
+    if (raw !== this.raw) this.lastSavedAt = savedAt;
     this.setActive(path, raw);
-    this.documentRevision++;
+    if (!preserveEditor) this.documentRevision++;
   }
 
   dispose() {
@@ -1016,7 +1016,7 @@ export class Workspace {
     this.indexNote(path, text);
   }
 
-  syncSamples() {
+  syncSamples(relocating = false) {
     if (this.vault || isTauri()) return new Map<string, string>();
     const previous = new Map(this.samples.map((entry) => [entry.id, entry]));
     this.samples = loadSampleProject();
@@ -1039,7 +1039,8 @@ export class Workspace {
         this.retargetDocument(old.path, path, pending === undefined ? markdown : old.markdown);
         if (pending !== undefined) document?.change(pending);
       } else if (document && !document.dirty && document.draft !== editorText(markdown)) {
-        document.replaceFromDisk(markdown, modifiedAt);
+        if (relocating) document.applyFileChange(path, markdown, { preserveEditor: true, savedAt: modifiedAt });
+        else document.replaceFromDisk(markdown, modifiedAt);
       }
       this.indexNote(path, markdown);
     }
@@ -2369,7 +2370,8 @@ export class Workspace {
   }
 
   async relocateFiles(requested: ReadonlyMap<string, string>, createArchive = false,
-    plugin?: { kind: VaultEntry['kind']; active: () => boolean; journal?: boolean }) {
+    plugin?: { kind: VaultEntry['kind']; active: () => boolean; journal?: boolean },
+    onRelocated?: (paths: ReadonlyMap<string, string>) => void) {
     const updateLinks = Boolean(plugin) || this.linkSettings.updateLinks;
     if (!this.vault) {
       if (this.busy) throw new Error('Wait for the current project operation to finish.');
@@ -2390,7 +2392,9 @@ export class Workspace {
           updated++;
           return { ...entry, path, markdown, modifiedAt: Date.now() };
         }));
-        return { paths: this.syncSamples(), updated };
+        const relocated = this.syncSamples(true);
+        onRelocated?.(relocated);
+        return { paths: relocated, updated };
       } finally {
         this.busy = this.managingFiles = false;
       }
@@ -2448,6 +2452,7 @@ export class Workspace {
         const fingerprint = move.kind === 'attachment' ? await vault.attachmentIdentity(move.from) : undefined;
         await this.commitVaultChange(vault, { title: `Move ${move.from}`, updates,
           relocation: { ...move, paths: [...paths.keys()], note: movedRaw.get(move.from), fingerprint } }, check);
+        onRelocated?.(paths);
         return { paths, updated: updates.length };
       }
       const moved = new Set<VaultMove>();
@@ -2492,13 +2497,16 @@ export class Workspace {
         const movedRoots = new Set([...moved].map(({ from }) => from));
         const movedFolders = [...moved].filter(({ kind }) => kind === 'folder');
         const remainingPaths = new Map([...paths].filter(([path]) => movedRoots.has(path) || movedFolders.some(({ from }) => pathInFolder(path, from))));
-        try {
-          const current = await vault.list();
+        const current = await vault.list().catch(() => undefined);
+        if (current) {
           this.entries = current.entries;
           for (const [path, destination] of remainingPaths) {
             const raw = movedRaw.get(path);
             if (raw !== undefined) this.retargetDocument(path, destination, raw);
           }
+        }
+        onRelocated?.(remainingPaths);
+        if (current) try {
           await this.refreshDocuments(vault);
           this.index.clear();
           this.startIndex(vault, current.skippedFolders);
@@ -2506,16 +2514,6 @@ export class Workspace {
         throw new RelocationError('Could not restore these files after the move: ' + [...restoreErrors].join(', ') + '. ' + message(error), remainingPaths);
       }
 
-      this.entries = entries.map((entry) => paths.has(entry.path) ? { ...entry, path: paths.get(entry.path)! } : entry);
-      const updatedText = new Map(updates.map(({ path, markdown }) => [path, markdown]));
-      for (const [path, raw] of movedRaw) {
-        const destination = paths.get(path)!;
-        this.retargetDocument(path, destination, updatedText.get(destination) ?? raw);
-      }
-      for (const { path, markdown } of updates) {
-        const document = this.documents.get(path);
-        if (document && document.draft !== editorText(markdown)) document.applyFileChange(path, markdown);
-      }
       if (movedSizes.size) await this.queueRecovery(async () => {
         for (const [path, bytes] of movedSizes) {
           const destination = paths.get(path)!;
@@ -2525,6 +2523,18 @@ export class Workspace {
       }).catch((error) => {
         this.error = 'Could not move automatic backup history. ' + message(error);
       });
+      this.entries = entries.map((entry) => paths.has(entry.path) ? { ...entry, path: paths.get(entry.path)! } : entry);
+      const updatedText = new Map(updates.map(({ path, markdown }) => [path, markdown]));
+      for (const [path, raw] of movedRaw) {
+        const destination = paths.get(path)!;
+        this.retargetDocument(path, destination, updatedText.get(destination) ?? raw);
+      }
+      for (const { path, markdown } of updates) {
+        const document = this.documents.get(path);
+        if (document && document.draft !== editorText(markdown)) document.applyFileChange(path, markdown, { preserveEditor: true });
+      }
+      // Publish the moved documents and their open tabs in the same update.
+      onRelocated?.(paths);
       this.index.clear();
       this.startIndex(vault, 0);
       for (const { path } of notes) {
@@ -2553,7 +2563,7 @@ export class Workspace {
     const document = this.documents.get(path);
     if (!document) return;
     this.documents.delete(path);
-    document.applyFileChange(destination, raw);
+    document.applyFileChange(destination, raw, { preserveEditor: true });
     this.documents.set(destination, document);
   }
 

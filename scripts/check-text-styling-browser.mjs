@@ -26,6 +26,14 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     const toolbar = page.getByRole('group', { name: 'Markdown formatting' });
     assert.equal(await toolbar.getByRole('button', { name: 'Strikethrough' }).count(), 1);
     const button = (name, pressed) => toolbar.getByRole('button', { name, exact: true, pressed });
+    await button('Markdown link').click();
+    await page.keyboard.insertText('example.com');
+    assert.equal(await editor.locator('.cm-line').first().textContent(), '[Styled words](https://example.com)');
+    await editor.press('Control+z');
+    await editor.press('Control+z');
+    await editor.press('Control+Home');
+    await editor.press('Shift+End');
+
     const toolbarBounds = await toolbar.boundingBox();
     const searchBounds = await button('Find and Replace').boundingBox();
     assert.ok(searchBounds.x + searchBounds.width <= toolbarBounds.x + toolbarBounds.width);

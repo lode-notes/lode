@@ -334,6 +334,7 @@ async function withProject(run, startInSample = false, pluginApi = 0, trusted = 
               files.set(file.path, files.get(file.path) + decoder.decode(Uint8Array.from(data))); persist(); return data.length;
             }
             case 'plugin:fs|rename':
+              await window.fixtureBeforeRename?.(oldPath, newPath);
               if (directories.has(oldPath)) {
                 for (const directory of [...directories]) if (directory === oldPath || directory.startsWith(oldPath + '/')) {
                   directories.delete(directory);
@@ -1939,6 +1940,67 @@ test('creates notes and folders from the file tree and drags them between folder
     await page.getByRole('alert').filter({ hasText: 'already exists in Archive' }).waitFor();
     assert.equal(await read('Archive/Copy.md'), original);
     assert.equal(await read('Copy.md'), '# Copy\n\n');
+  }));
+
+test('keeps the editor and workspace steady while dragging notes between folders', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const row = (path) => page.locator(`[data-tree-path="${path}"]`);
+    const editor = page.locator('.cm-editor');
+    await page.evaluate(() => {
+      window.fixture.write('Copy.md', '# Details\n\n' + 'A paragraph to scroll past.\n\n'.repeat(120));
+      window.fixtureBeforeRename = (from) => {
+        if (from.endsWith('/Copy.md')) return new Promise((resolve) => { window.finishNoteMove = resolve; });
+      };
+    });
+    await row('Copy.md').click();
+    await page.locator('[data-note-path="Copy.md"] .cm-editor').waitFor();
+    await editor.evaluate((element) => {
+      window.originalEditor = element;
+      const scroller = element.querySelector('.cm-scroller');
+      scroller.scrollTop = 600;
+      document.querySelector('[data-tree-path="Copy.md"]').addEventListener('pointerdown', () => {
+        window.beforeMoveScrollTop = scroller.scrollTop;
+      }, { once: true });
+    });
+
+    const split = page.locator('button[aria-label="Split notes"]');
+    const undo = page.locator('.format-toolbar button[aria-label="Undo"]');
+    const opacity = (control) => control.evaluate((element) => getComputedStyle(element).opacity);
+    const splitOpacity = await opacity(split);
+    const undoOpacity = await opacity(undo);
+    await row('Copy.md').dragTo(row('images'));
+    await page.waitForFunction(() => typeof window.finishNoteMove === 'function');
+    assert.equal(await opacity(split), splitOpacity);
+    assert.equal(await opacity(undo), undoOpacity);
+    const scrollTop = await page.evaluate(() => window.beforeMoveScrollTop);
+    assert.ok(scrollTop > 0);
+    const editorScrollTop = () => editor.locator('.cm-scroller').evaluate((element) => element.scrollTop);
+    assert.equal(await editorScrollTop(), scrollTop);
+    await page.evaluate(() => window.finishNoteMove());
+    await page.locator('[data-note-path="images/Copy.md"]').waitFor();
+    assert.equal(await editor.evaluate((element) => element === window.originalEditor), true);
+    assert.equal(await editorScrollTop(), scrollTop);
+    assert.match(await read('00 Home.md'), /\(images\/Copy\.md\)/u);
+
+    await row('00 Home.md').click();
+    await page.locator('[data-note-path="00 Home.md"] .cm-editor').waitFor();
+    await editor.evaluate((element) => { window.originalEditor = element; });
+    await page.evaluate(() => { delete window.fixtureBeforeRename; });
+    await row('images/Copy.md').dragTo(page.getByRole('button', { name: 'Project root' }));
+    await row('Copy.md').waitFor();
+    assert.match(await read('00 Home.md'), /\(Copy\.md\)/u);
+    assert.equal(await editor.evaluate((element) => element === window.originalEditor), true);
+
+    await row('Copy.md').click();
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Switch to Read');
+    await page.getByRole('option', { name: /^Switch to Read/u }).click();
+    const preview = page.locator('.reading-pane');
+    await preview.getByRole('heading', { name: 'Details', exact: true }).waitFor();
+    await preview.evaluate((element) => { window.originalPreview = element; element.scrollTop = 600; });
+    await row('Copy.md').dragTo(row('images'));
+    await page.locator('[data-note-path="images/Copy.md"]').waitFor();
+    assert.equal(await preview.evaluate((element) => element === window.originalPreview && element.scrollTop === 600), true);
   }));
 
 test('sorts project files by last edit, creation date, and file type', { timeout: 60_000 }, () =>
