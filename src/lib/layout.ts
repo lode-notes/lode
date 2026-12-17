@@ -18,7 +18,7 @@ const visibilityModes = ['shown', 'auto', 'hidden'] as const;
 export type Visibility = typeof visibilityModes[number];
 export const visibilityLabels: Record<Visibility, string> = { shown: 'Show', auto: 'Auto-hide', hidden: 'Hide' };
 export const explorerTabs = ['files', 'search', 'bookmarks', 'tags'] as const;
-export const detailsTabs = ['outline', 'backlinks', 'outgoing', 'footnotes', 'relationships', 'lookup'] as const;
+export const detailsTabs = ['outline', 'backlinks', 'outgoing', 'relationships', 'lookup'] as const;
 
 interface Dock {
   visible: boolean;

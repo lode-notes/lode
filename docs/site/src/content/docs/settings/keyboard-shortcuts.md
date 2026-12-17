@@ -58,6 +58,7 @@ Use **Go to tab 1**, **Go to tab 2**, and so on to jump within the focused pane.
 | Delete line | Ctrl+Shift+K | ⌘⇧K |
 | Set heading level 1–6 on the current or selected lines | Ctrl+1 through Ctrl+6 | ⌘1 through ⌘6 |
 | Insert emoji | Ctrl+Shift+. | ⌘⇧. |
+| Add footnote | Ctrl+Alt+Shift+F | ⌘⌥⇧F |
 | Paste without formatting | Ctrl+Shift+V | ⌘⇧V |
 | Toggle overwrite | Insert | Insert |
 

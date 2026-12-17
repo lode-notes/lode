@@ -77,7 +77,6 @@
   import ProjectLinkPicker from './components/ProjectLinkPicker.svelte';
   import ContextMenu from './components/ContextMenu.svelte';
   import BookmarksPanel from './components/BookmarksPanel.svelte';
-  import FootnotesPanel from './components/FootnotesPanel.svelte';
   import VaultSearch from './components/VaultSearch.svelte';
   import VaultChangeReview from './components/VaultChangeReview.svelte';
   import type { VaultChange } from './lib/vault-change';
@@ -408,7 +407,7 @@
   const modalTitles = { new: 'New note', 'linked-note': 'Create linked note', rename: 'Rename note', 'rename-attachment': 'Rename attachment', move: 'Move files', 'format-markdown': 'Format Markdown', 'new-folder': 'New folder', 'rename-folder': 'Rename folder', duplicate: 'Duplicate note', 'recent-vaults': 'Open project', paste: 'Paste Lab', 'import-pdf': 'Import PDF', appearance: 'Appearance', 'heading-color': 'Heading color', layout: 'Layout', settings: 'Settings', advanced: 'Advanced settings', recovery: 'File Recovery', compare: 'Compare versions', workspaces: 'Workspaces', export: 'Print and export', properties: 'Note properties', 'add-alias': 'Add alias', 'add-tag': 'Add tag', 'rename-tag': 'Rename tag', 'insert-template': 'Insert template', 'new-template': 'Create template', 'note-from-template': 'New note from template', 'daily-template': 'Create today’s note', 'extract-note': 'Extract to a new note', 'merge-notes': 'Merge notes' };
   const explorerLabels: Record<Layout['explorerTab'], string> = { files: 'Files', search: 'Search', bookmarks: 'Bookmarks', tags: 'Tags' };
   const detailsLabels: Record<Layout['detailsTab'], string> = {
-    outline: 'Outline', backlinks: 'Backlinks', outgoing: 'Outgoing', footnotes: 'Footnotes', relationships: 'Relations', lookup: 'Lookup',
+    outline: 'Outline', backlinks: 'Backlinks', outgoing: 'Outgoing', relationships: 'Relations', lookup: 'Lookup',
   };
   const linkTabs = ['backlinks', 'outgoing'] as const;
   const projectModalTitles = { 'find-replace': 'Find and Replace', 'compare-notes': 'Compare notes', 'compare-recovery': 'Compare with recovery snapshot',
@@ -6272,7 +6271,6 @@
       { id: 'bookmarks', title: 'Show bookmarks', detail: 'Project sidebar', icon: BookmarkIcon, run: () => showExplorer('bookmarks'), keywords: 'saved favorites' },
       { id: 'tags', title: 'Browse tags', detail: 'Project sidebar', icon: Tag, run: () => showTag(''), keywords: 'frontmatter hashtag labels' },
       { id: 'outline', title: 'Show outline', detail: 'Note sidebar', icon: ListTree, run: () => showSidebar('outline'), keywords: 'table of contents headings toc' },
-      { id: 'footnotes', title: 'Show footnotes', detail: 'Note sidebar', icon: List, run: () => showSidebar('footnotes'), keywords: 'references definitions' },
       { id: 'backlinks', title: 'Show backlinks', detail: 'Note sidebar', icon: Link2, run: () => showSidebar('backlinks'), keywords: 'linked mentions incoming links' },
       { id: 'outgoing-links', title: 'Show outgoing links', detail: 'Note sidebar', icon: Link2, run: () => showSidebar('outgoing'), keywords: 'outgoing unresolved missing links' },
       { id: 'clean-paste', title: `${cleanPasteEnabled ? 'Disable' : 'Enable'} Clean Paste`, detail: 'Paste transform', icon: ClipboardPaste, run: toggleCleanPaste, keywords: 'normalize clipboard whitespace' },
@@ -6326,7 +6324,7 @@
       { id: 'focus-project-tree', title: 'Focus project tree', detail: 'Workspace', icon: ListTree,
         keywords: 'keyboard focus files explorer sidebar', run: async () => { showExplorer('files'); await focusFiles(); } },
       { id: 'focus-note-sidebar', title: 'Focus note sidebar', detail: 'Workspace', icon: PanelRight,
-        keywords: 'keyboard focus outline backlinks outgoing footnotes', run: focusNoteSidebar },
+        keywords: 'keyboard focus outline backlinks outgoing', run: focusNoteSidebar },
       { id: 'save-workspace', title: 'Save current workspace', detail: 'Workspace', icon: Save, run: showWorkspaces, keywords: 'save workspace tabs panes layout' },
       ...vaultWorkspaces.map((workspace) => ({ id: `load-workspace:${JSON.stringify([vaultKey, workspace.name])}`, title: `Load workspace: ${workspace.name}`,
         detail: 'Saved workspace', icon: Layers, run: () => loadWorkspace(workspace), keywords: 'open restore layout', nameable: 'project' as const })),
@@ -6344,8 +6342,6 @@
         editorOnly: true, keywords: 'current now date time timestamp', run: () => insertLocalDate(kind) })),
       { id: 'insert-table-of-contents', title: 'Insert or refresh table of contents', detail: 'Editor', icon: ListTree, editorOnly: true,
         keywords: 'insert update regenerate linked toc outline headings', run: insertContents },
-      { id: 'insert-named-footnote', title: 'Insert named footnote', detail: 'Editor', icon: List, editorOnly: true,
-        keywords: 'citation endnote reference definition', run: openNamedFootnote },
       { id: 'jump-between-footnotes', title: 'Jump between footnote reference and definition', detail: 'Editor', icon: List, editorOnly: true,
         keywords: 'go to citation endnote backlink', run: jumpBetweenFootnotes,
         unavailable: footnoteDestination(activeFootnotes, currentUI.cursor) ? undefined : 'Place the cursor on a linked footnote reference or definition.' },
@@ -7755,6 +7751,7 @@
                           onattach={(files, insert) => importAttachments(document, files, insert)}
                           oncopy={copy} oninserttemplate={(slash) => { focusedPane = index; return openInsertTemplate(slash); }}
                           oninsertemoji={() => openEmojiPicker(index)}
+                          oninsertfootnote={() => { focusedPane = index; return openNamedFootnote(); }}
                           onchange={(value, changes) => { ui.heading = undefined; document.change(value, changes); }}
                           onselection={(position, counts) => { ui.cursor = position; ui.editorSelection = counts; }}
                           onnavigate={(link) => navigate(link, index)}
@@ -7901,11 +7898,6 @@
                 oncolor={(section) => { colorHeading = section; void showModal('heading-color'); }} />
             {/key}
           {:else}<p class="panel-empty">Open a note to see its outline.</p>{/if}
-        </div>
-        <div class="sidebar-content" id="panel-footnotes" role="tabpanel" aria-labelledby="tab-footnotes" hidden={sidebarTab !== 'footnotes'}>
-          {#if sidebarTab === 'footnotes' && note && !attachment}
-            <FootnotesPanel footnotes={activeFootnotes} disabled={workspaceBusy} onjump={jumpToFootnote} />
-          {:else}<p class="panel-empty">Open a note to see its footnotes.</p>{/if}
         </div>
         <div class="sidebar-content" id="panel-relationships" role="tabpanel" aria-labelledby="tab-relationships" hidden={sidebarTab !== 'relationships'}>
           {#if sidebarTab === 'relationships'}

@@ -333,6 +333,9 @@ test('Ctrl+K inserts local dates, a refreshable TOC, footnotes, and Markdown blo
   };
 
   await editor.waitFor();
+  const sidebarTabs = page.getByRole('tablist', { name: 'Note sidebar views' });
+  await sidebarTabs.getByRole('tab', { name: 'Outline', selected: true }).waitFor();
+  assert.equal(await sidebarTabs.getByRole('tab', { name: 'Footnotes' }).count(), 0);
   await run('Switch to Source');
   await run('Configure date and time formats');
   await page.getByLabel('Date format', { exact: true }).fill('[date=]DD/MM/YYYY');
@@ -381,6 +384,26 @@ test('Ctrl+K inserts local dates, a refreshable TOC, footnotes, and Markdown blo
   await run('Jump between footnote reference and definition');
   assert.equal(await page.evaluate(() => getSelection()?.toString().trimEnd()), '[^source-1]');
 
+  const addFootnote = page.getByRole('group', { name: 'Markdown formatting' }).getByRole('button', { name: 'Add footnote' });
+  const footnoteDialog = page.getByRole('dialog', { name: 'Insert named footnote' });
+  assert.equal(await addFootnote.getAttribute('title'), 'Add footnote (Ctrl+Alt+Shift+F)');
+  await editor.press('Control+Home');
+  await editor.press('Shift+End');
+  await addFootnote.click();
+  await footnoteDialog.getByLabel('Footnote name').fill('source-2');
+  await footnoteDialog.getByLabel('Definition', { exact: true }).fill('More reference material.');
+  await footnoteDialog.getByRole('button', { name: 'Insert footnote' }).click();
+  assert.match(await read(), /^Claim\.\[\^source-1\]\[\^source-2\]\n/);
+
+  await editor.press('Control+Home');
+  await editor.press('ArrowDown');
+  await editor.press('ArrowDown');
+  await editor.press('End');
+  await editor.press('Control+Alt+Shift+F');
+  await footnoteDialog.getByLabel('Footnote name').fill('source-2');
+  await footnoteDialog.getByRole('button', { name: 'Insert footnote' }).click();
+  assert.equal(await read(), 'Claim.[^source-1][^source-2]\n\nKeep this paragraph.[^source-2]\n\n[^source-1]: The reference material.\n\n[^source-2]: More reference material.\n');
+
   await replace('x^2');
   await editor.press('Control+a');
   await run('Insert math block');
@@ -391,6 +414,8 @@ test('Ctrl+K inserts local dates, a refreshable TOC, footnotes, and Markdown blo
   await editor.press('Control+a');
   await run('Insert Mermaid block');
   assert.equal(await read(), '```mermaid\nflowchart LR\n  A --> B\n```');
+}, () => {
+  if (!localStorage.getItem('lode.layout.v1')) localStorage.setItem('lode.layout.v1', JSON.stringify({ detailsTab: 'footnotes' }));
 }));
 
 test('Ctrl+K inserts links and embeds from the project picker', { timeout: 60000 }, () => withApp(async (page) => {

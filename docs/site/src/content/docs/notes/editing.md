@@ -91,7 +91,9 @@ Add `+` after a callout type to make it collapsible and initially open.
 
 ## Follow footnotes
 
-Write `[^name]` in the text and add a matching `[^name]: Footnote text` definition. For a short note, write `^[Inline footnote text]`.
+Click **Add footnote** in the formatting toolbar or press **Ctrl+Alt+Shift+F** (**⌘⌥⇧F** on macOS). Enter a name and definition. Lode inserts a reference at the cursor or after the selection and adds the definition at the end of the note. Leave the definition empty to reuse an existing footnote.
+
+You can also write `[^name]` in the text and add a matching `[^name]: Footnote text` definition. For a short note, write `^[Inline footnote text]`.
 
 In **Read** or the rendered side of **Split**, click the superscript number to jump to the footnote. Click **↩** beside the footnote to return to the text. If several references share the same footnote, choose the return arrow for the reference you want.
 
@@ -105,7 +107,7 @@ Press **Ctrl+K** (**⌘K** on macOS) while editing a note. Use **Undo** to rever
 
 - Run **Insert local date**, **Insert local time**, or **Insert local timestamp** at the cursor or over the selection. Set their patterns with **Configure date and time formats**. Use `YYYY`, `MM`, `DD`, `HH`, `mm`, `ss`, and `Z` for the local UTC offset. Put literal text in brackets, as in `YYYY-MM-DD[T]HH:mm:ssZ`.
 - Run **Insert or refresh table of contents** to add a nested list of links to the note's headings after its YAML properties. Keep the two Markdown comments around the list so the same command can update it in place.
-- Run **Insert named footnote** to add a reference at the cursor or after the selection. Enter a name and definition, or leave the definition empty to reuse an existing one. With the cursor on the reference or definition, run **Jump between footnote reference and definition**. A definition with several references takes you to the first one.
+- Run **Insert named footnote** to open the footnote dialog. With the cursor on a reference or definition, run **Jump between footnote reference and definition**. A definition with several references takes you to the first one.
 - Select text and run **Uppercase selection**, **Lowercase selection**, **Title case selection**, **Slugify selection**, **Strip Markdown formatting**, or **Normalize punctuation**. Stripping formatting preserves text and link labels. Normalizing punctuation uses straight quotes and ASCII equivalents for dashes and ellipses.
 - Select lines and run **Sort selected lines A–Z**, **Sort selected lines Z–A**, **Deduplicate selected lines**, **Join selected lines**, or **Remove blank lines**. A partial selection includes each line it touches. Deduplication keeps the first identical line, and joining trims each line and uses spaces between them.
 - Put the cursor in a heading section and run **Promote heading section** or **Demote heading section** to change the level of its heading and all its descendants by one. **Move heading section up** and **Move heading section down** move the entire section among siblings at the same level.

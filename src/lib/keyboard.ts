@@ -14,6 +14,8 @@ export const headingShortcuts = ([1, 2, 3, 4, 5, 6] as const).map((level) => ({
   id: `set-heading-${level}`, title: `Set heading level ${level}`, group: 'Editor', level, keys: [`Mod+${level}`],
 } as const));
 
+const footnoteShortcut = { id: 'insert-named-footnote', title: 'Insert named footnote', group: 'Editor', keys: ['Mod+Alt+Shift+f'] } as const;
+
 export const shortcutCatalog = [
   { id: 'palette', title: 'Open command palette', group: 'App', keys: ['Mod+k'] },
   { id: 'commands', title: 'Search commands', group: 'App', keys: ['Mod+p', 'Mod+Shift+p'] },
@@ -54,6 +56,7 @@ export const shortcutCatalog = [
   { id: 'unfold-all', title: 'Unfold all sections', group: 'Editor', keys: ['Mod+Alt+]'], mac: ['Ctrl+Alt+]'] },
   { id: 'delete-line', title: 'Delete line', group: 'Editor', keys: ['Mod+Shift+k'] },
   { id: 'insert-emoji', title: 'Insert emoji', group: 'Editor', keys: ['Mod+Shift+.'] },
+  footnoteShortcut,
   ...pasteShortcuts,
   { id: 'overwrite', title: 'Toggle overwrite', group: 'Editor', keys: ['Insert'] },
   { id: 'insert-bold', title: 'Bold', group: 'Editor' },
@@ -215,9 +218,9 @@ export function normalizeKeyboard(value: unknown, platform = keyboardPlatform): 
       if (key) settings.overrides[id] = key;
     }
   }
-  // Keep shortcuts assigned before heading defaults were added.
+  // Keep custom bindings that predate these defaults.
   const assigned = new Set(Object.values(settings.overrides));
-  for (const { id, keys: [key] } of headingShortcuts) {
+  for (const { id, keys: [key] } of [...headingShortcuts, footnoteShortcut]) {
     if (!Object.hasOwn(settings.overrides, id) && assigned.has(key)) settings.overrides[id] = null;
   }
   let changed: boolean;

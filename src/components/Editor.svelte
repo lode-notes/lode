@@ -15,6 +15,7 @@
   import { lintKeymap, openLintPanel, setDiagnostics } from '@codemirror/lint';
   import { foldAll, foldCode, foldGutter, foldKeymap, foldedRanges, HighlightStyle, syntaxHighlighting, syntaxTree, unfoldAll, unfoldCode, unfoldEffect } from '@codemirror/language';
   import { tags } from '@lezer/highlight';
+  import Asterisk from '@lucide/svelte/icons/asterisk';
   import ClipboardPaste from '@lucide/svelte/icons/clipboard-paste';
   import CodeXml from '@lucide/svelte/icons/code-xml';
   import Bold from '@lucide/svelte/icons/bold';
@@ -106,7 +107,7 @@
     path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr,
     markdownLint = false, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, pluginEditor, planningCheckbox, planningCycle, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite,
-    oncommanderror, oncopy, oninserttemplate, oninsertemoji, onfindreplace, transform,
+    oncommanderror, oncopy, oninserttemplate, oninsertemoji, oninsertfootnote, onfindreplace, transform,
   }: MarkdownPreviewOptions & {
     value: string;
     title?: string;
@@ -151,6 +152,7 @@
     oncopy: (value: string) => Promise<void>;
     oninserttemplate: (slash?: SlashQuery) => void | Promise<void>;
     oninsertemoji: () => void;
+    oninsertfootnote: () => void | Promise<void>;
     transform?: PluginModule['paste'];
   } = $props();
 
@@ -214,6 +216,7 @@
   const [boldTool, italicTool, strikeTool, codeTool] = inlineTools;
   const [highlightTool] = toolbarItems({ 'insert-highlight': Highlighter });
   const emojiShortcut = $derived(shortcutLabel(keyboard, 'insert-emoji'));
+  const footnoteShortcut = $derived(shortcutLabel(keyboard, 'insert-named-footnote'));
   const listTools = toolbarItems({ 'insert-bulleted-list': List, 'insert-numbered-list': ListOrdered, 'insert-task': ListChecks });
   const [quoteTool] = toolbarItems({ 'insert-quote': Quote });
   type ToolbarItem = (typeof inlineTools)[number];
@@ -532,6 +535,9 @@
       case 'insert-emoji':
         if (!repeat && !readonly && !fileChangePending) oninsertemoji();
         break;
+      case 'insert-named-footnote':
+        if (!repeat && !readonly && !fileChangePending && view.state.selection.ranges.length === 1) void oninsertfootnote();
+        break;
       case 'insert-bold':
       case 'insert-italic':
       case 'insert-highlight': {
@@ -649,6 +655,9 @@
       }
       if (id === 'insert-emoji' && state.selection.ranges.length === 1) {
         return [{ id, title, detail: 'Editor', icon: Smile, keywords: 'search emoji smiley emoticon', run: oninsertemoji }];
+      }
+      if (id === 'insert-named-footnote' && state.selection.ranges.length === 1) {
+        return [{ id, title, detail: 'Editor', icon: Asterisk, keywords: 'add citation endnote reference definition', run: oninsertfootnote }];
       }
       if (group !== 'Editor' || (id !== 'overwrite' && !(id in editorShortcuts))) return [];
       const unavailable = id === 'undo' && !undoDepth(state) ? 'No edits to undo in the active note.'
@@ -1449,6 +1458,8 @@
         {/if}
         <button class="icon-button small" type="button" title={emojiShortcut ? `Insert emoji (${emojiShortcut})` : 'Insert emoji'}
           aria-label="Insert emoji" aria-haspopup="dialog" disabled={toolbarDisabled} onclick={oninsertemoji}><Smile size={16} /></button>
+        <button class="icon-button small" type="button" title={footnoteShortcut ? `Add footnote (${footnoteShortcut})` : 'Add footnote'}
+          aria-label="Add footnote" aria-haspopup="dialog" disabled={toolbarDisabled} onclick={oninsertfootnote}><Asterisk size={16} /></button>
       </div>
 
       <div class="format-group format-editing" role="group" aria-label="Editing">
