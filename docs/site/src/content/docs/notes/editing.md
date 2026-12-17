@@ -18,7 +18,7 @@ Switch views from the note view button, **Layout**, or the command palette. Lode
 
 ## Edit nested lists
 
-- Drag the grip beside a list item to the upper or lower half of another item in the same list. The item moves with its nested items. You can also move it one position with **Ctrl+Shift+↑/↓** (**⌘⇧↑/↓** on macOS).
+- Press **Ctrl+Shift+↑/↓** (**⌘⇧↑/↓** on macOS) to move a list item and its nested items one position within the same list.
 - Press **Tab** to nest an item and its children under the previous item. Press **Shift+Tab** to move the branch up one level.
 - Press **Enter** at the end of a parent item to add a child above its existing children. Press **Enter** on an empty item to outdent it or exit the top-level list. **Shift+Enter** adds an indented continuation line.
 - Click the fold arrow beside a parent, or press **Ctrl+↑/↓** (**⌘↑/↓** on macOS) to fold or unfold its branch.

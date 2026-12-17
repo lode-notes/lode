@@ -22,7 +22,7 @@ const { markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts')
 const { tagRename } = await server.ssrLoadModule('/src/lib/note-tag-rename.ts');
 const { noteMetadata } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { navigateTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
-const { listNewline, listSelection, listSubtreeDrop, listSubtreeEdit } = await server.ssrLoadModule('/src/lib/list-subtree.ts');
+const { listNewline, listSelection, listSubtreeEdit } = await server.ssrLoadModule('/src/lib/list-subtree.ts');
 const { closeTab, notePane } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
 const { normalizeSavedWorkspaces, restoreWorkspace } = await server.ssrLoadModule('/src/lib/saved-workspaces.ts');
 const { expandTemplate, folderTemplatePath, renderTemplate, templateFields } = await server.ssrLoadModule('/src/lib/templates.ts');
@@ -364,19 +364,6 @@ test('list selection expands from item text to its containing list', () => {
   state = state.update(listSelection(state)).state;
   assert.equal(selected(), '  - [ ] Child\n  - Sibling');
   assert.equal(listSelection(state), undefined);
-});
-
-test('dropping a list branch reorders multiple siblings and rejects other list levels', () => {
-  const source = '- One\n  - Child\n\n- Two\n- Three\n- Four';
-  const state = tableEditor(source);
-  assert.equal(listSubtreeDrop(state, 0, source.indexOf('  - Child'), true), undefined);
-  assert.equal(listSubtreeDrop(state, 0, source.indexOf('- Two'), false), undefined);
-  const move = listSubtreeDrop(state, 0, source.indexOf('- Three'), true);
-  const moved = state.update(move()).state;
-  assert.equal(moved.doc.toString(), '- Two\n- Three\n\n- One\n  - Child\n- Four');
-  assert.equal(moved.selection.main.head, moved.doc.toString().indexOf('One'));
-  const back = listSubtreeDrop(moved, moved.doc.toString().indexOf('- One'), 0, false);
-  assert.equal(moved.update(back()).state.doc.toString(), '- One\n  - Child\n\n- Two\n- Three\n- Four');
 });
 
 test('a saved tab group restores its stack setting and retains it after the last tab closes', () => {

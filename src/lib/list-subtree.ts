@@ -203,12 +203,12 @@ function listPrefix(doc: Text, item: SyntaxNode) {
   return { line, mark, indent, task: !!task || emptyTask, content: text + leadingSpace(line.text.slice(text - line.from)).length };
 }
 
-function reordered(doc: Text, item: SyntaxNode, sibling: SyntaxNode, anchor: number, head: number, offset = 0): TransactionSpec {
+function reordered(doc: Text, item: SyntaxNode, sibling: SyntaxNode, anchor: number, head: number, offset: number): TransactionSpec {
   const { from, to } = itemSpan(doc, item, offset);
   const other = itemSpan(doc, sibling, offset);
   const first = item.parent?.name === 'OrderedList' ? item.parent.getChild('ListItem') : null;
   const incoming = first?.from === sibling.from && sibling.from < item.from ? item
-    : first?.from === item.from && sibling.from > item.from ? item.nextSibling : null;
+    : first?.from === item.from && sibling.from > item.from ? sibling : null;
   let edits = ChangeSet.empty(doc.length);
   if (first && incoming) {
     const firstMarker = markerText(doc, first, offset);
@@ -225,14 +225,12 @@ function reordered(doc: Text, item: SyntaxNode, sibling: SyntaxNode, anchor: num
   const text = slice(from, to);
   let start = from, end = to, insert: string, shift: number;
   if (sibling.from < item.from) {
-    const previous = itemSpan(doc, item.prevSibling!, offset);
     start = other.from;
-    insert = text + slice(previous.to, from) + slice(start, previous.to);
+    insert = text + slice(other.to, from) + slice(start, other.to);
     shift = start - from;
   } else {
-    const next = itemSpan(doc, item.nextSibling!, offset);
     end = other.to;
-    const before = slice(next.from, end) + slice(to, next.from);
+    const before = slice(other.from, end) + slice(to, other.from);
     insert = before + text;
     shift = before.length;
   }
@@ -245,20 +243,6 @@ function childList(item: SyntaxNode) {
   for (let child = item.firstChild; child; child = child.nextSibling) {
     if (listTypes.includes(child.name)) return child;
   }
-}
-
-export function listSubtreeDrop(state: EditorState, sourceFrom: number, targetFrom: number, after: boolean) {
-  if (state.readOnly || sourceFrom === targetFrom) return;
-  const item = listItemOnLine(state, sourceFrom);
-  const target = listItemOnLine(state, targetFrom);
-  if (!item || !target || target.parent?.from !== item.parent?.from || target.parent?.to !== item.parent?.to) return;
-  const sibling = target.from < item.from ? (after ? target.nextSibling : target)
-    : (after ? target : target.prevSibling);
-  if (sibling?.name !== 'ListItem' || sibling.from === item.from) return;
-  return () => {
-    const { content } = listPrefix(state.doc, item);
-    return reordered(state.doc, item, sibling, content, content);
-  };
 }
 
 export function listNewline(state: EditorState, parser: Parser, continuation = false): TransactionSpec | undefined {

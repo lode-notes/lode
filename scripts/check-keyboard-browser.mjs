@@ -470,7 +470,7 @@ test('the emoji picker searches offline and inserts into the active editor', { t
   } finally { await browser?.close(); await server.close(); }
 });
 
-test('outline shortcuts and drag handles edit Markdown branches in the note pane', { timeout: 90000 }, async () => {
+test('outline shortcuts edit Markdown branches in the note pane', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;
   try {
@@ -498,6 +498,7 @@ test('outline shortcuts and drag handles edit Markdown branches in the note pane
     const mod = await page.evaluate(() => /Mac/.test(navigator.platform) ? 'Meta' : 'Control');
 
     await parent.click();
+    assert.equal(await page.locator('.cm-list-drag').count(), 0);
     await press('End');
     await press(`${mod}+ArrowUp`);
     await child.waitFor({ state: 'detached' });
@@ -519,15 +520,9 @@ test('outline shortcuts and drag handles edit Markdown branches in the note pane
     await press(`${mod}+a`);
     assert.match(await selected(), /Outline[\s\S]*Last/);
 
-    const last = lines.filter({ hasText: /Last/ });
-    const handle = page.locator('.cm-list-drag .list-drag-handle').first();
-    const bounds = await last.boundingBox();
-    await handle.dragTo(last, { targetPosition: { x: 30, y: Math.floor(bounds.height * 0.75) } });
-    assert.deepEqual((await lines.allTextContents()).slice(2), ['- Second', '- Last', '- Parent', '  - New branch', '    Detail', '  - Child']);
-    await press(`${mod}+z`);
-    assert.equal((await lines.allTextContents())[2], '- Parent');
     await switchMode('Switch to Live Preview');
     await child.locator('.cm-live-list-guide').waitFor();
+    assert.equal(await page.locator('.cm-list-drag').count(), 0);
     await editor.focus();
     await press(`${mod}+End`);
     await press('ArrowUp');

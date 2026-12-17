@@ -65,7 +65,6 @@
   import type { EditorShortcutId, KeyboardSettings } from '../lib/keyboard';
   import { detachOrderedListItem, listContentHome, listItemOnLine, listNewline, listSelection, listSubtreeActions, listSubtreeEdit, startTypedOrderedList } from '../lib/list-subtree';
   import type { ListSubtreeAction } from '../lib/list-subtree';
-  import { listDragging } from '../lib/list-drag';
   import type { Visibility, WritingContext } from '../lib/layout';
   import { limitWritingContext, typewriterScrolling } from '../lib/editor-writing';
   import { blockStyleActive, changeHeadingStyle, formatMarkdownLines, headingStyle, inlineFootnoteAction, inlineStyleRange, insertCommandTable, insertMarkdownAction, markdownActions, textStyleSelection } from '../lib/editor-commands';
@@ -1329,7 +1328,6 @@
         EditorState.transactionExtender.of((transaction) => transaction.docChanged && transaction.isUserEvent('input.paste')
           ? { annotations: isolateHistory.of('full') } : null),
         display.of([]), colors.of([]), numbers.of(showLineNumbers ? numbering : []), vim.of([]), writing.of([]), folding, typingInput, smartTypography,
-        listDragging(() => !readonly && !fileChangePending),
         editorMenu(editorCommands, linkSuggestions, (error) => oncommanderror(error)),
         Prec.highest(keymap.of([
           { key: 'Tab', run: (view) => tableNavigation('next')(view) || editListSubtree(view, 'indent'),
