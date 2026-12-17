@@ -16,7 +16,8 @@
 </script>
 
 <script lang="ts">
-  import { fontFields, sizeFields, typingOptions } from '../lib/theme';
+  import { tick } from 'svelte';
+  import { fontFields, primaryFont, sizeFields, systemUiFont, typingOptions } from '../lib/theme';
   import type { ThemeDefaults, Typography, TypingPreferences } from '../lib/theme';
 
   let { typography, typing = typography, editorSideDividers, defaults, disabled, onchange, ontyping, oneditorsidedividers, onreset }: {
@@ -24,7 +25,29 @@
     editorSideDividers: boolean; oneditorsidedividers: (value: boolean) => void;
     onchange: (value: Typography) => void; ontyping: (key: keyof TypingPreferences, value: boolean) => void; onreset: () => void;
   } = $props();
-  const fonts = listFonts();
+  type FontKey = (typeof fontFields)[number][0];
+  const id = $props.id();
+  const pinnedFonts = [systemUiFont, primaryFont];
+  let availableFonts = $state<string[]>([]);
+  let enteringCustom = $state<Partial<Record<FontKey, boolean>>>({});
+  void listFonts().then((families) => {
+    availableFonts = families.filter((family) => !pinnedFonts.some((pinned) => pinned.toLowerCase() === family.toLowerCase()));
+  });
+
+  function setFont(key: FontKey, value: string) {
+    const next = { ...typography };
+    if (value) next[key] = value;
+    else delete next[key];
+    onchange(next);
+  }
+
+  async function chooseFont(key: FontKey, value: string | null) {
+    enteringCustom[key] = value === null;
+    if (value === null) {
+      await tick();
+      document.getElementById(`${id}-${key}-custom`)?.focus();
+    } else setFont(key, value);
+  }
 </script>
 
 <fieldset class="palette-group">
@@ -50,18 +73,33 @@
   <legend>Font families</legend>
   <div class="typography-fields">
     {#each fontFields as [key, label, , fallback] (key)}
-      <label>{label}
-        <input type="text" list="system-font-families" value={typography[key] ?? ''} placeholder={defaults?.typography[key] ?? fallback}
-          maxlength="200" oninput={(event) => onchange({ ...typography, [key]: event.currentTarget.value })} />
-      </label>
+      {@const saved = typography[key] ?? ''}
+      {@const named = /^system[ -]ui$/i.test(saved) ? systemUiFont : saved}
+      {@const match = [...pinnedFonts, ...availableFonts].find((family) => family.toLowerCase() === named.toLowerCase())}
+      {@const defaultFont = defaults?.typography[key] ?? (key === 'bodyFont' ? typography.interfaceFont ?? defaults?.typography.interfaceFont ?? fallback : fallback)}
+      <div class="font-field">
+        <label for={`${id}-${key}`}>{label}</label>
+        <select id={`${id}-${key}`} title={defaultFont ? `Theme default: ${defaultFont}` : undefined}
+          bind:value={() => enteringCustom[key] ? null : match ?? named, (value) => chooseFont(key, value)}>
+          {#each pinnedFonts as font (font)}<option value={font}>{font}</option>{/each}
+          <option value="">{defaultFont === primaryFont ? 'Theme default (Calibri)' : 'Theme default'}</option>
+          {#if named && !match}<option value={named}>{named}</option>{/if}
+          <option value={null}>Custom font…</option>
+          {#if availableFonts.length}
+            <optgroup label="Installed fonts">
+              {#each availableFonts as font (font)}<option value={font}>{font}</option>{/each}
+            </optgroup>
+          {/if}
+        </select>
+        {#if enteringCustom[key]}
+          <label for={`${id}-${key}-custom`}>Custom {label.toLowerCase()}
+            <input id={`${id}-${key}-custom`} type="text" value={saved} maxlength="200"
+              oninput={(event) => setFont(key, event.currentTarget.value)} />
+          </label>
+        {/if}
+      </div>
     {/each}
   </div>
-  <datalist id="system-font-families">
-    {#await fonts then families}
-      {#each families as family (family)}<option value={family}></option>{/each}
-    {/await}
-  </datalist>
-  <p class="typography-hint muted">Search installed fonts or type a name. Clear the field to reset.</p>
 </fieldset>
 
 <fieldset class="palette-group" {disabled}>
@@ -78,4 +116,12 @@
   <p class="typography-hint muted">Title size is relative to Heading 1.</p>
 </fieldset>
 
-<button class="secondary" disabled={disabled || ![...fontFields, ...sizeFields].some(([key]) => typography[key] !== undefined)} onclick={onreset}>Reset typography to theme defaults</button>
+<button class="secondary" disabled={disabled || ![...fontFields, ...sizeFields].some(([key]) => typography[key] !== undefined)} onclick={() => {
+  enteringCustom = {};
+  onreset();
+}}>Reset typography to theme defaults</button>
+
+<style>
+  .font-field { display: grid; align-content: start; gap: 6px; min-width: 0; }
+  .font-field select { width: 100%; min-width: 0; background: var(--field); border: 1px solid var(--line); }
+</style>

@@ -34,7 +34,7 @@
 
 [data-lode-family='lode-green'] {
   --lode-control-radius: 5px;
-  --lode-heading-font: 'Optima', 'Candara', var(--font-ui, 'Segoe UI', system-ui), sans-serif;
+  --lode-heading-font: 'Optima', 'Candara', var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
   --lode-title-rule: 40px;
   --lode-vault-font: var(--font-heading, var(--lode-heading-font));
   --lode-vault-size: 1.3rem;
@@ -46,7 +46,7 @@
   --lode-control-radius: 4px;
   --lode-panel-radius: 6px;
   --lode-menu-radius: 8px;
-  --lode-heading-font: var(--font-ui, 'Segoe UI', system-ui), sans-serif;
+  --lode-heading-font: var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
   --lode-heading-tracking: -.025em;
   --lode-title-rule: 22px;
   --lode-tree-inset: 0px;
@@ -56,7 +56,7 @@
 }
 
 [data-lode-family='dracula'] {
-  --lode-heading-font: var(--font-ui, 'Segoe UI', system-ui), sans-serif;
+  --lode-heading-font: var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
   --lode-title-weight: 700;
   --lode-toolbar-surface: var(--rail);
   --lode-tabs-surface: var(--panel);
@@ -68,7 +68,7 @@
   --lode-control-radius: 3px;
   --lode-panel-radius: 6px;
   --lode-meta-font: var(--mono);
-  --lode-heading-font: var(--font-ui, 'Segoe UI', system-ui), sans-serif;
+  --lode-heading-font: var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
   --lode-toolbar-height: 36px;
   --lode-tabs-surface: var(--rail);
   --lode-tabs-padding: 3px 6px;
@@ -94,7 +94,7 @@
 }
 
 [data-lode-family='catppuccin'] {
-  --lode-heading-font: var(--font-ui, 'Segoe UI', system-ui), sans-serif;
+  --lode-heading-font: var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
   --lode-title-rule: 26px;
   --lode-toolbar-surface: var(--rail);
   --lode-tab-active: var(--highlight);
@@ -112,7 +112,7 @@
 }
 
 [data-lode-family='cloud-blue'] {
-  --lode-heading-font: var(--font-ui, 'Segoe UI', system-ui), sans-serif;
+  --lode-heading-font: var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
   --lode-title-rule: 44px;
   --lode-toolbar-surface: var(--surface);
   --lode-tabs-surface: var(--sidebar);
@@ -122,7 +122,7 @@
 }
 
 [data-lode-family='mint-green'] {
-  --lode-heading-font: 'Optima', 'Candara', var(--font-ui, 'Segoe UI', system-ui), sans-serif;
+  --lode-heading-font: 'Optima', 'Candara', var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
   --lode-title-rule: 34px;
   --lode-title-rule-height: 2px;
   --lode-toolbar-surface: var(--panel);
@@ -240,7 +240,7 @@
   --lode-control-radius: 10px;
   --lode-panel-radius: 12px;
   --lode-menu-radius: 14px;
-  --lode-heading-font: 'Aptos Display', var(--font-ui, 'Segoe UI', system-ui), sans-serif;
+  --lode-heading-font: 'Aptos Display', var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
   --lode-title-weight: 500;
   --lode-title-rule: 72px;
   --lode-title-rule-height: 3px;

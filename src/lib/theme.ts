@@ -44,11 +44,14 @@ export type ThemeMode = 'dark' | 'light';
 export type AppearanceSection = 'colors' | 'typography' | 'styles' | 'themes';
 type PaletteColors = Partial<Record<ColorKey, string>>;
 
+export const systemUiFont = 'System UI';
+export const primaryFont = 'Calibri';
+
 export const fontFields = [
-  ['interfaceFont', 'Interface font', '--font-ui', 'System UI'],
-  ['bodyFont', 'Note font', '--font-note', 'System UI'],
-  ['headingFont', 'Heading font', '--font-heading', 'Theme default'],
-  ['sourceFont', 'Code and source font', '--font-source', 'System monospace'],
+  ['interfaceFont', 'Interface font', '--font-ui', primaryFont],
+  ['bodyFont', 'Note font', '--font-note', primaryFont],
+  ['headingFont', 'Heading font', '--font-heading', ''],
+  ['sourceFont', 'Code and source font', '--font-source', 'Monospace'],
 ] as const;
 
 export const sizeFields = [
@@ -319,7 +322,10 @@ export function applyTheme(theme: ThemePreferences, active?: StyleSettingsSource
   }
   for (const [key, , variable] of fontFields) {
     const font = cleanFont(typography[key]);
-    if (font) personal.set(variable, `"${font.replace(/["\\]/g, '\\$&')}"`);
+    if (!font) continue;
+    if (/^system[ -]ui$/i.test(font)) personal.set(variable, 'system-ui');
+    else if (font.toLowerCase() === primaryFont.toLowerCase()) personal.set(variable, `${primaryFont}, system-ui`);
+    else personal.set(variable, `"${font.replace(/["\\]/g, '\\$&')}"`);
   }
   for (const [key, , variable, min, max, , fallback, unit] of sizeFields) {
     defaults.set(variable, unit === '%' ? String(fallback / 100) : `${fallback}${unit}`);

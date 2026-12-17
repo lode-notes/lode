@@ -1,10 +1,11 @@
 :root {
   color: var(--text, #e9e6de);
   background: var(--paper, #242522);
-  font-family: var(--font-ui, 'Segoe UI'), system-ui, sans-serif;
+  font-family: var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
   font-size: var(--ui-size, 14px);
   font-synthesis: none;
   color-scheme: dark;
+  --lode-default-font: Calibri;
   --mono: var(--font-source, 'Cascadia Code'), 'SFMono-Regular', Consolas, monospace;
   --editor-caret: var(--accent, var(--text, #e9e6de));
   --editor-caret-fill: var(--selection);
@@ -30,7 +31,7 @@
   --lode-panel-radius: 6px;
   --lode-menu-radius: 6px;
   --lode-heading-font: Georgia, serif;
-  --lode-meta-font: var(--font-ui, 'Segoe UI', system-ui), sans-serif;
+  --lode-meta-font: var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
   --lode-meta-tracking: .015em;
   --lode-heading-tracking: -.035em;
   --lode-title-weight: 600;
@@ -430,7 +431,7 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .heading-5, .markdown-body h5 { --heading-color: var(--h5); --heading-size: calc(var(--note-heading-size) * .47); }
 .heading-6, .markdown-body h6 { --heading-color: var(--h6); --heading-size: calc(var(--note-heading-size) * .40); }
 
-.live-editor .cm-scroller { font-family: var(--font-note, var(--font-ui, 'Segoe UI')), system-ui, sans-serif; font-size: var(--reading-size, 16px); line-height: var(--note-leading, 1.7); }
+.live-editor .cm-scroller { font-family: var(--font-note, var(--font-ui, var(--lode-default-font))), system-ui, sans-serif; font-size: var(--reading-size, 16px); line-height: var(--note-leading, 1.7); }
 .live-editor .cm-content { max-width: var(--workspace-editor-width, var(--note-max-width, var(--workspace-reading-width, 790px))); }
 .default-writing-width .live-editor .cm-content {
   --lode-writing-gutter: clamp(14px, 5%, 50px);
@@ -467,7 +468,7 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .live-editor .cm-live-block img { max-height: 45vh; }
 
 .reading-content { max-width: var(--note-max-width, var(--workspace-reading-width, 790px)); margin: auto; padding: var(--note-padding, var(--lode-note-spacing, 54px clamp(16px, 7%, 56px) 96px)); }
-.markdown-body { color: var(--text); font-family: var(--font-note, var(--font-ui, 'Segoe UI')), system-ui, sans-serif; font-size: var(--reading-size, 16px); line-height: var(--note-leading, 1.7); overflow-wrap: anywhere; }
+.markdown-body { color: var(--text); font-family: var(--font-note, var(--font-ui, var(--lode-default-font))), system-ui, sans-serif; font-size: var(--reading-size, 16px); line-height: var(--note-leading, 1.7); overflow-wrap: anywhere; }
 .markdown-body :is(h1,h2,h3,h4,h5,h6) { color: var(--heading-override, var(--heading-color)); font-size: var(--heading-size); font-family: var(--font-heading, inherit); line-height: 1.15; font-weight: 650; letter-spacing: -.025em; margin: 1.35em 0 .58em; scroll-margin-top: 24px; }
 .markdown-body h1 { font-family: var(--font-heading, var(--lode-heading-font)); letter-spacing: var(--lode-heading-tracking); }
 .markdown-body :is(h1,h2,h3,h4,h5,h6,p,pre,blockquote,ul,ol):first-child { margin-top: 0; }

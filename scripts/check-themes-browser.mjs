@@ -31,6 +31,7 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     assert.equal(await builtIn.getByRole('button', { name: 'Graphite', exact: true }).getAttribute('aria-pressed'), 'true');
     await expectValue('--paper', '#242522');
     assert.equal(await token('--accent'), '#c1d298');
+    assert.equal(await page.locator('html').evaluate((el) => getComputedStyle(el).fontFamily), 'Calibri, system-ui, sans-serif');
     assert.match(await token('--lode-heading-font'), /Georgia, serif$/);
     const activeTab = page.locator('.note-tab[aria-selected="true"]').first();
     assert.equal(await activeTab.evaluate((el) => getComputedStyle(el).borderRadius), '6px');
@@ -75,7 +76,15 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     await dividers.uncheck();
     assert.deepEqual(await dividerColors(), hiddenDividers);
     assert.equal(await page.getByLabel('Note text size').inputValue(), '15');
-    await page.getByLabel('Note font', { exact: true }).fill('Times New Roman');
+    const noteFont = page.getByLabel('Note font', { exact: true });
+    assert.deepEqual((await noteFont.locator('option').allTextContents()).slice(0, 2), ['System UI', 'Calibri']);
+    assert.equal(await noteFont.inputValue(), '');
+    await noteFont.selectOption({ label: 'System UI' });
+    await expectValue('--font-note', 'system-ui');
+    await noteFont.selectOption({ label: 'Calibri' });
+    await expectValue('--font-note', 'Calibri, system-ui');
+    await noteFont.selectOption({ label: 'Custom font…' });
+    await page.getByLabel('Custom note font', { exact: true }).fill('Times New Roman');
     await expectValue('--font-note', '"Times New Roman"');
     await page.getByRole('button', { name: 'Reset typography to theme defaults' }).click();
     await expectValue('--font-note', '');
