@@ -2846,7 +2846,8 @@
     };
     const lookup = (query: LookupQuery) => {
       lookupQuery = query;
-      lookupAnchor = linksPanel && sidebarTab === 'lookup' && !localGraphOpen ? undefined : anchor;
+      if (wordLookup.contextMenuDestination === 'sidebar') return openLookupPanel();
+      lookupAnchor = anchor;
     };
     const actions: ContextAction[] = [];
     if (word) actions.push(
@@ -5667,16 +5668,15 @@
     if (restoreFocus) anchor?.restoreFocus();
   }
 
-  function setLookupPanel(panel: boolean) {
-    const next = { ...wordLookup, panel };
+  function setWordLookupSettings(next: typeof wordLookup) {
     saveWordLookupSettings(next);
     wordLookup = next;
-    if (!panel && layout.detailsTab === 'lookup') applyLayout({ ...layout, detailsTab: 'outline' });
+    if (!next.panel && layout.detailsTab === 'lookup') applyLayout({ ...layout, detailsTab: 'outline' });
   }
 
   async function openLookupPanel() {
     if (!wordLookup.installed) return;
-    if (!wordLookup.panel) setLookupPanel(true);
+    if (!wordLookup.panel) setWordLookupSettings({ ...wordLookup, panel: true });
     if (distractionFree) await leaveDistractionFree();
     closeLookup(false);
     showSidebar('lookup');
@@ -5684,8 +5684,8 @@
     document.getElementById('word-lookup-term')?.focus();
   }
 
-  function updateLookupPanelSetting(panel: boolean) {
-    try { setLookupPanel(panel); }
+  function updateWordLookupSettings(next: typeof wordLookup) {
+    try { setWordLookupSettings(next); }
     catch (error) { modalError = message(error); }
   }
 
@@ -8913,8 +8913,8 @@
               lookupSettingsOpen = false;
               document.getElementById('dictionary-settings')?.focus();
             }} />
-            <WordLookupSettings library={dictionaryLibrary} panel={wordLookup.panel}
-              onpanel={updateLookupPanelSetting} openExternal={openDictionarySource} />
+            <WordLookupSettings library={dictionaryLibrary} settings={wordLookup}
+              onchange={updateWordLookupSettings} openExternal={openDictionarySource} />
           </div>
         {/if}
       </article>

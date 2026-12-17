@@ -31,7 +31,7 @@ In Live Preview, type a marker such as `A.` followed by a space to start a list 
 
 ## Style text and links
 
-Select text or a Markdown link on one line and use the **Font** controls in the toolbar. Bold, italic, strikethrough, underline, small caps, superscript, and subscript show when they’re active. Use **Text color**, **Highlight color**, and **Font size** to set or reset those values. The highlight button toggles the default highlight, and its arrow opens the color presets. You can also type the syntax in Source or Live Preview.
+Select text or a Markdown link on one line and use the **Font** controls in the toolbar. Bold, italic, strikethrough, underline, small caps, superscript, and subscript show when they’re active. Use **Text color** and **Highlight color** to set or reset colors. The highlight button toggles the default highlight, and its arrow opens the color presets. To set or reset a font size, right-click the selection and choose **Font size…**. You can also type the syntax in Source or Live Preview.
 
 Use **Paragraph style** to choose Normal or Heading 1–6. **Increase level** changes Heading 1 to Heading 2 or nests a list item under the previous item. **Decrease level** raises a heading or moves a nested list item and its children out one level.
 

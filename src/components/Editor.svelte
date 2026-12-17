@@ -1153,6 +1153,10 @@
     const selection = view.state.sliceDoc(from, to);
     const doc = view.state.doc;
     const highlight = highlightMenu(view);
+    const textStyles: ContextMenuItem[] = highlight ? [highlight] : [];
+    if (editableView() && textStyleSelection(view.state)) {
+      textStyles.push({ label: 'Font size…', run: () => openTextStyle('fontSize') });
+    }
     const groups: ContextMenuItem[][] = [
       [
         { label: 'Undo', shortcut: shortcutLabel(keyboard, 'undo'), disabled: readonly || !undoDepth(view.state), run: () => undo(view) },
@@ -1169,7 +1173,7 @@
         { label: 'Paste', shortcut: `${modKey}V`, disabled: readonly || fileChangePending, run: () => paste(view, 'smart') },
         { label: 'Select all', shortcut: `${modKey}A`, disabled: !doc.length, run: () => selectAll(view) },
       ],
-      highlight ? [highlight] : [],
+      textStyles,
       pasteShortcuts.map(({ id, title, mode }) => ({ label: title, shortcut: shortcutLabel(keyboard, id),
         disabled: readonly || fileChangePending || (mode === 'attachment' && !vault), run: () => paste(view, mode) })),
     ];
@@ -1398,11 +1402,6 @@
           disabled={toolbarDisabled || !styleSelection} onclick={() => toggleTextAttribute('script', 'sup')}><Superscript size={16} /></button>
         <button class="icon-button small" type="button" title="Small caps" aria-label="Small caps" aria-pressed={!!activeAttributes?.smallCaps}
           disabled={toolbarDisabled || !styleSelection} onclick={() => toggleTextAttribute('smallCaps', true)}><CaseUpper size={17} /></button>
-        <button class="format-value" type="button" title={activeAttributes?.fontSize ? `Font size (${activeAttributes.fontSize} px)` : 'Font size'}
-          aria-label="Font size" aria-haspopup="dialog"
-          class:format-active={activeAttributes?.fontSize !== undefined} disabled={toolbarDisabled || !styleSelection} onclick={() => openTextStyle('fontSize')}>
-          {activeAttributes?.fontSize ? activeAttributes.fontSize + ' px' : 'Size'} <ChevronDown size={12} />
-        </button>
         <button class="format-value" type="button" title={activeAttributes?.color ? `Text color (${activeAttributes.color})` : 'Text color'}
           aria-label="Text color" aria-haspopup="dialog"
           class:format-active={!!activeAttributes?.color} disabled={toolbarDisabled || !styleSelection} onclick={() => openTextStyle('color')}>
@@ -1459,6 +1458,8 @@
       </div>
     </div>
   </div>
+{/if}
+{#if !readonly}
   <dialog class="format-style-dialog" bind:this={styleDialog} aria-label={styleTarget && styleLabels[styleTarget.field]}
     onclose={() => { if (!styleDialog?.open) styleTarget = undefined; }}>
     {#if styleTarget}
@@ -1496,7 +1497,7 @@
         {#if styleError}<p class="modal-error" role="alert">{styleError}</p>{/if}
         <footer class="format-style-actions">
           <button class="secondary" type="button" onclick={() => styleDialog?.close()}>Cancel</button>
-          <button class="secondary" type="button" disabled={activeAttributes?.[field] === undefined} onclick={() => applyStyleValue('')}>Reset</button>
+          <button class="secondary" type="button" disabled={styleTarget.selection.attributes?.[field] === undefined} onclick={() => applyStyleValue('')}>Reset</button>
           <button class="primary" type="submit">Apply</button>
         </footer>
       </form>

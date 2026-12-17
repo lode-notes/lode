@@ -31,6 +31,7 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     await editor.press('Shift+End');
     const toolbar = page.getByRole('group', { name: 'Markdown formatting' });
     assert.equal(await toolbar.getByRole('button', { name: 'Strikethrough' }).count(), 1);
+    assert.equal(await toolbar.getByRole('button', { name: 'Font size' }).count(), 0);
     const button = (name, pressed) => toolbar.getByRole('button', { name, exact: true, pressed });
     await choose('Markdown link');
     await page.keyboard.insertText('example.com');
@@ -44,7 +45,6 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     const searchBounds = await button('Find and Replace').boundingBox();
     assert.ok(searchBounds.x + searchBounds.width <= toolbarBounds.x + toolbarBounds.width);
     const setValue = async (name, label, value) => {
-      await button(name).click();
       const dialog = page.getByRole('dialog', { name, exact: true });
       await dialog.getByLabel(label).fill(value);
       await dialog.getByRole('button', { name: 'Apply' }).click();
@@ -69,8 +69,27 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     await textPicker.fill('#ff5733');
     assert.equal(await colorDialog.getByLabel('Custom color').inputValue(), '#ff5733');
     await colorDialog.getByRole('button', { name: 'Apply' }).click();
+    await button('Highlight color').click();
     await setValue('Highlight color', 'Custom color', 'yellow');
+    const layout = page.getByRole('dialog', { name: 'Layout' });
+    const setToolbar = async (visibility) => {
+      await choose('Customize layout');
+      await layout.getByLabel('Formatting toolbar').selectOption(visibility);
+      await layout.getByRole('button', { name: 'Close dialog' }).click();
+    };
+    const openFontSize = async () => {
+      await editor.locator('.cm-line').first().getByText('Styled words', { exact: true }).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Font size…' }).click();
+    };
+    await setToolbar('hidden');
+    await toolbar.waitFor({ state: 'hidden' });
+    await openFontSize();
     await setValue('Font size', 'Font size (px)', '18');
+    await openFontSize();
+    await page.getByRole('dialog', { name: 'Font size', exact: true }).getByRole('button', { name: 'Reset' }).click();
+    assert.match(await editor.innerText(), /\[Styled words\]\{#ff5733,bg:yellow\}/u);
+    await editor.press('Control+z');
+    await setToolbar('shown');
     await button('Underline', false).click();
     await button('Underline', true).waitFor();
     await button('Small caps', false).click();

@@ -3,6 +3,7 @@ const key = 'lode.plugin.word-lookup.v1';
 export interface WordLookupSettings {
   installed: boolean;
   panel: boolean;
+  contextMenuDestination: 'popup' | 'sidebar';
 }
 
 export type LookupMode = 'dictionary' | 'thesaurus';
@@ -15,9 +16,13 @@ export interface LookupQuery {
 export function loadWordLookupSettings(): WordLookupSettings {
   try {
     const saved = JSON.parse(localStorage.getItem(key) ?? 'null');
-    return { installed: saved?.installed === true, panel: saved?.panel === true };
+    return {
+      installed: saved?.installed === true,
+      panel: saved?.panel === true,
+      contextMenuDestination: saved?.contextMenuDestination === 'sidebar' ? 'sidebar' : 'popup',
+    };
   } catch {
-    return { installed: false, panel: false };
+    return { installed: false, panel: false, contextMenuDestination: 'popup' };
   }
 }
 

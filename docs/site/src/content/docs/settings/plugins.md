@@ -74,9 +74,9 @@ Once released, install it from **Settings → Official plugins → Browse**. Ena
 
 ## Look up definitions and synonyms
 
-Open **Settings → Official plugins → Installed** and choose **Enable** on **Dictionary & Thesaurus**. Select a word in the editor or in Reading view and choose **Define** or **Find synonyms** from the right-click menu. Run **Open lookup panel** to search in the note sidebar. The bundled Open English WordNet dictionary works offline.
+Open **Settings → Official plugins → Installed** and choose **Enable** on **Dictionary & Thesaurus**. Select a word in the editor or in Reading view and choose **Define** or **Find synonyms** from the right-click menu to see results in a popup. Run **Open lookup panel** to search in the note sidebar. The bundled Open English WordNet dictionary works offline.
 
-Open the plugin’s **Settings** button to show or hide the **Lookup** tab, install a WordNet WN-LMF `.xml` or `.xml.gz` file, or remove an imported dictionary. Extract other archive formats first. Switch dictionaries using the selector in the lookup panel.
+Open the plugin’s **Settings** and set **Right-click lookup results** to **Lookup sidebar** to send results directly to the sidebar. You can also show or hide the **Lookup** tab, install a WordNet WN-LMF `.xml` or `.xml.gz` file, or remove an imported dictionary. Extract other archive formats first. Switch dictionaries using the selector in the lookup panel.
 
 In Reading view, select a term or phrase and choose **Look up on Wikipedia**. Lode sends the selected text to English Wikipedia over the internet and shows matching article summaries.
 

@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import type { WordLookupSettings } from '../word-lookup';
   import type { DictionaryLibrary } from './library.svelte';
   import { bundledDictionary } from './dictionary';
 
-  let { library, panel, onpanel, openExternal }: {
+  let { library, settings, onchange, openExternal }: {
     library: DictionaryLibrary;
-    panel: boolean;
-    onpanel: (show: boolean) => void;
+    settings: WordLookupSettings;
+    onchange: (settings: WordLookupSettings) => void;
     openExternal: (url: string) => void | Promise<void>;
   } = $props();
 
@@ -38,8 +39,17 @@
 </script>
 
 <div class="dictionary-settings">
-  <label class="panel-option"><input type="checkbox" checked={panel}
-    onchange={(event) => onpanel(event.currentTarget.checked)} /> Show Lookup tab in the note sidebar</label>
+  <label class="lookup-option">
+    Right-click lookup results
+    <select value={settings.contextMenuDestination} onchange={(event) => {
+      onchange({ ...settings, contextMenuDestination: event.currentTarget.value === 'sidebar' ? 'sidebar' : 'popup' });
+    }}>
+      <option value="popup">Popup</option>
+      <option value="sidebar">Lookup sidebar</option>
+    </select>
+  </label>
+  <label class="lookup-option"><input type="checkbox" checked={settings.panel}
+    onchange={(event) => onchange({ ...settings, panel: event.currentTarget.checked })} /> Show Lookup tab in the note sidebar</label>
   <h5>Installed dictionaries</h5>
   <ul aria-label="Installed dictionaries">
     {#each library.packs as pack (pack.id)}
@@ -74,7 +84,7 @@
 
 <style>
   .dictionary-settings { display: grid; gap: 9px; padding-block: 8px; }
-  .panel-option, .sources { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .lookup-option, .sources { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   h5 { margin: 4px 0 0; font-size: .9rem; }
   ul { list-style: none; margin: 0; padding: 0; }
   li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-block: 5px; }

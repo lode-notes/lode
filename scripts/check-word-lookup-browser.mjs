@@ -188,8 +188,9 @@ test('word lookup supports offline dictionaries and in-reader Wikipedia previews
     await panel.getByText('find · uncovering', { exact: true }).waitFor();
     menu = await contextOn(readingLine, 'Serendipity');
     await menu.getByRole('menuitem', { name: 'Define' }).click();
-    await panel.getByText('good luck in making unexpected and fortunate discoveries').waitFor();
-    assert.equal(await popup.count(), 0);
+    await popup.getByText('good luck in making unexpected and fortunate discoveries').waitFor();
+    assert.equal(await panel.isVisible(), true);
+    await popup.getByRole('button', { name: 'Close lookup' }).click();
 
     await run('Manage plugins');
     const dictionarySettings = page.getByRole('button', { name: 'Dictionary & Thesaurus settings' });
@@ -197,6 +198,21 @@ test('word lookup supports offline dictionaries and in-reader Wikipedia previews
     await page.getByRole('button', { name: 'Back to plugins' }).click();
     await dictionarySettings.and(page.locator(':focus')).waitFor();
     assert.equal(await dictionarySettings.getAttribute('aria-expanded'), 'false');
+    await dictionarySettings.click();
+    const destination = page.getByRole('combobox', { name: 'Right-click lookup results' });
+    assert.equal(await destination.inputValue(), 'popup');
+    await destination.selectOption('sidebar');
+    await page.getByRole('checkbox', { name: 'Show Lookup tab in the note sidebar' }).uncheck();
+    await page.getByRole('button', { name: 'Back to plugins' }).click();
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'hidden' });
+    menu = await contextOn(readingLine, 'discovery');
+    await menu.getByRole('menuitem', { name: 'Find synonyms' }).click();
+    await panel.getByText('find · uncovering', { exact: true }).waitFor();
+    assert.equal(await popup.count(), 0);
+    await panel.getByRole('searchbox', { name: 'Word or phrase' }).and(page.locator(':focus')).waitFor();
+
+    await run('Manage plugins');
     await dictionarySettings.click();
     const file = page.locator('input[type=file][accept=".xml,.gz"]');
     await file.setInputFiles({ name: 'invalid.xml', mimeType: 'application/xml', buffer: Buffer.from('<wrong />') });
@@ -214,7 +230,8 @@ test('word lookup supports offline dictionaries and in-reader Wikipedia previews
     await chosen.waitFor();
     assert.equal(await chosen.inputValue(), 'de:example');
     await run('Manage plugins');
-    await page.getByRole('button', { name: 'Dictionary & Thesaurus settings' }).click();
+    await dictionarySettings.click();
+    assert.equal(await destination.inputValue(), 'sidebar');
     await page.getByRole('button', { name: 'Remove German test dictionary' }).click();
     await page.getByText('Removed German test dictionary.').waitFor();
     await page.getByRole('button', { name: 'Disable Dictionary & Thesaurus' }).click();
