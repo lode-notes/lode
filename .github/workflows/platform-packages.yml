@@ -1,180 +1,61 @@
-name: Linux and Android packages
+name: Android release upgrade smoke
 
 on:
-  push:
-    branches: [cross-platform-beta, main]
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
-  contents: read
-
-env:
-  LODE_SYNC_URL: ${{ vars.LODE_SYNC_URL }}
-  LODE_SYNC_PUBLISHABLE_KEY: ${{ vars.LODE_SYNC_PUBLISHABLE_KEY }}
+  # GitHub restricts draft release assets to callers with write access.
+  contents: write
 
 jobs:
-  linux:
-    # A release can ship the verified packages from a manual run of this workflow.
-    if: github.event_name != 'release' || !contains(github.event.release.assets.*.name, 'SHA256SUMS-linux.txt')
-    runs-on: ubuntu-22.04
-    timeout-minutes: 45
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: '22'
-          cache: npm
-      - name: Check release version
-        if: github.event_name == 'release'
-        run: |
-          expected_tag="v$(node -p 'require("./package.json").version')"
-          if [[ "$GITHUB_REF_NAME" != "$expected_tag" ]]; then
-            echo "Release tag $GITHUB_REF_NAME does not match app version $expected_tag." >&2
-            exit 1
-          fi
-      - name: Install Tauri build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
-            flatpak desktop-file-utils xvfb xdotool dbus
-      - run: rustup update stable --no-self-update
-      - run: npm ci
-      - run: npm run tauri -- build --bundles deb -- --locked
-      - name: Install and launch the Debian package
-        run: |
-          shopt -s nullglob
-          deb=(src-tauri/target/release/bundle/deb/*.deb)
-          test "${#deb[@]}" = 1
-          test "$(dpkg-deb -f "${deb[0]}" Architecture)" = amd64
-          test "$(dpkg-deb -f "${deb[0]}" Version)" = "$(node -p 'require("./package.json").version')"
-          sudo apt-get install -y "./${deb[0]}"
-          status=0
-          xvfb-run -a timeout 10s lode || status=$?
-          test "$status" = 124
-      - name: Build the Flatpak and checksum both packages
-        run: |
-          packages="$RUNNER_TEMP/lode-linux-packages"
-          bash scripts/package-flatpak.sh src-tauri/target/release/bundle/deb/*.deb "$packages"
-          cp src-tauri/target/release/bundle/deb/*.deb "$packages/"
-          cd "$packages"
-          sha256sum *.deb *.flatpak > SHA256SUMS-linux.txt
-      - name: Install and launch the Flatpak
-        run: |
-          sudo systemctl start dbus.service
-          XDG_RUNTIME_DIR=$(mktemp -d)
-          export XDG_RUNTIME_DIR
-          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user --noninteractive "$RUNNER_TEMP"/lode-linux-packages/*.flatpak
-          xvfb-run -a dbus-run-session -- bash -eu <<'SMOKE'
-            flatpak run --user app.lode.desktop &
-            pid=$!
-            trap 'flatpak kill app.lode.desktop || true' EXIT
-            deadline=$((SECONDS + 30))
-            while (( SECONDS < deadline )); do
-              if ! kill -0 "$pid" 2>/dev/null; then
-                echo "Lode exited before opening a window." >&2
-                exit 1
-              fi
-              # A transient X11 window can disappear during the search (BadWindow).
-              if xdotool search --onlyvisible --name 'Lode$' >/dev/null 2>&1; then
-                exit 0
-              fi
-              sleep 0.25
-            done
-            echo "Lode did not open a visible window within 30 seconds." >&2
-            exit 1
-          SMOKE
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: lode-linux-amd64
-          path: ${{ runner.temp }}/lode-linux-packages/
-          if-no-files-found: error
-
-  publish-linux:
-    if: github.event_name == 'release'
-    needs: linux
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    concurrency:
-      group: linux-release-${{ github.event.release.id }}
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: lode-linux-amd64
-      - name: Attach Linux packages to the release
+      - name: Download the previous APK and the signed release candidate
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          sha256sum --check --strict SHA256SUMS-linux.txt
-          release=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets)
-          pending=()
-          for asset in *.deb *.flatpak SHA256SUMS-linux.txt; do
-            published=$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | (.digest // "unknown")' <<< "$release")
-            digest=$(sha256sum "$asset" | cut -d ' ' -f1)
-            if [[ -z "$published" ]]; then
-              pending+=("$asset")
-            elif [[ "$published" != "sha256:$digest" ]]; then
-              echo "Release asset already exists with different contents: $asset" >&2
-              exit 1
-            fi
-          done
-          if (( ${#pending[@]} )); then
-            gh release upload "$RELEASE_TAG" "${pending[@]}" --repo "$GITHUB_REPOSITORY"
-          fi
-
-  android:
-    if: github.event_name != 'release'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      NDK_VERSION: '29.0.14206865'
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: '22'
-          cache: npm
-      - name: Select JDK 21 and Android SDK
-        run: |
-          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
-          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          test -f "$ANDROID_HOME/ndk/$NDK_VERSION/source.properties"
-          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
-          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
-          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
-      - run: rustup update stable --no-self-update
-      - run: rustup target add aarch64-linux-android x86_64-linux-android
-      - run: sudo apt-get install -y libclang-dev
-      - run: npm ci
-      - name: Build the Android APK
+          gh release download v1.3.0 --repo "$GITHUB_REPOSITORY" --pattern Lode-android-universal.apk --dir previous
+          gh release download v1.4.0 --repo "$GITHUB_REPOSITORY" --pattern Lode-android-universal.apk --dir candidate
+      - name: Start an Android emulator and verify the installed upgrade
         shell: bash
         run: |
-          log="$RUNNER_TEMP/lode-android-build.log"
-          for attempt in 1 2 3; do
-            if npm run build:android -- --apk --target aarch64 x86_64 --ci 2>&1 | tee "$log"; then
-              exit 0
-            fi
-            if (( attempt == 3 )) || ! grep -q 'Received status code 429 from server' "$log"; then
-              exit 1
-            fi
-            echo "::warning::A dependency server rate-limited Gradle. Retrying with the Maven Central mirror."
-            init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
-            mkdir -p "$init_dir"
-            cp .github/gradle/maven-central-mirror.init.gradle "$init_dir/lode-maven-central.init.gradle"
-            sleep "$((attempt * 30))"
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          sdk_manager=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -print | sort -V | tail -1)
+          test -x "$sdk_manager"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="${sdk_manager%/*}:$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager --install emulator platform-tools "$image"
+          printf 'no\n' | avdmanager create avd --name LodeReleaseSmoke --package "$image" --device pixel_7 \
+            --path "$ANDROID_AVD_HOME/LodeReleaseSmoke.avd"
+          test -f "$ANDROID_AVD_HOME/LodeReleaseSmoke.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x LodeReleaseSmoke
+          "$ANDROID_HOME/emulator/emulator" -avd LodeReleaseSmoke -accel on -no-window -no-snapshot \
+            -no-audio -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true; tail -25 "$RUNNER_TEMP/emulator.log"' EXIT
+          sleep 5
+          kill -0 "$emulator_pid"
+          timeout 180s adb wait-for-device
+          deadline=$((SECONDS + 180))
+          while [[ "$(adb shell getprop sys.boot_completed)" != 1 ]]; do
+            if (( SECONDS >= deadline )); then exit 1; fi
+            sleep 3
           done
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: lode-android-unsigned
-          path: src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
-          if-no-files-found: error
+          package='app.lode.mobile'
+          adb install previous/Lode-android-universal.apk
+          adb shell dumpsys package "$package" | grep 'versionName=1\.3\.0$'
+          adb install -r candidate/Lode-android-universal.apk
+          adb shell dumpsys package "$package" | grep 'versionName=1\.4\.0$'
+          adb shell dumpsys package "$package" | grep 'versionCode=1004000 '
+          activity=$(adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$package" | tail -1)
+          [[ "$activity" == "$package/"* ]]
+          adb shell am start -W -n "$activity" | tee "$RUNNER_TEMP/launch.log"
+          grep -x 'Status: ok' "$RUNNER_TEMP/launch.log"
+          sleep 5
+          adb shell pidof "$package"

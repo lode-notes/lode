@@ -10,12 +10,15 @@ permissions:
 
 jobs:
   simulator:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: 342af01fde4f639a5d4f99b89d65fccb1f5294006e6a3a99aa76bbee9d4d90af
           persist-credentials: false
+      - name: Verify tagged source
+        run: test "$(git rev-parse HEAD)" = 342af01fde4f639a5d4f99b89d65fccb1f5294006e6a3a99aa76bbee9d4d90af
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
