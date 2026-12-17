@@ -47,6 +47,7 @@ export interface Layout {
   panelButtons: PanelButtons;
   explorerTab: typeof explorerTabs[number];
   detailsTab: typeof detailsTabs[number];
+  hiddenDetailsTabs: Layout['detailsTab'][];
 }
 
 export const panelNames: Record<Panel, string> = { explorer: 'Project sidebar', details: 'Note sidebar' };
@@ -60,6 +61,7 @@ const base: Layout = {
   statusBar: 'simple', statusBarAutoHide: false, statusWritingStats: writingStats, outlineWordCounts: false,
   lineNumbers: false, typewriter: false, writingContext: { linesAbove: 3, linesBelow: 3 },
   toolRail: 'shown', formattingToolbar: 'shown', explorerTab: 'files', detailsTab: 'outline',
+  hiddenDetailsTabs: [],
   panelButtons: { hidden: [], custom: [] },
 };
 
@@ -132,6 +134,7 @@ function dock(value: Partial<Dock> | undefined, defaults: Dock): Dock {
 export function normalizeLayout(value: unknown): Layout {
   const saved = value as (Partial<Omit<Layout, 'formattingToolbar'>> & { formattingToolbar?: unknown }) | null;
   const stats = saved?.statusWritingStats;
+  const hiddenDetailsTabs = saved?.hiddenDetailsTabs;
   return {
     panels: { explorer: dock(saved?.panels?.explorer, base.panels.explorer), details: dock(saved?.panels?.details, base.panels.details) },
     view: choice(saved?.view, noteViews, base.view),
@@ -156,6 +159,7 @@ export function normalizeLayout(value: unknown): Layout {
     panelButtons: normalizePanelButtons(saved?.panelButtons),
     explorerTab: choice(saved?.explorerTab, explorerTabs, base.explorerTab),
     detailsTab: choice(saved?.detailsTab, detailsTabs, base.detailsTab),
+    hiddenDetailsTabs: Array.isArray(hiddenDetailsTabs) ? detailsTabs.filter((tab) => hiddenDetailsTabs.includes(tab)) : [],
   };
 }
 

@@ -409,7 +409,6 @@
   const detailsLabels: Record<Layout['detailsTab'], string> = {
     outline: 'Outline', backlinks: 'Backlinks', outgoing: 'Outgoing', relationships: 'Relations', lookup: 'Lookup',
   };
-  const linkTabs = ['backlinks', 'outgoing'] as const;
   const projectModalTitles = { 'find-replace': 'Find and Replace', 'compare-notes': 'Compare notes', 'compare-recovery': 'Compare with recovery snapshot',
     'project-trash': 'Lode Trash', 'rename-pattern': 'Rename files by pattern', 'archive-files': 'Archive files', 'project-health': 'Project health check',
     'project-writing-stats': 'Project writing statistics',
@@ -419,6 +418,7 @@
   type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'copy-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
   type SettingsLocation = { page: SettingsPage; triggerId?: string; scrollTop: number };
   let layout = $state.raw(loadLayout());
+  let temporaryDetailsTab = $state<Layout['detailsTab']>();
   let commandButtonLocation = $state<PanelButtonLocation>('header');
   let focusMode = $state.raw<{ drawer?: Panel; localGraphOpen: boolean }>();
   let distractionFree = $state(false);
@@ -427,6 +427,7 @@
   let panes = $state.raw([notePane(model.sampleStartPath ? [{ path: model.sampleStartPath, pinned: false }] : [])]);
   let focusedPane = $state(0);
   let savedWorkspaces = $state.raw(loadSavedWorkspaces());
+  let activeWorkspace: Pick<SavedWorkspace, 'name' | 'vault'> | undefined;
   let workspaceName = $state('');
   let workspaceToDelete = $state.raw<SavedWorkspace>();
   let workspaceDeleteDialog = $state<HTMLDialogElement>();
@@ -821,8 +822,13 @@
   const activeEditor = $derived(currentUI.editor);
   const view = $derived(pane.view ?? layout.view);
   const showLookupTab = $derived(wordLookup.installed && wordLookup.panel);
-  const sidebarTabs = $derived(detailsTabs.filter((tab) => (tab !== 'lookup' || showLookupTab)));
-  const sidebarTab = $derived(sidebarTabs.includes(layout.detailsTab) ? layout.detailsTab : 'outline');
+  $effect(() => {
+    if ((!singlePane && !linksPanel) || (temporaryDetailsTab === 'lookup' && !showLookupTab)) temporaryDetailsTab = undefined;
+  });
+  const availableDetailsTabs = $derived(detailsTabs.filter((tab) => tab !== 'lookup' || showLookupTab));
+  const sidebarTabs = $derived(availableDetailsTabs.filter((tab) => tab === temporaryDetailsTab || !layout.hiddenDetailsTabs.includes(tab)));
+  const sidebarTab = $derived(temporaryDetailsTab && sidebarTabs.includes(temporaryDetailsTab) ? temporaryDetailsTab
+    : sidebarTabs.includes(layout.detailsTab) ? layout.detailsTab : sidebarTabs.at(0));
   const relationshipGraph = $derived(!model.indexing
     ? relationshipIndex.update(model.notes, (path) => model.currentNoteSource(path), model.resolver, builtInSettings.relationships) : undefined);
   const stacked = $derived(layout.splitDirection === 'rows' || viewportWidth < 620);
@@ -1468,7 +1474,8 @@
     if (currentModal) return;
     if (focusMode || !drawer) focusNotePane(focusedPane);
     else if (drawer === 'details' && localGraphOpen) closeGraphButton?.focus();
-    else document.getElementById(`tab-${drawer === 'explorer' ? layout.explorerTab : sidebarTab}`)?.focus();
+    else if (drawer === 'details') focusSidebarTab();
+    else document.getElementById(`tab-${layout.explorerTab}`)?.focus();
   }
 
   async function toggleDistractionFree() {
@@ -1517,10 +1524,12 @@
   function applyPreset(next: Layout) {
     localGraphOpen = false;
     drawer = undefined;
+    temporaryDetailsTab = undefined;
     applyLayout({ ...next, noteSplitDirection: layout.noteSplitDirection, editorWidth: layout.editorWidth, statusBar: layout.statusBar, statusBarAutoHide: layout.statusBarAutoHide,
       statusWritingStats: layout.statusWritingStats, outlineWordCounts: layout.outlineWordCounts,
       lineNumbers: layout.lineNumbers, typewriter: layout.typewriter, writingContext: layout.writingContext,
-      toolRail: layout.toolRail, formattingToolbar: layout.formattingToolbar, panelButtons: layout.panelButtons });
+      toolRail: layout.toolRail, formattingToolbar: layout.formattingToolbar, panelButtons: layout.panelButtons,
+      hiddenDetailsTabs: layout.hiddenDetailsTabs });
     setPane(focusedPane, { ...pane, view: next.view });
   }
 
@@ -1730,6 +1739,8 @@
     displayTheme(settings.appearance);
     drawer = undefined;
     layout = settings.layout;
+    temporaryDetailsTab = undefined;
+    activeWorkspace = undefined;
     setPane(focusedPane, { ...pane, view: layout.view });
     caretPreferences = settings.caret;
     keyboard = settings.keyboard;
@@ -2614,6 +2625,36 @@
     trustedMenuActions('status', activeItem)], { surface: 'status' });
   }
 
+  function sidebarViewActions(): ContextAction[] {
+    return availableDetailsTabs.map((tab) => ({
+      label: detailsLabels[tab], checkbox: true, checked: !layout.hiddenDetailsTabs.includes(tab),
+      run: () => toggleSidebarView(tab),
+    }));
+  }
+
+  async function toggleSidebarView(tab: Layout['detailsTab']) {
+    const hidden = layout.hiddenDetailsTabs;
+    const hiddenDetailsTabs = hidden.includes(tab) ? hidden.filter((item) => item !== tab) : [...hidden, tab];
+    const selected = sidebarTab;
+    const detailsTab = selected && !hiddenDetailsTabs.includes(selected) ? selected
+      : availableDetailsTabs.find((item) => !hiddenDetailsTabs.includes(item)) ?? layout.detailsTab;
+    const next = { ...layout, hiddenDetailsTabs, detailsTab };
+    const workspace = vaultWorkspaces.find(({ name, vault }) => name === activeWorkspace?.name && vault === activeWorkspace.vault);
+    if (workspace) {
+      const updated = savedWorkspaces.map((saved) => saved === workspace
+        ? { ...saved, layout: { ...(saved.layout ?? layout), hiddenDetailsTabs } } : saved);
+      writeSavedWorkspaces(updated);
+      savedWorkspaces = updated;
+    }
+    const focused = document.activeElement;
+    temporaryDetailsTab = undefined;
+    applyLayout(next);
+    if (focused?.closest('#dock-details')) {
+      await tick();
+      if (!focused.isConnected || focused.closest('[hidden]')) focusSidebarTab();
+    }
+  }
+
   function sidebarContextMenu(event: MouseEvent, panel: Panel, groups: ContextAction[][] = [], row?: string) {
     if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
     const dock = layout.panels[panel];
@@ -2623,7 +2664,7 @@
     const visibility: ContextAction[] = visible ? [
       { label: 'Hide sidebar', run: () => updateDock(panel, { visible: false, autoHide: false }) },
     ] : [{ label: 'Show sidebar', run: () => updateDock(panel, { visible: true, autoHide: false }) }];
-    openContextMenu(event, [...groups, [
+    openContextMenu(event, [...groups, panel === 'details' ? sidebarViewActions() : [], [
       { label: autoHide ? 'Pin sidebar' : 'Auto-hide sidebar', run: () => updateDock(panel, { visible: true, autoHide: !autoHide }) },
       ...visibility,
       { label: `Dock sidebar on the ${oppositeSide}`, run: () => updateDock(panel, { side: oppositeSide }) },
@@ -3221,6 +3262,8 @@
     await model.openFolder(recent, detachedPath, grantedRoot, preferredNote);
     if (previous !== model.vault) {
       leaveFocusMode();
+      activeWorkspace = undefined;
+      temporaryDetailsTab = undefined;
       searchClient.destroy();
       vaultQuery = '';
       vaultSearchMatchCase = false;
@@ -3780,6 +3823,7 @@
     try {
       writeSavedWorkspaces(updated);
       savedWorkspaces = updated;
+      activeWorkspace = workspace;
       closeModal();
       notify(existing ? 'Workspace updated' : 'Workspace saved');
     } catch (error) { modalError = `Could not save the workspace. ${message(error)}`; }
@@ -3801,6 +3845,7 @@
       const updated = savedWorkspaces.filter((saved) => saved !== workspace);
       writeSavedWorkspaces(updated);
       savedWorkspaces = updated;
+      if (workspace.name === activeWorkspace?.name && workspace.vault === activeWorkspace.vault) activeWorkspace = undefined;
       field?.focus({ preventScroll: true });
       notify('Workspace deleted');
     } catch (error) { modalError = `Could not delete the workspace. ${message(error)}`; }
@@ -3827,6 +3872,8 @@
       return;
     }
     trustedLayout = workspace.paneTree;
+    activeWorkspace = workspace;
+    temporaryDetailsTab = undefined;
     const { layout: savedLayout } = workspace;
     if (savedLayout) {
       leaveFocusMode();
@@ -3834,7 +3881,7 @@
       const visible = (['explorer', 'details'] as const).filter((id) => savedLayout.panels[id].visible && !savedLayout.panels[id].autoHide);
       drawer = compact && visible.length === 1 ? visible[0] : undefined;
       applyLayout({ ...savedLayout, panelButtons: layout.panelButtons });
-    }
+    } else if (layout.hiddenDetailsTabs.length) applyLayout({ ...layout, hiddenDetailsTabs: [] });
     if (fromDialog && currentModal === 'workspaces') closeModal();
     notify(missing ? `Workspace opened · ${missing} ${missing === 1 ? 'file unavailable' : 'files unavailable'}` : 'Workspace opened');
   }
@@ -5656,9 +5703,16 @@
     catch { /* Leave the dock in this session even if preferences are unavailable. */ }
   }
 
-  function showSidebar(tab: typeof sidebarTab) {
+  function showSidebar(tab?: Layout['detailsTab']) {
     localGraphOpen = false;
-    showPanel('details', { ...layout, detailsTab: tab });
+    // Commands can open a hidden view without changing the workspace's tab choices.
+    temporaryDetailsTab = tab && layout.hiddenDetailsTabs.includes(tab) ? tab : undefined;
+    showPanel('details', tab && !temporaryDetailsTab ? { ...layout, detailsTab: tab } : layout);
+  }
+
+  function focusSidebarTab() {
+    (document.getElementById(sidebarTab ? `tab-${sidebarTab}` : 'choose-sidebar-views')
+      ?? document.getElementById('toggle-note-sidebar'))?.focus();
   }
 
   function closeLookup(restoreFocus: boolean) {
@@ -5715,7 +5769,8 @@
   async function closeLocalGraph() {
     localGraphOpen = false;
     await tick();
-    document.getElementById(linksPanel ? `tab-${sidebarTab}` : 'toggle-note-sidebar')?.focus();
+    if (linksPanel) focusSidebarTab();
+    else document.getElementById('toggle-note-sidebar')?.focus();
   }
 
   async function openGraphNeighbor(path: string) {
@@ -5745,7 +5800,7 @@
   async function focusNoteSidebar() {
     showSidebar(sidebarTab);
     await tick();
-    document.getElementById(`tab-${sidebarTab}`)?.focus();
+    focusSidebarTab();
   }
 
   async function showVaultSearch(query?: string, edit?: [number, number]) {
@@ -7878,65 +7933,66 @@
             {:catch error}<p class="panel-empty" role="alert">{message(error)}</p>{/await}
           {:else}<p class="panel-empty">Open a note to see its direct links.</p>{/if}
         </div>
-      {:else}
+      {:else if sidebarTabs.length}
         <div class="section-tabs sidebar-tabs" style:--sidebar-tab-count={sidebarTabs.length} role="tablist" aria-label="Note sidebar views">
           {#each sidebarTabs as tab (tab)}
             <button id={`tab-${tab}`} role="tab" aria-controls={`panel-${tab}`} aria-selected={sidebarTab === tab}
               tabindex={sidebarTab === tab ? 0 : -1} onclick={() => showSidebar(tab)}
-              onkeydown={(event) => sidebarKeys(event, sidebarTabs, sidebarTab, showSidebar)}>{detailsLabels[tab]}</button>
+              onkeydown={(event) => sidebarKeys(event, sidebarTabs, tab, showSidebar)}>{detailsLabels[tab]}</button>
           {/each}
         </div>
-        <div class="sidebar-content" id="panel-outline" role="tabpanel" aria-labelledby="tab-outline" hidden={sidebarTab !== 'outline'}>
-          {#if sidebarTab === 'outline' && activePath && !attachment}
-            {#key activePath}
-              <Outline {sections} source={layout.outlineWordCounts ? draft : undefined} colors={previewColors} readonly={workspaceBusy}
-                updating={note?.outlineUpdating} selected={currentHeading} bookmarked={bookmarkedSections}
-                contextRow={menuRequest?.surface === 'details' ? menuRequest.row : undefined}
-                onjump={jumpFromOutline} onmove={reorderSection} oncontextmenu={outlineContextMenu}
-                onextract={model.vault ? extractSection : undefined}
-                onbookmark={(section) => toggleBookmark(headingBookmark(section))}
-                oncolor={(section) => { colorHeading = section; void showModal('heading-color'); }} />
-            {/key}
-          {:else}<p class="panel-empty">Open a note to see its outline.</p>{/if}
-        </div>
-        <div class="sidebar-content" id="panel-relationships" role="tabpanel" aria-labelledby="tab-relationships" hidden={sidebarTab !== 'relationships'}>
-          {#if sidebarTab === 'relationships'}
-            {#if !note || !activePath}
-              <p class="panel-empty">Open a note to see its relationships.</p>
-            {:else if !relationshipGraph}
-              <p class="panel-empty" role="status">Indexing project…</p>
-            {:else}
-              {#key JSON.stringify([vaultKey, activePath])}
-                <NoteRelationships graph={relationshipGraph} path={activePath} sidebar disabled={workspaceBusy}
-                  onopen={(path) => openRelationship(path, focusedPane, true)} />
-              {/key}
-              {#if model.indexMisses}<p class="panel-empty">Some project items could not be indexed.</p>{/if}
+        {#each sidebarTabs as tab (tab)}
+          <div class="sidebar-content" class:backlinks={tab === 'backlinks' || tab === 'outgoing'}
+            id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`} hidden={sidebarTab !== tab}>
+            {#if sidebarTab === tab}
+              {#if tab === 'outline'}
+                {#if activePath && !attachment}
+                  {#key activePath}
+                    <Outline {sections} source={layout.outlineWordCounts ? draft : undefined} colors={previewColors} readonly={workspaceBusy}
+                      updating={note?.outlineUpdating} selected={currentHeading} bookmarked={bookmarkedSections}
+                      contextRow={menuRequest?.surface === 'details' ? menuRequest.row : undefined}
+                      onjump={jumpFromOutline} onmove={reorderSection} oncontextmenu={outlineContextMenu}
+                      onextract={model.vault ? extractSection : undefined}
+                      onbookmark={(section) => toggleBookmark(headingBookmark(section))}
+                      oncolor={(section) => { colorHeading = section; void showModal('heading-color'); }} />
+                  {/key}
+                {:else}<p class="panel-empty">Open a note to see its outline.</p>{/if}
+              {:else if tab === 'relationships'}
+                {#if !note || !activePath}
+                  <p class="panel-empty">Open a note to see its relationships.</p>
+                {:else if !relationshipGraph}
+                  <p class="panel-empty" role="status">Indexing project…</p>
+                {:else}
+                  {#key JSON.stringify([vaultKey, activePath])}
+                    <NoteRelationships graph={relationshipGraph} path={activePath} sidebar disabled={workspaceBusy}
+                      onopen={(path) => openRelationship(path, focusedPane, true)} />
+                  {/key}
+                  {#if model.indexMisses}<p class="panel-empty">Some project items could not be indexed.</p>{/if}
+                {/if}
+              {:else if tab === 'lookup'}
+                {#if linksPanel}
+                  <WordLookup library={dictionaryLibrary} query={lookupQuery} onquery={(query) => lookupQuery = query} />
+                {/if}
+              {:else if activePath}
+                {#await loadNoteLinks()}
+                  <p class="panel-empty" role="status">Loading links…</p>
+                {:then { default: NoteLinks }}
+                  {#key JSON.stringify([vaultKey, activePath])}
+                    <NoteLinks {model} path={activePath} mode={tab} onjump={jumpToOccurrence} onnavigate={navigate} onlocalgraph={showLocalGraph}
+                      mentionsRequested={mentionSearch?.project === vaultKey && mentionSearch?.path === activePath}
+                      onmentionsrequesthandled={() => mentionSearch = undefined}
+                      contextRow={menuRequest?.surface === 'details' ? menuRequest.row : undefined} oncontextmenu={noteLinksContextMenu} />
+                  {/key}
+                {:catch error}<p class="panel-empty" role="alert">{message(error)}</p>{/await}
+              {:else}<p class="panel-empty">Open a note to see its links.</p>{/if}
             {/if}
-          {/if}
-        </div>
-        {#if showLookupTab}
-          <div class="sidebar-content" id="panel-lookup" role="tabpanel" aria-labelledby="tab-lookup" hidden={sidebarTab !== 'lookup'}>
-            {#if sidebarTab === 'lookup' && linksPanel}
-              <WordLookup library={dictionaryLibrary} query={lookupQuery} onquery={(query) => lookupQuery = query} />
-            {/if}
-          </div>
-        {/if}
-        {#each linkTabs as tab (tab)}
-          <div class="sidebar-content backlinks" id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`} hidden={sidebarTab !== tab}>
-            {#if sidebarTab === tab && activePath}
-              {#await loadNoteLinks()}
-                <p class="panel-empty" role="status">Loading links…</p>
-              {:then { default: NoteLinks }}
-                {#key JSON.stringify([vaultKey, activePath])}
-                  <NoteLinks {model} path={activePath} mode={tab} onjump={jumpToOccurrence} onnavigate={navigate} onlocalgraph={showLocalGraph}
-                    mentionsRequested={mentionSearch?.project === vaultKey && mentionSearch?.path === activePath}
-                    onmentionsrequesthandled={() => mentionSearch = undefined}
-                    contextRow={menuRequest?.surface === 'details' ? menuRequest.row : undefined} oncontextmenu={noteLinksContextMenu} />
-                {/key}
-              {:catch error}<p class="panel-empty" role="alert">{message(error)}</p>{/await}
-            {:else}<p class="panel-empty">Open a note to see its links.</p>{/if}
           </div>
         {/each}
+      {:else}
+        <div class="panel-empty">
+          <button id="choose-sidebar-views" class="secondary" aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'choose-sidebar-views'}
+            onclick={(event) => toggleButtonMenu(event.currentTarget, 'Note sidebar views', [sidebarViewActions()], 'details')}>Choose sidebar views</button>
+        </div>
       {/if}
     </aside>
   {/if}

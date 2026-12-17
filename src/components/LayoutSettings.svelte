@@ -40,7 +40,8 @@
       <button class="layout-preset" aria-pressed={JSON.stringify({ ...layout, editorWidth: preset.layout.editorWidth, statusBar: preset.layout.statusBar, statusBarAutoHide: preset.layout.statusBarAutoHide,
         statusWritingStats: preset.layout.statusWritingStats, outlineWordCounts: preset.layout.outlineWordCounts,
         lineNumbers: preset.layout.lineNumbers, typewriter: preset.layout.typewriter, writingContext: preset.layout.writingContext,
-        toolRail: preset.layout.toolRail, formattingToolbar: preset.layout.formattingToolbar }) === JSON.stringify(preset.layout)} onclick={() => onpreset(preset.layout)}>
+        toolRail: preset.layout.toolRail, formattingToolbar: preset.layout.formattingToolbar,
+        hiddenDetailsTabs: preset.layout.hiddenDetailsTabs }) === JSON.stringify(preset.layout)} onclick={() => onpreset(preset.layout)}>
         <span class="layout-preview" aria-hidden="true">
           {#each dockOrder(preset.layout.panels) as item (item)}
             <span class="layout-preview-pane preview-{item}"

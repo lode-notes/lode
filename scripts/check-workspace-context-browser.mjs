@@ -1224,6 +1224,67 @@ test('Ctrl+K manages workspace tabs and layout', { timeout: 60000 }, () => withA
   await tab('Start here').waitFor({ state: 'detached' });
 }));
 
+test('note sidebar checkboxes save separate tab choices for each workspace', { timeout: 60000 }, () => withApp(async (page) => {
+  const sidebar = page.getByLabel('Note sidebar', { exact: true });
+  const tabs = sidebar.getByRole('tab');
+  const toggle = page.getByRole('button', { name: 'Toggle note sidebar' });
+  const checkbox = (name, checked) => page.getByRole('menuitemcheckbox', { name, checked, exact: true });
+  const allTabs = ['Outline', 'Backlinks', 'Outgoing', 'Relations', 'Lookup'];
+  for (const name of ['Review', 'Drafting']) {
+    await page.getByRole('button', { name: 'Workspaces', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Workspaces' });
+    await dialog.getByRole('textbox', { name: 'Workspace name' }).fill(name);
+    await dialog.getByRole('button', { name: 'Save workspace' }).click();
+  }
+  assert.deepEqual(await tabs.allTextContents(), allTabs);
+
+  const outline = sidebar.getByRole('tab', { name: 'Outline' });
+  await outline.focus();
+  await outline.click({ button: 'right' });
+  await checkbox('Outline', true).click();
+  const backlinks = sidebar.getByRole('tab', { name: 'Backlinks', selected: true });
+  await backlinks.and(page.locator(':focus')).waitFor();
+  for (const name of ['Outgoing', 'Lookup']) {
+    await toggle.click({ button: 'right' });
+    await checkbox(name, true).click();
+  }
+  assert.deepEqual(await tabs.allTextContents(), ['Backlinks', 'Relations']);
+  await backlinks.press('ArrowRight');
+  await sidebar.getByRole('tab', { name: 'Relations', selected: true }).and(page.locator(':focus')).waitFor();
+
+  for (const name of ['Relations', 'Backlinks']) {
+    await toggle.click({ button: 'right' });
+    await checkbox(name, true).click();
+  }
+  const choose = sidebar.getByRole('button', { name: 'Choose sidebar views' });
+  await choose.click();
+  await checkbox('Backlinks', false).click();
+  await backlinks.and(page.locator(':focus')).waitFor();
+  await runPaletteCommand(page, 'Show outline');
+  await sidebar.getByRole('tabpanel', { name: 'Outline' }).waitFor();
+  await toggle.click();
+  await sidebar.waitFor({ state: 'detached' });
+  await toggle.click();
+  await backlinks.waitFor();
+  await outline.waitFor({ state: 'detached' });
+
+  await runPaletteCommand(page, 'Load workspace: Review');
+  await outline.waitFor();
+  assert.deepEqual(await tabs.allTextContents(), allTabs);
+  await runPaletteCommand(page, 'Load workspace: Drafting');
+  await outline.waitFor({ state: 'detached' });
+  assert.deepEqual(await tabs.allTextContents(), ['Backlinks']);
+
+  await page.reload();
+  await backlinks.waitFor();
+  assert.deepEqual(await tabs.allTextContents(), ['Backlinks']);
+  await runPaletteCommand(page, 'Load workspace: Review');
+  await outline.waitFor();
+  assert.deepEqual(await tabs.allTextContents(), allTabs);
+}, () => {
+  localStorage.setItem('lode.plugin.word-lookup.v1', JSON.stringify({ installed: true, panel: true }));
+}));
+
 test('deleting a saved workspace requires confirmation and persists', { timeout: 60000 }, () => withApp(async (page) => {
   const openWorkspaces = () => page.getByRole('button', { name: 'Workspaces', exact: true }).click();
   const run = async (title) => {
