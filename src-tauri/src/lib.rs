@@ -267,6 +267,8 @@ pub fn run() {
             #[cfg(desktop)]
             community::ai::ollama::community_ai_model,
             #[cfg(desktop)]
+            community::ai::models::community_ai_list_models,
+            #[cfg(desktop)]
             community::ai::community_ai_cancel,
         ])
         .build(context)

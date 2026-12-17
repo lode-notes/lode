@@ -56,6 +56,7 @@ fn main() {
                 "community_ai_key",
                 "community_ai_ask",
                 "community_ai_model",
+                "community_ai_list_models",
                 "community_ai_cancel",
             ])),
     )

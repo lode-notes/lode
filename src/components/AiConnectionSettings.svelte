@@ -23,6 +23,7 @@
   let status = $state('');
   let request = $state('');
   let progress = $state('');
+  let models = $state<string[]>([]);
   let alive = true;
   let keyAttempt = 0;
   let showPull = $state(false);
@@ -35,7 +36,8 @@
   // Keep key checks tied to the endpoint entered by the user.
   const keyEndpoint = $derived(provider === 'custom' ? connection.endpoint.trim() : null);
   const slot = $derived(keyEndpoint === null ? provider : `${provider}:${keyEndpoint}`);
-  const ready = $derived(!!connection.model.trim() && endpointValid && checkedSlot === slot && !keyBusy && (!keyRequired || hasKey));
+  const canLoadModels = $derived(endpointValid && checkedSlot === slot && !keyBusy && (!keyRequired || hasKey));
+  const ready = $derived(!!connection.model.trim() && canLoadModels);
   const describe = (err: unknown) => err instanceof Error ? err.message : String(err);
 
   $effect(() => {
@@ -72,6 +74,7 @@
         hasKey = value;
         checkedSlot = current;
         if (action !== 'status') {
+          models = [];
           key = '';
           showKey = false;
         }
@@ -92,6 +95,7 @@
     checkedSlot = undefined;
     keyBusy = false;
     hasKey = false;
+    models = [];
     showKey = false;
     showPull = false;
     key = '';
@@ -103,27 +107,55 @@
 
   function editEndpoint(event: Event) {
     const endpoint = (event.currentTarget as HTMLInputElement).value;
-    if (endpoint.trim() !== connection.endpoint.trim() && provider === 'custom') {
-      keyAttempt++;
-      checkedSlot = undefined;
-      keyBusy = false;
-      hasKey = false;
-      key = '';
-      keyError = '';
+    if (endpoint.trim() !== connection.endpoint.trim()) {
+      models = [];
+      error = '';
+      if (provider === 'custom') {
+        keyAttempt++;
+        checkedSlot = undefined;
+        keyBusy = false;
+        hasKey = false;
+        key = '';
+        keyError = '';
+      }
     }
     connection.endpoint = endpoint;
     status = '';
   }
 
-  async function run(action: 'test' | 'import' | 'pull') {
+  function selectModel(model: string) {
+    connection.model = model;
+    status = '';
+    remember();
+  }
+
+  async function run(action: 'models' | 'test' | 'import' | 'pull') {
     status = '';
     error = '';
-    if (request || (action === 'test' ? !ready : !endpointValid || provider !== 'local')) return;
+    if (request || disabled) return;
+    if (action === 'models' && !canLoadModels) return;
+    if (action === 'test' && !ready) return;
+    if ((action === 'import' || action === 'pull') && (!endpointValid || provider !== 'local')) return;
     const current = request = crypto.randomUUID();
-    progress = action === 'test' ? 'Testing connection…' : action === 'import' ? 'Importing model into Ollama…' : 'Downloading model with Ollama…';
-    remember();
+    progress = {
+      models: 'Loading models…',
+      test: 'Testing connection…',
+      import: 'Importing model into Ollama…',
+      pull: 'Downloading model with Ollama…',
+    }[action];
+    if (action !== 'models') remember();
     try {
-      if (action === 'test') {
+      if (action === 'models') {
+        models = [];
+        const available = await invoke<string[]>('community_ai_list_models', {
+          id, sha256, request: current, provider, endpoint: endpointRequired ? connection.endpoint.trim() : null,
+        });
+        if (alive && request === current) {
+          models = available;
+          if (!available.length) status = 'The provider returned no available models.';
+          else if (available.length === 1 && !connection.model.trim()) selectModel(available[0]);
+        }
+      } else if (action === 'test') {
         await invoke<string>('community_ai_ask', { id, sha256, request: current, ask: {
           ...aiRequestConnection(connection), question: 'Reply with OK.', sources: [],
         } });
@@ -134,11 +166,11 @@
           action: action === 'import' ? { kind: 'import' } : { kind: 'pull', link: link.trim() },
         });
         if (alive && request === current && model) {
-          connection.model = model;
+          models = [];
+          selectModel(model);
           showPull = false;
           link = '';
           status = 'Model is ready in Ollama.';
-          remember();
         }
       }
     } catch (err) {
@@ -179,6 +211,20 @@
     <input bind:value={connection.model} maxlength="200" spellcheck="false" onchange={remember}
       placeholder={provider === 'hugging-face' ? 'https://huggingface.co/owner/model' : aiProvider(provider).model || 'Exact model ID'} />
   </label>
+  <div class="actions">
+    <button class="secondary" type="button" disabled={!canLoadModels} onclick={() => run('models')}>
+      {models.length ? 'Refresh models' : 'Load models'}
+    </button>
+  </div>
+  {#if models.length}
+    <label>Available models
+      <select value={models.includes(connection.model) ? connection.model : ''}
+        onchange={(event) => selectModel(event.currentTarget.value)}>
+        <option value="" disabled>Choose a model</option>
+        {#each models as model (model)}<option value={model}>{model}</option>{/each}
+      </select>
+    </label>
+  {/if}
   {#if provider === 'hugging-face'}
     <p class="muted">Choose a Hub model with chat inference available and use a token with Inference Providers access.</p>
   {:else if provider === 'local'}

@@ -37,9 +37,11 @@ Open **Settings → Official plugins** to browse compatible releases from the [o
 
 ## Use Lode AI
 
-Install **Lode AI** from **Settings → Official plugins**, open its **Settings**, and choose a provider. OpenAI, Claude, and Gemini start with an editable model ID. For hosted Hugging Face inference, paste a model page URL or enter a chat model ID and save a token with Inference Providers access. For another OpenAI-compatible service, choose **Custom API** and enter its HTTPS URL, exact model ID, and token if required.
+Install **Lode AI** from **Settings → Official plugins**, open its **Settings**, and choose a provider. Save the provider's API key if required. For hosted Hugging Face inference, use a token with Inference Providers access. For another OpenAI-compatible service, choose **Custom API** and enter its HTTPS URL and token if required.
 
 To run a model on your computer, choose **Local server** and start Ollama, LM Studio, or another OpenAI-compatible runtime. With Ollama running, choose **Import GGUF file…** for your own single-file model or **Use a Hugging Face link** to download a compatible GGUF repository into Ollama. Use **Test connection** to send a short prompt without project notes. Windows saves keys in Credential Manager. On Linux and macOS, keys last for the app session.
+
+Choose **Load models** to fetch model IDs from the provider. Pick a model from **Available models** to fill and save its ID. If the provider returns one model and the **Model ID** field is empty, Lode fills it in automatically. You can also enter an ID manually. For Hugging Face, you can paste a model page URL.
 
 Enable Lode AI for your project and run **Ask AI…**.
 

@@ -62,7 +62,7 @@ for (const mobile of [false, true]) {
         }, {
           project: root, id: ai.manifest.id, fingerprint: ai.sha256, permissions: ['ai:ask'],
         }]));
-        const fixture = window.fixture = { paneStates: [], activations: 0, questions: [] };
+        const fixture = window.fixture = { paneStates: [], activations: 0, questions: [], models: ['local-model:latest'] };
         let imported;
         let catalogInstall;
         const replies = new Map();
@@ -111,6 +111,9 @@ for (const mobile of [false, true]) {
               };
               case 'community_plugins': return structuredClone([plugin, terminal, ai, imported, catalogInstall].filter(Boolean));
               case 'community_ai_key': return false;
+              case 'community_ai_list_models':
+                if (args.provider !== 'local' || args.endpoint !== 'http://127.0.0.1:11434/v1') throw new Error('Expected the local model endpoint');
+                return fixture.models;
               case 'community_ai_ask':
                 fixture.questions.push(args.ask);
                 return `Answer ${fixture.questions.length}`;
@@ -329,7 +332,17 @@ for (const mobile of [false, true]) {
         const dialog = page.getByRole('dialog', { name: 'Ask AI' });
         await launch.click();
         assert.equal(await dialog.getByLabel('Include').inputValue(), 'selection');
-        await dialog.getByLabel('Model ID').fill('test-model');
+        const model = dialog.getByRole('textbox', { name: 'Model ID', exact: true });
+        const available = dialog.getByLabel('Available models');
+        await dialog.getByRole('button', { name: 'Load models' }).click();
+        await available.getByRole('option', { name: 'local-model:latest' }).waitFor({ state: 'attached' });
+        assert.equal(await model.inputValue(), 'local-model:latest');
+        await page.evaluate(() => { window.fixture.models = ['new-model:latest', 'test-model:latest']; });
+        await dialog.getByRole('button', { name: 'Refresh models' }).click();
+        await available.getByRole('option', { name: 'test-model:latest' }).waitFor({ state: 'attached' });
+        assert.equal(await model.inputValue(), 'local-model:latest');
+        await available.selectOption('test-model:latest');
+        assert.equal(await model.inputValue(), 'test-model:latest');
         const question = dialog.getByRole('textbox', { name: 'Question', exact: true });
         await dialog.getByText('Prompts', { exact: true }).click();
         await dialog.getByLabel('Prompt', { exact: true }).selectOption({ label: 'Rewrite for clarity' });
@@ -348,7 +361,8 @@ for (const mobile of [false, true]) {
         await dialog.getByRole('textbox', { name: 'Follow-up question' }).fill('Make it shorter.');
         await dialog.getByRole('button', { name: 'Send to local server' }).click();
         await dialog.getByText('Answer 2', { exact: true }).waitFor();
-        const [, followUp] = await page.evaluate(() => window.fixture.questions);
+        const [firstQuestion, followUp] = await page.evaluate(() => window.fixture.questions);
+        assert.equal(firstQuestion.model, 'test-model:latest');
         assert.deepEqual(followUp.history, [{ question: 'Improve this label.', answer: 'Answer 1' }]);
         assert.deepEqual(followUp.sources, [{ label: null, markdown: '@review-' }]);
         const followUpQuestion = dialog.getByRole('textbox', { name: 'Follow-up question' });
@@ -385,6 +399,7 @@ for (const mobile of [false, true]) {
         assert.equal(await editor.innerText(), before);
 
         await launch.click();
+        assert.equal(await model.inputValue(), 'test-model:latest');
         await question.fill('Summarize this.\n@Tod');
         await dialog.getByRole('group', { name: 'Choose notes as context' }).getByRole('button', { name: 'Today.md' }).click();
         assert.equal(await dialog.getByLabel('Include').inputValue(), 'selected-notes');
