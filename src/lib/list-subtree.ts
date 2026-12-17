@@ -60,8 +60,17 @@ export function orderedItemLabel(doc: Text, item: SyntaxNode, pattern?: readonly
   const explicit = listDirective(doc, list)?.marker;
   if (!explicit && !pattern?.length) return { text: doc.sliceString(mark.from, mark.to), explicit: false };
   let depth = 0;
-  for (let ancestor = list.parent; ancestor; ancestor = ancestor.parent) {
-    if (ancestor.name === 'OrderedList') depth++;
+  if (!explicit && pattern?.length) {
+    for (let ancestor = list.parent; ancestor; ancestor = ancestor.parent) {
+      if (ancestor.name !== 'OrderedList') continue;
+      depth++;
+      const marker = listDirective(doc, ancestor)?.marker;
+      const level = marker ? pattern.indexOf(marker) : -1;
+      if (level >= 0) {
+        depth += level;
+        break;
+      }
+    }
   }
   const style = explicit ?? pattern?.[depth % pattern.length] ?? '1';
   const first = list.getChild('ListItem')!.getChild('ListMark')!;
@@ -178,7 +187,8 @@ function listMarkupChanges(doc: Text, item: SyntaxNode, offset: number, marker: 
   const oldContent = indentAfterMarker(first.text, oldEnd);
   const newPrefix = (delta ? ' '.repeat(Math.max(0, column(prefix) + delta)) : prefix) + marker;
   const newContent = indentAfterMarker(newPrefix + first.text.slice(oldEnd), newPrefix.length);
-  const changes = [{ from, to: from + oldEnd, insert: newPrefix }];
+  const gap = delta && oldEnd === first.length ? ' ' : '';
+  const changes = [{ from, to: from + oldEnd, insert: newPrefix + gap }];
   const last = doc.lineAt(to).number;
   for (let number = first.number + 1; number <= last; number++) {
     const line = doc.line(number);

@@ -260,13 +260,18 @@ const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, o
     list(token) {
       const { outline } = this.options as ListRenderOptions;
       if (!token.ordered) return false;
-      const preferred = outline && outline.pattern[outline.depth++ % outline.pattern.length];
-      const marker = (token as StyledList).explicitMarker ?? preferred;
+      const explicit = (token as StyledList).explicitMarker;
+      const depth = outline?.depth ?? 0;
+      const marker = explicit ?? outline?.pattern[depth % outline.pattern.length];
+      if (outline) {
+        const level = explicit ? outline.pattern.indexOf(explicit) : -1;
+        outline.depth = (level >= 0 ? level : depth) + 1;
+      }
       try {
         const html = Renderer.prototype.list.call(this, token);
         return !marker || marker === '1' ? html : html.replace(/^<ol/, `<ol type="${marker}"`);
       } finally {
-        if (outline) outline.depth--;
+        if (outline) outline.depth = depth;
       }
     },
     html: ({ text }) => orderedListDirectiveMarker(text) || tableFormulaComment.test(text.trim()) || chartTableMarker.test(text.trim()) || taskPlanningComment.test(text.trim()) || tocMarkers.includes(text.trim())

@@ -613,12 +613,27 @@ test('numbered outlines repeat by level and remember custom and classic styles',
 
     await line(/New outline$/).click();
     await page.keyboard.press('End');
+    await page.keyboard.insertText('\n\n  ');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await page.getByRole('button', { name: 'Bulleted list', exact: true }).click();
+    await page.keyboard.type('Toolbar bullet');
+    await line(/Toolbar bullet$/).filter({ hasText: /^  - Toolbar bullet$/ }).waitFor({ timeout: 5000 });
+    await page.keyboard.insertText('\n\n');
+    await page.getByRole('button', { name: 'Numbered list', exact: true }).click();
+    await page.keyboard.type('Toolbar outline');
+    await line(/Toolbar outline$/).filter({ hasText: /^I\. Toolbar outline$/ }).waitFor({ timeout: 5000 });
     await page.keyboard.insertText('\n\n');
     await page.keyboard.type('1. Typed decimal');
     await line(/Typed decimal$/).filter({ hasText: /^1\. / }).waitFor();
     await page.keyboard.press('Enter');
     await page.keyboard.type('Next decimal');
     await line(/Next decimal$/).filter({ hasText: /^2\. / }).waitFor();
+    await page.keyboard.press('Tab');
+    await line(/Next decimal$/).filter({ hasText: /^\s*a\. / }).waitFor({ timeout: 5000 });
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Next letter');
+    await line(/Next letter$/).filter({ hasText: /^\s*b\. / }).waitFor();
     await page.keyboard.insertText('\n\n');
     await page.keyboard.type('4. Starts at four');
     await line(/Starts at four$/).filter({ hasText: /^4\. / }).waitFor();
@@ -629,9 +644,15 @@ test('numbered outlines repeat by level and remember custom and classic styles',
     await page.keyboard.press('Enter');
     await line(/^II\.\s*$/).waitFor();
     await page.keyboard.press('Tab');
-    await page.keyboard.type('Nested item');
+    // Continuing an item with four spaces after its marker can produce a marker with no space.
+    await page.keyboard.type('   Nested item');
     await line(/Nested item$/).filter({ hasText: /^\s*A\. / }).waitFor();
     await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('Nested decimal');
+    await line(/Nested decimal$/).filter({ hasText: /^\s*1\. Nested decimal$/ }).waitFor({ timeout: 5000 });
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Shift+Tab');
     await line(/^\s*B\.\s*$/).waitFor();
     await page.keyboard.press('Backspace');
     const detached = line(/^B\.\s*$/);
@@ -657,6 +678,7 @@ test('numbered outlines repeat by level and remember custom and classic styles',
     await switchMode('Switch to Read');
     await lists.filter({ hasText: 'Typed decimal' }).waitFor();
     assert.equal(await lists.filter({ hasText: 'Typed decimal' }).getAttribute('type'), null);
+    assert.equal(await lists.filter({ hasText: 'Typed decimal' }).locator('ol').getAttribute('type'), 'a');
     assert.equal(await lists.filter({ hasText: 'Starts at four' }).getAttribute('start'), '4');
     assert.equal(await lists.filter({ hasText: 'Typed Roman' }).getAttribute('type'), 'I');
     await page.getByRole('article', { name: 'Markdown preview' }).locator('p').filter({ hasText: /^B\. Plain text/ }).waitFor();

@@ -279,5 +279,10 @@ export function formatMarkdownLines(state: EditorState, action: MarkdownAction):
     const from = line.from + indent;
     changes.push({ from, to: from + (existing?.length ?? 0), insert: prefix });
   }
-  if (changes.length) return { changes, scrollIntoView: true };
+  if (!changes.length) return;
+  const edits = state.changes(changes);
+  const { main } = state.selection;
+  const selection = action.detail === 'List' && !remove && main.empty
+    ? { anchor: edits.mapPos(Math.max(main.head, changes[0].from), 1) } : undefined;
+  return { changes: edits, selection, scrollIntoView: true };
 }
