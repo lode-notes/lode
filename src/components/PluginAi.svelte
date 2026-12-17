@@ -78,19 +78,36 @@
   let turns = $state.raw<ConversationTurn[]>([]);
   let transcript = $state<HTMLElement>();
   const latest = $derived(turns.at(-1));
-  const history = $derived(aiRecentTurns(turns));
   let title = $state('');
   let saving = $state(false);
   let error = $state('');
   let keyError = $state('');
   let loading = $state(false);
   let request = $state('');
+  let side = $state(false);
+  let sideQuestion = $state('');
+  let sideTurns = $state.raw<ConversationTurn[]>([]);
+  let composer = $state<HTMLTextAreaElement>();
+  let reviewingReplacement = $state(false);
   let reads: AbortController | undefined;
   let mounted = true;
+  const draft = $derived(side ? sideQuestion : question);
+  const shownTurns = $derived(side ? sideTurns : turns);
+  const totalTurns = $derived(turns.length + (side ? sideTurns.length : 0));
+  const history = $derived(aiRecentTurns(side ? [...turns, ...sideTurns] : turns));
+  const prompts = $derived([...presetPrompts, ...savedPrompts]);
+  const slashQuery = $derived(/^\/([^\n]*)$/.exec(draft)?.[1].toLowerCase());
+  const matchingPrompts = $derived(slashQuery === undefined ? [] :
+    prompts.filter((prompt) => prompt.name.toLowerCase().includes(slashQuery)).slice(0, 6));
+  const mention = $derived(side ? null : /(?:^|\n)@([^\n]*)$/.exec(draft));
+  const noteQuery = $derived(mention?.[1].trim().toLowerCase());
+  const matchingNotes = $derived(noteQuery !== undefined && (scope !== 'selected-notes' || chosen.length < aiNoteLimit) ?
+    notes.filter((note) => (scope !== 'selected-notes' || !chosen.includes(note))
+      && note.toLowerCase().includes(noteQuery)).slice(0, 6) : []);
   const candidates = $derived(notes.filter((note) => note.toLowerCase().includes(filter.trim().toLowerCase())).slice(0, 50));
   const canPreview = $derived(scope === 'selection' ? !!selection.trim() : scope === 'note' ? !!path
     : scope === 'selected-notes' ? chosen.length > 0 : !!term.trim());
-  const canSend = $derived((scope === 'none' || sources.length > 0) && !!question.trim() && utf8Size(question) <= aiQuestionBytes && !!model.trim()
+  const canSend = $derived((scope === 'none' || sources.length > 0) && !!draft.trim() && utf8Size(draft) <= aiQuestionBytes && !!model.trim()
     && (provider === 'local' ? !!endpoint.trim() : hasKey) && !keyBusy && !loading && !request && !saving);
   const describe = (err: unknown) => err instanceof Error ? err.message : String(err);
 
@@ -176,6 +193,35 @@
   function newChat() {
     turns = [];
     question = title = error = '';
+    reviewingReplacement = false;
+  }
+
+  function setDraft(text: string) {
+    if (side) sideQuestion = text;
+    else question = text;
+  }
+
+  function usePrompt(prompt: Prompt) {
+    promptId = prompt.id;
+    setDraft(prompt.text);
+    composer?.focus();
+  }
+
+  function useMention(note: string) {
+    if (!mention) return;
+    question = question.slice(0, mention.index + (mention[0].startsWith('\n') ? 1 : 0));
+    if (scope !== 'selected-notes') chosen = [];
+    scope = 'selected-notes';
+    toggle(note);
+    composer?.focus();
+  }
+
+  async function toggleSide() {
+    side = !side;
+    sideQuestion = error = '';
+    sideTurns = [];
+    await tick();
+    composer?.focus();
   }
 
   function storePrompts(prompts: Prompt[]) {
@@ -190,8 +236,8 @@
   }
 
   function savePrompt() {
-    if (!promptName.trim() || !question.trim() || utf8Size(question) > aiQuestionBytes || savedPrompts.length >= 30) return;
-    const prompt = { id: crypto.randomUUID(), name: promptName.trim(), text: question.trim() };
+    if (!promptName.trim() || !draft.trim() || utf8Size(draft) > aiQuestionBytes || savedPrompts.length >= 30) return;
+    const prompt = { id: crypto.randomUUID(), name: promptName.trim(), text: draft.trim() };
     if (storePrompts([...savedPrompts, prompt])) {
       promptId = prompt.id;
       namingPrompt = false;
@@ -202,7 +248,7 @@
   async function send() {
     if (!canSend || !active()) return;
     const current = request = crypto.randomUUID();
-    const message = question.trim();
+    const message = draft.trim();
     const included = sources;
     const mode = scope;
     error = '';
@@ -215,8 +261,14 @@
       if (mounted && active() && request === current) {
         const links = mode === 'project-search' ? included.flatMap(({ path, label }, index) =>
           path ? [{ path, label: `[${index + 1}] ${label ?? path}` }] : []) : [];
-        turns = [...turns, { question: message, answer, links, scope: mode }];
-        question = title = '';
+        const turn = { question: message, answer, links, scope: mode };
+        if (side) sideTurns = [...sideTurns, turn];
+        else {
+          turns = [...turns, turn];
+          title = '';
+          reviewingReplacement = false;
+        }
+        setDraft('');
         await tick();
         if (transcript) transcript.scrollTop = transcript.scrollHeight;
       }
@@ -245,7 +297,12 @@
 
 <div class="modal-form ai-panel">
   {#if turns.length}
-    <button class="secondary" disabled={!!request || saving} onclick={newChat}>New chat</button>
+    <div class="ai-actions">
+      {#if !side}<button class="secondary" disabled={!!request || saving} onclick={newChat}>New chat</button>{/if}
+      <button class="secondary" disabled={!!request || saving} onclick={toggleSide}>
+        {side ? 'Return to conversation' : 'Ask a side question'}
+      </button>
+    </div>
   {/if}
   <fieldset disabled={!!request || saving || turns.length > 0}>
     <legend>Connection</legend>
@@ -275,7 +332,7 @@
     {#if keyError}<p class="modal-error" role="alert">{keyError}</p>{/if}
   </fieldset>
 
-  <fieldset disabled={!!request || saving}>
+  <fieldset disabled={side || !!request || saving}>
     <legend>Context</legend>
     <label>Include
       <select bind:value={scope} onchange={invalidate}>
@@ -310,9 +367,9 @@
     {/each}
   </fieldset>
 
-  {#if turns.length}
-    <section class="ai-conversation" aria-label="Conversation" aria-live="polite" bind:this={transcript}>
-      {#each turns as turn (turn)}
+  {#if shownTurns.length}
+    <section class="ai-conversation" aria-label={side ? 'Side conversation' : 'Conversation'} aria-live="polite" bind:this={transcript}>
+      {#each shownTurns as turn (turn)}
         <div class="ai-turn">
           <strong>You</strong>
           <pre>{turn.question}</pre>
@@ -331,7 +388,7 @@
   {/if}
 
   <fieldset disabled={!!request || saving}>
-    <legend>{turns.length ? 'Follow-up' : 'Question'}</legend>
+    <legend>{side ? 'Side question' : turns.length ? 'Follow-up' : 'Question'}</legend>
     <details>
       <summary>Prompts</summary>
       <div class="ai-prompts">
@@ -347,32 +404,51 @@
         </select>
         <div class="ai-actions">
           <button class="secondary" disabled={!promptId} onclick={() => {
-            const prompt = [...presetPrompts, ...savedPrompts].find((item) => item.id === promptId);
-            if (prompt) question = prompt.text;
+            const prompt = prompts.find((item) => item.id === promptId);
+            if (prompt) usePrompt(prompt);
           }}>Use prompt</button>
           {#if savedPrompts.some((item) => item.id === promptId)}
             <button class="secondary" onclick={() => {
               if (storePrompts(savedPrompts.filter((item) => item.id !== promptId))) promptId = '';
             }}>Delete saved prompt</button>
           {/if}
-          <button class="secondary" disabled={!question.trim() || utf8Size(question) > aiQuestionBytes || savedPrompts.length >= 30}
+          <button class="secondary" disabled={!draft.trim() || utf8Size(draft) > aiQuestionBytes || savedPrompts.length >= 30}
             onclick={() => { namingPrompt = !namingPrompt; }}>{namingPrompt ? 'Cancel saving prompt' : 'Save question as prompt'}</button>
         </div>
         {#if namingPrompt}
           <label>Prompt name <input maxlength="80" bind:value={promptName} /></label>
-          <button class="secondary" disabled={!promptName.trim() || !question.trim() || utf8Size(question) > aiQuestionBytes} onclick={savePrompt}>Save prompt</button>
+          <button class="secondary" disabled={!promptName.trim() || !draft.trim() || utf8Size(draft) > aiQuestionBytes} onclick={savePrompt}>Save prompt</button>
         {/if}
       </div>
     </details>
-    <textarea aria-label={turns.length ? 'Follow-up question' : 'Question'} rows="3" maxlength="8192" bind:value={question}
-      placeholder={turns.length ? 'Ask a follow-up question' : 'What would you like to ask?'}></textarea>
+    <textarea aria-label={side ? 'Side question' : turns.length ? 'Follow-up question' : 'Question'} rows="3" maxlength="8192"
+      bind:this={composer} value={draft} oninput={(event) => setDraft(event.currentTarget.value)}
+      aria-describedby="plugin-ai-shortcuts"></textarea>
+    <p class="muted" id="plugin-ai-shortcuts">
+      {#if side}This temporary conversation uses the current context. Returning discards the side conversation.{:else}
+        Type / to find a prompt or @ on a new line to choose notes for context.
+      {/if}
+    </p>
+    {#if matchingPrompts.length}
+      <div class="ai-actions" role="group" aria-label="Matching prompts">
+        {#each matchingPrompts as prompt (prompt.id)}
+          <button class="secondary" onclick={() => usePrompt(prompt)}>{prompt.name}</button>
+        {/each}
+      </div>
+    {:else if matchingNotes.length}
+      <div class="ai-notes" role="group" aria-label="Choose notes as context">
+        {#each matchingNotes as note (note)}
+          <button class="secondary" onclick={() => useMention(note)}>{note}</button>
+        {/each}
+      </div>
+    {/if}
   </fieldset>
-  {#if utf8Size(question) > aiQuestionBytes}<p class="modal-error" role="alert">Keep the question under 8 KiB.</p>{/if}
+  {#if utf8Size(draft) > aiQuestionBytes}<p class="modal-error" role="alert">Keep the question under 8 KiB.</p>{/if}
   <p class="muted">
     You’ll send your question{scope === 'none' ? '' : ' and the previewed context'} to {provider === 'local' ? 'your local server' : `${destination.label} (${destination.host})`}.
-    {#if turns.length}
+    {#if totalTurns}
       {#if history.length}This request includes the last {history.length} question and reply {history.length === 1 ? 'pair' : 'pairs'}.{/if}
-      {#if history.length < turns.length}Earlier messages are outside the request limit.{/if}
+      {#if history.length < totalTurns}Earlier messages are outside the request limit.{/if}
     {/if}
   </p>
   <div class="ai-actions">
@@ -381,16 +457,28 @@
   </div>
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
 
-  {#if latest}
+  {#if latest && !side}
     <fieldset disabled={saving || !!request}>
       <legend>Use latest response</legend>
       <div class="ai-actions">
         <button class="secondary" onclick={() => copy(latest!.answer).catch((err) => { error = describe(err); })}>Copy</button>
         {#if insert}
           <button class="secondary" onclick={() => insertReply(latest!.answer)}>Insert at cursor</button>
-          {#if latest.scope === 'selection'}<button class="secondary" onclick={() => insertReply(latest!.answer, true)}>Replace selection</button>{/if}
+          {#if latest.scope === 'selection' && !reviewingReplacement}
+            <button class="secondary" onclick={() => { reviewingReplacement = true; }}>Review replacement</button>
+          {/if}
         {/if}
       </div>
+      {#if reviewingReplacement}
+        <div class="ai-replacement" role="group" aria-label="Review replacement">
+          <div><strong>Original selection</strong><pre>{selection}</pre></div>
+          <div><strong>Proposed Markdown</strong><pre>{latest.answer}</pre></div>
+        </div>
+        <div class="ai-actions">
+          <button class="primary" onclick={() => insertReply(latest!.answer, true)}>Replace selection</button>
+          <button class="secondary" onclick={() => { reviewingReplacement = false; }}>Keep original</button>
+        </div>
+      {/if}
       <label>New note title <input bind:value={title} /></label>
       <div class="ai-actions">
         <button class="secondary" disabled={!title.trim()} onclick={() => saveNote(latest!.answer)}>Save response as note</button>
@@ -412,6 +500,7 @@
   .ai-prompts { padding-block: .45rem; }
   .ai-conversation { display: grid; gap: .75rem; max-height: 22rem; overflow: auto; }
   .ai-turn + .ai-turn { border-top: 1px solid var(--line); padding-top: .75rem; }
+  .ai-replacement { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .55rem; }
   .ai-notes { display: grid; gap: .2rem; max-height: 9rem; overflow: auto; }
   .ai-notes label { display: flex; gap: .35rem; align-items: baseline; overflow-wrap: anywhere; }
   .ai-notes input { width: auto; }
