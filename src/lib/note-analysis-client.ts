@@ -2,6 +2,7 @@ import { markdownSyntax } from './plugin-markdown';
 import { sanitizeMarkdown } from './markdown';
 import { runNoteJob } from './note-analysis-jobs';
 import type { NoteJob, NoteJobRequest, NoteJobResponse, NoteJobResult } from './note-analysis-jobs';
+import type { OrderedListMarker } from './ordered-list-style';
 
 export const backgroundNoteLength = 64 * 1024;
 
@@ -45,8 +46,8 @@ export class NoteAnalysisClient {
     return (await this.run({ kind: 'measure', source, detailed }, signal)).metrics;
   }
 
-  async render(source: string, interactiveTasks: boolean, signal: AbortSignal) {
-    const { markup } = await this.run({ kind: 'render', source, interactiveTasks, syntax: markdownSyntax() }, signal);
+  async render(source: string, interactiveTasks: boolean, signal: AbortSignal, listPattern?: readonly OrderedListMarker[]) {
+    const { markup } = await this.run({ kind: 'render', source, interactiveTasks, syntax: markdownSyntax(), listPattern }, signal);
     signal.throwIfAborted();
     return sanitizeMarkdown(markup);
   }

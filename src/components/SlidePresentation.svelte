@@ -20,7 +20,7 @@
     onerror: (error: unknown) => void;
   } = $props();
 
-  const slides = $derived(renderMarkdownSlides(source.markdown));
+  const slides = $derived(renderMarkdownSlides(source.markdown, source.listPattern));
   let index = $state(0);
   let closing = $state(false);
   let windowed = $state(false);
@@ -95,7 +95,7 @@
   oncancel={(event) => { event.preventDefault(); void close(); }}>
   <div class="slide-frame" bind:this={frame}>
     <div class="slide-stage" bind:this={stage}>
-      <Preview source={source.markdown} sanitizedMarkup={slides[index]} path={source.path} vault={source.vault}
+      <Preview source={source.markdown} sanitizedMarkup={slides[index]} path={source.path} vault={source.vault} listPattern={source.listPattern}
         resolver={source.resolver} readNote={source.readNote} {offlineCharts} onnavigate={navigate} />
     </div>
     <footer class="slide-controls">

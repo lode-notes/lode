@@ -18,7 +18,7 @@
 
   let { source = '', sanitizedMarkup, title, titleIcon, onrename, path, vault, resolver, readNote, heading, headingColors, onselection, onnavigate,
     ontoggletask, tasksDisabled = false, offlineCharts, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, postprocess, trustedMarkdown, oncontextmenu,
-    renderInBackground, afterEditor, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers }: MarkdownPreviewOptions & {
+    renderInBackground, afterEditor, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers }: MarkdownPreviewOptions & {
     source?: string;
     pluginSyntax?: readonly MarkdownSyntaxRule[];
     pluginSerializers?: readonly MarkdownSerializer[];
@@ -33,7 +33,7 @@
     ontoggletask?: (source: string, offset: number, checked: boolean) => boolean;
     tasksDisabled?: boolean;
     oncontextmenu?: (event: MouseEvent) => void;
-    renderInBackground?: (source: string, interactiveTasks: boolean, signal: AbortSignal) => Promise<string>;
+    renderInBackground?: (source: string, interactiveTasks: boolean, signal: AbortSignal, pattern: MarkdownPreviewOptions['listPattern']) => Promise<string>;
     afterEditor?: Promise<unknown>;
   } = $props();
 
@@ -42,11 +42,12 @@
     if (sanitizedMarkup !== undefined) return { source };
     if (renderInBackground && source.length >= backgroundNoteLength) return {};
     return { source, markup: withMarkdownSyntax(pluginSyntax, () => withMarkdownSerializers(pluginSerializers,
-      () => renderMarkdown(source, { interactiveTasks: Boolean(ontoggletask) }))) };
+      () => renderMarkdown(source, { interactiveTasks: Boolean(ontoggletask), listPattern }))) };
   });
   let renderedText = initial.source;
   let renderedSyntax = untrack(() => pluginSyntax);
   let renderedSerializers = untrack(() => pluginSerializers);
+  let renderedPattern = untrack(() => listPattern);
   let renderedSource = $state(initial.markup);
   let renderFailed = $state(false);
   const baseHtml = $derived(sanitizedMarkup ?? renderedSource);
@@ -74,17 +75,18 @@
     const value = source;
     const syntax = pluginSyntax;
     const serializers = pluginSerializers;
+    const pattern = listPattern;
     const interactiveTasks = Boolean(ontoggletask);
     const background = value.length >= backgroundNoteLength && !serializers.some(({ name }) => value.includes(name))
       ? renderInBackground : undefined;
     const editorReady = background && afterEditor;
-    if (value === renderedText && syntax === renderedSyntax && serializers === renderedSerializers) return;
+    if (value === renderedText && syntax === renderedSyntax && serializers === renderedSerializers && pattern === renderedPattern) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     renderFailed = false;
     async function render() {
-      const markup = background ? await background(value, interactiveTasks, controller.signal)
-        : withMarkdownSyntax(syntax, () => withMarkdownSerializers(serializers, () => renderMarkdown(value, { interactiveTasks })));
+      const markup = background ? await background(value, interactiveTasks, controller.signal, pattern)
+        : withMarkdownSyntax(syntax, () => withMarkdownSerializers(serializers, () => renderMarkdown(value, { interactiveTasks, listPattern: pattern })));
       if (controller.signal.aborted) return;
       // Undo can restore the same markup string while a task input has been updated in place.
       if (interactiveTasks && markup === renderedSource) {
@@ -96,6 +98,7 @@
       renderedText = value;
       renderedSyntax = syntax;
       renderedSerializers = serializers;
+      renderedPattern = pattern;
       renderedSource = markup;
     }
     function schedule() {
@@ -120,7 +123,7 @@
     const controller = new AbortController();
     const mount = createMarkdownHydrator(attachments, {
       path, resolver, vault, readNote, offlineCharts, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, postprocess,
-      trustedMarkdown, pluginSyntax, pluginSerializers, signal: controller.signal,
+      trustedMarkdown, pluginSyntax, pluginSerializers, listPattern, signal: controller.signal,
     });
     mount(node, renderedText ?? '', 'reading');
     return () => controller.abort();

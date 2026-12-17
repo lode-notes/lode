@@ -1,5 +1,5 @@
 import DOMPurify from 'dompurify';
-import { Marked, Tokenizer } from 'marked';
+import { Marked, Renderer, Tokenizer } from 'marked';
 import type { MarkedExtension, Token, Tokens } from 'marked';
 import { externalUrl } from './paths';
 import type { VaultLink } from './paths';
@@ -18,6 +18,11 @@ import type { TextAttributes } from './markdown-text-attributes';
 import { chartInstallHint, chartLanguage, chartTableMarker } from '../plugins/offline-charts';
 import { pluginRendererReference } from './plugin-render';
 import { insidePluginBlock, isPluginBlockRule, markdownSerializers, markdownSyntax, pluginBlockClose, pluginBlockOpen, pluginInlineAt } from './plugin-markdown';
+import type { OrderedListMarker } from './ordered-list-style';
+
+interface ListRenderOptions {
+  outline?: { pattern: readonly OrderedListMarker[]; depth: number };
+}
 
 function link(target: string, label: string, kind: string) {
   return `<a href="${externalUrl(target) ? escape(target) : '#'}" data-target="${escape(target)}" data-kind="${kind}">${label}</a>`;
@@ -244,6 +249,17 @@ const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, o
     },
   },
   renderer: {
+    list(token) {
+      const { outline } = this.options as ListRenderOptions;
+      if (!outline || !token.ordered) return false;
+      const marker = outline.pattern[outline.depth++ % outline.pattern.length];
+      try {
+        const html = Renderer.prototype.list.call(this, token);
+        return marker === '1' ? html : html.replace(/^<ol/, `<ol type="${marker}"`);
+      } finally {
+        outline.depth--;
+      }
+    },
     html: ({ text }) => tableFormulaComment.test(text.trim()) || chartTableMarker.test(text.trim()) || taskPlanningComment.test(text.trim()) || tocMarkers.includes(text.trim())
       ? '' : escape(text),
     code({ lang, text }) {
@@ -290,17 +306,27 @@ const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, o
 
 const walkTokens = markdown.walkTokens.bind(markdown);
 
-export function renderMarkdown(source: string, options?: { interactiveTasks?: boolean }) {
+interface MarkdownRenderOptions {
+  interactiveTasks?: boolean;
+  listPattern?: readonly OrderedListMarker[];
+}
+
+function noteRenderOptions(pattern?: readonly OrderedListMarker[]) {
+  if (!pattern?.some((marker) => marker !== '1')) return markdown.defaults;
+  return { ...markdown.defaults, outline: { pattern, depth: 0 } };
+}
+
+export function renderMarkdown(source: string, options?: MarkdownRenderOptions) {
   return sanitizeMarkdown(renderMarkdownMarkup(source, options));
 }
 
 // Workers generate markup without a DOM. Sanitize it on the UI thread before inserting it.
-export function renderMarkdownMarkup(source: string, { interactiveTasks = false } = {}) {
+export function renderMarkdownMarkup(source: string, { interactiveTasks = false, listPattern }: MarkdownRenderOptions = {}) {
   const note = interactiveTasks ? noteSourceOffsets(source) : undefined;
   const tokens = note ? markdown.lexer(note.text) : lexNote(source);
   if (note) positionTaskCheckboxes(tokens, note.text, note.offset);
   indexMarkdownBlocks(tokens);
-  return renderWithFootnotes(tokens, footnoteDefinitions(tokens, walkTokens), markdown.defaults);
+  return renderWithFootnotes(tokens, footnoteDefinitions(tokens, walkTokens), noteRenderOptions(listPattern));
 }
 
 export function renderMarkdownInline(source: string) {
@@ -324,10 +350,10 @@ export function markdownSlideTokens(source: string) {
   return slides;
 }
 
-export function renderMarkdownSlides(source: string) {
+export function renderMarkdownSlides(source: string, listPattern?: readonly OrderedListMarker[]) {
   const slides = markdownSlideTokens(source);
   const definitions = footnoteDefinitions(slides.flat(), walkTokens);
-  const rendered = slides.map((tokens) => sanitizeMarkdown(renderWithFootnotes(tokens, definitions, markdown.defaults))).filter((html) => html.trim());
+  const rendered = slides.map((tokens) => sanitizeMarkdown(renderWithFootnotes(tokens, definitions, noteRenderOptions(listPattern)))).filter((html) => html.trim());
   return rendered.length ? rendered : [''];
 }
 
@@ -526,11 +552,11 @@ export function noteHoverExcerpt(source: string, fragment = '') {
   return { heading, text };
 }
 
-export function prepareMarkdownNote(source: string) {
-  return renderNoteTokens(lexNote(source));
+export function prepareMarkdownNote(source: string, listPattern?: readonly OrderedListMarker[]) {
+  return renderNoteTokens(lexNote(source), listPattern);
 }
 
-function renderNoteTokens(tokens: Token[]) {
+function renderNoteTokens(tokens: Token[], listPattern?: readonly OrderedListMarker[]) {
   const blocks = indexMarkdownBlocks(tokens);
   const definitions = footnoteDefinitions(tokens, walkTokens);
   const headings = tokens.flatMap((token, index) => {
@@ -551,7 +577,7 @@ function renderNoteTokens(tokens: Token[]) {
         const next = headings.slice(index + 1).find(({ level }) => level <= heading.level);
         content = tokens.slice(heading.index, next?.index);
       }
-      return sanitizeMarkdown(renderWithFootnotes(content, definitions, markdown.defaults));
+      return sanitizeMarkdown(renderWithFootnotes(content, definitions, noteRenderOptions(listPattern)));
     },
   };
 }

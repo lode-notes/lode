@@ -3,10 +3,11 @@
   import { onDestroy, onMount } from 'svelte';
   import { mobileSync, restoreSyncedNoteLineEndings } from '../lib/mobile-sync';
   import { renderMarkdown } from '../lib/markdown';
+  import type { OrderedListMarker } from '../lib/ordered-list-style';
   import { normalizeLineEndings } from '../lib/text-cleanup';
 
-  let { generation, issue, onsync, onediting }: {
-    generation: number; issue: string; onsync: () => void; onediting: (editing: boolean) => void;
+  let { generation, issue, listPattern, onsync, onediting }: {
+    generation: number; issue: string; listPattern: readonly OrderedListMarker[]; onsync: () => void; onediting: (editing: boolean) => void;
   } = $props();
 
   type Summary = { item: string; path: string; state: 'synced' | 'queued' | 'conflict' };
@@ -280,7 +281,7 @@
             </article>
           </div>
         {:else}
-          <article class="markdown-body" use:protectPreview aria-label="Markdown note">{@html renderMarkdown(note.text)}</article>
+          <article class="markdown-body" use:protectPreview aria-label="Markdown note">{@html renderMarkdown(note.text, { listPattern })}</article>
         {/if}
       {/if}
     {:else}

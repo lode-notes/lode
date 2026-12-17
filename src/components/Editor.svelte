@@ -73,7 +73,7 @@
   import { markdownEditor, markdownWithPluginSyntax } from '../lib/markdown-syntax';
   import { emptyMarkdownSerializers, emptyMarkdownSyntax, withMarkdownSyntax } from '../lib/plugin-markdown';
   import type { MarkdownSerializer, MarkdownSyntaxRule } from '../lib/plugin-markdown';
-  import { liveHeadingColors, livePluginMarkdown, livePreview, registerLiveMarkdownCleanup, renderedTablePosition, setEditorTask } from '../lib/live-editor';
+  import { liveHeadingColors, liveListPattern, livePluginMarkdown, livePreview, registerLiveMarkdownCleanup, renderedTablePosition, setEditorTask } from '../lib/live-editor';
   import { lintMarkdown } from '../lib/markdown-quality';
   import type { MarkdownFormatOptions } from '../lib/markdown-format-options';
   import type { MarkdownIssue } from '../lib/markdown-quality';
@@ -102,7 +102,7 @@
   let {
     value, title, titleIcon, readonly = false, fileChangePending, quietFileChange = false, live, showLineNumbers, toolbar, typewriter, writingContext,
     path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr, offlineCharts,
-    markdownLint = false, markdownFormatOptions, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, pluginEditor, planningCheckbox, planningCycle, trustedMarkdown,
+    markdownLint = false, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, pluginEditor, planningCheckbox, planningCycle, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite,
     oncommanderror, oncopy, oninserttemplate, oninsertemoji, onfindreplace, transform,
   }: MarkdownPreviewOptions & {
@@ -240,7 +240,7 @@
 
   $effect(() => {
     const view = editor;
-    const extension = live ? preview : [];
+    const extension = live ? [preview, listPattern ? liveListPattern.of(listPattern) : []] : [];
     view?.dispatch({ effects: display.reconfigure(extension) });
   });
 
@@ -277,7 +277,7 @@
     const controller = new AbortController();
     const mount = createMarkdownHydrator(attachments, {
       path, resolver, vault, readNote, offlineCharts, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer,
-      trustedMarkdown, pluginSyntax, pluginSerializers, draft: source, signal: controller.signal, onLayout: () => view.requestMeasure(),
+      trustedMarkdown, pluginSyntax, pluginSerializers, listPattern, draft: source, signal: controller.signal, onLayout: () => view.requestMeasure(),
     });
     const hydrated = new WeakSet<HTMLElement>();
     hydrateLive = (root) => {

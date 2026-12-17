@@ -85,6 +85,7 @@
   import LayoutSettings from './components/LayoutSettings.svelte';
   import KeyboardSettingsPanel from './components/KeyboardSettings.svelte';
   import SettingsWindow, { isSettingsPage, type SettingsPage } from './components/SettingsWindow.svelte';
+  import OrderedListSettings from './components/OrderedListSettings.svelte';
   import SettingsBackButton from './components/SettingsBackButton.svelte';
   import PluginSettingsPage from './components/PluginSettingsPage.svelte';
   import CommunityPluginsPanel from './components/CommunityPlugins.svelte';
@@ -119,6 +120,8 @@
   import type { Layout, NoteView, Panel, ReadingWidth } from './lib/layout';
   import { canBindCommand, changeShortcut, eventChord, keyboardPlatform, keyboardStorageKey, loadKeyboard, saveKeyboard, shortcutCatalog, shortcutLabel, shortcutMap } from './lib/keyboard';
   import { markdownActions } from './lib/editor-commands';
+  import { loadOrderedListSettings, orderedListPattern, orderedListStorageKey, saveOrderedListSettings } from './lib/ordered-list-style';
+  import type { OrderedListMarker } from './lib/ordered-list-style';
   import { loadMarkdownFormatOptions, saveMarkdownFormatOptions, type MarkdownFormatOptions } from './lib/markdown-format-options';
   import { tableCommandLabels } from './lib/markdown-tables';
   import type { CommandShortcut, KeyboardSettings } from './lib/keyboard';
@@ -265,6 +268,8 @@
   let closeToTray = $state(loadEnabledPreference(closeToTrayStorageKey, true));
   let markdownLint = $state(loadEnabledPreference(markdownLintKey));
   let markdownFormatOptions = $state.raw(loadMarkdownFormatOptions());
+  let orderedLists = $state.raw(loadOrderedListSettings());
+  const listPattern = $derived(orderedListPattern(orderedLists));
   const model = new Workspace();
   let sampleProjectRoot = $state(loadSampleProjectRoot());
   const searchClient = new VaultSearchClient();
@@ -351,8 +356,8 @@
       throw error;
     });
   }
-  const renderLargePreview = (source: string, interactiveTasks: boolean, signal: AbortSignal) =>
-    model.noteAnalysis.render(source, interactiveTasks, signal);
+  const renderLargePreview = (source: string, interactiveTasks: boolean, signal: AbortSignal, pattern?: readonly OrderedListMarker[]) =>
+    model.noteAnalysis.render(source, interactiveTasks, signal, pattern);
   const loadMarkdownFormatting = () => import('./components/MarkdownFormatting.svelte');
   const loadBaseFile = () => import('./components/BaseFile.svelte');
   const loadNoteLinks = () => import('./components/NoteLinks.svelte');
@@ -1696,7 +1701,7 @@
   function settingsSnapshot(): SettingsSnapshot {
     const vaults = new Set([...storedTreeVaults(), vaultKey]);
     return {
-      appearance: theme, layout, caret: caretPreferences, keyboard, links: model.linkSettings, contextMenu: contextMenuMode,
+      appearance: theme, layout, caret: caretPreferences, keyboard, links: model.linkSettings, orderedLists, contextMenu: contextMenuMode,
       ...performanceSettings, closeToTray, backups: model.backupSettings,
       fileTrees: [...vaults].map((vault) => ({ vault, preferences: vault === vaultKey ? treePreferences : loadTreePreferences(vault) })),
       bookmarks, workspaces: savedWorkspaces, recentVaults,
@@ -1711,6 +1716,7 @@
     setPane(focusedPane, { ...pane, view: layout.view });
     caretPreferences = settings.caret;
     keyboard = settings.keyboard;
+    orderedLists = settings.orderedLists;
     contextMenuMode = settings.contextMenu;
     performanceSettings = normalizePerformanceSettings(settings);
     closeToTray = settings.closeToTray;
@@ -2276,7 +2282,7 @@
   function currentExportSource(): ExportSource | undefined {
     if (!note || exportBusy || settingsTransferBusy || model.managingFiles) return;
     return { title: activeTitle, path: activePath, markdown: note.draft, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote,
-      trustedMarkdown, pluginSyntax, pluginSerializers };
+      trustedMarkdown, pluginSyntax, pluginSerializers, listPattern };
   }
 
   function openExport() {
@@ -2304,7 +2310,7 @@
       for (const path of [...new Set(paths)].sort()) {
         const markdown = await readNote(path);
         if (markdown === undefined) throw new Error(`Could not read ${path}.`);
-        sources.push({ title: noteTitle(path), path, markdown, vault, resolver, readNote, trustedMarkdown, pluginSyntax, pluginSerializers });
+        sources.push({ title: noteTitle(path), path, markdown, vault, resolver, readNote, trustedMarkdown, pluginSyntax, pluginSerializers, listPattern });
       }
       if (model.vault !== vault || !sources.length) return;
       exportSource = sources[0];
@@ -2377,7 +2383,7 @@
   function presentSlides() {
     if (!note || attachment || presentation || model.busy) return;
     menuRequest = undefined;
-    presentation = { title: activeTitle, path: activePath, markdown: note.draft, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote };
+    presentation = { title: activeTitle, path: activePath, markdown: note.draft, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote, listPattern };
   }
 
   function releasePrintSurface() {
@@ -7368,6 +7374,7 @@
     if (event.key === namedCommandsStorageKey) namedCommands = loadNamedCommands();
     if (event.key === keyboardStorageKey) keyboard = loadKeyboard();
     if (event.key === markdownLintKey) markdownLint = loadEnabledPreference(markdownLintKey);
+    if (event.key === orderedListStorageKey || event.key === null) orderedLists = loadOrderedListSettings();
     if (event.key === closeToTrayStorageKey || event.key === null) closeToTray = loadEnabledPreference(closeToTrayStorageKey, true);
     if (event.key === cleanPasteKey) cleanPasteEnabled = loadEnabledPreference(cleanPasteKey);
     if (event.key === sampleProjectStorageKey || event.key?.startsWith(sampleNoteStoragePrefix)) retargetVaultPaths(model.syncSamples());
@@ -7688,7 +7695,7 @@
                  searchEmbeds: searchEmbeds[index], baseEmbeds: baseEmbeds[index],
                  taskQueries: taskPlanner ? taskQueries[index] : undefined,
                   canvasEmbeds: visualWorkspace ? canvasEmbeds[index] : undefined, pluginRenderer: communityRenderer, postprocess: postprocessMarkdown,
-                  trustedMarkdown,
+                  trustedMarkdown, listPattern,
                }}
                {#if !focusMode && (toolbarPlugins.some(({ location }) => location === 'note') || trustedPlugins.widgets.some(({ location }) => location === 'note'))}
                  <div class="workspace-plugin-actions note-plugin-actions" role="group" aria-label="Note plugin actions">
@@ -8696,6 +8703,10 @@
       {/if}
       <fieldset class="palette-group">
         <legend>Editor</legend>
+        <OrderedListSettings settings={orderedLists} onchange={(settings) => {
+          orderedLists = settings;
+          saveOrderedListSettings(settings);
+        }} />
         <div class="settings-row">
           <div>
             <label for="markdown-lint">Markdown linting</label>
@@ -8928,7 +8939,7 @@
   {:else if currentModal === 'lode-sync'}
     {#if syncBeta && mobileApp}
       <LodeSyncSettings mobile editing={mobileSyncEditing}>
-        <MobileSyncProjects generation={mobileSyncGeneration} issue={mobileSyncIssue} onsync={() => wakeMobileSync()}
+        <MobileSyncProjects generation={mobileSyncGeneration} issue={mobileSyncIssue} {listPattern} onsync={() => wakeMobileSync()}
           onediting={(editing) => { mobileSyncEditing = editing; }} />
       </LodeSyncSettings>
     {:else if syncBeta}

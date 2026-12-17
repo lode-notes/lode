@@ -15,6 +15,7 @@ import temmlStylesheet from 'temml/dist/Temml-Local.css?inline';
 import { externalUrl, isMarkdown, linkFragment } from './paths';
 import type { LinkResolver } from './paths';
 import type { DesktopVault } from './vault';
+import type { OrderedListMarker } from './ordered-list-style';
 import stylesheet from './document-export.css?raw';
 
 export const exportStylesheet = stylesheet;
@@ -26,6 +27,7 @@ export interface ExportSource {
   vault: DesktopVault | null;
   resolver: LinkResolver;
   readNote?: ReadMarkdownNote;
+  listPattern?: readonly OrderedListMarker[];
   pluginSyntax?: readonly MarkdownSyntaxRule[];
   pluginSerializers?: readonly MarkdownSerializer[];
   trustedMarkdown?: TrustedMarkdownHooks;
@@ -87,19 +89,19 @@ async function prepareExportContent(source: ExportSource, layout: ExportLayout, 
   const serializers = source.pluginSerializers ?? markdownSerializers();
   withMarkdownSyntax(syntax, () => withMarkdownSerializers(serializers, () => {
     if (layout === 'slides') {
-      for (const markup of renderMarkdownSlides(source.markdown)) {
+      for (const markup of renderMarkdownSlides(source.markdown, source.listPattern)) {
         const slide = document.createElement('section');
         slide.className = 'export-slide';
         slide.innerHTML = markup;
         content.append(slide);
       }
     } else {
-      content.innerHTML = renderMarkdown(source.markdown);
+      content.innerHTML = renderMarkdown(source.markdown, { listPattern: source.listPattern });
     }
   }));
   const embeds: { root: HTMLElement; location: MarkdownEmbedLocation }[] = [];
   await new MarkdownEmbeds(source.path, source.resolver, source.readNote ?? source.vault?.readNote.bind(source.vault),
-    undefined, undefined, syntax, serializers).expand(content, (root, _, location) => { embeds.push({ root, location }); });
+    undefined, undefined, syntax, serializers, source.listPattern).expand(content, (root, _, location) => { embeds.push({ root, location }); });
   for (const span of content.querySelectorAll('[data-lode-text-style]')) span.removeAttribute('data-lode-text-style');
   const first = layout === 'slides' ? content.firstElementChild! : content;
   if (addTitle && !first.firstElementChild?.matches(layout === 'slides' ? 'h1, h2' : 'h1')) {

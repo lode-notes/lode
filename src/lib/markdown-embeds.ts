@@ -3,6 +3,7 @@ import { isMarkdown, linkFragment } from './paths';
 import type { LinkResolver } from './paths';
 import { markdownSerializers, markdownSyntax, withMarkdownSerializers, withMarkdownSyntax } from './plugin-markdown';
 import type { MarkdownSerializer, MarkdownSyntaxRule } from './plugin-markdown';
+import type { OrderedListMarker } from './ordered-list-style';
 
 export type ReadMarkdownNote = (path: string) => string | undefined | Promise<string | undefined>;
 type Cleanup = () => void;
@@ -28,6 +29,7 @@ export class MarkdownEmbeds {
     private readonly postprocess?: (path: string, html: string, signal: AbortSignal) => Promise<string>,
     private readonly syntax: readonly MarkdownSyntaxRule[] = markdownSyntax(),
     private readonly serializers: readonly MarkdownSerializer[] = markdownSerializers(),
+    private readonly listPattern?: readonly OrderedListMarker[],
   ) {}
 
   expand(root: HTMLElement, onContent?: EmbedContent, lifetime?: AbortSignal) {
@@ -56,7 +58,7 @@ export class MarkdownEmbeds {
       pending = Promise.resolve().then(() => this.readNote?.(path)).then((source) => {
         if (source === undefined || this.signal?.aborted) return;
         if (source.length > maxSourceLength) return 'large' as const;
-        return { source, note: withMarkdownSyntax(this.syntax, () => prepareMarkdownNote(source)) };
+        return { source, note: withMarkdownSyntax(this.syntax, () => prepareMarkdownNote(source, this.listPattern)) };
       }).catch(() => undefined);
       this.notes.set(path, pending);
     }

@@ -15,7 +15,8 @@ const server = await createServer({
 after(() => server.close());
 
 const { bookmarkId, normalizeBookmarks } = await server.ssrLoadModule('/src/lib/bookmarks.ts');
-const { noteBlockAt, noteFootnotes, noteFragment, noteOutline } = await server.ssrLoadModule('/src/lib/markdown.ts');
+const { noteBlockAt, noteFootnotes, noteFragment, noteOutline, renderMarkdownMarkup } = await server.ssrLoadModule('/src/lib/markdown.ts');
+const { outlinePattern, orderedListLabel, parseOrderedListPattern } = await server.ssrLoadModule('/src/lib/ordered-list-style.ts');
 const { linkMention, mentionOccurrences, mentionPattern } = await server.ssrLoadModule('/src/lib/note-links.ts');
 const { markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts');
 const { tagRename } = await server.ssrLoadModule('/src/lib/note-tag-rename.ts');
@@ -241,10 +242,37 @@ test('outliner moves sibling subtrees and retains descendants, spacing, and sele
 
 test('outliner indents under a previous sibling and outdents after the original parent tree', () => {
   assert.equal(editList('10. Parent\n11. Target\n    - Child', 'Target', 'indent'),
-    '10. Parent\n    11. Target\n        - Child');
+    '10. Parent\n    1. Target\n       - Child');
   assert.equal(editList('- Parent\n  - Target\n    - Child\n  - Keep\n- Next', 'Target', 'outdent'),
     '- Parent\n  - Keep\n- Target\n  - Child\n- Next');
   assert.equal(editList('---\n- Target\n---\n', 'Target', 'indent'), undefined);
+});
+
+test('ordered branches continue their destination list and preserve attached content', () => {
+  const source = '8. Parent\n    1. First child\n9. Target\n   - Attached';
+  const nested = '8. Parent\n    1. First child\n    2. Target\n       - Attached';
+  assert.equal(editList(source, 'Target', 'indent'), nested);
+  assert.equal(editList(nested, 'Target', 'outdent'), source);
+  assert.equal(editList('9. First\n   - Attached\n10. Second\n    - Child', 'Second', 'up'),
+    '9. Second\n   - Child\n10. First\n    - Attached');
+});
+
+test('ordered Markdown renders repeating patterns while keeping list boundaries and start values', () => {
+  const source = [
+    '1. First', '2. Second', '   1. Child', '   2. Next child', '      1. Grandchild', '         1. Third level',
+    '            1. Fourth level', '               1. Cycle', '', 'Paragraph', '', '4. Starts at four',
+  ].join('\n');
+  const lists = (pattern) => renderMarkdownMarkup(source, { listPattern: pattern }).match(/<ol[^>]*>/g);
+  assert.deepEqual(lists(outlinePattern), [
+    '<ol type="I">', '<ol type="A">', '<ol>', '<ol type="a">', '<ol type="i">', '<ol type="I">', '<ol type="I" start="4">',
+  ]);
+  assert.deepEqual(lists(['1']), ['<ol>', '<ol>', '<ol>', '<ol>', '<ol>', '<ol>', '<ol start="4">']);
+  assert.deepEqual(lists(parseOrderedListPattern('a., I')), [
+    '<ol type="a">', '<ol type="I">', '<ol type="a">', '<ol type="I">', '<ol type="a">', '<ol type="I">', '<ol type="a" start="4">',
+  ]);
+  assert.equal(parseOrderedListPattern('a, 2'), undefined);
+  assert.equal(orderedListLabel('A', 27), 'AA');
+  assert.equal(orderedListLabel('i', 49), 'xlix');
 });
 
 test('list Enter adds a child, Shift+Enter adds continuation text, and empty items outdent', () => {

@@ -16,12 +16,14 @@ import type { DesktopVault } from './vault';
 import { pluginMarkdownHydrator } from './plugin-render';
 import type { PluginMarkdownRenderer, TrustedMarkdownHooks } from './plugin-render';
 import type { MarkdownSerializer, MarkdownSyntaxRule } from './plugin-markdown';
+import type { OrderedListMarker } from './ordered-list-style';
 
 export interface MarkdownPreviewOptions {
   path: string;
   resolver: LinkResolver;
   vault: DesktopVault | null;
   readNote?: ReadMarkdownNote;
+  listPattern?: readonly OrderedListMarker[];
   offlineCharts?: boolean;
   searchEmbeds?: SearchEmbedContext;
   baseEmbeds?: BaseEmbedContext;
@@ -34,7 +36,7 @@ export interface MarkdownPreviewOptions {
 
 export function createMarkdownHydrator(attachments: MarkdownAttachments, {
   path, resolver, vault, readNote, offlineCharts = false, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, postprocess,
-  trustedMarkdown, pluginSyntax, pluginSerializers, draft, signal, onLayout,
+  trustedMarkdown, pluginSyntax, pluginSerializers, listPattern, draft, signal, onLayout,
 }: MarkdownPreviewOptions & { pluginSyntax: readonly MarkdownSyntaxRule[]; pluginSerializers: readonly MarkdownSerializer[];
   draft?: string; signal: AbortSignal; onLayout?: () => void }) {
   const loadNote = readNote ?? vault?.readNote.bind(vault);
@@ -79,7 +81,7 @@ export function createMarkdownHydrator(attachments: MarkdownAttachments, {
       depth: 0, fragment: '', signal: mounted.signal });
     const expand = () => {
       embeds ??= new MarkdownEmbeds(path, resolver, (target) =>
-        target === path && draft !== undefined ? draft : loadNote?.(target), signal, postprocess, pluginSyntax, pluginSerializers);
+        target === path && draft !== undefined ? draft : loadNote?.(target), signal, postprocess, pluginSyntax, pluginSerializers, listPattern);
       void embeds.expand(root, (content, source, location) => {
         const child = new AbortController();
         hydrate(content, source, location.path, child.signal);

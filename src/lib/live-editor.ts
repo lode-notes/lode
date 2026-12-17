@@ -22,11 +22,15 @@ import { externalUrl } from './paths';
 import type { VaultLink } from './paths';
 import { frontmatter } from './frontmatter';
 import { listGuideOffsets } from './list-subtree';
+import { orderedListLabel } from './ordered-list-style';
+import type { OrderedListMarker } from './ordered-list-style';
+import type { SyntaxNode } from '@lezer/common';
 import type { TaskCheckboxHandler } from '../plugins/tasks-planning/tasks';
 
 export { markdownEditor } from './markdown-syntax';
 
 export const liveHeadingColors = Facet.define<ReadonlyMap<number, string>>();
+export const liveListPattern = Facet.define<readonly OrderedListMarker[]>();
 interface PluginMarkdownRendering {
   rules: readonly MarkdownSyntaxRule[];
   serializers: readonly MarkdownSerializer[];
@@ -60,13 +64,15 @@ const code = Decoration.line({ class: 'cm-live-code-line' });
 const setextRule = Decoration.line({ class: 'cm-live-setext-rule' });
 
 class Glyph extends WidgetType {
-  constructor(readonly label: string) { super(); }
-  eq(other: Glyph) { return this.label === other.label; }
+  constructor(readonly label: string, readonly ordered = false) { super(); }
+  eq(other: Glyph) { return this.label === other.label && this.ordered === other.ordered; }
   toDOM() {
     const span = document.createElement('span');
-    span.className = 'cm-live-glyph';
     span.textContent = this.label;
-    span.setAttribute('aria-hidden', 'true');
+    if (!this.ordered) {
+      span.className = 'cm-live-glyph';
+      span.setAttribute('aria-hidden', 'true');
+    }
     return span;
   }
 }
@@ -183,11 +189,27 @@ function textAttributeMark(attributes: TextAttributes, link?: Record<string, str
   return Decoration.mark({ tagName: attributes.script, class: className, attributes: { ...link, style: css.filter(Boolean).join('; ') } });
 }
 
+function listOrdinal(state: EditorState, item: SyntaxNode, cache: Map<number, number>) {
+  let offset = 0;
+  let first = item;
+  for (let previous = item.prevSibling; previous; previous = previous.prevSibling) {
+    if (previous.name !== 'ListItem') continue;
+    first = previous;
+    offset++;
+    const known = cache.get(previous.from);
+    if (known !== undefined) return known + offset;
+  }
+  const mark = first.getChild('ListMark')!;
+  return Number(state.sliceDoc(mark.from, mark.to - 1)) + offset;
+}
+
 function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate, navigate: (link: VaultLink) => void): DecorationSet {
   const { state, viewport } = view;
   const doc = state.doc;
   const headerEnd = state.field(frontmatterEnd);
   const colors = state.facet(liveHeadingColors)[0];
+  const pattern = state.facet(liveListPattern)[0];
+  const ordinals = new Map<number, number>();
   const ranges: Range<Decoration>[] = [];
   const add = (decor: Decoration, from: number, to = from) => {
     if (from < to || decor === quote || decor === code || decor === setextRule) ranges.push(decor.range(from, to));
@@ -318,11 +340,25 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
       }
     } else if (name === 'ListMark') {
       for (const offset of listGuideOffsets(doc, node)) add(listGuide, first.from + offset, first.from + offset + 1);
-      const task = node.parent?.getChild('Task')?.getChild('TaskMarker');
+      const item = node.parent;
+      const list = item?.parent;
+      const task = item?.getChild('Task')?.getChild('TaskMarker');
       if (task) {
         if (!view.hasFocus || !selectionTouches(state, from, task.to)) {
           const checked = /x/i.test(doc.sliceString(task.from, task.to));
           add(Decoration.replace({ widget: new TaskCheckbox(task.from + 1, checked, setTask) }), from, task.to);
+        }
+      } else if (item && list?.name === 'OrderedList' && pattern?.length) {
+        const ordinal = listOrdinal(state, item, ordinals);
+        ordinals.set(item.from, ordinal);
+        if (view.hasFocus && selectionTouches(state, from, to)) return;
+        let depth = 0;
+        for (let ancestor = list.parent; ancestor; ancestor = ancestor.parent) {
+          if (ancestor.name === 'OrderedList') depth++;
+        }
+        const label = `${orderedListLabel(pattern[depth % pattern.length], ordinal)}.`;
+        if (label !== doc.sliceString(from, to)) {
+          add(Decoration.replace({ widget: new Glyph(label, true) }), from, to);
         }
       } else if (!active && !/^[0-9]/.test(doc.sliceString(from, to))) {
         add(Decoration.replace({ widget: new Glyph('•') }), from, to);
@@ -410,10 +446,10 @@ export function renderedTablePosition(view: EditorView, target: EventTarget | nu
 
 class RenderedBlock extends WidgetType {
   constructor(readonly markdown: string, readonly from: number, readonly tableFrom: number | undefined,
-    readonly rendering: PluginMarkdownRendering, readonly tasks: boolean,
+    readonly rendering: PluginMarkdownRendering, readonly tasks: boolean, readonly listPattern: readonly OrderedListMarker[] | undefined,
     readonly hydrate: Hydrate, readonly navigate: (link: VaultLink) => void, readonly setTask: SetTask) { super(); }
   eq(other: RenderedBlock) {
-    return this.rendering === other.rendering && this.tasks === other.tasks && this.markdown === other.markdown
+    return this.rendering === other.rendering && this.tasks === other.tasks && this.markdown === other.markdown && this.listPattern === other.listPattern
       && this.from === other.from && this.tableFrom === other.tableFrom;
   }
 
@@ -421,7 +457,7 @@ class RenderedBlock extends WidgetType {
     const container = document.createElement('div');
     container.className = 'markdown-body cm-live-block';
     container.innerHTML = withMarkdownSyntax(this.rendering.rules, () => withMarkdownSerializers(this.rendering.serializers,
-      () => renderMarkdown(this.markdown, { interactiveTasks: this.tasks })));
+      () => renderMarkdown(this.markdown, { interactiveTasks: this.tasks, listPattern: this.listPattern })));
     if (this.tableFrom !== undefined) container.dataset.tableFrom = String(this.tableFrom);
     if (!view.state.readOnly) {
       container.tabIndex = 0;
@@ -478,6 +514,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
       if (update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged ||
         syntaxTree(update.startState) !== syntaxTree(update.state) ||
         update.startState.facet(livePluginMarkdown) !== update.state.facet(livePluginMarkdown) ||
+        update.startState.facet(liveListPattern) !== update.state.facet(liveListPattern) ||
         update.startState.facet(liveHeadingColors) !== update.state.facet(liveHeadingColors)) {
         this.decorations = inlineDecorations(update.view, setTask, hydrate, navigate);
       }
@@ -488,6 +525,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
     const decorations: Range<Decoration>[] = [];
     const headerEnd = state.field(frontmatterEnd);
     const rendering = state.facet(livePluginMarkdown);
+    const listPattern = state.facet(liveListPattern)[0];
     for (let node = syntaxTree(state).topNode.firstChild; node; node = node.nextSibling) {
       const { from, to, name } = node;
       if (from < headerEnd) continue;
@@ -515,7 +553,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
       if (name !== 'Table' && name !== 'FencedCode' && name !== 'CodeBlock' && name !== 'HorizontalRule' && !image && !media && !callout && !math && !plugin) continue;
       if (state.field(focusState, false) && selectionTouches(state, start, to)) continue;
       const widget = new RenderedBlock(state.doc.sliceString(start, to), start, name === 'Table' ? from : undefined,
-        rendering, !state.readOnly && (callout || plugin), hydrate, navigate, setTask);
+        rendering, !state.readOnly && (callout || plugin), listPattern, hydrate, navigate, setTask);
       decorations.push(Decoration.replace({ block: true, widget }).range(start, to));
     }
     return RangeSet.of(decorations);
@@ -527,6 +565,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
       return transaction.docChanged || transaction.selection || transaction.effects.some((effect) => effect.is(focusEffect)) ||
         syntaxTree(transaction.startState) !== syntaxTree(transaction.state) || transaction.startState.readOnly !== transaction.state.readOnly
         || transaction.startState.facet(livePluginMarkdown) !== transaction.state.facet(livePluginMarkdown)
+        || transaction.startState.facet(liveListPattern) !== transaction.state.facet(liveListPattern)
         ? renderBlocks(transaction.state) : previous;
     },
     provide: (field) => EditorView.decorations.from(field),

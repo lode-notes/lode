@@ -1,11 +1,12 @@
 import { analyzeNote, renderMarkdownMarkup } from './markdown';
 import { emptyMarkdownSyntax, withMarkdownSyntax } from './plugin-markdown';
 import type { MarkdownSyntaxRule } from './plugin-markdown';
+import type { OrderedListMarker } from './ordered-list-style';
 import { writingMetrics } from './writing-metrics';
 
 export type NoteJob = { kind: 'analyze'; source: string; syntax?: readonly MarkdownSyntaxRule[] }
   | { kind: 'measure'; source: string; detailed: boolean }
-  | { kind: 'render'; source: string; interactiveTasks: boolean; syntax?: readonly MarkdownSyntaxRule[] };
+  | { kind: 'render'; source: string; interactiveTasks: boolean; syntax?: readonly MarkdownSyntaxRule[]; listPattern?: readonly OrderedListMarker[] };
 
 export function runNoteJob(job: NoteJob) {
   switch (job.kind) {

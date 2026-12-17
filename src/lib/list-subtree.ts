@@ -1,5 +1,5 @@
 import { syntaxTree } from '@codemirror/language';
-import { countColumn, findColumn } from '@codemirror/state';
+import { ChangeSet, countColumn, findColumn } from '@codemirror/state';
 import type { EditorState, Text, TransactionSpec } from '@codemirror/state';
 import type { Parser, SyntaxNode } from '@lezer/common';
 import { frontmatter } from './frontmatter';
@@ -23,7 +23,7 @@ const frontmatterEnds = new WeakMap<Text, number>();
 function itemSpan(doc: Text, item: SyntaxNode, offset = 0) {
   const first = doc.lineAt(offset + item.from);
   return { from: first.from, to: doc.lineAt(offset + item.to).to,
-    prefix: first.text.slice(0, offset + item.from - first.from), first };
+    prefix: first.text.slice(0, offset + (item.getChild('ListMark')?.from ?? item.from) - first.from), first };
 }
 
 function bodyStart(state: EditorState) {
@@ -39,7 +39,7 @@ export function listItemOnLine(state: EditorState, lineFrom: number) {
   const line = state.doc.lineAt(lineFrom);
   const marker = line.from + leadingSpace(line.text).length;
   const item = listItem(syntaxTree(state).resolveInner(marker, 1));
-  if (item?.from === marker && item.getChild('ListMark') && marker >= bodyStart(state)) return item;
+  if (item?.getChild('ListMark')?.from === marker && marker >= bodyStart(state)) return item;
 }
 
 function indentAfterMarker(line: string, end: number) {
@@ -47,6 +47,44 @@ function indentAfterMarker(line: string, end: number) {
   const contentColumn = column(line.slice(0, end + leadingSpace(line.slice(end)).length));
   // Markdown treats more than four spaces after a marker as indented code.
   return contentColumn > markerColumn && contentColumn <= markerColumn + 4 ? contentColumn : markerColumn + 1;
+}
+
+function markerAfter(doc: Text, item: SyntaxNode, offset: number) {
+  let first = item;
+  let count = 1;
+  for (let previous = item.prevSibling; previous; previous = previous.prevSibling) {
+    if (previous.name !== 'ListItem') continue;
+    first = previous;
+    count++;
+  }
+  const mark = first.getChild('ListMark')!;
+  const number = Number(doc.sliceString(offset + mark.from, offset + mark.to - 1));
+  return String(Math.min(number + count, 999999999)) + doc.sliceString(offset + mark.to - 1, offset + mark.to);
+}
+
+function markerText(doc: Text, item: SyntaxNode, offset: number) {
+  const mark = item.getChild('ListMark')!;
+  return doc.sliceString(offset + mark.from, offset + mark.to);
+}
+
+function listMarkupChanges(doc: Text, item: SyntaxNode, offset: number, marker: string, delta: number) {
+  const { from, to, prefix, first } = itemSpan(doc, item, offset);
+  const oldEnd = offset + item.getChild('ListMark')!.to - first.from;
+  const oldContent = indentAfterMarker(first.text, oldEnd);
+  const newPrefix = (delta ? ' '.repeat(Math.max(0, column(prefix) + delta)) : prefix) + marker;
+  const newContent = indentAfterMarker(newPrefix + first.text.slice(oldEnd), newPrefix.length);
+  const changes = [{ from, to: from + oldEnd, insert: newPrefix }];
+  const last = doc.lineAt(to).number;
+  for (let number = first.number + 1; number <= last; number++) {
+    const line = doc.line(number);
+    if (!line.text.trim()) continue;
+    const indent = leadingSpace(line.text);
+    const width = column(indent);
+    // Continuation text and children follow the content column as the number changes width.
+    const shift = item.parent?.name === 'OrderedList' && width >= oldContent ? newContent - oldContent : delta;
+    if (shift) changes.push({ from: line.from, to: line.from + indent.length, insert: ' '.repeat(Math.max(0, width + shift)) });
+  }
+  return changes;
 }
 
 function listPrefix(doc: Text, item: SyntaxNode) {
@@ -63,22 +101,39 @@ function listPrefix(doc: Text, item: SyntaxNode) {
 function reordered(doc: Text, item: SyntaxNode, sibling: SyntaxNode, anchor: number, head: number, offset = 0): TransactionSpec {
   const { from, to } = itemSpan(doc, item, offset);
   const other = itemSpan(doc, sibling, offset);
-  const text = doc.sliceString(from, to);
+  const first = item.parent?.name === 'OrderedList' ? item.parent.getChild('ListItem') : null;
+  const incoming = first?.from === sibling.from && sibling.from < item.from ? item
+    : first?.from === item.from && sibling.from > item.from ? item.nextSibling : null;
+  let edits = ChangeSet.empty(doc.length);
+  if (first && incoming) {
+    const firstMarker = markerText(doc, first, offset);
+    const incomingMarker = markerText(doc, incoming, offset);
+    if (firstMarker !== incomingMarker) {
+      edits = ChangeSet.of([
+        ...listMarkupChanges(doc, first, offset, incomingMarker, 0),
+        ...listMarkupChanges(doc, incoming, offset, firstMarker, 0),
+      ], doc.length);
+    }
+  }
+  const marked = edits.apply(doc);
+  const slice = (from: number, to: number) => marked.sliceString(edits.mapPos(from), edits.mapPos(to));
+  const text = slice(from, to);
   let start = from, end = to, insert: string, shift: number;
   if (sibling.from < item.from) {
     const previous = itemSpan(doc, item.prevSibling!, offset);
     start = other.from;
-    insert = text + doc.sliceString(previous.to, from) + doc.sliceString(start, previous.to);
+    insert = text + slice(previous.to, from) + slice(start, previous.to);
     shift = start - from;
   } else {
     const next = itemSpan(doc, item.nextSibling!, offset);
     end = other.to;
-    const before = doc.sliceString(next.from, end) + doc.sliceString(to, next.from);
+    const before = slice(next.from, end) + slice(to, next.from);
     insert = before + text;
     shift = before.length;
   }
+  const position = (at: number) => from + shift + edits.mapPos(at, 1) - edits.mapPos(from);
   return { changes: { from: start, to: end, insert },
-    selection: { anchor: anchor + shift, head: head + shift }, scrollIntoView: true };
+    selection: { anchor: position(anchor), head: position(head) }, scrollIntoView: true };
 }
 
 function childList(item: SyntaxNode) {
@@ -186,28 +241,40 @@ export function listSubtreeEdit(state: EditorState, parser: Parser, action: List
   // At a child item's end, resolving to the right may find only its parent.
   const side = main.head === line.to ? -1 : 1;
   const item = listItem(tree.resolveInner(cursor, side)) ?? listItem(tree.resolveInner(cursor, side === 1 ? -1 : 1));
-  if (!item || !item.getChild('ListMark')) return;
+  const mark = item?.getChild('ListMark');
+  if (!item || !mark) return;
 
   const span = (node: SyntaxNode) => itemSpan(doc, node, start);
 
-  const { from, to, prefix, first } = span(item);
+  const { from, to, prefix } = span(item);
   if (main.from < from || main.to > to || !/^[ \t]*$/.test(prefix)) return;
   if (action === 'up' || action === 'down') {
     const sibling = action === 'up' ? item.prevSibling : item.nextSibling;
     return sibling?.name === 'ListItem' ? reordered(doc, item, sibling, main.anchor, main.head, start) : undefined;
   }
-  const text = source.slice(from, to);
   let replacementTo = to;
   let before = '';
   let delta = 0;
+  const originalMarker = doc.sliceString(start + mark.from, start + mark.to);
+  const ordered = item.parent?.name === 'OrderedList';
+  let marker = originalMarker;
 
   if (action === 'indent') {
     const sibling = item.prevSibling;
-    const mark = sibling?.getChild('ListMark');
-    if (!sibling || !mark) return;
+    const siblingMark = sibling?.getChild('ListMark');
+    if (!sibling || !siblingMark) return;
     const { first } = span(sibling);
-    const markerEnd = start + mark.to - first.from;
+    const markerEnd = start + siblingMark.to - first.from;
     delta = indentAfterMarker(first.text, markerEnd) - column(prefix);
+    if (ordered) {
+      const nested = sibling.lastChild;
+      const last = nested?.name === 'OrderedList' ? nested.lastChild : null;
+      const nestedPrefix = last?.name === 'ListItem' ? span(last).prefix : undefined;
+      if (last && nestedPrefix !== undefined && /^[ \t]*$/.test(nestedPrefix)) {
+        delta = column(nestedPrefix) - column(prefix);
+        marker = markerAfter(doc, last, start);
+      } else marker = '1' + originalMarker.at(-1);
+    }
     if (delta <= 0) return;
   } else {
     const parent = listItem(item.parent);
@@ -216,6 +283,7 @@ export function listSubtreeEdit(state: EditorState, parser: Parser, action: List
     if (!/^[ \t]*$/.test(outer.prefix)) return;
     delta = column(outer.prefix) - column(prefix);
     if (delta >= 0) return;
+    if (ordered) marker = parent.parent?.name === 'OrderedList' ? markerAfter(doc, parent, start) : '1' + originalMarker.at(-1);
     if (to < outer.to) {
       let next = doc.line(doc.lineAt(to).number + 1);
       while (!next.text.trim() && next.to < outer.to) next = doc.line(next.number + 1);
@@ -224,25 +292,17 @@ export function listSubtreeEdit(state: EditorState, parser: Parser, action: List
     }
   }
 
-  const prefixChanges = new Map<number, number>();
-  let netChange = 0;
-  const shifted = text.split('\n').map((value, index) => {
-    const indent = leadingSpace(value);
-    const replacement = value.trim() ? ' '.repeat(Math.max(0, column(indent) + delta)) : indent;
-    netChange += replacement.length - indent.length;
-    prefixChanges.set(first.number + index, netChange);
-    return replacement + value.slice(indent.length);
-  });
-
+  const changes = listMarkupChanges(doc, item, start, marker, delta);
+  const moved = state.changes(changes);
+  const insert = moved.apply(doc).sliceString(from, moved.mapPos(to, 1));
   function position(at: number) {
-    const current = doc.lineAt(at);
-    const prior = prefixChanges.get(current.number - 1) ?? 0;
-    const shift = (prefixChanges.get(current.number) ?? 0) - prior;
-    return before.length + at + prior + Math.max(current.from - at, shift);
+    const { to: markerEnd, insert: newPrefix } = changes[0];
+    if (at > from && at < markerEnd) return from + before.length + Math.min(at - from, newPrefix.length);
+    return before.length + moved.mapPos(at, 1);
   }
 
   return {
-    changes: { from, to: replacementTo, insert: before + shifted.join('\n') },
+    changes: { from, to: replacementTo, insert: before + insert },
     selection: { anchor: position(main.anchor), head: position(main.head) },
     scrollIntoView: true,
   };

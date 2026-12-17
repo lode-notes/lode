@@ -286,6 +286,86 @@ test('outline shortcuts and drag handles edit Markdown branches in the note pane
   } finally { await browser?.close(); await server.close(); }
 });
 
+test('numbered outlines repeat by level and remember custom and classic styles', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const source = ['1. First', '2. Second', '   1. Child', '   2. Next child', '      1. Grandchild',
+      '         1. Third level', '            1. Fourth level', '               1. Cycle', '3. Move under Second'].join('\n');
+    const url = new URL(server.resolvedUrls.local[0]);
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
+    await page.addInitScript((markdown) => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      if (!localStorage.getItem('lode.sample-notes.v1.Start here.md')) localStorage.setItem('lode.sample-notes.v1.Start here.md', markdown);
+    }, source);
+    await page.goto(url.href);
+    const switchMode = async (name) => {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+      await page.getByRole('button', { name: 'Commands', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
+      const option = page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) });
+      if (await option.isEnabled()) await option.click();
+      else await page.keyboard.press('Escape');
+    };
+    const openSettings = () => page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const closeSettings = () => page.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    const mode = page.getByLabel('Numbered list style');
+    const editor = page.getByRole('textbox', { name: 'Markdown editor' });
+    const line = (body) => editor.locator('.cm-line').filter({ hasText: body });
+    const lists = page.getByRole('article', { name: 'Markdown preview' }).locator('ol');
+    const readTypes = () => lists.evaluateAll((elements) => elements.map((element) => getComputedStyle(element).listStyleType));
+
+    await switchMode('Switch to Live Preview');
+    for (const [body, marker] of [['First', 'I.'], ['Second', 'II.'], ['Next child', 'B.'], ['Third level', 'a.'], ['Fourth level', 'i.'], ['Cycle', 'I.']]) {
+      await line(new RegExp(`\\b${body}$`)).getByText(marker, { exact: true }).waitFor();
+    }
+    await switchMode('Switch to Read');
+    await lists.last().waitFor();
+    assert.deepEqual(await readTypes(), ['upper-roman', 'upper-alpha', 'decimal', 'lower-alpha', 'lower-roman', 'upper-roman']);
+
+    await openSettings();
+    assert.equal(await mode.inputValue(), 'outline');
+    await mode.selectOption('custom');
+    const custom = page.getByLabel('Custom level order');
+    await custom.fill('a., I');
+    await closeSettings();
+    await lists.first().and(page.locator('ol[type="a"]')).waitFor();
+    assert.deepEqual(await readTypes(), ['lower-alpha', 'upper-roman', 'lower-alpha', 'upper-roman', 'lower-alpha', 'upper-roman']);
+
+    await page.reload();
+    await openSettings();
+    assert.equal(await mode.inputValue(), 'custom');
+    assert.equal(await custom.inputValue(), 'a, I');
+    await mode.selectOption('classic');
+    await closeSettings();
+    await switchMode('Switch to Read');
+    await lists.last().waitFor();
+    assert.deepEqual(await readTypes(), Array(6).fill('decimal'));
+
+    await switchMode('Switch to Source');
+    const moved = line(/Move under Second$/);
+    await moved.click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Tab');
+    assert.equal(await moved.textContent(), '   3. Move under Second');
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText('Next sibling');
+    assert.equal(await line(/Next sibling$/).textContent(), '   4. Next sibling');
+
+    await page.keyboard.insertText('\n\nA separate paragraph.\n\nNew outline');
+    await page.getByRole('button', { name: 'Numbered list', exact: true }).click();
+    assert.equal(await line(/New outline$/).textContent(), '1. New outline');
+    await openSettings();
+    await mode.selectOption('outline');
+    await closeSettings();
+    await switchMode('Switch to Live Preview');
+    await line(/New outline$/).getByText('I.', { exact: true }).waitFor();
+  } finally { await browser?.close(); await server.close(); }
+});
+
 test('heading shortcuts set Markdown heading levels in the focused editor', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;

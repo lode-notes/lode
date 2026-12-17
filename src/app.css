@@ -438,6 +438,7 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .markdown-body strong { color: var(--text); }
 .markdown-body [data-lode-text-style] strong { color: inherit; }
 .markdown-body :is(ul,ol) { padding-left: 1.35em; }
+.markdown-body ol[type] { padding-inline-start: 2.4em; }
 .markdown-body li { padding-inline-start: .18em; margin-bottom: .38em; }
 .markdown-body ul li::marker { color: var(--accent); }
 .markdown-body a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 3px; }

@@ -16,6 +16,8 @@ import { keyboardStorageKey, normalizeKeyboard } from './keyboard';
 import type { KeyboardSettings } from './keyboard';
 import { linkSettingsKey, normalizeLinkSettings } from './link-settings';
 import type { LinkSettings } from './link-settings';
+import { normalizeOrderedListSettings, orderedListStorageKey } from './ordered-list-style';
+import type { OrderedListSettings } from './ordered-list-style';
 import { readStyleFile } from './style-library';
 import { normalizePerformanceSettings, performanceStorageKeys } from './performance-settings';
 import type { PerformanceSetting, PerformanceSettings } from './performance-settings';
@@ -33,6 +35,7 @@ export interface SettingsSnapshot extends PerformanceSettings {
   caret: CaretPreferences;
   keyboard: KeyboardSettings;
   links: LinkSettings;
+  orderedLists: OrderedListSettings;
   contextMenu: ContextMenuMode;
   backups: BackupSettings;
   fileTrees: { vault: string | null; preferences: TreePreferences }[];
@@ -123,7 +126,8 @@ export function decodeSettings(text: string): SettingsSnapshot {
   return {
     closeToTray: payload.closeToTray !== false,
     appearance: normalizeTheme(appearance), layout: normalizeLayout(layout), caret: normalizeCaretPreferences(caret),
-    keyboard: normalizeKeyboard(keyboard), links: normalizeLinkSettings(payload.links), contextMenu, ...normalizePerformanceSettings(payload),
+    keyboard: normalizeKeyboard(keyboard), links: normalizeLinkSettings(payload.links),
+    orderedLists: normalizeOrderedListSettings(payload.orderedLists), contextMenu, ...normalizePerformanceSettings(payload),
     backups: normalizeBackupSettings(backups), fileTrees: [...trees].map(([vault, preferences]) => ({ vault, preferences })),
     bookmarks: normalizeBookmarks(bookmarks), workspaces: normalizeSavedWorkspaces(workspaces), recentVaults: normalizeRecentVaults(recentVaults),
   };
@@ -138,6 +142,7 @@ export function storeSettings(settings: SettingsSnapshot) {
   writes.set(caretStorageKey, JSON.stringify(settings.caret));
   writes.set(keyboardStorageKey, JSON.stringify(settings.keyboard));
   writes.set(linkSettingsKey, JSON.stringify(settings.links));
+  writes.set(orderedListStorageKey, JSON.stringify(settings.orderedLists));
   writes.set(contextMenuStorageKey, settings.contextMenu);
   writes.set(closeToTrayStorageKey, String(settings.closeToTray));
   for (const setting of Object.keys(performanceStorageKeys) as PerformanceSetting[]) {
