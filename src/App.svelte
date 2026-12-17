@@ -8870,59 +8870,66 @@
    {:else if currentModal === 'plugins'}
     {@const plugins = [
       ...(desktop ? [
-        { name: 'Import Inbox', description: 'Review files from a watched folder before importing them as notes.', installed: !!importInbox, hint: 'Open Import Inbox', toggle: toggleImportInbox },
-        { name: 'Reading Highlight Sync', description: 'Import KOReader highlights into book or article notes.', installed: !!readingHighlightSync, hint: 'Open Reading Highlight Sync', toggle: toggleReadingHighlightSync },
-        { name: 'Project Publish', description: 'Export notes as a searchable site with wiki links and backlinks.', installed: !!vaultPublish, hint: 'Publish project as website', toggle: toggleVaultPublish },
+        { name: 'Import Inbox', icon: Inbox, description: 'Review files from a watched folder before importing them as notes.', installed: !!importInbox, hint: 'Open Import Inbox', toggle: toggleImportInbox },
+        { name: 'Reading Highlight Sync', icon: BookOpen, description: 'Import KOReader highlights into book or article notes.', installed: !!readingHighlightSync, hint: 'Open Reading Highlight Sync', toggle: toggleReadingHighlightSync },
+        { name: 'Project Publish', icon: Globe, description: 'Export notes as a searchable site with wiki links and backlinks.', installed: !!vaultPublish, hint: 'Publish project as website', toggle: toggleVaultPublish },
       ] : []),
       ...(desktopWindow ? [
-        { name: 'Project Git', description: 'View Git history and diffs. Commit or sync changes.', installed: !!vaultGit, hint: 'Open Project Git', toggle: toggleVaultGit },
+        { name: 'Project Git', icon: History, description: 'View Git history and diffs. Commit or sync changes.', installed: !!vaultGit, hint: 'Open Project Git', toggle: toggleVaultGit },
       ] : []),
-      { name: 'Daily Notes', description: 'Open or create daily and weekly journal notes.', installed: true, hint: 'Open today’s note or Open this week’s note' },
-      { name: 'Clean Paste', description: 'Normalize whitespace when pasting Markdown.', installed: cleanPasteEnabled, hint: 'Disable Clean Paste', toggle: toggleCleanPaste, enable: true },
-      { name: 'Tasks and Planning', description: 'Plan Markdown tasks across the project.', installed: !!taskPlanner, hint: 'Open task planner', toggle: toggleTaskPlanner },
-      { name: 'Frontmatter Migrations', description: 'Preview and apply a sequence of property renames and type conversions across the project.', installed: !!frontmatterMigrations, hint: 'Migrate project frontmatter', toggle: toggleFrontmatterMigrations },
-      { name: 'Note Relationships', description: 'Navigate note hierarchies and sequences using typed property links.', installed: !!relationshipIndex, hint: 'Show note relationships', toggle: toggleNoteRelationships },
-      { name: 'Inline Properties', description: 'Edit and display note properties in Markdown with inputs, progress bars, and buttons.', installed: inlineProperties, hint: 'Insert inline property example', toggle: toggleInlineProperties },
-      { name: 'Project Icons', description: 'Customize icons for folders, files, tabs, and note titles.', installed: showProjectIcons, hint: 'Customize current file icon', toggle: toggleProjectIcons },
-      { name: 'Flashcard Review', description: 'Make flashcards from notes and review them with spaced repetition.', installed: !!flashcards, hint: 'Turn line into flashcard or Review flashcards', toggle: toggleFlashcards },
-      { name: 'Visual Workspace', description: 'Explore note graphs, edit canvases, and group notes by property.', installed: !!visualWorkspace, hint: 'Open project graph, New canvas, or Open note property board', toggle: toggleVisualWorkspace },
-      { name: 'Offline Charts', description: 'Chart Markdown tables and local CSV files.', installed: !!offlineCharts, hint: 'Create offline chart in an editable note', toggle: toggleOfflineCharts, pending: installingCharts },
-      { name: 'Dictionary & Thesaurus', description: 'Look up definitions and synonyms offline. Preview Wikipedia articles in Reading view.', installed: wordLookup.installed, hint: 'Open lookup panel', toggle: toggleWordLookup, settings: true },
+      { name: 'Daily Notes', icon: CalendarDays, description: 'Open or create daily and weekly journal notes.', installed: true, hint: 'Open today’s note or Open this week’s note' },
+      { name: 'Clean Paste', icon: ClipboardPaste, description: 'Normalize whitespace when pasting Markdown.', installed: cleanPasteEnabled, hint: 'Disable Clean Paste', toggle: toggleCleanPaste, enable: true },
+      { name: 'Tasks and Planning', icon: ListChecks, description: 'Plan Markdown tasks across the project.', installed: !!taskPlanner, hint: 'Open task planner', toggle: toggleTaskPlanner },
+      { name: 'Frontmatter Migrations', icon: ArrowLeftRight, description: 'Preview and apply a sequence of property renames and type conversions across the project.', installed: !!frontmatterMigrations, hint: 'Migrate project frontmatter', toggle: toggleFrontmatterMigrations },
+      { name: 'Note Relationships', icon: Link2, description: 'Navigate note hierarchies and sequences using typed property links.', installed: !!relationshipIndex, hint: 'Show note relationships', toggle: toggleNoteRelationships },
+      { name: 'Inline Properties', icon: CodeXml, description: 'Edit and display note properties in Markdown with inputs, progress bars, and buttons.', installed: inlineProperties, hint: 'Insert inline property example', toggle: toggleInlineProperties },
+      { name: 'Project Icons', icon: Star, description: 'Customize icons for folders, files, tabs, and note titles.', installed: showProjectIcons, hint: 'Customize current file icon', toggle: toggleProjectIcons },
+      { name: 'Flashcard Review', icon: Layers, description: 'Make flashcards from notes and review them with spaced repetition.', installed: !!flashcards, hint: 'Turn line into flashcard or Review flashcards', toggle: toggleFlashcards },
+      { name: 'Visual Workspace', icon: Network, description: 'Explore note graphs, edit canvases, and group notes by property.', installed: !!visualWorkspace, hint: 'Open project graph, New canvas, or Open note property board', toggle: toggleVisualWorkspace },
+      { name: 'Offline Charts', icon: ChartColumn, description: 'Chart Markdown tables and local CSV files.', installed: !!offlineCharts, hint: 'Create offline chart in an editable note', toggle: toggleOfflineCharts, pending: installingCharts },
+      { name: 'Dictionary & Thesaurus', icon: BookOpen, description: 'Look up definitions and synonyms offline. Preview Wikipedia articles in Reading view.', installed: wordLookup.installed, hint: 'Open lookup panel', toggle: toggleWordLookup, settings: true },
     ]}
     {#snippet bundledPlugins()}
-      <h3 class="settings-section-title">Bundled with Lode</h3>
-       {#if mobileApp}<p class="muted setting-description">Downloadable plugins must declare mobile support. Project Git is available on desktop.</p>{/if}
-      <ul class="settings-plugin-list" aria-label="Bundled plugins">
-        {#each plugins as plugin (plugin.name)}
-          <li class="settings-plugin-row">
-            <div>
-              <h4>{plugin.name}</h4>
-              <p>{plugin.description}</p>
-              {#if plugin.installed}<p>Command palette: {plugin.hint}</p>{/if}
-            </div>
-            {#if plugin.settings && plugin.installed}
-              <button id="dictionary-settings" type="button" class="secondary" aria-label="Dictionary & Thesaurus settings" aria-expanded={lookupSettingsOpen}
-                onclick={() => lookupSettingsOpen = !lookupSettingsOpen}>Settings</button>
-            {/if}
-            {#if plugin.toggle}
-              {@const action = plugin.enable ? (plugin.installed ? 'Disable' : 'Enable') : (plugin.installed ? 'Uninstall' : 'Install')}
-              <button class="secondary" disabled={plugin.pending} aria-label={`${action} ${plugin.name}`} onclick={plugin.toggle}>
-                {plugin.pending ? 'Working…' : action}
-              </button>
-            {/if}
-            {#if plugin.settings && plugin.installed && lookupSettingsOpen}
-              <div style:flex-basis="100%">
-                <SettingsBackButton label="Back to plugins" onclick={() => {
-                  lookupSettingsOpen = false;
-                  document.getElementById('dictionary-settings')?.focus();
-                }} />
-                <WordLookupSettings library={dictionaryLibrary} panel={wordLookup.panel}
-                  onpanel={updateLookupPanelSetting} openExternal={openDictionarySource} />
+      <div>
+        <h3 class="settings-section-title">Bundled with Lode</h3>
+        {#if mobileApp}<p class="muted setting-description">Downloadable plugins must declare mobile support. Project Git is available on desktop.</p>{/if}
+        <ul class="settings-plugin-list" aria-label="Bundled plugins">
+          {#each plugins as plugin (plugin.name)}
+            <li class="settings-plugin-row">
+              <div class="settings-plugin-summary">
+                <span class="settings-plugin-icon" aria-hidden="true"><plugin.icon size={19} /></span>
+                <div>
+                  <h4>{plugin.name}</h4>
+                  <p>{plugin.description}</p>
+                  {#if plugin.installed}<p class="settings-plugin-command">Command palette: {plugin.hint}</p>{/if}
+                </div>
               </div>
-            {/if}
-          </li>
-        {/each}
-      </ul>
+              {#if plugin.toggle}
+                {@const action = plugin.enable ? (plugin.installed ? 'Disable' : 'Enable') : (plugin.installed ? 'Uninstall' : 'Install')}
+                <div class="settings-plugin-actions">
+                  {#if plugin.settings && plugin.installed}
+                    <button id="dictionary-settings" type="button" class="secondary" aria-label="Dictionary & Thesaurus settings" aria-expanded={lookupSettingsOpen}
+                      onclick={() => lookupSettingsOpen = !lookupSettingsOpen}>Settings</button>
+                  {/if}
+                  <button class="secondary" disabled={plugin.pending} aria-label={`${action} ${plugin.name}`} onclick={plugin.toggle}>
+                    {plugin.pending ? 'Working…' : action}
+                  </button>
+                </div>
+              {/if}
+              {#if plugin.settings && plugin.installed && lookupSettingsOpen}
+                <div style:flex-basis="100%">
+                  <SettingsBackButton label="Back to plugins" onclick={() => {
+                    lookupSettingsOpen = false;
+                    document.getElementById('dictionary-settings')?.focus();
+                  }} />
+                  <WordLookupSettings library={dictionaryLibrary} panel={wordLookup.panel}
+                    onpanel={updateLookupPanelSetting} openExternal={openDictionarySource} />
+                </div>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      </div>
     {/snippet}
      {#if desktopWindow || mobileApp}
       <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} official bundled={bundledPlugins}
