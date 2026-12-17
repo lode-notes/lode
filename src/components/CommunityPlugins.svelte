@@ -141,15 +141,9 @@
     }
   }
 
-  async function importFile(file?: File) {
+  function importFile(file?: File) {
     if (!file || !manager.enabled) return;
-    await act(async () => {
-      const plugin = await manager.installFile(file);
-      status = `${plugin.manifest.name} installed. ${project ? 'Enable it for this project when ready.' : 'Open a project to enable it.'}`;
-      selectPlugin(plugin.manifest.id);
-      if (selected?.id !== selection) query = '';
-    });
-    if (!error) await focusPlugin(selection);
+    return installPlugin(() => manager.installFile(file));
   }
 
   function watchLocal() {
@@ -169,14 +163,34 @@
     });
   }
 
-  async function install(item: CatalogPlugin) {
+  function install(item: CatalogPlugin) {
+    return installPlugin(() => manager.installListing(item, official), item.sha256);
+  }
+
+  async function installPlugin(installPackage: () => Promise<InstalledPlugin>, version = '') {
+    const current = project;
+    const targetName = projectName;
+    let installedId: string | undefined;
     await act(async () => {
-      const plugin = await manager.installListing(item, official);
-      selectPlugin(plugin.manifest.id);
-      selectedVersion = item.sha256;
-      status = `${plugin.manifest.name} installed. ${project ? 'Enable it for this project when ready.' : 'Open a project to enable it.'}`;
+      const plugin = await installPackage();
+      const { id, name } = plugin.manifest;
+      installedId = id;
+      selectPlugin(id);
+      selectedVersion = version;
+      if (selected?.id !== id) query = '';
+      status = `${name} installed.`;
+      if (!current) {
+        status += ' Open a project to enable it.';
+        return;
+      }
+      if (!isCurrentRelease(plugin, current) || !canGrant(plugin) || manager.granted(plugin, current)) return;
+      const requested = selectedPermissions(plugin, current);
+      if (await reviewProjectAccess(plugin, targetName, requested, true) && isCurrentRelease(plugin, current) && canGrant(plugin)) {
+        manager.grant(plugin, current, true, requested);
+        status = `${name} installed and enabled for this project.`;
+      }
     });
-    if (!error) await focusPlugin(item.id);
+    if (installedId && !error) await focusPlugin(installedId);
   }
 
   async function focusPlugin(id: string) {
@@ -192,11 +206,17 @@
 
   function selectedPermissions(plugin: InstalledPlugin, project: string) {
     if (manager.granted(plugin, project)) return manager.permissions(plugin, project);
-    return pendingGrants.get(grantKey(plugin, project)) ?? plugin.manifest.permissions.filter(pluginPermissionDefault);
+    return pendingGrants.get(grantKey(plugin, project))
+      ?? plugin.manifest.permissions.filter((permission) => permission === 'app:trusted' || pluginPermissionDefault(permission));
   }
 
   function isCurrentRelease(plugin: InstalledPlugin, current: string) {
-    return current === project && manager.plugins.some(({ manifest, sha256 }) => manifest.id === plugin.manifest.id && sha256 === plugin.sha256);
+    return current === project && manager.plugins.some(({ manifest, sha256, blocked }) =>
+      manifest.id === plugin.manifest.id && sha256 === plugin.sha256 && blocked === plugin.blocked);
+  }
+
+  function canGrant(plugin: InstalledPlugin) {
+    return enabled && !plugin.blocked && supportsPluginApi(plugin.manifest) && supportsPluginPlatform(plugin);
   }
 
   async function selectPermission(plugin: InstalledPlugin, current: string, key: PluginPermissionV11, checked: boolean) {
@@ -213,25 +233,37 @@
     else pendingGrants.set(grantKey(plugin, current), next);
   }
 
+  async function reviewProjectAccess(plugin: InstalledPlugin, targetName: string | undefined, requested: readonly PluginPermissionV11[], justInstalled = false) {
+    const accessTable = document.createElement('div');
+    accessTable.className = 'access-review';
+    const details = justInstalled ? document.createElement('details') : accessTable;
+    if (justInstalled) {
+      const summary = document.createElement('summary');
+      summary.textContent = 'Review permissions';
+      details.append(summary, accessTable);
+    }
+    const table = mount(PluginAccessTable, { target: accessTable,
+      props: { manifest: plugin.manifest, selected: requested, state: 'disabled', community: !official } });
+    const trusted = requested.includes('app:trusted');
+    const projectLabel = targetName ? `“${targetName}”` : 'this project';
+    const question = `Enable ${plugin.manifest.name} in ${projectLabel}?`;
+    try {
+      return await confirm(justInstalled && trusted ? `${question} It will run with Lode’s app-window privileges.` : question, {
+        title: justInstalled ? 'Plugin installed' : 'Enable plugin',
+        kind: trusted ? 'warning' : 'info',
+        okLabel: trusted ? 'Enable and trust' : 'Enable',
+        cancelLabel: justInstalled ? 'Keep disabled' : backLabel,
+        details,
+      });
+    } finally { await unmount(table); }
+  }
+
   function toggle(plugin: InstalledPlugin, allowed: boolean) {
     const current = project;
     if (!current) return;
     return act(async () => {
       const requested = selectedPermissions(plugin, current);
-      if (allowed) {
-        const details = document.createElement('div');
-        details.className = 'access-review';
-        const table = mount(PluginAccessTable, { target: details,
-          props: { manifest: plugin.manifest, selected: requested, state: 'disabled', community: !official } });
-        const trusted = requested.includes('app:trusted');
-        const projectLabel = projectName ? `“${projectName}”` : 'this project';
-        try {
-          if (!await confirm(`Allow ${plugin.manifest.name} in ${projectLabel}?`, {
-            title: 'Enable plugin', kind: trusted ? 'warning' : 'info', okLabel: trusted ? 'Enable and trust release' : 'Enable',
-            cancelLabel: backLabel, details,
-          })) return;
-        } finally { await unmount(table); }
-      }
+      if (allowed && !await reviewProjectAccess(plugin, projectName, requested)) return;
       if (isCurrentRelease(plugin, current)) manager.grant(plugin, current, allowed, requested);
     });
   }
@@ -285,7 +317,7 @@
 {#snippet access(plugin: InstalledPlugin)}
   {@const current = project}
   {@const granted = manager.granted(plugin, current)}
-  {@const available = enabled && !plugin.blocked && supportsPluginApi(plugin.manifest) && supportsPluginPlatform(plugin)}
+  {@const available = canGrant(plugin)}
   <div class="access">
     <strong>Project access</strong>
     <p class="muted">{manager.diagnostic(plugin, current)}</p>
@@ -306,7 +338,7 @@
     <label class="project-switch">
       <input id={`${panelId}-enable-${plugin.manifest.id}`} type="checkbox" role="switch" class="settings-switch" checked={active}
         aria-label={`Enable ${plugin.manifest.name} for this project`}
-        disabled={!enabled || !project || plugin.blocked || !supportsPluginApi(plugin.manifest) || !supportsPluginPlatform(plugin) || busy || refreshing} onchange={(event) => {
+        disabled={!project || !canGrant(plugin) || busy || refreshing} onchange={(event) => {
         event.currentTarget.checked = active;
         void toggle(plugin, !active);
       }} />

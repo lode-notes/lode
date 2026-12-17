@@ -26,7 +26,7 @@ Dictionary & Thesaurus settings apply to the app profile and include the Lookup 
 
 ## Downloadable official plugins
 
-Open **Settings → Official plugins** to browse compatible releases from the [official catalog](https://github.com/lode-notes/official-plugins/blob/main/catalog.json). Lode requires Plugin API v15. After installing, review **Project access** and turn on the plugin for the open project. Choose **Settings** in the same pane when the plugin offers configuration.
+Open **Settings → Official plugins** to browse compatible releases from the [official catalog](https://github.com/lode-notes/official-plugins/blob/main/catalog.json). Lode requires Plugin API v15. When you install with a project open, the confirmation lets you enable the plugin for that project. Choose **Settings** in the same pane when the plugin offers configuration.
 
 | Plugin | Where to use it | Package availability |
 | --- | --- | --- |
@@ -85,10 +85,10 @@ In Reading view, select a term or phrase and choose **Look up on Wikipedia**. Lo
 You can install a `.lode-plugin` package that uses API v15. Older installs stay visible in **Installed**. Update them to a v15 release and review project access again. On Android or iPhone, choose a release that declares mobile support.
 
 1. Open **Settings → Community plugins** and turn on community plugins.
-2. Choose **Install from file** and select the package. Installing doesn't run the plugin.
-3. Review **Project access** for the selected plugin, then toggle it on for the open project. The confirmation shows the access you’re about to allow. Enable the plugin or cancel to leave it off.
+2. Select a catalog listing and choose **Install**, or choose **Install from file** and select a package.
+3. With a project open, you can expand **Review permissions** and choose **Enable** or **Enable and trust** for a trusted release. Choose **Keep disabled** to keep the package installed for later. If you install without a project open, you can enable it from the plugin’s details after opening a project.
 
-The access table uses the validated package, including offline installs. Each row shows grant scope or data passed to a hook, such as pasted Markdown. Trusted plugins can run with app-window privileges and require approval for each release.
+The access table uses the validated package, including offline installs. Each row shows grant scope or data passed to a hook, such as pasted Markdown. Trusted plugins can run with app-window privileges and require approval for each release. You can uncheck those privileges under **Project access** while keeping the plugin enabled.
 
 Check the author and source before granting access. Lode does not vet community plugins.
 

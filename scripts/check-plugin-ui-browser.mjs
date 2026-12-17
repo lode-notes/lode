@@ -50,6 +50,10 @@ for (const mobile of [false, true]) {
             toolbar: [{ kind: 'command', id: 'ask', location: 'workspace' }],
           },
         };
+        const catalogListing = {
+          id: 'example.catalog-only', name: 'Catalog-only fixture', author: 'Example', description: 'A downloadable plugin',
+          version: '1.0.0', apiVersion: 15, repository: 'example/catalog-only', sha256: 'f'.repeat(64),
+        };
         localStorage.setItem('lode.guided-tour.v1', 'seen');
         localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([{
           project: root, id: plugin.manifest.id, fingerprint: plugin.sha256, permissions: plugin.manifest.permissions,
@@ -60,6 +64,7 @@ for (const mobile of [false, true]) {
         }]));
         const fixture = window.fixture = { paneStates: [], activations: 0, questions: [] };
         let imported;
+        let catalogInstall;
         const replies = new Map();
         let call = 0;
         window.isTauri = true;
@@ -104,7 +109,7 @@ for (const mobile of [false, true]) {
               case 'community_settings': return {
                 enabled: true, safeMode: false, defaultRepository: 'example/catalog', officialRepository: 'lode-notes/official-plugins',
               };
-              case 'community_plugins': return structuredClone([plugin, terminal, ai, ...(imported ? [imported] : [])]);
+              case 'community_plugins': return structuredClone([plugin, terminal, ai, imported, catalogInstall].filter(Boolean));
               case 'community_ai_key': return false;
               case 'community_ai_ask':
                 fixture.questions.push(args.ask);
@@ -114,11 +119,17 @@ for (const mobile of [false, true]) {
                 if (fixture.catalogOffline) throw new Error('Catalog is offline');
                 return { plugins: [
                   { ...plugin.manifest, repository: plugin.repository, sha256: plugin.sha256 },
-                  { id: 'example.catalog-only', name: 'Catalog-only fixture', author: 'Example', description: 'A downloadable plugin',
-                    version: '1.0.0', apiVersion: 15, repository: 'example/catalog-only', sha256: 'f'.repeat(64) },
+                  catalogListing,
                 ], stale: false };
               }
               case 'community_install': {
+                if (args.source.kind === 'catalog' && args.source.sha256 === catalogListing.sha256) {
+                  const { repository, sha256, ...manifest } = catalogListing;
+                  return catalogInstall = {
+                    ...plugin, manifest: { ...manifest, platforms: ['desktop', 'mobile'], permissions: ['vault:read'] },
+                    repository, sha256, settings: {},
+                  };
+                }
                 if (args.source.kind !== 'file') throw new Error('Expected a local package');
                 const { manifest } = JSON.parse(args.source.package);
                 return imported = { ...plugin, manifest, repository: null, catalog: null,
@@ -167,7 +178,10 @@ for (const mobile of [false, true]) {
               case 'community_activate_webview': {
                 if (args.id === imported?.manifest.id) {
                   window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail: () => ({
-                    activate() { fixture.importedTrustedReleases = (fixture.importedTrustedReleases ?? 0) + 1; },
+                    activate() {
+                      fixture.importedTrustedReleases = (fixture.importedTrustedReleases ?? 0) + 1;
+                      return () => { fixture.importedCleanups = (fixture.importedCleanups ?? 0) + 1; };
+                    },
                   }) }));
                   return;
                 }
@@ -234,6 +248,7 @@ for (const mobile of [false, true]) {
       const installedFilter = community.getByRole('button', { name: /^Installed/ });
       const catalogOnly = pluginList.getByRole('button', { name: /Catalog-only fixture/ });
       const searchPlugins = community.getByRole('searchbox', { name: 'Search community plugins' });
+      const installReview = page.getByRole('dialog', { name: 'Plugin installed', exact: true });
       await catalogOnly.waitFor();
       assert.equal(await pluginList.getByRole('button', { name: /Review fixture/ }).count(), 1);
       await catalogOnly.click();
@@ -276,6 +291,11 @@ for (const mobile of [false, true]) {
       await labelButton.waitFor();
       await pluginSettings.click();
       await labelButton.waitFor({ state: 'hidden' });
+      await catalogOnly.click();
+      await community.getByRole('article', { name: 'Catalog-only fixture' }).getByRole('button', { name: 'Install', exact: true }).click();
+      await installReview.getByRole('button', { name: 'Enable', exact: true }).click();
+      const catalogEnabled = community.getByRole('switch', { name: 'Enable Catalog-only fixture for this project' });
+      await catalogEnabled.and(page.locator(':checked')).waitFor();
       await community.getByRole('button', { name: 'Back to settings', exact: true }).click();
       await page.getByRole('dialog', { name: 'General' }).getByRole('button', { name: 'Close dialog' }).click();
 
@@ -406,12 +426,17 @@ for (const mobile of [false, true]) {
         })),
       });
       await importAccessPackage('1.0.0');
+      await installReview.getByRole('button', { name: 'Keep disabled' }).click();
       await pluginList.getByRole('button', { name: /Access fixture/ }).waitFor();
       assert.equal(await searchPlugins.inputValue(), '');
       const enable = page.getByRole('switch', { name: 'Enable Access fixture for this project' });
+      assert.equal(await enable.isChecked(), false);
       const access = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Access fixture' }) });
       const row = (container, capability) => container.getByRole('row').filter({ hasText: capability });
+      const trust = access.getByRole('checkbox', { name: 'Grant permission to run with Lode’s app-window privileges' });
       await access.getByText('Runs with Lode’s app-window privileges', { exact: true }).waitFor();
+      await trust.and(page.locator(':checked')).waitFor();
+      await trust.uncheck();
       assert.match(await row(access, 'Send HTTPS requests').innerText(), /https:\/\/example\.com, https:\/\/example\.org:8443\s+Off/);
       await access.getByRole('checkbox', { name: 'Grant permission to read the active editor' }).uncheck();
       assert.match(await row(access, 'Analyze notes').innerText(), /Off$/);
@@ -433,17 +458,34 @@ for (const mobile of [false, true]) {
       assert.match(await row(access, 'Run with Lode’s app-window privileges').innerText(), /Off$/);
       assert.equal(await page.evaluate(() => window.fixture.importedTrustedReleases), undefined);
 
-      await access.getByRole('checkbox', { name: 'Grant permission to run with Lode’s app-window privileges' }).click();
+      await trust.click();
       const trustRelease = page.getByRole('dialog', { name: 'Trust this plugin release' });
       await trustRelease.getByRole('button', { name: 'Trust release' }).click();
       await row(access, 'Run with Lode’s app-window privileges').getByText('Allowed', { exact: true }).waitFor();
       await page.waitForFunction(() => window.fixture.importedTrustedReleases === 1);
 
       await importAccessPackage('1.0.1');
-      await access.getByText(/^v1\.0\.1/).waitFor();
-      await row(access, 'Run with Lode’s app-window privileges').getByText('Off', { exact: true }).waitFor();
-      assert.equal(await enable.isChecked(), false);
+      await installReview.getByText(/runs? with Lode’s app-window privileges/i).first().waitFor();
       assert.equal(await page.evaluate(() => window.fixture.importedTrustedReleases), 1);
+      const permissions = installReview.getByRole('table', { name: 'Project access' });
+      await permissions.waitFor({ state: 'hidden' });
+      await installReview.getByText('Review permissions', { exact: true }).click();
+      assert.match(await row(permissions, 'Run with Lode’s app-window privileges').innerText(), /Allow on enable$/);
+      assert.match(await row(permissions, 'Send HTTPS requests').innerText(), /Off$/);
+      await installReview.getByRole('button', { name: 'Enable and trust' }).click();
+      await access.getByText(/^v1\.0\.1/).waitFor();
+      await trust.and(page.locator(':checked')).waitFor();
+      assert.equal(await enable.isChecked(), true);
+      await page.waitForFunction(() => window.fixture.importedTrustedReleases === 2);
+
+      await trust.uncheck();
+      await row(access, 'Run with Lode’s app-window privileges').getByText('Off', { exact: true }).waitFor();
+      assert.equal(await enable.isChecked(), true);
+      await page.waitForFunction(() => window.fixture.importedCleanups === 2);
+      await importAccessPackage('1.0.1');
+      await community.getByRole('status').filter({ hasText: /^Access fixture installed\.$/ }).waitFor();
+      assert.equal(await trust.isChecked(), false);
+      assert.equal(await page.evaluate(() => window.fixture.importedTrustedReleases), 2);
 
       if (!mobile) {
         await page.getByRole('button', { name: 'Close dialog' }).click();
