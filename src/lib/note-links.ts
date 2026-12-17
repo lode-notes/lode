@@ -88,9 +88,10 @@ export function noteInlineSymbols(raw: string) {
 
 const sentences = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'sentence' }) : undefined;
 
-function excerpt(source: string, from: number, to: number) {
-  const left = source.slice(Math.max(0, from - 240), from).split(/\n[ \t]*\n/).at(-1) ?? '';
-  const right = source.slice(to, to + 240).split(/\n[ \t]*\n/, 1)[0];
+function excerpt(source: string, from: number, to: number, lineContext = false) {
+  const boundary = lineContext ? /\n/ : /\n[ \t]*\n/;
+  const left = source.slice(Math.max(0, from - 240), from).split(boundary).at(-1) ?? '';
+  const right = source.slice(to, to + 240).split(boundary, 1)[0];
   // Mask the occurrence so punctuation in a link destination cannot split the snippet.
   const context = left + '\ufffc' + right;
   const sentence = sentences?.segment(context).containing(left.length);
@@ -106,14 +107,14 @@ function occurrenceAnchor(source: string, { from, to }: Range): OccurrenceAnchor
   return { from, to, anchor, anchorOffset };
 }
 
-function occurrence(path: string, source: string, range: Range, label: string): NoteOccurrence {
-  return { path, ...occurrenceAnchor(source, range), ...excerpt(source, range.from, range.to), match: label.replace(/\s+/g, ' ').trim() };
+function occurrence(path: string, source: string, range: Range, label: string, lineContext = false): NoteOccurrence {
+  return { path, ...occurrenceAnchor(source, range), ...excerpt(source, range.from, range.to, lineContext), match: label.replace(/\s+/g, ' ').trim() };
 }
 
-export function linkOccurrences(path: string, raw: string, include: (link: VaultLink) => boolean = () => true): LinkOccurrence[] {
+export function linkOccurrences(path: string, raw: string, include: (link: VaultLink) => boolean = () => true, lineContext = false): LinkOccurrence[] {
   const { source, links } = documentRanges(raw);
   return links.filter(({ link }) => include(link)).map(({ link, label, ...range }) =>
-    ({ ...occurrence(path, source, range, label.trim() || link.target), link }));
+    ({ ...occurrence(path, source, range, label.trim() || link.target, lineContext), link }));
 }
 
 export function mentionPattern(names: readonly string[]) {

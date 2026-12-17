@@ -52,7 +52,18 @@ function contentPosition(raw: string, content: string, position: (index: number)
   };
 }
 
-interface ListBlock { from: number; to: number; inlineAt?: number }
+interface ListBlock {
+  from: number;
+  to: number;
+  inlineAt?: number;
+  item: Tokens.ListItem & { blockOffset?: number };
+  list: Tokens.List;
+  index: number;
+}
+
+export function listItemBlock(list: Tokens.List, item: Tokens.ListItem, index: number): Tokens.List {
+  return { ...list, items: [item], start: list.ordered ? Number(list.start) + index : '' };
+}
 
 export function indexMarkdownBlocks(tokens: Token[], source?: string, onListItem?: (item: ListBlock) => void) {
   const blocks = new Map<string, Block>();
@@ -106,12 +117,13 @@ export function indexMarkdownBlocks(tokens: Token[], source?: string, onListItem
           const first = item.tokens.find((child) => child.type !== 'checkbox');
           const inline = (first?.type === 'paragraph' || first?.type === 'text') && first.raw.trimEnd();
           const bodyStart = inline ? item.text.indexOf(inline) : -1;
-          onListItem?.({ from: itemFrom, to: itemPosition(item.raw.trimEnd().length),
+          const itemTo = itemPosition(item.raw.trimEnd().length - 1) + 1;
+          onListItem?.({ from: itemFrom, to: itemTo, item, list, index: itemIndex,
             inlineAt: inline && bodyStart >= 0 ? bodyPosition(bodyStart + inline.length) : undefined });
           const suffix = stripBlockId(first);
           if (suffix && add(suffix.id, {
-            from: itemFrom, to: itemPosition(item.raw.trimEnd().length - 1) + 1,
-            token: { ...list, items: [item], start: list.ordered ? Number(list.start) + itemIndex : '' },
+            from: itemFrom, to: itemTo,
+            token: listItemBlock(list, item, itemIndex),
           })) {
             suffix.tokens.unshift(anchor(suffix.id));
           }

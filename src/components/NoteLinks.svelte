@@ -10,16 +10,17 @@
   import type { NoteOccurrence, OccurrenceScan, OutgoingOccurrence } from '../lib/note-links';
   import type { ContextAction } from '../lib/context-menu';
 
-  let { model, path, mode, mentionsRequested, onmentionsrequesthandled, contextRow, onjump, onnavigate, onlocalgraph, oncontextmenu }: {
+  let { model, path, mode, block, mentionsRequested = false, onmentionsrequesthandled, contextRow, onjump, onnavigate, onlocalgraph, oncontextmenu }: {
     model: Workspace;
     path: string;
     mode: 'backlinks' | 'outgoing';
-    mentionsRequested: boolean;
-    onmentionsrequesthandled: () => void;
+    block?: string;
+    mentionsRequested?: boolean;
+    onmentionsrequesthandled?: () => void;
     contextRow?: string;
     onjump: (entry: NoteOccurrence) => void;
     onnavigate: (link: VaultLink) => void;
-    onlocalgraph: () => void;
+    onlocalgraph?: () => void;
     oncontextmenu: (event: MouseEvent, actions: ContextAction[], entry?: NoteOccurrence | OutgoingOccurrence) => void;
   } = $props();
 
@@ -45,18 +46,19 @@
     refresh;
     const selected = path;
     const view = mode;
+    const fragment = block;
     loading = true;
     error = '';
     if (model.indexing) return;
     const run = new AbortController();
-    untrack(() => { void loadLinks(selected, view, run.signal); });
+    untrack(() => { void loadLinks(selected, view, run.signal, fragment); });
     return () => run.abort();
   });
 
-  async function loadLinks(selected: string, view: typeof mode, signal: AbortSignal) {
+  async function loadLinks(selected: string, view: typeof mode, signal: AbortSignal, fragment?: string) {
     try {
       if (view === 'backlinks') {
-        const result = await model.incomingLinks(selected, signal);
+        const result = await model.incomingLinks(selected, signal, fragment);
         if (!signal.aborted) incoming = result;
       } else {
         const result = await model.outgoingLinks(selected, signal);
@@ -70,9 +72,9 @@
   }
 
   $effect(() => {
-    if (mode !== 'backlinks' || !mentionsRequested || model.busy || model.indexing || converting) return;
+    if (mode !== 'backlinks' || block !== undefined || !mentionsRequested || model.busy || model.indexing || converting) return;
     untrack(() => {
-      onmentionsrequesthandled();
+      onmentionsrequesthandled?.();
       void findMentions();
     });
   });
@@ -117,11 +119,9 @@
   }
 
   function openContextMenu(event: MouseEvent, entry?: NoteOccurrence | OutgoingOccurrence) {
-    const actions: ContextAction[] = [
-      { label: 'Refresh links', disabled: refreshDisabled, run: refreshLinks },
-      { label: 'Open local graph', disabled: model.busy, run: onlocalgraph },
-    ];
-    if (mode === 'backlinks') actions.unshift({ label: mentionsLabel, disabled: mentionsDisabled, run: toggleMentions });
+    const actions: ContextAction[] = [{ label: 'Refresh links', disabled: refreshDisabled, run: refreshLinks }];
+    if (onlocalgraph) actions.push({ label: 'Open local graph', disabled: model.busy, run: onlocalgraph });
+    if (mode === 'backlinks' && block === undefined) actions.unshift({ label: mentionsLabel, disabled: mentionsDisabled, run: toggleMentions });
     oncontextmenu(event, actions, entry);
   }
 
@@ -161,11 +161,11 @@
 {/snippet}
 
 <div class="note-links-toolbar" role="group" aria-label="Link actions" oncontextmenu={(event) => openContextMenu(event)}>
-  {#if mode === 'backlinks'}
+  {#if mode === 'backlinks' && block === undefined}
     <button class="secondary" disabled={mentionsDisabled} onclick={toggleMentions}>
       {mentionsLabel}
     </button>
-  {:else}
+  {:else if onlocalgraph}
     <button class="secondary" onclick={onlocalgraph}>Local graph</button>
   {/if}
   <button class="icon-button small" aria-label="Refresh links" title="Refresh links" disabled={refreshDisabled} onclick={refreshLinks}><RefreshCw size={15} /></button>

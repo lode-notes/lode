@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import type { Snippet } from 'svelte';
   import NoteTitle from './NoteTitle.svelte';
   import ReadingFind from './ReadingFind.svelte';
   import type { ProjectIcon } from '../lib/project-icons';
@@ -19,7 +20,7 @@
 
   let { source = '', sanitizedMarkup, title, titleIcon, onrename, path, vault, resolver, readNote, saveBlockEmbed, heading, headingColors, onselection, onnavigate,
     ontoggletask, tasksDisabled = false, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, postprocess, trustedMarkdown, oncontextmenu, onclosefind,
-    renderInBackground, afterEditor, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers }: MarkdownPreviewOptions & {
+    renderInBackground, afterEditor, listPattern, children, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers }: MarkdownPreviewOptions & {
     source?: string;
     pluginSyntax?: readonly MarkdownSyntaxRule[];
     pluginSerializers?: readonly MarkdownSerializer[];
@@ -33,10 +34,11 @@
     onnavigate: (link: VaultLink) => void;
     ontoggletask?: (source: string, offset: number, checked: boolean) => boolean;
     tasksDisabled?: boolean;
-    oncontextmenu?: (event: MouseEvent) => void;
+    oncontextmenu?: (event: MouseEvent, block?: number | string) => void;
     onclosefind?: () => void;
     renderInBackground?: (source: string, interactiveTasks: boolean, signal: AbortSignal, pattern: MarkdownPreviewOptions['listPattern']) => Promise<string>;
     afterEditor?: Promise<unknown>;
+    children?: Snippet;
   } = $props();
 
   let node: HTMLElement = $state()!;
@@ -127,7 +129,7 @@
       path, resolver, vault, readNote, saveBlockEmbed, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, postprocess,
       trustedMarkdown, pluginSyntax, pluginSerializers, listPattern, signal: controller.signal,
     });
-    mount(node, renderedText ?? '', 'reading');
+    mount(node, sanitizedMarkup === undefined ? renderedText ?? '' : source, 'reading');
     return () => controller.abort();
   });
 
@@ -148,9 +150,11 @@
     if (!jump) return;
     const target = jump.block !== undefined
       ? [...node.querySelectorAll<HTMLElement>('[data-block]')].find((element) => element.dataset.block === jump.block && !element.closest('[data-embed-path]'))
-      : jump.index === undefined
-      ? [...node.querySelectorAll<HTMLElement>('[data-heading]')].find((element) => element.dataset.heading === headingId(jump.text ?? '') && !element.closest('[data-embed-path]'))
-      : node.querySelectorAll<HTMLElement>(':scope > [data-heading]')[jump.index];
+      : jump.index !== undefined
+      ? node.querySelectorAll<HTMLElement>(':scope > [data-heading]')[jump.index]
+      : jump.text !== undefined
+      ? [...node.querySelectorAll<HTMLElement>('[data-heading]')].find((element) => element.dataset.heading === headingId(jump.text!) && !element.closest('[data-embed-path]'))
+      : node.querySelector<HTMLElement>(`li[data-block-offset="${jump.from}"]`);
     target?.scrollIntoView({ block: 'start' });
   });
 
@@ -184,6 +188,17 @@
     if (link?.tag) dragTag(event, link.target);
   }
 
+  function blockAt(event: MouseEvent) {
+    const element = event.target;
+    if (!(element instanceof HTMLElement) || !node.contains(element) || element.closest('[data-embed-path]')) return;
+    if (sanitizedMarkup === undefined && renderedText !== source) return;
+    const item = element.closest<HTMLElement>('li[data-block-offset]');
+    if (item) return Number(item.dataset.blockOffset);
+    const block = element.closest('p, pre, blockquote, table, ul, ol, h1, h2, h3, h4, h5, h6');
+    return block?.querySelector<HTMLElement>(':scope > .block-anchor')?.dataset.block
+      ?? (block?.previousElementSibling as HTMLElement | null)?.dataset.block;
+  }
+
   function taskChanged(event: Event) {
     const input = event.target;
     const offset = taskCheckboxOffset(input);
@@ -199,7 +214,8 @@
   }
 </script>
 
-<div class="reading-pane" data-lode-part="reading-pane" role="presentation" tabindex="-1" onclick={linkClicked} onauxclick={linkClicked} ondragstart={tagDragStarted} {oncontextmenu}>
+<div class="reading-pane" data-lode-part="reading-pane" role="presentation" tabindex="-1" onclick={linkClicked} onauxclick={linkClicked} ondragstart={tagDragStarted}
+  oncontextmenu={oncontextmenu ? (event) => oncontextmenu(event, blockAt(event)) : undefined}>
   {#if onclosefind}<ReadingFind article={node} rendered={html} onclose={onclosefind} />{/if}
   <div class="reading-content">
     {#if title}<NoteTitle {title} {titleIcon} {onrename} disabled={tasksDisabled} />{/if}
@@ -212,5 +228,6 @@
       {/if}
       {#if renderFailed}<p class="muted" role="alert">Could not render this note.</p>{/if}
     </article>
+    {@render children?.()}
   </div>
 </div>

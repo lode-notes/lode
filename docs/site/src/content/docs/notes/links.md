@@ -23,6 +23,12 @@ For wiki links with folder paths, Lode checks the project root before the curren
 
 Put a block ID at the end of its paragraph, such as `^first-release`. Add `!` to embed a note, heading, or block, as in `![[Roadmap#Milestones]]`. Previews expand up to three levels and show a link for circular or deeper embeds. See [image embeds](attachments.md).
 
+## Focus on one block
+
+While editing, right-click a block and choose **Focus block**, or run **Focus block under cursor** from the command palette. In Reading view, the right-click action is available on list items and named blocks. Focusing a list item shows its nested items and hides the rest of the note. Use **Back to full note** to return, or **Edit in note** to resume editing at the block.
+
+**Block backlinks** lists links and embeds that point directly to the focused block, including references from the same note. Select a result to jump to its source. **Copy block link** copies a Markdown link and adds a block ID to the source if it needs one.
+
 ## See what connects to a note
 
 Open **Backlinks** in the note sidebar to see which notes link here. Each result shows the source note and the text around the link.

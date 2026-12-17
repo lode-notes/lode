@@ -5,7 +5,7 @@ import { externalUrl } from './paths';
 import type { VaultLink } from './paths';
 import { arrangeSections } from './outline';
 import { tableFormulaComment } from './markdown-table-formulas';
-import { indexMarkdownBlocks, obsidianBlocks } from './markdown-blocks';
+import { indexMarkdownBlocks, listItemBlock, obsidianBlocks } from './markdown-blocks';
 import { positionTaskCheckboxes, taskPlanningComment } from './markdown-tasks';
 import type { HeadingJump, Section, SectionChange } from './outline';
 import { calloutHeader, calloutTitle, escape, footnoteDefinitions, obsidianFootnotes, obsidianFormatting, renderWithFootnotes } from './markdown-obsidian';
@@ -252,6 +252,10 @@ const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, o
     },
   },
   renderer: {
+    listitem(item: Tokens.ListItem & { blockOffset?: number }) {
+      if (item.blockOffset === undefined) return false;
+      return Renderer.prototype.listitem.call(this, item).replace(/^<li>/, `<li data-block-offset="${item.blockOffset}">`);
+    },
     list(token) {
       const { outline } = this.options as ListRenderOptions;
       if (!token.ordered) return false;
@@ -329,7 +333,7 @@ export function renderMarkdownMarkup(source: string, { interactiveTasks = false,
   const note = interactiveTasks ? noteSourceOffsets(source) : undefined;
   const tokens = note ? markdownBlockTokens(note.text) : lexNote(source);
   if (note) positionTaskCheckboxes(tokens, note.text, note.offset);
-  indexMarkdownBlocks(tokens);
+  indexMarkdownBlocks(tokens, note?.text, note && (({ from, item }) => item.blockOffset = note.offset(from)));
   return renderWithFootnotes(tokens, footnoteDefinitions(tokens, walkTokens), noteRenderOptions(listPattern));
 }
 
@@ -612,6 +616,48 @@ export function prepareMarkdownNote(source: string, listPattern?: readonly Order
       }
       return sanitizeMarkdown(renderWithFootnotes(content, definitions, noteRenderOptions(listPattern)));
     },
+  };
+}
+
+export function focusedMarkdownBlock(source: string, target: number | string, listPattern?: readonly OrderedListMarker[]) {
+  const { text, offset } = noteSourceOffsets(source);
+  const tokens = markdownBlockTokens(text);
+  let selected: { from: number; to: number; token: Token } | undefined;
+  const contains = (from: number, to: number) => typeof target === 'number'
+    && target >= offset(from) && target <= offset(to);
+  const blocks = indexMarkdownBlocks(tokens, text, ({ from, to, list, item, index }) => {
+    item.blockOffset = offset(from);
+    if (contains(from, to)) selected = { from, to, token: listItemBlock(list, item, index) };
+  });
+  let id: string | undefined;
+  if (typeof target === 'string') {
+    selected = blocks.get(target);
+    id = target;
+  } else {
+    for (const [name, block] of blocks) {
+      if (contains(block.from, block.to) && (!selected || block.from >= selected.from && block.to <= selected.to)) {
+        selected = block;
+        id = name;
+      }
+    }
+    if (!selected) {
+      let end = 0;
+      for (const token of tokens) {
+        if (!token.raw || token.type === 'obsidianBlockAnchor') continue;
+        const from = text.indexOf(token.raw, end);
+        if (from < 0) continue;
+        end = from + token.raw.length;
+        if (['space', 'def', 'html', 'obsidianBlockComment', 'obsidianFootnoteDefinition'].includes(token.type)) continue;
+        const to = from + token.raw.trimEnd().length;
+        if (contains(from, to)) { selected = { from, to, token }; break; }
+      }
+    }
+  }
+  if (!selected) return;
+  const { from, to, token } = selected;
+  return {
+    from: offset(from), to: offset(to), id,
+    render: () => sanitizeMarkdown(renderWithFootnotes([token], footnoteDefinitions(tokens, walkTokens), noteRenderOptions(listPattern))),
   };
 }
 

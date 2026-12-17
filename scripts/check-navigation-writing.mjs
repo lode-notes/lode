@@ -15,7 +15,7 @@ const server = await createServer({
 after(() => server.close());
 
 const { bookmarkId, normalizeBookmarks } = await server.ssrLoadModule('/src/lib/bookmarks.ts');
-const { noteBlockAt, noteFootnotes, noteFragment, noteOutline, prepareMarkdownNote, renderMarkdownMarkup, replaceEmbeddedBlock } = await server.ssrLoadModule('/src/lib/markdown.ts');
+const { focusedMarkdownBlock, noteBlockAt, noteFootnotes, noteFragment, noteOutline, prepareMarkdownNote, renderMarkdownMarkup, replaceEmbeddedBlock } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { outlinePattern, orderedListLabel, parseOrderedListPattern } = await server.ssrLoadModule('/src/lib/ordered-list-style.ts');
 const { linkMention, mentionOccurrences, mentionPattern } = await server.ssrLoadModule('/src/lib/note-links.ts');
 const { markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts');
@@ -27,6 +27,21 @@ const { closeTab, notePane } = await server.ssrLoadModule('/src/lib/note-tabs.ts
 const { normalizeSavedWorkspaces, restoreWorkspace } = await server.ssrLoadModule('/src/lib/saved-workspaces.ts');
 const { expandTemplate, folderTemplatePath, renderTemplate, templateFields } = await server.ssrLoadModule('/src/lib/templates.ts');
 const { countWords, sectionWordCounts, selectionCounts, writingMetrics } = await server.ssrLoadModule('/src/lib/writing-metrics.ts');
+
+test('block focus selects the nearest list item and preserves source offsets for nested items', () => {
+  const source = '\ufeff---\r\ntitle: Agenda\r\n---\r\n\r\n3. Parent ^parent\r\n   - Child\r\n     - Grandchild\r\n   - Another child\r\n4. Sibling\r\n';
+  const childFrom = source.indexOf('- Child');
+  const childEnd = source.indexOf('Grandchild') + 'Grandchild'.length;
+  const child = focusedMarkdownBlock(source, childFrom + 3);
+  assert.equal(child.from, childFrom);
+  assert.equal(child.to, childEnd);
+  assert.equal(child.id, undefined);
+  const root = focusedMarkdownBlock(source, 'parent');
+  assert.equal(root.from, source.indexOf('3. Parent'));
+  assert.equal(root.to, source.indexOf('Another child') + 'Another child'.length);
+  assert.equal(focusedMarkdownBlock(source, source.indexOf('title: Agenda')), undefined);
+  assert.match(renderMarkdownMarkup(source, { interactiveTasks: true }), new RegExp(`<li data-block-offset="${childFrom}">Child`));
+});
 
 test('writing counts segment unspaced languages and keep separate selections independent', () => {
   assert.equal(countWords('你好世界 ภาษาไทย don’t café-au-lait'), 6);

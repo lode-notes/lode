@@ -188,7 +188,7 @@
   import { pluginGlobalUrl, type PluginExternalRequest } from './lib/plugin-platform';
   import TrustedPluginMount from './components/TrustedPluginMount.svelte';
   import { pickPluginMount, readPluginFile, resumablePluginTransfers, watchPluginFiles } from './lib/plugin-native-files';
-  import { emptyMarkdownSerializers, emptyMarkdownSyntax, isPluginBlockRule, setMarkdownSerializers, setMarkdownSyntax } from './lib/plugin-markdown';
+  import { emptyMarkdownSerializers, emptyMarkdownSyntax, isPluginBlockRule, setMarkdownSerializers, setMarkdownSyntax, withMarkdownSerializers, withMarkdownSyntax } from './lib/plugin-markdown';
   import type { MarkdownSyntaxRule } from './lib/plugin-markdown';
   import { pluginJobs } from './lib/plugin-jobs';
   import { pluginGraphPage, queryPluginBase } from './lib/plugin-data-views';
@@ -219,7 +219,7 @@
   import { loadVaultGit } from './plugins/vault-git';
   import type { InboxSession } from './plugins/import-inbox/session.svelte';
   import type { ReadingHighlightSession } from './plugins/reading-highlight-sync/session.svelte';
-  import { headingId, noteBlockAt, noteFootnotes, noteFragment, noteOutline, shiftSectionHeadingLevels } from './lib/markdown';
+  import { focusedMarkdownBlock, headingId, noteBlockAt, noteFootnotes, noteFragment, noteOutline, shiftSectionHeadingLevels } from './lib/markdown';
   import { taskMarkerChange } from './lib/markdown-tasks';
   import { contentsChange, dateFormatsKey, defaultDateFormats, footnoteDestination, loadDateFormats, namedFootnoteEdits, projectLinkMarkdown } from './lib/note-insertions';
   import { formatLocalDate } from './lib/local-date';
@@ -371,6 +371,7 @@
   const loadLocalGraph = () => import('./components/LocalGraph.svelte');
   const loadLinkHoverPreview = () => import('./components/LinkHoverPreview.svelte');
   type Editor = ReturnType<typeof import('./components/Editor.svelte').default>;
+  type BlockFocus = { document: NoteDocument; from: number; id?: string; source: string };
   type NoteInsertionTarget = NonNullable<ReturnType<Editor['sourceSelection']>> & { editor: Editor; path: string; vault: typeof model.vault };
   class PaneUI {
     readonly id: string;
@@ -382,9 +383,11 @@
     editorSelection = $state.raw<ReturnType<typeof selectionCounts>>();
     previewSelection = $state.raw<ReturnType<typeof selectionCounts>>();
     editor = $state.raw<Editor>();
+    blockFocus = $state.raw<BlockFocus>();
     constructor(id: string) { this.id = id; }
     reset() {
       this.heading = undefined;
+      this.blockFocus = undefined;
       this.attachmentMatch = undefined;
       this.pdfLink = undefined;
       this.baseView = undefined;
@@ -824,7 +827,7 @@
   $effect(() => { if (!singlePane && (compact || autoDetails) && drawer !== 'details') localGraphOpen = false; });
   const pane = $derived(panes[focusedPane]);
   const currentUI = $derived(paneUI[focusedPane]);
-  const activeEditor = $derived(currentUI.editor);
+  const activeEditor = $derived(currentUI.blockFocus ? undefined : currentUI.editor);
   const view = $derived(pane.view ?? layout.view);
   const showLookupTab = $derived(wordLookup.installed && wordLookup.panel);
   $effect(() => {
@@ -1539,6 +1542,7 @@
   }
 
   function setView(view: NoteView) {
+    currentUI.blockFocus = undefined;
     applyLayout({ ...layout, view });
     setPane(focusedPane, { ...pane, view });
   }
@@ -1679,6 +1683,61 @@
     const target: BookmarkTarget = { kind: 'block', path: activePath, block: block.block, title: block.title };
     if (!bookmarkIds.has(bookmarkId(target))) toggleBookmark(target);
     else notify('Block is already bookmarked');
+  }
+
+  function focusMarkdownBlock(target: number | string, index = focusedPane) {
+    const sourceNote = model.documents.get(panes[index]?.active);
+    if (model.busy || !sourceNote) return;
+    const source = sourceNote.draft;
+    const block = withMarkdownSyntax(pluginSyntax, () => focusedMarkdownBlock(source, target));
+    if (!block) { notify('Choose a Markdown block to focus'); return; }
+    const ui = paneUI[index];
+    if (readingFind?.ui === ui) readingFind = undefined;
+    ui.blockFocus = { document: sourceNote, from: block.from, id: block.id, source };
+    ui.editorSelection = ui.previewSelection = undefined;
+    void tick().then(() => notePaneElement(index)?.querySelector<HTMLButtonElement>('.block-focus-toolbar button')?.focus());
+  }
+
+  function resolveBlockFocus(focus: BlockFocus) {
+    const { document, from, id, source } = focus;
+    if (id !== undefined || document.draft === source) {
+      return withMarkdownSyntax(pluginSyntax, () => focusedMarkdownBlock(document.draft, id ?? from, listPattern));
+    }
+  }
+
+  async function leaveBlockFocus(index = focusedPane, edit = false) {
+    const ui = paneUI[index];
+    const focus = ui.blockFocus;
+    if (!focus) return;
+    const block = resolveBlockFocus(focus);
+    if (readingFind?.ui === ui) readingFind = undefined;
+    ui.blockFocus = undefined;
+    if (edit && (panes[index].view ?? layout.view) === 'read') setPane(index, { ...panes[index], view: 'live' });
+    if (block) {
+      ui.heading = { from: block.from, block: block.id };
+      ui.cursor = block.from;
+    }
+    await tick();
+    focusNotePane(index);
+  }
+
+  function copyFocusedBlock(index: number, focus: BlockFocus) {
+    const sourceNote = focus.document;
+    const ui = paneUI[index];
+    if (model.busy || model.managingFiles || ui.blockFocus !== focus || model.documents.get(sourceNote.active) !== sourceNote) return;
+    const current = resolveBlockFocus(focus);
+    if (!current) return;
+    if (current.id !== undefined) return copyNoteLink(sourceNote.active, `^${current.id}`);
+    const source = sourceNote.draft;
+    const link = withMarkdownSyntax(pluginSyntax, () => noteBlockAt(source, current.from, () => `lode-${crypto.randomUUID()}`));
+    if (!link?.change) { notify('Add a block ID to link to this block'); return; }
+    const { from, to, insert } = link.change;
+    const editor = ui.editor ?? paneUI.find((other, position) => panes[position]?.active === sourceNote.active && other.editor)?.editor;
+    if (editor) {
+      if (!editor.applySourceChange(link.change, source)) return;
+    } else sourceNote.change(source.slice(0, from) + insert + source.slice(to));
+    ui.blockFocus = { ...focus, id: link.block, source: sourceNote.draft };
+    return copyNoteLink(sourceNote.active, `^${link.block}`);
   }
 
   async function openBookmark(bookmark: Bookmark) {
@@ -2915,6 +2974,7 @@
     const selection = activeEditor?.selectedRange();
     const extract: ContextAction[] = model.vault && selection ? [{ label: 'Extract selection to a new note', run: () => openExtraction(selection) }] : [];
     openContextMenu(event, [linkContextActions(context.link), wordLookupActions(context.lookupText, event, context), table, ...context.groups, [
+      { label: 'Focus block', run: () => focusMarkdownBlock(context.position, index) },
       { label: 'Bookmark block', run: () => bookmarkCurrentBlock(context.position) }, ...extract,
       { label: 'Turn line into flashcard', run: openFlashcard },
     ], pluginNoteActions(activePath, 'editor'), noteContextActions(), mobileApp ? [] : [{
@@ -2923,15 +2983,17 @@
     }]], context);
   }
 
-  function previewContextMenu(event: MouseEvent, index: number) {
+  function previewContextMenu(event: MouseEvent, index: number, block?: number | string) {
     if (model.busy || (event.target instanceof Element && event.target.closest('input, textarea, select'))) return;
     focusedPane = index;
     const pane = event.currentTarget as HTMLElement;
     const selection = window.getSelection();
     const text = selection && pane.contains(selection.anchorNode) && pane.contains(selection.focusNode) ? selection.toString() : '';
     openContextMenu(event, [linkContextActions(contextLink(event.target)), [
+      ...(block === undefined ? [] : [{ label: 'Focus block', run: () => focusMarkdownBlock(block, index) }]),
       { label: 'Copy', shortcut: `${modKey}C`, disabled: !text, run: () => copy(text) },
-      { label: view === 'read' ? 'Edit note' : 'Focus editor', run: async () => {
+      { label: view === 'read' || currentUI.blockFocus ? 'Edit note' : 'Focus editor', run: async () => {
+        if (currentUI.blockFocus) return leaveBlockFocus(index, true);
         if (view === 'read') setView('live');
         await tick();
         activeEditor?.focus();
@@ -3032,6 +3094,7 @@
   function shortcuts(event: KeyboardEvent) {
     if (pluginModal || document.querySelector('.confirmation-dialog[open]')) return;
     if (event.target instanceof Element && event.target.closest('.note-embed-editor')) return;
+    if (event.key === 'Escape' && event.target instanceof Element && event.target.closest('.reading-find input')) return;
     if (lookupAnchor && !currentModal && event.key === 'Escape' && !event.isComposing) {
       event.preventDefault();
       event.stopPropagation();
@@ -3057,6 +3120,12 @@
       return;
     }
     if (event.defaultPrevented || guidedTourOpen || presentation || exportBusy || settingsTransferBusy || currentModal === 'keyboard') return;
+    if (event.key === 'Escape' && !event.isComposing && !currentModal && !menuRequest && !drawer
+        && currentUI.blockFocus && event.target instanceof Element && event.target.closest('.block-focus-pane')) {
+      event.preventDefault();
+      void leaveBlockFocus();
+      return;
+    }
     if (distractionFree && event.key === 'Escape' && !event.isComposing && !currentModal && !menuRequest &&
         !notePaneElement()?.querySelector('.cm-search, .slash-menu, .wiki-menu')) {
       event.preventDefault();
@@ -3083,7 +3152,7 @@
       if (currentModal || model.busy) return;
       const target = event.target;
       if (!(target instanceof Element)) return;
-      if (id === 'find' && view === 'read' && target.closest('.reading-pane') && findInActiveNote()) {
+      if (id === 'find' && (view === 'read' || currentUI.blockFocus) && target.closest('.reading-pane, .block-focus-pane') && findInActiveNote()) {
         event.preventDefault();
         if (!event.repeat && command) recordPaletteCommand(command);
         return;
@@ -3565,13 +3634,13 @@
   $effect(() => {
     if (!readingFind) return;
     const current = panes[paneUI.indexOf(readingFind.ui)];
-    if (!current || current.active !== readingFind.path || (current.view ?? layout.view) !== 'read') readingFind = undefined;
+    if (!current || current.active !== readingFind.path || (!readingFind.ui.blockFocus && (current.view ?? layout.view) !== 'read')) readingFind = undefined;
   });
 
   function findInActiveNote() {
     if (!note || model.busy) return false;
-    if (view !== 'read') return activeEditor?.findInNote() ?? false;
-    const field = notePaneElement()?.querySelector<HTMLInputElement>('.reading-find input');
+    if (view !== 'read' && !currentUI.blockFocus) return activeEditor?.findInNote() ?? false;
+    const field = notePaneElement()?.querySelector<HTMLInputElement>('.reading-find input:not([hidden] *)');
     if (field) field.focus();
     else readingFind = { ui: currentUI, path: activePath };
     return true;
@@ -3590,7 +3659,8 @@
 
   function focusNotePane(index: number, reading = false) {
     const element = notePaneElement(index);
-    const preview = element?.querySelector<HTMLElement>('.reading-pane');
+    const preview = element?.querySelector<HTMLElement>('.reading-pane:not([hidden] *)');
+    if (paneUI[index].blockFocus && preview) { preview.focus({ preventScroll: true }); return; }
     if (reading && preview) preview.focus({ preventScroll: true });
     else if (paneUI[index].editor) paneUI[index].editor?.focus();
     else {
@@ -3941,6 +4011,7 @@
 
   async function openFileAtFragment(path: string, fragment: string, index = focusedPane) {
     if (!(await openFileTab(path, index)) || panes[index]?.active !== path) return;
+    paneUI[index].blockFocus = undefined;
     if (isPdf(path)) {
       paneUI[index].attachmentMatch = undefined;
       paneUI[index].pdfLink = pdfDestination(fragment) ?? { page: 1 };
@@ -3962,6 +4033,7 @@
   }
 
   function jumpTo(section: Section, index: number) {
+    currentUI.blockFocus = undefined;
     currentUI.heading = { from: section.from, index };
     currentUI.cursor = section.from;
   }
@@ -3988,6 +4060,7 @@
       if (position >= 0) jump = { from: headings[position].from, index: position };
     }
     if (!jump) { notify(location.kind === 'block' ? 'Block is missing' : 'Heading is missing'); return; }
+    paneUI[index].blockFocus = undefined;
     paneUI[index].heading = jump;
     paneUI[index].cursor = jump.from;
   }
@@ -3999,6 +4072,7 @@
 
   function jumpToFootnote(range: { from: number; to: number }) {
     if (model.busy || !note) return;
+    currentUI.blockFocus = undefined;
     if (view === 'read') setView('source');
     currentUI.heading = range;
     currentUI.cursor = range.from;
@@ -4013,6 +4087,7 @@
     const document = model.documents.get(entry.path);
     const jump = document && locateOccurrence(document.draft, entry);
     if (!jump) { notify('Link changed. Refresh links to find it again.'); return; }
+    paneUI[index].blockFocus = undefined;
     const target = panes[index];
     if ((target.view ?? layout.view) === 'read') setPane(index, { ...target, view: 'source' });
     paneUI[index].heading = jump;
@@ -4041,6 +4116,7 @@
     if (model.vault !== vault || panes[index]?.active !== path) return;
     const jump = locateSearchMatch(note.draft, match);
     if (!jump) { notify('Match changed. Search again.'); return; }
+    paneUI[index].blockFocus = undefined;
     const target = panes[index];
     if ((target.view ?? layout.view) === 'read') setPane(index, { ...target, view: 'source' });
     paneUI[index].heading = jump;
@@ -6567,9 +6643,15 @@
       { id: 'detach-note-tab', title: 'Move current tab to new window', detail: 'Workspace', icon: ExternalLink,
         run: () => detachNoteTab(activeItem), keywords: 'detach pop out tab' });
     add(editor, { id: 'bookmark-block', title: 'Bookmark block under cursor', detail: 'Note', icon: BookmarkIcon, run: () => bookmarkCurrentBlock() });
+    if (currentUI.blockFocus) {
+      add(markdown, { id: 'leave-block-focus', title: 'Back to full note', detail: 'Note', icon: ListTree, run: () => leaveBlockFocus() });
+    } else {
+      add(editor, { id: 'focus-block', title: 'Focus block under cursor', detail: 'Note', icon: ListTree,
+        run: () => focusMarkdownBlock(currentUI.cursor), keywords: 'outline subtree block backlinks' });
+    }
     add(markdown,
       { id: 'find', title: 'Find in note', detail: 'Note', icon: Search, run: findInActiveNote,
-        unavailable: view !== 'read' ? editor : undefined, keywords: 'search text in current note' },
+        unavailable: view !== 'read' && !currentUI.blockFocus ? editor : undefined, keywords: 'search text in current note' },
       { id: 'search-note-symbols', title: 'Search symbols in active note', detail: 'Command palette', icon: ListTree,
         run: () => openPalette('symbols'), keywords: 'jump heading tag link embed callout' },
       { id: 'search-linked-notes', title: 'Search linked notes', detail: 'Command palette', icon: Link2,
@@ -7509,7 +7591,7 @@
         {@const mode = views.find(({ id }) => id === view) ?? views[0]}
         {#if panelButtonVisible('find')}
           <button id="find-in-note-button" class="icon-button" type="button" title="Find in note" aria-label="Find in note"
-            disabled={workspaceBusy || view !== 'read' && !activeEditor} onclick={() => runPanelCommand('find')}><Search size={17} /></button>
+            disabled={workspaceBusy || view !== 'read' && !currentUI.blockFocus && !activeEditor} onclick={() => runPanelCommand('find')}><Search size={17} /></button>
         {/if}
         {#if panelButtonVisible('bookmark')}
           <button class="icon-button" type="button" title={activeBookmarked ? 'Remove note bookmark' : 'Bookmark note'}
@@ -7757,6 +7839,7 @@
                {@const title = noteTitle(document.active)}
                {@const titleIcon = projectIconFor(document.active, 'note')}
                {@const editorKey = { document, revision: document.documentRevision }}
+               {@const blockFocus = ui.blockFocus?.document === document ? ui.blockFocus : undefined}
                {@const onrename = (title: string) => renameInlineTitle(document, title)}
                {@const previewOptions = {
                  path: document.active, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote, saveBlockEmbed, pluginSyntax, pluginSerializers,
@@ -7786,7 +7869,45 @@
                  <NoteRelationships graph={relationshipGraph} path={document.active} disabled={workspaceBusy}
                    onopen={(path) => openRelationship(path, index)} />
                {/if}
-               <div class="note-panes" role="presentation" data-lode-part="note" data-note-view={mode} data-note-path={document.active} class:split={mode === 'split'} class:stacked={stacked || (panes.length > 1 && viewportWidth < 1200)}
+               {#if blockFocus}
+                 {@const block = resolveBlockFocus(blockFocus)}
+                 <section class="block-focus-pane" aria-label="Focused block" data-lode-part="block-focus">
+                   <div class="block-focus-toolbar">
+                     <button class="secondary" onclick={() => leaveBlockFocus(index)}>Back to full note</button>
+                     {#if block}
+                       <button class="secondary" disabled={workspaceBusy} onclick={() => leaveBlockFocus(index, true)}>Edit in note</button>
+                       <button class="secondary" disabled={workspaceBusy} onclick={() => copyFocusedBlock(index, blockFocus)}>Copy block link</button>
+                     {/if}
+                   </div>
+                   {#if block}
+                     <Preview {...previewOptions} source={document.draft} sanitizedMarkup={withMarkdownSerializers(pluginSerializers, block.render)}
+                       onclosefind={readingFind?.ui === ui && readingFind.path === document.active ? () => closeReadingFind(index) : undefined}
+                       onnavigate={(link) => navigate(link, index)} oncontextmenu={(event, target) => previewContextMenu(event, index, target)}>
+                       <section class="block-backlinks" aria-label="Block backlinks">
+                         <h2 class="link-group-title">Block backlinks</h2>
+                         {#if block.id === undefined}
+                           <p class="panel-empty">Copy a block link to make this block linkable.</p>
+                         {:else}
+                           {#await loadNoteLinks()}
+                             <p class="panel-empty" role="status">Loading links…</p>
+                           {:then { default: NoteLinks }}
+                             {#key block.id}
+                               <NoteLinks {model} path={document.active} mode="backlinks" block={block.id} onjump={(entry) => {
+                                 focusedPane = index;
+                                 return jumpToOccurrence(entry);
+                               }} onnavigate={(link) => navigate(link, index)}
+                                 oncontextmenu={(event, actions) => openContextMenu(event, [actions])} />
+                             {/key}
+                           {:catch error}<p class="panel-empty" role="alert">{message(error)}</p>{/await}
+                         {/if}
+                       </section>
+                     </Preview>
+                   {:else}
+                     <p class="panel-empty" role="status">The focused block changed or was removed. Reopen it from the note.</p>
+                   {/if}
+                 </section>
+               {/if}
+               <div class="note-panes" role="presentation" data-lode-part="note" data-note-view={mode} data-note-path={document.active} hidden={!!blockFocus} class:split={mode === 'split'} class:stacked={stacked || (panes.length > 1 && viewportWidth < 1200)}
                 ondragover={dragAttachmentOver} ondrop={(event) => dropAttachments(event, document, index)}
                 style:--source-share={layout.splitShare + 'fr'} style:--preview-share={100 - layout.splitShare + 'fr'}>
                 {#if mode !== 'read'}
@@ -7836,14 +7957,14 @@
                       <Preview {...previewOptions} source={document.draft} title={mode === 'read' ? title : undefined} {titleIcon} {onrename} heading={ui.heading}
                       renderInBackground={renderLargePreview} afterEditor={mode === 'split' && document.draft.length >= backgroundNoteLength ? loadEditor() : undefined}
                       tasksDisabled={workspaceBusy} ontoggletask={(source, offset, checked) => togglePreviewTask(document, index, source, offset, checked)}
-                      onclosefind={mode === 'read' && readingFind?.ui === ui && readingFind.path === document.active
+                      onclosefind={!blockFocus && mode === 'read' && readingFind?.ui === ui && readingFind.path === document.active
                         ? () => closeReadingFind(index) : undefined}
                       headingColors={colors && new Map(coloredSections.flatMap((section, index) => colors[section.id] ? [[index, colors[section.id]]] : []))}
                       onselection={(text) => {
                         ui.previewSelection = selectionCounts(text);
                         if (ui.previewSelection) ui.editorSelection = undefined;
                       }}
-                      onnavigate={(link) => navigate(link, index)} oncontextmenu={(event) => previewContextMenu(event, index)} />
+                      onnavigate={(link) => navigate(link, index)} oncontextmenu={(event, block) => previewContextMenu(event, index, block)} />
                   {/key}
                 {/if}
               </div>

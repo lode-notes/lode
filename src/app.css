@@ -68,7 +68,7 @@ svg { flex: none; }
 .workspace.status-hidden { --status-bar-height: 0px; }
 .workspace.distraction-free { --workspace-bar-height: 0px; }
 .distraction-free .note-panes.split { display: flex; }
-.distraction-free :is(.note-panes > .resize-handle, .reading-pane, .editor-pdf-progress, .notice > button) { display: none; }
+.distraction-free :is(.note-panes > .resize-handle, .reading-pane:not(.block-focus-pane .reading-pane), .editor-pdf-progress, .notice > button) { display: none; }
 
 .workspace.mobile-workspace {
   --workspace-bar-height: 48px;
@@ -297,6 +297,9 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
   --lode-note-padding-bottom: 64px;
 }
 .note-panes.split.stacked { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, var(--source-share)) 5px minmax(0, var(--preview-share)); }
+.block-focus-pane { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.block-focus-toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.block-backlinks { margin-top: 32px; border-top: 1px solid var(--line); }
 .editor-pane, .reading-pane { flex: 1; min-width: 0; min-height: 0; }
 .editor-pane { position: relative; display: flex; flex-direction: column; }
 .reading-pane { overflow: auto; }

@@ -15,7 +15,7 @@ import type { PropertyChangeRequest, PropertyValue } from './frontmatter';
 import type { MarkdownFormatOptions, MarkdownLineChange } from './markdown-quality';
 import type { LinkOccurrence, NoteOccurrence, OccurrenceScan, OutgoingOccurrence } from './note-links';
 import { tagInBranch, tagKey, tagName } from './note-tags';
-import { externalUrl, fileName, isBase, isCanvas, isMarkdown, LinkResolver, newBasePath, newNotePath, noteTitle, parentPath, pathInFolder } from './paths';
+import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, LinkResolver, newBasePath, newNotePath, noteTitle, parentPath, pathInFolder } from './paths';
 import type { VaultLink } from './paths';
 import { FileRecovery } from './recovery';
 import type { RecoveryDraft, RecoveryItem, RecoveryVersion } from './recovery';
@@ -1345,12 +1345,14 @@ export class Workspace {
     return snapshot;
   }
 
-  async incomingLinks(path: string, signal: AbortSignal): Promise<OccurrenceScan<LinkOccurrence>> {
+  async incomingLinks(path: string, signal: AbortSignal, block?: string): Promise<OccurrenceScan<LinkOccurrence>> {
     const { linkOccurrences } = await import('./note-links');
     const resolver = this.resolver;
+    const pointsHere = (source: string, link: VaultLink) => (block === undefined || linkFragment(link.target) === `^${block}`)
+      && resolver.resolve(source, link) === path;
     return this.scanOccurrences(path, signal, (source, indexed, draft) => draft !== undefined
-      || Boolean(indexed?.links.some((link) => resolver.resolve(source, link) === path)),
-    (source, text) => linkOccurrences(source, text, (link) => resolver.resolve(source, link) === path));
+      || Boolean(indexed?.links.some((link) => pointsHere(source, link))),
+    (source, text) => linkOccurrences(source, text, (link) => pointsHere(source, link), block !== undefined), block !== undefined);
   }
 
   async outgoingLinks(path: string, signal: AbortSignal): Promise<OutgoingOccurrence[]> {
@@ -1397,7 +1399,7 @@ export class Workspace {
 
   private async scanOccurrences<T>(path: string, signal: AbortSignal,
     candidate: (source: string, indexed: IndexedNote | undefined, draft: string | undefined) => boolean,
-    evaluate: (source: string, text: string) => T[]): Promise<OccurrenceScan<T>> {
+    evaluate: (source: string, text: string) => T[], includeCurrent = false): Promise<OccurrenceScan<T>> {
     const vault = this.vault;
     const notes = this.notes;
     const results: T[] = [];
@@ -1405,7 +1407,7 @@ export class Workspace {
     const running = () => !signal.aborted && vault === this.vault;
     for (let offset = 0; offset < notes.length && running(); offset += 32) {
       const paths = notes.slice(offset, offset + 32).filter(({ path: source }) => {
-        if (source === path) return false;
+        if (source === path && !includeCurrent) return false;
         const doc = this.documents.get(source);
         return candidate(source, this.index.get(source), doc?.dirty ? doc.draft : undefined);
       });
