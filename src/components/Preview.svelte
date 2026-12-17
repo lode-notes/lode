@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
   import NoteTitle from './NoteTitle.svelte';
+  import ReadingFind from './ReadingFind.svelte';
   import type { ProjectIcon } from '../lib/project-icons';
   import { emptyMarkdownSerializers, emptyMarkdownSyntax, withMarkdownSerializers, withMarkdownSyntax } from '../lib/plugin-markdown';
   import type { MarkdownSerializer, MarkdownSyntaxRule } from '../lib/plugin-markdown';
@@ -17,7 +18,7 @@
   import type { VaultLink } from '../lib/paths';
 
   let { source = '', sanitizedMarkup, title, titleIcon, onrename, path, vault, resolver, readNote, heading, headingColors, onselection, onnavigate,
-    ontoggletask, tasksDisabled = false, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, postprocess, trustedMarkdown, oncontextmenu,
+    ontoggletask, tasksDisabled = false, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, postprocess, trustedMarkdown, oncontextmenu, onclosefind,
     renderInBackground, afterEditor, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers }: MarkdownPreviewOptions & {
     source?: string;
     pluginSyntax?: readonly MarkdownSyntaxRule[];
@@ -33,11 +34,12 @@
     ontoggletask?: (source: string, offset: number, checked: boolean) => boolean;
     tasksDisabled?: boolean;
     oncontextmenu?: (event: MouseEvent) => void;
+    onclosefind?: () => void;
     renderInBackground?: (source: string, interactiveTasks: boolean, signal: AbortSignal, pattern: MarkdownPreviewOptions['listPattern']) => Promise<string>;
     afterEditor?: Promise<unknown>;
   } = $props();
 
-  let node: HTMLElement;
+  let node: HTMLElement = $state()!;
   const initial = untrack(() => {
     if (sanitizedMarkup !== undefined) return { source };
     if (renderInBackground && source.length >= backgroundNoteLength) return {};
@@ -198,6 +200,7 @@
 </script>
 
 <div class="reading-pane" data-lode-part="reading-pane" role="presentation" tabindex="-1" onclick={linkClicked} onauxclick={linkClicked} ondragstart={tagDragStarted} {oncontextmenu}>
+  {#if onclosefind}<ReadingFind article={node} rendered={html} onclose={onclosefind} />{/if}
   <div class="reading-content">
     {#if title}<NoteTitle {title} {titleIcon} {onrename} disabled={tasksDisabled} />{/if}
     <article class="markdown-body" data-lode-part="markdown" aria-label="Markdown preview" bind:this={node} onchange={taskChanged}>

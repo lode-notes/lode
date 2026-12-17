@@ -11,6 +11,7 @@
   import Mic from '@lucide/svelte/icons/mic';
   import BookmarkIcon from '@lucide/svelte/icons/bookmark';
   import CalendarDays from '@lucide/svelte/icons/calendar-days';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
@@ -71,6 +72,7 @@
   import NoteRelationships from './plugins/note-relationships/NoteRelationships.svelte';
   import ThemeSettings from './components/ThemeSettings.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
+  import CommandButtons from './components/CommandButtons.svelte';
   import ProjectLinkPicker from './components/ProjectLinkPicker.svelte';
   import ContextMenu from './components/ContextMenu.svelte';
   import BookmarksPanel from './components/BookmarksPanel.svelte';
@@ -121,6 +123,7 @@
   import { launchDetachedNote, launchProjectWindow, readWindowTransfer, reportWindowTransfer, windowTransferToken } from './lib/detached-note';
   import { detailsTabs, dockOrder, dockWidths, editorWidths, explorerTabs, layoutPresets, loadLayout, noteViews, readingWidths, saveLayout, sideLimits, splitLimits } from './lib/layout';
   import type { Layout, NoteView, Panel, ReadingWidth } from './lib/layout';
+  import { builtInPanelButtons, commandButtonLabel, type BuiltInPanelButton, type CommandButton, type PanelButtonLocation } from './lib/panel-buttons';
   import { canBindCommand, changeShortcut, eventChord, keyboardPlatform, keyboardStorageKey, loadKeyboard, saveKeyboard, shortcutCatalog, shortcutLabel, shortcutMap } from './lib/keyboard';
   import { markdownActions } from './lib/editor-commands';
   import { loadOrderedListSettings, orderedListPattern, orderedListStorageKey, saveOrderedListSettings } from './lib/ordered-list-style';
@@ -385,6 +388,7 @@
     }
   }
   let paneUI = $state.raw(paneIndices.map((index) => new PaneUI(`note-pane-${index}`)));
+  let readingFind = $state.raw<{ ui: PaneUI; path: string }>();
   const loadPaste = () => import('./lib/paste');
   const views = [
     { id: 'live', title: 'Live Preview', icon: PenLine },
@@ -413,9 +417,10 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'new-canvas' | 'edit-canvas' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'copy-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'new-canvas' | 'edit-canvas' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'copy-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
   type SettingsLocation = { page: SettingsPage; triggerId?: string; scrollTop: number };
   let layout = $state.raw(loadLayout());
+  let commandButtonLocation = $state<PanelButtonLocation>('header');
   let focusMode = $state.raw<{ drawer?: Panel; localGraphOpen: boolean }>();
   let distractionFree = $state(false);
   let distractionFullscreen: ReturnType<typeof enterTemporaryFullscreen> | undefined;
@@ -593,7 +598,8 @@
   let paletteButton: HTMLButtonElement;
   let recentVaultTrigger: HTMLButtonElement | undefined;
   let recentVaultAnchor = $state.raw<{ rect: DOMRect; above: boolean }>();
-  let menuRequest = $state.raw<ContextMenuRequest & { surface?: Panel | 'status'; row?: string }>();
+  type MenuSurface = Panel | 'status' | 'rail' | 'formatting';
+  let menuRequest = $state.raw<ContextMenuRequest & { surface?: MenuSurface; row?: string }>();
   let contextMenuMode = $state(loadContextMenuMode());
   let performanceSettings = $state.raw(loadPerformanceSettings());
   let graphics = $state.raw<{ enabled: boolean; enabledAtLaunch: boolean }>();
@@ -660,6 +666,7 @@
     : currentModal === 'new-base' ? 'Create base'
     : currentModal === 'new-canvas' ? 'Create canvas'
     : currentModal === 'edit-canvas' ? 'Edit ' + fileName(canvasTarget?.path ?? 'canvas')
+    : currentModal === 'command-buttons' ? 'Custom buttons'
     : currentModal === 'tasks-planning' ? 'Tasks and Planning'
     : currentModal === 'create-flashcard' ? flashcardTarget?.draft.id ? 'Edit flashcard' : 'Create flashcard'
     : currentModal === 'flashcard-review' ? 'Flashcard Review'
@@ -1519,7 +1526,7 @@
     applyLayout({ ...next, noteSplitDirection: layout.noteSplitDirection, editorWidth: layout.editorWidth, statusBar: layout.statusBar, statusBarAutoHide: layout.statusBarAutoHide,
       statusWritingStats: layout.statusWritingStats, outlineWordCounts: layout.outlineWordCounts,
       lineNumbers: layout.lineNumbers, typewriter: layout.typewriter, writingContext: layout.writingContext,
-      toolRail: layout.toolRail, formattingToolbar: layout.formattingToolbar });
+      toolRail: layout.toolRail, formattingToolbar: layout.formattingToolbar, panelButtons: layout.panelButtons });
     setPane(focusedPane, { ...pane, view: next.view });
   }
 
@@ -1529,22 +1536,27 @@
   }
 
   function toggleNoteViewMenu(trigger: HTMLButtonElement) {
+    toggleButtonMenu(trigger, 'Note view', [views.map(({ id, title }) => ({
+      label: title,
+      checked: view === id,
+      run: () => { if (!model.busy && note && view !== id) setView(id); },
+    }))]);
+  }
+
+  function toggleButtonMenu(trigger: HTMLButtonElement, label: string, groups: ContextMenuItem[][], surface?: MenuSurface, row?: string) {
     if (menuRequest?.trigger === trigger) {
       menuRequest = undefined;
       trigger.focus({ preventScroll: true });
       return;
     }
-    const { right, bottom } = trigger.getBoundingClientRect();
+    const { left, right, bottom } = trigger.getBoundingClientRect();
     menuRequest = {
-      x: right,
+      x: surface === 'formatting' ? left : right,
       y: bottom,
-      label: 'Note view',
+      label,
       trigger,
-      groups: [views.map(({ id, title }) => ({
-        label: title,
-        checked: view === id,
-        run: () => { if (!model.busy && note && view !== id) setView(id); },
-      }))],
+      groups,
+      surface, row,
       restoreFocus: () => trigger.focus({ preventScroll: true }),
     };
   }
@@ -2113,6 +2125,7 @@
     if (kind === 'plugin-suggestion' && currentModal !== kind) return;
     if (!dialog.open) dialog.showModal();
     if (kind === 'palette') dialog.querySelector<HTMLInputElement>('[data-palette-input]')?.focus();
+    else if (kind === 'command-buttons') dialog.querySelector<HTMLInputElement>('[data-command-button-search]')?.focus();
     else if (kind === 'plugin-suggestion') dialog.querySelector<HTMLInputElement>('[data-plugin-suggestion-search]')?.focus();
     else if (kind === 'insert-project-link' || kind === 'insert-attachment') dialog.querySelector<HTMLInputElement>('[data-link-picker-focus]')?.focus();
     else if (kind === 'insert-emoji') dialog.querySelector<HTMLInputElement>('[data-emoji-picker-focus]')?.focus();
@@ -2538,12 +2551,13 @@
     }
   }
 
-  function openContextMenu(event: MouseEvent, groups: ContextMenuItem[][], { origin = event.currentTarget as HTMLElement, restoreFocus, caret, surface, row }: {
+  function openContextMenu(event: MouseEvent, groups: ContextMenuItem[][], { origin = event.currentTarget as HTMLElement, restoreFocus, caret, surface, row, label }: {
     origin?: HTMLElement;
     restoreFocus?: () => void;
     caret?: Pick<DOMRect, 'left' | 'bottom'> | null;
-    surface?: Panel | 'status';
+    surface?: MenuSurface;
     row?: string;
+    label?: string;
   } = {}) {
     event.preventDefault();
     event.stopPropagation();
@@ -2556,8 +2570,53 @@
       y: pointer ? event.clientY : bounds.bottom,
       groups: groups.filter((group) => group.length),
       restoreFocus: restoreFocus ?? (() => anchor.focus({ preventScroll: true })),
-      surface, row,
+      surface, row, label,
     };
+  }
+
+  function panelButtonVisible(id: BuiltInPanelButton) {
+    return !layout.panelButtons.hidden.includes(id);
+  }
+
+  function togglePanelButton(id: BuiltInPanelButton) {
+    const { hidden } = layout.panelButtons;
+    applyLayout({ ...layout, panelButtons: { ...layout.panelButtons,
+      hidden: hidden.includes(id) ? hidden.filter((button) => button !== id) : [...hidden, id],
+    } });
+  }
+
+  function openCommandButtons(location: PanelButtonLocation = 'header') {
+    commandButtonLocation = location;
+    return showModal('command-buttons');
+  }
+
+  function saveCommandButton(button: CommandButton) {
+    const { custom } = layout.panelButtons;
+    updateCommandButtons(custom.some(({ id }) => id === button.id)
+      ? custom.map((entry) => entry.id === button.id ? button : entry) : [...custom, button]);
+  }
+
+  function updateCommandButtons(custom: CommandButton[]) {
+    applyLayout({ ...layout, panelButtons: { ...layout.panelButtons, custom } });
+  }
+
+  function panelButtonItems(panel: PanelButtonLocation | 'formatting'): ContextAction[] {
+    const builtIn = panel === 'status' ? [] : Object.entries(builtInPanelButtons[panel]) as [BuiltInPanelButton, string][];
+    return [
+      ...builtIn.map(([id, label]): ContextAction => ({
+        label, checkbox: true, checked: panelButtonVisible(id), run: () => togglePanelButton(id),
+      })),
+      ...layout.panelButtons.custom.filter((button) => button.location === panel).map((button): ContextAction => ({
+        label: commandButtonLabel(button), checkbox: true, checked: button.visible,
+        run: () => saveCommandButton({ ...button, visible: !button.visible }),
+      })),
+    ];
+  }
+
+  function panelButtonContextMenu(event: MouseEvent, panel: 'header' | 'rail' | 'formatting', row?: string) {
+    const items = panelButtonItems(panel);
+    const manage: ContextAction[] = panel === 'formatting' ? [] : [{ label: 'Custom buttons…', run: () => openCommandButtons(panel) }];
+    openContextMenu(event, [items, manage], { label: 'Panel buttons', surface: panel === 'header' ? undefined : panel, row });
   }
 
   function statusContextMenu(event: MouseEvent) {
@@ -2567,7 +2626,8 @@
       { label: layout.statusBarAutoHide ? 'Pin status bar' : 'Auto-hide status bar',
         run: () => applyLayout({ ...layout, statusBarAutoHide: !layout.statusBarAutoHide }) },
       { label: 'Hide status bar', run: () => applyLayout({ ...layout, statusBar: 'off' }) },
-    ], trustedMenuActions('status', activeItem)], { surface: 'status' });
+    ], panelButtonItems('status'), [{ label: 'Custom buttons…', run: () => openCommandButtons('status') }],
+    trustedMenuActions('status', activeItem)], { surface: 'status' });
   }
 
   function sidebarContextMenu(event: MouseEvent, panel: Panel, groups: ContextAction[][] = [], row?: string) {
@@ -2993,6 +3053,11 @@
       if (currentModal || model.busy) return;
       const target = event.target;
       if (!(target instanceof Element)) return;
+      if (id === 'find' && view === 'read' && target.closest('.reading-pane') && findInActiveNote()) {
+        event.preventDefault();
+        if (!event.repeat && command) recordPaletteCommand(command);
+        return;
+      }
       const outlineUndo = (id === 'undo' || id === 'redo') && target.closest('.outline') && activeEditor?.restoreOrder(id === 'redo');
       if (outlineUndo || activeEditor?.runShortcut(id, target, event.repeat)) {
         event.preventDefault();
@@ -3465,6 +3530,28 @@
     return notePanes?.children[index] as HTMLElement | undefined;
   }
 
+  $effect(() => {
+    if (!readingFind) return;
+    const current = panes[paneUI.indexOf(readingFind.ui)];
+    if (!current || current.active !== readingFind.path || (current.view ?? layout.view) !== 'read') readingFind = undefined;
+  });
+
+  function findInActiveNote() {
+    if (!note || model.busy) return false;
+    if (view !== 'read') return activeEditor?.findInNote() ?? false;
+    const field = notePaneElement()?.querySelector<HTMLInputElement>('.reading-find input');
+    if (field) field.focus();
+    else readingFind = { ui: currentUI, path: activePath };
+    return true;
+  }
+
+  function closeReadingFind(index: number) {
+    readingFind = undefined;
+    const findButton = document.getElementById('find-in-note-button');
+    if (findButton && index === focusedPane) findButton.focus({ preventScroll: true });
+    else focusNotePane(index, true);
+  }
+
   function readingFocused() {
     return Boolean(notePaneElement()?.querySelector('.reading-pane')?.contains(document.activeElement));
   }
@@ -3763,7 +3850,7 @@
       localGraphOpen = false;
       const visible = (['explorer', 'details'] as const).filter((id) => savedLayout.panels[id].visible && !savedLayout.panels[id].autoHide);
       drawer = compact && visible.length === 1 ? visible[0] : undefined;
-      applyLayout(savedLayout);
+      applyLayout({ ...savedLayout, panelButtons: layout.panelButtons });
     }
     if (fromDialog && currentModal === 'workspaces') closeModal();
     notify(missing ? `Workspace opened · ${missing} ${missing === 1 ? 'file unavailable' : 'files unavailable'}` : 'Workspace opened');
@@ -6122,13 +6209,13 @@
 
   function editorPaletteCommands(editorReason: string | undefined, projectReason: string | undefined): PaletteEntry[] {
     const editing = !editorReason ? activeEditor : undefined;
-    const available = [...editing?.editingCommands() ?? [], ...editing?.insertionCommands() ?? [],
+    const available = [...editing?.editingCommands().filter(({ id }) => id !== 'find') ?? [], ...editing?.insertionCommands() ?? [],
       ...editing?.pasteCommands() ?? [], ...tablePaletteCommands.filter(({ id }) => id !== 'table-insert')];
     const activeIds = new Set(available.map(({ id }) => id));
     const tableReason = editorReason ?? 'Place the cursor in a table row or cell where this action applies.';
     const selectionReason = editorReason ?? 'Use a single selection or cursor in the active editor.';
     const missing = [
-      ...shortcutCatalog.filter(({ group }) => group === 'Editor').map(({ id, title }) => ({
+      ...shortcutCatalog.filter(({ group, id }) => group === 'Editor' && id !== 'find').map(({ id, title }) => ({
         id, title, detail: id.startsWith('paste-') ? 'Clipboard' : 'Editor',
         unavailable: (id === 'paste-attachment' ? projectReason : undefined) ?? selectionReason,
       })),
@@ -6216,6 +6303,7 @@
       { id: 'community-themes', title: 'Browse themes and CSS snippets', detail: 'Appearance', icon: Palette, run: () => openAppearance('themes'), keywords: 'install catalog custom stylesheet author live reload' },
       { id: 'theme', title: `Switch to ${theme.mode === 'dark' ? 'light' : 'dark'} mode`, detail: 'Appearance', icon: Palette, run: () => updateTheme(switchThemeMode(theme, theme.mode === 'dark' ? 'light' : 'dark', activeStyle)), keywords: 'toggle theme' },
       { id: 'layout', title: 'Customize layout', detail: 'Workspace', icon: PanelsTopLeft, run: () => showModal('layout'), keywords: 'preset dock resize split workspace status bar toolbar tool rail sidebar auto hide editor width line numbers' },
+      { id: 'command-buttons', title: 'Manage custom buttons', detail: 'Workspace', icon: Command, run: () => openCommandButtons(), keywords: 'toolbar tool rail top bar status bar command shortcuts' },
       { id: 'project-writing-stats', title: 'Project writing statistics', detail: 'Project', icon: Type,
         run: () => showModal('project-writing-stats'), unavailable: desktop && !model.vault ? 'Open a project first.' : undefined,
         keywords: 'word count character sentence totals' },
@@ -6485,6 +6573,8 @@
         run: () => detachNoteTab(activeItem), keywords: 'detach pop out tab' });
     add(editor, { id: 'bookmark-block', title: 'Bookmark block under cursor', detail: 'Note', icon: BookmarkIcon, run: () => bookmarkCurrentBlock() });
     add(markdown,
+      { id: 'find', title: 'Find in note', detail: 'Note', icon: Search, run: findInActiveNote,
+        unavailable: view !== 'read' ? editor : undefined, keywords: 'search text in current note' },
       { id: 'search-note-symbols', title: 'Search symbols in active note', detail: 'Command palette', icon: ListTree,
         run: () => openPalette('symbols'), keywords: 'jump heading tag link embed callout' },
       { id: 'search-linked-notes', title: 'Search linked notes', detail: 'Command palette', icon: Link2,
@@ -6726,6 +6816,44 @@
     });
     return entries.map((entry) => ({ ...entry, category: entry.category ?? entry.detail, shortcut: shortcutLabel(keyboard, entry.id) ?? entry.shortcut }));
   });
+
+  const panelCommands = $derived(new Map(paletteCommands.map((entry) => [entry.id, entry])));
+
+  async function runPanelCommand(id: string) {
+    if (workspaceBusy || settingsTransferBusy) return;
+    const command = panelCommands.get(id);
+    if (!command) return;
+    try { await executePaletteCommand(command); }
+    catch (error) { uiError = message(error); }
+  }
+
+  function panelCommandItem(id: string, label: string, paneIndex = focusedPane): ContextAction {
+    const command = panelCommands.get(id);
+    return { label, disabled: !command || !!command.unavailable, shortcut: command?.shortcut,
+      run: () => {
+        if (focusedPane === paneIndex) return runPanelCommand(id);
+      },
+    };
+  }
+
+  function toggleSplitMenu(trigger: HTMLButtonElement) {
+    toggleButtonMenu(trigger, 'Split notes', [[
+      panelCommandItem('split-right', 'Split right'),
+      panelCommandItem('split-down', 'Split down'),
+      panelCommandItem('move-tab-other-pane', 'Move tab to other pane'),
+    ], panes.length > 1 ? [panelCommandItem('split-notes', 'Join note panes')] : []].filter((group) => group.length));
+  }
+
+  function toggleInsertMenu(trigger: HTMLButtonElement, index: number) {
+    if (model.busy) return;
+    focusedPane = index;
+    toggleButtonMenu(trigger, 'Insert', [[
+      panelCommandItem('insert-project-link', 'Link to a note', index),
+      panelCommandItem('attach-local-file', 'Attach file', index),
+      panelCommandItem('insert-template', 'Insert template', index),
+      panelCommandItem('table-insert', 'Insert table', index),
+    ]], 'formatting', paneUI[index].id);
+  }
 
   const additionalShortcuts = $derived(paletteCommands.flatMap((entry): CommandShortcut[] =>
     builtInShortcuts.has(entry.id) || !canBindCommand(entry.id) || entry.shortcutEligible === false ? [] :
@@ -7294,6 +7422,20 @@
     bind:this={paletteButton} onclick={() => openPalette()}><Command size={18} /></button>
 {/snippet}
 
+{#snippet customCommandButtons(location: PanelButtonLocation)}
+  {#each layout.panelButtons.custom.filter((button) => button.location === location && button.visible) as button (button.id)}
+    {@const command = panelCommands.get(button.command.id)}
+    {@const Icon = command?.icon ?? Command}
+    {@const label = commandButtonLabel(button)}
+    {@const unavailable = command ? command.unavailable : 'Command unavailable in this workspace.'}
+    <button type="button" class={location === 'status' ? 'plugin-status-button' : 'icon-button'} aria-label={label}
+      title={unavailable ? `${label} · ${unavailable}` : label} disabled={workspaceBusy || settingsTransferBusy || !!unavailable}
+      onclick={() => runPanelCommand(button.command.id)}>
+      {#if location === 'status'}{label}{:else}<Icon size={17} />{/if}
+    </button>
+  {/each}
+{/snippet}
+
 <svelte:head>
   {#if !desktop}<title>{windowTitle(displayPath === 'Lode' ? '' : displayPath)}</title>{/if}
 </svelte:head>
@@ -7303,7 +7445,8 @@
   style:--workspace-areas={`"topbar ${order.map(() => 'topbar').join(' ')}" "rail ${order.join(' ')}"`}
   style:--rail-width={`${railWidth}px`} style:--rail-space={`${railSpace}px`} style:--sidebar-edge={`${!focusMode && layout.toolRail === 'auto' ? 5 : railSpace}px`}
   style:--workspace-reading-width={readingWidths[layout.readingWidth]} style:--workspace-editor-width={editorWidths[layout.editorWidth]}>
-  <header class="workspace-bar" data-lode-part="workspace-bar" aria-label="Workspace layout" hidden={distractionFree}>
+  <div class="workspace-bar" data-lode-part="workspace-bar" role="banner" aria-label="Workspace layout" hidden={distractionFree}
+    oncontextmenu={(event) => panelButtonContextMenu(event, 'header')}>
     <div class="workspace-tools">
       <span class="workspace-brand">
         <svg class="workspace-mark" viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -7323,19 +7466,26 @@
         {/if}
       {/if}
     </div>
-    <div class="workspace-tabs">
-      {#each panes as current, index (paneUI[index])}
-         <NoteTabs pane={current} id={paneUI[index].id} disabled={workspaceBusy} customTitle={pluginViewTitle} iconFor={projectIconFor}
-          label={panes.length === 1 ? 'Open files' : panes.length > 2 ? `Open files in note pane ${index + 1}`
-            : index === 0 ? 'Open files in first note pane' : 'Open files in second note pane'}
-          emptyLabel={panes.length === 1 ? model.vault?.name ?? 'Workspace' : 'No open files'}
-          focused={panes.length > 1 && index === focusedPane}
-          onfocuspane={() => { if (!model.busy) focusedPane = index; }} onopen={(path) => openFileTab(path, index)}
-          onclose={(path) => activateTabs(closeTab(current, path), index)} onpin={(path) => setPane(index, pinTab(current, path))}
-          oncontextmenu={(event, tab) => tabContextMenu(event, index, tab)}
-           onstack={() => setPane(index, { ...current, stacked: !current.stacked })} ondetach={mobileApp ? undefined : (path) => detachNoteTab(path, index)}
-          onstep={(direction) => activateTabs(stepTab(current, direction), index)} onreopen={() => reopenTab(index)} />
-      {/each}
+    <div class="workspace-center">
+      <div class="workspace-tabs">
+        {#each panes as current, index (paneUI[index])}
+          <NoteTabs pane={current} id={paneUI[index].id} disabled={workspaceBusy} customTitle={pluginViewTitle} iconFor={projectIconFor}
+            label={panes.length === 1 ? 'Open files' : panes.length > 2 ? `Open files in note pane ${index + 1}`
+              : index === 0 ? 'Open files in first note pane' : 'Open files in second note pane'}
+            emptyLabel={panes.length === 1 ? model.vault?.name ?? 'Workspace' : 'No open files'}
+            focused={panes.length > 1 && index === focusedPane}
+            onfocuspane={() => { if (!model.busy) focusedPane = index; }} onopen={(path) => openFileTab(path, index)}
+            onclose={(path) => activateTabs(closeTab(current, path), index)} onpin={(path) => setPane(index, pinTab(current, path))}
+            oncontextmenu={(event, tab) => tabContextMenu(event, index, tab)}
+            onstack={() => setPane(index, { ...current, stacked: !current.stacked })} ondetach={mobileApp ? undefined : (path) => detachNoteTab(path, index)}
+            onstep={(direction) => activateTabs(stepTab(current, direction), index)} onreopen={() => reopenTab(index)} />
+        {/each}
+      </div>
+      {#if !focusMode && layout.panelButtons.custom.some((button) => button.location === 'header' && button.visible)}
+        <div class="workspace-plugin-actions" role="group" aria-label="Top bar custom buttons">
+          {@render customCommandButtons('header')}
+        </div>
+      {/if}
     </div>
     <div class="workspace-tools">
       {#if (toolbarPlugins.some(({ location }) => location === 'workspace') || trustedPlugins.widgets.some(({ location }) => location === 'workspace')) && !focusMode}
@@ -7353,24 +7503,49 @@
           {/each}
         </div>
       {/if}
-      <button class="icon-button" title={panes.length > 1 ? 'Join note panes' : 'Split notes'} aria-label={panes.length > 1 ? 'Join note panes' : 'Split notes'}
-        aria-pressed={panes.length > 1} disabled={workspaceBusy} onclick={toggleNoteSplit}><Columns2 size={18} /></button>
+      {#if panelButtonVisible('split')}
+        <button id="split-notes-button" class="icon-button menu-button" type="button" title="Split notes" aria-label="Split notes"
+          aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'split-notes-button'} disabled={workspaceBusy}
+          onclick={(event) => toggleSplitMenu(event.currentTarget)}><Columns2 size={17} /><ChevronDown size={11} /></button>
+      {/if}
       <button id="toggle-note-sidebar" class="icon-button" title={linksPanel ? 'Hide note sidebar' : 'Show note sidebar'} aria-label="Toggle note sidebar"
         aria-pressed={linksPanel} onclick={() => togglePanel('details')} oncontextmenu={(event) => sidebarContextMenu(event, 'details')}><PanelRight size={18} /></button>
       {#if note}
         {@const mode = views.find(({ id }) => id === view) ?? views[0]}
-        <button id="note-view-button" type="button" class="icon-button" title={`Note view: ${mode.title}`} aria-label={`Note view: ${mode.title}`}
-          aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'note-view-button'} disabled={workspaceBusy}
-          onclick={(event) => toggleNoteViewMenu(event.currentTarget)}><mode.icon size={18} /></button>
+        {#if panelButtonVisible('find')}
+          <button id="find-in-note-button" class="icon-button" type="button" title="Find in note" aria-label="Find in note"
+            disabled={workspaceBusy || view !== 'read' && !activeEditor} onclick={() => runPanelCommand('find')}><Search size={17} /></button>
+        {/if}
+        {#if panelButtonVisible('bookmark')}
+          <button class="icon-button" type="button" title={activeBookmarked ? 'Remove note bookmark' : 'Bookmark note'}
+            aria-label="Bookmark note" aria-pressed={activeBookmarked} disabled={workspaceBusy}
+            onclick={() => runPanelCommand('bookmark-file')}><BookmarkIcon size={17} fill={activeBookmarked ? 'currentColor' : 'none'} /></button>
+        {/if}
+        {#if panelButtonVisible('view')}
+          <button id="note-view-button" type="button" class="icon-button menu-button" title={`Note view: ${mode.title}`} aria-label={`Note view: ${mode.title}`}
+            aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'note-view-button'} disabled={workspaceBusy}
+            onclick={(event) => toggleNoteViewMenu(event.currentTarget)}><mode.icon size={17} /><ChevronDown size={11} /></button>
+        {/if}
       {/if}
     </div>
-  </header>
+  </div>
 
   {#if !singlePane && (mobileApp || layout.toolRail !== 'hidden')}
-  <nav class="rail" class:auto-hide={!mobileApp && layout.toolRail === 'auto'} class:revealed={guidedTourOpen} data-lode-part="tool-rail" aria-label="Workspace tools">
+  <nav class="rail" class:auto-hide={!mobileApp && layout.toolRail === 'auto'} class:revealed={guidedTourOpen || menuRequest?.surface === 'rail'}
+    data-lode-part="tool-rail" aria-label="Workspace tools" oncontextmenu={(event) => panelButtonContextMenu(event, 'rail')}>
     <button class="icon-button" title="Workspaces" aria-label="Workspaces" data-tour="workspaces" disabled={workspaceBusy} onclick={showWorkspaces}><Layers size={19} /></button>
     {@render paletteControl()}
     {#if desktop}<button class="icon-button" title="Quick capture" aria-label="Quick capture" data-tour="quick-capture" disabled={workspaceBusy} onclick={openCapture}><Inbox size={18} /></button>{/if}
+    <div class="rail-spacer"></div>
+    {#if panelButtonVisible('tasks')}
+      <button class="icon-button" type="button" title="Tasks" aria-label="Tasks" disabled={workspaceBusy}
+        onclick={() => runPanelCommand('tasks-planning')}><ListChecks size={18} /></button>
+    {/if}
+    {#if panelButtonVisible('flashcards')}
+      <button class="icon-button" type="button" title="Review flashcards" aria-label="Review flashcards" disabled={workspaceBusy}
+        onclick={() => runPanelCommand('flashcard-review')}><Layers size={18} /></button>
+    {/if}
+    {@render customCommandButtons('rail')}
     <div class="rail-spacer"></div>
     {#if showSync}
       <button class="icon-button" title="Lode Sync" aria-label="Lode Sync" aria-haspopup="dialog" data-tour="sync"
@@ -7629,6 +7804,10 @@
                           <Editor bind:this={ui.editor} value={document.draft} {title} {titleIcon} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
                           quietFileChange={movingTreeEntry}
                           showLineNumbers={layout.lineNumbers && !distractionFree} toolbar={singlePane ? 'hidden' : layout.formattingToolbar}
+                          showInsert={panelButtonVisible('insert')} insertMenuOpen={menuRequest?.row === id && !!menuRequest.trigger}
+                          toolbarMenuOpen={menuRequest?.surface === 'formatting' && menuRequest.row === id}
+                          oninsertmenu={(trigger) => toggleInsertMenu(trigger, index)}
+                          ontoolbarmenu={(event) => panelButtonContextMenu(event, 'formatting', id)}
                           typewriter={layout.typewriter} writingContext={distractionFree && index === focusedPane ? layout.writingContext : undefined}
                             {...previewOptions} pluginEditor={communityEditor} heading={ui.heading} {markdownLint} {markdownFormatOptions} {planningCheckbox} planningCycle={planningTaskActions?.planTaskCycle}
                            headingColors={colors && new Map(coloredSections.flatMap((section) => colors[section.id] ? [[section.from, colors[section.id]]] : []))}
@@ -7661,6 +7840,8 @@
                       <Preview {...previewOptions} source={document.draft} title={mode === 'read' ? title : undefined} {titleIcon} {onrename} heading={ui.heading}
                       renderInBackground={renderLargePreview} afterEditor={mode === 'split' && document.draft.length >= backgroundNoteLength ? loadEditor() : undefined}
                       tasksDisabled={workspaceBusy} ontoggletask={(source, offset, checked) => togglePreviewTask(document, index, source, offset, checked)}
+                      onclosefind={mode === 'read' && readingFind?.ui === ui && readingFind.path === document.active
+                        ? () => closeReadingFind(index) : undefined}
                       headingColors={colors && new Map(coloredSections.flatMap((section, index) => colors[section.id] ? [[index, colors[section.id]]] : []))}
                       onselection={(text) => {
                         ui.previewSelection = selectionCounts(text);
@@ -7838,6 +8019,11 @@
         <span class="status-feedback" role={layout.statusBarAutoHide ? undefined : 'status'} title={feedback || undefined}>{feedback}</span>
         {#if !feedback}<span title={vaultStatus}>{vaultStatus}</span>{/if}
       </div>
+      {#if layout.panelButtons.custom.some((button) => button.location === 'status' && button.visible)}
+        <div class="workspace-plugin-actions" role="group" aria-label="Status bar custom buttons">
+          {@render customCommandButtons('status')}
+        </div>
+      {/if}
       {#if toolbarPlugins.some(({ location }) => location === 'status') || trustedPlugins.widgets.some(({ location }) => location === 'status')}
         <div class="workspace-plugin-actions" role="group" aria-label="Plugin status actions">
         {#each trustedPlugins.widgets.filter(({ location }) => location === 'status') as widget (widget.key)}
@@ -8076,7 +8262,11 @@
    {/if}
   {#if modalError}<p class="modal-error" role="alert">{modalError}</p>{/if}
 
-  {#if currentModal === 'insert-project-link' || currentModal === 'insert-attachment'}
+  {#if currentModal === 'command-buttons'}
+    <CommandButtons buttons={layout.panelButtons.custom} commands={[...panelCommands.values()]}
+      initialLocation={commandButtonLocation} onsave={saveCommandButton}
+      onremove={(id) => updateCommandButtons(layout.panelButtons.custom.filter((button) => button.id !== id))} />
+  {:else if currentModal === 'insert-project-link' || currentModal === 'insert-attachment'}
     {#key currentModal}
       <ProjectLinkPicker attachments={currentModal === 'insert-attachment'}
         files={currentModal === 'insert-attachment' ? paletteProjectEntries.attachments : model.notes.map(({ path }) => paletteFiles.get(path)!)}

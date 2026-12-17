@@ -1,3 +1,5 @@
+import { normalizePanelButtons, type PanelButtons } from './panel-buttons';
+
 export type Panel = 'explorer' | 'details';
 export type Side = 'left' | 'right';
 export type NoteView = 'live' | 'source' | 'split' | 'read';
@@ -42,6 +44,7 @@ export interface Layout {
   writingContext: WritingContext;
   toolRail: Visibility;
   formattingToolbar: Visibility;
+  panelButtons: PanelButtons;
   explorerTab: typeof explorerTabs[number];
   detailsTab: typeof detailsTabs[number];
 }
@@ -57,6 +60,7 @@ const base: Layout = {
   statusBar: 'simple', statusBarAutoHide: false, statusWritingStats: writingStats, outlineWordCounts: false,
   lineNumbers: false, typewriter: false, writingContext: { linesAbove: 3, linesBelow: 3 },
   toolRail: 'shown', formattingToolbar: 'shown', explorerTab: 'files', detailsTab: 'outline',
+  panelButtons: { hidden: [], custom: [] },
 };
 
 export const noteViews = ['live', 'source', 'split', 'read'] as const;
@@ -149,6 +153,7 @@ export function normalizeLayout(value: unknown): Layout {
     toolRail: choice(saved?.toolRail, visibilityModes, base.toolRail),
     formattingToolbar: saved?.formattingToolbar === false ? 'hidden'
       : choice(saved?.formattingToolbar, visibilityModes, base.formattingToolbar),
+    panelButtons: normalizePanelButtons(saved?.panelButtons),
     explorerTab: choice(saved?.explorerTab, explorerTabs, base.explorerTab),
     detailsTab: choice(saved?.detailsTab, detailsTabs, base.detailsTab),
   };

@@ -99,9 +99,9 @@
   {#each groups as group, index (index)}
     {#if group.length}
       {#if index > 0}<div class="context-separator" role="separator"></div>{/if}
-      {#each group as action (action.label)}
+      {#each group as action (action)}
         {@const checked = 'checked' in action ? action.checked : undefined}
-        <button role={checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={checked}
+        <button role={checked === undefined ? 'menuitem' : 'checkbox' in action && action.checkbox ? 'menuitemcheckbox' : 'menuitemradio'} aria-checked={checked}
           tabindex="-1" disabled={action.disabled} aria-haspopup={'actions' in action ? 'menu' : undefined}
           onclick={(event) => 'actions' in action ? changeSubmenu(action, event.currentTarget) : onchoose(action)}>
           <span>{action.label}</span>

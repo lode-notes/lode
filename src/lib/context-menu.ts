@@ -7,6 +7,7 @@ export interface ContextAction {
   shortcut?: string;
   disabled?: boolean;
   checked?: boolean;
+  checkbox?: boolean;
   swatch?: string;
   run: () => void | boolean | Promise<void | boolean>;
 }

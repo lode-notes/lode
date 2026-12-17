@@ -1213,6 +1213,137 @@ test('deleting a saved workspace requires confirmation and persists', { timeout:
   assert.equal(await remove.count(), 0);
 }));
 
+test('panel buttons find, bookmark, insert and arrange the open note', { timeout: 90000 }, () => withApp(async (page) => {
+  const header = page.getByRole('banner', { name: 'Workspace layout' });
+  const findButton = header.getByRole('button', { name: 'Find in note' });
+  await findButton.click();
+  await page.locator('.cm-search input[name="search"]:focus').waitFor();
+  await page.keyboard.press('Escape');
+
+  const bookmark = header.getByRole('button', { name: 'Bookmark note', pressed: true });
+  await header.getByRole('button', { name: 'Bookmark note' }).click();
+  await bookmark.waitFor();
+  assert.equal(await bookmark.locator('svg').getAttribute('fill'), 'currentColor');
+  await page.getByRole('tab', { name: 'Bookmarks' }).click();
+  await page.getByRole('tabpanel', { name: 'Bookmarks' }).getByText('Start here', { exact: true }).waitFor();
+  await bookmark.click();
+  await bookmark.waitFor({ state: 'detached' });
+
+  const view = header.getByRole('button', { name: /^Note view:/ });
+  await view.click();
+  await page.getByRole('menu', { name: 'Note view' }).getByRole('menuitemradio', { name: 'Read', exact: true }).click();
+  await findButton.click();
+  const find = page.getByRole('search', { name: 'Find in note' });
+  await find.getByRole('searchbox').fill('a needle');
+  await find.getByRole('status').filter({ hasText: '1 of 2' }).waitFor();
+  await find.getByRole('button', { name: 'Next match' }).click();
+  await find.getByRole('status').filter({ hasText: '2 of 2' }).waitFor();
+  await find.getByRole('searchbox').press('Escape');
+  await find.waitFor({ state: 'detached' });
+  await view.click();
+  await page.getByRole('menuitemradio', { name: 'Source', exact: true }).click();
+
+  const toolbar = page.locator('[data-lode-part="format-toolbar"]');
+  const insert = toolbar.getByRole('button', { name: 'Insert', exact: true });
+  await insert.click();
+  const insertMenu = page.getByRole('menu', { name: 'Insert' });
+  assert.deepEqual(await insertMenu.getByRole('menuitem').allTextContents().then((titles) => titles.map((title) => title.trim())),
+    ['Link to a note', 'Attach file', 'Insert template', 'Insert table']);
+  await insertMenu.getByRole('menuitem', { name: 'Link to a note' }).click();
+  await page.getByRole('dialog', { name: 'Insert link from project' }).getByRole('button', { name: 'Close dialog' }).click();
+  await insert.click();
+  await insertMenu.getByRole('menuitem', { name: 'Insert table' }).click();
+  await page.locator('.cm-line').filter({ hasText: /^\|\s*-+\s*\|\s*-+\s*\|\s*-+\s*\|$/u }).waitFor();
+
+  await insert.click({ button: 'right' });
+  await page.getByRole('menuitemcheckbox', { name: 'Insert', checked: true }).click();
+  await insert.waitFor({ state: 'detached' });
+  await header.locator('.workspace-brand').click({ button: 'right' });
+  await page.getByRole('menuitemcheckbox', { name: 'Find in note', checked: true }).click();
+  await findButton.waitFor({ state: 'detached' });
+
+  const split = header.getByRole('button', { name: 'Split notes' });
+  await split.click();
+  await page.getByRole('menuitem', { name: 'Split down' }).click();
+  await page.locator('.document-panes.multiple.stack-notes').waitFor();
+  await split.click();
+  await page.getByRole('menuitem', { name: 'Split right' }).click();
+  await page.locator('.document-panes.multiple:not(.stack-notes)').waitFor();
+  await page.getByRole('tab', { name: 'Start here', exact: true }).click();
+  await split.click();
+  await page.getByRole('menuitem', { name: 'Move tab to other pane' }).click();
+  await page.getByRole('tablist', { name: 'Open files in second note pane' }).getByRole('tab', { name: 'Start here' }).waitFor();
+  await split.click();
+  await page.getByRole('menuitem', { name: 'Join note panes' }).click();
+  await page.getByRole('region', { name: 'Note pane 2' }).waitFor({ state: 'detached' });
+
+  await page.reload();
+  await toolbar.waitFor();
+  assert.equal(await insert.count(), 0);
+  assert.equal(await findButton.count(), 0);
+  await header.locator('.workspace-brand').click({ button: 'right' });
+  await page.getByRole('menuitemcheckbox', { name: 'Find in note', checked: false }).click();
+  await findButton.waitFor();
+}, () => {
+  localStorage.setItem('lode.sample-project.v1', JSON.stringify([
+    { id: 'Start here.md', path: 'Start here.md', kind: 'note', markdown: 'A **needle** and a needle.\n' },
+    { id: 'Other.md', path: 'Other.md', kind: 'note', markdown: 'A needle in another note.\n' },
+  ]));
+}));
+
+test('custom command buttons run, move between panels, hide, and persist', { timeout: 90000 }, () => withApp(async (page) => {
+  const rail = page.getByRole('navigation', { name: 'Workspace tools' });
+  const header = page.getByRole('banner', { name: 'Workspace layout' });
+  const status = page.getByLabel('Status bar');
+  await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Tasks and Planning' }).getByRole('button', { name: 'Close dialog' }).click();
+  await rail.getByRole('button', { name: 'Review flashcards' }).click();
+  await page.getByRole('dialog', { name: 'Flashcard Review' }).getByRole('button', { name: 'Close dialog' }).click();
+  await rail.getByRole('button', { name: 'Review flashcards' }).click({ button: 'right' });
+  await page.getByRole('menuitemcheckbox', { name: 'Review flashcards', checked: true }).click();
+  await rail.getByRole('button', { name: 'Review flashcards' }).waitFor({ state: 'detached' });
+
+  const dialog = page.getByRole('dialog', { name: 'Custom buttons' });
+  const close = () => dialog.getByRole('button', { name: 'Close dialog' }).click();
+  const manage = async () => {
+    await rail.getByRole('button', { name: 'Tasks', exact: true }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Custom buttons…' }).click();
+  };
+  await manage();
+  assert.equal(await dialog.getByLabel('Location').inputValue(), 'rail');
+  await dialog.getByRole('searchbox', { name: 'Search commands' }).fill('show bookmarks');
+  await dialog.getByLabel('Command', { exact: true }).selectOption('bookmarks');
+  await dialog.getByLabel('Button label (optional)').fill('My bookmarks');
+  await dialog.getByRole('button', { name: 'Add button' }).click();
+  await close();
+  await rail.getByRole('button', { name: 'My bookmarks' }).click();
+  await page.getByRole('tab', { name: 'Bookmarks', selected: true }).waitFor();
+
+  for (const [location, panel] of [['header', header], ['status', status]]) {
+    await manage();
+    const saved = dialog.getByLabel('Saved button');
+    await saved.selectOption({ label: location === 'header' ? 'My bookmarks · Tool rail' : 'My bookmarks · Top bar' });
+    await dialog.getByLabel('Location').selectOption(location);
+    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    await close();
+    await panel.getByRole('button', { name: 'My bookmarks' }).waitFor();
+  }
+  const button = status.getByRole('button', { name: 'My bookmarks' });
+  await button.click({ button: 'right' });
+  await page.getByRole('menuitemcheckbox', { name: 'My bookmarks', checked: true }).click();
+  await page.reload();
+  assert.equal(await button.count(), 0);
+  assert.equal(await rail.getByRole('button', { name: 'Review flashcards' }).count(), 0);
+  await status.click({ button: 'right' });
+  await page.getByRole('menuitemcheckbox', { name: 'My bookmarks', checked: false }).click();
+  await button.waitFor();
+  await manage();
+  await dialog.getByLabel('Saved button').selectOption({ label: 'My bookmarks · Status bar' });
+  await dialog.getByRole('button', { name: 'Remove button' }).click();
+  await close();
+  await button.waitFor({ state: 'detached' });
+}));
+
 test('the window blocks the browser menu and keeps Lode menus available', { timeout: 60000 }, () => withApp(async (page) => {
   const menu = page.getByRole('menu', { name: 'Context menu' });
   const shouldSuppress = async (target) => {

@@ -682,7 +682,8 @@ test('keyboard navigation switches tabs and panes and scrolls the focused note',
     await workspaceBar.getByRole('button', { name: 'Pin Wiki links' }).click();
     await press('Escape');
     await tabGroups.nth(1).locator('[role="tab"][data-pinned]').waitFor();
-    await workspaceBar.getByRole('button', { name: 'Join note panes' }).click();
+    await workspaceBar.getByRole('button', { name: 'Split notes' }).click();
+    await page.getByRole('menu', { name: 'Split notes' }).getByRole('menuitem', { name: 'Join note panes' }).click();
     await activeTab('Wiki links');
     assert.equal(await tabGroups.count(), 1);
 

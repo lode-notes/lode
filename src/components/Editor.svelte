@@ -102,6 +102,7 @@
 
   let {
     value, title, titleIcon, readonly = false, fileChangePending, quietFileChange = false, live, showLineNumbers, toolbar, typewriter, writingContext,
+    showInsert, insertMenuOpen, toolbarMenuOpen, oninsertmenu, ontoolbarmenu,
     path, resolver, vault, readNote, heading, headingColors, caret, typography, keyboard, pdfOcr,
     markdownLint = false, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, pluginEditor, planningCheckbox, planningCycle, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite,
@@ -116,6 +117,11 @@
     live: boolean;
     showLineNumbers: boolean;
     toolbar: Visibility;
+    showInsert?: boolean;
+    insertMenuOpen?: boolean;
+    toolbarMenuOpen?: boolean;
+    oninsertmenu?: (trigger: HTMLButtonElement) => void;
+    ontoolbarmenu?: (event: MouseEvent) => void;
     typewriter: boolean;
     writingContext?: WritingContext;
     heading?: HeadingJump;
@@ -210,7 +216,6 @@
   const emojiShortcut = $derived(shortcutLabel(keyboard, 'insert-emoji'));
   const listTools = toolbarItems({ 'insert-bulleted-list': List, 'insert-numbered-list': ListOrdered, 'insert-task': ListChecks });
   const [quoteTool] = toolbarItems({ 'insert-quote': Quote });
-  const insertTools = toolbarItems({ 'insert-link': Link2, 'table-insert': Table2 });
   type ToolbarItem = (typeof inlineTools)[number];
   const highlightColors = [
     ['Yellow', '#facc1566'], ['Orange', '#fb923c66'], ['Red', '#ef444466'], ['Pink', '#ec489966'], ['Purple', '#a855f766'],
@@ -491,6 +496,10 @@
     const tableHistory = (id === 'undo' || id === 'redo') && target.classList.contains('cm-live-table-input');
     return Boolean(view && view.dom.contains(target) &&
       (id === 'find' || (view.contentDOM.contains(target) && (tableHistory || !target.closest('input, button')))));
+  }
+
+  export function findInNote() {
+    return editor && !editor.compositionStarted ? openSearchPanel(editor) : false;
   }
 
   export function runShortcut(id: EditorShortcutId, target: Element, repeat: boolean) {
@@ -1328,7 +1337,8 @@
 {/snippet}
 
 {#if toolbar !== 'hidden' && !readonly}
-  <div class="format-toolbar" class:auto-hide={toolbar === 'auto'} data-lode-part="format-toolbar" role="group" aria-label="Markdown formatting">
+  <div class="format-toolbar" class:auto-hide={toolbar === 'auto'} class:revealed={toolbarMenuOpen}
+    data-lode-part="format-toolbar" role="group" aria-label="Markdown formatting" oncontextmenu={ontoolbarmenu}>
     <div class="format-tools">
       <div class="format-group" role="group" aria-label="History">
         <button class="icon-button small" type="button" title="Undo" aria-label="Undo"
@@ -1399,7 +1409,10 @@
       </div>
 
       <div class="format-group" role="group" aria-label="Insert">
-        {#each insertTools as item (item.id)}{@render formatButton(item)}{/each}
+        {#if showInsert}
+          <button class="format-value" type="button" aria-haspopup="menu" aria-expanded={insertMenuOpen}
+            disabled={toolbarDisabled} onclick={(event) => oninsertmenu?.(event.currentTarget)}>Insert <ChevronDown size={12} /></button>
+        {/if}
         <button class="icon-button small" type="button" title={emojiShortcut ? `Insert emoji (${emojiShortcut})` : 'Insert emoji'}
           aria-label="Insert emoji" aria-haspopup="dialog" disabled={toolbarDisabled} onclick={oninsertemoji}><Smile size={16} /></button>
       </div>
