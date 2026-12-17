@@ -20,13 +20,19 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     });
     await page.goto(server.resolvedUrls.local[0]);
     const editor = page.locator('.cm-content');
+    const choose = async (name) => {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+      await page.getByRole('button', { name: 'Commands', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
+      await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
+    };
     await editor.getByText('Styled words', { exact: true }).click();
     await editor.press('Control+Home');
     await editor.press('Shift+End');
     const toolbar = page.getByRole('group', { name: 'Markdown formatting' });
     assert.equal(await toolbar.getByRole('button', { name: 'Strikethrough' }).count(), 1);
     const button = (name, pressed) => toolbar.getByRole('button', { name, exact: true, pressed });
-    await button('Markdown link').click();
+    await choose('Markdown link');
     await page.keyboard.insertText('example.com');
     assert.equal(await editor.locator('.cm-line').first().textContent(), '[Styled words](https://example.com)');
     await editor.press('Control+z');
@@ -53,8 +59,16 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     await colorDialog.getByLabel('Custom color').fill('red; color: blue');
     await colorDialog.getByRole('button', { name: 'Apply' }).click();
     await colorDialog.getByRole('alert').waitFor();
+    const textPicker = colorDialog.getByLabel('Color picker');
+    await colorDialog.getByLabel('Custom color').fill('darkorange');
+    assert.equal(await textPicker.inputValue(), '#ff8c00');
+    await colorDialog.getByLabel('Custom color').fill('#FF5733');
+    assert.equal(await textPicker.inputValue(), '#ff5733');
     await colorDialog.getByRole('button', { name: 'Cancel' }).click();
-    await setValue('Text color', 'Custom color', '#FF5733');
+    await button('Text color').click();
+    await textPicker.fill('#ff5733');
+    assert.equal(await colorDialog.getByLabel('Custom color').inputValue(), '#ff5733');
+    await colorDialog.getByRole('button', { name: 'Apply' }).click();
     await setValue('Highlight color', 'Custom color', 'yellow');
     await setValue('Font size', 'Font size (px)', '18');
     await button('Underline', false).click();
@@ -89,6 +103,31 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     assert.match(await editor.innerText(), /\[Styled words\]\{purple,bg:yellow,size:18,u,smallcaps,sup\}/u);
     await editor.press('Control+z');
     assert.match(await editor.innerText(), /\[Styled words\]\{#ff5733,bg:yellow,size:18,u,smallcaps,sup\}/u);
+
+    await button('Text color').click();
+    await colorDialog.getByRole('group', { name: 'Grayscale' }).getByRole('button', { name: 'Light gray', exact: true }).click();
+    assert.match(await editor.innerText(), /\[Styled words\]\{#d4d4d4,bg:yellow,size:18,u,smallcaps,sup\}/u);
+    await editor.press('Control+z');
+
+    const highlightDialog = page.getByRole('dialog', { name: 'Highlight color', exact: true });
+    const highlightPicker = highlightDialog.getByLabel('Color picker');
+    await button('Highlight color').click();
+    assert.equal(await highlightPicker.inputValue(), '#ffff00');
+    await highlightDialog.getByRole('group', { name: 'Colors', exact: true }).getByRole('button', { name: 'Navy', exact: true }).click();
+    assert.match(await editor.innerText(), /\[Styled words\]\{#ff5733,bg:#00008066,size:18,u,smallcaps,sup\}/u);
+    await button('Highlight color').click();
+    const blackHighlight = highlightDialog.getByRole('group', { name: 'Grayscale' }).getByRole('button', { name: 'Black', exact: true });
+    await blackHighlight.click();
+    await button('Highlight color').click();
+    assert.equal(await highlightPicker.inputValue(), '#000000');
+    assert.equal(await blackHighlight.getAttribute('aria-pressed'), 'true');
+    await highlightPicker.fill('#63aafa');
+    assert.equal(await highlightDialog.getByLabel('Custom color').inputValue(), '#63aafa');
+    await highlightDialog.getByRole('button', { name: 'Apply' }).click();
+    assert.match(await editor.innerText(), /\[Styled words\]\{#ff5733,bg:#63aafa,size:18,u,smallcaps,sup\}/u);
+    await editor.press('Control+z');
+    await editor.press('Control+z');
+    await editor.press('Control+z');
 
     const quickText = editor.getByText('Quick color', { exact: true });
     await quickText.click();
@@ -146,12 +185,6 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     await paragraphStyle.selectOption('2');
     assert.match(await editor.innerText(), /## \*\*Styled heading\*\*/u);
 
-    const choose = async (name) => {
-      await page.getByRole('button', { name: 'Command palette', exact: true }).click();
-      await page.getByRole('button', { name: 'Commands', exact: true }).click();
-      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
-      await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
-    };
     await choose('Switch to Read');
     const reading = page.getByRole('article', { name: 'Markdown preview' });
     await reading.locator('u .smallcaps sup').getByText('Styled words').waitFor();

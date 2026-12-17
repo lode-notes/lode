@@ -7,7 +7,7 @@
 </script>
 
 <script lang="ts">
-  import { mount, onMount, unmount } from 'svelte';
+  import { flushSync, mount, onMount, unmount } from 'svelte';
   import { Compartment, EditorState, Prec, StateEffect, StateField, Transaction, findClusterBreak } from '@codemirror/state';
   import { Decoration, EditorView, WidgetType, drawSelection, keymap, lineNumbers } from '@codemirror/view';
   import { defaultKeymap, deleteLine, history, historyKeymap, isolateHistory, redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
@@ -219,18 +219,38 @@
   type ToolbarItem = (typeof inlineTools)[number];
   const highlightColors = [
     ['Yellow', '#facc1566'], ['Orange', '#fb923c66'], ['Red', '#ef444466'], ['Pink', '#ec489966'], ['Purple', '#a855f766'],
-    ['Blue', '#3b82f666'], ['Cyan', '#06b6d466'], ['Green', '#22c55e66'], ['Lime', '#84cc1666'], ['Gray', '#94a3b866'],
+    ['Blue', '#3b82f666'], ['Cyan', '#06b6d466'], ['Green', '#22c55e66'], ['Lime', '#84cc1666'],
   ] as const;
   const textColors = [
-    ['Black', 'black'], ['Gray', 'gray'], ['White', 'white'], ['Red', 'red'], ['Orange', 'darkorange'],
-    ['Green', 'green'], ['Teal', 'teal'], ['Blue', 'royalblue'], ['Purple', 'purple'], ['Pink', 'deeppink'],
+    ['Yellow', 'yellow'], ['Orange', 'darkorange'], ['Red', 'red'], ['Pink', 'deeppink'], ['Purple', 'purple'],
+    ['Blue', 'royalblue'], ['Cyan', 'cyan'], ['Green', 'green'], ['Lime', 'lime'], ['Teal', 'teal'],
   ] as const;
+  const colorShades = [
+    ['Gold', '#eab308'], ['Peach', '#fdba74'], ['Maroon', '#800000'], ['Brown', '#92400e'], ['Lavender', '#c4b5fd'],
+    ['Navy', '#000080'], ['Sky blue', '#7dd3fc'], ['Forest green', '#166534'], ['Olive', '#808000'], ['Mint', '#86efac'],
+  ] as const;
+  const grayscaleColors = [
+    ['White', '#ffffff', 'white'], ['Very light gray', '#eeeeee'], ['Light gray', '#d4d4d4'], ['Silver', '#c0c0c0'],
+    ['Medium light gray', '#a3a3a3'], ['Gray', '#808080', 'gray'], ['Dark gray', '#666666'],
+    ['Charcoal', '#444444'], ['Near black', '#222222'], ['Black', '#000000', 'black'],
+  ] as const;
+  const stylePalettes = {
+    color: [
+      { label: 'Colors', swatches: [...textColors, ...colorShades] },
+      { label: 'Grayscale', swatches: grayscaleColors.map(([name, hex, keyword]) => [name, keyword ?? hex] as const) },
+    ],
+    backgroundColor: [
+      { label: 'Colors', swatches: [...highlightColors, ['Teal', '#14b8a666'] as const, ...colorShades.map(([name, hex]) => [name, `${hex}66`] as const)] },
+      { label: 'Grayscale', swatches: grayscaleColors.map(([name, hex]) => [name, `${hex}66`] as const) },
+    ],
+  };
   const styleLabels = { color: 'Text color', backgroundColor: 'Highlight color', fontSize: 'Font size' };
   type StyleField = keyof typeof styleLabels;
   let styleDialog = $state<HTMLDialogElement>();
   let styleTarget = $state.raw<{ field: StyleField; state: EditorState; selection: NonNullable<ReturnType<typeof textStyleSelection>> }>();
   let styleValue = $state('');
   let styleError = $state('');
+  let colorContext: CanvasRenderingContext2D | null | undefined;
   const controlsDisabled = $derived(fileChangePending && !quietFileChange);
   const toolbarDisabled = $derived(controlsDisabled || !tableState || tableState.selection.ranges.length !== 1);
   const styleSelection = $derived(tableState && toolbar !== 'hidden' ? textStyleSelection(tableState) : undefined);
@@ -981,11 +1001,26 @@
     if (!view || !styleDialog) return;
     const selection = textStyleSelection(view.state);
     if (!selection) return;
-    styleTarget = { field, state: view.state, selection };
-    styleValue = String(selection.attributes?.[field] ?? '');
-    styleError = '';
+    flushSync(() => {
+      styleTarget = { field, state: view.state, selection };
+      styleValue = String(selection.attributes?.[field] ?? '');
+      styleError = '';
+    });
     styleDialog.showModal();
-    styleDialog.querySelector('input')?.focus();
+    styleDialog.querySelector<HTMLInputElement>('input[type="text"]')?.focus();
+  }
+
+  function pickerColor(input: string, fallback: string) {
+    const color = input.trim().toLowerCase();
+    if (!textAttributeColor(color) || color === 'transparent') return fallback;
+    if (color.startsWith('#')) {
+      if (color.length > 5) return color.slice(0, 7);
+      return '#' + [...color.slice(1, 4)].map((digit) => digit.repeat(2)).join('');
+    }
+    colorContext ??= document.createElement('canvas').getContext('2d');
+    if (!colorContext) return fallback;
+    colorContext.fillStyle = color;
+    return String(colorContext.fillStyle);
   }
 
   function applyStyleValue(input: string) {
@@ -1036,7 +1071,7 @@
         view.compositionStarted || currentColor === backgroundColor) return;
       applyTextAttributes(view, target, { ...target.attributes, backgroundColor });
     };
-    const actions = highlightColors.map(([label, swatch]) => ({ label, swatch, run: () => apply(swatch) }));
+    const actions = [...highlightColors, ['Gray', '#94a3b866'] as const].map(([label, swatch]) => ({ label, swatch, run: () => apply(swatch) }));
     return { label: 'Highlight color', actions: [...actions, ...(currentColor ? [{ label: 'Remove highlight', run: () => apply() }] : [])] };
   }
 
@@ -1430,19 +1465,34 @@
       {@const field = styleTarget.field}
       <header class="modal-heading"><h2>{styleLabels[field]}</h2></header>
       <form class="modal-form" onsubmit={(event) => { event.preventDefault(); applyStyleValue(styleValue); }}>
-        {#if field !== 'fontSize'}
-          <div class="format-swatches" role="group" aria-label={styleLabels[field] + ' presets'}>
-            {#each field === 'color' ? textColors : highlightColors as [name, swatch] (swatch)}
-              <button type="button" title={name} aria-label={name} style:--format-swatch={swatch}
-                aria-pressed={activeAttributes?.[field] === swatch} onclick={() => applyStyleValue(swatch)}></button>
-            {/each}
+        {#if field === 'fontSize'}
+          <label>
+            Font size (px)
+            <input type="text" inputmode="numeric" bind:value={styleValue} placeholder="18" spellcheck="false" />
+          </label>
+        {:else}
+          {#each stylePalettes[field] as { label, swatches } (label)}
+            <fieldset class="format-palette">
+              <legend>{label}</legend>
+              <div class="format-swatches">
+                {#each swatches as [name, swatch] (name)}
+                  <button type="button" title={name} aria-label={name} style:--format-swatch={swatch}
+                    aria-pressed={styleTarget.selection.attributes?.[field] === swatch} onclick={() => applyStyleValue(swatch)}></button>
+                {/each}
+              </div>
+            </fieldset>
+          {/each}
+          <div class="format-custom-color">
+            <label>
+              Custom color
+              <input type="text" bind:value={styleValue} placeholder="green or #FF5733" spellcheck="false"
+                oninput={() => { styleError = ''; }} />
+            </label>
+            <input class="format-color-picker" type="color" aria-label="Color picker" title="Open color picker"
+              value={pickerColor(styleValue, field === 'color' ? '#000000' : '#ffff00')}
+              oninput={(event) => { styleValue = event.currentTarget.value; styleError = ''; }} />
           </div>
         {/if}
-        <label>
-          {field === 'fontSize' ? 'Font size (px)' : 'Custom color'}
-          <input type="text" inputmode={field === 'fontSize' ? 'numeric' : 'text'} bind:value={styleValue}
-            placeholder={field === 'fontSize' ? '18' : 'green or #FF5733'} spellcheck="false" />
-        </label>
         {#if styleError}<p class="modal-error" role="alert">{styleError}</p>{/if}
         <footer class="format-style-actions">
           <button class="secondary" type="button" onclick={() => styleDialog?.close()}>Cancel</button>
@@ -1487,13 +1537,21 @@
 
 <style>
   .format-style-dialog { width: min(390px, calc(100vw - 36px)); }
-  .format-swatches, .format-style-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-  .format-style-actions { justify-content: flex-end; }
+  .format-palette { min-width: 0; border: 0; margin: 0; padding: 0; }
+  .format-palette legend { padding: 0 0 5px; }
+  .format-swatches { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 5px; }
+  .format-style-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
   .format-swatches button {
-    width: 26px; height: 26px; padding: 0; border: 1px solid var(--lode-divider);
+    width: 100%; height: 28px; padding: 0; border: 1px solid var(--lode-divider);
     border-radius: 4px; background: var(--format-swatch);
   }
-  .format-swatches button[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .format-swatches button:is(:hover, :focus-visible, [aria-pressed="true"]) { outline: 2px solid var(--accent); outline-offset: 0; }
+  .format-custom-color { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+  .format-custom-color label { display: grid; gap: 5px; }
+  .format-color-picker {
+    width: 42px; height: 36px; padding: 3px; cursor: pointer;
+    border: 1px solid var(--line); border-radius: var(--lode-control-radius); background: var(--field);
+  }
   :global(.cm-markdown-warning) { text-decoration: underline wavy var(--warning); text-underline-offset: .2em; }
   .markdown-lint { border-top: 1px solid var(--line); padding: 4px 10px; font-size: .85rem; }
   summary { cursor: pointer; color: var(--muted); }
