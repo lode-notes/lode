@@ -30,13 +30,18 @@ export function attachmentName(input: string) {
 }
 
 export function transferAttachments(transfer: DataTransfer, pasted = false): AttachmentInput[] {
-  const items = Array.from(transfer.items).filter((item) => item.kind === 'file');
-  const files = items.length
-    ? items.flatMap((item) => {
-      const file = item.webkitGetAsEntry?.()?.isDirectory ? null : item.getAsFile();
-      return file ? [file] : [];
-    })
-    : Array.from(transfer.files);
+  const fromItems: File[] = [];
+  let hasDirectory = false;
+  for (const item of transfer.items) {
+    if (item.kind !== 'file') continue;
+    if (item.webkitGetAsEntry?.()?.isDirectory) {
+      hasDirectory = true;
+      continue;
+    }
+    const file = item.getAsFile();
+    if (file) fromItems.push(file);
+  }
+  const files = !hasDirectory && transfer.files.length > fromItems.length ? Array.from(transfer.files) : fromItems;
   return files.map((file) => attachmentInput(file, pasted));
 }
 

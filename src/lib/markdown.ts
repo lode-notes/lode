@@ -372,8 +372,12 @@ export function renderMarkdownSlides(source: string, listPattern?: readonly Orde
   return rendered.length ? rendered : [''];
 }
 
+function noteBodyStart(source: string, header: ReturnType<typeof frontmatter>) {
+  return header?.end ?? (source.startsWith('\ufeff') ? 1 : 0);
+}
+
 function lexNote(source: string) {
-  return markdownBlockTokens(source.slice(frontmatter(source)?.end ?? 0));
+  return markdownBlockTokens(source.slice(noteBodyStart(source, frontmatter(source))));
 }
 
 export function markdownBlockTokens(body: string) {
@@ -452,7 +456,7 @@ export function noteLinkTokens(source: string) {
 
 export function noteMetadata(source: string) {
   const header = frontmatter(source);
-  const tokens = markdown.lexer(source.slice(header?.end ?? 0));
+  const tokens = markdown.lexer(source.slice(noteBodyStart(source, header)));
   return metadataFromTokens(header, tokens);
 }
 
@@ -477,15 +481,12 @@ function metadataFromTokens(header: ReturnType<typeof frontmatter>, tokens: Toke
   return { links, headings, aliases: metadata.aliases, tags: [...tags.values()], tagAliases: metadata.tagAliases };
 }
 
-// The workspace indexes editor text (LF line endings and no BOM), so outline offsets
-// can reuse the same tokens as the link, tag, and alias index.
 export function analyzeNote(source: string) {
   const header = frontmatter(source);
-  const start = header?.end ?? 0;
-  const text = source.slice(start);
+  const { text, offset } = noteSourceOffsets(source, noteBodyStart(source, header));
   const tokens = markdown.lexer(text);
   const metadata = metadataFromTokens(header, tokens);
-  const headings = metadata.headings.length ? headingsInTokens(source, tokens, text, (position) => start + position) : [];
+  const headings = metadata.headings.length ? headingsInTokens(source, tokens, text, offset) : [];
   return { ...metadata, outline: outlineFromHeadings(source, headings) };
 }
 
@@ -852,8 +853,7 @@ export function noteTocRange(source: string) {
   }
 }
 
-function noteSourceOffsets(source: string) {
-  const start = frontmatter(source)?.end ?? (source.startsWith('\ufeff') ? 1 : 0);
+function noteSourceOffsets(source: string, start = noteBodyStart(source, frontmatter(source))) {
   const crlf: number[] = [];
   const text = source.slice(start).replace(/\r\n?/g, (newline, index: number) => {
     if (newline.length === 2) crlf.push(index - crlf.length);

@@ -1,4 +1,5 @@
 import type { AiScope } from '@lode/plugin-sdk';
+import { literalPattern } from './search-query';
 
 export type SelectedAiScope = Exclude<AiScope, 'auto'> | 'none';
 export type AiSource = { path?: string; label?: string; markdown: string };
@@ -29,8 +30,9 @@ export function aiRecentTurns(turns: readonly AiTurn[]): AiTurn[] {
 }
 
 export function aiExcerpt(markdown: string, term: string) {
+  const query = term.trim();
   const folded = markdown.toLowerCase();
-  let index = folded.indexOf(term.trim().toLowerCase());
+  let index = folded.indexOf(query.toLowerCase());
   if (index > 0 && folded.length !== markdown.length) {
     // Lowercasing can expand a character, so map the match back to the original text.
     let position = 0;
@@ -42,6 +44,9 @@ export function aiExcerpt(markdown: string, term: string) {
     }
     index = position;
   }
+  // Match the case variants recognized by project search, such as both Greek sigmas.
+  const searchMatch = new RegExp(literalPattern(query), 'iu').exec(markdown)?.index;
+  if (searchMatch !== undefined && (index < 0 || searchMatch < index)) index = searchMatch;
   let from = Math.max(0, index - 400);
   let to = Math.min(markdown.length, from + 1800);
   if (/[\uDC00-\uDFFF]/.test(markdown[from] ?? '')) from--;

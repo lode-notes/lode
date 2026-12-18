@@ -13,7 +13,7 @@ const { noteLinkRewriter } = await server.ssrLoadModule('/src/lib/note-relocatio
 const { missingWikiNote, wikiSuggestions } = await server.ssrLoadModule('/src/lib/wiki-completion.ts');
 const { rewriteCanvasLinks, brokenProjectLinks, repairProjectLinks, retargetProjectAttachments } = await server.ssrLoadModule('/src/lib/vault-change-links.ts');
 const { convertNoteProperty, noteProperties, setNoteProperty } = await server.ssrLoadModule('/src/lib/frontmatter.ts');
-const { findAttachmentCopies, verifyAttachmentCopies } = await server.ssrLoadModule('/src/lib/vault-change-attachments.ts');
+const { consolidatableAttachments, findAttachmentCopies, verifyAttachmentCopies } = await server.ssrLoadModule('/src/lib/vault-change-attachments.ts');
 
 const note = { path: 'Index.md', previous: '[[Duplicate]]', markdown: '[[Kept]]' };
 const archive = { path: 'Duplicate.md', text: '# Duplicate', stored: 'Lode Trash/id/Duplicate.md' };
@@ -273,6 +273,12 @@ test('repairs the selected broken link while preserving valid links, labels, cod
   assert.deepEqual(repairProjectLinks(snapshot, { target: '/missing.png', wiki: false }, 'real.png', ''), [
     { ...board, markdown: board.previous.replace('missing.png', 'real.png') },
   ]);
+});
+
+test('consolidation protects recordings with canonically equivalent transcript names', () => {
+  const entries = ['Audio/Café.MP4', 'audio/Cafe\u0301.mp4.vtt', 'Audio/Plain.mp4']
+    .map((path) => ({ path, kind: 'attachment' }));
+  assert.deepEqual(consolidatableAttachments(entries), ['Audio/Plain.mp4']);
 });
 
 test('consolidates only matching file bytes and rewrites Markdown and Canvas references', async () => {

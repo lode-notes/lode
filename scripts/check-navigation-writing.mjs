@@ -15,7 +15,7 @@ const server = await createServer({
 after(() => server.close());
 
 const { bookmarkId, normalizeBookmarks } = await server.ssrLoadModule('/src/lib/bookmarks.ts');
-const { findHeading, focusedMarkdownBlock, noteBlockAt, noteFootnotes, noteFragment, noteOutline, prepareMarkdownNote, renderMarkdownMarkup, replaceEmbeddedBlock, wikiSyntax } = await server.ssrLoadModule('/src/lib/markdown.ts');
+const { analyzeNote, findHeading, focusedMarkdownBlock, noteBlockAt, noteFootnotes, noteFragment, noteOutline, prepareMarkdownNote, renderMarkdownMarkup, replaceEmbeddedBlock, wikiSyntax } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { outlinePattern, orderedListLabel, parseOrderedListPattern } = await server.ssrLoadModule('/src/lib/ordered-list-style.ts');
 const { linkMention, mentionOccurrences, mentionPattern } = await server.ssrLoadModule('/src/lib/note-links.ts');
 const { markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts');
@@ -31,7 +31,8 @@ const { countWords, sectionWordCounts, selectionCounts, writingMetrics } = await
 const { charactersChanged } = await server.ssrLoadModule('/src/lib/backup-settings.ts');
 const { aiExcerpt } = await server.ssrLoadModule('/src/lib/ai-context.ts');
 const { normalizeLayout } = await server.ssrLoadModule('/src/lib/layout.ts');
-const { attachmentInput } = await server.ssrLoadModule('/src/lib/attachments.ts');
+const { attachmentInput, transferAttachments } = await server.ssrLoadModule('/src/lib/attachments.ts');
+const { indexFolderNotes } = await server.ssrLoadModule('/src/lib/vault-organization.ts');
 const { summarizeTableValues } = await server.ssrLoadModule('/src/lib/markdown-table-formulas.ts');
 const { LinkResolver, linkFragment } = await server.ssrLoadModule('/src/lib/paths.ts');
 const { missingWikiNote, wikiSuggestions } = await server.ssrLoadModule('/src/lib/wiki-completion.ts');
@@ -82,12 +83,46 @@ test('saving edited notes preserves CR-only line endings and the BOM', async () 
   }
 });
 
+test('a UTF-8 BOM before a heading stays out of rendered Markdown and metadata', () => {
+  const source = '\uFEFF# Heading\n\nBody';
+  assert.match(renderMarkdownMarkup(source), /^<h1\b[^>]*>Heading<\/h1>/);
+  assert.deepEqual(noteMetadata(source).headings, ['Heading']);
+  assert.equal(analyzeNote(source).outline[0].from, 1);
+});
+
+test('note analysis maps heading offsets back to CRLF and CR sources', () => {
+  for (const ending of ['\r\n', '\r']) {
+    const source = ['# First', '', 'Body', '', '## Next'].join(ending);
+    assert.deepEqual(analyzeNote(source).outline.map(({ from }) => from), [0, source.indexOf('## Next')]);
+  }
+});
+
 test('opening a saved workspace keeps tabs in the background of an empty pane', () => {
   const [pane] = openTabInPanes([notePane()], 0, 'Background.md', true);
   const [saved] = normalizeSavedWorkspaces([{ name: 'Example', vault: null, panes: [pane], focused: 0 }]);
   const [restored] = restoreWorkspace(saved, new Set(['Background.md'])).panes;
   assert.equal(restored.active, '');
   assert.deepEqual(restored.tabs, [{ path: 'Background.md', pinned: false }]);
+});
+
+test('restoring too many active tabs keeps the focused pane populated', () => {
+  const paths = Array.from({ length: 7 }, (_, index) => 'Note ' + index + '.md');
+  const panes = paths.map((path) => notePane([{ path, pinned: false }]));
+  const paneTree = paths.slice(1).reduce((first, _, index) =>
+    ({ direction: 'horizontal', first, second: { pane: index + 1 } }), { pane: 0 });
+  const [workspace] = normalizeSavedWorkspaces([{ name: 'Notes', vault: null, panes, focused: 6, paneTree }]);
+  const restored = restoreWorkspace(workspace, new Set(paths)).panes;
+  assert.equal(restored[6].active, paths[6]);
+  assert.equal(restored.reduce((total, pane) => total + pane.tabs.length, 0), 6);
+});
+
+test('folder notes accept a unique case or Unicode variant and prefer an exact name', () => {
+  const alternate = { path: 'Café/CAFE\u0301.md', kind: 'note' };
+  const another = { path: 'Café/café.md', kind: 'note' };
+  const exact = { path: 'Café/Café.md', kind: 'note' };
+  assert.equal(indexFolderNotes([alternate]).get('Café'), alternate);
+  assert.equal(indexFolderNotes([alternate, another]).has('Café'), false);
+  assert.equal(indexFolderNotes([alternate, exact, another]).get('Café'), exact);
 });
 
 test('tab eviction accounts for recent visits through back and forward navigation', () => {
@@ -259,6 +294,22 @@ test('paste as table can fall back to text-only clipboard access', async (t) => 
   assert.deepEqual(await readClipboard('table'), { html: '', text, files: [] });
 });
 
+test('paste recovers plain text when rich clipboard access returns no readable text', async (t) => {
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  const text = 'Name\tValue\nExample\t1';
+  t.after(() => {
+    if (descriptor) Object.defineProperty(navigator, 'clipboard', descriptor);
+    else delete navigator.clipboard;
+  });
+  for (const items of [[], [{ types: ['text/plain'], async getType() { throw new Error('Representation unavailable'); } }]]) {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      read: async () => items,
+      readText: async () => text,
+    } });
+    assert.deepEqual(await readClipboard('table'), { html: '', text, files: [] });
+  }
+});
+
 test('paste keeps readable clipboard text when an advertised rich format fails', async (t) => {
   const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
   const text = 'Name\tValue\nExample\t1';
@@ -406,6 +457,11 @@ test('AI excerpts keep the original match when lowercasing expands preceding tex
   assert.equal(aiExcerpt(source, 'find this match').indexOf('Find This Match'), 402);
 });
 
+test('AI excerpts find Unicode case variants matched by project search', () => {
+  const source = 'x'.repeat(2000) + ' ΟΣ ' + 'x'.repeat(2500) + ' οσ';
+  assert.match(aiExcerpt(source, 'οσ'), /ΟΣ/);
+});
+
 test('inline footnotes keep square brackets inside code spans', () => {
   for (const [span, bracket] of [['`[`', '['], ['``]``', ']']]) {
     const body = `Use ${span} as a marker.`;
@@ -424,6 +480,15 @@ test('pasted generic image names get usable extensions from parameterized MIME t
   assert.match(attachmentInput(file, true).name, /^Screenshot .*\.png$/);
   assert.equal(attachmentInput(file, false).name, 'image');
   assert.equal(attachmentInput(new File([], 'diagram.png', { type: file.type }), true).name, 'diagram.png');
+});
+
+test('dropped files fall back to the file list when item access is incomplete', () => {
+  const first = new File([], 'First.png');
+  const second = new File([], 'Second.png');
+  const items = [{ kind: 'file', getAsFile: () => first }, { kind: 'file', getAsFile: () => null }];
+  assert.deepEqual(transferAttachments({ items, files: [first, second] }).map(({ file }) => file), [first, second]);
+  items[1].webkitGetAsEntry = () => ({ isDirectory: true });
+  assert.deepEqual(transferAttachments({ items, files: [first, second] }).map(({ file }) => file), [first]);
 });
 
 test('section word counts include descendants and exclude the next sibling and preamble', () => {
@@ -650,6 +715,21 @@ test('table formula recalculation combines ranges and arithmetic in assignment o
   const next = state.update(runTableCommand(state, 'calculate-formulas')).state;
   assert.deepEqual(tableAt(next).rows.at(-1).cells.map(({ value }) => value), ['Results', '4', '2', '12', '3']);
   assert.equal(next.doc.line(7).text, state.doc.line(7).text);
+});
+
+test('table summaries retain small values when large terms cancel out', () => {
+  const values = ['10000000000000000', '3', '-10000000000000000'];
+  assert.equal(summarizeTableValues(values, 'sum'), '3');
+  assert.equal(summarizeTableValues(values, 'mean'), '1');
+});
+
+test('table formulas and summaries preserve safe integers', () => {
+  const value = '9007199254740991';
+  const source = '| Value |\n| --- |\n| 0 |\n\n<!-- TBLFM: @2$1=' + value + ' -->';
+  const state = tableEditor(source, source.indexOf('0'));
+  const next = state.update(runTableCommand(state, 'calculate-formulas')).state;
+  assert.equal(tableAt(next).rows.at(-1).cells[0].value, value);
+  assert.equal(summarizeTableValues([value], 'sum'), value);
 });
 
 test('table sums recover a finite result after an intermediate overflow', () => {

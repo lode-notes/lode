@@ -36,13 +36,20 @@ export function folderNoteFilePath(folder: string) {
 
 export function indexFolderNotes(entries: readonly VaultEntry[]) {
   const notes = new Map<string, VaultEntry>();
+  const variants = new Map<string, VaultEntry | null>();
   for (const entry of entries) {
     if (entry.kind !== 'note') continue;
     const folder = parentPath(entry.path);
-    if (folder && noteTitle(entry.path) === fileName(folder) && (!notes.has(folder) || entry.path === folderNoteFilePath(folder))) {
-      notes.set(folder, entry);
+    if (!folder) continue;
+    const title = noteTitle(entry.path);
+    const name = fileName(folder);
+    if (title === name) {
+      if (!notes.has(folder) || entry.path === folderNoteFilePath(folder)) notes.set(folder, entry);
+    } else if (pathKey(title) === pathKey(name)) {
+      variants.set(folder, variants.has(folder) ? null : entry);
     }
   }
+  for (const [folder, entry] of variants) if (entry && !notes.has(folder)) notes.set(folder, entry);
   return notes;
 }
 

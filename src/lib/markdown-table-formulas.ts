@@ -11,21 +11,36 @@ export function summarizeTableValues(values: string[], kind: 'sum' | 'mean') {
 
 type Aggregation = 'sum' | 'mean' | 'min' | 'max' | 'count';
 
+function compensatedSum(numbers: readonly number[], scale = 1) {
+  let total = 0;
+  let correction = 0;
+  for (const number of numbers) {
+    const value = number / scale;
+    const next = total + value;
+    if (!Number.isFinite(next)) return next;
+    // Track rounding errors so small terms survive cancellation of large terms.
+    correction += Math.abs(total) >= Math.abs(value) ? (total - next) + value : (value - next) + total;
+    total = next;
+  }
+  return total + correction;
+}
+
 function aggregateValues(values: Iterable<string>, kind: Aggregation) {
   const numbers = Array.from(values, numericTableValue).filter(Number.isFinite);
   if (kind === 'count') return numbers.length;
   if (!numbers.length) return;
   if (kind === 'min') return numbers.reduce((best, number) => Math.min(best, number));
   if (kind === 'max') return numbers.reduce((best, number) => Math.max(best, number));
-  const sum = numbers.reduce((total, number) => total + number, 0);
+  const sum = compensatedSum(numbers);
   if (Number.isFinite(sum)) return kind === 'mean' ? sum / numbers.length : sum;
   const scale = numbers.reduce((largest, number) => Math.max(largest, Math.abs(number)), 0);
-  const scaled = numbers.reduce((total, number) => total + number / scale, 0);
+  const scaled = compensatedSum(numbers, scale);
   const result = (kind === 'mean' ? scaled / numbers.length : scaled) * scale;
   return Number.isFinite(result) ? result : undefined;
 }
 
 function formatResult(result: number) {
+  if (Number.isSafeInteger(result)) return String(result);
   const rounded = Number(result.toPrecision(15));
   return String(Number.isFinite(rounded) ? rounded : result);
 }
