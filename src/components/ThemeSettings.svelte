@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { appearanceTypography, colorValue, palette, paletteOverrides, selectThemeFamily, setAppearanceTypography, setPaletteOverrides, switchThemeMode, typingOptions } from '../lib/theme';
+  import { appearanceTypography, builtInPreset, colorValue, palette, paletteOverrides, selectThemeFamily, setAppearanceTypography, setPaletteOverrides, switchThemeMode, typingOptions } from '../lib/theme';
   import type { AppearanceSection, ThemeDefaults, ThemeMode, ThemePreferences } from '../lib/theme';
   import type { StyleManager } from '../lib/style-manager.svelte';
   import type { StylePackage } from '../lib/style-library';
@@ -29,6 +29,7 @@
     { key: 'themes', label: 'Themes' }, { key: 'styles', label: 'Style settings' }] as const;
   const watching = $derived(!!styleManager.watch);
   const editingStyle = $derived(!!activeStyle && theme.styles[theme.mode] === activeStyle.id);
+  const suggestedLayout = $derived(editingStyle && !watching ? activeStyle?.layout : undefined);
   const effective = $derived(editingStyle ? theme : { ...theme, styles: { ...theme.styles, [theme.mode]: undefined } });
   const overrides = $derived(paletteOverrides(effective));
   const selectedFamily = $derived(themeFamily(theme.presets[theme.mode]));
@@ -154,9 +155,13 @@
           {/each}
         </div>
       </fieldset>
-      {#if editingStyle && !watching && activeStyle?.layout}
-        {@const name = activeStyle.layout}
-        <button class="secondary" onclick={() => onlayout(name)}>Apply {name} layout</button>
+      {#if suggestedLayout || (!activeStyle && builtInPreset(theme) === 'graphite')}
+        <div class="layout-actions">
+          {#if suggestedLayout}
+            <button class="secondary" onclick={() => onlayout(suggestedLayout)}>Apply {suggestedLayout} layout</button>
+          {/if}
+          <button class="secondary" onclick={() => onlayout('Balanced')}>Default layout</button>
+        </div>
       {/if}
       <StyleLibrary manager={styleManager} mode={theme.mode} selected={theme.styles[theme.mode]} onselect={selectStyle} />
     {/if}
@@ -176,3 +181,7 @@
     {/if}
   </div>
 </div>
+
+<style>
+  .layout-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+</style>
