@@ -3,7 +3,7 @@ import { gfm } from 'turndown-plugin-gfm';
 import DOMPurify from 'dompurify';
 import { Lexer } from 'marked';
 import type { PasteContext } from '@lode/plugin-sdk';
-import { attachmentInput, transferAttachments } from './attachments';
+import { attachmentInput, attachmentMediaType, transferAttachments } from './attachments';
 import type { AttachmentInput } from './attachments';
 import { normalizeClipboardHtml, simpleClipboardTable } from './clipboard-html';
 import { clipboardTextTable, clipboardUrl, fencedClipboardText, pasteLink, quotedClipboardText } from './paste-text';
@@ -66,13 +66,14 @@ export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> 
     const readFiles = async () => {
       const reads = await Promise.allSettled(items.map(async (item) => {
         // Several image types may represent the same image. Take only one per item.
-        const types = item.types.filter((type) => type.startsWith('image/'));
-        if (item.types.includes('application/pdf')) types.push('application/pdf');
+        const types = item.types.filter((type) => attachmentMediaType(type).startsWith('image/'));
+        types.push(...item.types.filter((type) => attachmentMediaType(type) === 'application/pdf'));
         let failed: { reason: unknown } | undefined;
         for (const type of types) {
           try {
             const blob = await item.getType(type);
-            const file = blob instanceof File ? blob : new File([blob], '', { type });
+            const named = blob instanceof File ? blob : undefined;
+            const file = named?.type ? named : new File([blob], named?.name ?? '', { type, lastModified: named?.lastModified });
             return [attachmentInput(file, true)];
           } catch (reason) { failed = { reason }; }
         }
@@ -94,7 +95,7 @@ export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> 
       text: text.status === 'fulfilled' ? text.value : '',
       files: files.status === 'fulfilled' ? files.value : [],
     };
-    if (mode !== 'attachment' && !result.text && (mode === 'table' || (!result.html && !result.files.length)) && clipboard.readText) {
+    if (mode !== 'attachment' && !result.text && !result.files.length && clipboard.readText) {
       try { result.text = await clipboard.readText(); }
       catch { /* Keep any readable rich formats and report their failures below. */ }
     }

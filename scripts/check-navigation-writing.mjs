@@ -31,10 +31,11 @@ const { countWords, sectionWordCounts, selectionCounts, writingMetrics } = await
 const { charactersChanged } = await server.ssrLoadModule('/src/lib/backup-settings.ts');
 const { aiExcerpt } = await server.ssrLoadModule('/src/lib/ai-context.ts');
 const { normalizeLayout } = await server.ssrLoadModule('/src/lib/layout.ts');
-const { attachmentInput, transferAttachments } = await server.ssrLoadModule('/src/lib/attachments.ts');
+const { attachmentInput, attachmentName, transferAttachments } = await server.ssrLoadModule('/src/lib/attachments.ts');
+const { imageType } = await server.ssrLoadModule('/src/lib/vault.ts');
 const { indexFolderNotes } = await server.ssrLoadModule('/src/lib/vault-organization.ts');
 const { summarizeTableValues } = await server.ssrLoadModule('/src/lib/markdown-table-formulas.ts');
-const { LinkResolver, linkFragment } = await server.ssrLoadModule('/src/lib/paths.ts');
+const { LinkResolver, linkFragment, newNotePath } = await server.ssrLoadModule('/src/lib/paths.ts');
 const { missingWikiNote, wikiSuggestions } = await server.ssrLoadModule('/src/lib/wiki-completion.ts');
 const { clipboardTextTable, pasteLink } = await server.ssrLoadModule('/src/lib/paste-text.ts');
 const { readClipboard } = await server.ssrLoadModule('/src/lib/paste.ts');
@@ -43,7 +44,7 @@ const { pdfHighlightMarkdown } = await server.ssrLoadModule('/src/lib/pdf-highli
 const { markdownFileLink } = await server.ssrLoadModule('/src/lib/markdown-file-link.ts');
 const { moveSection } = await server.ssrLoadModule('/src/lib/outline.ts');
 const { rankPaletteEntries } = await server.ssrLoadModule('/src/lib/commands.ts');
-const { replaceProjectText, textMatches } = await server.ssrLoadModule('/src/lib/find-replace.ts');
+const { replaceProjectText, textMatchContext, textMatches } = await server.ssrLoadModule('/src/lib/find-replace.ts');
 const { footnoteDestination } = await server.ssrLoadModule('/src/lib/note-insertions.ts');
 const { withMarkdownSyntax } = await server.ssrLoadModule('/src/lib/plugin-markdown.ts');
 
@@ -58,6 +59,16 @@ test('project replacement matches multiline text across disk line endings', () =
   assert.equal(replaceProjectText(mixed, options, 'one\ntwo'), mixed);
   assert.equal(replaceProjectText(mixed, options, 'new'), '\ufeffbefore\nnew\rafter');
   assert.equal(replaceProjectText('one\r\ntwo', { ...options, text: 'one\n\ntwo' }, 'new'), 'one\r\ntwo');
+});
+
+test('project replacement previews preserve complete Unicode characters', () => {
+  const prefix = '😀' + 'x'.repeat(71);
+  const hit = 'a'.repeat(159) + '😀end';
+  const suffix = 'y'.repeat(71) + '😀';
+  const context = textMatchContext(prefix + hit + suffix, { from: prefix.length, to: prefix.length + hit.length });
+  assert.equal(context.before, '…' + 'x'.repeat(71));
+  assert.equal(context.text, 'a'.repeat(159) + '…');
+  assert.equal(context.after, 'y'.repeat(71) + '…');
 });
 
 test('footnote navigation prefers the reference under a shared cursor boundary', () => {
@@ -379,10 +390,67 @@ test('paste tries the other image representations of a clipboard item', async (t
   assert.deepEqual(requests, ['image/png', 'image/jpeg']);
 });
 
+function mockClipboard(t, clipboard) {
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(navigator, 'clipboard', descriptor);
+    else delete navigator.clipboard;
+  });
+}
+
+test('clipboard attachment paste accepts parameterized PDF MIME types', async (t) => {
+  const type = 'application/pdf; version=1.7';
+  mockClipboard(t, { read: async () => [{
+    types: [type], async getType() { return new Blob(['PDF bytes'], { type }); },
+  }] });
+  const [attachment] = (await readClipboard('attachment')).files;
+  assert.equal(attachment?.name, 'Pasted PDF.pdf');
+});
+
+test('clipboard file paste uses the advertised MIME type if the returned File omits it', async (t) => {
+  const file = new File(['image bytes'], 'blob');
+  mockClipboard(t, { read: async () => [{
+    types: ['image/png'], async getType() { return file; },
+  }] });
+  const [attachment] = (await readClipboard('attachment')).files;
+  assert.match(attachment.name, /^Screenshot .*\.png$/u);
+  assert.equal(attachment.file.type, 'image/png');
+  assert.equal(await attachment.file.text(), 'image bytes');
+});
+
+test('smart paste recovers plain text even when rich clipboard HTML is present', async (t) => {
+  const html = '<meta charset="utf-8">';
+  mockClipboard(t, {
+    read: async () => [{ types: ['text/html'], async getType() { return new Blob([html]); } }],
+    readText: async () => 'Copied text',
+  });
+  assert.deepEqual(await readClipboard('smart'), { html, text: 'Copied text', files: [] });
+});
+
+test('portable filenames reject Windows device names and preserve ordinary names with spaces', () => {
+  assert.throws(() => newNotePath('CONIN$'), /file name/u);
+  assert.throws(() => newNotePath('CON .notes'), /file name/u);
+  assert.equal(attachmentName('CONOUT$.png'), '_CONOUT$.png');
+  assert.equal(attachmentName('CON report.png'), 'CON report.png');
+});
+
+test('animated PNG attachments use the image preview type', () => {
+  assert.equal(imageType('Assets/Animation.APNG'), 'image/apng');
+});
+
 test('PDF highlight quotes render separator dashes and list markers as literal text', () => {
   for (const quote of ['---', '- - -', '- bullet', '1. numbered', '1.', '1)']) {
     const link = pdfHighlightMarkdown('Manual.pdf', 1, [[0, 0, 100, 100]], quote);
     assert.ok(renderMarkdownMarkup(link).includes(`<p>${quote}</p>`), quote);
+  }
+});
+
+test('imported PDF text keeps literal caret IDs visible', () => {
+  const text = 'Reference ^ABC-123';
+  const page = [{ text, x: 0, y: 0, size: 12, horizontal: true }];
+  for (const markdown of [pdfMarkdown([page]), pdfOcrMarkdown(text)]) {
+    assert.match(renderMarkdownMarkup(markdown), /<p>Reference \^ABC-123<\/p>/u);
   }
 });
 

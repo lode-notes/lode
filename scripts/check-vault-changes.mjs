@@ -19,6 +19,21 @@ const note = { path: 'Index.md', previous: '[[Duplicate]]', markdown: '[[Kept]]'
 const archive = { path: 'Duplicate.md', text: '# Duplicate', stored: 'Lode Trash/id/Duplicate.md' };
 const merge = { title: 'Merge notes', updates: [note], archives: [archive] };
 
+test('prepending a merge preserves the destination frontmatter and both heading targets', () => {
+  const source = 'Source.md';
+  const destination = 'Destination.md';
+  const merged = planMerge([source, destination], source, '# Review\n\nIncoming', destination,
+    '---\nstatus: Active\n---\n\n# Review\n\nOriginal', 'prepend');
+  assert.equal(noteProperties(merged.markdown).fields[0]?.data, 'Active');
+  assert.ok(merged.markdown.indexOf('Incoming') < merged.markdown.indexOf('Original'));
+  const incoming = merged.retarget(source, '#Review');
+  assert.equal(incoming?.path, destination);
+  const incomingJump = noteFragment(merged.markdown, decodeURIComponent(incoming.fragment.slice(1)));
+  const originalJump = noteFragment(merged.markdown, 'Review');
+  assert.equal(incomingJump?.from, merged.markdown.indexOf('# Review (2)'));
+  assert.equal(originalJump?.from, merged.markdown.lastIndexOf('# Review'));
+});
+
 test('resolves and suggests the shortest unique wiki suffix without changing relative Markdown links', () => {
   const from = 'Notes/Index.md';
   const target = 'Archive/Planning/Roadmap.md';

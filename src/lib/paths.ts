@@ -44,7 +44,7 @@ function validName(name: string) {
 }
 
 export function isReservedFileName(name: string) {
-  return /^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(name);
+  return /^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$)/i.test(name);
 }
 
 export function isProjectCsvPath(path: string) {

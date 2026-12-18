@@ -1,5 +1,5 @@
 import { literalPattern } from './search-query';
-import { normalizeLineEndings } from './text-cleanup';
+import { normalizeLineEndings, trimSplitSurrogates } from './text-cleanup';
 import type { SearchMatch } from './vault-search';
 
 export type FindOptions = { text: string; matchCase: boolean; wholeWord: boolean };
@@ -38,9 +38,9 @@ export function textMatchContext(source: string, { from, to }: MatchRange): Sear
   const after = source.slice(to, to + 73).split('\n', 1)[0];
   return {
     from, to, line: 1 + (source.slice(0, lineStart).match(/\n/gu)?.length ?? 0),
-    before: (beforeStart > lineStart ? '…' : '') + source.slice(beforeStart, from),
-    text: source.slice(from, Math.min(to, from + 160)) + (to - from > 160 ? '…' : ''),
-    after: after.length > 72 ? after.slice(0, 72) + '…' : after,
+    before: (beforeStart > lineStart ? '…' : '') + trimSplitSurrogates(source.slice(beforeStart, from)),
+    text: trimSplitSurrogates(source.slice(from, Math.min(to, from + 160))) + (to - from > 160 ? '…' : ''),
+    after: trimSplitSurrogates(after.slice(0, 72)) + (after.length > 72 ? '…' : ''),
     anchor: source.slice(from - anchorOffset, Math.min(to + 32, from + 192)), anchorOffset,
     endAnchor: to - from > 160 ? source.slice(to - 32, to + 32) : undefined,
   };

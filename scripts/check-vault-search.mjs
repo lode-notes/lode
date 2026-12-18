@@ -28,6 +28,29 @@ function search(query, documents, matchCase = false) {
   });
 }
 
+test('line searches inside a task use only the part of the line in the task', () => {
+  const fixture = [{ path: 'Tasks.md', source: '- [ ] Send invoice\n\n- [x] Save receipt' }];
+  assert.equal(search('task-todo:line:(Send invoice)', fixture).length, 1);
+  assert.equal(search('task-todo:line:"[ ]"', fixture).length, 0);
+  assert.equal(search('task-todo:line:receipt', fixture).length, 0);
+});
+
+test('a long match at the former end of a note survives appended text', () => {
+  const source = 'Invoice ' + 'details '.repeat(24) + 'total';
+  const [{ matches: [match] }] = search('content:/Invoice.*total/', [{ path: 'A.md', source }]);
+  assert.deepEqual(locateSearchMatch(source + '\nNew paragraph', match), { from: 0, to: source.length });
+});
+
+test('search result excerpts do not split emoji at their display limits', () => {
+  const hit = 'a'.repeat(159) + '😀end';
+  const source = '😀' + 'x'.repeat(95) + hit + 'y'.repeat(95) + '😀';
+  const [{ matches: [match] }] = search('content:"' + hit + '"', [{ path: 'A.md', source }]);
+  assert.equal(match.before, '…' + 'x'.repeat(95));
+  assert.equal(match.text, 'a'.repeat(159) + '…');
+  assert.equal(match.after, 'y'.repeat(95) + '…');
+  assert.deepEqual(locateSearchMatch(source, match), { from: 97, to: 97 + hit.length });
+});
+
 const docs = [
   { path: 'Projects/Atlas.md', aliases: ['Blue map'], tags: ['work/atlas'],
     source: '---\nstatus: Active\ndue: 2026-04-12\neffort: 4\nowner:\nslots: []\nlabels: [client, review]\n---\n# Plan\nReview the launch schedule.\n\n- [ ] Send invoice\n- [x] Call sponsor\n\n## Summary\nAtlas rocks. NASA data.\n' },

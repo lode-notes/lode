@@ -5,3 +5,7 @@ export function normalizeLineEndings(text: string) {
 export function cleanText(text: string) {
   return normalizeLineEndings(text.normalize('NFC').replace(/\u00a0/g, ' '));
 }
+
+export function trimSplitSurrogates(text: string) {
+  return text.replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, '');
+}
