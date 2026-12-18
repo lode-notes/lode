@@ -38,7 +38,7 @@ export function openTab(pane: NotePane, path: string): NotePane {
 }
 
 export function cycleTab(pane: NotePane, direction: -1 | 1): NotePane {
-  if (pane.tabs.length < 2) return pane;
+  if (!pane.tabs.length) return pane;
   const index = pane.tabs.findIndex(({ path }) => path === pane.active);
   const next = index < 0 ? (direction === 1 ? 0 : pane.tabs.length - 1) : (index + direction + pane.tabs.length) % pane.tabs.length;
   return openTab(pane, pane.tabs[next].path);
@@ -141,7 +141,7 @@ export function transferTab(source: NotePane, target: NotePane, path: string): [
   const destination = target.tabs.find((current) => current.path === path);
   const tabs = opened.tabs.map((current) => current.path === path ? {
     ...current, pinned: tab.pinned || destination?.pinned === true,
-    pendingLocation: current.pendingLocation ?? tab.pendingLocation,
+    pendingLocation: destination?.pendingLocation ?? tab.pendingLocation,
   } : current);
   const remaining = closeTab(source, path);
   return [{ ...remaining, closed: remaining.closed.filter((tab) => tab.path !== path) }, { ...opened, tabs: pinnedFirst(tabs) }];

@@ -1,8 +1,9 @@
 import { parser, Table, TaskList } from '@lezer/markdown';
 import { frontmatter, searchProperties } from './frontmatter';
 import type { SearchProperty } from './frontmatter';
+import { encodePath, escapeMarkdownLabel } from './markdown-file-link';
 import { fileName, isMarkdown, noteTitle } from './paths';
-import type { VaultLink } from './paths';
+import type { LinkResolver, VaultLink } from './paths';
 import { noteTagSyntax, tagName } from './note-tags';
 import { literalPattern } from './search-query';
 import type { SearchExpression, SearchScope, SearchTerm } from './search-query';
@@ -52,6 +53,15 @@ export function searchMatchLabel({ location, line }: SearchMatch) {
   const seconds = String(total % 60).padStart(2, '0') + (fraction ? '.' + String(fraction).padStart(3, '0') : '');
   return minutes < 60 ? `${minutes}:${seconds}`
     : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${seconds}`;
+}
+
+export function searchResultLinks(paths: readonly string[], resolver: LinkResolver) {
+  return paths.map((path) => {
+    const target = resolver.wikiTarget('', path, 'project');
+    if (target) return `- [[${target.startsWith('/') ? target : `/${target}`}]]`;
+    const label = escapeMarkdownLabel(fileName(path).replace(/[\r\n]+/g, ' '));
+    return `- [${label}](</${encodePath(path)}>)`;
+  }).join('\n');
 }
 
 export interface VaultSearchResult {
@@ -327,16 +337,21 @@ export class IndexedSearchDocument {
         if (scope === 'match-case' || scope === 'ignore-case') return this.evaluate(child, { ...context, matchCase: scope === 'match-case' });
         if (!regionTypes.has(scope)) return this.evaluate(child, { ...context, field: scope as Field });
         const matches: Found[] = [];
+        let filterMatched = false;
         let rangeCount = 0;
         for (const range of this.containedRegions(scope as Region, context.range)) {
           const result = this.evaluate(child, { matchCase: context.matchCase, resolveLink: context.resolveLink, blockQuery: context.blockQuery, range });
           if (!result) continue;
+          if (!result.ranges.length && !result.score) {
+            filterMatched = true;
+            continue;
+          }
           matches.push(result);
           rangeCount += result.ranges.length;
           if (rangeCount > matchLimit) break;
-          if (!result.ranges.length && !result.score) return result;
         }
         if (matches.length) return mergeMatches(matches);
+        if (filterMatched) return filterMatch;
         return;
       }
       case 'property': {

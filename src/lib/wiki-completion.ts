@@ -1,3 +1,4 @@
+import { headingLinkFragments } from './markdown';
 import { fileName, newFolderPath, newNotePath, noteTitle, parentPath } from './paths';
 import type { LinkResolver, WikiPathStyle } from './paths';
 
@@ -52,8 +53,11 @@ export function wikiSuggestions(query: string, { from, notes, resolver, index, h
     const path = resolver.resolve(from, { target: name || '#', wiki: true });
     if (!path) return [];
     const term = fold(raw.slice(hash + 1).trim());
-    return [...new Set(headings(path))].filter((title) => !/[\]|\r\n]/.test(title) && fold(title).includes(term))
-      .slice(0, suggestionLimit).map((title) => ({ title, detail: noteTitle(path), target: `${name}#${title}${alias}` }));
+    const titles = headings(path);
+    const fragments = headingLinkFragments(titles.map((title) => ({ title })));
+    return titles.flatMap((title, index) => fold(title).includes(term) ? [{ title,
+      detail: `${noteTitle(path)} · #${fragments[index]}`, target: `${name}#${fragments[index]}${alias}` }] : [])
+      .slice(0, suggestionLimit);
   }
 
   const term = fold(raw.replace(/^\//, ''));
@@ -78,7 +82,8 @@ export function wikiSuggestions(query: string, { from, notes, resolver, index, h
     for (const name of aliases ?? []) {
       const match = rank(name);
       if (match >= 0 && matches[match].length < suggestionLimit) {
-        matches[match].push({ title: name, detail: `${title} · ${folder}`, target: target + (alias || `|${name}`) });
+        const display = /[\]\r\n]/.test(name) ? '' : `|${name}`;
+        matches[match].push({ title: name, detail: `${title} · ${folder}`, target: target + (alias || display) });
       }
     }
     if ((!term && matches[1].length >= suggestionLimit) || matches[0].length >= suggestionLimit) break;

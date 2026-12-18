@@ -15,7 +15,7 @@ const server = await createServer({
 after(() => server.close());
 
 const { bookmarkId, normalizeBookmarks } = await server.ssrLoadModule('/src/lib/bookmarks.ts');
-const { focusedMarkdownBlock, noteBlockAt, noteFootnotes, noteFragment, noteOutline, prepareMarkdownNote, renderMarkdownMarkup, replaceEmbeddedBlock } = await server.ssrLoadModule('/src/lib/markdown.ts');
+const { findHeading, focusedMarkdownBlock, noteBlockAt, noteFootnotes, noteFragment, noteOutline, prepareMarkdownNote, renderMarkdownMarkup, replaceEmbeddedBlock, wikiSyntax } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { outlinePattern, orderedListLabel, parseOrderedListPattern } = await server.ssrLoadModule('/src/lib/ordered-list-style.ts');
 const { linkMention, mentionOccurrences, mentionPattern } = await server.ssrLoadModule('/src/lib/note-links.ts');
 const { markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts');
@@ -24,10 +24,78 @@ const { noteMetadata } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { navigateTable, resizeTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
 const { insertMarkdownAction, markdownActions } = await server.ssrLoadModule('/src/lib/editor-commands.ts');
 const { listNewline, listSelection, listSubtreeEdit } = await server.ssrLoadModule('/src/lib/list-subtree.ts');
-const { closeTab, notePane } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
+const { closeTab, cycleTab, notePane, openTabInPanes, toggleRecentTab, transferTab } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
 const { normalizeSavedWorkspaces, restoreWorkspace } = await server.ssrLoadModule('/src/lib/saved-workspaces.ts');
 const { expandTemplate, folderTemplatePath, renderTemplate, templateFields } = await server.ssrLoadModule('/src/lib/templates.ts');
 const { countWords, sectionWordCounts, selectionCounts, writingMetrics } = await server.ssrLoadModule('/src/lib/writing-metrics.ts');
+const { LinkResolver, linkFragment } = await server.ssrLoadModule('/src/lib/paths.ts');
+const { wikiSuggestions } = await server.ssrLoadModule('/src/lib/wiki-completion.ts');
+const { clipboardTextTable } = await server.ssrLoadModule('/src/lib/paste-text.ts');
+const { readClipboard } = await server.ssrLoadModule('/src/lib/paste.ts');
+const { pdfOcrMarkdown } = await server.ssrLoadModule('/src/lib/pdf-markdown.ts');
+
+test('tab switching activates the only background tab in an empty pane', () => {
+  const [pane] = openTabInPanes([notePane()], 0, 'Background.md', true);
+  assert.equal(pane.active, '');
+  assert.equal(cycleTab(pane, 1).active, 'Background.md');
+  assert.equal(toggleRecentTab(pane).active, 'Background.md');
+});
+
+test('moving a tab does not use the destination’s previously closed search location', () => {
+  const path = 'Moved.md';
+  const pendingLocation = { kind: 'heading', id: 'source' };
+  const source = notePane([{ path, pinned: false, pendingLocation }]);
+  const target = closeTab(notePane([{ path, pinned: false, pendingLocation: { kind: 'heading', id: 'old' } }]), path);
+  assert.deepEqual(transferTab(source, target, path)[1].tabs[0].pendingLocation, pendingLocation);
+});
+
+test('wiki heading completion links to each duplicate and punctuated heading', () => {
+  const path = 'Example.md';
+  const headings = ['Review', 'Review', 'Notes | follow-up]', '100%20 complete'].map((title) => ({ title, level: 1 }));
+  const suggestions = wikiSuggestions('Example#', { from: path, notes: [{ path }], resolver: new LinkResolver([path]),
+    index: new Map(), headings: () => headings.map(({ title }) => title), canCreate: false });
+  assert.deepEqual(suggestions.map(({ target }) => {
+    const link = wikiSyntax.exec(`[[${target}]]`);
+    return link?.[0] === `[[${target}]]` ? findHeading(headings, linkFragment(link[2])) : -1;
+  }), [0, 1, 2, 3]);
+});
+
+test('wiki alias completion inserts a valid link for aliases containing closing brackets', () => {
+  const path = 'Example.md';
+  const alias = 'Planning [2026]';
+  const suggestions = wikiSuggestions('planning', { from: 'Other.md', notes: [{ path }], resolver: new LinkResolver([path]),
+    index: new Map([[path, { aliases: [alias], headings: [] }]]), headings: () => [], canCreate: false });
+  const markdown = `[[${suggestions[0].target}]]`;
+  assert.equal(wikiSyntax.exec(markdown)?.[0], markdown);
+  assert.equal(suggestions[0].title, alias);
+});
+
+test('pasted spreadsheet cells preserve comment, highlight, and math punctuation', () => {
+  const table = clipboardTextTable('Comment\tHighlight\tMath\n%%visible%%\t==text==\t$x$');
+  const html = renderMarkdownMarkup(table);
+  assert.match(html, /<td>%%visible%%<\/td>/);
+  assert.match(html, /<td>==text==<\/td>/);
+  assert.match(html, /<td>\$x\$<\/td>/);
+});
+
+test('paste as table can fall back to text-only clipboard access', async (t) => {
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  const text = 'Name\tValue\nExample\t1';
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+    read: async () => { throw new Error('Rich clipboard unavailable'); },
+    readText: async () => text,
+  } });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(navigator, 'clipboard', descriptor);
+    else delete navigator.clipboard;
+  });
+  assert.deepEqual(await readClipboard('table'), { html: '', text, files: [] });
+});
+
+test('PDF OCR imports text containing Markdown extension markers literally', () => {
+  const text = 'Keep %%these words%%, ==these marks==, and $x$.';
+  assert.equal(renderMarkdownMarkup(pdfOcrMarkdown(text)).trim(), `<p>${text}</p>`);
+});
 
 test('block focus selects the nearest list item and preserves source offsets for nested items', () => {
   const source = '\ufeff---\r\ntitle: Agenda\r\n---\r\n\r\n3. Parent ^parent\r\n   - Child\r\n     - Grandchild\r\n   - Another child\r\n4. Sibling\r\n';

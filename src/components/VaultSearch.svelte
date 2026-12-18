@@ -8,7 +8,7 @@
   import { message } from '../lib/workspace.svelte';
   import type { Workspace } from '../lib/workspace.svelte';
   import type { SearchMatch } from '../lib/vault-search';
-  import { searchMatchLabel } from '../lib/vault-search';
+  import { searchMatchLabel, searchResultLinks } from '../lib/vault-search';
   import { explainSearch, parseSearch } from '../lib/search-query';
   import { dateSearchSort } from '../lib/search-client';
   import type { SearchPage, SearchSort, VaultSearchClient } from '../lib/search-client';
@@ -206,7 +206,7 @@
 
   function copyResults() {
     remember();
-    oncopy(page.paths.map((path) => '- [[' + path.replace(/\.md$/iu, '') + ']]').join('\n'));
+    oncopy(searchResultLinks(page.paths, model.resolver));
   }
 </script>
 

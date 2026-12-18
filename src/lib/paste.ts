@@ -45,7 +45,10 @@ export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> 
       if (mode === 'attachment') throw new Error('File clipboard access is unavailable.');
       return { ...content, text: await clipboard.readText() };
     }
-    const items = await clipboard.read();
+    const items = await clipboard.read().catch((error) => {
+      if (mode === 'attachment') throw error;
+    });
+    if (!items) return { ...content, text: await clipboard.readText() };
     const readText = async (type: string) => {
       const item = items.find((item) => item.types.includes(type));
       return item ? (await item.getType(type)).text() : '';

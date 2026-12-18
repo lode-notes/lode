@@ -73,7 +73,7 @@ export function pdfLines(items: TextContent['items'], tree: StructTreeNode | nul
 }
 
 function escapeText(text: string) {
-  return text.replace(/[\\`*_[\]<>~]/g, '\\$&');
+  return text.replace(/[\\`*_[\]<>~=$%]/g, '\\$&');
 }
 
 function escapeBlockStart(text: string) {
