@@ -10,7 +10,7 @@ export type SearchExpression = { kind: 'term'; term: SearchTerm }
   | { kind: 'not'; child: SearchExpression }
   | { kind: 'scope'; scope: SearchScope; child: SearchExpression }
   | { kind: 'property'; name: string; child?: SearchExpression }
-  | { kind: 'comparison'; operator: '<' | '>' | '<=' | '>=' | '=' | '!='; value: string };
+  | { kind: 'comparison'; operator: '<' | '>' | '<=' | '>=' | '=' | '!='; value: string; quoted: boolean };
 
 export function literalPattern(text: string) {
   return text.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
@@ -105,7 +105,8 @@ export function parseSearch(query: string): SearchExpression | undefined {
         const bare = quoted === undefined ? /^[^\s()[\]]+/u.exec(query.slice(at))?.[0] : undefined;
         if (bare) at += bare.length;
         if (quoted === undefined && !bare) throw new Error('Enter a value after the comparison operator.');
-        return { kind: 'comparison', operator: comparison[0] as Extract<SearchExpression, { kind: 'comparison' }>['operator'], value: quoted ?? bare ?? '' };
+        return { kind: 'comparison', operator: comparison[0] as Extract<SearchExpression, { kind: 'comparison' }>['operator'],
+          value: quoted ?? bare ?? '', quoted: quoted !== undefined };
       }
       const field = !inProperty && /^[a-z][a-z-]*:/iu.exec(query.slice(at));
       if (field && !/^https?:\/\//iu.test(query.slice(at))) {
@@ -152,6 +153,6 @@ export function explainSearch(expression: SearchExpression): string {
     case 'not': return 'exclude ' + explainSearch(expression.child);
     case 'scope': return expression.scope + ': ' + explainSearch(expression.child);
     case 'property': return 'property ' + JSON.stringify(expression.name) + (expression.child ? ': ' + explainSearch(expression.child) : ' exists');
-    case 'comparison': return expression.operator + ' ' + expression.value;
+    case 'comparison': return expression.operator + ' ' + (expression.quoted ? JSON.stringify(expression.value) : expression.value);
   }
 }

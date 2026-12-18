@@ -93,6 +93,9 @@ export function openTabInPanes(panes: NotePane[], index: number, path: string, b
 
   const { index: replacedPane, path: replacedPath } = replacement;
   return panes.map((current, position) => {
+    if (position === index && position === replacedPane && current.active === replacedPath) {
+      return closeTab(open(current), replacedPath);
+    }
     if (position === replacedPane) current = closeTab(current, replacedPath);
     return position === index ? open(current) : current;
   });

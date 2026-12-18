@@ -356,15 +356,15 @@ export class IndexedSearchDocument {
       }
       case 'property': {
         this.properties ??= searchProperties(this.document.canvas ? '' : (this.document.source ?? ''));
-        const values = [...this.properties].find(([name]) => sameText(name, expression.name, context.matchCase))?.[1];
-        if (!values) return;
-        return expression.child ? this.evaluate(expression.child, { ...context, values }) : filterMatch;
+        const fields = [...this.properties].filter(([name]) => sameText(name, expression.name, context.matchCase));
+        if (!fields.length) return;
+        return expression.child ? this.evaluate(expression.child, { ...context, values: fields.flatMap(([, values]) => values) }) : filterMatch;
       }
       case 'comparison': {
         if (!context.values?.length) return;
-        const { operator, value } = expression;
+        const { operator, value, quoted } = expression;
         if (operator === '=' || operator === '!=') {
-          const equals = context.values.some((item) => matchesValue(item, { kind: 'word', value }, context.matchCase));
+          const equals = context.values.some((item) => matchesValue(item, { kind: quoted ? 'phrase' : 'word', value }, context.matchCase));
           return equals === (operator === '=') ? filterMatch : undefined;
         }
         const target = comparable(value);
@@ -446,7 +446,13 @@ export function locateSearchMatch(source: string, match: SearchMatch) {
   const valid = (start: number) => start >= 0 && start + to - from <= source.length &&
     (!endAnchor || source.slice(start + to - from - 32, start + to - from + 32) === endAnchor);
   if (source.startsWith(anchor, from - anchorOffset) && valid(from)) return { from, to };
-  const position = source.indexOf(anchor);
-  if (position < 0 || source.indexOf(anchor, position + 1) !== -1 || !valid(position + anchorOffset)) return;
-  return { from: position + anchorOffset, to: position + anchorOffset + to - from };
+  if (!anchor) return;
+  let found: Range | undefined;
+  for (let position = source.indexOf(anchor); position !== -1; position = source.indexOf(anchor, position + 1)) {
+    const start = position + anchorOffset;
+    if (!valid(start)) continue;
+    if (found) return;
+    found = { from: start, to: start + to - from };
+  }
+  return found;
 }
