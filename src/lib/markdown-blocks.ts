@@ -65,9 +65,11 @@ export function listItemBlock(list: Tokens.List, item: Tokens.ListItem, index: n
   return { ...list, items: [item], start: list.ordered ? Number(list.start) + index : '' };
 }
 
-export function indexMarkdownBlocks(tokens: Token[], source?: string, onListItem?: (item: ListBlock) => void) {
+export function indexMarkdownBlocks(tokens: Token[], source?: string, onListItem?: (item: ListBlock) => void,
+  onAnchor?: (id: string, from: number, idFrom: number) => void) {
   const blocks = new Map<string, Block>();
-  function add(id: string, block: Block) {
+  function add(id: string, block: Block, idFrom?: number) {
+    if (idFrom !== undefined) onAnchor?.(id, block.from, idFrom);
     if (blocks.has(id)) return false;
     blocks.set(id, block);
     return true;
@@ -91,13 +93,13 @@ export function indexMarkdownBlocks(tokens: Token[], source?: string, onListItem
       }
       const standalone = token.type === 'paragraph' ? standaloneBlock.exec(token.raw.trim()) : undefined;
       if (standalone && previous) {
-        if (add(standalone[1], { from: previous.from, to: previous.to, token: previous.token })) {
+        if (add(standalone[1], previous, tokenPosition(length - standalone[1].length))) {
           rendered.splice(previous.index++, 0, anchor(standalone[1]));
         }
         continue;
       }
       const suffix = stripBlockId(token);
-      if (suffix && add(suffix.id, block)) suffix.tokens.unshift(anchor(suffix.id));
+      if (suffix && add(suffix.id, block, tokenPosition(length - suffix.id.length))) suffix.tokens.unshift(anchor(suffix.id));
       if (token.type === 'blockquote' && Array.isArray(token.tokens)) {
         visit(token.tokens, contentPosition(token.raw, token.text, tokenPosition), token.text, 'callout' in token);
       }
@@ -124,7 +126,7 @@ export function indexMarkdownBlocks(tokens: Token[], source?: string, onListItem
           if (suffix && add(suffix.id, {
             from: itemFrom, to: itemTo,
             token: listItemBlock(list, item, itemIndex),
-          })) {
+          }, inline && bodyStart >= 0 ? bodyPosition(bodyStart + inline.length - suffix.id.length) : undefined)) {
             suffix.tokens.unshift(anchor(suffix.id));
           }
           visit(item.tokens, bodyPosition, item.text);

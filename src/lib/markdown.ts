@@ -532,7 +532,7 @@ function tokenHeading(token: Token) {
   }
 }
 
-function findHeading(headings: readonly { title: string; level: number }[], fragment: string) {
+export function findHeading(headings: readonly { title: string; level: number }[], fragment: string) {
   const target = fragment.split('#').map(headingId).filter(Boolean);
   if (!target.length) return -1;
   const headingsInPath: { level: number; id: string }[] = [];
@@ -824,6 +824,15 @@ export function noteBlockRanges(source: string) {
   const { text, offset } = noteSourceOffsets(source);
   return [...indexMarkdownBlocks(markdown.lexer(text), text)].map(([id, { from, to }]) =>
     ({ id, from: offset(from), to: offset(to) }));
+}
+
+export function noteBlockAnchors(source: string) {
+  const { text, offset } = noteSourceOffsets(source);
+  const anchors: { id: string; from: number; idFrom: number }[] = [];
+  indexMarkdownBlocks(markdown.lexer(text), text, undefined, (id, from, idFrom) => {
+    anchors.push({ id, from: offset(from), idFrom: offset(idFrom) });
+  });
+  return anchors;
 }
 
 export const tocMarkers = ['<!-- lode:toc -->', '<!-- /lode:toc -->'];

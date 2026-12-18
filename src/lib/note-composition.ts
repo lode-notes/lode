@@ -1,6 +1,7 @@
 import { frontmatter } from './frontmatter';
-import { headingId, noteHeadings } from './markdown';
+import { findHeading, headingId, headingLinkFragments, noteBlockAnchors, noteHeadings } from './markdown';
 import { markdownNoteLink, markdownReferences, preserveReferenceLinks, resolvedLinkRewriter } from './note-relocation';
+import type { LinkDestination } from './note-relocation';
 import { LinkResolver, linkFragment } from './paths';
 import type { DesktopVault } from './vault';
 import type { VaultChange } from './vault-change';
@@ -17,6 +18,7 @@ export interface MergePreview extends VaultChange {
 export interface NoteComposition {
   destination: string;
   markdown: string;
+  retarget: (path: string, fragment: string) => LinkDestination | undefined;
   rewrite: (text: string, path: string) => string;
 }
 
@@ -47,37 +49,111 @@ function replacementLink(source: string, range: NoteRange, link: string) {
   return link + (selected.match(/\n+$/)?.[0] ?? '');
 }
 
-export function planExtraction(files: readonly string[], origin: string, source: string, range: NoteRange, destination: string): NoteComposition {
+function headingTargets(path: string, text: string) {
+  const headings = noteHeadings(text);
+  const byOffset = new Map(headings.map(({ from }, index) => [from, index]));
+  const fragments = headingLinkFragments(headings);
+  return (from: number, fragment: string): LinkDestination | undefined => {
+    const index = byOffset.get(from);
+    if (index === undefined) return;
+    return { path, fragment: findHeading(headings, linkFragment(fragment)) === index ? fragment : `#${encodeURIComponent(fragments[index])}` };
+  };
+}
+
+function renameBlocks(incoming: string, retained: string) {
+  const anchors = noteBlockAnchors(incoming);
+  const conflicts = new Set(noteBlockAnchors(retained).map(({ id }) => id));
+  const occupied = new Set(conflicts);
+  const reserved = new Set(anchors.map(({ id }) => id));
+  const ids = new Map<string, string>();
+  let markdown = '';
+  let offset = 0;
+  for (const { id, idFrom } of anchors.sort((a, b) => a.idFrom - b.idFrom)) {
+    let next = id;
+    if (conflicts.has(id)) {
+      for (let number = 2; occupied.has(next) || reserved.has(next); number++) next = `${id}-${number}`;
+    }
+    occupied.add(next);
+    if (!ids.has(id)) ids.set(id, next);
+    if (id === next) continue;
+    markdown += incoming.slice(offset, idFrom) + next;
+    offset = idFrom + id.length;
+  }
+  return { ids, markdown: markdown + incoming.slice(offset) };
+}
+
+function blockDestination(path: string, fragment: string, id: string, next: string) {
+  return { path, fragment: id === next ? fragment : `#^${next}` };
+}
+
+function planSelection(before: LinkResolver, after: LinkResolver, origin: string, source: string, range: NoteRange,
+  destination: string, destinationText: string, leaveLink: boolean): NoteComposition & { movesAnchors: boolean } {
+  const { from, to } = range;
+  const headings = noteHeadings(source);
+  if (headings.some((heading) => heading.from < to && heading.end > from && (heading.from < from || heading.end > to))) {
+    throw new Error('Include the entire heading line to preserve links to it.');
+  }
+
+  const selected = source.slice(from, to);
+  const replacement = leaveLink ? replacementLink(source, range, markdownNoteLink(origin, destination)) : '';
+  const remaining = source.slice(0, from) + replacement + source.slice(to);
+  const remainingHeading = headingTargets(origin, remaining);
+  const selectedBlocks = new Map(noteBlockAnchors(selected).map(({ id, from, idFrom }) => [idFrom, { id, from }]));
+  const movedBlocks = new Set<string>();
+  const seenBlocks = new Set<string>();
+  for (const anchor of noteBlockAnchors(source)) {
+    if (seenBlocks.has(anchor.id)) continue;
+    seenBlocks.add(anchor.id);
+    const moved = selectedBlocks.get(anchor.idFrom - from);
+    if (moved?.id === anchor.id && moved.from === anchor.from - from) movedBlocks.add(anchor.id);
+  }
+  const incoming = renameBlocks(selected, destinationText);
+  const movedHeadings = noteHeadings(incoming.markdown);
+  const selectedHeadings = new Map(noteHeadings(selected).map(({ from }, index) => [from, index]));
+  const joined = joinNotes(destinationText, incoming.markdown);
+  const start = joined.length - incoming.markdown.length;
+  const destinationHeadings = noteHeadings(destinationText);
+  const combinedHeading = headingTargets(destination, joined);
+  const movesAnchors = movedBlocks.size > 0 || headings.some((heading) => selectedHeadings.has(heading.from - from));
+  const retarget = (path: string, fragment: string) => {
+    if (!fragment || path !== origin && path !== destination) return;
+    const anchor = linkFragment(fragment);
+    if (anchor.startsWith('^')) {
+      const id = anchor.slice(1);
+      if (path === origin && movedBlocks.has(id)) return blockDestination(destination, fragment, id, incoming.ids.get(id)!);
+      return;
+    }
+    if (path === destination) {
+      const heading = destinationHeadings[findHeading(destinationHeadings, anchor)];
+      if (heading) return combinedHeading(heading.from, fragment);
+      return;
+    }
+    const heading = headings[findHeading(headings, anchor)];
+    if (!heading) return;
+    const moved = movedHeadings[selectedHeadings.get(heading.from - from) ?? -1];
+    if (moved) return combinedHeading(start + moved.from, fragment);
+    return remainingHeading(heading.from < from ? heading.from : heading.from + replacement.length - (to - from), fragment);
+  };
+
+  const rewrite = resolvedLinkRewriter(before, after, retarget);
+  const references = markdownReferences(source);
+  const retainedReferences = markdownReferences(destinationText);
+  const selectedText = preserveReferenceLinks(preserveReferenceLinks(incoming.markdown, references), references, retainedReferences, true);
+  const target = rewrite(selectedText, origin, destination);
+  const markdown = joinNotes(rewrite(destinationText, destination), target);
+  return {
+    destination, markdown, retarget, movesAnchors,
+    rewrite: (text, path) => path === destination ? markdown : rewrite(path === origin ? preserveReferenceLinks(remaining, references) : text, path),
+  };
+}
+
+export function planExtraction(files: readonly string[], origin: string, source: string, range: NoteRange, destination: string,
+  aliases: readonly (readonly [string, readonly string[]])[] = []): NoteComposition {
   const { from, to } = range;
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to > source.length || from >= to || !source.slice(from, to).trim()) {
     throw new Error('Select Markdown text or a heading section to extract.');
   }
-  const headings = noteHeadings(source);
-  if (headings.some((heading) => heading.from < to && heading.end > from && (heading.from < from || heading.end > to))) {
-    throw new Error('Include the entire heading line or extract its section to preserve links to it.');
-  }
-
-  const moved = new Set<string>();
-  const seen = new Set<string>();
-  for (const heading of headings) {
-    const key = headingId(heading.title);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    if (heading.from >= from && heading.end <= to) moved.add(key);
-  }
-
-  const rewrite = resolvedLinkRewriter(new LinkResolver(files), new LinkResolver([...files, destination]), (path, fragment) => {
-    if (path === origin && fragment && moved.has(headingId(linkFragment(fragment)))) return { path: destination, fragment };
-  });
-  const selected = source.slice(from, to);
-  const link = replacementLink(source, range, markdownNoteLink(origin, destination));
-  const references = markdownReferences(source);
-  const remaining = preserveReferenceLinks(source.slice(0, from) + link + source.slice(to), references);
-  return {
-    destination,
-    markdown: rewrite(preserveReferenceLinks(selected, references), origin, destination),
-    rewrite: (text, path) => rewrite(path === origin ? remaining : text, path),
-  };
+  return planSelection(new LinkResolver(files, aliases), new LinkResolver([...files, destination], aliases), origin, source, range, destination, '', true);
 }
 
 function headingSuffix(markdown: string, suffix: string) {
@@ -93,7 +169,6 @@ function disambiguateHeadings(source: string, destination: string) {
   const sourceHeadings = noteHeadings(source);
   const occupied = new Set(noteHeadings(destination).map(({ title }) => headingId(title)));
   const reserved = new Set(sourceHeadings.map(({ title }) => headingId(title)));
-  const fragments = new Map<string, string>();
   let markdown = '';
   let offset = 0;
   sourceHeadings.forEach((heading) => {
@@ -104,14 +179,13 @@ function disambiguateHeadings(source: string, destination: string) {
       next = headingId(`${heading.title} (${++number})`);
     }
     occupied.add(next);
-    if (!fragments.has(original)) fragments.set(original, next);
     if (number > 1) {
       const suffix = ` (${number})`;
       markdown += source.slice(offset, heading.from) + headingSuffix(heading.markdown, suffix);
       offset = heading.end;
     }
   });
-  return { markdown: markdown + source.slice(offset), fragments };
+  return markdown + source.slice(offset);
 }
 
 function joinNotes(first: string, second: string) {
@@ -142,10 +216,7 @@ export function moveNoteSelection(resolver: LinkResolver, origin: string, source
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to > source.length || from >= to || !source.slice(from, to).trim()) {
     throw new Error('Select Markdown text to move.');
   }
-  const target = insertNoteSelection(resolver, origin, source, range, destination, destinationText, 'append');
-  const replacement = leaveLink ? replacementLink(source, range, markdownNoteLink(origin, destination)) : '';
-  const remaining = preserveReferenceLinks(source.slice(0, from) + replacement + source.slice(to), markdownReferences(source));
-  return { remaining, target };
+  return planSelection(resolver, resolver, origin, source, range, destination, destinationText, leaveLink);
 }
 
 export function planMerge(files: readonly string[], source: string, sourceText: string, destination: string, destinationText: string,
@@ -162,12 +233,26 @@ export function planMerge(files: readonly string[], source: string, sourceText: 
   }
   const sourceReferences = markdownReferences(sourceText);
   const destinationReferences = markdownReferences(destinationText);
-  const moved = disambiguateHeadings(sourceText, destinationText);
+  const sourceHeadings = noteHeadings(sourceText);
+  const destinationHeadings = noteHeadings(destinationText);
+  const moved = renameBlocks(disambiguateHeadings(sourceText, destinationText), destinationText);
+  const movedHeadings = noteHeadings(moved.markdown);
+  const prepended = placement === 'prepend';
+  const joined = prepended ? joinNotes(moved.markdown, destinationText) : joinNotes(destinationText, moved.markdown);
+  const combinedHeading = headingTargets(destination, joined);
   const retarget = (path: string, fragment: string) => {
-    if (path !== source) return;
-    const original = headingId(linkFragment(fragment));
-    const next = moved.fragments.get(original);
-    return { path: destination, fragment: fragment && next !== undefined && next !== original ? `#${encodeURIComponent(next)}` : fragment };
+    if (path !== source && path !== destination) return;
+    const anchor = linkFragment(fragment);
+    if (path === source && anchor.startsWith('^')) {
+      const id = anchor.slice(1);
+      return blockDestination(destination, fragment, id, moved.ids.get(id) ?? id);
+    }
+    const original = path === source ? sourceHeadings : destinationHeadings;
+    const heading = (path === source ? movedHeadings : destinationHeadings)[findHeading(original, anchor)];
+    const offset = path === source ? (prepended ? 0 : joined.length - moved.markdown.length)
+      : (prepended ? joined.length - destinationText.length : 0);
+    if (heading) return combinedHeading(offset + heading.from, fragment);
+    if (path === source) return { path: destination, fragment };
   };
   const rewrite = resolvedLinkRewriter(before, after, retarget);
   const incoming = rewrite(preserveReferenceLinks(moved.markdown, sourceReferences, destinationReferences), source, destination);

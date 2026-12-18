@@ -6,12 +6,13 @@ const server = await createServer({ configFile: false, optimizeDeps: { noDiscove
   server: { middlewareMode: true, ws: false, watch: null } });
 after(() => server.close());
 const { writeVaultChange, sameVaultChange } = await server.ssrLoadModule('/src/lib/vault-change.ts');
-const { insertNoteSelection, planMerge } = await server.ssrLoadModule('/src/lib/note-composition.ts');
+const { insertNoteSelection, moveNoteSelection, planExtraction, planMerge } = await server.ssrLoadModule('/src/lib/note-composition.ts');
+const { noteFragment } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { LinkResolver } = await server.ssrLoadModule('/src/lib/paths.ts');
 const { noteLinkRewriter } = await server.ssrLoadModule('/src/lib/note-relocation.ts');
 const { missingWikiNote, wikiSuggestions } = await server.ssrLoadModule('/src/lib/wiki-completion.ts');
 const { rewriteCanvasLinks, brokenProjectLinks, repairProjectLinks, retargetProjectAttachments } = await server.ssrLoadModule('/src/lib/vault-change-links.ts');
-const { convertNoteProperty } = await server.ssrLoadModule('/src/lib/frontmatter.ts');
+const { convertNoteProperty, noteProperties, setNoteProperty } = await server.ssrLoadModule('/src/lib/frontmatter.ts');
 const { findAttachmentCopies, verifyAttachmentCopies } = await server.ssrLoadModule('/src/lib/vault-change-attachments.ts');
 
 const note = { path: 'Index.md', previous: '[[Duplicate]]', markdown: '[[Kept]]' };
@@ -198,11 +199,62 @@ test('merges duplicate content once and retargets Markdown aliases and Canvas fi
   assert.equal(rewriteCanvasLinks(board, 'Board.canvas', plan.rewrite, plan.retarget), board.replace('Old.md', 'Kept.md').replace('Old alias', 'Kept'));
 });
 
+test('retargets heading paths, duplicate slugs, and block IDs when merging notes', () => {
+  const files = ['Old.md', 'Kept.md', 'Other.md'];
+  const source = '# Old group\n\n## Detail\n\nFirst ^same\n\n## Detail\n\n- Second ^item\n';
+  const retained = '# Kept group\n\n## Detail\n\nKept ^same\n\n- Kept item ^item\n';
+  for (const placement of ['prepend', 'append']) {
+    const plan = planMerge(files, 'Old.md', source, 'Kept.md', retained, placement);
+    const paths = [['#Old%20group%23Detail', 'First'], ['#detail-1', '- Second'], ['#^same', 'First'], ['#^item', '- Second']];
+    for (const [fragment, content] of paths) {
+      const next = plan.retarget('Old.md', fragment);
+      assert.equal(next.path, 'Kept.md');
+      const jump = noteFragment(plan.markdown, decodeURIComponent(next.fragment.slice(1)));
+      assert.ok(jump);
+      const text = plan.markdown.slice(jump.from);
+      assert.ok((fragment.startsWith('#^') ? text : text.split('\n\n')[1]).startsWith(content));
+    }
+    assert.match(plan.rewrite('[[Old#^same]] [Second](Old.md#detail-1) [[Kept#^same]]', 'Other.md'),
+      /\[\[Kept#\^same-2\]\] \[Second\]\(Kept\.md#detail-3\) \[\[Kept#\^same\]\]/);
+  }
+});
+
+test('links follow moved and extracted headings and blocks while retained anchors still resolve', () => {
+  const files = ['Origin.md', 'Target.md', 'Index.md'];
+  const source = '# Same\n\nFirst\n\n# Same\n\nSecond ^id\n\n[[#Same]] [[#Same-1]]';
+  const range = { from: source.indexOf('# Same', 1), to: source.indexOf('\n\n[[#Same]]') };
+  const retained = '# Same\n\nKept ^id';
+  const move = moveNoteSelection(new LinkResolver(files), 'Origin.md', source, range, 'Target.md', retained, false);
+  assert.equal(move.rewrite('[[Origin#Same]] [[Origin#Same-1]] [Block](Origin.md#%5Eid)', 'Index.md'),
+    '[[Origin#Same]] [[Target#Same-1]] [Block](Target.md#^id-2)');
+  assert.match(move.markdown, /Second \^id-2/);
+  assert.match(move.rewrite(source, 'Origin.md'), /\[\[#Same\]\] \[\[Target#Same-1\]\]/);
+
+  const extract = planExtraction(files, 'Origin.md', source, range, 'Extract.md');
+  assert.equal(extract.rewrite('[[Origin#Same-1]] ![[Origin#^id]]', 'Index.md'), '[[Extract#same]] ![[Extract#^id]]');
+});
+
 test('normalizes compatible property types while retaining comments and rejecting ambiguous values', () => {
   const source = '\ufeff---\r\npriority: "4" # keep\r\n---\r\nNote\r\n';
   assert.equal(convertNoteProperty(source, 'priority', 'number').source, source.replace('"4"', '4'));
   assert.equal(convertNoteProperty(source, 'priority', 'checkbox').conflict, true);
   assert.equal(convertNoteProperty('---\npriority: "9007199254740993"\n---\n', 'priority', 'number').conflict, true);
+});
+
+test('property edits and conversions reject precision loss and preserve existing numeric spelling', () => {
+  const property = (input) => ({ type: 'number', input });
+  for (const input of ['9007199254740993', '1.0000000000000001', '1e-400']) {
+    const source = `---\nprice: "${input}"\n---\n`;
+    assert.throws(() => setNoteProperty('', 'price', property(input)), /lose precision/);
+    assert.throws(() => setNoteProperty(source, 'price', property(input), true), /lose precision/);
+    assert.equal(convertNoteProperty(source, 'price', 'number').conflict, true);
+    const existing = source.replaceAll('"', '');
+    assert.equal(noteProperties(existing).fields[0].value.input, input);
+    assert.equal(setNoteProperty(existing, 'price', property(input), true), existing);
+    assert.equal(convertNoteProperty(existing, 'price', 'text').source, source);
+  }
+  assert.match(setNoteProperty('', 'price', property(' +001.250e-2 ')), /0\.0125/);
+  assert.match(setNoteProperty('', 'price', property('9007199254740991')), /9007199254740991/);
 });
 
 test('repairs the selected broken link while preserving valid links, labels, code, and Canvas layout', () => {

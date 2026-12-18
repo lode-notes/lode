@@ -1511,15 +1511,22 @@ test('rolls back a failed selection move and undoes a successful retry', { timeo
       await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
       await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
     };
-    const source = '\ufeff---\r\nstatus: Current\r\n---\r\n\r\nKeep this.\r\n\r\n![Photo](images/copy.png)';
-    await page.evaluate((markdown) => window.fixture.write('00 Home.md', markdown), source);
+    const block = '![Photo](images/copy.png) ^moving';
+    const source = '\ufeff---\r\nstatus: Current\r\n---\r\n\r\nKeep this.\r\n\r\n' + block;
+    const links = '[[00 Home#^moving]]';
+    const board = '{"nodes":[{"type":"file","file":"00 Home.md","subpath":"#^moving"}],"edges":[]}';
+    await page.evaluate(({ source, links, board }) => {
+      window.fixture.write('00 Home.md', source);
+      window.fixture.write('Copy.md', links);
+      window.fixture.write('Board.canvas', board);
+    }, { source, links, board });
     const destination = await read('Kept.md');
     await page.locator('[data-tree-path="Copy.md"]').click();
     await page.locator('[data-tree-path="00 Home.md"]').click();
     await run('Reload note from disk');
     await run('Switch to Source');
     const editor = page.getByRole('textbox', { name: 'Markdown editor' });
-    await editor.getByText('![Photo](images/copy.png)', { exact: true }).waitFor();
+    await editor.getByText(block, { exact: true }).waitFor();
     await editor.press('Control+End');
     await editor.press('Shift+Home');
     await run('Move selection to another note');
@@ -1538,17 +1545,23 @@ test('rolls back a failed selection move and undoes a successful retry', { timeo
     await dialog.getByRole('alert').filter({ hasText: 'Fixture source write failed' }).waitFor();
     assert.equal(await read('00 Home.md'), source);
     assert.equal(await read('Kept.md'), destination);
+    assert.equal(await read('Copy.md'), links);
+    assert.equal(await read('Board.canvas'), board);
 
     await page.evaluate(() => { delete window.fixtureBeforeRename; });
     await submit.click();
     await dialog.waitFor({ state: 'hidden' });
-    assert.equal(await read('00 Home.md'), source.replace('![Photo](images/copy.png)', '[Kept](Kept.md)'));
-    assert.equal(await read('Kept.md'), destination + '\n\n![Photo](images/copy.png)');
+    assert.equal(await read('00 Home.md'), source.replace(block, '[Kept](Kept.md)'));
+    assert.equal(await read('Kept.md'), destination + '\n\n' + block);
+    assert.equal(await read('Copy.md'), '[[Kept#^moving]]');
+    assert.equal(await read('Board.canvas'), board.replace('00 Home.md', 'Kept.md'));
 
     await run('Undo last project change');
     await page.getByText('Project change undone · Move selection to another note', { exact: true }).waitFor();
     assert.equal(await read('00 Home.md'), source);
     assert.equal(await read('Kept.md'), destination);
+    assert.equal(await read('Copy.md'), links);
+    assert.equal(await read('Board.canvas'), board);
   }));
 
 test('reviews and undoes merges, property normalization, link repairs, and attachment consolidation', { timeout: 90_000 }, () =>
@@ -1594,7 +1607,6 @@ test('reviews and undoes merges, property normalization, link repairs, and attac
     await run('Browse project properties');
     const properties = page.getByRole('dialog', { name: 'Project properties' });
     await properties.getByRole('button', { name: /priority.*2/u }).click();
-    assert.equal(await properties.getByRole('button', { name: 'Add step', exact: true }).count(), 0);
     await properties.getByLabel('Property change').selectOption('convert');
     await properties.getByLabel('New property type').selectOption('number');
     await properties.getByRole('button', { name: 'Preview conversion' }).click();

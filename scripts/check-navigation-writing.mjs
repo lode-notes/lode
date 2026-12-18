@@ -21,7 +21,7 @@ const { linkMention, mentionOccurrences, mentionPattern } = await server.ssrLoad
 const { markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts');
 const { tagRename } = await server.ssrLoadModule('/src/lib/note-tag-rename.ts');
 const { noteMetadata } = await server.ssrLoadModule('/src/lib/markdown.ts');
-const { navigateTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
+const { navigateTable, resizeTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
 const { insertMarkdownAction, markdownActions } = await server.ssrLoadModule('/src/lib/editor-commands.ts');
 const { listNewline, listSelection, listSubtreeEdit } = await server.ssrLoadModule('/src/lib/list-subtree.ts');
 const { closeTab, notePane } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
@@ -269,6 +269,47 @@ test('table formula recalculation combines ranges and arithmetic in assignment o
   const next = state.update(runTableCommand(state, 'calculate-formulas')).state;
   assert.deepEqual(tableAt(next).rows.at(-1).cells.map(({ value }) => value), ['Results', '4', '2', '12', '3']);
   assert.equal(next.doc.line(7).text, state.doc.line(7).text);
+});
+
+test('table edits carry formulas and references through insertions, moves, sorting, and transpose', () => {
+  const doc = [
+    '| Item | Input | Result |', '| --- | --- | --- |', '| B | 4 | |', '| A | 5 | |', '',
+    '<!-- TBLFM: @3$3 = @-1$2 + $2  -->', '<!-- TBLFM: @2$3=@3$2*2 -->',
+  ].join('\n');
+  const command = (source, marker, id) => {
+    const state = tableEditor(source, source.indexOf(marker) + 2);
+    return state.update(runTableCommand(state, id)).state;
+  };
+  const sorted = command(doc, '| B', 'sort-ascending');
+  assert.match(sorted.doc.toString(), /<!-- TBLFM: @2\$3 = @\+1\$2 \+ \$2  -->\n<!-- TBLFM: @3\$3=@2\$2\*2 -->$/);
+  const inserted = command(sorted.doc.toString(), '| A', 'add-column-left');
+  assert.deepEqual(tableAt(inserted).formulas.map(({ source }) => source), ['@2$4 = @+1$3 + $3', '@3$4=@2$3*2']);
+  const moved = command(inserted.doc.toString(), '| B', 'move-row-up');
+  assert.deepEqual(tableAt(moved).formulas.map(({ source }) => source), ['@3$4 = @-1$3 + $3', '@2$4=@3$3*2']);
+  const transposed = command(moved.doc.toString(), '| B', 'transpose');
+  const calculated = transposed.update(runTableCommand(transposed, 'calculate-formulas')).state;
+  assert.deepEqual(tableAt(calculated).rows.at(-1).cells.map(({ value }) => value), ['Result', '10', '9']);
+});
+
+test('table edits update ranges and flag deleted cells and noncontiguous ranges', () => {
+  const doc = [
+    '| Item | Input | Result |', '| --- | --- | --- |', '| A | 4 | |', '| C | 5 | |', '| B | 6 | |', '',
+    '<!-- TBLFM: @>$3=sum(@I$2..@-1$2) :: @2$3=@3$2 -->',
+  ].join('\n');
+  const state = tableEditor(doc, doc.indexOf('| A') + 2);
+  const inserted = state.update(runTableCommand(state, 'add-row-below')).state;
+  assert.equal(tableAt(inserted).formulas[0].source, '@>$3=sum(@I$2..@-1$2) :: @2$3=@4$2');
+  const selected = tableEditor(doc, doc.indexOf('| C') + 2);
+  const deleted = selected.update(runTableCommand(selected, 'delete-row')).state;
+  assert.equal(tableAt(deleted).formulas[0].source, '@>$3=sum(@I$2..@-1$2) :: @2$3=#REF!');
+  assert.throws(() => runTableCommand(deleted, 'calculate-formulas'), /broke a formula reference/);
+  const sorted = state.update(runTableCommand(state, 'sort-ascending')).state;
+  assert.equal(tableAt(sorted).formulas[0].source, '@3$3=sum(#REF!) :: @2$3=@4$2');
+
+  const extended = state.update(resizeTable(state, tableAt(state), 'add-row', 1)).state;
+  assert.equal(tableAt(extended).formulas[0].source, '@4$3=sum(@I$2..@-1$2) :: @2$3=@3$2');
+  const resized = extended.update(resizeTable(extended, tableAt(extended), 'remove-column', 1)).state;
+  assert.equal(tableAt(resized).formulas[0].source, '#REF!=sum(@I$2..@-1$2) :: #REF!=@3$2');
 });
 
 test('invalid table formulas leave the note unchanged', () => {

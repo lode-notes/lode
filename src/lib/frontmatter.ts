@@ -191,7 +191,7 @@ function propertyValue(value: Node | null): PropertyValue | undefined {
   }
   if (!isScalar(value)) return;
   if (typeof value.value === 'boolean') return { type: 'checkbox', input: String(value.value) };
-  if (typeof value.value === 'number' && Number.isFinite(value.value)) return { type: 'number', input: String(value.value) };
+  if (typeof value.value === 'number' && Number.isFinite(value.value)) return { type: 'number', input: value.source ?? String(value.value) };
   if (typeof value.value === 'string') return { type: value.type === Scalar.PLAIN && date.test(value.value) ? 'date' : 'text', input: value.value };
   if (value.value === null) return { type: 'text', input: '' };
 }
@@ -252,10 +252,30 @@ export function renameNoteProperty(source: string, from: string, to: string) {
   return { source: source.slice(0, header.start) + next + source.slice(header.start + header.text.length), invalid: false, conflict: false };
 }
 
+const decimalNumber = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i;
+
+function decimalValue(input: string) {
+  const match = decimalNumber.exec(input);
+  if (!match) return;
+  const [, sign, whole, fraction = '', exponent = '0'] = match;
+  if (!whole && !fraction) return;
+  const digits = (whole + fraction).replace(/^0+/, '');
+  if (!digits) return '0';
+  const significant = digits.replace(/0+$/, '');
+  const scale = Number(exponent) - fraction.length + digits.length - significant.length;
+  return `${sign === '-' ? '-' : ''}${significant}e${scale}`;
+}
+
 function encodeProperty({ type, input }: PropertyValue) {
   if (type === 'number') {
-    if (!input.trim() || !Number.isFinite(Number(input))) throw new Error('Enter a valid number.');
-    return String(Number(input));
+    const decimal = decimalValue(input.trim());
+    const number = Number(input);
+    if (decimal === undefined || !Number.isFinite(number)) throw new Error('Enter a valid finite decimal number.');
+    const encoded = Object.is(number, -0) ? '-0' : String(number);
+    if (decimal !== decimalValue(encoded) || Number.isInteger(number) && !Number.isSafeInteger(number)) {
+      throw new Error('This number would lose precision. Use a number with fewer digits or store it as text.');
+    }
+    return encoded;
   }
   if (type === 'date') {
     const time = Date.parse(input);
@@ -329,6 +349,11 @@ export function setNoteProperty(source: string, name: string, property: Property
   if (!name || /[\r\n]/.test(name)) throw new Error('Enter a property name.');
   const header = frontmatter(source);
   const newline = /\r?\n/.exec(source)?.[0] ?? '\n';
+  const map = header ? readMapping(header.text, true) : undefined;
+  const item = propertyPair(map, name);
+  if (editing !== Boolean(item)) throw new Error(item ? 'A property with that name already exists.' : 'This property has changed.');
+  const current = item && propertyValue(item.value);
+  if (property.type === 'number' && current?.type === 'number' && property.input.trim() === current.input) return source;
   const encoded = encodeProperty(property);
   const field = `${JSON.stringify(name)}: ${encoded}`;
   if (!header) {
@@ -336,15 +361,12 @@ export function setNoteProperty(source: string, name: string, property: Property
     return source.slice(0, bom) + ['---', field, '---', '', ''].join(newline) + source.slice(bom);
   }
 
-  const map = readMapping(header.text, true);
-  const item = propertyPair(map, name);
-  if (editing !== Boolean(item)) throw new Error(item ? 'A property with that name already exists.' : 'This property has changed.');
   const text = header.text;
   let next: string;
   if (item) {
     const { key, value: entry } = item;
     const range = entry?.range;
-    if (!propertyValue(entry) || !range) throw new Error('Edit this property in the source editor.');
+    if (!current || !range) throw new Error('Edit this property in the source editor.');
     const [from, to] = range;
     const keyLine = text.lastIndexOf('\n', key.range[0] - 1) + 1;
     const valueLine = text.lastIndexOf('\n', from - 1) + 1;
@@ -376,10 +398,6 @@ export function convertNoteProperty(source: string, name: string, type: Property
   if (type === 'checkbox') {
     input = input.trim().toLowerCase();
     if (input !== 'true' && input !== 'false') return incompatible;
-  } else if (type === 'number') {
-    input = input.trim();
-    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu.test(input) ||
-      (Number.isInteger(Number(input)) && !Number.isSafeInteger(Number(input)))) return incompatible;
   } else if (type === 'date') input = input.trim();
   if (type === 'list' && input.split(/\r?\n/u).some((line) => !line.trim())) return incompatible;
   try { return { source: setNoteProperty(source, name, { type, input }, true), invalid: false, conflict: false }; }

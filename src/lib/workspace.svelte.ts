@@ -1689,39 +1689,60 @@ export class Workspace {
     if (origin === destination || ![origin, destination].every((path) => this.notes.some((note) => note.path === path))) {
       throw new Error('Choose another note in the current project.');
     }
-    const loadPlan = async () => {
+    const createPlan = async (resolver: LinkResolver, sourceRaw: string, destinationRaw: string) => {
+      if (editorText(sourceRaw) !== source) throw new Error('The source note changed. Select the text again.');
       const { moveNoteSelection } = await import('./note-composition');
-      return (sourceRaw: string, destinationRaw: string) => {
-        if (editorText(sourceRaw) !== source) throw new Error('The source note changed. Select the text again.');
-        const { remaining, target } = moveNoteSelection(this.resolver, origin, source, range, destination, editorText(destinationRaw), leaveLink);
-        return {
-          source: { path: origin, previous: sourceRaw, markdown: diskText(remaining, sourceRaw) },
-          destination: { path: destination, previous: destinationRaw, markdown: diskText(target, destinationRaw) },
-        };
-      };
+      return moveNoteSelection(resolver, origin, source, range, destination, editorText(destinationRaw), leaveLink);
     };
     if (this.vault) {
       return this.manageVaultChange(async (vault) => {
-        const plan = await loadPlan();
+        const title = 'Move selection to another note';
         const [sourceRaw, destinationRaw] = await Promise.all([vault.readChangeText(origin), vault.readChangeText(destination)]);
-        const updates = plan(sourceRaw, destinationRaw);
-        await this.commitVaultChange(vault, { title: 'Move selection to another note', updates: [updates.destination, updates.source] });
+        const initial = await createPlan(this.resolver, sourceRaw, destinationRaw);
+        if (!initial.movesAnchors) {
+          await this.commitVaultChange(vault, { title, updates: [
+            { path: destination, previous: destinationRaw, markdown: diskText(initial.markdown, destinationRaw) },
+            { path: origin, previous: sourceRaw, markdown: diskText(initial.rewrite(source, origin), sourceRaw) },
+          ] });
+          return;
+        }
+        const { files, notes, canvases } = await this.vaultLinkSnapshot(vault);
+        const from = notes.find(({ path }) => path === origin);
+        const to = notes.find(({ path }) => path === destination);
+        if (!from || !to) throw new Error('Choose another note in the current project.');
+        const { noteLinkAliases } = await import('./note-relocation');
+        const plan = await createPlan(new LinkResolver(files, noteLinkAliases(notes)), from.previous, to.previous);
+        const { rewriteCanvasLinks } = await import('./vault-change-links');
+        const updates = [
+          { ...to, markdown: diskText(plan.markdown, to.previous) },
+          ...notes.filter(({ path }) => path !== origin && path !== destination)
+            .map((entry) => ({ ...entry, markdown: plan.rewrite(entry.previous, entry.path) })),
+          ...canvases.map((entry) => ({ ...entry, markdown: rewriteCanvasLinks(entry.previous, entry.path, plan.rewrite, plan.retarget) })),
+          { ...from, markdown: diskText(plan.rewrite(source, origin), from.previous) },
+        ].filter(({ previous, markdown }) => previous !== markdown);
+        await this.commitVaultChange(vault, { title, updates });
       });
     }
     if (this.busy) throw new Error('Wait for the current project operation to finish.');
     this.busy = this.managingFiles = true;
     try {
       if (!(await this.flush())) throw new Error('Save your sample notes before moving text.');
-      const plan = await loadPlan();
       const entries = loadSampleProject();
       const from = entries.find((entry) => entry.path === origin);
       const to = entries.find((entry) => entry.path === destination);
       if (from?.kind !== 'note' || to?.kind !== 'note') throw new Error('Choose another note in the current project.');
-      const updates = plan(from.markdown, to.markdown);
+      const plan = await createPlan(this.resolver, from.markdown, to.markdown);
       const modifiedAt = Date.now();
-      from.markdown = updates.source.markdown;
-      to.markdown = updates.destination.markdown;
-      from.modifiedAt = to.modifiedAt = modifiedAt;
+      for (const entry of entries) {
+        if (entry.kind !== 'note') continue;
+        const previous = entry.markdown;
+        const markdown = entry === from ? diskText(plan.rewrite(source, origin), previous)
+          : entry === to ? diskText(plan.markdown, previous) : plan.movesAnchors ? plan.rewrite(previous, entry.path) : previous;
+        if (markdown !== previous) {
+          entry.markdown = markdown;
+          entry.modifiedAt = modifiedAt;
+        }
+      }
       saveSampleProject(entries);
       this.syncSamples();
     } finally {

@@ -2,7 +2,7 @@ import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { EditorState, TransactionSpec } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
 import { frontmatter } from './frontmatter';
-import { calculateTableFormulas, numericTableValue, summarizeTableValues, tableFormulaComment } from './markdown-table-formulas';
+import { calculateTableFormulas, numericTableValue, remapTableFormula, summarizeTableValues, tableFormulaComment } from './markdown-table-formulas';
 
 type Alignment = '' | 'left' | 'center' | 'right';
 
@@ -28,7 +28,7 @@ export interface Table {
   to: number;
   row: number;
   column: number;
-  formulas: string[];
+  formulas: { from: number; source: string }[];
   end: number;
 }
 
@@ -68,7 +68,7 @@ function tableNodeAt(state: EditorState, position: number) {
 }
 
 function formulasAfter(state: EditorState, to: number, continuation: string) {
-  const formulas: string[] = [];
+  const formulas: Table['formulas'] = [];
   let end = to;
   let number = state.doc.lineAt(to).number + 1;
   if (number <= state.doc.lines) {
@@ -78,9 +78,12 @@ function formulasAfter(state: EditorState, to: number, continuation: string) {
   for (; number <= state.doc.lines; number++) {
     const line = state.doc.line(number);
     if (!line.text.startsWith(continuation)) break;
-    const match = tableFormulaComment.exec(line.text.slice(continuation.length).trim());
+    const text = line.text.slice(continuation.length);
+    const trimmed = text.trimStart();
+    const match = tableFormulaComment.exec(trimmed.trimEnd());
     if (!match) break;
-    formulas.push(match[1]);
+    const from = line.from + continuation.length + text.length - trimmed.length + match[1].length;
+    formulas.push({ from, source: match[2] });
     end = line.to;
   }
   return { formulas, end };
@@ -180,6 +183,24 @@ function replaceTable(state: EditorState, table: Table, rows: string[][], alignm
   };
 }
 
+function replaceTableStructure(state: EditorState, table: Table, rows: string[][], alignments: Alignment[], row: number, column: number,
+  oldRows: string[][], oldColumns: number[], transposed = false): TransactionSpec {
+  const transaction = replaceTable(state, table, rows, alignments, row, column);
+  const height = oldRows.length;
+  const width = table.alignments.length;
+  if (!table.formulas.length || (!transposed && rows.length === height && oldColumns.length === width &&
+      rows.every((cells, index) => cells === oldRows[index]) && oldColumns.every((column, index) => column === index))) return transaction;
+  const oldPositions = new Map(oldRows.map((cells, index) => [cells, index]));
+  const rowOrder = transposed ? rows.map((_, index) => oldColumns[index] ?? -1) : rows.map((cells) => oldPositions.get(cells) ?? -1);
+  const columnOrder = transposed ? oldRows.map((_, index) => index) : oldColumns;
+  const changes = table.formulas.flatMap(({ from, source }) => {
+    const rewritten = remapTableFormula(source, { rows: rowOrder, columns: columnOrder, height, width, transposed });
+    const change = tableTextChange(source, rewritten, from);
+    return change ? [change] : [];
+  });
+  return changes.length ? { ...transaction, changes: [transaction.changes ?? [], ...changes] } : transaction;
+}
+
 export const defaultTableColumns = 3;
 
 export function insertTable(state: EditorState, columns = defaultTableColumns): TransactionSpec | undefined {
@@ -261,7 +282,10 @@ export function navigateTable(state: EditorState, direction: TableDirection): Tr
     row = row < 0 ? 1 : row + 1;
     column = 0;
   }
-  if (row === rows.length) rows.push(emptyRow(table.alignments.length));
+  if (row === rows.length) {
+    const next = [...rows, emptyRow(table.alignments.length)];
+    return replaceTableStructure(state, table, next, table.alignments, row, column, rows, table.alignments.map((_, index) => index));
+  }
   return replaceTable(state, table, rows, table.alignments, row, column);
 }
 
@@ -317,16 +341,23 @@ export type TableResize = 'add-row' | 'add-column' | 'remove-row' | 'remove-colu
 
 export function resizeTable(state: EditorState, table: Table, action: TableResize, count: number): TransactionSpec | undefined {
   const rows = tableValues(table);
+  const oldRows = [...rows];
   const alignments = [...table.alignments];
+  const columns = alignments.map((_, index) => index);
+  let row = 0;
+  let column = 0;
   if (!Number.isInteger(count) || count < 1) return;
   switch (action) {
     case 'add-row':
       rows.push(emptyRow(alignments.length));
-      return replaceTable(state, table, rows, alignments, rows.length - 1, 0);
+      row = rows.length - 1;
+      break;
     case 'add-column':
       for (const row of rows) row.splice(alignments.length, 0, '');
       alignments.push('');
-      return replaceTable(state, table, rows, alignments, 0, alignments.length - 1);
+      columns.push(-1);
+      column = alignments.length - 1;
+      break;
     case 'remove-row':
       if (count >= rows.length) return;
       rows.splice(-count);
@@ -335,9 +366,10 @@ export function resizeTable(state: EditorState, table: Table, action: TableResiz
       if (count >= alignments.length) return;
       for (const row of rows) row.splice(alignments.length - count, count);
       alignments.splice(-count);
+      columns.splice(-count);
       break;
   }
-  return replaceTable(state, table, rows, alignments, 0, 0);
+  return replaceTableStructure(state, table, rows, alignments, row, column, oldRows, columns);
 }
 
 function formatTable(state: EditorState, table: Table) {
@@ -458,7 +490,9 @@ export function runTableCommand(state: EditorState, command: TableCommand): Tran
   if (command === 'leave-table') return leaveTable(state);
   let rows = tableValues(table);
   if (command === 'csv') return csv(rows);
+  const oldRows = [...rows];
   let alignments = [...table.alignments];
+  const columns = alignments.map((_, index) => index);
   let row = Math.max(0, table.row);
   let column = table.column;
 
@@ -484,10 +518,12 @@ export function runTableCommand(state: EditorState, command: TableCommand): Tran
       column += Number(command === 'add-column-right');
       for (const cells of rows) cells.splice(column, 0, '');
       alignments.splice(column, 0, '');
+      columns.splice(column, 0, -1);
       break;
     case 'delete-column':
       for (const cells of rows) cells.splice(column, 1);
       alignments.splice(column, 1);
+      columns.splice(column, 1);
       column = Math.min(column, alignments.length - 1);
       break;
     case 'move-column-left':
@@ -495,6 +531,7 @@ export function runTableCommand(state: EditorState, command: TableCommand): Tran
       const destination = column + (command === 'move-column-left' ? -1 : 1);
       for (const cells of rows) swap(cells, column, destination);
       swap(alignments, column, destination);
+      swap(columns, column, destination);
       column = destination;
       break;
     }
@@ -510,8 +547,8 @@ export function runTableCommand(state: EditorState, command: TableCommand): Tran
       break;
     }
     case 'calculate-formulas':
-      calculateTableFormulas(rows, alignments.length, table.formulas);
-      break;
+      calculateTableFormulas(rows, alignments.length, table.formulas.map(({ source }) => source));
+      return replaceTable(state, table, rows, alignments, row, Math.min(column, rows[row].length - 1));
     case 'sort-ascending':
     case 'sort-descending': {
       const selected = rows[row];
@@ -527,5 +564,5 @@ export function runTableCommand(state: EditorState, command: TableCommand): Tran
       break;
     }
   }
-  return replaceTable(state, table, rows, alignments, row, Math.min(column, rows[row].length - 1));
+  return replaceTableStructure(state, table, rows, alignments, row, Math.min(column, rows[row].length - 1), oldRows, columns, command === 'transpose');
 }

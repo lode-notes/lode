@@ -1,4 +1,4 @@
-export const tableFormulaComment = /^<!--\s*TBLFM:\s*(.*?)\s*-->$/;
+export const tableFormulaComment = /^(<!--\s*TBLFM:\s*)(.*?)\s*-->$/;
 
 export function numericTableValue(value: string) {
   return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value) ? Number(value) : NaN;
@@ -54,6 +54,108 @@ function resolveAddress(address: CellReference, current: Address, height: number
     throw new Error('A table formula refers to a cell outside the table.');
   }
   return { row, column };
+}
+
+interface TableCoordinates {
+  // Each new row or column contains its old index, or -1 if it was inserted.
+  rows: readonly number[];
+  columns: readonly number[];
+  height: number;
+  width: number;
+  transposed?: boolean;
+}
+
+function mapAxis(order: readonly number[]) {
+  const positions = new Map(order.flatMap((old, index) => old < 0 ? [] : [[old, index] as const]));
+  return {
+    cell: (old: number) => positions.get(old),
+    range(first: number, last: number) {
+      const low = Math.min(first, last);
+      const high = Math.max(first, last);
+      const matches = order.flatMap((old, index) => old >= low && old <= high ? [index] : []);
+      const start = matches[0];
+      const end = matches.at(-1);
+      if (start === undefined || end === undefined || order.slice(start, end + 1).some((old) => old >= 0 && (old < low || old > high))) return;
+      return first <= last ? [start, end] : [end, start];
+    },
+  };
+}
+
+const brokenReference = '#REF!';
+
+export function remapTableFormula(source: string, coordinates: TableCoordinates) {
+  const { rows, columns, height, width, transposed } = coordinates;
+  const rowAxis = mapAxis(transposed ? columns : rows);
+  const columnAxis = mapAxis(transposed ? rows : columns);
+  const orient = (row: number, column: number): Address => transposed ? { row: column, column: row } : { row, column };
+  function mapCell({ row, column }: Address) {
+    const nextRow = rowAxis.cell(row);
+    const nextColumn = columnAxis.cell(column);
+    if (nextRow !== undefined && nextColumn !== undefined) return orient(nextRow, nextColumn);
+  }
+
+  function assignment(formula: string) {
+    const equals = formula.indexOf('=');
+    if (equals < 0) return formula;
+    const lhs = formula.slice(0, equals);
+    const target = readReference(lhs.trim());
+    if (!target?.row || !target.column || /[+-]/.test(target.row + target.column)) return formula;
+    const rhs = formula.slice(equals + 1);
+    const oldDestination = resolveAddress(target, { row: 0, column: 0 }, height, width);
+    const mapped = mapCell(oldDestination);
+    if (!mapped) return lhs.replace(lhs.trim(), brokenReference) + '=' + rhs;
+    const destination: Address = mapped;
+
+    function write(address: Address, original: CellReference, fallback = destination) {
+      const reference = transposed ? { row: original.column, column: original.row } : original;
+      function axis(index: number, token: string | undefined, current: number, implicit: number, size: number, row: boolean) {
+        if (token ? (row || token !== 'I') && resolveIndex(token, current, size) === index : implicit === index) return token ?? '';
+        if (token && /^[+-]/.test(token)) return (index >= current ? '+' : '') + String(index - current);
+        return String(index + 1);
+      }
+      const row = axis(address.row, reference.row, destination.row, fallback.row, rows.length, true);
+      const column = axis(address.column, reference.column, destination.column, fallback.column, columns.length, false);
+      return (row ? '@' + row : '') + (column ? '$' + column : '') || `@${address.row + 1}$${address.column + 1}`;
+    }
+
+    const references = [...rhs.matchAll(new RegExp(cellReference.source, 'g'))];
+    let result = '';
+    let offset = 0;
+    for (let index = 0; index < references.length; index++) {
+      const first = references[index];
+      const start = first.index;
+      let end = start + first[0].length;
+      const firstReference = readReference(first[0])!;
+      const next = references[index + 1];
+      const separator = next ? rhs.slice(end, next.index) : '';
+      const firstCell = resolveAddress(firstReference, oldDestination, height, width);
+      let replacement = brokenReference;
+      if (next && /^\s*\.\.\s*$/.test(separator)) {
+        const lastReference = readReference(next[0])!;
+        const lastCell = resolveAddress(lastReference, oldDestination, height, width, firstCell);
+        const mappedRows = rowAxis.range(firstCell.row, lastCell.row);
+        const mappedColumns = columnAxis.range(firstCell.column, lastCell.column);
+        if (mappedRows && mappedColumns) {
+          const start = orient(mappedRows[0], mappedColumns[0]);
+          const end = orient(mappedRows[1], mappedColumns[1]);
+          replacement = write(start, firstReference) + separator + write(end, lastReference, start);
+        }
+        end = next.index + next[0].length;
+        index++;
+      } else {
+        const cell = mapCell(firstCell);
+        if (cell) replacement = write(cell, firstReference);
+      }
+      result += rhs.slice(offset, start) + replacement;
+      offset = end;
+    }
+    return lhs.replace(lhs.trim(), write(destination, target)) + '=' + result + rhs.slice(offset);
+  }
+
+  return source.split('::').map((formula) => {
+    try { return assignment(formula); }
+    catch { return formula; } // Keep existing out-of-bounds references available for correction.
+  }).join('::');
 }
 
 function* rangeValues(rows: string[][], start: Address, end: Address, destination: Address) {
@@ -188,6 +290,7 @@ function evaluateFormula(source: string, rows: string[][], width: number, destin
 
 export function calculateTableFormulas(rows: string[][], width: number, formulas: string[]) {
   for (const formula of formulas.flatMap((line) => line.split('::'))) {
+    if (formula.includes(brokenReference)) throw new Error('A table edit broke a formula reference (#REF!). Update the formula before recalculating.');
     const assignment = /^([^=]+)=(.+)$/.exec(formula.trim());
     const target = assignment && readReference(assignment[1].trim());
     if (!assignment || !target?.row || !target.column || /[+-]/.test(target.row + target.column)) {
