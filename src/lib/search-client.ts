@@ -57,6 +57,9 @@ export class VaultSearchClient {
     worker.addEventListener('error', (event) => {
       if (worker === this.worker) this.reset(new Error(event.message || 'The project search worker could not start.'));
     });
+    worker.addEventListener('messageerror', () => {
+      if (worker === this.worker) this.reset(new Error('The project search worker returned an unreadable response.'));
+    });
     this.worker = worker;
     return worker;
   }

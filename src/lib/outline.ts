@@ -59,14 +59,15 @@ export function moveSection(source: string, sections: Section[], from: Section, 
   const order = blocks.map(({ body }) => body);
   const [moved] = order.splice(start - first, 1);
   order.splice(position - first, 0, moved);
+  const changeTo = siblings[last].to;
   const lines = order.map((body, index) => {
     const { separator } = blocks[index];
-    const next = order[index + 1];
+    const next = order[index + 1] ?? source.slice(changeTo, changeTo + 10);
     // A Setext heading can absorb a paragraph directly above its title.
     const singleBreakBeforeSetext = next && !/^ {0,3}#{1,6}(?:[ \t\r\n]|$)/.test(next) && /^\r?\n$/.test(separator);
     return body + (singleBreakBeforeSetext ? separator.repeat(2) : separator);
   });
   const changeFrom = siblings[first].from;
   const anchor = changeFrom + lines.slice(0, position - first).join('').length;
-  return { from: changeFrom, to: siblings[last].to, insert: lines.join(''), anchor };
+  return { from: changeFrom, to: changeTo, insert: lines.join(''), anchor };
 }

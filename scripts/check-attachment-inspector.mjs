@@ -118,6 +118,18 @@ test('groups byte-identical images across folders and reports incomplete coverag
   assert.deepEqual(vault.closed, vault.opened);
 });
 
+test('reports distinct broken embed reasons for the same target text', async () => {
+  const vault = fixture({
+    'Notes/Start.md': '![[Shared#Gone]] ![Image](Shared#Gone) ![[Shared#Gone]]',
+    'Reference/Shared.md': '# Present',
+  }, {});
+  const report = await scanAttachments(vault, new Map(), new AbortController().signal);
+  assert.deepEqual(report.broken.map(({ target, reason, count }) => [target, reason, count]), [
+    ['Shared#Gone', 'Heading not found', 2],
+    ['Shared#Gone', 'Target could not be resolved', 1],
+  ]);
+});
+
 test('cancellation closes the current image and prevents scanning more files', async () => {
   const job = new AbortController();
   const vault = fixture({}, { 'A.png': Buffer.alloc(1), 'B.png': Buffer.alloc(1) }, { onRead: () => job.abort() });

@@ -163,7 +163,7 @@ export function normalizeLayout(value: unknown): Layout {
     },
     toolRail: choice(saved?.toolRail, visibilityModes, base.toolRail),
     formattingToolbar: saved?.formattingToolbar === false ? 'hidden'
-      : choice(saved?.formattingToolbar, visibilityModes, base.formattingToolbar),
+      : saved?.formattingToolbar === true ? 'shown' : choice(saved?.formattingToolbar, visibilityModes, base.formattingToolbar),
     panelButtons: normalizePanelButtons(saved?.panelButtons),
     explorerTab: choice(saved?.explorerTab, explorerTabs, base.explorerTab),
     detailsTab: choice(saved?.detailsTab, detailsTabs, base.detailsTab),

@@ -17,6 +17,7 @@ const { bookmarkId, normalizeBookmarks } = await server.ssrLoadModule('/src/lib/
 const { transcriptPassages, transcriptMedia } = await server.ssrLoadModule('/src/lib/search-transcripts.ts');
 const { SemanticVaultSearch } = await server.ssrLoadModule('/src/lib/search-semantic.ts');
 const { runNoteJob } = await server.ssrLoadModule('/src/lib/note-analysis-jobs.ts');
+const { NoteAnalysisClient } = await server.ssrLoadModule('/src/lib/note-analysis-client.ts');
 
 function search(query, documents, matchCase = false) {
   const parsed = parseSearch(query);
@@ -75,6 +76,50 @@ test('the search client refreshes changed tags, aliases, and links for an unchan
   const signal = new AbortController().signal;
   for (const document of [initial, tagUpdate, aliasUpdate, linkUpdate, linkUpdate]) await client.run([document], options, signal);
   assert.deepEqual(sent.filter(({ type }) => type === 'sync').flatMap(({ upsert }) => upsert), [initial, tagUpdate, aliasUpdate, linkUpdate]);
+});
+
+test('project search rejects an unreadable worker response and starts a fresh worker', async (t) => {
+  const workers = [];
+  class SearchWorker extends EventTarget {
+    terminated = false;
+    constructor() { super(); workers.push(this); }
+    postMessage(request) {
+      if (request.type === 'search' && workers.length > 1) {
+        this.dispatchEvent(new MessageEvent('message', { data: { id: request.id, type: 'result', page: { paths: [], results: [] } } }));
+      }
+    }
+    terminate() { this.terminated = true; }
+  }
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+  Object.defineProperty(globalThis, 'Worker', { configurable: true, value: SearchWorker });
+  const client = new VaultSearchClient();
+  t.after(() => {
+    client.destroy();
+    if (descriptor) Object.defineProperty(globalThis, 'Worker', descriptor);
+    else delete globalThis.Worker;
+  });
+  const options = { query: 'Example', matchCase: false, limit: 10, offset: 0, sort: 'relevance', excludedFolders: [] };
+  const run = () => client.run([], options, new AbortController().signal);
+  const failure = assert.rejects(run(), /unreadable response/);
+  workers[0].dispatchEvent(new MessageEvent('messageerror'));
+  if (!workers[0].terminated) client.destroy();
+  await failure;
+  assert.deepEqual(await run(), { paths: [], results: [] });
+  assert.equal(workers.length, 2);
+});
+
+test('closing a project cancels analysis queued for the workerless fallback', async (t) => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+  Object.defineProperty(globalThis, 'Worker', { configurable: true, value: undefined });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'Worker', descriptor);
+    else delete globalThis.Worker;
+  });
+  const client = new NoteAnalysisClient();
+  const oldProject = client.analyze('# Old');
+  client.stop();
+  await assert.rejects(oldProject, { name: 'AbortError' });
+  assert.deepEqual((await client.analyze('# New')).headings, ['New']);
 });
 
 test('copied search links resolve from another folder and support Markdown punctuation in filenames', () => {

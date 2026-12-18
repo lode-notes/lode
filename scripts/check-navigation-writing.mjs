@@ -30,6 +30,7 @@ const { expandTemplate, folderTemplatePath, renderTemplate, templateFields } = a
 const { countWords, sectionWordCounts, selectionCounts, writingMetrics } = await server.ssrLoadModule('/src/lib/writing-metrics.ts');
 const { charactersChanged } = await server.ssrLoadModule('/src/lib/backup-settings.ts');
 const { aiExcerpt } = await server.ssrLoadModule('/src/lib/ai-context.ts');
+const { normalizeLayout } = await server.ssrLoadModule('/src/lib/layout.ts');
 const { attachmentInput } = await server.ssrLoadModule('/src/lib/attachments.ts');
 const { summarizeTableValues } = await server.ssrLoadModule('/src/lib/markdown-table-formulas.ts');
 const { LinkResolver, linkFragment } = await server.ssrLoadModule('/src/lib/paths.ts');
@@ -40,6 +41,21 @@ const { pdfOcrMarkdown } = await server.ssrLoadModule('/src/lib/pdf-markdown.ts'
 const { markdownFileLink } = await server.ssrLoadModule('/src/lib/markdown-file-link.ts');
 const { moveSection } = await server.ssrLoadModule('/src/lib/outline.ts');
 const { rankPaletteEntries } = await server.ssrLoadModule('/src/lib/commands.ts');
+
+test('legacy layout settings preserve both explicit toolbar visibility choices', () => {
+  assert.equal(normalizeLayout({ formattingToolbar: true }).formattingToolbar, 'shown');
+  assert.equal(normalizeLayout({ formattingToolbar: false }).formattingToolbar, 'hidden');
+  assert.equal(normalizeLayout({}).formattingToolbar, 'auto');
+});
+
+test('saving edited notes preserves CR-only line endings and the BOM', async () => {
+  const { editorText, diskText } = await server.ssrLoadModule('/src/lib/workspace.svelte.ts');
+  for (const ending of ['\n', '\r\n', '\r']) {
+    const original = `\ufeffFirst${ending}Second${ending}`;
+    const updated = editorText(original).replace('Second', 'Revised') + 'Third\n';
+    assert.equal(diskText(updated, original), `\ufeffFirst${ending}Revised${ending}Third${ending}`);
+  }
+});
 
 test('opening a saved workspace keeps tabs in the background of an empty pane', () => {
   const [pane] = openTabInPanes([notePane()], 0, 'Background.md', true);
@@ -106,6 +122,15 @@ test('moving a Setext heading after a paragraph keeps the paragraph and heading 
   assert.deepEqual(noteOutline(change.insert).map(({ title }) => title), ['Second', 'First']);
 });
 
+test('moving outline siblings preserves a Setext heading immediately after the moved range', () => {
+  const source = '# Parent\n### First\nParagraph\n### Second\nNext\n---\n';
+  const headings = noteOutline(source);
+  const change = moveSection(source, headings, headings[2], headings[1], 'before');
+  const updated = source.slice(0, change.from) + change.insert + source.slice(change.to);
+  assert.deepEqual(noteOutline(updated).map(({ title }) => title), ['Parent', 'Second', 'First', 'Next']);
+  assert.match(updated, /Paragraph\n\nNext/);
+});
+
 test('tab switching activates the only background tab in an empty pane', () => {
   const [pane] = openTabInPanes([notePane()], 0, 'Background.md', true);
   assert.equal(pane.active, '');
@@ -159,6 +184,27 @@ test('missing relative wiki links offer creation at their resolved project paths
   assert.equal(missingWikiNote(from, '../../Existing', notes, resolver), undefined);
 });
 
+test('wiki completion closes an empty alias as a valid link', () => {
+  const path = 'Example.md';
+  const context = { from: path, notes: [{ path }], resolver: new LinkResolver([path]),
+    index: new Map(), headings: () => ['Overview'], canCreate: true };
+  for (const query of ['Example|', 'Example\\|', 'Example#Overview|', 'New note|']) {
+    const [suggestion] = wikiSuggestions(query, context);
+    const markdown = `[[${suggestion.target}]]`;
+    assert.equal(wikiSyntax.exec(markdown)?.[0], markdown);
+  }
+});
+
+test('wiki creation never suggests a filename that the typed link cannot resolve', () => {
+  const from = 'Index.md';
+  const notes = [{ path: from }];
+  const resolver = new LinkResolver([from]);
+  for (const target of ['Folder/ Next', 'Next .md']) {
+    assert.equal(missingWikiNote(from, target, notes, resolver), undefined);
+  }
+  assert.equal(missingWikiNote(from, 'Folder/Next.MD', notes, resolver), 'Folder/Next.md');
+});
+
 test('pasted spreadsheet cells preserve comment, highlight, and math punctuation', () => {
   const table = clipboardTextTable('Comment\tHighlight\tMath\n%%visible%%\t==text==\t$x$');
   const html = renderMarkdownMarkup(table);
@@ -186,6 +232,26 @@ test('paste as table can fall back to text-only clipboard access', async (t) => 
     else delete navigator.clipboard;
   });
   assert.deepEqual(await readClipboard('table'), { html: '', text, files: [] });
+});
+
+test('paste keeps readable clipboard text when an advertised rich format fails', async (t) => {
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  const text = 'Name\tValue\nExample\t1';
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read: async () => [{
+    types: ['text/html', 'text/plain', 'image/png'],
+    async getType(type) {
+      if (type !== 'text/plain') throw new Error('Representation unavailable');
+      return new Blob([text], { type });
+    },
+  }] } });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(navigator, 'clipboard', descriptor);
+    else delete navigator.clipboard;
+  });
+  for (const mode of ['smart', 'table']) {
+    assert.deepEqual(await readClipboard(mode), { html: '', text, files: [] });
+  }
+  await assert.rejects(readClipboard('attachment'), /Clipboard access is unavailable/);
 });
 
 test('PDF OCR imports text containing Markdown extension markers literally', () => {
@@ -220,6 +286,13 @@ test('writing counts segment unspaced languages and keep separate selections ind
   assert.deepEqual(selectionCounts(' '), { words: 0, characters: 1 });
   assert.equal(selectionCounts([]), undefined);
   assert.deepEqual(writingMetrics('One.\nTwo!\n\n🌱', true), { words: 2, size: { characters: 12, lines: 4, sentences: 2 } });
+});
+
+test('writing metrics count LF, CRLF, and CR as single line boundaries', () => {
+  for (const [separator, characters] of [['\n', 12], ['\r\n', 14], ['\r', 12]]) {
+    assert.deepEqual(writingMetrics(`One.${separator}${separator}three.`, true),
+      { words: 2, size: { characters, lines: 3, sentences: 2 } });
+  }
 });
 
 test('automatic backup change counts compare complete Unicode characters', () => {
