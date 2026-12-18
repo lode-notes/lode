@@ -1,6 +1,6 @@
 import { fileName, parentPath, isMarkdown, pathInFolder } from '../paths';
 import type { VaultLink } from '../paths';
-import { baseText, compareBase, compileExpression, evaluate, isEmpty, scalar } from './expression';
+import { asDate, baseText, compareBase, compileExpression, evaluate, isEmpty, scalar } from './expression';
 import type { BaseFunctions, BaseLookup, Namespace, Value } from './expression';
 import { baseLayouts, baseRow, propertyName, record } from './model';
 import type { BaseDefinition, BaseRow, BaseValue, BaseView } from './model';
@@ -190,16 +190,28 @@ function aggregate(name: string, values: BaseValue[], custom: Map<string, Expres
     case 'average': case 'mean': return num.length ? sum / num.length : null;
     case 'min': case 'lowest': return num[0] ?? null;
     case 'max': case 'highest': return num.at(-1) ?? null;
-    case 'median': return num.length ? (num[middle] + num[Math.ceil(num.length / 2) - 1]) / 2 : null;
-    case 'stddev': return num.length ? Math.sqrt(num.reduce((total, value) => total + (value - sum / num.length) ** 2, 0) / num.length) : null;
-    case 'range': {
-      if (num.length) return num[num.length - 1] - num[0];
-      const dates = filled.flatMap((value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/u.test(value) ? [Date.parse(value)] : []).filter(Number.isFinite).sort((a, b) => a - b);
-      return dates.length ? (dates[dates.length - 1] - dates[0]) / 86_400_000 + ' days' : null;
+    case 'median': {
+      if (!num.length) return null;
+      const high = num[middle];
+      if (num.length % 2) return high;
+      const low = num[middle - 1];
+      const total = low + high;
+      return Number.isFinite(total) ? total / 2 : low / 2 + high / 2;
     }
-    case 'earliest': case 'latest': {
-      const dates = filled.filter((value): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/u.test(value)).sort();
-      return (name.toLowerCase() === 'earliest' ? dates[0] : dates.at(-1)) ?? null;
+    case 'stddev': return num.length ? Math.sqrt(num.reduce((total, value) => total + (value - sum / num.length) ** 2, 0) / num.length) : null;
+    case 'range': case 'earliest': case 'latest': {
+      const kind = name.toLowerCase();
+      if (kind === 'range' && num.length) return num[num.length - 1] - num[0];
+      const dates = filled.flatMap((value) => {
+        if (typeof value !== 'string') return [];
+        const date = asDate(value);
+        if (!date) return [];
+        // Count date-only values as full calendar days in summaries.
+        return [{ value, time: value.length === 10 ? Date.parse(value) : +date }];
+      }).sort((a, b) => a.time - b.time);
+      if (!dates.length) return null;
+      if (kind === 'range') return (dates[dates.length - 1].time - dates[0].time) / 86_400_000 + ' days';
+      return (kind === 'earliest' ? dates[0] : dates[dates.length - 1]).value;
     }
     default: throw new Error('Unknown summary “' + name + '”.');
   }

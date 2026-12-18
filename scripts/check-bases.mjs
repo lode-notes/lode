@@ -9,7 +9,7 @@ const server = await createServer({
 });
 after(() => server.close());
 const { baseRows, parseBase, propertyInventory, updateBaseView } = await server.ssrLoadModule('/src/lib/bases/model.ts');
-const { compileExpression, evaluate } = await server.ssrLoadModule('/src/lib/bases/expression.ts');
+const { compileExpression, evaluate, scalar } = await server.ssrLoadModule('/src/lib/bases/expression.ts');
 const { evaluateBase } = await server.ssrLoadModule('/src/lib/bases/evaluate.ts');
 const { dataviewFields, parseDataview } = await server.ssrLoadModule('/src/lib/bases/dataview.ts');
 const { addNoteMetadata, copyNoteProperties, noteProperties, renameNoteProperty } = await server.ssrLoadModule('/src/lib/frontmatter.ts');
@@ -102,6 +102,46 @@ test('formula engine short-circuits branches and reports invalid or circular exp
   assert.equal(row.get('formula.loop'), null);
   assert.match(row.errors.get('formula.loop'), /Circular/);
   assert.throws(() => parseBase('views: &v [{type: table}]\nother: *v'), /alias/i);
+});
+
+test('Base date-only formulas keep calendar days and weeks across daylight saving time', () => {
+  const previous = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  try {
+    const formula = (text) => scalar(evaluate(compileExpression(text), () => null));
+    assert.equal(formula('date("2026-10-31") + "2d"'), '2026-11-02');
+    assert.equal(formula('date("2026-03-10") - "1w"'), '2026-03-03');
+    assert.equal(formula('date("2026-10-31T12:00:00-04:00") + "48h"'), '2026-11-02T16:00:00.000Z');
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+});
+
+test('Base formulas reject impossible calendar dates in timestamps', () => {
+  const formula = (text) => scalar(evaluate(compileExpression(text), () => null));
+  assert.equal(formula('date("2026-02-30T00:00:00Z")'), null);
+  assert.equal(formula('date("2024-02-29T23:30:00-05:00")'), '2024-03-01T04:30:00.000Z');
+});
+
+test('Base date summaries sort by instant and skip invalid dates', () => {
+  const definition = parseBase('views: [{type: table, summaries: {note.start: Earliest, note.end: Latest, note.span: Range}}]');
+  const dates = ['2026-03-01T03:00:00+05:00', '2026-02-28T23:00:00Z', '2026-02-30T00:00:00Z', '2026-00-12'];
+  const rows = baseRows(dates.map((date, index) => ({ path: `${index}.md`, source: `---\nstart: ${date}\nend: ${date}\nspan: ${date}\n---\n` })));
+  const { summary } = evaluateBase(rows.values(), definition, definition.views[0]);
+  assert.equal(summary.get('note.start'), `Earliest: ${dates[0]}`);
+  assert.equal(summary.get('note.end'), `Latest: ${dates[1]}`);
+  assert.equal(summary.get('note.span'), `Range: ${1 / 24} days`);
+});
+
+test('Base median stays finite for large values and retains small values', () => {
+  const definition = parseBase('views: [{type: table, summaries: {note.amount: Median, note.single: Median, note.tiny: Median}}]');
+  const rows = baseRows([1.6e308, 1.7e308].map((amount, index) => ({ path: `${index}.md`,
+    source: `---\namount: ${amount}\n${index ? '' : 'single: 1.7e308\n'}tiny: 5e-324\n---\n` })));
+  const { summary } = evaluateBase(rows.values(), definition, definition.views[0]);
+  assert.equal(summary.get('note.amount'), 'Median: 1.6499999999999999e+308');
+  assert.equal(summary.get('note.single'), 'Median: 1.7e+308');
+  assert.equal(summary.get('note.tiny'), 'Median: 5e-324');
 });
 
 test('Bases roll up linked properties, dates, contextual links, and visible results', () => {

@@ -1,9 +1,10 @@
 import { frontmatter } from './frontmatter';
-import { markdownEditor } from './live-editor';
+import { markdownEditor, markdownWithPluginSyntax } from './markdown-syntax';
 import { linkTokenKey, noteLinkTokens } from './markdown';
 import { calloutHeader, calloutTitle } from './markdown-obsidian';
 import { markdownFileLink } from './markdown-file-link';
 import type { VaultLink } from './paths';
+import { markdownSyntax } from './plugin-markdown';
 
 interface Range { from: number; to: number }
 
@@ -32,7 +33,8 @@ export interface OccurrenceScan<T> { results: T[]; skipped: number }
 
 const linkNodes = new Set(['WikiLink', 'WikiImage', 'Link', 'Image', 'Autolink', 'URL']);
 const nonProseNodes = new Set(['FencedCode', 'CodeBlock', 'InlineCode', 'HTMLBlock', 'HTMLTag', 'CommentBlock',
-  'Comment', 'ProcessingInstructionBlock', 'LinkReference', 'ObsidianBlockComment', 'ObsidianInlineComment', 'InlineMath', 'DisplayMath', 'NoteTag', 'URL', 'TextAttributeSuffix']);
+  'Comment', 'ProcessingInstructionBlock', 'LinkReference', 'ObsidianBlockComment', 'ObsidianInlineComment', 'InlineMath', 'DisplayMath', 'NoteTag', 'URL', 'TextAttributeSuffix',
+  'PluginBlockFence', 'PluginBlockLiteral']);
 
 interface SymbolRange extends Range {
   title: string;
@@ -47,7 +49,9 @@ function documentRanges(raw: string, nestedLinks = false, addSymbol?: (symbol: S
   const tokens = noteLinkTokens(source);
   const links: (Range & { link: VaultLink; label: string; embed: boolean })[] = [];
   const ignored: Range[] = [];
-  markdownEditor.language.parser.parse(source.slice(start)).iterate({ enter(node) {
+  const rules = markdownSyntax();
+  const language = rules.length ? markdownWithPluginSyntax(rules) : markdownEditor;
+  language.language.parser.parse(source.slice(start)).iterate({ enter(node) {
     const from = start + node.from;
     const to = start + node.to;
     if (addSymbol && node.name === 'NoteTag') addSymbol({ from, to, title: source.slice(from, to), kind: 'Tag' });

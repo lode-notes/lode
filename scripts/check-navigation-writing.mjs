@@ -37,13 +37,14 @@ const { LinkResolver, linkFragment } = await server.ssrLoadModule('/src/lib/path
 const { missingWikiNote, wikiSuggestions } = await server.ssrLoadModule('/src/lib/wiki-completion.ts');
 const { clipboardTextTable, pasteLink } = await server.ssrLoadModule('/src/lib/paste-text.ts');
 const { readClipboard } = await server.ssrLoadModule('/src/lib/paste.ts');
-const { pdfOcrMarkdown } = await server.ssrLoadModule('/src/lib/pdf-markdown.ts');
+const { pdfMarkdown, pdfOcrMarkdown } = await server.ssrLoadModule('/src/lib/pdf-markdown.ts');
 const { pdfHighlightMarkdown } = await server.ssrLoadModule('/src/lib/pdf-highlight.ts');
 const { markdownFileLink } = await server.ssrLoadModule('/src/lib/markdown-file-link.ts');
 const { moveSection } = await server.ssrLoadModule('/src/lib/outline.ts');
 const { rankPaletteEntries } = await server.ssrLoadModule('/src/lib/commands.ts');
 const { replaceProjectText, textMatches } = await server.ssrLoadModule('/src/lib/find-replace.ts');
 const { footnoteDestination } = await server.ssrLoadModule('/src/lib/note-insertions.ts');
+const { withMarkdownSyntax } = await server.ssrLoadModule('/src/lib/plugin-markdown.ts');
 
 test('project replacement matches multiline text across disk line endings', () => {
   const options = { text: 'one\ntwo', matchCase: false, wholeWord: true };
@@ -278,6 +279,21 @@ test('paste keeps readable clipboard text when an advertised rich format fails',
   await assert.rejects(readClipboard('attachment'), /Clipboard access is unavailable/);
 });
 
+test('paste tries later clipboard items for the same text format', async (t) => {
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  const text = 'Name\tValue\nExample\t1';
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read: async () => [
+    { types: ['text/plain', 'text/html'], async getType() { throw new Error('Text unavailable'); } },
+    { types: ['text/plain'], async getType() { return new Blob(['']); } },
+    { types: ['text/plain'], async getType() { return new Blob([text]); } },
+  ] } });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(navigator, 'clipboard', descriptor);
+    else delete navigator.clipboard;
+  });
+  assert.deepEqual(await readClipboard('table'), { html: '', text, files: [] });
+});
+
 test('paste keeps a readable attachment when another clipboard item fails', async (t) => {
   const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
   const pdf = new File(['PDF bytes'], 'Report.pdf', { type: 'application/pdf' });
@@ -328,6 +344,24 @@ test('PDF OCR preserves pipe-delimited text, entities, and carriage-return line 
   const source = '| Name | Value |\r| --- | --- |\r| A | &copy; |\r# End';
   assert.equal(renderMarkdownMarkup(pdfOcrMarkdown(source)).trim(),
     '<p>| Name | Value |\n| --- | --- |\n| A | &amp;copy; |\n# End</p>');
+});
+
+test('selectable PDF text preserves entity spellings and table punctuation', () => {
+  const line = { text: 'Parts | &copy; | &#65;', x: 0, y: 0, size: 12, horizontal: true };
+  assert.equal(pdfMarkdown([[line]]), 'Parts \\| \\&copy; \\| \\&#65;');
+  assert.match(renderMarkdownMarkup(pdfMarkdown([[line]])), /Parts \| &amp;copy; \| &amp;#65;/);
+});
+
+test('PDF heading conversion preserves trailing hash signs', () => {
+  const heading = { text: 'Issue #', x: 0, y: 0, size: 18, horizontal: true, block: { heading: 1 } };
+  assert.match(renderMarkdownMarkup(pdfMarkdown([[heading]])), /Issue #<\/h1>/);
+});
+
+test('an unnamed PDF from a file clipboard item gets a usable PDF name', () => {
+  const file = new File(['test'], '', { type: 'application/pdf' });
+  assert.equal(attachmentInput(file, true).name, 'Pasted PDF.pdf');
+  const named = new File(['test'], 'Report.pdf', { type: 'application/pdf' });
+  assert.equal(attachmentInput(named, true).name, 'Report.pdf');
 });
 
 test('block focus selects the nearest list item and preserves source offsets for nested items', () => {
@@ -511,6 +545,13 @@ test('linking a mention preserves its spelling and rejects changed or already li
   assert.equal(linked, 'A [blue map](../Reference/Atlas%20%231.md), not `Blue Map` or [Blue Map](elsewhere.md).');
   assert.equal(linkMention(linked, mention, target, names), undefined);
   assert.equal(linkMention('A changed map.', mention, target, names), undefined);
+});
+
+test('unlinked mentions skip literal plugin blocks and keep Markdown block prose', () => {
+  const rules = [{ name: 'example.plugin/raw', body: 'literal' }, { name: 'example.plugin/rich', body: 'markdown' }];
+  const source = '::: example.plugin/raw Atlas\nAtlas in data\n:::\n\n::: example.plugin/rich Atlas\nAtlas in Markdown\n:::\n\nAtlas outside';
+  const matches = withMarkdownSyntax(rules, () => mentionOccurrences('Source.md', source, mentionPattern(['Atlas'])));
+  assert.deepEqual(matches.map(({ from }) => from), [source.indexOf('Atlas in Markdown'), source.indexOf('Atlas outside')]);
 });
 
 test('footnotes track repeated, inline, missing, and unused entries with source ranges', () => {

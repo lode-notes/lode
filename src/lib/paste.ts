@@ -50,8 +50,18 @@ export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> 
     });
     if (!items) return { ...content, text: await clipboard.readText() };
     const readText = async (type: string) => {
-      const item = items.find((item) => item.types.includes(type));
-      return item ? (await item.getType(type)).text() : '';
+      let failure: { reason: unknown } | undefined;
+      let readable = false;
+      for (const item of items) {
+        if (!item.types.includes(type)) continue;
+        try {
+          const value = await (await item.getType(type)).text();
+          if (value) return value;
+          readable = true;
+        } catch (reason) { failure = { reason }; }
+      }
+      if (failure && !readable) throw failure.reason;
+      return '';
     };
     const readFiles = async () => {
       const reads = await Promise.allSettled(items.map(async (item) => {
@@ -62,7 +72,7 @@ export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> 
         for (const type of types) {
           try {
             const blob = await item.getType(type);
-            const file = blob instanceof File ? blob : new File([blob], type === 'application/pdf' ? 'Pasted PDF.pdf' : '', { type });
+            const file = blob instanceof File ? blob : new File([blob], '', { type });
             return [attachmentInput(file, true)];
           } catch (reason) { failed = { reason }; }
         }

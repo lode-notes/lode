@@ -74,7 +74,7 @@ export function pdfLines(items: TextContent['items'], tree: StructTreeNode | nul
 }
 
 function escapeText(text: string) {
-  return text.replace(/[\\`*_[\]<>~=$%]/g, '\\$&');
+  return text.replace(/[\\`*_[\]<>~=$%&|]/g, '\\$&');
 }
 
 function escapeBlockStart(text: string) {
@@ -89,7 +89,7 @@ function nearby(previous: Line, current: Line) {
 }
 
 export function pdfOcrMarkdown(text: string) {
-  return normalizeLineEndings(text).split('\n').map((line) => escapeText(line.trim()).replace(/[&|]/g, '\\$&')
+  return normalizeLineEndings(text).split('\n').map((line) => escapeText(line.trim())
     .replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2')
     .replace(/^([#+=-])/, '\\$1')).join('\n');
 }
@@ -129,8 +129,9 @@ export function pdfMarkdown(pages: (Line[] | string | { markdown: string })[]) {
       const marker = bullet.exec(line.text) ?? numbered.exec(line.text);
       const text = escapeText(line.text);
       if (level) {
-        if (sameBlock && previousHeading === level) output.push(' ' + text);
-        else output.push((previous ? '\n\n' : '') + '#'.repeat(level) + ' ' + text);
+        const title = text.replace(/(^|[ \t])(#+)$/u, '$1\\$2');
+        if (sameBlock && previousHeading === level) output.push(' ' + title);
+        else output.push((previous ? '\n\n' : '') + '#'.repeat(level) + ' ' + title);
         inList = false;
       } else if (marker || (line.block?.list && !sameBlock)) {
         if (previous) output.push(inList ? '\n' : '\n\n');
