@@ -18,8 +18,12 @@ function aggregateValues(values: Iterable<string>, kind: Aggregation) {
   if (kind === 'min') return numbers.reduce((best, number) => Math.min(best, number));
   if (kind === 'max') return numbers.reduce((best, number) => Math.max(best, number));
   const sum = numbers.reduce((total, number) => total + number, 0);
-  const result = kind === 'mean' ? sum / numbers.length : sum;
-  return Number.isFinite(result) ? result : undefined;
+  if (Number.isFinite(sum)) return kind === 'mean' ? sum / numbers.length : sum;
+  if (kind === 'mean') {
+    const scale = numbers.reduce((largest, number) => Math.max(largest, Math.abs(number)), 0);
+    const scaled = numbers.reduce((total, number) => total + number / scale, 0);
+    return scaled / numbers.length * scale;
+  }
 }
 
 function formatResult(result: number) {

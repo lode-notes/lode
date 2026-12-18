@@ -40,7 +40,11 @@ export function projectFileDestination(path: string, name: string, folder: strin
 }
 
 function validName(name: string) {
-  return name && !/[<>:"/\\|?*\x00-\x1f]|[. ]$|^\.|^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(name);
+  return name && !/[<>:"/\\|?*\x00-\x1f]|[. ]$|^\./.test(name) && !isReservedFileName(name);
+}
+
+export function isReservedFileName(name: string) {
+  return /^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(name);
 }
 
 export function isProjectCsvPath(path: string) {

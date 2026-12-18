@@ -7,7 +7,12 @@
     values: BaseValue[]; saved: unknown; disabled?: boolean; onapply: (order: BaseValue[] | undefined) => void;
   } = $props();
   const key = (value: BaseValue) => JSON.stringify(value);
-  const initial = untrack(() => Array.isArray(saved) ? saved as BaseValue[] : [...values].sort(compareBase));
+  const initial = untrack(() => {
+    if (!Array.isArray(saved)) return [...values].sort(compareBase);
+    // Bases uses the last listed position when a saved group is repeated.
+    const latestFirst = (saved as BaseValue[]).slice().reverse();
+    return [...new Map(latestFirst.map((value) => [key(value), value])).values()].reverse();
+  });
   let groups = $state(initial.map((value) => ({ value, visible: true })).concat(
     untrack(() => values.filter((value) => !initial.some((entry) => key(entry) === key(value))).sort(compareBase)
       .map((value) => ({ value, visible: false })))));

@@ -6,6 +6,7 @@
   import X from '@lucide/svelte/icons/x';
   import type { ExportSource } from '../lib/document-export';
   import { renderMarkdownSlides } from '../lib/markdown';
+  import { emptyMarkdownSerializers, emptyMarkdownSyntax, withMarkdownSerializers, withMarkdownSyntax } from '../lib/plugin-markdown';
   import { externalUrl } from '../lib/paths';
   import type { VaultLink } from '../lib/paths';
   import { enterTemporaryFullscreen } from '../lib/temporary-fullscreen';
@@ -19,7 +20,9 @@
     onerror: (error: unknown) => void;
   } = $props();
 
-  const slides = $derived(renderMarkdownSlides(source.markdown, source.listPattern));
+  const slides = $derived(withMarkdownSyntax(source.pluginSyntax ?? emptyMarkdownSyntax,
+    () => withMarkdownSerializers(source.pluginSerializers ?? emptyMarkdownSerializers,
+      () => renderMarkdownSlides(source.markdown, source.listPattern))));
   let index = $state(0);
   let closing = $state(false);
   let windowed = $state(false);
@@ -95,7 +98,7 @@
   <div class="slide-frame" bind:this={frame}>
     <div class="slide-stage" bind:this={stage}>
       <Preview source={source.markdown} sanitizedMarkup={slides[index]} path={source.path} vault={source.vault} listPattern={source.listPattern}
-        resolver={source.resolver} readNote={source.readNote} onnavigate={navigate} />
+        resolver={source.resolver} readNote={source.readNote} pluginSyntax={source.pluginSyntax} pluginSerializers={source.pluginSerializers} onnavigate={navigate} />
     </div>
     <footer class="slide-controls">
       <div class="slide-note">

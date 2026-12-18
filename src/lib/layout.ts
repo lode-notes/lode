@@ -91,6 +91,14 @@ export const layoutPresets = [
   preset('Reference', 'Bookmarks and backlinks', { explorerTab: 'bookmarks', detailsTab: 'backlinks' }),
 ];
 
+export function layoutWithPreset(current: Layout, preset: Layout): Layout {
+  return { ...preset, noteSplitDirection: current.noteSplitDirection, editorWidth: current.editorWidth,
+    statusBar: current.statusBar, statusBarAutoHide: current.statusBarAutoHide, statusWritingStats: current.statusWritingStats,
+    outlineWordCounts: current.outlineWordCounts, lineNumbers: current.lineNumbers, typewriter: current.typewriter,
+    writingContext: current.writingContext, toolRail: current.toolRail, formattingToolbar: current.formattingToolbar,
+    panelButtons: current.panelButtons, hiddenDetailsTabs: current.hiddenDetailsTabs };
+}
+
 export function dockOrder(panels: Layout['panels']): (Panel | 'document')[] {
   const visible = (['explorer', 'details'] as const).filter((id) => panels[id].visible && !panels[id].autoHide);
   return [...visible.filter((id) => panels[id].side === 'left'), 'document', ...visible.reverse().filter((id) => panels[id].side === 'right')];

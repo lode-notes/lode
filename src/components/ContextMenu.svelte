@@ -44,7 +44,9 @@
     await tick();
     if (!menu.isConnected) return;
     positionMenu();
-    (items()[next ? 1 : openerIndex] ?? menu).focus();
+    const buttons = items();
+    const target = next ? buttons[1] ?? buttons[0] : buttons[openerIndex];
+    (target ?? menu).focus();
   }
 
   function pointerdown(event: PointerEvent) {
@@ -82,7 +84,8 @@
     event.preventDefault();
     const buttons = items();
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+    const next = event.key === 'Home' || (index < 0 && event.key === 'ArrowDown') ? 0
+      : event.key === 'End' || index < 0 ? buttons.length - 1
       : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
     buttons[next]?.focus();
   }
