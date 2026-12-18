@@ -152,6 +152,6 @@ export function linkMention(source: string, entry: NoteOccurrence, destination: 
   if (!range || !mentionOccurrences(entry.path, source, mentionPattern(names))
     .some(({ from, to }) => from === range.from && to === range.to)) return;
   const label = source.slice(range.from, range.to);
-  const link = markdownFileLink(entry.path, destination, label).replaceAll('|', '\\|');
+  const link = markdownFileLink(entry.path, destination, label);
   return source.slice(0, range.from) + link + source.slice(range.to);
 }

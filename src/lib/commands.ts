@@ -178,9 +178,10 @@ export function paletteMatchScore(entry: PaletteEntry, term: string) {
 }
 
 export function rankPaletteEntries(entries: readonly PaletteEntry[], term: string, matchesText?: (entry: PaletteEntry) => boolean) {
+  const query = term.trim();
   return entries.flatMap((entry) => {
-    const score = paletteMatchScore(entry, term);
-    return !term || score ? [{ entry, score }]
+    const score = paletteMatchScore(entry, query);
+    return !query || score ? [{ entry, score }]
       : matchesText?.(entry) ? [{ entry: { ...entry, detail: `Text match · ${entry.detail}` }, score: 1 }] : [];
   }).sort((a, b) => b.score - a.score || (b.entry.recency ?? 0) - (a.entry.recency ?? 0)).map(({ entry }) => entry);
 }

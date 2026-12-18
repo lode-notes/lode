@@ -96,7 +96,7 @@ function getPattern(term: SearchTerm, matchCase: boolean, glob: boolean) {
     source = '^' + source.replace(/\\\*/g, '.*').replace(/\\\?/g, '.') + '$';
   }
   // Explicit regex flags retain JavaScript semantics. Unflagged expressions follow Match case.
-  const pattern = new RegExp(source, 'g' + flags + (!matchCase && !flags.includes('i') ? 'i' : '') + (term.kind !== 'regex' ? 'u' : ''));
+  const pattern = new RegExp(source, 'g' + flags + (!matchCase && !flags ? 'i' : '') + (term.kind !== 'regex' ? 'u' : ''));
   cached.set(key, pattern);
   patterns.set(term, cached);
   return pattern;

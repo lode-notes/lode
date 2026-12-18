@@ -53,13 +53,19 @@ export function moveSection(source: string, sections: Section[], from: Section, 
 
   const blocks = siblings.slice(first, last + 1).map((section) => {
     const value = source.slice(section.from, section.to);
-    const separator = value.match(/\n+$/)?.[0] ?? '';
+    const separator = value.match(/(?:\r?\n[ \t]*)*\r?\n$/)?.[0] ?? '';
     return { body: value.slice(0, value.length - separator.length), separator };
   });
   const order = blocks.map(({ body }) => body);
   const [moved] = order.splice(start - first, 1);
   order.splice(position - first, 0, moved);
-  const lines = order.map((body, index) => body + blocks[index].separator);
+  const lines = order.map((body, index) => {
+    const { separator } = blocks[index];
+    const next = order[index + 1];
+    // A Setext heading can absorb a paragraph directly above its title.
+    const singleBreakBeforeSetext = next && !/^ {0,3}#{1,6}(?:[ \t\r\n]|$)/.test(next) && /^\r?\n$/.test(separator);
+    return body + (singleBreakBeforeSetext ? separator.repeat(2) : separator);
+  });
   const changeFrom = siblings[first].from;
   const anchor = changeFrom + lines.slice(0, position - first).join('').length;
   return { from: changeFrom, to: siblings[last].to, insert: lines.join(''), anchor };

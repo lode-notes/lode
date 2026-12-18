@@ -1,4 +1,5 @@
 import type { StructTreeNode, TextContent } from 'pdfjs-dist/types/src/display/api';
+import { normalizeLineEndings } from './text-cleanup';
 
 type Block = { heading?: number; list?: boolean };
 type Line = { text: string; x: number; y: number; size: number; horizontal: boolean; block?: Block };
@@ -88,7 +89,8 @@ function nearby(previous: Line, current: Line) {
 }
 
 export function pdfOcrMarkdown(text: string) {
-  return text.split('\n').map((line) => escapeText(line.trim()).replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2')
+  return normalizeLineEndings(text).split('\n').map((line) => escapeText(line.trim()).replace(/[&|]/g, '\\$&')
+    .replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2')
     .replace(/^([#+=-])/, '\\$1')).join('\n');
 }
 

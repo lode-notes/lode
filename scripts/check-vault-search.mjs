@@ -37,6 +37,13 @@ const docs = [
 ];
 const paths = (query, matchCase = false) => search(query, docs, matchCase).map(({ path }) => path);
 
+test('regular expressions with explicit flags preserve their case behavior', () => {
+  assert.deepEqual(paths('content:/nasa/u'), []);
+  assert.deepEqual(paths('content:/NASA/u'), ['Projects/Atlas.md']);
+  assert.deepEqual(paths('content:/nasa/'), ['Projects/Atlas.md']);
+  assert.deepEqual(paths('content:/nasa/iu', true), ['Projects/Atlas.md']);
+});
+
 test('scoped search keeps excerpts when another line matches only an exclusion', () => {
   const [result] = search('line:(launch OR -draft)', [{ path: 'Meeting.md', source: 'Metadata\nlaunch draft' }]);
   assert.deepEqual(result.matches.map(({ text, line }) => [text, line]), [['launch', 2]]);

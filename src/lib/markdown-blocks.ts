@@ -80,6 +80,11 @@ export function indexMarkdownBlocks(tokens: Token[], source?: string, onListItem
     const rendered = hasCalloutTitle ? [children[0]] : [];
     for (let index = rendered.length; index < children.length; index++) {
       const token = children[index];
+      // Marked removes the checkbox marker from the list item's child source.
+      if (token.type === 'checkbox') {
+        rendered.push(token);
+        continue;
+      }
       const match = content?.indexOf(token.raw, offset) ?? offset;
       const position = match < 0 ? offset : match;
       const tokenPosition = (index: number) => positionAt(position + index);

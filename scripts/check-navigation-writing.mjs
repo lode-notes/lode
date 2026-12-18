@@ -24,15 +24,71 @@ const { noteMetadata } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { navigateTable, resizeTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
 const { insertMarkdownAction, markdownActions } = await server.ssrLoadModule('/src/lib/editor-commands.ts');
 const { listNewline, listSelection, listSubtreeEdit } = await server.ssrLoadModule('/src/lib/list-subtree.ts');
-const { closeTab, cycleTab, notePane, openTabInPanes, toggleRecentTab, transferTab } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
+const { closeTab, cycleTab, notePane, openTab, openTabInPanes, stepTab, toggleRecentTab, transferTab } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
 const { normalizeSavedWorkspaces, restoreWorkspace } = await server.ssrLoadModule('/src/lib/saved-workspaces.ts');
 const { expandTemplate, folderTemplatePath, renderTemplate, templateFields } = await server.ssrLoadModule('/src/lib/templates.ts');
 const { countWords, sectionWordCounts, selectionCounts, writingMetrics } = await server.ssrLoadModule('/src/lib/writing-metrics.ts');
 const { LinkResolver, linkFragment } = await server.ssrLoadModule('/src/lib/paths.ts');
 const { wikiSuggestions } = await server.ssrLoadModule('/src/lib/wiki-completion.ts');
-const { clipboardTextTable } = await server.ssrLoadModule('/src/lib/paste-text.ts');
+const { clipboardTextTable, pasteLink } = await server.ssrLoadModule('/src/lib/paste-text.ts');
 const { readClipboard } = await server.ssrLoadModule('/src/lib/paste.ts');
 const { pdfOcrMarkdown } = await server.ssrLoadModule('/src/lib/pdf-markdown.ts');
+const { markdownFileLink } = await server.ssrLoadModule('/src/lib/markdown-file-link.ts');
+const { moveSection } = await server.ssrLoadModule('/src/lib/outline.ts');
+const { rankPaletteEntries } = await server.ssrLoadModule('/src/lib/commands.ts');
+
+test('opening a saved workspace keeps tabs in the background of an empty pane', () => {
+  const [pane] = openTabInPanes([notePane()], 0, 'Background.md', true);
+  const [saved] = normalizeSavedWorkspaces([{ name: 'Example', vault: null, panes: [pane], focused: 0 }]);
+  const [restored] = restoreWorkspace(saved, new Set(['Background.md'])).panes;
+  assert.equal(restored.active, '');
+  assert.deepEqual(restored.tabs, [{ path: 'Background.md', pinned: false }]);
+});
+
+test('tab eviction accounts for recent visits through back and forward navigation', () => {
+  const paths = ['A.md', 'B.md', 'C.md', 'D.md', 'E.md', 'F.md'];
+  let pane = paths.reduce(openTab, notePane());
+  for (let step = 0; step < 5; step++) pane = stepTab(pane, -1);
+  pane = stepTab(pane, 1);
+  const [opened] = openTabInPanes([pane], 0, 'New.md');
+  assert.equal(opened.active, 'New.md');
+  assert.deepEqual(opened.tabs.map(({ path }) => path), [...paths.slice(0, -1), 'New.md']);
+});
+
+test('whitespace in a file picker behaves like an empty query', () => {
+  const entries = [{ id: 'Example.md', title: 'Example', detail: 'Project root', recency: 2 }];
+  assert.deepEqual(rankPaletteEntries(entries, '  '), entries);
+});
+
+test('generated Markdown links accept caret-prefixed and multiline labels', () => {
+  const link = markdownFileLink('Home.md', 'Note.md', '^Draft\r\n\r\nSecond paragraph');
+  assert.match(renderMarkdownMarkup(link), /data-target="Note\.md"[^>]*>\^Draft Second paragraph<\/a>/);
+  assert.match(renderMarkdownMarkup(pasteLink('https://example.com', '^Draft')), /data-target="https:\/\/example\.com"[^>]*>\^Draft<\/a>/);
+});
+
+test('linking a mention with a pipe preserves its display text', () => {
+  const source = 'Draft | Active';
+  const names = [source];
+  const [mention] = mentionOccurrences('Home.md', source, mentionPattern(names));
+  const linked = linkMention(source, mention, 'Draft.md', names);
+  assert.match(renderMarkdownMarkup(linked), /data-target="Draft\.md"[^>]*>Draft \| Active<\/a>/);
+});
+
+test('nested tasks retain the correct block and checkbox source offsets', () => {
+  const source = '- [ ] Parent\n  - [ ] Child ^child\n- [ ] Sibling';
+  const from = source.indexOf('- [ ] Child');
+  const html = renderMarkdownMarkup(source, { interactiveTasks: true });
+  assert.match(html, new RegExp(`<li data-block-offset="${from}"><input[^>]+data-task-offset="${from + 3}"`));
+  assert.equal(focusedMarkdownBlock(source, 'child').from, from);
+});
+
+test('moving a Setext heading after a paragraph keeps the paragraph and heading intact', () => {
+  const source = 'First\n=====\n\nOne\n# Second\n\nTwo';
+  const headings = noteOutline(source);
+  const change = moveSection(source, headings, headings[0], headings[1], 'after');
+  assert.equal(change.insert, '# Second\n\nTwo\n\nFirst\n=====\n\nOne');
+  assert.deepEqual(noteOutline(change.insert).map(({ title }) => title), ['Second', 'First']);
+});
 
 test('tab switching activates the only background tab in an empty pane', () => {
   const [pane] = openTabInPanes([notePane()], 0, 'Background.md', true);
@@ -78,6 +134,13 @@ test('pasted spreadsheet cells preserve comment, highlight, and math punctuation
   assert.match(html, /<td>\$x\$<\/td>/);
 });
 
+test('Paste as table accepts CSV cells containing tabs', () => {
+  for (const cell of ['left\tright', '"left\tright"']) {
+    assert.equal(clipboardTextTable(`Name,Value\nExample,${cell}`, true),
+      '| Name | Value |\n| --- | --- |\n| Example | left\tright |');
+  }
+});
+
 test('paste as table can fall back to text-only clipboard access', async (t) => {
   const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
   const text = 'Name\tValue\nExample\t1';
@@ -95,6 +158,12 @@ test('paste as table can fall back to text-only clipboard access', async (t) => 
 test('PDF OCR imports text containing Markdown extension markers literally', () => {
   const text = 'Keep %%these words%%, ==these marks==, and $x$.';
   assert.equal(renderMarkdownMarkup(pdfOcrMarkdown(text)).trim(), `<p>${text}</p>`);
+});
+
+test('PDF OCR preserves pipe-delimited text, entities, and carriage-return line endings', () => {
+  const source = '| Name | Value |\r| --- | --- |\r| A | &copy; |\r# End';
+  assert.equal(renderMarkdownMarkup(pdfOcrMarkdown(source)).trim(),
+    '<p>| Name | Value |\n| --- | --- |\n| A | &amp;copy; |\n# End</p>');
 });
 
 test('block focus selects the nearest list item and preserves source offsets for nested items', () => {
