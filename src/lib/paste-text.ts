@@ -9,7 +9,7 @@ export function pasteLink(url: string, selection: string) {
   if (!selection.trim()) return url;
   const label = selection.trim().replace(/\s*[\r\n]+\s*/g, ' ')
     .replace(/[&<>|]/g, (character) => `&#${character.charCodeAt(0)};`)
-    .replace(/[\\[\]`*_~=$%]/g, '\\$&');
+    .replace(/[\\[\]`*_~=$%^]/g, '\\$&');
   const destination = url.replace(/&(?=(?:#[\da-fx]+|[a-z][a-z\d]*);)/gi, '&amp;')
     .replace(/[()]/g, '\\$&').replaceAll('|', '%7C');
   return selection.slice(0, selection.length - selection.trimStart().length) +
@@ -61,6 +61,11 @@ function tableCell(text: string) {
     .replace(/[|`*_~[\]=$%]/g, '\\$&').replace(/\n/g, '<br>');
 }
 
+function tableWidth(rows: string[][] | undefined) {
+  const width = rows?.[0]?.length ?? 0;
+  return rows?.every((row) => row.length === width) ? width : 0;
+}
+
 export function clipboardTextTable(input: string, explicit = false) {
   if (!explicit && !input.includes('\t')) return;
   const text = input.replace(/\r\n?/g, '\n');
@@ -71,12 +76,12 @@ export function clipboardTextTable(input: string, explicit = false) {
     if (!rows || rows.length < 2 || rows[0].length < 2 || !rows[0][0].trim() ||
         rows.some(([first]) => /^(?:[ \t]|(?:[-*+]|\d+[.)]|#{1,6})[ \t]|>|`{3,}|~{3,})/.test(first)) ||
         !rows.some((row) => row.at(-1)?.trim())) return;
-  } else if (!rows?.some((row) => row.length > 1)) {
+  } else if (tableWidth(rows) < 2) {
     const csv = delimitedRows(text, ',');
     if (csv?.some((row) => row.length > 1)) rows = csv;
     else if (!rows && !text.includes('\t')) rows = text.replace(/\n$/, '').split('\n').map((line) => [line]);
   }
-  if (!rows?.length || !rows.every((row) => row.length === rows[0].length)) return;
+  if (!rows || !tableWidth(rows)) return;
   const [header, ...body] = rows;
   const line = (cells: string[]) => `| ${cells.join(' | ')} |`;
   return [line(header.map(tableCell)), line(header.map(() => '---')), ...body.map((row) => line(row.map(tableCell)))].join('\n');

@@ -80,8 +80,9 @@ export function openTabInPanes(panes: NotePane[], index: number, path: string, b
   for (const position of paneOrder) {
     const current = panes[position];
     const candidates = current.tabs.filter((tab) => !tab.pinned && tab.path !== current.active);
-    candidates.sort((a, b) => current.history.lastIndexOf(a.path) - current.history.lastIndexOf(b.path));
     if (!candidates.length) continue;
+    const recency = new Map(current.recent.map((path, index) => [path, current.recent.length - index]));
+    candidates.sort((a, b) => (recency.get(a.path) ?? 0) - (recency.get(b.path) ?? 0));
     replacement = { index: position, path: candidates[0].path };
     break;
   }

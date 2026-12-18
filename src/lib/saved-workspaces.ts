@@ -34,7 +34,7 @@ function workspaceFromStorage(value: unknown): SavedWorkspace | undefined {
     }
     return {
       tabs: [...tabs.values()],
-      active: tabs.has(pane?.active) ? pane.active : tabs.keys().next().value ?? '',
+      active: pane?.active === '' || tabs.has(pane?.active) ? pane.active : tabs.keys().next().value ?? '',
       view: pane?.view && noteViews.includes(pane.view) ? pane.view : undefined,
       stacked: pane?.stacked === true || undefined,
     };
@@ -65,7 +65,7 @@ export function restoreWorkspace(workspace: SavedWorkspace, available: ReadonlyS
   const panes = workspace.panes.map(({ tabs, active, view, stacked }) => {
     const present = tabs.filter((tab) => available.has(tab.path));
     missing += tabs.length - present.length;
-    return notePane(present, available.has(active) ? active : undefined, view, stacked);
+    return notePane(present, active === '' || available.has(active) ? active : undefined, view, stacked);
   });
   return { panes: limitRestoredTabs(panes, workspace.focused), missing };
 }

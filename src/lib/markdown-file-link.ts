@@ -18,4 +18,5 @@ export function markdownFileLink(from: string, to: string, label: string) {
   return '[' + escapeMarkdownLabel(label) + '](' + encodePath(relativePath(from, to)) + ')';
 }
 
-export const escapeMarkdownLabel = (label: string) => label.replace(/[\\\[\]_*\x60<>&~=$%|]/g, '\\$&');
+export const escapeMarkdownLabel = (label: string) => label.replace(/\s*[\r\n]+\s*/g, ' ')
+  .replace(/[\\\[\]_*\x60<>&~=$%|^]/g, '\\$&');
