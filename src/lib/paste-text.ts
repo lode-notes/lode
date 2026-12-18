@@ -9,7 +9,7 @@ export function pasteLink(url: string, selection: string) {
   if (!selection.trim()) return url;
   const label = selection.trim().replace(/\s*[\r\n]+\s*/g, ' ')
     .replace(/[&<>|]/g, (character) => `&#${character.charCodeAt(0)};`)
-    .replace(/[\\[\]`*_~]/g, '\\$&');
+    .replace(/[\\[\]`*_~=$%]/g, '\\$&');
   const destination = url.replace(/&(?=(?:#[\da-fx]+|[a-z][a-z\d]*);)/gi, '&amp;')
     .replace(/[()]/g, '\\$&').replaceAll('|', '%7C');
   return selection.slice(0, selection.length - selection.trimStart().length) +

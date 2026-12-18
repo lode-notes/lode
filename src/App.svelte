@@ -122,7 +122,7 @@
   import { bookmarkId, bookmarkLabel, bookmarksStorageKey, loadBookmarks, normalizeBookmarks, saveBookmarks } from './lib/bookmarks';
   import type { Bookmark, BookmarkGroup, BookmarkTarget } from './lib/bookmarks';
   import { launchDetachedNote, launchProjectWindow, readWindowTransfer, reportWindowTransfer, windowTransferToken } from './lib/detached-note';
-  import { detailsTabs, dockOrder, dockWidths, editorWidths, explorerTabs, layoutPresets, loadLayout, noteViews, readingWidths, saveLayout, sideLimits, splitLimits } from './lib/layout';
+  import { detailsTabs, dockOrder, dockWidths, editorWidths, explorerTabs, layoutPresets, layoutWithPreset, loadLayout, noteViews, readingWidths, saveLayout, sideLimits, splitLimits } from './lib/layout';
   import type { Layout, NoteView, Panel, ReadingWidth } from './lib/layout';
   import { builtInPanelButtons, commandButtonLabel, type BuiltInPanelButton, type CommandButton, type PanelButtonLocation } from './lib/panel-buttons';
   import { canBindCommand, changeShortcut, eventChord, keyboardPlatform, keyboardStorageKey, loadKeyboard, saveKeyboard, shortcutCatalog, shortcutLabel, shortcutMap } from './lib/keyboard';
@@ -1543,11 +1543,7 @@
     localGraphOpen = false;
     drawer = undefined;
     temporaryDetailsTab = undefined;
-    applyLayout({ ...next, noteSplitDirection: layout.noteSplitDirection, editorWidth: layout.editorWidth, statusBar: layout.statusBar, statusBarAutoHide: layout.statusBarAutoHide,
-      statusWritingStats: layout.statusWritingStats, outlineWordCounts: layout.outlineWordCounts,
-      lineNumbers: layout.lineNumbers, typewriter: layout.typewriter, writingContext: layout.writingContext,
-      toolRail: layout.toolRail, formattingToolbar: layout.formattingToolbar, panelButtons: layout.panelButtons,
-      hiddenDetailsTabs: layout.hiddenDetailsTabs });
+    applyLayout(layoutWithPreset(layout, next));
     setPane(focusedPane, { ...pane, view: next.view });
   }
 
@@ -2489,7 +2485,8 @@
   function presentSlides() {
     if (!note || attachment || presentation || model.busy) return;
     menuRequest = undefined;
-    presentation = { title: activeTitle, path: activePath, markdown: note.draft, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote, listPattern };
+    presentation = { title: activeTitle, path: activePath, markdown: note.draft, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote,
+      listPattern, pluginSyntax, pluginSerializers };
   }
 
   function releasePrintSurface() {

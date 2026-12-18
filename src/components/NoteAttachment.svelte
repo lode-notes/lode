@@ -23,6 +23,7 @@
   } = $props();
   let url = $state('');
   let error = $state('');
+  let actionError = $state('');
   let loading = $state(false);
   let exportStatus = $state('');
   let pane = $state<HTMLDivElement>();
@@ -33,13 +34,15 @@
   const pdfTarget = $derived(pdfLink ?? (match?.location?.kind === 'pdf' ? { page: match.location.page } : undefined));
 
   async function openSystemViewer() {
+    actionError = '';
     try { await vault.openPdfAttachment(path); }
-    catch (failure) { error = message(failure); }
+    catch (failure) { actionError = message(failure); }
   }
 
   async function saveCopy() {
+    actionError = exportStatus = '';
     try { exportStatus = await vault.exportAttachment(path) ?? ''; }
-    catch (failure) { error = message(failure); }
+    catch (failure) { actionError = message(failure); }
   }
 
   function attachmentContextMenu(event: MouseEvent) {
@@ -63,6 +66,7 @@
     const load = playable ? vault.media(file) : imageType(file) ? vault.image(file) : undefined;
     url = '';
     error = '';
+    actionError = '';
     exportStatus = '';
     loading = Boolean(load);
     if (!load) return;
@@ -113,6 +117,7 @@
   {:else if url}<img src={url} alt={fileName(path)} />
   {:else}<div class="empty-state"><Paperclip size={30} /><h1>{fileName(path)}</h1><p>{loading ? 'Loading attachment…' : 'Project attachment'}</p></div>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
+  {#if actionError}<p role="alert">{actionError}</p>{/if}
   {#if exportStatus}<p role="status">{exportStatus}</p>{/if}
   <div class="recovery-actions">
     {#if canOpenSystemViewer}

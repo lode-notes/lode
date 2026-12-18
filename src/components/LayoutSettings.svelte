@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { clamp, dockOrder, layoutPresets, panelNames, sideLimits, splitLimits, visibilityLabels, writingContextLimits, writingStatLabels, writingStats } from '../lib/layout';
+  import { clamp, dockOrder, layoutPresets, layoutWithPreset, normalizeLayout, panelNames, sideLimits, splitLimits, visibilityLabels, writingContextLimits, writingStatLabels, writingStats } from '../lib/layout';
   import type { EditorWidth, Layout, NoteView, Panel, ReadingWidth, Side, SplitDirection, StatusBarMode, Visibility, WritingContext, WritingStat } from '../lib/layout';
 
   let { layout, onchange, onpreset }: {
@@ -10,6 +10,7 @@
 
   const docks = ['explorer', 'details'] as const;
   const viewOptions: Record<NoteView, string> = { live: 'Live Preview', source: 'Source', split: 'Split', read: 'Read' };
+  const normalized = $derived(JSON.stringify(normalizeLayout(layout)));
 
   function changePanel(panel: Panel, update: Partial<Layout['panels'][Panel]>) {
     onchange({ ...layout, panels: { ...layout.panels, [panel]: { ...layout.panels[panel], ...update } } });
@@ -37,11 +38,8 @@
 <div class="layout-settings">
   <div class="layout-presets" aria-label="Layout presets">
     {#each layoutPresets as preset (preset.name)}
-      <button class="layout-preset" aria-pressed={JSON.stringify({ ...layout, editorWidth: preset.layout.editorWidth, statusBar: preset.layout.statusBar, statusBarAutoHide: preset.layout.statusBarAutoHide,
-        statusWritingStats: preset.layout.statusWritingStats, outlineWordCounts: preset.layout.outlineWordCounts,
-        lineNumbers: preset.layout.lineNumbers, typewriter: preset.layout.typewriter, writingContext: preset.layout.writingContext,
-        toolRail: preset.layout.toolRail, formattingToolbar: preset.layout.formattingToolbar,
-        hiddenDetailsTabs: preset.layout.hiddenDetailsTabs }) === JSON.stringify(preset.layout)} onclick={() => onpreset(preset.layout)}>
+      <button class="layout-preset" aria-pressed={normalized === JSON.stringify(normalizeLayout(layoutWithPreset(layout, preset.layout)))}
+        onclick={() => onpreset(preset.layout)}>
         <span class="layout-preview" aria-hidden="true">
           {#each dockOrder(preset.layout.panels) as item (item)}
             <span class="layout-preview-pane preview-{item}"

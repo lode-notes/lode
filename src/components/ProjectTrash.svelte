@@ -14,7 +14,8 @@
   let error = $state('');
   let status = $state('');
   const folders = $derived(model.entries.filter(({ kind }) => kind === 'folder').map(({ path }) => path).sort((a, b) => a.localeCompare(b)));
-  const visible = $derived(entries?.filter((item) => (item.original ?? item.name).toLowerCase().includes(filter.trim().toLowerCase())));
+  const visible = $derived(entries?.filter((item) => item.stored === selected?.stored ||
+    (item.original ?? item.name).toLowerCase().includes(filter.trim().toLowerCase())));
   const preview = $derived.by(() => {
     if (!selected || !name) return;
     try {

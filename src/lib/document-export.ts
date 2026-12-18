@@ -12,7 +12,7 @@ import type { TrustedMarkdownHooks } from './plugin-render';
 import { attachmentImage } from './markdown-attachments';
 import { exportMermaid } from './mermaid';
 import temmlStylesheet from 'temml/dist/Temml-Local.css?inline';
-import { externalUrl, isMarkdown, linkFragment } from './paths';
+import { externalUrl, isMarkdown, isReservedFileName, linkFragment } from './paths';
 import type { LinkResolver } from './paths';
 import type { DesktopVault } from './vault';
 import type { OrderedListMarker } from './ordered-list-style';
@@ -75,7 +75,8 @@ function encodeImage(blob: Blob) {
 }
 
 export function exportFileName(title: string) {
-  return title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^[. ]+|[. ]+$/g, '').slice(0, 160) || 'Note';
+  const name = title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^[. ]+|[. ]+$/g, '').slice(0, 160) || 'Note';
+  return isReservedFileName(name) ? '_' + name : name;
 }
 
 export function pickPdfFolder() {

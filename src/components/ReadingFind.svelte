@@ -15,7 +15,15 @@
   // Search rendered text across inline formatting, keeping separate paragraphs and cells apart.
   function findRanges(root: HTMLElement, text: string) {
     const ranges: Range[] = [];
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (node instanceof Element && node.matches('[data-embed-path], [hidden], [aria-hidden="true"], script, style')) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        if (node instanceof HTMLBRElement || (node instanceof Text && node.length)) return NodeFilter.FILTER_ACCEPT;
+        return NodeFilter.FILTER_SKIP;
+      },
+    });
     let block: Element | null = null;
     let source = '';
     let pieces: { node: Text; start: number; end: number }[] = [];
@@ -36,10 +44,9 @@
       source = '';
     }
 
-    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-      const parent = node.parentElement;
-      if (!node.length || parent?.closest('[data-embed-path], [hidden], [aria-hidden="true"], script, style')) continue;
-      const section = parent?.closest('p, li, h1, h2, h3, h4, h5, h6, td, th, pre, div') ?? root;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!(node instanceof Text)) { searchBlock(); continue; }
+      const section = node.parentElement?.closest('p, li, h1, h2, h3, h4, h5, h6, td, th, pre, div') ?? root;
       if (section !== block) searchBlock();
       block = section;
       pieces.push({ node, start: source.length, end: source.length + node.length });
