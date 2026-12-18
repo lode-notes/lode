@@ -23,7 +23,7 @@ export function countWords(text: string) {
 
 function countSentences(text: string) {
   let count = 0;
-  for (const paragraph of text.split(/\n[^\S\n]*\n/)) {
+  for (const paragraph of text.replace(/\r\n?/g, '\n').split(/\n[^\S\n]*\n/)) {
     if (!wordCharacter.test(paragraph)) continue;
     const prose = paragraph.replace(/\n/g, ' ');
     if (sentenceSegmenter) {
@@ -40,9 +40,11 @@ export function writingMetrics(text: string, detailed: boolean) {
   if (!detailed) return { words };
   let characters = 0;
   let lines = 1;
+  let previous = '';
   for (const character of text) {
     characters++;
-    if (character === '\n') lines++;
+    if (character === '\r' || (character === '\n' && previous !== '\r')) lines++;
+    previous = character;
   }
   return { words, size: { characters, lines, sentences: countSentences(text) } };
 }

@@ -86,9 +86,10 @@ export async function scanAttachments(vault: ScanVault, drafts: ReadonlyMap<stri
         }
       }
       if (!reason) continue;
-      const issue = issues.get(target);
+      const key = JSON.stringify([target, reason]);
+      const issue = issues.get(key);
       if (issue) issue.count++;
-      else issues.set(target, { path, target, reason, count: 1 });
+      else issues.set(key, { path, target, reason, count: 1 });
     }
     for (const issue of issues.values()) broken.push(issue);
   }

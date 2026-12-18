@@ -9,6 +9,7 @@ export const backgroundNoteLength = 64 * 1024;
 export class NoteAnalysisClient {
   private worker?: Worker;
   private unavailable = false;
+  private project = new AbortController();
   private serial = 0;
   private pending = new Map<number, { resolve: (result: NoteJobResult) => void; reject: (error: Error) => void }>();
 
@@ -24,7 +25,7 @@ export class NoteAnalysisClient {
     const fail = () => {
       if (worker !== this.worker) return;
       this.unavailable = true;
-      this.stop(new Error('Note analysis worker unavailable'));
+      this.stopWorker(new Error('Note analysis worker unavailable'));
     };
     worker.addEventListener('error', fail);
     worker.addEventListener('messageerror', fail);
@@ -32,6 +33,12 @@ export class NoteAnalysisClient {
   }
 
   stop(error: Error = new DOMException('Project closed', 'AbortError')) {
+    this.project.abort(error);
+    this.project = new AbortController();
+    this.stopWorker(error);
+  }
+
+  private stopWorker(error: Error) {
     this.worker?.terminate();
     this.worker = undefined;
     for (const job of this.pending.values()) job.reject(error);
@@ -53,13 +60,15 @@ export class NoteAnalysisClient {
   }
 
   private async run<Job extends NoteJob>(job: Job, signal?: AbortSignal) {
-    const result = await this.dispatch(job, signal);
+    const project = this.project.signal;
+    const result = await this.dispatch(job, project, signal);
+    project.throwIfAborted();
     signal?.throwIfAborted();
     if (result.kind !== job.kind) throw new Error('Unexpected note worker response');
     return result as Extract<NoteJobResult, { kind: Job['kind'] }>;
   }
 
-  private async dispatch(job: NoteJob, signal?: AbortSignal) {
+  private async dispatch(job: NoteJob, project: AbortSignal, signal?: AbortSignal) {
     signal?.throwIfAborted();
     if (!this.unavailable) {
       let worker: Worker | undefined;
@@ -84,6 +93,7 @@ export class NoteAnalysisClient {
     }
     // If a webview cannot start workers, still let the editor mount and keep indexing functional.
     await new Promise((resolve) => setTimeout(resolve, 0));
+    project.throwIfAborted();
     signal?.throwIfAborted();
     return runNoteJob(job);
   }

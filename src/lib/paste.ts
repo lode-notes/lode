@@ -61,12 +61,21 @@ export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> 
       const file = blob instanceof File ? blob : new File([blob], type === 'application/pdf' ? 'Pasted PDF.pdf' : '', { type });
       return [attachmentInput(file, true)];
     }))).flat();
-    const [html, text, files] = await Promise.all([
+    const [html, text, files] = await Promise.allSettled([
       mode === 'attachment' ? '' : readText('text/html'),
       mode === 'attachment' ? '' : readText('text/plain'),
       mode === 'table' ? [] : readFiles(),
     ]);
-    return { html, text, files };
+    const result = {
+      html: html.status === 'fulfilled' ? html.value : '',
+      text: text.status === 'fulfilled' ? text.value : '',
+      files: files.status === 'fulfilled' ? files.value : [],
+    };
+    if (!result.html && !result.text && !result.files.length) {
+      const failed = [html, text, files].find((value) => value.status === 'rejected');
+      if (failed) throw failed.reason;
+    }
+    return result;
   } catch {
     throw new Error('Clipboard access is unavailable. Check clipboard permissions or try standard paste in the editor.');
   }

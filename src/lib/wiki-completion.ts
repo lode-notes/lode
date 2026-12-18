@@ -33,6 +33,8 @@ export function missingWikiNote(from: string, target: string, notes: WikiContext
   if (resolver.wikiSuffix(target) === null) return;
   const pieces = target.replace(/^\//, '').split('/');
   const name = pieces.pop()!;
+  const stem = noteTitle(name);
+  if (stem.trim() !== stem) return;
   if (!target.includes('/') && notes.some(({ path }) => fold(noteTitle(path)) === fold(name) || fold(fileName(path)) === fold(name))) return;
   let base = target.includes('/') ? '' : parentPath(from);
   if (target.startsWith('./') || target.startsWith('../')) {
@@ -56,7 +58,7 @@ export function missingWikiNote(from: string, target: string, notes: WikiContext
 export function wikiSuggestions(query: string, { from, notes, resolver, index, headings, canCreate, pathStyle }: WikiContext): WikiSuggestion[] {
   const separator = query.indexOf('|');
   const raw = (separator < 0 ? query : query.slice(0, separator).replace(/\\$/, '')).trim();
-  const alias = separator < 0 ? '' : query.slice(separator);
+  const alias = separator < 0 || !query.slice(separator + 1).trim() ? '' : query.slice(separator);
   const hash = raw.indexOf('#');
   if (hash >= 0) {
     const name = raw.slice(0, hash);

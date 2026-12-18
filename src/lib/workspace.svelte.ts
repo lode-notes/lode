@@ -99,9 +99,11 @@ export function editorText(raw: string) {
   return raw.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
 }
 
-function diskText(text: string, original: string) {
+export function diskText(text: string, original: string) {
   const bom = original.startsWith('\ufeff') ? '\ufeff' : '';
-  return bom + (original.includes('\r\n') ? text.replace(/\n/g, '\r\n') : text);
+  if (original.includes('\r\n')) return bom + text.replaceAll('\n', '\r\n');
+  if (!original.includes('\n') && original.includes('\r')) return bom + text.replaceAll('\n', '\r');
+  return bom + text;
 }
 
 export class NoteDocument {
