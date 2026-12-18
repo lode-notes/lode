@@ -42,7 +42,8 @@ export function transferAttachments(transfer: DataTransfer, pasted = false): Att
 
 export function attachmentInput(file: File, pasted: boolean): AttachmentInput {
   let name = file.name;
-  const [type] = file.type.split(';', 1);
+  const type = file.type.split(';', 1)[0].trim();
+  if (pasted && type === 'application/pdf' && (!name || /^blob$/i.test(name))) name = 'Pasted PDF.pdf';
   if (pasted && type.startsWith('image/') && (!name || /^(blob|image(?:\.[a-z0-9]+)?)$/i.test(name))) {
     const extension = type.slice(6).trimEnd().replace('jpeg', 'jpg').replace('+xml', '');
     name = `Screenshot ${timestampedName(new Date())}.${extension}`;

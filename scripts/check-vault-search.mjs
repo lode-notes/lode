@@ -238,6 +238,16 @@ test('plugin Markdown shares literal payloads and keeps search matches in source
   assert.equal(runNoteJob({ kind: 'analyze', source, syntax: markdownSyntax }).analysis.headings[0], 'Active <term>');
 });
 
+test('syntax search finds registered block bodies and skips their fence arguments', () => {
+  const markdownSyntax = [{ name: 'example.plugin/raw', body: 'literal' }, { name: 'example.plugin/rich', body: 'markdown' }];
+  const source = 'Outside payload\n\n:::: example.plugin/raw ignored argument\nLiteral payload\n::::\n\n' +
+    '::: example.plugin/rich\n**Markdown payload**\n:::\n';
+  const fixture = [{ path: 'Blocks.md', source, markdownSyntax }];
+  const { matches } = search('syntax:payload', fixture)[0];
+  assert.deepEqual(matches.map(({ line, text }) => [line, text]), [[4, 'payload'], [8, 'payload']]);
+  assert.deepEqual(search('syntax:"ignored argument"', fixture), []);
+});
+
 test('looks up YAML presence, null, arrays, values and ordered comparisons', () => {
   assert.deepEqual(paths('[status:(Draft OR Active)] [effort:<5 >=4] [due:>=2026-01-01] [owner:null] [labels:client review]'), ['Projects/Atlas.md']);
   assert.deepEqual(paths('[owner:""] OR [slots:null] OR [missing:null]'), []);

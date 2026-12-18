@@ -158,8 +158,11 @@ function contains(receiver: BaseValue, item: BaseValue) {
   return Array.isArray(receiver) ? receiver.some((value) => equal(value, item)) : baseText(receiver).includes(baseText(item));
 }
 
-function asDate(value: BaseValue): Date | null {
+export function asDate(value: BaseValue): Date | null {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:$|[T ])/u.test(value)) return null;
+  const day = value.slice(0, 10);
+  const midnight = new Date(day);
+  if (!Number.isFinite(+midnight) || midnight.toISOString().slice(0, 10) !== day) return null;
   const parsed = new Date(value.length === 10 ? value + 'T00:00:00' : value.replace(' ', 'T'));
   if (value.length === 10 && Number.isFinite(+parsed)) {
     if (formatDate(parsed, 'YYYY-MM-DD') !== value) return null;
@@ -194,6 +197,8 @@ function dateOffset(date: Date, value: BaseValue, direction: number) {
       const end = new Date(next);
       end.setMonth(end.getMonth() + 1, 0);
       next.setDate(Math.min(day, end.getDate()));
+    } else if (calendarDates.has(date) && (unit === 'd' || unit === 'w') && Number.isInteger(amount)) {
+      next.setDate(next.getDate() + amount * (unit === 'w' ? 7 : 1));
     } else {
       const milliseconds = { w: 604_800_000, d: 86_400_000, h: 3_600_000, m: 60_000, s: 1000 };
       next.setTime(+next + amount * milliseconds[unit as keyof typeof milliseconds]);

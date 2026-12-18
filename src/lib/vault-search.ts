@@ -215,7 +215,7 @@ export class IndexedSearchDocument {
           if (!marker) return;
           (source[start + marker.from + 1] === ' ' ? todo : done).push({ from: start + marker.to, to });
         }
-        if (node.name === 'PluginInlineText') syntax.push(range);
+        if (node.name === 'PluginInlineText' || node.name === 'PluginBlockBody' || node.name === 'PluginBlockLiteral') syntax.push(range);
       } });
       const sectionStarts = [start, ...sections.map(({ from }) => from)].filter((from, index, all) => !index || all[index - 1] !== from);
       this.structure = new Map([
