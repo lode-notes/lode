@@ -238,8 +238,17 @@ export function planMerge(files: readonly string[], source: string, sourceText: 
   const moved = renameBlocks(disambiguateHeadings(sourceText, destinationText), destinationText);
   const movedHeadings = noteHeadings(moved.markdown);
   const prepended = placement === 'prepend';
-  const joined = prepended ? joinNotes(moved.markdown, destinationText) : joinNotes(destinationText, moved.markdown);
-  const combinedHeading = headingTargets(destination, joined);
+  function combine(incoming: string, retained: string) {
+    if (!prepended) {
+      const markdown = joinNotes(retained, incoming);
+      return { markdown, incomingStart: markdown.length - incoming.length };
+    }
+    const headerEnd = frontmatter(retained)?.end ?? 0;
+    const first = joinNotes(retained.slice(0, headerEnd), incoming);
+    return { markdown: joinNotes(first, retained.slice(headerEnd)), incomingStart: first.length - incoming.length };
+  }
+  const joined = combine(moved.markdown, destinationText);
+  const combinedHeading = headingTargets(destination, joined.markdown);
   const retarget = (path: string, fragment: string) => {
     if (path !== source && path !== destination) return;
     const anchor = linkFragment(fragment);
@@ -249,15 +258,14 @@ export function planMerge(files: readonly string[], source: string, sourceText: 
     }
     const original = path === source ? sourceHeadings : destinationHeadings;
     const heading = (path === source ? movedHeadings : destinationHeadings)[findHeading(original, anchor)];
-    const offset = path === source ? (prepended ? 0 : joined.length - moved.markdown.length)
-      : (prepended ? joined.length - destinationText.length : 0);
+    const offset = path === source ? joined.incomingStart : (prepended ? joined.markdown.length - destinationText.length : 0);
     if (heading) return combinedHeading(offset + heading.from, fragment);
     if (path === source) return { path: destination, fragment };
   };
   const rewrite = resolvedLinkRewriter(before, after, retarget);
   const incoming = rewrite(preserveReferenceLinks(moved.markdown, sourceReferences, destinationReferences), source, destination);
   const retained = rewrite(preserveReferenceLinks(destinationText, destinationReferences, sourceReferences), destination);
-  const markdown = placement === 'prepend' ? joinNotes(incoming, retained) : joinNotes(retained, incoming);
+  const { markdown } = combine(incoming, retained);
   return {
     destination, markdown, retarget,
     rewrite: (text: string, path: string) => path === destination ? markdown : rewrite(text, path),

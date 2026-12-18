@@ -9,6 +9,7 @@ import { literalPattern } from './search-query';
 import type { SearchExpression, SearchScope, SearchTerm } from './search-query';
 import { pluginMarkdownConfig } from './plugin-markdown';
 import type { MarkdownSyntaxRule } from './plugin-markdown';
+import { trimSplitSurrogates } from './text-cleanup';
 
 export interface SearchDocument {
   path: string;
@@ -231,6 +232,14 @@ export class IndexedSearchDocument {
   private *containedRegions(type: IndexedRegion, within?: Range) {
     const regions = this.regions(type);
     if (!within) { yield* regions; return; }
+    if (type === 'line') {
+      const first = floorIndex(regions, within.from, ({ from }) => from);
+      for (let index = first; index < regions.length && regions[index].from < within.to; index++) {
+        const { from, to } = regions[index];
+        yield { from: Math.max(from, within.from), to: Math.min(to, within.to) };
+      }
+      return;
+    }
     const first = floorIndex(regions, within.from - 1, ({ from }) => from);
     for (let index = first; index < regions.length; index++) {
       const range = regions[index];
@@ -259,9 +268,9 @@ export class IndexedSearchDocument {
     const text = source.slice(from, Math.min(to, from + 160));
     const endAnchor = to - from > 160 ? source.slice(to - 32, to + 32) : undefined;
     return {
-      from, to, line: low + 1, before: (start > starts[low] ? '…' : '') + source.slice(start, from),
-      text: text + (text.length < to - from ? '…' : ''),
-      after: tail.length > 96 ? tail.slice(0, 96) + '…' : tail,
+      from, to, line: low + 1, before: (start > starts[low] ? '…' : '') + trimSplitSurrogates(source.slice(start, from)),
+      text: trimSplitSurrogates(text) + (text.length < to - from ? '…' : ''),
+      after: trimSplitSurrogates(tail.slice(0, 96)) + (tail.length > 96 ? '…' : ''),
       anchor: source.slice(from - anchorOffset, Math.min(to + 32, from + 192)), anchorOffset, endAnchor,
       ...(location && { location: location.location }),
     };
@@ -451,7 +460,7 @@ function floorIndex<T>(items: readonly T[], position: number, start: (item: T) =
 export function locateSearchMatch(source: string, match: SearchMatch) {
   const { from, to, anchor, anchorOffset, endAnchor } = match;
   const valid = (start: number) => start >= 0 && start + to - from <= source.length &&
-    (!endAnchor || source.slice(start + to - from - 32, start + to - from + 32) === endAnchor);
+    (!endAnchor || source.startsWith(endAnchor, start + to - from - 32));
   if (source.startsWith(anchor, from - anchorOffset) && valid(from)) return { from, to };
   if (!anchor) return;
   let found: Range | undefined;

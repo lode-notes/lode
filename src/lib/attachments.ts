@@ -1,5 +1,5 @@
 import { timestampedName } from './journal';
-import { fileName, parentPath, safeRelative } from './paths';
+import { fileName, isReservedFileName, parentPath, safeRelative } from './paths';
 
 export type AttachmentLocation = { mode: 'note' | 'subfolder' } | { mode: 'shared'; folder: string };
 export type AttachmentInput = { file: File; name: string };
@@ -26,7 +26,7 @@ export function attachmentName(input: string) {
   // Leave room in a 255-byte file name for the extension and duplicate suffix.
   const { read } = new TextEncoder().encodeInto(candidate, new Uint8Array(240 - extension.length));
   const shortened = candidate.slice(0, read).replace(/[. ]+$/g, '') + extension;
-  return /^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:[. ]|$)/i.test(shortened) ? '_' + shortened : shortened;
+  return isReservedFileName(shortened) ? '_' + shortened : shortened;
 }
 
 export function transferAttachments(transfer: DataTransfer, pasted = false): AttachmentInput[] {
@@ -45,9 +45,13 @@ export function transferAttachments(transfer: DataTransfer, pasted = false): Att
   return files.map((file) => attachmentInput(file, pasted));
 }
 
+export function attachmentMediaType(type: string) {
+  return type.split(';', 1)[0].trim().toLowerCase();
+}
+
 export function attachmentInput(file: File, pasted: boolean): AttachmentInput {
   let name = file.name;
-  const type = file.type.split(';', 1)[0].trim();
+  const type = attachmentMediaType(file.type);
   if (pasted && type === 'application/pdf' && (!name || /^blob$/i.test(name))) name = 'Pasted PDF.pdf';
   if (pasted && type.startsWith('image/') && (!name || /^(blob|image(?:\.[a-z0-9]+)?)$/i.test(name))) {
     const extension = type.slice(6).trimEnd().replace('jpeg', 'jpg').replace('+xml', '');
