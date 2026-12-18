@@ -4,7 +4,6 @@ import type { MarkdownSerializer, MarkdownSyntaxRule } from '../../lib/plugin-ma
 
 const prefix = 'lode.properties';
 const kinds = ['input', 'value', 'progress', 'button'] as const;
-type Kind = typeof kinds[number];
 type Scalar = string | number | boolean | null;
 type Bounds = { min: number; max: number };
 export type Target = { note?: string; keys: string[]; label: string };

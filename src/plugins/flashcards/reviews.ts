@@ -1,7 +1,6 @@
 import { scheduleReview } from './schedule';
 import type { Rating, Review } from './schedule';
 import { defaultFlashcards } from '../../lib/built-in-settings';
-import type { FlashcardSettings } from '../../lib/built-in-settings';
 import { templateDate } from '../../lib/templates';
 
 interface StoredReview extends Review { project: string; id: string }

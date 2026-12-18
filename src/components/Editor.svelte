@@ -1162,7 +1162,9 @@
     const { clientX: x, clientY: y } = event;
     const doc = view.contentDOM.ownerDocument;
     const caret = doc.caretPositionFromPoint?.(x, y);
-    const fallback = caret ? null : doc.caretRangeFromPoint?.(x, y);
+    // Older WebViews expose only the legacy range API.
+    const legacyDocument: { caretRangeFromPoint?(x: number, y: number): Range | null } = doc;
+    const fallback = caret ? null : legacyDocument.caretRangeFromPoint?.(x, y);
     const node = caret?.offsetNode ?? fallback?.startContainer;
     if (node?.nodeType !== Node.TEXT_NODE || !line.contains(node) || node.parentElement?.closest('[contenteditable="false"]')) return;
     const range = doc.createRange();
