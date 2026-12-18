@@ -103,7 +103,7 @@ export function openTabInPanes(panes: NotePane[], index: number, path: string, b
 
 export function limitRestoredTabs(panes: NotePane[], focused: number): NotePane[] {
   const ordered = panes.flatMap(({ tabs, active }, index) => tabs.map(({ path, pinned }) => ({
-    index, path, priority: path === active ? 3 : pinned ? 2 : index === focused ? 1 : 0,
+    index, path, priority: path === active ? (index === focused ? 4 : 3) : pinned ? 2 : index === focused ? 1 : 0,
   })));
   if (ordered.length <= openTabLimit) return panes;
   ordered.sort((a, b) => b.priority - a.priority);

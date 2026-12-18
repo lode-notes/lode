@@ -4,14 +4,15 @@ import type { DesktopVault, VaultEntry } from './vault';
 export interface AttachmentCopies { paths: string[]; size: number }
 
 const extension = (path: string) => /\.[^./]+$/u.exec(fileName(path))?.[0].toLowerCase() ?? '';
+const pathKey = (path: string) => path.normalize('NFC').toLowerCase();
 const separateFormats = new Set(['.base', '.canvas', '.csv', '.srt', '.vtt']);
 
 export function consolidatableAttachments(entries: readonly VaultEntry[]) {
   const attachments = entries.filter(({ kind }) => kind === 'attachment');
-  const transcripts = new Set(attachments.map(({ path }) => path.toLowerCase()).filter((path) => /\.(?:vtt|srt)$/u.test(path)));
+  const transcripts = new Set(attachments.map(({ path }) => pathKey(path)).filter((path) => /\.(?:vtt|srt)$/u.test(path)));
   return attachments.map(({ path }) => path).filter((path) => {
     if (separateFormats.has(extension(path))) return false;
-    const name = path.toLowerCase();
+    const name = pathKey(path);
     const stem = name.replace(/\.[^./]+$/u, '');
     return !['.vtt', '.srt'].some((ext) => transcripts.has(name + ext) || transcripts.has(stem + ext));
   });

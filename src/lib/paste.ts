@@ -94,6 +94,10 @@ export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> 
       text: text.status === 'fulfilled' ? text.value : '',
       files: files.status === 'fulfilled' ? files.value : [],
     };
+    if (mode !== 'attachment' && !result.text && (mode === 'table' || (!result.html && !result.files.length)) && clipboard.readText) {
+      try { result.text = await clipboard.readText(); }
+      catch { /* Keep any readable rich formats and report their failures below. */ }
+    }
     if (!result.html && !result.text && !result.files.length) {
       const failed = [html, text, files].find((value) => value.status === 'rejected');
       if (failed) throw failed.reason;
