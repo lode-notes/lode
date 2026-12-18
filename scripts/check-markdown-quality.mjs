@@ -131,6 +131,34 @@ test('unknown or unsafe text attributes remain literal and code, images, and wik
   assert.doesNotMatch(tree, /\bTextAttributes\(/u);
 });
 
+test('Pandoc citation export converts inline styles without rewriting literal Markdown', async () => {
+  const { preparePandocSource } = await server.ssrLoadModule('/src/lib/document-export.ts');
+  const header = ['---', 'title: Style example', '---'];
+  const styles = [
+    '[Small caps]{SC}, [Underline]{u}, and [Legacy]{smallcaps}.',
+    '[Read *more* [@lode]]{u,sc,red,bg:yellow,size:18}.',
+    '[Read **more**](<notes/example file.md> "Title"){u,sc}.',
+    '[Outer [inner]{sc}]{u}.',
+  ];
+  const literal = [
+    '', '`[Code]{sc}` and \\[Escaped]{u}.', '', '```md', '[Fenced]{sc}', '```', '', '    [Indented]{u}',
+    '', '![Image](photo.png){u} [[Wiki]]{sc} [Unknown]{u,unknown} [Pandoc]{.underline}',
+  ];
+  const markdown = [...header, ...styles, ...literal].join('\r\n');
+  const note = { markdown };
+  assert.deepEqual(await preparePandocSource(note, 'docx', true), {
+    metadata: { title: 'Style example' },
+    source: [
+      '[Small caps]{.smallcaps}, [Underline]{.underline}, and [Legacy]{.smallcaps}.',
+      '[Read *more* [@lode]]{.smallcaps .underline style="color: red; background-color: yellow; font-size: 18px"}.',
+      '[[Read **more**]{.smallcaps .underline}](<notes/example file.md> "Title").',
+      '[Outer [inner]{.smallcaps}]{.underline}.',
+      ...literal,
+    ].join('\n'),
+  });
+  assert.equal(note.markdown, markdown);
+});
+
 test('plugin block grammar preserves literal bodies and renders nested Markdown tasks at source offsets', () => {
   const rules = [{ name: 'example.blocks/card', body: 'markdown' }, { name: 'other.blocks/query', body: 'literal' }];
   const source = ['Before', ':::: example.blocks/card', '+ [ ] Task', '', '::: other.blocks/query', '+ literal  ', ':::', '::::', 'After'].join('\n');

@@ -76,4 +76,4 @@ Pandoc uses the top note’s `title`, `subtitle`, `author`, and `date` propertie
 
 Write citations such as `[@quinn2024]` or `[@quinn2024, p. 21]` using keys from your bibliography. In **Print and export → More formats with Pandoc**, select **Format citations from a bibliography**, then choose a BibTeX (`.bib` or `.bibtex`) or CSL JSON (`.json`) file when you export. Pandoc formats the citations and inserts a bibliography using its default citation style.
 
-Citation export reads the note’s Markdown source and skips Lode’s rendering of note embeds, project images, and plugin formatting. [Pandoc citation syntax](https://pandoc.org/MANUAL.html#citations)
+Citation export reads the note’s Markdown source. Lode converts its inline styles for Pandoc, including small caps and underline. Colors, highlights, and font sizes depend on the output format. This mode skips Lode’s rendering of note embeds, project images, and plugin formatting. [Pandoc citation syntax](https://pandoc.org/MANUAL.html#citations)

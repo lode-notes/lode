@@ -10,12 +10,15 @@ import { markdownSerializers, markdownSyntax, withMarkdownSerializers, withMarkd
 import type { MarkdownSerializer, MarkdownSyntaxRule } from './plugin-markdown';
 import type { TrustedMarkdownHooks } from './plugin-render';
 import { attachmentImage } from './markdown-attachments';
+import { markdownEditor } from './markdown-syntax';
+import { textAttributeAppearance, textAttributeSuffixAt } from './markdown-text-attributes';
 import { exportMermaid } from './mermaid';
 import temmlStylesheet from 'temml/dist/Temml-Local.css?inline';
 import { externalUrl, isMarkdown, isReservedFileName, linkFragment } from './paths';
 import type { LinkResolver } from './paths';
 import type { DesktopVault } from './vault';
 import type { OrderedListMarker } from './ordered-list-style';
+import { normalizeLineEndings } from './text-cleanup';
 import stylesheet from './document-export.css?raw';
 
 export const exportStylesheet = stylesheet;
@@ -310,6 +313,53 @@ export async function preparePandocHtml(source: ExportSource, writer: string, ha
   }
 }
 
+function pandocMarkdown(markdown: string) {
+  const source = normalizeLineEndings(markdown);
+  const edits: { from: number; to: number; insert: string }[] = [];
+  markdownEditor.language.parser.parse(source).iterate({ enter(ref) {
+    if (ref.name !== 'TextAttributes') return;
+    const node = ref.node;
+    const suffix = node.getChild('TextAttributeSuffix');
+    if (!suffix) return;
+    const attributes = textAttributeSuffixAt(source, suffix.from)?.attributes;
+    if (!attributes) return;
+
+    const spec: string[] = [];
+    if (attributes.smallCaps) spec.push('.smallcaps');
+    if (attributes.underline) spec.push('.underline');
+    const css = [textAttributeAppearance(attributes).style];
+    if (attributes.bold) css.push('font-weight: bold');
+    if (attributes.italic) css.push('font-style: italic');
+    if (attributes.script) {
+      css.push(`vertical-align: ${attributes.script === 'sup' ? 'super' : 'sub'}`);
+      if (attributes.fontSize === undefined) css.push('font-size: smaller');
+    }
+    const style = css.filter(Boolean).join('; ');
+    if (style) spec.push(`style="${style}"`);
+    const pandocAttributes = `{${spec.join(' ')}}`;
+
+    const link = node.getChild('Link');
+    if (link) {
+      // Put the span inside the link label so Pandoc styles its text, not the link element.
+      const [open, close] = link.getChildren('LinkMark');
+      if (!open || !close) return;
+      edits.push({ from: open.to, to: open.to, insert: '[' });
+      edits.push({ from: close.from, to: close.from, insert: `]${pandocAttributes}` });
+    }
+    edits.push({ from: suffix.from, to: suffix.to, insert: link ? '' : pandocAttributes });
+  } });
+  if (!edits.length) return markdown;
+  edits.sort((left, right) => left.from - right.from);
+  const chunks: string[] = [];
+  let from = 0;
+  for (const edit of edits) {
+    chunks.push(source.slice(from, edit.from), edit.insert);
+    from = edit.to;
+  }
+  chunks.push(source.slice(from));
+  return chunks.join('');
+}
+
 export async function preparePandocSource(note: ExportSource, writer: string, citations: boolean) {
   const header = frontmatter(note.markdown);
   const metadata: PandocMetadata = {};
@@ -326,7 +376,7 @@ export async function preparePandocSource(note: ExportSource, writer: string, ci
       if (authors.length) metadata.author = authors;
     }
   }
-  const source = citations ? note.markdown.slice(header?.end ?? 0) : await preparePandocHtml(note, writer, !!metadata.title);
+  const source = citations ? pandocMarkdown(note.markdown.slice(header?.end ?? 0)) : await preparePandocHtml(note, writer, !!metadata.title);
   return { source, metadata };
 }
 
