@@ -42,8 +42,9 @@ export function transferAttachments(transfer: DataTransfer, pasted = false): Att
 
 export function attachmentInput(file: File, pasted: boolean): AttachmentInput {
   let name = file.name;
-  if (pasted && file.type.startsWith('image/') && (!name || /^(blob|image\.[a-z0-9]+)$/i.test(name))) {
-    const extension = file.type.slice(6).replace('jpeg', 'jpg').replace('+xml', '');
+  const [type] = file.type.split(';', 1);
+  if (pasted && type.startsWith('image/') && (!name || /^(blob|image(?:\.[a-z0-9]+)?)$/i.test(name))) {
+    const extension = type.slice(6).trimEnd().replace('jpeg', 'jpg').replace('+xml', '');
     name = `Screenshot ${timestampedName(new Date())}.${extension}`;
   }
   return { file, name: attachmentName(name) };

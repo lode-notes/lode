@@ -29,7 +29,19 @@ export function aiRecentTurns(turns: readonly AiTurn[]): AiTurn[] {
 }
 
 export function aiExcerpt(markdown: string, term: string) {
-  const index = markdown.toLowerCase().indexOf(term.trim().toLowerCase());
+  const folded = markdown.toLowerCase();
+  let index = folded.indexOf(term.trim().toLowerCase());
+  if (index > 0 && folded.length !== markdown.length) {
+    // Lowercasing can expand a character, so map the match back to the original text.
+    let position = 0;
+    for (const character of markdown) {
+      const width = character.toLowerCase().length;
+      if (index < width) break;
+      index -= width;
+      position += character.length;
+    }
+    index = position;
+  }
   let from = Math.max(0, index - 400);
   let to = Math.min(markdown.length, from + 1800);
   if (/[\uDC00-\uDFFF]/.test(markdown[from] ?? '')) from--;

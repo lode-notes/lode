@@ -160,6 +160,24 @@ test('looks up YAML presence, null, arrays, values and ordered comparisons', () 
   assert.equal(search('["due date":<2027-01-01] [mixed:11 true]', fixture).length, 1);
 });
 
+test('property comparisons distinguish quoted null from a missing YAML value', () => {
+  const fixture = [
+    { path: 'Unset.md', source: '---\nowner: null\n---\n' },
+    { path: 'Text.md', source: '---\nowner: "null"\n---\n' },
+  ];
+  const results = (query) => search(query, fixture).map(({ path }) => path);
+  assert.deepEqual(results('[owner:=null]'), ['Unset.md']);
+  assert.deepEqual(results('[owner:="null"]'), ['Text.md']);
+  assert.deepEqual(results('[owner:!="null"]'), ['Unset.md']);
+});
+
+test('case-insensitive property search considers every matching YAML key', () => {
+  const fixture = [{ path: 'Owners.md', source: '---\nowner: Alex\nOwner: Jules\n---\n' }];
+  assert.equal(search('[owner:Jules]', fixture).length, 1);
+  assert.equal(search('[owner:Jules]', fixture, true).length, 0);
+  assert.equal(search('[Owner:Jules]', fixture, true).length, 1);
+});
+
 test('returns Unicode editor offsets and verifies stale snippets before jumping', () => {
   const original = '😀 start\nA+B a+b, done.';
   const [hit] = search('a+b', [{ path: 'Book.md', source: original }]);
@@ -169,6 +187,17 @@ test('returns Unicode editor offsets and verifies stale snippets before jumping'
   ]);
   assert.deepEqual(locateSearchMatch('new\n' + original, hit.matches[0]), { from: 13, to: 16 });
   assert.equal(locateSearchMatch(original.replace('A+B', 'other'), hit.matches[0]), undefined);
+});
+
+test('search relocation uses the end of a long match to disambiguate repeated starts', () => {
+  const start = 'same start '.repeat(25);
+  const matchText = start + 'original ending '.repeat(3);
+  const original = matchText + '\n' + 'same trailing context '.repeat(3);
+  const [result] = search(`"${matchText}"`, [{ path: 'Book.md', source: original }]);
+  const [match] = result.matches;
+  const inserted = start + 'a different ending '.repeat(3) + '\n';
+  assert.deepEqual(locateSearchMatch(inserted + original, match), { from: inserted.length, to: inserted.length + matchText.length });
+  assert.equal(locateSearchMatch(inserted + original + original, match), undefined);
 });
 
 test('returns attachment matches on their original pages and respects passage boundaries', () => {

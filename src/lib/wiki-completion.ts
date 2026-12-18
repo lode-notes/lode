@@ -34,11 +34,21 @@ export function missingWikiNote(from: string, target: string, notes: WikiContext
   const pieces = target.replace(/^\//, '').split('/');
   const name = pieces.pop()!;
   if (!target.includes('/') && notes.some(({ path }) => fold(noteTitle(path)) === fold(name) || fold(fileName(path)) === fold(name))) return;
+  let base = target.includes('/') ? '' : parentPath(from);
+  if (target.startsWith('./') || target.startsWith('../')) {
+    base = parentPath(from);
+    if (pieces[0] === '.') pieces.shift();
+    while (pieces[0] === '..') {
+      if (!base) return;
+      base = parentPath(base);
+      pieces.shift();
+    }
+  }
   try {
-    const folder = target.includes('/') ? pieces.reduce((parent, part) => {
+    const folder = pieces.reduce((parent, part) => {
       if (part.trim() !== part) throw new Error('Invalid folder name');
       return newFolderPath(part, parent);
-    }, '') : parentPath(from);
+    }, base);
     return newNotePath(name, folder);
   } catch { return; }
 }

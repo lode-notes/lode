@@ -24,12 +24,16 @@ const { noteMetadata } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { navigateTable, resizeTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
 const { insertMarkdownAction, markdownActions } = await server.ssrLoadModule('/src/lib/editor-commands.ts');
 const { listNewline, listSelection, listSubtreeEdit } = await server.ssrLoadModule('/src/lib/list-subtree.ts');
-const { closeTab, cycleTab, notePane, openTab, openTabInPanes, stepTab, toggleRecentTab, transferTab } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
+const { closeTab, cycleTab, notePane, openTab, openTabInPanes, pinTab, stepTab, toggleRecentTab, transferTab } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
 const { normalizeSavedWorkspaces, restoreWorkspace } = await server.ssrLoadModule('/src/lib/saved-workspaces.ts');
 const { expandTemplate, folderTemplatePath, renderTemplate, templateFields } = await server.ssrLoadModule('/src/lib/templates.ts');
 const { countWords, sectionWordCounts, selectionCounts, writingMetrics } = await server.ssrLoadModule('/src/lib/writing-metrics.ts');
+const { charactersChanged } = await server.ssrLoadModule('/src/lib/backup-settings.ts');
+const { aiExcerpt } = await server.ssrLoadModule('/src/lib/ai-context.ts');
+const { attachmentInput } = await server.ssrLoadModule('/src/lib/attachments.ts');
+const { summarizeTableValues } = await server.ssrLoadModule('/src/lib/markdown-table-formulas.ts');
 const { LinkResolver, linkFragment } = await server.ssrLoadModule('/src/lib/paths.ts');
-const { wikiSuggestions } = await server.ssrLoadModule('/src/lib/wiki-completion.ts');
+const { missingWikiNote, wikiSuggestions } = await server.ssrLoadModule('/src/lib/wiki-completion.ts');
 const { clipboardTextTable, pasteLink } = await server.ssrLoadModule('/src/lib/paste-text.ts');
 const { readClipboard } = await server.ssrLoadModule('/src/lib/paste.ts');
 const { pdfOcrMarkdown } = await server.ssrLoadModule('/src/lib/pdf-markdown.ts');
@@ -53,6 +57,18 @@ test('tab eviction accounts for recent visits through back and forward navigatio
   const [opened] = openTabInPanes([pane], 0, 'New.md');
   assert.equal(opened.active, 'New.md');
   assert.deepEqual(opened.tabs.map(({ path }) => path), [...paths.slice(0, -1), 'New.md']);
+});
+
+test('evicting the active tab preserves the navigation branch point', () => {
+  const paths = ['A.md', 'B.md', 'C.md', 'D.md', 'E.md', 'F.md'];
+  let pane = paths.reduce(openTab, notePane());
+  for (const path of paths.slice(1)) pane = pinTab(stepTab(pane, -1), path);
+  assert.equal(pane.active, 'A.md');
+
+  const [opened] = openTabInPanes([pane], 0, 'New.md');
+  assert.equal(opened.active, 'New.md');
+  assert.deepEqual(opened.history, ['New.md']);
+  assert.equal(stepTab(opened, -1).active, 'New.md');
 });
 
 test('whitespace in a file picker behaves like an empty query', () => {
@@ -126,6 +142,23 @@ test('wiki alias completion inserts a valid link for aliases containing closing 
   assert.equal(suggestions[0].title, alias);
 });
 
+test('missing relative wiki links offer creation at their resolved project paths', () => {
+  const from = 'Projects/Notes/Index.md';
+  const notes = [{ path: from }, { path: 'Existing.md' }];
+  const paths = notes.map(({ path }) => path);
+  const resolver = new LinkResolver(paths);
+  for (const [target, expected] of [
+    ['./Follow-up', 'Projects/Notes/Follow-up.md'],
+    ['../Follow-up', 'Projects/Follow-up.md'],
+    ['../../Follow-up', 'Follow-up.md'],
+  ]) {
+    assert.equal(missingWikiNote(from, target, notes, resolver), expected);
+    assert.equal(new LinkResolver([...paths, expected]).resolve(from, { target, wiki: true }), expected);
+  }
+  assert.equal(missingWikiNote(from, '../../../Follow-up', notes, resolver), undefined);
+  assert.equal(missingWikiNote(from, '../../Existing', notes, resolver), undefined);
+});
+
 test('pasted spreadsheet cells preserve comment, highlight, and math punctuation', () => {
   const table = clipboardTextTable('Comment\tHighlight\tMath\n%%visible%%\t==text==\t$x$');
   const html = renderMarkdownMarkup(table);
@@ -187,6 +220,38 @@ test('writing counts segment unspaced languages and keep separate selections ind
   assert.deepEqual(selectionCounts(' '), { words: 0, characters: 1 });
   assert.equal(selectionCounts([]), undefined);
   assert.deepEqual(writingMetrics('One.\nTwo!\n\n🌱', true), { words: 2, size: { characters: 12, lines: 4, sentences: 2 } });
+});
+
+test('automatic backup change counts compare complete Unicode characters', () => {
+  assert.equal(charactersChanged('😀', '😁😀'), 1);
+  assert.equal(charactersChanged('😁😀', '😀'), 1);
+  assert.equal(charactersChanged('😀', '😀𐈀'), 1);
+  assert.equal(charactersChanged('😀', '😀'), 0);
+});
+
+test('AI excerpts keep the original match when lowercasing expands preceding text', () => {
+  const source = 'İ'.repeat(2000) + ' Find This Match ' + 'x'.repeat(3000);
+  assert.equal(aiExcerpt(source, 'find this match').indexOf('Find This Match'), 402);
+});
+
+test('inline footnotes keep square brackets inside code spans', () => {
+  for (const [span, bracket] of [['`[`', '['], ['``]``', ']']]) {
+    const body = `Use ${span} as a marker.`;
+    const source = `Before ^[${body}] after.`;
+    const [footnote] = noteFootnotes(source);
+    assert.equal(footnote.text, body);
+    assert.equal(source.slice(footnote.references[0].from, footnote.references[0].to), `^[${body}]`);
+    const html = renderMarkdownMarkup(source);
+    assert.match(html, /<\/sup> after\.<\/p>/);
+    assert.ok(html.includes(`Use <code>${bracket}</code> as a marker.`));
+  }
+});
+
+test('pasted generic image names get usable extensions from parameterized MIME types', () => {
+  const file = new File([], 'image', { type: 'image/png; charset=utf-8' });
+  assert.match(attachmentInput(file, true).name, /^Screenshot .*\.png$/);
+  assert.equal(attachmentInput(file, false).name, 'image');
+  assert.equal(attachmentInput(new File([], 'diagram.png', { type: file.type }), true).name, 'diagram.png');
 });
 
 test('section word counts include descendants and exclude the next sibling and preamble', () => {
@@ -406,6 +471,12 @@ test('table formula recalculation combines ranges and arithmetic in assignment o
   const next = state.update(runTableCommand(state, 'calculate-formulas')).state;
   assert.deepEqual(tableAt(next).rows.at(-1).cells.map(({ value }) => value), ['Results', '4', '2', '12', '3']);
   assert.equal(next.doc.line(7).text, state.doc.line(7).text);
+});
+
+test('table sums recover a finite result after an intermediate overflow', () => {
+  assert.equal(summarizeTableValues(['1e308', '1e308', '-1e308'], 'sum'), '1e+308');
+  assert.equal(summarizeTableValues(['1e308', '1e308'], 'sum'), undefined);
+  assert.equal(summarizeTableValues(['1e308', '1e308'], 'mean'), '1e+308');
 });
 
 test('table edits carry formulas and references through insertions, moves, sorting, and transpose', () => {

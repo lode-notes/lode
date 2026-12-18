@@ -59,13 +59,17 @@ export interface Callout extends Tokens.Blockquote {
 
 const definitionStart = /^ {0,3}\[\^([^\]\s]+)\]:[ \t]*([^\n]*)/;
 export const footnoteReferenceSyntax = /^\[\^([^\]\s]+)\]/;
-function inlineFootnote(source: string) {
+function inlineFootnote(source: string, tokenizer: MarkedOptions['tokenizer']) {
   if (!source.startsWith('^[')) return;
   let depth = 1;
   for (let index = 2; index < source.length; index++) {
     const char = source[index];
     if (char === '\\' && source[index + 1] !== '\n') index++;
-    else if (char === '[') depth++;
+    else if (char === '`') {
+      const code = tokenizer?.codespan(source.slice(index));
+      if (code) index += code.raw.length - 1;
+      else while (source[index + 1] === '`') index++;
+    } else if (char === '[') depth++;
     else if (char === ']' && --depth === 0) {
       if (index > 2) return { raw: source.slice(0, index + 1), text: source.slice(2, index) };
       return;
@@ -106,7 +110,7 @@ export const obsidianFootnotes: MarkedExtension = {
       tokenizer(source) {
         const named = footnoteReferenceSyntax.exec(source);
         if (named) return { type: 'obsidianFootnoteReference', raw: named[0], label: named[1].toLowerCase() };
-        const inline = inlineFootnote(source);
+        const inline = inlineFootnote(source, this.lexer.options.tokenizer);
         if (inline) return { type: 'obsidianFootnoteReference', raw: inline.raw, tokens: this.lexer.inlineTokens(inline.text) };
       },
       renderer: (token) => escape(token.raw),

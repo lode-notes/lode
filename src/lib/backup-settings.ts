@@ -57,14 +57,21 @@ export function characterCount(text: string) {
   return text.length - (text.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g)?.length ?? 0);
 }
 
+const splitsCharacter = (text: string, offset: number) => (text.codePointAt(offset - 1) ?? 0) > 0xffff;
+
 export function charactersChanged(before: string, after: string) {
   let start = 0;
   let oldEnd = before.length;
   let newEnd = after.length;
   while (start < oldEnd && start < newEnd && before[start] === after[start]) start++;
+  if (splitsCharacter(before, start) || splitsCharacter(after, start)) start--;
   while (oldEnd > start && newEnd > start && before[oldEnd - 1] === after[newEnd - 1]) {
     oldEnd--;
     newEnd--;
+  }
+  if (splitsCharacter(before, oldEnd) || splitsCharacter(after, newEnd)) {
+    oldEnd++;
+    newEnd++;
   }
   return characterCount(before.slice(start, oldEnd)) + characterCount(after.slice(start, newEnd));
 }

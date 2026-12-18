@@ -19,11 +19,10 @@ function aggregateValues(values: Iterable<string>, kind: Aggregation) {
   if (kind === 'max') return numbers.reduce((best, number) => Math.max(best, number));
   const sum = numbers.reduce((total, number) => total + number, 0);
   if (Number.isFinite(sum)) return kind === 'mean' ? sum / numbers.length : sum;
-  if (kind === 'mean') {
-    const scale = numbers.reduce((largest, number) => Math.max(largest, Math.abs(number)), 0);
-    const scaled = numbers.reduce((total, number) => total + number / scale, 0);
-    return scaled / numbers.length * scale;
-  }
+  const scale = numbers.reduce((largest, number) => Math.max(largest, Math.abs(number)), 0);
+  const scaled = numbers.reduce((total, number) => total + number / scale, 0);
+  const result = (kind === 'mean' ? scaled / numbers.length : scaled) * scale;
+  return Number.isFinite(result) ? result : undefined;
 }
 
 function formatResult(result: number) {
