@@ -1,5 +1,4 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { referenceThemes } from './reference-themes';
 import { decodeLocalStyle, emptyLibrary, installStyle, pickStyleFile, readStyleFile, readStyleLibrary, writeStyleLibrary } from './style-library';
 import type { StyleLibrary, StylePackage, StyleRelease } from './style-library';
 import type { ThemeMode, ThemePreferences } from './theme';
@@ -42,8 +41,7 @@ export class StyleManager {
 
   selectedTheme(id: string | undefined, mode: ThemeMode) {
     if (!id) return;
-    return this.library.installed.find(({ current }) => current.theme.id === id && current.theme.modes.includes(mode))?.current.theme
-      ?? referenceThemes.find((theme) => theme.id === id && theme.modes.includes(mode));
+    return this.library.installed.find(({ current }) => current.theme.id === id && current.theme.modes.includes(mode))?.current.theme;
   }
 
   snippets() {

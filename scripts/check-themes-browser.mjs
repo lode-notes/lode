@@ -81,13 +81,17 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     assert.equal(await sidebars.count(), 2);
     await folio.click();
     await page.getByRole('tab', { name: 'Style settings' }).click();
-    await page.getByLabel('Page finish', { exact: true }).selectOption('folio-flat-page');
-    await page.waitForFunction(() => document.documentElement.dataset.lodeStyle === 'folio-flat-page');
-    await page.getByLabel('Shadow blur', { exact: true }).fill('38');
-    await expectValue('--style-folio-shadow-blur', '38px');
-    await page.getByRole('button', { name: 'Reset all', exact: true }).click();
-    await expectValue('--style-folio-shadow-blur', '25px');
-    await page.waitForFunction(() => !document.documentElement.dataset.lodeStyle);
+    await page.getByText('Note page', { exact: true }).click();
+    const notePane = page.locator('[data-lode-part="editor-pane"]').first();
+    assert.notEqual(await notePane.evaluate((el) => getComputedStyle(el).boxShadow), 'none');
+    await page.getByLabel('Page finish', { exact: true }).selectOption('none');
+    assert.equal(await notePane.evaluate((el) => getComputedStyle(el).boxShadow), 'none');
+    const blur = page.getByLabel('Page shadow blur', { exact: true });
+    await blur.fill('38');
+    await blur.press('Tab');
+    await expectValue('--style-workspace-shadow-blur', '38px');
+    await page.getByRole('button', { name: 'Use theme defaults', exact: true }).click();
+    assert.notEqual(await notePane.evaluate((el) => getComputedStyle(el).boxShadow), 'none');
     await page.getByRole('tab', { name: 'Themes' }).click();
     await builtIn.getByRole('button', { name: 'Switchyard', exact: true }).click();
     await expectValue('--accent', '#6beacb');
@@ -123,8 +127,6 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     await page.getByRole('button', { name: 'Reset typography to theme defaults' }).click();
     await expectValue('--font-note', '');
 
-    await page.getByRole('tab', { name: 'Colors' }).click();
-    await accent.fill('#112233');
     await page.getByRole('tab', { name: 'Themes' }).click();
     const packageFile = (version, css) => ({ name: 'switchyard.lode-theme', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format: 1,
       manifest: { id: 'lode.switchyard', name: 'Switchyard', author: 'Lode', description: 'Test upgrade', version, modes: ['dark', 'light'] }, css,
@@ -135,11 +137,15 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
       await (await choose).setFiles(file);
     };
     await importTheme(packageFile('1.1.0', ':root { --accent: #225566; --reading-size: 22px; } .cm-scroller { line-height: 2.3; }'));
+    const installed = page.getByRole('group', { name: 'Installed CSS themes' });
+    await installed.getByRole('button', { name: 'Use theme', exact: true }).click();
     await expectValue('--reading-size', '22px');
-    assert.equal(await token('--accent'), '#112233');
+    assert.equal(await token('--accent'), '#225566');
     await page.locator('.cm-scroller').first().waitFor();
     assert.equal(await page.locator('.cm-scroller').first().evaluate((el) => getComputedStyle(el).lineHeight), '50.6px');
     await page.getByRole('tab', { name: 'Colors' }).click();
+    await accent.fill('#112233');
+    await expectValue('--accent', '#112233');
     await page.getByRole('button', { name: 'Reset colors to theme defaults' }).click();
     await expectValue('--accent', '#225566');
     await page.getByRole('tab', { name: 'Themes' }).click();
@@ -152,12 +158,23 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     await expectValue('--accent', '#336699');
     await otherWindow.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#336699');
     await otherWindow.close();
-    await page.getByRole('button', { name: 'Restore bundled version' }).click();
+    await page.getByRole('tab', { name: 'Style settings' }).click();
+    await page.getByRole('tabpanel', { name: 'Style settings' }).getByText('Text and accents', { exact: true }).click();
+    const sharedAccent = page.getByRole('textbox', { name: 'Accent color', exact: true });
+    await sharedAccent.fill('#558866');
+    await sharedAccent.press('Tab');
+    await expectValue('--accent', '#558866');
+    await page.getByRole('button', { name: 'Reset Accent color', exact: true }).click();
+    await expectValue('--accent', '#336699');
+    await page.getByRole('tab', { name: 'Themes' }).click();
+    await installed.getByRole('button', { name: 'Remove', exact: true }).click();
     await expectValue('--reading-size', '15px');
     await page.getByRole('checkbox', { name: 'Test layer' }).uncheck();
     await expectValue('--accent', '#6beacb');
 
+    await builtIn.getByRole('button', { name: 'Graphite', exact: true }).click();
     await importTheme(packageFile('2.0.0', 'body { display: none; }'));
+    await installed.getByRole('button', { name: 'Use theme', exact: true }).click();
     await page.waitForFunction(() => getComputedStyle(document.body).display === 'none');
     await page.keyboard.press('Control+Shift+F12');
     await page.waitForFunction(() => getComputedStyle(document.body).display !== 'none');
@@ -243,6 +260,78 @@ test('snippet style settings apply by mode, persist, and round-trip presets', { 
     await expectColor('#556677');
     await page.keyboard.press('Control+Shift+F12');
     await expectColor('');
+  } finally { await browser?.close(); await server.close(); }
+});
+
+test('shared styles migrate bundled options and keep named presets across themes and restarts', { timeout: 90000 }, async () => {
+  const server = await createServer({ server: { port: 0, strictPort: false } });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage();
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      if (!localStorage.getItem('lode.appearance.v1')) localStorage.setItem('lode.appearance.v1', JSON.stringify({
+        styles: { dark: 'lode.switchyard' }, styleSettings: { 'theme:lode.switchyard': { 'file-marker-width': 4 } },
+        styleColors: { 'lode.switchyard': { dark: { accent: '#66ccbb' } } },
+      }));
+    });
+    await page.goto(server.resolvedUrls.local[0]);
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    const tab = (name) => page.getByRole('tab', { name, exact: true });
+    const token = (name, value) => page.waitForFunction(([key, expected]) =>
+      getComputedStyle(document.documentElement).getPropertyValue(key).trim() === expected, [name, value]);
+    const number = async (label, value) => {
+      const input = page.getByRole('spinbutton', { name: label, exact: true });
+      await input.fill(value);
+      await input.press('Tab');
+    };
+    const color = async (value) => {
+      const input = page.getByRole('textbox', { name: 'Accent color', exact: true });
+      await input.fill(value);
+      await input.press('Tab');
+    };
+    const save = async (name) => {
+      await page.getByRole('textbox', { name: 'Preset name', exact: true }).fill(name);
+      await button('Save new preset').click();
+    };
+    const select = (name) => page.getByRole('combobox', { name: 'Saved preset', exact: true }).selectOption({ label: name });
+    await page.waitForFunction(() => document.documentElement.dataset.lodePreset === 'switchyard-dark');
+    await token('--accent', '#66ccbb');
+    await token('--style-workspace-file-marker-width', '4px');
+
+    await button('Appearance').click();
+    await tab('Style settings').click();
+    await page.getByText('Note typography', { exact: true }).click();
+    await number('Note text size', '21');
+    await page.getByRole('tabpanel', { name: 'Style settings' }).getByText('Text and accents', { exact: true }).click();
+    await color('#22aa66');
+    await save('Large and green');
+    await number('Note text size', '14');
+    await color('#336699');
+    await save('Compact and blue');
+    await token('--reading-size', '14px');
+
+    await tab('Themes').click();
+    await button('Folio').click();
+    await button('Light').click();
+    await token('--paper', '#f8f0df');
+    await token('--accent', '#336699');
+    await page.reload();
+    await token('--reading-size', '14px');
+    await button('Appearance').click();
+    await tab('Style settings').click();
+    await select('Large and green');
+    await button('Apply preset').click();
+    await token('--reading-size', '21px');
+    await token('--accent', '#22aa66');
+    await button('Use theme defaults').click();
+    await token('--reading-size', '19px');
+    await token('--accent', '#8e442d');
+    await select('Compact and blue');
+    await button('Delete preset').click();
+    assert.equal(await page.getByRole('option', { name: 'Compact and blue' }).count(), 0);
   } finally { await browser?.close(); await server.close(); }
 });
 

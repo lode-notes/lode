@@ -1,15 +1,15 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { appearanceTypography, builtInPreset, colorValue, palette, paletteOverrides, selectThemeFamily, setAppearanceTypography, setPaletteOverrides, switchThemeMode, typingOptions } from '../lib/theme';
+  import { appearanceTypography, builtInPreset, builtInTypographyDefaults, colorValue, palette, paletteOverrides, selectThemeFamily, setAppearanceTypography, setPaletteOverrides, switchThemeMode, typingOptions } from '../lib/theme';
   import type { AppearanceSection, ThemeDefaults, ThemeMode, ThemePreferences } from '../lib/theme';
   import type { StyleManager } from '../lib/style-manager.svelte';
   import type { StylePackage } from '../lib/style-library';
   import type { StyleSettingsSource, StyleValues } from '../lib/style-settings';
   import { themeFamilies, themeFamily, themeFamilyIds, themePresets } from '../lib/theme-presets';
-  import { referenceThemes } from '../lib/reference-themes';
   import TypographySettings from './TypographySettings.svelte';
   import StyleLibrary from './StyleLibrary.svelte';
   import StyleOptions from './StyleOptions.svelte';
+  import WorkspaceStyleSettings from './WorkspaceStyleSettings.svelte';
 
   let { theme, activeStyle, configurableStyles, defaults, styleManager, section, onsection, onchange, onlayout, children }: {
     theme: ThemePreferences;
@@ -29,10 +29,13 @@
     { key: 'themes', label: 'Themes' }, { key: 'styles', label: 'Style settings' }] as const;
   const watching = $derived(!!styleManager.watch);
   const editingStyle = $derived(!!activeStyle && theme.styles[theme.mode] === activeStyle.id);
-  const suggestedLayout = $derived(editingStyle && !watching ? activeStyle?.layout : undefined);
+  const selectedFamily = $derived(themeFamily(theme.presets[theme.mode]));
+  const suggestedLayout = $derived(editingStyle && !watching ? activeStyle?.layout : !activeStyle && selectedFamily === 'folio' ? 'Focus' : undefined);
+  const typographyDefaults = $derived(defaults ?? {
+    colors: {}, rawColors: {}, rawSizes: {}, typography: builtInTypographyDefaults(theme) ?? {},
+  });
   const effective = $derived(editingStyle ? theme : { ...theme, styles: { ...theme.styles, [theme.mode]: undefined } });
   const overrides = $derived(paletteOverrides(effective));
-  const selectedFamily = $derived(themeFamily(theme.presets[theme.mode]));
   const classic = $derived(selectThemeFamily(theme, 'classic'));
 
   function variantName(family: (typeof themeFamilyIds)[number], mode: ThemeMode, custom: boolean) {
@@ -118,7 +121,7 @@
   </div>
   <div class="appearance-panel" id={`${id}-panel-typography`} role="tabpanel" aria-labelledby={`${id}-tab-typography`} hidden={section !== 'typography'}>
     {#if section === 'typography'}
-      <TypographySettings typography={appearanceTypography(effective)} typing={theme.typography} editorSideDividers={theme.editorSideDividers} {defaults} disabled={watching}
+      <TypographySettings typography={appearanceTypography(effective)} typing={theme.typography} editorSideDividers={theme.editorSideDividers} defaults={typographyDefaults} disabled={watching}
         oneditorsidedividers={(editorSideDividers) => onchange({ ...theme, editorSideDividers })}
         ontyping={(key, value) => onchange({ ...theme, typography: { ...theme.typography, [key]: value } })}
         onchange={(typography) => onchange({ ...setAppearanceTypography(effective, typography), styles: theme.styles })}
@@ -145,14 +148,6 @@
               <strong>{variantName(family, theme.mode, Boolean(Object.keys(theme.colors[theme.mode]).length))}</strong>
             </button>
           {/each}
-          {#each referenceThemes as bundled (bundled.id)}
-            <button class="theme-preset" title={bundled.description} aria-pressed={!watching && activeStyle?.id === bundled.id}
-              disabled={!styleManager.ready || styleManager.safe || styleManager.busy}
-              onclick={() => selectStyle(styleManager.selectedTheme(bundled.id, theme.mode) ?? bundled)}>
-              <strong>{bundled.name}</strong>
-              <small class="muted" aria-hidden="true">Theme package</small>
-            </button>
-          {/each}
         </div>
       </fieldset>
       {#if suggestedLayout || (!activeStyle && builtInPreset(theme) === 'graphite')}
@@ -168,6 +163,7 @@
   </div>
   <div class="appearance-panel" id={`${id}-panel-styles`} role="tabpanel" aria-labelledby={`${id}-tab-styles`} hidden={section !== 'styles'}>
     {#if section === 'styles'}
+      <WorkspaceStyleSettings {theme} {onchange} />
       {#if configurableStyles.length}
         {@render colorMode()}
         {#each configurableStyles as source (source.key)}
@@ -175,8 +171,6 @@
         {/each}
       {:else if styleManager.safe || styleManager.suspended}
         <p class="muted" role="status">Custom styles are paused.</p>
-      {:else}
-        <p class="muted">The active theme and enabled snippets have no style controls.</p>
       {/if}
     {/if}
   </div>

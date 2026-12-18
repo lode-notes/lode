@@ -10,7 +10,7 @@ import { validateThemeCss } from '../src/lib/theme-css.mjs';
 const server = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, ws: false, watch: null } });
 test.after(() => server.close());
 const { decodeStylePackage, installStyle, emptyLibrary } = await server.ssrLoadModule('/src/lib/style-library.ts');
-const { normalizeTheme, setPaletteOverrides, colorValue, selectThemeFamily, setAppearanceTypography } = await server.ssrLoadModule('/src/lib/theme.ts');
+const { normalizeTheme, setPaletteOverrides, colorValue, selectThemeFamily, setAppearanceTypography, migrateBundledThemes } = await server.ssrLoadModule('/src/lib/theme.ts');
 const { themeFamilies, themePresets } = await server.ssrLoadModule('/src/lib/theme-presets.ts');
 const { styleSettingsSource, styleOptionRules, encodeStylePreset, decodeStylePreset } = await server.ssrLoadModule('/src/lib/style-settings.ts');
 
@@ -103,4 +103,23 @@ test('every built-in palette has exactly one family and a companion of the oppos
     paired.push(dark, light);
   }
   assert.deepEqual(paired.sort(), Object.keys(themePresets).sort());
+});
+
+test('shared styles validate serialized values and preserve bundled theme choices', () => {
+  const values = { accent: '#33aa66', 'page-finish': 'none', 'file-marker-width': 0, 'note-size': 20 };
+  const theme = normalizeTheme({
+    styles: { dark: 'lode.folio', light: 'lode.switchyard' },
+    styleColors: { 'lode.folio': { dark: { paper: '#232323' } } },
+    styleSettings: { 'theme:lode.folio': { 'shadow-blur': 35, 'page-finish': 'folio-flat-page' } },
+    workspaceStyle: { ...values, 'note': 'invalid; color: red', 'toolbar-height': 2000 },
+    workspaceStylePresets: [{ id: 'writing', name: 'Writing', values }, { id: 'writing', name: 'Duplicate', values }],
+  });
+  assert.deepEqual(theme.workspaceStyle, values);
+  assert.deepEqual(theme.workspaceStylePresets, [{ id: 'writing', name: 'Writing', values }]);
+  const migrated = migrateBundledThemes(theme, (id) => id === 'lode.switchyard');
+  assert.deepEqual(migrated.presets, { dark: 'folio-dark' });
+  assert.equal(migrated.styles.light, 'lode.switchyard');
+  assert.equal(colorValue(migrated, 'paper'), '#232323');
+  assert.deepEqual(migrated.workspaceStyle, { ...values, 'shadow-blur': 35 });
+  assert.equal(migrateBundledThemes(migrated, () => true), migrated);
 });

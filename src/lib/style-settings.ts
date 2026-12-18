@@ -146,9 +146,10 @@ export function styleValue(option: StyleOption, values: StyleValues, mode: Theme
   return typeof option.default === 'object' ? option.default[mode] : option.default;
 }
 
-export function styleOptionRules(source: StyleSettingsSource, values: StyleValues, mode: ThemeMode, flags: Set<string>) {
+export function styleOptionRules(source: StyleSettingsSource, values: StyleValues, mode: ThemeMode, flags: Set<string>, overridesOnly = false) {
   const rules: string[] = [];
   for (const { settings } of source.groups) for (const option of settings) {
+    if (overridesOnly && !acceptsStyleValue(option, values[styleValueKey(option, mode)])) continue;
     const value = styleValue(option, values, mode);
     if (option.type === 'toggle') {
       if (value === true) flags.add(option.flag);

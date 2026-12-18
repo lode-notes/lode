@@ -144,7 +144,7 @@ svg { flex: none; }
 .window-controls > button { display: grid; place-items: center; width: 31px; height: 29px; color: var(--muted); border-radius: var(--lode-control-radius); }
 .window-controls > button:hover { background: var(--highlight); color: var(--text); }
 .window-controls > .close-window:hover { background: var(--danger, #a8333e); color: white; }
-.rail { grid-area: rail; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; background: var(--rail); overflow-y: auto; scrollbar-width: none; }
+.rail { grid-area: rail; display: flex; flex-direction: column; align-items: center; gap: var(--style-workspace-rail-gap, 4px); padding: 8px 0; background: var(--rail); overflow-y: auto; scrollbar-width: none; }
 .rail.auto-hide { --auto-hide-clip: inset(0 calc(100% - 5px) 0 0); position: absolute; grid-area: auto; z-index: 4; inset: var(--workspace-bar-height) auto var(--status-bar-height) 0; width: var(--rail-width); }
 .auto-hide:not(:hover, :focus-within, .revealed) { clip-path: var(--auto-hide-clip); }
 @supports selector(:has(:focus-visible)) {
@@ -190,7 +190,7 @@ kbd { font: .72rem var(--lode-meta-font); padding: 2px 4px; border: 1px solid va
 .file-tree-options option { background: var(--surface); color: var(--text); }
 .file-tree-options .section-actions { margin-inline-start: auto; }
 .tree-row input[type='checkbox'] { margin: 0; flex: none; accent-color: var(--accent); }
-.tree-row { --depth: 0; position: relative; display: flex; align-items: center; gap: 6px; text-align: left; padding: 4px 8px 4px calc(7px + var(--depth) * 12px); min-height: var(--lode-tree-row-height, 27px); border-radius: var(--lode-control-radius); flex: none; font-size: .9rem; }
+.tree-row { --depth: 0; position: relative; display: flex; align-items: center; gap: 6px; text-align: left; padding: 4px 8px 4px calc(7px + var(--depth) * var(--style-workspace-tree-indent, 12px)); min-height: var(--lode-tree-row-height, 27px); border-radius: var(--lode-control-radius); flex: none; font-size: .9rem; }
 .tree-row > svg { color: var(--muted); }
 .tree-row.tree-file { padding-left: calc(25px + var(--depth) * 12px); gap: 8px; }
 .tree-row:hover:not(:disabled) { background: var(--highlight); }
@@ -209,7 +209,7 @@ kbd { font: .72rem var(--lode-meta-font); padding: 2px 4px; border: 1px solid va
 .tree-row[data-context-target], .tree-row[data-revealed], .outline-row[data-context-target], .link-result[data-context-target] .link-occurrence {
   background: var(--highlight); box-shadow: inset 0 0 0 1px var(--accent);
 }
-.tree-row[data-active]::before { content: ''; position: absolute; inset-block: 7px; inset-inline-start: 0; width: 2px; border-radius: var(--lode-control-radius); background: var(--accent); pointer-events: none; }
+.tree-row[data-active]::before { content: ''; position: absolute; inset-block: 7px; inset-inline-start: 0; width: var(--style-workspace-file-marker-width, 2px); border-radius: var(--lode-control-radius); background: var(--accent); pointer-events: none; }
 .tree-row.current > svg { color: var(--accent); }
 .tree-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-row.tree-folder-note { align-items: stretch; gap: 0; padding: 0 0 0 calc(var(--depth) * 12px); }
@@ -306,7 +306,7 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
   --lode-note-gutter: clamp(16px, 7%, 56px);
   --lode-note-padding-top: clamp(28px, 6vh, 58px);
   --lode-note-padding-bottom: 96px;
-  --lode-note-spacing: var(--lode-note-padding-top) var(--lode-note-gutter) var(--lode-note-padding-bottom);
+  --lode-note-spacing: var(--style-workspace-note-top-padding, var(--lode-note-padding-top)) var(--style-workspace-note-gutter, var(--lode-note-gutter)) var(--style-workspace-note-bottom-padding, var(--lode-note-padding-bottom));
   display: flex;
   flex: 1;
   min-height: 0;
@@ -374,7 +374,7 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .source-editor .cm-content {
   width: 100%;
   min-width: 0;
-  max-width: var(--workspace-editor-width, none);
+  max-width: var(--style-workspace-note-width, var(--workspace-editor-width, none));
   margin-inline: auto;
   padding: var(--note-padding, var(--lode-note-spacing, 46px 6% 96px));
   padding-bottom: max(0px, calc(100cqh - 1lh));
@@ -432,11 +432,11 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .heading-6, .markdown-body h6 { --heading-color: var(--h6); --heading-size: calc(var(--note-heading-size) * .40); }
 
 .live-editor .cm-scroller { font-family: var(--font-note, var(--font-ui, var(--lode-default-font))), system-ui, sans-serif; font-size: var(--reading-size, 16px); line-height: var(--note-leading, 1.7); }
-.live-editor .cm-content { max-width: var(--workspace-editor-width, var(--note-max-width, var(--workspace-reading-width, 790px))); }
+.live-editor .cm-content { max-width: var(--style-workspace-note-width, var(--workspace-editor-width, var(--note-max-width, var(--workspace-reading-width, 790px)))); }
 .default-writing-width .live-editor .cm-content {
   --lode-writing-gutter: clamp(14px, 5%, 50px);
-  --lode-note-spacing: var(--lode-note-padding-top) var(--lode-writing-gutter) var(--lode-note-padding-bottom);
-  max-width: var(--note-max-width, calc(690px + 2 * var(--lode-writing-gutter)));
+  --lode-note-spacing: var(--style-workspace-note-top-padding, var(--lode-note-padding-top)) var(--style-workspace-note-gutter, var(--lode-writing-gutter)) var(--lode-note-padding-bottom);
+  max-width: var(--style-workspace-note-width, var(--note-max-width, calc(690px + 2 * var(--lode-writing-gutter))));
 }
 .live-editor .cm-line.cm-live-heading { position: relative; font-size: var(--heading-size); font-family: var(--font-heading, inherit); font-weight: 650; line-height: 1.19; letter-spacing: -.022em; padding-block: .27em .14em; color: var(--heading-override, var(--heading-color)); }
 .live-editor .fold-marker.cm-heading-fold { position: absolute; inset-inline-end: 100%; inset-block-start: .27em; inline-size: 18px; block-size: max(18px, 1lh); padding: 0; }
@@ -455,7 +455,7 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .live-editor .cm-footnote-back { margin-inline-start: .35em; }
 .live-editor :is(.cm-footnote-ref, .cm-footnote-back):hover { text-decoration: underline; }
 .live-editor .editor-inline-code { background: var(--quote); border-radius: 3px; font-size: .88em; }
-.live-editor .cm-line.cm-live-quote { border-inline-start: 3px solid var(--accent); padding-inline-start: 12px; background: var(--quote); }
+.live-editor .cm-line.cm-live-quote { border-inline-start: var(--style-workspace-quote-border, 3px) solid var(--accent); padding-inline-start: 12px; background: var(--quote); }
 .live-editor .cm-line.cm-live-code-line { padding-inline: 10px; background: var(--quote); color: var(--code); font: var(--source-size, 13px)/1.75 var(--mono); }
 .live-editor .cm-live-glyph { color: var(--accent); font-weight: 700; }
 .live-editor .cm-live-list-guide { box-shadow: inset 1px 0 var(--lode-edge); }
@@ -467,24 +467,24 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .live-editor .cm-live-block pre { white-space: pre; }
 .live-editor .cm-live-block img { max-height: 45vh; }
 
-.reading-content { max-width: var(--note-max-width, var(--workspace-reading-width, 790px)); margin: auto; padding: var(--note-padding, var(--lode-note-spacing, 54px clamp(16px, 7%, 56px) 96px)); }
+.reading-content { max-width: var(--style-workspace-note-width, var(--note-max-width, var(--workspace-reading-width, 790px))); margin: auto; padding: var(--note-padding, var(--lode-note-spacing, var(--style-workspace-note-top-padding, 54px) var(--style-workspace-note-gutter, clamp(16px, 7%, 56px)) var(--style-workspace-note-bottom-padding, 96px))); }
 .markdown-body { color: var(--text); font-family: var(--font-note, var(--font-ui, var(--lode-default-font))), system-ui, sans-serif; font-size: var(--reading-size, 16px); line-height: var(--note-leading, 1.7); overflow-wrap: anywhere; }
 .markdown-body :is(h1,h2,h3,h4,h5,h6) { color: var(--heading-override, var(--heading-color)); font-size: var(--heading-size); font-family: var(--font-heading, inherit); line-height: 1.15; font-weight: 650; letter-spacing: -.025em; margin: 1.35em 0 .58em; scroll-margin-top: 24px; }
 .markdown-body h1 { font-family: var(--font-heading, var(--lode-heading-font)); letter-spacing: var(--lode-heading-tracking); }
 .markdown-body :is(h1,h2,h3,h4,h5,h6,p,pre,blockquote,ul,ol):first-child { margin-top: 0; }
 .markdown-body h1:first-child + p { font-size: 1.125em; line-height: 1.52; color: var(--muted); margin: 0 0 1.1em; }
 .split .markdown-body h1:first-child + p { font-size: 1em; }
-.markdown-body p { margin: 0 0 1.15em; }
+.markdown-body p { margin: 0 0 var(--style-workspace-paragraph-spacing, 1.15em); }
 .markdown-body strong { color: var(--text); }
 .markdown-body [data-lode-text-style] strong { color: inherit; }
 .markdown-body :is(ul,ol) { padding-left: 1.35em; }
 .markdown-body ol[type] { padding-inline-start: 2.4em; }
-.markdown-body li { padding-inline-start: .18em; margin-bottom: .38em; }
+.markdown-body li { padding-inline-start: .18em; margin-bottom: var(--style-workspace-list-spacing, .38em); }
 .markdown-body ul li::marker { color: var(--accent); }
 .markdown-body a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .markdown-body a:hover { color: var(--link); }
 .markdown-body a.unresolved { color: var(--warning); text-decoration-style: dashed; }
-.markdown-body blockquote { margin: 23px 0 26px; padding: 13px 17px 14px; border-inline-start: 2px solid var(--accent); border-start-end-radius: var(--lode-control-radius); border-end-end-radius: var(--lode-control-radius); background: var(--quote); color: var(--muted); }
+.markdown-body blockquote { margin: 23px 0 26px; padding: 13px 17px 14px; border-inline-start: var(--style-workspace-quote-border, 2px) solid var(--accent); border-start-end-radius: var(--lode-control-radius); border-end-end-radius: var(--lode-control-radius); background: var(--quote); color: var(--muted); }
 .markdown-body blockquote > :last-child { margin-bottom: 0; }
 .markdown-body mark, .cm-live-highlight { color: inherit; background: #eab64c66; border-radius: .16em; }
 .markdown-body .callout {

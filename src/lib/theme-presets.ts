@@ -16,6 +16,10 @@ export const legacyDarkColors = {
   h1: '#f0ede5', h2: '#e6e2d9', h3: '#ddd9cf', h4: '#d3cfc5', h5: '#c7c3b9', h6: '#bcbaaf',
 } as const satisfies Record<ColorKey, string>;
 
+const referenceLightColors = {
+  h3: '#4c4133', h4: '#574b3a', h5: '#5f5343', h6: '#6b5e4e', code: '#765234', warning: '#914e35',
+};
+
 // Fill in the quiet surfaces and heading hierarchy from each variant's core colors.
 function coordinatedPalette({ paper, sidebar, line, text, muted, accent, link = accent, code, warning }: {
   paper: string; sidebar: string; line: string; text: string; muted: string; accent: string; link?: string; code: string; warning: string;
@@ -38,6 +42,46 @@ function coordinatedPalette({ paper, sidebar, line, text, muted, accent, link = 
 }
 
 export const themePresets = {
+  'switchyard-dark': {
+    name: 'Switchyard', mode: 'dark',
+    colors: {
+      ...legacyDarkColors,
+      paper: '#141b25', sidebar: '#1a2533', panel: '#192331', rail: '#101722', chrome: '#172131',
+      surface: '#23334a', field: '#101722', line: '#354963', text: '#e1ebf8', muted: '#adc1dc',
+      accent: '#6beacb', 'accent-ink': '#0e281f', highlight: '#25435b', selection: '#2a5070',
+      link: '#83d8fe', quote: '#212e42', h1: '#e1ebf8', h2: '#b9dcff', h3: '#a6cea0',
+    },
+  },
+  'switchyard-light': {
+    name: 'Switchyard', mode: 'light',
+    colors: {
+      ...referenceLightColors,
+      paper: '#fafcff', sidebar: '#e8eff8', panel: '#edf3fa', rail: '#d8e4f3', chrome: '#e4edf8',
+      surface: '#eff5fd', field: '#f8fbff', line: '#c0d0e4', text: '#172c45', muted: '#48627d',
+      accent: '#006857', 'accent-ink': '#f5fffd', highlight: '#d3e9ec', selection: '#c9e3f6',
+      link: '#155fa1', quote: '#e6eff7', h1: '#172c45', h2: '#214f78', h3: '#355851',
+    },
+  },
+  'folio-dark': {
+    name: 'Folio', mode: 'dark',
+    colors: {
+      ...legacyDarkColors,
+      paper: '#27221e', sidebar: '#332920', panel: '#332b23', rail: '#1e1a16', chrome: '#2c231d',
+      surface: '#3a2f25', field: '#28211b', line: '#594735', text: '#f3e5d0', muted: '#c5ae93',
+      accent: '#f2ab85', 'accent-ink': '#3d2017', highlight: '#47362a', selection: '#634734',
+      link: '#ffc4a6', quote: '#362b22', h1: '#fbe4c8', h2: '#efc9a8',
+    },
+  },
+  'folio-light': {
+    name: 'Folio', mode: 'light',
+    colors: {
+      ...referenceLightColors,
+      paper: '#f8f0df', sidebar: '#eae0cb', panel: '#eee4d1', rail: '#e2d4b9', chrome: '#f0e6d4',
+      surface: '#fff8ed', field: '#f8f1e4', line: '#d9c9ac', text: '#372d24', muted: '#69564a',
+      accent: '#8e442d', 'accent-ink': '#fff9ef', highlight: '#e7d8bf', selection: '#ebceb4',
+      link: '#8e442d', quote: '#f0e4d2', h1: '#452c23', h2: '#633d2e',
+    },
+  },
   'lode-green-dark': {
     name: 'Lode Green', mode: 'dark',
     colors: legacyDarkColors,
@@ -218,6 +262,8 @@ export const themePresetIds = Object.keys(themePresets) as ThemePresetId[];
 
 export const themeFamilies = {
   classic: { dark: undefined, light: undefined },
+  switchyard: { dark: 'switchyard-dark', light: 'switchyard-light' },
+  folio: { dark: 'folio-dark', light: 'folio-light' },
   terminal: { dark: 'oled-black', light: 'terminal-light' },
   blueprint: { dark: 'blueprint-dark', light: 'blueprint-light' },
   newsprint: { dark: 'newsprint-dark', light: 'newsprint-light' },
@@ -235,6 +281,7 @@ export const themeFamilies = {
 } as const satisfies Record<string, Record<ThemeMode, ThemePresetId | undefined>>;
 
 export type ThemeFamilyId = keyof typeof themeFamilies;
+export const formerBundledThemes = { 'lode.switchyard': 'switchyard', 'lode.folio': 'folio' } as const;
 export const themeFamilyIds = Object.keys(themeFamilies) as ThemeFamilyId[];
 
 export function themeFamily(preset?: ThemePresetId): ThemeFamilyId {

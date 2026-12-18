@@ -17,9 +17,13 @@ Icons appear in the file explorer, tabs, and note titles. Assignments made throu
 
 ## Add CSS snippets
 
-Open **Appearance → Themes → CSS snippets**, then choose **New snippet** to paste CSS or **Import snippet** to load a local file. Use each snippet’s checkbox to enable or pause it. The arrow buttons change the application order. Snippets load after the active theme and your personal appearance values.
+Open **Appearance → Themes → CSS snippets**, then choose **New snippet** to paste CSS or **Import snippet** to load a local file. Use each snippet’s checkbox to enable or pause it. The arrow buttons change the application order. Snippets load after the active theme and its appearance values, followed by shared Style settings.
 
-Open **Appearance → Style settings** for controls provided by the active theme and enabled CSS snippets. Changes apply immediately. Use the undo button beside a control to restore its default, or **Reset all** to restore defaults for that theme or snippet. **Export preset** and **Import preset** share settings for the same stylesheet between Lode profiles.
+Open **Appearance → Style settings** to adjust note typography, page dimensions, workspace controls, file rows, and colors across themes. Changes apply immediately in both color modes. Use the undo button beside a control to inherit the current theme’s value, or choose **Use theme defaults** to clear all shared overrides.
+
+Enter a name and choose **Save new preset** to save a combination. Select a preset to apply, update, or delete it. A full settings backup includes the shared overrides and saved presets. **Switchyard** and **Folio** are built-in themes with dark and light variants.
+
+Installed CSS themes and enabled snippets can also supply their own controls. Their **Reset all**, **Export preset**, and **Import preset** actions apply to that stylesheet’s controls.
 
 ## Arrange the editor and sidebars
 

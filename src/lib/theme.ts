@@ -1,9 +1,11 @@
-import { legacyDarkColors, themeFamilies, themeFamily, themePresetIds, themePresets } from './theme-presets';
+import { formerBundledThemes, legacyDarkColors, themeFamilies, themeFamily, themePresetIds, themePresets } from './theme-presets';
 import type { ThemeFamilyId, ThemePresetId } from './theme-presets';
 import { StyleModule } from 'style-mod';
 import { isStyleId } from './theme-manifest.mjs';
 import { normalizeStyleSettings, styleOptionRules } from './style-settings';
 import type { StyleSettingsSource, StyleValues } from './style-settings';
+import { normalizeWorkspaceStyle, normalizeWorkspaceStylePresets, workspaceStyleRules } from './workspace-style';
+import type { WorkspaceStylePreset } from './workspace-style';
 
 export const palette = [
   { label: 'Surfaces', colors: [
@@ -86,6 +88,8 @@ export type ThemePreferences = {
   styleColors: Record<string, Partial<Record<ThemeMode, PaletteColors>>>;
   styleTypography: Record<string, Typography>;
   styleSettings: Record<string, StyleValues>;
+  workspaceStyle: StyleValues;
+  workspaceStylePresets: WorkspaceStylePreset[];
 };
 
 export const themeStorageKey = 'lode.appearance.v1';
@@ -132,6 +136,31 @@ export function builtInPreset(theme: ThemePreferences) {
   return theme.presets[theme.mode] ?? (theme.mode === 'dark' ? 'graphite' : 'paper');
 }
 
+export function migrateBundledThemes(theme: ThemePreferences, isInstalled: (id: string, mode: ThemeMode) => boolean) {
+  let next = theme;
+  for (const mode of ['dark', 'light'] as const) {
+    const id = next.styles[mode];
+    if (!id || !Object.hasOwn(formerBundledThemes, id) || isInstalled(id, mode)) continue;
+    const family = formerBundledThemes[id as keyof typeof formerBundledThemes];
+    const preset = themeFamilies[family][mode];
+    const appearance = next.styleSettings['theme:' + id];
+    const overrides = family === 'switchyard' ? {
+      'file-marker-width': appearance?.['hide-file-marker'] === true ? 0 : appearance?.['file-marker-width'],
+    } : {
+      'shadow-blur': appearance?.['shadow-blur'],
+      'page-finish': appearance?.['page-finish'] === 'folio-flat-page' ? 'none' : undefined,
+    };
+    next = {
+      ...next,
+      styles: { ...next.styles, [mode]: undefined },
+      presets: { ...next.presets, [mode]: preset },
+      presetColors: { ...next.presetColors, [preset]: { ...next.styleColors[id]?.[mode], ...next.presetColors[preset] } },
+      workspaceStyle: mode === theme.mode ? { ...normalizeWorkspaceStyle(overrides), ...next.workspaceStyle } : next.workspaceStyle,
+    };
+  }
+  return next;
+}
+
 export function colorValue(theme: ThemePreferences, key: ColorKey, mode = theme.mode, defaults?: ThemeDefaults) {
   const color = paletteOverrides(theme, mode)?.[key];
   if (isHexColor(color)) return color;
@@ -146,13 +175,27 @@ function baseColor(theme: ThemePreferences, key: ColorKey, mode: ThemeMode, cust
   return entry?.[mode === 'dark' ? 2 : 3] ?? '#000000';
 }
 
+const builtInTypography: Partial<Record<ThemeFamilyId, Typography>> = {
+  switchyard: { interfaceFont: 'Segoe UI', interfaceSize: 13, bodySize: 15, headingScale: 84, titleScale: 115 },
+  folio: { bodyFont: 'Georgia', headingFont: 'Georgia', bodySize: 19, lineHeight: 1.78, titleScale: 145 },
+};
+
+export function builtInTypographyDefaults(theme: ThemePreferences) {
+  return builtInTypography[themeFamily(theme.presets[theme.mode])];
+}
+
+function typographyStyleId(theme: ThemePreferences) {
+  return theme.styles[theme.mode] ?? Object.entries(formerBundledThemes)
+    .find(([, family]) => family === themeFamily(theme.presets[theme.mode]))?.[0];
+}
+
 export function appearanceTypography(theme: ThemePreferences) {
-  const id = theme.styles[theme.mode];
+  const id = typographyStyleId(theme);
   return id ? theme.styleTypography[id] ?? {} : theme.typography;
 }
 
 export function setAppearanceTypography(theme: ThemePreferences, typography: Typography): ThemePreferences {
-  const id = theme.styles[theme.mode];
+  const id = typographyStyleId(theme);
   if (!id) return { ...theme, typography };
   const visual = { ...typography };
   for (const [key] of typingOptions) delete visual[key];
@@ -191,6 +234,7 @@ export function normalizeTheme(value: unknown): ThemePreferences {
     mode: 'dark', colors: { dark: {}, light: {} }, presets: {}, presetColors: {}, headings: {}, typography: {},
     editorSideDividers: saved?.editorSideDividers === true,
     styles: {}, styleColors: {}, styleTypography: {}, styleSettings: normalizeStyleSettings(saved?.styleSettings),
+    workspaceStyle: normalizeWorkspaceStyle(saved?.workspaceStyle), workspaceStylePresets: normalizeWorkspaceStylePresets(saved?.workspaceStylePresets),
   };
   if (!saved) return theme;
   if (saved.mode === 'light') theme.mode = 'light';
@@ -224,7 +268,7 @@ export function loadTheme(): ThemePreferences {
   catch { return normalizeTheme(null); }
 }
 
-export const layerOrder = 'lode-editor, lode-app, lode-defaults, lode-theme, lode-theme-options, lode-personal, lode-snippets';
+export const layerOrder = 'lode-editor, lode-app, lode-defaults, lode-theme, lode-theme-options, lode-personal, lode-snippets, lode-workspace-style';
 
 export function initThemeLayers() {
   const order = document.createElement('style');
@@ -236,7 +280,7 @@ export function initThemeLayers() {
 }
 
 export type ThemeDefaults = { colors: PaletteColors; rawColors: PaletteColors; typography: Typography; rawSizes: Partial<Record<(typeof sizeFields)[number][0], string>> };
-const slotNames = ['defaults', 'theme', 'theme-options', 'personal', 'snippets', 'snippet-options'] as const;
+const slotNames = ['defaults', 'theme', 'theme-options', 'personal', 'snippets', 'snippet-options', 'workspace-style'] as const;
 let slots: Record<(typeof slotNames)[number], HTMLStyleElement> | undefined;
 let renderedSnippets: readonly StyleSettingsSource[] | undefined;
 let cached: { key: string; value: ThemeDefaults } | undefined;
@@ -318,10 +362,13 @@ export function applyTheme(theme: ThemePreferences, active?: StyleSettingsSource
   const effective = active ? { ...theme, styles: { ...theme.styles, [theme.mode]: active.id } }
     : { ...theme, styles: {} };
   const typography = appearanceTypography(effective);
+  const builtIn = active ? undefined : builtInTypographyDefaults(theme);
   for (const [key, value] of Object.entries(paletteOverrides(effective) ?? {})) {
     if (isHexColor(value)) personal.set(`--${key}`, value);
   }
   for (const [key, , variable] of fontFields) {
+    const fallback = builtIn?.[key];
+    if (fallback) defaults.set(variable, `"${fallback}", ${fallback === 'Georgia' ? 'serif' : 'system-ui'}`);
     const font = cleanFont(typography[key]);
     if (!font) continue;
     if (/^system[ -]ui$/i.test(font)) personal.set(variable, 'system-ui');
@@ -329,7 +376,8 @@ export function applyTheme(theme: ThemePreferences, active?: StyleSettingsSource
     else personal.set(variable, `"${font.replace(/["\\]/g, '\\$&')}"`);
   }
   for (const [key, , variable, min, max, , fallback, unit] of sizeFields) {
-    defaults.set(variable, unit === '%' ? String(fallback / 100) : `${fallback}${unit}`);
+    const base = builtIn?.[key] ?? fallback;
+    defaults.set(variable, unit === '%' ? String(base / 100) : `${base}${unit}`);
     const value = typography[key];
     if (value !== undefined) {
       const size = Math.min(max, Math.max(min, value));
@@ -346,9 +394,9 @@ export function applyTheme(theme: ThemePreferences, active?: StyleSettingsSource
   if (key && cached?.key !== key) {
     if (themeFlags) root.dataset.lodeStyle = themeFlags;
     else delete root.dataset.lodeStyle;
-    slots.personal.disabled = slots.snippets.disabled = slots['snippet-options'].disabled = true;
+    slots.personal.disabled = slots.snippets.disabled = slots['snippet-options'].disabled = slots['workspace-style'].disabled = true;
     try { cached = { key, value: readDefaults(theme) }; }
-    finally { slots.personal.disabled = slots.snippets.disabled = slots['snippet-options'].disabled = false; }
+    finally { slots.personal.disabled = slots.snippets.disabled = slots['snippet-options'].disabled = slots['workspace-style'].disabled = false; }
   }
   tokenRules(slots.personal, 'lode-personal', personal);
   // Give each snippet its own sublayer so reordering wins over specificity, and
@@ -363,10 +411,13 @@ export function applyTheme(theme: ThemePreferences, active?: StyleSettingsSource
     return rule && `@layer snippet-${i} { ${rule} }`;
   }).filter(Boolean).join('\n');
   setStyle(slots['snippet-options'], snippetOptions && `@layer lode-snippets {\n${snippetOptions}\n}`);
+  const shared = workspaceStyleRules(theme.workspaceStyle);
+  setStyle(slots['workspace-style'], shared && `@layer lode-workspace-style { ${shared} }`);
   if (flags.size) root.dataset.lodeStyle = [...flags].join(' ');
   else delete root.dataset.lodeStyle;
   const result = key && cached?.key === key ? cached.value : undefined;
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', colorValue(effective, 'paper', theme.mode, result));
+  const paper = theme.workspaceStyle.paper;
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', isHexColor(paper) ? paper : colorValue(effective, 'paper', theme.mode, result));
   return result;
 }
 

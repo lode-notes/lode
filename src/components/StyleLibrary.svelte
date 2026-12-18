@@ -1,7 +1,6 @@
 <script lang="ts">
   import { isTauri } from '@tauri-apps/api/core';
   import { mobileApp } from '../lib/mobile';
-  import { referenceThemes } from '../lib/reference-themes';
   import { browseStyleCatalog, compareStyleVersions, decodeLocalStyle, downloadStyle, libraryLimit, makeSnippet, pickStyleFile } from '../lib/style-library';
   import type { CatalogView, CssSnippet, InstalledStyle, StylePackage } from '../lib/style-library';
   import type { StyleManager } from '../lib/style-manager.svelte';
@@ -97,23 +96,20 @@
   </div>
   {#each manager.library.installed as item (item.current.theme.id)}
     {@const theme = item.current.theme}
-    {@const bundled = referenceThemes.find(({ id }) => id === theme.id)}
     {@const active = selected === theme.id && theme.modes.includes(mode) && !manager.suspended && !manager.watch && !manager.safe}
     <div class="style-entry">
-      <strong>{theme.name} <small class="muted">{theme.version} · {theme.author}{bundled ? ' · installed copy' : ''}</small></strong>
+      <strong>{theme.name} <small class="muted">{theme.version} · {theme.author}</small></strong>
       <p class="muted">{theme.description} · {theme.modes.join(' / ')}</p>
       {#if theme.image}<img class="style-screenshot" src={theme.image} alt={`${theme.name} screenshot`} loading="lazy" />{/if}
       <div class="style-actions">
-        {#if !bundled}
-          <button class="secondary" disabled={manager.safe || manager.busy || active}
-            onclick={() => onselect(theme)}>{active ? 'Selected' : 'Use theme'}</button>
-        {/if}
+        <button class="secondary" disabled={manager.safe || manager.busy || active}
+          onclick={() => onselect(theme)}>{active ? 'Selected' : 'Use theme'}</button>
         {#if item.previous}
           <button class="secondary" disabled={manager.busy} onclick={() => manager.action(() => rollback(item))}>Restore {item.previous.theme.version}</button>
         {/if}
         <button class="secondary" disabled={manager.busy} onclick={() => manager.action(async () => {
           await manager.save({ ...manager.library, installed: manager.library.installed.filter((old) => old !== item) });
-        })}>{bundled ? 'Restore bundled version' : 'Remove'}</button>
+        })}>Remove</button>
       </div>
     </div>
   {:else}
@@ -151,7 +147,7 @@
 
 <fieldset class="palette-group">
   <legend>CSS snippets</legend>
-  <p class="muted">Snippets apply in this order, after theme and appearance settings.</p>
+  <p class="muted">Snippets apply in this order, before shared Style settings.</p>
   <div class="style-actions">
     <button class="secondary" disabled={!manager.ready || manager.busy} onclick={(event) => editSnippet(event.currentTarget)}>New snippet</button>
     <button class="secondary" disabled={!manager.ready || manager.busy} onclick={() => manager.action(importSnippet)}>Import snippet</button>

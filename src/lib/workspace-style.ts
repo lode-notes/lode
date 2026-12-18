@@ -1,0 +1,117 @@
+import { acceptsStyleValue, styleOptionRules } from './style-settings';
+import type { StyleOption, StyleSettingsSource, StyleValues } from './style-settings';
+
+function number(id: string, label: string, min: number, max: number, unit = 'px', property = '--style-workspace-' + id, step = 1): StyleOption {
+  return { id, label, type: 'number', min, max, step, unit, property, default: min };
+}
+
+function color(id: string, label: string, property = '--' + id): StyleOption {
+  return { id, label, type: 'color', property, default: '#808080' };
+}
+
+function font(id: string, label: string): StyleOption {
+  return { id, label, type: 'text', property: '--font-' + id, default: '' };
+}
+
+function group(title: string, settings: StyleOption[]) {
+  return { title, settings, collapsed: true };
+}
+
+export const workspaceStyle: StyleSettingsSource = {
+  key: 'workspace', id: 'workspace', name: 'Workspace appearance', css: '', invalid: false,
+  groups: [
+    group('Note typography', [
+      font('note', 'Note font'), font('heading', 'Heading font'), font('source', 'Source and code font'),
+      number('note-size', 'Note text size', 11, 32, 'px', '--reading-size'),
+      number('code-size', 'Source and code size', 10, 28, 'px', '--source-size'),
+      number('note-leading', 'Line height', 1.2, 2.5, '', '--note-leading', .05),
+      number('heading-scale', 'Heading scale', .7, 1.7, '', '--heading-scale', .05),
+      number('title-scale', 'Title scale', 1, 2, '', '--title-scale', .05),
+      number('title-weight', 'Title weight', 400, 800, '', '--lode-title-weight', 50),
+      number('list-spacing', 'List item spacing', 0, 18),
+      number('paragraph-spacing', 'Paragraph spacing in Reading view', 0, 40),
+    ]),
+    group('Note page', [
+      number('note-width', 'Note width', 360, 1600, 'px', '--style-workspace-note-width', 10),
+      number('note-gutter', 'Side padding', 8, 100),
+      number('note-top-padding', 'Top padding', 0, 120),
+      number('note-bottom-padding', 'Bottom padding in Reading view', 0, 180),
+      number('title-rule-width', 'Title rule width', 0, 180, 'px', '--lode-title-rule'),
+      number('title-rule-height', 'Title rule thickness', 0, 8, 'px', '--lode-title-rule-height'),
+      number('page-radius', 'Page corner radius', 0, 32),
+      { id: 'page-finish', label: 'Page finish', type: 'select', property: '--style-workspace-page-finish',
+        options: [{ label: 'Flat', value: 'none' }, { label: 'Soft shadow', value: 'shadow' }], default: 'none' },
+      number('shadow-blur', 'Page shadow blur', 0, 60),
+      number('quote-border', 'Quote border thickness', 0, 8),
+      color('caret', 'Caret color', '--editor-caret'),
+    ]),
+    group('Workspace and tabs', [
+      font('ui', 'Interface font'), number('ui-size', 'Interface text size', 11, 22, 'px', '--ui-size'),
+      number('toolbar-height', 'Toolbar height', 30, 56, 'px', '--lode-toolbar-height'),
+      number('status-height', 'Status bar height', 20, 40, 'px', '--lode-status-height'),
+      number('control-radius', 'Control corner radius', 0, 24, 'px', '--lode-control-radius'),
+      number('panel-radius', 'Panel corner radius', 0, 30, 'px', '--lode-panel-radius'),
+      number('menu-radius', 'Dialog corner radius', 0, 30, 'px', '--lode-menu-radius'),
+      number('tab-height', 'Tab height', 22, 50, 'px', '--lode-tab-height'),
+      number('tab-gap', 'Tab gap', 0, 12, 'px', '--lode-tab-gap'),
+      number('tab-radius', 'Tab corner radius', 0, 24, 'px', '--lode-tab-radius'),
+      number('rail-gap', 'Tool rail button gap', 0, 16),
+    ]),
+    group('File explorer', [
+      number('tree-row-height', 'File row height', 20, 44, 'px', '--lode-tree-row-height'),
+      number('tree-gap', 'File row gap', 0, 10, 'px', '--lode-tree-gap'),
+      number('tree-inset', 'File tree side padding', 0, 24, 'px', '--lode-tree-inset'),
+      number('tree-indent', 'Folder indentation', 6, 30),
+      number('file-marker-width', 'Active file marker width (0 hides it)', 0, 8),
+    ]),
+    group('Surfaces', [
+      color('paper', 'Editor background'), color('sidebar', 'File explorer background'), color('panel', 'Note sidebar background'),
+      color('rail', 'Tool rail background'), color('chrome', 'Toolbar and status background'), color('surface', 'Dialog and menu background'),
+      color('field', 'Input background'), color('line', 'Borders'), color('quote', 'Quote and code background'),
+    ]),
+    group('Text and accents', [
+      color('text', 'Text color'), color('muted', 'Secondary text color'), color('accent', 'Accent color'),
+      color('accent-ink', 'Text on accent'), color('link', 'Link color'), color('code', 'Code color'), color('warning', 'Warning color'),
+      color('highlight', 'Hover and active background'), color('selection', 'Text selection background'),
+      ...[1, 2, 3, 4, 5, 6].map((level) => color('h' + level, 'Heading ' + level + ' color')),
+    ]),
+  ],
+};
+
+export type WorkspaceStylePreset = { id: string; name: string; values: StyleValues };
+export const workspaceStylePresetLimit = 64;
+
+export function normalizeWorkspaceStyle(input: unknown): StyleValues {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+  const values = input as Record<string, unknown>;
+  return Object.fromEntries(workspaceStyle.groups.flatMap(({ settings }) => settings.flatMap((option) => {
+    const value = Object.hasOwn(values, option.id) ? values[option.id] : undefined;
+    return acceptsStyleValue(option, value) && (option.type !== 'text' || value !== '') ? [[option.id, value] as const] : [];
+  })));
+}
+
+export function normalizeWorkspaceStylePresets(input: unknown): WorkspaceStylePreset[] {
+  if (!Array.isArray(input)) return [];
+  const ids = new Set<string>();
+  const presets: WorkspaceStylePreset[] = [];
+  for (const item of input) {
+    if (!item || typeof item.id !== 'string' || !/^[a-z0-9-]{1,64}$/.test(item.id) || ids.has(item.id) ||
+      typeof item.name !== 'string' || !item.name.trim() || item.name.length > 80 || /[\u0000-\u001f\u007f]/.test(item.name)) continue;
+    ids.add(item.id);
+    presets.push({ id: item.id, name: item.name.trim(), values: normalizeWorkspaceStyle(item.values) });
+    if (presets.length === workspaceStylePresetLimit) break;
+  }
+  return presets;
+}
+
+export function workspaceStyleRules(values: StyleValues) {
+  const rules = styleOptionRules(workspaceStyle, values, 'dark', new Set(), true);
+  const finish = values['page-finish'];
+  const shadow = finish === 'none' ? 'none' : '0 12px var(--style-workspace-shadow-blur, 25px) -16px #0008';
+  const pages = finish === 'none' || finish === 'shadow' || typeof values['shadow-blur'] === 'number'
+    ? `:is([data-lode-part="reading-pane"], [data-lode-part="editor-pane"]) { box-shadow: ${shadow}; }` : '';
+  const pageRadius = values['page-radius'];
+  const radius = typeof pageRadius === 'number' && pageRadius >= 0 && pageRadius <= 32
+    ? `:is([data-lode-part="reading-pane"], [data-lode-part="editor-pane"]) { border-radius: ${pageRadius}px; }` : '';
+  return rules + pages + radius;
+}

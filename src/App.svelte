@@ -229,7 +229,7 @@
   import { selectionEditCommands } from './lib/selection-transforms';
   import type { HeadingJump, Section } from './lib/outline';
   import type { NoteOccurrence, OutgoingOccurrence } from './lib/note-links';
-  import { applyTheme, colorValue, headingColorKey, isHexColor, loadTheme, saveTheme, switchThemeMode, themeStorageKey } from './lib/theme';
+  import { applyTheme, colorValue, headingColorKey, isHexColor, loadTheme, migrateBundledThemes, saveTheme, switchThemeMode, themeStorageKey } from './lib/theme';
   import type { AppearanceSection } from './lib/theme';
   import { styleSettingsSource } from './lib/style-settings';
   import type { ThemeDefaults, ThemePreferences } from './lib/theme';
@@ -811,6 +811,11 @@
   const snippetSheets = $derived(styleManager.snippets().map((snippet) => styleSettingsSource('snippet', snippet)));
   const configurableStyles = $derived((themeSheet ? [themeSheet, ...snippetSheets] : snippetSheets).filter(({ groups, invalid }) => groups.length || invalid));
   let themeDefaults = $state.raw<ThemeDefaults>();
+  $effect(() => {
+    if (!styleManager.ready) return;
+    const next = migrateBundledThemes(theme, (id, mode) => Boolean(styleManager.selectedTheme(id, mode)));
+    if (next !== theme) updateTheme(next);
+  });
   $effect(() => {
     const next = theme;
     themeDefaults = applyTheme(next, themeSheet, snippetSheets, themeSheet ? viewportWidth : undefined);

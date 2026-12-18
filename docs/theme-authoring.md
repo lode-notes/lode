@@ -1,6 +1,6 @@
 # Lode theme authoring · API 1
 
-Use plain CSS to restyle the whole Lode workspace. Start with [Switchyard](../templates/themes/switchyard), which turns the workspace into a compact editor, or [Folio](../templates/themes/folio), which gives notes a book-like page and the tools a floating rail. Both are made by Lode and apply directly from **Appearance → Themes → Built-in themes**. Their source files double as examples for theme authors.
+Use plain CSS to restyle the whole Lode workspace. The [Switchyard](../templates/themes/switchyard) and [Folio](../templates/themes/folio) packages are authoring examples based on the themes in **Appearance → Themes → Built-in themes**. Shared Style settings apply to both built-in and installed themes.
 
 ## Edit and test a theme
 
@@ -74,11 +74,11 @@ On `:root`, `data-theme` is `light` or `dark`. `data-lode-theme` is the active C
 | `--workspace-bar-height`, `--status-bar-height` | Sizes to set on the workspace; keep the status height at `0px` when `data-status-bar` is `off`. |
 | `--note-max-width`, `--note-padding` | Reading/Live Preview width and margins; `--note-padding` accepts CSS padding shorthand. |
 
-The cascade is **app defaults → CSS theme → personal Appearance values → enabled CSS snippets**. Put editable tokens on `:root` and keep them free of `!important`. Lode retains colors per theme and mode, and typography per theme. Use the reset controls to pick up changed package defaults.
+The cascade is **app defaults → CSS theme → personal Appearance values → enabled CSS snippets → shared Style settings**. Put editable tokens on `:root` and keep them free of `!important`. Lode retains colors per theme and mode, and typography per theme. Use the reset controls to pick up changed package defaults.
 
 ## Add controls to Style settings
 
-Add an `@lode-settings` comment to a theme or CSS snippet. Each comment holds a JSON group with a `title` and `settings` array. Set `collapsed` to `true` to start with the group folded. The active theme and enabled snippets appear under **Appearance → Style settings**.
+Add an `@lode-settings` comment to a theme or CSS snippet. Each comment holds a JSON group with a `title` and `settings` array. Set `collapsed` to `true` to start with the group folded. The installed theme and enabled snippets appear below the shared controls under **Appearance → Style settings**.
 
 ```css
 /* @lode-settings

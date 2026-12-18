@@ -5,8 +5,8 @@
   import type { StyleOption, StyleSettingsSource, StyleValues } from '../lib/style-settings';
   import type { ThemeMode } from '../lib/theme';
 
-  let { source, mode, values, onchange }: {
-    source: StyleSettingsSource; mode: ThemeMode; values: StyleValues; onchange: (values: StyleValues) => void;
+  let { source, mode, values, onchange, shared = false }: {
+    source: StyleSettingsSource; mode: ThemeMode; values: StyleValues; onchange: (values: StyleValues) => void; shared?: boolean;
   } = $props();
 
   const id = $props.id();
@@ -18,14 +18,20 @@
 
   function change(option: StyleOption, value: unknown, input?: HTMLInputElement) {
     error = status = '';
+    const key = styleValueKey(option, mode);
+    if (shared && value === '') {
+      const next = { ...values };
+      delete next[key];
+      onchange(next);
+      return;
+    }
     if (!acceptsStyleValue(option, value)) {
-      if (input) input.value = String(styleValue(option, values, mode));
+      if (input) input.value = String(shared ? values[key] ?? '' : styleValue(option, values, mode));
       error = `Enter a valid value for ${option.label}.`;
       return;
     }
-    const key = styleValueKey(option, mode);
     const next = { ...values, [key]: value };
-    if (value === styleValue(option, {}, mode)) delete next[key];
+    if (!shared && value === styleValue(option, {}, mode)) delete next[key];
     onchange(next);
   }
 
@@ -47,13 +53,13 @@
 </script>
 
 <fieldset class="palette-group style-options">
-  <legend>{source.name} <span class="muted">· {source.key.startsWith('theme:') ? 'Theme' : 'Snippet'}</span></legend>
+  <legend>{source.name}{#if !shared} <span class="muted">· {source.key.startsWith('theme:') ? 'Theme' : 'Snippet'}</span>{/if}</legend>
   {#each source.groups as group, index (index)}
     <details open={!group.collapsed}>
       <summary>{group.title}</summary>
       {#each group.settings as option (option.id)}
         {@const field = `${id}-${option.id}`}
-        {@const value = styleValue(option, values, mode)}
+        {@const value = shared ? values[styleValueKey(option, mode)] ?? '' : styleValue(option, values, mode)}
         {@const hasOverride = Object.hasOwn(values, styleValueKey(option, mode))}
         {@const description = option.description ? `${field}-description` : undefined}
         <div class="option-row">
@@ -68,6 +74,7 @@
                 onchange={(event) => change(option, event.currentTarget.checked)} />
             {:else if option.type === 'select' || option.type === 'variant'}
               <select id={field} aria-describedby={description} value={String(value)} onchange={(event) => change(option, event.currentTarget.value)}>
+                {#if shared}<option value="">Theme default</option>{/if}
                 {#each option.options as choice (choice.value)}<option value={choice.value}>{choice.label}</option>{/each}
               </select>
             {:else if option.type === 'range'}
@@ -75,21 +82,22 @@
                 oninput={(event) => change(option, event.currentTarget.valueAsNumber)} />
               <output for={field}>{value}{option.unit}</output>
             {:else if option.type === 'number'}
-              <input id={field} aria-describedby={description} type="number" min={option.min} max={option.max} step={option.step} value={Number(value)}
-                onchange={(event) => change(option, event.currentTarget.valueAsNumber, event.currentTarget)} />
+              <input id={field} aria-describedby={description} type="number" min={option.min} max={option.max} step={option.step} value={value === '' ? '' : Number(value)}
+                placeholder={shared ? 'Theme default' : undefined}
+                onchange={(event) => change(option, shared && !event.currentTarget.value && !event.currentTarget.validity.badInput ? '' : event.currentTarget.valueAsNumber, event.currentTarget)} />
               {#if option.unit}<span class="muted">{option.unit}</span>{/if}
             {:else if option.type === 'color'}
-              <input type="color" aria-label={`Pick ${option.label}`} value={String(value).slice(0, 7)}
+              <input type="color" aria-label={`Pick ${option.label}`} value={String(value).slice(0, 7) || '#808080'}
                 oninput={(event) => change(option, event.currentTarget.value + String(value).slice(7))} />
-              <input id={field} aria-describedby={description} type="text" value={String(value)} maxlength="9" spellcheck="false"
+              <input id={field} aria-describedby={description} type="text" value={String(value)} maxlength="9" spellcheck="false" placeholder={shared ? 'Theme default' : undefined}
                 onchange={(event) => change(option, event.currentTarget.value.trim(), event.currentTarget)} />
             {:else}
-              <input id={field} aria-describedby={description} type="text" value={String(value)} maxlength="200" spellcheck="false"
+              <input id={field} aria-describedby={description} type="text" value={String(value)} maxlength="200" spellcheck="false" placeholder={shared ? 'Theme default' : undefined}
                 onchange={(event) => change(option, event.currentTarget.value.trim(), event.currentTarget)} />
             {/if}
           </div>
           <button class="icon-button small" aria-label={`Reset ${option.label}`} title={`Reset ${option.label}`}
-            disabled={!hasOverride} onclick={() => change(option, styleValue(option, {}, mode))}>↶</button>
+            disabled={!hasOverride} onclick={() => change(option, shared ? '' : styleValue(option, {}, mode))}>↶</button>
         </div>
       {/each}
     </details>
@@ -97,9 +105,11 @@
   {#if source.invalid}<p class="muted">Some controls could not be loaded. Check the stylesheet’s <code>@lode-settings</code> blocks.</p>{/if}
   {#if source.groups.length}
     <div class="option-actions">
-      <button class="secondary" disabled={busy} onclick={() => transfer('import')}>Import preset</button>
-      <button class="secondary" disabled={busy} onclick={() => transfer('export')}>Export preset</button>
-      <button class="secondary" disabled={busy || !Object.keys(values).length} onclick={() => { error = status = ''; onchange({}); }}>Reset all</button>
+      {#if !shared}
+        <button class="secondary" disabled={busy} onclick={() => transfer('import')}>Import preset</button>
+        <button class="secondary" disabled={busy} onclick={() => transfer('export')}>Export preset</button>
+      {/if}
+      <button class="secondary" disabled={busy || !Object.keys(values).length} onclick={() => { error = status = ''; onchange({}); }}>{shared ? 'Use theme defaults' : 'Reset all'}</button>
     </div>
   {/if}
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}

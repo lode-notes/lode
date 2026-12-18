@@ -41,6 +41,47 @@
   --callout-color: var(--muted);
 }
 
+[data-lode-family='switchyard'] {
+  --lode-control-radius: 0px;
+  --lode-tab-radius: 0px;
+  --lode-menu-radius: 3px;
+  --lode-heading-font: var(--font-ui);
+  --lode-toolbar-height: 31px;
+  --lode-tab-height: 32px;
+  --lode-tree-row-height: 25px;
+  --lode-tree-inset: 4px;
+  --lode-tree-gap: 0px;
+  --lode-tabs-padding: 0px;
+  --lode-tabs-surface: var(--chrome);
+  --lode-tab-divider: var(--line);
+  --lode-tab-indicator: inset 0 2px var(--accent);
+  --lode-menu-shadow: 7px 7px 0 color-mix(in srgb, var(--rail), transparent 35%);
+}
+[data-lode-family='switchyard'] .rail { gap: var(--style-workspace-rail-gap, 3px); padding-block: 5px; }
+[data-lode-family='switchyard'] .tree-row[data-kind='folder'] { font-weight: 650; }
+[data-lode-family='switchyard'] .status-bar { background: var(--accent); color: var(--accent-ink); font-family: var(--mono); }
+[data-lode-family='switchyard'] .status-bar * { color: inherit; }
+
+[data-lode-family='folio'] {
+  --lode-tab-radius: 999px;
+  --lode-heading-font: Georgia, serif;
+  --lode-heading-tracking: -.05em;
+  --lode-tab-indicator: inset 0 0 0 1px var(--line);
+}
+[data-lode-family='folio'] :is(.workspace-bar, .status-bar, .explorer, .note-sidebar) { border-color: transparent; }
+[data-lode-family='folio'] .rail { margin: 8px 3px; border: 1px solid var(--line); border-radius: 22px; }
+[data-lode-family='folio'] .note-tabs { justify-content: center; border: 0; padding-block: 7px; }
+[data-lode-family='folio'] :is(.note-panes[data-note-view='read'] .reading-pane, .note-panes[data-note-view='live'] .editor-pane) {
+  margin: clamp(4px, 1.15vw, 18px);
+  border: 1px solid var(--line);
+  border-radius: 5px 5px 16px 16px;
+  background: color-mix(in srgb, var(--paper), var(--surface) 65%);
+  box-shadow: 0 12px var(--style-workspace-shadow-blur, 25px) -20px color-mix(in srgb, var(--text), transparent 30%);
+}
+[data-lode-family='folio'] .note-panes[data-note-view='live'] .editor-pane { overflow: hidden; }
+[data-lode-family='folio'] [data-note-path^='Daily/'] .note-title { border-block-end: 1px dashed var(--line); padding-block-end: .45em; }
+[data-lode-family='folio'] .markdown-body blockquote { border-inline-start-width: var(--style-workspace-quote-border, 1px); font-style: italic; }
+
 [data-lode-family='terminal'] {
   --lode-control-radius: 0px;
   --lode-panel-radius: 0px;
