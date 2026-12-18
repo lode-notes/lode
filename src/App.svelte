@@ -237,6 +237,7 @@
   import { backgroundNoteLength } from './lib/note-analysis-client';
   import { readingWordsPerMinute, selectionCounts, writingMetrics } from './lib/writing-metrics';
   import { tagKey, tagName } from './lib/note-tags';
+  import type { TagScope } from './lib/note-tags';
   import { firstSampleNote, hasSavedSampleNotes, loadSampleProject, loadSampleProjectRoot, sampleNoteStoragePrefix, sampleProjectRootKey, sampleProjectStorageKey } from './lib/sample';
   import { listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, printMobileDocument } from './lib/mobile';
   import { startMobileSync } from './lib/mobile-sync';
@@ -757,6 +758,7 @@
     return () => clearInterval(timer);
   });
   let selectedTag = $state('');
+  let tagScope = $state<TagScope>('project');
   let renameTagFrom = $state('');
   let tagMerge = $state<string[]>([]);
   let showHiddenFolders = $state(false);
@@ -3369,6 +3371,7 @@
       focusedPane = 0;
       selectedFiles = undefined;
       selectedTag = '';
+      tagScope = 'project';
       treePreferences = loadTreePreferences(vaultKey);
       attachmentJob?.abort();
       attachmentJob = attachmentReport = undefined;
@@ -5978,9 +5981,12 @@
     else showTag(name);
   }
 
-  function tagActions(name: string): ContextAction[][] {
+  function tagActions(name: string, scope: TagScope = 'project'): ContextAction[][] {
     const tag = model.tagBranches.get(tagKey(name));
     const filter = `tag:#${name}`;
+    const path = scope === 'note' ? activePath : scope === 'folder' ? parentPath(activePath) : '';
+    const pathPattern = path && literalPattern(scope === 'folder' ? path + '/' : path).replaceAll('/', '\\/');
+    const query = pathPattern ? `match-case:path:/^${pathPattern}${scope === 'note' ? '$' : ''}/ ${filter}` : filter;
     const addFilter = (term: string) => showVaultSearch(vaultQuery.trim() ? `(${vaultQuery.trim()}) ${term}` : term);
     const page: ContextAction = tag?.pages.length
       ? { label: tag.pages.length === 1 ? 'Open tag page' : 'Show tag pages', run: () => openTagPage(name) }
@@ -5992,7 +5998,7 @@
       } };
     return [[
       { label: 'Browse tag', run: () => showTag(name) },
-      { label: 'Search for tag', run: () => { vaultSearchMatchCase = false; return showVaultSearch(filter); } },
+      { label: 'Search for tag', run: () => { vaultSearchMatchCase = false; return showVaultSearch(query); } },
       { label: 'Require tag in search', run: () => addFilter(filter) },
       { label: 'Exclude tag from search', run: () => addFilter(`-${filter}`) },
       { label: 'Open a random tagged note', disabled: !tag?.paths.size, run: () => {
@@ -6009,7 +6015,7 @@
   }
 
   function tagContextMenu(event: MouseEvent, name: string, extra: ContextAction[] = []) {
-    openContextMenu(event, [...tagActions(name), extra], { surface: 'explorer' });
+    openContextMenu(event, [...tagActions(name, tagScope), extra], { surface: 'explorer' });
   }
 
   async function openTagRename(name: string, destination = name) {
@@ -7790,7 +7796,8 @@
         <div id="panel-tags" class="sidebar-content" role="tabpanel" aria-labelledby="tab-tags" hidden={layout.explorerTab !== 'tags'}>
           {#if layout.explorerTab === 'tags'}
             {#key vaultKey}
-              <TagBrowser tags={model.tagBranches} selected={selectedTag} indexing={model.indexing} canRename={Boolean(model.vault)} disabled={workspaceBusy}
+              <TagBrowser projectTags={model.tagBranches} {activePath} bind:scope={tagScope} selected={selectedTag}
+                indexing={model.indexing} canRename={Boolean(model.vault)} disabled={workspaceBusy}
                 onselect={(name) => selectedTag = name} onopen={(path) => selectFromTree({ kind: 'note', path })}
                 onpage={openTagPage} onrename={openTagRename} onmenu={tagContextMenu} />
             {/key}

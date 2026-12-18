@@ -5,11 +5,13 @@
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import type { ContextAction } from '../lib/context-menu';
   import { noteTitle, parentPath } from '../lib/paths';
-  import { dragTag, tagDragType, tagInBranch, tagKey, tagName } from '../lib/note-tags';
-  import type { TagBranch } from '../lib/workspace.svelte';
+  import { dragTag, scopeTagBranches, tagDragType, tagInBranch, tagKey, tagName } from '../lib/note-tags';
+  import type { TagBranch, TagScope } from '../lib/note-tags';
 
-  let { tags, selected, indexing, canRename, disabled, onselect, onopen, onpage, onrename, onmenu }: {
-    tags: ReadonlyMap<string, TagBranch>;
+  let { projectTags, activePath, scope = $bindable(), selected, indexing, canRename, disabled, onselect, onopen, onpage, onrename, onmenu }: {
+    projectTags: ReadonlyMap<string, TagBranch>;
+    activePath: string;
+    scope: TagScope;
     selected: string;
     indexing: boolean;
     canRename: boolean;
@@ -23,6 +25,8 @@
 
   let query = $state('');
   let collapsed = $state(new Set<string>());
+  const tags = $derived(scopeTagBranches(projectTags, scope, activePath));
+  const scopeLabel = $derived(!activePath || scope === 'project' ? 'this project' : scope === 'note' ? 'this note' : 'this folder');
   const current = $derived(tags.get(tagKey(selected)));
   const filter = $derived(tagKey(query.trim().replace(/^#/, '')));
   const sorted = $derived([...tags.entries()].sort(([, a], [, b]) => a.name.localeCompare(b.name)));
@@ -70,11 +74,20 @@
     if (!canRename || disabled || !event.dataTransfer?.types.includes(tagDragType)) return;
     event.preventDefault();
     const source = tagName(event.dataTransfer.getData(tagDragType));
-    if (!source || !tags.has(tagKey(source)) || tagInBranch(tagKey(tag.name), tagKey(source))) return;
+    if (!source || !projectTags.has(tagKey(source)) || tagInBranch(tagKey(tag.name), tagKey(source))) return;
     const leaf = source.slice(source.lastIndexOf('/') + 1);
     onrename(source, `${tag.name}/${leaf}`);
   }
 </script>
+
+<label class="tag-search-scope">
+  Search in
+  <select bind:value={() => activePath ? scope : 'project', (value) => scope = value}>
+    <option value="project">Project</option>
+    <option value="note" disabled={!activePath}>Current note</option>
+    <option value="folder" disabled={!activePath}>Note folder and subfolders</option>
+  </select>
+</label>
 
 {#if selected}
   <div class="tag-browser-header">
@@ -101,7 +114,7 @@
       {/each}
     </div>
   {:else}
-    <p class="muted tree-empty">{indexing ? 'Indexing tags…' : 'No notes with this tag.'}</p>
+    <p class="muted tree-empty">{indexing ? 'Indexing tags…' : 'No notes with this tag in ' + scopeLabel + '.'}</p>
   {/if}
 {:else}
   <div class="tag-browser-header"><input type="search" placeholder="Filter tags" aria-label="Filter tags" bind:value={query} /></div>
@@ -126,11 +139,13 @@
       {/each}
     </div>
   {:else}
-    <p class="muted tree-empty">{indexing ? 'Indexing tags…' : query ? 'No matching tags.' : 'No tags in this project.'}</p>
+    <p class="muted tree-empty">{indexing ? 'Indexing tags…' : query ? 'No matching tags.' : 'No tags in ' + scopeLabel + '.'}</p>
   {/if}
 {/if}
 
 <style>
+  .tag-search-scope { display: flex; align-items: center; gap: 8px; padding: 6px 8px 0; white-space: nowrap; }
+  .tag-search-scope select { flex: 1; min-width: 0; padding: 5px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--field); }
   .tag-branch { display: flex; min-width: 0; align-items: center; }
   .tag-branch-label { flex: 1; min-width: 0; }
 </style>

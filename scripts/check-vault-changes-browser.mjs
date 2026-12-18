@@ -1441,6 +1441,70 @@ test('organizes tag branches, opens tag pages, and confirms tag merges before wr
     await page.locator('.document-pane[data-active] [data-note-path="Tag - work - review.md"]').waitFor();
   }));
 
+test('scopes the Tags sidebar to the active note, its folder tree, or the project', { timeout: 90_000 }, () =>
+  withProject(async ({ page }) => {
+    await page.evaluate(() => {
+      for (const folder of ['images/nested', 'images-old']) window.fixture.mkdir(folder);
+      window.fixture.write('images/Scoped.md', '# Scoped\n\n#shared/local #current');
+      window.fixture.write('images/nested/Nested.md', '---\ntags: [shared/nested]\naliases: ["#pages/nested"]\n---\n# Nested');
+      window.fixture.write('images-old/Outside.md', '# Outside\n\n#shared/outside');
+      window.fixture.write('00 Home.md', '# Home\n\n#shared/root');
+    });
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Refresh project');
+    await page.getByRole('option').filter({ has: page.locator('strong').and(page.getByText('Refresh project', { exact: true })) }).click();
+
+    const filesTab = page.getByRole('tab', { name: 'Files', exact: true });
+    const tagsTab = page.getByRole('tab', { name: 'Tags', exact: true });
+    const files = page.getByRole('navigation', { name: 'Project files' });
+    await files.locator('[data-tree-path="images"]').click();
+    await files.locator('[data-tree-path="images/Scoped.md"]').click();
+    await page.locator('.document-pane[data-active] [data-note-path="images/Scoped.md"]').waitFor();
+    await tagsTab.click();
+
+    const tags = page.locator('#panel-tags');
+    const scope = tags.getByRole('combobox', { name: 'Search in', exact: true });
+    const tagRow = (tag, count) => tags.getByRole('button', { name: '#' + tag + ', ' + count + (count === 1 ? ' note' : ' notes'), exact: true });
+    assert.equal(await scope.inputValue(), 'project');
+    await tagRow('shared', 4).waitFor();
+
+    await scope.selectOption('note');
+    await tagRow('shared', 1).click();
+    await tags.getByRole('button', { name: 'Scoped images', exact: true }).waitFor();
+    assert.equal(await tags.getByRole('button', { name: /Nested|Outside|Home/u }).count(), 0);
+
+    await scope.selectOption('folder');
+    await tags.getByRole('button', { name: 'Nested images/nested', exact: true }).waitFor();
+    assert.equal(await tags.getByRole('button', { name: /Outside|Home/u }).count(), 0);
+    await tags.getByRole('button', { name: 'All tags', exact: true }).click();
+    await tagRow('shared', 2).waitFor();
+    await tagRow('pages/nested', 0).waitFor();
+    const filter = tags.getByRole('searchbox', { name: 'Filter tags' });
+    await filter.fill('outside');
+    await tags.getByText('No matching tags.', { exact: true }).waitFor();
+    await filter.clear();
+
+    await tags.getByRole('button', { name: 'Actions for #shared', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Search for tag', exact: true }).click();
+    const search = page.getByRole('textbox', { name: 'Search project' });
+    assert.equal(await search.inputValue(), 'match-case:path:/^images\\// tag:#shared');
+    const results = page.getByRole('list', { name: 'Search results' });
+    await results.locator('button[title="images/Scoped.md"]').waitFor();
+    await results.locator('button[title="images/nested/Nested.md"]').waitFor();
+    assert.equal(await results.getByRole('listitem').count(), 2);
+    await tagsTab.click();
+    assert.equal(await scope.inputValue(), 'folder');
+
+    await filesTab.click();
+    await files.locator('[data-tree-path="00 Home.md"]').click();
+    await page.locator('.document-pane[data-active] [data-note-path="00 Home.md"]').waitFor();
+    await tagsTab.click();
+    await tagRow('shared', 4).waitFor();
+    await scope.selectOption('note');
+    await tagRow('shared', 1).click();
+    await tags.locator('button[title="00 Home.md"]').waitFor();
+  }));
+
 test('previews ordered frontmatter migrations and undoes all their steps together', { timeout: 90_000 }, () =>
   withProject(async ({ page, read, openProject }) => {
     const command = async (name) => {

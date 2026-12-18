@@ -1,4 +1,36 @@
 import type { MarkdownConfig } from '@lezer/markdown';
+import { parentPath, pathInFolder } from './paths';
+
+export type TagScope = 'project' | 'note' | 'folder';
+export interface TagBranch { name: string; paths: Set<string>; pages: string[]; parent?: string; children: string[] }
+
+export function scopeTagBranches(tags: ReadonlyMap<string, TagBranch>, scope: TagScope, activePath: string) {
+  const folder = parentPath(activePath);
+  if (scope === 'project' || !activePath || (scope === 'folder' && !folder)) return tags;
+
+  const matches = (path: string) => scope === 'note' ? path === activePath : pathInFolder(path, folder);
+  const scoped = new Map<string, TagBranch>();
+  for (const [key, tag] of tags) {
+    const paths = scope === 'note'
+      ? new Set(tag.paths.has(activePath) ? [activePath] : [])
+      : new Set([...tag.paths].filter(matches));
+    const pages = tag.pages.filter(matches);
+    if (!paths.size && !pages.length) continue;
+    scoped.set(key, { ...tag, paths, pages });
+
+    // A matching tag page can be the only entry under its branch.
+    let parent = tag.parent;
+    while (parent && !scoped.has(parent)) {
+      const ancestor = tags.get(parent)!;
+      scoped.set(parent, { ...ancestor, paths: new Set(), pages: [] });
+      parent = ancestor.parent;
+    }
+  }
+  for (const tag of scoped.values()) {
+    tag.children = tag.children.filter((child) => scoped.has(child));
+  }
+  return scoped;
+}
 
 const tagPath = /[\p{L}\p{M}\p{N}_-]+(?:\/[\p{L}\p{M}\p{N}_-]+)*/u.source;
 const fullTag = new RegExp(`^${tagPath}$`, 'u');

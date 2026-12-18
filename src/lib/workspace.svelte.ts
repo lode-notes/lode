@@ -15,6 +15,7 @@ import type { PropertyChangeRequest, PropertyValue } from './frontmatter';
 import type { MarkdownFormatOptions, MarkdownLineChange } from './markdown-quality';
 import type { LinkOccurrence, NoteOccurrence, OccurrenceScan, OutgoingOccurrence } from './note-links';
 import { tagInBranch, tagKey, tagName } from './note-tags';
+import type { TagBranch } from './note-tags';
 import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, LinkResolver, newBasePath, newNotePath, noteTitle, parentPath, pathInFolder } from './paths';
 import type { VaultLink } from './paths';
 import { FileRecovery } from './recovery';
@@ -51,7 +52,6 @@ interface IndexedNote extends Omit<ReturnType<typeof analyzeNote>, 'outline'> {
 }
 
 interface IndexedTag { name: string; paths: string[] }
-export interface TagBranch { name: string; paths: Set<string>; pages: string[]; parent?: string; children: string[] }
 export type NoteAudit = 'orphans' | 'no-outgoing' | 'duplicate-titles';
 
 export interface LocalGraphSnapshot {
