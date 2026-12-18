@@ -2,7 +2,7 @@
 
 Lode is an offline-first Markdown editor for Windows, Linux, macOS, and mobile. A project is a folder of plain Markdown files and attachments. Editing, linking, and search work offline without an account.
 
-**[Download Lode 1.4.0](https://github.com/lode-notes/lode/releases/tag/v1.4.0)** · [Install guide](https://docs.lodenotes.com/start/install/) · [Documentation](https://docs.lodenotes.com/)
+**[Download Lode](https://github.com/lode-notes/lode/releases/latest)** · [Install guide](https://docs.lodenotes.com/start/install/) · [Documentation](https://docs.lodenotes.com/)
 
 ![Lode's editor with a project file tree, a Markdown note with an embedded map, and a heading outline](docs/readme/workspace.webp)
 
@@ -36,14 +36,14 @@ Lode is an offline-first Markdown editor for Windows, Linux, macOS, and mobile. 
 | macOS 13.3+ | Contributors wanted for testing, signing, and distribution. |
 | iPhone | Contributors wanted for device testing and distribution. |
 
-See the [release notes](https://github.com/lode-notes/lode/releases/tag/v1.4.0) for checksums and Apple development builds. See the [platform compatibility guide](docs/platform-compatibility.md) for requirements. Windows and Linux support two-way [Lode Sync](docs/site/src/content/docs/settings/sync.md). Android can edit downloaded Markdown notes offline, upload edits when it reconnects, and send new Inbox captures.
+See the [release notes](https://github.com/lode-notes/lode/releases/latest) for checksums and Apple development builds. See the [platform compatibility guide](docs/platform-compatibility.md) for requirements. Windows and Linux support two-way [Lode Sync](docs/site/src/content/docs/settings/sync.md). Android can edit downloaded Markdown notes offline, upload edits when it reconnects, and send new Inbox captures.
 
 ## Build from source
 
 Install Node.js 22.13+, Rust 1.93+, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
 
 ```sh
-git clone --branch v1.4.0 https://github.com/lode-notes/lode.git
+git clone --branch v1.4.1 https://github.com/lode-notes/lode.git
 cd lode
 npm ci
 npm run tauri -- dev
