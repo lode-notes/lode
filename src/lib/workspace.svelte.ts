@@ -34,7 +34,7 @@ import { emptyMarkdownSyntax, withMarkdownSyntax } from './plugin-markdown';
 import type { MarkdownSyntaxRule } from './plugin-markdown';
 import type { SearchDocument } from './vault-search';
 import { VaultSearchClient } from './search-client';
-import { findPattern, textMatchContext, textMatches } from './find-replace';
+import { replaceProjectText, textMatchContext, textMatches } from './find-replace';
 import type { FindOptions, ProjectFindScope } from './find-replace';
 import { applyPluginProperties, pluginBatchEdits, pluginLinkDestination, pluginMetadataPositions, pluginNoteMetadata, pluginSearchOptions } from './plugin-vault';
 import type { PdfOcrOptions } from './ocr-settings';
@@ -1937,8 +1937,7 @@ export class Workspace {
         if (!first) continue;
         matches.push({ path, count, first });
         if (replacement === undefined) continue;
-        const start = previous.startsWith('\uFEFF') ? 1 : 0;
-        const markdown = previous.slice(0, start) + previous.slice(start).replace(findPattern(options), () => replacement);
+        const markdown = replaceProjectText(previous, options, replacement);
         if (previous !== markdown) updates.push({ path, previous, markdown });
       }
     }

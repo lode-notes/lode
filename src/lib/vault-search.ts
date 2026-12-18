@@ -4,7 +4,7 @@ import type { SearchProperty } from './frontmatter';
 import { encodePath, escapeMarkdownLabel } from './markdown-file-link';
 import { fileName, isMarkdown, noteTitle } from './paths';
 import type { LinkResolver, VaultLink } from './paths';
-import { noteTagSyntax, tagName } from './note-tags';
+import { noteTagSyntax, tagInBranch, tagKey, tagName } from './note-tags';
 import { literalPattern } from './search-query';
 import type { SearchExpression, SearchScope, SearchTerm } from './search-query';
 import { pluginMarkdownConfig } from './plugin-markdown';
@@ -132,6 +132,9 @@ function comparable(value: SearchProperty) {
     if (Number.isFinite(number)) return { value: number, kind: 'number' };
   }
   if (/^\d{4}-\d{2}-\d{2}(?:[T ][\d:.+-]+Z?)?$/iu.test(value)) {
+    const day = value.slice(0, 10);
+    const midnight = new Date(day);
+    if (!Number.isFinite(midnight.getTime()) || midnight.toISOString().slice(0, 10) !== day) return;
     const date = Date.parse(value);
     if (Number.isFinite(date)) return { value: date, kind: 'date' };
   }
@@ -271,9 +274,13 @@ export class IndexedSearchDocument {
     const name = fileName(path);
     const pattern = getPattern(term, matchCase, field === 'file' || field === 'path');
     if (field === 'tag' || (blockQuery && !field && term.kind === 'word' && term.value.startsWith('#') && tagName(term.value))) {
-      const needle = term.value.replace(/^#/u, '').normalize('NFC');
-      const matchesTag = (tag: string) => term.kind === 'regex' ? test(pattern, '#' + tag)
-        : sameText(tag, needle, matchCase) || (term.kind === 'word' && sameText(tag.slice(0, needle.length + 1), needle + '/', matchCase));
+      const normalize = matchCase ? (tag: string) => tag.normalize('NFC') : tagKey;
+      const needle = normalize(term.value.replace(/^#/u, ''));
+      const matchesTag = (tag: string) => {
+        if (term.kind === 'regex') return test(pattern, '#' + tag);
+        const key = normalize(tag);
+        return term.kind === 'word' ? tagInBranch(key, needle) : key === needle;
+      };
       if (blockQuery && range) {
         for (const tag of this.containedRegions('inline-tag', range)) {
           if (matchesTag(source!.slice(tag.from + 1, tag.to).normalize('NFC'))) return filterMatch;

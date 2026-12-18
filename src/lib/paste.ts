@@ -53,14 +53,27 @@ export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> 
       const item = items.find((item) => item.types.includes(type));
       return item ? (await item.getType(type)).text() : '';
     };
-    const readFiles = async () => (await Promise.all(items.map(async (item) => {
-      // Several image types may represent the same image. Take only one per item.
-      const type = item.types.find((type) => type.startsWith('image/')) ?? item.types.find((type) => type === 'application/pdf');
-      if (!type) return [];
-      const blob = await item.getType(type);
-      const file = blob instanceof File ? blob : new File([blob], type === 'application/pdf' ? 'Pasted PDF.pdf' : '', { type });
-      return [attachmentInput(file, true)];
-    }))).flat();
+    const readFiles = async () => {
+      const reads = await Promise.allSettled(items.map(async (item) => {
+        // Several image types may represent the same image. Take only one per item.
+        const types = item.types.filter((type) => type.startsWith('image/'));
+        if (item.types.includes('application/pdf')) types.push('application/pdf');
+        let failed: { reason: unknown } | undefined;
+        for (const type of types) {
+          try {
+            const blob = await item.getType(type);
+            const file = blob instanceof File ? blob : new File([blob], type === 'application/pdf' ? 'Pasted PDF.pdf' : '', { type });
+            return [attachmentInput(file, true)];
+          } catch (reason) { failed = { reason }; }
+        }
+        if (failed) throw failed.reason;
+        return [];
+      }));
+      const files = reads.flatMap((read) => read.status === 'fulfilled' ? read.value : []);
+      const failed = reads.find((read) => read.status === 'rejected');
+      if (!files.length && failed) throw failed.reason;
+      return files;
+    };
     const [html, text, files] = await Promise.allSettled([
       mode === 'attachment' ? '' : readText('text/html'),
       mode === 'attachment' ? '' : readText('text/plain'),
