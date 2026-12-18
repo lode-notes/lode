@@ -15,11 +15,13 @@ function cueTime(value: string) {
 const cueEntities: Record<string, string> = { amp: '&', lt: '<', gt: '>', nbsp: ' ', lrm: '\u200e', rlm: '\u200f' };
 
 export function transcriptPassages(source: string): SearchPassage[] {
-  const blocks = source.replace(/^\uFEFF/u, '').replace(/\r\n?/gu, '\n').split(/\n[\t ]*\n/u);
+  const text = source.replace(/^\uFEFF/u, '').replace(/\r\n?/gu, '\n');
+  const webvtt = /^WEBVTT(?:[\t ]|\n|$)/u.test(text);
+  const blocks = text.split(/\n[\t ]*\n/u);
   const passages: SearchPassage[] = [];
-  for (const block of blocks) {
+  for (const [index, block] of blocks.entries()) {
     const lines = block.trim().split('\n');
-    if (/^(?:WEBVTT|NOTE|STYLE|REGION)(?:\s|$)/u.test(lines[0])) continue;
+    if (webvtt && (index === 0 || /^NOTE(?:[\t ]|$)|^(?:STYLE|REGION)$/u.test(lines[0]))) continue;
     const timing = lines[0].includes('-->') ? 0 : 1;
     const row = /^\s*(\S+)\s+-->\s+(\S+)(?:\s.*)?$/u.exec(lines[timing] ?? '');
     if (!row) continue;
@@ -35,7 +37,14 @@ export function transcriptPassages(source: string): SearchPassage[] {
 
 export function transcriptMedia(path: string, attachments: readonly string[]) {
   const stem = path.replace(/\.(?:vtt|srt)$/iu, '');
-  if (mediaKind(stem) && attachments.includes(stem)) return stem;
-  const matches = attachments.filter((candidate) => mediaKind(candidate) && candidate.replace(/\.[^./]+$/u, '') === stem);
+  const normalize = (name: string) => name.normalize('NFC').toLowerCase();
+  const key = normalize(stem);
+  const media = attachments.filter(mediaKind);
+  if (media.includes(stem)) return stem;
+  const fullMatches = media.filter((candidate) => normalize(candidate) === key);
+  if (fullMatches.length) return fullMatches.length === 1 ? fullMatches[0] : undefined;
+  const exact = media.filter((candidate) => candidate.replace(/\.[^./]+$/u, '') === stem);
+  if (exact.length) return exact.length === 1 ? exact[0] : undefined;
+  const matches = media.filter((candidate) => normalize(candidate.replace(/\.[^./]+$/u, '')) === key);
   if (matches.length === 1) return matches[0];
 }

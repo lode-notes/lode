@@ -84,7 +84,7 @@ export function parseSearch(query: string): SearchExpression | undefined {
         space();
         const quoted = enclosed('"');
         const bare = quoted === undefined ? /^[^:\]\n]+/u.exec(query.slice(at))?.[0] : undefined;
-        const name = (quoted ?? bare)?.trim();
+        const name = quoted ?? bare?.trim();
         if (!name) throw new Error('Enter a property name inside the brackets.');
         if (bare) at += bare.length;
         space();

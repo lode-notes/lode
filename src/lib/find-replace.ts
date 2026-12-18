@@ -1,14 +1,27 @@
 import { literalPattern } from './search-query';
+import { normalizeLineEndings } from './text-cleanup';
 import type { SearchMatch } from './vault-search';
 
 export type FindOptions = { text: string; matchCase: boolean; wholeWord: boolean };
 export type MatchRange = { from: number; to: number };
 export type ProjectFindScope = { folder: string; subfolders: boolean };
 
-export function findPattern({ text, matchCase, wholeWord }: FindOptions) {
+export function findPattern({ text, matchCase, wholeWord }: FindOptions, diskLineEndings = false) {
   const word = '[\\p{L}\\p{M}\\p{N}_]';
-  const literal = literalPattern(text);
+  const escaped = literalPattern(normalizeLineEndings(text));
+  // Treat a CRLF pair as a single newline, even when matching several in a row.
+  const literal = diskLineEndings ? escaped.replaceAll('\n', '(?:\\r\\n|\\r(?!\\n)|(?<!\\r)\\n)') : escaped;
   return new RegExp(wholeWord ? `(?<!${word})${literal}(?!${word})` : literal, matchCase ? 'gu' : 'giu');
+}
+
+export function replaceProjectText(source: string, options: FindOptions, replacement: string) {
+  if (!options.text) return source;
+  const bom = source.startsWith('\ufeff') ? '\ufeff' : '';
+  const lineEnding = source.includes('\r\n') ? '\r\n' : !source.includes('\n') && source.includes('\r') ? '\r' : '\n';
+  const normalized = normalizeLineEndings(replacement);
+  const insert = normalized.replaceAll('\n', lineEnding);
+  return bom + source.slice(bom.length).replace(findPattern(options, true), (match) =>
+    normalizeLineEndings(match) === normalized ? match : insert);
 }
 
 export function* textMatches(source: string, options: FindOptions): Generator<MatchRange> {

@@ -57,11 +57,15 @@ export function namedFootnoteEdits(source: string, at: number, label: string, bo
 }
 
 export function footnoteDestination(footnotes: ReturnType<typeof noteFootnotes>, cursor: number) {
+  let adjacent: { from: number; to: number } | undefined;
   for (const { definition, references } of footnotes) {
     if (!definition || !references.length) continue;
-    if (references.some(({ from, to }) => from <= cursor && cursor <= to)) return definition;
-    if (definition.from <= cursor && cursor <= definition.to) return references[0];
+    if (references.some(({ from, to }) => from <= cursor && cursor < to)) return definition;
+    if (definition.from <= cursor && cursor < definition.to) return references[0];
+    if (references.some(({ to }) => cursor === to)) adjacent ??= definition;
+    if (cursor === definition.to) adjacent ??= references[0];
   }
+  return adjacent;
 }
 
 export type ProjectLinkFormat = 'markdown' | 'wiki' | 'embed';

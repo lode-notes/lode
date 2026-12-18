@@ -38,9 +38,33 @@ const { missingWikiNote, wikiSuggestions } = await server.ssrLoadModule('/src/li
 const { clipboardTextTable, pasteLink } = await server.ssrLoadModule('/src/lib/paste-text.ts');
 const { readClipboard } = await server.ssrLoadModule('/src/lib/paste.ts');
 const { pdfOcrMarkdown } = await server.ssrLoadModule('/src/lib/pdf-markdown.ts');
+const { pdfHighlightMarkdown } = await server.ssrLoadModule('/src/lib/pdf-highlight.ts');
 const { markdownFileLink } = await server.ssrLoadModule('/src/lib/markdown-file-link.ts');
 const { moveSection } = await server.ssrLoadModule('/src/lib/outline.ts');
 const { rankPaletteEntries } = await server.ssrLoadModule('/src/lib/commands.ts');
+const { replaceProjectText, textMatches } = await server.ssrLoadModule('/src/lib/find-replace.ts');
+const { footnoteDestination } = await server.ssrLoadModule('/src/lib/note-insertions.ts');
+
+test('project replacement matches multiline text across disk line endings', () => {
+  const options = { text: 'one\ntwo', matchCase: false, wholeWord: true };
+  for (const ending of ['\n', '\r\n', '\r']) {
+    const source = `\ufeffbefore${ending}ONE${ending}two${ending}after`;
+    assert.equal([...textMatches(source.slice(1).replace(/\r\n?/g, '\n'), options)].length, 1);
+    assert.equal(replaceProjectText(source, options, '$&\nnew'), `\ufeffbefore${ending}$&${ending}new${ending}after`);
+  }
+  const mixed = '\ufeffbefore\none\r\ntwo\rafter';
+  assert.equal(replaceProjectText(mixed, options, 'one\ntwo'), mixed);
+  assert.equal(replaceProjectText(mixed, options, 'new'), '\ufeffbefore\nnew\rafter');
+  assert.equal(replaceProjectText('one\r\ntwo', { ...options, text: 'one\n\ntwo' }, 'new'), 'one\r\ntwo');
+});
+
+test('footnote navigation prefers the reference under a shared cursor boundary', () => {
+  const source = 'Text[^one][^two]\n\n[^one]: First\n[^two]: Second';
+  const [first, second] = noteFootnotes(source);
+  assert.equal(first.references[0].to, second.references[0].from);
+  assert.deepEqual(footnoteDestination([first, second], second.references[0].from), second.definition);
+  assert.deepEqual(footnoteDestination([first, second], second.references[0].to), second.definition);
+});
 
 test('legacy layout settings preserve both explicit toolbar visibility choices', () => {
   assert.equal(normalizeLayout({ formattingToolbar: true }).formattingToolbar, 'shown');
@@ -252,6 +276,47 @@ test('paste keeps readable clipboard text when an advertised rich format fails',
     assert.deepEqual(await readClipboard(mode), { html: '', text, files: [] });
   }
   await assert.rejects(readClipboard('attachment'), /Clipboard access is unavailable/);
+});
+
+test('paste keeps a readable attachment when another clipboard item fails', async (t) => {
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  const pdf = new File(['PDF bytes'], 'Report.pdf', { type: 'application/pdf' });
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read: async () => [
+    { types: ['image/png'], async getType() { throw new Error('Image unavailable'); } },
+    { types: ['application/pdf'], async getType() { return pdf; } },
+  ] } });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(navigator, 'clipboard', descriptor);
+    else delete navigator.clipboard;
+  });
+  assert.deepEqual((await readClipboard('attachment')).files, [{ file: pdf, name: 'Report.pdf' }]);
+});
+
+test('paste tries the other image representations of a clipboard item', async (t) => {
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  const image = new File(['JPEG bytes'], 'Figure.jpg', { type: 'image/jpeg' });
+  const requests = [];
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read: async () => [{
+    types: ['image/png', 'image/jpeg', 'application/pdf'],
+    async getType(type) {
+      requests.push(type);
+      if (type === 'image/jpeg') return image;
+      throw new Error('Representation unavailable');
+    },
+  }] } });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(navigator, 'clipboard', descriptor);
+    else delete navigator.clipboard;
+  });
+  assert.deepEqual((await readClipboard('attachment')).files, [{ file: image, name: 'Figure.jpg' }]);
+  assert.deepEqual(requests, ['image/png', 'image/jpeg']);
+});
+
+test('PDF highlight quotes render separator dashes and list markers as literal text', () => {
+  for (const quote of ['---', '- - -', '- bullet', '1. numbered', '1.', '1)']) {
+    const link = pdfHighlightMarkdown('Manual.pdf', 1, [[0, 0, 100, 100]], quote);
+    assert.ok(renderMarkdownMarkup(link).includes(`<p>${quote}</p>`), quote);
+  }
 });
 
 test('PDF OCR imports text containing Markdown extension markers literally', () => {

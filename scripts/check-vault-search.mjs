@@ -38,6 +38,48 @@ const docs = [
 ];
 const paths = (query, matchCase = false) => search(query, docs, matchCase).map(({ path }) => path);
 
+test('quoted search keys preserve spaces in YAML property names', () => {
+  const fixture = [{ path: 'Props.md', source: '---\n" status ": Ready\nstatus: Pending\n---\n' }];
+  assert.equal(search('[" status ":Ready] [ status :Pending]', fixture).length, 1);
+  assert.equal(search('[" status ":Pending]', fixture).length, 0);
+});
+
+test('project search rejects impossible calendar dates in ordered property comparisons', () => {
+  const fixture = [
+    { path: 'Invalid.md', source: '---\ndue: 2026-02-30\n---\n' },
+    { path: 'Valid.md', source: '---\ndue: 2024-02-29T23:00:00-05:00\n---\n' },
+  ];
+  assert.deepEqual(search('[due:>=2024-02-29]', fixture).map(({ path }) => path), ['Valid.md']);
+  assert.deepEqual(search('[due:<2024-02-30]', fixture), []);
+  assert.deepEqual(search('[due:"2026-02-30"]', fixture).map(({ path }) => path), ['Invalid.md']);
+});
+
+test('search matches nested Unicode tags when case folding expands the parent name', () => {
+  const source = '# Note\n\n#İ/next';
+  const entry = { path: 'Note.md', source, tags: ['İ/next'] };
+  assert.equal(search('tag:#i\u0307', [entry]).length, 1);
+  assert.equal(search('tag:#i\u0307', [entry], true).length, 0);
+  assert.equal(search('tag:"#i\u0307"', [entry]).length, 0);
+  const blocks = new IndexedSearchDocument(entry);
+  assert.equal(blocks.blockResults(parseSearch('#i\u0307'), false, () => undefined, 0, 10).count, 1);
+});
+
+test('transcript parsing distinguishes cue identifiers from format headers', () => {
+  const vtt = 'WEBVTT\n\nNOTE comment\n00:00.000 --> 00:01.000\nSkip this\n\n' +
+    'WEBVTT recording\n00:02.000 --> 00:03.000\nFirst cue\n\nSTYLE intro\n00:04.000 --> 00:05.000\nSecond cue';
+  assert.deepEqual(transcriptPassages(vtt).map(({ text }) => text), ['First cue', 'Second cue']);
+  const srt = 'NOTE\n00:00:02,000 --> 00:00:03,000\nThird cue';
+  assert.deepEqual(transcriptPassages(srt).map(({ text }) => text), ['Third cue']);
+});
+
+test('transcript pairing recognizes case and Unicode variants without guessing between recordings', () => {
+  const recording = 'Audio/Café.MP4';
+  assert.equal(transcriptMedia('audio/Cafe\u0301.mp4.vtt', [recording]), recording);
+  assert.equal(transcriptMedia('Audio/café.srt', [recording]), recording);
+  assert.equal(transcriptMedia('Audio/café.srt', [recording, 'Audio/Cafe\u0301.wav']), undefined);
+  assert.equal(transcriptMedia('Audio/Café.MP4.srt', [recording, 'Audio/CAFÉ.mp4']), recording);
+});
+
 test('regular expressions with explicit flags preserve their case behavior', () => {
   assert.deepEqual(paths('content:/nasa/u'), []);
   assert.deepEqual(paths('content:/NASA/u'), ['Projects/Atlas.md']);
