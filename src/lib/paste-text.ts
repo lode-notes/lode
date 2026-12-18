@@ -58,7 +58,7 @@ export function delimitedRows(text: string, delimiter: string) {
 
 function tableCell(text: string) {
   return text.trim().replace(/[&<>\\]/g, (character) => `&#${character.charCodeAt(0)};`)
-    .replace(/[|`*_~[\]]/g, '\\$&').replace(/\n/g, '<br>');
+    .replace(/[|`*_~[\]=$%]/g, '\\$&').replace(/\n/g, '<br>');
 }
 
 export function clipboardTextTable(input: string, explicit = false) {

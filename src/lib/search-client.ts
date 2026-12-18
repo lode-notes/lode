@@ -92,10 +92,9 @@ export class VaultSearchClient {
     for (const document of documents) {
       next.set(document.path, document);
       const previous = this.documents.get(document.path);
-      // Links (even an empty list) signal that note metadata has arrived for this source.
       if (!previous || previous.source !== document.source || previous.passages !== document.passages || previous.canvas !== document.canvas ||
-        previous.markdownSyntax !== document.markdownSyntax ||
-        Boolean(previous.links) !== Boolean(document.links) ||
+        previous.markdownSyntax !== document.markdownSyntax || previous.tags !== document.tags ||
+        previous.aliases !== document.aliases || previous.links !== document.links ||
         previous.modifiedAt !== document.modifiedAt || previous.createdAt !== document.createdAt) upsert.push(document);
     }
     const remove = [...this.documents.keys()].filter((path) => !next.has(path));

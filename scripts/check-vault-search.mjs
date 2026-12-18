@@ -9,7 +9,10 @@ const server = await createServer({
 });
 after(() => server.close());
 const { parseSearch } = await server.ssrLoadModule('/src/lib/search-query.ts');
-const { IndexedSearchDocument, locateSearchMatch, searchMatchLabel } = await server.ssrLoadModule('/src/lib/vault-search.ts');
+const { IndexedSearchDocument, locateSearchMatch, searchMatchLabel, searchResultLinks } = await server.ssrLoadModule('/src/lib/vault-search.ts');
+const { VaultSearchClient } = await server.ssrLoadModule('/src/lib/search-client.ts');
+const { LinkResolver } = await server.ssrLoadModule('/src/lib/paths.ts');
+const { noteAttachmentReferences } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { bookmarkId, normalizeBookmarks } = await server.ssrLoadModule('/src/lib/bookmarks.ts');
 const { transcriptPassages, transcriptMedia } = await server.ssrLoadModule('/src/lib/search-transcripts.ts');
 const { SemanticVaultSearch } = await server.ssrLoadModule('/src/lib/search-semantic.ts');
@@ -33,6 +36,47 @@ const docs = [
   { path: 'Projects/Reference.pdf' },
 ];
 const paths = (query, matchCase = false) => search(query, docs, matchCase).map(({ path }) => path);
+
+test('scoped search keeps excerpts when another line matches only an exclusion', () => {
+  const [result] = search('line:(launch OR -draft)', [{ path: 'Meeting.md', source: 'Metadata\nlaunch draft' }]);
+  assert.deepEqual(result.matches.map(({ text, line }) => [text, line]), [['launch', 2]]);
+});
+
+test('the search client refreshes changed tags, aliases, and links for an unchanged source', async (t) => {
+  const sent = [];
+  class SearchWorker extends EventTarget {
+    postMessage(request) {
+      sent.push(request);
+      if (request.type === 'search') {
+        this.dispatchEvent(new MessageEvent('message', { data: { id: request.id, type: 'result', page: { paths: [], results: [] } } }));
+      }
+    }
+    terminate() {}
+  }
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+  Object.defineProperty(globalThis, 'Worker', { configurable: true, value: SearchWorker });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'Worker', descriptor);
+    else delete globalThis.Worker;
+  });
+  const client = new VaultSearchClient();
+  const options = { query: 'Example', matchCase: false, limit: 10, offset: 0, sort: 'relevance', excludedFolders: [] };
+  const initial = { path: 'Example.md', source: 'Example', tags: ['old'], aliases: ['Before'], links: [{ target: 'Old', wiki: true }] };
+  const tagUpdate = { ...initial, tags: ['new'] };
+  const aliasUpdate = { ...tagUpdate, aliases: ['After'] };
+  const linkUpdate = { ...aliasUpdate, links: [{ target: 'New', wiki: true }] };
+  const signal = new AbortController().signal;
+  for (const document of [initial, tagUpdate, aliasUpdate, linkUpdate, linkUpdate]) await client.run([document], options, signal);
+  assert.deepEqual(sent.filter(({ type }) => type === 'sync').flatMap(({ upsert }) => upsert), [initial, tagUpdate, aliasUpdate, linkUpdate]);
+});
+
+test('copied search links resolve from another folder and support Markdown punctuation in filenames', () => {
+  const results = ['Plan.md', 'Notes/Release #1.md', 'Notes/Agenda [Draft].md'];
+  const from = 'Nested/Index.md';
+  const resolver = new LinkResolver([...results, 'Nested/Plan.md', from]);
+  const copied = searchResultLinks(results, resolver);
+  assert.deepEqual(noteAttachmentReferences(copied).links.map((link) => resolver.resolve(from, link)), results);
+});
 
 test('combines Boolean expressions, phrases, glob and scope filters', () => {
   assert.deepEqual(paths('path:Projects/ file:*.md (launch OR "new review") -old'), ['Projects/Atlas.md']);
