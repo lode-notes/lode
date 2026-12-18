@@ -1,4 +1,4 @@
-import { themeFamilies, themeFamily, themePresetIds, themePresets } from './theme-presets';
+import { legacyDarkColors, themeFamilies, themeFamily, themePresetIds, themePresets } from './theme-presets';
 import type { ThemeFamilyId, ThemePresetId } from './theme-presets';
 import { StyleModule } from 'style-mod';
 import { isStyleId } from './theme-manifest.mjs';
@@ -7,34 +7,34 @@ import type { StyleSettingsSource, StyleValues } from './style-settings';
 
 export const palette = [
   { label: 'Surfaces', colors: [
-    ['paper', 'Editor', '#242522', '#faf9f5'],
-    ['sidebar', 'File explorer', '#20211e', '#f2f0e9'],
-    ['rail', 'Tool rail', '#1d1e1b', '#eeece4'],
-    ['panel', 'Right panel', '#222320', '#f5f3ed'],
-    ['chrome', 'Toolbar and status', '#20211e', '#f2f0e9'],
-    ['surface', 'Dialogs and menus', '#2a2b27', '#faf9f5'],
-    ['field', 'Input fields', '#1e1f1c', '#fffefa'],
-    ['line', 'Borders', '#3d3f38', '#dad7cc'],
+    ['paper', 'Editor', '#1e1e1e', '#faf9f5'],
+    ['sidebar', 'File explorer', '#252525', '#f2f0e9'],
+    ['rail', 'Tool rail', '#212121', '#eeece4'],
+    ['panel', 'Right panel', '#252525', '#f5f3ed'],
+    ['chrome', 'Toolbar and status', '#252525', '#f2f0e9'],
+    ['surface', 'Dialogs and menus', '#2b2b2b', '#faf9f5'],
+    ['field', 'Input fields', '#202020', '#fffefa'],
+    ['line', 'Borders', '#363636', '#dad7cc'],
   ] },
   { label: 'Text and accents', colors: [
-    ['text', 'Text', '#e9e6de', '#342e25'],
-    ['muted', 'Secondary text', '#b6b3aa', '#655e50'],
-    ['accent', 'Accent', '#c1d298', '#52663c'],
-    ['accent-ink', 'Text on accent', '#222b18', '#fffefa'],
-    ['highlight', 'Hover and active items', '#31352b', '#e9ecdf'],
-    ['selection', 'Text selection', '#414b34', '#dfe7d2'],
-    ['link', 'Links', '#c1d298', '#52663c'],
-    ['quote', 'Quotes and code background', '#2c2e28', '#f0eee6'],
-    ['code', 'Inline code', '#e1c295', '#765234'],
+    ['text', 'Text', '#dedede', '#342e25'],
+    ['muted', 'Secondary text', '#a6a6a6', '#655e50'],
+    ['accent', 'Accent', '#66b58a', '#52663c'],
+    ['accent-ink', 'Text on accent', '#142119', '#fffefa'],
+    ['highlight', 'Hover and active items', '#303030', '#e9ecdf'],
+    ['selection', 'Text selection', '#424242', '#dfe7d2'],
+    ['link', 'Links', '#d4d4d4', '#52663c'],
+    ['quote', 'Quotes and code background', '#262626', '#f0eee6'],
+    ['code', 'Inline code', '#d4d4d4', '#765234'],
     ['warning', 'Warnings and broken links', '#e4ad7b', '#914e35'],
   ] },
   { label: 'Headings', colors: [
-    ['h1', 'Heading 1', '#f0ede5', '#302a21'],
-    ['h2', 'Heading 2', '#e6e2d9', '#40372b'],
-    ['h3', 'Heading 3', '#ddd9cf', '#4c4133'],
-    ['h4', 'Heading 4', '#d3cfc5', '#574b3a'],
-    ['h5', 'Heading 5', '#c7c3b9', '#5f5343'],
-    ['h6', 'Heading 6', '#bcbaaf', '#6b5e4e'],
+    ['h1', 'Heading 1', '#f0f0f0', '#302a21'],
+    ['h2', 'Heading 2', '#e9e9e9', '#40372b'],
+    ['h3', 'Heading 3', '#e2e2e2', '#4c4133'],
+    ['h4', 'Heading 4', '#dadada', '#574b3a'],
+    ['h5', 'Heading 5', '#cdcdcd', '#5f5343'],
+    ['h6', 'Heading 6', '#bfbfbf', '#6b5e4e'],
   ] },
 ] as const;
 
@@ -141,6 +141,7 @@ export function colorValue(theme: ThemePreferences, key: ColorKey, mode = theme.
 function baseColor(theme: ThemePreferences, key: ColorKey, mode: ThemeMode, custom: boolean) {
   const preset = custom ? undefined : theme.presets[mode];
   if (preset) return themePresets[preset].colors[key];
+  if (custom && mode === 'dark') return legacyDarkColors[key];
   const entry = colors.find(([name]) => name === key);
   return entry?.[mode === 'dark' ? 2 : 3] ?? '#000000';
 }

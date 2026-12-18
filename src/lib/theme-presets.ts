@@ -6,6 +6,16 @@ interface ThemePreset {
   colors: Record<ColorKey, string>;
 }
 
+// Keep the original dark palette available to themes that inherit the base colors.
+export const legacyDarkColors = {
+  paper: '#242522', sidebar: '#20211e', rail: '#1d1e1b', panel: '#222320',
+  chrome: '#20211e', surface: '#2a2b27', field: '#1e1f1c', line: '#3d3f38',
+  text: '#e9e6de', muted: '#b6b3aa', accent: '#c1d298', 'accent-ink': '#222b18',
+  highlight: '#31352b', selection: '#414b34', link: '#c1d298', quote: '#2c2e28',
+  code: '#e1c295', warning: '#e4ad7b',
+  h1: '#f0ede5', h2: '#e6e2d9', h3: '#ddd9cf', h4: '#d3cfc5', h5: '#c7c3b9', h6: '#bcbaaf',
+} as const satisfies Record<ColorKey, string>;
+
 // Fill in the quiet surfaces and heading hierarchy from each variant's core colors.
 function coordinatedPalette({ paper, sidebar, line, text, muted, accent, link = accent, code, warning }: {
   paper: string; sidebar: string; line: string; text: string; muted: string; accent: string; link?: string; code: string; warning: string;
@@ -30,14 +40,7 @@ function coordinatedPalette({ paper, sidebar, line, text, muted, accent, link = 
 export const themePresets = {
   'lode-green-dark': {
     name: 'Lode Green', mode: 'dark',
-    colors: {
-      paper: '#171c19', sidebar: '#1d2420', rail: '#161e19', panel: '#1b221e',
-      chrome: '#1e2621', surface: '#242d27', field: '#151a17', line: '#344038',
-      text: '#e5eae2', muted: '#a7b5a9', accent: '#a8d6a6', 'accent-ink': '#15271a',
-      highlight: '#303e33', selection: '#3a5745', link: '#acd6b5', quote: '#242e27',
-      code: '#e2c8a3', warning: '#e4b784',
-      h1: '#eef3e7', h2: '#d4e7d1', h3: '#c6dec9', h4: '#b6d1bc', h5: '#a9c5b0', h6: '#9ab8a3',
-    },
+    colors: legacyDarkColors,
   },
   'lode-green-light': {
     name: 'Lode Green', mode: 'light',

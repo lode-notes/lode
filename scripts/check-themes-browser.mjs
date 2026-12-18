@@ -41,10 +41,13 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     await appearance.click();
     const builtIn = page.getByRole('group', { name: 'Built-in themes' });
     assert.equal(await builtIn.getByRole('button', { name: 'Graphite', exact: true }).getAttribute('aria-pressed'), 'true');
-    await expectValue('--paper', '#242522');
-    assert.equal(await token('--accent'), '#c1d298');
+    await expectValue('--paper', '#1e1e1e');
+    assert.equal(await token('--accent'), '#66b58a');
+    assert.equal(await token('--sidebar'), '#252525');
+    assert.equal(await token('--link'), '#d4d4d4');
+    assert.equal(await token('--editor-caret'), '#dedede');
     assert.equal(await page.locator('html').evaluate((el) => getComputedStyle(el).fontFamily), 'Calibri, system-ui, sans-serif');
-    assert.match(await token('--lode-heading-font'), /Georgia, serif$/);
+    assert.equal(await token('--lode-heading-font'), 'Calibri, system-ui, sans-serif');
     const activeTab = page.locator('.note-tab[aria-selected="true"]').first();
     assert.equal(await activeTab.evaluate((el) => getComputedStyle(el).borderRadius), '6px');
     const otherWindow = await context.newPage();
@@ -56,6 +59,11 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     assert.equal(await token('--accent'), '#52663c');
     assert.equal(await builtIn.getByRole('button', { name: 'Paper', exact: true }).getAttribute('aria-pressed'), 'true');
     await page.getByRole('button', { name: 'Dark', exact: true }).click();
+    await builtIn.getByRole('button', { name: 'Lode Green', exact: true }).click();
+    await expectValue('--paper', '#242522');
+    assert.equal(await token('--accent'), '#c1d298');
+    assert.match(await token('--lode-heading-font'), /Georgia, serif$/);
+    assert.equal(await activeTab.evaluate((el) => getComputedStyle(el).borderRadius), '6px');
     const folio = builtIn.getByRole('button', { name: 'Folio', exact: true });
     const focusLayout = page.getByRole('button', { name: 'Apply Focus layout', exact: true });
     const defaultLayout = page.getByRole('button', { name: 'Default layout', exact: true });
@@ -155,7 +163,7 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     await page.waitForFunction(() => getComputedStyle(document.body).display !== 'none');
     await page.reload();
     await appearance.waitFor();
-    assert.equal(await token('--accent'), '#c1d298');
+    assert.equal(await token('--accent'), '#66b58a');
     assert.deepEqual(errors, []);
   } finally { await browser?.close(); await server.close(); }
 });

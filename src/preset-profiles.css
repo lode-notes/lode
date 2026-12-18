@@ -1,5 +1,5 @@
 /* Built-in presets vary the shape and typography, independently of palette overrides. */
-[data-lode-family='classic'] {
+[data-lode-family='classic'], [data-lode-preset='lode-green-dark'] {
   --lode-heading-font: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
   --lode-heading-tracking: -.03em;
   --lode-title-weight: 500;
@@ -7,6 +7,38 @@
   --lode-title-spacing: .48em;
   --lode-control-radius: 6px;
   --lode-panel-radius: 8px;
+}
+
+:root[data-lode-preset='graphite'] {
+  --lode-heading-font: var(--font-note, var(--font-ui, var(--lode-default-font))), system-ui, sans-serif;
+  --lode-heading-tracking: -.02em;
+  --lode-title-weight: 650;
+  --editor-caret: var(--text);
+  --accent-contrast: var(--accent-ink);
+  --lode-edge: var(--line);
+  --lode-section-indicator: inset 0 -1px var(--muted);
+  --popup-scrim: #14141470;
+}
+
+:root[data-lode-preset='graphite'] :is(.workspace-mark, .tree-row.current > svg,
+  .tree-folder-note.current > button > svg, .tag-browser-header strong, .backlink, .bookmark-open,
+  .context-menu button:is(:hover, :focus-visible):enabled, .palette-option:is(:hover, [data-highlighted])) {
+  color: var(--text);
+}
+:root[data-lode-preset='graphite'] .tree-row[data-active]::before { background: var(--muted); }
+:root[data-lode-preset='graphite'] .workspace-tabs:has(> .note-tabs + .note-tabs) > .note-tabs[data-active] {
+  box-shadow: inset 0 -1px var(--muted);
+}
+:root[data-lode-preset='graphite'] .markdown-body ul li::marker,
+:root[data-lode-preset='graphite'] .live-editor .cm-live-glyph {
+  color: var(--muted);
+}
+:root[data-lode-preset='graphite'] :is(.markdown-body blockquote, .live-editor .cm-live-quote, .live-editor .cm-live-table-quote) {
+  border-inline-start-color: var(--line);
+}
+[data-lode-preset='graphite'] :where(.markdown-body) .callout,
+[data-lode-preset='graphite'] .markdown-body .callout:is([data-callout='example'], [data-callout='quote'], [data-callout='cite']) {
+  --callout-color: var(--muted);
 }
 
 [data-lode-family='terminal'] {
@@ -32,7 +64,7 @@
   --lode-menu-shadow: 5px 5px 0 var(--line);
 }
 
-[data-lode-family='lode-green'] {
+[data-lode-preset='lode-green-light'] {
   --lode-control-radius: 5px;
   --lode-heading-font: 'Optima', 'Candara', var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
   --lode-title-rule: 40px;
