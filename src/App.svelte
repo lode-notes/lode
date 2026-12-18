@@ -877,7 +877,7 @@
   });
   const note = $derived(model.documents.get(activeItem));
   $effect(() => {
-    if (distractionFree && (!note || view === 'read')) untrack(() => { void leaveDistractionFree(); });
+    if (distractionFree && (!note || view === 'read' || currentUI.blockFocus)) untrack(() => { void leaveDistractionFree(); });
   });
   const activePath = $derived(note?.active ?? '');
   const defaultSharedFolder = $derived(model.entries.find(({ path, kind }) => kind === 'folder' && path.toLowerCase() === 'attachments')?.path ?? 'Attachments');
@@ -7832,8 +7832,8 @@
     <div class="document-with-plugin-docks">
       {@render pluginDock('left')}
     <div class="document-panes" bind:this={notePanes} class:multiple={panes.length > 1} class:stack-notes={notePanesStacked}
-      style:grid-template-columns={focusMode ? undefined : trustedGrid?.columns}
-      style:grid-template-rows={focusMode ? undefined : trustedGrid?.rows}>
+      style:grid-template-columns={singlePane ? undefined : trustedGrid?.columns}
+      style:grid-template-rows={singlePane ? undefined : trustedGrid?.rows}>
       {#each panes as current, index (paneUI[index])}
         {@const ui = paneUI[index]}
         {@const id = ui.id}
@@ -7849,7 +7849,7 @@
         {@const activeTab = current.tabs.findIndex((tab) => tab.path === current.active)}
         {@const stackTabs = current.stacked && activeTab >= 0 && !distractionFree}
         <section class="document-pane" data-lode-part="note-pane" data-active={index === focusedPane ? '' : undefined} aria-label={`Note pane ${index + 1}`}
-          style:grid-area={focusMode ? undefined : trustedGrid?.areas[index]}
+          style:grid-area={singlePane ? undefined : trustedGrid?.areas[index]}
           class:stacked-tabs={stackTabs} style:grid-template-columns={stackTabs ? current.tabs.map((_, tab) => tab === activeTab ? 'minmax(0, 1fr)' : 'var(--stacked-tab-size)').join(' ') : undefined}
           onfocusin={() => { if (!model.busy) focusedPane = index; }}
           onpointerdown={() => { if (!model.busy) focusedPane = index; }}>
@@ -7918,7 +7918,7 @@
                   canvasEmbeds: canvasEmbeds[index], pluginRenderer: communityRenderer, postprocess: postprocessMarkdown,
                   trustedMarkdown, listPattern,
                }}
-               {#if !focusMode && (toolbarPlugins.some(({ location }) => location === 'note') || trustedPlugins.widgets.some(({ location }) => location === 'note'))}
+               {#if !singlePane && (toolbarPlugins.some(({ location }) => location === 'note') || trustedPlugins.widgets.some(({ location }) => location === 'note'))}
                  <div class="workspace-plugin-actions note-plugin-actions" role="group" aria-label="Note plugin actions">
                    {#each trustedPlugins.widgets.filter(({ location }) => location === 'note') as widget (widget.key)}
                      <TrustedPluginMount mount={widget.mount} path={document.active} />

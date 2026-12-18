@@ -940,6 +940,16 @@ test('writing modes support scrolling past the end, typewriter centering, and a 
     await page.keyboard.press('Control+z');
     await page.locator('.cm-line').filter({ hasText: /^Writing line 59\.$/ }).waitFor();
 
+    await page.keyboard.press('Alt+Home');
+    await page.waitForFunction(() => {
+      const scroller = document.querySelector('.cm-scroller');
+      return scroller.scrollTop === 0 && scroller.style.getPropertyValue('--writing-context-end') === '100%';
+    });
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('ArrowUp');
+    await page.waitForFunction(cursorCentered);
+    await page.waitForFunction(() => document.querySelector('.cm-scroller').style.getPropertyValue('--writing-context-end').endsWith('px'));
+
     await page.keyboard.press('Escape');
     await page.locator('.workspace-bar').waitFor();
     await page.locator('.reading-pane').waitFor();
@@ -948,6 +958,14 @@ test('writing modes support scrolling past the end, typewriter centering, and a 
     await page.locator('.workspace.distraction-free').waitFor();
     await page.getByText('Writing line 59.', { exact: true }).first().click({ button: 'right' });
     await page.getByRole('menuitem', { name: /Leave distraction-free mode/ }).click();
+    await page.locator('.workspace-bar').waitFor();
+    await page.waitForFunction(() => !document.fullscreenElement);
+
+    await page.keyboard.press('Control+Shift+d');
+    await page.locator('.workspace.distraction-free').waitFor();
+    await page.getByText('Writing line 59.', { exact: true }).first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Focus block', exact: true }).click();
+    await page.getByRole('region', { name: 'Focused block' }).waitFor();
     await page.locator('.workspace-bar').waitFor();
     await page.waitForFunction(() => !document.fullscreenElement);
 

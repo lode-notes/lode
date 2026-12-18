@@ -19,15 +19,20 @@ export function limitWritingContext({ linesAbove, linesBelow }: WritingContext) 
       const first = doc.line(Math.max(1, line - linesAbove));
       const last = doc.line(Math.min(doc.lines, line + linesBelow));
       // Measure rendered blocks so wrapped lines keep their full height without reflowing the editor.
-      const offset = view.documentTop - view.scrollDOM.getBoundingClientRect().top;
+      const scroller = view.scrollDOM.getBoundingClientRect();
+      const offset = view.documentTop - scroller.top;
+      const start = offset + view.lineBlockAt(first.from).top;
+      const end = offset + view.lineBlockAt(last.to).bottom;
+      // Keep the note visible when scrolling takes the entire writing context offscreen.
+      if (end <= 0 || start >= scroller.height) return;
       return {
-        start: Math.max(0, Math.floor(offset + view.lineBlockAt(first.from).top)),
-        end: Math.max(0, Math.ceil(offset + view.lineBlockAt(last.to).bottom)),
+        start: Math.max(0, Math.floor(start)),
+        end: Math.ceil(end),
       };
     },
-    write({ start, end }: { start: number; end: number }, view: EditorView) {
-      view.scrollDOM.style.setProperty('--writing-context-start', `${start}px`);
-      view.scrollDOM.style.setProperty('--writing-context-end', `${end}px`);
+    write(context: { start: number; end: number } | undefined, view: EditorView) {
+      view.scrollDOM.style.setProperty('--writing-context-start', context ? `${context.start}px` : '0px');
+      view.scrollDOM.style.setProperty('--writing-context-end', context ? `${context.end}px` : '100%');
     },
   };
 
