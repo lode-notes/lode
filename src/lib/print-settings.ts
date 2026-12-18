@@ -30,14 +30,17 @@ function dimensions(settings: PrintSettings) {
   return settings.landscape ? [height, width] : [width, height];
 }
 
+function bottomMargin(settings: PrintSettings) {
+  return settings.numbers ? Math.max(10, settings.bottom) : settings.bottom;
+}
+
 export function printSettingsError(settings: PrintSettings) {
   const [width, height] = dimensions(settings);
   if (![width, height].every((value) => value >= 50 && value <= 1200)) return 'Enter page dimensions from 50 to 1,200 mm.';
   if (![settings.top, settings.right, settings.bottom, settings.left].every((value) => value >= 0 && value <= 100)) {
     return 'Enter margins from 0 to 100 mm.';
   }
-  const bottom = settings.numbers ? Math.max(10, settings.bottom) : settings.bottom;
-  if (settings.left + settings.right + 10 > width || settings.top + bottom + 10 > height) {
+  if (settings.left + settings.right + 10 > width || settings.top + bottomMargin(settings) + 10 > height) {
     return 'Leave at least 10 mm for content between the margins.';
   }
 }
@@ -46,10 +49,9 @@ export function printPageStyle(settings: PrintSettings) {
   if (printSettingsError(settings)) return '';
   const [width, height] = dimensions(settings);
   const size = settings.paper === 'auto' ? settings.landscape ? 'landscape' : 'auto' : `${width}mm ${height}mm`;
-  const bottom = settings.numbers ? Math.max(10, settings.bottom) : settings.bottom;
   return `@page lode-note {
     size: ${size};
-    margin: ${settings.top}mm ${settings.right}mm ${bottom}mm ${settings.left}mm;
+    margin: ${settings.top}mm ${settings.right}mm ${bottomMargin(settings)}mm ${settings.left}mm;
     ${settings.numbers ? '@bottom-center { content: counter(page); color: #495a4e; font: 9pt system-ui; }' : ''}
   }
   ${settings.backgrounds ? '' : '.export-content { print-color-adjust: economy; }'}`;
@@ -60,6 +62,6 @@ export function previewPageStyle(settings: PrintSettings) {
   const [width] = dimensions(settings);
   return `.standalone-export .export-content:not(.slides) {
     box-sizing: border-box; max-width: ${width}mm;
-    padding: ${settings.top}mm ${settings.right}mm ${settings.bottom}mm ${settings.left}mm;
+    padding: ${settings.top}mm ${settings.right}mm ${bottomMargin(settings)}mm ${settings.left}mm;
   }`;
 }

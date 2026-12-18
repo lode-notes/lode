@@ -23,7 +23,8 @@ function aggregateValues(values: Iterable<string>, kind: Aggregation) {
 }
 
 function formatResult(result: number) {
-  return String(Number(result.toPrecision(15)));
+  const rounded = Number(result.toPrecision(15));
+  return String(Number.isFinite(rounded) ? rounded : result);
 }
 
 interface Address { row: number; column: number }

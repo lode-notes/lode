@@ -32,6 +32,7 @@ export function hydrateBaseEmbeds(root: HTMLElement, path: string, resolver: Lin
     let disposed = false;
     let instance: Record<string, never> | undefined;
     const destroy = () => {
+      if (disposed) return;
       disposed = true;
       sessions.delete(fallback);
       signal.removeEventListener('abort', destroy);

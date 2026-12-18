@@ -1,6 +1,7 @@
 import TurndownService from 'turndown';
 import { gfm } from 'turndown-plugin-gfm';
 import DOMPurify from 'dompurify';
+import { Lexer } from 'marked';
 import type { PasteContext } from '@lode/plugin-sdk';
 import { attachmentInput, transferAttachments } from './attachments';
 import type { AttachmentInput } from './attachments';
@@ -96,7 +97,8 @@ export function preparePaste(mode: Exclude<PasteMode, 'attachment'>, { html, tex
 }
 
 export function isStandaloneImage(markdown: string) {
-  return /^!\[[^\n]*\]\([^\n]*\)$/.test(markdown.trim());
+  const tokens = Lexer.lexInline(markdown.trim());
+  return tokens.length === 1 && tokens[0].type === 'image';
 }
 
 export function convertClipboard(html: string, text: string, tablesOnly = false): PasteContext {
