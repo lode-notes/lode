@@ -39,6 +39,8 @@
     error = '';
     status = '';
     if (!isPdfFile(selected)) {
+      file = undefined;
+      title = '';
       error = 'Choose a PDF.';
       return;
     }

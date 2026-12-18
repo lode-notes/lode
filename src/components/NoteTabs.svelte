@@ -102,7 +102,7 @@
     {#each pane.tabs as tab, index (tab.path)}
       {@const title = titleFor(tab.path)}
       <button class="note-tab" data-lode-part="note-tab" data-pinned={tab.pinned ? '' : undefined} role="tab" aria-selected={pane.active === tab.path} aria-controls={`${id}-content`}
-        id={`${id}-tab-${index}`} tabindex={pane.active === tab.path ? 0 : -1} title={tab.path} {disabled}
+        id={`${id}-tab-${index}`} tabindex={pane.active === tab.path || (!pane.active && index === 0) ? 0 : -1} title={tab.path} {disabled}
         onclick={() => onopen(tab.path)} onkeydown={(event) => tabKeys(event, index)} oncontextmenu={(event) => oncontextmenu(event, tab)}>
         {#if tab.pinned}<Pin size={12} aria-hidden="true" />{/if}{@render tabIcon(tab.path)}<span>{title}</span>
       </button>

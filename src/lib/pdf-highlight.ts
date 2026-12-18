@@ -42,7 +42,7 @@ export function pdfHighlightMarkdown(path: string, page: number, rectangles: rea
   const label = escapeMarkdownLabel(`${fileName(path)} · Page ${page}`);
   const link = `[${label}](</${encodePath(path)}#${encodeURIComponent(fragment)}>)`;
   if (!quote) return link;
-  const escaped = escapeMarkdownLabel(quote).replace(/[~$=&#|+]/g, '\\$&')
+  const escaped = escapeMarkdownLabel(quote).replace(/[#+]/g, '\\$&')
     .replace(/^(?:-\s|\d+[.)]\s)/u, (prefix) => prefix.replace(/[-.)]/u, '\\$&'));
   return `> ${escaped}\n\n${link}`;
 }

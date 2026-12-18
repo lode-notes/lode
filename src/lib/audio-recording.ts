@@ -46,9 +46,12 @@ export async function recordAudio(vault: DesktopVault, folder: string, onStoppin
     let queuedBytes = 0;
     let error = '';
     let writeFailed = false;
+    let stopping = false;
     const stop = () => {
+      if (recorder.state === 'inactive') return;
+      stopping = true;
       onStopping();
-      if (recorder.state !== 'inactive') recorder.stop();
+      recorder.stop();
     };
 
     const result = new Promise<string>((resolve, reject) => {
@@ -70,7 +73,7 @@ export async function recordAudio(vault: DesktopVault, folder: string, onStoppin
       });
       recorder.addEventListener('error', () => { error ||= 'The WebView stopped recording because of a microphone error.'; });
       recorder.addEventListener('stop', () => {
-        onStopping();
+        if (!stopping) onStopping();
         release();
         void pending.then(() => file.finish(error)).then(resolve, reject);
       }, { once: true });

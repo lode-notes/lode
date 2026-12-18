@@ -22,7 +22,10 @@ export function attachmentFolder(note: string, location: AttachmentLocation) {
 export function attachmentName(input: string) {
   const name = fileName(input.replaceAll('\\', '/')).replace(/[<>:"|?*\x00-\x1f]/g, '_').trim().replace(/^[. ]+|[. ]+$/g, '') || 'Attachment';
   const [, stem = name, extension = ''] = /^(.*?)(\.[a-z0-9]{1,15})$/i.exec(name) ?? [];
-  const shortened = Array.from(stem).slice(0, 145).join('').replace(/[. ]+$/g, '') + extension;
+  const candidate = Array.from(stem).slice(0, 145).join('');
+  // Leave room in a 255-byte file name for the extension and duplicate suffix.
+  const { read } = new TextEncoder().encodeInto(candidate, new Uint8Array(240 - extension.length));
+  const shortened = candidate.slice(0, read).replace(/[. ]+$/g, '') + extension;
   return /^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:[. ]|$)/i.test(shortened) ? '_' + shortened : shortened;
 }
 

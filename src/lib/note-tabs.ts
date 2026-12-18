@@ -164,7 +164,7 @@ export function closeTab(pane: NotePane, path: string): NotePane {
   const before = pane.history.slice(0, pane.position).filter((entry) => entry !== path);
   const after = pane.history.slice(pane.position + 1).filter((entry) => entry !== path);
   if (pane.active !== path) {
-    const past = uniqueNeighbors([...before, pane.active]);
+    const past = pane.active ? uniqueNeighbors([...before, pane.active]) : before;
     return { ...pane, tabs, closed, recent, history: uniqueNeighbors([...past, ...after]), position: past.length - 1 };
   }
   const previous = uniqueNeighbors(before);
