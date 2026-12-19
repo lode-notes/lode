@@ -1874,6 +1874,62 @@ test('Find and Replace searches notes, folders, and the project and previews bul
     assert.match(await read('Copy.md'), /Identical notes\./u);
   }));
 
+test('deletes an attachment from Files or after removing its last project link', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const run = async (name) => {
+      await page.keyboard.press('Control+k');
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
+      await page.getByRole('option', { name: new RegExp(`^${name}(?: |$)`, 'u') }).click();
+    };
+    await run('Switch to Source');
+    const editor = page.locator('.document-pane[data-active] .cm-content');
+    await editor.press('Control+End');
+    const chooser = page.waitForEvent('filechooser');
+    await run('Attach local file');
+    await (await chooser).setFiles({ name: 'attachment.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF fixture') });
+    const attached = page.locator('#panel-files [data-tree-path="attachment.pdf"]');
+    await attached.waitFor();
+    await editor.locator('.cm-line').filter({ hasText: '[attachment.pdf](attachment.pdf)' }).waitFor();
+
+    const deleteFromFiles = async () => {
+      await attached.click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Delete attachment', exact: true }).click();
+    };
+    const deletion = page.getByRole('dialog', { name: 'Delete attachment', exact: true });
+    await deleteFromFiles();
+    await deletion.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(await read('attachment.pdf'), '%PDF fixture');
+    await deleteFromFiles();
+    await deletion.getByRole('button', { name: 'Move to Trash' }).click();
+    await attached.waitFor({ state: 'hidden' });
+    assert.equal(await read('attachment.pdf'), null);
+    await run('Undo last project change');
+    await attached.waitFor();
+
+    const edit = async (source) => {
+      await editor.press('Control+Home');
+      await editor.press('Control+Shift+End');
+      await page.keyboard.insertText(source);
+    };
+    const removed = page.getByRole('dialog', { name: /^Attachment links? removed$/u });
+    await edit('# Home\n\n[Renamed](./attachment.pdf)\n');
+    // The label changed and the image still has a file card in Board.canvas.
+    await assert.rejects(removed.waitFor({ timeout: 1600 }), { name: 'TimeoutError' });
+    await edit('# Home\n\nAttachment removed.\n');
+    await removed.getByText(/attachment\.pdf/u).waitFor();
+    await removed.getByRole('button', { name: 'Keep file', exact: true }).click();
+    assert.equal(await read('attachment.pdf'), '%PDF fixture');
+
+    await edit('# Home\n\n[[attachment.pdf]]\n');
+    await page.waitForFunction(() => window.fixture.read('00 Home.md').includes('[[attachment.pdf]]'));
+    await edit('# Home\n\nNo attachment.\n');
+    await removed.getByRole('button', { name: 'Move to Trash' }).click();
+    await attached.waitFor({ state: 'hidden' });
+    assert.equal(await read('attachment.pdf'), null);
+    assert.equal(await read('images/copy.png'), 'same bytes');
+    assert.equal(await read('00 Home.md'), '# Home\n\nNo attachment.\n');
+  }));
+
 test('Ctrl+K previews file paths, restores Trash, and opens project health repairs', { timeout: 90_000 }, () =>
   withProject(async ({ page, read }) => {
     const input = page.getByRole('combobox', { name: 'Search the command palette' });

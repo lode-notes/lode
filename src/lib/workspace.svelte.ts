@@ -40,7 +40,7 @@ import type { FindOptions, ProjectFindScope } from './find-replace';
 import { applyPluginProperties, pluginBatchEdits, pluginLinkDestination, pluginMetadataPositions, pluginNoteMetadata, pluginSearchOptions } from './plugin-vault';
 import type { PdfOcrOptions } from './ocr-settings';
 import { relocationPaths, sameVaultChange, VaultChangeError, writeVaultChange } from './vault-change';
-import type { RecordedVaultChange, VaultChange } from './vault-change';
+import type { RecordedVaultChange, VaultArchive, VaultChange } from './vault-change';
 import type { ProjectText, RepairTarget } from './vault-change-links';
 
 export const quickCapturePath = 'Quick Capture.md';
@@ -2624,6 +2624,40 @@ export class Workspace {
       this.removeDocument(path);
       if (this.indexing) this.startIndex(vault, this.indexMisses);
       this.onPluginEvent?.(vault, { type: 'note-trash', path });
+    });
+  }
+
+  removedAttachmentLinks(path: string, before: string, after: string) {
+    if (before === after || !before.includes('[') || !this.entries.some(({ kind }) => kind === 'attachment')) return [];
+    const resolver = this.resolver;
+    const destinations = (source: string) => noteAttachmentReferences(source).links.flatMap((link) => {
+      const destination = resolver.resolve(path, link);
+      return destination && !isMarkdown(destination) ? [destination] : [];
+    });
+    const previous = new Set(destinations(before));
+    if (previous.size) for (const destination of destinations(after)) previous.delete(destination);
+    return [...previous];
+  }
+
+  async unusedAttachments(vault: DesktopVault, paths: readonly string[], signal?: AbortSignal) {
+    const [snapshot, { inspectProjectLinks }] = await Promise.all([
+      this.vaultLinkSnapshot(vault, signal), import('./vault-change-links'),
+    ]);
+    signal?.throwIfAborted();
+    const { referenced } = inspectProjectLinks(snapshot);
+    const attachments = new Set(snapshot.entries.filter(({ kind }) => kind === 'attachment').map(({ path }) => path));
+    return paths.filter((path) => attachments.has(path) && !referenced.has(path));
+  }
+
+  async trashAttachments(expected: DesktopVault, paths: readonly string[], onlyUnused: boolean) {
+    return this.manageVaultChange(async (vault) => {
+      if (vault !== expected) throw new Error('The active project changed. Review the attachments again.');
+      const archives: VaultArchive[] = [];
+      for (const path of paths) archives.push({ path, fingerprint: await vault.attachmentIdentity(path) });
+      if (onlyUnused && (await this.unusedAttachments(vault, paths)).length !== paths.length) {
+        throw new Error('Attachment links changed. Review the attachments again before moving them to Trash.');
+      }
+      await this.commitVaultChange(vault, { title: paths.length === 1 ? `Trash ${paths[0]}` : 'Trash unused attachments', updates: [], archives });
     });
   }
 

@@ -803,6 +803,17 @@
   let uiError = $state('');
   let importingAttachments = $state(false);
   let attachmentWrite: ReturnType<typeof model.importAttachments> | undefined;
+  const attachmentLinkEdits = new Map<NoteDocument, { path: string; source: string; revision: number }>();
+  let attachmentLinkTimer: ReturnType<typeof setTimeout>;
+  let attachmentLinkCheck: AbortController | undefined;
+  $effect(() => {
+    if (!model.vault) return;
+    return () => {
+      clearTimeout(attachmentLinkTimer);
+      attachmentLinkCheck?.abort();
+      attachmentLinkEdits.clear();
+    };
+  });
   let recordingPhase = $state<'permission' | 'recording' | 'saving'>();
   let recordingNote = $state('');
   let recording: AudioRecording | undefined;
@@ -3135,7 +3146,9 @@
         if (paths.length) management.push({ label: 'Export folder as PDF', run: () => openGroupExport(paths, fileName(path)) });
       }
       if (!mobileApp && kind === 'attachment' && isPdf(path)) management.push({ label: 'Open in system viewer', run: () => vault.openPdfAttachment(path) });
-      if (kind === 'attachment') management.push({ label: 'Move file', run: () => openMoveDialog([path]) });
+      if (kind === 'attachment') management.push(
+        { label: 'Move file', run: () => openMoveDialog([path]) },
+        { label: 'Delete attachment', run: () => confirmAttachmentTrash(vault, [path], false) });
       if (folder) management.push({ label: 'Rename folder', run: () => openRenameDialog('rename-folder', path) },
         { label: 'Move folder', run: () => openMoveDialog([path]) });
     }
@@ -4841,6 +4854,64 @@
     await model.trashNote(path);
     await reconcileTabs();
     notify(`Note moved to ${trashFolder}`);
+  }
+
+  async function confirmAttachmentTrash(vault: DesktopVault, paths: string[], removedLinks: boolean) {
+    const single = paths.length === 1;
+    const files = single ? `“${paths[0]}”` : `these ${paths.length} attachments`;
+    const question = `Move ${files} to ${trashFolder}?`;
+    const prompt = removedLinks
+      ? `The last project ${single ? 'link to this attachment was' : 'links to these attachments were'} removed. ${question}${single ? '' : `\n\n${paths.join('\n')}`}`
+      : `${question} Existing links to the attachment may stop working.`;
+    const accepted = await confirm(prompt, {
+      title: removedLinks ? (single ? 'Attachment link removed' : 'Attachment links removed') : 'Delete attachment',
+      kind: 'warning', okLabel: 'Move to Trash', cancelLabel: removedLinks ? (single ? 'Keep file' : 'Keep files') : 'Cancel',
+    });
+    if (!accepted || model.vault !== vault) return;
+    await model.trashAttachments(vault, paths, removedLinks);
+    await reconcileTabs();
+    notify(`${single ? 'Attachment' : `${paths.length} attachments`} moved to ${trashFolder}`);
+  }
+
+  function changeEditorNote(note: NoteDocument, value: string, changes: number) {
+    const vault = model.vault;
+    if (vault && note.draft !== value) {
+      const previous = attachmentLinkEdits.get(note);
+      if (note.draft.includes('[') && (previous?.path !== note.active || previous.revision !== note.documentRevision)) {
+        attachmentLinkEdits.set(note, { path: note.active, source: note.draft, revision: note.documentRevision });
+      }
+      if (attachmentLinkEdits.size) scheduleAttachmentLinkCheck(vault);
+    }
+    note.change(value, changes);
+  }
+
+  function scheduleAttachmentLinkCheck(vault: DesktopVault) {
+    clearTimeout(attachmentLinkTimer);
+    attachmentLinkCheck?.abort();
+    const controller = attachmentLinkCheck = new AbortController();
+    attachmentLinkTimer = setTimeout(() => void checkRemovedAttachmentLinks(vault, controller.signal), 900);
+  }
+
+  async function checkRemovedAttachmentLinks(vault: DesktopVault, signal: AbortSignal) {
+    if (signal.aborted || model.vault !== vault) return;
+    const blocked = () => model.busy || currentModal || menuRequest || document.querySelector('.confirmation-dialog[open]');
+    if (blocked()) return scheduleAttachmentLinkCheck(vault);
+    let unused: string[] = [];
+    try {
+      const candidates = new Set<string>();
+      for (const [note, { path, source, revision }] of attachmentLinkEdits) {
+        if (note.active !== path || note.documentRevision !== revision || model.documents.get(path) !== note) continue;
+        for (const attachment of model.removedAttachmentLinks(path, source, note.draft)) candidates.add(attachment);
+      }
+      if (candidates.size) unused = await model.unusedAttachments(vault, [...candidates], signal);
+    } catch { /* Preserve files when the project links could not be checked. */ }
+    if (signal.aborted || model.vault !== vault) return;
+    if (unused.length && blocked()) return scheduleAttachmentLinkCheck(vault);
+    attachmentLinkEdits.clear();
+    if (unused.length) {
+      try { await confirmAttachmentTrash(vault, unused, true); }
+      catch (error) { uiError = message(error); }
+    }
   }
 
   async function refresh() {
@@ -8064,7 +8135,7 @@
                           oncopy={copy} oninserttemplate={(slash) => { focusedPane = index; return openInsertTemplate(slash); }}
                           oninsertemoji={() => openEmojiPicker(index)}
                           oninsertfootnote={() => { focusedPane = index; return openNamedFootnote(); }}
-                          onchange={(value, changes) => { ui.heading = undefined; document.change(value, changes); }}
+                          onchange={(value, changes) => { ui.heading = undefined; changeEditorNote(document, value, changes); }}
                           onselection={(position, counts) => { ui.cursor = position; ui.editorSelection = counts; }}
                           onnavigate={(link) => navigate(link, index)}
                           onwikisuggestions={(query) => model.wikiSuggestions(document.active, query,
