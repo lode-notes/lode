@@ -717,8 +717,8 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .status-left { display: grid; flex: 1; min-width: 0; }
 .status-left > span { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; }
 .status-right { display: flex; align-items: center; gap: 14px; font-variant-numeric: tabular-nums; }
-.status-word-count { padding: 2px 3px; color: inherit; border-radius: var(--lode-control-radius); }
-.status-word-count:hover { background: var(--highlight); }
+:is(.status-word-count, .status-cursor-line) { padding: 2px 3px; color: inherit; border-radius: var(--lode-control-radius); }
+:is(.status-word-count, .status-cursor-line):hover { background: var(--highlight); }
 .status-selection { color: var(--text); }
 .status-feedback { color: var(--accent); font-weight: 650; }
 .status-warning { color: var(--warning); }

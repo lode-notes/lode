@@ -8233,7 +8233,12 @@
         </div>
       {/if}
       {#if note}
+        {@const cursorLine = view === 'read' ? undefined : activeEditor?.cursorLine()}
         <div class="status-right">
+          {#if cursorLine !== undefined}
+            <button type="button" class="status-cursor-line" title="Go to line"
+              disabled={workspaceBusy} onclick={() => activeEditor?.goToLine()}>Line {cursorLine}</button>
+          {/if}
           {#if view !== 'read' && (detailed || caretPreferences.overwrite)}
             <span class="status-typing" class:status-warning={caretPreferences.overwrite}
               title={shortcutLabel(keyboard, 'overwrite') ? `Toggle overwrite (${shortcutLabel(keyboard, 'overwrite')})` : 'Typing mode'}>{caretPreferences.overwrite ? 'Overwrite' : 'Insert'}</span>

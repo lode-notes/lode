@@ -11,7 +11,7 @@
   import { Compartment, EditorState, Prec, StateEffect, StateField, Transaction, findClusterBreak } from '@codemirror/state';
   import { Decoration, EditorView, WidgetType, drawSelection, keymap, lineNumbers } from '@codemirror/view';
   import { defaultKeymap, deleteLine, history, historyKeymap, isolateHistory, redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
-  import { openSearchPanel, searchKeymap } from '@codemirror/search';
+  import { gotoLine, openSearchPanel, searchKeymap } from '@codemirror/search';
   import { lintKeymap, openLintPanel, setDiagnostics } from '@codemirror/lint';
   import { foldAll, foldCode, foldGutter, foldKeymap, foldedRanges, HighlightStyle, syntaxHighlighting, syntaxTree, unfoldAll, unfoldCode, unfoldEffect } from '@codemirror/language';
   import { tags } from '@lezer/highlight';
@@ -543,6 +543,15 @@
 
   export function findInNote() {
     return editor && !editor.compositionStarted ? openSearchPanel(editor) : false;
+  }
+
+  export function cursorLine() {
+    const state = tableState;
+    return state?.doc.lineAt(state.selection.main.head).number;
+  }
+
+  export function goToLine() {
+    if (editor && !editor.compositionStarted) gotoLine(editor);
   }
 
   export function runShortcut(id: EditorShortcutId, target: Element, repeat: boolean) {
