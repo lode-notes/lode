@@ -1,20 +1,17 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { loadBuiltInSettings, saveBuiltInSettings } from '../lib/built-in-settings';
-  import type { GraphFilters, PublishProfile, SavedGraphView, SettingsKind } from '../lib/built-in-settings';
+  import type { GraphFilters, SavedGraphView, SettingsKind } from '../lib/built-in-settings';
 
-  let { kind, project, notes, onsave }: {
-    kind: SettingsKind; project: string | null; notes: string[]; onsave: () => void;
+  let { kind, project, onsave }: {
+    kind: SettingsKind; project: string | null; onsave: () => void;
   } = $props();
   const initial = untrack(() => project);
   let journal = $state(loadBuiltInSettings(initial, 'journal'));
   let visual = $state(loadBuiltInSettings(initial, 'visual'));
   let relationships = $state(loadBuiltInSettings(initial, 'relationships'));
-  let profiles = $state(loadBuiltInSettings(initial, 'publish'));
-  let profile = $state<PublishProfile>({ name: '', title: '', notes: [], images: true });
   let graphView = $state<SavedGraphView>(untrack(() => ({ name: '', ...visual.filters })));
   let editing = $state('');
-  let noteQuery = $state('');
   let status = $state('');
   let error = $state('');
 
@@ -54,26 +51,9 @@
     return trimmed;
   }
 
-  function editProfile(item?: PublishProfile) {
-    editing = item?.name ?? '';
-    profile = item ? { ...item, notes: [...item.notes] } : { name: '', title: '', notes: [], images: true };
-  }
-
   function editView(item?: SavedGraphView) {
     editing = item?.name ?? '';
     graphView = item ? { ...item } : { name: '', ...visual.filters };
-  }
-
-  function saveProfile(event: SubmitEvent) {
-    event.preventDefault();
-    run(() => {
-      const current = loadBuiltInSettings(project, 'publish');
-      const name = uniqueName(profile.name, current);
-      const next = [...current.filter((item) => item.name !== editing), { ...profile, name, title: profile.title.trim() }];
-      saveBuiltInSettings(project, 'publish', next);
-      profiles = next;
-      editing = name;
-    });
   }
 
   function saveView(event: SubmitEvent) {
@@ -85,15 +65,6 @@
       saveBuiltInSettings(project, 'visual', { ...current, views });
       visual.views = views;
       editing = name;
-    });
-  }
-
-  function removeProfile() {
-    run(() => {
-      const next = loadBuiltInSettings(project, 'publish').filter(({ name }) => name !== editing);
-      saveBuiltInSettings(project, 'publish', next);
-      profiles = next;
-      editProfile();
     });
   }
 
@@ -118,55 +89,31 @@
   <label>Local graph hops <input type="number" bind:value={filters.hops} min="1" max="5" step="1" required /></label>
 {/snippet}
 
-{#if kind === 'publish'}
-  <form class="plugin-fields" onsubmit={saveProfile}>
-    <label>Export profile <select value={editing} onchange={(event) => editProfile(profiles.find(({ name }) => name === event.currentTarget.value))}>
-      <option value="">New profile</option>
-      {#each profiles as item (item.name)}<option value={item.name}>{item.name}</option>{/each}
-    </select></label>
-    <label>Profile name <input required maxlength="80" bind:value={profile.name} /></label>
-    <label>Website title <input maxlength="160" bind:value={profile.title} /></label>
-    <label><input type="checkbox" bind:checked={profile.images} /> Include referenced local images</label>
-    <label>Find notes to include <input type="search" bind:value={noteQuery} /></label>
-    <fieldset class="note-choices">
-      <legend>Notes to publish ({profile.notes.length})</legend>
-      {#each notes.filter((path) => path.toLowerCase().includes(noteQuery.trim().toLowerCase())) as path (path)}
-        <label><input type="checkbox" checked={profile.notes.includes(path)} onchange={(event) => {
-          profile.notes = event.currentTarget.checked ? [...profile.notes, path] : profile.notes.filter((note) => note !== path);
-        }} /> {path}</label>
-      {/each}
-    </fieldset>
-    <div class="actions">
-      <button type="submit" class="primary">Save profile</button>
-      {#if editing}<button type="button" class="secondary" onclick={removeProfile}>Remove profile</button>{/if}
-    </div>
-  </form>
-{:else}
-  <form class="plugin-fields" onsubmit={save}>
-    {#if kind === 'journal'}
-      {#each ['daily', 'weekly'] as period (period)}
-        {@const key = period as 'daily' | 'weekly'}
-        <fieldset class="plugin-fields">
-          <legend>{key === 'daily' ? 'Daily notes' : 'Weekly notes'}</legend>
-          <label>Folder <input bind:value={journal[key].folder} maxlength="240" placeholder="Project root" /></label>
-          <label>Filename pattern <input bind:value={journal[key].pattern} maxlength="120" required /></label>
-          <small>Use {key === 'daily' ? '{year}, {month}, and {day}' : '{year} and {week}'}.</small>
-          <label>Template path <input bind:value={journal[key].template} maxlength="240" placeholder="Use the default template" /></label>
-        </fieldset>
-      {/each}
-    {:else if kind === 'visual'}
-      <label>Property board grouping <input bind:value={visual.grouping} maxlength="120" required /></label>
-      <fieldset class="plugin-fields"><legend>Default graph filters</legend>{@render graphFields(visual.filters)}</fieldset>
-    {:else if kind === 'relationships'}
-      <label>Parent property <input bind:value={relationships.up} maxlength="120" required /></label>
-      <label>Child property <input bind:value={relationships.down} maxlength="120" required /></label>
-      <label>Previous note property <input bind:value={relationships.prev} maxlength="120" required /></label>
-      <label>Next note property <input bind:value={relationships.next} maxlength="120" required /></label>
-      <label>Peer property <input bind:value={relationships.same} maxlength="120" required /></label>
-    {/if}
-    <button type="submit" class="primary">Save settings</button>
-  </form>
-{/if}
+<form class="plugin-fields" onsubmit={save}>
+  {#if kind === 'journal'}
+    {#each ['daily', 'weekly'] as period (period)}
+      {@const key = period as 'daily' | 'weekly'}
+      <fieldset class="plugin-fields">
+        <legend>{key === 'daily' ? 'Daily notes' : 'Weekly notes'}</legend>
+        <label>Folder <input bind:value={journal[key].folder} maxlength="240" placeholder="Project root" /></label>
+        <label>Filename pattern <input bind:value={journal[key].pattern} maxlength="120" required /></label>
+        <small>Use {key === 'daily' ? '{year}, {month}, and {day}' : '{year} and {week}'}.</small>
+        <label>Template path <input bind:value={journal[key].template} maxlength="240" placeholder="Use the default template" /></label>
+      </fieldset>
+    {/each}
+  {:else if kind === 'visual'}
+    <label>Property board grouping <input bind:value={visual.grouping} maxlength="120" required /></label>
+    <fieldset class="plugin-fields"><legend>Default graph filters</legend>{@render graphFields(visual.filters)}</fieldset>
+  {:else if kind === 'relationships'}
+    <label>Parent property <input bind:value={relationships.up} maxlength="120" required /></label>
+    <label>Child property <input bind:value={relationships.down} maxlength="120" required /></label>
+    <label>Previous note property <input bind:value={relationships.prev} maxlength="120" required /></label>
+    <label>Next note property <input bind:value={relationships.next} maxlength="120" required /></label>
+    <label>Peer property <input bind:value={relationships.same} maxlength="120" required /></label>
+  {/if}
+  <button type="submit" class="primary">Save settings</button>
+</form>
+
 {#if kind === 'visual'}
   <form class="plugin-fields saved-views" onsubmit={saveView}>
     <label>Saved graph view <select value={editing} onchange={(event) => editView(visual.views.find(({ name }) => name === event.currentTarget.value))}>
@@ -189,7 +136,6 @@
   .plugin-fields label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .plugin-fields :is(input, select) { max-width: 100%; }
   .plugin-fields fieldset { padding: 8px; border: 1px solid var(--line); border-radius: var(--lode-control-radius); }
-  .note-choices { max-height: 240px; overflow: auto; overflow-wrap: anywhere; }
   .saved-views { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 </style>

@@ -4,7 +4,6 @@ import type { OrphanFilter } from '../plugins/visual-workspace/graph';
 
 export interface JournalLocation { folder: string; pattern: string; template: string }
 export type JournalSettings = Record<'daily' | 'weekly', JournalLocation>;
-export interface PublishProfile { name: string; title: string; notes: string[]; images: boolean }
 export interface GraphFilters { query: string; tags: boolean; attachments: boolean; orphans: OrphanFilter; hops: number }
 export interface SavedGraphView extends GraphFilters { name: string }
 export interface VisualSettings { grouping: string; filters: GraphFilters; views: SavedGraphView[] }
@@ -17,7 +16,7 @@ export const defaultJournal: JournalSettings = {
 export const defaultGraphFilters: GraphFilters = { query: '', tags: false, attachments: false, orphans: 'all', hops: 1 };
 export const defaultRelations: RelationshipFields = { up: 'up', down: 'down', prev: 'prev', next: 'next', same: 'same' };
 const defaults = {
-  journal: defaultJournal, publish: [] as PublishProfile[],
+  journal: defaultJournal,
   visual: { grouping: 'status', filters: defaultGraphFilters, views: [] } as VisualSettings,
   relationships: defaultRelations,
 };
@@ -51,7 +50,6 @@ function shapedLike(value: unknown, example: unknown): boolean {
 
 const shapes = {
   ...defaults,
-  publish: [{ name: '', title: '', notes: [''], images: false }],
   visual: { ...defaults.visual, views: [{ name: '', ...defaultGraphFilters }] },
 };
 

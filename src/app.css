@@ -799,9 +799,6 @@ dialog.project-picker-dialog::backdrop { background: color-mix(in srgb, var(--po
 .modal-form :is(input:not([type='checkbox'],[type='color']),textarea,select) { border: 1px solid var(--line); border-radius: var(--lode-control-radius); background: var(--field); padding: 8px 10px; width: 100%; }
 .modal-form textarea { font: 13px/1.6 var(--mono); resize: vertical; }
 .modal-form button { justify-self: start; }
-.pandoc-export { display: grid; min-width: 0; margin: 4px 0 0; padding: 10px; gap: 8px; border: 1px solid var(--line); border-radius: 7px; }
-.pandoc-export legend { padding: 0 4px; }
-.pandoc-warning p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pdf-progress { display: grid; gap: 4px; }
 .pdf-progress progress { width: 100%; accent-color: var(--accent); }
 .editor-pdf-progress { display: flex; align-items: center; gap: 12px; padding: 6px 12px; border-bottom: 1px solid var(--line); }

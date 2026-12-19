@@ -1,6 +1,6 @@
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { writeTextFile } from '@tauri-apps/plugin-fs';
-import { isScalar, isSeq, parseDocument } from 'yaml';
+import { parseDocument } from 'yaml';
 import { frontmatter } from './frontmatter';
 import { mobileApp, saveMobileExport } from './mobile';
 import { headingId, renderMarkdown, renderMarkdownSlides } from './markdown';
@@ -10,15 +10,12 @@ import { markdownSerializers, markdownSyntax, withMarkdownSerializers, withMarkd
 import type { MarkdownSerializer, MarkdownSyntaxRule } from './plugin-markdown';
 import type { TrustedMarkdownHooks } from './plugin-render';
 import { attachmentImage } from './markdown-attachments';
-import { markdownEditor } from './markdown-syntax';
-import { textAttributeAppearance, textAttributeSuffixAt } from './markdown-text-attributes';
 import { exportMermaid } from './mermaid';
 import temmlStylesheet from 'temml/dist/Temml-Local.css?inline';
 import { externalUrl, isMarkdown, isReservedFileName, linkFragment } from './paths';
 import type { LinkResolver } from './paths';
 import type { DesktopVault } from './vault';
 import type { OrderedListMarker } from './ordered-list-style';
-import { normalizeLineEndings } from './text-cleanup';
 import stylesheet from './document-export.css?raw';
 
 export const exportStylesheet = stylesheet;
@@ -37,26 +34,6 @@ export interface ExportSource {
 }
 
 export type ExportLayout = 'note' | 'slides';
-
-export interface PandocFormat {
-  writer: string;
-  label: string;
-  extension: string;
-  templateExtension?: string;
-  tableOfContents?: boolean;
-}
-
-export interface PandocInfo {
-  version: string;
-  formats: PandocFormat[];
-}
-
-interface PandocMetadata {
-  title?: string;
-  subtitle?: string;
-  author?: string[];
-  date?: string;
-}
 
 interface ExportChapter {
   id: string;
@@ -252,132 +229,11 @@ export function printDocumentTitle(source: ExportSource) {
   return source.title;
 }
 
-// Pandoc's HTML reader turns EPUB note markup into native footnotes.
-function preparePandocFootnotes(content: HTMLElement) {
-  const sections = [...content.querySelectorAll('section.footnotes')].reverse();
-  for (const section of sections) {
-    const notes = [...section.querySelectorAll(':scope > ol > li[id^="lode-fn-"]')];
-    if (!notes.length) continue;
-    section.replaceWith(...notes.map((note) => {
-      const aside = document.createElement('aside');
-      aside.id = note.id;
-      aside.setAttribute('epub:type', 'footnote');
-      note.querySelector(':scope > .footnote-backlinks')?.remove();
-      aside.replaceChildren(...note.childNodes);
-      return aside;
-    }));
-  }
-  for (const link of content.querySelectorAll('a.footnote-ref[id^="lode-fn-"]')) {
-    link.setAttribute('epub:type', 'noteref');
-    const sup = link.parentElement;
-    if (sup?.matches('sup') && sup.childNodes.length === 1) sup.replaceWith(link);
-  }
-}
-
-export async function preparePandocHtml(source: ExportSource, writer: string, hasTitle = false) {
-  const slides = writer === 'pptx';
-  const { content, detach } = await prepareExportContent(source, slides ? 'slides' : 'note', true, slides || !hasTitle);
-  try {
-    for (const embed of content.querySelectorAll('.note-embed > .note-embed-content[data-embed-path]')) {
-      embed.parentElement?.replaceWith(...embed.childNodes);
-    }
-    // Hand Pandoc exactly one level-one heading per Lode slide so only Lode slide breaks start slides.
-    if (slides) {
-      for (const slide of [...content.children]) {
-        const first = slide.firstElementChild;
-        const heading = document.createElement('h1');
-        if (first?.matches('h1, h2, h3, h4, h5, h6')) {
-          heading.id = first.id;
-          heading.replaceChildren(...first.childNodes);
-          first.remove();
-        }
-        for (const element of slide.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
-          const paragraph = document.createElement('p');
-          if (element.id) paragraph.id = element.id;
-          const strong = document.createElement('strong');
-          strong.replaceChildren(...element.childNodes);
-          paragraph.append(strong);
-          element.replaceWith(paragraph);
-        }
-        for (const rule of slide.querySelectorAll('hr')) rule.remove();
-        slide.replaceWith(heading, ...slide.childNodes);
-      }
-    } else {
-      preparePandocFootnotes(content);
-    }
-    const title = document.createElement('title');
-    title.textContent = source.title;
-    return `<!doctype html><html><head><meta charset="utf-8">${writer === 'epub3' && !hasTitle ? title.outerHTML : ''}</head><body>${content.innerHTML}</body></html>`;
-  } finally {
-    detach();
-  }
-}
-
-function pandocMarkdown(markdown: string) {
-  const source = normalizeLineEndings(markdown);
-  const edits: { from: number; to: number; insert: string }[] = [];
-  markdownEditor.language.parser.parse(source).iterate({ enter(ref) {
-    if (ref.name !== 'TextAttributes') return;
-    const node = ref.node;
-    const suffix = node.getChild('TextAttributeSuffix');
-    if (!suffix) return;
-    const attributes = textAttributeSuffixAt(source, suffix.from)?.attributes;
-    if (!attributes) return;
-
-    const spec: string[] = [];
-    if (attributes.smallCaps) spec.push('.smallcaps');
-    if (attributes.underline) spec.push('.underline');
-    const css = [textAttributeAppearance(attributes).style];
-    if (attributes.bold) css.push('font-weight: bold');
-    if (attributes.italic) css.push('font-style: italic');
-    if (attributes.script) {
-      css.push(`vertical-align: ${attributes.script === 'sup' ? 'super' : 'sub'}`);
-      if (attributes.fontSize === undefined) css.push('font-size: smaller');
-    }
-    const style = css.filter(Boolean).join('; ');
-    if (style) spec.push(`style="${style}"`);
-    const pandocAttributes = `{${spec.join(' ')}}`;
-
-    const link = node.getChild('Link');
-    if (link) {
-      // Put the span inside the link label so Pandoc styles its text, not the link element.
-      const [open, close] = link.getChildren('LinkMark');
-      if (!open || !close) return;
-      edits.push({ from: open.to, to: open.to, insert: '[' });
-      edits.push({ from: close.from, to: close.from, insert: `]${pandocAttributes}` });
-    }
-    edits.push({ from: suffix.from, to: suffix.to, insert: link ? '' : pandocAttributes });
-  } });
-  if (!edits.length) return markdown;
-  edits.sort((left, right) => left.from - right.from);
-  const chunks: string[] = [];
-  let from = 0;
-  for (const edit of edits) {
-    chunks.push(source.slice(from, edit.from), edit.insert);
-    from = edit.to;
-  }
-  chunks.push(source.slice(from));
-  return chunks.join('');
-}
-
-export async function preparePandocSource(note: ExportSource, writer: string, citations: boolean) {
-  const header = frontmatter(note.markdown);
-  const metadata: PandocMetadata = {};
-  if (header) {
-    const properties = parseDocument(header.text, { logLevel: 'silent' });
-    if (!properties.errors.length) {
-      for (const key of ['title', 'subtitle', 'date'] as const) {
-        const value = properties.get(key);
-        if (typeof value === 'string' && value.trim()) metadata[key] = value.trim();
-      }
-      const author = properties.get('author', true);
-      const authors = (isSeq(author) ? author.items : [author]).flatMap((item) =>
-        isScalar(item) && typeof item.value === 'string' && item.value.trim() ? [item.value.trim()] : []);
-      if (authors.length) metadata.author = authors;
-    }
-  }
-  const source = citations ? pandocMarkdown(note.markdown.slice(header?.end ?? 0)) : await preparePandocHtml(note, writer, !!metadata.title);
-  return { source, metadata };
+/** Render a document with local images embedded and a caller-selected title policy. */
+export async function renderDocumentContent(source: ExportSource, layout: ExportLayout, addTitle: boolean) {
+  const { content, detach } = await prepareExportContent(source, layout, true, addTitle);
+  try { return content.innerHTML; }
+  finally { detach(); }
 }
 
 export async function standaloneHtml(source: ExportSource, layout: ExportLayout) {

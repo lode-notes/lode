@@ -113,7 +113,7 @@
   import { loadPerformanceSettings, normalizePerformanceSettings, savePerformanceSetting } from './lib/performance-settings';
   import type { PerformanceSetting, PerformanceSettings } from './lib/performance-settings';
   import type { ContextAction, ContextMenuItem, ContextMenuMode, ContextMenuRequest } from './lib/context-menu';
-  import type { ExportLayout, ExportSource, PandocFormat, PandocInfo } from './lib/document-export';
+  import type { ExportLayout, ExportSource } from './lib/document-export';
   import PrintOptions from './components/PrintOptions.svelte';
   import { defaultPrintSettings, printPageStyle, printSettingsError } from './lib/print-settings';
   import { loadCaretPreferences, saveCaretPreferences } from './lib/editor-caret';
@@ -186,6 +186,7 @@
   import type { CheckedCommunityHost, InstalledPlugin } from './plugins/community.svelte';
   import { TrustedPlugins, pluginProtocolUrl } from './plugins/trusted.svelte';
   import { pluginGlobalUrl, type PluginExternalRequest } from './lib/plugin-platform';
+  import { officialExportAccess } from './lib/plugin-export';
   import TrustedPluginMount from './components/TrustedPluginMount.svelte';
   import { pickPluginMount, readPluginFile, resumablePluginTransfers, watchPluginFiles } from './lib/plugin-native-files';
   import { pluginConversion } from './lib/plugin-conversion';
@@ -211,7 +212,6 @@
   import { mountInlineProperties } from './plugins/inline-properties/render';
   import type { InlinePropertyHost } from './plugins/inline-properties/render';
   import { RelationshipIndex } from './plugins/note-relationships/graph';
-  import { loadVaultPublish } from './plugins/vault-publish';
   import { loadVaultGit } from './plugins/vault-git';
   import { focusedMarkdownBlock, headingId, noteBlockAt, noteFootnotes, noteFragment, noteOutline, shiftSectionHeadingLevels } from './lib/markdown';
   import { taskMarkerChange } from './lib/markdown-tasks';
@@ -428,7 +428,7 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'vault-properties' | 'vault-publish' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'vault-properties' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
   type SettingsLocation = { page: SettingsPage; triggerId?: string; scrollTop: number };
   let layout = $state.raw(loadLayout());
   let temporaryDetailsTab = $state<Layout['detailsTab']>();
@@ -454,18 +454,6 @@
   let exportLayout = $state<ExportLayout>('note');
   let exportBusy = $state(false);
   let exportStatus = $state('');
-  let pandoc = $state.raw<PandocInfo | null>(null);
-  let pandocChecked = false;
-  let pandocChecking = $state(false);
-  let pandocError = $state('');
-  let pandocWarning = $state('');
-  let pandocWriter = $state('docx');
-  let pandocReference = $state(false);
-  let pandocTemplate = $state(false);
-  let pandocToc = $state(false);
-  let pandocCitations = $state(false);
-  const pandocFormat = $derived(pandoc?.formats.find((format) => format.writer === pandocWriter));
-  const canUseReference = $derived(['docx', 'odt', 'pptx'].includes(pandocWriter));
   let settingsTransferBusy = $state(false);
   let settingsTransferStatus = $state('');
   let printable = $state.raw<{ markup: string; dispose: () => void }>();
@@ -502,9 +490,6 @@
     { kind: 'journal', name: 'Daily Notes', icon: CalendarDays, requiresProject: true },
     { kind: 'visual', name: 'Visual Workspace', icon: Network },
     { kind: 'relationships', name: 'Note Relationships', icon: Link2 },
-    ...(desktop ? [
-      { kind: 'publish', name: 'Project Publish', icon: Globe, requiresProject: true },
-    ] as const : []),
   ] as const;
   const bundledPluginList = [
     { id: 'dictionary', name: 'Dictionary & Thesaurus' },
@@ -514,14 +499,12 @@
     void builtInSettingsRevision;
     return {
       journal: loadBuiltInSettings(vaultKey, 'journal'),
-      publish: loadBuiltInSettings(vaultKey, 'publish'),
       visual: loadBuiltInSettings(vaultKey, 'visual'), relationships: loadBuiltInSettings(vaultKey, 'relationships'),
     };
   });
   const dictionaryLibrary = new DictionaryLibrary();
   const relationshipIndex = new RelationshipIndex();
   let gitNote = $state.raw<{ path: string; mode: 'changes' | 'history' }>();
-  let publishNote = $state<string>();
   let visualMode = $state<'graph' | 'local' | 'board'>('graph');
   let chartTarget = $state.raw<NonNullable<ReturnType<Editor['sourceSelection']>> & { editor: Editor; vault: typeof model.vault }>();
   let aiDialog = $state.raw<import('svelte').ComponentProps<typeof import('./components/PluginAi.svelte').default>>();
@@ -616,7 +599,6 @@
     : currentModal === 'insert-emoji' ? 'Insert emoji'
     : currentModal === 'new-base' ? 'Create base'
     : currentModal === 'command-buttons' ? 'Custom buttons'
-    : currentModal === 'vault-publish' ? 'Project Publish'
     : currentModal === 'vault-git' ? 'Project Git'
     : currentModal === 'terminal' ? 'Project Terminal'
     : currentModal === 'lode-sync' ? 'Lode Sync (beta)'
@@ -912,6 +894,14 @@
       trustedGrants,
       (owner, active, dispose, signal, grants) => ({
         ...trustedProjectAccess(vault!, owner, active, dispose, signal, grants),
+        exports: () => officialExportAccess(vault!, model, active, grants, notify, (path) => {
+          const markdown = model.documents.get(path)?.draft;
+          const readNote = readPreviewNote;
+          return {
+            title: noteTitle(path), path, markdown, vault: vault!, resolver: model.resolver, readNote,
+            trustedMarkdown, pluginSyntax, pluginSerializers, listPattern,
+          };
+        }),
         workspace: {
           getLayout: () => { if (!active()) throw new Error('The workspace is unavailable.'); return getTrustedLayout(); },
           setLayout: (tree) => changeTrustedLayout(tree, active),
@@ -2220,7 +2210,6 @@
     palettePluginSelection = pluginSelection(focusedPane);
     paletteScope = scope;
     paletteQuery = query;
-    if (desktopWindow && note && !pandocChecked && (scope === 'all' || scope === 'commands')) void checkPandoc();
     return showModal('palette');
   }
 
@@ -2378,10 +2367,7 @@
     exportLayout = 'note';
     printSettings = { ...defaultPrintSettings };
     exportStatus = '';
-    pandocWarning = '';
-    const opened = showModal('export');
-    if (desktopWindow) void checkPandoc();
-    return opened;
+    return showModal('export');
   }
 
   async function openGroupExport(paths: readonly string[], name = 'Selected notes') {
@@ -2404,43 +2390,9 @@
       exportLayout = 'note';
       printSettings = { ...defaultPrintSettings };
       exportStatus = '';
-      pandocWarning = '';
       await showModal('export');
     } catch (error) { uiError = message(error); }
     finally { exportBusy = false; }
-  }
-
-  async function checkPandoc(locate = false) {
-    if (pandocChecking || exportBusy) return;
-    pandocChecking = true;
-    pandocError = '';
-    try {
-      const found = await invoke<PandocInfo | null>(locate ? 'locate_pandoc' : 'pandoc_status');
-      if (locate && !found) return;
-      pandoc = found;
-      if (found && !found.formats.some((format) => format.writer === pandocWriter)) {
-        pandocWriter = found.formats[0]?.writer ?? '';
-        resetPandocOptions();
-      }
-    } catch (error) {
-      if (!locate) pandoc = null;
-      pandocError = message(error);
-    } finally {
-      pandocChecked = true;
-      pandocChecking = false;
-    }
-  }
-
-  function resetPandocOptions() {
-    pandocReference = false;
-    pandocTemplate = false;
-    pandocToc = false;
-    pandocCitations = false;
-  }
-
-  async function openPandocInstall() {
-    try { await openUrl('https://pandoc.org/installing.html'); }
-    catch (error) { pandocError = message(error); }
   }
 
   async function toggleFullscreen() {
@@ -2510,7 +2462,7 @@
     if (!exportBusy) releasePrintSurface();
   }
 
-  type ExportAction = 'print' | 'pdf' | 'html' | PandocFormat;
+  type ExportAction = 'print' | 'pdf' | 'html';
 
   function exportCurrentNote(action: ExportAction) {
     const source = currentExportSource();
@@ -2527,32 +2479,14 @@
     exportBusy = true;
     modalError = '';
     exportStatus = '';
-    pandocWarning = '';
     releasePrintSurface();
-    const report = (status: string, warning = '') => {
-      if (directSource) {
-        notify(status);
-        if (warning) uiError = warning;
-      } else {
-        exportStatus = status;
-        pandocWarning = warning;
-      }
+    const report = (status: string) => {
+      if (directSource) notify(status);
+      else exportStatus = status;
     };
     let saved = 0;
     try {
-      const { preparePrintExport, preparePandocSource, saveStandaloneHtml, standaloneHtml, exportFileName, printDocumentTitle, pickPdfFolder } = await import('./lib/document-export');
-      if (typeof action !== 'string') {
-        const useReference = !directSource && pandocReference && canUseReference;
-        const citations = !directSource && pandocCitations && action.writer !== 'pptx';
-        const prepared = await preparePandocSource(source, action.writer, citations);
-        const result = await invoke<{ warning: string } | null>('export_with_pandoc', {
-          writer: action.writer, source: prepared.source, name: exportFileName(source.title), useReference,
-          options: { metadata: prepared.metadata, citations, template: !directSource && pandocTemplate && !!action.templateExtension,
-            tableOfContents: !directSource && pandocToc && !!action.tableOfContents },
-        });
-        if (result) report(`${action.label} exported`, result.warning);
-        return;
-      }
+      const { preparePrintExport, saveStandaloneHtml, standaloneHtml, exportFileName, printDocumentTitle, pickPdfFolder } = await import('./lib/document-export');
       if (action === 'html') {
         const result = await saveStandaloneHtml(source, layout, desktop);
         if (result) report(typeof result === 'string' ? result : 'HTML exported');
@@ -5084,11 +5018,6 @@
     await showModal('vault-git');
   }
 
-  function openVaultPublish(path?: string) {
-    publishNote = path;
-    return showModal('vault-publish');
-  }
-
   function openJournalCalendar() {
     if (!model.vault || model.busy || journalRunning) return;
     const date = currentDailyDate ?? currentWeeklyDate ?? new Date();
@@ -6663,11 +6592,6 @@
       { id: 'inline-property-example', title: 'Insert inline property example', detail: 'Inline Properties', icon: List,
         run: insertInlinePropertyExample, keywords: 'frontmatter properties controls select input value button' });
     add(mobileApp ? undefined : desktopOnly, { id: 'community-plugins', title: 'Open community plugins', detail: 'Settings', icon: Compass, run: () => showModal('community-plugins'), keywords: 'browse install catalog extensions marketplace' });
-    addNameable((desktop ? undefined : 'Available in the installed app.') ?? project, { id: 'vault-publish', title: 'Publish project as website', detail: 'Project Publish', icon: Globe,
-      run: () => openVaultPublish(), keywords: 'export static HTML notes wiki links backlinks searchable site' });
-    addNameable((desktop ? undefined : 'Available in the installed app.') ?? project ?? markdown,
-      { id: 'publish-note-preview', title: 'Open Publish preview for current note', detail: 'Project Publish', icon: Globe,
-        run: () => openVaultPublish(activePath), keywords: 'review export website active note' });
     addNameable(desktopOnly ?? project, { id: 'vault-git', title: 'Open Project Git', detail: 'Project Git', icon: History,
       run: () => openVaultGit(), keywords: 'version control history changes diff commit stage sync fetch pull push' });
     addNameable(desktopOnly ?? project ?? markdown,
@@ -6823,10 +6747,6 @@
       { id: 'export-pdf', title: 'Export note as PDF', detail: activePath || 'Export', category: 'Export', icon: Printer,
         unavailable: mobileApp && !mobilePrintAvailable ? 'PDF printing is unavailable on this device.' : undefined,
         run: () => exportCurrentNote('pdf'), keywords: 'save print document' },
-      ...(desktopWindow ? pandoc?.formats ?? [] : []).map((format) => ({
-        id: `export-pandoc:${format.writer}`, title: `Export note as ${format.label}`, detail: `${activePath} · Pandoc`, category: 'Export', icon: FileText,
-        run: () => exportCurrentNote(format), keywords: `${format.extension} ${format.writer}`,
-      })),
     );
     addNameable(wordLookup.installed ? undefined : 'Enable Dictionary & Thesaurus in Settings → Official plugins → Installed.', {
       id: 'word-lookup', title: 'Open lookup panel', detail: 'Dictionary & Thesaurus', category: 'Official plugins', icon: BookOpen,
@@ -8637,16 +8557,6 @@
     {:catch}
       <p class="modal-error" role="alert">Could not open Project Terminal.</p>
     {/await}
-  {:else if currentModal === 'vault-publish' && desktop && model.vault}
-    {#await loadVaultPublish()}
-      <p class="modal-form muted" role="status">Opening Project Publish…</p>
-    {:then { default: VaultPublish }}
-      {#key model.vault}
-        <VaultPublish {model} vault={model.vault} initialNote={publishNote} profiles={builtInSettings.publish} />
-      {/key}
-    {:catch}
-      <p class="modal-error" role="alert">Could not open Project Publish.</p>
-    {/await}
   {:else if currentModal === 'project-health' && model.vault}
     {#await import('./components/ProjectHealth.svelte')}
       <p class="modal-form muted" role="status">Opening project health check…</p>
@@ -8788,45 +8698,12 @@
         {/if}
         {#if !exportGroup}<button class="secondary" disabled={exportBusy} onclick={() => exportDocument('html')}>Export HTML</button>{/if}
       </div>
-      {#if desktopWindow && !exportGroup}
-        <fieldset class="pandoc-export" disabled={exportBusy}>
-          <legend>More formats with Pandoc</legend>
-          <p class="muted" role="status">{pandocChecking ? 'Checking for Pandoc…' : pandoc?.version ?? 'Install Pandoc to export to Word, EPUB, PowerPoint, and more.'}</p>
-          {#if pandocError}<p class="modal-error" role="alert">{pandocError}</p>{/if}
-          <div class="recovery-actions">
-            {#if !pandoc?.formats.length}<button class="secondary" onclick={openPandocInstall}>Get Pandoc</button>{/if}
-            <button class="secondary" disabled={pandocChecking} onclick={() => checkPandoc(true)}>Locate Pandoc…</button>
-            {#if !pandoc?.formats.length}<button class="secondary" disabled={pandocChecking} onclick={() => checkPandoc()}>Check again</button>{/if}
-          </div>
-          {#if pandoc?.formats.length}
-            <label for="pandoc-format">Format</label>
-            <select id="pandoc-format" bind:value={pandocWriter} disabled={pandocChecking} onchange={resetPandocOptions}>
-              {#each pandoc.formats as format (format.writer)}
-                <option value={format.writer}>{format.label} (.{format.extension})</option>
-              {/each}
-            </select>
-            {#if pandocWriter === 'pptx'}<p class="muted">To start a new slide, add a blank line, then <code>---</code> on its own line.</p>{/if}
-            {#if canUseReference}
-              <label><input type="checkbox" bind:checked={pandocReference} /> Choose a reference document for styles and layout</label>
-            {/if}
-            {#if pandocFormat?.templateExtension}
-              <label><input type="checkbox" bind:checked={pandocTemplate} /> Choose a custom template (.{pandocFormat.templateExtension})</label>
-            {/if}
-            {#if pandocFormat?.tableOfContents}
-              <label><input type="checkbox" bind:checked={pandocToc} /> Add a table of contents</label>
-            {/if}
-            {#if pandocWriter !== 'pptx'}
-              <label><input type="checkbox" bind:checked={pandocCitations} /> Format citations from a bibliography</label>
-              {#if pandocCitations}<p class="muted">Uses the note’s Markdown source. Lode embeds and project images are skipped.</p>{/if}
-            {/if}
-            <button class="secondary" disabled={!pandocFormat || pandocChecking} onclick={() => { if (pandocFormat) void exportDocument(pandocFormat); }}>Export with Pandoc</button>
-          {:else if pandoc && !pandocChecking}
-            <p class="muted">Pandoc reported no export formats.</p>
-          {/if}
-        </fieldset>
+      {#if !exportGroup}
+        {#each trustedPlugins.exportPanels as panel (panel.owner)}
+          <TrustedPluginMount mount={panel.mount} path={exportSource.path} />
+        {/each}
       {/if}
       {#if exportStatus}<p class="muted" role="status">{exportStatus}</p>{/if}
-      {#if pandocWarning}<details class="pandoc-warning"><summary>Pandoc reported warnings</summary><p>{pandocWarning}</p></details>{/if}
     </div>
   {:else if currentModal === 'appearance'}
     <ThemeSettings {theme} {styleManager} {activeStyle} {configurableStyles} defaults={themeDefaults} section={appearanceSection} onsection={(section) => appearanceSection = section} onchange={updateTheme}
@@ -9204,8 +9081,7 @@
               <p>Open a local project to edit these settings.</p>
             {:else}
               {#key vaultKey}
-                <BuiltInPluginSettings kind={plugin.kind} project={vaultKey} notes={model.notes.map(({ path }) => path)}
-                  onsave={() => builtInSettingsRevision++} />
+                <BuiltInPluginSettings kind={plugin.kind} project={vaultKey} onsave={() => builtInSettingsRevision++} />
               {/key}
             {/if}
           </div>

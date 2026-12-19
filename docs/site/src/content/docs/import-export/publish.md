@@ -9,6 +9,8 @@ sidebar:
 
 Project Publish exports selected notes as static files with search, backlinks, and heading and block links. It supports note embeds, renders [inline text styling](../notes/editing.md#style-text-and-links), and can include referenced raster images.
 
+Install **Project Publish** from **Settings → Official plugins** and enable it for your project. Use the plugin’s **Export profiles** settings to save note selections, titles, and image options for reuse.
+
 Run **Open Publish preview for current note** to prepare the export review with the focused Markdown note selected. Review the note and referenced files before choosing whether to export.
 
 ## Export the site

@@ -6,7 +6,7 @@ use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
 use crate::project_archive::portable_name;
 
-const IMAGE_LIMIT: u64 = 32 * 1024 * 1024;
+const ATTACHMENT_LIMIT: u64 = 32 * 1024 * 1024;
 const TEXT_LIMIT: u64 = 64 * 1024 * 1024;
 const TOTAL_LIMIT: u64 = 256 * 1024 * 1024;
 const ENTRY_LIMIT: usize = 20_000;
@@ -15,74 +15,46 @@ fn error(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
-fn asset_name(path: &str, folder: &str, extensions: &[&str]) -> bool {
-    path.strip_prefix(folder).is_some_and(|name| {
-        portable_name(name)
-            && name.bytes().all(|byte| {
-                byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-.".contains(&byte)
-            })
-            && name
-                .rsplit_once('.')
-                .is_some_and(|(_, ext)| extensions.contains(&ext))
-    })
+fn entry_path(path: &str) -> bool {
+    path.len() <= 1024 && path.split('/').all(portable_name)
 }
 
 pub fn pack<R: Read>(
     destination: impl Write + Seek,
     files: Vec<(String, String)>,
-    images: Vec<(String, String)>,
-    mut open_image: impl FnMut(&str) -> Result<R, String>,
+    attachments: Vec<(String, String)>,
+    mut open_attachment: impl FnMut(&str) -> Result<R, String>,
 ) -> Result<(), String> {
     let text_bytes = files
         .iter()
         .map(|(_, content)| content.len() as u64)
         .sum::<u64>();
-    if files.len().saturating_add(images.len()) > ENTRY_LIMIT || text_bytes > TEXT_LIMIT {
-        return Err(
-            "The website exceeds 20,000 entries or 64 MiB of generated pages and scripts.".into(),
-        );
+    if files.len().saturating_add(attachments.len()) > ENTRY_LIMIT || text_bytes > TEXT_LIMIT {
+        return Err("The archive exceeds 20,000 entries or 64 MiB of generated files.".into());
     }
     let mut remaining = TOTAL_LIMIT - text_bytes;
     let mut zip = ZipWriter::new(destination);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     let mut paths = HashSet::new();
     for (path, content) in files {
-        let valid = matches!(
-            path.as_str(),
-            "index.html" | "site.css" | "search.js" | "search-index.js"
-        ) || asset_name(&path, "notes/", &["html"]);
-        if !valid || !paths.insert(path.clone()) {
-            return Err(format!("Invalid or duplicate website entry: {path}"));
+        if !entry_path(&path) || !paths.insert(path.to_lowercase()) {
+            return Err(format!("Invalid or duplicate archive entry: {path}"));
         }
         zip.start_file(path, options).map_err(error)?;
         zip.write_all(content.as_bytes()).map_err(error)?;
     }
-    if !paths.contains("index.html") {
-        return Err("The website has no homepage.".into());
-    }
-    for (source, path) in images {
-        let valid = asset_name(
-            &path,
-            "images/",
-            &["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp"],
-        );
-        let matching_type = source
-            .rsplit_once('.')
-            .zip(path.rsplit_once('.'))
-            .is_some_and(|((_, source_ext), (_, exported_ext))| {
-                source_ext.eq_ignore_ascii_case(exported_ext)
-            });
-        if !valid || !matching_type || !paths.insert(path.clone()) {
-            return Err(format!("Invalid or duplicate website entry: {path}"));
+    for (source, path) in attachments {
+        if !entry_path(&path) || !paths.insert(path.to_lowercase()) {
+            return Err(format!("Invalid or duplicate archive entry: {path}"));
         }
-        let limit = remaining.min(IMAGE_LIMIT);
-        let image =
-            open_image(&source).map_err(|err| format!("Could not include “{source}”. {err}"))?;
+        let limit = remaining.min(ATTACHMENT_LIMIT);
+        let attachment = open_attachment(&source)
+            .map_err(|err| format!("Could not include “{source}”. {err}"))?;
         zip.start_file(path, options).map_err(error)?;
-        let bytes = io::copy(&mut image.take(limit + 1), &mut zip).map_err(error)?;
+        let bytes = io::copy(&mut attachment.take(limit + 1), &mut zip).map_err(error)?;
         if bytes > limit {
             return Err(format!(
-                "Including “{source}” exceeds the 32 MiB image or 256 MiB website limit."
+                "Including “{source}” exceeds the 32 MiB attachment or 256 MiB archive limit."
             ));
         }
         remaining -= bytes;

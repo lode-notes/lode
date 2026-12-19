@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { chromium, devices } from 'playwright-core';
 import { createServer } from 'vite';
 
-async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
+async function withMobile(check, syncEnabled = false, pluginEnabled = false, publishBundle = null) {
   const server = await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
@@ -16,7 +18,7 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
     page.setDefaultTimeout(10_000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.addInitScript(({ syncEnabled, pluginEnabled }) => {
+    await page.addInitScript(({ syncEnabled, pluginEnabled, publishBundle }) => {
       const dataViews = pluginEnabled === 'bases';
       const platformFixture = pluginEnabled === 'platform';
       const vaultFixture = pluginEnabled === 'vault';
@@ -35,6 +37,16 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
         },
         sha256: 'd'.repeat(64), repository: null, catalog: null, previousVersion: null, blocked: false, settings: {},
       };
+      const publisher = publishBundle && {
+        manifest: publishBundle.manifest, sha256: publishBundle.sha256, official: true,
+        repository: 'lode-notes/official-plugins', catalog: 'lode-notes/official-plugins', blocked: false, settings: {},
+      };
+      if (publisher) {
+        localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([{
+          project: '/private/Projects/Imported notes', id: publisher.manifest.id, fingerprint: publisher.sha256,
+          permissions: publisher.manifest.permissions,
+        }]));
+      }
       const blockSource = [
         ':::: fixture.portable/card wrapper', '**Outer content**', '::: fixture.portable/query', 'Literal *text*', ':::', '::::',
       ].join('\n');
@@ -125,9 +137,14 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
             return root;
           }
           case 'community_settings': return { enabled: pluginEnabled, safeMode: false, officialRepository: 'lode-notes/official-plugins' };
-          case 'community_plugins': return pluginEnabled ? [fixturePlugin] : [];
+          case 'community_plugins': return pluginEnabled ? [fixturePlugin] : publisher ? [publisher] : [];
           case 'community_catalog': return { plugins: [], stale: false };
           case 'community_activate_webview':
+            if (publishBundle && args.id === publisher.manifest.id) {
+              const load = new Function('lodeCodeMirror', publishBundle.webview + '\nreturn LodeWebviewPlugin;');
+              window.dispatchEvent(new CustomEvent('lode:trusted-plugin:' + args.token, { detail: load }));
+              return;
+            }
             window.pluginActivation = args;
             window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail: () => ({
               activate(api) {
@@ -273,7 +290,7 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false) {
           default: throw new Error(`Unexpected native command: ${command}`);
         }
       } };
-    }, { syncEnabled, pluginEnabled });
+    }, { syncEnabled, pluginEnabled, publishBundle });
     await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 30_000 });
     const tools = page.getByRole('navigation', { name: 'Workspace tools' });
     await check(page, tools);
@@ -328,8 +345,8 @@ test('guided tour points to phone controls and ends in Sync', { timeout: 60_000 
     await page.locator('dialog[data-dialog="lode-sync"]').waitFor();
   }));
 
-test('phone workspace saves, prints, publishes and records in managed projects', { timeout: 60_000 }, () =>
-  withMobile(async (page, tools) => {
+function checkPhoneWorkspace(publishBundle = null) {
+  return withMobile(async (page, tools) => {
     assert.ok(await tools.evaluate((el) => el.getBoundingClientRect().bottom > innerHeight - 10));
     const tour = page.getByRole('dialog', { name: 'Lode guided tour' });
     const editor = page.locator('.cm-content');
@@ -395,30 +412,40 @@ test('phone workspace saves, prints, publishes and records in managed projects',
     await dictionary.getByText('Add a dictionary', { exact: true }).waitFor();
     assert.equal(await dictionary.getByRole('button', { name: 'View on GitHub' }).count(), 0);
     assert.equal(await official.getByRole('button', { name: 'Bundled', exact: true }).count(), 0);
-    await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Project Publish/ }).tap();
-    const profile = official.getByRole('article', { name: 'Project Publish' });
-    await profile.getByRole('button', { name: 'Settings for Project Publish' }).tap();
-    await profile.getByLabel('Profile name').fill('Portable site');
-    await profile.getByLabel('Website title').fill('Field notes website');
-    for (const note of await profile.getByRole('group', { name: /Notes to publish/ }).getByRole('checkbox').all()) await note.check();
-    await profile.getByRole('button', { name: 'Save profile' }).tap();
-    await profile.getByText('Settings saved.', { exact: true }).waitFor();
-    await page.keyboard.press('Escape');
-    await runCommand('Publish project as website');
-    const publish = page.getByRole('dialog', { name: 'Project Publish' });
-    await publish.getByLabel('Export profile').selectOption('Portable site');
-    assert.equal(await publish.getByLabel('Website title').inputValue(), 'Field notes website');
-    await publish.getByRole('button', { name: 'Review export' }).tap();
-    await publish.getByText(/1 note marked/).waitFor().catch(async (error) => {
-      throw new Error(await publish.innerText(), { cause: error });
-    });
-    await publish.getByRole('button', { name: 'Export website ZIP' }).tap();
-    await publish.getByText('Saved lode-site.zip.').waitFor();
-    const site = await page.evaluate(() => window.siteRequest);
-    assert.equal(site.project, 'Imported notes');
-    assert.equal(site.type, 'site');
-    assert.ok(site.files.some(([route, html]) => route.startsWith('notes/') && html.includes('Portable Markdown.')));
-    assert.ok(!site.files.some(([, body]) => body.includes('Private site content.')));
+    if (publishBundle) {
+      await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Project Publish/ }).tap();
+      const profile = official.getByRole('article', { name: 'Project Publish' });
+      await profile.getByRole('button', { name: 'Settings for Project Publish' }).tap();
+      const settings = official.getByRole('group', { name: 'Export profiles', exact: true });
+      await settings.getByLabel('Profile name').fill('Portable site');
+      await settings.getByLabel('Website title').fill('Field notes website');
+      for (const note of await settings.getByRole('group', { name: /Notes to publish/ }).getByRole('checkbox').all()) await note.check();
+      await settings.getByRole('button', { name: 'Save profile' }).tap();
+      await settings.getByText('Settings saved.', { exact: true }).waitFor();
+      await page.keyboard.press('Escape');
+      await runCommand('Publish project as website');
+      const publish = page.getByRole('dialog', { name: 'Project Publish' });
+      await publish.getByLabel('Export profile').selectOption('Portable site');
+      assert.equal(await publish.getByLabel('Website title').inputValue(), 'Field notes website');
+      await publish.getByRole('button', { name: 'Review export' }).tap();
+      await publish.getByText(/1 note marked/).waitFor().catch(async (error) => {
+        throw new Error(await publish.innerText(), { cause: error });
+      });
+      await publish.getByRole('button', { name: 'Export website ZIP' }).tap();
+      await publish.getByText('Saved lode-site.zip.').waitFor();
+      const site = await page.evaluate(() => window.siteRequest);
+      assert.equal(site.project, 'Imported notes');
+      assert.equal(site.type, 'archive');
+      assert.ok(site.files.some(([route, html]) => route.startsWith('notes/') && html.includes('Portable Markdown.')));
+      assert.ok(!site.files.some(([, body]) => body.includes('Private site content.')));
+      await page.keyboard.press('Escape');
+      await runCommand('Open Publish preview for current note');
+      await publish.getByText(/Ready to export 1 note and 0 images/).waitFor();
+    } else {
+      assert.equal(await official.getByRole('article', { name: 'Project Publish' }).count(), 0);
+      await page.keyboard.press('Escape');
+    }
+
 
     await page.reload();
     await editor.filter({ hasText: 'Portable Markdown.' }).waitFor();
@@ -439,7 +466,17 @@ test('phone workspace saves, prints, publishes and records in managed projects',
       const recording = files.find(([path, data]) => /\/Recording-[^/]+\.(webm|m4a|ogg)$/.test(path) && data);
       return note?.includes('Audio recording') && recording && note.includes(recording[0].split('/').at(-1));
     });
-  }));
+  }, false, false, publishBundle);
+}
+
+test('phone workspace saves, prints and records in managed projects', { timeout: 60_000 }, () => checkPhoneWorkspace());
+
+test('installed Project Publish manages profiles and exports a reviewed site ZIP on mobile', {
+  timeout: 60_000, skip: !process.env.LODE_TEST_PUBLISH_PACKAGE,
+}, async () => {
+  const bytes = await readFile(process.env.LODE_TEST_PUBLISH_PACKAGE);
+  await checkPhoneWorkspace({ ...JSON.parse(bytes), sha256: createHash('sha256').update(bytes).digest('hex') });
+});
 
 test('mobile Sync reopens offline edits and offers both versions of a conflict', { timeout: 60_000 }, () =>
   withMobile(async (page, tools) => {

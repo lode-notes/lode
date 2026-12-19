@@ -17,7 +17,7 @@ export function mobileProject(type: 'create' | 'open' | 'import' | 'export', nam
 
 type MobileExport = { type: 'text'; name: string; text: string }
   | { type: 'attachment'; project: string; path: string }
-  | { type: 'site'; project: string; files: [string, string][]; images: [string, string][] };
+  | { type: 'archive'; project: string; name: string; files: [string, string][]; attachments: [string, string][] };
 
 export function saveMobileExport(source: MobileExport) {
   return invoke<string | null>('mobile_export', { source });

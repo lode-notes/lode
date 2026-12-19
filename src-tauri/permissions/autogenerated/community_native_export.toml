@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-community-native-export"
+description = "Enables the community_native_export command without any pre-configured scope."
+commands.allow = ["community_native_export"]
+
+[[permission]]
+identifier = "deny-community-native-export"
+description = "Denies the community_native_export command without any pre-configured scope."
+commands.deny = ["community_native_export"]

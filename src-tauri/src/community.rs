@@ -6,6 +6,8 @@ pub(crate) mod catalog;
 mod dependencies;
 #[cfg(desktop)]
 pub(crate) mod mounts;
+#[cfg(desktop)]
+pub(crate) mod native_export;
 pub(crate) mod runtime;
 pub(crate) mod platform;
 pub(crate) mod settings;
@@ -31,6 +33,7 @@ const MAX_PLUGINS: usize = 128;
 const OFFICIAL_REPOSITORY: &str = "lode-notes/official-plugins";
 const COMMUNITY_REPOSITORY: &str = "lode-notes/community-plugins";
 const TERMINAL_PLUGIN: &str = "lode-tools.terminal";
+const PANDOC_PLUGIN: &str = "lode-tools.pandoc-export";
 
 pub struct Community {
     safe_mode: bool,
@@ -496,12 +499,14 @@ struct Bundle {
     #[serde(default)]
     webview: Option<String>,
     #[serde(default, rename = "terminalEngine")]
-    terminal_engine: Option<TerminalEngine>,
+    terminal_engine: Option<NativeHelpers>,
+    #[serde(default, rename = "pandocEngine")]
+    pandoc_engine: Option<NativeHelpers>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct TerminalEngine {
+struct NativeHelpers {
     helpers: std::collections::HashMap<String, String>,
     #[serde(rename = "licenses")]
     _licenses: String,
@@ -544,6 +549,12 @@ impl Bundle {
             || terminal_permission && self.manifest.id != TERMINAL_PLUGIN
         {
             return Err("Only the Project Terminal package can provide a terminal engine.".into());
+        }
+        if self.pandoc_engine.is_some() != (self.manifest.id == PANDOC_PLUGIN)
+            || self.pandoc_engine.is_some()
+                && !self.manifest.permissions.contains(&Permission::TrustedApp)
+        {
+            return Err("Only Pandoc Export can provide a Pandoc helper.".into());
         }
         self.manifest.permissions.sort_unstable();
         Ok(self)
@@ -989,37 +1000,41 @@ fn load_bundle(folder: &Path, release: &Release) -> Result<Bundle> {
 }
 
 #[cfg(desktop)]
-fn terminal_binary(
+fn native_helper_binary(
     root: &Path,
     state: &Community,
+    id: &str,
     sha256: &str,
     filename: &str,
 ) -> Result<Vec<u8>> {
     use base64::{engine::general_purpose::STANDARD, Engine};
 
     let _guard = state.store.lock().map_err(error)?;
-    let folder = plugin_folder(root, TERMINAL_PLUGIN)?;
+    let folder = plugin_folder(root, id)?;
     let release = selection(&folder)?
-        .ok_or("Install Project Terminal first.")?
+        .ok_or("Install the official plugin first.")?
         .active;
     if !release.official()
         || !state.is_enabled(true)
         || release.sha256 != sha256
         || catalog::blocked(root, &release)
     {
-        return Err("This Project Terminal release is inactive or blocked.".into());
+        return Err("This official plugin release is inactive or blocked.".into());
     }
     let bundle = load_bundle(&folder, &release)?;
-    if bundle.manifest.id != TERMINAL_PLUGIN {
-        return Err("The installed plugin is not Project Terminal.".into());
+    if bundle.manifest.id != id {
+        return Err("The installed package has an unexpected plugin ID.".into());
     }
-    let mut engine = bundle
-        .terminal_engine
-        .ok_or("The Project Terminal engine is missing.")?;
+    let mut engine = match id {
+        TERMINAL_PLUGIN => bundle.terminal_engine,
+        PANDOC_PLUGIN => bundle.pandoc_engine,
+        _ => None,
+    }
+    .ok_or("The official plugin's native helper is missing.")?;
     let encoded = engine
         .helpers
         .remove(filename)
-        .ok_or("This Project Terminal release does not support your platform.")?;
+        .ok_or("This official plugin release does not support your platform.")?;
     let compressed = STANDARD.decode(encoded).map_err(error)?;
     read_limited(
         brotli::Decompressor::new(compressed.as_slice(), 4096),
@@ -1032,18 +1047,29 @@ pub(crate) fn terminal_engine(
     app: &AppHandle,
     sha256: &str,
 ) -> Result<(tempfile::TempDir, PathBuf)> {
+    stage_native_helper(app, TERMINAL_PLUGIN, "lode-terminal", sha256)
+}
+
+#[cfg(desktop)]
+fn stage_native_helper(
+    app: &AppHandle,
+    id: &str,
+    name: &str,
+    sha256: &str,
+) -> Result<(tempfile::TempDir, PathBuf)> {
     let filename = format!(
-        "lode-terminal-{}-{}{}",
+        "{name}-{}-{}{}",
         std::env::consts::OS,
         std::env::consts::ARCH,
         std::env::consts::EXE_SUFFIX
     );
-    let executable = terminal_binary(&root(app)?, &app.state::<Community>(), sha256, &filename)?;
+    let executable =
+        native_helper_binary(&root(app)?, &app.state::<Community>(), id, sha256, &filename)?;
 
     let cache = app.path().app_cache_dir().map_err(error)?;
     fs::create_dir_all(&cache).map_err(error)?;
     let stage = tempfile::Builder::new()
-        .prefix("lode-terminal-")
+        .prefix(name)
         .tempdir_in(cache)
         .map_err(error)?;
     let path = stage.path().join(&filename);
@@ -1266,8 +1292,13 @@ fn prepare_install(
     if catalog::blocked(root, &release) {
         return Err("The catalog blocks this release.".into());
     }
-    if bundle.terminal_engine.is_some() && !release.official() {
-        return Err("Install Project Terminal from the official Lode catalog.".into());
+    if !release.official() {
+        if bundle.terminal_engine.is_some() {
+            return Err("Install Project Terminal from the official Lode catalog.".into());
+        }
+        if bundle.pandoc_engine.is_some() {
+            return Err("Install Pandoc Export from the official Lode catalog.".into());
+        }
     }
     let folder = plugin_folder(root, &bundle.manifest.id)?;
     let selected = selection(&folder)?;
@@ -1504,47 +1535,50 @@ mod tests {
 
     #[cfg(desktop)]
     #[test]
-    fn terminal_engine_requires_official_provenance_and_an_intact_package() {
-        let directory = tempfile::tempdir().unwrap();
-        let root = directory.path();
-        let mut state = Community::new();
-        state.safe_mode = false;
-        let mut terminal: serde_json::Value = serde_json::from_slice(&package("0.1.0")).unwrap();
-        terminal["manifest"]["id"] = json!(TERMINAL_PLUGIN);
-        terminal["manifest"]["apiVersion"] = json!(15);
-        terminal["manifest"]["platforms"] = json!(["desktop"]);
-        terminal["manifest"]["permissions"] = json!(["terminal:open"]);
-        terminal["terminalEngine"] =
-            json!({"helpers": {"fixture": "GwcA+CUAwpD45QA="}, "licenses": "MIT"});
-        let data = serde_json::to_vec(&terminal).unwrap();
-        let sha256 = digest(&data);
-        let listing: catalog::Entry = serde_json::from_value(json!({
-            "id": TERMINAL_PLUGIN, "name": "Terminal", "author": "Lode", "description": "Terminal fixture",
-            "apiVersion": 15, "repository": OFFICIAL_REPOSITORY, "version": "0.1.0",
-            "tag": "lode-terminal-v0.1.0", "asset": "terminal.lode-plugin", "sha256": sha256,
-        })).unwrap();
+    fn native_helpers_require_official_provenance_and_an_intact_package() {
+        for (id, field, permissions) in [
+            (TERMINAL_PLUGIN, "terminalEngine", json!(["terminal:open"])),
+            (PANDOC_PLUGIN, "pandocEngine", json!(["app:trusted", "vault:read", "attachments:read"])),
+        ] {
+            let directory = tempfile::tempdir().unwrap();
+            let root = directory.path();
+            let mut state = Community::new();
+            state.safe_mode = false;
+            let mut bundle: serde_json::Value = serde_json::from_slice(&package("0.1.0")).unwrap();
+            bundle["manifest"]["id"] = json!(id);
+            bundle["manifest"]["platforms"] = json!(["desktop"]);
+            bundle["manifest"]["permissions"] = permissions;
+            if id == PANDOC_PLUGIN {
+                bundle["webview"] = json!("var LodeWebviewPlugin = {};");
+            }
+            bundle[field] = json!({"helpers": {"fixture": "GwcA+CUAwpD45QA="}, "licenses": "MIT"});
+            let data = serde_json::to_vec(&bundle).unwrap();
+            let sha256 = digest(&data);
+            let listing: catalog::Entry = serde_json::from_value(json!({
+                "id": id, "name": "Native helper", "author": "Lode", "description": "Native helper fixture",
+                "apiVersion": 15, "repository": OFFICIAL_REPOSITORY, "version": "0.1.0",
+                "tag": "lode-native-v0.1.0", "asset": "native.lode-plugin", "sha256": sha256,
+            })).unwrap();
 
-        assert!(install(root, &data, None).is_err());
-        assert!(install(
-            root,
-            &data,
-            Some((COMMUNITY_REPOSITORY.into(), listing.clone()))
-        )
-        .is_err());
-        assert!(install(root, &data, Some((OFFICIAL_REPOSITORY.into(), listing))).is_ok());
-        assert_eq!(
-            terminal_binary(root, &state, &sha256, "fixture").unwrap(),
-            b"terminal"
-        );
-        assert!(terminal_binary(root, &state, &sha256, "unsupported").is_err());
-        assert!(terminal_binary(root, &state, &digest(b"old release"), "fixture").is_err());
+            assert!(install(root, &data, None).is_err());
+            assert!(install(root, &data, Some((COMMUNITY_REPOSITORY.into(), listing.clone()))).is_err());
+            assert!(install(root, &data, Some((OFFICIAL_REPOSITORY.into(), listing))).is_ok());
+            assert_eq!(native_helper_binary(root, &state, id, &sha256, "fixture").unwrap(), b"terminal");
+            assert!(native_helper_binary(root, &state, id, &sha256, "unsupported").is_err());
+            assert!(native_helper_binary(root, &state, id, &digest(b"old release"), "fixture").is_err());
 
-        state.safe_mode = true;
-        assert!(terminal_binary(root, &state, &sha256, "fixture").is_err());
-        state.safe_mode = false;
-        let folder = plugin_folder(root, TERMINAL_PLUGIN).unwrap();
-        fs::write(package_path(&folder, &sha256).unwrap(), b"changed").unwrap();
-        assert!(terminal_binary(root, &state, &sha256, "fixture").is_err());
+            state.safe_mode = true;
+            assert!(native_helper_binary(root, &state, id, &sha256, "fixture").is_err());
+            state.safe_mode = false;
+            let folder = plugin_folder(root, id).unwrap();
+            fs::write(package_path(&folder, &sha256).unwrap(), b"changed").unwrap();
+            assert!(native_helper_binary(root, &state, id, &sha256, "fixture").is_err());
+
+            if id == PANDOC_PLUGIN {
+                bundle["manifest"]["id"] = json!("maker.test");
+                assert!(Bundle::decode(&serde_json::to_vec(&bundle).unwrap()).is_err());
+            }
+        }
     }
 
     fn package(version: &str) -> Vec<u8> {

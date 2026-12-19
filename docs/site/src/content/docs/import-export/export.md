@@ -39,7 +39,7 @@ Separate slides with a top-level `---` and blank lines on both sides. Run **Pres
 
 ## Export to Word and other formats with Pandoc
 
-1. [Install Pandoc](https://pandoc.org/installing.html).
+1. Install **Pandoc Export** from **Settings → Official plugins** on desktop and enable it for your project. [Install Pandoc](https://pandoc.org/installing.html) on the same computer.
 2. In **Print and export → More formats with Pandoc**, choose **Check again** or **Locate Pandoc…**.
 3. Choose a format such as Word (`.docx`), OpenDocument, EPUB, PowerPoint, or plain text. Word, OpenDocument, and PowerPoint accept a reference file for styles. Pandoc HTML, LaTeX, and Typst accept custom templates. Check **Choose a custom template** to select one when you export.
 

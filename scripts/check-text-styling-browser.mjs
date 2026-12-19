@@ -223,15 +223,15 @@ test('the editor toolbar, Live Preview, Reading view, and document exports share
     assert.match(html, /<span style="color: green">Daily notes<\/span>/u);
 
     const exports = await page.evaluate(async () => {
-      const { prepareExport, preparePandocHtml } = await import('/src/lib/document-export.ts');
+      const { prepareExport, renderDocumentContent } = await import('/src/lib/document-export.ts');
       const { LinkResolver } = await import('/src/lib/paths.ts');
       const source = { title: 'Example', path: 'Example.md', resolver: new LinkResolver(['Example.md']), vault: null,
         markdown: '# First slide\n\n[Link](https://example.com){green,u}\n\n---\n\n# [Second slide]{red}\n\nx[2]{sup}' };
-      return { print: (await prepareExport(source, 'slides', false)).markup, pandoc: await preparePandocHtml(source, 'pptx') };
+      return { print: (await prepareExport(source, 'slides', false)).markup, document: await renderDocumentContent(source, 'slides', true) };
     });
     assert.match(exports.print, /export-slide.*style="color: green"><u>Link<\/u>/su);
-    assert.match(exports.pandoc, /href="https:\/\/example.com"><span style="color: green"><u>Link<\/u><\/span><\/a>/u);
-    assert.match(exports.pandoc, /<h1 [^>]*><span style="color: red">Second slide<\/span><\/h1>\s*<p>x<sup>2<\/sup>/u);
+    assert.match(exports.document, /href="https:\/\/example.com"><span style="color: green"><u>Link<\/u><\/span><\/a>/u);
+    assert.match(exports.document, /<h1 [^>]*><span style="color: red">Second slide<\/span><\/h1>\s*<p>x<sup>2<\/sup>/u);
   } finally {
     await browser?.close();
     await server.close();

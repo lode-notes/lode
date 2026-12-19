@@ -54,10 +54,10 @@ test('print settings affect the PDF and combined notes preserve links and bookma
       assert.deepEqual((await single.getOutline())?.map((item) => item.title), ['Export preview test']);
     } finally { await singleTask.destroy(); }
 
-    const { pandocHtml, slidesHtml, inline } = await page.evaluate(async () => {
+    const inline = await page.evaluate(async () => {
       window.dispatchEvent(new Event('afterprint'));
       document.querySelector('dialog[open]')?.close();
-      const { preparePandocHtml, preparePrintExport } = await import('/src/lib/document-export.ts');
+      const { preparePrintExport } = await import('/src/lib/document-export.ts');
       const { renderMarkdownInline } = await import('/src/lib/markdown.ts');
       const { LinkResolver } = await import('/src/lib/paths.ts');
       const resolver = new LinkResolver(['A.md', 'B.md']);
@@ -71,18 +71,8 @@ test('print settings affect the PDF and combined notes preserve links and bookma
       surface.className = 'print-surface';
       surface.innerHTML = markup;
       document.querySelector('#app').append(surface);
-      return {
-        pandocHtml: await preparePandocHtml(notes[0], 'docx'),
-        slidesHtml: await preparePandocHtml(notes[0], 'pptx'),
-        inline: renderMarkdownInline('Cell.^[Inline note.]'),
-      };
+      return renderMarkdownInline('Cell.^[Inline note.]');
     });
-    assert.match(pandocHtml, /<a[^>]+href="#(lode-fn-\d+-1)"[^>]+epub:type="noteref"[^>]*>1<\/a>/);
-    assert.match(pandocHtml, /<aside id="lode-fn-\d+-1" epub:type="footnote"><p>First footnote\.<\/p>/);
-    assert.match(pandocHtml, /<aside id="lode-fn-\d+-2" epub:type="footnote">An <em>inline<\/em> footnote\./);
-    assert.doesNotMatch(pandocHtml, /footnote-backlinks|<sup><a class="footnote-ref"/);
-    assert.match(slidesHtml, /<section class="footnotes"/);
-    assert.doesNotMatch(slidesHtml, /epub:type=/);
     assert.equal(inline, 'Cell.^[Inline note.]');
     const surface = page.locator('#app > .print-surface');
     const chapters = surface.locator('.export-chapter');

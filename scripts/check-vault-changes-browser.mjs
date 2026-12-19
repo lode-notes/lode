@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
-async function withProject(run, startInSample = false, pluginFixture = null, trusted = pluginFixture === 'trusted') {
+async function withProject(run, startInSample = false, pluginFixture = null, trusted = pluginFixture === 'trusted', exportPackages = []) {
   const server = await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
@@ -19,7 +21,7 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
         await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': "frame-src 'none'" } });
       });
     }
-    await page.addInitScript(({ pluginFixture, startInSample, trusted }) => {
+    await page.addInitScript(({ pluginFixture, startInSample, trusted, exportPackages }) => {
       if (window !== window.top) return;
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       const root = 'C:/Vault changes fixture';
@@ -143,6 +145,15 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
           + '> ![[images/copy.png]] ^photo\r\n\r\n`[[Ignored]]`\r\n\r\n[copy]: Copy.md\r\n');
         files.set(root + '/Copy.md', '---\naliases: [Shortcut]\n---\n# Details\n');
       }
+      const exports = exportPackages.map(({ manifest, sha256 }) => ({
+        manifest, sha256, repository: 'lode-notes/official-plugins', catalog: 'lode-notes/official-plugins',
+        official: true, blocked: false, settings: {},
+      }));
+      if (exports.length) {
+        localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify(exports.map(({ manifest, sha256 }) => ({
+          id: manifest.id, project: root, fingerprint: sha256, permissions: manifest.permissions,
+        }))));
+      }
       const localPackage = 'C:/fixture-local.lode-plugin';
       if (pluginFixture === 'hooks') files.set(localPackage, JSON.stringify({ format: 1, manifest: plugin.manifest, code: 'build 1' }));
       const savedMountKey = 'fixture.external-mount';
@@ -179,7 +190,7 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
       window.isTauri = true;
       window.__TAURI_INTERNALS__ = {
         metadata: { currentWindow: { label: 'main' } }, transformCallback: () => 1,
-        invoke: async (command, { path, paths, rid, len, data, options, buttons, oldPath, newPath, invocation, entries, requests, call, ok, value, source, session, token, onEvent, action, project, revoke } = {}) => {
+        invoke: async (command, { path, paths, rid, len, data, options, buttons, id, oldPath, newPath, invocation, entries, requests, call, ok, value, source, session, token, onEvent, action, project, revoke } = {}) => {
           switch (command) {
             case 'open_sample_project': {
               const sample = root + '/Sample project';
@@ -198,8 +209,14 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
             case 'community_settings': return {
               enabled: !!pluginFixture, safeMode: false, defaultRepository: pluginFixture === 'forms' ? 'fixture/catalog' : null,
             };
+            case 'community_native_export':
+              if (action.type !== 'status') throw new Error('Unexpected native export request');
+              return { version: 'pandoc fixture', formats: [
+                { writer: 'docx', label: 'Word', extension: 'docx', tableOfContents: true },
+                { writer: 'html5', label: 'Pandoc HTML', extension: 'html', templateExtension: 'html', tableOfContents: true },
+              ] };
             case 'community_plugins': return pluginFixture === 'services' ? [plugin, provider]
-              : pluginFixture ? [plugin] : [];
+              : pluginFixture ? [plugin] : exports;
             case 'open_detached_note':
             case 'open_project_window': {
               if (window.fixtureWindowError) throw new Error(window.fixtureWindowError);
@@ -211,6 +228,14 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
             }
             case 'community_activate_webview':
               if (project === root) mountSession = token;
+              {
+                const bundle = exportPackages.find(({ manifest }) => manifest.id === id);
+                if (bundle) {
+                  const load = new Function('lodeCodeMirror', bundle.webview + '\nreturn LodeWebviewPlugin;');
+                  window.dispatchEvent(new CustomEvent('lode:trusted-plugin:' + token, { detail: load }));
+                  return;
+                }
+              }
               window.dispatchEvent(new CustomEvent('lode:trusted-plugin:' + token, { detail: () => ({
                 activate(api) {
                   window.trustedFixture = api;
@@ -347,7 +372,7 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
           }
         },
       };
-    }, { pluginFixture, startInSample, trusted });
+    }, { pluginFixture, startInSample, trusted, exportPackages });
 
     const read = (path) => page.evaluate((name) => window.fixture.read(name), path);
     const openProject = async () => {
@@ -1225,8 +1250,8 @@ test('Plugin reloads a watched local file and renews consent for changed permiss
     await page.getByRole('button', { name: 'Watch local package…' }).waitFor();
   }, false, 'hooks'));
 
-test('Ctrl+K scopes tag rename, recovery, reload, export, and attachment actions', { timeout: 90_000 }, () =>
-  withProject(async ({ page, read }) => {
+function checkDesktopExport(exportPackages = []) {
+  return withProject(async ({ page, read }) => {
     await page.evaluate(() => {
       window.fixture.write('00 Home.md', '# Home\n\n#work/review\n');
       window.fixture.write('Copy.md', '---\ntags: [work/review]\n---\n# Copy\n');
@@ -1240,11 +1265,13 @@ test('Ctrl+K scopes tag rename, recovery, reload, export, and attachment actions
           case 'plugin:dialog|save': return `C:/Exports/${args.options.defaultPath}`;
           case 'plugin:fs|write_text_file': calls.push(['html', new TextDecoder().decode(args)]); return;
           case 'save_print_pdf': calls.push(['pdf', printed()]); return true;
-          case 'pandoc_status': return { version: 'pandoc fixture', formats: [
-            { writer: 'docx', label: 'Word', extension: 'docx', tableOfContents: true },
-            { writer: 'html5', label: 'Pandoc HTML', extension: 'html', templateExtension: 'html', tableOfContents: true },
-          ] };
-          case 'export_with_pandoc': calls.push(['pandoc', args]); return { warning: '' };
+          case 'community_native_export':
+            if (args.action.type === 'status') return { version: 'pandoc fixture', formats: [
+              { writer: 'docx', label: 'Word', extension: 'docx', tableOfContents: true },
+              { writer: 'html5', label: 'Pandoc HTML', extension: 'html', templateExtension: 'html', tableOfContents: true },
+            ] };
+            calls.push(['pandoc', args.action]);
+            return { warning: '' };
           case 'open_pdf_attachment': calls.push(['viewer', args.path]); return;
           case 'plugin:fs|copy_file': calls.push(['copy', args.fromPath, args.toPath]); return;
           default: return invoke(command, args, options);
@@ -1323,47 +1350,58 @@ test('Ctrl+K scopes tag rename, recovery, reload, export, and attachment actions
     await run('Export note as PDF');
     await page.waitForFunction(() => window.paletteCalls.some(([name]) => name === 'pdf'));
     assert.match((await calls('pdf'))[0][1], /Outside palette edit\./u);
-    await run('Open keyboard shortcuts');
-    const keyboard = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
-    await keyboard.getByRole('searchbox', { name: 'Search keyboard shortcuts' }).fill('Pandoc');
-    await keyboard.getByRole('button', { name: 'Change shortcut for Export note as Word' }).click();
-    await page.keyboard.press('Control+Alt+F9');
-    await keyboard.getByRole('button', { name: 'Reset shortcut for Export note as Word' }).waitFor();
-    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('lode.keyboard.v1')).overrides['export-pandoc:docx']), 'Mod+Alt+F9');
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Control+Alt+F9');
-    await page.getByText('Word exported', { exact: true }).waitFor();
-    const [[, word]] = await calls('pandoc');
-    assert.equal(word.name, 'Copy');
-    assert.equal(word.writer, 'docx');
-    assert.match(word.source, /Outside palette edit\./u);
+    if (exportPackages.some(({ manifest }) => manifest.id === 'lode-tools.pandoc-export')) {
+      await run('Open keyboard shortcuts');
+      const keyboard = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+      await keyboard.getByRole('searchbox', { name: 'Search keyboard shortcuts' }).fill('Pandoc');
+      await keyboard.getByRole('button', { name: 'Change shortcut for Export note as Word' }).click();
+      await page.keyboard.press('Control+Alt+F9');
+      await keyboard.getByRole('button', { name: 'Reset shortcut for Export note as Word' }).waitFor();
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('lode.keyboard.v1')).overrides['trusted:lode-tools.pandoc-export:docx']), 'Mod+Alt+F9');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Control+Alt+F9');
+      await page.getByText('Word exported', { exact: true }).waitFor();
+      const [[, word]] = await calls('pandoc');
+      assert.equal(word.name, 'Copy');
+      assert.equal(word.writer, 'docx');
+      assert.match(word.source, /Outside palette edit\./u);
 
-    const manuscript = '# Studies\n\n![[00 Home#Home|Chapter preview label]]\n\nSee [@quinn].';
-    await editor.press('Control+a');
-    await page.keyboard.insertText(`---\ntitle: Field Guide\nauthor: [Casey Quinn, A. Coates]\nbibliography: ignored.bib\n---\n\n${manuscript}`);
-    await run('Print and export');
-    const exportDialog = page.getByRole('dialog', { name: 'Print and export' });
-    await exportDialog.getByLabel('Format', { exact: true }).selectOption('html5');
-    await exportDialog.getByLabel('Choose a custom template').check();
-    await exportDialog.getByLabel('Add a table of contents').check();
-    await exportDialog.getByRole('button', { name: 'Export with Pandoc' }).click();
-    await exportDialog.getByText('Pandoc HTML exported', { exact: true }).waitFor();
-    const [, [, assembled]] = await calls('pandoc');
-    assert.match(assembled.source, /<h1[^>]*>Studies<\/h1>\s*<h1[^>]*>Home<\/h1>/u);
-    assert.doesNotMatch(assembled.source, /Chapter preview label|note-embed/u);
-    assert.deepEqual(assembled.options, {
-      metadata: { title: 'Field Guide', author: ['Casey Quinn', 'A. Coates'] },
-      citations: false, template: true, tableOfContents: true,
-    });
+      const manuscript = '# Studies\n\n![[00 Home#Home|Chapter preview label]]\n\nSee [@quinn].';
+      await editor.press('Control+a');
+      await page.keyboard.insertText(`---\ntitle: Field Guide\nauthor: [Casey Quinn, A. Coates]\nbibliography: ignored.bib\n---\n\n${manuscript}`);
+      await run('Print and export');
+      const exportDialog = page.getByRole('dialog', { name: 'Print and export' });
+      await exportDialog.getByLabel('Format', { exact: true }).selectOption('html5').catch(async (error) => {
+        throw new Error(await exportDialog.innerText(), { cause: error });
+      });
+      await exportDialog.getByLabel('Choose a custom template').check();
+      await exportDialog.getByLabel('Add a table of contents').check();
+      await exportDialog.getByRole('button', { name: 'Export with Pandoc' }).click();
+      await exportDialog.getByText('Pandoc HTML exported', { exact: true }).waitFor();
+      const [, [, assembled]] = await calls('pandoc');
+      assert.match(assembled.source, /<h1[^>]*>Studies<\/h1>\s*<h1[^>]*>Home<\/h1>/u);
+      assert.doesNotMatch(assembled.source, /Chapter preview label|note-embed/u);
+      assert.deepEqual(assembled.metadata, { title: 'Field Guide', author: ['Casey Quinn', 'A. Coates'] });
+      assert.equal(assembled.citations, false);
+      assert.equal(assembled.template, 'html');
+      assert.equal(assembled.tableOfContents, true);
 
-    await exportDialog.getByLabel('Format citations from a bibliography').check();
-    await exportDialog.getByRole('button', { name: 'Export with Pandoc' }).click();
-    await page.waitForFunction(() => window.paletteCalls.filter(([name]) => name === 'pandoc').length === 3);
-    const [, , [, cited]] = await calls('pandoc');
-    assert.equal(cited.options.citations, true);
-    assert.equal(cited.source.trim(), manuscript);
-    assert.deepEqual(cited.options.metadata, assembled.options.metadata);
-    await page.keyboard.press('Escape');
+      await exportDialog.getByLabel('Format citations from a bibliography').check();
+      await exportDialog.getByRole('button', { name: 'Export with Pandoc' }).click();
+      await page.waitForFunction(() => window.paletteCalls.filter(([name]) => name === 'pandoc').length === 3);
+      const [, , [, cited]] = await calls('pandoc');
+      assert.equal(cited.citations, true);
+      assert.equal(cited.source.trim(), manuscript);
+      assert.deepEqual(cited.metadata, assembled.metadata);
+      await page.keyboard.press('Escape');
+
+    } else {
+      await run('Print and export');
+      const exportDialog = page.getByRole('dialog', { name: 'Print and export' });
+      await exportDialog.waitFor();
+      assert.equal(await exportDialog.getByText('More formats with Pandoc').count(), 0);
+      await page.keyboard.press('Escape');
+    }
 
     await tree.getByRole('button', { name: 'Report.pdf', exact: true }).click();
     await run('Open attachment in system viewer');
@@ -1372,7 +1410,17 @@ test('Ctrl+K scopes tag rename, recovery, reload, export, and attachment actions
     await run('Save a copy of attachment');
     await page.waitForFunction(() => window.paletteCalls.some(([name]) => name === 'copy'));
     assert.deepEqual(await calls('copy'), [['copy', 'C:/Vault changes fixture/Report.pdf', 'C:/Exports/Report.pdf']]);
-  }));
+  }, false, null, false, exportPackages);
+}
+
+test('Ctrl+K scopes tag rename, recovery, reload, export, and attachment actions', { timeout: 90_000 }, () => checkDesktopExport());
+
+test('installed Pandoc Export registers its panel and format shortcuts', {
+  timeout: 90_000, skip: !process.env.LODE_TEST_PANDOC_PACKAGE,
+}, async () => {
+  const bytes = await readFile(process.env.LODE_TEST_PANDOC_PACKAGE);
+  await checkDesktopExport([{ ...JSON.parse(bytes), sha256: createHash('sha256').update(bytes).digest('hex') }]);
+});
 
 test('organizes tag branches, opens tag pages, and confirms tag merges before writing', { timeout: 90_000 }, () =>
   withProject(async ({ page, read }) => {

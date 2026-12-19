@@ -133,7 +133,7 @@ fn save(path: &Path, grants: &[Grant]) -> Result<()> {
     atomic_write(path, &bytes)
 }
 
-fn session(
+pub(super) fn session(
     app: &AppHandle,
     state: &Community,
     window: &str,

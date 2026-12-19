@@ -17,7 +17,7 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
     page.on('pageerror', (error) => errors.push(error.message));
     await page.addInitScript(() => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
-      for (const plugin of ['visual-workspace', 'vault-git', 'vault-publish']) {
+      for (const plugin of ['visual-workspace', 'vault-git']) {
         localStorage.setItem(`lode.plugin.${plugin}.v1`, 'installed');
       }
       const fence = String.fromCharCode(96).repeat(3);
@@ -331,9 +331,6 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
     assert.equal(gitActions.find(({ kind }) => kind === 'history').path, 'Atlas.md');
     await page.keyboard.press('Escape');
 
-    await run('Open Publish preview for current note');
-    await page.getByRole('dialog', { name: 'Project Publish' }).getByText(/Ready to export 1 note and 0 images/).waitFor();
-    await page.keyboard.press('Escape');
     await run('Open Sync status');
     await page.getByRole('dialog', { name: 'Lode Sync (beta)' }).getByText(/Sync paused on this device/).waitFor();
     await page.keyboard.press('Escape');

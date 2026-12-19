@@ -177,10 +177,11 @@ pub enum ExportSource {
         project: String,
         path: String,
     },
-    Site {
+    Archive {
         project: String,
+        name: String,
         files: Vec<(String, String)>,
-        images: Vec<(String, String)>,
+        attachments: Vec<(String, String)>,
     },
 }
 
@@ -198,22 +199,26 @@ pub async fn mobile_export(app: AppHandle, source: ExportSource) -> Result<Optio
             let file = open_attachment(&app, &root, &path)?;
             save_copy(&app, path.rsplit('/').next().unwrap_or_default(), file)
         }
-        ExportSource::Site {
-            project,
-            files,
-            images,
-        } => {
+        ExportSource::Archive { project, name, files, attachments } => {
+            if !portable_name(&name) || !name.ends_with(".zip") {
+                return Err("Choose a valid ZIP filename.".into());
+            }
             let directory = projects(&app)?;
             let root = existing(&directory, &project)?;
             if !app.fs_scope().is_allowed(&root) {
-                return Err("Open the project before exporting its website.".into());
+                return Err("Open the project before exporting an archive.".into());
             }
             let mut zip = tempfile::tempfile_in(directory).map_err(error)?;
-            crate::site_archive::pack(&mut zip, files, images, |path| {
+            crate::export_archive::pack(&mut zip, files, attachments, |path| {
+                if path.split('/').any(|part| part.starts_with('.'))
+                    || path.rsplit_once('.').is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("md"))
+                {
+                    return Err("Choose an attachment from the open project.".into());
+                }
                 open_attachment(&app, &root, path)
             })?;
             zip.rewind().map_err(error)?;
-            save_copy(&app, "lode-site.zip", zip)
+            save_copy(&app, &name, zip)
         }
     })
     .await

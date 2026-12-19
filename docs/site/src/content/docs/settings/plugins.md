@@ -14,7 +14,6 @@ Open **Settings → Official plugins**, select a built-in tool in the list, then
 | Tool | Settings |
 | --- | --- |
 | Daily Notes | Choose a folder, filename pattern, and template path for daily and weekly notes. Leave a folder blank to use the project root. Daily patterns use `{year}`, `{month}`, and `{day}`, and weekly patterns use the ISO `{year}` and `{week}`. Include each placeholder once and leave off `.md`. An empty template path uses Lode’s standard template lookup. |
-| Project Publish | Save named export profiles with a website title, selected notes, and the option to include referenced local images. Apply a profile in **Publish project as website** and review the selection before exporting. The export skips notes marked `publish: false`. |
 | Visual Workspace | Set default graph filters and the property board’s grouping field. Save named graph views and apply them with **Saved graph view** in the graph. |
 | Note Relationships | Add project-specific property names for parents, children, previous notes, next notes, and peers. Links using `up`, `down`, `prev`, `next`, and `same` remain valid. |
 
@@ -31,6 +30,8 @@ Open **Settings → Official plugins** to browse compatible releases from the [o
 | [Lode AI](#use-lode-ai) | Ask a model about note context, draft Markdown, or review a proposed rewrite on desktop. | API v15 in the official catalog starting with v0.1.1 |
 | [Tasks and Planning](../workflows/tasks.md) | Open the planner, calendar, agenda, or Kanban. Set the default inbox note, opening view, and first day of the week under the plugin’s settings. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-tasks-planning). Install a built package from file until its release is listed. |
 | [Flashcard Review](../workflows/flashcards.md) | Review Markdown flashcards offline. Set daily limits and the scheduling preset in the plugin’s settings. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-flashcards). Install a built package from file until its release is listed. |
+| [Project Publish](../import-export/publish.md) | Export a searchable website and save reusable export profiles. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-project-publish). |
+| [Pandoc Export](../import-export/export.md#export-to-word-and-other-formats-with-pandoc) | Export notes to Word, EPUB, PowerPoint, and other formats using a local Pandoc installation. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-pandoc-export). |
 | [Import Inbox](../workflows/import-inbox.md) | Watch a project folder and review conversions before saving Markdown notes. Set destinations and automatic preparation in the plugin settings. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-import-inbox). Install a built package from file until its release is listed. |
 | [Reading Highlight Sync](../workflows/reading-highlights.md) | Import KOReader JSON exports. Set the watched folder, pause sync, and choose a destination for new notes in the plugin settings. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-reading-highlight-sync). Install a built package from file until its release is listed. |
 | [Zotero Citations](https://github.com/lode-notes/official-plugins/tree/main/lode-zotero) | On desktop, set **Zotero library path** in the plugin settings, then insert citations or use the bibliography export commands. | API v15 in the official catalog starting with v0.1.1 |
@@ -74,7 +75,8 @@ Once released, install it from **Settings → Official plugins**. Enable it for 
 | [Dictionary & Thesaurus](#look-up-definitions-and-synonyms) | Available | Available |
 | [Import Inbox](../workflows/import-inbox.md) | Official download | Official download. Watches a folder inside the local project while Lode is active. |
 | [Reading Highlight Sync](../workflows/reading-highlights.md) | Official download | Official download. Reads exports inside the local project while Lode is active. |
-| [Project Publish](../import-export/publish.md) | Available; exports a folder | Available; exports a ZIP |
+| [Project Publish](../import-export/publish.md) | Official download. Exports a folder. | Official download. Exports a ZIP. |
+| [Pandoc Export](../import-export/export.md#export-to-word-and-other-formats-with-pandoc) | Official download. Requires Pandoc. | Unavailable |
 | [Project Git](../workflows/git.md) | Available with Git on `PATH` | Not available |
 | Plugin packages | API v15, including trusted plugins | API v15 packages that declare mobile support |
 

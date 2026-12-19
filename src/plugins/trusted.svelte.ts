@@ -13,6 +13,7 @@ import { safeRelative } from '../lib/paths';
 import { message } from '../lib/workspace.svelte';
 import { savedPluginMounts } from '../lib/plugin-saved-mounts';
 import { pluginPlatform, type PluginExternalRequest } from '../lib/plugin-platform';
+import type { OfficialExportAccess } from '../lib/plugin-export';
 import { mobileApp } from '../lib/mobile';
 import type { MarkdownSerializer } from '../lib/plugin-markdown';
 import type { BaseFunction, BaseFunctions } from '../lib/bases/expression';
@@ -28,6 +29,7 @@ type Host = Pick<TrustedPluginDesktop, 'transfers' | 'notes' | 'journal' | 'proj
   panes: Pick<TrustedPluginDesktop['workspace'], 'getPanes' | 'splitPane' | 'closePane' | 'focusPane' | 'setPaneView' | 'moveTab' | 'closeTab'>;
   windows: TrustedPluginDesktop['windows'];
   dialogs: TrustedPluginContextV15['dialogs'];
+  exports(): OfficialExportAccess;
   captureEditor: NonNullable<TrustedPluginContextV15['editor']['capture']>;
   viewPosition(path: string): PluginViewPosition | undefined;
   saveSettings(values: Readonly<Record<string, PluginSettingValue>>): Promise<void>;
@@ -70,6 +72,7 @@ export class TrustedPlugins {
   commands = $state.raw<Command[]>([]);
   commandRevision = $state(0);
   menus = $state.raw<Menu[]>([]);
+  exportPanels = $state.raw<Mounted[]>([]);
   settingsPages = $state.raw<(Mounted & { id: string; title: string })[]>([]);
   suggestions = $state.raw<EditorSuggestionProvider[]>([]);
   widgets = $state.raw<Widget[]>([]);
@@ -202,7 +205,7 @@ export class TrustedPlugins {
     };
     const add = <K extends 'views' | 'widgets' | 'editors' | 'markdown' | 'markdownHooks' | 'serializers' | 'fileViewers'
       | 'badges' | 'dropTargets' | 'hotkeys' | 'baseViews' | 'baseFormulas' | 'graphColors' | 'graphLayouts'
-      | 'commands' | 'menus' | 'settingsPages' | 'suggestions'>(key: K, value: TrustedPlugins[K][number]) => {
+      | 'commands' | 'menus' | 'settingsPages' | 'suggestions' | 'exportPanels'>(key: K, value: TrustedPlugins[K][number]) => {
       check();
       (this[key] as unknown[]) = untrack(() => [...this[key], value]);
       return dispose(() => { (this[key] as unknown[]) = untrack(() => this[key].filter((entry) => entry !== value)); });
@@ -604,8 +607,23 @@ export class TrustedPlugins {
           },
         },
       };
+      const exportAllowed = plugin.official && grants.includes('vault:read') && grants.includes('attachments:read');
+      const projectPublish = exportAllowed && owner === 'lode-tools.project-publish' ? host.exports().publish : undefined;
+      const documentExport = exportAllowed && desktop && owner === 'lode-tools.pandoc-export' ? {
+        ...host.exports().document,
+        registerPanel: (mount: PluginMount) => {
+          registration('export-panel', mount, this.exportPanels.some((panel) => panel.owner === owner));
+          return add('exportPanels', { owner, mount: wrap(mount) });
+        },
+        async native(action: object) {
+          check();
+          const reply: unknown = await invoke('community_native_export', { token, action });
+          check();
+          return reply;
+        },
+      } : undefined;
       const shared = { ...common, ...platformApi, ...ui, markdown, bases, graph,
-        notes: host.notes, journal: host.journal, projectFiles: host.projectFiles, conversion: host.conversion };
+        notes: host.notes, journal: host.journal, projectFiles: host.projectFiles, conversion: host.conversion, projectPublish, documentExport };
       const api: TrustedPluginContextV15 = desktop
         ? { ...shared, ...desktop, platform: 'desktop', workspace: { ...desktop.workspace, ...workspace } }
         : { ...shared, platform: 'mobile', workspace };

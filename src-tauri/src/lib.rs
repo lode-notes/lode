@@ -17,8 +17,6 @@ mod mermaid_engine;
 mod mobile_print;
 #[cfg(mobile)]
 mod mobile_projects;
-#[cfg(desktop)]
-mod pandoc;
 mod pdf_engine;
 #[cfg(desktop)]
 mod pdf_ocr;
@@ -28,7 +26,7 @@ mod project_file_manager;
 mod sample_project;
 mod search_embeddings;
 #[cfg(any(mobile, test))]
-mod site_archive;
+mod export_archive;
 #[cfg(desktop)]
 mod terminal;
 #[cfg(desktop)]
@@ -230,12 +228,6 @@ pub fn run() {
             project_archive::export_project_archive,
             #[cfg(desktop)]
             document_export::save_print_pdf,
-            #[cfg(desktop)]
-            pandoc::pandoc_status,
-            #[cfg(desktop)]
-            pandoc::locate_pandoc,
-            #[cfg(desktop)]
-            pandoc::export_with_pandoc,
             pdf_engine::prepare_pdf_engine,
             mermaid_engine::prepare_mermaid_engine,
             #[cfg(desktop)]
@@ -267,6 +259,8 @@ pub fn run() {
             community::runtime::community_stop_session,
             community::webview::community_activate_webview,
             community::platform::community_platform,
+            #[cfg(desktop)]
+            community::native_export::community_native_export,
             #[cfg(desktop)]
             community::mounts::community_mount,
             #[cfg(desktop)]
