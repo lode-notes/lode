@@ -6569,7 +6569,7 @@
       { id: 'search-projects', title: 'Search projects and workspaces', detail: 'Command palette', icon: Search,
         run: () => openPalette('projects'), keywords: 'switch open load project vault saved workspace' },
       { id: 'paste-lab', title: 'Open Paste Lab', detail: 'Paste / Import PDF', icon: ClipboardPaste, run: () => showModal('paste'), keywords: 'convert HTML rich text clipboard extract PDF import file' },
-      { id: 'typography', title: 'Open typography settings', detail: 'Appearance', icon: Type, run: () => openAppearance('typography'), keywords: 'fonts text size heading scale line height editor side dividers smart curly quotes apostrophes dashes ellipses arrows' },
+      { id: 'typography', title: 'Open typography settings', detail: 'Appearance', icon: Type, run: () => openAppearance('typography'), keywords: 'fonts text size heading scale line height line numbers editor side dividers smart curly quotes apostrophes dashes ellipses arrows' },
       { id: 'appearance', title: 'Open appearance settings', detail: 'Appearance', icon: Palette, run: () => openAppearance(), keywords: 'theme presets nord colors palettes preferences' },
       { id: 'community-themes', title: 'Browse themes and CSS snippets', detail: 'Appearance', icon: Palette, run: () => openAppearance('themes'), keywords: 'install catalog custom stylesheet author live reload' },
       { id: 'theme', title: `Switch to ${theme.mode === 'dark' ? 'light' : 'dark'} mode`, detail: 'Appearance', icon: Palette, run: () => updateTheme(switchThemeMode(theme, theme.mode === 'dark' ? 'light' : 'dark', activeStyle)), keywords: 'toggle theme' },
@@ -8968,6 +8968,7 @@
     </div>
   {:else if currentModal === 'appearance'}
     <ThemeSettings {theme} {styleManager} {activeStyle} {configurableStyles} defaults={themeDefaults} section={appearanceSection} onsection={(section) => appearanceSection = section} onchange={updateTheme}
+      lineNumbers={layout.lineNumbers} onlinenumbers={(lineNumbers) => applyLayout({ ...layout, lineNumbers })}
       onlayout={(name) => { const preset = layoutPresets.find((item) => item.name === name); if (preset) applyPreset(preset); }}>
       {@render settingsTransfer('theme')}
     </ThemeSettings>

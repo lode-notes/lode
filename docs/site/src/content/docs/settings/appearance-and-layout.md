@@ -7,7 +7,7 @@ sidebar:
 
 Choose a theme in **Appearance → Themes**. Use **Colors** for per-theme adjustments or the palette button beside a heading for a local override per color mode. **Typography** controls interface, note, heading, and source fonts and line spacing.
 
-Set smart punctuation in **Typography → As you type**. Press **Backspace** immediately after a substitution to keep the original characters. Use **Export palette** and **Import palette** to transfer color and typography presets.
+Turn on **Show line numbers** in **Typography → Editor**. Line numbers are off by default. Set smart punctuation in **Typography → As you type**. Press **Backspace** immediately after a substitution to keep the original characters. Use **Export palette** and **Import palette** to transfer color and typography presets.
 
 ## Project icons
 

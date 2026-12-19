@@ -20,9 +20,11 @@
   import { fontFields, primaryFont, sizeFields, systemUiFont, typingOptions } from '../lib/theme';
   import type { ThemeDefaults, Typography, TypingPreferences } from '../lib/theme';
 
-  let { typography, typing = typography, editorSideDividers, defaults, disabled, onchange, ontyping, oneditorsidedividers, onreset }: {
+  let { typography, typing = typography, editorSideDividers, lineNumbers, defaults, disabled,
+    onchange, ontyping, oneditorsidedividers, onlinenumbers, onreset }: {
     typography: Typography; typing?: TypingPreferences; defaults?: ThemeDefaults; disabled?: boolean;
     editorSideDividers: boolean; oneditorsidedividers: (value: boolean) => void;
+    lineNumbers: boolean; onlinenumbers: (value: boolean) => void;
     onchange: (value: Typography) => void; ontyping: (key: keyof TypingPreferences, value: boolean) => void; onreset: () => void;
   } = $props();
   type FontKey = (typeof fontFields)[number][0];
@@ -52,6 +54,10 @@
 
 <fieldset class="palette-group">
   <legend>Editor</legend>
+  <label class="check-label">
+    <input type="checkbox" class="settings-switch" checked={lineNumbers}
+      onchange={(event) => onlinenumbers(event.currentTarget.checked)} /> Show line numbers
+  </label>
   <label class="check-label">
     <input type="checkbox" class="settings-switch" checked={editorSideDividers}
       onchange={(event) => oneditorsidedividers(event.currentTarget.checked)} /> Show editor side dividers

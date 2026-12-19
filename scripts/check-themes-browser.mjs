@@ -325,7 +325,15 @@ test('shared styles migrate bundled options and keep named presets across themes
     await button('Appearance').click();
     await tab('Themes').click();
     await button('Apply Workbench layout').click();
-    await page.locator('.note-panes[data-note-view="source"] .cm-lineNumbers').waitFor();
+    const source = page.locator('.note-panes[data-note-view="source"]');
+    const numbers = source.locator('.cm-lineNumbers');
+    await source.locator('.cm-content').waitFor();
+    assert.equal(await numbers.count(), 0);
+    await tab('Typography').click();
+    const showNumbers = page.getByRole('checkbox', { name: 'Show line numbers', exact: true });
+    assert.equal(await showNumbers.isChecked(), false);
+    await showNumbers.check();
+    await numbers.waitFor();
     await tab('Style settings').click();
     await page.getByText('Shadows and motion', { exact: true }).click();
     await number('Switchyard scanline strength', '0');
@@ -347,6 +355,7 @@ test('shared styles migrate bundled options and keep named presets across themes
     await token('--accent', '#336699');
     await page.reload();
     await token('--reading-size', '14px');
+    await numbers.waitFor();
     await button('Appearance').click();
     await tab('Style settings').click();
     await select('Large and green');
@@ -359,6 +368,9 @@ test('shared styles migrate bundled options and keep named presets across themes
     await select('Compact and blue');
     await button('Delete preset').click();
     assert.equal(await page.getByRole('option', { name: 'Compact and blue' }).count(), 0);
+    await tab('Typography').click();
+    await showNumbers.uncheck();
+    await numbers.waitFor({ state: 'detached' });
   } finally { await browser?.close(); await server.close(); }
 });
 

@@ -71,7 +71,7 @@ export const editorWidths = { default: undefined, ...readingWidths, full: '100%'
 const editorWidthOptions = Object.keys(editorWidths) as EditorWidth[];
 
 type PresetOptions = Omit<Partial<Layout>, 'panels'> & { explorer?: Partial<Dock>; details?: Partial<Dock> };
-type PresetOverrides = Partial<Pick<Layout, 'editorWidth' | 'formattingToolbar' | 'lineNumbers' | 'toolRail'>>;
+type PresetOverrides = Partial<Pick<Layout, 'editorWidth' | 'formattingToolbar' | 'toolRail'>>;
 
 function preset<Name extends string>(name: Name, description: string,
   { explorer, details, ...settings }: PresetOptions = {}, overrides?: PresetOverrides) {
@@ -95,12 +95,12 @@ export const layoutPresets = [
   preset('Terminal', 'Source editor and a compact file sidebar', { explorer: { width: 200 }, details: { visible: false }, view: 'source' }),
   preset('Drafting', 'Markdown source and preview beside project files', { explorer: { width: 210 }, details: { visible: false }, view: 'split', splitShare: 48 }),
   preset('Field notes', 'One sidebar with tags and a narrow journal page', { explorer: { width: 248 }, details: { visible: false }, explorerTab: 'tags', readingWidth: 'narrow' }),
-  preset('Workbench', 'Numbered source editor with files and an auto-hide outline',
+  preset('Workbench', 'Source editor with files and an auto-hide outline',
     { view: 'source', explorer: { width: 224 }, details: { autoHide: true, width: 228 } },
-    { editorWidth: 'full', formattingToolbar: 'hidden', lineNumbers: true }),
+    { editorWidth: 'full', formattingToolbar: 'hidden' }),
   preset('Manuscript', 'A narrow writing page and one project sidebar',
     { explorer: { width: 204 }, details: { visible: false }, readingWidth: 'narrow' },
-    { editorWidth: 'narrow', formattingToolbar: 'auto', lineNumbers: false, toolRail: 'hidden' }),
+    { editorWidth: 'narrow', formattingToolbar: 'auto', toolRail: 'hidden' }),
 ];
 
 export type LayoutPreset = (typeof layoutPresets)[number];

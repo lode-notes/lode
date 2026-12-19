@@ -12,7 +12,7 @@ test.after(() => server.close());
 const { decodeStylePackage, installStyle, emptyLibrary } = await server.ssrLoadModule('/src/lib/style-library.ts');
 const { normalizeTheme, setPaletteOverrides, colorValue, selectThemeFamily, setAppearanceTypography, migrateBundledThemes } = await server.ssrLoadModule('/src/lib/theme.ts');
 const { themeFamilies, themeFamilyLayouts, themePresets } = await server.ssrLoadModule('/src/lib/theme-presets.ts');
-const { layoutPresets, layoutWithPreset } = await server.ssrLoadModule('/src/lib/layout.ts');
+const { layoutPresets, layoutWithPreset, normalizeLayout } = await server.ssrLoadModule('/src/lib/layout.ts');
 const { normalizeWorkspaceStyle, workspaceStyleRules } = await server.ssrLoadModule('/src/lib/workspace-style.ts');
 const { styleSettingsSource, styleOptionRules, encodeStylePreset, decodeStylePreset } = await server.ssrLoadModule('/src/lib/style-settings.ts');
 
@@ -114,26 +114,29 @@ test('theme layout suggestions preserve writing controls and select a suitable w
       assert.ok(layouts.has(name), family);
     }
   }
-  const current = { ...layouts.get('Balanced').layout, lineNumbers: true, statusBar: 'detailed' };
+  const defaults = normalizeLayout(null);
+  assert.equal(defaults.lineNumbers, false);
+  const current = { ...defaults, lineNumbers: true, statusBar: 'detailed' };
+  for (const preset of layouts.values()) {
+    assert.equal(layoutWithPreset(defaults, preset).lineNumbers, false, preset.name);
+    assert.equal(layoutWithPreset(current, preset).lineNumbers, true, preset.name);
+  }
   const folio = layoutWithPreset(current, layouts.get(themeFamilyLayouts.folio));
   assert.equal(folio.panels.explorer.visible, true);
   assert.equal(folio.panels.details.visible, false);
   assert.equal(folio.readingWidth, 'narrow');
   assert.equal(folio.editorWidth, 'narrow');
   assert.equal(folio.toolRail, 'hidden');
-  assert.equal(folio.lineNumbers, false);
   assert.equal(folio.statusBar, 'detailed');
-  const switchyard = layoutWithPreset({ ...current, lineNumbers: false }, layouts.get(themeFamilyLayouts.switchyard));
+  const switchyard = layoutWithPreset({ ...defaults, statusBar: 'detailed' }, layouts.get(themeFamilyLayouts.switchyard));
   assert.equal(switchyard.view, 'source');
   assert.equal(switchyard.editorWidth, 'full');
-  assert.equal(switchyard.lineNumbers, true);
   assert.equal(switchyard.panels.details.autoHide, true);
   assert.equal(switchyard.formattingToolbar, 'hidden');
   assert.equal(switchyard.statusBar, 'detailed');
   const terminal = layoutWithPreset(current, layouts.get(themeFamilyLayouts.terminal));
   assert.equal(terminal.view, 'source');
   assert.equal(terminal.statusBar, 'detailed');
-  assert.equal(terminal.lineNumbers, true);
   const blueprint = layoutWithPreset(current, layouts.get(themeFamilyLayouts.blueprint));
   assert.equal(blueprint.view, 'split');
   assert.equal(blueprint.panels.explorer.visible, true);

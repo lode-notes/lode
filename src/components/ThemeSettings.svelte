@@ -11,16 +11,19 @@
   import StyleOptions from './StyleOptions.svelte';
   import WorkspaceStyleSettings from './WorkspaceStyleSettings.svelte';
 
-  let { theme, activeStyle, configurableStyles, defaults, styleManager, section, onsection, onchange, onlayout, children }: {
+  let { theme, activeStyle, configurableStyles, defaults, styleManager, section, lineNumbers,
+    onsection, onchange, onlayout, onlinenumbers, children }: {
     theme: ThemePreferences;
     activeStyle?: StylePackage;
     configurableStyles: StyleSettingsSource[];
     defaults?: ThemeDefaults;
     styleManager: StyleManager;
     section: AppearanceSection;
+    lineNumbers: boolean;
     onsection: (section: AppearanceSection) => void;
     onchange: (theme: ThemePreferences) => void;
     onlayout: (name: string) => void;
+    onlinenumbers: (value: boolean) => void;
     children: Snippet;
   } = $props();
 
@@ -124,6 +127,7 @@
   <div class="appearance-panel" id={`${id}-panel-typography`} role="tabpanel" aria-labelledby={`${id}-tab-typography`} hidden={section !== 'typography'}>
     {#if section === 'typography'}
       <TypographySettings typography={appearanceTypography(effective)} typing={theme.typography} editorSideDividers={theme.editorSideDividers} defaults={typographyDefaults} disabled={watching}
+        {lineNumbers} {onlinenumbers}
         oneditorsidedividers={(editorSideDividers) => onchange({ ...theme, editorSideDividers })}
         ontyping={(key, value) => onchange({ ...theme, typography: { ...theme.typography, [key]: value } })}
         onchange={(typography) => onchange({ ...setAppearanceTypography(effective, typography), styles: theme.styles })}
