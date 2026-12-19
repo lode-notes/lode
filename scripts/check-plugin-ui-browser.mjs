@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium, devices } from 'playwright-core';
 import { createServer } from 'vite';
+
+let aiPackage;
+if (process.env.LODE_TEST_AI_PACKAGE) {
+  const bytes = await readFile(process.env.LODE_TEST_AI_PACKAGE);
+  aiPackage = { ...JSON.parse(bytes), sha256: createHash('sha256').update(bytes).digest('hex') };
+}
 
 for (const mobile of [false, true]) {
   test(`plugin porting adapters and trusted UI on ${mobile ? 'mobile' : 'desktop'}`, { timeout: 90_000 }, async () => {
@@ -15,7 +23,7 @@ for (const mobile of [false, true]) {
       page.setDefaultTimeout(12_000);
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      await page.addInitScript((mobile) => {
+      await page.addInitScript(({ mobile, aiPackage }) => {
         const root = mobile ? '/private/Projects/Review fixture' : 'C:/Review fixture';
         const encoder = new TextEncoder();
         const files = new Map([`${root}/Home.md`, `${root}/Today.md`].map((path) => [path, encoder.encode('# Note\n')]));
@@ -41,12 +49,10 @@ for (const mobile of [false, true]) {
             commands: [{ id: 'open', title: 'Open Project Terminal' }],
           },
         };
-        const ai = {
-          ...terminal, sha256: 'e'.repeat(64),
+        const ai = aiPackage && {
+          ...terminal, sha256: aiPackage.sha256,
           manifest: {
-            id: 'lode-tools.ai', name: 'Lode AI', author: 'Lode', description: 'Ask AI',
-            version: '0.3.0', apiVersion: 15, platforms: ['desktop'], permissions: ['ai:ask'],
-            commands: [{ id: 'ask', title: 'Ask AI…', noteMenu: true }],
+            ...aiPackage.manifest,
             toolbar: [{ kind: 'command', id: 'ask', location: 'workspace' }],
           },
         };
@@ -59,13 +65,14 @@ for (const mobile of [false, true]) {
           project: root, id: plugin.manifest.id, fingerprint: plugin.sha256, permissions: plugin.manifest.permissions,
         }, {
           project: root, id: terminal.manifest.id, fingerprint: terminal.sha256, permissions: [],
-        }, {
-          project: root, id: ai.manifest.id, fingerprint: ai.sha256, permissions: ['ai:ask'],
-        }]));
+        }, ...(ai ? [{
+          project: root, id: ai.manifest.id, fingerprint: ai.sha256, permissions: ai.manifest.permissions,
+        }] : [])]));
         const fixture = window.fixture = { paneStates: [], activations: 0, questions: [], models: ['local-model:latest'] };
         let imported;
         let catalogInstall;
         const replies = new Map();
+        const pendingAi = new Map();
         let call = 0;
         window.isTauri = true;
         window.__TAURI_INTERNALS__ = {
@@ -116,7 +123,17 @@ for (const mobile of [false, true]) {
                 return fixture.models;
               case 'community_ai_ask':
                 fixture.questions.push(args.ask);
+                if (args.ask.question === 'Wait for cancellation.') {
+                  return new Promise((_resolve, reject) => pendingAi.set(args.request, reject));
+                }
                 return `Answer ${fixture.questions.length}`;
+              case 'community_ai_cancel': {
+                const reject = pendingAi.get(args.request);
+                if (!reject) return;
+                pendingAi.delete(args.request);
+                reject('AI request cancelled.');
+                return;
+              }
               case 'community_catalog': {
                 if (args.repositoryName !== 'example/catalog') return { plugins: [], stale: false };
                 if (fixture.catalogOffline) throw new Error('Catalog is offline');
@@ -147,8 +164,11 @@ for (const mobile of [false, true]) {
                   if (!reply?.ok) throw new Error(reply?.value ?? 'Missing editor reply');
                   return reply.value;
                 };
-                if (args.id === ai.manifest.id) {
-                  await request('ai.open', 'ai:ask', 'auto');
+                if (args.id === ai?.manifest.id) {
+                  const plugin = new Function(aiPackage.code + '\nreturn LodePlugin.default;')();
+                  await plugin.commands[args.invocation.command]({ ai: {
+                    open: (scope) => request('ai.open', 'ai:ask', scope),
+                  } });
                   return null;
                 }
                 if (args.invocation.command !== 'select-line') return null;
@@ -179,6 +199,16 @@ for (const mobile of [false, true]) {
                 if (args.id !== plugin.manifest.id || args.sha256 !== plugin.sha256 || !args.patch) throw new Error('Expected a profile settings patch');
                 return plugin.settings = { ...plugin.settings, ...args.values };
               case 'community_activate_webview': {
+                if (args.officialAiUi) {
+                  if (mobile || args.id !== ai?.manifest.id || args.sha256 !== ai.sha256 || args.project) {
+                    throw new Error('Expected the official AI package without a native project session');
+                  }
+                  const detail = new Function('lodeCodeMirror', aiPackage.webview + '\nreturn LodeWebviewPlugin;');
+                  window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail }));
+                  fixture.aiActivations = (fixture.aiActivations ?? 0) + 1;
+                  return;
+                }
+                if (args.id === ai?.manifest.id) throw new Error('Lode AI loads its UI only when opened');
                 if (args.id === imported?.manifest.id) {
                   window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail: () => ({
                     activate() {
@@ -203,9 +233,28 @@ for (const mobile of [false, true]) {
             }
           },
         };
-      }, mobile);
+      }, { mobile, aiPackage });
 
       await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 45_000 });
+      if (!mobile && aiPackage) {
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Official plugins', exact: true }).click();
+        const official = page.getByRole('dialog', { name: 'Official plugins' });
+        await official.getByRole('button', { name: /^Installed/ }).click();
+        await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Lode AI/ }).click();
+        await official.getByRole('button', { name: 'Settings for Lode AI' }).click();
+        await official.getByRole('textbox', { name: 'Model ID', exact: true }).fill('setup-model');
+        await official.getByRole('button', { name: 'Test connection' }).click();
+        await official.getByText('Connection works.', { exact: true }).waitFor();
+        const [connectionTest] = await page.evaluate(() => window.fixture.questions);
+        assert.equal(connectionTest.model, 'setup-model');
+        assert.deepEqual(connectionTest.sources, []);
+        await official.getByRole('button', { name: 'Close dialog' }).click();
+        await page.evaluate(() => {
+          window.fixture.questions = [];
+          localStorage.removeItem('lode.ai-connection.v1');
+        });
+      }
       await page.getByRole('button', { name: 'Open project', exact: true }).first().click();
       await page.getByRole('button', { name: mobile ? 'Review fixture' : 'Open folder…', exact: true }).click();
       await page.waitForFunction(() => window.fixture.api);
@@ -327,7 +376,8 @@ for (const mobile of [false, true]) {
         return doc.sliceString(from, to);
       }), '@review-');
 
-      if (!mobile) {
+      if (!mobile && aiPackage) {
+        assert.equal(await page.evaluate(() => window.fixture.aiActivations), 1);
         const launch = page.getByRole('button', { name: 'Lode AI: Ask AI…' });
         const dialog = page.getByRole('dialog', { name: 'Ask AI' });
         await launch.click();
@@ -424,6 +474,11 @@ for (const mobile of [false, true]) {
         await dialog.getByRole('button', { name: 'New chat' }).click();
         assert.equal(await dialog.getByRole('region', { name: 'Conversation' }).count(), 0);
         assert.equal(await dialog.getByLabel('Provider').isEnabled(), true);
+        await question.fill('Wait for cancellation.');
+        await send.click();
+        await dialog.getByRole('button', { name: 'Cancel request' }).click();
+        await dialog.getByRole('alert').filter({ hasText: 'AI request cancelled.' }).waitFor();
+        assert.equal(await dialog.getByRole('region', { name: 'Conversation' }).count(), 0);
         await dialog.getByRole('button', { name: 'Close dialog' }).click();
       }
 

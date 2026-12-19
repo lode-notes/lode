@@ -62,7 +62,8 @@
   import PenLine from '@lucide/svelte/icons/pen-line';
   import type { AiScope, CommunityHostContext, CommunityPluginManifestV15, PasteContext, PluginEvent, PluginFileChange, PluginLayoutAction, PluginMenuSurface, PluginPermission, PluginSearchOptions, PluginVaultChange, PluginWorkspaceTree } from '@lode/plugin-sdk';
   import { PluginTransfers } from './lib/plugin-transfers';
-  import { resolveAiScope, utf8Size } from './lib/ai-context';
+  import { utf8Size } from './lib/text-cleanup';
+  import { aiConnectionHost, hasLodeAiUi, loadLodeAiUi } from './lib/plugin-ai';
   import Preview from './components/Preview.svelte';
   import SlidePresentation from './components/SlidePresentation.svelte';
   import GuidedTour from './components/GuidedTour.svelte';
@@ -428,7 +429,7 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'new-base' | 'vault-properties' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'offline-chart' | 'attachment-inspector' | 'new-base' | 'vault-properties' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
   type SettingsLocation = { page: SettingsPage; triggerId?: string; scrollTop: number };
   let layout = $state.raw(loadLayout());
   let temporaryDetailsTab = $state<Layout['detailsTab']>();
@@ -474,7 +475,7 @@
   let currentModal = $state<Modal | 'plugin-suggestion' | null>(null);
   let settingsReturn = $state.raw<SettingsLocation>();
   let pluginSuggestion = $state.raw<{ options: PluginSuggestionOptions; finish: (id: string | null) => void }>();
-  let pluginModal = $state.raw<{ title: string; wide?: boolean; mount: PluginMount; finish: (result?: PluginJson) => void }>();
+  let pluginModal = $state.raw<{ title: string; wide?: boolean; active: () => boolean; mount: PluginMount; finish: (result?: PluginJson) => void }>();
   let pluginDialog = $state<HTMLDialogElement>();
   let palettePluginSelection = '';
   let wordLookup = $state.raw(loadWordLookupSettings());
@@ -504,7 +505,6 @@
   const dictionaryLibrary = new DictionaryLibrary();
   const relationshipIndex = new RelationshipIndex();
   let chartTarget = $state.raw<NonNullable<ReturnType<Editor['sourceSelection']>> & { editor: Editor; vault: typeof model.vault }>();
-  let aiDialog = $state.raw<import('svelte').ComponentProps<typeof import('./components/PluginAi.svelte').default>>();
   let terminalTarget = $state.raw<{ root: string; sha256: string; active: () => boolean }>();
   type CommunityPanelSession = {
     title: string;
@@ -518,7 +518,7 @@
   let communityPanel = $state.raw<CommunityPanelSession>();
   let communityDocks = $state.raw<Partial<Record<CommunityDockSide, CommunityDock>>>({});
   $effect(() => {
-    if (currentModal === 'plugin-ai' && aiDialog && !aiDialog.active()) closeModal();
+    if (pluginModal && !pluginModal.active()) pluginModal.finish();
     if (currentModal === 'community-panel' && communityPanel && !communityPanel.active()) closeModal();
     if (currentModal === 'terminal' && terminalTarget && !terminalTarget.active()) closeModal();
   });
@@ -606,7 +606,6 @@
     : currentModal === 'community-panel' ? communityPanel?.title ?? 'Plugin panel'
     : currentModal === 'plugin-suggestion' ? pluginSuggestion?.options.title ?? 'Choose an item'
     : currentModal === 'offline-chart' ? 'Create offline chart'
-    : currentModal === 'plugin-ai' ? 'Ask AI'
     : currentModal === 'attachment-inspector' ? 'Attachment inspector'
     : currentModal === 'repair-vault-links' ? 'Repair broken links'
     : currentModal === 'consolidate-attachments' ? 'Consolidate duplicate attachments'
@@ -881,7 +880,7 @@
   $effect(() => {
     const vault = model.vault;
     const granted = vault && desktop
-      ? activeCommunity.filter((plugin) => community.hasPermission(plugin, vault.root, 'app:trusted')) : [];
+      ? activeCommunity.filter((plugin) => !hasLodeAiUi(plugin) && community.hasPermission(plugin, vault.root, 'app:trusted')) : [];
     const trustedGrants = new Map(granted.map((plugin) => [plugin.manifest.id, community.permissions(plugin, vault!.root)]));
     untrack(() => trustedPlugins.reconfigure(vault?.root ?? null, vault ?? undefined, granted,
       (plugin) => !!vault && model.vault === vault && community.hasPermission(plugin, vault.root, 'app:trusted') &&
@@ -2137,7 +2136,6 @@
     defaultTemplateRequest = undefined;
     if (kind !== 'plugin-suggestion') pluginSuggestion?.finish(null);
     pluginModal?.finish();
-    if (kind !== 'plugin-ai') aiDialog = undefined;
     if (kind !== 'terminal') terminalTarget = undefined;
     if (kind !== 'community-panel') communityPanel = undefined;
     if (kind !== 'format-markdown') formatTarget = undefined;
@@ -2261,7 +2259,6 @@
     currentModal = null;
     settingsReturn = undefined;
     paletteNoteResults = undefined;
-    aiDialog = undefined;
     terminalTarget = undefined;
     communityPanel = undefined;
     formatTarget = undefined;
@@ -2317,14 +2314,14 @@
     closeModal();
   }
 
-  function openTrustedModal(options: PluginCustomModal & { wide?: boolean }, active: () => boolean, dispose: (fn: PluginCleanup) => PluginCleanup) {
+  function openTrustedModal(options: PluginCustomModal & { wide?: boolean }, active: () => boolean, dispose?: (fn: PluginCleanup) => PluginCleanup) {
     if (!active() || pluginModal || (currentModal && !isSettingsPage(currentModal))
       || guidedTourOpen || presentation || model.busy || settingsTransferBusy) return Promise.resolve(undefined);
     if (!options.title.trim() || typeof options.mount !== 'function') throw new Error('Give the dialog a title and a mount callback.');
     return new Promise<PluginJson | undefined>((resolve) => {
       let unregister = () => {};
       const request = {
-        title: options.title, wide: options.wide,
+        title: options.title, wide: options.wide, active,
         finish: (result?: PluginJson) => {
           if (pluginModal !== request) return;
           pluginModal = undefined;
@@ -2338,7 +2335,7 @@
         } })) satisfies PluginMount,
       };
       pluginModal = request;
-      unregister = dispose(() => request.finish());
+      if (dispose) unregister = dispose(() => request.finish());
       void tick().then(() => {
         if (pluginModal !== request) return;
         if (!pluginDialog) { request.finish(); return; }
@@ -2438,7 +2435,6 @@
     currentModal = null;
     settingsReturn = undefined;
     paletteNoteResults = undefined;
-    aiDialog = undefined;
     terminalTarget = undefined;
     communityPanel = undefined;
     formatTarget = undefined;
@@ -5723,61 +5719,72 @@
     const cursor = editor?.aiTarget();
     const selection = (target?.useSelection ?? true) ? cursor?.selection ?? '' : '';
     let openedAI = false;
-    const openAI = (scope: AiScope) => {
-      if (!active() || openedAI || model.busy || settingsTransferBusy || currentModal || !community.hasPermission(plugin, project, 'ai:ask')) return;
+    const openAI = async (scope: AiScope) => {
+      const mayAsk = () => inProject() && community.hasPermission(plugin, project, 'ai:ask');
+      if (!active() || openedAI || model.busy || settingsTransferBusy || currentModal || !mayAsk()) return;
       openedAI = true;
-      const initialScope = resolveAiScope(scope, path, selection);
-      if (initialScope === 'selection' && !selection.trim()) throw new Error('Select Markdown text in the editor first.');
-      if (initialScope === 'note' && !path) throw new Error('Open or choose a project note first.');
+      if (scope === 'selection' && !selection.trim()) throw new Error('Select Markdown text in the editor first.');
+      if (scope === 'note' && !path) throw new Error('Open or choose a project note first.');
+      const uiPlugin = community.plugins.find(hasLodeAiUi);
+      if (!uiPlugin) throw new Error('Install or update Lode AI from Official plugins to open the chat.');
+      const uiActive = () => mayAsk() && community.hasPermission(uiPlugin, project, 'ai:ask')
+        && community.hasPermission(uiPlugin, project, 'app:trusted');
+      if (!uiActive()) throw new Error('Enable Lode AI and trusted app access for this project.');
+      const ui = await loadLodeAiUi(uiPlugin, abort.signal);
+      if (!active() || !uiActive() || currentModal) return;
       const paths = new Set(model.notes.map((entry) => entry.path));
-      const check = () => { if (!inProject()) throw new Error('Project access is no longer active.'); };
-      aiDialog = {
-        id: plugin.manifest.id, sha256: plugin.sha256, initialScope, path, selection, notes: [...paths],
-        active: () => inProject() && community.hasPermission(plugin, project, 'ai:ask'),
-        checkNote: async (candidate, signal) => {
-          const current = () => inProject() && !signal.aborted;
-          if (!current() || !paths.has(candidate)) throw new Error('Choose a note from the active project.');
-          await vault.checkPluginNotePath(candidate, false, current);
-        },
-        read: async (candidate, signal) => {
-          const current = () => inProject() && !signal.aborted;
-          if (!current() || !paths.has(candidate)) throw new Error('Choose a note from the active project.');
-          await vault.checkPluginNotePath(candidate, false, current);
-          if (!current()) throw new Error('Project access is no longer active.');
-          const limit = 256 * 1024;
-          const markdown = model.documents.get(candidate)?.draft ?? await vault.readNoteWithin(candidate, limit, signal);
-          if (!current()) throw new Error('Project access is no longer active.');
-          if (markdown === undefined || utf8Size(markdown) > limit) throw new Error('That note is too large. Highlight a smaller selection in the editor.');
-          return markdown;
-        },
-        search: (term) => { check(); return model.search(term).map((hit) => hit.path).filter((candidate) => paths.has(candidate)); },
-        copy: async (text) => { check(); await navigator.clipboard.writeText(text); notify('Copied to clipboard'); },
-        insert: editor && cursor ? (text, replaceSelection) => {
-          if (!inProject() || model.busy || activePath !== path || activeEditor !== editor || !editor.insertAiResult(cursor, text, replaceSelection)) return false;
-          closeModal();
-          editor.focus();
-          return true;
-        } : undefined,
-        save: async (title, text) => {
+      void openTrustedModal({ title: 'Ask AI', mount(root, { signal: dialogSignal, close }) {
+        const check = () => {
+          dialogSignal.throwIfAborted();
+          if (!uiActive()) throw new Error('Project access is no longer active.');
+        };
+        const checkNote = async (candidate: string, signal: AbortSignal) => {
           check();
-          const destination = newNotePath(title, parentPath(path));
-          await model.createNote(destination, text);
-          if (!inProject()) return false;
-          closeModal();
-          await select({ path: destination, kind: 'note' });
-          return true;
-        },
-        openNote: async (candidate) => {
-          if (!inProject() || !paths.has(candidate)) return;
-          closeModal();
-          await select({ path: candidate, kind: 'note' });
-        },
-      };
-      void showModal('plugin-ai');
+          const current = () => uiActive() && !dialogSignal.aborted && !signal.aborted;
+          if (!current() || !paths.has(candidate)) throw new Error('Choose a note from the active project.');
+          await vault.checkPluginNotePath(candidate, false, current);
+        };
+        return ui.mountChat(root, {
+          initialScope: scope, path, selection, notes: [...paths], active: uiActive, checkNote,
+          host: aiConnectionHost(plugin, uiActive, dialogSignal),
+          read: async (candidate, operation) => withPluginSignal(dialogSignal, operation, async (signal) => {
+            await checkNote(candidate, signal);
+            const limit = 256 * 1024;
+            const markdown = model.documents.get(candidate)?.draft ?? await vault.readNoteWithin(candidate, limit, signal);
+            signal.throwIfAborted();
+            check();
+            if (markdown === undefined || utf8Size(markdown) > limit) throw new Error('That note is too large. Highlight a smaller selection in the editor.');
+            return markdown;
+          }),
+          search: (term) => { check(); return model.search(term).map((hit) => hit.path).filter((candidate) => paths.has(candidate)); },
+          copy: async (text) => { check(); await navigator.clipboard.writeText(text); notify('Copied to clipboard'); },
+          insert: editor && cursor ? (text, replaceSelection) => {
+            if (!uiActive() || model.busy || activePath !== path || activeEditor !== editor
+              || !editor.insertAiResult(cursor, text, replaceSelection)) return false;
+            close();
+            editor.focus();
+            return true;
+          } : undefined,
+          save: async (title, text) => {
+            check();
+            const destination = newNotePath(title, parentPath(path));
+            await model.createNote(destination, text);
+            if (!uiActive()) return false;
+            close();
+            await select({ path: destination, kind: 'note' });
+            return true;
+          },
+          openNote: async (candidate) => {
+            if (!uiActive() || !paths.has(candidate)) return;
+            close();
+            await select({ path: candidate, kind: 'note' });
+          },
+        });
+      } }, uiActive);
     };
     try {
       await community.run(plugin, { kind: 'command', command }, active, {
-        ...context, ai: { open: async (scope) => openAI(scope) },
+        ...context, ai: { open: openAI },
       });
     } finally { clearTimeout(timer); abort.abort(); }
   }
@@ -8573,14 +8580,6 @@
      {:catch}
        <p class="modal-error" role="alert">Could not load the chart setup.</p>
      {/await}
-   {:else if currentModal === 'plugin-ai' && aiDialog}
-    {#await import('./components/PluginAi.svelte')}
-      <p class="muted">Loading AI dialog…</p>
-    {:then { default: PluginAi }}
-      {#key aiDialog}<PluginAi {...aiDialog} />{/key}
-    {:catch}
-      <p class="modal-error" role="alert">Could not load the AI dialog.</p>
-    {/await}
   {:else if currentModal === 'attachment-inspector' && model.vault}
     {#if attachmentScanError}<p class="modal-error" role="alert">{attachmentScanError}</p>{/if}
     {#await import('./components/AttachmentInspector.svelte')}

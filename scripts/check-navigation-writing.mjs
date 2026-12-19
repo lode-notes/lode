@@ -29,7 +29,6 @@ const { normalizeSavedWorkspaces, restoreWorkspace } = await server.ssrLoadModul
 const { expandTemplate, folderTemplatePath, renderTemplate, templateFields } = await server.ssrLoadModule('/src/lib/templates.ts');
 const { countWords, sectionWordCounts, selectionCounts, writingMetrics } = await server.ssrLoadModule('/src/lib/writing-metrics.ts');
 const { charactersChanged } = await server.ssrLoadModule('/src/lib/backup-settings.ts');
-const { aiExcerpt } = await server.ssrLoadModule('/src/lib/ai-context.ts');
 const { normalizeLayout } = await server.ssrLoadModule('/src/lib/layout.ts');
 const { attachmentInput, attachmentName, transferAttachments } = await server.ssrLoadModule('/src/lib/attachments.ts');
 const { imageType } = await server.ssrLoadModule('/src/lib/vault.ts');
@@ -520,16 +519,6 @@ test('automatic backup change counts compare complete Unicode characters', () =>
   assert.equal(charactersChanged('😁😀', '😀'), 1);
   assert.equal(charactersChanged('😀', '😀𐈀'), 1);
   assert.equal(charactersChanged('😀', '😀'), 0);
-});
-
-test('AI excerpts keep the original match when lowercasing expands preceding text', () => {
-  const source = 'İ'.repeat(2000) + ' Find This Match ' + 'x'.repeat(3000);
-  assert.equal(aiExcerpt(source, 'find this match').indexOf('Find This Match'), 402);
-});
-
-test('AI excerpts find Unicode case variants matched by project search', () => {
-  const source = 'x'.repeat(2000) + ' ΟΣ ' + 'x'.repeat(2500) + ' οσ';
-  assert.match(aiExcerpt(source, 'οσ'), /ΟΣ/);
 });
 
 test('inline footnotes keep square brackets inside code spans', () => {

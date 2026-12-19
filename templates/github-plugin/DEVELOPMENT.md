@@ -34,7 +34,7 @@ Commands and panels share the host APIs below. Only commands can call `ai.open`.
 | `editor.selection()` | `editor:read` | Read the invocation’s single selection or cursor as `{ path, from, to, text }`, with UTF-16 offsets. Returns `null` outside an editable Markdown target. |
 | `editor.replaceSelection(markdown)` | `editor:write` | Replace that selection or insert at the cursor as one undoable edit. Rejects if the original editor, document, or selection is no longer current. Reading the selection requires its own permission. |
 | `storage.keys()`, `storage.get(key)`, `storage.set(key, value)`, `storage.delete(key)` | `storage:project` | Store local strings across invocations. `get` returns `null` for a missing key. Values are scoped to the plugin and project on this device and are removed on uninstall. They are not encrypted or synced. |
-| `ai.open(scope)` | `ai:ask` | Open Lode’s own AI dialog in builds with AI support. The plugin receives no note text, credentials, or model output from the dialog. |
+| `ai.open(scope)` | `ai:ask` | Open the AI dialog when the official Lode AI package is installed and enabled for this project. The dialog returns no note text, credentials, or model output to the calling plugin. |
 
 Use project-relative `.md` paths with `/`. Absolute paths, hidden files, symbolic links, and trash paths aren’t supported by the note methods. Paste transforms have no host access even when another hook in the same plugin has permissions. Every invocation starts fresh; `await` host calls and handle rejections rather than retaining a context between calls.
 

@@ -22,6 +22,7 @@
   import type { CommunityPlugins, InstalledPlugin, CatalogPlugin } from '../plugins/community.svelte';
   import { supportsPluginApi, pluginPermissionDefault, supportsPluginPlatform } from '../plugins/community.svelte';
   import { mobileApp } from '../lib/mobile';
+  import { isOfficialLodeAi, mountLodeAiSettings } from '../lib/plugin-ai';
 
   let { manager, project, projectName, official = false, bundledPlugins = [], bundledDetails, settingsPages, trustedSettingsPages, hasTrustedSettings }: {
     manager: CommunityPlugins; project: string | null; projectName?: string; official?: boolean;
@@ -89,8 +90,7 @@
   const settingsPlugin = $derived(settingsId === selected?.id ? selected?.installed : undefined);
 
   function hasAiSettings(plugin: InstalledPlugin) {
-    return !mobileApp && plugin.manifest.id === 'lode-tools.ai'
-      && supportsPluginApi(plugin.manifest) && plugin.manifest.permissions.includes('ai:ask');
+    return !mobileApp && isOfficialLodeAi(plugin);
   }
 
   onMount(() => {
@@ -417,13 +417,10 @@
     {@render trustedSettingsPages?.(plugin)}
     {#if hasAiSettings(plugin)}
       {#if manager.enabledFor(!!plugin.official) && !plugin.blocked}
-        {#await import('./AiConnectionSettings.svelte')}
-          <p class="muted">Loading model settings…</p>
-        {:then { default: AiConnectionSettings }}
-          {#key plugin.sha256}
-            <AiConnectionSettings id={plugin.manifest.id} sha256={plugin.sha256} setup />
-          {/key}
-        {/await}
+        {#key plugin.sha256}
+          <div use:mountLodeAiSettings={{ plugin, active: () => manager.enabledFor(true) &&
+            manager.plugins.some((item) => isOfficialLodeAi(item) && item.sha256 === plugin.sha256 && !item.blocked) }}></div>
+        {/key}
       {:else}
         <p class="muted">Enable this plugin source to configure its model.</p>
       {/if}

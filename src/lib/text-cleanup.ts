@@ -9,3 +9,6 @@ export function cleanText(text: string) {
 export function trimSplitSurrogates(text: string) {
   return text.replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, '');
 }
+
+const encoder = new TextEncoder();
+export const utf8Size = (text: string) => encoder.encode(text).byteLength;

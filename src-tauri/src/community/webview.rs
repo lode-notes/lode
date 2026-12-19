@@ -12,6 +12,7 @@ pub fn community_activate_webview(
     project: Option<String>,
     grants: Option<Vec<Permission>>,
     project_grants: Option<Vec<Permission>>,
+    official_ai_ui: Option<bool>,
 ) -> Result<()> {
     #[cfg(mobile)]
     let _ = project_grants;
@@ -42,6 +43,11 @@ pub fn community_activate_webview(
                 .contains(&Permission::TrustedApp)
         {
             return Err("This plugin cannot run in this window.".into());
+        }
+        if official_ai_ui.unwrap_or(false)
+            && !ai_ui_allowed(&bundle.manifest, release.official(), project.as_deref())
+        {
+            return Err("Lode AI’s interface must come from the active official desktop package.".into());
         }
         let source = bundle
             .webview
@@ -99,4 +105,36 @@ pub fn community_activate_webview(
         state.mounts.stop(window.label(), &token);
     }
     result
+}
+
+fn ai_ui_allowed(manifest: &Manifest, official: bool, project: Option<&str>) -> bool {
+    cfg!(desktop)
+        && official
+        && project.is_none()
+        && manifest.id == "lode-tools.ai"
+        && manifest.permissions.contains(&Permission::AskAi)
+        && manifest.permissions.contains(&Permission::TrustedApp)
+}
+
+#[cfg(all(test, desktop))]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_ai_interface_requires_official_provenance_and_both_capabilities() {
+        let mut manifest: Manifest = serde_json::from_value(json!({
+            "id": "lode-tools.ai", "name": "Lode AI", "author": "Lode", "description": "AI fixture",
+            "version": "0.2.0", "apiVersion": 15, "permissions": ["ai:ask", "app:trusted"]
+        }))
+        .unwrap();
+        assert!(ai_ui_allowed(&manifest, true, None));
+        assert!(!ai_ui_allowed(&manifest, false, None));
+        assert!(!ai_ui_allowed(&manifest, true, Some("project")));
+        manifest.permissions = vec![Permission::AskAi];
+        assert!(!ai_ui_allowed(&manifest, true, None));
+        manifest.permissions.push(Permission::TrustedApp);
+        manifest.id = "example.ai".into();
+        assert!(!ai_ui_allowed(&manifest, true, None));
+    }
 }
