@@ -30,6 +30,8 @@ export const workspaceStyle: StyleSettingsSource = {
       number('title-weight', 'Title weight', 400, 800, '', '--lode-title-weight', 50),
       number('list-spacing', 'List item spacing', 0, 18),
       number('paragraph-spacing', 'Paragraph spacing in Reading view', 0, 40),
+      { ...number('newsprint-lead-size', 'Newsprint lead paragraph scale', 1, 1.4, '', '--style-workspace-newsprint-lead-size', .05),
+        description: 'Applies to the opening paragraph in Newsprint’s Reading view.' },
     ]),
     group('Note page', [
       number('note-width', 'Note width', 360, 1600, 'px', '--style-workspace-note-width', 10),
@@ -59,6 +61,8 @@ export const workspaceStyle: StyleSettingsSource = {
         options: [{ label: 'None', value: 'none' }, { label: 'Underline', value: 'inset 0 -2px var(--accent)' },
           { label: 'Outline', value: 'inset 0 0 0 1px var(--line)' }] },
       number('rail-gap', 'Tool rail button gap', 0, 16),
+      { ...number('blueprint-grid-size', 'Blueprint grid spacing', 0, 40),
+        description: 'Applies to Blueprint’s toolbar and status bar. Set to 0 to hide the grid.' },
     ]),
     group('Shadows and motion', [
       { id: 'menu-shadow', label: 'Dialog and menu shadow', type: 'select', property: '--lode-menu-shadow', default: 'none',

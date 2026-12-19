@@ -91,6 +91,7 @@ export const layoutPresets = [
   preset('Reference', 'Bookmarks and backlinks', { explorerTab: 'bookmarks', detailsTab: 'backlinks' }),
   preset('Writing', 'One project sidebar and a narrow page', { explorer: { width: 218 }, details: { visible: false }, readingWidth: 'narrow' }),
   preset('Terminal', 'Source editor and a compact file sidebar', { explorer: { width: 200 }, details: { visible: false }, view: 'source' }),
+  preset('Drafting', 'Markdown source and preview beside project files', { explorer: { width: 210 }, details: { visible: false }, view: 'split', splitShare: 48 }),
 ];
 
 export type LayoutPresetName = (typeof layoutPresets)[number]['name'];

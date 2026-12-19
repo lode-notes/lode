@@ -239,16 +239,16 @@ export const themePresets = {
     name: 'Mint Green Dark', mode: 'dark', colors: coordinatedPalette({ paper: '#14231d', sidebar: '#1a2c24', line: '#3a5547', text: '#e0efe4', muted: '#abc5b6', accent: '#a0dfba', code: '#d3cb95', warning: '#ebb49a' }),
   },
   'blueprint-dark': {
-    name: 'Blueprint', mode: 'dark', colors: coordinatedPalette({ paper: '#132130', sidebar: '#162b40', line: '#36566e', text: '#dfedf7', muted: '#9fb8cf', accent: '#8edbf2', link: '#9ccffa', code: '#eab985', warning: '#f3b195' }),
+    name: 'Blueprint', mode: 'dark', colors: coordinatedPalette({ paper: '#102236', sidebar: '#142e48', line: '#3e6587', text: '#e1effb', muted: '#aac4dc', accent: '#7be3ff', link: '#a1dbff', code: '#bbdaff', warning: '#f3bf80' }),
   },
   'blueprint-light': {
-    name: 'Blueprint', mode: 'light', colors: coordinatedPalette({ paper: '#f1f6fc', sidebar: '#dae8f7', line: '#acc5db', text: '#193851', muted: '#47647d', accent: '#175e89', link: '#175e89', code: '#7b532e', warning: '#904532' }),
+    name: 'Blueprint', mode: 'light', colors: coordinatedPalette({ paper: '#f2f8fe', sidebar: '#dbeaf9', line: '#a3bed8', text: '#142f4a', muted: '#47647e', accent: '#145f96', link: '#145786', code: '#344f7b', warning: '#904532' }),
   },
   'newsprint-dark': {
-    name: 'Newsprint', mode: 'dark', colors: coordinatedPalette({ paper: '#22201e', sidebar: '#2b2824', line: '#575048', text: '#eee8dd', muted: '#bfb4a4', accent: '#f3a995', link: '#efbda4', code: '#e2be96', warning: '#f3a995' }),
+    name: 'Newsprint', mode: 'dark', colors: coordinatedPalette({ paper: '#25221e', sidebar: '#302b25', line: '#61564b', text: '#f0e8da', muted: '#c1b4a3', accent: '#e99d88', link: '#edb59d', code: '#e4c4a1', warning: '#f3b186' }),
   },
   'newsprint-light': {
-    name: 'Newsprint', mode: 'light', colors: coordinatedPalette({ paper: '#faf5e9', sidebar: '#ece5d7', line: '#c9bfae', text: '#24201c', muted: '#61584c', accent: '#a1392d', link: '#803827', code: '#64482f', warning: '#913d2d' }),
+    name: 'Newsprint', mode: 'light', colors: coordinatedPalette({ paper: '#fcf6e8', sidebar: '#eee4d3', line: '#bcad98', text: '#29221c', muted: '#64594d', accent: '#95372e', link: '#823c30', code: '#68482f', warning: '#923b2d' }),
   },
   'nocturne-dark': {
     name: 'Nocturne', mode: 'dark', colors: coordinatedPalette({ paper: '#211a2a', sidebar: '#2c2138', line: '#584564', text: '#f5ebf7', muted: '#c2adc9', accent: '#f3aee0', link: '#d9c0ff', code: '#efc0a3', warning: '#ffb39d' }),
@@ -290,7 +290,7 @@ export const themeFamilyLayouts = {
   switchyard: 'Left dock',
   folio: 'Writing',
   terminal: 'Terminal',
-  blueprint: 'Reference',
+  blueprint: 'Drafting',
   newsprint: 'Read',
   nocturne: 'Focus',
   'lode-green': 'Balanced',

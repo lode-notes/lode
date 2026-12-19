@@ -328,40 +328,71 @@
 
 [data-lode-family='blueprint'] {
   --lode-control-radius: 2px;
-  --lode-panel-radius: 4px;
-  --lode-menu-radius: 6px;
+  --lode-panel-radius: 2px;
+  --lode-menu-radius: 3px;
   --lode-heading-font: var(--mono);
   --lode-meta-font: var(--mono);
-  --lode-heading-tracking: -.055em;
-  --lode-title-rule: 60px;
+  --lode-heading-tracking: -.045em;
+  --lode-title-rule: 104px;
   --lode-title-rule-height: 2px;
-  --lode-toolbar-height: 42px;
+  --lode-title-weight: 650;
+  --lode-toolbar-height: 39px;
+  --lode-status-height: 26px;
+  --lode-tree-row-height: 25px;
+  --lode-tree-gap: 1px;
   --lode-vault-font: var(--mono);
   --lode-vault-tracking: -.04em;
   --lode-tabs-padding: 4px 7px;
   --lode-tab-gap: 4px;
   --lode-tab-height: 28px;
   --lode-tab-divider: transparent;
+  --lode-tab-active: var(--paper);
   --lode-tab-indicator: inset 0 0 0 1px var(--accent);
   --lode-section-indicator: inset 0 -1px var(--accent);
-  --lode-menu-shadow: 4px 4px 0 color-mix(in srgb, var(--line) 72%, transparent);
-  --lode-drawer-duration: 105ms;
+  --lode-menu-shadow: 4px 4px 0 color-mix(in srgb, var(--line) 55%, transparent);
+  --lode-drawer-duration: 95ms;
+  --lode-blueprint-line: color-mix(in srgb, var(--accent) 18%, transparent);
+  --style-workspace-note-top-padding: clamp(22px, 4.5vh, 42px);
+  --style-workspace-rail-gap: 3px;
   --style-workspace-tree-indent: 10px;
+  --style-workspace-file-marker-width: 2px;
   --style-workspace-quote-border: 1px;
 }
 
-:root[data-lode-family='blueprint'] .workspace-bar {
-  --grid-line: color-mix(in srgb, var(--line) 34%, transparent);
-  background-image: linear-gradient(to right, var(--grid-line) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
-  background-size: 12px 12px;
+[data-lode-family='blueprint'] :is(.workspace-bar, .status-bar) {
+  background-image: linear-gradient(to right, var(--lode-blueprint-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--lode-blueprint-line) 1px, transparent 1px);
+  background-size: var(--style-workspace-blueprint-grid-size, 14px) var(--style-workspace-blueprint-grid-size, 14px);
 }
 
-:root[data-lode-family='blueprint'] .note-title::after {
-  background: repeating-linear-gradient(to right, var(--accent) 0 7px, transparent 7px 10px);
+[data-lode-family='blueprint'] :is(.workspace-brand, .vault-tabs, .sidebar-tabs) {
+  font-family: var(--lode-meta-font);
 }
 
-:root[data-lode-family='blueprint'] :is(.vault-heading, .status-bar) {
+[data-lode-family='blueprint'] :is(.vault-heading, .status-bar) {
   border-block-end: 1px dashed var(--line);
+}
+
+[data-lode-family='blueprint'] .note-title::after {
+  background: repeating-linear-gradient(to right, var(--accent) 0 1px, transparent 1px 8px),
+    linear-gradient(to top, var(--line) 1px, transparent 1px);
+}
+
+[data-lode-family='blueprint'] .note-panes.split > .reading-pane {
+  background: color-mix(in srgb, var(--paper) 93%, var(--sidebar));
+}
+
+[data-lode-family='blueprint'] .note-panes.split > .resize-handle:not(:hover, :focus-visible, .resizing)::after {
+  background: repeating-linear-gradient(var(--resize-rule-direction, to bottom), var(--line) 0 5px, transparent 5px 8px);
+}
+
+[data-lode-family='blueprint'] .note-panes.split.stacked > .resize-handle {
+  --resize-rule-direction: to right;
+}
+
+[data-lode-family='blueprint'] .markdown-body thead {
+  background: var(--sidebar);
+  font-family: var(--lode-meta-font);
 }
 
 [data-lode-family='newsprint'] {
@@ -371,34 +402,61 @@
   --lode-heading-font: Georgia, 'Times New Roman', serif;
   --lode-title-weight: 700;
   --lode-title-rule: 100%;
-  --lode-title-rule-height: 4px;
-  --lode-toolbar-height: 42px;
+  --lode-title-rule-height: 5px;
+  --lode-title-spacing: .7em;
+  --lode-toolbar-height: 45px;
+  --lode-status-height: 26px;
   --lode-toolbar-surface: var(--sidebar);
   --lode-tabs-surface: var(--paper);
+  --lode-tab-radius: 2px 2px 0 0;
+  --lode-tab-gap: 2px;
+  --lode-tab-active: var(--surface);
   --lode-vault-font: var(--font-heading, var(--lode-heading-font));
   --lode-vault-size: 1.65rem;
-  --lode-vault-padding: 17px 13px 10px;
+  --lode-vault-padding: 18px 14px 9px;
   --lode-meta-font: var(--font-heading, var(--lode-heading-font));
+  --lode-meta-tracking: .025em;
   --lode-tab-indicator: inset 0 -1px var(--accent);
   --lode-section-indicator: inset 0 -1px var(--accent);
-  --lode-menu-shadow: 3px 4px 0 #33241726;
-  --lode-drawer-duration: 110ms;
-  --style-workspace-note-top-padding: clamp(24px, 5vh, 48px);
-  --style-workspace-paragraph-spacing: .9em;
+  --lode-menu-shadow: 3px 4px 0 color-mix(in srgb, var(--line) 48%, transparent);
+  --lode-drawer-duration: 125ms;
+  --style-workspace-note-top-padding: clamp(26px, 5.5vh, 52px);
+  --style-workspace-note-gutter: clamp(18px, 6%, 50px);
+  --style-workspace-paragraph-spacing: 1em;
 }
 
-:root[data-lode-family='newsprint'] .workspace-brand {
-  font-family: var(--font-heading, var(--lode-heading-font));
+[data-lode-family='newsprint'] .workspace-brand {
+  font: 700 1.12rem var(--lode-meta-font);
+  letter-spacing: -.03em;
 }
 
-:root[data-lode-family='newsprint'] .vault-heading {
-  border-block-end: 3px double var(--accent);
-  margin-block-end: 5px;
+[data-lode-family='newsprint'] .workspace-bar { border-block-end: 3px double var(--line); }
+
+[data-lode-family='newsprint'] .vault-heading {
+  border-block-end: 3px double var(--line);
+  margin: 0 10px 5px;
+  padding-inline: 4px;
 }
 
-:root[data-lode-family='newsprint'] .note-title::after {
-  background: none;
-  border-block: 1px solid var(--accent);
+[data-lode-family='newsprint'] .note-title::after {
+  background: linear-gradient(to bottom, var(--text) 0 36%, transparent 36% 75%, var(--accent) 75%);
+}
+
+[data-lode-family='newsprint'] .note-panes[data-note-view='read'] > .reading-pane {
+  margin: clamp(4px, .8vw, 12px);
+  background: color-mix(in srgb, var(--paper) 89%, var(--surface));
+  border: 1px solid var(--line);
+  box-shadow: 3px 3px var(--style-workspace-shadow-blur, 0px) color-mix(in srgb, var(--line) 40%, transparent);
+}
+
+[data-lode-family='newsprint'] .note-panes[data-note-view='read'] .reading-content > .markdown-body > :is(p:first-child, h1:first-child + p) {
+  color: var(--text);
+  font-size: calc(1em * var(--style-workspace-newsprint-lead-size, 1.15));
+  line-height: 1.5;
+}
+
+[data-lode-family='newsprint'] .markdown-body hr {
+  border-block-start: 3px double var(--line);
 }
 
 [data-lode-family='nocturne'] {

@@ -123,6 +123,22 @@ test('theme layout suggestions preserve writing controls and select a suitable w
   assert.equal(terminal.view, 'source');
   assert.equal(terminal.statusBar, 'detailed');
   assert.equal(terminal.lineNumbers, true);
+  const blueprint = layoutWithPreset(current, layouts.get(themeFamilyLayouts.blueprint));
+  assert.equal(blueprint.view, 'split');
+  assert.equal(blueprint.panels.explorer.visible, true);
+  assert.equal(blueprint.panels.details.visible, false);
+  const newsprint = layoutWithPreset(current, layouts.get(themeFamilyLayouts.newsprint));
+  assert.equal(newsprint.view, 'read');
+  assert.equal(newsprint.readingWidth, 'narrow');
+});
+
+test('Blueprint and Newsprint styling controls round-trip valid overrides', () => {
+  const values = { 'blueprint-grid-size': 0, 'newsprint-lead-size': 1.25 };
+  const theme = normalizeTheme({ workspaceStyle: values, workspaceStylePresets: [{ id: 'print', name: 'Print', values }] });
+  assert.deepEqual(theme.workspaceStylePresets[0].values, values);
+  assert.match(workspaceStyleRules(theme.workspaceStyle), /--style-workspace-blueprint-grid-size: 0px;/);
+  assert.match(workspaceStyleRules(theme.workspaceStyle), /--style-workspace-newsprint-lead-size: 1\.25;/);
+  assert.deepEqual(normalizeWorkspaceStyle({ 'blueprint-grid-size': -1, 'newsprint-lead-size': 1.23 }), {});
 });
 
 test('shared styles keep explicit flat shadows and instant drawers as valid overrides', () => {
