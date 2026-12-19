@@ -52,7 +52,6 @@
   import Save from '@lucide/svelte/icons/save';
   import Scissors from '@lucide/svelte/icons/scissors';
   import Settings from '@lucide/svelte/icons/settings';
-  import Star from '@lucide/svelte/icons/star';
   import Columns2 from '@lucide/svelte/icons/columns-2';
   import Plus from '@lucide/svelte/icons/plus';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
@@ -74,6 +73,7 @@
   import CommandPalette from './components/CommandPalette.svelte';
   import CommandButtons from './components/CommandButtons.svelte';
   import ProjectLinkPicker from './components/ProjectLinkPicker.svelte';
+  import ProjectPicker from './components/ProjectPicker.svelte';
   import ContextMenu from './components/ContextMenu.svelte';
   import BookmarksPanel from './components/BookmarksPanel.svelte';
   import VaultSearch from './components/VaultSearch.svelte';
@@ -613,8 +613,7 @@
   let guidedTourOpen = $state(false);
   let guidedTourReturn = $state.raw<SettingsLocation>();
   let paletteButton: HTMLButtonElement;
-  let recentVaultTrigger: HTMLButtonElement | undefined;
-  let recentVaultAnchor = $state.raw<{ rect: DOMRect; above: boolean }>();
+  let projectPicker = $state<ProjectPicker>();
   type MenuSurface = Panel | 'status' | 'rail' | 'formatting';
   let menuRequest = $state.raw<ContextMenuRequest & { surface?: MenuSurface; row?: string }>();
   let contextMenuMode = $state(loadContextMenuMode());
@@ -746,7 +745,6 @@
   let formatTarget = $state.raw<{ vault: NonNullable<typeof model.vault>; paths: string[] }>();
   let recentVaults = $state.raw(loadRecentVaults());
   let favoriteVaults = $state.raw(loadFavoriteVaults());
-  const unfavoritedRecents = $derived(recentVaults.filter((root) => !favoriteVaults.includes(root)));
   let mobileProjects = $state.raw<string[]>([]);
   let mobileProjectName = $state('');
   let mobileProjectBusy = $state(false);
@@ -2212,11 +2210,6 @@
     catch (error) { uiError = message(error); }
   }
 
-  function positionRecentVaults() {
-    const rect = recentVaultTrigger?.getBoundingClientRect();
-    recentVaultAnchor = rect?.width ? { rect, above: rect.top > window.innerHeight - rect.bottom } : undefined;
-  }
-
   function settingsLocation(trigger = document.activeElement): SettingsLocation | undefined {
     if (!isSettingsPage(currentModal)) return;
     return { page: currentModal, triggerId: trigger?.id, scrollTop: dialog.querySelector('.settings-scroll')?.scrollTop ?? 0 };
@@ -2247,8 +2240,6 @@
     if (kind !== 'append-note') appendTarget = undefined;
     if (kind !== 'daily-template') finishJournalTemplate();
     menuRequest = undefined;
-    recentVaultTrigger = kind === 'recent-vaults' && !mobileApp ? trigger : undefined;
-    positionRecentVaults();
     settingsReturn = kind !== 'palette' && !isSettingsPage(kind) ? settingsLocation(trigger) : undefined;
     currentModal = kind;
     modalError = '';
@@ -2270,6 +2261,7 @@
     if (kind === 'plugin-suggestion' && currentModal !== kind) return;
     if (!dialog.open) dialog.showModal();
     if (kind === 'palette') dialog.querySelector<HTMLInputElement>('[data-palette-input]')?.focus();
+    else if (kind === 'recent-vaults' && !mobileApp) projectPicker?.focus();
     else if (kind === 'command-buttons') dialog.querySelector<HTMLInputElement>('[data-command-button-search]')?.focus();
     else if (kind === 'plugin-suggestion') dialog.querySelector<HTMLInputElement>('[data-plugin-suggestion-search]')?.focus();
     else if (kind === 'insert-project-link' || kind === 'insert-attachment') dialog.querySelector<HTMLInputElement>('[data-link-picker-focus]')?.focus();
@@ -2578,8 +2570,6 @@
     chartTarget = undefined;
     flashcardTarget = undefined;
     insertionTarget = undefined;
-    recentVaultTrigger = undefined;
-    recentVaultAnchor = undefined;
     templateTarget = undefined;
     defaultTemplateRequest = undefined;
     templateNoteSource = undefined;
@@ -3205,6 +3195,11 @@
       return;
     }
     if (event.defaultPrevented || guidedTourOpen || presentation || exportBusy || settingsTransferBusy || currentModal === 'keyboard') return;
+    if (event.key === 'Escape' && !event.isComposing && currentModal === 'recent-vaults' && !mobileApp
+        && !menuRequest && !model.managingFiles && projectPicker?.dismissRecent()) {
+      event.preventDefault();
+      return;
+    }
     if (event.key === 'Escape' && !event.isComposing && !currentModal && !menuRequest && !drawer
         && currentUI.blockFocus && event.target instanceof Element && event.target.closest('.block-focus-pane')) {
       event.preventDefault();
@@ -3283,6 +3278,11 @@
 
   function openFolder() {
     return showModal('recent-vaults');
+  }
+
+  async function openRecentProjects() {
+    await openFolder();
+    if (currentModal === 'recent-vaults') await projectPicker?.showRecent();
   }
 
   function favoriteProject(root: string) {
@@ -6565,7 +6565,7 @@
         unavailable: !desktop ? 'Available in the installed app.' : busy ?? (recordingPhase ? 'Finish recording first.' : undefined),
         run: openSampleProject, keywords: 'example starter local folder' },
       { id: 'recent-vaults', title: 'Recent projects', detail: 'Project', icon: History,
-        unavailable: mobileApp ? 'Choose Open project on mobile.' : undefined, run: () => showModal('recent-vaults'), keywords: 'switch vaults' },
+        unavailable: mobileApp ? 'Choose Open project on mobile.' : undefined, run: openRecentProjects, keywords: 'switch vaults' },
       { id: 'search-projects', title: 'Search projects and workspaces', detail: 'Command palette', icon: Search,
         run: () => openPalette('projects'), keywords: 'switch open load project vault saved workspace' },
       { id: 'paste-lab', title: 'Open Paste Lab', detail: 'Paste / Import PDF', icon: ClipboardPaste, run: () => showModal('paste'), keywords: 'convert HTML rich text clipboard extract PDF import file' },
@@ -7653,7 +7653,6 @@
 <svelte:window bind:innerWidth={viewportWidth} onkeydowncapture={shortcuts}
   oncontextmenucapture={(event) => event.preventDefault()} oncontextmenu={formContextMenu}
   ondragover={preventFileNavigation} ondrop={preventFileNavigation}
-  onresize={async () => { if (recentVaultTrigger) { await tick(); positionRecentVaults(); } }}
   onkeydown={dismissDrawer} onpointerdowncapture={dismissAutoSidebar}
   onafterprint={() => { if (!savingPrintPdf) releasePrintSurface(); }}
   onstorage={(event) => {
@@ -8460,36 +8459,14 @@
 <input type="file" hidden multiple bind:this={attachmentPicker} onchange={attachPickedFiles} oncancel={() => attachmentPickerTarget = undefined} />
 {#snippet projectPickerControl()}
   <button class="icon-button" title="Open project" aria-label="Open project" aria-haspopup="dialog" data-tour="open-project" disabled={workspaceBusy}
-    onclick={(event) => showModal('recent-vaults', event.currentTarget)}><FolderOpen size={19} /></button>
-{/snippet}
-
-{#snippet projectPickerRow(root: string, favorite: boolean)}
-  {@const name = new DesktopVault(root).name}
-  {@const active = root === vaultKey}
-  <li class="project-picker-row" class:current={active}>
-    <button class="backlink" disabled={workspaceBusy || active} aria-current={active ? 'true' : undefined} onclick={() => switchVault(root)}>
-      <FolderOpen size={16} /><span><strong>{name}</strong><small title={root}>{root}</small></span>
-      {#if active}<span class="project-picker-current" title="Current project"><CircleCheck size={15} /></span>{/if}
-    </button>
-    <button class="icon-button" class:favorite aria-label={`${favorite ? 'Remove from favorites' : 'Add to favorites'}: ${name}`}
-      title={favorite ? 'Remove from favorites' : 'Add to favorites'} disabled={workspaceBusy} onclick={() => favoriteProject(root)}>
-      <Star size={16} fill={favorite ? 'currentColor' : 'none'} />
-    </button>
-    {#if desktopWindow}
-      <button class="icon-button" aria-label={`Open ${name} in new window`} title="Open in new window"
-        disabled={workspaceBusy} onclick={() => openInNewProjectWindow(root)}><ExternalLink size={16} /></button>
-    {/if}
-  </li>
+    onclick={openFolder}><FolderOpen size={19} /></button>
 {/snippet}
 
 <dialog data-lode-part="dialog" data-dialog={currentModal} class:command-dialog={currentModal === 'palette'} class:settings-dialog={isSettingsPage(currentModal)}
   class:attachment-inspector-dialog={currentModal === 'attachment-inspector' || currentModal === 'format-markdown' || currentModal === 'find-replace' || currentModal === 'project-health'}
   class:visual-workspace-dialog={currentModal === 'visual-workspace' || currentModal === 'vault-properties' || currentModal === 'tasks-planning' || currentModal === 'import-inbox' || currentModal === 'vault-git' || currentModal === 'terminal'}
-  class:recent-vault-dialog={currentModal === 'recent-vaults'} class:anchored={currentModal === 'recent-vaults' && !!recentVaultAnchor}
+  class:recent-vault-dialog={currentModal === 'recent-vaults' && mobileApp}
   class:project-picker-dialog={currentModal === 'recent-vaults' && !mobileApp}
-  class:above={recentVaultAnchor?.above} style:--vault-trigger-left={recentVaultAnchor && `${recentVaultAnchor.rect.left}px`}
-  style:--vault-trigger-top={recentVaultAnchor && `${recentVaultAnchor.rect.top}px`}
-  style:--vault-trigger-bottom={recentVaultAnchor && `${recentVaultAnchor.rect.bottom}px`}
   class:recovery-dialog={currentModal === 'recovery' || currentModal === 'compare' || currentModal === 'compare-notes' || currentModal === 'compare-recovery' || currentModal === 'merge-notes' || currentModal === 'repair-vault-links' || currentModal === 'consolidate-attachments'} bind:this={dialog}
   use:dismissOnBackdrop onclose={dialogClosed} oncancel={(event) => {
     if (mobileProjectBusy || mobileSyncEditing || model.managingFiles || exportBusy || settingsTransferBusy || currentModal === 'terminal') event.preventDefault();
@@ -8569,6 +8546,11 @@
       onsetshortcut={assignPaletteShortcut}
       {destinationReason} actionsFor={paletteResultActions} bulkActions={paletteBulkActions} previewFor={previewPaletteFile} {feedback}
       {recentEditStatus} onscope={(scope) => shownPaletteScope = scope} onchoose={runPaletteEntry} onclose={closeModal} />
+  {:else if currentModal === 'recent-vaults' && !mobileApp}
+    <ProjectPicker bind:this={projectPicker} recent={recentVaults} favorites={favoriteVaults} current={model.vault}
+      {desktop} busy={model.busy} error={modalError} onopen={switchVault} onfavorite={favoriteProject} onclose={closeModal}
+      onnewwindow={desktopWindow ? openInNewProjectWindow : undefined}
+      onsample={desktopWindow && (!sampleProjectRoot || !(recentVaults.includes(sampleProjectRoot) || favoriteVaults.includes(sampleProjectRoot))) ? openSampleProject : undefined} />
   {:else}
    {#if !isSettingsPage(currentModal)}
    <header class="modal-heading">
@@ -9004,41 +8986,6 @@
         <button class="secondary" disabled={mobileProjectBusy || model.busy} onclick={() => manageMobileProject('export', model.vault!.name)}>Export current project as ZIP</button>
       {/if}
       {#if mobileProjectBusy || mobileProjectStatus}<p class="muted" role="status">{mobileProjectBusy ? 'Working…' : mobileProjectStatus}</p>{/if}
-    </div>
-  {:else if currentModal === 'recent-vaults'}
-    <div class="project-picker">
-      <div class="project-picker-history">
-        {#if favoriteVaults.length}
-          <div class="project-picker-group">
-            <h3 id="favorite-projects">Favorites</h3>
-            <ul aria-labelledby="favorite-projects">
-              {#each favoriteVaults as root (root)}{@render projectPickerRow(root, true)}{/each}
-            </ul>
-          </div>
-        {/if}
-        {#if unfavoritedRecents.length}
-          <div class="project-picker-group">
-            <h3 id="recent-projects">Recent projects</h3>
-            <ul aria-labelledby="recent-projects">
-              {#each unfavoritedRecents as root (root)}{@render projectPickerRow(root, false)}{/each}
-            </ul>
-          </div>
-        {/if}
-        {#if !desktop}
-          <p class="project-picker-message">Use the Lode desktop app to open a local project.</p>
-        {:else if !favoriteVaults.length && !unfavoritedRecents.length}
-          <p class="project-picker-message">No recent projects yet.</p>
-        {/if}
-      </div>
-      <div class="project-picker-actions">
-        <button class="primary" disabled={model.busy || !desktop} onclick={() => switchVault()}><FolderOpen size={16} /> Open folder…</button>
-        {#if desktopWindow}
-          <button disabled={model.busy} onclick={() => openInNewProjectWindow()}><ExternalLink size={15} /> Open in new window…</button>
-          {#if !sampleProjectRoot || !(recentVaults.includes(sampleProjectRoot) || favoriteVaults.includes(sampleProjectRoot))}
-            <button disabled={model.busy} onclick={openSampleProject}><BookOpen size={15} /> Open sample project</button>
-          {/if}
-        {/if}
-      </div>
     </div>
   {:else if currentModal === 'workspaces'}
     <div class="workspace-list">

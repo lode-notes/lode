@@ -760,21 +760,19 @@ dialog.confirmation-dialog footer { display: flex; flex-wrap: wrap; justify-cont
 dialog.recovery-dialog { width: min(820px, calc(100vw - 36px)); }
 dialog.attachment-inspector-dialog { width: min(690px, calc(100vw - 36px)); }
 dialog.visual-workspace-dialog { width: min(1100px, calc(100vw - 28px)); max-height: calc(100dvh - 32px); margin: auto; }
-dialog.recent-vault-dialog { --project-dialog-width: 360px; width: min(var(--project-dialog-width), calc(100% - 24px)); }
+dialog.recent-vault-dialog { width: min(360px, calc(100% - 24px)); }
 dialog.project-picker-dialog {
-  --project-dialog-width: 408px;
-  padding-bottom: 0;
-  border-radius: max(10px, var(--lode-menu-radius));
-}
-dialog.recent-vault-dialog.anchored {
   position: fixed;
-  inset: calc(var(--vault-trigger-bottom) + 8px) auto auto clamp(12px, var(--vault-trigger-left), max(12px, calc(100% - var(--project-dialog-width) - 12px)));
-  max-height: min(520px, calc(100% - var(--vault-trigger-bottom) - 20px));
-  margin: 0;
+  inset: 0;
+  width: min(340px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 0;
+  box-shadow: 0 14px 42px #0004, var(--lode-menu-shadow);
 }
-dialog.recent-vault-dialog.anchored.above {
-  inset-block: auto calc(100% - var(--vault-trigger-top) + 8px);
-  max-height: min(520px, calc(var(--vault-trigger-top) - 20px));
+dialog.project-picker-dialog::backdrop { background: color-mix(in srgb, var(--popup-scrim) 50%, transparent); backdrop-filter: none; }
+@media (min-width: 660px) {
+  dialog.project-picker-dialog:has(#project-picker-recents) { width: min(690px, calc(100% - 24px)); }
 }
 .shortcut-settings { display: grid; gap: 10px; padding: 12px 15px 0; }
 .shortcut-search { display: flex; gap: 8px; align-items: center; }
@@ -819,61 +817,6 @@ dialog.recent-vault-dialog.anchored.above {
 .property-tags { display: flex; flex-wrap: wrap; gap: 5px; }
 .note-tag { color: var(--link); overflow-wrap: anywhere; cursor: pointer; }
 .saved-workspaces { list-style: none; display: grid; gap: 4px; margin: 0; padding: 0; }
-.project-picker-dialog .modal-heading { padding: 12px 12px 8px 18px; }
-.project-picker-history {
-  display: grid;
-  gap: 12px;
-  max-height: min(320px, 44dvh);
-  overflow: auto;
-  padding: 0 12px 12px;
-}
-.project-picker-group h3 { margin: 0 0 4px 6px; color: var(--muted); font-size: .85rem; font-weight: 600; }
-.project-picker-group ul { list-style: none; display: grid; gap: 3px; margin: 0; padding: 0; }
-.project-picker-message { color: var(--muted); margin: 4px 6px 8px; }
-.project-picker-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-  grid-auto-columns: auto;
-  align-items: center;
-  gap: 2px;
-  padding-inline-end: 4px;
-  border-radius: max(6px, var(--lode-control-radius));
-}
-.project-picker-row.current { background: color-mix(in srgb, var(--accent) 13%, var(--surface)); }
-.project-picker-row .backlink { min-height: 48px; padding: 6px; border: 0; border-radius: inherit; background: transparent; }
-.project-picker-row .backlink[aria-current='true'] { opacity: 1; }
-.project-picker-row .backlink > svg:first-child {
-  width: 30px;
-  height: 30px;
-  padding: 7px;
-  border-radius: max(5px, var(--lode-control-radius));
-  color: var(--muted);
-  background: var(--highlight);
-}
-.project-picker-row.current .backlink > svg:first-child, .project-picker-row .favorite { color: var(--accent); }
-.project-picker-row .project-picker-current { flex: none; }
-.project-picker-row button:focus-visible { outline-offset: -2px; }
-.project-picker-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px 6px;
-  padding: 12px;
-  border-top: 1px solid var(--lode-divider);
-  background: color-mix(in srgb, var(--surface) 55%, var(--sidebar));
-}
-.project-picker-actions .primary { flex-basis: 100%; min-height: 38px; }
-.project-picker-actions button:not(.primary) {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 4px 7px;
-  border-radius: var(--lode-control-radius);
-  color: var(--muted);
-  font-size: .85rem;
-}
-.project-picker-actions button:not(.primary):hover:enabled { color: var(--text); background: var(--highlight); }
 .saved-workspace-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px; }
 .workspace-delete.icon-button { width: 44px; height: 44px; }
 .workspace-delete.icon-button:is(:hover, :focus-visible):enabled { color: var(--danger); }
