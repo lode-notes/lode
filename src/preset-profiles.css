@@ -204,6 +204,13 @@
   --lode-divider: var(--line);
   --popup-scrim: #000a;
 }
+[data-lode-preset='oled-black'] .dock-panel.editor-edge.hide-editor-side-divider {
+  border-inline-color: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+[data-lode-preset='oled-black'] .dock-panel.editor-edge:has(> .dock-splitter > .resize-handle:is(:hover, :focus-visible, .resizing)) {
+  border-inline-color: color-mix(in srgb, var(--accent) 42%, transparent);
+}
+[data-lode-preset='oled-black'] .editor-edge > .dock-splitter > .resize-handle::after { background: transparent; }
 [data-lode-preset='oled-black'] .status-bar { color: var(--accent); }
 [data-lode-family='terminal'] ::-webkit-scrollbar-thumb { border-radius: var(--lode-control-radius); }
 [data-lode-family='terminal'] :is(.format-toolbar .icon-button, .format-toolbar .format-arrow, .format-toolbar .format-value, .format-toolbar .format-style,

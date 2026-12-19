@@ -7843,6 +7843,7 @@
   {#if explorer || autoExplorer}
     <aside id="dock-explorer" class="explorer dock-panel" data-lode-part="explorer" data-side={layout.panels.explorer.side} data-drawer={compact ? '' : undefined}
       class:dock-right={layout.panels.explorer.side === 'right'} class:drawer={compact && explorer} class:auto-hide={autoExplorer}
+      class:editor-edge={editorEdgeDocks.includes('explorer')}
       class:hide-editor-side-divider={!theme.editorSideDividers && editorEdgeDocks.includes('explorer')}
       class:revealed={explorer || menuRequest?.surface === 'explorer'} class:edge-top={sharedAutoEdge}
       style:--dock-width={`${compact ? 290 : layout.panels.explorer.width}px`} aria-label="Project sidebar"
@@ -8229,6 +8230,7 @@
   {#if linksPanel || autoDetails}
     <aside id="dock-details" class="note-sidebar dock-panel" data-lode-part="note-sidebar" data-side={layout.panels.details.side} data-drawer={compact ? '' : undefined}
       class:dock-right={layout.panels.details.side === 'right'} class:drawer={compact && linksPanel} class:auto-hide={autoDetails}
+      class:editor-edge={editorEdgeDocks.includes('details')}
       class:hide-editor-side-divider={!theme.editorSideDividers && editorEdgeDocks.includes('details')}
       class:revealed={linksPanel || menuRequest?.surface === 'details'} class:edge-bottom={sharedAutoEdge}
       style:--dock-width={`${compact ? 290 : layout.panels.details.width}px`} aria-label="Note sidebar"
