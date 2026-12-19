@@ -1,23 +1,33 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { checkGraphAndBoard, trackWebGL } from './visual-workspace-browser.mjs';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer, preview } from 'vite';
 
-test('project palette opens Bases, Canvases, and scoped plugin views', { timeout: 90_000 }, async () => {
+test('project palette opens Bases and scoped plugin views, with Canvas and graph coverage when the official package is supplied', { timeout: 120_000 }, async () => {
+  const path = process.env.LODE_TEST_VISUAL_WORKSPACE_PACKAGE;
+  const bytes = path && await readFile(path);
+  const visual = bytes ? { ...JSON.parse(bytes), sha256: createHash('sha256').update(bytes).digest('hex') } : null;
   const outDir = process.env.LODE_TEST_BASES_DIST;
   const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
     : await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
     if ('listen' in server) await server.listen();
-    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    browser = await chromium.launch({
+      ...(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' }),
+      args: visual ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [],
+    });
     const page = await browser.newPage({ viewport: { width: 1320, height: 880 } });
     page.setDefaultTimeout(15_000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.addInitScript(() => {
+    if (visual) await page.addInitScript(trackWebGL);
+    await page.addInitScript((visual) => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
-      for (const plugin of ['visual-workspace', 'vault-git']) {
+      for (const plugin of ['vault-git']) {
         localStorage.setItem(`lode.plugin.${plugin}.v1`, 'installed');
       }
       const fence = String.fromCharCode(96).repeat(3);
@@ -28,15 +38,24 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
         manifest: { id: 'fixture.data', name: 'Data Fixture', version: '1.0.0', apiVersion: 15, permissions: ['app:trusted'] },
         sha256: 'b'.repeat(64), repository: null, catalog: null, previousVersion: null, blocked: false, settings: {},
       };
+      const official = visual && { manifest: visual.manifest, sha256: visual.sha256,
+        repository: 'lode-notes/official-plugins', catalog: 'lode-notes/official-plugins', official: true, blocked: false, settings: {} };
+      if (official) {
+        localStorage.setItem('lode.graph-colors.v1.' + JSON.stringify(root),
+          JSON.stringify([{ query: 'tag:#project', color: '#5989d8' }]));
+        localStorage.setItem('lode.keyboard.v1', JSON.stringify({ overrides: { 'property-board': 'Mod+Alt+F8' } }));
+      }
       localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([
         { project: root, id: plugin.manifest.id, fingerprint: plugin.sha256, permissions: ['app:trusted'] },
+        ...(official ? [{ project: root, id: official.manifest.id, fingerprint: official.sha256,
+          permissions: official.manifest.permissions }] : []),
       ]));
       const data = new Map(Object.entries({
         '00 Dashboard.md': '# Dashboard\n\n![[Budget.base#Budget]]\n\n' + fence + 'dataview\nLIST price WHERE price > 0 SORT price DESC\n' + fence
           + '\n\n![[Budget.base#Live]]\n\n' + fence + 'base\nfilters: price > 0\nviews:\n  - type: fixture.data:report\n    name: Inline report\n    order: [note.price]\n' + fence
           + '\n\n![[Planning.canvas]]\n',
         'Atlas.md': '---\nstatus: Active # preserve\nprice: 4\nqty: 3\n---\n# Atlas\n',
-        'Cedar.md': '---\nstatus: Active\nprice: 5\nqty: 2\n---\n# Cedar\n',
+        'Cedar.md': '---\nstatus: Active\nprice: 5\nqty: 2\ntags: [project]\n---\n# Cedar\n\n[[Atlas]]\n',
         'Planning.canvas': JSON.stringify({ nodes: [
           { id: 'group', type: 'group', x: -240, y: -120, width: 540, height: 240, label: 'Launch plan', color: '5' },
           { id: 'text', type: 'text', x: -220, y: -80, width: 210, height: 160, text: '# Milestones\n\n' + 'Progress update\n\n'.repeat(16) },
@@ -126,12 +145,17 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
               return null;
             case 'community_settings': return { enabled: true, safeMode: false,
               defaultRepository: 'fixture/catalog', officialRepository: 'lode-notes/official-plugins' };
-            case 'community_plugins': return [plugin];
+            case 'community_plugins': return official ? [plugin, official] : [plugin];
             case 'community_catalog': return { stale: false, plugins: [16, 15].map((apiVersion) => ({
               id: 'fixture.listed', name: 'Catalog fixture', author: 'Example', description: 'Catalog package',
               apiVersion, repository: 'fixture/listed', version: `${apiVersion}.0.0`, sha256: String(apiVersion).repeat(32),
             })) };
             case 'community_activate_webview':
+              if (official && args.id === official.manifest.id) {
+                const load = new Function('lodeCodeMirror', visual.webview + '\nreturn LodeWebviewPlugin;');
+                window.dispatchEvent(new CustomEvent('lode:trusted-plugin:' + args.token, { detail: load }));
+                return;
+              }
               window.dispatchEvent(new CustomEvent('lode:trusted-plugin:' + args.token, { detail: () => ({
                 activate(api) {
                   window.fixture.api = api;
@@ -163,7 +187,7 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
           }
         },
       };
-    });
+    }, visual);
     await page.goto(server.resolvedUrls.local[0]);
     await page.getByRole('button', { name: 'Open project', exact: true }).click();
     await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
@@ -256,66 +280,73 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
     assert.match(await page.evaluate(() => window.fixture.read('Cedar.md')), /phase: Active/);
     await page.keyboard.press('Escape');
 
-    const originalCanvas = await page.evaluate(() => window.fixture.read('Planning.canvas'));
-    await run('Open Canvas · Planning');
-    const canvas = page.locator('.document-pane[data-active]');
-    const canvasScene = canvas.locator('.canvas-compositing');
-    const canvasFrame = canvas.getByRole('region', { name: /^Planning\.canvas preview/ });
-    await canvasFrame.getByText('Launch plan', { exact: true }).waitFor();
-    await canvasFrame.getByRole('heading', { name: 'Milestones' }).waitFor();
-    await canvasFrame.getByText('Review', { exact: true }).waitFor();
-    await canvas.getByRole('button', { name: 'Copy embed link' }).waitFor();
-    assert.equal(await canvas.getByRole('button', { name: /^(Edit|Save) canvas$/i }).count(), 0);
-    assert.equal(await canvasScene.evaluate((scene) => getComputedStyle(scene).willChange), 'transform');
-    await canvas.getByRole('button', { name: 'Fit', exact: true }).click();
-    const fitted = await canvasScene.evaluate((scene) => getComputedStyle(scene).transform);
-    await canvasFrame.press('ArrowRight');
-    assert.notEqual(await canvasScene.evaluate((scene) => getComputedStyle(scene).transform), fitted);
-    await canvas.getByRole('button', { name: 'Fit', exact: true }).click();
-    await canvas.getByRole('button', { name: 'Zoom in' }).click();
-    assert.notEqual(await canvasScene.evaluate((scene) => getComputedStyle(scene).transform), fitted);
-    await canvas.getByRole('button', { name: 'Fit', exact: true }).click();
-    const textCard = canvasFrame.locator('[data-spatial-scroll]');
-    await textCard.hover();
-    await page.mouse.wheel(0, 120);
-    await page.waitForFunction(() => document.querySelector('.document-pane[data-active] [data-spatial-scroll]')?.scrollTop > 0);
-    assert.equal(await canvasScene.evaluate((scene) => getComputedStyle(scene).transform), fitted);
-    await canvasFrame.getByRole('button', { name: 'Open file', exact: true }).click();
-    await page.locator('.document-pane[data-active] .cm-content').filter({ hasText: 'Atlas' }).waitFor();
+    if (visual) {
+      const originalCanvas = await page.evaluate(() => window.fixture.read('Planning.canvas'));
+      await run('Open Canvas · Planning');
+      const canvas = page.locator('.document-pane[data-active]');
+      const canvasScene = canvas.locator('.canvas-compositing');
+      const canvasFrame = canvas.getByRole('region', { name: /^Planning\.canvas preview/ });
+      await canvasFrame.getByText('Launch plan', { exact: true }).waitFor();
+      await canvasFrame.getByRole('heading', { name: 'Milestones' }).waitFor();
+      await canvasFrame.getByText('Review', { exact: true }).waitFor();
+      await canvas.getByRole('button', { name: 'Copy embed link' }).waitFor();
+      assert.equal(await canvas.getByRole('button', { name: /^(Edit|Save) canvas$/i }).count(), 0);
+      assert.equal(await canvasScene.evaluate((scene) => getComputedStyle(scene).willChange), 'transform');
+      await canvas.getByRole('button', { name: 'Fit', exact: true }).click();
+      const fitted = await canvasScene.evaluate((scene) => getComputedStyle(scene).transform);
+      await canvasFrame.press('ArrowRight');
+      assert.notEqual(await canvasScene.evaluate((scene) => getComputedStyle(scene).transform), fitted);
+      await canvas.getByRole('button', { name: 'Fit', exact: true }).click();
+      await canvas.getByRole('button', { name: 'Zoom in' }).click();
+      assert.notEqual(await canvasScene.evaluate((scene) => getComputedStyle(scene).transform), fitted);
+      await canvas.getByRole('button', { name: 'Fit', exact: true }).click();
+      const textCard = canvasFrame.locator('[data-spatial-scroll]');
+      await textCard.hover();
+      await page.mouse.wheel(0, 120);
+      await page.waitForFunction(() => document.querySelector('.document-pane[data-active] [data-spatial-scroll]')?.scrollTop > 0);
+      assert.equal(await canvasScene.evaluate((scene) => getComputedStyle(scene).transform), fitted);
+      await canvasFrame.getByRole('button', { name: 'Open file', exact: true }).click();
+      await page.locator('.document-pane[data-active] .cm-content').filter({ hasText: 'Atlas' }).waitFor();
 
-    await page.keyboard.press('Control+Shift+P');
-    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('canvas');
-    await page.getByRole('option', { name: /^Open Canvas · Planning\b/ }).waitFor();
-    assert.equal(await page.getByRole('option', { name: /New canvas|Edit canvas|Add note to Canvas/i }).count(), 0);
-    await page.keyboard.press('Escape');
+      await page.keyboard.press('Control+Shift+P');
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill('canvas');
+      await page.getByRole('option', { name: /^Open Canvas · Planning\b/ }).waitFor();
+      assert.equal(await page.getByRole('option', { name: /New canvas|Edit canvas|Add note to Canvas/i }).count(), 0);
+      await page.keyboard.press('Escape');
 
-    const fileMenu = page.getByRole('menu', { name: 'Context menu' });
-    await page.locator('.vault-tree [data-tree-path="Planning.canvas"]').click({ button: 'right' });
-    await fileMenu.getByRole('menuitem', { name: 'Open', exact: true }).waitFor();
-    assert.equal(await fileMenu.getByRole('menuitem', { name: 'Edit canvas' }).count(), 0);
-    await page.keyboard.press('Escape');
-    await page.locator('.vault-tree [data-tree-path="Templates"]').click({ button: 'right' });
-    await fileMenu.getByRole('menuitem', { name: 'New note', exact: true }).waitFor();
-    assert.equal(await fileMenu.getByRole('menuitem', { name: 'New canvas here' }).count(), 0);
-    await page.keyboard.press('Escape');
+      const fileMenu = page.getByRole('menu', { name: 'Context menu' });
+      await page.locator('.vault-tree [data-tree-path="Planning.canvas"]').click({ button: 'right' });
+      await fileMenu.getByRole('menuitem', { name: 'Open', exact: true }).waitFor();
+      assert.equal(await fileMenu.getByRole('menuitem', { name: 'Edit canvas' }).count(), 0);
+      await page.keyboard.press('Escape');
+      await page.locator('.vault-tree [data-tree-path="Templates"]').click({ button: 'right' });
+      await fileMenu.getByRole('menuitem', { name: 'New note', exact: true }).waitFor();
+      assert.equal(await fileMenu.getByRole('menuitem', { name: 'New canvas here' }).count(), 0);
+      await page.keyboard.press('Escape');
 
-    await page.locator('.vault-tree [data-tree-path="00 Dashboard.md"]').click();
-    const embeddedCanvas = canvas.locator('.lode-canvas-embed[data-embed-path="Planning.canvas"]');
-    await embeddedCanvas.getByRole('heading', { name: 'Milestones' }).waitFor();
-    await run('Switch to Read');
-    await canvas.getByLabel('Markdown preview').locator('.lode-canvas-embed').getByRole('heading', { name: 'Milestones' }).waitFor();
-    await run('Switch to Live Preview');
-    await embeddedCanvas.getByRole('button', { name: 'Open canvas', exact: true }).click();
-    await canvas.getByRole('button', { name: 'Reload canvas', exact: true }).click();
-    await canvasFrame.getByRole('heading', { name: 'Milestones' }).waitFor();
-    assert.equal(await page.evaluate(() => window.fixture.read('Planning.canvas')), originalCanvas);
+      await page.locator('.vault-tree [data-tree-path="00 Dashboard.md"]').click();
+      const embeddedCanvas = canvas.locator('.lode-canvas-embed[data-embed-path="Planning.canvas"]');
+      await embeddedCanvas.getByRole('heading', { name: 'Milestones' }).waitFor();
+      await run('Switch to Read');
+      await canvas.getByLabel('Markdown preview').locator('.lode-canvas-embed').getByRole('heading', { name: 'Milestones' }).waitFor();
+      await run('Switch to Live Preview');
+      await embeddedCanvas.getByRole('button', { name: 'Open canvas', exact: true }).click();
+      await canvas.getByRole('button', { name: 'Reload canvas', exact: true }).click();
+      await canvasFrame.getByRole('heading', { name: 'Milestones' }).waitFor();
+      assert.equal(await page.evaluate(() => window.fixture.read('Planning.canvas')), originalCanvas);
 
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    const settings = page.getByRole('dialog', { name: 'General', exact: true });
-    await settings.getByRole('switch', { name: 'Accelerate Canvas pan and zoom' }).uncheck();
-    await settings.getByRole('button', { name: 'Close dialog' }).click();
-    await page.locator('.vault-tree [data-tree-path="Planning.canvas"]').click();
-    assert.equal(await canvasScene.evaluate((scene) => getComputedStyle(scene).willChange), 'auto');
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      const settings = page.getByRole('dialog', { name: 'General', exact: true });
+      await settings.getByRole('switch', { name: 'Accelerate Canvas pan and zoom' }).uncheck();
+      await settings.getByRole('button', { name: 'Close dialog' }).click();
+      await page.locator('.vault-tree [data-tree-path="Planning.canvas"]').click();
+      assert.equal(await canvasScene.evaluate((scene) => getComputedStyle(scene).willChange), 'auto');
+    } else {
+      await page.locator('.vault-tree [data-tree-path="00 Dashboard.md"]').click();
+      const note = page.locator('.document-pane[data-active]');
+      await note.locator('[data-kind="wiki-embed"][data-target="Planning.canvas"]').waitFor();
+      assert.equal(await note.locator('.lode-canvas-embed').count(), 0);
+    }
     await page.locator('.vault-tree [data-tree-path="Atlas.md"]').click();
     await page.locator('.document-pane[data-active] .cm-content').filter({ hasText: 'Atlas' }).focus();
 
@@ -369,22 +400,26 @@ test('project palette opens Bases, Canvases, and scoped plugin views', { timeout
     await base.getByRole('button', { name: 'Save property' }).click();
     await customEmbed.filter({ hasText: 'Live | Updated | 18, 10 | hidden' }).waitFor();
 
-    await run('Open project graph');
-    const graph = page.getByRole('dialog', { name: 'Note graph', exact: true });
-    const atlas = graph.getByRole('button', { name: 'Select Atlas.md', exact: true });
-    await atlas.waitFor();
-    const layout = graph.getByLabel('Graph layout');
-    await layout.waitFor();
-    assert.equal(await atlas.evaluate((button) => getComputedStyle(button).borderTopColor), 'rgb(34, 85, 136)');
-    const before = await atlas.boundingBox();
-    await layout.selectOption({ label: 'Plugin column' });
-    await page.waitForFunction((x) => {
-      const node = document.querySelector('button[aria-label="Select Atlas.md"]');
-      return node && Math.abs(node.getBoundingClientRect().x - x) > 1;
-    }, before.x);
-    await page.evaluate(() => window.fixture.unregisterLayout());
-    await layout.waitFor({ state: 'hidden' });
-    await graph.getByRole('button', { name: 'Close dialog' }).click();
+    if (visual) {
+      await checkGraphAndBoard(page);
+      await run('Open project graph');
+      const graph = page.getByRole('dialog', { name: 'Note graph', exact: true });
+      const atlas = graph.getByRole('button', { name: 'Select Atlas.md', exact: true });
+      await atlas.waitFor();
+      const layout = graph.getByLabel('Graph layout');
+      await layout.waitFor();
+      assert.equal(await atlas.evaluate((button) => getComputedStyle(button).borderTopColor), 'rgb(34, 85, 136)');
+      const before = await atlas.boundingBox();
+      await layout.selectOption({ label: 'Plugin column' });
+      await page.waitForFunction((x) => {
+        const node = document.querySelector('button[aria-label="Select Atlas.md"]');
+        return node && Math.abs(node.getBoundingClientRect().x - x) > 1;
+      }, before.x);
+      await page.evaluate(() => window.fixture.unregisterLayout());
+      await layout.waitFor({ state: 'hidden' });
+      await graph.getByRole('button', { name: 'Close dialog' }).click();
+
+    }
 
     const mount = await customEmbed.getAttribute('data-mount');
     await page.evaluate(() => window.fixture.unregisterFormula());

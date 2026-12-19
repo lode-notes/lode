@@ -1,11 +1,9 @@
-import { mount, unmount } from 'svelte';
-import { isCanvas, linkFragment } from '../../lib/paths';
-import type { LinkResolver, VaultLink } from '../../lib/paths';
-import type { Workspace } from '../../lib/workspace.svelte';
-import { loadCanvasPreview } from '../visual-workspace';
+import { isCanvas, linkFragment } from './paths';
+import type { LinkResolver, VaultLink } from './paths';
+import type { CanvasMount } from './plugin-visual-workspace';
 
 export interface CanvasEmbedContext {
-  model: Workspace;
+  mount: CanvasMount;
   open: (path: string, fragment?: string) => void;
   navigate: (link: VaultLink) => void;
 }
@@ -17,8 +15,7 @@ const maxPreviews = 12;
 
 export function hydrateCanvasEmbeds(root: HTMLElement, path: string, resolver: LinkResolver, context: CanvasEmbedContext | undefined,
   signal: AbortSignal, onLayout?: () => void) {
-  const vault = context?.model.vault;
-  if (!context || !vault || signal.aborted) return;
+  if (!context || signal.aborted) return;
   let active = activeEmbeds.get(signal);
   if (!active) activeEmbeds.set(signal, active = new Set());
 
@@ -33,7 +30,8 @@ export function hydrateCanvasEmbeds(root: HTMLElement, path: string, resolver: L
     output.className = 'lode-canvas-embed';
     output.dataset.embedPath = file;
     fallback.after(output);
-    let mounted: Record<string, never> | undefined;
+    let unmount: (() => void) | void;
+    const controller = new AbortController();
     let disposed = false;
     const previews = active;
     const destroy = () => {
@@ -42,29 +40,25 @@ export function hydrateCanvasEmbeds(root: HTMLElement, path: string, resolver: L
       previews.delete(fallback);
       destroyers.delete(fallback);
       signal.removeEventListener('abort', destroy);
-      if (mounted) void unmount(mounted);
+      controller.abort();
+      unmount?.();
       output.remove();
       fallback.hidden = false;
     };
     active.add(fallback);
     destroyers.set(fallback, destroy);
     signal.addEventListener('abort', destroy, { once: true });
-    void loadCanvasPreview().then(({ default: CanvasPreview }) => {
+    queueMicrotask(() => {
       if (disposed || !fallback.isConnected) { destroy(); return; }
-      mounted = mount(CanvasPreview, { target: output, props: {
-        path: file, vault, embedded: true,
-        get entries() { return context.model.entries; },
-        get fileRevision() { return context.model.canvasChange; },
-        onopen: (target, subpath) => context.open(target, linkFragment(subpath ?? '')),
-        onnavigate: context.navigate, onLayout,
-      } });
+      const mounted = context.mount(output, {
+        path: file, signal: controller.signal, embedded: true,
+        open: (target, subpath) => context.open(target, linkFragment(subpath ?? '')),
+        navigate: context.navigate, onLayout,
+      });
+      if (!mounted) { destroy(); return; }
+      unmount = mounted;
       fallback.hidden = true;
       onLayout?.();
-    }).catch(() => {
-      if (!disposed) {
-        output.textContent = 'Could not load this canvas preview.';
-        onLayout?.();
-      }
     });
   }
 }

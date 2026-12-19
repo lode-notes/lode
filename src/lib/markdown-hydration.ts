@@ -1,6 +1,6 @@
 import { chartHydrator } from '../plugins/offline-charts';
-import { destroyCanvasEmbeds, hydrateCanvasEmbeds } from '../plugins/visual-workspace/canvas-embeds';
-import type { CanvasEmbedContext } from '../plugins/visual-workspace/canvas-embeds';
+import { destroyCanvasEmbeds, hydrateCanvasEmbeds } from './canvas-embeds';
+import type { CanvasEmbedContext } from './canvas-embeds';
 import { addBlockEmbedEditor } from './block-embed-editor';
 import type { SaveBlockEmbed } from './block-embed-editor';
 import { destroyBaseEmbeds, hydrateBaseEmbeds } from './base-embed';

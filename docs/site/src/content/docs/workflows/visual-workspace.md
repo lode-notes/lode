@@ -5,7 +5,7 @@ sidebar:
   label: Visual Workspace
 ---
 
-Visual Workspace works offline on desktop and mobile.
+Install **Visual Workspace** from **Settings → Official plugins** and enable it for your project. It works offline on desktop and mobile.
 
 ## View or embed a Canvas
 

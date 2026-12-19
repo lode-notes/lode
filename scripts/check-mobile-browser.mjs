@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { chromium, devices } from 'playwright-core';
 import { createServer } from 'vite';
 
-async function withMobile(check, syncEnabled = false, pluginEnabled = false, publishBundle = null) {
+async function withMobile(check, syncEnabled = false, pluginEnabled = false, officialBundle = null) {
   const server = await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
@@ -18,7 +18,7 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, pub
     page.setDefaultTimeout(10_000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.addInitScript(({ syncEnabled, pluginEnabled, publishBundle }) => {
+    await page.addInitScript(({ syncEnabled, pluginEnabled, officialBundle }) => {
       const dataViews = pluginEnabled === 'bases';
       const platformFixture = pluginEnabled === 'platform';
       const vaultFixture = pluginEnabled === 'vault';
@@ -37,14 +37,14 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, pub
         },
         sha256: 'd'.repeat(64), repository: null, catalog: null, previousVersion: null, blocked: false, settings: {},
       };
-      const publisher = publishBundle && {
-        manifest: publishBundle.manifest, sha256: publishBundle.sha256, official: true,
+      const officialPlugin = officialBundle && {
+        manifest: officialBundle.manifest, sha256: officialBundle.sha256, official: true,
         repository: 'lode-notes/official-plugins', catalog: 'lode-notes/official-plugins', blocked: false, settings: {},
       };
-      if (publisher) {
+      if (officialPlugin) {
         localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([{
-          project: '/private/Projects/Imported notes', id: publisher.manifest.id, fingerprint: publisher.sha256,
-          permissions: publisher.manifest.permissions,
+          project: '/private/Projects/Imported notes', id: officialPlugin.manifest.id, fingerprint: officialPlugin.sha256,
+          permissions: officialPlugin.manifest.permissions,
         }]));
       }
       const blockSource = [
@@ -130,6 +130,12 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, pub
               if (action.type === 'import') {
                 files.set(`${root}/Imported.md`, '# Imported\n\nPortable Markdown.');
                 files.set(`${root}/Private.md`, '---\npublish: false\n---\n\nPrivate site content.');
+                if (officialPlugin?.manifest.id === 'lode-tools.visual-workspace') {
+                  files.set(`${root}/Imported.md`, '---\nstatus: Ready\n---\n\n# Imported\n\n![[Map.canvas]]');
+                  files.set(`${root}/Map.canvas`, JSON.stringify({ nodes: [
+                    { id: 'intro', type: 'text', x: 0, y: 0, width: 250, height: 120, text: '# Mobile map' },
+                  ] }));
+                }
                 save();
               }
             }
@@ -137,11 +143,11 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, pub
             return root;
           }
           case 'community_settings': return { enabled: pluginEnabled, safeMode: false, officialRepository: 'lode-notes/official-plugins' };
-          case 'community_plugins': return pluginEnabled ? [fixturePlugin] : publisher ? [publisher] : [];
+          case 'community_plugins': return pluginEnabled ? [fixturePlugin] : officialPlugin ? [officialPlugin] : [];
           case 'community_catalog': return { plugins: [], stale: false };
           case 'community_activate_webview':
-            if (publishBundle && args.id === publisher.manifest.id) {
-              const load = new Function('lodeCodeMirror', publishBundle.webview + '\nreturn LodeWebviewPlugin;');
+            if (officialBundle && args.id === officialPlugin.manifest.id) {
+              const load = new Function('lodeCodeMirror', officialBundle.webview + '\nreturn LodeWebviewPlugin;');
               window.dispatchEvent(new CustomEvent('lode:trusted-plugin:' + args.token, { detail: load }));
               return;
             }
@@ -290,7 +296,7 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, pub
           default: throw new Error(`Unexpected native command: ${command}`);
         }
       } };
-    }, { syncEnabled, pluginEnabled, publishBundle });
+    }, { syncEnabled, pluginEnabled, officialBundle });
     await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 30_000 });
     const tools = page.getByRole('navigation', { name: 'Workspace tools' });
     await check(page, tools);
@@ -476,6 +482,39 @@ test('installed Project Publish manages profiles and exports a reviewed site ZIP
 }, async () => {
   const bytes = await readFile(process.env.LODE_TEST_PUBLISH_PACKAGE);
   await checkPhoneWorkspace({ ...JSON.parse(bytes), sha256: createHash('sha256').update(bytes).digest('hex') });
+});
+
+test('installed Visual Workspace opens its board, graph, and Canvas embed on mobile', {
+  timeout: 60_000, skip: !process.env.LODE_TEST_VISUAL_WORKSPACE_PACKAGE,
+}, async () => {
+  const bytes = await readFile(process.env.LODE_TEST_VISUAL_WORKSPACE_PACKAGE);
+  const bundle = { ...JSON.parse(bytes), sha256: createHash('sha256').update(bytes).digest('hex') };
+  await withMobile(async (page, tools) => {
+    const tour = page.getByRole('dialog', { name: 'Lode guided tour' });
+    await tour.getByRole('button', { name: 'Skip tour' }).tap();
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    const projects = page.getByRole('dialog', { name: 'Projects on this device' });
+    await projects.getByLabel('New project name').fill('Imported notes');
+    await projects.getByRole('button', { name: 'Import ZIP' }).tap();
+    const command = async (title) => {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).tap();
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>' + title);
+      await page.getByRole('option', { name: new RegExp(title) }).tap();
+    };
+    await command('Switch to Read');
+    const inline = page.locator('.lode-canvas-embed[data-embed-path="Map.canvas"]');
+    await inline.getByRole('heading', { name: 'Mobile map', exact: true }).waitFor();
+    await inline.getByRole('button', { name: 'Open canvas', exact: true }).tap();
+    await page.getByRole('region', { name: /Map\.canvas preview/ }).getByRole('heading', { name: 'Mobile map' }).waitFor();
+    await command('Open note property board');
+    const board = page.getByRole('dialog', { name: 'Note property board' });
+    await board.getByRole('region', { name: 'Ready' }).getByRole('button', { name: 'Imported' }).tap();
+    await board.waitFor({ state: 'hidden' });
+    await command('Open local graph map');
+    const graph = page.getByRole('dialog', { name: 'Note graph' });
+    await graph.getByRole('button', { name: 'Select Imported.md' }).waitFor();
+    await graph.getByRole('button', { name: 'Close dialog' }).tap();
+  }, false, false, bundle);
 });
 
 test('mobile Sync reopens offline edits and offers both versions of a conflict', { timeout: 60_000 }, () =>

@@ -32,7 +32,7 @@ Lode runs plugin packages that declare `"apiVersion": 15`. Catalog entries must 
 | Shared CodeMirror extension objects on Android and iPhone | mobile platform opt-in and `app:trusted` |
 | Trusted project file scans, bounded reads, document conversion, and conflict-checked note merges on desktop and mobile | `app:trusted` and applicable project grants |
 | Live Bases layouts with saved view settings in files and embeds, plus custom formula functions | `app:trusted` |
-| Graph Explorer node colors and selectable layouts for project and local maps | `app:trusted` and Visual Workspace |
+| Graph Explorer node colors and selectable layouts for project and local maps | `app:trusted` and the Visual Workspace official plugin |
 | OS-managed one-shot jobs via Windows Task Scheduler | `app:trusted` and `jobs:os` |
 | Read-only external folder access on Android and iPhone for the active session | mobile opt-in, `app:trusted`, and `folders:external` |
 | Project- and release-scoped device credentials on desktop and mobile | `app:trusted` and `secrets:device` |

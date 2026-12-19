@@ -475,6 +475,8 @@ Call `api.bases.registerFormula(id, calculate)` with a synchronous function. It 
 
 ### Graph Explorer hooks
 
+Install the official Visual Workspace plugin and enable it in the same project to see graph contributions.
+
 `api.graph.registerNodeColor(id, color)` receives each visible note, attachment, or tag node and the optional local center ID. Return a six-digit hex color or `null` to keep the current color. Lode applies these styles on top of Color groups, in full contribution ID order. The last color returned for a node wins, and the graph's selection highlight takes precedence in the overview.
 
 `api.graph.registerLayout(id, title, layout)` adds a choice under **Graph layout** in the project graph and local graph map. The callback receives filtered nodes with their default positions and sizes, their edges, and the optional local center ID. Return an array of `{ id, x, y }` in graph coordinates. Nodes without a valid position keep their default coordinates. Positions must be finite and between −10,000,000 and 10,000,000 on each axis. A failing layout uses the default positions.

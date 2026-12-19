@@ -14,7 +14,6 @@ Open **Settings → Official plugins**, select a built-in tool in the list, then
 | Tool | Settings |
 | --- | --- |
 | Daily Notes | Choose a folder, filename pattern, and template path for daily and weekly notes. Leave a folder blank to use the project root. Daily patterns use `{year}`, `{month}`, and `{day}`, and weekly patterns use the ISO `{year}` and `{week}`. Include each placeholder once and leave off `.md`. An empty template path uses Lode’s standard template lookup. |
-| Visual Workspace | Set default graph filters and the property board’s grouping field. Save named graph views and apply them with **Saved graph view** in the graph. |
 | Note Relationships | Add project-specific property names for parents, children, previous notes, next notes, and peers. Links using `up`, `down`, `prev`, `next`, and `same` remain valid. |
 
 Dictionary & Thesaurus settings apply to the app profile and include the Lookup tab and offline dictionary library.
@@ -30,6 +29,7 @@ Open **Settings → Official plugins** to browse compatible releases from the [o
 | [Lode AI](#use-lode-ai) | Ask a model about note context, draft Markdown, or review a proposed rewrite on desktop. | API v15 in the official catalog starting with v0.1.1 |
 | [Tasks and Planning](../workflows/tasks.md) | Open the planner, calendar, agenda, or Kanban. Set the default inbox note, opening view, and first day of the week under the plugin’s settings. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-tasks-planning). Install a built package from file until its release is listed. |
 | [Flashcard Review](../workflows/flashcards.md) | Review Markdown flashcards offline. Set daily limits and the scheduling preset in the plugin’s settings. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-flashcards). Install a built package from file until its release is listed. |
+| [Visual Workspace](../workflows/visual-workspace.md) | Open local and project graphs, group notes by property, and preview and embed JSON Canvas files. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-visual-workspace). |
 | [Project Publish](../import-export/publish.md) | Export a searchable website and save reusable export profiles. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-project-publish). |
 | [Pandoc Export](../import-export/export.md#export-to-word-and-other-formats-with-pandoc) | Export notes to Word, EPUB, PowerPoint, and other formats using a local Pandoc installation. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-pandoc-export). |
 | [Import Inbox](../workflows/import-inbox.md) | Watch a project folder and review conversions before saving Markdown notes. Set destinations and automatic preparation in the plugin settings. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-import-inbox). Install a built package from file until its release is listed. |
@@ -70,7 +70,7 @@ Once released, install it from **Settings → Official plugins**. Enable it for 
 | [Project Icons](appearance-and-layout.md#project-icons) | Available | Available; use the file actions menu |
 | [Flashcard Review](../workflows/flashcards.md) | Available | Available |
 | [Offline Charts](../workflows/charts.md) | Available | Available |
-| [Visual Workspace](../workflows/visual-workspace.md) | Available | Available |
+| [Visual Workspace](../workflows/visual-workspace.md) | Official download | Official download |
 | [Note Relationships](../notes/links.md#navigate-note-relationships) | Available | Available |
 | [Dictionary & Thesaurus](#look-up-definitions-and-synonyms) | Available | Available |
 | [Import Inbox](../workflows/import-inbox.md) | Official download | Official download. Watches a folder inside the local project while Lode is active. |

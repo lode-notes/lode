@@ -1,23 +1,17 @@
 import { newNotePath, parentPath, portableFolder } from './paths';
-import type { OrphanFilter } from '../plugins/visual-workspace/graph';
 
 
 export interface JournalLocation { folder: string; pattern: string; template: string }
 export type JournalSettings = Record<'daily' | 'weekly', JournalLocation>;
-export interface GraphFilters { query: string; tags: boolean; attachments: boolean; orphans: OrphanFilter; hops: number }
-export interface SavedGraphView extends GraphFilters { name: string }
-export interface VisualSettings { grouping: string; filters: GraphFilters; views: SavedGraphView[] }
 export type RelationshipFields = Record<'up' | 'down' | 'prev' | 'next' | 'same', string>;
 
 export const defaultJournal: JournalSettings = {
   daily: { folder: 'Daily', pattern: '{year}-{month}-{day}', template: '' },
   weekly: { folder: 'Weekly', pattern: '{year}-W{week}', template: '' },
 };
-export const defaultGraphFilters: GraphFilters = { query: '', tags: false, attachments: false, orphans: 'all', hops: 1 };
 export const defaultRelations: RelationshipFields = { up: 'up', down: 'down', prev: 'prev', next: 'next', same: 'same' };
 const defaults = {
   journal: defaultJournal,
-  visual: { grouping: 'status', filters: defaultGraphFilters, views: [] } as VisualSettings,
   relationships: defaultRelations,
 };
 export type SettingsKind = keyof typeof defaults;
@@ -48,25 +42,10 @@ function shapedLike(value: unknown, example: unknown): boolean {
   return typeof value === typeof example;
 }
 
-const shapes = {
-  ...defaults,
-  visual: { ...defaults.visual, views: [{ name: '', ...defaultGraphFilters }] },
-};
-
-function bounded(value: number, from: number, to: number) {
-  return Number.isInteger(value) && value >= from && value <= to;
-}
-
 function validate(kind: SettingsKind, settings: BuiltInSettings[SettingsKind]) {
   if (kind === 'journal') {
     const journal = settings as JournalSettings;
     return { daily: validateJournalLocation('daily', journal.daily), weekly: validateJournalLocation('weekly', journal.weekly) };
-  }
-  if (kind === 'visual') {
-    const { filters, views } = settings as VisualSettings;
-    if ([filters, ...views].some(({ orphans, hops }) => !['all', 'hide', 'only'].includes(orphans) || !bounded(hops, 1, 5))) {
-      throw new Error('Choose a valid graph filter and between one and five hops.');
-    }
   }
   return settings;
 }
@@ -74,13 +53,13 @@ function validate(kind: SettingsKind, settings: BuiltInSettings[SettingsKind]) {
 export function loadBuiltInSettings<K extends SettingsKind>(project: string | null, kind: K): BuiltInSettings[K] {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(storageKey(project, kind)) ?? 'null');
-    if (shapedLike(saved, shapes[kind])) return validate(kind, saved as BuiltInSettings[K]) as BuiltInSettings[K];
+    if (shapedLike(saved, defaults[kind])) return validate(kind, saved as BuiltInSettings[K]) as BuiltInSettings[K];
   } catch { /* Use the built-in defaults if storage is unavailable. */ }
   return structuredClone(defaults[kind]);
 }
 
 export function saveBuiltInSettings<K extends SettingsKind>(project: string | null, kind: K, value: BuiltInSettings[K]) {
-  if (!shapedLike(value, shapes[kind])) throw new Error('Complete the required settings.');
+  if (!shapedLike(value, defaults[kind])) throw new Error('Complete the required settings.');
   localStorage.setItem(storageKey(project, kind), JSON.stringify(validate(kind, value)));
 }
 

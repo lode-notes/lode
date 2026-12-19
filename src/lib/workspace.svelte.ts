@@ -16,6 +16,7 @@ import type { MarkdownFormatOptions, MarkdownLineChange } from './markdown-quali
 import type { LinkOccurrence, NoteOccurrence, OccurrenceScan, OutgoingOccurrence } from './note-links';
 import { tagInBranch, tagKey, tagName } from './note-tags';
 import type { TagBranch } from './note-tags';
+import { canvasByteLimit, parseCanvas } from './json-canvas';
 import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, LinkResolver, newBasePath, newNotePath, noteTitle, parentPath, pathInFolder } from './paths';
 import type { VaultLink } from './paths';
 import { FileRecovery } from './recovery';
@@ -1082,8 +1083,6 @@ export class Workspace {
             let text: string;
             if (kind === 'note') text = await this.readNoteForWorkspace(vault, path);
             else {
-              const { canvasByteLimit, parseCanvas } = await import('../plugins/visual-workspace/scene');
-              if (!current()) return;
               const bytes = await vault.readAttachmentWithin(path, canvasByteLimit);
               if (!current()) return;
               const { nodes, edges } = parseCanvas(new TextDecoder('utf-8', { fatal: true }).decode(bytes));

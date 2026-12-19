@@ -6,7 +6,7 @@ import type { PluginCleanup, PluginFileTreeBadge, PluginFileTreeDropTarget, Plug
   PluginBasesExtensions, PluginGraphExtensions, PluginMount, PluginScopedHotkey, TrustedPluginDesktop,
   TrustedPluginContextV15, TrustedPluginModuleV15, PluginPermission,
   PluginActionContext, PluginContextMenuSurface, PluginCustomView, PluginDynamicCommand, PluginMenuItem,
-  PluginPaneState, PluginSettings, PluginSettingValue, PluginViewWorkspace } from '@lode/plugin-sdk';
+  PluginCustomModal, PluginJson, PluginPaneState, PluginSettings, PluginSettingValue, PluginViewWorkspace } from '@lode/plugin-sdk';
 import { platformPluginPermissions, type InstalledPlugin } from './community.svelte';
 import { normalizeChord } from '../lib/keyboard';
 import { safeRelative } from '../lib/paths';
@@ -19,7 +19,8 @@ import type { MarkdownSerializer } from '../lib/plugin-markdown';
 import type { BaseFunction, BaseFunctions } from '../lib/bases/expression';
 import { pluginFormulaResult, validateBaseViewOptions } from '../lib/plugin-bases';
 import type { LiveBaseView } from '../lib/plugin-bases';
-import type { GraphColorContribution, GraphLayoutContribution } from './visual-workspace/graph';
+import type { GraphColorContribution, GraphLayoutContribution } from '../lib/project-graph';
+import type { CanvasMount, VisualWorkspaceAccess } from '../lib/plugin-visual-workspace';
 import { ManagedPluginView, type PluginViewPosition } from '../lib/plugin-view-lifecycle';
 import type { EditorSuggestionProvider } from '../lib/plugin-editor';
 
@@ -28,8 +29,11 @@ type Host = Pick<TrustedPluginDesktop, 'transfers' | 'notes' | 'journal' | 'proj
   workspace: Pick<TrustedPluginDesktop['workspace'], 'getLayout' | 'setLayout' | 'openView' | 'openFile'>;
   panes: Pick<TrustedPluginDesktop['workspace'], 'getPanes' | 'splitPane' | 'closePane' | 'focusPane' | 'setPaneView' | 'moveTab' | 'closeTab'>;
   windows: TrustedPluginDesktop['windows'];
-  dialogs: TrustedPluginContextV15['dialogs'];
+  dialogs: TrustedPluginContextV15['dialogs'] & {
+    open(modal: PluginCustomModal & { wide?: boolean }): Promise<PluginJson | undefined>;
+  };
   exports(): OfficialExportAccess;
+  visualWorkspace(): VisualWorkspaceAccess;
   captureEditor: NonNullable<TrustedPluginContextV15['editor']['capture']>;
   viewPosition(path: string): PluginViewPosition | undefined;
   saveSettings(values: Readonly<Record<string, PluginSettingValue>>): Promise<void>;
@@ -51,6 +55,7 @@ type FileViewer = Mounted & { extension: string };
 type FileTreeBadge = PluginFileTreeBadge & { path: string };
 type BaseFormula = { id: string; calculate: BaseFunction };
 const prefix = 'plugin-view:';
+const visualWorkspaceCommandIds = new Set(['vault-graph', 'local-graph-map', 'property-board']);
 const validId = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const pass = () => {};
 
@@ -72,6 +77,7 @@ export class TrustedPlugins {
   commands = $state.raw<Command[]>([]);
   commandRevision = $state(0);
   menus = $state.raw<Menu[]>([]);
+  canvasViewers = $state.raw<{ owner: string; mount: CanvasMount }[]>([]);
   exportPanels = $state.raw<Mounted[]>([]);
   settingsPages = $state.raw<(Mounted & { id: string; title: string })[]>([]);
   suggestions = $state.raw<EditorSuggestionProvider[]>([]);
@@ -169,6 +175,7 @@ export class TrustedPlugins {
     const { plugin, controller, grants } = session;
     const platformGrants = grants.filter((permission) => platformPluginPermissions.includes(permission));
     const owner = plugin.manifest.id;
+    const officialVisualWorkspace = plugin.official && owner === 'lode-tools.visual-workspace';
     const { signal } = controller;
     const active = () => !signal.aborted && allowed();
     const dispose = (fn: PluginCleanup) => {
@@ -205,7 +212,7 @@ export class TrustedPlugins {
     };
     const add = <K extends 'views' | 'widgets' | 'editors' | 'markdown' | 'markdownHooks' | 'serializers' | 'fileViewers'
       | 'badges' | 'dropTargets' | 'hotkeys' | 'baseViews' | 'baseFormulas' | 'graphColors' | 'graphLayouts'
-      | 'commands' | 'menus' | 'settingsPages' | 'suggestions' | 'exportPanels'>(key: K, value: TrustedPlugins[K][number]) => {
+      | 'commands' | 'menus' | 'settingsPages' | 'suggestions' | 'exportPanels' | 'canvasViewers'>(key: K, value: TrustedPlugins[K][number]) => {
       check();
       (this[key] as unknown[]) = untrack(() => [...this[key], value]);
       return dispose(() => { (this[key] as unknown[]) = untrack(() => this[key].filter((entry) => entry !== value)); });
@@ -520,7 +527,7 @@ export class TrustedPlugins {
       const ui: Pick<TrustedPluginContextV15, 'commands' | 'menus' | 'settingsPages' | 'dialogs' | 'editor'> = {
         commands: {
           register: (id, command) => {
-            const key = `trusted:${owner}:${id}`;
+            const key = officialVisualWorkspace && visualWorkspaceCommandIds.has(id) ? id : `trusted:${owner}:${id}`;
             registration(id, command.run, this.commands.some((entry) => entry.id === key));
             if (!command.title.trim()) throw new Error('Enter a command title.');
             const available = guardedHook((context: PluginActionContext) => {
@@ -607,9 +614,9 @@ export class TrustedPlugins {
           },
         },
       };
-      const exportAllowed = plugin.official && grants.includes('vault:read') && grants.includes('attachments:read');
-      const projectPublish = exportAllowed && owner === 'lode-tools.project-publish' ? host.exports().publish : undefined;
-      const documentExport = exportAllowed && desktop && owner === 'lode-tools.pandoc-export' ? {
+      const officialProjectRead = plugin.official && grants.includes('vault:read') && grants.includes('attachments:read');
+      const projectPublish = officialProjectRead && owner === 'lode-tools.project-publish' ? host.exports().publish : undefined;
+      const documentExport = officialProjectRead && desktop && owner === 'lode-tools.pandoc-export' ? {
         ...host.exports().document,
         registerPanel: (mount: PluginMount) => {
           registration('export-panel', mount, this.exportPanels.some((panel) => panel.owner === owner));
@@ -622,8 +629,17 @@ export class TrustedPlugins {
           return reply;
         },
       } : undefined;
+      const visualWorkspace = officialProjectRead && officialVisualWorkspace ? {
+        ...host.visualWorkspace(),
+        registerCanvas: (mount: CanvasMount) => {
+          registration('canvas-viewer', mount, this.canvasViewers.some((viewer) => viewer.owner === owner));
+          return add('canvasViewers', { owner, mount: wrap(mount) });
+        },
+        openDialog: (modal: PluginCustomModal) => host.dialogs.open({ title: modal.title, wide: true,
+          mount: (root, context) => wrap(modal.mount, () => context.close())(root, context) }),
+      } : undefined;
       const shared = { ...common, ...platformApi, ...ui, markdown, bases, graph,
-        notes: host.notes, journal: host.journal, projectFiles: host.projectFiles, conversion: host.conversion, projectPublish, documentExport };
+        notes: host.notes, journal: host.journal, projectFiles: host.projectFiles, conversion: host.conversion, projectPublish, documentExport, visualWorkspace };
       const api: TrustedPluginContextV15 = desktop
         ? { ...shared, ...desktop, platform: 'desktop', workspace: { ...desktop.workspace, ...workspace } }
         : { ...shared, platform: 'mobile', workspace };

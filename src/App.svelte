@@ -163,7 +163,7 @@
   import type { NoteDocument } from './lib/workspace.svelte';
   import type { MergePlacement, MergePreview, NoteRange } from './lib/note-composition';
   import type { RecoveryItem } from './lib/recovery';
-  import { externalUrl, fileName, isBase, isMarkdown, isProjectCsvPath, linkFragment, newFolderPath, newNotePath, noteTitle, parentPath, pathInFolder, projectFileDestination, renameAttachmentPath, safeRelative } from './lib/paths';
+  import { externalUrl, fileName, isBase, isCanvas, isMarkdown, isProjectCsvPath, linkFragment, newFolderPath, newNotePath, noteTitle, parentPath, pathInFolder, projectFileDestination, renameAttachmentPath, safeRelative } from './lib/paths';
   import type { VaultLink } from './lib/paths';
   import type { VaultEntry } from './lib/vault';
   import type { SearchDocument, SearchMatch } from './lib/vault-search';
@@ -206,8 +206,9 @@
   import WordLookup from './plugins/word-lookup/WordLookup.svelte';
   import WordLookupSettings from './plugins/word-lookup/WordLookupSettings.svelte';
   import type { ChartEdit } from './plugins/offline-charts/data';
-  import { isCanvas, loadCanvasPreview, loadGraphExplorer, loadPropertyBoard } from './plugins/visual-workspace';
-  import type { CanvasEmbedContext } from './plugins/visual-workspace/canvas-embeds';
+  import { visualWorkspaceAccess } from './lib/plugin-visual-workspace';
+  import type { VisualWorkspaceAccess } from './lib/plugin-visual-workspace';
+  import type { CanvasEmbedContext } from './lib/canvas-embeds';
   import { compatible, fieldValue, inlinePropertyExample, inlinePropertySerializers, inlinePropertySyntax, setFieldValue } from './plugins/inline-properties/fields';
   import { mountInlineProperties } from './plugins/inline-properties/render';
   import type { InlinePropertyHost } from './plugins/inline-properties/render';
@@ -297,8 +298,7 @@
     get liveViews() { return trustedPlugins.baseViews; },
     get functions() { return trustedPlugins.baseFunctions; },
   }));
-  const canvasEmbeds: CanvasEmbedContext[] = paneIndices.map((pane) => ({
-    model, open: (path, fragment) => openFileAtFragment(path, fragment ?? '', pane),
+  const canvasNavigation: Omit<CanvasEmbedContext, 'mount'>[] = paneIndices.map((pane) => ({ open: (path, fragment) => openFileAtFragment(path, fragment ?? '', pane),
     navigate: (link) => navigate(link, pane),
   }));
   const community = new CommunityPlugins();
@@ -428,7 +428,7 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'vault-properties' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'new-base' | 'vault-properties' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
   type SettingsLocation = { page: SettingsPage; triggerId?: string; scrollTop: number };
   let layout = $state.raw(loadLayout());
   let temporaryDetailsTab = $state<Layout['detailsTab']>();
@@ -474,7 +474,7 @@
   let currentModal = $state<Modal | 'plugin-suggestion' | null>(null);
   let settingsReturn = $state.raw<SettingsLocation>();
   let pluginSuggestion = $state.raw<{ options: PluginSuggestionOptions; finish: (id: string | null) => void }>();
-  let pluginModal = $state.raw<{ title: string; mount: PluginMount; finish: (result?: PluginJson) => void }>();
+  let pluginModal = $state.raw<{ title: string; wide?: boolean; mount: PluginMount; finish: (result?: PluginJson) => void }>();
   let pluginDialog = $state<HTMLDialogElement>();
   let palettePluginSelection = '';
   let wordLookup = $state.raw(loadWordLookupSettings());
@@ -488,7 +488,6 @@
   let builtInSettingsRevision = $state(0);
   const appPlugins = [
     { kind: 'journal', name: 'Daily Notes', icon: CalendarDays, requiresProject: true },
-    { kind: 'visual', name: 'Visual Workspace', icon: Network },
     { kind: 'relationships', name: 'Note Relationships', icon: Link2 },
   ] as const;
   const bundledPluginList = [
@@ -499,13 +498,12 @@
     void builtInSettingsRevision;
     return {
       journal: loadBuiltInSettings(vaultKey, 'journal'),
-      visual: loadBuiltInSettings(vaultKey, 'visual'), relationships: loadBuiltInSettings(vaultKey, 'relationships'),
+      relationships: loadBuiltInSettings(vaultKey, 'relationships'),
     };
   });
   const dictionaryLibrary = new DictionaryLibrary();
   const relationshipIndex = new RelationshipIndex();
   let gitNote = $state.raw<{ path: string; mode: 'changes' | 'history' }>();
-  let visualMode = $state<'graph' | 'local' | 'board'>('graph');
   let chartTarget = $state.raw<NonNullable<ReturnType<Editor['sourceSelection']>> & { editor: Editor; vault: typeof model.vault }>();
   let aiDialog = $state.raw<import('svelte').ComponentProps<typeof import('./components/PluginAi.svelte').default>>();
   let terminalTarget = $state.raw<{ root: string; sha256: string; active: () => boolean }>();
@@ -610,7 +608,6 @@
     : currentModal === 'community-panel' ? communityPanel?.title ?? 'Plugin panel'
     : currentModal === 'plugin-suggestion' ? pluginSuggestion?.options.title ?? 'Choose an item'
     : currentModal === 'offline-chart' ? 'Create offline chart'
-    : currentModal === 'visual-workspace' ? visualMode === 'board' ? 'Note property board' : 'Note graph'
     : currentModal === 'plugin-ai' ? 'Ask AI'
     : currentModal === 'attachment-inspector' ? 'Attachment inspector'
     : currentModal === 'repair-vault-links' ? 'Repair broken links'
@@ -2322,14 +2319,14 @@
     closeModal();
   }
 
-  function openTrustedModal(options: PluginCustomModal, active: () => boolean, dispose: (fn: PluginCleanup) => PluginCleanup) {
+  function openTrustedModal(options: PluginCustomModal & { wide?: boolean }, active: () => boolean, dispose: (fn: PluginCleanup) => PluginCleanup) {
     if (!active() || pluginModal || (currentModal && !isSettingsPage(currentModal))
       || guidedTourOpen || presentation || model.busy || settingsTransferBusy) return Promise.resolve(undefined);
     if (!options.title.trim() || typeof options.mount !== 'function') throw new Error('Give the dialog a title and a mount callback.');
     return new Promise<PluginJson | undefined>((resolve) => {
       let unregister = () => {};
       const request = {
-        title: options.title,
+        title: options.title, wide: options.wide,
         finish: (result?: PluginJson) => {
           if (pluginModal !== request) return;
           pluginModal = undefined;
@@ -5314,7 +5311,10 @@
 
   function trustedProjectAccess(vault: DesktopVault, owner: string, active: () => boolean,
     dispose: (cleanup: PluginCleanup) => PluginCleanup, signal: AbortSignal, grants: readonly PluginPermission[]):
-    Pick<TrustedPluginContextV15, 'notes' | 'journal' | 'projectFiles' | 'conversion'> & { captureEditor: NonNullable<TrustedPluginContextV15['editor']['capture']> } {
+    Pick<TrustedPluginContextV15, 'notes' | 'journal' | 'projectFiles' | 'conversion'> & {
+      captureEditor: NonNullable<TrustedPluginContextV15['editor']['capture']>;
+      visualWorkspace(): VisualWorkspaceAccess;
+    } {
     const check = (permission: PluginPermission) => {
       if (!active() || !grants.includes(permission)) throw new Error(`This operation needs ${permission} in the current project.`);
     };
@@ -5334,6 +5334,10 @@
     return {
       projectFiles: pluginProjectFiles(model, vault, signal, check),
       conversion: pluginConversion(signal),
+      visualWorkspace: () => visualWorkspaceAccess(model, vault, signal, watch, check, dispose, () => ({
+        colors: trustedPlugins.graphColors, layouts: trustedPlugins.graphLayouts,
+        hardwareAcceleration: graphicsAcceleration && performanceSettings.graphAcceleration,
+      }), refresh, openFileTab, showTag),
       captureEditor: (index) => {
         check('editor:read');
         const path = panes[index]?.active;
@@ -6155,15 +6159,6 @@
     } catch (error) { modalError = message(error); }
   }
 
-  function openVisualWorkspace(mode: typeof visualMode) {
-    if (model.busy || (mode === 'local' && (!activePath || attachment))) return;
-    visualMode = mode;
-    return showModal('visual-workspace');
-  }
-
-  async function openVisualFile(path: string) {
-    if (await openFileTab(path) && currentModal === 'visual-workspace') closeModal();
-  }
 
   async function submitBase(event: SubmitEvent) {
     event.preventDefault();
@@ -6600,19 +6595,13 @@
     add(showSync ? undefined : 'Available in a Lode app workspace.',
       { id: 'open-sync-status', title: 'Open Sync status', detail: 'Lode Sync', icon: Cloud,
         keywords: 'project cloud sync status paused sign in sign up account', run: () => showModal('lode-sync') });
-    addNameable(busy,
-      { id: 'vault-graph', title: 'Open project graph', detail: 'Visual Workspace', icon: Network,
-        run: () => openVisualWorkspace('graph'), keywords: 'project-wide backlinks connections network map tags attachments orphans' },
-      { id: 'property-board', title: 'Open note property board', detail: 'Visual Workspace', icon: Columns2,
-        run: () => openVisualWorkspace('board'), keywords: 'kanban yaml status frontmatter columns' },
-    );
-    addNameable(markdown, { id: 'local-graph-map', title: 'Open local graph map', detail: 'Visual Workspace', icon: Network,
-      run: () => openVisualWorkspace('local'), keywords: 'incoming outgoing linked notes spatial canvas' });
-    for (const { path, kind } of model.entries) {
-      if (kind !== 'attachment' || !isCanvas(path)) continue;
-      const name = fileName(path).replace(/\.canvas$/i, '');
-      add(project, { id: `open-canvas:${path}`, title: `Open Canvas · ${name}`, detail: path, category: 'Visual Workspace',
-        icon: Layers, searchPath: path, run: async () => { await openFileTab(path); } });
+    if (trustedPlugins.canvasViewers.length) {
+      for (const { path, kind } of model.entries) {
+        if (kind !== 'attachment' || !isCanvas(path)) continue;
+        const name = fileName(path).replace(/\.canvas$/i, '');
+        add(project, { id: `open-canvas:${path}`, title: `Open Canvas · ${name}`, detail: path, category: 'Visual Workspace',
+          icon: Layers, searchPath: path, run: async () => { await openFileTab(path); } });
+      }
     }
     for (const { path } of projectBases) {
       const name = fileName(path).replace(/\.base$/i, '');
@@ -7830,6 +7819,7 @@
         {@const document = model.documents.get(current.active)}
         {@const pluginTab = communityTabs.get(current.active)}
         {@const trustedView = trustedPlugins.views.find(({ path }) => path === current.active)}
+        {@const canvasViewer = trustedPlugins.canvasViewers[0]}
         {@const viewer = model.vault && !current.active.startsWith(pluginTabPrefix) ? trustedPlugins.fileViewers.find(({ extension }) =>
           current.active.toLowerCase().endsWith('.' + extension)) : undefined}
         {@const fileView = !trustedView && !viewer ? attachmentPluginPanel(current.active) : undefined}
@@ -7904,8 +7894,8 @@
                {@const previewOptions = {
                  path: document.active, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote, saveBlockEmbed, pluginSyntax, pluginSerializers,
                  searchEmbeds: searchEmbeds[index], baseEmbeds: baseEmbeds[index],
-                  canvasEmbeds: canvasEmbeds[index], pluginRenderer: communityRenderer, postprocess: postprocessMarkdown,
-                  trustedMarkdown, listPattern,
+                 canvasEmbeds: canvasViewer && { ...canvasNavigation[index], mount: canvasViewer.mount }, pluginRenderer: communityRenderer, postprocess: postprocessMarkdown,
+                 trustedMarkdown, listPattern,
                }}
                {#if !singlePane && (toolbarPlugins.some(({ location }) => location === 'note') || trustedPlugins.widgets.some(({ location }) => location === 'note'))}
                  <div class="workspace-plugin-actions note-plugin-actions" role="group" aria-label="Note plugin actions">
@@ -8039,18 +8029,11 @@
                   {:catch}
                     <p class="pane-placeholder" role="alert">Could not load Bases.</p>
                   {/await}
-                {:else if isCanvas(current.active)}
-                  {#await loadCanvasPreview()}
-                    <p class="pane-placeholder">Opening Canvas preview…</p>
-                  {:then { default: CanvasPreview }}
-                    {#key model.canvasChange}
-                      <CanvasPreview path={current.active} vault={model.vault} entries={model.entries}
-                        oncopy={copy}
-                        onopen={(path, subpath) => openFileAtFragment(path, linkFragment(subpath ?? ''), index)} onnavigate={(link) => navigate(link, index)} />
-                    {/key}
-                  {:catch}
-                    <p class="pane-placeholder" role="alert">Could not load the Canvas preview.</p>
-                  {/await}
+                {:else if isCanvas(current.active) && canvasViewer}
+                  <TrustedPluginMount path={current.active} content mount={(root, { path, signal }) =>
+                    canvasViewer.mount(root, { path, signal, embedded: false,
+                      open: (target, subpath) => openFileAtFragment(target, linkFragment(subpath ?? ''), index),
+                      navigate: canvasNavigation[index].navigate, copy })} />
                 {:else}
                   <NoteAttachment path={current.active} vault={model.vault} match={ui.attachmentMatch} pdfLink={ui.pdfLink}
                     oncopy={(markdown) => copy(markdown, false)}
@@ -8322,7 +8305,7 @@
 
 <dialog data-lode-part="dialog" data-dialog={currentModal} class:command-dialog={currentModal === 'palette'} class:settings-dialog={isSettingsPage(currentModal)}
   class:attachment-inspector-dialog={currentModal === 'attachment-inspector' || currentModal === 'format-markdown' || currentModal === 'find-replace' || currentModal === 'project-health'}
-  class:visual-workspace-dialog={currentModal === 'visual-workspace' || currentModal === 'vault-properties' || currentModal === 'vault-git' || currentModal === 'terminal'}
+  class:visual-workspace-dialog={currentModal === 'vault-properties' || currentModal === 'vault-git' || currentModal === 'terminal'}
   class:recent-vault-dialog={currentModal === 'recent-vaults' && mobileApp}
   class:project-picker-dialog={currentModal === 'recent-vaults' && !mobileApp}
   class:recovery-dialog={currentModal === 'recovery' || currentModal === 'compare' || currentModal === 'compare-notes' || currentModal === 'compare-recovery' || currentModal === 'merge-notes' || currentModal === 'repair-vault-links' || currentModal === 'consolidate-attachments'} bind:this={dialog}
@@ -8345,7 +8328,7 @@
 
 {#if pluginModal}
   {@const request = pluginModal}
-  <dialog data-lode-part="dialog" data-dialog="trusted-modal" aria-labelledby="trusted-modal-title"
+  <dialog data-lode-part="dialog" data-dialog="trusted-modal" class:visual-workspace-dialog={request.wide} aria-labelledby="trusted-modal-title"
     bind:this={pluginDialog} use:dismissOnBackdrop onclose={() => request.finish()}>
     <header class="modal-heading">
       <h2 id="trusted-modal-title">{request.title}</h2>
@@ -8356,7 +8339,7 @@
         <SettingsBackButton onclick={() => request.finish()} />
       </div>
     {/if}
-    <div class="modal-form">
+    <div class:modal-form={!request.wide}>
       <TrustedPluginMount mount={request.mount} path="" />
     </div>
   </dialog>
@@ -8601,28 +8584,6 @@
       <label>{kind === 'alias' ? 'Alias' : 'Tag'}<input bind:this={field} bind:value={newTitle} required disabled={model.busy} autocomplete="off" /></label>
       <button class="primary" type="submit" disabled={model.busy || !newTitle.trim()}>Add {kind}</button>
     </form>
-  {:else if currentModal === 'visual-workspace'}
-    {#if visualMode === 'board'}
-      {#await loadPropertyBoard()}
-        <p class="modal-form muted" role="status">Opening the property board…</p>
-      {:then { default: PropertyBoard }}
-        <PropertyBoard {model} grouping={builtInSettings.visual.grouping} onopen={openVisualFile} />
-      {:catch}
-        <p class="modal-error" role="alert">Could not load the property board.</p>
-      {/await}
-    {:else}
-      {#await loadGraphExplorer()}
-        <p class="modal-form muted" role="status">Opening the note graph…</p>
-      {:then { default: GraphExplorer }}
-        {#key vaultKey}<GraphExplorer {model} project={vaultKey} initialCenter={visualMode === 'local' ? activePath : undefined}
-          defaults={builtInSettings.visual.filters} savedViews={builtInSettings.visual.views}
-          pluginStyles={trustedPlugins.graphColors} pluginLayouts={trustedPlugins.graphLayouts}
-          hardwareAcceleration={graphicsAcceleration && performanceSettings.graphAcceleration}
-          onopen={openVisualFile} ontag={(tag) => { closeModal(); showTag(tag); }} onrefresh={refresh} />{/key}
-      {:catch}
-        <p class="modal-error" role="alert">Could not load the note graph.</p>
-      {/await}
-    {/if}
     {:else if currentModal === 'offline-chart' && chartTarget}
      {#await import('./plugins/offline-charts/ChartSetup.svelte')}
        <p class="muted" role="status">Opening Offline Charts…</p>
