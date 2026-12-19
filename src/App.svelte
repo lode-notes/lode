@@ -9106,7 +9106,7 @@
             <div>
               <label for="setting-animations">Interface animations</label>
               <p id="performance-animations" class="muted setting-description">
-                Animate sidebar drawers and allow the editor caret to blink. System follows your device’s reduced-motion preference.
+                Animate sidebars and allow the editor caret to blink. System follows your device’s reduced-motion preference.
               </p>
             </div>
             <select id="setting-animations" value={String(performanceSettings.animations)} aria-describedby="performance-animations"

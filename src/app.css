@@ -638,6 +638,7 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .dock-panel.auto-hide.dock-right { --auto-hide-clip: inset(var(--edge-top, 0px) 0 var(--edge-bottom, 0px) calc(100% - 5px)); left: auto; right: 0; }
 .dock-panel.auto-hide.edge-top { --edge-bottom: 50%; }
 .dock-panel.auto-hide.edge-bottom { --edge-top: 50%; }
+:where(.dock-panel).auto-hide { clip-path: inset(0); }
 .drawer-scrim { position: absolute; z-index: 2; inset: var(--workspace-bar-height) 0 var(--status-bar-height) var(--rail-space); background: var(--popup-scrim); backdrop-filter: var(--popup-blur); }
 
 .dock-splitter { position: absolute; z-index: 1; inset-block: 0; inset-inline-end: -4px; width: 7px; }
@@ -991,13 +992,16 @@ dialog.command-dialog[open] { display: grid; grid-template-rows: auto auto minma
 .layout-controls label span { display: flex; justify-content: space-between; gap: 4px; }
 .layout-controls output { color: var(--muted); font: .75rem/1.2 var(--mono); }
 
-:root:not([data-no-animations]) .dock-panel.drawer {
-  animation: lode-drawer-enter var(--lode-drawer-duration, 120ms) ease-out;
-  --drawer-enter-offset: -6px;
+:root:not([data-no-animations]) .dock-panel:not(.auto-hide) {
+  animation: lode-sidebar-enter var(--lode-drawer-duration, 120ms) ease-out;
+  --sidebar-enter-offset: -12px;
 }
-:root:not([data-no-animations]) .dock-panel.drawer.dock-right { --drawer-enter-offset: 6px; }
-@keyframes lode-drawer-enter {
-  from { transform: translateX(var(--drawer-enter-offset)); opacity: var(--lode-drawer-opacity, 1); }
+:root:not([data-no-animations]) .dock-panel.dock-right { --sidebar-enter-offset: 12px; }
+:root:not([data-no-animations]) .dock-panel.auto-hide {
+  transition: clip-path var(--lode-drawer-duration, 120ms) ease-out;
+}
+@keyframes lode-sidebar-enter {
+  from { transform: translateX(var(--sidebar-enter-offset)); opacity: var(--lode-drawer-opacity, .82); }
 }
 
 .note-tabs-trigger[aria-expanded='true'] > svg { transform: rotate(180deg); }
