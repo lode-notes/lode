@@ -51,7 +51,7 @@ See the [release notes](https://github.com/lode-notes/lode/releases/latest) for 
 Install Node.js 22.13+, Rust 1.93+, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
 
 ```sh
-git clone --branch v1.4.1 https://github.com/lode-notes/lode.git
+git clone --branch v1.4.2 https://github.com/lode-notes/lode.git
 cd lode
 npm ci
 npm run tauri -- dev
