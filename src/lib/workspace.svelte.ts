@@ -1163,7 +1163,7 @@ export class Workspace {
     try {
       for (const path of paths) {
         try {
-          const { stamp } = await vault.importInboxStamp(path);
+          const { stamp } = await vault.fileStamp(path);
           signal.throwIfAborted();
           const key = attachmentSearchKey(path, stamp, ocr);
           let indexed = this.attachmentIndex.get(path);
@@ -1173,7 +1173,7 @@ export class Workspace {
             signal.throwIfAborted();
             if (indexed?.key !== key) {
               const extracted = await extractSearchAttachment(vault, path, ocr, signal);
-              if ((await vault.importInboxStamp(path)).stamp !== stamp) throw new Error('The attachment changed during indexing.');
+              if ((await vault.fileStamp(path)).stamp !== stamp) throw new Error('The attachment changed during indexing.');
               signal.throwIfAborted();
               indexed = { key, ...extracted };
               if (!indexed.incomplete) await this.attachmentCache.write(vault.root, path, indexed);
@@ -1455,43 +1455,46 @@ export class Workspace {
     });
   }
 
-  async prepareWatchedFolder(expected: DesktopVault, folder: string) {
+  async preparePluginFolder(expected: DesktopVault, folder: string, active: () => boolean) {
     return this.manageFiles(async (vault) => {
-      if (vault !== expected) throw new Error('The active project changed.');
-      return vault.prepareAttachmentFolder(folder);
+      const check = () => {
+        if (vault !== expected || !active()) throw new Error('Project access is no longer active.');
+      };
+      check();
+      return vault.prepareAttachmentFolder(folder, check);
     });
   }
 
-  async mergeWatchedNote(expected: DesktopVault, path: string, update: (previous?: string) => string, signal: AbortSignal) {
+  async mergePluginNote(expected: DesktopVault, path: string, update: (previous?: string) => string, signal: AbortSignal) {
     return this.manageVaultChange(async (vault) => {
-      const active = () => this.vault === expected && !signal.aborted;
-      if (!active() || vault !== expected) throw new Error('The watched project is no longer active.');
-      const folder = await vault.prepareAttachmentFolder(parentPath(path));
+      const active = () => vault === expected && this.vault === expected && !signal.aborted;
+      if (!active()) throw new Error('Project access is no longer active.');
+      const folder = parentPath(path);
       const found = await vault.findFolderNote(fileName(path), folder);
       const target = found ?? (folder ? `${folder}/${fileName(path)}` : fileName(path));
       await vault.checkPluginNotePath(target, !found, active);
-      if (!active()) throw new Error('The watched project is no longer active.');
+      if (!active()) throw new Error('Project access is no longer active.');
       if (found) {
         await this.writeStoredNote(vault, target, update, signal);
         this.addImportedFile(target, vault);
-      } else await this.createInVault(vault, target, update());
+      } else {
+        const markdown = update();
+        signal.throwIfAborted();
+        await this.createInVault(vault, target, markdown);
+      }
       return target;
     });
   }
 
-  async createInboxNote(expected: DesktopVault, path: string, markdown: string) {
+  async importPluginFile(expected: DesktopVault, folder: string, name: string, file: File, active: () => boolean) {
     return this.manageFiles(async (vault) => {
-      if (vault !== expected) throw new Error('The active project changed.');
-      const folder = await vault.prepareAttachmentFolder(parentPath(path));
-      return this.createInVault(vault, (folder ? folder + '/' : '') + fileName(path), markdown);
-    });
-  }
-
-  async stageInboxFile(expected: DesktopVault, folder: string, name: string, file: File) {
-    return this.manageFiles(async (vault) => {
-      if (vault !== expected) throw new Error('The active project changed.');
-      const destination = await vault.prepareAttachmentFolder(folder);
-      const path = await vault.importAttachment(destination, name, file);
+      const check = () => {
+        if (vault !== expected || !active()) throw new Error('Project access is no longer active.');
+      };
+      check();
+      if (folder) await vault.checkPluginPath(folder, 'folder', 'exists', active);
+      check();
+      const path = await vault.importAttachment(folder, name, file, check);
       this.addImportedFile(path, vault);
       if (isMarkdown(path)) this.startIndex(vault, this.indexMisses);
       return path;

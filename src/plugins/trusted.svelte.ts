@@ -22,7 +22,7 @@ import type { GraphColorContribution, GraphLayoutContribution } from './visual-w
 import { ManagedPluginView, type PluginViewPosition } from '../lib/plugin-view-lifecycle';
 import type { EditorSuggestionProvider } from '../lib/plugin-editor';
 
-type Host = Pick<TrustedPluginDesktop, 'transfers' | 'notes' | 'journal'> & {
+type Host = Pick<TrustedPluginDesktop, 'transfers' | 'notes' | 'journal' | 'projectFiles' | 'conversion'> & {
   files: Omit<TrustedPluginDesktop['files'], 'mounts'>;
   workspace: Pick<TrustedPluginDesktop['workspace'], 'getLayout' | 'setLayout' | 'openView' | 'openFile'>;
   panes: Pick<TrustedPluginDesktop['workspace'], 'getPanes' | 'splitPane' | 'closePane' | 'focusPane' | 'setPaneView' | 'moveTab' | 'closeTab'>;
@@ -604,7 +604,8 @@ export class TrustedPlugins {
           },
         },
       };
-      const shared = { ...common, ...platformApi, ...ui, markdown, bases, graph, notes: host.notes, journal: host.journal };
+      const shared = { ...common, ...platformApi, ...ui, markdown, bases, graph,
+        notes: host.notes, journal: host.journal, projectFiles: host.projectFiles, conversion: host.conversion };
       const api: TrustedPluginContextV15 = desktop
         ? { ...shared, ...desktop, platform: 'desktop', workspace: { ...desktop.workspace, ...workspace } }
         : { ...shared, platform: 'mobile', workspace };

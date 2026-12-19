@@ -57,6 +57,17 @@ export function newFolderPath(input: string, parent = '') {
   return parent ? `${parent}/${name}` : name;
 }
 
+export function portableFolder(input: string, optional = true) {
+  const folder = input.trim();
+  if (!folder && optional) return '';
+  if (!folder || folder.length > 240) throw new Error('Enter a project-relative folder.');
+  const parts = folder.split('/');
+  if (/^lode trash$/iu.test(parts[0]) || parts.some((part) => !part || part !== part.trim() || newFolderPath(part) !== part)) {
+    throw new Error('Choose a regular project folder outside Lode Trash.');
+  }
+  return folder;
+}
+
 export function pathInFolder(path: string, folder: string) {
   return path.startsWith(`${folder}/`);
 }

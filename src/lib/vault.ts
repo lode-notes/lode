@@ -2,7 +2,7 @@ import { join } from '@tauri-apps/api/path';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { open as dialogOpen, save as dialogSave } from '@tauri-apps/plugin-dialog';
 import { copyFile, exists, lstat, mkdir, open, readDir, readFile, remove, rename, SeekMode, stat } from '@tauri-apps/plugin-fs';
-import type { NoteInfo } from '@lode/plugin-sdk';
+import type { NoteInfo, PluginProjectFile } from '@lode/plugin-sdk';
 import { mediaKind } from './attachments';
 import { fileName, isBase, isCanvas, isMarkdown, isProjectCsvPath, noteTitle, parentPath, projectFileDestination, safeRelative } from './paths';
 import { fingerprintFile } from './file-fingerprint';
@@ -10,7 +10,6 @@ import type { FolderArchiveEntry, VaultRelocation } from './vault-change';
 import { mobileApp, saveMobileExport } from './mobile';
 
 export type VaultEntry = { path: string; kind: 'folder' | 'note' | 'attachment'; modifiedAt?: number; createdAt?: number };
-export type InboxFile = { path: string; size: number; stamp: string; modified?: number };
 export type TrashEntry = { stored: string; name: string; original?: string; folder?: boolean };
 
 const markdownDecoder = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true });
@@ -385,12 +384,13 @@ export class DesktopVault {
     return markdownDecoder.decode(await this.readAttachmentWithin(path, maxBytes, signal));
   }
 
-  async prepareAttachmentFolder(folder: string) {
+  async prepareAttachmentFolder(folder: string, check?: () => void) {
     if (!folder) return '';
     if (!safeRelative(folder)) throw new Error('Choose an attachment folder in the project.');
     let current = '';
     for (const segment of folder.split('/')) {
       const entries = await readDir(await this.directory(current));
+      check?.();
       const entry = entries.find(({ name }) => name === segment)
         ?? entries.find(({ name }) => name.toLowerCase() === segment.toLowerCase());
       if (entry && (!entry.isDirectory || entry.isSymlink)) throw new Error(`“${segment}” is already in use. Choose a different attachment folder.`);
@@ -400,7 +400,7 @@ export class DesktopVault {
     return current;
   }
 
-  async importAttachment(folder: string, name: string, contents: Blob) {
+  async importAttachment(folder: string, name: string, contents: Blob, check?: () => void) {
     const entries = await readDir(await this.directory(folder));
     const taken = new Set(entries.map(({ name }) => name.normalize('NFC').toLowerCase()));
     const dot = name.lastIndexOf('.');
@@ -412,7 +412,9 @@ export class DesktopVault {
     const temporary = await this.absolute(`${folder ? `${folder}/` : ''}lode-save-${crypto.randomUUID()}.tmp`);
     await this.writeNew(temporary, contents);
     try {
-      await this.renameToNewPath(temporary, await this.absolute(path));
+      const destination = await this.absolute(path);
+      check?.();
+      await this.renameToNewPath(temporary, destination);
       return path;
     } catch (error) {
       await remove(temporary).catch(() => undefined);
@@ -822,29 +824,21 @@ export class DesktopVault {
     return open((await this.regularFile(path)).absolute, { read: true });
   }
 
-  async importInboxStamp(path: string): Promise<InboxFile> {
+  async fileStamp(path: string): Promise<PluginProjectFile> {
     const { info } = await this.regularFile(path);
     const modified = info.mtime?.getTime();
     return { path, size: info.size, modified, stamp: [info.size, modified, info.birthtime?.getTime()].join(':') };
   }
 
-  async listImportInbox(folder: string, signal: AbortSignal, accepts: (name: string) => boolean = () => true) {
-    if (!folder || !safeRelative(folder)) throw new Error('Choose a project folder to watch.');
-    let path = '';
-    for (const segment of folder.split('/')) {
-      signal.throwIfAborted();
-      path = path ? path + '/' + segment : segment;
-      const info = await lstat(await this.absolute(path));
-      if (!info.isDirectory || info.isSymlink) throw new Error('Choose a regular folder without symbolic links.');
-    }
-    const directory = await this.absolute(folder);
-    const files = (await readDir(directory)).filter((entry) => entry.isFile && !entry.isSymlink &&
-      !entry.name.startsWith('.') && !/\.(?:tmp|part|partial|crdownload|download)$/iu.test(entry.name) && accepts(entry.name));
-    const listed: InboxFile[] = [];
+  async listRegularFiles(folder: string, signal: AbortSignal) {
+    await this.checkPluginPath(folder, 'folder', 'exists', () => !signal.aborted);
+    const files = (await readDir(await this.absolute(folder))).filter((entry) =>
+      entry.isFile && !entry.isSymlink && !entry.name.startsWith('.') && !saveTemporary.test(entry.name));
+    const listed: PluginProjectFile[] = [];
     for (let offset = 0; offset < files.length; offset += 16) {
       signal.throwIfAborted();
       const batch = await Promise.allSettled(files.slice(offset, offset + 16)
-        .map(({ name }) => this.importInboxStamp(folder + '/' + name)));
+        .map(({ name }) => this.fileStamp(folder + '/' + name)));
       for (const result of batch) if (result.status === 'fulfilled') listed.push(result.value);
     }
     signal.throwIfAborted();

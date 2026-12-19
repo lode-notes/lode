@@ -44,11 +44,11 @@ Install and enable the official plugin for a local project. [Create Markdown fla
 
 ## Import Inbox
 
-[Watch an import folder and configure conversion rules](site/src/content/docs/workflows/import-inbox.md).
+Install and enable the official plugin for a local project. [Watch an import folder and configure conversion rules](site/src/content/docs/workflows/import-inbox.md).
 
 ## Reading Highlight Sync
 
-[Import KOReader highlights](site/src/content/docs/workflows/reading-highlights.md).
+Install and enable the official plugin for a local project. [Import KOReader highlights](site/src/content/docs/workflows/reading-highlights.md).
 
 ## Diagrams and equations
 

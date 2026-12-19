@@ -694,3 +694,7 @@ export function activate(api: TrustedPluginContextV15) {
 ```
 
 Try embedding a heading that itself embeds a block from a third note. Check the rendered markup in Reading view, move the cursor into the embed in Live Preview to reveal its source, and export the parent as HTML. Verify that each embed’s hook receives its own path and fragment and that switching views or revoking access runs cleanup.
+
+## Project folder imports
+
+Trusted import workflows can use `api.projectFiles` on desktop and mobile. Listing and bounded reads require `attachments:read`, and reading Markdown also requires `vault:read`. Creating folders requires `folders:write`, and importing files requires `attachments:write` plus `vault:write` for Markdown. Use `api.notes.merge` with a synchronous transform when background imports may update an existing note. It needs `vault:read`, `vault:write`, `vault:modify`, and `vault:background-write`. Both APIs honor the project activation lifetime. `api.conversion` offers the shared PDF, image OCR, HTML, and table converters.

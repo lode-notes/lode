@@ -188,6 +188,9 @@
   import { pluginGlobalUrl, type PluginExternalRequest } from './lib/plugin-platform';
   import TrustedPluginMount from './components/TrustedPluginMount.svelte';
   import { pickPluginMount, readPluginFile, resumablePluginTransfers, watchPluginFiles } from './lib/plugin-native-files';
+  import { pluginConversion } from './lib/plugin-conversion';
+  import { pluginProjectFiles } from './lib/plugin-project-files';
+  import { withPluginSignal } from './lib/plugin-signal';
   import { emptyMarkdownSerializers, emptyMarkdownSyntax, isPluginBlockRule, setMarkdownSerializers, setMarkdownSyntax, withMarkdownSerializers, withMarkdownSyntax } from './lib/plugin-markdown';
   import type { MarkdownSyntaxRule } from './lib/plugin-markdown';
   import { pluginJobs } from './lib/plugin-jobs';
@@ -208,12 +211,8 @@
   import { mountInlineProperties } from './plugins/inline-properties/render';
   import type { InlinePropertyHost } from './plugins/inline-properties/render';
   import { RelationshipIndex } from './plugins/note-relationships/graph';
-  import { loadImportInbox, loadImportInboxSession } from './plugins/import-inbox';
-  import { loadReadingHighlightSession, loadReadingHighlightSync } from './plugins/reading-highlight-sync';
   import { loadVaultPublish } from './plugins/vault-publish';
   import { loadVaultGit } from './plugins/vault-git';
-  import type { InboxSession } from './plugins/import-inbox/session.svelte';
-  import type { ReadingHighlightSession } from './plugins/reading-highlight-sync/session.svelte';
   import { focusedMarkdownBlock, headingId, noteBlockAt, noteFootnotes, noteFragment, noteOutline, shiftSectionHeadingLevels } from './lib/markdown';
   import { taskMarkerChange } from './lib/markdown-tasks';
   import { contentsChange, dateFormatsKey, defaultDateFormats, footnoteDestination, loadDateFormats, namedFootnoteEdits, projectLinkMarkdown } from './lib/note-insertions';
@@ -429,7 +428,7 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'vault-properties' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'vault-properties' | 'vault-publish' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
   type SettingsLocation = { page: SettingsPage; triggerId?: string; scrollTop: number };
   let layout = $state.raw(loadLayout());
   let temporaryDetailsTab = $state<Layout['detailsTab']>();
@@ -497,8 +496,7 @@
     wikipedia?: { term: string; pane: number; path: string; project: string | null };
   }>();
   let lookupSettingsOpen = $state(false);
-  type BuiltInPlugin = SettingsKind | 'import-inbox' | 'reading-highlights';
-  let builtInPluginOpen = $state<BuiltInPlugin>();
+  let builtInPluginOpen = $state<SettingsKind>();
   let builtInSettingsRevision = $state(0);
   const appPlugins = [
     { kind: 'journal', name: 'Daily Notes', icon: CalendarDays, requiresProject: true },
@@ -506,8 +504,6 @@
     { kind: 'relationships', name: 'Note Relationships', icon: Link2 },
     ...(desktop ? [
       { kind: 'publish', name: 'Project Publish', icon: Globe, requiresProject: true },
-      { kind: 'import-inbox', name: 'Import Inbox', icon: Inbox, requiresProject: true },
-      { kind: 'reading-highlights', name: 'Reading Highlight Sync', icon: BookOpen, requiresProject: true },
     ] as const : []),
   ] as const;
   const bundledPluginList = [
@@ -526,40 +522,6 @@
   const relationshipIndex = new RelationshipIndex();
   let gitNote = $state.raw<{ path: string; mode: 'changes' | 'history' }>();
   let publishNote = $state<string>();
-  let inboxSession = $state.raw<InboxSession>();
-  let inboxLoadError = $state('');
-  $effect(() => {
-    const vault = model.vault;
-    inboxSession = undefined;
-    inboxLoadError = '';
-    if (!desktop || !vault) return;
-    let session: InboxSession | undefined;
-    let active = true;
-    void loadImportInboxSession().then(({ InboxSession }) => {
-      if (!active) return;
-      session = new InboxSession(model, vault);
-      inboxSession = session;
-      session.start();
-    }).catch(() => { if (active) inboxLoadError = 'Could not load the inbox. Try restarting Lode.'; });
-    return () => { active = false; session?.stop(); };
-  });
-  let readingHighlightSession = $state.raw<ReadingHighlightSession>();
-  let readingHighlightLoadError = $state('');
-  $effect(() => {
-    const vault = model.vault;
-    readingHighlightSession = undefined;
-    readingHighlightLoadError = '';
-    if (!desktop || !vault) return;
-    let session: ReadingHighlightSession | undefined;
-    let active = true;
-    void loadReadingHighlightSession().then(({ ReadingHighlightSession }) => {
-      if (!active) return;
-      session = new ReadingHighlightSession(model, vault);
-      readingHighlightSession = session;
-      session.start();
-    }).catch(() => { if (active) readingHighlightLoadError = 'Could not load Reading Highlight Sync. Try restarting Lode.'; });
-    return () => { active = false; session?.stop(); };
-  });
   let visualMode = $state<'graph' | 'local' | 'board'>('graph');
   let chartTarget = $state.raw<NonNullable<ReturnType<Editor['sourceSelection']>> & { editor: Editor; vault: typeof model.vault }>();
   let aiDialog = $state.raw<import('svelte').ComponentProps<typeof import('./components/PluginAi.svelte').default>>();
@@ -654,8 +616,6 @@
     : currentModal === 'insert-emoji' ? 'Insert emoji'
     : currentModal === 'new-base' ? 'Create base'
     : currentModal === 'command-buttons' ? 'Custom buttons'
-    : currentModal === 'import-inbox' ? 'Import Inbox'
-    : currentModal === 'reading-highlight-sync' ? 'Reading Highlight Sync'
     : currentModal === 'vault-publish' ? 'Project Publish'
     : currentModal === 'vault-git' ? 'Project Git'
     : currentModal === 'terminal' ? 'Project Terminal'
@@ -5425,7 +5385,7 @@
 
   function trustedProjectAccess(vault: DesktopVault, owner: string, active: () => boolean,
     dispose: (cleanup: PluginCleanup) => PluginCleanup, signal: AbortSignal, grants: readonly PluginPermission[]):
-    Pick<TrustedPluginContextV15, 'notes' | 'journal'> & { captureEditor: NonNullable<TrustedPluginContextV15['editor']['capture']> } {
+    Pick<TrustedPluginContextV15, 'notes' | 'journal' | 'projectFiles' | 'conversion'> & { captureEditor: NonNullable<TrustedPluginContextV15['editor']['capture']> } {
     const check = (permission: PluginPermission) => {
       if (!active() || !grants.includes(permission)) throw new Error(`This operation needs ${permission} in the current project.`);
     };
@@ -5443,6 +5403,8 @@
       }));
     };
     return {
+      projectFiles: pluginProjectFiles(model, vault, signal, check),
+      conversion: pluginConversion(signal),
       captureEditor: (index) => {
         check('editor:read');
         const path = panes[index]?.active;
@@ -5464,6 +5426,18 @@
       },
       notes: {
         read: notes.read, create: notes.create, update: notes.update,
+        open: async (path) => {
+          check('vault:read');
+          await vault.checkPluginNotePath(path, false, active);
+          return active() && openFileTab(path);
+        },
+        merge: (path, transform, operation) => {
+          check('vault:read');
+          check('vault:write');
+          check('vault:modify');
+          check('vault:background-write');
+          return withPluginSignal(signal, operation, (live) => model.mergePluginNote(vault, path, transform, live));
+        },
         watchIndex: (listen) => watch(() => ({
           notes: model.notes.map(({ path }) => ({ path, title: noteTitle(path) })),
           documents: model.searchCorpus.flatMap(({ path, source }) =>
@@ -6689,12 +6663,6 @@
       { id: 'inline-property-example', title: 'Insert inline property example', detail: 'Inline Properties', icon: List,
         run: insertInlinePropertyExample, keywords: 'frontmatter properties controls select input value button' });
     add(mobileApp ? undefined : desktopOnly, { id: 'community-plugins', title: 'Open community plugins', detail: 'Settings', icon: Compass, run: () => showModal('community-plugins'), keywords: 'browse install catalog extensions marketplace' });
-    addNameable((desktop ? undefined : 'Available in the installed app.') ?? project,
-      { id: 'import-inbox', title: 'Open Import Inbox', detail: 'Watched folder and rules', icon: Inbox,
-      run: () => showModal('import-inbox'), keywords: 'file import OCR PDF metadata batch duplicate retry' });
-    addNameable((desktop ? undefined : 'Available in the installed app.') ?? project,
-      { id: 'reading-highlight-sync', title: 'Open Reading Highlight Sync', detail: 'Watched KOReader exports', icon: BookOpen,
-      run: () => showModal('reading-highlight-sync'), keywords: 'ebook e-reader book article highlights annotations JSON folder import' });
     addNameable((desktop ? undefined : 'Available in the installed app.') ?? project, { id: 'vault-publish', title: 'Publish project as website', detail: 'Project Publish', icon: Globe,
       run: () => openVaultPublish(), keywords: 'export static HTML notes wiki links backlinks searchable site' });
     addNameable((desktop ? undefined : 'Available in the installed app.') ?? project ?? markdown,
@@ -8434,7 +8402,7 @@
 
 <dialog data-lode-part="dialog" data-dialog={currentModal} class:command-dialog={currentModal === 'palette'} class:settings-dialog={isSettingsPage(currentModal)}
   class:attachment-inspector-dialog={currentModal === 'attachment-inspector' || currentModal === 'format-markdown' || currentModal === 'find-replace' || currentModal === 'project-health'}
-  class:visual-workspace-dialog={currentModal === 'visual-workspace' || currentModal === 'vault-properties' || currentModal === 'import-inbox' || currentModal === 'vault-git' || currentModal === 'terminal'}
+  class:visual-workspace-dialog={currentModal === 'visual-workspace' || currentModal === 'vault-properties' || currentModal === 'vault-git' || currentModal === 'terminal'}
   class:recent-vault-dialog={currentModal === 'recent-vaults' && mobileApp}
   class:project-picker-dialog={currentModal === 'recent-vaults' && !mobileApp}
   class:recovery-dialog={currentModal === 'recovery' || currentModal === 'compare' || currentModal === 'compare-notes' || currentModal === 'compare-recovery' || currentModal === 'merge-notes' || currentModal === 'repair-vault-links' || currentModal === 'consolidate-attachments'} bind:this={dialog}
@@ -8679,38 +8647,6 @@
     {:catch}
       <p class="modal-error" role="alert">Could not open Project Publish.</p>
     {/await}
-  {:else if currentModal === 'import-inbox' && desktop}
-    {#if inboxLoadError}
-      <p class="modal-error" role="alert">{inboxLoadError}</p>
-    {:else if inboxSession}
-      {#await loadImportInbox()}
-        <p class="modal-form muted" role="status">Opening Import Inbox…</p>
-      {:then { default: ImportInbox }}
-        {#key inboxSession}
-          <ImportInbox session={inboxSession} onopen={async (path) => { if (await openFileTab(path)) closeModal(); }} />
-        {/key}
-      {:catch}
-        <p class="modal-error" role="alert">Could not open Import Inbox.</p>
-      {/await}
-    {:else}
-      <p class="modal-form muted" role="status">{model.vault ? 'Starting the inbox…' : 'Open a local project to use Import Inbox.'}</p>
-    {/if}
-  {:else if currentModal === 'reading-highlight-sync' && desktop}
-    {#if readingHighlightLoadError}
-      <p class="modal-error" role="alert">{readingHighlightLoadError}</p>
-    {:else if readingHighlightSession}
-      {#await loadReadingHighlightSync()}
-        <p class="modal-form muted" role="status">Opening Reading Highlight Sync…</p>
-      {:then { default: ReadingHighlightSync }}
-        {#key readingHighlightSession}
-          <ReadingHighlightSync session={readingHighlightSession} onopen={async (path) => { if (await openFileTab(path)) closeModal(); }} />
-        {/key}
-      {:catch}
-        <p class="modal-error" role="alert">Could not open Reading Highlight Sync.</p>
-      {/await}
-    {:else}
-      <p class="modal-form muted" role="status">{model.vault ? 'Starting Reading Highlight Sync…' : 'Open a local project to sync highlights.'}</p>
-    {/if}
   {:else if currentModal === 'project-health' && model.vault}
     {#await import('./components/ProjectHealth.svelte')}
       <p class="modal-form muted" role="status">Opening project health check…</p>
@@ -9266,18 +9202,6 @@
             }} />
             {#if 'requiresProject' in plugin && !vaultKey}
               <p>Open a local project to edit these settings.</p>
-            {:else if plugin.kind === 'import-inbox'}
-              {#if inboxSession}
-                {#await import('./plugins/import-inbox/InboxConfiguration.svelte') then { default: InboxConfiguration }}
-                  {#key inboxSession}<InboxConfiguration session={inboxSession} showRules />{/key}
-                {/await}
-              {:else}<p>{inboxLoadError || 'Starting the inbox…'}</p>{/if}
-            {:else if plugin.kind === 'reading-highlights'}
-              {#if readingHighlightSession}
-                {#await loadReadingHighlightSync() then { default: ReadingHighlightSync }}
-                  {#key readingHighlightSession}<ReadingHighlightSync session={readingHighlightSession} />{/key}
-                {/await}
-              {:else}<p>{readingHighlightLoadError || 'Starting Reading Highlight Sync…'}</p>{/if}
             {:else}
               {#key vaultKey}
                 <BuiltInPluginSettings kind={plugin.kind} project={vaultKey} notes={model.notes.map(({ path }) => path)}

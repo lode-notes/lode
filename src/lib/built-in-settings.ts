@@ -1,5 +1,4 @@
-import { newNotePath, parentPath } from './paths';
-import { portableFolder } from './watched-folder';
+import { newNotePath, parentPath, portableFolder } from './paths';
 import type { OrphanFilter } from '../plugins/visual-workspace/graph';
 
 
