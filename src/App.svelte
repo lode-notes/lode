@@ -6573,7 +6573,7 @@
       { id: 'appearance', title: 'Open appearance settings', detail: 'Appearance', icon: Palette, run: () => openAppearance(), keywords: 'theme presets nord colors palettes preferences' },
       { id: 'community-themes', title: 'Browse themes and CSS snippets', detail: 'Appearance', icon: Palette, run: () => openAppearance('themes'), keywords: 'install catalog custom stylesheet author live reload' },
       { id: 'theme', title: `Switch to ${theme.mode === 'dark' ? 'light' : 'dark'} mode`, detail: 'Appearance', icon: Palette, run: () => updateTheme(switchThemeMode(theme, theme.mode === 'dark' ? 'light' : 'dark', activeStyle)), keywords: 'toggle theme' },
-      { id: 'layout', title: 'Customize layout', detail: 'Workspace', icon: PanelsTopLeft, run: () => showModal('layout'), keywords: 'preset dock resize split workspace status bar toolbar tool rail sidebar auto hide editor width line numbers' },
+      { id: 'layout', title: 'Customize layout', detail: 'Workspace', icon: PanelsTopLeft, run: () => showModal('layout'), keywords: 'preset dock resize split workspace status bar left tool bar toolbar tool rail sidebar auto hide editor width line numbers' },
       { id: 'command-buttons', title: 'Manage custom buttons', detail: 'Workspace', icon: Command, run: () => openCommandButtons(), keywords: 'toolbar tool rail top bar status bar command shortcuts' },
       { id: 'project-writing-stats', title: 'Project writing statistics', detail: 'Project', icon: Type,
         run: () => showModal('project-writing-stats'), unavailable: desktop && !model.vault ? 'Open a project first.' : undefined,
