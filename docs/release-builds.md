@@ -18,16 +18,33 @@ Before publishing, check versions, architectures, signatures where applicable, a
 
 ## Linux packages
 
-The [Linux and Android packages workflow](../.github/workflows/platform-packages.yml) builds and smoke-tests both Linux packages and saves them in the `lode-linux-amd64` Actions artifact. You can run it on the matching `v<version>` tag before publishing, verify its checksums, and attach `Lode_<version>_amd64.deb`, `Lode_<version>_x86_64.flatpak`, and `SHA256SUMS-linux.txt` to the draft together. If the published release already includes that checksum file, the workflow skips rebuilding Linux. Otherwise, publishing runs the Linux build from the tag and attaches those files.
+The [Linux and Android packages workflow](../.github/workflows/platform-packages.yml) builds and smoke-tests both Linux packages and saves them in the `lode-linux-amd64` Actions artifact. Publishing a stable release builds the Linux assets from the tag and attaches the `.deb`, `.flatpak`, and `SHA256SUMS-linux.txt`. With the signed update feed configured, it also publishes `lode.flatpakref`. Leave the Linux assets off the draft in that case so the workflow can generate and publish the signed bundle. For releases without a configured feed, you can attach a manually built and verified set of Linux assets to the draft. A pre-existing `SHA256SUMS-linux.txt` skips the release build.
 
 - **Debian and Ubuntu (x86-64):** `sudo apt install ./Lode_VERSION_amd64.deb`.
-- **Flatpak (x86-64):** `flatpak install --user ./Lode_VERSION_x86_64.flatpak`, then `flatpak run app.lode.desktop`. The bundle uses the GNOME runtime from Flathub and has access to project folders in your home directory. To update Lode, install the new bundle from GitHub Releases.
+- **Flatpak (x86-64):** `flatpak install --user ./lode.flatpakref`, then `flatpak run app.lode.desktop`. The signed `.flatpak` bundle also sets up the update remote for new installs. Lode uses the GNOME runtime from Flathub and can access project folders in your home directory.
 
 Replace `VERSION` with the version you're installing or packaging. To create the Flatpak locally after building the `.deb`, install `flatpak` and `desktop-file-utils`, then run:
 
 ```sh
 bash scripts/package-flatpak.sh src-tauri/target/release/bundle/deb/Lode_VERSION_amd64.deb .local/linux-packages/
 ```
+
+### Signed Flatpak update feed
+
+Use a dedicated [Cloudflare R2 public bucket](https://developers.cloudflare.com/r2/buckets/public-buckets/) with an HTTPS custom domain such as `flatpak.lodenotes.com`. Give the release workflow an [R2 S3 key](https://developers.cloudflare.com/r2/get-started/s3/) with read and write access scoped to that bucket. The bucket stores the OSTree history across releases. Serve the files at their original paths and allow Flatpak clients to revalidate mutable metadata.
+
+Set these repository variables in GitHub Actions:
+
+| Variable | Value |
+| --- | --- |
+| `LODE_FLATPAK_REPO_URL` | Public HTTPS URL of the bucket root. Setting it enables signed publishing for stable releases. |
+| `LODE_FLATPAK_BUCKET` | Bucket name. |
+| `LODE_FLATPAK_S3_ENDPOINT` | R2 S3 API endpoint for the account. |
+| `LODE_FLATPAK_GPG_KEY` | Fingerprint of the dedicated Flatpak release signing key. |
+
+Store the bucket credentials as `LODE_FLATPAK_ACCESS_KEY_ID` and `LODE_FLATPAK_SECRET_ACCESS_KEY`. Store the armored private signing key for unattended use as `LODE_FLATPAK_GPG_PRIVATE_KEY`. The job imports it into a temporary GPG keyring. Keep a secure backup of the key and reuse it across releases so existing clients continue to trust updates.
+
+For local signed packaging, import the signing key into your GPG keyring and set `FLATPAK_REPO_DIR` to a persistent OSTree directory, `FLATPAK_REPO_URL` to its public HTTPS URL, and `FLATPAK_GPG_KEY` to the signing key fingerprint before running `package-flatpak.sh`. The script adds the signed commit to that directory and writes the bundle and `lode.flatpakref` to the output directory.
 
 ## Windows package managers
 

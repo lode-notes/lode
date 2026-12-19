@@ -20,6 +20,10 @@ jobs:
     if: github.event_name != 'release' || !contains(github.event.release.assets.*.name, 'SHA256SUMS-linux.txt')
     runs-on: ubuntu-22.04
     timeout-minutes: 45
+    concurrency:
+      group: ${{ github.event_name == 'release' && !github.event.release.prerelease && 'lode-flatpak-stable' || format('linux-{0}', github.run_id) }}
+    env:
+      FLATPAK_REPO_URL: ${{ github.event_name == 'release' && !github.event.release.prerelease && vars.LODE_FLATPAK_REPO_URL || '' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -41,7 +45,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
-            flatpak desktop-file-utils xvfb xdotool dbus
+            flatpak ostree desktop-file-utils xvfb xdotool dbus
       - run: rustup update stable --no-self-update
       - run: npm ci
       - run: npm run tauri -- build --bundles deb -- --locked
@@ -56,13 +60,40 @@ jobs:
           status=0
           xvfb-run -a timeout 10s lode || status=$?
           test "$status" = 124
-      - name: Build the Flatpak and checksum both packages
+      - name: Build the signed Flatpak
+        if: env.FLATPAK_REPO_URL != ''
+        env:
+          FLATPAK_BUCKET: ${{ vars.LODE_FLATPAK_BUCKET }}
+          FLATPAK_S3_ENDPOINT: ${{ vars.LODE_FLATPAK_S3_ENDPOINT }}
+          FLATPAK_GPG_KEY: ${{ vars.LODE_FLATPAK_GPG_KEY }}
+          FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.LODE_FLATPAK_GPG_PRIVATE_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.LODE_FLATPAK_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.LODE_FLATPAK_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          : "${FLATPAK_BUCKET:?Set LODE_FLATPAK_BUCKET}" "${FLATPAK_S3_ENDPOINT:?Set LODE_FLATPAK_S3_ENDPOINT}"
+          : "${FLATPAK_GPG_KEY:?Set LODE_FLATPAK_GPG_KEY}" "${FLATPAK_GPG_PRIVATE_KEY:?Set LODE_FLATPAK_GPG_PRIVATE_KEY}"
+          : "${AWS_ACCESS_KEY_ID:?Set LODE_FLATPAK_ACCESS_KEY_ID}" "${AWS_SECRET_ACCESS_KEY:?Set LODE_FLATPAK_SECRET_ACCESS_KEY}"
+          export FLATPAK_REPO_DIR="$RUNNER_TEMP/lode-flatpak-repo"
+          ostree --repo="$FLATPAK_REPO_DIR" init --mode=archive
+          aws --endpoint-url "$FLATPAK_S3_ENDPOINT" s3 sync "s3://$FLATPAK_BUCKET/" "$FLATPAK_REPO_DIR/" \
+            --no-progress --exclude 'deltas/*' --exclude 'delta-indexes/*'
+          export GNUPGHOME
+          GNUPGHOME=$(mktemp -d)
+          trap 'gpgconf --kill gpg-agent; rm -rf -- "$GNUPGHOME"' EXIT
+          printf '%s\n' "$FLATPAK_GPG_PRIVATE_KEY" | gpg --batch --import
+          unset FLATPAK_GPG_PRIVATE_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+          bash scripts/package-flatpak.sh src-tauri/target/release/bundle/deb/*.deb "$RUNNER_TEMP/lode-linux-packages"
+      - name: Build the standalone Flatpak
+        if: env.FLATPAK_REPO_URL == ''
+        run: bash scripts/package-flatpak.sh src-tauri/target/release/bundle/deb/*.deb "$RUNNER_TEMP/lode-linux-packages"
+      - name: Checksum the Linux packages
         run: |
           packages="$RUNNER_TEMP/lode-linux-packages"
-          bash scripts/package-flatpak.sh src-tauri/target/release/bundle/deb/*.deb "$packages"
           cp src-tauri/target/release/bundle/deb/*.deb "$packages/"
           cd "$packages"
-          sha256sum *.deb *.flatpak > SHA256SUMS-linux.txt
+          shopt -s nullglob
+          sha256sum *.deb *.flatpak *.flatpakref > SHA256SUMS-linux.txt
       - name: Install and launch the Flatpak
         run: |
           sudo systemctl start dbus.service
@@ -89,6 +120,37 @@ jobs:
             echo "Lode did not open a visible window within 30 seconds." >&2
             exit 1
           SMOKE
+      - name: Publish and verify the signed Flatpak repository
+        if: env.FLATPAK_REPO_URL != ''
+        env:
+          FLATPAK_BUCKET: ${{ vars.LODE_FLATPAK_BUCKET }}
+          FLATPAK_S3_ENDPOINT: ${{ vars.LODE_FLATPAK_S3_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.LODE_FLATPAK_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.LODE_FLATPAK_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          repo="$RUNNER_TEMP/lode-flatpak-repo"
+          packages="$RUNNER_TEMP/lode-linux-packages"
+          bucket="s3://$FLATPAK_BUCKET"
+          s3=(aws --endpoint-url "$FLATPAK_S3_ENDPOINT" s3)
+          "${s3[@]}" sync "$repo/" "$bucket/" --no-progress --exclude '*' \
+            --include 'objects/*' --include 'deltas/*' --include 'summaries/*'
+          for directory in refs delta-indexes; do
+            if [[ -d "$repo/$directory" ]]; then
+              "${s3[@]}" cp "$repo/$directory/" "$bucket/$directory/" --recursive --no-progress --cache-control no-cache
+            fi
+          done
+          for file in config lode-version summary.sig summary summary.idx.sig summary.idx; do
+            if [[ -f "$repo/$file" ]]; then
+              "${s3[@]}" cp "$repo/$file" "$bucket/$file" --no-progress --cache-control no-cache
+            fi
+          done
+          origin=$(flatpak info --user --show-origin app.lode.desktop)
+          test "$(flatpak remote-info --user --show-commit "$origin" app.lode.desktop)" = \
+            "$(flatpak info --user --show-commit app.lode.desktop)"
+          "${s3[@]}" cp "$packages/lode.flatpakref" "$bucket/lode.flatpakref" --no-progress \
+            --cache-control no-cache --content-type application/vnd.flatpak.ref
+          curl --fail --silent --show-error "${FLATPAK_REPO_URL%/}/lode.flatpakref" | cmp - "$packages/lode.flatpakref"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lode-linux-amd64
@@ -116,11 +178,17 @@ jobs:
           sha256sum --check --strict SHA256SUMS-linux.txt
           release=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets)
           pending=()
-          for asset in *.deb *.flatpak SHA256SUMS-linux.txt; do
+          publish_checksums=false
+          shopt -s nullglob
+          for asset in *.deb *.flatpak *.flatpakref SHA256SUMS-linux.txt; do
             published=$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | (.digest // "unknown")' <<< "$release")
             digest=$(sha256sum "$asset" | cut -d ' ' -f1)
             if [[ -z "$published" ]]; then
-              pending+=("$asset")
+              if [[ "$asset" == SHA256SUMS-linux.txt ]]; then
+                publish_checksums=true
+              else
+                pending+=("$asset")
+              fi
             elif [[ "$published" != "sha256:$digest" ]]; then
               echo "Release asset already exists with different contents: $asset" >&2
               exit 1
@@ -128,6 +196,9 @@ jobs:
           done
           if (( ${#pending[@]} )); then
             gh release upload "$RELEASE_TAG" "${pending[@]}" --repo "$GITHUB_REPOSITORY"
+          fi
+          if [[ "$publish_checksums" == true ]]; then
+            gh release upload "$RELEASE_TAG" SHA256SUMS-linux.txt --repo "$GITHUB_REPOSITORY"
           fi
 
   android:

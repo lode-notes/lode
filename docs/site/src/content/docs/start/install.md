@@ -28,14 +28,18 @@ sudo apt install ./Lode_VERSION_amd64.deb
 
 Open **Lode** from your app menu. The `.deb` requires WebKitGTK 4.1, and media playback depends on your installed codecs.
 
-For the x86-64 Flatpak, install [Flatpak and enable Flathub](https://flatpak.org/setup/), then download the `.flatpak` bundle. Replace `VERSION` with the version in your downloaded filename:
+For the x86-64 Flatpak, install [Flatpak and enable Flathub](https://flatpak.org/setup/) for the GNOME runtime. Download `lode.flatpakref` from the Lode download page and open it in your software center, or run:
 
 ```sh
-flatpak install --user ./Lode_VERSION_x86_64.flatpak
+flatpak install --user ./lode.flatpakref
 flatpak run app.lode.desktop
 ```
 
-The Flatpak can open projects in your home folder. To update it, install the newer bundle from the download page.
+The Flatpak can open projects in your home folder. Get later releases through your software center or with `flatpak update app.lode.desktop`. The signed `.flatpak` bundle also sets up the update remote for new installs.
+
+If the download page only lists a Flatpak bundle, download it and run `flatpak install --user ./Lode_VERSION_x86_64.flatpak` with the downloaded filename. Older bundles require a manual update.
+
+If you installed an older bundle and Lode's origin is disabled, uninstall Lode without the `--delete-data` option, then install `lode.flatpakref`. Use `--user` for a user installation or `--system` for a system installation in both commands.
 
 Linux supports [Lode Sync](../settings/sync.md) in Sync-enabled builds. Use a desktop session with an unlocked Secret Service keyring.
 
