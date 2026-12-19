@@ -43,7 +43,7 @@ body:
       description: Describe the expected functionality or user experience.
       placeholder: Explain how you envision this feature working.
     validations:
-      required: true
+      required: false
 
   - type: markdown
     attributes:
