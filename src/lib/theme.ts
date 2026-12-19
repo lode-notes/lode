@@ -191,9 +191,8 @@ const builtInTypography: Partial<Record<ThemeFamilyId, Typography>> = {
   catppuccin: { bodySize: 17, lineHeight: 1.75, titleScale: 140 },
   solarized: { bodySize: 16, lineHeight: 1.65, titleScale: 120 },
   'rose-pine': { bodyFont: 'Georgia', bodySize: 18, lineHeight: 1.8, titleScale: 150 },
-  gruvbox: { bodySize: 16, lineHeight: 1.65, titleScale: 135 },
-  'cloud-blue': { bodySize: 17, lineHeight: 1.78 },
-  'mint-green': { bodySize: 17, lineHeight: 1.73 },
+  gruvbox: { interfaceSize: 13, bodySize: 16, sourceSize: 14, lineHeight: 1.65, titleScale: 135 },
+  'strawberry-milk': { interfaceFont: systemUiFont, bodySize: 17, lineHeight: 1.7, titleScale: 145 },
 };
 
 export function builtInTypographyDefaults(theme: ThemePreferences) {
@@ -244,8 +243,16 @@ function normalizeTypography(saved?: Typography, typing = true): Typography {
   return result;
 }
 
+const retiredPresets = {
+  dark: ['cloud-blue-dark', 'mint-green-dark'],
+  light: ['cloud-blue', 'mint-green'],
+} satisfies Record<ThemeMode, string[]>;
+
 export function normalizeTheme(value: unknown): ThemePreferences {
-  const saved = value as Partial<ThemePreferences> | null;
+  const saved = value as (Partial<Omit<ThemePreferences, 'presets' | 'presetColors'>> & {
+    presets?: Partial<Record<ThemeMode, string>>;
+    presetColors?: Record<string, PaletteColors | undefined>;
+  }) | null;
   const theme: ThemePreferences = {
     mode: 'dark', colors: { dark: {}, light: {} }, presets: {}, presetColors: {}, headings: {}, typography: {},
     editorSideDividers: saved?.editorSideDividers === true,
@@ -256,8 +263,17 @@ export function normalizeTheme(value: unknown): ThemePreferences {
   if (saved.mode === 'light') theme.mode = 'light';
   for (const mode of ['dark', 'light'] as const) {
     theme.colors[mode] = normalizeColors(saved.colors?.[mode]);
-    const id = themePresetIds.find((preset) => preset === saved.presets?.[mode] && themePresets[preset].mode === mode);
+    const selected = saved.presets?.[mode];
+    const id = themePresetIds.find((preset) => preset === selected && themePresets[preset].mode === mode);
     if (id) theme.presets[mode] = id;
+    else if (selected && retiredPresets[mode].includes(selected)) {
+      const replacement = themeFamilies['strawberry-milk'][mode];
+      theme.presets[mode] = replacement;
+      if (saved.presetColors?.[replacement] === undefined) {
+        const overrides = normalizeColors(saved.presetColors?.[selected]);
+        if (Object.keys(overrides).length) theme.presetColors[replacement] = overrides;
+      }
+    }
     const style = saved.styles?.[mode];
     if (isStyleId(style)) theme.styles[mode] = style;
   }

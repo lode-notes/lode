@@ -185,6 +185,39 @@ test('Solarized Dark and Rosé Pine preserve sidebar contrast and blush override
   assert.equal(themePresets['solarized-dark'].colors.sidebar, '#073642');
 });
 
+test('retired Cloud Blue and Mint Green selections open Strawberry Milk in the same mode', () => {
+  for (const [dark, light] of [['cloud-blue-dark', 'cloud-blue'], ['mint-green-dark', 'mint-green']]) {
+    const theme = normalizeTheme({
+      mode: 'light',
+      presets: { dark, light },
+      presetColors: { [dark]: { accent: '#c4b6ec' }, [light]: { accent: '#944163' } },
+      workspaceStyle: { 'note-size': 19 },
+    });
+    assert.equal(theme.mode, 'light');
+    assert.deepEqual(theme.presets, themeFamilies['strawberry-milk']);
+    assert.equal(colorValue(theme, 'accent', 'dark'), '#c4b6ec');
+    assert.equal(colorValue(theme, 'accent', 'light'), '#944163');
+    assert.deepEqual(theme.workspaceStyle, { 'note-size': 19 });
+    assert.deepEqual(normalizeTheme(theme), theme);
+  }
+  const existing = normalizeTheme({
+    presets: { dark: 'cloud-blue-dark', light: 'mint-green-dark' },
+    presetColors: { 'cloud-blue-dark': { accent: '#c4b6ec' }, 'strawberry-milk-dark': { accent: '#f6a8ce' } },
+  });
+  assert.deepEqual(existing.presets, { dark: 'strawberry-milk-dark' });
+  assert.equal(colorValue(existing, 'accent'), '#f6a8ce');
+  assert.equal(Object.hasOwn(themeFamilies, 'cloud-blue'), false);
+  assert.equal(Object.hasOwn(themeFamilies, 'mint-green'), false);
+});
+
+test('Gruvbox and Strawberry Milk preserve shadow and dot overrides', () => {
+  const values = { 'gruvbox-shadow-offset': 6, 'strawberry-milk-dot-intensity': 0 };
+  assert.deepEqual(normalizeWorkspaceStyle(values), values);
+  assert.match(workspaceStyleRules(values), /--style-workspace-gruvbox-shadow-offset: 6px;/);
+  assert.match(workspaceStyleRules(values), /--style-workspace-strawberry-milk-dot-intensity: 0%;/);
+  assert.deepEqual(normalizeWorkspaceStyle({ 'gruvbox-shadow-offset': 11, 'strawberry-milk-dot-intensity': 36 }), {});
+});
+
 test('shared styles keep explicit flat shadows and instant drawers as valid overrides', () => {
   const values = { 'tab-indicator': 'inset 0 -2px var(--accent)', 'menu-shadow': 'none', 'drawer-duration': 0 };
   assert.deepEqual(normalizeWorkspaceStyle({ ...values, 'tab-radius': -1 }), values);

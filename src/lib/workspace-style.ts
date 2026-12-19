@@ -86,6 +86,10 @@ export const workspaceStyle: StyleSettingsSource = {
         description: 'Adjust the colored light on Tokyo Night’s toolbar and status bar.' },
       { ...number('rose-pine-blush', 'Rosé Pine blush', 0, 35, '%'),
         description: 'Adjust the pink tint on Rosé Pine’s workspace and note page.' },
+      { ...number('strawberry-milk-dot-intensity', 'Strawberry Milk dot intensity', 0, 35, '%'),
+        description: 'Adjust the dots on Strawberry Milk’s toolbar and status bar. Set to 0 to hide them.' },
+      { ...number('gruvbox-shadow-offset', 'Gruvbox shadow offset', 0, 10, 'px'),
+        description: 'Adjust the offset of Gruvbox’s square dialog and menu shadows.' },
     ]),
     group('File explorer', [
       number('tree-row-height', 'File row height', 20, 44, 'px', '--lode-tree-row-height'),

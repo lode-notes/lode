@@ -317,7 +317,7 @@
 [data-lode-family='tokyo'] .note-panes.split .cm-gutters { background-color: var(--chrome); }
 
 [data-lode-family='catppuccin'], [data-lode-family='rose-pine'],
-[data-lode-family='cloud-blue'], [data-lode-family='mint-green'] {
+[data-lode-family='strawberry-milk'] {
   --lode-control-radius: 7px;
   --lode-panel-radius: 9px;
   --lode-menu-radius: 11px;
@@ -445,32 +445,63 @@
   font-style: italic;
 }
 
-[data-lode-family='cloud-blue'] {
-  --lode-heading-font: var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
-  --lode-title-rule: 44px;
+[data-lode-family='strawberry-milk'] {
+  --lode-control-radius: 12px;
+  --lode-panel-radius: 15px;
+  --lode-menu-radius: 17px;
+  --lode-heading-font: 'Arial Rounded MT Bold', 'Trebuchet MS', var(--font-ui, var(--lode-default-font)), sans-serif;
+  --lode-heading-tracking: -.025em;
+  --lode-title-rule: 58px;
+  --lode-title-rule-height: 4px;
+  --lode-title-weight: 700;
+  --lode-toolbar-height: 46px;
   --lode-toolbar-surface: var(--surface);
-  --lode-tabs-surface: var(--sidebar);
-  --lode-tab-radius: 6px 6px 0 0;
-  --lode-tabs-padding: 5px 7px 0;
+  --lode-status-height: 26px;
+  --lode-tree-row-height: 29px;
+  --lode-tab-radius: 999px;
+  --lode-tabs-padding: 4px 8px;
   --lode-tab-height: 30px;
-  --lode-menu-shadow: 0 10px 26px #25517d2b;
+  --lode-tab-active: var(--highlight);
+  --lode-tab-indicator: inset 0 0 0 1px var(--line);
+  --lode-section-indicator: inset 0 -2px var(--accent);
+  --lode-vault-font: var(--font-heading, var(--lode-heading-font));
+  --lode-vault-size: 1.25rem;
+  --lode-vault-padding: 16px 14px 9px;
+  --lode-menu-shadow: 0 10px 26px #732a573e;
   --lode-drawer-duration: 150ms;
-  --style-workspace-rail-gap: 6px;
+  --lode-drawer-opacity: .72;
+  --lode-strawberry-dot: color-mix(in srgb, var(--accent) var(--style-workspace-strawberry-milk-dot-intensity, 16%), transparent);
+  --lode-strawberry-violet-dot: color-mix(in srgb, var(--link) var(--style-workspace-strawberry-milk-dot-intensity, 16%), transparent);
+  --style-workspace-note-top-padding: clamp(28px, 6.5vh, 56px);
+  --style-workspace-note-gutter: clamp(20px, 6%, 54px);
+  --style-workspace-rail-gap: 5px;
 }
 
-[data-lode-family='mint-green'] {
-  --lode-heading-font: 'Optima', 'Candara', var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
-  --lode-title-rule: 34px;
-  --lode-title-rule-height: 2px;
-  --lode-toolbar-surface: var(--panel);
-  --lode-vault-font: var(--font-heading, var(--lode-heading-font));
-  --lode-vault-size: 1.32rem;
-  --lode-tab-active: var(--highlight);
-  --lode-tab-indicator: inset 0 -2px var(--accent);
-  --lode-menu-shadow: 0 7px 20px #264e392e;
-  --lode-drawer-duration: 145ms;
-  --style-workspace-tree-indent: 14px;
-  --style-workspace-note-top-padding: clamp(30px, 6vh, 52px);
+[data-lode-family='strawberry-milk'] :is(.workspace-bar, .status-bar) {
+  background-image: radial-gradient(circle, var(--lode-strawberry-dot) 1px, transparent 1.6px),
+    radial-gradient(circle, var(--lode-strawberry-violet-dot) 1px, transparent 1.6px);
+  background-size: 19px 19px;
+  background-position: 0 0, 9px 9px;
+}
+
+[data-lode-family='strawberry-milk'] .workspace-bar {
+  border-block-end: 1px solid var(--line);
+}
+
+[data-lode-family='strawberry-milk'] .workspace-brand {
+  font: 700 1.05rem var(--lode-vault-font);
+}
+
+[data-lode-family='strawberry-milk'] .note-title::after {
+  border-radius: var(--lode-control-radius);
+  background: repeating-linear-gradient(110deg, var(--accent) 0 5px, var(--highlight) 5px 8px, var(--link) 8px 13px, var(--highlight) 13px 16px);
+}
+
+[data-lode-family='strawberry-milk'] .workspace:not(.distraction-free) .note-panes[data-note-view='read'] > .reading-pane {
+  margin: clamp(4px, 1vw, 12px);
+  border: 1px solid var(--line);
+  border-radius: var(--style-workspace-page-radius, var(--lode-panel-radius));
+  box-shadow: 0 8px var(--style-workspace-shadow-blur, 20px) -12px #a3427455;
 }
 
 [data-lode-family='solarized'] {
@@ -531,16 +562,36 @@
 
 [data-lode-family='gruvbox'] {
   --lode-control-radius: 3px;
-  --lode-menu-radius: 5px;
+  --lode-panel-radius: 3px;
+  --lode-menu-radius: 4px;
+  --lode-meta-font: var(--mono);
   --lode-title-weight: 700;
-  --lode-title-rule-height: 3px;
+  --lode-title-rule: 60px;
+  --lode-title-rule-height: 2px;
+  --lode-toolbar-height: 40px;
   --lode-toolbar-surface: var(--rail);
+  --lode-status-height: 25px;
+  --lode-tree-row-height: 25px;
+  --lode-tree-gap: 0px;
+  --lode-tabs-surface: var(--chrome);
+  --lode-tab-gap: 1px;
+  --lode-tab-radius: 2px 2px 0 0;
   --lode-tab-active: var(--surface);
   --lode-tab-indicator: inset 0 -3px var(--accent);
   --lode-section-active: var(--surface);
-  --lode-menu-shadow: 3px 3px 0 color-mix(in srgb, var(--line) 75%, transparent);
-  --lode-drawer-duration: 95ms;
+  --lode-menu-shadow: var(--style-workspace-gruvbox-shadow-offset, 4px) var(--style-workspace-gruvbox-shadow-offset, 4px)
+    0 color-mix(in srgb, var(--line) 76%, transparent);
+  --lode-drawer-duration: 90ms;
+  --style-workspace-note-top-padding: clamp(25px, 5vh, 44px);
   --style-workspace-file-marker-width: 4px;
+}
+
+[data-lode-family='gruvbox'] .workspace-bar {
+  border-block-end: 1px solid var(--line);
+}
+
+[data-lode-family='gruvbox'] .markdown-body thead {
+  background: var(--sidebar);
 }
 
 [data-lode-family='blueprint'] {
