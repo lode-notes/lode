@@ -55,7 +55,17 @@ export const workspaceStyle: StyleSettingsSource = {
       number('tab-height', 'Tab height', 22, 50, 'px', '--lode-tab-height'),
       number('tab-gap', 'Tab gap', 0, 12, 'px', '--lode-tab-gap'),
       number('tab-radius', 'Tab corner radius', 0, 24, 'px', '--lode-tab-radius'),
+      { id: 'tab-indicator', label: 'Active tab marker', type: 'select', property: '--lode-tab-indicator', default: 'none',
+        options: [{ label: 'None', value: 'none' }, { label: 'Underline', value: 'inset 0 -2px var(--accent)' },
+          { label: 'Outline', value: 'inset 0 0 0 1px var(--line)' }] },
       number('rail-gap', 'Tool rail button gap', 0, 16),
+    ]),
+    group('Shadows and motion', [
+      { id: 'menu-shadow', label: 'Dialog and menu shadow', type: 'select', property: '--lode-menu-shadow', default: 'none',
+        options: [{ label: 'Flat', value: 'none' }, { label: 'Soft', value: '0 6px 20px #0004' },
+          { label: 'Offset', value: '4px 4px 0 var(--line)' }] },
+      { ...number('drawer-duration', 'Sidebar animation duration', 0, 400, 'ms', '--lode-drawer-duration', 10),
+        description: 'Set to 0 for an instant drawer. Interface animation settings still apply.' },
     ]),
     group('File explorer', [
       number('tree-row-height', 'File row height', 20, 44, 'px', '--lode-tree-row-height'),

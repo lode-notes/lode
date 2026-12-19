@@ -126,7 +126,7 @@
   .option-input, .option-actions { display: flex; gap: .4rem; align-items: center; min-width: 0; }
   .option-actions { flex-wrap: wrap; border-block-start: 1px solid var(--line); padding-block: .55rem .15rem; }
   .option-input :is(select, input[type='text'], input[type='number']) {
-    width: 100%; min-width: 0; padding: .35rem .4rem; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 6px;
+    width: 100%; min-width: 0; padding: .35rem .4rem; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: var(--lode-control-radius);
   }
   input[type='color'] { width: 2.25rem; flex: none; }
   input[type='range'] { width: 100%; min-width: 0; accent-color: var(--accent); }

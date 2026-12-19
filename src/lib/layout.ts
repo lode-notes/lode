@@ -72,7 +72,7 @@ const editorWidthOptions = Object.keys(editorWidths) as EditorWidth[];
 
 type PresetOptions = Omit<Partial<Layout>, 'panels'> & { explorer?: Partial<Dock>; details?: Partial<Dock> };
 
-function preset(name: string, description: string, { explorer, details, ...settings }: PresetOptions = {}) {
+function preset<Name extends string>(name: Name, description: string, { explorer, details, ...settings }: PresetOptions = {}) {
   return { name, description, layout: {
     ...base, ...settings,
     panels: { explorer: { ...base.panels.explorer, ...explorer }, details: { ...base.panels.details, ...details } },
@@ -89,7 +89,11 @@ export const layoutPresets = [
   preset('Left dock', 'Both sidebars on the left', { details: { side: 'left' } }),
   preset('Right dock', 'Both sidebars on the right', { explorer: { side: 'right' } }),
   preset('Reference', 'Bookmarks and backlinks', { explorerTab: 'bookmarks', detailsTab: 'backlinks' }),
+  preset('Writing', 'One project sidebar and a narrow page', { explorer: { width: 218 }, details: { visible: false }, readingWidth: 'narrow' }),
+  preset('Terminal', 'Source editor and a compact file sidebar', { explorer: { width: 200 }, details: { visible: false }, view: 'source' }),
 ];
+
+export type LayoutPresetName = (typeof layoutPresets)[number]['name'];
 
 export function layoutWithPreset(current: Layout, preset: Layout): Layout {
   return { ...preset, noteSplitDirection: current.noteSplitDirection, editorWidth: current.editorWidth,

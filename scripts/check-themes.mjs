@@ -11,7 +11,9 @@ const server = await createServer({ configFile: false, optimizeDeps: { noDiscove
 test.after(() => server.close());
 const { decodeStylePackage, installStyle, emptyLibrary } = await server.ssrLoadModule('/src/lib/style-library.ts');
 const { normalizeTheme, setPaletteOverrides, colorValue, selectThemeFamily, setAppearanceTypography, migrateBundledThemes } = await server.ssrLoadModule('/src/lib/theme.ts');
-const { themeFamilies, themePresets } = await server.ssrLoadModule('/src/lib/theme-presets.ts');
+const { themeFamilies, themeFamilyLayouts, themePresets } = await server.ssrLoadModule('/src/lib/theme-presets.ts');
+const { layoutPresets, layoutWithPreset } = await server.ssrLoadModule('/src/lib/layout.ts');
+const { normalizeWorkspaceStyle, workspaceStyleRules } = await server.ssrLoadModule('/src/lib/workspace-style.ts');
 const { styleSettingsSource, styleOptionRules, encodeStylePreset, decodeStylePreset } = await server.ssrLoadModule('/src/lib/style-settings.ts');
 
 test('reference themes pack and validate with both modes', async () => {
@@ -103,6 +105,32 @@ test('every built-in palette has exactly one family and a companion of the oppos
     paired.push(dark, light);
   }
   assert.deepEqual(paired.sort(), Object.keys(themePresets).sort());
+});
+
+test('theme layout suggestions preserve writing controls and select a suitable workspace', () => {
+  const layouts = new Map(layoutPresets.map(({ name, layout }) => [name, layout]));
+  for (const [family, recommendation] of Object.entries(themeFamilyLayouts)) {
+    for (const name of typeof recommendation === 'string' ? [recommendation] : Object.values(recommendation)) {
+      assert.ok(layouts.has(name), family);
+    }
+  }
+  const current = { ...layouts.get('Balanced'), lineNumbers: true, statusBar: 'detailed' };
+  const folio = layoutWithPreset(current, layouts.get(themeFamilyLayouts.folio));
+  assert.equal(folio.panels.explorer.visible, true);
+  assert.equal(folio.panels.details.visible, false);
+  assert.equal(folio.readingWidth, 'narrow');
+  const terminal = layoutWithPreset(current, layouts.get(themeFamilyLayouts.terminal));
+  assert.equal(terminal.view, 'source');
+  assert.equal(terminal.statusBar, 'detailed');
+  assert.equal(terminal.lineNumbers, true);
+});
+
+test('shared styles keep explicit flat shadows and instant drawers as valid overrides', () => {
+  const values = { 'tab-indicator': 'inset 0 -2px var(--accent)', 'menu-shadow': 'none', 'drawer-duration': 0 };
+  assert.deepEqual(normalizeWorkspaceStyle({ ...values, 'tab-radius': -1 }), values);
+  assert.match(workspaceStyleRules(values), /--lode-menu-shadow: none; --lode-drawer-duration: 0ms;/);
+  assert.match(workspaceStyleRules(values), /--lode-tab-indicator: inset 0 -2px var\(--accent\);/);
+  assert.deepEqual(normalizeWorkspaceStyle({ 'menu-shadow': 'url(test)', 'drawer-duration': 401 }), {});
 });
 
 test('shared styles validate serialized values and preserve bundled theme choices', () => {

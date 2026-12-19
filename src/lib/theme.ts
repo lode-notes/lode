@@ -25,7 +25,7 @@ export const palette = [
     ['accent-ink', 'Text on accent', '#142119', '#fffefa'],
     ['highlight', 'Hover and active items', '#303030', '#e9ecdf'],
     ['selection', 'Text selection', '#424242', '#dfe7d2'],
-    ['link', 'Links', '#d4d4d4', '#52663c'],
+    ['link', 'Links', '#90c7a7', '#52663c'],
     ['quote', 'Quotes and code background', '#262626', '#f0eee6'],
     ['code', 'Inline code', '#d4d4d4', '#765234'],
     ['warning', 'Warnings and broken links', '#e4ad7b', '#914e35'],
@@ -178,10 +178,26 @@ function baseColor(theme: ThemePreferences, key: ColorKey, mode: ThemeMode, cust
 const builtInTypography: Partial<Record<ThemeFamilyId, Typography>> = {
   switchyard: { interfaceFont: 'Segoe UI', interfaceSize: 13, bodySize: 15, headingScale: 84, titleScale: 115 },
   folio: { bodyFont: 'Georgia', headingFont: 'Georgia', bodySize: 19, lineHeight: 1.78, titleScale: 145 },
+  terminal: { interfaceFont: 'Monospace', interfaceSize: 13, bodySize: 14, sourceSize: 14, lineHeight: 1.6, headingScale: 85, titleScale: 115 },
+  blueprint: { interfaceSize: 13, bodySize: 15, lineHeight: 1.6, titleScale: 120 },
+  newsprint: { bodyFont: 'Georgia', bodySize: 17, lineHeight: 1.72, titleScale: 155 },
+  nocturne: { bodySize: 17, lineHeight: 1.8, titleScale: 145 },
+  'lode-green': { lineHeight: 1.75 },
+  nord: { bodySize: 15, lineHeight: 1.65, titleScale: 120 },
+  dracula: { headingScale: 105, titleScale: 140 },
+  tokyo: { interfaceSize: 13, bodySize: 15, sourceSize: 14, lineHeight: 1.62 },
+  catppuccin: { bodySize: 17, lineHeight: 1.76 },
+  solarized: { bodySize: 16, lineHeight: 1.65, titleScale: 120 },
+  'rose-pine': { bodyFont: 'Georgia', bodySize: 17, lineHeight: 1.8, titleScale: 145 },
+  gruvbox: { bodySize: 16, lineHeight: 1.65, titleScale: 135 },
+  'cloud-blue': { bodySize: 17, lineHeight: 1.78 },
+  'mint-green': { bodySize: 17, lineHeight: 1.73 },
 };
 
+const graphiteTypography: Typography = { interfaceFont: systemUiFont, bodySize: 16, lineHeight: 1.6, titleScale: 135 };
+
 export function builtInTypographyDefaults(theme: ThemePreferences) {
-  return builtInTypography[themeFamily(theme.presets[theme.mode])];
+  return builtInPreset(theme) === 'graphite' ? graphiteTypography : builtInTypography[themeFamily(theme.presets[theme.mode])];
 }
 
 function typographyStyleId(theme: ThemePreferences) {
@@ -368,7 +384,9 @@ export function applyTheme(theme: ThemePreferences, active?: StyleSettingsSource
   }
   for (const [key, , variable] of fontFields) {
     const fallback = builtIn?.[key];
-    if (fallback) defaults.set(variable, `"${fallback}", ${fallback === 'Georgia' ? 'serif' : 'system-ui'}`);
+    if (fallback === systemUiFont) defaults.set(variable, 'system-ui');
+    else if (fallback === 'Monospace') defaults.set(variable, 'var(--mono)');
+    else if (fallback) defaults.set(variable, `"${fallback}", ${fallback === 'Georgia' ? 'serif' : 'system-ui'}`);
     const font = cleanFont(typography[key]);
     if (!font) continue;
     if (/^system[ -]ui$/i.test(font)) personal.set(variable, 'system-ui');

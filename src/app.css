@@ -9,7 +9,7 @@
   --mono: var(--font-source, 'Cascadia Code'), 'SFMono-Regular', Consolas, monospace;
   --editor-caret: var(--accent, var(--text, #e9e6de));
   --editor-caret-fill: var(--selection);
-  --popup-blur: blur(2px);
+  --popup-blur: var(--lode-popup-blur, blur(2px));
   --popup-scrim: #14161270;
   --lode-divider: var(--line);
   --lode-edge: var(--line);
@@ -993,12 +993,12 @@ dialog.command-dialog[open] { display: grid; grid-template-rows: auto auto minma
 .layout-controls output { color: var(--muted); font: .75rem/1.2 var(--mono); }
 
 :root:not([data-no-animations]) .dock-panel.drawer {
-  animation: lode-drawer-enter 120ms ease-out;
+  animation: lode-drawer-enter var(--lode-drawer-duration, 120ms) ease-out;
   --drawer-enter-offset: -6px;
 }
 :root:not([data-no-animations]) .dock-panel.drawer.dock-right { --drawer-enter-offset: 6px; }
 @keyframes lode-drawer-enter {
-  from { transform: translateX(var(--drawer-enter-offset)); }
+  from { transform: translateX(var(--drawer-enter-offset)); opacity: var(--lode-drawer-opacity, 1); }
 }
 
 .note-tabs-trigger[aria-expanded='true'] > svg { transform: rotate(180deg); }

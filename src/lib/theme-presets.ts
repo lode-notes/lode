@@ -1,4 +1,5 @@
 import type { ColorKey, ThemeMode } from './theme';
+import type { LayoutPresetName } from './layout';
 
 interface ThemePreset {
   name: string;
@@ -145,11 +146,11 @@ export const themePresets = {
     name: 'OLED Black', mode: 'dark',
     colors: {
       paper: '#000000', sidebar: '#000000', rail: '#000000', panel: '#000000',
-      chrome: '#000000', surface: '#151515', field: '#090909', line: '#383838',
-      text: '#f1f1f1', muted: '#b6b6b6', accent: '#b8edc8', 'accent-ink': '#000000',
-      highlight: '#1a201c', selection: '#284135', link: '#b8edc8', quote: '#111111',
-      code: '#e0d2b9', warning: '#ffc689',
-      h1: '#ffffff', h2: '#eeeeee', h3: '#e2e2e2', h4: '#d6d6d6', h5: '#c9c9c9', h6: '#bfbfbf',
+      chrome: '#000000', surface: '#070b08', field: '#000000', line: '#284036',
+      text: '#d9e8df', muted: '#94ab9c', accent: '#6efa9c', 'accent-ink': '#000000',
+      highlight: '#10241a', selection: '#17472d', link: '#81eeb0', quote: '#08130d',
+      code: '#8fe9a7', warning: '#f3bd7b',
+      h1: '#a5ffbf', h2: '#8ff5ad', h3: '#80e7a1', h4: '#abe6be', h5: '#acd4b8', h6: '#9abda5',
     },
   },
   'solarized-light': {
@@ -283,6 +284,26 @@ export const themeFamilies = {
 export type ThemeFamilyId = keyof typeof themeFamilies;
 export const formerBundledThemes = { 'lode.switchyard': 'switchyard', 'lode.folio': 'folio' } as const;
 export const themeFamilyIds = Object.keys(themeFamilies) as ThemeFamilyId[];
+
+export const themeFamilyLayouts = {
+  classic: { dark: 'Balanced', light: 'Read' },
+  switchyard: 'Left dock',
+  folio: 'Writing',
+  terminal: 'Terminal',
+  blueprint: 'Reference',
+  newsprint: 'Read',
+  nocturne: 'Focus',
+  'lode-green': 'Balanced',
+  nord: 'Browse',
+  dracula: 'Compare',
+  tokyo: 'Stacked',
+  catppuccin: 'Writing',
+  solarized: 'Reference',
+  'rose-pine': 'Read',
+  gruvbox: 'Left dock',
+  'cloud-blue': 'Browse',
+  'mint-green': 'Writing',
+} as const satisfies Record<ThemeFamilyId, LayoutPresetName | Record<ThemeMode, LayoutPresetName>>;
 
 export function themeFamily(preset?: ThemePresetId): ThemeFamilyId {
   return themeFamilyIds.find((id) => themeFamilies[id].dark === preset || themeFamilies[id].light === preset) ?? 'classic';

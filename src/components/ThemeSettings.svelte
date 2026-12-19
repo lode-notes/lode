@@ -1,11 +1,11 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { appearanceTypography, builtInPreset, builtInTypographyDefaults, colorValue, palette, paletteOverrides, selectThemeFamily, setAppearanceTypography, setPaletteOverrides, switchThemeMode, typingOptions } from '../lib/theme';
+  import { appearanceTypography, builtInTypographyDefaults, colorValue, palette, paletteOverrides, selectThemeFamily, setAppearanceTypography, setPaletteOverrides, switchThemeMode, typingOptions } from '../lib/theme';
   import type { AppearanceSection, ThemeDefaults, ThemeMode, ThemePreferences } from '../lib/theme';
   import type { StyleManager } from '../lib/style-manager.svelte';
   import type { StylePackage } from '../lib/style-library';
   import type { StyleSettingsSource, StyleValues } from '../lib/style-settings';
-  import { themeFamilies, themeFamily, themeFamilyIds, themePresets } from '../lib/theme-presets';
+  import { themeFamilies, themeFamily, themeFamilyIds, themeFamilyLayouts, themePresets } from '../lib/theme-presets';
   import TypographySettings from './TypographySettings.svelte';
   import StyleLibrary from './StyleLibrary.svelte';
   import StyleOptions from './StyleOptions.svelte';
@@ -30,7 +30,9 @@
   const watching = $derived(!!styleManager.watch);
   const editingStyle = $derived(!!activeStyle && theme.styles[theme.mode] === activeStyle.id);
   const selectedFamily = $derived(themeFamily(theme.presets[theme.mode]));
-  const suggestedLayout = $derived(editingStyle && !watching ? activeStyle?.layout : !activeStyle && selectedFamily === 'folio' ? 'Focus' : undefined);
+  const familyLayout = $derived(themeFamilyLayouts[selectedFamily]);
+  const suggestedLayout = $derived(activeStyle ? (editingStyle && !watching ? activeStyle.layout : undefined)
+    : typeof familyLayout === 'string' ? familyLayout : familyLayout[theme.mode]);
   const typographyDefaults = $derived(defaults ?? {
     colors: {}, rawColors: {}, rawSizes: {}, typography: builtInTypographyDefaults(theme) ?? {},
   });
@@ -135,7 +137,15 @@
       {@render colorMode()}
       <fieldset class="palette-group">
         <legend>Built-in themes</legend>
-        <p class="theme-preset-hint muted">Themes apply immediately. Each has a light and dark version.</p>
+        <p class="theme-preset-hint muted">Themes apply immediately. Apply a layout to change your sidebars and note view.</p>
+        {#if !activeStyle}
+          <div class="layout-actions">
+            {#if suggestedLayout && suggestedLayout !== 'Balanced'}
+              <button class="secondary" onclick={() => onlayout(suggestedLayout)}>Apply {suggestedLayout} layout</button>
+            {/if}
+            <button class="secondary" onclick={() => onlayout('Balanced')}>Default layout</button>
+          </div>
+        {/if}
         <div class="theme-presets">
           {#each themeFamilyIds as family (family)}
             {@const key = themeFamilies[family][theme.mode]}
@@ -150,11 +160,9 @@
           {/each}
         </div>
       </fieldset>
-      {#if suggestedLayout || (!activeStyle && builtInPreset(theme) === 'graphite')}
+      {#if activeStyle && suggestedLayout}
         <div class="layout-actions">
-          {#if suggestedLayout}
-            <button class="secondary" onclick={() => onlayout(suggestedLayout)}>Apply {suggestedLayout} layout</button>
-          {/if}
+          <button class="secondary" onclick={() => onlayout(suggestedLayout)}>Apply {suggestedLayout} layout</button>
           <button class="secondary" onclick={() => onlayout('Balanced')}>Default layout</button>
         </div>
       {/if}
@@ -178,4 +186,5 @@
 
 <style>
   .layout-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+  .layout-actions + .theme-presets { margin-block-start: 9px; }
 </style>
