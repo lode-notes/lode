@@ -53,7 +53,9 @@ Android opens local projects for editing and can [edit downloaded Markdown notes
 
 ### macOS and iPhone
 
-On macOS 13.3 or later, use the **Universal DMG** when it appears in the [release assets](https://github.com/lode-notes/lode/releases). Open the disk image and drag `Lode.app` to **Applications**. The universal build supports Apple silicon and Intel Macs. The older Apple silicon and Intel ZIP previews are for local development testing.
+On macOS 13.3 or later, use the **Universal DMG** when it appears in the [release assets](https://github.com/lode-notes/lode/releases). Open the disk image and drag `Lode.app` to **Applications**. The universal build supports Apple silicon and Intel Macs.
+
+The Apple silicon and Intel ZIP downloads are development previews. They lack Apple notarization, so Gatekeeper can block them on first launch. Developers can also [build Lode from source](https://github.com/lode-notes/lode#build-from-source).
 
 The **iOS Simulator** ZIP runs in Xcode Simulator on Apple silicon. Unzip the download and drag `Lode.app` onto a booted iPhone simulator running iOS 16.4 or later. Contributors can help with physical-device testing and distribution. See the [contributing guide](https://github.com/lode-notes/lode/blob/main/CONTRIBUTING.md).
 
