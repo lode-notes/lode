@@ -8,6 +8,12 @@ dialog.settings-dialog {
   border-radius: var(--lode-menu-radius);
 }
 
+dialog.plugin-browser-dialog {
+  width: min(1220px, calc(100vw - 32px));
+  height: min(880px, calc(100dvh - 32px));
+}
+.plugin-browser-dialog .settings-page { max-width: 1036px; }
+
 .settings-window { display: grid; height: 100%; grid-template: auto minmax(0, 1fr) / 184px minmax(0, 1fr); }
 .settings-titlebar {
   grid-column: 1 / -1;
@@ -128,32 +134,15 @@ dialog.settings-dialog {
 .settings-page .shortcut-list li { padding: 8px 4px; }
 .settings-page .shortcut-list li:focus-within { background: var(--highlight); }
 
-.community-plugins .catalog-results button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 48px;
-  width: 100%;
-  padding: 6px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--lode-control-radius);
-  color: var(--muted);
-  text-align: start;
+.plugin-browser-dialog .plugin-card {
+  border: 1px solid color-mix(in srgb, var(--muted) 22%, var(--line));
+  border-radius: var(--lode-panel-radius);
+  background: color-mix(in srgb, var(--field) 58%, var(--surface));
 }
-.community-plugins .catalog-results button:focus-visible { outline-offset: -2px; }
-.community-plugins .catalog-results button:hover:enabled { color: var(--text); background: var(--highlight); }
-.community-plugins button:is([aria-pressed='true'], [aria-current='true']) {
-  color: var(--text);
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  border-color: var(--lode-edge);
-}
-.community-plugins .installed-filter[aria-pressed='true'] svg { color: var(--accent); }
-.community-plugins .catalog-results button[aria-current='true'] { border-inline-start-color: var(--accent); }
-.community-plugins .catalog-refresh { inline-size: 36px; padding-inline: 0; }
-.settings-plugin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px; border: 1px solid var(--line); border-radius: var(--lode-panel-radius); }
-.settings-built-ins { display: grid; gap: 12px; }
-.settings-plugin-summary { display: flex; align-items: start; gap: 12px; flex: 1 1 15rem; min-width: 0; }
-.settings-plugin-summary > div { min-width: 0; overflow-wrap: anywhere; }
+.plugin-browser-dialog .plugin-card:hover:enabled { border-color: var(--accent); background: var(--highlight); }
+.plugin-browser-dialog .catalog-filters button[aria-pressed='true'] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.plugin-browser-dialog .catalog-toolbar .secondary, .plugin-browser-dialog .catalog-sort select { min-height: 36px; font-size: .86rem; }
+.plugin-browser-dialog .catalog-toolbar .catalog-refresh { inline-size: 40px; padding-inline: 0; }
 .settings-plugin-icon {
   display: grid;
   flex: none;
@@ -165,11 +154,6 @@ dialog.settings-dialog {
   background: color-mix(in srgb, var(--accent) 9%, var(--sidebar));
   color: var(--accent);
 }
-.settings-plugin-row h3 { margin: 0 0 3px; font-size: .94rem; }
-.settings-plugin-row p { margin: 0; color: var(--muted); font-size: .85rem; line-height: 1.5; }
-.settings-plugin-details { flex: 1 1 100%; }
-.settings-plugin-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
-.settings-plugin-actions button { min-width: 80px; }
 
 @media (max-width: 690px) {
   dialog.settings-dialog { width: calc(100vw - 18px); height: calc(100dvh - 18px); }

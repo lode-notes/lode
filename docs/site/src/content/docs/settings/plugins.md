@@ -9,7 +9,7 @@ Lode’s built-in commands are available from the command palette. Daily and wee
 
 ## Built-in settings
 
-Open **Settings → Official plugins**, select a built-in tool in the list, then choose **Settings**. These preferences apply to the open project in this Lode installation. You can use the tools directly from the command palette.
+Open **Settings → Official plugins** and select a built-in tool’s card to open its settings. The Daily Notes and Note Relationships preferences apply to the open project in this Lode installation. You can use the tools directly from the command palette.
 
 | Tool | Settings |
 | --- | --- |
@@ -88,7 +88,7 @@ Once released, install it from **Settings → Official plugins**. Enable it for 
 
 Open **Settings → Official plugins**, select **Dictionary & Thesaurus**, then choose **Enable**. Select a word in the editor or in Reading view and choose **Define** or **Find synonyms** from the right-click menu to see results in a popup. Run **Open lookup panel** to search in the note sidebar. The bundled Open English WordNet dictionary works offline.
 
-Open the plugin’s **Settings** and set **Right-click lookup results** to **Lookup sidebar** to send results directly to the sidebar. You can also show or hide the **Lookup** tab, install a WordNet WN-LMF `.xml` or `.xml.gz` file, or remove an imported dictionary. Extract other archive formats first. Switch dictionaries using the selector in the lookup panel.
+On the **Dictionary & Thesaurus** details page, set **Right-click lookup results** to **Lookup sidebar** to send results directly to the sidebar. You can also show or hide the **Lookup** tab, install a WordNet WN-LMF `.xml` or `.xml.gz` file, or remove an imported dictionary. Extract other archive formats first. Switch dictionaries using the selector in the lookup panel.
 
 In Reading view, select a term or phrase and choose **Look up on Wikipedia**. Lode sends the selected text to English Wikipedia over the internet and shows matching article summaries.
 
@@ -106,14 +106,14 @@ Check the author and source before granting access. Lode does not vet community 
 
 ### Manage installs and updates
 
-Turn on **Installed** beside the search field to show only installed plugins. Select any plugin in the list to see its details.
+Search by name, author, or keyword. Choose **All**, **Installed**, or **Not installed** to filter the cards, and use **Sort** to change their order. Select a card to open its details. **Back to plugins** returns to the same search and filters.
 
 | Task | Where to go |
 | --- | --- |
-| Browse or pick a release | Turn off **Installed** to see the full list. Catalogs with multiple releases show a release picker. |
-| Review access, missing dependencies, or logs | **Project access** for the selected plugin or **Plugin logs** below the list |
+| Browse or pick a release | Select a card. Catalogs with multiple releases show a release picker in the details. |
+| Review access, missing dependencies, or logs | **Project access** for the selected plugin or **Catalog tools → Plugin logs** |
 | Change plugin preferences | **Settings** for the selected plugin |
-| Update manually or automatically | **Check for plugin updates** or **Automatically update catalog plugins** |
+| Update manually or automatically | Open **Catalog tools** and choose **Check for plugin updates** or **Automatically update catalog plugins**. |
 | Revert or uninstall | **Switch to** the previous version or **Uninstall** in the selected plugin’s details |
 | Temporarily disable downloaded plugins | Launch Lode with `--safe-mode`. |
 

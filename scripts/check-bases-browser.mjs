@@ -458,6 +458,7 @@ test('project palette opens Bases and scoped views from installed official plugi
     assert.ok(await page.evaluate(() => window.fixture.unmounted) > beforeUnmount);
 
     await run('Open community plugins');
+    await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Catalog fixture/ }).click();
     const catalog = page.getByRole('article', { name: 'Catalog fixture' });
     await catalog.getByText('Example · v15.0.0 in catalog', { exact: true }).waitFor();
     await catalog.getByRole('button', { name: 'Install', exact: true }).waitFor();

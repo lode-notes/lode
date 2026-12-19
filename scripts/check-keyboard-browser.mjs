@@ -233,8 +233,8 @@ test('settings expose editor preferences, built-in commands, and contextual keys
 
     await general.getByRole('button', { name: 'Official plugins', exact: true }).click();
     const plugins = page.getByRole('dialog', { name: 'Official plugins', exact: true });
-    await plugins.getByRole('heading', { name: 'Dictionary & Thesaurus', exact: true }).waitFor();
-    assert.equal(await plugins.getByRole('button', { name: 'Bundled', exact: true }).count(), 0);
+    await plugins.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Dictionary & Thesaurus/ }).waitFor();
+    assert.equal(await plugins.getByRole('article').count(), 0);
     await plugins.getByRole('button', { name: 'Close dialog' }).click();
     const findCommand = async (title) => {
       await page.getByRole('button', { name: 'Command palette', exact: true }).click();

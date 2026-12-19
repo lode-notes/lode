@@ -114,7 +114,9 @@ test('word lookup supports offline dictionaries and in-reader Wikipedia previews
     assert.equal(await menu.getByRole('menuitem', { name: 'Define' }).count(), 0);
     await page.keyboard.press('Escape');
 
+    const dictionaryCard = page.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Dictionary & Thesaurus/ });
     await run('Manage plugins');
+    await dictionaryCard.click();
     await page.getByRole('button', { name: 'Enable Dictionary & Thesaurus', exact: true }).click();
     await page.getByRole('button', { name: 'Disable Dictionary & Thesaurus', exact: true }).waitFor();
     await page.keyboard.press('Escape');
@@ -193,12 +195,10 @@ test('word lookup supports offline dictionaries and in-reader Wikipedia previews
     await popup.getByRole('button', { name: 'Close lookup' }).click();
 
     await run('Manage plugins');
-    const dictionarySettings = page.getByRole('button', { name: 'Dictionary & Thesaurus settings' });
-    await dictionarySettings.click();
+    await dictionaryCard.click();
     await page.getByRole('button', { name: 'Back to plugins' }).click();
-    await dictionarySettings.and(page.locator(':focus')).waitFor();
-    assert.equal(await dictionarySettings.getAttribute('aria-expanded'), 'false');
-    await dictionarySettings.click();
+    await dictionaryCard.and(page.locator(':focus')).waitFor();
+    await dictionaryCard.click();
     const destination = page.getByRole('combobox', { name: 'Right-click lookup results' });
     assert.equal(await destination.inputValue(), 'popup');
     await destination.selectOption('sidebar');
@@ -213,7 +213,7 @@ test('word lookup supports offline dictionaries and in-reader Wikipedia previews
     await panel.getByRole('searchbox', { name: 'Word or phrase' }).and(page.locator(':focus')).waitFor();
 
     await run('Manage plugins');
-    await dictionarySettings.click();
+    await dictionaryCard.click();
     const file = page.locator('input[type=file][accept=".xml,.gz"]');
     await file.setInputFiles({ name: 'invalid.xml', mimeType: 'application/xml', buffer: Buffer.from('<wrong />') });
     await page.getByText('Choose a WordNet WN-LMF XML or XML.GZ file.').waitFor();
@@ -230,7 +230,7 @@ test('word lookup supports offline dictionaries and in-reader Wikipedia previews
     await chosen.waitFor();
     assert.equal(await chosen.inputValue(), 'de:example');
     await run('Manage plugins');
-    await dictionarySettings.click();
+    await dictionaryCard.click();
     assert.equal(await destination.inputValue(), 'sidebar');
     await page.getByRole('button', { name: 'Remove German test dictionary' }).click();
     await page.getByText('Removed German test dictionary.').waitFor();

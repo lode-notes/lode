@@ -676,6 +676,7 @@ test('Ctrl+K binds a community command only while its project grant is active', 
       await search('Open community plugins');
       await command('Open community plugins').click();
       await page.getByRole('button', { name: /^Installed/ }).click();
+      await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Shortcut Fixture/ }).click();
       const toggle = page.getByRole('switch', { name: 'Enable Shortcut Fixture for this project' });
       await toggle.click();
       if (allowed) {
@@ -805,12 +806,17 @@ test('Plugin commands, panels, and catalog compatibility use API v15', { timeout
     await panel.getByRole('button', { name: 'Close dialog' }).click();
 
     await run('Open community plugins');
+    const catalog = page.getByRole('list', { name: 'Community plugins' });
+    const backToPlugins = page.getByRole('button', { name: 'Back to plugins', exact: true });
+    await catalog.getByRole('button', { name: /Current catalog package/ }).click();
     await page.getByRole('heading', { name: 'Current catalog package' }).waitFor();
     const install = page.getByRole('button', { name: 'Install', exact: true });
     assert.equal(await install.isEnabled(), true);
-    await page.getByRole('button', { name: 'Future catalog package Fixture' }).click();
+    await backToPlugins.click();
+    await catalog.getByRole('button', { name: /Future catalog package/ }).click();
     await page.getByText('This version is incompatible with this release of Lode.').waitFor();
     assert.equal(await install.count(), 0);
+    await backToPlugins.click();
     await page.getByRole('button', { name: /^Installed/ }).click();
     await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Shortcut Fixture/ }).click();
     await page.getByRole('button', { name: 'Settings for Shortcut Fixture' }).click();
@@ -1116,6 +1122,8 @@ test('Plugin mounts trusted UI, uses host CodeMirror, routes links, and resumes 
     await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Open community plugins');
     await page.keyboard.press('Enter');
     await page.getByRole('button', { name: /^Installed/ }).click();
+    await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Shortcut Fixture/ }).click();
+    await page.getByText('Catalog tools', { exact: true }).click();
     await page.getByLabel('Automatically update catalog plugins').check();
     await page.getByText('1 catalog packages updated.', { exact: true }).waitFor();
     await page.getByText('This release or its capabilities changed. Allow it again in this project.').waitFor();
@@ -1217,7 +1225,9 @@ test('Plugin wires lifecycle, editor, rendering, docking, and undoable vault ope
 
     await run('Open community plugins');
     await page.getByRole('button', { name: /^Installed/ }).click();
+    await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Shortcut Fixture/ }).click();
     await page.getByText('Allowed in this project (API v15).').waitFor();
+    await page.getByText('Catalog tools', { exact: true }).click();
     await page.getByText(/^Plugin logs/).click();
     await page.getByText('Fixture batch complete', { exact: true }).waitFor();
   }, false, 'hooks'));
@@ -1228,6 +1238,7 @@ test('Plugin reloads a watched local file and renews consent for changed permiss
     await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Open community plugins');
     await page.getByRole('option', { name: /^Open community plugins/u }).click();
     await page.getByRole('button', { name: /^Installed/ }).click();
+    await page.getByText('Catalog tools', { exact: true }).click();
     await page.getByRole('button', { name: 'Watch local package…' }).click();
     await page.getByRole('dialog', { name: 'Watch local plugin' }).getByRole('button', { name: 'Watch file' }).click();
     await page.getByRole('button', { name: 'Stop watching local plugin' }).waitFor();
@@ -2309,6 +2320,7 @@ test('Trusted plugin saved mount handles reopen across restart and stop after re
     await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Open community plugins');
     await page.getByRole('option', { name: /^Open community plugins/u }).click();
     await page.getByRole('button', { name: /^Installed/u }).click();
+    await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Shortcut Fixture/ }).click();
     await page.getByText('Saved external folders', { exact: true }).click();
     await page.getByRole('button', { name: 'Revoke Trusted mount fixture' }).click();
     await page.getByText('No saved folders for this project.', { exact: true }).waitFor();

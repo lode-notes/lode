@@ -90,7 +90,6 @@
   import SettingsBackButton from './components/SettingsBackButton.svelte';
   import BuiltInPluginSettings from './components/BuiltInPluginSettings.svelte';
   import { builtInSettingsPrefix, loadBuiltInSettings } from './lib/built-in-settings';
-  import type { SettingsKind } from './lib/built-in-settings';
   import PluginSettingsPage from './components/PluginSettingsPage.svelte';
   import CommunityPluginsPanel from './components/CommunityPlugins.svelte';
   import CommunityPanel from './components/CommunityPanel.svelte';
@@ -482,16 +481,17 @@
     x: number; y: number; restoreFocus: () => void;
     wikipedia?: { term: string; pane: number; path: string; project: string | null };
   }>();
-  let lookupSettingsOpen = $state(false);
-  let builtInPluginOpen = $state<SettingsKind>();
   let builtInSettingsRevision = $state(0);
   const appPlugins = [
-    { kind: 'journal', name: 'Daily Notes', icon: CalendarDays, requiresProject: true },
-    { kind: 'relationships', name: 'Note Relationships', icon: Link2 },
+    { id: 'journal', name: 'Daily Notes', icon: CalendarDays, requiresProject: true,
+      description: 'Create daily and weekly notes with custom folders, filenames, and templates.' },
+    { id: 'relationships', name: 'Note Relationships', icon: Link2,
+      description: 'Connect notes with parent, child, previous, next, and peer relationships.' },
   ] as const;
   const bundledPluginList = [
-    { id: 'dictionary', name: 'Dictionary & Thesaurus' },
-    ...appPlugins.map(({ kind, name }) => ({ id: kind, name })),
+    { id: 'dictionary', name: 'Dictionary & Thesaurus', icon: BookOpen,
+      description: 'Look up definitions and synonyms offline. Preview Wikipedia articles in Reading view.' },
+    ...appPlugins,
   ];
   const builtInSettings = $derived.by(() => {
     void builtInSettingsRevision;
@@ -6147,7 +6147,6 @@
       wordLookup = next;
       if (!next.installed) {
         closeLookup(false);
-        lookupSettingsOpen = false;
       }
       notify(next.installed ? 'Dictionary & Thesaurus enabled' : 'Dictionary & Thesaurus disabled');
     } catch (error) { modalError = message(error); }
@@ -8274,6 +8273,7 @@
 {/snippet}
 
 <dialog data-lode-part="dialog" data-dialog={currentModal} class:command-dialog={currentModal === 'palette'} class:settings-dialog={isSettingsPage(currentModal)}
+  class:plugin-browser-dialog={currentModal === 'plugins' || currentModal === 'community-plugins'}
   class:attachment-inspector-dialog={currentModal === 'attachment-inspector' || currentModal === 'format-markdown' || currentModal === 'find-replace' || currentModal === 'project-health'}
   class:visual-workspace-dialog={currentModal === 'vault-properties' || currentModal === 'terminal'}
   class:recent-vault-dialog={currentModal === 'recent-vaults' && mobileApp}
@@ -8937,77 +8937,29 @@
       {/if}
     </div>
    {:else if currentModal === 'plugins'}
-    {#snippet dictionaryPlugin()}
-      {@const action = wordLookup.installed ? 'Disable' : 'Enable'}
-      <article class="settings-plugin-row" aria-labelledby="dictionary-plugin-name">
-        <div class="settings-plugin-summary">
-          <span class="settings-plugin-icon" aria-hidden="true"><BookOpen size={19} /></span>
-          <div>
-            <h3 id="dictionary-plugin-name">Dictionary &amp; Thesaurus</h3>
-            <p>Look up definitions and synonyms offline. Preview Wikipedia articles in Reading view.</p>
-          </div>
-        </div>
-        <div class="settings-plugin-actions">
-          <button id="dictionary-settings" type="button" class="secondary" aria-label="Dictionary &amp; Thesaurus settings"
-            aria-expanded={lookupSettingsOpen} onclick={() => lookupSettingsOpen = !lookupSettingsOpen}>Settings</button>
-          <button type="button" class="secondary" aria-label={action + ' Dictionary & Thesaurus'} onclick={toggleWordLookup}>{action}</button>
-        </div>
-        {#if lookupSettingsOpen}
-          <div class="settings-plugin-details">
-            <SettingsBackButton label="Back to plugins" onclick={() => {
-              lookupSettingsOpen = false;
-              document.getElementById('dictionary-settings')?.focus();
-            }} />
-            <WordLookupSettings library={dictionaryLibrary} settings={wordLookup}
-              onchange={updateWordLookupSettings} openExternal={openDictionarySource} />
-          </div>
-        {/if}
-      </article>
-    {/snippet}
-    {#snippet builtInPlugin(plugin: typeof appPlugins[number])}
-      <article class="settings-plugin-row" aria-labelledby={`built-in-${plugin.kind}`}>
-        <div class="settings-plugin-summary">
-          <span class="settings-plugin-icon" aria-hidden="true"><plugin.icon size={19} /></span>
-          <h3 id={`built-in-${plugin.kind}`}>{plugin.name}</h3>
-        </div>
-        <div class="settings-plugin-actions">
-          <button id={`built-in-${plugin.kind}-settings`} type="button" class="secondary" aria-label={`Settings for ${plugin.name}`}
-            aria-expanded={builtInPluginOpen === plugin.kind} onclick={() => builtInPluginOpen = builtInPluginOpen === plugin.kind ? undefined : plugin.kind}>Settings</button>
-        </div>
-        {#if builtInPluginOpen === plugin.kind}
-          <div class="settings-plugin-details">
-            <SettingsBackButton label="Back to plugins" onclick={() => {
-              builtInPluginOpen = undefined;
-              document.getElementById(`built-in-${plugin.kind}-settings`)?.focus();
-            }} />
-            {#if 'requiresProject' in plugin && !vaultKey}
-              <p>Open a local project to edit these settings.</p>
-            {:else}
-              {#key vaultKey}
-                <BuiltInPluginSettings kind={plugin.kind} project={vaultKey} onsave={() => builtInSettingsRevision++} />
-              {/key}
-            {/if}
-          </div>
-        {/if}
-      </article>
-    {/snippet}
     {#snippet bundledDetails(id: string)}
       {#if id === 'dictionary'}
-        {@render dictionaryPlugin()}
+        {@const action = wordLookup.installed ? 'Disable' : 'Enable'}
+        <div><button type="button" class="secondary" aria-label={action + ' Dictionary & Thesaurus'} onclick={toggleWordLookup}>{action}</button></div>
+        {#if modalError}<p class="modal-error" role="alert">{modalError}</p>{/if}
+        <WordLookupSettings library={dictionaryLibrary} settings={wordLookup}
+          onchange={updateWordLookupSettings} openExternal={openDictionarySource} />
       {:else}
-        {@const plugin = appPlugins.find(({ kind }) => kind === id)}
-        {#if plugin}{@render builtInPlugin(plugin)}{/if}
+        {@const plugin = appPlugins.find((item) => item.id === id)}
+        {#if plugin}
+          {#if 'requiresProject' in plugin && !vaultKey}
+            <p>Open a local project to edit these settings.</p>
+          {:else}
+            {#key vaultKey}
+              <BuiltInPluginSettings kind={plugin.id} project={vaultKey} onsave={() => builtInSettingsRevision++} />
+            {/key}
+          {/if}
+        {/if}
       {/if}
     {/snippet}
-    {#if desktopWindow || mobileApp}
-      <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} official bundledPlugins={bundledPluginList} {bundledDetails}
-        settingsPages={pluginSettingsPages} {trustedSettingsPages} hasTrustedSettings={(id) => trustedPlugins.settingsPages.some(({ owner }) => owner === id)} />
-    {:else}
-      <div class="settings-built-ins">
-        {@render dictionaryPlugin()}
-        {#each appPlugins as plugin (plugin.kind)}{@render builtInPlugin(plugin)}{/each}
-      </div>
-    {/if}
+    <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} official showDownloads={desktopWindow || mobileApp}
+      bundledPlugins={bundledPluginList} {bundledDetails} settingsPages={pluginSettingsPages} {trustedSettingsPages}
+      hasTrustedSettings={(id) => trustedPlugins.settingsPages.some(({ owner }) => owner === id)} />
    {:else if currentModal === 'community-plugins' && (desktopWindow || mobileApp)}
     <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} settingsPages={pluginSettingsPages}
       {trustedSettingsPages} hasTrustedSettings={(id) => trustedPlugins.settingsPages.some(({ owner }) => owner === id)} />

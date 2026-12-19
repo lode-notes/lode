@@ -311,29 +311,48 @@ for (const mobile of [false, true]) {
       const pluginSettings = community.getByRole('button', { name: 'Settings for Review fixture' });
       const installedFilter = community.getByRole('button', { name: /^Installed/ });
       const catalogOnly = pluginList.getByRole('button', { name: /Catalog-only fixture/ });
+      const reviewCard = pluginList.getByRole('button', { name: /Review fixture/ });
       const searchPlugins = community.getByRole('searchbox', { name: 'Search community plugins' });
+      const backToPlugins = community.getByRole('button', { name: 'Back to plugins', exact: true });
       const installReview = page.getByRole('dialog', { name: 'Plugin installed', exact: true });
       await catalogOnly.waitFor();
-      assert.equal(await pluginList.getByRole('button', { name: /Review fixture/ }).count(), 1);
+      assert.equal(await reviewCard.count(), 1);
+      assert.equal(await community.getByRole('article').count(), 0);
+      const cardStyle = await catalogOnly.evaluate((card) => {
+        const { borderTopStyle, backgroundColor } = getComputedStyle(card);
+        return { borderTopStyle, backgroundColor };
+      });
+      assert.equal(cardStyle.borderTopStyle, 'solid');
+      assert.notEqual(cardStyle.backgroundColor, 'rgba(0, 0, 0, 0)');
+      const catalogBounds = await catalogOnly.boundingBox();
+      const reviewBounds = await reviewCard.boundingBox();
+      assert.ok(mobile ? catalogBounds.y + catalogBounds.height <= reviewBounds.y : catalogBounds.x + catalogBounds.width <= reviewBounds.x);
+
+      const sort = community.getByRole('combobox', { name: 'Sort' });
+      await sort.selectOption('name-desc');
+      assert.match(await pluginList.getByRole('button').first().innerText(), /Review fixture/);
+      await community.getByRole('button', { name: /^Not installed/ }).click();
+      await reviewCard.waitFor({ state: 'hidden' });
       await catalogOnly.click();
       await community.getByRole('article', { name: 'Catalog-only fixture' }).getByRole('button', { name: 'Install', exact: true }).waitFor();
+      await pluginList.waitFor({ state: 'hidden' });
+      await backToPlugins.click();
+      await catalogOnly.and(page.locator(':focus')).waitFor();
+      await reviewCard.waitFor({ state: 'hidden' });
+      assert.equal(await sort.inputValue(), 'name-desc');
+
       await searchPlugins.fill('fixture');
       await installedFilter.click();
-      assert.equal(await searchPlugins.inputValue(), 'fixture');
       await catalogOnly.waitFor({ state: 'hidden' });
-      const details = community.getByRole('article', { name: 'Review fixture' });
-      const listBox = await pluginList.boundingBox();
-      const detailBox = await details.boundingBox();
-      assert.ok(mobile ? listBox.y + listBox.height <= detailBox.y : listBox.x + listBox.width <= detailBox.x);
-      await pluginSettings.click();
-      await installedFilter.click();
-      await catalogOnly.waitFor();
-      assert.equal(await pluginSettings.getAttribute('aria-expanded'), 'true');
       await page.evaluate(() => { window.fixture.catalogOffline = true; });
       await community.getByRole('button', { name: 'Refresh catalog' }).click();
       await community.getByRole('alert').filter({ hasText: 'Catalog is offline' }).waitFor();
-      await details.getByRole('switch', { name: 'Enable Review fixture for this project' }).waitFor();
       await page.evaluate(() => { window.fixture.catalogOffline = false; });
+      await reviewCard.click();
+      const details = community.getByRole('article', { name: 'Review fixture' });
+      await details.getByRole('heading', { name: 'Review fixture' }).and(page.locator(':focus')).waitFor();
+      await details.getByRole('switch', { name: 'Enable Review fixture for this project' }).waitFor();
+      await pluginSettings.click();
       const labelButton = page.getByRole('button', { name: /^Change review label/ });
       await labelButton.click();
       const pluginDialog = page.getByRole('dialog', { name: 'Review label' });
@@ -355,6 +374,10 @@ for (const mobile of [false, true]) {
       await labelButton.waitFor();
       await pluginSettings.click();
       await labelButton.waitFor({ state: 'hidden' });
+      await backToPlugins.click();
+      assert.equal(await searchPlugins.inputValue(), 'fixture');
+      await catalogOnly.waitFor({ state: 'hidden' });
+      await community.getByRole('button', { name: /^All / }).click();
       await catalogOnly.click();
       await community.getByRole('article', { name: 'Catalog-only fixture' }).getByRole('button', { name: 'Install', exact: true }).click();
       await installReview.getByRole('button', { name: 'Enable', exact: true }).click();
@@ -509,8 +532,7 @@ for (const mobile of [false, true]) {
       });
       await importAccessPackage('1.0.0');
       await installReview.getByRole('button', { name: 'Keep disabled' }).click();
-      await pluginList.getByRole('button', { name: /Access fixture/ }).waitFor();
-      assert.equal(await searchPlugins.inputValue(), '');
+      await searchPlugins.waitFor({ state: 'hidden' });
       const enable = page.getByRole('switch', { name: 'Enable Access fixture for this project' });
       assert.equal(await enable.isChecked(), false);
       const access = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Access fixture' }) });
@@ -546,6 +568,8 @@ for (const mobile of [false, true]) {
       await row(access, 'Run with Lode’s app-window privileges').getByText('Allowed', { exact: true }).waitFor();
       await page.waitForFunction(() => window.fixture.importedTrustedReleases === 1);
 
+      await backToPlugins.click();
+      assert.equal(await searchPlugins.inputValue(), 'Review fixture');
       await importAccessPackage('1.0.1');
       await installReview.getByText(/runs? with Lode’s app-window privileges/i).first().waitFor();
       assert.equal(await page.evaluate(() => window.fixture.importedTrustedReleases), 1);
@@ -564,6 +588,7 @@ for (const mobile of [false, true]) {
       await row(access, 'Run with Lode’s app-window privileges').getByText('Off', { exact: true }).waitFor();
       assert.equal(await enable.isChecked(), true);
       await page.waitForFunction(() => window.fixture.importedCleanups === 2);
+      await backToPlugins.click();
       await importAccessPackage('1.0.1');
       await community.getByRole('status').filter({ hasText: /^Access fixture installed\.$/ }).waitFor();
       assert.equal(await trust.isChecked(), false);

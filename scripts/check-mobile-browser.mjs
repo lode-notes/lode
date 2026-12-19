@@ -414,11 +414,10 @@ function checkPhoneWorkspace(publishBundle = null) {
     await official.getByRole('button', { name: /^Installed/ }).tap();
     await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Dictionary & Thesaurus/ }).tap();
     const dictionary = official.getByRole('article', { name: 'Dictionary & Thesaurus' });
-    await dictionary.getByRole('button', { name: 'Dictionary & Thesaurus settings' }).tap();
     await dictionary.getByText('Add a dictionary', { exact: true }).waitFor();
     assert.equal(await dictionary.getByRole('button', { name: 'View on GitHub' }).count(), 0);
-    assert.equal(await official.getByRole('button', { name: 'Bundled', exact: true }).count(), 0);
     if (publishBundle) {
+      await official.getByRole('button', { name: 'Back to plugins' }).tap();
       await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Project Publish/ }).tap();
       const profile = official.getByRole('article', { name: 'Project Publish' });
       await profile.getByRole('button', { name: 'Settings for Project Publish' }).tap();
@@ -622,6 +621,7 @@ test('mobile v15 runs inline serializers and cleans up nested render scopes on t
     const trust = async () => {
       await command('Open community plugins');
       await page.getByRole('button', { name: /^Installed/ }).tap();
+      await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Portable fixture/ }).tap();
       return page.getByRole('checkbox', { name: 'Grant permission to run with Lode’s app-window privileges' });
     };
     await command('Switch to Read');
@@ -655,6 +655,7 @@ test('mobile plugin composes block grammars and scopes serializers and CodeMirro
     const settings = async () => {
       await command('Open community plugins');
       await page.getByRole('button', { name: /^Installed/ }).tap();
+      await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Portable fixture/ }).tap();
       return page.getByRole('checkbox', { name: 'Grant permission to run with Lode’s app-window privileges' });
     };
     await (await settings()).tap();
@@ -698,6 +699,7 @@ test('mobile plugin evaluates a live inline Bases view after project trust', { t
     await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Open community plugins');
     await page.getByRole('option', { name: /^Open community plugins/ }).tap();
     await page.getByRole('button', { name: /^Installed/ }).tap();
+    await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Portable fixture/ }).tap();
     await page.getByRole('checkbox', { name: 'Grant permission to run with Lode’s app-window privileges' }).tap();
     await page.getByRole('dialog', { name: 'Trust this plugin release' }).getByRole('button', { name: 'Trust release' }).tap();
     await page.keyboard.press('Escape');
@@ -714,6 +716,7 @@ test('mobile plugin exposes external folders and secrets after their individual 
     await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Open community plugins');
     await page.getByRole('option', { name: /^Open community plugins/ }).tap();
     await page.getByRole('button', { name: /^Installed/ }).tap();
+    await page.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Portable fixture/ }).tap();
     await page.getByRole('checkbox', { name: 'Grant permission to run with Lode’s app-window privileges' }).tap();
     await page.getByRole('dialog', { name: 'Trust this plugin release' }).getByRole('button', { name: 'Trust release' }).tap();
     await page.waitForFunction(() => window.pluginPlatformApi);

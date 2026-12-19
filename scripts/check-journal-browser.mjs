@@ -248,7 +248,6 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
     await official.getByRole('button', { name: /^Installed/ }).click();
     await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Daily Notes/ }).click();
     const journalSettings = official.getByRole('article', { name: 'Daily Notes' });
-    await journalSettings.getByRole('button', { name: 'Settings for Daily Notes' }).click();
     const dailySettings = journalSettings.getByRole('group', { name: 'Daily notes', exact: true });
     await dailySettings.getByLabel('Folder', { exact: true }).fill('Journal/Days');
     await dailySettings.getByLabel('Filename pattern').fill('{day}-{month}-{year}');
