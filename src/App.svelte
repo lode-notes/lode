@@ -208,8 +208,6 @@
   import { mountInlineProperties } from './plugins/inline-properties/render';
   import type { InlinePropertyHost } from './plugins/inline-properties/render';
   import { RelationshipIndex } from './plugins/note-relationships/graph';
-  import { loadFlashcardForm, loadFlashcardReview, loadFlashcardTools } from './plugins/flashcards';
-  import type { Flashcard, FlashcardDraft, flashcardEdit } from './plugins/flashcards/cards';
   import { loadImportInbox, loadImportInboxSession } from './plugins/import-inbox';
   import { loadReadingHighlightSession, loadReadingHighlightSync } from './plugins/reading-highlight-sync';
   import { loadVaultPublish } from './plugins/vault-publish';
@@ -431,7 +429,7 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'vault-properties' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'vault-properties' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
   type SettingsLocation = { page: SettingsPage; triggerId?: string; scrollTop: number };
   let layout = $state.raw(loadLayout());
   let temporaryDetailsTab = $state<Layout['detailsTab']>();
@@ -504,7 +502,6 @@
   let builtInSettingsRevision = $state(0);
   const appPlugins = [
     { kind: 'journal', name: 'Daily Notes', icon: CalendarDays, requiresProject: true },
-    { kind: 'flashcards', name: 'Flashcard Review', icon: Layers },
     { kind: 'visual', name: 'Visual Workspace', icon: Network },
     { kind: 'relationships', name: 'Note Relationships', icon: Link2 },
     ...(desktop ? [
@@ -521,7 +518,7 @@
     void builtInSettingsRevision;
     return {
       journal: loadBuiltInSettings(vaultKey, 'journal'),
-      flashcards: loadBuiltInSettings(vaultKey, 'flashcards'), publish: loadBuiltInSettings(vaultKey, 'publish'),
+      publish: loadBuiltInSettings(vaultKey, 'publish'),
       visual: loadBuiltInSettings(vaultKey, 'visual'), relationships: loadBuiltInSettings(vaultKey, 'relationships'),
     };
   });
@@ -565,7 +562,6 @@
   });
   let visualMode = $state<'graph' | 'local' | 'board'>('graph');
   let chartTarget = $state.raw<NonNullable<ReturnType<Editor['sourceSelection']>> & { editor: Editor; vault: typeof model.vault }>();
-  let flashcardTarget = $state.raw<{ editor: Editor; vault: typeof model.vault; path: string; source: string; draft: FlashcardDraft }>();
   let aiDialog = $state.raw<import('svelte').ComponentProps<typeof import('./components/PluginAi.svelte').default>>();
   let terminalTarget = $state.raw<{ root: string; sha256: string; active: () => boolean }>();
   type CommunityPanelSession = {
@@ -658,8 +654,6 @@
     : currentModal === 'insert-emoji' ? 'Insert emoji'
     : currentModal === 'new-base' ? 'Create base'
     : currentModal === 'command-buttons' ? 'Custom buttons'
-    : currentModal === 'create-flashcard' ? flashcardTarget?.draft.id ? 'Edit flashcard' : 'Create flashcard'
-    : currentModal === 'flashcard-review' ? 'Flashcard Review'
     : currentModal === 'import-inbox' ? 'Import Inbox'
     : currentModal === 'reading-highlight-sync' ? 'Reading Highlight Sync'
     : currentModal === 'vault-publish' ? 'Project Publish'
@@ -699,7 +693,6 @@
   let appendHeading = $state(-1);
   let appendHeadingsLoading = $state(false);
   const appendHeadings = $derived(appendSource === undefined ? [] : noteOutline(appendSource.replace(/^\uFEFF/, '')));
-  let flashcardTag = $state<string>();
   let managedPath = $state('');
   let newNoteFolder = $state('');
   let moveFolder = $state('');
@@ -2205,7 +2198,6 @@
     if (kind !== 'format-markdown') formatTarget = undefined;
     if (kind !== 'find-replace') findReplaceTarget = undefined;
     if (kind !== 'offline-chart') chartTarget = undefined;
-    if (kind !== 'create-flashcard') flashcardTarget = undefined;
     if (kind !== 'insert-footnote' && kind !== 'insert-project-link' && kind !== 'insert-attachment' && kind !== 'insert-emoji' && kind !== 'insert-block-query') insertionTarget = undefined;
     if (currentModal === 'paste' && kind !== 'paste') resetPasteJob();
     if (kind !== 'insert-template') templateTarget = undefined;
@@ -2331,7 +2323,6 @@
     formatTarget = undefined;
     findReplaceTarget = undefined;
     chartTarget = undefined;
-    flashcardTarget = undefined;
     insertionTarget = undefined;
     templateTarget = undefined;
     defaultTemplateRequest = undefined;
@@ -2546,7 +2537,6 @@
     formatTarget = undefined;
     findReplaceTarget = undefined;
     chartTarget = undefined;
-    flashcardTarget = undefined;
     insertionTarget = undefined;
     templateTarget = undefined;
     defaultTemplateRequest = undefined;
@@ -3027,7 +3017,6 @@
     openContextMenu(event, [linkContextActions(context.link), wordLookupActions(context.lookupText, event, context), table, ...context.groups, [
       { label: 'Focus block', run: () => focusMarkdownBlock(context.position, index) },
       { label: 'Bookmark block', run: () => bookmarkCurrentBlock(context.position) }, ...moveSelection, ...extract,
-      { label: 'Turn line into flashcard', run: openFlashcard },
     ], pluginNoteActions(activePath, 'editor'), noteContextActions(), mobileApp ? [] : [{
       label: `${distractionFree ? 'Leave' : 'Enter'} distraction-free mode`,
       shortcut: shortcutLabel(keyboard, 'toggle-distraction-free'), run: toggleDistractionFree,
@@ -5125,11 +5114,6 @@
     pending?.resolve(answers);
   }
 
-  function openFlashcardReview(tag?: string) {
-    flashcardTag = tag;
-    return showModal('flashcard-review');
-  }
-
   async function openVaultGit(mode?: 'changes' | 'history') {
     const path = activePath;
     const vault = model.vault;
@@ -5441,29 +5425,53 @@
 
   function trustedProjectAccess(vault: DesktopVault, owner: string, active: () => boolean,
     dispose: (cleanup: PluginCleanup) => PluginCleanup, signal: AbortSignal, grants: readonly PluginPermission[]):
-    Pick<TrustedPluginContextV15, 'notes' | 'journal'> {
+    Pick<TrustedPluginContextV15, 'notes' | 'journal'> & { captureEditor: NonNullable<TrustedPluginContextV15['editor']['capture']> } {
     const check = (permission: PluginPermission) => {
       if (!active() || !grants.includes(permission)) throw new Error(`This operation needs ${permission} in the current project.`);
     };
     const { notes } = model.pluginContext(grants, async () => {}, { active, signal, trusted: true });
+    const watch = <T,>(read: () => T, listen: (value: T) => void) => {
+      check('vault:read');
+      return dispose($effect.root(() => {
+        $effect(() => {
+          if (!active()) return;
+          const value = read();
+          untrack(() => {
+            try { listen(value); } catch (error) { community.record(owner, 'error', message(error)); }
+          });
+        });
+      }));
+    };
     return {
+      captureEditor: (index) => {
+        check('editor:read');
+        const path = panes[index]?.active;
+        const editor = paneUI[index]?.editor;
+        const current = () => active() && !model.busy && !settingsTransferBusy && !paneUI[index]?.blockFocus && panes[index]?.active === path
+          && (panes[index]?.view ?? layout.view) !== 'read' && paneUI[index]?.editor === editor;
+        const selection = path && isMarkdown(path) && current() ? editor?.pluginSelections() : undefined;
+        if (!path || !selection) return null;
+        return {
+          path, markdown: selection.text(0, selection.length), mainIndex: selection.mainIndex,
+          ranges: selection.ranges.map(({ anchor, head }) => ({ anchor, head })),
+          apply: (changes, ranges) => {
+            check('editor:write');
+            if (!current() || !selection.transact(changes, ranges)) return false;
+            void tick().then(() => { if (current() && !pluginModal) editor?.focus(); });
+            return true;
+          },
+        };
+      },
       notes: {
         read: notes.read, create: notes.create, update: notes.update,
-        watchIndex: (listen) => {
-          check('vault:read');
-          return dispose($effect.root(() => {
-            $effect(() => {
-              if (!active()) return;
-              const notes = model.notes.map(({ path }) => ({ path, title: noteTitle(path) }));
-              const documents = model.searchCorpus.flatMap(({ path, source }) =>
-                isMarkdown(path) && source !== undefined ? [{ path, source }] : []);
-              const snapshot = { notes, documents, indexing: model.indexing, skipped: model.indexMisses };
-              untrack(() => {
-                try { listen(snapshot); } catch (error) { community.record(owner, 'error', message(error)); }
-              });
-            });
-          }));
-        },
+        watchIndex: (listen) => watch(() => ({
+          notes: model.notes.map(({ path }) => ({ path, title: noteTitle(path) })),
+          documents: model.searchCorpus.flatMap(({ path, source }) =>
+            isMarkdown(path) && source !== undefined ? [{ path, source }] : []),
+          indexing: model.indexing, skipped: model.indexMisses,
+        }), listen),
+        watchTags: (listen) => watch(() => [...model.tagIndex].map(([key, { name, paths }]) =>
+          ({ key, name, paths: [...paths] })), listen),
         refresh: async () => {
           check('vault:read');
           await refresh();
@@ -6244,37 +6252,6 @@
     } catch (error) { modalError = message(error); }
   }
 
-  async function openFlashcard() {
-    if (model.busy || view === 'read' || !activePath) return;
-    const editor = activeEditor;
-    const context = editor?.sourceSelection();
-    if (!editor || !context) { notify('Choose one line to make a flashcard'); return; }
-    const path = activePath;
-    const vault = model.vault;
-    try {
-      const { prepareFlashcard } = await loadFlashcardTools();
-      if (model.busy || activeEditor !== editor || activePath !== path || model.vault !== vault) return;
-      flashcardTarget = { editor, path, vault, source: context.note, draft: prepareFlashcard(context.note, context.selection) };
-      await showModal('create-flashcard');
-    } catch (error) { uiError = message(error); }
-  }
-
-  function applyFlashcard(edit: ReturnType<typeof flashcardEdit>) {
-    const target = flashcardTarget;
-    if (!target || model.busy || target.vault !== model.vault || target.path !== activePath ||
-        target.editor !== activeEditor || !target.editor.applySourceChange(edit, target.source)) return false;
-    closeModal();
-    target.editor.focus();
-    notify(target.draft.id ? 'Flashcard updated' : 'Flashcard created');
-    return true;
-  }
-
-  async function openFlashcardSource(card: Flashcard) {
-    await openSearchResult(card.path, { from: card.from, to: card.from + card.line.length, line: 0, before: '', text: card.line,
-      after: '', anchor: card.line, anchorOffset: 0 });
-    if (currentModal === 'flashcard-review' && activePath === card.path) { closeModal(); await tick(); activeEditor?.focus(); }
-  }
-
   function openVisualWorkspace(mode: typeof visualMode) {
     if (model.busy || (mode === 'local' && (!activePath || attachment))) return;
     visualMode = mode;
@@ -6731,14 +6708,6 @@
     add(showSync ? undefined : 'Available in a Lode app workspace.',
       { id: 'open-sync-status', title: 'Open Sync status', detail: 'Lode Sync', icon: Cloud,
         keywords: 'project cloud sync status paused sign in sign up account', run: () => showModal('lode-sync') });
-    addNameable(busy, { id: 'flashcard-review', title: 'Review flashcards', detail: 'Flashcard Review', icon: ListChecks,
-        run: () => openFlashcardReview(), keywords: 'study cards spaced repetition recall due tag' });
-    addNameable(busy, ...[...model.tagIndex].map(([key, { name }]): PaletteEntry => ({
-      id: `review-flashcards-tag:${key}`, title: `Review flashcards · #${name}`, detail: 'Flashcard Review',
-      icon: Tag, keywords: 'start study by tag', run: () => openFlashcardReview(key), nameable: 'project',
-    })));
-    addNameable(editor, { id: 'create-flashcard', title: 'Turn line into flashcard',
-        detail: 'Flashcard Review', icon: FileText, run: openFlashcard, keywords: 'create edit flashcard question answer study selection' });
     addNameable(busy,
       { id: 'vault-graph', title: 'Open project graph', detail: 'Visual Workspace', icon: Network,
         run: () => openVisualWorkspace('graph'), keywords: 'project-wide backlinks connections network map tags attachments orphans' },
@@ -7822,10 +7791,6 @@
     <button class="icon-button" title="Workspaces" aria-label="Workspaces" data-tour="workspaces" disabled={workspaceBusy} onclick={showWorkspaces}><Layers size={19} /></button>
     {@render paletteControl()}
     {#if desktop}<button class="icon-button" title="Quick capture" aria-label="Quick capture" data-tour="quick-capture" disabled={workspaceBusy} onclick={openCapture}><Inbox size={18} /></button>{/if}
-    {#if panelButtonVisible('flashcards')}
-      <button class="icon-button" type="button" title="Review flashcards" aria-label="Review flashcards" disabled={workspaceBusy}
-        onclick={() => runPanelCommand('flashcard-review')}><Layers size={18} /></button>
-    {/if}
     {@render customCommandButtons('rail')}
     <div class="rail-spacer"></div>
     {#if showSync}
@@ -8746,22 +8711,6 @@
     {:else}
       <p class="modal-form muted" role="status">{model.vault ? 'Starting Reading Highlight Sync…' : 'Open a local project to sync highlights.'}</p>
     {/if}
-  {:else if currentModal === 'create-flashcard' && flashcardTarget}
-    {#await loadFlashcardForm()}
-      <p class="modal-form muted" role="status">Opening flashcard editor…</p>
-    {:then { default: FlashcardForm }}
-      <FlashcardForm draft={flashcardTarget.draft} onapply={applyFlashcard} />
-    {:catch}
-      <p class="modal-error" role="alert">Could not load Flashcard Review.</p>
-    {/await}
-  {:else if currentModal === 'flashcard-review'}
-    {#await loadFlashcardReview()}
-      <p class="modal-form muted" role="status">Opening Flashcard Review…</p>
-    {:then { default: FlashcardReview }}
-      {#key vaultKey}<FlashcardReview {model} project={vaultKey} settings={builtInSettings.flashcards} initialTag={flashcardTag} onopen={openFlashcardSource} />{/key}
-    {:catch}
-      <p class="modal-error" role="alert">Could not load Flashcard Review.</p>
-    {/await}
   {:else if currentModal === 'project-health' && model.vault}
     {#await import('./components/ProjectHealth.svelte')}
       <p class="modal-form muted" role="status">Opening project health check…</p>

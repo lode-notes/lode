@@ -1537,11 +1537,10 @@ test('custom command buttons run, move between panels, hide, and persist', { tim
   const rail = page.getByRole('navigation', { name: 'Workspace tools' });
   const header = page.getByRole('banner', { name: 'Workspace layout' });
   const status = page.getByLabel('Status bar');
-  await rail.getByRole('button', { name: 'Review flashcards' }).click();
-  await page.getByRole('dialog', { name: 'Flashcard Review' }).getByRole('button', { name: 'Close dialog' }).click();
-  await rail.getByRole('button', { name: 'Review flashcards' }).click({ button: 'right' });
-  await page.getByRole('menuitemcheckbox', { name: 'Review flashcards', checked: true }).click();
-  await rail.getByRole('button', { name: 'Review flashcards' }).waitFor({ state: 'detached' });
+  const find = header.getByRole('button', { name: 'Find in note' });
+  await find.click({ button: 'right' });
+  await page.getByRole('menuitemcheckbox', { name: 'Find in note', checked: true }).click();
+  await find.waitFor({ state: 'detached' });
 
   const dialog = page.getByRole('dialog', { name: 'Custom buttons' });
   const close = () => dialog.getByRole('button', { name: 'Close dialog' }).click();
@@ -1573,7 +1572,7 @@ test('custom command buttons run, move between panels, hide, and persist', { tim
   await page.getByRole('menuitemcheckbox', { name: 'My bookmarks', checked: true }).click();
   await page.reload();
   assert.equal(await button.count(), 0);
-  assert.equal(await rail.getByRole('button', { name: 'Review flashcards' }).count(), 0);
+  assert.equal(await find.count(), 0);
   await status.click({ button: 'right' });
   await page.getByRole('menuitemcheckbox', { name: 'My bookmarks', checked: false }).click();
   await button.waitFor();

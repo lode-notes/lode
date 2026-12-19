@@ -927,7 +927,15 @@ export interface PluginNoteIndex {
   readonly skipped: number;
 }
 
+export interface PluginProjectTag {
+  readonly key: string;
+  readonly name: string;
+  readonly paths: readonly string[];
+}
+
 export interface PluginMarkdownExtensions extends PluginMarkdownSerializers {
+  /** Parse the Markdown body with Lode’s syntax. Tree offsets are relative to bodyStart. */
+  parse?(markdown: string): { bodyStart: number; tree: ReturnType<typeof import('@codemirror/language').syntaxTree> };
   /** Extend a user-initiated checkbox or task status edit. Requires editor:extensions and editor:write. */
   registerTaskEdit?(edit: PluginTaskEdit): PluginCleanup;
   /** Serialize an owned inline declaration. Return null for the default output. HTML is sanitized by Lode. */
@@ -945,6 +953,7 @@ interface TrustedPluginWindow {
   /** Project notes. Read, create, and update operations use the corresponding vault grants. */
   readonly notes?: Pick<CommunityNoteOperations, 'read' | 'create' | 'update'> & {
     watchIndex(listener: (index: PluginNoteIndex) => void): PluginCleanup;
+    watchTags?(listener: (tags: readonly PluginProjectTag[]) => void): PluginCleanup;
     refresh(): Promise<void>;
     openAt(path: string, range: PluginSourceRange & { anchor?: string; anchorOffset?: number }): Promise<void>;
   };
@@ -1000,6 +1009,11 @@ interface TrustedPluginWindow {
     }): PluginCleanup;
   };
   readonly editor: {
+    /** Capture an editable pane and its selections. Requires editor:read. */
+    capture?(pane: number): (PluginEditorDocument & {
+      /** Apply one undoable transaction if the captured document and selections still match. Requires editor:write. */
+      apply(changes: readonly PluginTextChange[], selection?: PluginEditorRanges): boolean;
+    }) | null;
     registerSuggestions(id: string, provide: (context: PluginEditorSuggestionContext) =>
       PluginEditorSuggestionResult | null | Promise<PluginEditorSuggestionResult | null>): PluginCleanup;
   };

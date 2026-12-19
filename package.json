@@ -37,8 +37,6 @@
     "check:bases": "node --test scripts/check-bases.mjs",
     "check:bases-browser": "node --test scripts/check-bases-browser.mjs",
     "check:journal-browser": "node --test scripts/check-journal-browser.mjs",
-    "check:flashcards": "node --test scripts/check-flashcards.mjs",
-    "check:flashcards-browser": "node --test scripts/check-flashcards-browser.mjs",
     "check:import-inbox": "node --test scripts/check-import-inbox.mjs",
     "check:import-inbox-browser": "node --test scripts/check-import-inbox-browser.mjs",
     "check:reading-highlight-sync": "node --test scripts/check-reading-highlight-sync.mjs",

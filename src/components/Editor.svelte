@@ -3,7 +3,9 @@
   import * as codeMirrorView from '@codemirror/view';
   import * as codeMirrorLanguage from '@codemirror/language';
 
-  export const pluginCodeMirror = { state: codeMirrorState, view: codeMirrorView, language: codeMirrorLanguage };
+  import { parseNoteMarkdown } from '../lib/markdown-syntax';
+
+  export const pluginCodeMirror = { state: codeMirrorState, view: codeMirrorView, language: codeMirrorLanguage, parseMarkdown: parseNoteMarkdown };
 </script>
 
 <script lang="ts">

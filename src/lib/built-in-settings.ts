@@ -2,11 +2,9 @@ import { newNotePath, parentPath } from './paths';
 import { portableFolder } from './watched-folder';
 import type { OrphanFilter } from '../plugins/visual-workspace/graph';
 
-export const reviewPresets = ['frequent', 'balanced', 'relaxed'] as const;
 
 export interface JournalLocation { folder: string; pattern: string; template: string }
 export type JournalSettings = Record<'daily' | 'weekly', JournalLocation>;
-export interface FlashcardSettings { newLimit: number; reviewLimit: number; preset: typeof reviewPresets[number] }
 export interface PublishProfile { name: string; title: string; notes: string[]; images: boolean }
 export interface GraphFilters { query: string; tags: boolean; attachments: boolean; orphans: OrphanFilter; hops: number }
 export interface SavedGraphView extends GraphFilters { name: string }
@@ -17,11 +15,10 @@ export const defaultJournal: JournalSettings = {
   daily: { folder: 'Daily', pattern: '{year}-{month}-{day}', template: '' },
   weekly: { folder: 'Weekly', pattern: '{year}-W{week}', template: '' },
 };
-export const defaultFlashcards: FlashcardSettings = { newLimit: 0, reviewLimit: 0, preset: 'balanced' };
 export const defaultGraphFilters: GraphFilters = { query: '', tags: false, attachments: false, orphans: 'all', hops: 1 };
 export const defaultRelations: RelationshipFields = { up: 'up', down: 'down', prev: 'prev', next: 'next', same: 'same' };
 const defaults = {
-  journal: defaultJournal, flashcards: defaultFlashcards, publish: [] as PublishProfile[],
+  journal: defaultJournal, publish: [] as PublishProfile[],
   visual: { grouping: 'status', filters: defaultGraphFilters, views: [] } as VisualSettings,
   relationships: defaultRelations,
 };
@@ -67,12 +64,6 @@ function validate(kind: SettingsKind, settings: BuiltInSettings[SettingsKind]) {
   if (kind === 'journal') {
     const journal = settings as JournalSettings;
     return { daily: validateJournalLocation('daily', journal.daily), weekly: validateJournalLocation('weekly', journal.weekly) };
-  }
-  if (kind === 'flashcards') {
-    const flashcards = settings as FlashcardSettings;
-    if (!reviewPresets.includes(flashcards.preset) || !bounded(flashcards.newLimit, 0, 10000) || !bounded(flashcards.reviewLimit, 0, 10000)) {
-      throw new Error('Choose a preset and limits between 0 and 10,000.');
-    }
   }
   if (kind === 'visual') {
     const { filters, views } = settings as VisualSettings;

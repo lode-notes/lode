@@ -13,6 +13,7 @@ Start with the [Lode starter](https://github.com/lode-notes/lode/tree/main/templ
 | --- | --- |
 | `Plugin.onload`, `onunload`, `registerEvent`, `registerInterval` | Use declared lifecycle hooks, `project-open`, and best-effort `project-close`. With `process:run`, keep module state and use declared timers through `process.schedule`. |
 | `addCommand`, `checkCallback`, `file-menu`, `editor-menu` | Use `commands.register` with an `available` callback and `menus.register` to build actions for the clicked target. Use manifest commands and menus for static contributions in the sandbox. |
+| Interactive editor edits | Trusted views can capture the current pane with `api.editor.capture` and apply a conflict-checked transaction later. Use `api.markdown.parse` for Lode’s Markdown syntax and `api.notes.watchTags` for the project tag index. |
 | Vault-backed task views | Trusted views can subscribe with `api.notes?.watchIndex`, open source ranges with `api.notes.openAt`, and extend user-initiated checkbox edits with `api.markdown.registerTaskEdit`. |
 | `addRibbonIcon`, `addStatusBarItem` | Use declared `toolbar` targets or trusted desktop `workspace.registerWidget` for dynamic controls. |
 | `ItemView`, `FileView` | Use `workspace.registerViewType` and `createView` for separate tab instances. Move setup and teardown into `create`, `mount`, and `onClose`. Use `onChange` for state and pane changes. Sandboxed attachment viewers can use `fileViews`. |

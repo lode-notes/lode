@@ -8,7 +8,6 @@
   } = $props();
   const initial = untrack(() => project);
   let journal = $state(loadBuiltInSettings(initial, 'journal'));
-  let flashcards = $state(loadBuiltInSettings(initial, 'flashcards'));
   let visual = $state(loadBuiltInSettings(initial, 'visual'));
   let relationships = $state(loadBuiltInSettings(initial, 'relationships'));
   let profiles = $state(loadBuiltInSettings(initial, 'publish'));
@@ -29,7 +28,6 @@
     event.preventDefault();
     run(() => {
       if (kind === 'journal') saveBuiltInSettings(project, kind, journal);
-      if (kind === 'flashcards') saveBuiltInSettings(project, kind, flashcards);
       if (kind === 'visual') saveBuiltInSettings(project, kind, {
         ...visual, grouping: visual.grouping.trim() || 'status', views: loadBuiltInSettings(project, 'visual').views,
       });
@@ -156,13 +154,6 @@
           <label>Template path <input bind:value={journal[key].template} maxlength="240" placeholder="Use the default template" /></label>
         </fieldset>
       {/each}
-    {:else if kind === 'flashcards'}
-      <label>Daily new-card limit <input type="number" bind:value={flashcards.newLimit} min="0" max="10000" step="1" required /></label>
-      <label>Daily review limit <input type="number" bind:value={flashcards.reviewLimit} min="0" max="10000" step="1" required /></label>
-      <small>Use 0 for unlimited.</small>
-      <label>Scheduling preset <select bind:value={flashcards.preset}>
-        <option value="frequent">Frequent</option><option value="balanced">Balanced</option><option value="relaxed">Relaxed</option>
-      </select></label>
     {:else if kind === 'visual'}
       <label>Property board grouping <input bind:value={visual.grouping} maxlength="120" required /></label>
       <fieldset class="plugin-fields"><legend>Default graph filters</legend>{@render graphFields(visual.filters)}</fieldset>

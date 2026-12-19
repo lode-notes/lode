@@ -40,7 +40,7 @@ Install and enable the [Tasks and Planning official plugin](https://github.com/l
 
 ## Flashcard Review
 
-[Create Markdown flashcards and review by tag](site/src/content/docs/workflows/flashcards.md).
+Install and enable the official plugin for a local project. [Create Markdown flashcards and review by tag](site/src/content/docs/workflows/flashcards.md).
 
 ## Import Inbox
 

@@ -2,6 +2,7 @@ import type { MarkdownConfig } from '@lezer/markdown';
 import { parser as commonmark } from '@lezer/markdown';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { wikiSyntax } from './markdown';
+import { frontmatter } from './frontmatter';
 import { displayMathDelimiter, inlineMathAt, singleLineMath } from './markdown-math';
 import { highlightSyntax, inlineCommentSyntax } from './markdown-obsidian';
 import { noteTagSyntax } from './note-tags';
@@ -122,3 +123,8 @@ export function markdownWithPluginSyntax(syntax: readonly MarkdownSyntaxRule[] =
 }
 
 export const markdownEditor = markdownWithPluginSyntax();
+
+export function parseNoteMarkdown(source: string) {
+  const bodyStart = frontmatter(source)?.end ?? 0;
+  return { bodyStart, tree: markdownEditor.language.parser.parse(source.slice(bodyStart)) };
+}

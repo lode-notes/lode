@@ -14,7 +14,6 @@ Open **Settings → Official plugins**, select a built-in tool in the list, then
 | Tool | Settings |
 | --- | --- |
 | Daily Notes | Choose a folder, filename pattern, and template path for daily and weekly notes. Leave a folder blank to use the project root. Daily patterns use `{year}`, `{month}`, and `{day}`, and weekly patterns use the ISO `{year}` and `{week}`. Include each placeholder once and leave off `.md`. An empty template path uses Lode’s standard template lookup. |
-| Flashcard Review | Set separate daily limits for first reviews and repeat reviews. Use `0` for unlimited. The Frequent, Balanced, and Relaxed presets affect intervals when you rate a card. |
 | Project Publish | Save named export profiles with a website title, selected notes, and the option to include referenced local images. Apply a profile in **Publish project as website** and review the selection before exporting. The export skips notes marked `publish: false`. |
 | Import Inbox | Set the watched folder and conversion rules, including the destination for each rule. **Pause watching** stops background scans and automatic preparation. You can still scan manually. |
 | Reading Highlight Sync | Set the export folder and the destination for new highlight notes. **Pause watching** keeps the chosen folder and stops sync until you resume. Existing highlight notes continue receiving updates in their current folders. |
@@ -33,6 +32,7 @@ Open **Settings → Official plugins** to browse compatible releases from the [o
 | [Bases Map](../notes/properties-and-bases.md#plot-places-on-a-map) | Choose **Map** and configure the coordinate and marker properties in a desktop Base view. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-bases-map). Build a local package to install from file. |
 | [Lode AI](#use-lode-ai) | Ask a model about note context, draft Markdown, or review a proposed rewrite on desktop. | API v15 in the official catalog starting with v0.1.1 |
 | [Tasks and Planning](../workflows/tasks.md) | Open the planner, calendar, agenda, or Kanban. Set the default inbox note, opening view, and first day of the week under the plugin’s settings. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-tasks-planning). Install a built package from file until its release is listed. |
+| [Flashcard Review](../workflows/flashcards.md) | Review Markdown flashcards offline. Set daily limits and the scheduling preset in the plugin’s settings. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-flashcards). Install a built package from file until its release is listed. |
 | [Zotero Citations](https://github.com/lode-notes/official-plugins/tree/main/lode-zotero) | On desktop, set **Zotero library path** in the plugin settings, then insert citations or use the bibliography export commands. | API v15 in the official catalog starting with v0.1.1 |
 
 ## Use Lode AI

@@ -28,6 +28,7 @@ type Host = Pick<TrustedPluginDesktop, 'transfers' | 'notes' | 'journal'> & {
   panes: Pick<TrustedPluginDesktop['workspace'], 'getPanes' | 'splitPane' | 'closePane' | 'focusPane' | 'setPaneView' | 'moveTab' | 'closeTab'>;
   windows: TrustedPluginDesktop['windows'];
   dialogs: TrustedPluginContextV15['dialogs'];
+  captureEditor: NonNullable<TrustedPluginContextV15['editor']['capture']>;
   viewPosition(path: string): PluginViewPosition | undefined;
   saveSettings(values: Readonly<Record<string, PluginSettingValue>>): Promise<void>;
 };
@@ -212,7 +213,7 @@ export class TrustedPlugins {
       catch (error) { this.report(owner, message(error)); }
     };
     try {
-      const modules = await editorModules();
+      const { parseMarkdown, ...modules } = await editorModules();
       check();
       const token = crypto.randomUUID();
       const common: Pick<TrustedPluginDesktop, 'document' | 'signal' | 'project' | 'settings' | 'onDispose' | 'addStyle' | 'codeMirror'> = {
@@ -240,6 +241,7 @@ export class TrustedPlugins {
         } catch (error) { this.report(owner, message(error)); return null; }
       };
       const markdown: PluginMarkdownExtensions = {
+        parse: (source) => { check(); return parseMarkdown(source); },
         registerTaskEdit: (edit) => {
           check();
           if (!grants.includes('editor:extensions') || !grants.includes('editor:write')) {
@@ -587,6 +589,7 @@ export class TrustedPlugins {
             wrap(modal.mount, () => context.close())(root, context) }),
         },
         editor: {
+          capture: host.captureEditor,
           registerSuggestions: (id, provide) => {
             const key = `${owner}/${id}`;
             registration(id, provide, this.suggestions.some((entry) => entry.id === key));
