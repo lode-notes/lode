@@ -79,10 +79,12 @@ test('footnote navigation prefers the reference under a shared cursor boundary',
   assert.deepEqual(footnoteDestination([first, second], second.references[0].to), second.definition);
 });
 
-test('legacy layout settings preserve both explicit toolbar visibility choices', () => {
+test('the formatting toolbar defaults to shown and preserves saved visibility choices', () => {
+  assert.equal(normalizeLayout(null).formattingToolbar, 'shown');
+  assert.equal(normalizeLayout({}).formattingToolbar, 'shown');
+  assert.equal(normalizeLayout({ formattingToolbar: 'auto' }).formattingToolbar, 'auto');
   assert.equal(normalizeLayout({ formattingToolbar: true }).formattingToolbar, 'shown');
   assert.equal(normalizeLayout({ formattingToolbar: false }).formattingToolbar, 'hidden');
-  assert.equal(normalizeLayout({}).formattingToolbar, 'auto');
 });
 
 test('saving edited notes preserves CR-only line endings and the BOM', async () => {

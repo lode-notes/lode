@@ -60,7 +60,7 @@ const base: Layout = {
   view: 'live', splitDirection: 'columns', noteSplitDirection: 'auto', splitShare: 50, readingWidth: 'standard', editorWidth: 'default',
   statusBar: 'simple', statusBarAutoHide: false, statusWritingStats: writingStats, outlineWordCounts: false,
   lineNumbers: false, typewriter: false, writingContext: { linesAbove: 3, linesBelow: 3 },
-  toolRail: 'shown', formattingToolbar: 'auto', explorerTab: 'files', detailsTab: 'outline',
+  toolRail: 'shown', formattingToolbar: 'shown', explorerTab: 'files', detailsTab: 'outline',
   hiddenDetailsTabs: [],
   panelButtons: { hidden: [], custom: [] },
 };
