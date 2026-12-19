@@ -5,7 +5,7 @@ sidebar:
   label: Install and platform support
 ---
 
-Get the latest package for your platform from the [Lode download page](https://lodenotes.com/#download). [GitHub Releases](https://github.com/lode-notes/lode/releases) has release notes and SHA-256 checksums. Windows is stable. Linux and Android are in beta. macOS and iPhone still need contributors.
+Get the latest package for your platform from the [Lode download page](https://lodenotes.com/download/). [GitHub Releases](https://github.com/lode-notes/lode/releases) has release notes and SHA-256 checksums. Windows is stable. Linux and Android are in beta. macOS and iPhone still need contributors.
 
 ## Install on Windows
 
@@ -28,18 +28,18 @@ sudo apt install ./Lode_VERSION_amd64.deb
 
 Open **Lode** from your app menu. The `.deb` requires WebKitGTK 4.1, and media playback depends on your installed codecs.
 
-For the x86-64 Flatpak, install [Flatpak and enable Flathub](https://flatpak.org/setup/) for the GNOME runtime. Download `lode.flatpakref` from the Lode download page and open it in your software center, or run:
+For the x86-64 Flatpak, install [Flatpak and enable Flathub](https://flatpak.org/setup/) for the GNOME runtime. Download the Flatpak bundle from the Lode download page and run these commands from the download folder. Replace `VERSION` with the version in the filename.
 
 ```sh
-flatpak install --user ./lode.flatpakref
+flatpak install --user ./Lode_VERSION_x86_64.flatpak
 flatpak run app.lode.desktop
 ```
 
-The Flatpak can open projects in your home folder. Get later releases through your software center or with `flatpak update app.lode.desktop`. The signed `.flatpak` bundle also sets up the update remote for new installs.
+The Flatpak can open projects in your home folder. If the download page offers `lode.flatpakref`, you can open it in your software center or run `flatpak install --user ./lode.flatpakref`. The signed bundle and the reference file can configure the update remote for new installs.
 
-If the download page only lists a Flatpak bundle, download it and run `flatpak install --user ./Lode_VERSION_x86_64.flatpak` with the downloaded filename. Older bundles require a manual update.
+If Lode has an update remote, get later releases through your software center or with `flatpak update app.lode.desktop`. To update a bundle without an update remote, download and install the newer bundle.
 
-If you installed an older bundle and Lode's origin is disabled, uninstall Lode without the `--delete-data` option, then install `lode.flatpakref`. Use `--user` for a user installation or `--system` for a system installation in both commands.
+If you installed an older bundle and Lode's origin is disabled, you can switch to automatic updates when the signed bundle or reference file is available. Uninstall Lode without the `--delete-data` option, then install the new package. Use `--user` for a user installation or `--system` for a system installation in both commands.
 
 Linux supports [Lode Sync](../settings/sync.md) in Sync-enabled builds. Use a desktop session with an unlocked Secret Service keyring.
 

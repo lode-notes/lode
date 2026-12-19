@@ -1,3 +1,6 @@
+import { glob, writeFile } from 'node:fs/promises';
+import { sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { unified } from '@astrojs/markdown-remark';
 import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
@@ -20,6 +23,24 @@ export default defineConfig({
   trailingSlash: 'always',
   markdown: { processor: unified({ remarkPlugins: [[remarkDocsLinks, base]] }) },
   integrations: [
+    {
+      name: 'cloudflare-redirects',
+      hooks: {
+        'astro:build:done': async ({ dir }) => {
+          const redirects = [];
+          // Generate rules only for pages Astro rendered as directory indexes.
+          for await (const file of glob('**/index.html', { cwd: fileURLToPath(dir) })) {
+            const canonical = base + file.split(sep).join('/').replace(/index\.html$/, '');
+            redirects.push(`${canonical}index ${canonical} 301`, `${canonical}index.html ${canonical} 301`);
+            if (canonical !== '/') {
+              const path = canonical.slice(0, -1);
+              redirects.push(`${path} ${canonical} 301`, `${path}.html ${canonical} 301`);
+            }
+          }
+          await writeFile(new URL('_redirects', dir), redirects.sort().join('\n') + '\n');
+        },
+      },
+    },
     starlight({
       title: 'Lode Docs',
       description: 'Learn to write, link, search, and manage local Markdown notes in Lode.',

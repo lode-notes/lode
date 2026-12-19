@@ -16,7 +16,7 @@ Lode is an offline-first Markdown editor for Windows, Linux, macOS, and mobile. 
 
 ## Get help
 
-For common questions about using Lode, try Copilot Chat from this repository on GitHub. Sign in and open the Copilot icon at the top of the repository page. [Copilot Free](https://docs.github.com/en/copilot/get-started/plans) includes limited chat usage.
+For common questions about using Lode, try Copilot Chat from this repository on GitHub. Sign in and open the Copilot icon at the top of the repository page. 
 
 > How do I open an existing Obsidian vault in Lode? Use the guides in `docs/site/src/content/docs/` and link to the pages that support your answer.
 
