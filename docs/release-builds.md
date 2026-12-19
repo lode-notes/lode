@@ -8,13 +8,33 @@ Install Node.js 22.13+ and Rust 1.93+ and run `npm ci` on each build host. See t
 | --- | --- | --- |
 | Windows x64 | `npm run build:windows` | NSIS installer from `src-tauri/target/release/bundle/nsis/` and `src-tauri/target/release/Lode-portable.exe`. |
 | Linux x64 | `npm run tauri -- build --bundles deb -- --locked` | `.deb` for Debian and Ubuntu from `src-tauri/target/release/bundle/deb/`; the Flatpak bundle uses the same build. See below for automated release packaging. |
-| macOS (Apple silicon and Intel) | On a Mac: `rustup target add aarch64-apple-darwin x86_64-apple-darwin`, then `npm run tauri -- build --target universal-apple-darwin --bundles dmg -- --locked` | `.dmg` from `src-tauri/target/universal-apple-darwin/release/bundle/dmg/`. Use Developer ID signing and notarization for public downloads. |
+| macOS (Apple silicon and Intel) | Run the [macOS release workflow](#macos-release) for the release tag. | Developer ID-signed and notarized universal `.dmg` from the `lode-macos-universal` Actions artifact. |
 | Android | `npm run build:android -- --apk --aab --target aarch64 x86_64 --ci` | Use the release-signed APK for GitHub and the signed AAB for Play Console. Keep the release key outside the repo. With the default Tauri version-code calculation, `1.0.0` produces `1000000`; check it against any previously uploaded builds. |
 | iPhone | On a Mac with Xcode: `npm run build:ios -- --target aarch64 --ci` | Archive with the App Store Connect signing team and upload through Xcode for TestFlight or App Store distribution. Advance the build number for repeated uploads of the same version. |
 
 In PowerShell, use `npm.cmd` and quote the argument separator as `'--'` for npm commands that pass flags. Hosted sign-in requires the build-time `LODE_SYNC_URL` and `LODE_SYNC_PUBLISHABLE_KEY`. See [Sync client builds](lode-sync.md#build-and-test-the-client).
 
 Before publishing, check versions, architectures, signatures where applicable, and installation on the target OS or device. Attach the Windows and macOS desktop packages and Android APK to the matching GitHub Release with SHA-256 checksums. Linux assets are attached automatically. Update the website and the install guide to point to those assets and the available mobile distribution links.
+
+## macOS release
+
+The [macOS release workflow](https://github.com/lode-notes/lode/actions/workflows/macos-release.yml) builds a universal disk image from an existing release tag. It uses Apple notarization and staples the tickets to the app and disk image. The workflow verifies the signature, Gatekeeper distribution policy, bundle version, and both architectures before making the artifact available.
+
+1. Create a [Developer ID Application certificate](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) and export it with its private key as a password-protected `.p12`. Use a [team API key in App Store Connect](https://appstoreconnect.apple.com/access/integrations/api) for notarization. See [Tauri’s signing guide](https://v2.tauri.app/distribute/sign/macos/).
+2. Set these [GitHub Actions secrets](https://github.com/lode-notes/lode/settings/secrets/actions). Keep the original certificate and key in secure storage.
+
+   | Secret | Value |
+   | --- | --- |
+   | `APPLE_CERTIFICATE` | Base64 text of the exported `.p12` |
+   | `APPLE_CERTIFICATE_PASSWORD` | Password used to export the `.p12` |
+   | `APPLE_API_KEY` | App Store Connect team API key ID |
+   | `APPLE_API_ISSUER` | App Store Connect issuer ID |
+   | `APPLE_API_PRIVATE_KEY` | Entire contents of the API key’s `.p8` file |
+
+3. Push `main` and the release tag. Open **Run workflow** in the [macOS release workflow](https://github.com/lode-notes/lode/actions/workflows/macos-release.yml), select `main`, and enter the tag, such as `v1.4.2`. For a build-only run, leave **Publish** unchecked and download `lode-macos-universal` when the run passes.
+4. For a macOS-only release, check **Publish** when running the workflow. It uploads the verified DMG and `SHA256SUMS-macos.txt` to the matching release. A new release is created without marking it as GitHub’s latest release. For an existing draft, review the attached files and finish publishing the draft yourself. A release created using the workflow token leaves the Linux and Microsoft Store release workflows idle. [GitHub Actions token behavior](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)
+
+Before sharing the download, test opening the app from a browser-downloaded disk image on a Mac with a fresh profile. [Apple’s distribution testing guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)
 
 ## Linux packages
 

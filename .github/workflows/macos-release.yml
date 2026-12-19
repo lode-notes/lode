@@ -1,0 +1,176 @@
+name: macOS release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing Lode release tag to build
+        required: true
+        type: string
+      publish:
+        description: Publish the verified macOS assets to GitHub Releases
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: macos-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ inputs.tag }}
+
+jobs:
+  package:
+    if: github.repository == 'lode-notes/lode' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: macos-26
+    timeout-minutes: 90
+    outputs:
+      commit: ${{ steps.version.outputs.commit }}
+    steps:
+      - name: Validate the release tag
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo 'Specify an existing stable release tag such as v1.4.2.' >&2
+            exit 1
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Check the tagged version
+        id: version
+        run: |
+          expected="v$(node -p 'require("./package.json").version')"
+          if [[ "$RELEASE_TAG" != "$expected" ]]; then
+            echo "Release tag $RELEASE_TAG does not match app version $expected." >&2
+            exit 1
+          fi
+          git rev-parse --verify HEAD | sed 's/^/commit=/' >> "$GITHUB_OUTPUT"
+      - run: rustup update stable --no-self-update
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: npm ci
+      - name: Build and notarize the universal disk image
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+          APPLE_SIGNING_IDENTITY: Developer ID Application
+        run: |
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_API_KEY APPLE_API_ISSUER APPLE_API_PRIVATE_KEY; do
+            if [[ -z "${!name}" ]]; then
+              echo "Configure the $name GitHub Actions secret." >&2
+              exit 1
+            fi
+          done
+          umask 077
+          key_dir="$(mktemp -d "$RUNNER_TEMP/lode-notary.XXXXXX")"
+          export APPLE_API_KEY_PATH="$key_dir/AuthKey.p8"
+          trap 'rm -f "$APPLE_API_KEY_PATH"; rmdir "$key_dir"' EXIT
+          printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$APPLE_API_KEY_PATH"
+          unset APPLE_API_PRIVATE_KEY
+          npm run tauri -- build --target universal-apple-darwin --bundles dmg -- --locked
+
+          name="Lode_${RELEASE_TAG#v}_universal.dmg"
+          mkdir -p "$RUNNER_TEMP/lode-macos-release"
+          image="$RUNNER_TEMP/lode-macos-release/$name"
+          cp "src-tauri/target/universal-apple-darwin/release/bundle/dmg/$name" "$image"
+          codesign --verify --strict --verbose=2 "$image"
+
+          # Tauri notarizes the app bundle. Submit the outer image as well.
+          credentials=(--key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER")
+          result=$(xcrun notarytool submit "$image" "${credentials[@]}" --wait --output-format json)
+          if [[ "$(jq -r '.status' <<< "$result")" != Accepted ]]; then
+            id=$(jq -er '.id' <<< "$result")
+            xcrun notarytool log "$id" "${credentials[@]}"
+            exit 1
+          fi
+          xcrun stapler staple "$image"
+      - name: Verify Gatekeeper policy and build metadata
+        run: |
+          name="Lode_${RELEASE_TAG#v}_universal.dmg"
+          cd "$RUNNER_TEMP/lode-macos-release"
+          xcrun stapler validate "$name"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$name"
+
+          mount_dir=$(mktemp -d "$RUNNER_TEMP/lode-dmg.XXXXXX")
+          trap 'hdiutil detach "$mount_dir" >/dev/null 2>&1 || true; rmdir "$mount_dir" 2>/dev/null || true' EXIT
+          hdiutil attach "$name" -readonly -nobrowse -mountpoint "$mount_dir"
+          app="$RUNNER_TEMP/Lode.app"
+          ditto "$mount_dir/Lode.app" "$app"
+          hdiutil detach "$mount_dir"
+
+          codesign --verify --deep --strict --verbose=2 "$app"
+          xcrun stapler validate "$app"
+          syspolicy_check distribution "$app"
+          plist="$app/Contents/Info.plist"
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")
+          [[ "v$version" == "$RELEASE_TAG" ]]
+          exe=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$plist")
+          lipo "$app/Contents/MacOS/$exe" -verify_arch arm64 x86_64
+          shasum -a 256 "$name" > SHA256SUMS-macos.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: lode-macos-universal
+          path: ${{ runner.temp }}/lode-macos-release/
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: lode-macos-universal
+      - name: Publish only the macOS release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_COMMIT: ${{ needs.package.outputs.commit }}
+        run: |
+          name="Lode_${RELEASE_TAG#v}_universal.dmg"
+          sha256sum --check --strict SHA256SUMS-macos.txt
+          current=$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)
+          if [[ "$current" != "$SOURCE_COMMIT" ]]; then
+            echo "Release tag $RELEASE_TAG no longer points to the checked-out commit." >&2
+            exit 1
+          fi
+          if release=$(gh release view "$RELEASE_TAG" --json assets,isDraft); then
+            pending=()
+            for asset in "$name" SHA256SUMS-macos.txt; do
+              published=$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | (.digest // "unknown")' <<< "$release")
+              digest=$(sha256sum "$asset" | cut -d ' ' -f1)
+              if [[ -z "$published" ]]; then
+                pending+=("$asset")
+              elif [[ "$published" != "sha256:$digest" ]]; then
+                echo "Release asset already exists with different contents: $asset" >&2
+                exit 1
+              fi
+            done
+            if (( ${#pending[@]} )); then
+              gh release upload "$RELEASE_TAG" "${pending[@]}"
+            fi
+            if [[ "$(jq -r '.isDraft' <<< "$release")" == true ]]; then
+              echo 'The macOS assets are attached to the existing draft.'
+            fi
+          else
+            gh release create "$RELEASE_TAG" "$name" SHA256SUMS-macos.txt \
+              --verify-tag --latest=false --title "Lode $RELEASE_TAG for macOS" \
+              --notes "A Developer ID-signed and notarized disk image for Apple silicon and Intel Macs."
+          fi
