@@ -1,5 +1,11 @@
 export const tableFormulaComment = /^(<!--\s*TBLFM:\s*)(.*?)\s*-->$/;
 
+export function isTableMetadataComment(text: string) {
+  const comment = text.trim();
+  // Existing chart links use a table marker stored as a Markdown comment.
+  return tableFormulaComment.test(comment) || /^<!-- lode-chart-table: [a-f0-9-]{36} -->$/.test(comment);
+}
+
 export function numericTableValue(value: string) {
   return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value) ? Number(value) : NaN;
 }

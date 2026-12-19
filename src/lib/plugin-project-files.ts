@@ -17,6 +17,10 @@ export function pluginProjectFiles(model: Workspace, vault: DesktopVault, projec
     return vault.fileStamp(path);
   };
   return {
+    attachmentPaths: () => {
+      check('attachments:read');
+      return model.entries.filter(({ kind }) => kind === 'attachment').map(({ path }) => path);
+    },
     list: async (folder, signal) => {
       check('attachments:read');
       return withPluginSignal(projectSignal, signal, (live) => vault.listRegularFiles(folder, live));

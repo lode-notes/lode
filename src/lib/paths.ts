@@ -47,10 +47,6 @@ export function isReservedFileName(name: string) {
   return /^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$)/i.test(name);
 }
 
-export function isProjectCsvPath(path: string) {
-  return /\.csv$/i.test(path) && path.split('/').every(validName);
-}
-
 export function newFolderPath(input: string, parent = '') {
   const name = input.trim();
   if (!validName(name)) throw new Error('Enter a folder name that works on Windows, macOS, and Linux.');

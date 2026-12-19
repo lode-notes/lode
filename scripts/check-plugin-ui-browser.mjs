@@ -5,11 +5,14 @@ import { test } from 'node:test';
 import { chromium, devices } from 'playwright-core';
 import { createServer } from 'vite';
 
-let aiPackage;
-if (process.env.LODE_TEST_AI_PACKAGE) {
-  const bytes = await readFile(process.env.LODE_TEST_AI_PACKAGE);
-  aiPackage = { ...JSON.parse(bytes), sha256: createHash('sha256').update(bytes).digest('hex') };
+async function readPackage(path) {
+  if (!path) return;
+  const bytes = await readFile(path);
+  return { ...JSON.parse(bytes), sha256: createHash('sha256').update(bytes).digest('hex') };
 }
+const [aiPackage, chartsPackage] = await Promise.all([
+  readPackage(process.env.LODE_TEST_AI_PACKAGE), readPackage(process.env.LODE_TEST_CHARTS_PACKAGE),
+]);
 
 for (const mobile of [false, true]) {
   test(`plugin porting adapters and trusted UI on ${mobile ? 'mobile' : 'desktop'}`, { timeout: 90_000 }, async () => {
@@ -23,10 +26,12 @@ for (const mobile of [false, true]) {
       page.setDefaultTimeout(12_000);
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      await page.addInitScript(({ mobile, aiPackage }) => {
+      await page.addInitScript(({ mobile, aiPackage, chartsPackage }) => {
         const root = mobile ? '/private/Projects/Review fixture' : 'C:/Review fixture';
         const encoder = new TextEncoder();
         const files = new Map([`${root}/Home.md`, `${root}/Today.md`].map((path) => [path, encoder.encode('# Note\n')]));
+        const updateCsv = (text) => files.set(`${root}/Chart fixture.csv`, encoder.encode(text));
+        if (chartsPackage) updateCsv('Month,Total\nJun,12\n');
         const handles = new Map();
         let handle = 0;
         const metadata = (path) => ({ size: files.get(path)?.length ?? 0,
@@ -56,6 +61,7 @@ for (const mobile of [false, true]) {
             toolbar: [{ kind: 'command', id: 'ask', location: 'workspace' }],
           },
         };
+        const charts = chartsPackage && { ...terminal, sha256: chartsPackage.sha256, manifest: chartsPackage.manifest };
         const catalogListing = {
           id: 'example.catalog-only', name: 'Catalog-only fixture', author: 'Example', description: 'A downloadable plugin',
           version: '1.0.0', apiVersion: 15, repository: 'example/catalog-only', sha256: 'f'.repeat(64),
@@ -65,10 +71,10 @@ for (const mobile of [false, true]) {
           project: root, id: plugin.manifest.id, fingerprint: plugin.sha256, permissions: plugin.manifest.permissions,
         }, {
           project: root, id: terminal.manifest.id, fingerprint: terminal.sha256, permissions: [],
-        }, ...(ai ? [{
-          project: root, id: ai.manifest.id, fingerprint: ai.sha256, permissions: ai.manifest.permissions,
-        }] : [])]));
-        const fixture = window.fixture = { paneStates: [], activations: 0, questions: [], models: ['local-model:latest'] };
+        }, ...[ai, charts].filter(Boolean).map(({ manifest, sha256 }) => ({
+          project: root, id: manifest.id, fingerprint: sha256, permissions: manifest.permissions,
+        }))]));
+        const fixture = window.fixture = { paneStates: [], activations: 0, questions: [], models: ['local-model:latest'], updateCsv };
         let imported;
         let catalogInstall;
         const replies = new Map();
@@ -116,7 +122,7 @@ for (const mobile of [false, true]) {
               case 'community_settings': return {
                 enabled: true, safeMode: false, defaultRepository: 'example/catalog', officialRepository: 'lode-notes/official-plugins',
               };
-              case 'community_plugins': return structuredClone([plugin, terminal, ai, imported, catalogInstall].filter(Boolean));
+              case 'community_plugins': return structuredClone([plugin, terminal, ai, charts, imported, catalogInstall].filter(Boolean));
               case 'community_ai_key': return false;
               case 'community_ai_list_models':
                 if (args.provider !== 'local' || args.endpoint !== 'http://127.0.0.1:11434/v1') throw new Error('Expected the local model endpoint');
@@ -209,6 +215,12 @@ for (const mobile of [false, true]) {
                   return;
                 }
                 if (args.id === ai?.manifest.id) throw new Error('Lode AI loads its UI only when opened');
+                if (args.id === charts?.manifest.id) {
+                  if (args.sha256 !== charts.sha256) throw new Error('Expected the official Offline Charts package');
+                  const detail = new Function('lodeCodeMirror', chartsPackage.webview + '\nreturn LodeWebviewPlugin;');
+                  window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail }));
+                  return;
+                }
                 if (args.id === imported?.manifest.id) {
                   window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail: () => ({
                     activate() {
@@ -233,7 +245,7 @@ for (const mobile of [false, true]) {
             }
           },
         };
-      }, { mobile, aiPackage });
+      }, { mobile, aiPackage, chartsPackage });
 
       await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 45_000 });
       if (!mobile && aiPackage) {
@@ -569,6 +581,55 @@ for (const mobile of [false, true]) {
         await page.getByRole('checkbox', { name: 'Grant permission to open a local shell' }).check();
         await page.getByRole('button', { name: 'Close dialog' }).click();
         assert.equal(await (await findCommand('Open Project Terminal')).getAttribute('aria-disabled'), null);
+        await page.keyboard.press('Escape');
+      } else {
+        await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
+      }
+
+      if (chartsPackage) {
+        await (await findCommand('Switch to Source')).click();
+        const table = '| Week | Cost |\n| --- | ---: |\n| Jun 1 | 42 |\n| Jun 8 | 55 |\n';
+        await editor.waitFor();
+        await page.evaluate((markdown) => {
+          const { EditorView } = window.fixture.api.codeMirror.view;
+          const view = EditorView.findFromDOM(document.querySelector('.cm-editor'));
+          view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: markdown }, selection: { anchor: 3 } });
+        }, table);
+        const setup = page.getByRole('dialog', { name: 'Create offline chart' });
+        await (await findCommand('Create offline chart')).click();
+        assert.equal(await setup.getByLabel('Data source').inputValue(), 'table');
+        await setup.getByLabel('Chart type').selectOption('line');
+        await setup.getByRole('button', { name: 'Insert chart' }).click();
+        await setup.waitFor({ state: 'hidden' });
+        assert.match(await editor.innerText(), /lode-chart-table:.+\s+[\s\S]*```lode-chart/);
+
+        await (await findCommand('Create offline chart')).click();
+        await setup.getByLabel('Data source').selectOption('csv');
+        await setup.locator('datalist option[value="Chart fixture.csv"]').waitFor({ state: 'attached' });
+        await setup.getByLabel(/CSV path/).fill('Chart fixture.csv');
+        await setup.getByRole('button', { name: 'Insert chart' }).click();
+        await setup.waitFor({ state: 'hidden' });
+        await (await findCommand('Switch to Live Preview')).click();
+        const tableChart = page.getByRole('img', { name: 'line chart: Cost by Week, 2 points' });
+        const csvChart = page.getByRole('img', { name: 'bar chart: Total by Month, 2 points' });
+        await tableChart.waitFor();
+        await page.evaluate(() => window.fixture.updateCsv('Month,Total\nJun,12\nJul,24\n'));
+        await csvChart.waitFor();
+
+        await (await findCommand('Switch to Read')).click();
+        await tableChart.waitFor();
+        await csvChart.waitFor();
+        await (await findCommand('Manage plugins')).click();
+        const official = page.getByRole('dialog', { name: 'Official plugins' });
+        await official.getByRole('button', { name: /^Installed/ }).click();
+        await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Offline Charts/ }).click();
+        await official.getByRole('switch', { name: 'Enable Offline Charts for this project' }).uncheck();
+        await official.getByRole('button', { name: 'Close dialog' }).click();
+        await tableChart.waitFor({ state: 'detached' });
+        await csvChart.waitFor({ state: 'detached' });
+        const fallback = page.locator('pre > code.language-lode-chart:visible');
+        assert.equal(await fallback.count(), 2);
+        assert.deepEqual((await fallback.allTextContents()).map((code) => JSON.parse(code).source.kind).sort(), ['csv', 'table']);
       }
 
       assert.deepEqual(errors, []);

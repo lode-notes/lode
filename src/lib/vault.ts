@@ -4,7 +4,7 @@ import { open as dialogOpen, save as dialogSave } from '@tauri-apps/plugin-dialo
 import { copyFile, exists, lstat, mkdir, open, readDir, readFile, remove, rename, SeekMode, stat } from '@tauri-apps/plugin-fs';
 import type { NoteInfo, PluginProjectFile } from '@lode/plugin-sdk';
 import { mediaKind } from './attachments';
-import { fileName, isBase, isCanvas, isMarkdown, isProjectCsvPath, noteTitle, parentPath, projectFileDestination, safeRelative } from './paths';
+import { fileName, isBase, isCanvas, isMarkdown, noteTitle, parentPath, projectFileDestination, safeRelative } from './paths';
 import { fingerprintFile } from './file-fingerprint';
 import type { FolderArchiveEntry, VaultRelocation } from './vault-change';
 import { mobileApp, saveMobileExport } from './mobile';
@@ -872,42 +872,6 @@ export class DesktopVault {
       if (length !== before.size || before.mtime?.getTime() !== after.mtime?.getTime()) throw new Error('The file changed while being read.');
       return bytes.subarray(0, length);
     } finally { await file.close(); }
-  }
-
-  async readChartCsv(path: string, previous?: string) {
-    if (!isProjectCsvPath(path) || path.split('/')[0].toLowerCase() === trashFolder.toLowerCase()) {
-      throw new Error('Choose a CSV inside this project.');
-    }
-    // The path comes from a note. Check every component, including the final file.
-    let current = '';
-    for (const part of path.split('/').slice(0, -1)) {
-      current = current ? `${current}/${part}` : part;
-      const info = await lstat(await this.absolute(current));
-      if (!info.isDirectory || info.isSymlink) throw new Error('Use a CSV path without symbolic links.');
-    }
-    const { absolute, info } = await this.regularFile(path);
-    const stampFor = ({ size, mtime, birthtime }: typeof info) =>
-      mtime ? `${size}:${mtime.getTime()}:${birthtime?.getTime() ?? ''}` : undefined;
-    if (previous !== undefined && previous === stampFor(info)) return;
-    const maxBytes = 2 * 1024 * 1024;
-    if (info.size > maxBytes) throw new Error('This CSV exceeds the 2 MiB chart limit.');
-    const file = await open(absolute, { read: true });
-    try {
-      const before = await file.stat();
-      if (!before.isFile || before.size > maxBytes) throw new Error('Choose a regular CSV file no larger than 2 MiB.');
-      const bytes = new Uint8Array(before.size + 1);
-      let length = 0;
-      while (length < bytes.length) {
-        const count = await file.read(bytes.subarray(length));
-        if (!count) break;
-        length += count;
-      }
-      const after = await file.stat();
-      if (length !== before.size || stampFor(before) !== stampFor(after)) throw new Error('The CSV changed while being read.');
-      return { stamp: stampFor(after), text: new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length)) };
-    } finally {
-      await file.close();
-    }
   }
 
   async exportAttachment(path: string) {

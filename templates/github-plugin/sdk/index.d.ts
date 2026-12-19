@@ -935,6 +935,8 @@ export interface PluginProjectFile {
 }
 
 export interface PluginProjectFiles {
+  /** Indexed project-relative attachment paths. Requires attachments:read. */
+  attachmentPaths?(): readonly string[];
   /** List regular files directly inside an existing project folder. Requires attachments:read. */
   list(folder: string, signal?: AbortSignal): Promise<readonly PluginProjectFile[]>;
   stat(path: string): Promise<PluginProjectFile>;

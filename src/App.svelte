@@ -26,7 +26,6 @@
   import FolderPlus from '@lucide/svelte/icons/folder-plus';
   import Globe from '@lucide/svelte/icons/globe';
   import Copy from '@lucide/svelte/icons/copy';
-  import ChartColumn from '@lucide/svelte/icons/chart-column';
   import Presentation from '@lucide/svelte/icons/presentation';
   import Printer from '@lucide/svelte/icons/printer';
   import EyeOff from '@lucide/svelte/icons/eye-off';
@@ -164,7 +163,7 @@
   import type { NoteDocument } from './lib/workspace.svelte';
   import type { MergePlacement, MergePreview, NoteRange } from './lib/note-composition';
   import type { RecoveryItem } from './lib/recovery';
-  import { externalUrl, fileName, isBase, isCanvas, isMarkdown, isProjectCsvPath, linkFragment, newFolderPath, newNotePath, noteTitle, parentPath, pathInFolder, projectFileDestination, renameAttachmentPath, safeRelative } from './lib/paths';
+  import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, newFolderPath, newNotePath, noteTitle, parentPath, pathInFolder, projectFileDestination, renameAttachmentPath, safeRelative } from './lib/paths';
   import type { VaultLink } from './lib/paths';
   import type { VaultEntry } from './lib/vault';
   import type { SearchDocument, SearchMatch } from './lib/vault-search';
@@ -206,7 +205,6 @@
   import WikipediaLookup from './plugins/word-lookup/WikipediaLookup.svelte';
   import WordLookup from './plugins/word-lookup/WordLookup.svelte';
   import WordLookupSettings from './plugins/word-lookup/WordLookupSettings.svelte';
-  import type { ChartEdit } from './plugins/offline-charts/data';
   import { visualWorkspaceAccess } from './lib/plugin-visual-workspace';
   import type { VisualWorkspaceAccess } from './lib/plugin-visual-workspace';
   import type { CanvasEmbedContext } from './lib/canvas-embeds';
@@ -429,7 +427,7 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'offline-chart' | 'attachment-inspector' | 'new-base' | 'vault-properties' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'attachment-inspector' | 'new-base' | 'vault-properties' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
   type SettingsLocation = { page: SettingsPage; triggerId?: string; scrollTop: number };
   let layout = $state.raw(loadLayout());
   let temporaryDetailsTab = $state<Layout['detailsTab']>();
@@ -504,7 +502,6 @@
   });
   const dictionaryLibrary = new DictionaryLibrary();
   const relationshipIndex = new RelationshipIndex();
-  let chartTarget = $state.raw<NonNullable<ReturnType<Editor['sourceSelection']>> & { editor: Editor; vault: typeof model.vault }>();
   let terminalTarget = $state.raw<{ root: string; sha256: string; active: () => boolean }>();
   type CommunityPanelSession = {
     title: string;
@@ -605,7 +602,6 @@
     : currentModal === 'community-plugins' ? 'Community plugins'
     : currentModal === 'community-panel' ? communityPanel?.title ?? 'Plugin panel'
     : currentModal === 'plugin-suggestion' ? pluginSuggestion?.options.title ?? 'Choose an item'
-    : currentModal === 'offline-chart' ? 'Create offline chart'
     : currentModal === 'attachment-inspector' ? 'Attachment inspector'
     : currentModal === 'repair-vault-links' ? 'Repair broken links'
     : currentModal === 'consolidate-attachments' ? 'Consolidate duplicate attachments'
@@ -2140,7 +2136,6 @@
     if (kind !== 'community-panel') communityPanel = undefined;
     if (kind !== 'format-markdown') formatTarget = undefined;
     if (kind !== 'find-replace') findReplaceTarget = undefined;
-    if (kind !== 'offline-chart') chartTarget = undefined;
     if (kind !== 'insert-footnote' && kind !== 'insert-project-link' && kind !== 'insert-attachment' && kind !== 'insert-emoji' && kind !== 'insert-block-query') insertionTarget = undefined;
     if (currentModal === 'paste' && kind !== 'paste') resetPasteJob();
     if (kind !== 'insert-template') templateTarget = undefined;
@@ -2263,7 +2258,6 @@
     communityPanel = undefined;
     formatTarget = undefined;
     findReplaceTarget = undefined;
-    chartTarget = undefined;
     insertionTarget = undefined;
     templateTarget = undefined;
     defaultTemplateRequest = undefined;
@@ -2439,7 +2433,6 @@
     communityPanel = undefined;
     formatTarget = undefined;
     findReplaceTarget = undefined;
-    chartTarget = undefined;
     insertionTarget = undefined;
     templateTarget = undefined;
     defaultTemplateRequest = undefined;
@@ -6172,23 +6165,6 @@
     } catch (error) { modalError = message(error); }
   }
 
-  function openOfflineChart() {
-    const editor = activeEditor;
-    const target = editor?.sourceSelection();
-    if (!editor || !target || model.busy || settingsTransferBusy) return;
-    chartTarget = { ...target, editor, vault: model.vault };
-    return showModal('offline-chart');
-  }
-
-  function insertOfflineChart(changes: ChartEdit[]) {
-    const target = chartTarget;
-    if (!target || model.busy || target.vault !== model.vault || target.editor !== activeEditor ||
-        !target.editor.insertChart(changes, target.note)) return false;
-    closeModal();
-    target.editor.focus();
-    return true;
-  }
-
   function captureNoteInsertion(): NoteInsertionTarget | undefined {
     const editor = activeEditor;
     const target = editor?.sourceSelection();
@@ -6737,8 +6713,6 @@
       id: 'word-lookup', title: 'Open lookup panel', detail: 'Dictionary & Thesaurus', category: 'Official plugins', icon: BookOpen,
       run: openLookupPanel, keywords: 'define dictionary lookup thesaurus synonyms panel',
     });
-    addNameable(editor, { id: 'offline-chart', title: 'Create offline chart',
-      detail: 'Offline Charts', icon: ChartColumn, run: openOfflineChart, keywords: 'table csv plot graph bar line scatter axis' });
     entries.push(...editorPaletteCommands(editor, project));
     entries.push(...headingEditCommands(editor));
     const task = editor ? undefined : activeEditor?.taskCommandTarget();
@@ -8570,16 +8544,6 @@
       <label>{kind === 'alias' ? 'Alias' : 'Tag'}<input bind:this={field} bind:value={newTitle} required disabled={model.busy} autocomplete="off" /></label>
       <button class="primary" type="submit" disabled={model.busy || !newTitle.trim()}>Add {kind}</button>
     </form>
-    {:else if currentModal === 'offline-chart' && chartTarget}
-     {#await import('./plugins/offline-charts/ChartSetup.svelte')}
-       <p class="muted" role="status">Opening Offline Charts…</p>
-     {:then { default: ChartSetup }}
-       <ChartSetup note={chartTarget.note} selection={chartTarget.selection} vault={chartTarget.vault}
-         paths={model.entries.filter(({ kind, path }) => kind === 'attachment' && isProjectCsvPath(path)).map(({ path }) => path).sort()}
-         oninsert={insertOfflineChart} oncancel={closeModal} />
-     {:catch}
-       <p class="modal-error" role="alert">Could not load the chart setup.</p>
-     {/await}
   {:else if currentModal === 'attachment-inspector' && model.vault}
     {#if attachmentScanError}<p class="modal-error" role="alert">{attachmentScanError}</p>{/if}
     {#await import('./components/AttachmentInspector.svelte')}

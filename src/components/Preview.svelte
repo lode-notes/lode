@@ -129,7 +129,7 @@
       path, resolver, vault, readNote, saveBlockEmbed, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, postprocess,
       trustedMarkdown, pluginSyntax, pluginSerializers, listPattern, signal: controller.signal,
     });
-    mount(node, sanitizedMarkup === undefined ? renderedText ?? '' : source, 'reading');
+    mount(node, 'reading');
     return () => controller.abort();
   });
 

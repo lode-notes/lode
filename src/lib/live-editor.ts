@@ -14,8 +14,7 @@ import { textAttributeAppearance, textAttributeSuffixAt } from './markdown-text-
 import type { TextAttributes } from './markdown-text-attributes';
 import { contextLink, tagPageGesture } from './context-menu';
 import { dragTag } from './note-tags';
-import { tableFormulaComment } from './markdown-table-formulas';
-import { chartTableMarker } from '../plugins/offline-charts';
+import { isTableMetadataComment } from './markdown-table-formulas';
 import { readTable, tableCellPosition } from './markdown-tables';
 import { focusLiveTableCell, LiveTableWidget } from './live-table';
 import type { TableRendering } from './live-table';
@@ -603,7 +602,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
       if (from < headerEnd) continue;
       const child = node.firstChild;
       const start = state.doc.lineAt(from).from;
-      const metadata = name === 'CommentBlock' && (tableFormulaComment.test(state.sliceDoc(from, to).trim()) || chartTableMarker.test(state.sliceDoc(from, to).trim()));
+      const metadata = name === 'CommentBlock' && isTableMetadataComment(state.sliceDoc(from, to));
       const lastLine = state.doc.lineAt(to);
       const comment = name === 'ObsidianBlockComment' && (to === lastLine.to || lastLine.from > start);
       if (metadata || comment) {

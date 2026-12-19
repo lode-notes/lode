@@ -89,7 +89,6 @@
   import { createMarkdownHydrator } from '../lib/markdown-hydration';
   import type { MarkdownPreviewOptions } from '../lib/markdown-hydration';
   import type { PluginTaskEdit } from '@lode/plugin-sdk';
-  import type { ChartEdit } from '../plugins/offline-charts/data';
   import type { VaultLink } from '../lib/paths';
   import type { HeadingJump, SectionChange } from '../lib/outline';
   import { editorMenu, matchesSlashQuery } from '../lib/slash-menu';
@@ -309,19 +308,18 @@
   $effect(() => {
     const view = editor;
     if (!live || !view) return;
-    const source = value;
     const controller = new AbortController();
     const mount = createMarkdownHydrator(attachments, {
       path, resolver, vault, readNote, saveBlockEmbed: readonly ? undefined : saveBlockEmbed,
       searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer,
-      trustedMarkdown, pluginSyntax, pluginSerializers, listPattern, draft: source, signal: controller.signal, onLayout: () => view.requestMeasure(),
+      trustedMarkdown, pluginSyntax, pluginSerializers, listPattern, draft: value, signal: controller.signal, onLayout: () => view.requestMeasure(),
     });
     const hydrated = new WeakSet<HTMLElement>();
     hydrateLive = (root) => {
       if (hydrated.has(root)) return;
       hydrated.add(root);
       registerLiveMarkdownCleanup(root, () => {
-        const cleanup = mount(root, source, 'live-preview');
+        const cleanup = mount(root, 'live-preview');
         return () => { hydrated.delete(root); cleanup(); };
       });
     };
@@ -518,10 +516,6 @@
         return true;
       },
     };
-  }
-
-  export function insertChart(changes: ChartEdit[], source: string) {
-    return applySourceEdits(changes, source);
   }
 
   export function applySourceEdits(changes: { from: number; to?: number; insert: string }[], source: string, anchor?: number) {

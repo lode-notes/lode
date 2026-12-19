@@ -29,6 +29,7 @@ Open **Settings → Official plugins** to browse compatible releases from the [o
 | [Lode AI](#use-lode-ai) | Ask a model about note context, draft Markdown, or review a proposed rewrite on desktop. | API v15 in the official catalog starting with v0.1.1 |
 | [Tasks and Planning](../workflows/tasks.md) | Open the planner, calendar, agenda, or Kanban. Set the default inbox note, opening view, and first day of the week under the plugin’s settings. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-tasks-planning). Install a built package from file until its release is listed. |
 | [Flashcard Review](../workflows/flashcards.md) | Review Markdown flashcards offline. Set daily limits and the scheduling preset in the plugin’s settings. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-flashcards). Install a built package from file until its release is listed. |
+| [Offline Charts](../workflows/charts.md) | Create bar, line, and scatter charts from Markdown tables and project CSVs. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-offline-charts). |
 | [Project Git](../workflows/git.md) | Review diffs, stage files, commit, and sync the project using Git on desktop. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-project-git). |
 | [Visual Workspace](../workflows/visual-workspace.md) | Open local and project graphs, group notes by property, and preview and embed JSON Canvas files. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-visual-workspace). |
 | [Project Publish](../import-export/publish.md) | Export a searchable website and save reusable export profiles. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-project-publish). |
@@ -70,7 +71,7 @@ Once released, install it from **Settings → Official plugins**. Enable it for 
 | [Inline Properties](../notes/properties-and-bases.md#edit-properties-in-a-note) | Available | Available |
 | [Project Icons](appearance-and-layout.md#project-icons) | Available | Available; use the file actions menu |
 | [Flashcard Review](../workflows/flashcards.md) | Available | Available |
-| [Offline Charts](../workflows/charts.md) | Available | Available |
+| [Offline Charts](../workflows/charts.md) | Official download | Official download |
 | [Visual Workspace](../workflows/visual-workspace.md) | Official download | Official download |
 | [Note Relationships](../notes/links.md#navigate-note-relationships) | Available | Available |
 | [Dictionary & Thesaurus](#look-up-definitions-and-synonyms) | Available | Available |
@@ -78,6 +79,7 @@ Once released, install it from **Settings → Official plugins**. Enable it for 
 | [Reading Highlight Sync](../workflows/reading-highlights.md) | Official download | Official download. Reads exports inside the local project while Lode is active. |
 | [Project Publish](../import-export/publish.md) | Official download. Exports a folder. | Official download. Exports a ZIP. |
 | [Pandoc Export](../import-export/export.md#export-to-word-and-other-formats-with-pandoc) | Official download. Requires Pandoc. | Unavailable |
+| [Offline Charts](../workflows/charts.md) | Create bar, line, and scatter charts from Markdown tables and project CSVs. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-offline-charts). |
 | [Project Git](../workflows/git.md) | Official download. Requires Git on `PATH`. | Not available |
 | Plugin packages | API v15, including trusted plugins | API v15 packages that declare mobile support |
 

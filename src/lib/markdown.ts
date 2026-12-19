@@ -4,7 +4,7 @@ import type { MarkedExtension, Token, Tokens } from 'marked';
 import { externalUrl } from './paths';
 import type { VaultLink } from './paths';
 import { arrangeSections } from './outline';
-import { tableFormulaComment } from './markdown-table-formulas';
+import { isTableMetadataComment } from './markdown-table-formulas';
 import { indexMarkdownBlocks, listItemBlock, obsidianBlocks } from './markdown-blocks';
 import { positionTaskCheckboxes, taskPlanningComment } from './markdown-tasks';
 import type { HeadingJump, Section, SectionChange } from './outline';
@@ -16,7 +16,6 @@ import { inlineTagAt, nextInlineTag, tagKey } from './note-tags';
 import { markdownMath } from './markdown-math';
 import { renderTextAttributes, textAttributeLabelEnd, textAttributeSuffixAt } from './markdown-text-attributes';
 import type { TextAttributes } from './markdown-text-attributes';
-import { chartLanguage, chartTableMarker } from '../plugins/offline-charts';
 import { pluginRendererReference } from './plugin-render';
 import { insidePluginBlock, isPluginBlockRule, markdownSerializers, markdownSyntax, pluginBlockClose, pluginBlockOpen, pluginInlineAt } from './plugin-markdown';
 import { isOrderedListDirective, orderedListDirectiveMarker } from './ordered-list-style';
@@ -274,13 +273,12 @@ const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, o
         if (outline) outline.depth = depth;
       }
     },
-    html: ({ text }) => isOrderedListDirective(text) || tableFormulaComment.test(text.trim()) || chartTableMarker.test(text.trim()) || taskPlanningComment.test(text.trim()) || tocMarkers.includes(text.trim())
+    html: ({ text }) => isOrderedListDirective(text) || isTableMetadataComment(text) || taskPlanningComment.test(text.trim()) || tocMarkers.includes(text.trim())
       ? '' : escape(text),
     code({ lang, text }) {
       const language = lang?.trim().toLowerCase();
       const plugin = lang && pluginRendererReference(lang.trim());
       if (plugin && !plugin.argument) return `<div data-plugin-renderer="${escape(plugin.id)}" data-plugin-kind="block"><pre><code>${escape(text)}</code></pre></div>\n`;
-      if (language === chartLanguage) return `<div class="lode-chart"><p class="lode-chart-status muted" hidden></p><pre><code class="language-${chartLanguage}">${escape(text)}</code></pre><div class="lode-chart-output"></div></div>\n`;
       if (language !== 'mermaid') return false;
       return `<div class="mermaid-block"><pre><code class="language-mermaid">${escape(text)}</code></pre></div>\n`;
     },

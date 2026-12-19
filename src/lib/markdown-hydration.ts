@@ -1,4 +1,3 @@
-import { chartHydrator } from '../plugins/offline-charts';
 import { destroyCanvasEmbeds, hydrateCanvasEmbeds } from './canvas-embeds';
 import type { CanvasEmbedContext } from './canvas-embeds';
 import { addBlockEmbedEditor } from './block-embed-editor';
@@ -39,14 +38,12 @@ export function createMarkdownHydrator(attachments: MarkdownAttachments, {
 }: MarkdownPreviewOptions & { pluginSyntax: readonly MarkdownSyntaxRule[]; pluginSerializers: readonly MarkdownSerializer[];
   draft?: string; signal: AbortSignal; onLayout?: () => void }) {
   const loadNote = readNote ?? vault?.readNote.bind(vault);
-  const charts = chartHydrator(vault, signal, onLayout);
   const plugins = pluginMarkdownHydrator(pluginRenderer, onLayout);
   let embeds: MarkdownEmbeds | undefined;
 
-  function hydrate(root: HTMLElement, markdown: string, origin: string, lifetime: AbortSignal) {
+  function hydrate(root: HTMLElement, origin: string, lifetime: AbortSignal) {
     attachments.hydrate(root, origin, resolver, vault, onLayout);
     hydrateMermaid(root, onLayout);
-    charts(root, markdown);
     hydrateSearchEmbeds(root, origin, searchEmbeds, signal, onLayout);
     hydrateBaseEmbeds(root, origin, resolver, baseEmbeds, signal, onLayout);
     hydrateCanvasEmbeds(root, origin, resolver, canvasEmbeds, signal, onLayout);
@@ -59,7 +56,7 @@ export function createMarkdownHydrator(attachments: MarkdownAttachments, {
     destroyCanvasEmbeds(root);
   }
 
-  return (root: HTMLElement, markdown: string, surface: 'reading' | 'live-preview') => {
+  return (root: HTMLElement, surface: 'reading' | 'live-preview') => {
     const mounted = new AbortController();
     const expansion = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -73,20 +70,20 @@ export function createMarkdownHydrator(attachments: MarkdownAttachments, {
     };
     if (signal.aborted) return close;
     signal.addEventListener('abort', close, { once: true });
-    hydrate(root, markdown, path, mounted.signal);
+    hydrate(root, path, mounted.signal);
     trustedMarkdown?.legacy?.(surface, root, path, mounted.signal);
     trustedMarkdown?.scoped?.(root, { surface, path, hostPath: path, scope: surface === 'reading' ? 'note' : 'widget',
       depth: 0, fragment: '', signal: mounted.signal });
     const expand = () => {
       embeds ??= new MarkdownEmbeds(path, resolver, (target) =>
         target === path && draft !== undefined ? draft : loadNote?.(target), signal, postprocess, pluginSyntax, pluginSerializers, listPattern);
-      void embeds.expand(root, (content, source, location, title, blockSource) => {
+      void embeds.expand(root, (content, _source, location, title, blockSource) => {
         const child = new AbortController();
         if (saveBlockEmbed && blockSource !== undefined) {
           const id = location.fragment.slice(1);
           addBlockEmbedEditor(title, content, blockSource, (markdown) => saveBlockEmbed(location.path, id, blockSource, markdown), onLayout);
         }
-        hydrate(content, source, location.path, child.signal);
+        hydrate(content, location.path, child.signal);
         trustedMarkdown?.scoped?.(content, { ...location, surface, hostPath: path, scope: 'embed', signal: child.signal });
         onLayout?.();
         return () => { child.abort(); destroy(content); };

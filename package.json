@@ -26,7 +26,6 @@
     "check:attachment-inspector": "node --test scripts/check-attachment-inspector.mjs",
     "check:vault-changes": "node --test scripts/check-vault-changes.mjs",
     "check:vault-changes-browser": "node --test scripts/check-vault-changes-browser.mjs",
-    "check:offline-charts": "node --test scripts/check-offline-charts.mjs",
     "check:visual-workspace": "node --test scripts/check-visual-workspace.mjs scripts/check-visual-workspace-graph.mjs",
     "check:visual-workspace-browser": "node --test scripts/check-bases-browser.mjs",
     "check:note-relationships": "node --test scripts/check-note-relationships.mjs",

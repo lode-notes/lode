@@ -7,7 +7,7 @@ sidebar:
 
 **Platforms:** Windows, Linux, macOS, Android, and iPhone.
 
-Place the cursor in a Markdown table and run **Create offline chart**.
+Install **Offline Charts** from **Settings → Official plugins** and enable it for your project. Place the cursor in a Markdown table and run **Create offline chart**.
 
 ```markdown
 | Week | Spending |
@@ -20,4 +20,4 @@ Choose **Bar** or **Line**, set X to **Week** and Y to **Spending**, then click 
 
 For CSV, choose **Local CSV** and enter a project path such as `Data/spending.csv`. Use UTF-8, commas, and a header row. The chart checks for file changes while visible.
 
-Settings live in a `lode-chart` block in the note. If you move the source table, move its generated marker too.
+Settings live in a `lode-chart` block in the note. Lode displays the block as code when the plugin is disabled. Re-enable the plugin to see the chart again. If you move the source table, move its generated marker too.
