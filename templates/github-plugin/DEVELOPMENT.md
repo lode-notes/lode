@@ -338,7 +338,7 @@ The harness validates the native manifest and runs each declared sandboxed hook 
 
 Use the installed app for live UI, filesystem, and project permission prompts.
 
-For release steps and an optional gallery screenshot, see the [starter README](README.md#publish-a-plugin). Submit the catalog entry from the release with its SHA-256 intact.
+Use the [starter release guide](README.md#publish-a-plugin) to enable automatic releases from `main`, publish with a version tag, or add a gallery screenshot. Submit the published catalog entry for your first listing and each update with its SHA-256 intact.
 ## Settings, attachment views, mounts, and jobs
 
 Use `CommunityPluginManifestV15` and `CommunityPluginModuleV15` with `apiVersion: 15`. Add `"platforms": ["desktop", "mobile"]` for portable sandboxed contributions. Use [the trusted WebView entry point](#trusted-webview-integrations) for desktop integrations that need direct DOM access or raw CodeMirror extensions.

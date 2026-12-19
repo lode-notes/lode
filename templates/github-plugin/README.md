@@ -38,7 +38,12 @@ For faster iteration, run `npm run watch` and choose the output file under **Set
 
 ## Publish a plugin
 
-After a desktop smoke test, push a `v<version>` tag matching `manifest.json` **in your plugin’s own repository**. The tag workflow publishes the tested `.lode-plugin` and `catalog-entry.json` as GitHub Release assets. To appear in Lode’s community store, [submit that release’s catalog entry](https://github.com/lode-notes/community-plugins#submit-a-plugin). You can also attach the files manually; use your actual `owner/repo` in the catalog entry if you built locally.
+Set the first ready version in `manifest.json` and smoke-test the package. Every update gets a higher version and keeps the same plugin ID and publishing repository.
+
+- **Automatic releases.** In your plugin repository, open **Settings → Secrets and variables → Actions → Variables** and set `LODE_AUTO_RELEASE` to `true`. Merge the release-ready manifest version to `main`. The workflow tests the package, creates its `v<version>` tag, and publishes the `.lode-plugin` and `catalog-entry.json` as GitHub Release assets. Use **Actions → Lode plugin → Run workflow** on `main` if you enable the variable after the version is already there.
+- **Release by tag.** Push a `v<version>` tag matching `manifest.json` to your plugin’s repository. The same tests and asset publication run. Authors using an older starter workflow can keep using tags or copy the updated workflow to enable automatic releases from `main`.
+
+[Submit the published catalog entry](https://github.com/lode-notes/community-plugins#submit-a-plugin) for your first listing and each update. Catalog maintainers review listings before they appear in Lode. You can also attach the two assets manually. If you built locally, use your actual `owner/repo` in the entry.
 
 Add your own license if you want to grant others rights to your source; Lode doesn’t require plugin source to be public.
 
@@ -48,7 +53,7 @@ Use **Issues → New issue → Plugin change** to propose a change. See the [dev
 
 ## Gallery screenshot
 
-Upload or commit one image named `gallery.png`, `gallery.jpg`, `gallery.jpeg`, or `gallery.webp` at the repository root **before tagging the release**. Use a 16:9 screenshot if possible and keep it under 1 MiB. The build adds the optional `image` field to `catalog-entry.json`; Lode fetches the preview from that tag when browsing. There is no need to attach it as a release asset or put it inside the plugin package.
+Commit one image named `gallery.png`, `gallery.jpg`, `gallery.jpeg`, or `gallery.webp` at the repository root before merging the release version or pushing its tag. Use a 16:9 screenshot if possible and keep it under 1 MiB. The build adds the optional `image` field to `catalog-entry.json`. Lode fetches the preview from the tagged source when browsing.
 
 ## Plugin settings
 

@@ -34,7 +34,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   release:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: >
+      (github.event_name == 'push' && github.ref_type == 'tag') ||
+      (vars.LODE_AUTO_RELEASE == 'true' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -47,6 +50,21 @@ jobs:
           name: lode-plugin
           path: dist
       - name: Publish release
-        run: gh release create "$GITHUB_REF_NAME" dist/*.lode-plugin dist/catalog-entry.json --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+        run: |
+          tag=$(jq -er '.tag | select(test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))' dist/catalog-entry.json)
+          if [[ "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)" == false ]]; then
+            echo "$tag is already published."
+            exit 0
+          fi
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            existing=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha 2>/dev/null || true)
+            if [[ -z "$existing" ]]; then
+              gh api --silent "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"
+            elif [[ "$existing" != "$GITHUB_SHA" ]]; then
+              echo "::error::$tag already points to another commit. Push a new manifest version or rerun the workflow at the tagged commit."
+              exit 1
+            fi
+          fi
+          gh release create "$tag" dist/*.lode-plugin dist/catalog-entry.json --repo "$GITHUB_REPOSITORY" --verify-tag --title "$tag" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

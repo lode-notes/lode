@@ -51,4 +51,6 @@ Run `npm run watch` from the starter and use **Watch local package…** in **Set
 
 ## Share it when it’s ready
 
-Keep your plugin in its own repository. Follow the [starter’s release instructions](https://github.com/lode-notes/lode/tree/main/templates/github-plugin#publish-a-plugin) to attach the package to a GitHub release, then [submit a listing](https://github.com/lode-notes/community-plugins#submit-a-plugin) if you want it to appear in the community store. To report an issue with the plugin API, use [Lode’s GitHub Issues](https://github.com/lode-notes/lode/issues).
+Keep your plugin in its own repository. Set the first release version in `manifest.json` and increment it for each update. The [starter’s release workflow](https://github.com/lode-notes/lode/tree/main/templates/github-plugin#publish-a-plugin) builds and publishes the package when you push a matching version tag, or when you merge a release version to `main` with the repository Actions variable `LODE_AUTO_RELEASE` set to `true`.
+
+[Submit the release’s catalog entry](https://github.com/lode-notes/community-plugins#submit-a-plugin) to have a first release or update reviewed for the community catalog. To report a Plugin API issue, use [Lode’s GitHub Issues](https://github.com/lode-notes/lode/issues).
