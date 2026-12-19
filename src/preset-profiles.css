@@ -384,17 +384,65 @@
 
 [data-lode-family='rose-pine'] {
   --lode-heading-font: 'Palatino Linotype', Palatino, Georgia, serif;
-  --lode-title-weight: 500;
-  --lode-title-rule: 56px;
+  --lode-heading-tracking: -.04em;
+  --lode-title-weight: 550;
+  --lode-title-rule: 72px;
+  --lode-title-rule-height: 3px;
+  --lode-control-radius: 10px;
+  --lode-panel-radius: 14px;
+  --lode-menu-radius: 16px;
+  --lode-toolbar-height: 44px;
+  --lode-status-height: 26px;
   --lode-vault-font: var(--font-heading, var(--lode-heading-font));
-  --lode-vault-size: 1.45rem;
+  --lode-vault-size: 1.5rem;
   --lode-vault-padding: 18px 14px 8px;
   --lode-tab-height: 30px;
+  --lode-tab-radius: 999px;
+  --lode-tab-active: var(--highlight);
+  --lode-tab-indicator: inset 0 0 0 1px var(--line);
   --lode-meta-font: var(--font-heading, var(--lode-heading-font));
-  --lode-menu-shadow: 0 10px 32px #42294435;
-  --lode-drawer-duration: 175ms;
-  --lode-drawer-opacity: .6;
+  --lode-rose-blush: color-mix(in srgb, var(--accent) var(--style-workspace-rose-pine-blush, 20%), transparent);
+  --lode-menu-shadow: 0 12px 32px #4b224134;
+  --lode-drawer-duration: 180ms;
+  --lode-drawer-opacity: .68;
+  --style-workspace-note-top-padding: clamp(32px, 7vh, 64px);
+  --style-workspace-note-gutter: clamp(20px, 7%, 62px);
   --style-workspace-paragraph-spacing: 1.3em;
+}
+
+[data-lode-family='rose-pine'] .workspace {
+  background: radial-gradient(ellipse at 15% 0%, var(--lode-rose-blush), transparent 72%), var(--paper);
+}
+
+[data-lode-family='rose-pine'] :is(.workspace-bar, .status-bar) {
+  background-color: color-mix(in srgb, var(--chrome) 72%, transparent);
+}
+
+[data-lode-family='rose-pine'] .workspace-bar {
+  border-block-end: 1px solid var(--line);
+}
+
+[data-lode-family='rose-pine'] .note-title::after {
+  border-radius: var(--lode-control-radius);
+  background: linear-gradient(to right, var(--accent), var(--code));
+}
+
+[data-lode-family='rose-pine'] .note-panes:is([data-note-view='live'], [data-note-view='read']) > :is(.editor-pane, .reading-pane) {
+  background-color: var(--paper);
+  background-image: radial-gradient(ellipse at 48% 0%, color-mix(in srgb, var(--lode-rose-blush) 50%, transparent), transparent 72%);
+  background-repeat: no-repeat;
+  background-size: 100% 230px;
+}
+
+[data-lode-family='rose-pine'] .workspace:not(.distraction-free) .note-panes[data-note-view='read'] > .reading-pane {
+  margin: clamp(4px, 1vw, 14px);
+  border: 1px solid var(--line);
+  border-radius: var(--style-workspace-page-radius, var(--lode-panel-radius));
+  box-shadow: 0 12px var(--style-workspace-shadow-blur, 26px) -18px #652c5066;
+}
+
+[data-lode-family='rose-pine'] .markdown-body blockquote {
+  font-style: italic;
 }
 
 [data-lode-family='cloud-blue'] {
@@ -437,19 +485,46 @@
   --style-workspace-quote-border: 1px;
 }
 
-/* Layer translucent chrome over a theme-tinted workspace without changing note contrast. */
+[data-lode-preset='solarized-dark'] {
+  --lode-heading-font: var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
+  --lode-heading-tracking: -.025em;
+  --lode-title-rule-height: 1px;
+  --lode-toolbar-height: 39px;
+  --lode-status-height: 23px;
+  --lode-tree-row-height: 26px;
+  --lode-tree-gap: 0px;
+  --lode-tab-radius: 3px 3px 0 0;
+  --lode-tab-active: var(--paper);
+  --lode-menu-shadow: 0 6px 18px #001a2375;
+  --lode-drawer-duration: 100ms;
+  --style-workspace-note-top-padding: clamp(24px, 5vh, 46px);
+  --style-workspace-rail-gap: 3px;
+}
+
+[data-lode-preset='solarized-dark'] .workspace-bar {
+  border-block-end: 1px solid var(--line);
+}
+
+[data-lode-preset='solarized-dark'] :is(.explorer, .note-sidebar) {
+  background-color: color-mix(in srgb, var(--paper), var(--lode-solarized-sidebar, var(--sidebar))
+    var(--style-workspace-solarized-dark-sidebar-contrast, 100%));
+}
+
+[data-lode-preset='solarized-dark'] .note-sidebar { --lode-solarized-sidebar: var(--panel); }
+
+/* Solarized Light keeps its translucent chrome. */
 @supports (color: color-mix(in srgb, black, transparent)) {
-  :root:is([data-lode-family='solarized'], [data-lode-family='rose-pine']) .workspace {
+  :root[data-lode-preset='solarized-light'] .workspace {
     background: radial-gradient(ellipse at top left, color-mix(in srgb, var(--accent) 24%, var(--paper)), transparent 70%),
       radial-gradient(ellipse at bottom right, color-mix(in srgb, var(--link) 20%, var(--paper)), var(--paper) 70%);
   }
-  :root:is([data-lode-family='solarized'], [data-lode-family='rose-pine']) :is(.workspace-bar, .status-bar) {
+  :root[data-lode-preset='solarized-light'] :is(.workspace-bar, .status-bar) {
     background: color-mix(in srgb, var(--lode-toolbar-surface, var(--chrome)) 68%, transparent);
   }
-  :root:is([data-lode-family='solarized'], [data-lode-family='rose-pine']) .rail {
+  :root[data-lode-preset='solarized-light'] .rail {
     background: color-mix(in srgb, var(--rail) 60%, transparent);
   }
-  :root:is([data-lode-family='solarized'], [data-lode-family='rose-pine']) .dock-panel:not(.drawer) {
+  :root[data-lode-preset='solarized-light'] .dock-panel:not(.drawer) {
     background: color-mix(in srgb, var(--sidebar) 64%, transparent);
   }
 }

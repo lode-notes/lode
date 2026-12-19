@@ -69,6 +69,8 @@ export const workspaceStyle: StyleSettingsSource = {
         description: 'Applies to Blueprint’s toolbar and status bar. Set to 0 to hide the grid.' },
       { ...number('nord-divider-strength', 'Nord divider contrast', 0, 100, '%', '--style-workspace-nord-divider-strength', 5),
         description: 'Adjust the visibility of the dividers in Nord’s workspace.' },
+      { ...number('solarized-dark-sidebar-contrast', 'Solarized Dark sidebar contrast', 0, 100, '%', '--style-workspace-solarized-dark-sidebar-contrast', 5),
+        description: 'Adjust how much the sidebars stand out against Solarized Dark’s editor background.' },
     ]),
     group('Shadows and motion', [
       { id: 'menu-shadow', label: 'Dialog and menu shadow', type: 'select', property: '--lode-menu-shadow', default: 'none',
@@ -82,6 +84,8 @@ export const workspaceStyle: StyleSettingsSource = {
         description: 'Adjust the opacity of Dracula’s dialog and menu shadows.' },
       { ...number('tokyo-neon-strength', 'Tokyo Night neon strength', 0, 40, '%'),
         description: 'Adjust the colored light on Tokyo Night’s toolbar and status bar.' },
+      { ...number('rose-pine-blush', 'Rosé Pine blush', 0, 35, '%'),
+        description: 'Adjust the pink tint on Rosé Pine’s workspace and note page.' },
     ]),
     group('File explorer', [
       number('tree-row-height', 'File row height', 20, 44, 'px', '--lode-tree-row-height'),

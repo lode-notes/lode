@@ -190,7 +190,7 @@ const builtInTypography: Partial<Record<ThemeFamilyId, Typography>> = {
   tokyo: { interfaceSize: 13, bodySize: 15, sourceSize: 14, lineHeight: 1.6, titleScale: 125 },
   catppuccin: { bodySize: 17, lineHeight: 1.75, titleScale: 140 },
   solarized: { bodySize: 16, lineHeight: 1.65, titleScale: 120 },
-  'rose-pine': { bodyFont: 'Georgia', bodySize: 17, lineHeight: 1.8, titleScale: 145 },
+  'rose-pine': { bodyFont: 'Georgia', bodySize: 18, lineHeight: 1.8, titleScale: 150 },
   gruvbox: { bodySize: 16, lineHeight: 1.65, titleScale: 135 },
   'cloud-blue': { bodySize: 17, lineHeight: 1.78 },
   'mint-green': { bodySize: 17, lineHeight: 1.73 },

@@ -175,6 +175,16 @@ test('Tokyo Night and Catppuccin preserve lighting and warmth overrides', () => 
   assert.deepEqual(normalizeWorkspaceStyle({ 'tokyo-neon-strength': -1, 'catppuccin-page-warmth': 61 }), {});
 });
 
+test('Solarized Dark and Rosé Pine preserve sidebar contrast and blush overrides', () => {
+  const values = { 'solarized-dark-sidebar-contrast': 0, 'rose-pine-blush': 25 };
+  assert.deepEqual(normalizeWorkspaceStyle(values), values);
+  assert.match(workspaceStyleRules(values), /--style-workspace-solarized-dark-sidebar-contrast: 0%;/);
+  assert.match(workspaceStyleRules(values), /--style-workspace-rose-pine-blush: 25%;/);
+  assert.deepEqual(normalizeWorkspaceStyle({ 'solarized-dark-sidebar-contrast': 105, 'rose-pine-blush': 36 }), {});
+  assert.equal(themePresets['solarized-dark'].colors.paper, '#002b36');
+  assert.equal(themePresets['solarized-dark'].colors.sidebar, '#073642');
+});
+
 test('shared styles keep explicit flat shadows and instant drawers as valid overrides', () => {
   const values = { 'tab-indicator': 'inset 0 -2px var(--accent)', 'menu-shadow': 'none', 'drawer-duration': 0 };
   assert.deepEqual(normalizeWorkspaceStyle({ ...values, 'tab-radius': -1 }), values);

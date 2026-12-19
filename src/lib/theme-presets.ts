@@ -174,12 +174,12 @@ export const themePresets = {
   'rose-pine-dawn': {
     name: 'Rosé Pine Dawn', mode: 'light',
     colors: {
-      paper: '#faf4ed', sidebar: '#f2e9e1', rail: '#ece0d7', panel: '#f5ede7',
-      chrome: '#f2e9e1', surface: '#fffaf3', field: '#fffcf8', line: '#cfc0c3',
-      text: '#575279', muted: '#635c76', accent: '#844860', 'accent-ink': '#fffaf3',
-      highlight: '#ece1e2', selection: '#e7d9e5', link: '#286983', quote: '#f1e7e6',
-      code: '#855154', warning: '#8b4d26',
-      h1: '#575279', h2: '#844860', h3: '#286983', h4: '#3d6871', h5: '#73598f', h6: '#67607f',
+      paper: '#fff3ed', sidebar: '#f9e5e8', rail: '#f4dce2', panel: '#fcebed',
+      chrome: '#fae6e9', surface: '#fff7f2', field: '#fff9f6', line: '#ddbac8',
+      text: '#4a3045', muted: '#74516a', accent: '#a13765', 'accent-ink': '#fff8f5',
+      highlight: '#f8dce7', selection: '#f3cede', link: '#824369', quote: '#fae5df',
+      code: '#865036', warning: '#963d50',
+      h1: '#522d48', h2: '#9b3d65', h3: '#81446e', h4: '#965044', h5: '#754e75', h6: '#74516a',
     },
   },
   'gruvbox-light': {
@@ -249,10 +249,26 @@ export const themePresets = {
     name: 'Terminal Light', mode: 'light', colors: coordinatedPalette({ paper: '#f5f8f4', sidebar: '#e6ece6', line: '#b7c4bb', text: '#18241d', muted: '#4a5c50', accent: '#22613c', code: '#6a542a', warning: '#8a4727' }),
   },
   'solarized-dark': {
-    name: 'Solarized Dark', mode: 'dark', colors: coordinatedPalette({ paper: '#002b36', sidebar: '#073642', line: '#36535b', text: '#d2dbd8', muted: '#a1b4b5', accent: '#74c8e9', link: '#6ecac0', code: '#dbb977', warning: '#f1a982' }),
+    name: 'Solarized Dark', mode: 'dark',
+    colors: {
+      paper: '#002b36', sidebar: '#073642', rail: '#002b36', panel: '#073642',
+      chrome: '#073642', surface: '#073642', field: '#002b36', line: '#36545e',
+      text: '#a5b1af', muted: '#93a1a1', accent: '#3aada4', 'accent-ink': '#002b36',
+      highlight: '#10414c', selection: '#1b4b54', link: '#67adce', quote: '#073642',
+      code: '#c8a252', warning: '#df9568',
+      h1: '#eee8d5', h2: '#a9b7b1', h3: '#84b9ac', h4: '#a6a8cb', h5: '#bfaf72', h6: '#93a1a1',
+    },
   },
   'rose-pine': {
-    name: 'Rosé Pine', mode: 'dark', colors: coordinatedPalette({ paper: '#191724', sidebar: '#211e30', line: '#434057', text: '#e0def4', muted: '#aba7c4', accent: '#ebbcba', link: '#a8d1df', code: '#f6c177', warning: '#f6c177' }),
+    name: 'Rosé Pine', mode: 'dark',
+    colors: {
+      paper: '#281d2a', sidebar: '#332333', rail: '#231923', panel: '#362637',
+      chrome: '#332333', surface: '#3e2a3a', field: '#2c202c', line: '#68485c',
+      text: '#fae9ee', muted: '#d0b0c5', accent: '#f5aac8', 'accent-ink': '#382030',
+      highlight: '#4b3044', selection: '#633d55', link: '#efb8dc', quote: '#402a37',
+      code: '#f4bd9e', warning: '#f7bb99',
+      h1: '#ffe6ec', h2: '#f5aac8', h3: '#efb8dc', h4: '#f4bd9e', h5: '#dfb9eb', h6: '#d0b0c5',
+    },
   },
   'gruvbox-dark': {
     name: 'Gruvbox Dark', mode: 'dark', colors: coordinatedPalette({ paper: '#282421', sidebar: '#32302b', line: '#534b40', text: '#ebdbb2', muted: '#bdae93', accent: '#fabd69', link: '#a2c8b1', code: '#e5b875', warning: '#f4a383' }),
