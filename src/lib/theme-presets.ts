@@ -17,10 +17,6 @@ export const legacyDarkColors = {
   h1: '#f0ede5', h2: '#e6e2d9', h3: '#ddd9cf', h4: '#d3cfc5', h5: '#c7c3b9', h6: '#bcbaaf',
 } as const satisfies Record<ColorKey, string>;
 
-const referenceLightColors = {
-  h3: '#4c4133', h4: '#574b3a', h5: '#5f5343', h6: '#6b5e4e', code: '#765234', warning: '#914e35',
-};
-
 // Fill in the quiet surfaces and heading hierarchy from each variant's core colors.
 function coordinatedPalette({ paper, sidebar, line, text, muted, accent, link = accent, code, warning }: {
   paper: string; sidebar: string; line: string; text: string; muted: string; accent: string; link?: string; code: string; warning: string;
@@ -46,41 +42,41 @@ export const themePresets = {
   'switchyard-dark': {
     name: 'Switchyard', mode: 'dark',
     colors: {
-      ...legacyDarkColors,
-      paper: '#141b25', sidebar: '#1a2533', panel: '#192331', rail: '#101722', chrome: '#172131',
-      surface: '#23334a', field: '#101722', line: '#354963', text: '#e1ebf8', muted: '#adc1dc',
-      accent: '#6beacb', 'accent-ink': '#0e281f', highlight: '#25435b', selection: '#2a5070',
-      link: '#83d8fe', quote: '#212e42', h1: '#e1ebf8', h2: '#b9dcff', h3: '#a6cea0',
+      paper: '#182433', sidebar: '#152131', panel: '#1a283a', rail: '#131e2d', chrome: '#142032',
+      surface: '#22344a', field: '#152131', line: '#385169', text: '#deedf5', muted: '#a7bfd0',
+      accent: '#6beacb', 'accent-ink': '#0e281f', highlight: '#234254', selection: '#28536a',
+      link: '#8edbfa', quote: '#203246', code: '#b4e8aa', warning: '#ffcb82',
+      h1: '#e0f1fa', h2: '#8ee9d3', h3: '#a8d9fd', h4: '#b4e8aa', h5: '#e8cc9d', h6: '#a7bfd0',
     },
   },
   'switchyard-light': {
     name: 'Switchyard', mode: 'light',
     colors: {
-      ...referenceLightColors,
-      paper: '#fafcff', sidebar: '#e8eff8', panel: '#edf3fa', rail: '#d8e4f3', chrome: '#e4edf8',
-      surface: '#eff5fd', field: '#f8fbff', line: '#c0d0e4', text: '#172c45', muted: '#48627d',
-      accent: '#006857', 'accent-ink': '#f5fffd', highlight: '#d3e9ec', selection: '#c9e3f6',
-      link: '#155fa1', quote: '#e6eff7', h1: '#172c45', h2: '#214f78', h3: '#355851',
+      paper: '#f2f8fa', sidebar: '#e3edf3', panel: '#e9f1f6', rail: '#d7e5ed', chrome: '#ddeaf0',
+      surface: '#f5fafd', field: '#f7fbfe', line: '#afc8d6', text: '#183142', muted: '#455f71',
+      accent: '#006957', 'accent-ink': '#f4fffc', highlight: '#d2e8e8', selection: '#c4dde9',
+      link: '#235f92', quote: '#e1eef2', code: '#3d6143', warning: '#8e4b21',
+      h1: '#183142', h2: '#006957', h3: '#235f92', h4: '#3d6143', h5: '#775629', h6: '#455f71',
     },
   },
   'folio-dark': {
     name: 'Folio', mode: 'dark',
     colors: {
-      ...legacyDarkColors,
-      paper: '#27221e', sidebar: '#332920', panel: '#332b23', rail: '#1e1a16', chrome: '#2c231d',
-      surface: '#3a2f25', field: '#28211b', line: '#594735', text: '#f3e5d0', muted: '#c5ae93',
-      accent: '#f2ab85', 'accent-ink': '#3d2017', highlight: '#47362a', selection: '#634734',
-      link: '#ffc4a6', quote: '#362b22', h1: '#fbe4c8', h2: '#efc9a8',
+      paper: '#2b2622', sidebar: '#302923', panel: '#332c26', rail: '#241f1b', chrome: '#2c2520',
+      surface: '#3a3029', field: '#29231f', line: '#5c4c3e', text: '#f1e6d6', muted: '#c5b49f',
+      accent: '#e7ab8d', 'accent-ink': '#35241f', highlight: '#40342b', selection: '#5b4539',
+      link: '#efbda0', quote: '#352d27', code: '#e2bd91', warning: '#f0b28e',
+      h1: '#f8ecdb', h2: '#e9d4bc', h3: '#e3c9af', h4: '#d8bea5', h5: '#d0b99f', h6: '#c5b49f',
     },
   },
   'folio-light': {
     name: 'Folio', mode: 'light',
     colors: {
-      ...referenceLightColors,
-      paper: '#f8f0df', sidebar: '#eae0cb', panel: '#eee4d1', rail: '#e2d4b9', chrome: '#f0e6d4',
-      surface: '#fff8ed', field: '#f8f1e4', line: '#d9c9ac', text: '#372d24', muted: '#69564a',
-      accent: '#8e442d', 'accent-ink': '#fff9ef', highlight: '#e7d8bf', selection: '#ebceb4',
-      link: '#8e442d', quote: '#f0e4d2', h1: '#452c23', h2: '#633d2e',
+      paper: '#f8f0df', sidebar: '#eee6d4', panel: '#f1e8d7', rail: '#e6dcc7', chrome: '#eee6d6',
+      surface: '#fff8ea', field: '#fffaf0', line: '#d0bea1', text: '#342a23', muted: '#655347',
+      accent: '#8e442d', 'accent-ink': '#fff9ef', highlight: '#e8ddc7', selection: '#ecd1b8',
+      link: '#8e442d', quote: '#f1e6d2', code: '#795031', warning: '#943f30',
+      h1: '#3f2d22', h2: '#51382b', h3: '#5c4132', h4: '#624736', h5: '#685047', h6: '#655347',
     },
   },
   'lode-green-dark': {
@@ -329,8 +325,8 @@ export const themeFamilyIds = Object.keys(themeFamilies) as ThemeFamilyId[];
 
 export const themeFamilyLayouts = {
   classic: { dark: 'Balanced', light: 'Read' },
-  switchyard: 'Left dock',
-  folio: 'Writing',
+  switchyard: 'Workbench',
+  folio: 'Manuscript',
   terminal: 'Terminal',
   blueprint: 'Drafting',
   newsprint: 'Read',

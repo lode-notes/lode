@@ -62,52 +62,94 @@
 
 [data-lode-family='switchyard'] {
   --lode-control-radius: 0px;
+  --lode-panel-radius: 0px;
   --lode-tab-radius: 0px;
-  --lode-menu-radius: 3px;
-  --lode-heading-font: var(--font-ui);
-  --lode-toolbar-height: 31px;
-  --lode-tab-height: 32px;
+  --lode-menu-radius: 1px;
+  --lode-heading-font: var(--mono);
+  --lode-meta-font: var(--mono);
+  --lode-meta-tracking: .015em;
+  --lode-title-rule: 64px;
+  --lode-title-rule-height: 2px;
+  --lode-toolbar-height: 34px;
+  --lode-status-height: 26px;
+  --lode-tab-height: 29px;
   --lode-tree-row-height: 25px;
   --lode-tree-inset: 4px;
   --lode-tree-gap: 0px;
   --lode-tabs-padding: 0px;
   --lode-tabs-surface: var(--chrome);
   --lode-tab-divider: var(--line);
-  --lode-tab-indicator: inset 0 2px var(--accent);
-  --lode-menu-shadow: 7px 7px 0 color-mix(in srgb, var(--rail), transparent 35%);
-  --lode-drawer-duration: 90ms;
-  --style-workspace-note-top-padding: 28px;
+  --lode-tab-active: var(--highlight);
+  --lode-tab-indicator: inset 0 2px var(--accent), inset 0 -1px var(--line);
+  --lode-section-indicator: inset 0 -1px var(--accent);
+  --lode-menu-shadow: 5px 5px 0 color-mix(in srgb, var(--rail), transparent 35%);
+  --lode-drawer-duration: 80ms;
+  --lode-switchyard-scanline: color-mix(in srgb, var(--line) var(--style-workspace-switchyard-scanline-strength, 24%), transparent);
+  --style-workspace-note-top-padding: 24px;
+  --style-workspace-note-gutter: clamp(14px, 3.5%, 30px);
+  --style-workspace-tree-indent: 10px;
+  --style-workspace-rail-gap: 3px;
   --style-workspace-file-marker-width: 3px;
 }
-[data-lode-family='switchyard'] .rail { gap: var(--style-workspace-rail-gap, 3px); padding-block: 5px; }
+[data-lode-family='switchyard'] .rail { padding-block: 5px; }
 [data-lode-family='switchyard'] .tree-row[data-kind='folder'] { font-weight: 650; }
-[data-lode-family='switchyard'] .status-bar { background: var(--accent); color: var(--accent-ink); font-family: var(--mono); }
-[data-lode-family='switchyard'] .status-bar * { color: inherit; }
+[data-lode-family='switchyard'] :is(.workspace-bar, .status-bar) {
+  background-image: repeating-linear-gradient(to bottom, var(--lode-switchyard-scanline) 0 1px, transparent 1px 5px);
+}
+[data-lode-family='switchyard'] .workspace-bar { border-block-end: 1px solid var(--line); }
+[data-lode-family='switchyard'] .status-bar { border-block-start-color: var(--accent); color: var(--accent); }
+[data-lode-family='switchyard'] .source-editor .cm-gutters {
+  background-color: var(--rail);
+  border-inline-end: 1px solid var(--line);
+}
+[data-lode-family='switchyard'] .note-title::after {
+  background: repeating-linear-gradient(to right, var(--accent) 0 4px, transparent 4px 7px);
+}
 
 [data-lode-family='folio'] {
-  --lode-tab-radius: 999px;
+  --lode-control-radius: 4px;
+  --lode-panel-radius: 5px;
+  --lode-menu-radius: 6px;
+  --lode-tab-radius: 4px 4px 0 0;
+  --lode-tab-height: 28px;
+  --lode-tab-gap: 3px;
   --lode-heading-font: Georgia, serif;
-  --lode-heading-tracking: -.05em;
-  --lode-tab-indicator: inset 0 0 0 1px var(--line);
-  --lode-menu-shadow: 0 12px 34px #30201538;
-  --lode-drawer-duration: 180ms;
-  --lode-drawer-opacity: .65;
-  --style-workspace-note-gutter: clamp(24px, 8%, 72px);
-  --style-workspace-note-top-padding: clamp(32px, 7vh, 68px);
-  --style-workspace-paragraph-spacing: 1.35em;
+  --lode-heading-tracking: -.035em;
+  --lode-title-weight: 600;
+  --lode-title-rule: 100%;
+  --lode-title-rule-height: 1px;
+  --lode-folio-typewriter-font: 'Courier Prime', 'Courier New', Courier, monospace;
+  --lode-meta-font: var(--lode-folio-typewriter-font);
+  --lode-vault-font: var(--font-heading, var(--lode-heading-font));
+  --lode-vault-size: 1.2rem;
+  --lode-toolbar-height: 41px;
+  --lode-status-height: 25px;
+  --lode-tab-active: var(--paper);
+  --lode-tab-indicator: inset 0 -1px var(--line);
+  --lode-menu-shadow: 0 10px 28px #30201535;
+  --lode-drawer-duration: 150ms;
+  --lode-drawer-opacity: .75;
+  --style-workspace-note-gutter: clamp(24px, 8%, 64px);
+  --style-workspace-note-top-padding: clamp(38px, 8vh, 72px);
+  --style-workspace-paragraph-spacing: 1.2em;
 }
-[data-lode-family='folio'] :is(.workspace-bar, .status-bar, .explorer, .note-sidebar) { border-color: transparent; }
-[data-lode-family='folio'] .rail { margin: 8px 3px; border: 1px solid var(--line); border-radius: var(--lode-panel-radius); }
-[data-lode-family='folio'] .note-tabs { justify-content: center; border: 0; padding-block: 7px; }
-[data-lode-family='folio'] :is(.note-panes[data-note-view='read'] .reading-pane, .note-panes[data-note-view='live'] .editor-pane) {
+[data-lode-family='folio'] .workspace-brand {
+  font-family: var(--font-heading, var(--lode-heading-font));
+  font-size: 1rem;
+}
+[data-lode-family='folio'] .note-title {
+  font-family: var(--style-workspace-folio-title-font, var(--font-heading, var(--lode-folio-typewriter-font)));
+}
+[data-lode-family='folio'] .note-title::after { background-color: var(--line); }
+[data-lode-family='folio'] .note-panes:is([data-note-view='read'], [data-note-view='live']) { background-color: var(--chrome); }
+[data-lode-family='folio'] .note-panes:is([data-note-view='read'], [data-note-view='live']) > :is(.reading-pane, .editor-pane) {
   margin: clamp(4px, 1.15vw, 18px);
   border: 1px solid var(--line);
-  border-radius: var(--style-workspace-page-radius, 5px 5px 16px 16px);
-  background: color-mix(in srgb, var(--paper), var(--surface) 65%);
-  box-shadow: 0 10px var(--style-workspace-shadow-blur, 26px) -10px #130d0a55;
+  border-radius: var(--style-workspace-page-radius, 3px);
+  background-color: var(--paper);
+  box-shadow: 0 8px var(--style-workspace-shadow-blur, 22px) -12px #281a1555;
 }
 [data-lode-family='folio'] .note-panes[data-note-view='live'] .editor-pane { overflow: hidden; }
-[data-lode-family='folio'] [data-note-path^='Daily/'] .note-title { border-block-end: 1px dashed var(--line); padding-block-end: .45em; }
 [data-lode-family='folio'] .markdown-body blockquote { border-inline-start-width: var(--style-workspace-quote-border, 1px); font-style: italic; }
 
 [data-lode-family='terminal'] {

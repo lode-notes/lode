@@ -178,8 +178,8 @@ function baseColor(theme: ThemePreferences, key: ColorKey, mode: ThemeMode, cust
 const graphiteTypography: Typography = { interfaceFont: systemUiFont, bodySize: 16, lineHeight: 1.6, titleScale: 135 };
 
 const builtInTypography: Partial<Record<ThemeFamilyId, Typography>> = {
-  switchyard: { interfaceFont: 'Segoe UI', interfaceSize: 13, bodySize: 15, headingScale: 84, titleScale: 115 },
-  folio: { bodyFont: 'Georgia', headingFont: 'Georgia', bodySize: 19, lineHeight: 1.78, titleScale: 145 },
+  switchyard: { interfaceFont: 'Monospace', interfaceSize: 13, bodySize: 15, sourceSize: 14, headingScale: 85, titleScale: 115, lineHeight: 1.55 },
+  folio: { bodyFont: 'Georgia', bodySize: 19, lineHeight: 1.75, titleScale: 125 },
   terminal: { interfaceFont: 'Monospace', interfaceSize: 13, bodySize: 14, sourceSize: 14, lineHeight: 1.6, headingScale: 85, titleScale: 115 },
   blueprint: { interfaceSize: 13, bodySize: 15, sourceSize: 14, lineHeight: 1.55, headingScale: 95, titleScale: 120 },
   newsprint: { bodyFont: 'Georgia', headingFont: 'Georgia', bodySize: 18, lineHeight: 1.65, titleScale: 155 },

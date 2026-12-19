@@ -77,7 +77,7 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     await page.getByRole('tab', { name: 'Themes' }).click();
     await page.getByRole('button', { name: 'Default layout', exact: true }).click();
     const folio = builtIn.getByRole('button', { name: 'Folio', exact: true });
-    const writingLayout = page.getByRole('button', { name: 'Apply Writing layout', exact: true });
+    const writingLayout = page.getByRole('button', { name: 'Apply Manuscript layout', exact: true });
     const defaultLayout = page.getByRole('button', { name: 'Default layout', exact: true });
     const sidebars = page.locator('#dock-explorer, #dock-details');
     await folio.click();
@@ -85,6 +85,7 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     await writingLayout.click();
     assert.equal(await sidebars.count(), 1);
     assert.equal(await page.locator('#dock-explorer').count(), 1);
+    assert.equal(await page.locator('.workspace').evaluate((el) => getComputedStyle(el).getPropertyValue('--workspace-editor-width').trim()), '620px');
     await defaultLayout.click();
     assert.equal(await sidebars.count(), 2);
     assert.equal(await folio.getAttribute('aria-pressed'), 'true');
@@ -95,6 +96,12 @@ test('theme install, app/editor cascade, personal reset, upgrade, and keyboard r
     assert.equal(await sidebars.count(), 2);
     await folio.click();
     await page.getByRole('tab', { name: 'Style settings' }).click();
+    await page.getByText('Note typography', { exact: true }).click();
+    const manuscriptTitle = page.locator('.editor-pane .note-title').first();
+    const titleFace = await manuscriptTitle.evaluate((el) => getComputedStyle(el).fontFamily);
+    assert.match(titleFace, /monospace/);
+    await page.getByLabel('Folio title face', { exact: true }).selectOption({ label: 'Serif' });
+    assert.notEqual(await manuscriptTitle.evaluate((el) => getComputedStyle(el).fontFamily), titleFace);
     await page.getByText('Note page', { exact: true }).click();
     const notePane = page.locator('[data-lode-part="editor-pane"]').first();
     assert.notEqual(await notePane.evaluate((el) => getComputedStyle(el).boxShadow), 'none');
@@ -316,7 +323,13 @@ test('shared styles migrate bundled options and keep named presets across themes
     await token('--style-workspace-file-marker-width', '4px');
 
     await button('Appearance').click();
+    await tab('Themes').click();
+    await button('Apply Workbench layout').click();
+    await page.locator('.note-panes[data-note-view="source"] .cm-lineNumbers').waitFor();
     await tab('Style settings').click();
+    await page.getByText('Shadows and motion', { exact: true }).click();
+    await number('Switchyard scanline strength', '0');
+    await token('--style-workspace-switchyard-scanline-strength', '0%');
     await page.getByText('Note typography', { exact: true }).click();
     await number('Note text size', '21');
     await page.getByRole('tabpanel', { name: 'Style settings' }).getByText('Text and accents', { exact: true }).click();

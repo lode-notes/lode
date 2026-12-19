@@ -123,7 +123,7 @@
   import type { Bookmark, BookmarkGroup, BookmarkTarget } from './lib/bookmarks';
   import { launchDetachedNote, launchProjectWindow, readWindowTransfer, reportWindowTransfer, windowTransferToken } from './lib/detached-note';
   import { detailsTabs, dockOrder, dockWidths, editorWidths, explorerTabs, layoutPresets, layoutWithPreset, loadLayout, noteViews, readingWidths, saveLayout, sideLimits, splitLimits } from './lib/layout';
-  import type { Layout, NoteView, Panel, ReadingWidth } from './lib/layout';
+  import type { Layout, LayoutPreset, NoteView, Panel, ReadingWidth } from './lib/layout';
   import { builtInPanelButtons, commandButtonLabel, type BuiltInPanelButton, type CommandButton, type PanelButtonLocation } from './lib/panel-buttons';
   import { canBindCommand, changeShortcut, eventChord, keyboardPlatform, keyboardStorageKey, loadKeyboard, saveKeyboard, shortcutCatalog, shortcutLabel, shortcutMap } from './lib/keyboard';
   import { markdownActions } from './lib/editor-commands';
@@ -1546,11 +1546,12 @@
     notify(`Reading width set to ${readingWidth}`);
   }
 
-  function applyPreset(next: Layout) {
+  function applyPreset(preset: LayoutPreset) {
     localGraphOpen = false;
     drawer = undefined;
     temporaryDetailsTab = undefined;
-    applyLayout(layoutWithPreset(layout, next));
+    const next = layoutWithPreset(layout, preset);
+    applyLayout(next);
     setPane(focusedPane, { ...pane, view: next.view });
   }
 
@@ -8847,7 +8848,7 @@
     </div>
   {:else if currentModal === 'appearance'}
     <ThemeSettings {theme} {styleManager} {activeStyle} {configurableStyles} defaults={themeDefaults} section={appearanceSection} onsection={(section) => appearanceSection = section} onchange={updateTheme}
-      onlayout={(name) => { const preset = layoutPresets.find((item) => item.name === name); if (preset) applyPreset(preset.layout); }}>
+      onlayout={(name) => { const preset = layoutPresets.find((item) => item.name === name); if (preset) applyPreset(preset); }}>
       {@render settingsTransfer('theme')}
     </ThemeSettings>
   {:else if currentModal === 'layout'}

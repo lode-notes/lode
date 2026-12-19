@@ -108,17 +108,28 @@ test('every built-in palette has exactly one family and a companion of the oppos
 });
 
 test('theme layout suggestions preserve writing controls and select a suitable workspace', () => {
-  const layouts = new Map(layoutPresets.map(({ name, layout }) => [name, layout]));
+  const layouts = new Map(layoutPresets.map((preset) => [preset.name, preset]));
   for (const [family, recommendation] of Object.entries(themeFamilyLayouts)) {
     for (const name of typeof recommendation === 'string' ? [recommendation] : Object.values(recommendation)) {
       assert.ok(layouts.has(name), family);
     }
   }
-  const current = { ...layouts.get('Balanced'), lineNumbers: true, statusBar: 'detailed' };
+  const current = { ...layouts.get('Balanced').layout, lineNumbers: true, statusBar: 'detailed' };
   const folio = layoutWithPreset(current, layouts.get(themeFamilyLayouts.folio));
   assert.equal(folio.panels.explorer.visible, true);
   assert.equal(folio.panels.details.visible, false);
   assert.equal(folio.readingWidth, 'narrow');
+  assert.equal(folio.editorWidth, 'narrow');
+  assert.equal(folio.toolRail, 'hidden');
+  assert.equal(folio.lineNumbers, false);
+  assert.equal(folio.statusBar, 'detailed');
+  const switchyard = layoutWithPreset({ ...current, lineNumbers: false }, layouts.get(themeFamilyLayouts.switchyard));
+  assert.equal(switchyard.view, 'source');
+  assert.equal(switchyard.editorWidth, 'full');
+  assert.equal(switchyard.lineNumbers, true);
+  assert.equal(switchyard.panels.details.autoHide, true);
+  assert.equal(switchyard.formattingToolbar, 'hidden');
+  assert.equal(switchyard.statusBar, 'detailed');
   const terminal = layoutWithPreset(current, layouts.get(themeFamilyLayouts.terminal));
   assert.equal(terminal.view, 'source');
   assert.equal(terminal.statusBar, 'detailed');
@@ -216,6 +227,14 @@ test('Gruvbox and Strawberry Milk preserve shadow and dot overrides', () => {
   assert.match(workspaceStyleRules(values), /--style-workspace-gruvbox-shadow-offset: 6px;/);
   assert.match(workspaceStyleRules(values), /--style-workspace-strawberry-milk-dot-intensity: 0%;/);
   assert.deepEqual(normalizeWorkspaceStyle({ 'gruvbox-shadow-offset': 11, 'strawberry-milk-dot-intensity': 36 }), {});
+});
+
+test('Switchyard and Folio preserve scanline and title styling overrides', () => {
+  const values = { 'switchyard-scanline-strength': 0, 'folio-title-font': 'var(--lode-folio-typewriter-font)' };
+  assert.deepEqual(normalizeWorkspaceStyle(values), values);
+  assert.match(workspaceStyleRules(values), /--style-workspace-switchyard-scanline-strength: 0%;/);
+  assert.match(workspaceStyleRules(values), /--style-workspace-folio-title-font: var\(--lode-folio-typewriter-font\);/);
+  assert.deepEqual(normalizeWorkspaceStyle({ 'switchyard-scanline-strength': 36, 'folio-title-font': 'url(test)' }), {});
 });
 
 test('shared styles keep explicit flat shadows and instant drawers as valid overrides', () => {

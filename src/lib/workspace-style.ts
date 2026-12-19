@@ -32,6 +32,8 @@ export const workspaceStyle: StyleSettingsSource = {
       number('paragraph-spacing', 'Paragraph spacing in Reading view', 0, 40),
       { ...number('newsprint-lead-size', 'Newsprint lead paragraph scale', 1, 1.4, '', '--style-workspace-newsprint-lead-size', .05),
         description: 'Applies to the opening paragraph in Newsprint’s Reading view.' },
+      { id: 'folio-title-font', label: 'Folio title face', type: 'select', property: '--style-workspace-folio-title-font', default: 'var(--lode-folio-typewriter-font)',
+        options: [{ label: 'Typewriter', value: 'var(--lode-folio-typewriter-font)' }, { label: 'Serif', value: 'var(--font-heading, var(--lode-heading-font))' }] },
     ]),
     group('Note page', [
       number('note-width', 'Note width', 360, 1600, 'px', '--style-workspace-note-width', 10),
@@ -90,6 +92,8 @@ export const workspaceStyle: StyleSettingsSource = {
         description: 'Adjust the dots on Strawberry Milk’s toolbar and status bar. Set to 0 to hide them.' },
       { ...number('gruvbox-shadow-offset', 'Gruvbox shadow offset', 0, 10, 'px'),
         description: 'Adjust the offset of Gruvbox’s square dialog and menu shadows.' },
+      { ...number('switchyard-scanline-strength', 'Switchyard scanline strength', 0, 35, '%'),
+        description: 'Adjust the lines across Switchyard’s toolbar and status bar. Set to 0 to hide them.' },
     ]),
     group('File explorer', [
       number('tree-row-height', 'File row height', 20, 44, 'px', '--lode-tree-row-height'),

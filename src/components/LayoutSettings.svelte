@@ -1,11 +1,11 @@
 <script lang="ts">
   import { clamp, dockOrder, layoutPresets, layoutWithPreset, normalizeLayout, panelNames, sideLimits, splitLimits, visibilityLabels, writingContextLimits, writingStatLabels, writingStats } from '../lib/layout';
-  import type { EditorWidth, Layout, NoteView, Panel, ReadingWidth, Side, SplitDirection, StatusBarMode, Visibility, WritingContext, WritingStat } from '../lib/layout';
+  import type { EditorWidth, Layout, LayoutPreset, NoteView, Panel, ReadingWidth, Side, SplitDirection, StatusBarMode, Visibility, WritingContext, WritingStat } from '../lib/layout';
 
   let { layout, onchange, onpreset }: {
     layout: Layout;
     onchange: (layout: Layout) => void;
-    onpreset: (layout: Layout) => void;
+    onpreset: (preset: LayoutPreset) => void;
   } = $props();
 
   const docks = ['explorer', 'details'] as const;
@@ -38,8 +38,8 @@
 <div class="layout-settings">
   <div class="layout-presets" aria-label="Layout presets">
     {#each layoutPresets as preset (preset.name)}
-      <button class="layout-preset" aria-pressed={normalized === JSON.stringify(normalizeLayout(layoutWithPreset(layout, preset.layout)))}
-        onclick={() => onpreset(preset.layout)}>
+      <button class="layout-preset" aria-pressed={normalized === JSON.stringify(normalizeLayout(layoutWithPreset(layout, preset)))}
+        onclick={() => onpreset(preset)}>
         <span class="layout-preview" aria-hidden="true">
           {#each dockOrder(preset.layout.panels) as item (item)}
             <span class="layout-preview-pane preview-{item}"
