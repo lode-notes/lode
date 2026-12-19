@@ -34,6 +34,8 @@ The [Lode documentation](site/src/content/docs/index.md) covers current app beha
 
 ## Tasks and Planning
 
+Install and enable the [Tasks and Planning official plugin](https://github.com/lode-notes/official-plugins/tree/main/lode-tasks-planning) for your local project.
+
 [Plan tasks, set dependencies, and embed task queries](site/src/content/docs/workflows/tasks.md).
 
 ## Flashcard Review

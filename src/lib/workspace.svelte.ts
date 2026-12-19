@@ -93,6 +93,7 @@ export interface SearchHit extends NoteInfo {
 interface PluginScope {
   active: () => boolean;
   signal: AbortSignal;
+  trusted?: boolean;
 }
 
 export function editorText(raw: string) {
@@ -1658,15 +1659,6 @@ export class Workspace {
     });
   }
 
-  async editPlannedTask(path: string, expected: string, update: (source: string) => string) {
-    return this.editStoredNote(path, (raw) => {
-      const source = editorText(raw);
-      if (source !== expected) throw new Error('This note changed. Refresh the task list and try again.');
-      const next = update(source);
-      return next === source ? raw : diskText(next, raw);
-    });
-  }
-
   async saveBlockEmbed(vault: DesktopVault | null, path: string, id: string, expected: string, markdown: string) {
     if (this.vault !== vault || this.busy || !this.notes.some((note) => note.path === path)) {
       throw new Error('The source note cannot be edited right now.');
@@ -1831,25 +1823,6 @@ export class Workspace {
         this.reportPluginNoteChange(vault, path, previous, markdown);
       }
       return updates.length;
-    });
-  }
-
-  async addPlannedTask(line: string, path?: string, inbox = 'Task Inbox.md') {
-    if (!line.startsWith('- [ ] ') || /[\r\n]/u.test(line)) throw new Error('Enter a task on one line.');
-    const append = (raw: string) => {
-      const source = editorText(raw);
-      const separator = !source || source.endsWith('\n\n') ? '' : source.endsWith('\n') ? '\n' : '\n\n';
-      return diskText(source + separator + line + '\n', raw);
-    };
-    const destination = path || (!this.vault ? this.sampleStartPath : undefined);
-    if (destination) return this.editStoredNote(destination, append);
-    return this.manageFiles(async (vault) => {
-      const folder = await vault.prepareAttachmentFolder(parentPath(inbox));
-      const name = fileName(inbox);
-      const existing = await vault.findFolderNote(name, folder);
-      if (!existing) return void await this.createInVault(vault, newNotePath(name, folder), `# ${noteTitle(inbox)}\n\n` + line + '\n');
-      await this.writeStoredNote(vault, existing, append);
-      this.addImportedFile(existing);
     });
   }
 
@@ -2804,9 +2777,11 @@ export class Workspace {
           await vault.checkPluginNotePath(path, false, scope.active);
           check('vault:read');
           const draft = this.documents.get(path)?.draft;
-          const markdown = draft ?? await vault.readNoteWithin(path, limit, scope.signal);
+          const markdown = draft ?? await (scope.trusted ? vault.readNote(path) : vault.readNoteWithin(path, limit, scope.signal));
           check('vault:read');
-          if (markdown === undefined || new TextEncoder().encode(markdown).length > limit) throw new Error('The note exceeds the plugin read limit.');
+          if (markdown === undefined || (!scope.trusted && new TextEncoder().encode(markdown).length > limit)) {
+            throw new Error('The note exceeds the plugin read limit.');
+          }
           return markdown;
         }
         return this.documents.get(path)?.draft ?? vault.readNote(path);
@@ -2906,7 +2881,7 @@ export class Workspace {
         await this.manageNote(path, async (vault) => {
           check('vault:modify');
           await vault.checkPluginNotePath(path, false, active);
-          const raw = await vault.readNoteWithin(path, limit, signal);
+          const raw = await (scope.trusted ? vault.readNote(path) : vault.readNoteWithin(path, limit, signal));
           check('vault:modify');
           if (raw === undefined) throw new Error('The note exceeds the plugin update limit.');
           if (editorText(raw) !== editorText(expected)) throw new Error('The note changed. Read it again before updating.');

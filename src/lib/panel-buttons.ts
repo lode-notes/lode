@@ -10,7 +10,7 @@ export type PanelButtonLocation = keyof typeof panelButtonLocations;
 export const builtInPanelButtons = {
   header: { find: 'Find in note', bookmark: 'Bookmark note', view: 'Note view', split: 'Split notes' },
   formatting: { insert: 'Insert' },
-  rail: { tasks: 'Tasks', flashcards: 'Review flashcards' },
+  rail: { flashcards: 'Review flashcards' },
 } as const;
 export type BuiltInPanelButton = keyof typeof builtInPanelButtons.header |
   keyof typeof builtInPanelButtons.formatting | keyof typeof builtInPanelButtons.rail;

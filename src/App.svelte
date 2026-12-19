@@ -142,7 +142,7 @@
   import EmojiPicker from './components/EmojiPicker.svelte';
   import PluginSuggestionPicker from './components/PluginSuggestionPicker.svelte';
   import type { PluginActionContext, PluginCleanup, PluginContextMenuSurface, PluginCustomModal, PluginJson,
-    PluginMount, PluginPaneState, PluginSuggestionOptions, PluginWindowFileOptions } from '@lode/plugin-sdk';
+    PluginMount, PluginPaneState, PluginSuggestionOptions, PluginWindowFileOptions, TrustedPluginContextV15 } from '@lode/plugin-sdk';
   import { Workspace, editorText, message, pluginBase64, quickCapturePath } from './lib/workspace.svelte';
   import { pluginSearchOptions } from './lib/plugin-vault';
   import type { NoteAudit } from './lib/workspace.svelte';
@@ -204,13 +204,10 @@
   import type { ChartEdit } from './plugins/offline-charts/data';
   import { isCanvas, loadCanvasPreview, loadGraphExplorer, loadPropertyBoard } from './plugins/visual-workspace';
   import type { CanvasEmbedContext } from './plugins/visual-workspace/canvas-embeds';
-  import { loadTaskActions, loadTaskPlanner } from './plugins/tasks-planning';
   import { compatible, fieldValue, inlinePropertyExample, inlinePropertySerializers, inlinePropertySyntax, setFieldValue } from './plugins/inline-properties/fields';
   import { mountInlineProperties } from './plugins/inline-properties/render';
   import type { InlinePropertyHost } from './plugins/inline-properties/render';
   import { RelationshipIndex } from './plugins/note-relationships/graph';
-  import type { PlannedTask } from './plugins/tasks-planning/tasks';
-  import type { TaskQueryContext } from './lib/task-query-embed';
   import { loadFlashcardForm, loadFlashcardReview, loadFlashcardTools } from './plugins/flashcards';
   import type { Flashcard, FlashcardDraft, flashcardEdit } from './plugins/flashcards/cards';
   import { loadImportInbox, loadImportInboxSession } from './plugins/import-inbox';
@@ -434,7 +431,7 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'vault-properties' | 'tasks-planning' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'visual-workspace' | 'new-base' | 'vault-properties' | 'create-flashcard' | 'flashcard-review' | 'import-inbox' | 'reading-highlight-sync' | 'vault-publish' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
   type SettingsLocation = { page: SettingsPage; triggerId?: string; scrollTop: number };
   let layout = $state.raw(loadLayout());
   let temporaryDetailsTab = $state<Layout['detailsTab']>();
@@ -507,7 +504,6 @@
   let builtInSettingsRevision = $state(0);
   const appPlugins = [
     { kind: 'journal', name: 'Daily Notes', icon: CalendarDays, requiresProject: true },
-    { kind: 'tasks', name: 'Tasks and Planning', icon: ListChecks },
     { kind: 'flashcards', name: 'Flashcard Review', icon: Layers },
     { kind: 'visual', name: 'Visual Workspace', icon: Network },
     { kind: 'relationships', name: 'Note Relationships', icon: Link2 },
@@ -524,7 +520,7 @@
   const builtInSettings = $derived.by(() => {
     void builtInSettingsRevision;
     return {
-      journal: loadBuiltInSettings(vaultKey, 'journal'), tasks: loadBuiltInSettings(vaultKey, 'tasks'),
+      journal: loadBuiltInSettings(vaultKey, 'journal'),
       flashcards: loadBuiltInSettings(vaultKey, 'flashcards'), publish: loadBuiltInSettings(vaultKey, 'publish'),
       visual: loadBuiltInSettings(vaultKey, 'visual'), relationships: loadBuiltInSettings(vaultKey, 'relationships'),
     };
@@ -566,30 +562,6 @@
       session.start();
     }).catch(() => { if (active) readingHighlightLoadError = 'Could not load Reading Highlight Sync. Try restarting Lode.'; });
     return () => { active = false; session?.stop(); };
-  });
-  let planningTaskActions = $state.raw<Awaited<ReturnType<typeof loadTaskActions>>>();
-  const planningCheckbox = $derived(planningTaskActions?.planCheckbox);
-  const taskIndex = $derived(planningTaskActions && new planningTaskActions.TaskIndex());
-  const plannedTasks = $derived(taskIndex?.read(model.searchCorpus) ?? []);
-  const blockedTasks = $derived(planningTaskActions?.blockedTasks(plannedTasks) ?? new Map<PlannedTask, string>());
-  const taskQueries: TaskQueryContext[] = paneIndices.map((pane) => ({
-    tasks: () => plannedTasks,
-    blocked: () => blockedTasks,
-    busy: () => model.busy,
-    indexing: () => model.indexing,
-    open: (task) => openTaskSource(task, pane),
-    async toggle(task, checked) {
-      const actions = planningTaskActions;
-      if (!actions) return;
-      await actions.saveTaskEdits(model, task, actions.changeTaskStatus(task, checked ? 'done' : 'todo'));
-    },
-  }));
-  $effect(() => {
-    let active = true;
-    void loadTaskActions().then((actions) => {
-      if (active) planningTaskActions = actions;
-    }).catch(() => { /* The planner reports load errors when opened. */ });
-    return () => { active = false; };
   });
   let visualMode = $state<'graph' | 'local' | 'board'>('graph');
   let chartTarget = $state.raw<NonNullable<ReturnType<Editor['sourceSelection']>> & { editor: Editor; vault: typeof model.vault }>();
@@ -686,7 +658,6 @@
     : currentModal === 'insert-emoji' ? 'Insert emoji'
     : currentModal === 'new-base' ? 'Create base'
     : currentModal === 'command-buttons' ? 'Custom buttons'
-    : currentModal === 'tasks-planning' ? 'Tasks and Planning'
     : currentModal === 'create-flashcard' ? flashcardTarget?.draft.id ? 'Edit flashcard' : 'Create flashcard'
     : currentModal === 'flashcard-review' ? 'Flashcard Review'
     : currentModal === 'import-inbox' ? 'Import Inbox'
@@ -728,10 +699,6 @@
   let appendHeading = $state(-1);
   let appendHeadingsLoading = $state(false);
   const appendHeadings = $derived(appendSource === undefined ? [] : noteOutline(appendSource.replace(/^\uFEFF/, '')));
-  let plannerCalendarDate = $state.raw<Date>();
-  const taskDateFilters = ['today', 'upcoming', 'overdue'] as const;
-  let plannerFilter = $state<typeof taskDateFilters[number]>();
-  let plannerCreate = $state(false);
   let flashcardTag = $state<string>();
   let managedPath = $state('');
   let newNoteFolder = $state('');
@@ -985,12 +952,13 @@
     const vault = model.vault;
     const granted = vault && desktop
       ? activeCommunity.filter((plugin) => community.hasPermission(plugin, vault.root, 'app:trusted')) : [];
-    const platformGrants = new Map(granted.map((plugin) => [plugin.manifest.id, community.permissions(plugin, vault!.root)
-        .filter((permission) => platformPluginPermissions.includes(permission))]));
+    const trustedGrants = new Map(granted.map((plugin) => [plugin.manifest.id, community.permissions(plugin, vault!.root)]));
     untrack(() => trustedPlugins.reconfigure(vault?.root ?? null, vault ?? undefined, granted,
-      (plugin) => !!vault && model.vault === vault && community.hasPermission(plugin, vault.root, 'app:trusted'),
-      platformGrants,
-      (owner, active, dispose) => ({
+      (plugin) => !!vault && model.vault === vault && community.hasPermission(plugin, vault.root, 'app:trusted') &&
+        String(community.permissions(plugin, vault.root)) === String(trustedGrants.get(plugin.manifest.id)),
+      trustedGrants,
+      (owner, active, dispose, signal, grants) => ({
+        ...trustedProjectAccess(vault!, owner, active, dispose, signal, grants),
         workspace: {
           getLayout: () => { if (!active()) throw new Error('The workspace is unavailable.'); return getTrustedLayout(); },
           setLayout: (tree) => changeTrustedLayout(tree, active),
@@ -3095,7 +3063,7 @@
     const change = taskMarkerChange(source.slice(offset - 1, offset + 2), offset, checked);
     if (!change) return false;
     try {
-      const changes = planningCheckbox?.(source, offset, checked) ?? [change];
+      const changes = trustedPlugins.editTask(source, offset, checked ? 'done' : 'todo') ?? [change];
       if (!changes.length) return false;
       let next = source;
       for (const { from, to, insert } of [...changes].reverse()) next = next.slice(0, from) + insert + next.slice(to);
@@ -5157,13 +5125,6 @@
     pending?.resolve(answers);
   }
 
-  function openTaskPlanner(calendarDate?: Date, filter?: typeof taskDateFilters[number], createTask = false) {
-    plannerCalendarDate = calendarDate;
-    plannerFilter = filter;
-    plannerCreate = createTask;
-    return showModal('tasks-planning');
-  }
-
   function openFlashcardReview(tag?: string) {
     flashcardTag = tag;
     return showModal('flashcard-review');
@@ -5476,6 +5437,63 @@
       }
       default: throw new Error('Unknown workspace action.');
     }
+  }
+
+  function trustedProjectAccess(vault: DesktopVault, owner: string, active: () => boolean,
+    dispose: (cleanup: PluginCleanup) => PluginCleanup, signal: AbortSignal, grants: readonly PluginPermission[]):
+    Pick<TrustedPluginContextV15, 'notes' | 'journal'> {
+    const check = (permission: PluginPermission) => {
+      if (!active() || !grants.includes(permission)) throw new Error(`This operation needs ${permission} in the current project.`);
+    };
+    const { notes } = model.pluginContext(grants, async () => {}, { active, signal, trusted: true });
+    return {
+      notes: {
+        read: notes.read, create: notes.create, update: notes.update,
+        watchIndex: (listen) => {
+          check('vault:read');
+          return dispose($effect.root(() => {
+            $effect(() => {
+              if (!active()) return;
+              const notes = model.notes.map(({ path }) => ({ path, title: noteTitle(path) }));
+              const documents = model.searchCorpus.flatMap(({ path, source }) =>
+                isMarkdown(path) && source !== undefined ? [{ path, source }] : []);
+              const snapshot = { notes, documents, indexing: model.indexing, skipped: model.indexMisses };
+              untrack(() => {
+                try { listen(snapshot); } catch (error) { community.record(owner, 'error', message(error)); }
+              });
+            });
+          }));
+        },
+        refresh: async () => {
+          check('vault:read');
+          await refresh();
+          check('vault:read');
+          if (model.error) throw new Error(model.error);
+        },
+        openAt: async (path, { from, to, anchor = '', anchorOffset = 0 }) => {
+          check('vault:read');
+          await vault.checkPluginNotePath(path, false, active);
+          check('vault:read');
+          if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to < from) {
+            throw new Error('Choose a valid note range.');
+          }
+          await openSearchResult(path, { from, to, anchor, anchorOffset, line: 0, text: '', before: '', after: '' });
+        },
+      },
+      journal: {
+        currentDate: () => {
+          check('vault:read');
+          return currentDailyDate ?? currentWeeklyDate;
+        },
+        open: async (kind, date) => {
+          check('vault:read');
+          check('vault:write');
+          if ((kind !== 'daily' && kind !== 'weekly') || !(date instanceof Date) ||
+            !Number.isFinite(date.getTime()) || date.getFullYear() < 1 || date.getFullYear() > 9999) throw new Error('Choose a valid journal date.');
+          if (!model.busy && !journalRunning) await runJournalNote(kind, date);
+        },
+      },
+    };
   }
 
   function communityHost(plugin: InstalledPlugin, project: string, scope: { active: () => boolean; signal: AbortSignal },
@@ -6257,18 +6275,6 @@
     if (currentModal === 'flashcard-review' && activePath === card.path) { closeModal(); await tick(); activeEditor?.focus(); }
   }
 
-  function openPlannedTask(task: PlannedTask) {
-    closeModal();
-    return openTaskSource(task);
-  }
-
-  function openTaskSource(task: PlannedTask, pane = focusedPane) {
-    return openSearchResult(task.path, {
-      from: task.marker - 1, to: task.to, line: 0, before: '', text: task.title, after: '',
-      anchor: task.line, anchorOffset: task.marker - 1 - task.from,
-    }, pane);
-  }
-
   function openVisualWorkspace(mode: typeof visualMode) {
     if (model.busy || (mode === 'local' && (!activePath || attachment))) return;
     visualMode = mode;
@@ -6725,15 +6731,6 @@
     add(showSync ? undefined : 'Available in a Lode app workspace.',
       { id: 'open-sync-status', title: 'Open Sync status', detail: 'Lode Sync', icon: Cloud,
         keywords: 'project cloud sync status paused sign in sign up account', run: () => showModal('lode-sync') });
-    addNameable(busy,
-      { id: 'tasks-planning', title: 'Open task planner', detail: 'Tasks and Planning', icon: ListChecks,
-        run: () => openTaskPlanner(), keywords: 'inbox due dates recurrence priority calendar agenda kanban board journal daily weekly' },
-      { id: 'task-calendar', title: 'Open task calendar', detail: 'Tasks and Planning', icon: CalendarDays,
-        run: () => openTaskPlanner(currentDailyDate ?? currentWeeklyDate ?? new Date()), keywords: 'month journal daily weekly' },
-      { id: 'create-task', title: 'Create task', detail: 'Tasks and Planning', icon: Plus,
-        run: () => openTaskPlanner(undefined, undefined, true), keywords: 'add task checkbox inbox' },
-      ...taskDateFilters.map((filter) => ({ id: `tasks-${filter}`, title: `Open ${filter[0].toUpperCase() + filter.slice(1)} tasks`,
-        detail: 'Tasks and Planning', icon: CalendarDays, run: () => openTaskPlanner(undefined, filter) })));
     addNameable(busy, { id: 'flashcard-review', title: 'Review flashcards', detail: 'Flashcard Review', icon: ListChecks,
         run: () => openFlashcardReview(), keywords: 'study cards spaced repetition recall due tag' });
     addNameable(busy, ...[...model.tagIndex].map(([key, { name }]): PaletteEntry => ({
@@ -7825,10 +7822,6 @@
     <button class="icon-button" title="Workspaces" aria-label="Workspaces" data-tour="workspaces" disabled={workspaceBusy} onclick={showWorkspaces}><Layers size={19} /></button>
     {@render paletteControl()}
     {#if desktop}<button class="icon-button" title="Quick capture" aria-label="Quick capture" data-tour="quick-capture" disabled={workspaceBusy} onclick={openCapture}><Inbox size={18} /></button>{/if}
-    {#if panelButtonVisible('tasks')}
-      <button class="icon-button" type="button" title="Tasks" aria-label="Tasks" disabled={workspaceBusy}
-        onclick={() => runPanelCommand('tasks-planning')}><ListChecks size={18} /></button>
-    {/if}
     {#if panelButtonVisible('flashcards')}
       <button class="icon-button" type="button" title="Review flashcards" aria-label="Review flashcards" disabled={workspaceBusy}
         onclick={() => runPanelCommand('flashcard-review')}><Layers size={18} /></button>
@@ -8058,7 +8051,6 @@
                {@const previewOptions = {
                  path: document.active, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote, saveBlockEmbed, pluginSyntax, pluginSerializers,
                  searchEmbeds: searchEmbeds[index], baseEmbeds: baseEmbeds[index],
-                 taskQueries: taskQueries[index],
                   canvasEmbeds: canvasEmbeds[index], pluginRenderer: communityRenderer, postprocess: postprocessMarkdown,
                   trustedMarkdown, listPattern,
                }}
@@ -8139,7 +8131,7 @@
                           oninsertmenu={(trigger) => toggleInsertMenu(trigger, index)}
                           ontoolbarmenu={(event) => panelButtonContextMenu(event, 'formatting', id)}
                           typewriter={layout.typewriter} writingContext={distractionFree && index === focusedPane ? layout.writingContext : undefined}
-                            {...previewOptions} pluginEditor={communityEditor} heading={ui.heading} {markdownLint} {markdownFormatOptions} {planningCheckbox} planningCycle={planningTaskActions?.planTaskCycle}
+                            {...previewOptions} pluginEditor={communityEditor} heading={ui.heading} {markdownLint} {markdownFormatOptions} taskEdit={trustedPlugins.editTask}
                            headingColors={colors && new Map(coloredSections.flatMap((section) => colors[section.id] ? [[section.from, colors[section.id]]] : []))}
                            caret={caretPreferences} typography={theme.typography} {keyboard} {pdfOcr} ontoggleoverwrite={() => updateCaret({ overwrite: !caretPreferences.overwrite })}
                           oncommanderror={(error) => uiError = message(error)}
@@ -8477,7 +8469,7 @@
 
 <dialog data-lode-part="dialog" data-dialog={currentModal} class:command-dialog={currentModal === 'palette'} class:settings-dialog={isSettingsPage(currentModal)}
   class:attachment-inspector-dialog={currentModal === 'attachment-inspector' || currentModal === 'format-markdown' || currentModal === 'find-replace' || currentModal === 'project-health'}
-  class:visual-workspace-dialog={currentModal === 'visual-workspace' || currentModal === 'vault-properties' || currentModal === 'tasks-planning' || currentModal === 'import-inbox' || currentModal === 'vault-git' || currentModal === 'terminal'}
+  class:visual-workspace-dialog={currentModal === 'visual-workspace' || currentModal === 'vault-properties' || currentModal === 'import-inbox' || currentModal === 'vault-git' || currentModal === 'terminal'}
   class:recent-vault-dialog={currentModal === 'recent-vaults' && mobileApp}
   class:project-picker-dialog={currentModal === 'recent-vaults' && !mobileApp}
   class:recovery-dialog={currentModal === 'recovery' || currentModal === 'compare' || currentModal === 'compare-notes' || currentModal === 'compare-recovery' || currentModal === 'merge-notes' || currentModal === 'repair-vault-links' || currentModal === 'consolidate-attachments'} bind:this={dialog}
@@ -8754,16 +8746,6 @@
     {:else}
       <p class="modal-form muted" role="status">{model.vault ? 'Starting Reading Highlight Sync…' : 'Open a local project to sync highlights.'}</p>
     {/if}
-  {:else if currentModal === 'tasks-planning'}
-    {#await loadTaskPlanner()}
-      <p class="modal-form muted" role="status">Opening task planner…</p>
-    {:then { default: TaskPlanner }}
-      <TaskPlanner {model} settings={builtInSettings.tasks} tasks={plannedTasks} blocked={blockedTasks} initialNote={activePath || undefined} initialCalendarDate={plannerCalendarDate}
-        initialFilter={plannerFilter} createTask={plannerCreate}
-        onopen={openPlannedTask} onrefresh={refresh} onjournal={model.vault ? openCalendarNote : undefined} />
-    {:catch}
-      <p class="modal-error" role="alert">Could not open the task planner.</p>
-    {/await}
   {:else if currentModal === 'create-flashcard' && flashcardTarget}
     {#await loadFlashcardForm()}
       <p class="modal-form muted" role="status">Opening flashcard editor…</p>

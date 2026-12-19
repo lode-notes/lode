@@ -489,9 +489,9 @@ for (const mobile of [false, true]) {
       assert.match(await row(permissions, 'Send HTTPS requests').innerText(), /Off$/);
       await installReview.getByRole('button', { name: 'Enable and trust' }).click();
       await access.getByText(/^v1\.0\.1/).waitFor();
+      await page.waitForFunction(() => window.fixture.importedTrustedReleases === 2);
       await trust.and(page.locator(':checked')).waitFor();
       assert.equal(await enable.isChecked(), true);
-      await page.waitForFunction(() => window.fixture.importedTrustedReleases === 2);
 
       await trust.uncheck();
       await row(access, 'Run with Lode’s app-window privileges').getByText('Off', { exact: true }).waitFor();

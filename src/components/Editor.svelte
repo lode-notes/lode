@@ -86,7 +86,7 @@
   import { MarkdownAttachments } from '../lib/markdown-attachments';
   import { createMarkdownHydrator } from '../lib/markdown-hydration';
   import type { MarkdownPreviewOptions } from '../lib/markdown-hydration';
-  import type { planTaskCycle, TaskCheckboxHandler } from '../plugins/tasks-planning/tasks';
+  import type { PluginTaskEdit } from '@lode/plugin-sdk';
   import type { ChartEdit } from '../plugins/offline-charts/data';
   import type { VaultLink } from '../lib/paths';
   import type { HeadingJump, SectionChange } from '../lib/outline';
@@ -105,7 +105,7 @@
     value, title, titleIcon, readonly = false, fileChangePending, quietFileChange = false, live, showLineNumbers, toolbar, typewriter, writingContext,
     showInsert, insertMenuOpen, toolbarMenuOpen, oninsertmenu, ontoolbarmenu,
     path, resolver, vault, readNote, saveBlockEmbed, heading, headingColors, caret, typography, keyboard, pdfOcr,
-    markdownLint = false, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer, pluginEditor, planningCheckbox, planningCycle, trustedMarkdown,
+    markdownLint = false, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite,
     oncommanderror, oncopy, oninserttemplate, oninsertemoji, oninsertfootnote, onfindreplace, transform,
   }: MarkdownPreviewOptions & {
@@ -136,8 +136,7 @@
     pluginEditor?: PluginEditorHooks;
     pluginSyntax?: readonly MarkdownSyntaxRule[];
     pluginSerializers?: readonly MarkdownSerializer[];
-    planningCheckbox?: TaskCheckboxHandler;
-    planningCycle?: typeof planTaskCycle;
+    taskEdit?: PluginTaskEdit;
     onchange: (text: string, changedCharacters: number) => void;
     onrename?: (title: string) => Promise<void>;
     onselection: (position: number, counts: ReturnType<typeof selectionCounts>) => void;
@@ -312,7 +311,7 @@
     const controller = new AbortController();
     const mount = createMarkdownHydrator(attachments, {
       path, resolver, vault, readNote, saveBlockEmbed: readonly ? undefined : saveBlockEmbed,
-      searchEmbeds, baseEmbeds, taskQueries, canvasEmbeds, pluginRenderer,
+      searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer,
       trustedMarkdown, pluginSyntax, pluginSerializers, listPattern, draft: source, signal: controller.signal, onLayout: () => view.requestMeasure(),
     });
     const hydrated = new WeakSet<HTMLElement>();
@@ -641,7 +640,7 @@
 
   function applyCheckbox(view: EditorView, offset: number, checked: boolean) {
     if (editor !== view || readonly || fileChangePending) return false;
-    try { return setEditorTask(view, offset, checked, planningCheckbox); }
+    try { return setEditorTask(view, offset, checked, taskEdit); }
     catch (error) { oncommanderror(error); return false; }
   }
 
@@ -662,7 +661,7 @@
       if (action === 'convert') changes = [{ from: content, insert: `${target.hasListSpacing ? '' : ' '}[ ] ` }];
       else {
         const source = state.doc.toString();
-        const planned = action === 'cycle' ? planningCycle?.(source, content + 1) : planningCheckbox?.(source, content + 1, next === 'done');
+        const planned = taskEdit?.(source, content + 1, next);
         changes = planned ?? editBasicTaskStatus(state, target, next);
       }
       if (!changes.length) return;

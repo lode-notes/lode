@@ -657,6 +657,10 @@ Use `api.markdown.registerInlineSerializer(id, callback)` to customize an owned 
 
 ### Render hooks and cleanup
 
+`api.notes?.watchIndex(listener)` receives indexed Markdown and the list of project notes after changes. Use `api.notes.openAt(path, range)` to open a note at a UTF-16 range, optionally with an anchor for shifted text. The note reads and index require `vault:read`. Creating and updating notes use `vault:write` and `vault:modify`, respectively. Updates use the same original-text conflict check as sandboxed writes. `api.journal?.open(kind, date)` opens the project’s configured daily or weekly note.
+
+`api.markdown.registerTaskEdit?.((source, marker, status) => changes)` extends a checkbox or status edit after a user action. Request `editor:extensions` and `editor:write`. Return ordered UTF-16 edits, or return `undefined` to let the host apply its basic checkbox behavior. Check for these optional methods when targeting earlier API 15 builds.
+
 `api.markdown.registerRenderHook(surface, callback)` mounts on `reading`, `live-preview`, or `export`. The callback receives a DOM root and a context with `surface`, `scope`, `path`, `hostPath`, `fragment`, `depth`, and `signal`.
 
 | Scope | When it mounts |

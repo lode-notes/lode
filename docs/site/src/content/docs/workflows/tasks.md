@@ -7,6 +7,8 @@ sidebar:
 
 **Platforms:** Windows, Linux, macOS, Android, and iPhone.
 
+Install and enable [Tasks and Planning](https://github.com/lode-notes/official-plugins/tree/main/lode-tasks-planning) for your local project. Find published releases under **Settings → Official plugins → Browse official**. To test a local build, use **Community plugins → Install from file**. Existing Markdown task lines and project planner preferences carry over.
+
 Run **Open task planner** from the command palette. To go directly to its calendar, run **Open task calendar**. The planner reads Markdown checkboxes offline. **Add task** saves to a note or `Task Inbox.md`.
 
 Use **Create task** in the palette to open the form with the focused note selected when available. **Open Today tasks** and **Open Upcoming tasks** filter by due, scheduled, or start date. **Open Overdue tasks** shows incomplete tasks with a past due date.

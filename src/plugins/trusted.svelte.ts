@@ -2,12 +2,12 @@ import { invoke } from '@tauri-apps/api/core';
 import { untrack } from 'svelte';
 import type { Extension } from '@codemirror/state';
 import type { PluginCleanup, PluginFileTreeBadge, PluginFileTreeDropTarget, PluginFileTreeItem, PluginMarkdownExtensions,
-  PluginMarkdownRenderContext, PluginMarkdownSurface,
+  PluginMarkdownRenderContext, PluginMarkdownSurface, PluginTaskEdit,
   PluginBasesExtensions, PluginGraphExtensions, PluginMount, PluginScopedHotkey, TrustedPluginDesktop,
   TrustedPluginContextV15, TrustedPluginModuleV15, PluginPermission,
   PluginActionContext, PluginContextMenuSurface, PluginCustomView, PluginDynamicCommand, PluginMenuItem,
   PluginPaneState, PluginSettings, PluginSettingValue, PluginViewWorkspace } from '@lode/plugin-sdk';
-import type { InstalledPlugin } from './community.svelte';
+import { platformPluginPermissions, type InstalledPlugin } from './community.svelte';
 import { normalizeChord } from '../lib/keyboard';
 import { safeRelative } from '../lib/paths';
 import { message } from '../lib/workspace.svelte';
@@ -22,7 +22,7 @@ import type { GraphColorContribution, GraphLayoutContribution } from './visual-w
 import { ManagedPluginView, type PluginViewPosition } from '../lib/plugin-view-lifecycle';
 import type { EditorSuggestionProvider } from '../lib/plugin-editor';
 
-type Host = Pick<TrustedPluginDesktop, 'transfers'> & {
+type Host = Pick<TrustedPluginDesktop, 'transfers' | 'notes' | 'journal'> & {
   files: Omit<TrustedPluginDesktop['files'], 'mounts'>;
   workspace: Pick<TrustedPluginDesktop['workspace'], 'getLayout' | 'setLayout' | 'openView' | 'openFile'>;
   panes: Pick<TrustedPluginDesktop['workspace'], 'getPanes' | 'splitPane' | 'closePane' | 'focusPane' | 'setPaneView' | 'moveTab' | 'closeTab'>;
@@ -75,6 +75,13 @@ export class TrustedPlugins {
   markdown = $state.raw<Markdown[]>([]);
   markdownHooks = $state.raw<MarkdownHook[]>([]);
   serializers = $state.raw<MarkdownSerializer[]>([]);
+  private taskEdits: PluginTaskEdit[] = [];
+  editTask: PluginTaskEdit = (...args) => {
+    for (const edit of this.taskEdits) {
+      const changes = edit(...args);
+      if (changes !== undefined) return changes;
+    }
+  };
   editors = $state.raw<Extension[]>([]);
   fileViewers = $state.raw<FileViewer[]>([]);
   badges = $state.raw<FileTreeBadge[]>([]);
@@ -110,14 +117,14 @@ export class TrustedPlugins {
     private readonly confirmExternal: (request: PluginExternalRequest, plugin: InstalledPlugin) => Promise<boolean>) {}
 
   reconfigure(project: string | null, scope: object | undefined, plugins: InstalledPlugin[],
-    allowed: (plugin: InstalledPlugin) => boolean, platformGrants: Map<string, readonly PluginPermission[]>,
-    host: (owner: string, active: () => boolean, dispose: (fn: PluginCleanup) => PluginCleanup) => Host) {
+    allowed: (plugin: InstalledPlugin) => boolean, permissions: Map<string, readonly PluginPermission[]>,
+    host: (owner: string, active: () => boolean, dispose: (fn: PluginCleanup) => PluginCleanup, signal: AbortSignal, grants: readonly PluginPermission[]) => Host) {
     if (this.scope !== scope) this.stop();
     this.scope = scope;
     for (const [id, session] of this.sessions) {
       const replacement = plugins.find((plugin) => plugin.manifest.id === id && plugin.sha256 === session.plugin.sha256);
       const changed = replacement && JSON.stringify(replacement.settings) !== JSON.stringify(session.plugin.settings);
-      if (!replacement || String(platformGrants.get(id) ?? []) !== String(session.grants)) {
+      if (!replacement || String(permissions.get(id) ?? []) !== String(session.grants)) {
         session.controller.abort();
         this.sessions.delete(id);
       } else {
@@ -128,7 +135,7 @@ export class TrustedPlugins {
     if (!project || !scope) return;
     for (const plugin of plugins) if (!this.sessions.has(plugin.manifest.id)) {
       const controller = new AbortController();
-      const grants = platformGrants.get(plugin.manifest.id) ?? [];
+      const grants = permissions.get(plugin.manifest.id) ?? [];
       const session = { plugin, controller, grants };
       this.sessions.set(plugin.manifest.id, session);
       void this.activate(project, session, () => allowed(plugin), host);
@@ -155,7 +162,8 @@ export class TrustedPlugins {
 
   private async activate(project: string, session: Session,
     allowed: () => boolean, createHost: Parameters<TrustedPlugins['reconfigure']>[5]) {
-    const { plugin, controller, grants: platformGrants } = session;
+    const { plugin, controller, grants } = session;
+    const platformGrants = grants.filter((permission) => platformPluginPermissions.includes(permission));
     const owner = plugin.manifest.id;
     const { signal } = controller;
     const active = () => !signal.aborted && allowed();
@@ -232,6 +240,15 @@ export class TrustedPlugins {
         } catch (error) { this.report(owner, message(error)); return null; }
       };
       const markdown: PluginMarkdownExtensions = {
+        registerTaskEdit: (edit) => {
+          check();
+          if (!grants.includes('editor:extensions') || !grants.includes('editor:write')) {
+            throw new Error('Task edits need editor:extensions and editor:write.');
+          }
+          const apply: PluginTaskEdit = (...args) => active() ? edit(...args) : undefined;
+          this.taskEdits.push(apply);
+          return dispose(() => { this.taskEdits = this.taskEdits.filter((item) => item !== apply); });
+        },
         registerSerializer: (id, serialize) => {
           check();
           const name = `${owner}/${id}`;
@@ -334,7 +351,7 @@ export class TrustedPlugins {
           }, []) });
         },
       };
-      const host = createHost(owner, active, dispose);
+      const host = createHost(owner, active, dispose, signal, grants);
       const desktop = mobileApp ? undefined : {
         workspace: {
           ...host.workspace,
@@ -584,7 +601,7 @@ export class TrustedPlugins {
           },
         },
       };
-      const shared = { ...common, ...platformApi, ...ui, markdown, bases, graph };
+      const shared = { ...common, ...platformApi, ...ui, markdown, bases, graph, notes: host.notes, journal: host.journal };
       const api: TrustedPluginContextV15 = desktop
         ? { ...shared, ...desktop, platform: 'desktop', workspace: { ...desktop.workspace, ...workspace } }
         : { ...shared, platform: 'mobile', workspace };

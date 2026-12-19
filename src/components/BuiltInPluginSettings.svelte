@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { loadBuiltInSettings, plannerViews, saveBuiltInSettings } from '../lib/built-in-settings';
+  import { loadBuiltInSettings, saveBuiltInSettings } from '../lib/built-in-settings';
   import type { GraphFilters, PublishProfile, SavedGraphView, SettingsKind } from '../lib/built-in-settings';
 
   let { kind, project, notes, onsave }: {
@@ -8,7 +8,6 @@
   } = $props();
   const initial = untrack(() => project);
   let journal = $state(loadBuiltInSettings(initial, 'journal'));
-  let tasks = $state(loadBuiltInSettings(initial, 'tasks'));
   let flashcards = $state(loadBuiltInSettings(initial, 'flashcards'));
   let visual = $state(loadBuiltInSettings(initial, 'visual'));
   let relationships = $state(loadBuiltInSettings(initial, 'relationships'));
@@ -19,8 +18,6 @@
   let noteQuery = $state('');
   let status = $state('');
   let error = $state('');
-  const weekdays = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
-  const viewLabels = { inbox: 'Inbox', calendar: 'Calendar', agenda: 'Agenda', board: 'Kanban' };
 
   function run(action: () => void) {
     status = error = '';
@@ -32,7 +29,6 @@
     event.preventDefault();
     run(() => {
       if (kind === 'journal') saveBuiltInSettings(project, kind, journal);
-      if (kind === 'tasks') saveBuiltInSettings(project, kind, tasks);
       if (kind === 'flashcards') saveBuiltInSettings(project, kind, flashcards);
       if (kind === 'visual') saveBuiltInSettings(project, kind, {
         ...visual, grouping: visual.grouping.trim() || 'status', views: loadBuiltInSettings(project, 'visual').views,
@@ -160,14 +156,6 @@
           <label>Template path <input bind:value={journal[key].template} maxlength="240" placeholder="Use the default template" /></label>
         </fieldset>
       {/each}
-    {:else if kind === 'tasks'}
-      {#if project}<label>Default task inbox note <input bind:value={tasks.inbox} maxlength="240" required /></label>{/if}
-      <label>Default planner view <select bind:value={tasks.view}>
-        {#each plannerViews as view (view)}<option value={view}>{viewLabels[view]}</option>{/each}
-      </select></label>
-      <label>First day of the week <select bind:value={tasks.weekStart}>
-        {#each Array.from({ length: 7 }, (_, day) => day) as day (day)}<option value={day}>{weekdays.format(new Date(2023, 0, day + 1))}</option>{/each}
-      </select></label>
     {:else if kind === 'flashcards'}
       <label>Daily new-card limit <input type="number" bind:value={flashcards.newLimit} min="0" max="10000" step="1" required /></label>
       <label>Daily review limit <input type="number" bind:value={flashcards.reviewLimit} min="0" max="10000" step="1" required /></label>

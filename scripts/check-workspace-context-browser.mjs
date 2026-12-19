@@ -1537,8 +1537,6 @@ test('custom command buttons run, move between panels, hide, and persist', { tim
   const rail = page.getByRole('navigation', { name: 'Workspace tools' });
   const header = page.getByRole('banner', { name: 'Workspace layout' });
   const status = page.getByLabel('Status bar');
-  await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Tasks and Planning' }).getByRole('button', { name: 'Close dialog' }).click();
   await rail.getByRole('button', { name: 'Review flashcards' }).click();
   await page.getByRole('dialog', { name: 'Flashcard Review' }).getByRole('button', { name: 'Close dialog' }).click();
   await rail.getByRole('button', { name: 'Review flashcards' }).click({ button: 'right' });
@@ -1548,7 +1546,7 @@ test('custom command buttons run, move between panels, hide, and persist', { tim
   const dialog = page.getByRole('dialog', { name: 'Custom buttons' });
   const close = () => dialog.getByRole('button', { name: 'Close dialog' }).click();
   const manage = async () => {
-    await rail.getByRole('button', { name: 'Tasks', exact: true }).click({ button: 'right' });
+    await rail.getByRole('button', { name: 'Workspaces', exact: true }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Custom buttons…' }).click();
   };
   await manage();

@@ -26,7 +26,7 @@ import { frontmatter } from './frontmatter';
 import { listGuideOffsets, orderedItemLabel } from './list-subtree';
 import { isOrderedListDirective } from './ordered-list-style';
 import type { OrderedListMarker } from './ordered-list-style';
-import type { TaskCheckboxHandler } from '../plugins/tasks-planning/tasks';
+import type { PluginTaskEdit } from '@lode/plugin-sdk';
 
 export { markdownEditor } from './markdown-syntax';
 
@@ -105,12 +105,12 @@ class Glyph extends WidgetType {
   }
 }
 
-export function setEditorTask(view: EditorView, offset: number, checked: boolean, planning?: TaskCheckboxHandler) {
+export function setEditorTask(view: EditorView, offset: number, checked: boolean, taskEdit?: PluginTaskEdit) {
   if (view.state.readOnly || view.compositionStarted || offset < 1 || offset + 2 > view.state.doc.length) return false;
   const marker = view.state.sliceDoc(offset - 1, offset + 2);
   const change = taskMarkerChange(marker, offset, checked);
   if (!change) return false;
-  const changes = planning?.(view.state.doc.toString(), offset, checked) ?? [change];
+  const changes = taskEdit?.(view.state.doc.toString(), offset, checked ? 'done' : 'todo') ?? [change];
   if (!changes.length) return false;
   view.dispatch({ changes, annotations: isolateHistory.of('full'), userEvent: 'input.task' });
   return true;
@@ -493,7 +493,7 @@ class RenderedBlock extends WidgetType {
       };
       container.addEventListener('click', (event) => {
         const element = event.target as Element;
-        if (element.closest('button, summary, a[href^="#"]:not([data-target]), .note-embed-content, .lode-base-embed, .lode-canvas-embed, .lode-task-query input, input[data-task-offset]') ||
+        if (element.closest('button, summary, a[href^="#"]:not([data-target]), .note-embed-content, .lode-base-embed, .lode-canvas-embed, input, select, textarea') ||
           element.closest('a.note-embed-title') || event.ctrlKey || event.metaKey || (event.altKey && contextLink(element)?.tag)) return;
         event.preventDefault();
         edit(event.target);

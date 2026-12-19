@@ -46,6 +46,8 @@ Lode runs plugin packages that declare `"apiVersion": 15`. Catalog entries must 
 | Inline Markdown bodies inside namespaced directives | `editor:extensions`, including mobile opt-in |
 | Custom HTML serializers for owned inline directives | `editor:extensions` and `app:trusted`, including mobile opt-in |
 | Render hooks for Reading view, Live Preview widgets, export, and nested note embeds, with per-mount cleanup | `app:trusted`, including mobile opt-in |
+| Observe the project note index, open a note at a verified range, and use the journal from a trusted view | `app:trusted` with the corresponding vault grants |
+| Extend user-initiated Markdown checkbox and task status edits in Source, Live Preview, and Reading view | `app:trusted`, `editor:extensions`, and `editor:write` |
 | Windows, macOS, Linux | Available |
 | Android and iPhone | `"platforms": ["desktop", "mobile"]` or `["mobile"]` |
 

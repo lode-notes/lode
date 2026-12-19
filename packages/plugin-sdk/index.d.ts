@@ -917,7 +917,19 @@ export type PluginMarkdownRenderContext = PluginMarkdownRenderLocation & (
   readonly signal: AbortSignal;
 };
 
+export type PluginTaskStatus = 'todo' | 'doing' | 'done';
+export type PluginTaskEdit = (source: string, marker: number, status: PluginTaskStatus) => readonly PluginTextChange[] | undefined;
+
+export interface PluginNoteIndex {
+  readonly notes: readonly NoteInfo[];
+  readonly documents: readonly { path: string; source: string }[];
+  readonly indexing: boolean;
+  readonly skipped: number;
+}
+
 export interface PluginMarkdownExtensions extends PluginMarkdownSerializers {
+  /** Extend a user-initiated checkbox or task status edit. Requires editor:extensions and editor:write. */
+  registerTaskEdit?(edit: PluginTaskEdit): PluginCleanup;
   /** Serialize an owned inline declaration. Return null for the default output. HTML is sanitized by Lode. */
   registerInlineSerializer(id: string, serialize: (inline: PluginMarkdownInline) => string | null): PluginCleanup;
   /** Mount synchronously for each rendered root, widget, or note embed. A returned cleanup runs on abort. */
@@ -930,6 +942,16 @@ interface TrustedPluginWindow {
   readonly signal: AbortSignal;
   readonly project: string;
   readonly settings: PluginSettings;
+  /** Project notes. Read, create, and update operations use the corresponding vault grants. */
+  readonly notes?: Pick<CommunityNoteOperations, 'read' | 'create' | 'update'> & {
+    watchIndex(listener: (index: PluginNoteIndex) => void): PluginCleanup;
+    refresh(): Promise<void>;
+    openAt(path: string, range: PluginSourceRange & { anchor?: string; anchorOffset?: number }): Promise<void>;
+  };
+  readonly journal?: {
+    currentDate(): Date | undefined;
+    open(kind: 'daily' | 'weekly', date: Date): Promise<void>;
+  };
   onDispose(cleanup: PluginCleanup): PluginCleanup;
   addStyle(css: string): PluginCleanup;
   readonly codeMirror: {
