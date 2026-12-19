@@ -2,7 +2,6 @@
   import { onMount, tick, untrack } from 'svelte';
   import { prefersReducedMotion } from 'svelte/motion';
   import { invoke, isTauri } from '@tauri-apps/api/core';
-  import { join } from '@tauri-apps/api/path';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { confirm } from './lib/confirm-dialog';
   import { openUrl } from '@tauri-apps/plugin-opener';
@@ -869,18 +868,13 @@
   const activeItem = $derived(pane.active);
   const displayPath = $derived.by(() => activeItem.startsWith(pluginTabPrefix)
     ? pluginViewTitle(activeItem) ?? 'Plugin view' : activeItem || model.vault?.name || 'Lode');
-  const windowTitle = (path: string) => path ? `${path} — Lode` : 'Lode';
+  const windowTitle = (name: string) => name ? `${name} — Lode` : 'Lode';
   $effect(() => {
     if (!desktopWindow) return;
     const item = activeItem;
-    const root = model.vault?.root;
-    const fallback = item.startsWith(pluginTabPrefix) ? displayPath : item || model.vault?.name || '';
-    let stale = false;
-    const path = item && root && !item.startsWith(pluginTabPrefix) ? join(root, ...item.split('/')).catch(() => fallback) : Promise.resolve(fallback);
-    void path.then((value) => {
-      if (!stale) return getCurrentWindow().setTitle(windowTitle(value));
-    }).catch(() => undefined);
-    return () => { stale = true; };
+    const name = item.startsWith(pluginTabPrefix) ? displayPath
+      : isMarkdown(item) ? noteTitle(item) : fileName(item) || model.vault?.name || '';
+    void getCurrentWindow().setTitle(windowTitle(name)).catch(() => undefined);
   });
   const note = $derived(model.documents.get(activeItem));
   $effect(() => {
