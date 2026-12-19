@@ -1,0 +1,79 @@
+use super::native_helpers::{official_session, run, Helper};
+use super::*;
+use serde_json::Value;
+use std::time::Duration;
+use tauri::WebviewWindow;
+
+static GIT_OPERATION: Mutex<()> = Mutex::new(());
+const READ: &[Permission] = &[Permission::Read, Permission::AttachmentRead];
+const WRITE: &[Permission] = &[
+    Permission::Write,
+    Permission::Modify,
+    Permission::AttachmentWrite,
+    Permission::FolderWrite,
+];
+
+fn authorize(action: &Value, grants: &[Permission]) -> Result<()> {
+    let write = match action.get("kind").and_then(Value::as_str) {
+        Some("status" | "history" | "commitFiles" | "diff" | "syncTarget") => false,
+        Some("init" | "stage" | "unstage" | "commit" | "sync") => true,
+        _ => return Err("Unsupported Project Git action.".into()),
+    };
+    if !READ.iter().all(|grant| grants.contains(grant)) {
+        return Err("Allow reading project notes and attachments before using Project Git.".into());
+    }
+    if write && !WRITE.iter().all(|grant| grants.contains(grant)) {
+        return Err("Allow project changes before staging, committing, or syncing.".into());
+    }
+    if action.get("root").is_some() || serde_json::to_vec(action).map_err(error)?.len() > 128 * 1024
+    {
+        return Err("Invalid Project Git request.".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn community_native_git(
+    window: WebviewWindow,
+    token: String,
+    action: Value,
+) -> Result<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let identity = official_session(&window, &token, PROJECT_GIT_PLUGIN)?;
+        authorize(&action, &identity.project_grants)?;
+        let _operation = GIT_OPERATION
+            .try_lock()
+            .map_err(|_| "Another Lode Git operation is in progress.")?;
+        run(
+            window.app_handle(),
+            &identity,
+            Helper {
+                executable: "lode-project-git",
+                name: "Project Git",
+                timeout: Duration::from_secs(300),
+                response_limit: 32 * 1024 * 1024,
+            },
+            &identity.project,
+            &action,
+        )
+    })
+    .await
+    .map_err(error)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn git_requests_require_project_grants_and_never_accept_a_root() {
+        assert!(authorize(&json!({"kind": "status"}), &[]).is_err());
+        assert!(authorize(&json!({"kind": "diff"}), READ).is_ok());
+        assert!(authorize(&json!({"kind": "commit"}), READ).is_err());
+        let grants = [READ, WRITE].concat();
+        assert!(authorize(&json!({"kind": "sync"}), &grants).is_ok());
+        assert!(authorize(&json!({"kind": "sync", "root": "other"}), &grants).is_err());
+        assert!(authorize(&json!({"kind": "command"}), &grants).is_err());
+    }
+}

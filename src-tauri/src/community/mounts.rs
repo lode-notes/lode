@@ -22,6 +22,7 @@ pub(super) struct Identity {
     pub project: PathBuf,
     pub project_stamp: DirectoryStamp,
     pub plugin_name: String,
+    pub project_grants: Vec<Permission>,
 }
 
 #[derive(Default)]
@@ -511,6 +512,7 @@ mod tests {
             project: project.clone(),
             project_stamp: project_stamp(&project).unwrap(),
             plugin_name: "Mount".into(),
+            project_grants: Vec::new(),
         };
         let grant = Grant {
             id: Uuid::new_v4(),

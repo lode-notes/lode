@@ -1,11 +1,7 @@
+use super::native_helpers::{official_session, run, Helper};
 use super::*;
 use serde_json::{json, Value};
-use std::{
-    io::Seek,
-    process::{Command, Stdio},
-    thread,
-    time::{Duration, Instant},
-};
+use std::time::Duration;
 use tauri::WebviewWindow;
 use tauri_plugin_dialog::DialogExt;
 
@@ -27,24 +23,6 @@ pub enum Action {
         #[serde(rename = "tableOfContents")]
         table_of_contents: bool,
     },
-}
-
-fn session(window: &WebviewWindow, token: &str) -> Result<mounts::Identity> {
-    let app = window.app_handle();
-    let state = app.state::<Community>();
-    let _guard = state.store.lock().map_err(error)?;
-    let (identity, _) = mounts::session(app, &state, window.label(), token)?;
-    if identity.id != PANDOC_PLUGIN {
-        return Err("This session cannot use the Pandoc helper.".into());
-    }
-    let folder = plugin_folder(&root(app)?, &identity.id)?;
-    let release = selection(&folder)?
-        .ok_or("Install Pandoc Export first.")?
-        .active;
-    if !release.official() {
-        return Err("Install Pandoc Export from the official Lode catalog.".into());
-    }
-    Ok(identity)
 }
 
 fn pick_input(
@@ -171,57 +149,6 @@ fn request(window: &WebviewWindow, action: Action) -> Result<Option<Value>> {
     }))
 }
 
-fn run(app: &AppHandle, sha256: &str, request: Value) -> Result<Value> {
-    let (stage, helper) = stage_native_helper(app, PANDOC_PLUGIN, "lode-pandoc", sha256)?;
-    let input = stage.path().join("request.json");
-    serde_json::to_writer(File::create(&input).map_err(error)?, &request).map_err(error)?;
-    let setting = app
-        .path()
-        .app_config_dir()
-        .map_err(error)?
-        .join("pandoc-path.json");
-    let mut output = tempfile::tempfile().map_err(error)?;
-    let mut command = Command::new(helper);
-    command
-        .current_dir(stage.path())
-        .arg(setting)
-        .arg(input)
-        .stdin(Stdio::null())
-        .stdout(output.try_clone().map_err(error)?)
-        .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
-    }
-    let mut child = command.spawn().map_err(error)?;
-    let deadline = Instant::now() + Duration::from_secs(105);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => break,
-            Ok(Some(status)) => return Err(format!("The Pandoc helper failed ({status}).")),
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(50)),
-            result => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(result
-                    .err()
-                    .map_or_else(|| "The Pandoc helper timed out.".into(), error));
-            }
-        }
-    }
-    output.rewind().map_err(error)?;
-    let bytes = read_limited(output, 128 * 1024)?;
-    let mut reply: Value = serde_json::from_slice(&bytes).map_err(error)?;
-    if let Some(message) = reply.get("error").and_then(Value::as_str) {
-        return Err(message.into());
-    }
-    reply
-        .as_object_mut()
-        .and_then(|response| response.remove("result"))
-        .ok_or("Invalid response from the Pandoc helper.".into())
-}
-
 #[tauri::command]
 pub async fn community_native_export(
     window: WebviewWindow,
@@ -229,12 +156,29 @@ pub async fn community_native_export(
     action: Action,
 ) -> Result<Value> {
     tauri::async_runtime::spawn_blocking(move || {
-        session(&window, &token)?;
+        official_session(&window, &token, PANDOC_PLUGIN)?;
         let Some(request) = request(&window, action)? else {
             return Ok(Value::Null);
         };
-        let identity = session(&window, &token)?;
-        run(window.app_handle(), &identity.sha256, request)
+        let identity = official_session(&window, &token, PANDOC_PLUGIN)?;
+        let app = window.app_handle();
+        let setting = app
+            .path()
+            .app_config_dir()
+            .map_err(error)?
+            .join("pandoc-path.json");
+        run(
+            app,
+            &identity,
+            Helper {
+                executable: "lode-pandoc",
+                name: "Pandoc",
+                timeout: Duration::from_secs(105),
+                response_limit: 128 * 1024,
+            },
+            &setting,
+            &request,
+        )
     })
     .await
     .map_err(error)?

@@ -29,6 +29,7 @@ Open **Settings → Official plugins** to browse compatible releases from the [o
 | [Lode AI](#use-lode-ai) | Ask a model about note context, draft Markdown, or review a proposed rewrite on desktop. | API v15 in the official catalog starting with v0.1.1 |
 | [Tasks and Planning](../workflows/tasks.md) | Open the planner, calendar, agenda, or Kanban. Set the default inbox note, opening view, and first day of the week under the plugin’s settings. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-tasks-planning). Install a built package from file until its release is listed. |
 | [Flashcard Review](../workflows/flashcards.md) | Review Markdown flashcards offline. Set daily limits and the scheduling preset in the plugin’s settings. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-flashcards). Install a built package from file until its release is listed. |
+| [Project Git](../workflows/git.md) | Review diffs, stage files, commit, and sync the project using Git on desktop. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-project-git). |
 | [Visual Workspace](../workflows/visual-workspace.md) | Open local and project graphs, group notes by property, and preview and embed JSON Canvas files. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-visual-workspace). |
 | [Project Publish](../import-export/publish.md) | Export a searchable website and save reusable export profiles. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-project-publish). |
 | [Pandoc Export](../import-export/export.md#export-to-word-and-other-formats-with-pandoc) | Export notes to Word, EPUB, PowerPoint, and other formats using a local Pandoc installation. | [API v15 source](https://github.com/lode-notes/official-plugins/tree/main/lode-pandoc-export). |
@@ -77,7 +78,7 @@ Once released, install it from **Settings → Official plugins**. Enable it for 
 | [Reading Highlight Sync](../workflows/reading-highlights.md) | Official download | Official download. Reads exports inside the local project while Lode is active. |
 | [Project Publish](../import-export/publish.md) | Official download. Exports a folder. | Official download. Exports a ZIP. |
 | [Pandoc Export](../import-export/export.md#export-to-word-and-other-formats-with-pandoc) | Official download. Requires Pandoc. | Unavailable |
-| [Project Git](../workflows/git.md) | Available with Git on `PATH` | Not available |
+| [Project Git](../workflows/git.md) | Official download. Requires Git on `PATH`. | Not available |
 | Plugin packages | API v15, including trusted plugins | API v15 packages that declare mobile support |
 
 ## Look up definitions and synonyms

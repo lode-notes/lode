@@ -20,6 +20,7 @@ import type { BaseFunction, BaseFunctions } from '../lib/bases/expression';
 import { pluginFormulaResult, validateBaseViewOptions } from '../lib/plugin-bases';
 import type { LiveBaseView } from '../lib/plugin-bases';
 import type { GraphColorContribution, GraphLayoutContribution } from '../lib/project-graph';
+import type { GitRequest, ProjectGitAccess } from '../lib/plugin-project-git';
 import type { CanvasMount, VisualWorkspaceAccess } from '../lib/plugin-visual-workspace';
 import { ManagedPluginView, type PluginViewPosition } from '../lib/plugin-view-lifecycle';
 import type { EditorSuggestionProvider } from '../lib/plugin-editor';
@@ -34,6 +35,7 @@ type Host = Pick<TrustedPluginDesktop, 'transfers' | 'notes' | 'journal' | 'proj
   };
   exports(): OfficialExportAccess;
   visualWorkspace(): VisualWorkspaceAccess;
+  projectGit(): ProjectGitAccess;
   captureEditor: NonNullable<TrustedPluginContextV15['editor']['capture']>;
   viewPosition(path: string): PluginViewPosition | undefined;
   saveSettings(values: Readonly<Record<string, PluginSettingValue>>): Promise<void>;
@@ -56,6 +58,7 @@ type FileTreeBadge = PluginFileTreeBadge & { path: string };
 type BaseFormula = { id: string; calculate: BaseFunction };
 const prefix = 'plugin-view:';
 const visualWorkspaceCommandIds = new Set(['vault-graph', 'local-graph-map', 'property-board']);
+const projectGitCommandIds = new Set(['vault-git', 'git-note-diff', 'git-note-history']);
 const validId = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const pass = () => {};
 
@@ -175,6 +178,7 @@ export class TrustedPlugins {
     const { plugin, controller, grants } = session;
     const platformGrants = grants.filter((permission) => platformPluginPermissions.includes(permission));
     const owner = plugin.manifest.id;
+    const officialProjectGit = plugin.official && owner === 'lode-tools.project-git';
     const officialVisualWorkspace = plugin.official && owner === 'lode-tools.visual-workspace';
     const { signal } = controller;
     const active = () => !signal.aborted && allowed();
@@ -527,7 +531,9 @@ export class TrustedPlugins {
       const ui: Pick<TrustedPluginContextV15, 'commands' | 'menus' | 'settingsPages' | 'dialogs' | 'editor'> = {
         commands: {
           register: (id, command) => {
-            const key = officialVisualWorkspace && visualWorkspaceCommandIds.has(id) ? id : `trusted:${owner}:${id}`;
+            const legacy = (officialVisualWorkspace && visualWorkspaceCommandIds.has(id)) ||
+              (officialProjectGit && projectGitCommandIds.has(id));
+            const key = legacy ? id : `trusted:${owner}:${id}`;
             registration(id, command.run, this.commands.some((entry) => entry.id === key));
             if (!command.title.trim()) throw new Error('Enter a command title.');
             const available = guardedHook((context: PluginActionContext) => {
@@ -629,17 +635,32 @@ export class TrustedPlugins {
           return reply;
         },
       } : undefined;
+      const openWideDialog = (modal: PluginCustomModal) => host.dialogs.open({ title: modal.title, wide: true,
+        mount: (root, context) => wrap(modal.mount, () => context.close())(root, context) });
+      const projectGit = officialProjectRead && officialProjectGit && desktop ? (() => {
+        const git = host.projectGit();
+        return {
+          watchAccess: git.watchAccess,
+          prepareDiff: git.prepareDiff,
+          openDialog: openWideDialog,
+          request: (action: GitRequest, signal: AbortSignal) => git.request(action, async (request) => {
+            check();
+            const reply: unknown = await invoke('community_native_git', { token, action: request });
+            check();
+            return reply;
+          }, signal),
+        };
+      })() : undefined;
       const visualWorkspace = officialProjectRead && officialVisualWorkspace ? {
         ...host.visualWorkspace(),
         registerCanvas: (mount: CanvasMount) => {
           registration('canvas-viewer', mount, this.canvasViewers.some((viewer) => viewer.owner === owner));
           return add('canvasViewers', { owner, mount: wrap(mount) });
         },
-        openDialog: (modal: PluginCustomModal) => host.dialogs.open({ title: modal.title, wide: true,
-          mount: (root, context) => wrap(modal.mount, () => context.close())(root, context) }),
+        openDialog: openWideDialog,
       } : undefined;
       const shared = { ...common, ...platformApi, ...ui, markdown, bases, graph,
-        notes: host.notes, journal: host.journal, projectFiles: host.projectFiles, conversion: host.conversion, projectPublish, documentExport, visualWorkspace };
+        notes: host.notes, journal: host.journal, projectFiles: host.projectFiles, conversion: host.conversion, projectPublish, documentExport, visualWorkspace, projectGit };
       const api: TrustedPluginContextV15 = desktop
         ? { ...shared, ...desktop, platform: 'desktop', workspace: { ...desktop.workspace, ...workspace } }
         : { ...shared, platform: 'mobile', workspace };
@@ -661,7 +682,8 @@ export class TrustedPlugins {
       window.addEventListener(event, load, { once: true, signal });
       dispose(() => clearTimeout(timer));
       await invoke('community_activate_webview', { id: owner, sha256: plugin.sha256, token,
-        project: desktop || platformGrants.length ? project : null, grants: platformGrants });
+        project: desktop || platformGrants.length ? project : null, grants: platformGrants,
+        projectGrants: desktop && officialProjectGit ? grants : undefined });
       if (desktop) dispose(() => { void invoke('community_mount', { token, action: { type: 'stop' } }).catch(() => {}); });
       if (platformGrants.length) dispose(() => { void invoke('community_platform', { token, action: { type: 'stop' } }).catch(() => {}); });
     } catch (error) {

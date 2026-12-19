@@ -8,6 +8,10 @@ mod dependencies;
 pub(crate) mod mounts;
 #[cfg(desktop)]
 pub(crate) mod native_export;
+#[cfg(desktop)]
+mod native_helpers;
+#[cfg(desktop)]
+pub(crate) mod native_git;
 pub(crate) mod runtime;
 pub(crate) mod platform;
 pub(crate) mod settings;
@@ -34,6 +38,7 @@ const OFFICIAL_REPOSITORY: &str = "lode-notes/official-plugins";
 const COMMUNITY_REPOSITORY: &str = "lode-notes/community-plugins";
 const TERMINAL_PLUGIN: &str = "lode-tools.terminal";
 const PANDOC_PLUGIN: &str = "lode-tools.pandoc-export";
+const PROJECT_GIT_PLUGIN: &str = "lode-tools.project-git";
 
 pub struct Community {
     safe_mode: bool,
@@ -502,6 +507,8 @@ struct Bundle {
     terminal_engine: Option<NativeHelpers>,
     #[serde(default, rename = "pandocEngine")]
     pandoc_engine: Option<NativeHelpers>,
+    #[serde(default, rename = "projectGitEngine")]
+    project_git_engine: Option<NativeHelpers>,
 }
 
 #[derive(Deserialize)]
@@ -555,6 +562,12 @@ impl Bundle {
                 && !self.manifest.permissions.contains(&Permission::TrustedApp)
         {
             return Err("Only Pandoc Export can provide a Pandoc helper.".into());
+        }
+        if self.project_git_engine.is_some() != (self.manifest.id == PROJECT_GIT_PLUGIN)
+            || self.project_git_engine.is_some()
+                && !self.manifest.permissions.contains(&Permission::TrustedApp)
+        {
+            return Err("Only Project Git can provide a Git helper.".into());
         }
         self.manifest.permissions.sort_unstable();
         Ok(self)
@@ -1028,6 +1041,7 @@ fn native_helper_binary(
     let mut engine = match id {
         TERMINAL_PLUGIN => bundle.terminal_engine,
         PANDOC_PLUGIN => bundle.pandoc_engine,
+        PROJECT_GIT_PLUGIN => bundle.project_git_engine,
         _ => None,
     }
     .ok_or("The official plugin's native helper is missing.")?;
@@ -1299,6 +1313,9 @@ fn prepare_install(
         if bundle.pandoc_engine.is_some() {
             return Err("Install Pandoc Export from the official Lode catalog.".into());
         }
+        if bundle.project_git_engine.is_some() {
+            return Err("Install Project Git from the official Lode catalog.".into());
+        }
     }
     let folder = plugin_folder(root, &bundle.manifest.id)?;
     let selected = selection(&folder)?;
@@ -1539,6 +1556,7 @@ mod tests {
         for (id, field, permissions) in [
             (TERMINAL_PLUGIN, "terminalEngine", json!(["terminal:open"])),
             (PANDOC_PLUGIN, "pandocEngine", json!(["app:trusted", "vault:read", "attachments:read"])),
+            (PROJECT_GIT_PLUGIN, "projectGitEngine", json!(["app:trusted", "vault:read", "attachments:read"])),
         ] {
             let directory = tempfile::tempdir().unwrap();
             let root = directory.path();
@@ -1548,7 +1566,7 @@ mod tests {
             bundle["manifest"]["id"] = json!(id);
             bundle["manifest"]["platforms"] = json!(["desktop"]);
             bundle["manifest"]["permissions"] = permissions;
-            if id == PANDOC_PLUGIN {
+            if id != TERMINAL_PLUGIN {
                 bundle["webview"] = json!("var LodeWebviewPlugin = {};");
             }
             bundle[field] = json!({"helpers": {"fixture": "GwcA+CUAwpD45QA="}, "licenses": "MIT"});
@@ -1574,7 +1592,7 @@ mod tests {
             fs::write(package_path(&folder, &sha256).unwrap(), b"changed").unwrap();
             assert!(native_helper_binary(root, &state, id, &sha256, "fixture").is_err());
 
-            if id == PANDOC_PLUGIN {
+            if id != TERMINAL_PLUGIN {
                 bundle["manifest"]["id"] = json!("maker.test");
                 assert!(Bundle::decode(&serde_json::to_vec(&bundle).unwrap()).is_err());
             }

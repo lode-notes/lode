@@ -213,7 +213,7 @@
   import { mountInlineProperties } from './plugins/inline-properties/render';
   import type { InlinePropertyHost } from './plugins/inline-properties/render';
   import { RelationshipIndex } from './plugins/note-relationships/graph';
-  import { loadVaultGit } from './plugins/vault-git';
+  import { projectGitAccess, type ProjectGitAccess } from './lib/plugin-project-git';
   import { focusedMarkdownBlock, headingId, noteBlockAt, noteFootnotes, noteFragment, noteOutline, shiftSectionHeadingLevels } from './lib/markdown';
   import { taskMarkerChange } from './lib/markdown-tasks';
   import { contentsChange, dateFormatsKey, defaultDateFormats, footnoteDestination, loadDateFormats, namedFootnoteEdits, projectLinkMarkdown } from './lib/note-insertions';
@@ -428,7 +428,7 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'new-base' | 'vault-properties' | 'vault-git' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'plugin-ai' | 'offline-chart' | 'attachment-inspector' | 'new-base' | 'vault-properties' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
   type SettingsLocation = { page: SettingsPage; triggerId?: string; scrollTop: number };
   let layout = $state.raw(loadLayout());
   let temporaryDetailsTab = $state<Layout['detailsTab']>();
@@ -503,7 +503,6 @@
   });
   const dictionaryLibrary = new DictionaryLibrary();
   const relationshipIndex = new RelationshipIndex();
-  let gitNote = $state.raw<{ path: string; mode: 'changes' | 'history' }>();
   let chartTarget = $state.raw<NonNullable<ReturnType<Editor['sourceSelection']>> & { editor: Editor; vault: typeof model.vault }>();
   let aiDialog = $state.raw<import('svelte').ComponentProps<typeof import('./components/PluginAi.svelte').default>>();
   let terminalTarget = $state.raw<{ root: string; sha256: string; active: () => boolean }>();
@@ -597,7 +596,6 @@
     : currentModal === 'insert-emoji' ? 'Insert emoji'
     : currentModal === 'new-base' ? 'Create base'
     : currentModal === 'command-buttons' ? 'Custom buttons'
-    : currentModal === 'vault-git' ? 'Project Git'
     : currentModal === 'terminal' ? 'Project Terminal'
     : currentModal === 'lode-sync' ? 'Lode Sync (beta)'
     : currentModal === 'vault-properties' ? 'Project properties' : currentModal === 'keyboard' ? 'Keyboard shortcuts'
@@ -5005,16 +5003,6 @@
     pending?.resolve(answers);
   }
 
-  async function openVaultGit(mode?: 'changes' | 'history') {
-    const path = activePath;
-    const vault = model.vault;
-    if (!vault || !desktopWindow || model.busy || mode && !path) return;
-    if (mode === 'changes' && note && !await note.flush()) throw new Error('Resolve unsaved note changes before opening the diff.');
-    if (model.vault !== vault || mode && activePath !== path) return;
-    gitNote = mode ? { path, mode } : undefined;
-    await showModal('vault-git');
-  }
-
   function openJournalCalendar() {
     if (!model.vault || model.busy || journalRunning) return;
     const date = currentDailyDate ?? currentWeeklyDate ?? new Date();
@@ -5314,6 +5302,7 @@
     Pick<TrustedPluginContextV15, 'notes' | 'journal' | 'projectFiles' | 'conversion'> & {
       captureEditor: NonNullable<TrustedPluginContextV15['editor']['capture']>;
       visualWorkspace(): VisualWorkspaceAccess;
+      projectGit(): ProjectGitAccess;
     } {
     const check = (permission: PluginPermission) => {
       if (!active() || !grants.includes(permission)) throw new Error(`This operation needs ${permission} in the current project.`);
@@ -5338,6 +5327,11 @@
         colors: trustedPlugins.graphColors, layouts: trustedPlugins.graphLayouts,
         hardwareAcceleration: graphicsAcceleration && performanceSettings.graphAcceleration,
       }), refresh, openFileTab, showTag),
+      projectGit: () => projectGitAccess(model, vault, active, grants, watch, async (path) => {
+        if (path !== activePath || model.busy || !note) return false;
+        if (!await note.flush()) throw new Error('Resolve unsaved note changes before opening the diff.');
+        return model.vault === vault && path === activePath;
+      }, reconcileTabs),
       captureEditor: (index) => {
         check('editor:read');
         const path = panes[index]?.active;
@@ -6587,11 +6581,6 @@
       { id: 'inline-property-example', title: 'Insert inline property example', detail: 'Inline Properties', icon: List,
         run: insertInlinePropertyExample, keywords: 'frontmatter properties controls select input value button' });
     add(mobileApp ? undefined : desktopOnly, { id: 'community-plugins', title: 'Open community plugins', detail: 'Settings', icon: Compass, run: () => showModal('community-plugins'), keywords: 'browse install catalog extensions marketplace' });
-    addNameable(desktopOnly ?? project, { id: 'vault-git', title: 'Open Project Git', detail: 'Project Git', icon: History,
-      run: () => openVaultGit(), keywords: 'version control history changes diff commit stage sync fetch pull push' });
-    addNameable(desktopOnly ?? project ?? markdown,
-      { id: 'git-note-diff', title: 'Open Git diff for current note', detail: 'Project Git', icon: History, run: () => openVaultGit('changes') },
-      { id: 'git-note-history', title: 'Open Git history for current note', detail: 'Project Git', icon: History, run: () => openVaultGit('history') });
     add(showSync ? undefined : 'Available in a Lode app workspace.',
       { id: 'open-sync-status', title: 'Open Sync status', detail: 'Lode Sync', icon: Cloud,
         keywords: 'project cloud sync status paused sign in sign up account', run: () => showModal('lode-sync') });
@@ -8305,7 +8294,7 @@
 
 <dialog data-lode-part="dialog" data-dialog={currentModal} class:command-dialog={currentModal === 'palette'} class:settings-dialog={isSettingsPage(currentModal)}
   class:attachment-inspector-dialog={currentModal === 'attachment-inspector' || currentModal === 'format-markdown' || currentModal === 'find-replace' || currentModal === 'project-health'}
-  class:visual-workspace-dialog={currentModal === 'vault-properties' || currentModal === 'vault-git' || currentModal === 'terminal'}
+  class:visual-workspace-dialog={currentModal === 'vault-properties' || currentModal === 'terminal'}
   class:recent-vault-dialog={currentModal === 'recent-vaults' && mobileApp}
   class:project-picker-dialog={currentModal === 'recent-vaults' && !mobileApp}
   class:recovery-dialog={currentModal === 'recovery' || currentModal === 'compare' || currentModal === 'compare-notes' || currentModal === 'compare-recovery' || currentModal === 'merge-notes' || currentModal === 'repair-vault-links' || currentModal === 'consolidate-attachments'} bind:this={dialog}
@@ -8520,16 +8509,6 @@
     {:else}
         <p class="modal-error" role="alert">Project changed. Reopen Markdown formatting.</p>
     {/if}
-  {:else if currentModal === 'vault-git' && desktopWindow && model.vault}
-    {#await loadVaultGit()}
-      <p class="modal-form muted" role="status">Opening Project Git…</p>
-    {:then { default: VaultGit }}
-      {#key model.vault}
-        <VaultGit {model} vault={model.vault} notePath={gitNote?.path} initialMode={gitNote?.mode} onSync={reconcileTabs} />
-      {/key}
-    {:catch}
-      <p class="modal-error" role="alert">Could not open Project Git.</p>
-    {/await}
   {:else if currentModal === 'terminal' && terminalTarget}
     {#await import('./plugins/terminal/ProjectTerminal.svelte')}
       <p class="modal-form muted" role="status">Opening Project Terminal…</p>

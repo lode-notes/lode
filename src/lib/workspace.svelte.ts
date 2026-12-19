@@ -1934,9 +1934,10 @@ export class Workspace {
       ? await navigator.locks.request('lode-vault-change:' + vault.root.toLowerCase(), () => action(vault)) : await action(vault));
   }
 
-  runGitOperation<T>(expected: DesktopVault, action: () => Promise<T>, changesFiles = false): Promise<T> {
-    if (expected !== this.vault) return Promise.reject(new Error('The open project changed. Reopen Project Git.'));
+  runProjectOperation<T>(expected: DesktopVault, action: () => Promise<T>, changesFiles = false): Promise<T> {
+    if (expected !== this.vault) return Promise.reject(new Error('The open project changed.'));
     return this.manageVaultChange(async (vault) => {
+      if (expected !== vault || this.vault !== vault) throw new Error('The open project changed.');
       try { return await action(); }
       finally {
         if (changesFiles) {

@@ -11,7 +11,10 @@ pub fn community_activate_webview(
     token: String,
     project: Option<String>,
     grants: Option<Vec<Permission>>,
+    project_grants: Option<Vec<Permission>>,
 ) -> Result<()> {
+    #[cfg(mobile)]
+    let _ = project_grants;
     if !slug(&token, 48) {
         return Err("Invalid WebView activation token.".into());
     }
@@ -56,6 +59,9 @@ pub fn community_activate_webview(
                     project,
                     project_stamp,
                     plugin_name: bundle.manifest.name.clone(),
+                    project_grants: project_grants.unwrap_or_default().into_iter()
+                        .filter(|permission| bundle.manifest.permissions.contains(permission))
+                        .collect(),
                 },
             )?;
         }

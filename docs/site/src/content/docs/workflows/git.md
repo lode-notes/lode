@@ -7,6 +7,8 @@ sidebar:
 
 **Platforms:** Windows, Linux, and macOS. Not available on Android or iPhone.
 
+Install **Project Git** from **Settings → Official plugins** on desktop and enable it for your project. Allow project changes to stage files, commit, and sync.
+
 With Git on your `PATH`, open the repository root as a project and run **Open Project Git**. For a new repository, click **Initialize Git**. Commits use your Git author name and email.
 
 ## Review and commit changes offline

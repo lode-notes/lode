@@ -31,8 +31,6 @@ mod export_archive;
 mod terminal;
 #[cfg(desktop)]
 mod tray;
-#[cfg(desktop)]
-mod vault_git;
 
 #[cfg(desktop)]
 #[tauri::command]
@@ -236,8 +234,6 @@ pub fn run() {
             pdf_ocr::recognize_pdf_page,
             search_embeddings::search_embeddings,
             #[cfg(desktop)]
-            vault_git::vault_git,
-            #[cfg(desktop)]
             terminal::terminal_session,
             lode_sync::lode_sync_beta_available,
             lode_sync::lode_sync_account,
@@ -261,6 +257,8 @@ pub fn run() {
             community::platform::community_platform,
             #[cfg(desktop)]
             community::native_export::community_native_export,
+            #[cfg(desktop)]
+            community::native_git::community_native_git,
             #[cfg(desktop)]
             community::mounts::community_mount,
             #[cfg(desktop)]

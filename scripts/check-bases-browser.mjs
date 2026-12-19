@@ -2,14 +2,22 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { checkGraphAndBoard, trackWebGL } from './visual-workspace-browser.mjs';
+import { checkProjectGit } from './project-git-browser.mjs';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer, preview } from 'vite';
 
-test('project palette opens Bases and scoped plugin views, with Canvas and graph coverage when the official package is supplied', { timeout: 120_000 }, async () => {
-  const path = process.env.LODE_TEST_VISUAL_WORKSPACE_PACKAGE;
-  const bytes = path && await readFile(path);
-  const visual = bytes ? { ...JSON.parse(bytes), sha256: createHash('sha256').update(bytes).digest('hex') } : null;
+async function fixturePackage(path) {
+  if (!path) return null;
+  const bytes = await readFile(path);
+  return { ...JSON.parse(bytes), sha256: createHash('sha256').update(bytes).digest('hex') };
+}
+
+test('project palette opens Bases and scoped views from installed official plugins', { timeout: 120_000 }, async () => {
+  const [visual, git] = await Promise.all([
+    fixturePackage(process.env.LODE_TEST_VISUAL_WORKSPACE_PACKAGE),
+    fixturePackage(process.env.LODE_TEST_PROJECT_GIT_PACKAGE),
+  ]);
   const outDir = process.env.LODE_TEST_BASES_DIST;
   const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
     : await createServer({ server: { port: 0, strictPort: false } });
@@ -25,11 +33,8 @@ test('project palette opens Bases and scoped plugin views, with Canvas and graph
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     if (visual) await page.addInitScript(trackWebGL);
-    await page.addInitScript((visual) => {
+    await page.addInitScript(({ visual, git }) => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
-      for (const plugin of ['vault-git']) {
-        localStorage.setItem(`lode.plugin.${plugin}.v1`, 'installed');
-      }
       const fence = String.fromCharCode(96).repeat(3);
       const root = 'C:/Bases smoke';
       const encoder = new TextEncoder();
@@ -38,17 +43,19 @@ test('project palette opens Bases and scoped plugin views, with Canvas and graph
         manifest: { id: 'fixture.data', name: 'Data Fixture', version: '1.0.0', apiVersion: 15, permissions: ['app:trusted'] },
         sha256: 'b'.repeat(64), repository: null, catalog: null, previousVersion: null, blocked: false, settings: {},
       };
-      const official = visual && { manifest: visual.manifest, sha256: visual.sha256,
-        repository: 'lode-notes/official-plugins', catalog: 'lode-notes/official-plugins', official: true, blocked: false, settings: {} };
-      if (official) {
+      const packages = [visual, git].filter(Boolean);
+      const official = packages.map(({ manifest, sha256 }) => ({
+        manifest, sha256, repository: 'lode-notes/official-plugins', catalog: 'lode-notes/official-plugins',
+        official: true, blocked: false, settings: {},
+      }));
+      if (visual) {
         localStorage.setItem('lode.graph-colors.v1.' + JSON.stringify(root),
           JSON.stringify([{ query: 'tag:#project', color: '#5989d8' }]));
         localStorage.setItem('lode.keyboard.v1', JSON.stringify({ overrides: { 'property-board': 'Mod+Alt+F8' } }));
       }
       localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([
         { project: root, id: plugin.manifest.id, fingerprint: plugin.sha256, permissions: ['app:trusted'] },
-        ...(official ? [{ project: root, id: official.manifest.id, fingerprint: official.sha256,
-          permissions: official.manifest.permissions }] : []),
+        ...official.map(({ manifest, sha256 }) => ({ project: root, id: manifest.id, fingerprint: sha256, permissions: manifest.permissions })),
       ]));
       const data = new Map(Object.entries({
         '00 Dashboard.md': '# Dashboard\n\n![[Budget.base#Budget]]\n\n' + fence + 'dataview\nLIST price WHERE price > 0 SORT price DESC\n' + fence
@@ -72,6 +79,11 @@ test('project palette opens Bases and scoped plugin views, with Canvas and graph
         return { isFile: true, isDirectory: false, isSymlink: false,
           size: data.get(path).length, mtime: '2026-02-01T00:00:00Z', birthtime: '2026-01-01T00:00:00Z' };
       };
+      const staged = new Set();
+      const dirty = new Set(['Atlas.md', 'Cedar.md']);
+      let gitToken;
+      const syncTarget = { branch: 'main', upstream: 'origin/main', remote: 'origin',
+        remoteRef: 'refs/heads/main', trackingRef: 'refs/remotes/origin/main', url: 'https://example.test/notes.git' };
       window.fixture = {
         gitActions: [],
         read: (name) => decoder.decode(data.get(root + '/' + name)),
@@ -126,16 +138,27 @@ test('project palette opens Bases and scoped plugin views, with Canvas and graph
               data.set(args.newPath, data.get(args.oldPath));
               data.delete(args.oldPath);
               return;
-            case 'vault_git': {
+            case 'community_native_git': {
+              if (args.token !== gitToken || 'root' in args) throw new Error('Git request escaped its project session');
               const action = args.action;
               window.fixture.gitActions.push(action);
               if (action.kind === 'status') return {
-                branch: 'main', head: 'abc', changes: ['Atlas.md', 'Cedar.md'].map((path) =>
-                  ({ path, index: '.', worktree: 'M', conflict: false, submodule: false })),
+                branch: 'main', head: 'a'.repeat(40), upstream: 'origin/main', ahead: 1, behind: 0, indexKey: 'reviewed',
+                changes: [...dirty].map((path) => ({ path, index: staged.has(path) ? 'M' : '.',
+                  worktree: staged.has(path) ? '.' : 'M', conflict: false, submodule: false })),
               };
               if (action.kind === 'diff') return { text: `+Changed ${action.path}`, truncated: false };
-              if (action.kind === 'history') return [{ id: 'abc', shortId: 'abc', author: 'Test',
+              if (action.kind === 'history') return [{ id: 'a'.repeat(40), shortId: 'aaaaaaa', author: 'Test',
                 date: '2026-01-01T00:00:00Z', subject: 'Edited Atlas' }];
+              if (action.kind === 'stage') { staged.add(action.path); return null; }
+              if (action.kind === 'unstage') { staged.delete(action.path); return null; }
+              if (action.kind === 'commit' && action.indexKey === 'reviewed') {
+                for (const path of staged) dirty.delete(path);
+                staged.clear();
+                return 'bbbbbbb';
+              }
+              if (action.kind === 'syncTarget') return syncTarget;
+              if (action.kind === 'sync') return 'Pushed local commits.';
               throw new Error(`Unexpected Git action ${action.kind}`);
             }
             case 'lode_sync_beta_available': return true;
@@ -145,16 +168,25 @@ test('project palette opens Bases and scoped plugin views, with Canvas and graph
               return null;
             case 'community_settings': return { enabled: true, safeMode: false,
               defaultRepository: 'fixture/catalog', officialRepository: 'lode-notes/official-plugins' };
-            case 'community_plugins': return official ? [plugin, official] : [plugin];
+            case 'community_plugins': return [plugin, ...official];
             case 'community_catalog': return { stale: false, plugins: [16, 15].map((apiVersion) => ({
               id: 'fixture.listed', name: 'Catalog fixture', author: 'Example', description: 'Catalog package',
               apiVersion, repository: 'fixture/listed', version: `${apiVersion}.0.0`, sha256: String(apiVersion).repeat(32),
             })) };
             case 'community_activate_webview':
-              if (official && args.id === official.manifest.id) {
-                const load = new Function('lodeCodeMirror', visual.webview + '\nreturn LodeWebviewPlugin;');
-                window.dispatchEvent(new CustomEvent('lode:trusted-plugin:' + args.token, { detail: load }));
-                return;
+              {
+                const bundle = packages.find(({ manifest }) => manifest.id === args.id);
+                if (bundle) {
+                  if (git && args.id === git.manifest.id) {
+                    if (args.project !== root || !args.projectGrants.includes('attachments:write')) {
+                      throw new Error('Missing scoped Project Git grant');
+                    }
+                    gitToken = args.token;
+                  }
+                  const load = new Function('lodeCodeMirror', bundle.webview + '\nreturn LodeWebviewPlugin;');
+                  window.dispatchEvent(new CustomEvent('lode:trusted-plugin:' + args.token, { detail: load }));
+                  return;
+                }
               }
               window.dispatchEvent(new CustomEvent('lode:trusted-plugin:' + args.token, { detail: () => ({
                 activate(api) {
@@ -187,7 +219,7 @@ test('project palette opens Bases and scoped plugin views, with Canvas and graph
           }
         },
       };
-    }, visual);
+    }, { visual, git });
     await page.goto(server.resolvedUrls.local[0]);
     await page.getByRole('button', { name: 'Open project', exact: true }).click();
     await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
@@ -350,18 +382,13 @@ test('project palette opens Bases and scoped plugin views, with Canvas and graph
     await page.locator('.vault-tree [data-tree-path="Atlas.md"]').click();
     await page.locator('.document-pane[data-active] .cm-content').filter({ hasText: 'Atlas' }).focus();
 
-    await run('Open Git diff for current note');
-    const git = page.getByRole('dialog', { name: 'Project Git' });
-    await git.getByLabel('Unified diff').getByText('+Changed Atlas.md', { exact: true }).waitFor();
-    assert.equal(await git.getByText('Cedar.md', { exact: true }).count(), 0);
-    await page.keyboard.press('Escape');
-    await run('Open Git history for current note');
-    await git.getByRole('button', { name: /Edited Atlas/ }).click();
-    await git.getByLabel('Unified diff').getByText('+Changed Atlas.md', { exact: true }).waitFor();
-    const gitActions = await page.evaluate(() => window.fixture.gitActions);
-    assert.equal(gitActions.find(({ kind }) => kind === 'history').path, 'Atlas.md');
-    await page.keyboard.press('Escape');
-
+    if (git) await checkProjectGit(page);
+    else {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Open Project Git');
+      assert.equal(await page.getByRole('option', { name: /^Open Project Git/ }).count(), 0);
+      await page.keyboard.press('Escape');
+    }
     await run('Open Sync status');
     await page.getByRole('dialog', { name: 'Lode Sync (beta)' }).getByText(/Sync paused on this device/).waitFor();
     await page.keyboard.press('Escape');
