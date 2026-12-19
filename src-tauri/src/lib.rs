@@ -133,12 +133,16 @@ pub fn run() {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 window.state::<community::Community>().close_window(window.label());
                 #[cfg(desktop)]
-                window.state::<terminal::Terminals>().close_window(window.label());
+                {
+                    window.state::<terminal::Terminals>().close_window(window.label());
+                    tray::forget_window(window.app_handle(), window.label());
+                }
             }
         });
     #[cfg(desktop)]
     let builder = builder.manage(terminal::Terminals::default())
         .manage(capture::PluginLaunches::from_arguments())
+        .manage(tray::Tray::default())
         .on_menu_event(tray::on_menu_event)
         .plugin(tauri_plugin_single_instance::init(capture::forward_launch));
     #[cfg(target_os = "android")]
@@ -153,6 +157,7 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_deep_link::init()).setup(|app| {
         capture::register_global_links(app.handle());
+        tray::watch_minimized_windows(app.handle());
         #[cfg(windows)]
         {
             use tauri::Manager;
@@ -207,6 +212,8 @@ pub fn run() {
             open_project_window,
             #[cfg(desktop)]
             tray::hide_to_tray,
+            #[cfg(desktop)]
+            tray::set_tray_preferences,
             capture::take_capture_request,
             #[cfg(desktop)]
             capture::take_plugin_launches,
@@ -280,9 +287,7 @@ pub fn run() {
         .run(|_app, _event| {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { has_visible_windows: false, .. } = _event {
-                if let Some(window) = tray::background_window(_app) {
-                    tray::restore(&window);
-                }
+                tray::open(_app);
             }
         });
 }

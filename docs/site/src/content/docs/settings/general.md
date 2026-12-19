@@ -9,7 +9,7 @@ Open **Settings** from the tool rail or run **Open settings** from the command p
 
 On desktop, choose **Updates → Check for updates** to look for a new Lode release on GitHub. **Automatically check for updates** is off by default. Turn it on to check once a day while Lode is running.
 
-On desktop, **Desktop → Close to tray** is on by default. When the system tray is available, closing the last window keeps Lode running there. Use **Open Lode** to restore the window or **Quit Lode** to exit.
+In **Desktop**, **Close to tray** and **Minimize to tray** are both off by default. When the system tray is available, **Close to tray** shows the tray icon while Lode runs and hides the last window when you close it. **Minimize to tray** hides a window when you minimize it. Use **Open Lode** in the tray menu to restore hidden windows or **Quit Lode** to exit while a window is open or hidden.
 
 ## Editor and menus
 

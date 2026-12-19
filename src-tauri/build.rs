@@ -40,6 +40,7 @@ fn main() {
                 "open_detached_note",
                 "open_project_window",
                 "hide_to_tray",
+                "set_tray_preferences",
                 "open_sample_project",
                 "take_capture_request",
                 "take_plugin_launches",

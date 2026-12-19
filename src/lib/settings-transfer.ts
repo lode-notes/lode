@@ -30,6 +30,7 @@ import type { TreePreferences } from './vault-organization';
 
 export interface SettingsSnapshot extends PerformanceSettings {
   closeToTray: boolean;
+  minimizeToTray: boolean;
   appearance: ThemePreferences;
   layout: Layout;
   caret: CaretPreferences;
@@ -45,6 +46,7 @@ export interface SettingsSnapshot extends PerformanceSettings {
 }
 
 export const closeToTrayStorageKey = 'lode.close-to-tray.v1';
+export const minimizeToTrayStorageKey = 'lode.minimize-to-tray.v1';
 
 export type SettingsFileKind = 'settings' | 'theme';
 type TransferFileKind = SettingsFileKind | 'style-preset';
@@ -124,7 +126,8 @@ export function decodeSettings(text: string): SettingsSnapshot {
     trees.set(tree.vault, normalizeTreePreferences(tree.preferences));
   }
   return {
-    closeToTray: payload.closeToTray !== false,
+    closeToTray: payload.closeToTray === true,
+    minimizeToTray: payload.minimizeToTray === true,
     appearance: normalizeTheme(appearance), layout: normalizeLayout(layout), caret: normalizeCaretPreferences(caret),
     keyboard: normalizeKeyboard(keyboard), links: normalizeLinkSettings(payload.links),
     orderedLists: normalizeOrderedListSettings(payload.orderedLists), contextMenu, ...normalizePerformanceSettings(payload),
@@ -145,6 +148,7 @@ export function storeSettings(settings: SettingsSnapshot) {
   writes.set(orderedListStorageKey, JSON.stringify(settings.orderedLists));
   writes.set(contextMenuStorageKey, settings.contextMenu);
   writes.set(closeToTrayStorageKey, String(settings.closeToTray));
+  writes.set(minimizeToTrayStorageKey, String(settings.minimizeToTray));
   for (const setting of Object.keys(performanceStorageKeys) as PerformanceSetting[]) {
     writes.set(performanceStorageKeys[setting], String(settings[setting]));
   }

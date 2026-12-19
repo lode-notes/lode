@@ -135,7 +135,7 @@
   import type { NotePane, NoteTab } from './lib/note-tabs';
   import { loadSavedWorkspaces, restoreWorkspace, writeSavedWorkspaces } from './lib/saved-workspaces';
   import type { SavedWorkspace } from './lib/saved-workspaces';
-  import { closeToTrayStorageKey, decodeSettings, decodeTheme, encodeSettings, encodeTheme, exportSettingsFile, importSettingsFile, storeImportedTheme, storeSettings } from './lib/settings-transfer';
+  import { closeToTrayStorageKey, decodeSettings, decodeTheme, encodeSettings, encodeTheme, exportSettingsFile, importSettingsFile, minimizeToTrayStorageKey, storeImportedTheme, storeSettings } from './lib/settings-transfer';
   import type { SettingsFileKind, SettingsSnapshot } from './lib/settings-transfer';
   import VaultTree from './components/VaultTree.svelte';
   import ProjectIconPicker from './components/ProjectIconPicker.svelte';
@@ -278,7 +278,9 @@
   let appUpdateResult = $state<{ tag: string | null } | { error: string }>();
   const markdownLintKey = 'lode.markdown-lint.v1';
   const cleanPasteKey = 'lode.clean-paste.v1';
-  let closeToTray = $state(loadEnabledPreference(closeToTrayStorageKey, true));
+  let closeToTray = $state(loadEnabledPreference(closeToTrayStorageKey));
+  let minimizeToTray = $state(loadEnabledPreference(minimizeToTrayStorageKey));
+  let trayReady = $state(false);
   let markdownLint = $state(loadEnabledPreference(markdownLintKey));
   let markdownFormatOptions = $state.raw(loadMarkdownFormatOptions());
   let orderedLists = $state.raw(loadOrderedListSettings());
@@ -1820,7 +1822,7 @@
     const vaults = new Set([...storedTreeVaults(), vaultKey]);
     return {
       appearance: theme, layout, caret: caretPreferences, keyboard, links: model.linkSettings, orderedLists, contextMenu: contextMenuMode,
-      ...performanceSettings, closeToTray, backups: model.backupSettings,
+      ...performanceSettings, closeToTray, minimizeToTray, backups: model.backupSettings,
       fileTrees: [...vaults].map((vault) => ({ vault, preferences: vault === vaultKey ? treePreferences : loadTreePreferences(vault) })),
       bookmarks, workspaces: savedWorkspaces, recentVaults,
     };
@@ -1840,6 +1842,7 @@
     contextMenuMode = settings.contextMenu;
     performanceSettings = normalizePerformanceSettings(settings);
     closeToTray = settings.closeToTray;
+    minimizeToTray = settings.minimizeToTray;
     model.updateBackupSettings(settings.backups, false);
     model.updateLinkSettings(settings.links, false);
     bookmarks = settings.bookmarks;
@@ -1970,6 +1973,10 @@
     else delete notes[themeNoteKey];
     updateTheme({ ...theme, headings: notes });
   }
+
+  $effect(() => {
+    if (trayReady) void invoke('set_tray_preferences', { closeToTray, minimizeToTray }).catch((error) => { uiError = message(error); });
+  });
 
   async function closeDesktopWindow(allowTray: boolean) {
     if (recordingPhase) {
@@ -2103,11 +2110,14 @@
       const desktopAppWindow = getCurrentWindow();
       void desktopAppWindow.listen('tray-quit-requested', () => { void closeDesktopWindow(false); }).then((stop) => {
         if (disposed) stop();
-        else unlistenTrayQuit = stop;
+        else {
+          unlistenTrayQuit = stop;
+          trayReady = true;
+        }
       }).catch((error) => { if (!disposed) uiError = message(error); });
       void desktopAppWindow.onCloseRequested(async (event) => {
         event.preventDefault();
-        await closeDesktopWindow(closeToTray && !!unlistenTrayQuit);
+        await closeDesktopWindow(closeToTray && trayReady);
       }).then(async (stop) => {
         if (disposed) stop();
         else {
@@ -7668,7 +7678,10 @@
     if (event.key === keyboardStorageKey) keyboard = loadKeyboard();
     if (event.key === markdownLintKey) markdownLint = loadEnabledPreference(markdownLintKey);
     if (event.key === orderedListStorageKey || event.key === null) orderedLists = loadOrderedListSettings();
-    if (event.key === closeToTrayStorageKey || event.key === null) closeToTray = loadEnabledPreference(closeToTrayStorageKey, true);
+    if (event.key === closeToTrayStorageKey || event.key === minimizeToTrayStorageKey || event.key === null) {
+      closeToTray = loadEnabledPreference(closeToTrayStorageKey);
+      minimizeToTray = loadEnabledPreference(minimizeToTrayStorageKey);
+    }
     if (event.key === autoCheckAppUpdatesKey || event.key === null) {
       autoCheckAppUpdates = loadEnabledPreference(autoCheckAppUpdatesKey);
       checkDailyAppUpdate();
@@ -9073,12 +9086,23 @@
           <div class="settings-row">
             <div>
               <label for="close-to-tray">Close to tray</label>
-              <p id="close-to-tray-description" class="muted setting-description">Keep Lode running in the system tray when you close the last window.</p>
+              <p id="close-to-tray-description" class="muted setting-description">Show the tray icon while Lode is running and hide the last window when you close it. Choose Quit Lode from the tray to exit.</p>
             </div>
             <input id="close-to-tray" type="checkbox" class="settings-switch" role="switch" checked={closeToTray}
               aria-describedby="close-to-tray-description" onchange={(event) => {
                 closeToTray = event.currentTarget.checked;
                 saveEnabledPreference(closeToTrayStorageKey, closeToTray);
+              }} />
+          </div>
+          <div class="settings-row">
+            <div>
+              <label for="minimize-to-tray">Minimize to tray</label>
+              <p id="minimize-to-tray-description" class="muted setting-description">Hide minimized windows in the system tray. Choose Open Lode from the tray to restore them.</p>
+            </div>
+            <input id="minimize-to-tray" type="checkbox" class="settings-switch" role="switch" checked={minimizeToTray}
+              aria-describedby="minimize-to-tray-description" onchange={(event) => {
+                minimizeToTray = event.currentTarget.checked;
+                saveEnabledPreference(minimizeToTrayStorageKey, minimizeToTray);
               }} />
           </div>
         </fieldset>

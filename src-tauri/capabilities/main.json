@@ -17,6 +17,7 @@
     "allow-open-detached-note",
     "allow-open-project-window",
     "allow-hide-to-tray",
+    "allow-set-tray-preferences",
     "allow-open-sample-project",
     "allow-system-font-families",
     "allow-open-pdf-attachment",
