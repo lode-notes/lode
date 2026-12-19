@@ -56,7 +56,7 @@ For bundled features, look up the feature’s `check:<name>` in [`package.json`]
 - Diagnose targeted failures before widening verification. Defer broad lint, full suites, end-to-end tests, and production builds until the feature works. Keep unrelated cleanup out of the change.
 - In the handoff, list changed files, checks and results, assumptions, and any unresolved issues. Ask before irreversible, security-sensitive, or materially broader work.
 
-- Keep branches simple. Unless it is a very special update, commit and merge all to main. 
+- Keep branches simple. Unless it is a very special update, commit all to main with concise, useful commit messages. 
 
 ## Production releases
 
