@@ -279,22 +279,42 @@
 
 [data-lode-family='tokyo'] {
   --lode-control-radius: 3px;
-  --lode-panel-radius: 6px;
+  --lode-panel-radius: 4px;
+  --lode-menu-radius: 5px;
   --lode-meta-font: var(--mono);
   --lode-heading-font: var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
-  --lode-toolbar-height: 36px;
+  --lode-heading-tracking: -.025em;
+  --lode-title-rule: 68px;
+  --lode-title-rule-height: 2px;
+  --lode-toolbar-height: 38px;
+  --lode-status-height: 25px;
+  --lode-tree-row-height: 25px;
+  --lode-tree-gap: 0px;
   --lode-tabs-surface: var(--rail);
   --lode-tabs-padding: 3px 6px;
-  --lode-tab-height: 27px;
+  --lode-tab-height: 28px;
   --lode-tab-gap: 4px;
   --lode-tab-divider: transparent;
   --lode-tab-active: var(--highlight);
-  --lode-tab-indicator: inset 2px 0 var(--accent);
-  --lode-menu-shadow: 0 8px 26px #15203c55;
-  --lode-drawer-duration: 100ms;
-  --style-workspace-note-top-padding: 32px;
+  --lode-tab-indicator: inset 2px 0 var(--accent), inset 0 -1px var(--line);
+  --lode-section-indicator: inset 0 -1px var(--link);
+  --lode-menu-shadow: 0 10px 24px #111a3f50;
+  --lode-drawer-duration: 90ms;
+  --lode-tokyo-neon: color-mix(in srgb, var(--accent) var(--style-workspace-tokyo-neon-strength, 17%), transparent);
+  --lode-tokyo-neon-cyan: color-mix(in srgb, var(--link) var(--style-workspace-tokyo-neon-strength, 17%), transparent);
+  --style-workspace-note-top-padding: clamp(22px, 4.5vh, 36px);
   --style-workspace-rail-gap: 2px;
 }
+
+[data-lode-family='tokyo'] :is(.workspace-bar, .status-bar) {
+  background-image: linear-gradient(90deg, var(--lode-tokyo-neon), transparent 44%, transparent 74%, var(--lode-tokyo-neon-cyan));
+}
+
+[data-lode-family='tokyo'] .note-title::after {
+  background: linear-gradient(to right, var(--accent) 0 62%, transparent 62% 68%, var(--link) 68% 87%, transparent 87% 93%, var(--line) 93%);
+}
+
+[data-lode-family='tokyo'] .note-panes.split .cm-gutters { background-color: var(--chrome); }
 
 [data-lode-family='catppuccin'], [data-lode-family='rose-pine'],
 [data-lode-family='cloud-blue'], [data-lode-family='mint-green'] {
@@ -311,14 +331,55 @@
 }
 
 [data-lode-family='catppuccin'] {
-  --lode-heading-font: var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
-  --lode-title-rule: 26px;
-  --lode-toolbar-surface: var(--rail);
+  --lode-control-radius: 8px;
+  --lode-panel-radius: 12px;
+  --lode-menu-radius: 14px;
+  --lode-heading-font: 'Trebuchet MS', var(--font-ui, var(--lode-default-font)), sans-serif;
+  --lode-heading-tracking: -.03em;
+  --lode-title-rule: 46px;
+  --lode-title-rule-height: 3px;
+  --lode-title-weight: 650;
+  --lode-toolbar-height: 44px;
+  --lode-toolbar-surface: var(--chrome);
+  --lode-tab-radius: 999px;
+  --lode-tab-height: 29px;
   --lode-tab-active: var(--highlight);
-  --lode-menu-shadow: 0 10px 28px color-mix(in srgb, var(--accent) 23%, transparent);
-  --lode-drawer-duration: 170ms;
-  --lode-drawer-opacity: .7;
+  --lode-tab-indicator: inset 0 0 0 1px var(--line);
+  --lode-vault-font: var(--font-heading, var(--lode-heading-font));
+  --lode-vault-size: 1.2rem;
+  --lode-vault-padding: 16px 14px 9px;
+  --lode-menu-shadow: 0 10px 30px #39251d45;
+  --lode-drawer-duration: 165ms;
+  --lode-drawer-opacity: .72;
+  --lode-catppuccin-page: color-mix(in srgb, var(--paper), var(--quote) var(--style-workspace-catppuccin-page-warmth, 25%));
+  --style-workspace-note-top-padding: clamp(28px, 6vh, 54px);
+  --style-workspace-note-gutter: clamp(18px, 7%, 56px);
+  --style-workspace-paragraph-spacing: 1.18em;
   --style-workspace-list-spacing: .48em;
+}
+
+[data-lode-family='catppuccin'] .workspace-bar {
+  border-block-end: 1px solid var(--line);
+}
+
+[data-lode-family='catppuccin'] .note-title::after {
+  border-radius: var(--lode-control-radius);
+  background: linear-gradient(to right, var(--accent), var(--link));
+}
+
+[data-lode-family='catppuccin'] .note-panes:is([data-note-view='live'], [data-note-view='read']) > :is(.editor-pane, .reading-pane) {
+  background-color: var(--lode-catppuccin-page);
+}
+
+[data-lode-family='catppuccin'] .workspace:not(.distraction-free) .note-panes[data-note-view='read'] > .reading-pane {
+  margin: clamp(4px, 1vw, 12px);
+  border: 1px solid var(--line);
+  border-radius: var(--style-workspace-page-radius, var(--lode-panel-radius));
+  box-shadow: 0 9px var(--style-workspace-shadow-blur, 22px) -14px #38261e66;
+}
+
+[data-lode-family='catppuccin'] .markdown-body blockquote {
+  border-inline-start-color: var(--code);
 }
 
 [data-lode-family='rose-pine'] {

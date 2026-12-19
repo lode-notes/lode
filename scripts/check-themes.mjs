@@ -166,6 +166,15 @@ test('Nord and Dracula preserve flat dividers and shadow settings', () => {
   assert.equal(themeFamilyLayouts.dracula, 'Focus');
 });
 
+test('Tokyo Night and Catppuccin preserve lighting and warmth overrides', () => {
+  const values = { 'tokyo-neon-strength': 0, 'catppuccin-page-warmth': 45 };
+  const theme = normalizeTheme({ workspaceStyle: values, workspaceStylePresets: [{ id: 'evening', name: 'Evening', values }] });
+  assert.deepEqual(theme.workspaceStylePresets[0].values, values);
+  assert.match(workspaceStyleRules(theme.workspaceStyle), /--style-workspace-tokyo-neon-strength: 0%;/);
+  assert.match(workspaceStyleRules(theme.workspaceStyle), /--style-workspace-catppuccin-page-warmth: 45%;/);
+  assert.deepEqual(normalizeWorkspaceStyle({ 'tokyo-neon-strength': -1, 'catppuccin-page-warmth': 61 }), {});
+});
+
 test('shared styles keep explicit flat shadows and instant drawers as valid overrides', () => {
   const values = { 'tab-indicator': 'inset 0 -2px var(--accent)', 'menu-shadow': 'none', 'drawer-duration': 0 };
   assert.deepEqual(normalizeWorkspaceStyle({ ...values, 'tab-radius': -1 }), values);

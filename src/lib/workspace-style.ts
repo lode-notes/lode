@@ -46,6 +46,8 @@ export const workspaceStyle: StyleSettingsSource = {
       number('shadow-blur', 'Page shadow blur', 0, 60),
       { ...number('lode-green-page-tint', 'Lode Green page tint', 0, 40, '%'),
         description: 'Blend the tool rail color into Lode Green’s note page.' },
+      { ...number('catppuccin-page-warmth', 'Catppuccin page warmth', 0, 60, '%'),
+        description: 'Adjust the warm tint on Catppuccin’s note page.' },
       number('quote-border', 'Quote border thickness', 0, 8),
       color('caret', 'Caret color', '--editor-caret'),
     ]),
@@ -78,6 +80,8 @@ export const workspaceStyle: StyleSettingsSource = {
         description: 'Adjust the tint of Nocturne’s toolbar, note surface, and dialog shadows.' },
       { ...number('dracula-shadow-strength', 'Dracula shadow strength', 0, 80, '%', '--style-workspace-dracula-shadow-strength', 5),
         description: 'Adjust the opacity of Dracula’s dialog and menu shadows.' },
+      { ...number('tokyo-neon-strength', 'Tokyo Night neon strength', 0, 40, '%'),
+        description: 'Adjust the colored light on Tokyo Night’s toolbar and status bar.' },
     ]),
     group('File explorer', [
       number('tree-row-height', 'File row height', 20, 44, 'px', '--lode-tree-row-height'),

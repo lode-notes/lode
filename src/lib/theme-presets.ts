@@ -130,23 +130,23 @@ export const themePresets = {
   'tokyo-night': {
     name: 'Tokyo Night Storm', mode: 'dark',
     colors: {
-      paper: '#24283b', sidebar: '#1f2335', rail: '#1b1e2d', panel: '#202437',
-      chrome: '#1f2335', surface: '#292e42', field: '#1b1e2d', line: '#444d69',
-      text: '#c0caf5', muted: '#a9b1d6', accent: '#7aa2f7', 'accent-ink': '#1a1b26',
-      highlight: '#2e344a', selection: '#2e3c64', link: '#89ddff', quote: '#292e42',
-      code: '#e0af68', warning: '#ff9e64',
-      h1: '#cdd6fa', h2: '#7aa2f7', h3: '#bb9af7', h4: '#7dcfff', h5: '#9ece6a', h6: '#c0caf5',
+      paper: '#21263a', sidebar: '#1b2033', rail: '#161a2a', panel: '#1d2236',
+      chrome: '#1a1f32', surface: '#2b314a', field: '#191e30', line: '#424e70',
+      text: '#d4dcff', muted: '#aeb9df', accent: '#86aafa', 'accent-ink': '#151b2d',
+      highlight: '#2d3756', selection: '#34466e', link: '#8fddfb', quote: '#282f47',
+      code: '#e6b87a', warning: '#ffab76',
+      h1: '#e0e6ff', h2: '#92b4ff', h3: '#c4a4fc', h4: '#88d5f7', h5: '#a4d378', h6: '#abb7e2',
     },
   },
   'catppuccin-mocha': {
     name: 'Catppuccin Mocha', mode: 'dark',
     colors: {
-      paper: '#1e1e2e', sidebar: '#181825', rail: '#11111b', panel: '#181825',
-      chrome: '#181825', surface: '#313244', field: '#11111b', line: '#45475a',
-      text: '#cdd6f4', muted: '#a6adc8', accent: '#cba6f7', 'accent-ink': '#1e1e2e',
-      highlight: '#313244', selection: '#45475a', link: '#89b4fa', quote: '#292a3c',
-      code: '#fab387', warning: '#f9e2af',
-      h1: '#f5e0dc', h2: '#cba6f7', h3: '#89b4fa', h4: '#94e2d5', h5: '#a6e3a1', h6: '#bac2de',
+      paper: '#2a2225', sidebar: '#261e22', rail: '#21191e', panel: '#2c2226',
+      chrome: '#2b2125', surface: '#3a2e32', field: '#231b1f', line: '#584349',
+      text: '#f5e4dc', muted: '#cfb7b6', accent: '#edb2a1', 'accent-ink': '#342024',
+      highlight: '#403037', selection: '#57404b', link: '#ddc4f3', quote: '#392a2c',
+      code: '#f2bb93', warning: '#f7d09a',
+      h1: '#f9e7db', h2: '#edb2a1', h3: '#ddc4f3', h4: '#e5c098', h5: '#bfd3b2', h6: '#cfb7b6',
     },
   },
   'oled-black': {
@@ -231,10 +231,19 @@ export const themePresets = {
     colors: coordinatedPalette({ paper: '#fbf4ee', sidebar: '#eee1e5', line: '#cdb6c3', text: '#302030', muted: '#6c5264', accent: '#95334c', link: '#633d87', code: '#81482e', warning: '#902c42' }),
   },
   'tokyo-day': {
-    name: 'Tokyo Night Day', mode: 'light', colors: coordinatedPalette({ paper: '#f2f3fb', sidebar: '#e4e7f5', line: '#b4bdd8', text: '#292e45', muted: '#505978', accent: '#28539a', link: '#256074', code: '#7c5224', warning: '#8a432b' }),
+    name: 'Tokyo Night Day', mode: 'light',
+    colors: coordinatedPalette({ paper: '#f4f6fd', sidebar: '#e6ebfa', line: '#b9c5e2', text: '#232c48', muted: '#4d587a', accent: '#3159a4', link: '#216481', code: '#805328', warning: '#9a4b36' }),
   },
   'catppuccin-latte': {
-    name: 'Catppuccin Latte', mode: 'light', colors: coordinatedPalette({ paper: '#eff1f5', sidebar: '#e6e9ef', line: '#bcc0cc', text: '#4c4f69', muted: '#5c5f77', accent: '#8334ae', link: '#2355a9', code: '#854512', warning: '#913648' }),
+    name: 'Catppuccin Latte', mode: 'light',
+    colors: {
+      paper: '#fff4e6', sidebar: '#f2e4d8', rail: '#ead9ce', panel: '#f6e9dd',
+      chrome: '#f1e2d5', surface: '#fff8ee', field: '#fffbf5', line: '#d5bcaf',
+      text: '#423038', muted: '#70585c', accent: '#925140', 'accent-ink': '#fff7ee',
+      highlight: '#f0ded0', selection: '#edd2c8', link: '#6f4c87', quote: '#f5e1ce',
+      code: '#79492e', warning: '#963d48',
+      h1: '#473037', h2: '#854a3a', h3: '#6f4c87', h4: '#755337', h5: '#52664e', h6: '#70585c',
+    },
   },
   'terminal-light': {
     name: 'Terminal Light', mode: 'light', colors: coordinatedPalette({ paper: '#f5f8f4', sidebar: '#e6ece6', line: '#b7c4bb', text: '#18241d', muted: '#4a5c50', accent: '#22613c', code: '#6a542a', warning: '#8a4727' }),
