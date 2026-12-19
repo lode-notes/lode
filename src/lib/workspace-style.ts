@@ -65,6 +65,8 @@ export const workspaceStyle: StyleSettingsSource = {
       number('rail-gap', 'Tool rail button gap', 0, 16),
       { ...number('blueprint-grid-size', 'Blueprint grid spacing', 0, 40),
         description: 'Applies to Blueprint’s toolbar and status bar. Set to 0 to hide the grid.' },
+      { ...number('nord-divider-strength', 'Nord divider contrast', 0, 100, '%', '--style-workspace-nord-divider-strength', 5),
+        description: 'Adjust the visibility of the dividers in Nord’s workspace.' },
     ]),
     group('Shadows and motion', [
       { id: 'menu-shadow', label: 'Dialog and menu shadow', type: 'select', property: '--lode-menu-shadow', default: 'none',
@@ -74,6 +76,8 @@ export const workspaceStyle: StyleSettingsSource = {
         description: 'Set to 0 for an instant drawer. Interface animation settings still apply.' },
       { ...number('nocturne-glow', 'Nocturne glow', 0, 40, '%'),
         description: 'Adjust the tint of Nocturne’s toolbar, note surface, and dialog shadows.' },
+      { ...number('dracula-shadow-strength', 'Dracula shadow strength', 0, 80, '%', '--style-workspace-dracula-shadow-strength', 5),
+        description: 'Adjust the opacity of Dracula’s dialog and menu shadows.' },
     ]),
     group('File explorer', [
       number('tree-row-height', 'File row height', 20, 44, 'px', '--lode-tree-row-height'),

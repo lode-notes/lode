@@ -175,6 +175,8 @@ function baseColor(theme: ThemePreferences, key: ColorKey, mode: ThemeMode, cust
   return entry?.[mode === 'dark' ? 2 : 3] ?? '#000000';
 }
 
+const graphiteTypography: Typography = { interfaceFont: systemUiFont, bodySize: 16, lineHeight: 1.6, titleScale: 135 };
+
 const builtInTypography: Partial<Record<ThemeFamilyId, Typography>> = {
   switchyard: { interfaceFont: 'Segoe UI', interfaceSize: 13, bodySize: 15, headingScale: 84, titleScale: 115 },
   folio: { bodyFont: 'Georgia', headingFont: 'Georgia', bodySize: 19, lineHeight: 1.78, titleScale: 145 },
@@ -183,8 +185,8 @@ const builtInTypography: Partial<Record<ThemeFamilyId, Typography>> = {
   newsprint: { bodyFont: 'Georgia', headingFont: 'Georgia', bodySize: 18, lineHeight: 1.65, titleScale: 155 },
   nocturne: { bodySize: 17, lineHeight: 1.85, titleScale: 150 },
   'lode-green': { bodyFont: 'Georgia', bodySize: 17, lineHeight: 1.75, titleScale: 140 },
-  nord: { bodySize: 15, lineHeight: 1.65, titleScale: 120 },
-  dracula: { headingScale: 105, titleScale: 140 },
+  nord: graphiteTypography,
+  dracula: { headingScale: 105, titleScale: 150 },
   tokyo: { interfaceSize: 13, bodySize: 15, sourceSize: 14, lineHeight: 1.62 },
   catppuccin: { bodySize: 17, lineHeight: 1.76 },
   solarized: { bodySize: 16, lineHeight: 1.65, titleScale: 120 },
@@ -193,8 +195,6 @@ const builtInTypography: Partial<Record<ThemeFamilyId, Typography>> = {
   'cloud-blue': { bodySize: 17, lineHeight: 1.78 },
   'mint-green': { bodySize: 17, lineHeight: 1.73 },
 };
-
-const graphiteTypography: Typography = { interfaceFont: systemUiFont, bodySize: 16, lineHeight: 1.6, titleScale: 135 };
 
 export function builtInTypographyDefaults(theme: ThemePreferences) {
   return builtInPreset(theme) === 'graphite' ? graphiteTypography : builtInTypography[themeFamily(theme.presets[theme.mode])];

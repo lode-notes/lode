@@ -156,6 +156,16 @@ test('Nocturne and Lode Green allow zero and nonzero color treatments', () => {
   assert.deepEqual(normalizeWorkspaceStyle({ 'nocturne-glow': 41, 'lode-green-page-tint': -1 }), {});
 });
 
+test('Nord and Dracula preserve flat dividers and shadow settings', () => {
+  const values = { 'nord-divider-strength': 0, 'dracula-shadow-strength': 35 };
+  assert.deepEqual(normalizeWorkspaceStyle(values), values);
+  assert.match(workspaceStyleRules(values), /--style-workspace-nord-divider-strength: 0%;/);
+  assert.match(workspaceStyleRules(values), /--style-workspace-dracula-shadow-strength: 35%;/);
+  assert.deepEqual(normalizeWorkspaceStyle({ 'nord-divider-strength': 105, 'dracula-shadow-strength': 81 }), {});
+  assert.equal(themeFamilyLayouts.nord, 'Balanced');
+  assert.equal(themeFamilyLayouts.dracula, 'Focus');
+});
+
 test('shared styles keep explicit flat shadows and instant drawers as valid overrides', () => {
   const values = { 'tab-indicator': 'inset 0 -2px var(--accent)', 'menu-shadow': 'none', 'drawer-duration': 0 };
   assert.deepEqual(normalizeWorkspaceStyle({ ...values, 'tab-radius': -1 }), values);

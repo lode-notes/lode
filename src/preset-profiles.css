@@ -1,5 +1,5 @@
 /* Built-in presets vary the shape and typography, independently of palette overrides. */
-[data-lode-family='classic'] {
+[data-lode-family='classic'], [data-lode-family='nord'] {
   --lode-heading-font: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
   --lode-heading-tracking: -.03em;
   --lode-title-weight: 500;
@@ -9,7 +9,7 @@
   --lode-panel-radius: 8px;
 }
 
-:root[data-lode-preset='graphite'] {
+:root:is([data-lode-preset='graphite'], [data-lode-family='nord']) {
   --lode-heading-font: var(--font-note, var(--font-ui, var(--lode-default-font))), sans-serif;
   --lode-heading-tracking: -.02em;
   --lode-title-weight: 650;
@@ -24,9 +24,12 @@
   --style-workspace-note-top-padding: clamp(24px, 5vh, 44px);
   --style-workspace-paragraph-spacing: .95em;
   --editor-caret: var(--text);
-  --accent-contrast: var(--accent-ink);
   --lode-edge: var(--line);
   --lode-section-indicator: inset 0 -1px var(--muted);
+}
+
+:root[data-lode-preset='graphite'] {
+  --accent-contrast: var(--accent-ink);
   --popup-scrim: #14141470;
 }
 
@@ -215,31 +218,63 @@
 }
 
 [data-lode-family='nord'] {
-  --lode-control-radius: 4px;
-  --lode-panel-radius: 6px;
-  --lode-menu-radius: 8px;
-  --lode-heading-font: var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
-  --lode-heading-tracking: -.025em;
-  --lode-title-rule: 22px;
-  --lode-tree-inset: 0px;
-  --lode-tree-gap: 0px;
-  --lode-section-active: var(--highlight);
-  --lode-section-indicator: inset 0 -1px var(--accent);
-  --lode-menu-shadow: 0 4px 14px #17263840;
-  --lode-drawer-duration: 110ms;
-  --style-workspace-quote-border: 1px;
+  --lode-divider: color-mix(in srgb, var(--line) var(--style-workspace-nord-divider-strength, 70%), transparent);
 }
 
 [data-lode-family='dracula'] {
-  --lode-heading-font: var(--font-ui, var(--lode-default-font)), system-ui, sans-serif;
+  --lode-heading-font: 'Palatino Linotype', Palatino, Georgia, serif;
+  --lode-heading-tracking: -.035em;
   --lode-title-weight: 700;
+  --lode-title-rule: 88px;
+  --lode-title-rule-height: 4px;
+  --lode-title-spacing: .75em;
+  --lode-control-radius: 2px;
+  --lode-panel-radius: 3px;
+  --lode-menu-radius: 4px;
+  --lode-toolbar-height: 42px;
   --lode-toolbar-surface: var(--rail);
+  --lode-tab-radius: 2px 2px 0 0;
   --lode-tabs-surface: var(--panel);
   --lode-tab-active: var(--highlight);
   --lode-tab-indicator: inset 0 -2px var(--accent);
-  --lode-menu-shadow: 0 8px 26px color-mix(in srgb, var(--accent) 27%, transparent);
-  --lode-drawer-duration: 140ms;
+  --lode-section-indicator: inset 0 -1px var(--accent);
+  --lode-vault-font: var(--font-heading, var(--lode-heading-font));
+  --lode-vault-size: 1.4rem;
+  --lode-vault-padding: 16px 14px 10px;
+  --lode-dracula-shadow-ink: #08030c;
+  --lode-dracula-shadow-strength: 65%;
+  --lode-menu-shadow: 0 12px 28px color-mix(in srgb, var(--lode-dracula-shadow-ink)
+    var(--style-workspace-dracula-shadow-strength, var(--lode-dracula-shadow-strength)), transparent);
+  --lode-drawer-duration: 110ms;
+  --style-workspace-note-top-padding: clamp(28px, 6vh, 58px);
   --style-workspace-file-marker-width: 3px;
+  --style-workspace-quote-border: 3px;
+}
+
+[data-lode-preset='dracula-light'] {
+  --lode-dracula-shadow-ink: #481e37;
+  --lode-dracula-shadow-strength: 30%;
+}
+
+[data-lode-family='dracula'] .workspace-bar {
+  border-block-end: 1px solid var(--line);
+  background-image: linear-gradient(105deg, transparent 35%, color-mix(in srgb, var(--accent) 12%, transparent));
+}
+
+[data-lode-family='dracula'] .workspace-brand {
+  font: 700 1.05rem var(--lode-vault-font);
+}
+
+[data-lode-family='dracula'] .note-title::after {
+  background: linear-gradient(to bottom, var(--accent) 0 44%, transparent 44% 72%, var(--line) 72%);
+}
+
+[data-lode-family='dracula'] .markdown-body blockquote {
+  border-inline-start-style: double;
+}
+
+[data-lode-family='dracula'] .status-bar {
+  background: color-mix(in srgb, var(--chrome) 94%, var(--accent));
 }
 
 [data-lode-family='tokyo'] {
