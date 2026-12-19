@@ -1,3 +1,5 @@
+#[cfg(desktop)]
+mod app_updates;
 mod capture;
 #[cfg(windows)]
 mod clipboard;
@@ -190,6 +192,8 @@ pub fn run() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
+            #[cfg(desktop)]
+            app_updates::check_app_update,
             sample_project::open_sample_project,
             #[cfg(mobile)]
             mobile_projects::mobile_projects,

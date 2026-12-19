@@ -7,6 +7,8 @@ sidebar:
 
 Open **Settings** from the tool rail or run **Open settings** from the command palette. The **General** page groups editor preferences and options for the open project.
 
+On desktop, choose **Updates → Check for updates** to look for a new Lode release on GitHub. **Automatically check for updates** is off by default. Turn it on to check once a day while Lode is running.
+
 On desktop, **Desktop → Close to tray** is on by default. When the system tray is available, closing the last window keeps Lode running there. Use **Open Lode** to restore the window or **Quit Lode** to exit.
 
 ## Editor and menus

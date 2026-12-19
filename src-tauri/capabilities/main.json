@@ -13,6 +13,7 @@
     "core:window:allow-set-fullscreen",
     "core:window:allow-set-theme",
     "core:window:allow-set-title",
+    "allow-check-app-update",
     "allow-open-detached-note",
     "allow-open-project-window",
     "allow-hide-to-tray",

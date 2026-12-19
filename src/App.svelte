@@ -269,6 +269,13 @@
   const shortSaveTime = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const fullSaveTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'long', timeStyle: 'short' });
   const guidedTourKey = 'lode.guided-tour.v1';
+  const autoCheckAppUpdatesKey = 'lode.auto-check-app-updates.v1';
+  const lastAppUpdateCheckKey = 'lode.last-app-update-check.v1';
+  const appUpdateCheckInterval = 24 * 60 * 60 * 1000;
+  let autoCheckAppUpdates = $state(loadEnabledPreference(autoCheckAppUpdatesKey));
+  let lastAppUpdateCheck = 0;
+  let checkingAppUpdates = $state(false);
+  let appUpdateResult = $state<{ tag: string | null } | { error: string }>();
   const markdownLintKey = 'lode.markdown-lint.v1';
   const cleanPasteKey = 'lode.clean-paste.v1';
   let closeToTray = $state(loadEnabledPreference(closeToTrayStorageKey, true));
@@ -2017,6 +2024,8 @@
     const outsideEdits = setInterval(() => { if (!document.hidden) void checkEditorFile(); }, 2500);
     const outsideFiles = setInterval(() => { if (!document.hidden) void checkVaultTree(); }, 5000);
     const scheduledBackups = setInterval(() => { if (!document.hidden) void model.runScheduledBackups(); }, 60_000);
+    const appUpdates = desktopWindow ? setInterval(checkDailyAppUpdate, 60_000) : undefined;
+    checkDailyAppUpdate();
     if (desktop) {
       void removeLegacyFastOcr().catch(() => {});
     }
@@ -2120,6 +2129,7 @@
       clearInterval(outsideEdits);
       clearInterval(outsideFiles);
       clearInterval(scheduledBackups);
+      clearInterval(appUpdates);
       clearInterval(pluginUpdates);
       clearTimeout(feedbackTimer);
       attachmentJob?.abort();
@@ -2150,6 +2160,45 @@
     feedback = text;
     clearTimeout(feedbackTimer);
     feedbackTimer = setTimeout(() => { feedback = ''; }, 2600);
+  }
+
+  function checkDailyAppUpdate() {
+    if (!desktopWindow || !autoCheckAppUpdates) return;
+    if (!navigator.locks) {
+      void checkForAppUpdates(true);
+      return;
+    }
+    void navigator.locks.request(lastAppUpdateCheckKey, { ifAvailable: true }, (lock) => {
+      if (lock && autoCheckAppUpdates) return checkForAppUpdates(true);
+    }).catch(() => {
+      if (autoCheckAppUpdates) void checkForAppUpdates(true);
+    });
+  }
+
+  async function checkForAppUpdates(automatic = false) {
+    if (checkingAppUpdates) return;
+    const now = Date.now();
+    try { lastAppUpdateCheck = Math.max(lastAppUpdateCheck, Number(localStorage.getItem(lastAppUpdateCheckKey)) || 0); }
+    catch { /* Keep the last check time for this session. */ }
+    if (automatic && now >= lastAppUpdateCheck && now - lastAppUpdateCheck < appUpdateCheckInterval) return;
+    lastAppUpdateCheck = now;
+    try { localStorage.setItem(lastAppUpdateCheckKey, String(now)); }
+    catch { /* Keep the last check time for this session. */ }
+    checkingAppUpdates = true;
+    try {
+      const tag = await invoke<string | null>('check_app_update');
+      appUpdateResult = { tag };
+      if (automatic && tag && autoCheckAppUpdates) notify(`Lode ${tag} is available. See Settings → General.`);
+    } catch (error) {
+      appUpdateResult = { error: message(error) };
+    } finally {
+      checkingAppUpdates = false;
+    }
+  }
+
+  async function openAppRelease(tag: string) {
+    try { await openUrl(`https://github.com/lode-notes/lode/releases/tag/${encodeURIComponent(tag)}`); }
+    catch (error) { uiError = message(error); }
   }
 
   function positionRecentVaults() {
@@ -7550,11 +7599,15 @@
     if (event.key === markdownLintKey) markdownLint = loadEnabledPreference(markdownLintKey);
     if (event.key === orderedListStorageKey || event.key === null) orderedLists = loadOrderedListSettings();
     if (event.key === closeToTrayStorageKey || event.key === null) closeToTray = loadEnabledPreference(closeToTrayStorageKey, true);
+    if (event.key === autoCheckAppUpdatesKey || event.key === null) {
+      autoCheckAppUpdates = loadEnabledPreference(autoCheckAppUpdatesKey);
+      checkDailyAppUpdate();
+    }
     if (event.key === cleanPasteKey || event.key === null) cleanPasteEnabled = loadEnabledPreference(cleanPasteKey, true);
     if (event.key === null || event.key.startsWith(builtInSettingsPrefix)) builtInSettingsRevision++;
     if (event.key === sampleProjectStorageKey || event.key?.startsWith(sampleNoteStoragePrefix)) retargetVaultPaths(model.syncSamples());
   }}
-  onfocus={() => { if (sortTreeByDate) treeDateRefresh++; void checkEditorFile(true); void checkVaultTree(); void model.runScheduledBackups(); }}
+  onfocus={() => { if (sortTreeByDate) treeDateRefresh++; void checkEditorFile(true); void checkVaultTree(); void model.runScheduledBackups(); checkDailyAppUpdate(); }}
   onpagehide={() => { if (!desktopWindow) void model.flush(); }} />
 
 {#snippet dockHandle(panel: Panel)}
@@ -8962,6 +9015,38 @@
   {:else if currentModal === 'settings'}
     <div class="layout-settings">
       {#if desktopWindow}
+        <fieldset class="palette-group">
+          <legend>Updates</legend>
+          <div class="settings-row settings-group-row">
+            <div>
+              <strong>Lode updates</strong>
+              <p class="muted setting-description" role="status">
+                {#if checkingAppUpdates}Checking for updates…
+                {:else if !appUpdateResult}Check for a new Lode release on GitHub.
+                {:else if 'error' in appUpdateResult}{appUpdateResult.error}
+                {:else if appUpdateResult.tag}Lode {appUpdateResult.tag} is available.
+                {:else}Lode is up to date.{/if}
+              </p>
+            </div>
+            <button class="secondary" disabled={checkingAppUpdates} onclick={() => checkForAppUpdates()}>Check for updates</button>
+          </div>
+          {#if !checkingAppUpdates && appUpdateResult && 'tag' in appUpdateResult && appUpdateResult.tag}
+            {@const tag = appUpdateResult.tag}
+            <button class="secondary" onclick={() => openAppRelease(tag)}>View release on GitHub</button>
+          {/if}
+          <div class="settings-row">
+            <div>
+              <label for="auto-check-app-updates">Automatically check for updates</label>
+              <p id="auto-check-app-updates-description" class="muted setting-description">Check once a day while Lode is running.</p>
+            </div>
+            <input id="auto-check-app-updates" type="checkbox" class="settings-switch" role="switch" checked={autoCheckAppUpdates}
+              aria-describedby="auto-check-app-updates-description" onchange={(event) => {
+                autoCheckAppUpdates = event.currentTarget.checked;
+                saveEnabledPreference(autoCheckAppUpdatesKey, autoCheckAppUpdates);
+                checkDailyAppUpdate();
+              }} />
+          </div>
+        </fieldset>
         <fieldset class="palette-group">
           <legend>Desktop</legend>
           <div class="settings-row">
