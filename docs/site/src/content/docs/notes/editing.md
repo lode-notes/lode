@@ -123,7 +123,7 @@ To move the selection, run **Move selection to another note** from the command p
 
 ## Reorder headings and edit tables
 
-- In **Outline**, drag a heading by its grip or press **Alt+↑** or **Alt+↓** with it focused. The whole section moves among sibling headings.
+- In **Outline**, drag a heading above or below a sibling heading to move the whole section. On a touchscreen, drag from the heading’s level label, such as **H2**. With a heading focused, you can also press **Alt+↑** or **Alt+↓**.
 - Type `|` and the first heading on a blank line. Press **Tab** to add another heading and **Enter** to create the first data row. You can also run **Insert table** from the command palette.
 - Click a cell in Live Preview to edit it, and click outside it to finish. **Tab** and **Shift+Tab** move between cells. **Enter** moves down a row and leaves the table from the last row. **Shift+Enter** leaves from any row. Click the **+** below the table to add a row or column, or choose how many to remove from the bottom or right. Right-click and choose **Table actions…** to align, sort, transpose, or copy as CSV.
 - Use **Table actions…** to insert, delete, and move rows or columns. In a blank cell, you can insert the sum or average of numeric cells above it.

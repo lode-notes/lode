@@ -1,5 +1,4 @@
 <script lang="ts">
-  import GripVertical from '@lucide/svelte/icons/grip-vertical';
   import BookmarkIcon from '@lucide/svelte/icons/bookmark';
   import Palette from '@lucide/svelte/icons/palette';
   import Scissors from '@lucide/svelte/icons/scissors';
@@ -24,6 +23,8 @@
   } = $props();
 
   let dragging = $state.raw<{ section: Section; snapshot: Section[]; pointer: number; x: number; y: number }>();
+  let moved = $state(false);
+  let suppressClick = false;
   let target = $state<{ from: number; indicator: number; side: 'before' | 'after' }>();
   const numberFormat = new Intl.NumberFormat();
   const counts = $derived(source !== undefined ? sectionWordCounts(source, sections) : undefined);
@@ -36,14 +37,19 @@
     return counts;
   });
 
-  function resetDrag() {
+  function resetDrag(event?: PointerEvent) {
+    if (event && dragging?.pointer !== event.pointerId) return;
     dragging = undefined;
+    moved = false;
     target = undefined;
   }
 
-  function begin(event: PointerEvent, section: Section) {
-    if (readonly || event.button !== 0 || dragging) return;
-    event.preventDefault();
+  function begin(event: PointerEvent, section: Section, reorderable: boolean) {
+    if (event.button !== 0 || dragging) return;
+    suppressClick = false;
+    if (!reorderable) return;
+    // Leave the heading text available for scrolling the outline by touch.
+    if (event.pointerType === 'touch' && !(event.target as Element).closest('.outline-level')) return;
     (event.currentTarget as HTMLButtonElement).setPointerCapture(event.pointerId);
     dragging = { section, snapshot: sections, pointer: event.pointerId, x: event.clientX, y: event.clientY };
   }
@@ -52,7 +58,9 @@
     const drag = dragging;
     if (!drag || drag.pointer !== event.pointerId) return;
     target = undefined;
-    if (readonly || drag.snapshot !== sections || Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5) return;
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5) return;
+    moved = true;
+    if (readonly || drag.snapshot !== sections) return;
     const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-outline-line]');
     const section = row && sections[Number(row.dataset.outlineLine)];
     const source = drag.section;
@@ -69,9 +77,18 @@
     position(event);
     const dragged = dragging.section;
     const destination = target;
+    suppressClick = moved;
     resetDrag();
     const section = destination && sections.find(({ from }) => from === destination.from);
     if (section && destination) onmove(dragged, section, destination.side);
+  }
+
+  function jump(event: MouseEvent, section: Section, index: number) {
+    if (event.detail > 0 && suppressClick) {
+      suppressClick = false;
+      return;
+    }
+    onjump(section, index);
   }
 
   function keyboardMove(event: KeyboardEvent, section: Section) {
@@ -89,22 +106,17 @@
     <ul class="outline-list" aria-label="Document headings">
       {#each sections as section, index (section.id)}
         {@const words = counts?.get(section.from)}
+        {@const reorderable = !readonly && (siblings.get(`${section.parent}:${section.level}`) ?? 0) > 1}
         <li class="outline-row" class:drop-before={target?.indicator === section.from && target.side === 'before'}
           class:drop-after={target?.indicator === section.from && target.side === 'after'}
-          class:dragging={dragging?.section.from === section.from}
+          class:dragging={moved && dragging?.section.from === section.from}
           data-outline-line={index} data-context-target={contextRow === section.id ? '' : undefined}
           oncontextmenu={(event) => oncontextmenu(event, section, index)}
           style:--indent={section.indent} style:--heading-override={colors?.get(index)}>
-          {#if !readonly && (siblings.get(`${section.parent}:${section.level}`) ?? 0) > 1}
-            <button class="outline-grip" tabindex="-1" aria-label={`Drag ${section.title}`}
-              title="Drag to reorder, or focus the heading and press Alt+↑/↓."
-              onpointerdown={(event) => begin(event, section)} onpointermove={position} onpointerup={drop}
-              onpointercancel={resetDrag} onlostpointercapture={resetDrag}><GripVertical size={14} /></button>
-          {:else if !readonly}
-            <span class="outline-grip-space" aria-hidden="true"></span>
-          {/if}
-          <button class="outline-jump" aria-current={selected === index ? 'location' : undefined}
-            title={section.title} onclick={() => onjump(section, index)} onkeydown={(event) => keyboardMove(event, section)}>
+          <button class="outline-jump" class:reorderable aria-current={selected === index ? 'location' : undefined}
+            title={section.title} onclick={(event) => jump(event, section, index)} onkeydown={(event) => keyboardMove(event, section)}
+            onpointerdown={(event) => begin(event, section, reorderable)} onpointermove={position} onpointerup={drop}
+            onpointercancel={resetDrag} onlostpointercapture={resetDrag}>
             <span class="outline-level heading-{section.level}" aria-label="Heading level {section.level}">H{section.level}</span>
             <span class="outline-title">{section.title}</span>
             {#if words !== undefined}

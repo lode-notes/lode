@@ -32,6 +32,7 @@
       spotlightHeight: 130,
       preferredSides: ['bottom', 'right', 'left', 'top'],
     },
+    { title: 'Rearrange headings', description: rearrangeHeadings, targets: ['#dock-details.revealed #tab-outline', '#toggle-note-sidebar'] },
     { title: 'Link your notes', description: linkNotes, targets: ['#dock-details.revealed #tab-backlinks', '#toggle-note-sidebar'] },
     { title: 'Save your workspace', description: saveWorkspace, targets: ['[data-tour="workspaces"]'] },
     { title: 'Quick Capture', description: quickCapture, targets: ['[data-tour="quick-capture"]'] },
@@ -141,6 +142,11 @@
 {#snippet writeMarkdown()}
   Try <code># Heading</code>, <code>**bold**</code>, or <code>- List item</code>.
   Live Preview formats as you type. Lode saves automatically.
+{/snippet}
+
+{#snippet rearrangeHeadings()}
+  Open <strong>Outline</strong> in the note sidebar. Drag a heading by its level label, such as <strong>H2</strong>,
+  and drop it above or below a sibling heading to move the whole section.
 {/snippet}
 
 {#snippet linkNotes()}
