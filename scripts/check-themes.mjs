@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'vite';
 import { buildTheme } from './pack-theme.mjs';
-import { validateThemeCss } from '../src/lib/theme-css.mjs';
+import { validateThemeCss } from '../src/lib/theme-css.ts';
 
 const server = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, ws: false, watch: null } });
 test.after(() => server.close());

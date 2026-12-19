@@ -9,7 +9,6 @@ import { createServer } from 'vite';
 
 test('vault publishing exports an offline searchable site with private notes excluded', { timeout: 45_000 }, async () => {
   const server = await createServer({
-    configFile: false,
     appType: 'custom',
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { host: '127.0.0.1', port: 0, watch: null, ws: false },

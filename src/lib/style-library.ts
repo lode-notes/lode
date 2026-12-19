@@ -2,9 +2,8 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { readFile, stat } from '@tauri-apps/plugin-fs';
 import { styleTokens } from './theme';
-import { parseManifest, styleLabel, styleRecord } from './theme-manifest.mjs';
-import type { StyleManifest } from './theme-manifest.mjs';
-import { maxSnippetBytes, maxThemeBytes, validateThemeCss } from './theme-css.mjs';
+import { parseManifest, styleLabel, styleRecord, type StyleManifest } from './theme-manifest';
+import { maxSnippetBytes, maxThemeBytes, validateThemeCss } from './theme-css';
 import { mobileApp } from './mobile';
 
 export type StylePackage = StyleManifest & { css: string; image?: string };

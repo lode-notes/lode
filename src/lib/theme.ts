@@ -1,7 +1,7 @@
 import { formerBundledThemes, legacyDarkColors, themeFamilies, themeFamily, themePresetIds, themePresets } from './theme-presets';
 import type { ThemeFamilyId, ThemePresetId } from './theme-presets';
 import { StyleModule } from 'style-mod';
-import { isStyleId } from './theme-manifest.mjs';
+import { isStyleId } from './theme-manifest';
 import { normalizeStyleSettings, styleOptionRules } from './style-settings';
 import type { StyleSettingsSource, StyleValues } from './style-settings';
 import { normalizeWorkspaceStyle, normalizeWorkspaceStylePresets, workspaceStyleRules } from './workspace-style';

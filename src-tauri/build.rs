@@ -1,4 +1,31 @@
+use std::{env, fs, path::PathBuf, process::Command};
+
+fn build_community_runtime() {
+    const SOURCE: &str = "src/community/runtime.ts";
+    println!("cargo:rerun-if-changed={SOURCE}");
+    let output = Command::new("node")
+        .args([
+            "--input-type=module",
+            "--eval",
+            "import { readFileSync } from 'node:fs';\n\
+             import { stripTypeScriptTypes } from 'node:module';\n\
+             process.stdout.write(stripTypeScriptTypes(readFileSync(process.argv[1], 'utf8')));",
+            SOURCE,
+        ])
+        .output()
+        .expect("Node.js 22.13 or newer is required to build Lode's plugin runtime");
+    assert!(
+        output.status.success(),
+        "could not compile Lode's plugin runtime: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let destination = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo build output directory"));
+    fs::write(destination.join("community-runtime.js"), output.stdout)
+        .expect("could not write Lode's plugin runtime");
+}
+
 fn main() {
+    build_community_runtime();
     println!("cargo:rerun-if-env-changed=LODE_PLUGIN_CATALOG_REPO");
     println!("cargo:rerun-if-env-changed=LODE_THEME_CATALOG_REPO");
     println!("cargo:rerun-if-env-changed=LODE_SYNC_URL");

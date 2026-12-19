@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { createRequire, stripTypeScriptTypes } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
@@ -8,9 +8,19 @@ import { atRule } from 'postcss';
 const require = createRequire(import.meta.url);
 const wordLookupModule = 'virtual:word-lookup-english';
 const wordLookupFile = fileURLToPath(new URL('./src/plugins/word-lookup/english-wordnet-2025.json.gz', import.meta.url));
+const classicScriptQuery = '?classic-script';
 
 export default defineConfig({
   plugins: [svelte(), {
+    name: 'classic-script-source',
+    load(id) {
+      if (!id.endsWith(`.ts${classicScriptQuery}`)) return;
+      const file = id.slice(0, -classicScriptQuery.length);
+      this.addWatchFile(file);
+      const source = stripTypeScriptTypes(readFileSync(file, 'utf8'));
+      return `export default ${JSON.stringify(source)};`;
+    },
+  }, {
     name: 'word-lookup-data',
     resolveId(id) {
       if (id === wordLookupModule) return `\0${id}`;

@@ -14,7 +14,7 @@ const MAX_OUTPUT: usize = 256 * 1024;
 const MAX_PANEL_STATE: usize = 16 * 1024;
 const MAX_PANEL_FIELD: usize = 1024;
 const MAX_STORAGE_VALUE: usize = 16 * 1024;
-const BOOTSTRAP: &str = include_str!("runtime.js");
+const BOOTSTRAP: &str = include_str!(concat!(env!("OUT_DIR"), "/community-runtime.js"));
 
 #[derive(Default)]
 pub(super) struct Runner {

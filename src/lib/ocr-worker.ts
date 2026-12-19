@@ -1,6 +1,31 @@
+export type OcrWorkerRequest =
+  | { model: ArrayBuffer; language: string }
+  | { model?: never; image: ArrayBuffer; width: number; height: number; tables: boolean };
+
+export type OcrWorkerReply = { text?: string; tsv?: string; error?: string };
+
+interface TesseractApi {
+  Init(path: string, language: string, mode: number): number;
+  SetImageFile(pix: number, dpi: number): number;
+  SetPageSegMode(mode: number): void;
+  Recognize(monitor: null): void;
+  GetUTF8Text(): string;
+  GetTSVText(): string;
+}
+
+interface TesseractModule {
+  FS: { writeFile(path: string, data: Uint8Array): void; unlink(path: string): void };
+  TessBaseAPI: new () => TesseractApi;
+}
+
 // Appended to the verified Tesseract.js Core build to run in a classic worker.
-let tess;
-let api;
+declare function TesseractCore(): Promise<TesseractModule>;
+declare const self: {
+  onmessage: (event: MessageEvent<OcrWorkerRequest>) => Promise<void>;
+  postMessage(reply: OcrWorkerReply): void;
+};
+let tess: TesseractModule;
+let api: TesseractApi;
 
 self.onmessage = async ({ data }) => {
   try {

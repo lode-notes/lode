@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { assetTypes, cssAssets, isEmbeddedAsset, maxThemeBytes, validateThemeCss } from '../src/lib/theme-css.mjs';
-import { parseManifest } from '../src/lib/theme-manifest.mjs';
+import { assetTypes, cssAssets, isEmbeddedAsset, maxThemeBytes, validateThemeCss } from '../src/lib/theme-css.ts';
+import { parseManifest } from '../src/lib/theme-manifest.ts';
 
 async function inside(root, name) {
   if (!name || isAbsolute(name) || /[:?#\\]/.test(name)) throw new Error(`Use an asset path relative to the theme folder: ${name}`);

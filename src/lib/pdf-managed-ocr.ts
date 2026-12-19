@@ -1,8 +1,7 @@
 import type { ManagedOcr } from './ocr-settings';
 import { readInstalledOcr } from './ocr-assets';
-import workerSource from './ocr-worker.js?raw';
-
-type Result = { text?: string; tsv?: string; error?: string };
+import type { OcrWorkerReply, OcrWorkerRequest } from './ocr-worker';
+import workerSource from './ocr-worker.ts?classic-script';
 
 export async function startManagedOcr(options: ManagedOcr, signal: AbortSignal) {
   const { core, model } = await readInstalledOcr(options);
@@ -13,9 +12,9 @@ export async function startManagedOcr(options: ManagedOcr, signal: AbortSignal) 
     worker = new Worker(url, { name: 'lode-ocr' });
   } finally { URL.revokeObjectURL(url); }
 
-  function request(data: object, transfers: Transferable[] = []) {
+  function request(data: OcrWorkerRequest, transfers: Transferable[] = []) {
     signal.throwIfAborted();
-    return new Promise<Result>((resolve, reject) => {
+    return new Promise<OcrWorkerReply>((resolve, reject) => {
       const timer = setTimeout(() => fail(new Error('OCR took too long on this page.')), 90_000);
       function cleanup() {
         clearTimeout(timer);
@@ -26,7 +25,7 @@ export async function startManagedOcr(options: ManagedOcr, signal: AbortSignal) 
       const abort = () => fail(signal.reason);
       signal.addEventListener('abort', abort, { once: true });
       worker.onerror = worker.onmessageerror = () => fail(new Error('Could not run the OCR worker.'));
-      worker.onmessage = ({ data }: MessageEvent<Result>) => {
+      worker.onmessage = ({ data }: MessageEvent<OcrWorkerReply>) => {
         if (data.error) fail(new Error(data.error));
         else { cleanup(); resolve(data); }
       };

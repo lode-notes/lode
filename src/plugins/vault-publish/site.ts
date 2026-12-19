@@ -7,7 +7,8 @@ import { escape } from '../../lib/markdown-obsidian';
 import { externalUrl, fileName, isMarkdown, linkFragment, noteTitle, parentPath } from '../../lib/paths';
 import type { LinkResolver } from '../../lib/paths';
 import stylesheet from './site.css?raw';
-import searchScript from './search.js?raw';
+import searchScript from './search.ts?classic-script';
+import type { SearchIndexEntry } from './search';
 
 export interface PublishSource {
   title: string;
@@ -124,7 +125,7 @@ export async function buildSite({ title, paths, resolver, includeImages, readNot
   }
   if (!pages.size) throw new Error('Choose at least one note without publish: false.');
 
-  const searchIndex = [];
+  const searchIndex: SearchIndexEntry[] = [];
   for (const [path, page] of pages) {
     signal.throwIfAborted();
     const { content } = page;

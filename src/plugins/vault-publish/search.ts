@@ -1,13 +1,26 @@
+export interface SearchIndexEntry {
+  title: string;
+  url: string;
+  folder: string;
+  aliases: string[];
+  text: string;
+}
+
+declare global {
+  var lodeSearchIndex: SearchIndexEntry[] | undefined;
+}
+
 (() => {
   const search = document.getElementById('search');
-  const input = document.getElementById('query');
+  const input = document.querySelector<HTMLInputElement>('#query');
   const status = document.getElementById('search-status');
   const results = document.getElementById('search-results');
   const directory = document.getElementById('all-notes');
-  if (!Array.isArray(globalThis.lodeSearchIndex)) return;
+  const entries = globalThis.lodeSearchIndex;
+  if (!search || !input || !status || !results || !directory || !Array.isArray(entries)) return;
 
-  const normalize = (value) => value.normalize('NFKC').toLowerCase();
-  const index = globalThis.lodeSearchIndex.map((note) => ({
+  const normalize = (value: string) => value.normalize('NFKC').toLowerCase();
+  const index = entries.map((note) => ({
     ...note,
     name: normalize([note.title, ...note.aliases].join(' ')),
     location: normalize(note.folder),
@@ -15,14 +28,14 @@
   }));
   const limit = 40;
 
-  function excerpt(note, terms) {
+  function excerpt(note: typeof index[number], terms: string[]) {
     const matches = terms.map((term) => note.body.indexOf(term)).filter((offset) => offset >= 0);
     const start = Math.max(0, (matches.length ? Math.min(...matches) : 0) - 45);
     const end = start + 164;
     return (start ? '…' : '') + note.text.slice(start, end).trim() + (end < note.text.length ? '…' : '');
   }
 
-  function refresh() {
+  const refresh = () => {
     const query = normalize(input.value.trim()).slice(0, 512);
     results.replaceChildren();
     results.hidden = !query;
@@ -65,9 +78,9 @@
     status.textContent = matches.length
       ? `${matches.length} ${matches.length === 1 ? 'note' : 'notes'} found${matches.length > limit ? ` · showing ${limit}` : ''}`
       : 'No matching notes.';
-  }
+  };
 
-  let pending;
+  let pending: ReturnType<typeof setTimeout> | undefined;
   input.addEventListener('input', () => {
     clearTimeout(pending);
     pending = setTimeout(refresh, 80);
