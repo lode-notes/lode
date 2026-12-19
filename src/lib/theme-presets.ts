@@ -85,17 +85,24 @@ export const themePresets = {
   },
   'lode-green-dark': {
     name: 'Lode Green', mode: 'dark',
-    colors: legacyDarkColors,
+    colors: {
+      paper: '#202820', sidebar: '#262e24', rail: '#1b241c', panel: '#252e25',
+      chrome: '#232b22', surface: '#2e382c', field: '#1d251e', line: '#465443',
+      text: '#ece8d7', muted: '#b9c3ac', accent: '#c1d298', 'accent-ink': '#222b18',
+      highlight: '#34402f', selection: '#43553a', link: '#c8d8a9', quote: '#293326',
+      code: '#e2bd89', warning: '#e4ad7b',
+      h1: '#f2ecd7', h2: '#e5e4bc', h3: '#d9dfb8', h4: '#cdd6ad', h5: '#c6c9a4', h6: '#bbc3a7',
+    },
   },
   'lode-green-light': {
     name: 'Lode Green', mode: 'light',
     colors: {
-      paper: '#fbfaf5', sidebar: '#f1f3eb', rail: '#e7eee3', panel: '#f5f7ee',
-      chrome: '#f1f3eb', surface: '#f7f8f1', field: '#fffef9', line: '#dce2d6',
-      text: '#25362b', muted: '#58675c', accent: '#315c44', 'accent-ink': '#f7fbf2',
-      highlight: '#e0eadd', selection: '#d2e5cd', link: '#326548', quote: '#edf1e8',
-      code: '#755c40', warning: '#815238',
-      h1: '#203b2b', h2: '#284735', h3: '#30503d', h4: '#375542', h5: '#3e5e4b', h6: '#486554',
+      paper: '#faf6e9', sidebar: '#eceede', rail: '#e1e8d2', panel: '#f1efdf',
+      chrome: '#e8ecdb', surface: '#fffaf0', field: '#fffcf3', line: '#c9cfb6',
+      text: '#283527', muted: '#59634c', accent: '#3c613e', 'accent-ink': '#f9faf0',
+      highlight: '#e1e9d3', selection: '#d6e3c4', link: '#365d3d', quote: '#eef0df',
+      code: '#755737', warning: '#8b5035',
+      h1: '#263a28', h2: '#365035', h3: '#3d573a', h4: '#475c40', h5: '#4e5e45', h6: '#56604a',
     },
   },
   nord: {
@@ -251,10 +258,10 @@ export const themePresets = {
     name: 'Newsprint', mode: 'light', colors: coordinatedPalette({ paper: '#fcf6e8', sidebar: '#eee4d3', line: '#bcad98', text: '#29221c', muted: '#64594d', accent: '#95372e', link: '#823c30', code: '#68482f', warning: '#923b2d' }),
   },
   'nocturne-dark': {
-    name: 'Nocturne', mode: 'dark', colors: coordinatedPalette({ paper: '#211a2a', sidebar: '#2c2138', line: '#584564', text: '#f5ebf7', muted: '#c2adc9', accent: '#f3aee0', link: '#d9c0ff', code: '#efc0a3', warning: '#ffb39d' }),
+    name: 'Nocturne', mode: 'dark', colors: coordinatedPalette({ paper: '#1b1728', sidebar: '#241d35', line: '#514665', text: '#f1ebf8', muted: '#c1b3d2', accent: '#d5b6ff', link: '#b9ccff', code: '#e6b8ce', warning: '#f9b3a4' }),
   },
   'nocturne-light': {
-    name: 'Nocturne', mode: 'light', colors: coordinatedPalette({ paper: '#fff8fc', sidebar: '#f4e6f3', line: '#d9bfd8', text: '#3d2444', muted: '#705773', accent: '#8a3e79', link: '#66449a', code: '#855334', warning: '#963f4a' }),
+    name: 'Nocturne', mode: 'light', colors: coordinatedPalette({ paper: '#faf7fe', sidebar: '#eee8f7', line: '#cfc2e0', text: '#332742', muted: '#655875', accent: '#69438e', link: '#445c96', code: '#79486c', warning: '#973e55' }),
   },
 } as const satisfies Record<string, ThemePreset>;
 
@@ -293,7 +300,7 @@ export const themeFamilyLayouts = {
   blueprint: 'Drafting',
   newsprint: 'Read',
   nocturne: 'Focus',
-  'lode-green': 'Balanced',
+  'lode-green': 'Field notes',
   nord: 'Browse',
   dracula: 'Compare',
   tokyo: 'Stacked',

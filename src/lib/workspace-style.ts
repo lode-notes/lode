@@ -44,6 +44,8 @@ export const workspaceStyle: StyleSettingsSource = {
       { id: 'page-finish', label: 'Page finish', type: 'select', property: '--style-workspace-page-finish',
         options: [{ label: 'Flat', value: 'none' }, { label: 'Soft shadow', value: 'shadow' }], default: 'none' },
       number('shadow-blur', 'Page shadow blur', 0, 60),
+      { ...number('lode-green-page-tint', 'Lode Green page tint', 0, 40, '%'),
+        description: 'Blend the tool rail color into Lode Green’s note page.' },
       number('quote-border', 'Quote border thickness', 0, 8),
       color('caret', 'Caret color', '--editor-caret'),
     ]),
@@ -70,6 +72,8 @@ export const workspaceStyle: StyleSettingsSource = {
           { label: 'Offset', value: '4px 4px 0 var(--line)' }] },
       { ...number('drawer-duration', 'Sidebar animation duration', 0, 400, 'ms', '--lode-drawer-duration', 10),
         description: 'Set to 0 for an instant drawer. Interface animation settings still apply.' },
+      { ...number('nocturne-glow', 'Nocturne glow', 0, 40, '%'),
+        description: 'Adjust the tint of Nocturne’s toolbar, note surface, and dialog shadows.' },
     ]),
     group('File explorer', [
       number('tree-row-height', 'File row height', 20, 44, 'px', '--lode-tree-row-height'),

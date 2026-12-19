@@ -131,7 +131,7 @@ Lode can import a standalone `theme.css` or a versioned `.lode-theme`. Use a pac
 }
 ```
 
-Save this as `manifest.json` next to `theme.css`. IDs have two or three dot-separated segments of lowercase letters, numbers, and hyphens. Versions are `major.minor.patch`. List one or both modes. `layout` is an optional recommendation the user can apply in Appearance. Valid layouts are Balanced, Focus, Browse, Read, Compare, Stacked, Left dock, Right dock, Reference, Writing, Terminal, and Drafting.
+Save this as `manifest.json` next to `theme.css`. IDs have two or three dot-separated segments of lowercase letters, numbers, and hyphens. Versions are `major.minor.patch`. List one or both modes. `layout` is an optional recommendation the user can apply in Appearance. Valid layouts are Balanced, Focus, Browse, Read, Compare, Stacked, Left dock, Right dock, Reference, Writing, Terminal, Drafting, and Field notes.
 
 Use relative paths for fonts and images (e.g. `url('./assets/paper.webp')`). The packer embeds them so the stylesheet works offline. `@import`, external URLs, and JavaScript are not supported. The limit is 4 MB per package. An optional PNG, JPEG, or WebP screenshot appears on the installed theme card. Include the licenses for any fonts or images you redistribute in the release repository.
 

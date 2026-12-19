@@ -1,6 +1,6 @@
 export const isStyleId = (value) => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,39}(?:\.[a-z0-9][a-z0-9-]{0,39}){1,2}$/.test(value);
 const versionPattern = /^(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})$/;
-const layouts = new Set(['Balanced', 'Focus', 'Browse', 'Read', 'Compare', 'Stacked', 'Left dock', 'Right dock', 'Reference', 'Writing', 'Terminal', 'Drafting']);
+const layouts = new Set(['Balanced', 'Focus', 'Browse', 'Read', 'Compare', 'Stacked', 'Left dock', 'Right dock', 'Reference', 'Writing', 'Terminal', 'Drafting', 'Field notes']);
 
 export function styleRecord(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid theme package metadata.');

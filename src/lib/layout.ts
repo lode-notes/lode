@@ -92,6 +92,7 @@ export const layoutPresets = [
   preset('Writing', 'One project sidebar and a narrow page', { explorer: { width: 218 }, details: { visible: false }, readingWidth: 'narrow' }),
   preset('Terminal', 'Source editor and a compact file sidebar', { explorer: { width: 200 }, details: { visible: false }, view: 'source' }),
   preset('Drafting', 'Markdown source and preview beside project files', { explorer: { width: 210 }, details: { visible: false }, view: 'split', splitShare: 48 }),
+  preset('Field notes', 'One sidebar with tags and a narrow journal page', { explorer: { width: 248 }, details: { visible: false }, explorerTab: 'tags', readingWidth: 'narrow' }),
 ];
 
 export type LayoutPresetName = (typeof layoutPresets)[number]['name'];

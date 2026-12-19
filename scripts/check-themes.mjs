@@ -130,6 +130,13 @@ test('theme layout suggestions preserve writing controls and select a suitable w
   const newsprint = layoutWithPreset(current, layouts.get(themeFamilyLayouts.newsprint));
   assert.equal(newsprint.view, 'read');
   assert.equal(newsprint.readingWidth, 'narrow');
+  const fieldNotes = layoutWithPreset(current, layouts.get(themeFamilyLayouts['lode-green']));
+  assert.equal(fieldNotes.explorerTab, 'tags');
+  assert.equal(fieldNotes.panels.explorer.visible, true);
+  assert.equal(fieldNotes.panels.details.visible, false);
+  const nocturne = layoutWithPreset(current, layouts.get(themeFamilyLayouts.nocturne));
+  assert.equal(nocturne.panels.explorer.visible, false);
+  assert.equal(nocturne.panels.details.visible, false);
 });
 
 test('Blueprint and Newsprint styling controls round-trip valid overrides', () => {
@@ -139,6 +146,14 @@ test('Blueprint and Newsprint styling controls round-trip valid overrides', () =
   assert.match(workspaceStyleRules(theme.workspaceStyle), /--style-workspace-blueprint-grid-size: 0px;/);
   assert.match(workspaceStyleRules(theme.workspaceStyle), /--style-workspace-newsprint-lead-size: 1\.25;/);
   assert.deepEqual(normalizeWorkspaceStyle({ 'blueprint-grid-size': -1, 'newsprint-lead-size': 1.23 }), {});
+});
+
+test('Nocturne and Lode Green allow zero and nonzero color treatments', () => {
+  const values = { 'nocturne-glow': 0, 'lode-green-page-tint': 18 };
+  assert.deepEqual(normalizeWorkspaceStyle(values), values);
+  assert.match(workspaceStyleRules(values), /--style-workspace-nocturne-glow: 0%;/);
+  assert.match(workspaceStyleRules(values), /--style-workspace-lode-green-page-tint: 18%;/);
+  assert.deepEqual(normalizeWorkspaceStyle({ 'nocturne-glow': 41, 'lode-green-page-tint': -1 }), {});
 });
 
 test('shared styles keep explicit flat shadows and instant drawers as valid overrides', () => {
