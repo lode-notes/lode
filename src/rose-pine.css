@@ -1,0 +1,236 @@
+:root[data-lode-family='rose-pine'] {
+  --lode-heading-font: 'Palatino Linotype', Palatino, Georgia, serif;
+  --lode-heading-tracking: -.04em;
+  --lode-title-weight: 550;
+  --lode-title-rule: 96px;
+  --lode-title-rule-height: 3px;
+  --lode-title-spacing: .7em;
+  --lode-control-radius: 5px;
+  --lode-panel-radius: 8px;
+  --lode-menu-radius: 10px;
+  --lode-toolbar-height: 52px;
+  --lode-status-height: 29px;
+  --lode-tab-height: 32px;
+  --lode-tab-gap: 6px;
+  --lode-tab-radius: var(--lode-control-radius);
+  --lode-tabs-padding: 4px 7px;
+  --lode-tab-active: var(--highlight);
+  --lode-tab-indicator: inset 0 0 0 1px var(--rose-lit-border), inset 0 -2px var(--rose-edge);
+  --lode-tree-row-height: 29px;
+  --lode-tree-gap: 2px;
+  --lode-tree-inset: 8px;
+  --lode-section-active: var(--highlight);
+  --lode-section-indicator: inset 0 0 0 1px var(--rose-edge);
+  --lode-meta-font: var(--mono);
+  --lode-meta-tracking: .01em;
+  --lode-vault-font: var(--font-heading, var(--lode-heading-font));
+  --lode-vault-size: 1.5rem;
+  --lode-vault-padding: 18px 14px 11px;
+  --lode-menu-shadow: 0 12px 32px var(--rose-shadow), 0 0 14px var(--rose-halo);
+  --lode-popup-blur: none;
+  --lode-drawer-duration: 140ms;
+  --style-workspace-note-top-padding: clamp(34px, 7vh, 70px);
+  --style-workspace-note-gutter: clamp(22px, 7%, 62px);
+  --style-workspace-paragraph-spacing: 1.18em;
+  --style-workspace-rail-gap: 6px;
+  --rose-blush: color-mix(in srgb, var(--accent) var(--style-workspace-rose-pine-blush, 16%), transparent);
+  --rose-grid: color-mix(in srgb, var(--line) 20%, transparent);
+  --rose-edge: color-mix(in srgb, var(--accent) 33%, var(--line));
+  --rose-lit-border: color-mix(in srgb, var(--accent) 63%, var(--line));
+  --rose-halo: color-mix(in srgb, var(--accent) 13%, transparent);
+  --rose-violet-halo: color-mix(in srgb, var(--link) 12%, transparent);
+  --rose-shadow: #100a205f;
+  --rose-frame-wash: color-mix(in srgb, var(--accent) 6%, transparent);
+  --rose-frame-light: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+:root[data-lode-family='rose-pine'][data-theme='light'] {
+  --rose-grid: color-mix(in srgb, var(--line) 18%, transparent);
+  --rose-shadow: #56305632;
+  --rose-frame-wash: color-mix(in srgb, var(--accent) 4%, transparent);
+  --rose-frame-light: color-mix(in srgb, var(--accent) 21%, transparent);
+}
+
+[data-lode-family='rose-pine'] .workspace:not(.distraction-free) {
+  isolation: isolate;
+  background-color: var(--chrome);
+  background-image:
+    radial-gradient(ellipse at 14% 0%, var(--rose-blush), transparent 62%),
+    radial-gradient(ellipse at 88% 9%, var(--rose-violet-halo), transparent 66%),
+    linear-gradient(to bottom, transparent 4%, var(--chrome) 64%),
+    linear-gradient(var(--rose-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--rose-grid) 1px, transparent 1px);
+  background-size: auto, auto, auto, 46px 46px, 46px 46px;
+}
+
+/* Keep the moving frame near the top so the writing area stays quiet. */
+[data-lode-family='rose-pine'] .workspace:not(.distraction-free)::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset-block-start: -9%;
+  inset-inline-end: -3%;
+  width: clamp(160px, min(29vw, 42vh), 370px);
+  aspect-ratio: 1;
+  pointer-events: none;
+  border: 1px solid var(--rose-frame-light);
+  border-radius: 20px;
+  background: linear-gradient(145deg, var(--rose-frame-wash), transparent 72%);
+  box-shadow: inset 0 0 0 14px var(--rose-frame-wash), inset 0 0 0 15px var(--rose-frame-light),
+    0 0 25px var(--rose-halo);
+  opacity: .57;
+  transform: rotate(10deg);
+}
+
+[data-lode-family='rose-pine'] :is(.workspace-bar, .status-bar) {
+  background-color: color-mix(in srgb, var(--chrome) 86%, transparent);
+  background-image: linear-gradient(120deg, var(--rose-halo), transparent 38%, transparent 70%, var(--rose-violet-halo));
+}
+
+[data-lode-family='rose-pine'] .workspace-bar {
+  border-block-end: 1px solid var(--rose-edge);
+  box-shadow: 0 2px 12px var(--rose-halo);
+}
+
+[data-lode-family='rose-pine'] .status-bar { border-block-start-color: var(--rose-edge); }
+[data-lode-family='rose-pine'] .workspace-brand { font: 600 1.22rem var(--lode-vault-font); }
+
+[data-lode-family='rose-pine'] :is(.workspace-mark, .workspace-bar .icon-button, .rail .icon-button) {
+  background-color: color-mix(in srgb, var(--surface) 72%, transparent);
+  box-shadow: inset 0 0 0 1px var(--lode-divider);
+}
+
+[data-lode-family='rose-pine'] :is(.workspace-bar, .rail) .icon-button:is([aria-pressed='true'], :hover:enabled, :focus-visible) {
+  background-color: var(--highlight);
+  box-shadow: inset 0 0 0 1px var(--rose-edge), 0 0 9px var(--rose-halo);
+}
+
+[data-lode-family='rose-pine'] .workspace:not(.mobile-workspace) > .rail:not(.auto-hide) {
+  margin: 12px 2px;
+  border-radius: var(--lode-panel-radius);
+  background: color-mix(in srgb, var(--rail) 88%, transparent);
+  box-shadow: inset 0 0 0 1px var(--rose-edge), 0 0 13px var(--rose-halo);
+}
+
+[data-lode-family='rose-pine'] .explorer { --rose-dock-color: var(--sidebar); }
+[data-lode-family='rose-pine'] .note-sidebar { --rose-dock-color: var(--panel); }
+
+[data-lode-family='rose-pine'] .workspace:not(.mobile-workspace) > .dock-panel:not([data-drawer], .auto-hide) {
+  margin-block: 12px;
+  border-radius: var(--lode-panel-radius);
+  background: linear-gradient(145deg, var(--rose-halo), transparent 155px),
+    linear-gradient(var(--rose-dock-color) 26%, color-mix(in srgb, var(--rose-dock-color) 75%, transparent));
+  box-shadow: inset 0 0 0 1px var(--rose-edge), 0 0 16px var(--rose-halo);
+}
+
+[data-lode-family='rose-pine'] .vault-heading {
+  margin: 0 9px 9px;
+  border-block-end: 1px solid var(--rose-edge);
+}
+
+[data-lode-family='rose-pine'] .workspace :is(.vault-tabs, .sidebar-tabs) > button { border-radius: var(--lode-control-radius); }
+[data-lode-family='rose-pine'] .tree-row[data-active] { box-shadow: inset 0 0 0 1px var(--rose-edge); }
+[data-lode-family='rose-pine'] .tree-row[data-active]::before { inset-inline-start: 4px; }
+
+[data-lode-family='rose-pine'] .note-tab {
+  position: relative;
+  background-color: color-mix(in srgb, var(--field) 68%, transparent);
+}
+
+[data-lode-family='rose-pine'] .note-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: 3px 3px auto auto;
+  width: 4px;
+  aspect-ratio: 1;
+  border-radius: 1px;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+  pointer-events: none;
+}
+
+[data-lode-family='rose-pine'] .stacked-note-tab[aria-selected='true'] { background-color: var(--highlight); }
+
+[data-lode-family='rose-pine'] .workspace:not(.distraction-free) :is(.document, .document-panes.multiple),
+[data-lode-family='rose-pine'] .workspace:not(.distraction-free) .document-pane:has(> .pane-content > .note-panes:not([hidden])) {
+  background: transparent;
+}
+
+[data-lode-family='rose-pine'] .workspace:not(.distraction-free) .note-panes {
+  margin: clamp(7px, 1.4vw, 20px);
+  border: 1px solid var(--rose-edge);
+  border-radius: var(--style-workspace-page-radius, var(--lode-panel-radius));
+  background-color: var(--paper);
+  box-shadow: 0 9px var(--style-workspace-shadow-blur, 22px) -7px var(--rose-shadow);
+}
+
+[data-lode-family='rose-pine'] .workspace:not(.distraction-free) [data-lode-part='note-pane'][data-active] > .pane-content > .note-panes {
+  border-color: var(--rose-lit-border);
+  box-shadow: 0 0 12px var(--rose-halo), 0 9px var(--style-workspace-shadow-blur, 22px) -7px var(--rose-shadow);
+}
+
+[data-lode-family='rose-pine'] .workspace:not(.distraction-free) .note-panes:is([data-note-view='live'], [data-note-view='read']) {
+  background-image: radial-gradient(ellipse at 82% 0%, var(--rose-blush), transparent 68%);
+  background-repeat: no-repeat;
+  background-size: 100% 210px;
+}
+
+[data-lode-family='rose-pine'] .note-panes > :is(.editor-pane, .reading-pane) { border-radius: inherit; }
+
+[data-lode-family='rose-pine'] .format-toolbar {
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+  background-color: color-mix(in srgb, var(--paper) 91%, var(--highlight));
+}
+
+[data-lode-family='rose-pine'] .format-toolbar :is(.format-value, .format-style, .icon-button) {
+  border-radius: var(--lode-control-radius);
+}
+
+[data-lode-family='rose-pine'] .source-editor:not(.live-editor) .cm-gutters { background: var(--field); }
+[data-lode-family='rose-pine'] .note-title { color: var(--h1); }
+[data-lode-family='rose-pine'] .note-title::after {
+  background: linear-gradient(to right, var(--accent) 0 14%, transparent 14% 19%, var(--code) 19% 43%,
+    transparent 43% 48%, var(--link) 48% 82%, transparent);
+}
+
+[data-lode-family='rose-pine'] :is(.markdown-body, .live-editor) [data-lode-part='note-heading'] {
+  font-family: var(--font-heading, var(--lode-heading-font));
+}
+
+[data-lode-family='rose-pine'] :is(.markdown-body blockquote, .live-editor .cm-live-quote) {
+  border-inline-start-color: var(--rose-edge);
+}
+
+[data-lode-family='rose-pine'] :is([data-lode-part='dialog'], [data-lode-part='context-menu']) {
+  border-color: var(--rose-edge);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-lode-family='rose-pine']:not([data-no-animations]) .workspace:not(.distraction-free)::before {
+    animation: rose-pine-drift 19s ease-in-out infinite alternate;
+  }
+
+  :root[data-lode-family='rose-pine']:not([data-no-animations]) .note-tab[aria-selected='true']::after {
+    animation: rose-pine-indicator 6s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes rose-pine-drift {
+  from { transform: translate(0, 0) rotate(10deg); opacity: .48; }
+  to { transform: translate(-9px, 8px) rotate(13deg); opacity: .66; }
+}
+
+@keyframes rose-pine-indicator {
+  from { opacity: .68; }
+  to { opacity: .9; }
+}
+
+@media (max-width: 800px) {
+  [data-lode-family='rose-pine'] .workspace:not(.distraction-free) .note-panes { margin: 6px; }
+}
+
+@media (forced-colors: active) {
+  [data-lode-family='rose-pine'] .workspace:not(.distraction-free) { background-image: none; }
+  [data-lode-family='rose-pine'] .workspace:not(.distraction-free)::before { display: none; }
+}

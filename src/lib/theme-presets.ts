@@ -126,23 +126,23 @@ export const themePresets = {
   'tokyo-night': {
     name: 'Tokyo Night Storm', mode: 'dark',
     colors: {
-      paper: '#21263a', sidebar: '#1b2033', rail: '#161a2a', panel: '#1d2236',
-      chrome: '#1a1f32', surface: '#2b314a', field: '#191e30', line: '#424e70',
-      text: '#d4dcff', muted: '#aeb9df', accent: '#86aafa', 'accent-ink': '#151b2d',
-      highlight: '#2d3756', selection: '#34466e', link: '#8fddfb', quote: '#282f47',
-      code: '#e6b87a', warning: '#ffab76',
-      h1: '#e0e6ff', h2: '#92b4ff', h3: '#c4a4fc', h4: '#88d5f7', h5: '#a4d378', h6: '#abb7e2',
+      paper: '#181b30', sidebar: '#171c34', rail: '#121628', panel: '#1c2038',
+      chrome: '#15172b', surface: '#262944', field: '#111629', line: '#475071',
+      text: '#eeeffc', muted: '#b4bbd9', accent: '#cebfff', 'accent-ink': '#23203c',
+      highlight: '#323659', selection: '#484d79', link: '#9fdcf4', quote: '#242941',
+      code: '#ffd5af', warning: '#ffb4a4',
+      h1: '#f5edff', h2: '#d9caff', h3: '#b3d5f9', h4: '#aee0e0', h5: '#ead0e8', h6: '#bbc3e2',
     },
   },
   'catppuccin-mocha': {
     name: 'Catppuccin Mocha', mode: 'dark',
     colors: {
-      paper: '#2a2225', sidebar: '#261e22', rail: '#21191e', panel: '#2c2226',
-      chrome: '#2b2125', surface: '#3a2e32', field: '#231b1f', line: '#584349',
-      text: '#f5e4dc', muted: '#cfb7b6', accent: '#edb2a1', 'accent-ink': '#342024',
-      highlight: '#403037', selection: '#57404b', link: '#ddc4f3', quote: '#392a2c',
-      code: '#f2bb93', warning: '#f7d09a',
-      h1: '#f9e7db', h2: '#edb2a1', h3: '#ddc4f3', h4: '#e5c098', h5: '#bfd3b2', h6: '#cfb7b6',
+      paper: '#2e211b', sidebar: '#291d18', rail: '#211612', panel: '#30221c',
+      chrome: '#2b1c16', surface: '#3b2a22', field: '#241813', line: '#695043',
+      text: '#faebda', muted: '#d5bbab', accent: '#f0be89', 'accent-ink': '#342118',
+      highlight: '#4a3328', selection: '#594035', link: '#edbfd6', quote: '#3c2921',
+      code: '#e8cc9d', warning: '#ffc098',
+      h1: '#fff0d9', h2: '#f2c38f', h3: '#ebc1d6', h4: '#cfdbb3', h5: '#e0c3a8', h6: '#d5bbab',
     },
   },
   'oled-black': {
@@ -170,12 +170,12 @@ export const themePresets = {
   'rose-pine-dawn': {
     name: 'Rosé Pine Dawn', mode: 'light',
     colors: {
-      paper: '#fff3ed', sidebar: '#f9e5e8', rail: '#f4dce2', panel: '#fcebed',
-      chrome: '#fae6e9', surface: '#fff7f2', field: '#fff9f6', line: '#ddbac8',
-      text: '#4a3045', muted: '#74516a', accent: '#a13765', 'accent-ink': '#fff8f5',
-      highlight: '#f8dce7', selection: '#f3cede', link: '#824369', quote: '#fae5df',
-      code: '#865036', warning: '#963d50',
-      h1: '#522d48', h2: '#9b3d65', h3: '#81446e', h4: '#965044', h5: '#754e75', h6: '#74516a',
+      paper: '#fff7f3', sidebar: '#f6e9ee', rail: '#f1e3ee', panel: '#f6ebf2',
+      chrome: '#f7eaf0', surface: '#fff8f7', field: '#fffaf7', line: '#d3adc5',
+      text: '#39283d', muted: '#694e67', accent: '#963a68', 'accent-ink': '#fff7fa',
+      highlight: '#f2dce9', selection: '#edd0e3', link: '#634884', quote: '#f7e8ec',
+      code: '#824a43', warning: '#973c50',
+      h1: '#4e2d48', h2: '#8b3a66', h3: '#674785', h4: '#825045', h5: '#386369', h6: '#694e67',
     },
   },
   'gruvbox-light': {
@@ -192,12 +192,12 @@ export const themePresets = {
   'strawberry-milk-light': {
     name: 'Strawberry Milk', mode: 'light',
     colors: {
-      paper: '#fff9f4', sidebar: '#ffe9f1', rail: '#ffdde9', panel: '#fff0f5',
-      chrome: '#ffebf1', surface: '#fff7fb', field: '#fffdf9', line: '#e9b7ce',
-      text: '#4b2540', muted: '#745068', accent: '#b62e66', 'accent-ink': '#fff8f5',
-      highlight: '#ffdae9', selection: '#fad0e4', link: '#734981', quote: '#ffe9f0',
-      code: '#8a4938', warning: '#9f374e',
-      h1: '#862b57', h2: '#a43367', h3: '#734981', h4: '#8a4938', h5: '#575395', h6: '#745068',
+      paper: '#fff9f7', sidebar: '#fcedf4', rail: '#f5e3f0', panel: '#f9edf6',
+      chrome: '#f9e8f1', surface: '#fff7fc', field: '#fffdfb', line: '#dcb1cc',
+      text: '#40263d', muted: '#694d65', accent: '#a43568', 'accent-ink': '#fff8fb',
+      highlight: '#f6dce8', selection: '#efd0e5', link: '#644580', quote: '#f9eaf4',
+      code: '#794957', warning: '#993c52',
+      h1: '#803660', h2: '#8e3a67', h3: '#68477f', h4: '#7d4c64', h5: '#575086', h6: '#694d65',
     },
   },
   'nord-light': {
@@ -217,7 +217,14 @@ export const themePresets = {
   },
   'tokyo-day': {
     name: 'Tokyo Night Day', mode: 'light',
-    colors: coordinatedPalette({ paper: '#f4f6fd', sidebar: '#e6ebfa', line: '#b9c5e2', text: '#232c48', muted: '#4d587a', accent: '#3159a4', link: '#216481', code: '#805328', warning: '#9a4b36' }),
+    colors: {
+      paper: '#fff8f2', sidebar: '#f4ebf2', rail: '#ece4f0', panel: '#f7eced',
+      chrome: '#f8eef3', surface: '#fff7f7', field: '#fffbf8', line: '#cbb8d0',
+      text: '#352942', muted: '#5d4f69', accent: '#714481', 'accent-ink': '#fff8ff',
+      highlight: '#eaddf0', selection: '#e5cde8', link: '#2b547d', quote: '#f3e7ed',
+      code: '#804735', warning: '#923c4a',
+      h1: '#392844', h2: '#6c427b', h3: '#345b82', h4: '#346268', h5: '#774957', h6: '#5d4f69',
+    },
   },
   'catppuccin-latte': {
     name: 'Catppuccin Latte', mode: 'light',
@@ -247,12 +254,12 @@ export const themePresets = {
   'rose-pine': {
     name: 'Rosé Pine', mode: 'dark',
     colors: {
-      paper: '#281d2a', sidebar: '#332333', rail: '#231923', panel: '#362637',
-      chrome: '#332333', surface: '#3e2a3a', field: '#2c202c', line: '#68485c',
-      text: '#fae9ee', muted: '#d0b0c5', accent: '#f5aac8', 'accent-ink': '#382030',
-      highlight: '#4b3044', selection: '#633d55', link: '#efb8dc', quote: '#402a37',
-      code: '#f4bd9e', warning: '#f7bb99',
-      h1: '#ffe6ec', h2: '#f5aac8', h3: '#efb8dc', h4: '#f4bd9e', h5: '#dfb9eb', h6: '#d0b0c5',
+      paper: '#241d2d', sidebar: '#271d31', rail: '#1c1626', panel: '#2b2037',
+      chrome: '#231a30', surface: '#332640', field: '#1d1628', line: '#664a70',
+      text: '#faedf7', muted: '#d0b9d2', accent: '#ffacd4', 'accent-ink': '#3c1d36',
+      highlight: '#443152', selection: '#56375e', link: '#d9bcff', quote: '#34253d',
+      code: '#ffcaac', warning: '#ffb6af',
+      h1: '#fff0f7', h2: '#fbb4d7', h3: '#dcbfff', h4: '#ffd0b5', h5: '#a7dedb', h6: '#d0b9d2',
     },
   },
   'gruvbox-dark': {
@@ -269,12 +276,12 @@ export const themePresets = {
   'strawberry-milk-dark': {
     name: 'Strawberry Milk', mode: 'dark',
     colors: {
-      paper: '#302131', sidebar: '#39263c', rail: '#291c2e', panel: '#402a41',
-      chrome: '#3a263d', surface: '#492e47', field: '#302133', line: '#6d4965',
-      text: '#fff0f6', muted: '#d8b7cd', accent: '#ffa9d0', 'accent-ink': '#4a2540',
-      highlight: '#51334d', selection: '#643c5e', link: '#dfc2ff', quote: '#44293e',
-      code: '#ffd1b4', warning: '#ffc3b8',
-      h1: '#ffe3f0', h2: '#ffa9d0', h3: '#dfc2ff', h4: '#ffd1b4', h5: '#cad4ff', h6: '#d8b7cd',
+      paper: '#2a2031', sidebar: '#302238', rail: '#211929', panel: '#33243a',
+      chrome: '#302036', surface: '#3e2b47', field: '#231b2b', line: '#6e4b6b',
+      text: '#fff0f8', muted: '#d6b9d0', accent: '#f7acd2', 'accent-ink': '#3d2440',
+      highlight: '#4a3251', selection: '#5c3d60', link: '#ddc4ff', quote: '#392941',
+      code: '#f6c9cf', warning: '#ffc1bb',
+      h1: '#ffe1ef', h2: '#f7acd2', h3: '#e2c9ff', h4: '#f6c9cf', h5: '#cbd3ff', h6: '#d6b9d0',
     },
   },
   'blueprint-dark': {

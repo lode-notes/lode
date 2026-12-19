@@ -472,6 +472,15 @@ test('built-in families follow color mode and preserve independent edits from ol
     const workspace = page.locator('.workspace');
     const blushBackground = await workspace.evaluate((el) => getComputedStyle(el).backgroundImage);
     assert.match(blushBackground, /radial-gradient/);
+    const frameAnimation = () => workspace.evaluate((el) => getComputedStyle(el, '::before').animationName);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    assert.equal(await frameAnimation(), 'rose-pine-drift');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    assert.equal(await frameAnimation(), 'none');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.evaluate(() => document.documentElement.setAttribute('data-no-animations', ''));
+    assert.equal(await frameAnimation(), 'none');
+    await page.evaluate(() => document.documentElement.removeAttribute('data-no-animations'));
     await styles();
     await page.getByText('Shadows and motion', { exact: true }).click();
     const blush = page.getByRole('spinbutton', { name: 'Rosé Pine blush' });

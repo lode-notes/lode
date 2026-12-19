@@ -1,0 +1,112 @@
+:root[data-lode-preset='catppuccin-mocha'] {
+  --lode-heading-font: 'Book Antiqua', 'Palatino Linotype', Palatino, Georgia, serif;
+  --lode-heading-tracking: -.04em;
+  --lode-title-weight: 550;
+  --lode-title-rule: 88px;
+  --lode-title-rule-height: 2px;
+  --lode-title-spacing: .75em;
+  --lode-toolbar-height: 49px;
+  --lode-status-height: 27px;
+  --lode-control-radius: 6px;
+  --lode-panel-radius: 12px;
+  --lode-menu-radius: 12px;
+  --lode-tab-height: 31px;
+  --lode-tab-radius: 10px 10px 3px 3px;
+  --lode-tab-indicator: inset 0 2px var(--accent), inset 0 0 0 1px var(--line);
+  --lode-section-active: var(--highlight);
+  --lode-section-indicator: inset 0 -2px var(--accent);
+  --lode-tree-row-height: 28px;
+  --lode-tree-gap: 1px;
+  --lode-vault-size: 1.45rem;
+  --lode-vault-padding: 19px 15px 12px;
+  --lode-menu-shadow: 0 14px 26px #160c09a0;
+  --lode-popup-blur: none;
+  --style-workspace-note-top-padding: clamp(36px, 7vh, 68px);
+  --style-workspace-note-gutter: clamp(20px, 8%, 72px);
+  --style-workspace-rail-gap: 5px;
+  --lode-catppuccin-lamp: #ffb970;
+  --lode-catppuccin-copper: #bc744d;
+  --mocha-lamp: color-mix(in srgb, var(--lode-catppuccin-lamp) 15%, transparent);
+  --mocha-stitch: color-mix(in srgb, var(--accent) 50%, transparent);
+  --mocha-edge: color-mix(in srgb, var(--accent) 28%, var(--line));
+  --mocha-cover: color-mix(in srgb, var(--rail) 71%, transparent);
+  --mocha-shadow: #170d09a0;
+  --lode-catppuccin-page-edge: var(--mocha-edge);
+  --lode-catppuccin-page-corners: 5px var(--lode-panel-radius) var(--lode-panel-radius) 5px;
+  --lode-catppuccin-page-shadow: var(--mocha-shadow);
+}
+
+[data-lode-preset='catppuccin-mocha'] :is(.workspace-bar, .status-bar) {
+  background-color: var(--mocha-cover);
+  border-color: var(--mocha-edge);
+}
+
+[data-lode-preset='catppuccin-mocha'] .workspace-brand {
+  font: 600 1.28rem var(--lode-vault-font);
+}
+
+[data-lode-preset='catppuccin-mocha'] .workspace-mark {
+  border: 1px solid var(--mocha-edge);
+  border-radius: 50%;
+}
+
+[data-lode-preset='catppuccin-mocha'] .workspace:not(.mobile-workspace) .rail:not(.auto-hide) {
+  background-color: var(--mocha-cover);
+  border-inline-end: 1px solid var(--lode-divider);
+}
+
+[data-lode-preset='catppuccin-mocha'] :is(.explorer, .note-sidebar) {
+  background-image: linear-gradient(145deg, var(--mocha-lamp), transparent);
+}
+
+[data-lode-preset='catppuccin-mocha'] .workspace:not(.mobile-workspace) > .dock-panel:not([data-drawer], .auto-hide) {
+  margin-block: 12px;
+  border-radius: var(--lode-panel-radius);
+  background: linear-gradient(145deg, var(--mocha-lamp), transparent),
+    color-mix(in srgb, var(--mocha-dock-color) 80%, transparent);
+  box-shadow: 0 7px 18px var(--mocha-shadow);
+}
+
+[data-lode-preset='catppuccin-mocha'] .explorer { --mocha-dock-color: var(--sidebar); }
+[data-lode-preset='catppuccin-mocha'] .note-sidebar { --mocha-dock-color: var(--panel); }
+
+[data-lode-preset='catppuccin-mocha'] .vault-heading {
+  margin: 0 10px 10px;
+  border-block-end: 1px solid var(--mocha-edge);
+}
+
+[data-lode-preset='catppuccin-mocha'] .side-search { min-height: 34px; }
+[data-lode-preset='catppuccin-mocha'] .tree-row[data-kind='folder'] > svg { color: var(--accent); }
+
+[data-lode-preset='catppuccin-mocha'] .workspace:not(.distraction-free) .note-panes:is([data-note-view='live'], [data-note-view='read']) > :is(.editor-pane, .reading-pane) {
+  background-image:
+    repeating-linear-gradient(to bottom, transparent 0 5px, var(--mocha-stitch) 5px 8px),
+    linear-gradient(to right, var(--lode-edge), var(--lode-edge)),
+    var(--lode-catppuccin-page-wash);
+  background-position: 7px top, 12px top, center top;
+  background-repeat: no-repeat;
+  background-size: 1px 100%, 1px 100%, 100% 100%;
+}
+
+[data-lode-preset='catppuccin-mocha'] .format-toolbar {
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+  background-color: var(--lode-catppuccin-page);
+}
+
+[data-lode-preset='catppuccin-mocha'] .source-editor:not(.live-editor) .cm-gutters { background: var(--sidebar); }
+[data-lode-preset='catppuccin-mocha'] .note-title { color: var(--h1); }
+[data-lode-preset='catppuccin-mocha'] .note-title::after {
+  background: linear-gradient(to right, var(--accent), transparent);
+}
+
+[data-lode-preset='catppuccin-mocha'] :is(.markdown-body, .live-editor) [data-lode-part='note-heading'] {
+  font-family: var(--font-heading, var(--lode-heading-font));
+}
+
+[data-lode-preset='catppuccin-mocha'] :is(.markdown-body blockquote, .live-editor .cm-live-quote) {
+  border-inline-start-color: var(--mocha-edge);
+  border-start-end-radius: 8px;
+  border-end-end-radius: 8px;
+}
+

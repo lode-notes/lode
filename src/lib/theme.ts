@@ -187,7 +187,7 @@ const builtInTypography: Partial<Record<ThemeFamilyId, Typography>> = {
   'lode-green': { bodyFont: 'Georgia', bodySize: 17, lineHeight: 1.75, titleScale: 140 },
   nord: graphiteTypography,
   dracula: { headingScale: 105, titleScale: 150 },
-  tokyo: { interfaceSize: 13, bodySize: 15, sourceSize: 14, lineHeight: 1.6, titleScale: 125 },
+  tokyo: { interfaceFont: 'Segoe UI', bodySize: 17, sourceSize: 14, lineHeight: 1.7, titleScale: 135 },
   catppuccin: { bodySize: 17, lineHeight: 1.75, titleScale: 140 },
   solarized: { bodySize: 16, lineHeight: 1.65, titleScale: 120 },
   'rose-pine': { bodyFont: 'Georgia', bodySize: 18, lineHeight: 1.8, titleScale: 150 },
@@ -196,7 +196,10 @@ const builtInTypography: Partial<Record<ThemeFamilyId, Typography>> = {
 };
 
 export function builtInTypographyDefaults(theme: ThemePreferences) {
-  return builtInPreset(theme) === 'graphite' ? graphiteTypography : builtInTypography[themeFamily(theme.presets[theme.mode])];
+  const preset = builtInPreset(theme);
+  if (preset === 'graphite') return graphiteTypography;
+  if (preset === 'catppuccin-mocha') return { ...builtInTypography.catppuccin, bodyFont: 'Georgia', bodySize: 18 };
+  return builtInTypography[themeFamily(theme.presets[theme.mode])];
 }
 
 function typographyStyleId(theme: ThemePreferences) {

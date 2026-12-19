@@ -2,7 +2,7 @@
 
 Lode is an offline-first Markdown editor for Windows, Linux, macOS, and mobile. A project is a folder of plain Markdown files and attachments. Editing, linking, and search work offline without an account.
 
-**[Download Lode](https://github.com/lode-notes/lode/releases/latest)** · [Install guide](https://docs.lodenotes.com/start/install/) · [Documentation](https://docs.lodenotes.com/)
+**[Download Lode](https://github.com/lode-notes/lode/releases/latest)** · [Install guide](https://docs.lodenotes.com/start/install/) · [Documentation](https://docs.lodenotes.com/) · [Get help](#get-help)
 
 ![Lode's editor with a project file tree, a Markdown note with an embedded map, and a heading outline](docs/readme/workspace.webp)
 
@@ -13,6 +13,14 @@ Lode is an offline-first Markdown editor for Windows, Linux, macOS, and mobile. 
 3. Open **Project Search** to find text across notes and attachments.
 
 [Write your first note](docs/site/src/content/docs/start/quick-start.md) · [Open an Obsidian vault](docs/site/src/content/docs/start/obsidian.md)
+
+## Get help
+
+For common questions about using Lode, try Copilot Chat from this repository on GitHub. Sign in and open the Copilot icon at the top of the repository page. [Copilot Free](https://docs.github.com/en/copilot/get-started/plans) includes limited chat usage.
+
+> How do I open an existing Obsidian vault in Lode? Use the guides in `docs/site/src/content/docs/` and link to the pages that support your answer.
+
+You can also browse the [Lode documentation](https://docs.lodenotes.com/) directly.
 
 ## Features
 
