@@ -236,8 +236,9 @@
   import { tagSchemaExample } from './lib/tag-schemas';
   import { firstSampleNote, hasSavedSampleNotes, loadSampleProject, loadSampleProjectRoot, sampleNoteStoragePrefix, sampleProjectRootKey, sampleProjectStorageKey } from './lib/sample';
   import { listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, printMobileDocument } from './lib/mobile';
-  import { listMobileSyncProjects, mobileSyncProjectName, refreshMobileSyncProjectNames, startMobileSync, type MobileSyncProject } from './lib/mobile-sync';
+  import { listMobileSyncProjects, mobileSyncProjectName, refreshMobileSyncProjectNames, startMobileSync, type MobileSyncProject, type MobileSyncProgress } from './lib/mobile-sync';
   import { MobileSyncVault } from './lib/mobile-sync-vault';
+  import { syncActivityLabel, type SyncRound } from './lib/sync-activity';
 
   const desktop = isTauri();
   const desktopWindow = desktop && !mobileApp;
@@ -251,7 +252,12 @@
   let customWindowFrame = $state(false);
   let syncBeta = $state<boolean>();
   let syncIssue = $state('');
+  let desktopSyncRound = $state.raw<SyncRound>();
+  let syncHistoryPath = $state<string>();
+  const desktopSyncLabel = $derived(desktopSyncRound?.activity
+    ? syncActivityLabel(desktopSyncRound.activity, desktopSyncRound.more, syncIssue, desktopSyncRound.activity.paused, desktopSyncRound.activity.downloadOnly) : undefined);
   let mobileSyncIssue = $state('');
+  let mobileSyncProgress = $state.raw<MobileSyncProgress[]>([]);
   let mobileSyncGeneration = $state(0);
   let mobileSyncRecovered = $state(0);
   let mobileSyncEditing = $state(false);
@@ -1840,6 +1846,7 @@
   $effect(() => {
     const vault = model.vault;
     syncIssue = '';
+    desktopSyncRound = undefined;
     if (!desktopWindow || !syncBeta || !vault) return;
     let stopped = false;
     let running = false;
@@ -1855,7 +1862,15 @@
       let delay = 1200;
       if (!model.busy && !model.managingFiles) {
         try {
-          const round = await invoke<{ active: boolean; changed: boolean; more: boolean } | null>('lode_sync_project', { action: { type: 'tick', root: vault.root } });
+          const round = await invoke<SyncRound | null>('lode_sync_project', { action: { type: 'tick', root: vault.root } });
+          if (!stopped) {
+            const previous = desktopSyncRound?.activity;
+            if (previous && round?.activity?.projectId === previous.projectId) {
+              round.activity.lastSuccess = Math.max(previous.lastSuccess ?? 0, round.activity.lastSuccess ?? 0) || null;
+            }
+            desktopSyncRound = round ?? undefined;
+          }
+          if (round?.issue) throw round.issue;
           retry = 1200;
           failed = false;
           delay = round?.more ? 1200 : document.hidden ? 60_000 : round?.active ? 12_000 : 30_000;
@@ -1911,7 +1926,8 @@
   $effect(() => {
     if (!mobileApp || !syncBeta) return;
     const sync = startMobileSync((round) => {
-      mobileSyncIssue = round.issue ?? '';
+      if (round.projects?.length) mobileSyncProgress = round.projects;
+      mobileSyncIssue = round.projects?.length ? '' : round.issue ?? '';
       if (round.changed) {
         mobileSyncGeneration += 1;
         if (model.vault?.synced) void refresh();
@@ -2293,8 +2309,9 @@
     return { page: currentModal, triggerId: trigger?.id, scrollTop: dialog.querySelector('.settings-scroll')?.scrollTop ?? 0 };
   }
 
-  async function showModal(kind: Modal | 'plugin-suggestion', trigger?: HTMLButtonElement) {
+  async function showModal(kind: Modal | 'plugin-suggestion', trigger?: HTMLButtonElement, historyPath?: string) {
     if (workspaceDeleteDialog?.open || mobileProjectBusy || mobileSyncEditing || settingsTransferBusy || model.managingFiles) return;
+    syncHistoryPath = historyPath;
     closeLookup(false);
     defaultTemplateRequest = undefined;
     if (kind !== 'plugin-suggestion') pluginSuggestion?.finish(null);
@@ -2909,6 +2926,7 @@
     openContextMenu(event, [[
       { label: tab.pinned ? 'Unpin tab' : 'Pin tab', run: () => setPane(index, pinTab(panes[index], tab.path)) },
       { label: 'Open in other pane', run: () => openInOtherPane(tab.path) },
+      ...((desktopSyncRound?.active || model.vault?.synced) && isMarkdown(tab.path) ? [{ label: 'Sync version history', run: () => showModal('lode-sync', undefined, tab.path) }] : []),
       ...(!mobileApp && !tab.path.startsWith(pluginTabPrefix) ? [{ label: 'Move tab to new window', run: () => detachNoteTab(tab.path, index) }] : []),
     ], !tab.path.startsWith(pluginTabPrefix) ? [{ label: 'Customize icon', run: () => openProjectIcon(tab.path) }] : [], [
       { label: 'Close tab', run: () => activateTabs(closeTab(panes[index], tab.path), index) },
@@ -2950,6 +2968,8 @@
 
   function fileCommands(path: string): PaletteEntry[] {
     return [
+      ...(desktopSyncRound?.active || model.vault?.synced ? [{ id: 'sync-note-history', title: 'Sync version history', detail: 'Lode Sync', icon: History,
+        run: () => showModal('lode-sync', undefined, path) }] : []),
       { id: 'rename-note', title: 'Rename note', detail: 'Project', icon: Pencil, run: () => openRenameDialog('rename', path) },
       { id: 'move-note', title: 'Move note', detail: 'Project', icon: FolderOpen, run: () => openMoveDialog([path]) },
       { id: 'duplicate-note', title: 'Duplicate note', detail: 'Project', icon: Copy, run: () => openDuplicateDialog(path) },
@@ -8023,8 +8043,14 @@
     {@render customCommandButtons('rail')}
     <div class="rail-spacer"></div>
     {#if showSync}
-      <button class="icon-button" title="Lode Sync" aria-label="Lode Sync" aria-haspopup="dialog" data-tour="sync"
-        onclick={() => showModal('lode-sync')}><Cloud size={18} /></button>
+      <button class="icon-button sync-indicator" title={desktopSyncLabel ?? 'Lode Sync'} aria-label="Lode Sync" aria-describedby={desktopSyncLabel ? 'project-sync-status' : undefined} aria-haspopup="dialog" data-tour="sync"
+        onclick={() => showModal('lode-sync')}><Cloud size={18} />
+        {#if desktopSyncLabel}<span class="visually-hidden" id="project-sync-status">{desktopSyncLabel}</span>{/if}
+        {#if desktopSyncRound?.activity && !desktopSyncRound.activity.paused}
+          {@const activity = desktopSyncRound.activity}
+          <span aria-hidden="true" class="sync-dot" class:attention={syncIssue || activity.blocked.length || activity.noteReviews.length || activity.attachmentReviews} class:pending={desktopSyncRound.more || activity.uploads.length || activity.downloads.length}></span>
+        {/if}
+      </button>
     {/if}
     <button class="icon-button" title="Settings" aria-label="Settings" data-tour="settings" onclick={() => showModal('settings')}><Settings size={18} /></button>
     {#if !mobileApp}
@@ -8708,6 +8734,7 @@
   class:plugin-browser-dialog={currentModal === 'plugins' || currentModal === 'community-plugins'}
   class:attachment-inspector-dialog={currentModal === 'attachment-inspector' || currentModal === 'format-markdown' || currentModal === 'find-replace' || currentModal === 'project-health'}
   class:visual-workspace-dialog={currentModal === 'vault-properties' || currentModal === 'terminal'}
+  class:sync-dialog={currentModal === 'lode-sync' && desktopWindow}
   class:recent-vault-dialog={currentModal === 'recent-vaults' && mobileApp}
   class:project-picker-dialog={currentModal === 'recent-vaults' && !mobileApp}
   class:recovery-dialog={currentModal === 'recovery' || currentModal === 'compare' || currentModal === 'compare-notes' || currentModal === 'compare-recovery' || currentModal === 'merge-notes' || currentModal === 'repair-vault-links' || currentModal === 'consolidate-attachments'} bind:this={dialog}
@@ -9444,12 +9471,12 @@
         await openSampleProject();
         if (model.vault?.synced) throw new Error('Save your changes and switch projects before signing out.');
       }}>
-        <MobileSyncProjects initialProject={model.vault instanceof MobileSyncVault ? model.vault.project.id : undefined} generation={mobileSyncGeneration} recovered={mobileSyncRecovered} issue={mobileSyncIssue}
+        <MobileSyncProjects initialProject={model.vault instanceof MobileSyncVault ? model.vault.project.id : undefined} initialHistoryPath={syncHistoryPath} generation={mobileSyncGeneration} recovered={mobileSyncRecovered} issue={mobileSyncIssue} progress={mobileSyncProgress}
           {listPattern} {loadEditor} caret={caretPreferences} typography={theme.typography} {keyboard} oncopy={copy} onsync={() => wakeMobileSync()}
           onopen={openMobileSyncWorkspace} onediting={(editing) => { mobileSyncEditing = editing; }} />
       </LodeSyncSettings>
     {:else if syncBeta}
-      <LodeSyncSettings vault={model.vault} issue={syncIssue} inspectProject onsync={() => wakeDesktopSync()} onopen={async (root) => {
+      <LodeSyncSettings vault={model.vault} issue={syncIssue} round={desktopSyncRound} historyPath={syncHistoryPath} inspectProject onsync={() => wakeDesktopSync()} onopen={async (root) => {
         await switchVault(undefined, undefined, root);
         if (model.vault?.root !== root) throw model.error || 'Could not open the synced project. Try opening the folder again.';
         closeModal();

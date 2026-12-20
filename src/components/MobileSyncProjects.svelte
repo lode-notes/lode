@@ -1,8 +1,9 @@
 <script lang="ts">
   import SettingsBackButton from './SettingsBackButton.svelte';
   import LodeDevicePairing from './LodeDevicePairing.svelte';
+  import SyncNoteDiff from './SyncNoteDiff.svelte';
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { attachmentBase64, listMobileSyncProjects, mobileSync, mobileSyncProjectName, restoreSyncedNoteLineEndings, type MobileSyncProject, type DevicePairingReply } from '../lib/mobile-sync';
+  import { attachmentBase64, listMobileSyncProjects, mobileSync, mobileSyncProjectName, restoreSyncedNoteLineEndings, type MobileSyncProject, type MobileSyncProgress, type DevicePairingReply } from '../lib/mobile-sync';
   import { renderMarkdown } from '../lib/markdown';
   import type { OrderedListMarker } from '../lib/ordered-list-style';
   import { normalizeLineEndings } from '../lib/text-cleanup';
@@ -13,9 +14,9 @@
   import type { KeyboardSettings } from '../lib/keyboard';
   import type { TypingPreferences } from '../lib/theme';
 
-  let { initialProject, generation, recovered, issue, listPattern, loadEditor, caret, typography, keyboard, oncopy, onsync, onopen, onediting }: {
-    initialProject?: string;
-    generation: number; recovered: number; issue: string; listPattern: readonly OrderedListMarker[];
+  let { initialProject, initialHistoryPath, generation, recovered, issue, progress, listPattern, loadEditor, caret, typography, keyboard, oncopy, onsync, onopen, onediting }: {
+    initialProject?: string; initialHistoryPath?: string;
+    generation: number; recovered: number; issue: string; progress: MobileSyncProgress[]; listPattern: readonly OrderedListMarker[];
     loadEditor: () => Promise<typeof import('./Editor.svelte')>; caret: CaretPreferences; typography: TypingPreferences; keyboard: KeyboardSettings;
     oncopy: (text: string) => Promise<void>; onsync: () => void; onediting: (editing: boolean) => void;
     onopen: (project: MobileSyncProject) => Promise<void>;
@@ -27,6 +28,9 @@
   type ConflictSource = { state: 'downloaded'; note: NoteContent } | { state: 'deleted' | 'unavailable' };
   type Attachment = { item: string; path: string; bytes: number; revision: string; pending?: boolean };
   type AttachmentList = { files: Attachment[]; pending: boolean };
+  type Revision = { revision: string; recordedAt: string; path: string | null; deleted: boolean };
+  type HistoryPage = { versions: Revision[]; before: string | null };
+  type Comparison = { before: string | null; after: string | null; older: string; newer: string };
 
   let localProjects = $state<MobileSyncProject[]>([]);
   let localIds = $derived(new Set(localProjects.map(({ id }) => id)));
@@ -40,6 +44,11 @@
   let renameProjectOpen = $state(false);
   let notes = $state<Summary[]>([]);
   let openNote = $state<OpenNote>();
+  let history = $state.raw<HistoryPage>();
+  let comparison = $state.raw<Comparison>();
+  let compareWith = $state('');
+  let restoreOpen = $state(false);
+  let openedInitialHistory = false;
   let conflictSource = $state<ConflictSource>();
   let conflictSourceError = $state('');
   let edit = $state<string>();
@@ -65,6 +74,15 @@
   let shownRecovery: number | undefined;
   let mounted = true;
   let resolver = $derived(new LinkResolver([...notes.filter((note) => note.state !== 'conflict'), ...(attachments ?? [])].map((item) => item.path)));
+  let currentProgress = $derived(progress.find((entry) => entry.id === project));
+  let projectIssue = $derived(issue || currentProgress?.issue || '');
+  let lastSync = $derived(currentProgress?.lastSync ?? localProjects.find(({ id }) => id === project)?.lastSync);
+  let queuedNotes = $derived(notes.filter((note) => note.state === 'queued'));
+  let noteConflicts = $derived(notes.filter((note) => note.state === 'conflict'));
+  let status = $derived(projectIssue ? (projectIssue.startsWith('Offline') || projectIssue.startsWith('Could not reach')
+    ? 'Waiting for a connection · changes stay on this device' : 'Sync needs attention') : listError ? 'Could not read sync activity'
+    : noteConflicts.length ? 'Changes to review' : (queuedNotes.length || attachmentPending || currentProgress?.more) ? 'Syncing changes…'
+    : lastSync ? 'Up to date on this device' : 'Waiting for the first sync');
 
   function message(failure: unknown) {
     return typeof failure === 'string' ? failure : 'Lode Sync could not complete the request.';
@@ -97,6 +115,15 @@
       notice = 'Both versions were saved. Look for the recovered copy in your notes.';
     }
     shownRecovery = count;
+  });
+
+  $effect(() => {
+    if (!initialHistoryPath || !initialProject || project !== initialProject || busy || openedInitialHistory) return;
+    const match = notes.find((note) => note.path === initialHistoryPath && note.state !== 'conflict');
+    if (match) {
+      openedInitialHistory = true;
+      untrack(() => { void read(match, true); });
+    }
   });
 
   $effect(() => {
@@ -184,6 +211,7 @@
     attachmentAction = undefined;
     closeAttachment();
     openNote = undefined;
+    closeHistory();
     captureOpen = false;
     renameProjectOpen = false;
     projectName = '';
@@ -238,7 +266,7 @@
     });
   }
 
-  function read(summary: Summary) {
+  function read(summary: Summary, showHistory = false) {
     return run(async () => {
       const { item } = summary;
       const conflict = summary.state === 'conflict';
@@ -250,6 +278,47 @@
       conflictSource = undefined;
       conflictSourceError = '';
       openNote = { ...note, item, conflict };
+      if (showHistory) await loadHistory(item, null);
+    });
+  }
+
+  function closeHistory() {
+    history = comparison = undefined;
+    compareWith = '';
+    restoreOpen = false;
+  }
+
+  async function loadHistory(item: string, before: string | null) {
+    const next = await mobileSync<HistoryPage>({ type: 'note_history', project, item, before });
+    if (!before) closeHistory();
+    history = { ...next, versions: [...(before ? history?.versions ?? [] : []), ...next.versions] };
+    if (!before) compareWith = next.versions[0]?.revision ?? '';
+  }
+
+  function compareHistory(note: OpenNote, revision: string) {
+    const versions = history?.versions;
+    if (!versions || revision === compareWith) return;
+    const [older, newer] = versions.findIndex((version) => version.revision === revision) > versions.findIndex((version) => version.revision === compareWith)
+      ? [revision, compareWith] : [compareWith, revision];
+    comparison = undefined;
+    restoreOpen = false;
+    return run(async () => {
+      const result = await mobileSync<{ before: string | null; after: string | null }>({ type: 'compare_note_history', project, item: note.item, before: older, after: newer });
+      comparison = { ...result, older, newer };
+    });
+  }
+
+  function restoreText(note: OpenNote, revision: string) {
+    const currentRevision = history?.versions[0]?.revision;
+    if (!currentRevision) return;
+    return run(async () => {
+      await mobileSync({ type: 'restore_note_text', project, item: note.item, revision, currentRevision });
+      closeHistory();
+      localGeneration += 1;
+      const latest = await mobileSync<NoteContent | null>({ type: 'read', project, item: note.item, conflict: false });
+      openNote = latest ? { ...latest, item: note.item, conflict: false } : undefined;
+      notice = 'Note text restored on this device. Lode will sync it automatically.';
+      onsync();
     });
   }
 
@@ -518,6 +587,42 @@
           <button class="secondary" disabled={busy} onclick={() => deleteNote(note)}>Delete note everywhere</button>
           <SettingsBackButton label="Cancel deletion" disabled={busy} onclick={() => { deleting = false; }} />
         </div>
+      {:else if history}
+        <h3>Version history</h3>
+        <SettingsBackButton label="Back to note" disabled={busy} onclick={closeHistory} />
+        {#if history.versions.length > 1}
+          <label>Compare with <select bind:value={compareWith} disabled={busy} onchange={() => { comparison = undefined; restoreOpen = false; }}>
+            {#each history.versions as version, index (version.revision)}
+              <option value={version.revision}>{index === 0 ? 'Current cloud version' : new Date(version.recordedAt).toLocaleString()}</option>
+            {/each}
+          </select></label>
+          <ul class="sync-notes">
+            {#each history.versions as version, index (version.revision)}
+              <li>
+                <button class="backlink" disabled={busy || version.revision === compareWith} onclick={() => compareHistory(note, version.revision)}>
+                  {index === 0 ? 'Current cloud version' : new Date(version.recordedAt).toLocaleString()}{version.deleted ? ' · Deleted' : ''}{version.path && version.path !== note.path ? ` · ${version.path}` : ''}
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {:else}<p class="muted">No earlier versions are available.</p>{/if}
+        {#if history.before}
+          <button class="secondary" disabled={busy} onclick={() => run(() => loadHistory(note.item, history?.before ?? null))}>Load older versions</button>
+        {/if}
+        {#if comparison}
+          {#key comparison}
+            <SyncNoteDiff before={comparison.before} after={comparison.after} beforeLabel="Earlier version" afterLabel={comparison.newer === history.versions[0]?.revision ? 'Current cloud version' : 'Later version'} />
+          {/key}
+          {#if comparison.before !== null}
+            {#if restoreOpen}
+              <p>Restore the earlier text to this note? Its current name and folder stay the same.</p>
+              <div class="sync-actions">
+                <button class="primary" disabled={busy} onclick={() => comparison && restoreText(note, comparison.older)}>Restore note text</button>
+                <SettingsBackButton label="Cancel restore" disabled={busy} onclick={() => { restoreOpen = false; }} />
+              </div>
+            {:else}<button class="secondary" disabled={busy} onclick={() => { restoreOpen = true; }}>Restore earlier text…</button>{/if}
+          {/if}
+        {/if}
       {:else}
         <div class="sync-actions">
           <SettingsBackButton label="Back to synced notes" disabled={busy} onclick={() => { openNote = undefined; }} />
@@ -525,6 +630,7 @@
             <button class="primary" disabled={busy} onclick={() => recover(note)}>Save as a new Inbox note</button>
           {:else}
             <button class="primary" disabled={busy} onclick={() => beginEdit(note)}>Edit note</button>
+            <button class="secondary" disabled={busy} onclick={() => run(() => loadHistory(note.item, null))}>Version history</button>
             <button class="secondary" disabled={busy} onclick={() => { noteName = note.path; renaming = true; }}>Rename</button>
             <button class="secondary" disabled={busy} onclick={() => { deleting = true; }}>Delete…</button>
           {/if}
@@ -557,6 +663,29 @@
         {/if}
       {/if}
     {:else}
+      <div class="mobile-sync-summary">
+        <strong role="status">{status}</strong>
+        {#if lastSync}
+          <p class="muted">Last successful sync <time datetime={new Date(lastSync).toISOString()}>{new Date(lastSync).toLocaleString()}</time></p>
+        {/if}
+        <button class="secondary" disabled={busy} onclick={onsync}>Sync now</button>
+        {#if queuedNotes.length || noteConflicts.length || attachmentPending}
+          <details>
+            <summary>Sync activity</summary>
+            {#if queuedNotes.length}
+              <p>Notes waiting to upload</p>
+              <ul class="sync-notes">{#each queuedNotes as note (note.item)}<li>{note.path}</li>{/each}</ul>
+            {/if}
+            {#if attachmentPending}<p>An attachment is waiting to sync.</p>{/if}
+            {#if noteConflicts.length}
+              <p>Saved copies to review</p>
+              <ul class="sync-notes">{#each noteConflicts as note (note.item)}
+                <li><button class="backlink" disabled={busy} onclick={() => read(note)}>{note.path}</button></li>
+              {/each}</ul>
+            {/if}
+          </details>
+        {/if}
+      </div>
       <div class="sync-actions">
         <button class="primary" disabled={busy} onclick={() => run(async () => {
           const saved = localProjects.find(({ id }) => id === project);
@@ -642,9 +771,8 @@
       {:else if !listError}
         <p class="muted">No notes saved for offline reading yet.</p>
       {/if}
-      <details><summary>Sync details</summary>
+      <details><summary>Project sync settings</summary>
         <p class="muted">Project ID <code>{project}</code></p>
-        <button class="secondary" disabled={busy} onclick={onsync}>Sync now</button>
         <button class="secondary" disabled={busy} onclick={() => {
           projectName = localProjects.find(({ id }) => id === project)?.name ?? '';
           renameProjectOpen = true;
@@ -706,7 +834,7 @@
   {/if}
   {#if error || listError}<p class="modal-error" role="alert">{error || listError}</p>{/if}
   {#if notice}<p class="muted" role="status">{notice}</p>{/if}
-  {#if issue}<p class="muted" role="status">{issue}</p>{/if}
+  {#if projectIssue}<p class="muted" role="status">{projectIssue}</p>{/if}
 </section>
 
 <style>
@@ -716,6 +844,8 @@
   .sync-notes { list-style: none; padding: 0; margin: 0; }
   .sync-notes button { text-align: start; white-space: normal; overflow-wrap: anywhere; }
   .mobile-sync { min-width: 0; overflow-wrap: anywhere; }
+  .mobile-sync-summary { display: grid; gap: 0.5rem; padding: 0.75rem; background: var(--field); border-radius: var(--lode-control-radius); }
+  .mobile-sync-summary summary { cursor: pointer; }
   .mobile-sync textarea { width: 100%; resize: vertical; }
   .conflict-versions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 0.75rem; }
   .conflict-version { min-width: 0; border: 1px solid var(--line); border-radius: var(--lode-control-radius); padding: 0.75rem; }

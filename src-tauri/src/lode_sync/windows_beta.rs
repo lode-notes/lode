@@ -78,6 +78,12 @@ fn endpoint(value: &str, allow_local: bool) -> Option<Url> {
 }
 
 impl Api {
+    async fn history_rows(&self, session: &Session, project: Uuid, item: Uuid, before: Option<u64>, limit: usize) -> Result<Vec<Value>, ApiError> {
+        self.post("rest/v1/rpc/lode_sync_history", Some(&session.access), json!({
+            "p_project_id": project, "p_item_id": item, "p_before": before.map(|revision| revision.to_string()), "p_limit": limit,
+        })).await
+    }
+
     fn new(url: &str, key: &str) -> Option<Self> {
         let url = endpoint(url, cfg!(debug_assertions))?;
         let suffix = key.strip_prefix("sb_publishable_")?;

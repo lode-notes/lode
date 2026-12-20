@@ -285,6 +285,11 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
                 sessionStorage.setItem('sync-attachment-draft', JSON.stringify(action));
                 return `Attachments/fixture/${action.name}`;
               case 'read': return syncNotes().find(({ item, state }) => item === action.item && (state === 'conflict') === action.conflict) ?? null;
+              case 'note_history': return { before: null, versions: [
+                { revision: '2', recordedAt: '2026-01-02T12:00:00Z', path: 'Notes/Cloud.md', deleted: false },
+                { revision: '1', recordedAt: '2026-01-01T12:00:00Z', path: 'Notes/Cloud.md', deleted: false },
+              ] };
+              case 'compare_note_history': return { before: 'Original phone example.', after: 'Cached on mobile.' };
               case 'conflict_source':
                 if (edit?.state !== 'conflict' || edit.item !== action.item || edit.operation !== action.operation) {
                   throw new Error('The comparison did not request the opened conflict.');
@@ -642,7 +647,14 @@ test('mobile Sync opens directly and preserves both versions of an offline edit 
     await sync.getByLabel('Project name on this device').fill('Field Notes');
     await sync.getByRole('button', { name: 'Unlock and open project' }).tap();
     await sync.getByRole('heading', { name: 'Field Notes' }).waitFor();
-    await sync.getByRole('button', { name: 'Notes/Cloud.md', exact: true }).waitFor();
+    const cloudNote = sync.getByRole('button', { name: 'Notes/Cloud.md', exact: true });
+    await cloudNote.tap();
+    await sync.getByRole('button', { name: 'Version history' }).tap();
+    await sync.getByRole('heading', { name: 'Version history' }).waitFor();
+    await sync.getByRole('button', { name: /2026/ }).last().tap();
+    await sync.getByRole('region', { name: 'Changes between the two versions' }).getByText('Original phone example.').waitFor();
+    await sync.getByRole('button', { name: 'Back to note', exact: true }).tap();
+    await sync.getByRole('button', { name: 'Back to synced notes' }).tap();
     await page.evaluate(() => {
       sessionStorage.setItem('sync-offline', 'true');
       window.dispatchEvent(new Event('offline'));

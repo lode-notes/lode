@@ -206,9 +206,7 @@ pub(super) async fn rows(
     before: Option<u64>,
     limit: usize,
 ) -> Result<Vec<Value>> {
-    api.post("rest/v1/rpc/lode_sync_history", Some(&session.access), json!({
-        "p_project_id": project, "p_item_id": item, "p_before": before.map(|n| n.to_string()), "p_limit": limit,
-    })).await.map_err(|e| e.message())
+    api.history_rows(session, project, item, before, limit).await.map_err(|e| e.message())
 }
 
 fn parse_rev(text: &str) -> Result<u64> {
@@ -263,6 +261,36 @@ pub(in crate::lode_sync::windows_beta::project) async fn history_page(
     Ok(
         json!({"versions": versions, "before": next, "currentRevision": target.revision.to_string()}),
     )
+}
+
+pub(in crate::lode_sync::windows_beta::project) async fn compare_history(
+    root: PathBuf, path: &Path, binding: &Binding, key: &crypto::Key, api: &Api,
+    session: &Session, item_id: &str, before: &str, after: &str,
+) -> Result<Value> {
+    let worker = open(root, path, binding)?;
+    let item = parse_item(item_id)?;
+    let target = target(&worker, item, binding, key)?
+        .filter(|target| matches!(target.kind, Kind::Note))
+        .ok_or("Select a synced note to compare its versions.")?;
+    let before = parse_rev(before)?;
+    let after = parse_rev(after)?;
+    if before >= after || after > target.revision {
+        return Err("Choose two different versions from this note's history.".into());
+    }
+    let load = |selected: u64| async move {
+        let upper = (selected < i64::MAX as u64).then_some(selected + 1);
+        let rows = rows(api, session, binding.project, item, upper, 1).await?;
+        let row = rows.first().filter(|row| revision(&row["revision"]).ok() == Some(selected))
+            .ok_or("This version is no longer available. Open version history again.")?;
+        match content(binding.project, item, row, key, Kind::Note)? {
+            Some(Content::Note(record)) if Kind::Note.in_scope(binding, &record.path) => Ok(record.text),
+            None => Ok(None),
+            _ => Err("This version is outside the current Sync selection.".to_owned()),
+        }
+    };
+    let before = load(before).await?;
+    let after = load(after).await?;
+    Ok(json!({"before": before, "after": after}))
 }
 
 #[derive(Serialize, Deserialize)]

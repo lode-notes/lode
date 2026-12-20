@@ -774,6 +774,8 @@ pub(in crate::lode_sync) async fn dispatch(
             | ProjectAction::ResolveAttachmentReview { .. }
             | ProjectAction::CancelAttachmentUpload { .. }
             | ProjectAction::HistoryItems { .. }
+            | ProjectAction::Activity { .. }
+            | ProjectAction::NoteReview { .. }
             | ProjectAction::LocateMovedProject { .. }
             | ProjectAction::RebuildSync { .. }
     );
@@ -1162,6 +1164,17 @@ pub(in crate::lode_sync) async fn dispatch(
                 .ok_or("Unlock this project's Lode Sync key on this device.")?;
             local(move || worker::history_items(root, &path, &binding, &key)).await
         }
+        ProjectAction::Activity { root } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = consent::load_bound(&path, api, session)?;
+            let key = credentials::read_project(&key_target(binding.project)).ok().flatten();
+            local(move || worker::activity(root, &path, &binding, key.as_ref())).await
+        }
+        ProjectAction::NoteReview { root, path: note, keep_both } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = consent::load_bound(&path, api, session)?;
+            local(move || worker::note_review(root, &path, &binding, &note, keep_both)).await
+        }
         ProjectAction::HistoryPage {
             root,
             item_id,
@@ -1205,6 +1218,13 @@ pub(in crate::lode_sync) async fn dispatch(
                 &current_revision,
             )
             .await
+        }
+        ProjectAction::CompareHistory { root, item_id, before, after } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = consent::load_bound(&path, api, session)?;
+            let key = credentials::read_project(&key_target(binding.project))?
+                .ok_or("Unlock this project's Lode Sync key on this device.")?;
+            worker::compare_history(root, &path, &binding, &key, api, session, &item_id, &before, &after).await
         }
         ProjectAction::Discard { .. }
         | ProjectAction::Tick { .. }

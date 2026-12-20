@@ -66,6 +66,14 @@ struct Retirement {
 }
 
 impl State {
+    pub(super) fn review_count(&self) -> usize {
+        self.reviews.len()
+    }
+
+    pub(super) fn pending_path(&self) -> Option<&str> {
+        self.pending.as_ref().map(|pending| pending.source.as_str())
+    }
+
     pub(super) fn holds_path(&self, path: &str) -> bool {
         let path = folded(path);
         self.tracked

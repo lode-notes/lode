@@ -51,7 +51,7 @@ pub(super) struct EncryptedNote {
 }
 
 impl EncryptedNote {
-    fn open(&self, project: Uuid, item: Uuid, key: &Key) -> io::Result<Record> {
+    pub(super) fn open(&self, project: Uuid, item: Uuid, key: &Key) -> io::Result<Record> {
         if self.ciphertext.len() > MAX_CIPHERTEXT.div_ceil(3) * 4 {
             return Err(invalid("Oversize synced note"));
         }
@@ -208,6 +208,40 @@ impl<'a> Store<'a> {
 
     pub(super) fn projects(account: &Path) -> io::Result<Vec<Uuid>> {
         ids(account, true)
+    }
+
+    #[cfg(mobile)]
+    pub(super) fn last_sync(account: &Path, project: Uuid) -> io::Result<Option<u64>> {
+        read_json(&account.join(project.to_string()).join("activity"), Uuid::nil())
+    }
+
+    #[cfg(mobile)]
+    pub(super) fn record_sync(&self, now: u64) -> io::Result<()> {
+        let dir = self.dir.join("activity");
+        let previous: Option<u64> = read_json(&dir, Uuid::nil())?;
+        if previous.is_none_or(|last| now.saturating_sub(last) >= 60_000 || last > now) {
+            write_json(&dir, Uuid::nil(), &now)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(any(mobile, test))]
+    pub(super) fn cloud_note_revision(&self, item: Uuid) -> io::Result<u64> {
+        read_json::<CachedNote>(&self.notes_dir(), item)?.map(|cached| cached.revision)
+            .ok_or_else(|| invalid("This note has no synced versions on this device yet."))
+    }
+
+    #[cfg(any(mobile, test))]
+    pub(super) fn restore_note_text(&self, item: Uuid, expected: u64, text: String) -> io::Result<()> {
+        if self.queued(item)?.is_some() || self.cloud_note_revision(item)? != expected {
+            return Err(invalid("Sync your latest changes and reopen version history before restoring."));
+        }
+        let mut current = self.cached(item)?.ok_or_else(|| invalid("The current note was deleted."))?;
+        if current.record.text.as_ref() != Some(&text) {
+            current.record.text = Some(text);
+            self.update(item, current.operation, current.record, false, false)?;
+        }
+        Ok(())
     }
 
     #[cfg(target_os = "android")]
@@ -1100,6 +1134,26 @@ mod tests {
     use super::*;
     use serde_json::json;
     use zeroize::Zeroizing;
+
+    #[test]
+    fn restoring_note_text_keeps_the_current_path_and_rejects_pending_edits() {
+        let account = tempfile::tempdir().unwrap();
+        let key = Zeroizing::new([7; 32]);
+        let (project, item, operation) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let store = Store::new(account.path(), project, &key);
+        store.initialize().unwrap();
+        let record = Record { path: "Notes/Current name.md".into(), text: Some("Current text".into()) };
+        let ciphertext = STANDARD.encode(note_context(project, item, operation).encrypt(&key, &record.encode().unwrap()).unwrap());
+        store.cache(item, 3, Some(EncryptedNote { operation, ciphertext })).unwrap();
+        assert!(store.restore_note_text(item, 2, "Older text".into()).is_err());
+        assert!(store.next_capture().unwrap().is_none());
+        store.restore_note_text(item, 3, "Older text".into()).unwrap();
+        assert!(store.restore_note_text(item, 3, "Other text".into()).is_err());
+        let (_, queued) = store.next_capture().unwrap().unwrap();
+        assert_eq!(queued.base_revision, 3);
+        assert_eq!(queued.record.path, record.path);
+        assert_eq!(queued.record.text.as_deref(), Some("Older text"));
+    }
 
     #[test]
     fn mobile_attachment_draft_is_private_and_survives_restart() {

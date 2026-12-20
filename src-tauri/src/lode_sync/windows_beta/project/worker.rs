@@ -16,10 +16,12 @@ mod history;
 mod note_moves;
 mod uploads;
 mod attachment_changes;
+mod activity;
+pub(super) use activity::{activity, note_review};
 pub(super) use attachment_changes::track_trash as track_attachment_trash;
 pub(super) use attachment_changes::{resolve as resolve_attachment_review, reviews as attachment_reviews};
 pub(super) use uploads::{attachment_upload_catalog, cancel_attachment_upload, queue_attachment};
-pub(super) use history::{history_items, history_page, restore_revision};
+pub(super) use history::{compare_history, history_items, history_page, restore_revision};
 pub(super) use downloads::{download_attachment, list_attachments};
 pub(super) use note_moves::track_note_move;
 #[cfg(test)]
@@ -99,6 +101,8 @@ struct Apply {
     merge_base: Option<Record>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     collision_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    copied_from: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -117,6 +121,10 @@ struct Journal {
     initial_pull_finished: bool,
     #[serde(default)]
     attachment_changes: attachment_changes::State,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    note_reviews: BTreeMap<String, Option<String>>,
+    #[serde(default)]
+    note_reviews_indexed: bool,
     applying: Option<Apply>,
 }
 
@@ -252,6 +260,8 @@ impl Worker {
                 retired_folders: BTreeMap::new(),
                 initial_pull_finished: false,
                 attachment_changes: Default::default(),
+                note_reviews: BTreeMap::new(),
+                note_reviews_indexed: true,
                 applying: None,
             },
             Err(e) => return Err(e),
@@ -297,6 +307,7 @@ impl Worker {
     }
 
     fn capture(&mut self, catalog: Vec<Entry>, binding: &Binding) -> io::Result<Capture> {
+        let mut dirty = self.index_saved_copies(&catalog);
         let mut paths: HashMap<String, (FileKind, Observation)> = HashMap::new();
         let mut uncertain = HashSet::new();
         let mut identities = HashMap::<_, Option<String>>::new();
@@ -348,7 +359,6 @@ impl Worker {
         let collision_paths: HashSet<_> = self.journal.items.values()
             .filter_map(|item| item.collision_path.as_ref().map(|path| folded(path))).collect();
         let due = now_ms() + 2_500;
-        let mut dirty = false;
         for (&id, item) in &mut self.journal.items {
             let Some(path) = item
                 .pending
@@ -551,6 +561,7 @@ impl Worker {
         let mut conflict = false;
         let mut merge_base = None;
         let mut collision_path = None;
+        let mut copied_from = None;
         let source_path = pending
             .and_then(|c| c.record.as_ref())
             .map(|r| r.path.as_str())
@@ -621,6 +632,7 @@ impl Worker {
                     if let Some(base) = baseline.filter(|_| existing.and_then(|item| item.collision_path.as_ref()) == collision_path.as_ref()) {
                         remote.path = base.path.clone();
                     } else {
+                        copied_from = Some(remote.path.clone());
                         if blocked_parent {
                             remote.path = remote.path.rsplit('/').next().unwrap().to_owned();
                         }
@@ -635,6 +647,7 @@ impl Worker {
             {
                 // Local delete vs remote edit: preserve the deletion at the
                 // original name and materialize the remote edit as a new copy.
+                copied_from = Some(remote.path.clone());
                 *remote = conflict_copy(remote.clone(), item, rev, "cloud");
             }
         }
@@ -658,6 +671,7 @@ impl Worker {
             last_path,
             merge_base,
             collision_path,
+            copied_from,
         });
         self.save()?;
         self.finish_apply()
@@ -681,10 +695,9 @@ impl Worker {
                         .iter()
                         .map(|b| format!("{b:02x}"))
                         .collect::<String>();
-                    vault::create(
-                        &self.root,
-                        &conflict_copy(late, plan.item, plan.revision, &format!("local-{tag}")),
-                    )?;
+                    let copy = conflict_copy(late, plan.item, plan.revision, &format!("local-{tag}"));
+                    vault::create(&self.root, &copy)?;
+                    plan.preserve.push(copy);
                     vault::retire(&self.root, &stamp, plan.kind)?
                 }
                 other => other?,
@@ -723,6 +736,13 @@ impl Worker {
         let base = plan.merge_base.as_ref().or(plan.write.as_ref());
         if plan.kind == FileKind::Note {
             self.save_merge_base(plan.item, base)?;
+            for copy in &plan.preserve {
+                let other = plan.write.as_ref().map(|record| record.path.clone());
+                self.journal.note_reviews.insert(copy.path.clone(), other);
+            }
+            if let Some((copy, original)) = plan.write.as_ref().zip(plan.copied_from) {
+                self.journal.note_reviews.insert(copy.path.clone(), Some(original));
+            }
         }
         let pending = plan.merge_base.as_ref().and_then(|_| plan.write.as_ref()).map(|write| Change {
             record: Some(write.clone()), path: write.path.clone(),
@@ -1029,8 +1049,6 @@ pub(super) async fn tick(window: WebviewWindow, requested: String, api: &Api) ->
     };
     if binding.origin != origin(api)
         || !binding.confirmed
-        || binding.consent.paused()
-        || (!binding.linked && !binding.consent.approved())
     {
         return Ok(Value::Null);
     }
@@ -1044,6 +1062,13 @@ pub(super) async fn tick(window: WebviewWindow, requested: String, api: &Api) ->
     let target = credentials::target(&window.config().identifier, &api.url);
     if state.session.is_none() && credentials::read(&target)?.is_none() {
         return Ok(Value::Null);
+    }
+    if binding.consent.paused() || (!binding.linked && !binding.consent.approved()) {
+        if !state.session.as_ref().is_some_and(|session| binding.matches(api, session)) {
+            return Ok(Value::Null);
+        }
+        let activity = local(move || activity(root, &path, &binding, None)).await?;
+        return Ok(json!({"active": false, "changed": false, "more": false, "activity": activity}));
     }
     if repair::identify(&root, &mut binding)? {
         save(&path, &binding, false)?;
@@ -1071,14 +1096,27 @@ pub(super) async fn tick(window: WebviewWindow, requested: String, api: &Api) ->
         let capture = worker.capture(scan(&worker.root)?, &bound).map_err(local_error)?;
         Ok((worker, capture))
     }).await?;
-    if !state.restore(api, &target).await? {
-        return Ok(Value::Null);
+    let result = match state.restore(api, &target).await {
+        Ok(true) => {
+            let session = state.session.as_ref().unwrap();
+            if !binding.matches(api, session) { return Ok(Value::Null); }
+            round(&mut worker, &dir, api, session, &key, &binding, &capture).await
+        }
+        Ok(false) => return Ok(Value::Null),
+        Err(issue) => Err(issue),
+    };
+    let mut reply = match result {
+        Ok(reply) => reply,
+        Err(issue) => json!({"active": true, "changed": false, "more": false, "issue": issue}),
+    };
+    if reply["active"] == true {
+        let mut activity = worker.activity(&binding, Some(&capture), Some(&key));
+        if reply["issue"].is_null() && reply["more"] == false && activity.caught_up() {
+            worker.record_success(&mut activity);
+        }
+        reply["activity"] = json!(activity);
     }
-    let session = state.session.as_ref().unwrap();
-    if !binding.matches(api, session) {
-        return Ok(Value::Null);
-    }
-    round(&mut worker, &dir, api, session, &key, &binding, &capture).await
+    Ok(reply)
 }
 
 pub(super) fn initial_pull_finished(root: &Path, path: &Path, binding: &Binding) -> Result<bool> {

@@ -23,6 +23,9 @@ type MobileSyncAction =
   | { type: 'queue_attachment'; project: string; folder: string; name: string; base64: string; exactFolder?: boolean; replacement?: { item: string; revision: string } }
   | { type: 'edit_attachment'; project: string; item: string; revision: string; path: string | null }
   | { type: 'read'; project: string; item: string; conflict: boolean }
+  | { type: 'note_history'; project: string; item: string; before: string | null }
+  | { type: 'compare_note_history'; project: string; item: string; before: string; after: string }
+  | { type: 'restore_note_text'; project: string; item: string; revision: string; currentRevision: string }
   | { type: 'save'; project: string; item: string; operation: string; path: string; text: string; original: string }
   | { type: 'create_note'; project: string; item: string; path: string; text: string }
   | { type: 'rename_note'; project: string; item: string; operation: string; path: string }
@@ -34,7 +37,8 @@ export function mobileSync<T>(action: MobileSyncAction) {
   return invoke<T>('lode_sync_mobile', { action });
 }
 
-export type MobileSyncProject = { id: string; name: string | null };
+export type MobileSyncProject = { id: string; name: string | null; lastSync?: number | null };
+export type MobileSyncProgress = { id: string; lastSync: number | null; more: boolean; issue: string | null };
 
 export function listMobileSyncProjects() {
   return mobileSync<MobileSyncProject[]>({ type: 'local_projects' });
@@ -127,7 +131,7 @@ export function restoreSyncedNoteLineEndings(original: string, edit: string) {
   }).join('');
 }
 
-type SyncRound = { changed: boolean; more: boolean; issue: string | null; recovered?: boolean };
+type SyncRound = { changed: boolean; more: boolean; issue: string | null; recovered?: boolean; projects?: MobileSyncProgress[] };
 
 export function startMobileSync(update: (round: SyncRound) => void) {
   let stopped = false;

@@ -1,15 +1,18 @@
 <script lang="ts">
   import SettingsBackButton from './SettingsBackButton.svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { DesktopVault } from '../lib/vault';
   import LodeDevicePairing from './LodeDevicePairing.svelte';
   import type { DevicePairing, DevicePairingReply } from '../lib/mobile-sync';
+  import { syncActivityLabel, type SyncActivity, type SyncRound } from '../lib/sync-activity';
+  import SyncNoteDiff from './SyncNoteDiff.svelte';
 
-  let { vault, canEnroll, disabled, inspectProject, onopen, onsync }: {
-    vault?: DesktopVault | null; canEnroll: boolean; disabled: boolean; inspectProject?: boolean;
+  let { vault, canEnroll, subscriptionKnown, disabled, inspectProject, onopen, onsync, round, issue, historyPath }: {
+    vault?: DesktopVault | null; canEnroll: boolean; subscriptionKnown: boolean; disabled: boolean; inspectProject?: boolean;
     onopen: (root: string) => Promise<void>;
     onsync?: () => void;
+    round?: SyncRound; issue: string; historyPath?: string;
   } = $props();
 
   type Entry = { path: string; kind: 'note' | 'folder' | 'attachment'; bytes: number };
@@ -38,14 +41,18 @@
   type HistoryItem = { itemId: string; path: string; kind: 'note' | 'attachment'; deleted: boolean };
   type HistoryRevision = { revision: string; recordedAt: string; path: string | null; preview: string | null; deleted: boolean };
   type HistoryPage = { versions: HistoryRevision[]; before: string | null; currentRevision: string };
+  type Comparison = { before: string | null; after: string | null };
+  type NoteReview = { path: string; saved: string; otherPath: string | null; other: string | null };
   type Action =
-    | { type: 'catalog' | 'retry' | 'upload_catalog' | 'list_attachments' | 'attachment_upload_catalog' | 'history_items'; root: string }
+    | { type: 'catalog' | 'retry' | 'upload_catalog' | 'list_attachments' | 'attachment_upload_catalog' | 'history_items' | 'activity'; root: string }
+    | { type: 'note_review'; root: string; path: string; keepBoth: boolean }
     | { type: 'download_attachment'; root: string; itemId: string; revision: string }
     | { type: 'queue_attachment'; root: string; path: string }
     | { type: 'cancel_attachment_upload'; root: string; operationId: string }
     | { type: 'attachment_reviews'; root: string }
     | { type: 'resolve_attachment_review'; root: string; itemId: string; revision: string; deleteCloud: boolean }
     | { type: 'history_page'; root: string; itemId: string; before: string | null }
+    | { type: 'compare_history'; root: string; itemId: string; before: string; after: string }
     | { type: 'restore_revision'; root: string; itemId: string; revision: string; currentRevision: string }
     | ({ type: 'prepare'; root: string; passphrase: string; exclusive: boolean } & Selection)
     | ({ type: 'preview_upload'; root: string; exclusive: boolean } & Selection)
@@ -79,6 +86,18 @@
   let historyItems = $state.raw<HistoryItem[]>();
   let historyItemId = $state('');
   let historyPage = $state.raw<HistoryPage>();
+  let historyElement = $state<HTMLElement>();
+  let comparisonElement = $state<HTMLElement>();
+  let comparison = $state.raw<Comparison>();
+  let older = $state('');
+  let newer = $state('');
+  let restoreChoice = $state('');
+  let activitySnapshot = $state.raw<SyncActivity>();
+  let activityRoundAtRead = $state.raw<SyncRound>();
+  let activityDetails = $state<HTMLDetailsElement>();
+  let reviewsElement = $state<HTMLElement>();
+  let noteReviewElement = $state<HTMLElement>();
+  let reviewing = $state.raw<NoteReview>();
   let folders = $state<string[]>([]);
   let excludedNotes = $state<string[]>([]);
   let attachments = $state(false);
@@ -110,6 +129,10 @@
   let blocked = $derived(disabled || busy);
   let selectedCloud = $derived(cloud?.find((project) => project.projectId === selectedProject));
   let boundProjectId = $derived(catalog?.state === 'enrolled' || catalog?.state === 'linked' ? catalog.projectId : null);
+  let liveActivity = $derived(round?.activity?.projectId === boundProjectId ? round.activity : undefined);
+  let activity = $derived(round !== activityRoundAtRead && liveActivity ? liveActivity
+    : activitySnapshot?.projectId === boundProjectId ? activitySnapshot : liveActivity);
+  let historyFile = $derived(historyItems?.find((item) => item.itemId === historyItemId));
   let missingProject = $derived(cloud && boundProjectId && !cloud.some((project) => project.projectId === boundProjectId) ? boundProjectId : null);
 
   const inScope = (path: string, choices: string[]) => choices.some((folder) => folder === '.' || path.startsWith(`${folder}/`));
@@ -169,12 +192,50 @@
         throw failure;
       }
       if (catalog.state === 'enrolled' || catalog.state === 'linked') {
-        const found = await request<AttachmentReview[]>({ type: 'attachment_reviews', root }).catch(() => []);
-        if (found.length) attachmentReviews = found;
+        await readActivity(root);
+        if (historyPath && !catalog.paused && (catalog.state === 'linked' || catalog.uploadApproved)) {
+          await openHistory(root, historyPath);
+        }
       }
       folders = catalog.state === 'available' ? ['.'] : [];
       excludedNotes = [];
       attachments = automaticAttachments = followAttachmentChanges = exclusive = false;
+    });
+  }
+
+  async function readActivity(root: string) {
+    const observed = round;
+    const previous = observed?.activity ?? activitySnapshot;
+    const snapshot = await request<SyncActivity>({ type: 'activity', root }).catch(() => undefined);
+    if (!snapshot || !mounted) return;
+    if (previous?.projectId === snapshot.projectId) {
+      snapshot.lastSuccess = Math.max(previous.lastSuccess ?? 0, snapshot.lastSuccess ?? 0) || null;
+      if (observed?.activity === previous) snapshot.blocked = previous.blocked;
+    }
+    activitySnapshot = snapshot;
+    activityRoundAtRead = observed;
+  }
+
+  async function showAttachmentReviews() {
+    await listAttachmentReviews();
+    if (!attachmentReviews) return;
+    await tick();
+    reviewsElement?.focus();
+  }
+
+  function reviewNote(path: string, keepBoth = false) {
+    if (!vault) return;
+    const { root } = vault;
+    return run(async () => {
+      const result = await request<NoteReview | null>({ type: 'note_review', root, path, keepBoth });
+      reviewing = result ?? undefined;
+      if (keepBoth) {
+        await readActivity(root);
+        notice = 'Both copies were kept.';
+      } else {
+        await tick();
+        noteReviewElement?.focus();
+      }
     });
   }
 
@@ -518,27 +579,64 @@
   function listHistoryItems() {
     if (!vault) return;
     const { root } = vault;
-    return run(async () => {
-      historyPage = undefined;
-      historyItemId = '';
-      historyItems = await request<HistoryItem[]>({ type: 'history_items', root });
-    });
+    return run(() => openHistory(root));
+  }
+
+  function resetHistory() {
+    historyPage = comparison = undefined;
+    older = newer = restoreChoice = '';
+  }
+
+  async function openHistory(root: string, path?: string) {
+    resetHistory();
+    historyItemId = '';
+    historyItems = await request<HistoryItem[]>({ type: 'history_items', root });
+    await tick();
+    historyElement?.focus();
+    if (!path) return;
+    const file = historyItems.find((item) => item.kind === 'note' && item.path === path && !item.deleted);
+    if (!file) { notice = 'This note has no synced versions yet.'; return; }
+    historyItemId = file.itemId;
+    await readHistory(root, file.itemId, null);
+  }
+
+  async function readHistory(root: string, itemId: string, before: string | null) {
+    const previous = before ? historyPage : undefined;
+    if (!previous) resetHistory();
+    const fresh = await request<HistoryPage>({ type: 'history_page', root, itemId, before });
+    if (previous && previous.currentRevision !== fresh.currentRevision) {
+      resetHistory();
+      throw 'The cloud file changed. Open its history again.';
+    }
+    historyPage = { ...fresh, versions: [...(previous?.versions ?? []), ...fresh.versions] };
+    if (!previous) newer = fresh.versions.find((version) => version.revision === fresh.currentRevision)?.revision ?? fresh.versions[0]?.revision ?? '';
   }
 
   function loadHistory(before: string | null = null) {
     if (!vault || !historyItemId) return;
     const { root } = vault;
-    const itemId = historyItemId;
-    const previous = before ? historyPage : undefined;
+    return run(() => readHistory(root, historyItemId, before));
+  }
+
+  function compareHistory(first: string, second: string) {
+    if (!vault || !historyPage || !first || !second || first === second) return;
+    const { root } = vault;
+    const versions = historyPage.versions;
+    [newer, older] = versions.findIndex((version) => version.revision === first) < versions.findIndex((version) => version.revision === second)
+      ? [first, second] : [second, first];
+    comparison = undefined;
+    restoreChoice = '';
     return run(async () => {
-      if (!previous) historyPage = undefined;
-      const fresh = await request<HistoryPage>({ type: 'history_page', root, itemId, before });
-      if (previous && previous.currentRevision !== fresh.currentRevision) {
-        historyPage = undefined;
-        throw 'The cloud file changed. Open its history again.';
-      }
-      historyPage = { ...fresh, versions: [...(previous?.versions ?? []), ...fresh.versions] };
+      comparison = await request<Comparison>({ type: 'compare_history', root, itemId: historyItemId, before: older, after: newer });
+      await tick();
+      comparisonElement?.focus();
     });
+  }
+
+  function versionLabel(version: HistoryRevision) {
+    const date = new Date(version.recordedAt).toLocaleString();
+    if (version.revision === historyPage?.currentRevision) return `Current cloud version · ${date}`;
+    return version.deleted ? `Deleted · ${date}` : date;
   }
 
   function restoreRevision(revision: string) {
@@ -548,7 +646,7 @@
     const itemId = historyItemId;
     return run(async () => {
       await request({ type: 'restore_revision', root, itemId, revision, currentRevision });
-      historyPage = undefined;
+      resetHistory();
       notice = 'Restored as a new cloud revision. Available on the next sync.';
     });
   }
@@ -707,31 +805,93 @@
     <p>Cloud project <code>{missingProject}</code> is unavailable here. Local files are still available.</p>
     <div class="actions"><button class="secondary" disabled={blocked} onclick={disconnectMissingProject}>Disconnect this project</button></div>
   {:else if catalog?.state === 'enrolled' || catalog?.state === 'linked'}
-    <p>{cloud?.find((project) => project.projectId === boundProjectId)?.name ?? vault?.name} is {catalog.state} on this device.</p>
-    <p class="muted">Cloud project ID: <code>{catalog.projectId}</code></p>
-    <p class="muted">{catalog.paused ? 'Sync is paused on this device.' : catalog.recoveryCopy ? 'This recovery copy downloads from Sync. Edits stay on this device.' : catalog.uploadApproved ? 'Changes sync automatically while this project is open.' : 'Downloads are on. Review the upload selection to sync edits from this device.'}</p>
+    <h3>{cloud?.find((project) => project.projectId === boundProjectId)?.name ?? vault?.name}</h3>
+    <div class="sync-summary">
+      <strong role="status">{syncActivityLabel(activity, !!round?.more, issue, catalog.paused, !catalog.uploadApproved || (subscriptionKnown && !canEnroll))}</strong>
+      {#if activity?.lastSuccess}
+        <p class="muted">Last successful sync on this device <time datetime={new Date(activity.lastSuccess).toISOString()}>{new Date(activity.lastSuccess).toLocaleString()}</time></p>
+      {/if}
+      <div class="actions">
+        {#if catalog.paused}
+          <button class="primary" disabled={blocked} onclick={togglePaused}>Resume sync</button>
+        {:else}
+          <button class="secondary" disabled={blocked} onclick={() => onsync?.()}>Sync now</button>
+          {#if !catalog.uploadApproved && !catalog.recoveryCopy && canEnroll}
+            <button class="secondary" disabled={blocked} onclick={editUploadSelection}>Review upload selection</button>
+          {/if}
+          {#if catalog.state === 'linked' || catalog.uploadApproved}
+            <button class="secondary" disabled={blocked} onclick={listHistoryItems}>Version history</button>
+          {/if}
+        {/if}
+        {#if activity?.noteReviews.length}
+          <button class="secondary" onclick={() => { if (activityDetails) activityDetails.open = true; }}>Review saved {activity.noteReviews.length === 1 ? 'copy' : 'copies'} ({activity.noteReviews.length})</button>
+        {/if}
+        {#if (activity?.attachmentReviews ?? 0) > 0}
+          <button class="secondary" disabled={blocked} onclick={showAttachmentReviews}>Review attachments ({activity?.attachmentReviews})</button>
+        {/if}
+      </div>
+    </div>
+    <details bind:this={activityDetails} class="activity-details">
+      <summary>Sync activity</summary>
+      {#if issue && !catalog.paused}<p>{issue}</p>{/if}
+      {#if activity}
+        {#each [{ label: 'Waiting to upload', paths: activity.uploads }, { label: 'Waiting to download', paths: activity.downloads }, { label: 'Needs attention', paths: activity.blocked }] as group (group.label)}
+          {#if group.paths.length}
+            <h4>{group.label} ({group.paths.length})</h4>
+            {#if group.label === 'Needs attention'}<p>Check that these files are accessible and included in this device’s upload selection.</p>{/if}
+            <ul class="preview">{#each group.paths as path (path)}<li>{path}</li>{/each}</ul>
+          {/if}
+        {/each}
+        {#if activity.noteReviews.length}
+          <h4>Saved copies</h4>
+          <p>Lode saved copies when edits overlapped or the original location was unavailable. Review a copy to see what was kept.</p>
+          <ul class="preview">
+            {#each activity.noteReviews as path (path)}
+              <li><button class="secondary" disabled={blocked} onclick={() => reviewNote(path)}>{path}</button></li>
+            {/each}
+          </ul>
+        {:else if !activity.uploads.length && !activity.downloads.length && !activity.blocked.length && !activity.attachmentReviews && !issue}
+          <p class="muted">No files are waiting or need review.</p>
+        {/if}
+      {:else}<p class="muted">Activity will appear after Lode checks this project.</p>{/if}
+      {#if reviewing}
+        <div class="modal-form" aria-label="Review saved copy">
+          <h4 tabindex="-1" bind:this={noteReviewElement}>Review saved copy</h4>
+          <SyncNoteDiff before={reviewing.other} after={reviewing.saved} beforeLabel={reviewing.otherPath ?? 'Original note'} afterLabel="Saved copy" />
+          <div class="actions">
+            <button class="primary" disabled={blocked} onclick={() => reviewing && reviewNote(reviewing.path, true)}>{reviewing.other === null ? 'Keep saved copy' : 'Keep both'}</button>
+            <SettingsBackButton label="Back to saved copies" disabled={blocked} onclick={() => { reviewing = undefined; }} />
+          </div>
+        </div>
+      {/if}
+    </details>
+    <details class="activity-details">
+      <summary>Project sync settings</summary>
+      <p class="muted">{catalog.paused ? 'Sync is paused on this device.' : catalog.recoveryCopy ? 'This recovery copy downloads from Sync. Edits stay on this device.' : catalog.uploadApproved ? 'Changes sync automatically while this project is open.' : 'Downloads are on. Review the upload selection to sync edits from this device.'}</p>
+      <p class="muted">Cloud project ID <code>{catalog.projectId}</code></p>
     <div class="actions">
       {#if boundProjectId}
         <button class="secondary" disabled={blocked || !canEnroll} onclick={() => editProjectName(boundProjectId!, vault?.name)}>Share project name</button>
       {/if}
       {#if !catalog.paused}
-        {#if !catalog.recoveryCopy}
+        {#if !catalog.recoveryCopy && (catalog.uploadApproved || !canEnroll)}
           <button class="secondary" disabled={blocked} onclick={editUploadSelection}>Review upload selection</button>
         {/if}
         {#if catalog.state === 'linked' || catalog.uploadApproved}
           <button class="secondary" disabled={blocked} onclick={listAttachments}>{cloudAttachments ? 'Refresh attachments' : 'List cloud attachments'}</button>
-          <button class="secondary" disabled={blocked} onclick={listHistoryItems}>{historyItems ? 'Refresh history list' : 'Browse version history'}</button>
         {/if}
       {/if}
       {#if !catalog.recoveryCopy}
         <button class="secondary" disabled={blocked} onclick={listAttachmentUploads}>{attachmentUploads ? 'Refresh upload queue' : 'Attachment uploads'}</button>
       {/if}
       <button class="secondary" disabled={blocked} onclick={listAttachmentReviews}>{attachmentReviews ? 'Refresh attachment reviews' : 'Review attachment changes'}</button>
-      <button class="secondary" disabled={blocked} onclick={togglePaused}>{catalog.paused ? 'Resume sync' : 'Pause sync'}</button>
+      {#if !catalog.paused}<button class="secondary" disabled={blocked} onclick={togglePaused}>Pause sync</button>{/if}
     </div>
     {@render repairActions(catalog.projectId, true, !catalog.recoveryCopy, !catalog.recoveryCopy)}
     {#if boundProjectId}{@render devicePairing(boundProjectId, true)}{/if}
+    </details>
     {#if attachmentReviews}
+      <h4 tabindex="-1" bind:this={reviewsElement}>Attachment changes</h4>
       {#if attachmentReviews.length}
         <ul class="preview" aria-label="Attachment changes to review">
           {#each attachmentReviews as review (review.itemId)}
@@ -788,10 +948,11 @@
       {/if}
     {/if}
     {#if !catalog.paused && historyItems}
+      <h4 tabindex="-1" bind:this={historyElement}>Version history</h4>
       {#if historyItems.length}
         <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void loadHistory(); }}>
           <label>File history
-            <select bind:value={historyItemId} onchange={() => { historyPage = undefined; }} required disabled={blocked}>
+            <select bind:value={historyItemId} onchange={resetHistory} required disabled={blocked}>
               <option value="">Choose a synced file</option>
               {#each historyItems as file (file.itemId)}
                 <option value={file.itemId}>{file.path}{file.deleted ? ' (deleted)' : ''}</option>
@@ -802,20 +963,62 @@
         </form>
         {#if historyPage}
           {#if !historyPage.versions.length}<p class="muted">No versions for this selection on this page.</p>{/if}
-          <ul class="preview" aria-label="File revisions">
+          <ul class="preview" aria-label="Saved versions">
             {#each historyPage.versions as version (version.revision)}
+              {@const current = historyPage.versions[0]?.revision}
               <li>
-                {new Date(version.recordedAt).toLocaleString()} · Revision {version.revision} · {version.deleted ? 'Deleted' : version.path}
-                {#if version.revision === historyPage.currentRevision} (current){/if}
+                <strong>{versionLabel(version)}</strong>{#if version.path && version.path !== historyFile?.path} · {version.path}{/if}
                 {#if version.preview}<pre>{version.preview}</pre>{/if}
-                {#if !version.deleted && version.revision !== historyPage.currentRevision && catalog.uploadApproved && canEnroll}
-                  <button type="button" class="secondary" disabled={blocked} onclick={() => restoreRevision(version.revision)}>Restore as new revision</button>
+                {#if historyFile?.kind === 'note' && current && version.revision !== current}
+                  <button type="button" class="secondary" disabled={blocked} onclick={() => compareHistory(version.revision, current)}>Compare version</button>
+                {/if}
+                {#if historyFile?.kind === 'attachment' && !version.deleted && version.revision !== historyPage.currentRevision && catalog.uploadApproved && canEnroll}
+                  <button type="button" class="secondary" disabled={blocked} onclick={() => { restoreChoice = version.revision; }}>Restore this version…</button>
                 {/if}
               </li>
             {/each}
           </ul>
           {#if historyPage.before}
             <button class="secondary" disabled={blocked} onclick={() => loadHistory(historyPage?.before ?? null)}>Load older versions</button>
+          {/if}
+          {#if historyFile?.kind === 'note' && historyPage.versions.length > 1}
+            <details class="activity-details">
+              <summary>Choose two versions to compare</summary>
+              <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void compareHistory(older, newer); }}>
+                <label>First version <select bind:value={older} onchange={() => { comparison = undefined; restoreChoice = ''; }} required disabled={blocked}>
+                  <option value="">Choose a version</option>
+                  {#each historyPage.versions as version (version.revision)}<option value={version.revision}>{versionLabel(version)}</option>{/each}
+                </select></label>
+                <label>Second version <select bind:value={newer} onchange={() => { comparison = undefined; restoreChoice = ''; }} required disabled={blocked}>
+                  {#each historyPage.versions as version (version.revision)}<option value={version.revision}>{versionLabel(version)}</option>{/each}
+                </select></label>
+                <button class="secondary" disabled={blocked || !older || !newer || older === newer}>Compare versions</button>
+              </form>
+            </details>
+          {/if}
+          {#if comparison}
+            <div class="modal-form" aria-label="Version comparison">
+              <h4 tabindex="-1" bind:this={comparisonElement}>Version comparison</h4>
+              {#key comparison}
+                <SyncNoteDiff {...comparison} beforeLabel="Earlier version" afterLabel={newer === historyPage.currentRevision ? 'Current cloud version' : 'Later version'} />
+              {/key}
+              {#if catalog.uploadApproved && canEnroll}
+                <div class="actions">
+                  {#if comparison.before !== null}<button class="secondary" disabled={blocked} onclick={() => { restoreChoice = older; }}>Restore earlier version…</button>{/if}
+                  {#if comparison.after !== null && newer !== historyPage.currentRevision}<button class="secondary" disabled={blocked} onclick={() => { restoreChoice = newer; }}>Restore later version…</button>{/if}
+                </div>
+              {/if}
+            </div>
+          {/if}
+          {#if restoreChoice && catalog.uploadApproved && canEnroll}
+            {@const selected = historyPage.versions.find((version) => version.revision === restoreChoice)}
+            {#if selected}
+              <p>Restore the version from {versionLabel(selected)}? It will become the latest cloud version. The current version stays in history.</p>
+              <div class="actions">
+                <button class="primary" disabled={blocked} onclick={() => restoreRevision(selected.revision)}>Restore as new version</button>
+                <SettingsBackButton label="Cancel restore" disabled={blocked} onclick={() => { restoreChoice = ''; }} />
+              </div>
+            {/if}
           {/if}
         {/if}
       {:else}
@@ -915,6 +1118,12 @@
   .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
   .preview { max-height: 11rem; overflow: auto; overflow-wrap: anywhere; margin: 0; }
   .preview pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .preview li { margin-block: 0.3rem; }
+  .preview button { text-align: start; white-space: normal; }
+  .sync-summary { display: grid; gap: 0.5rem; padding: 0.75rem; background: var(--field); border-radius: var(--lode-control-radius); }
+  .activity-details { min-width: 0; overflow-wrap: anywhere; }
+  .activity-details summary { cursor: pointer; padding-block: 0.3rem; }
+  .activity-details[open] > :not(summary) { margin-block: 0.5rem; }
   .check { display: flex; align-items: baseline; gap: 0.5rem; }
   .check input { width: auto; min-width: 0; }
   fieldset { min-width: 0; margin: 0; }

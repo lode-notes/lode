@@ -18,6 +18,15 @@ fn read_upload(dir: &Path) -> Result<Option<Upload>> {
     }
 }
 
+pub(super) fn queued_path(worker: &Worker, binding: &Binding, key: &crypto::Key) -> Result<Option<String>> {
+    let Some(upload) = read_upload(worker.path.parent().unwrap())? else { return Ok(None) };
+    if upload.project != binding.project {
+        return Err("Invalid Lode Sync attachment queue binding.".into());
+    }
+    let (metadata, _) = upload.metadata(key)?;
+    Ok(Some(metadata.path))
+}
+
 pub(super) fn permit(binding: &Binding, path: &str) -> Result<()> {
     if !binding.consent.approved() || !binding.selection.attachments {
         return Err("Approve a sync selection that includes attachment uploads first.".into());

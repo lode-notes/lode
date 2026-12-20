@@ -371,7 +371,9 @@ fn pull_replay_and_both_directions_of_delete_conflict_preserve_local_data() {
     let binding = binding(Uuid::new_v4());
     let key = zeroize::Zeroizing::new([17; 32]);
     let id = Uuid::new_v4();
-    let mut worker = open(root.path(), state.path(), &binding);
+    let binding_path = state.path().join("binding.json");
+    let dir = journal_dir(&binding_path, &binding);
+    let mut worker = open(root.path(), &dir, &binding);
     worker
         .apply(
             row(
@@ -389,11 +391,25 @@ fn pull_replay_and_both_directions_of_delete_conflict_preserve_local_data() {
     fs::write(root.path().join("a.md"), "local edit").unwrap();
     let delete = row(binding.project, id, 2, &key, None);
     worker.apply(delete.clone(), &key, &binding, false).unwrap();
-    let mut worker = open(root.path(), state.path(), &binding);
+    let mut worker = open(root.path(), &dir, &binding);
     worker.apply(delete, &key, &binding, false).unwrap();
     assert!(!root.path().join("a.md").exists());
     let files = scan(root.path()).unwrap();
     assert_eq!(files.len(), 1);
+    assert_eq!(fs::read_to_string(root.path().join(&files[0].path)).unwrap(), "local edit");
+    let review = note_review(worker.root.clone(), &binding_path, &binding, &files[0].path, false).unwrap();
+    assert_eq!(review["saved"], "local edit");
+    assert!(review["other"].is_null());
+
+    // Older journals have the saved copy but don't yet have the review index.
+    worker.journal.note_reviews.clear();
+    worker.journal.note_reviews_indexed = false;
+    worker.capture(files.clone(), &binding).unwrap();
+    assert!(worker.journal.note_reviews.contains_key(&files[0].path));
+    note_review(worker.root.clone(), &binding_path, &binding, &files[0].path, true).unwrap();
+    let mut worker = open(root.path(), &dir, &binding);
+    worker.capture(files.clone(), &binding).unwrap();
+    assert!(worker.journal.note_reviews.is_empty());
     assert_eq!(fs::read_to_string(root.path().join(&files[0].path)).unwrap(), "local edit");
 
     worker
@@ -463,6 +479,7 @@ fn unsafe_windows_paths_are_rejected_and_journal_replays_after_retirement() {
         last_path: Some(after.path.clone()),
         merge_base: None,
         collision_path: None,
+        copied_from: None,
     });
     worker.save().unwrap();
     vault::retire(&worker.root, &before.stamp(), FileKind::Note).unwrap();
@@ -502,6 +519,7 @@ fn folder_move_does_not_remove_unsynced_children() {
         last_path: None,
         merge_base: None,
         collision_path: None,
+        copied_from: None,
     });
     worker.save().unwrap();
     worker.finish_apply().unwrap();

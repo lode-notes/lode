@@ -775,6 +775,11 @@ dialog:where(:not(.guided-tour))::backdrop { background: var(--popup-scrim); bac
 dialog.confirmation-dialog p { white-space: pre-wrap; overflow-wrap: anywhere; }
 dialog.confirmation-dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 dialog.recovery-dialog { width: min(820px, calc(100vw - 36px)); }
+dialog.sync-dialog { width: min(760px, calc(100vw - 36px)); }
+.sync-indicator { position: relative; }
+.sync-dot { position: absolute; inset-inline-end: 4px; inset-block-end: 4px; width: 7px; height: 7px; border-radius: 50%; background: #34835c; }
+.sync-dot.pending { background: var(--accent); }
+.sync-dot.attention { background: var(--warning); }
 dialog.attachment-inspector-dialog { width: min(690px, calc(100vw - 36px)); }
 dialog.visual-workspace-dialog { width: min(1100px, calc(100vw - 28px)); max-height: calc(100dvh - 32px); margin: auto; }
 dialog.recent-vault-dialog { width: min(360px, calc(100% - 24px)); }

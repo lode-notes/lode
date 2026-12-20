@@ -825,16 +825,39 @@ test('cross-project wiki links open the requested note in a separate project win
   await sourceTab.waitFor();
 }));
 
-test('Repair Sync reconnects, rebuilds, and opens a download-only copy', { timeout: 60000 }, () => withApp(async (page) => {
+test('Paid Sync shows activity, reviews saved copies, compares versions, and offers repair', { timeout: 60000 }, () => withApp(async (page) => {
   const projectId = '28b01a73-9c3d-46fd-951c-c5dbba2876d4';
   const sync = page.getByRole('dialog', { name: 'Lode Sync (beta)' });
   const openSync = () => page.getByRole('button', { name: 'Lode Sync', exact: true }).click();
-  const repair = () => sync.getByText('Repair Sync', { exact: true }).click();
+  const repair = async () => {
+    await sync.getByText('Project sync settings', { exact: true }).click();
+    await sync.getByText('Repair Sync', { exact: true }).click();
+  };
 
   await page.getByRole('button', { name: 'Open project', exact: true }).click();
   await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
   await page.getByRole('tab', { name: 'Studio', exact: true }).waitFor();
   await openSync();
+  await sync.getByText('Last successful sync on this device', { exact: false }).waitFor();
+  await sync.getByRole('button', { name: 'Review saved copy (1)' }).click();
+  await sync.getByText('Waiting to upload (1)', { exact: true }).waitFor();
+  await sync.getByRole('button', { name: 'Saved copy.md' }).click();
+  const diff = sync.getByRole('region', { name: 'Changes between the two versions' });
+  await diff.getByText('Recovered work.').waitFor();
+  await sync.getByRole('button', { name: 'Keep both' }).click();
+  await sync.getByText('Both copies were kept.').waitFor();
+  assert.equal(await sync.getByRole('button', { name: 'Review saved copy (1)' }).count(), 0);
+  await sync.getByRole('button', { name: 'Version history', exact: true }).click();
+  await sync.getByLabel('File history').selectOption('studio-note');
+  await sync.getByRole('button', { name: 'Show versions' }).click();
+  await sync.getByRole('button', { name: 'Compare version', exact: true }).last().click();
+  await diff.getByText('A complete older paragraph.').waitFor();
+  await diff.getByText('A complete newer paragraph.').waitFor();
+  await sync.getByRole('button', { name: 'Restore earlier version…' }).click();
+  assert.deepEqual(await page.evaluate(() => window.syncRestores), []);
+  await sync.getByRole('button', { name: 'Restore as new version' }).click();
+  await sync.getByText(/Restored as a new cloud revision/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.syncRestores.map(({ revision, currentRevision }) => [revision, currentRevision])), [['1', '3']]);
   await repair();
   await sync.getByRole('button', { name: 'Review rebuild' }).click();
   assert.deepEqual(await page.evaluate(() => window.syncRepairs), []);
@@ -856,6 +879,7 @@ test('Repair Sync reconnects, rebuilds, and opens a download-only copy', { timeo
   await sync.waitFor({ state: 'hidden' });
   await page.getByRole('tab', { name: 'Recovery', exact: true }).waitFor();
   await openSync();
+  await sync.getByText('Project sync settings', { exact: true }).click();
   await sync.getByText(/This recovery copy downloads from Sync/).waitFor();
   assert.equal(await sync.getByRole('button', { name: 'Review upload selection' }).count(), 0);
   assert.deepEqual(await page.evaluate(() => window.syncRepairs), [
@@ -866,6 +890,12 @@ test('Repair Sync reconnects, rebuilds, and opens a download-only copy', { timeo
 }, () => {
   const projectId = '28b01a73-9c3d-46fd-951c-c5dbba2876d4';
   window.syncRepairs = [];
+  window.syncRestores = [];
+  let reviewed = false;
+  const activity = () => ({ projectId, paused: false, downloadOnly: false, lastSuccess: Date.parse('2026-01-01T12:00:00Z'),
+    uploads: ['Pending.md'], downloads: [], blocked: [], noteReviews: reviewed ? [] : ['Saved copy.md'], attachmentReviews: 0 });
+  const versions = ['3', '2', '1'].map((revision) => ({ revision, recordedAt: `2026-01-0${revision}T12:00:00Z`,
+    path: 'Studio.md', preview: 'A short preview.', deleted: false }));
   window.isTauri = true;
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
@@ -882,11 +912,20 @@ test('Repair Sync reconnects, rebuilds, and opens a download-only copy', { timeo
         case 'plugin:fs|stat': return { size: 8, isFile: true, isDirectory: false, isSymlink: false, mtime: null };
         case 'plugin:event|listen': return 1;
         case 'lode_sync_beta_available': return true;
-        case 'lode_sync_account': return { signedIn: true, email: 'reader@example.test', usage: null };
+        case 'lode_sync_account': return { signedIn: true, email: 'reader@example.test', usage: { can_write: true, bytes_used: 0, bytes_limit: 100, attachment_bytes_limit: 100 } };
         case 'lode_sync_project': {
           const action = args.action;
           switch (action.type) {
             case 'catalog': return { state: 'linked', projectId, paused: false, uploadApproved: !action.root.endsWith('/Recovery'), recoveryCopy: action.root.endsWith('/Recovery') };
+            case 'activity': return activity();
+            case 'tick': return { active: true, changed: false, more: false, activity: activity() };
+            case 'note_review':
+              if (action.keepBoth) { reviewed = true; return null; }
+              return { path: action.path, otherPath: 'Studio.md', saved: 'Recovered work.', other: 'Cloud work.' };
+            case 'history_items': return [{ itemId: 'studio-note', path: 'Studio.md', kind: 'note', deleted: false }];
+            case 'history_page': return { versions, before: null, currentRevision: '3' };
+            case 'compare_history': return { before: 'A complete older paragraph.', after: 'A complete newer paragraph.' };
+            case 'restore_revision': window.syncRestores.push(action); return null;
             case 'list': return [{ projectId, name: 'Studio', unlocked: true, repairable: true }];
             case 'attachment_reviews': return [];
             case 'rebuild_sync': window.syncRepairs.push(action); return null;
@@ -982,6 +1021,7 @@ test('project picker keeps favorites and opens a second workspace with Sync sign
   await sync.getByRole('button', { name: 'Email me a code' }).click();
   await sync.getByLabel('Six-digit code').fill('123456');
   await sync.getByRole('button', { name: 'Verify and continue' }).click();
+  await sync.getByText('Account and subscription', { exact: true }).click();
   await sync.getByText('Signed in as reader@example.test').waitFor();
   assert.deepEqual(await second.evaluate(() => window.syncActions.filter(({ type }) => type === 'send_code' || type === 'verify_code')), [
     { type: 'send_code', email: 'reader@example.test' },

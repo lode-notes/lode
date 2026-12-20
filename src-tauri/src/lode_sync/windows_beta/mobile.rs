@@ -20,6 +20,8 @@ type Result<T> = std::result::Result<T, String>;
 mod job;
 #[path = "mobile_zip.rs"]
 mod archive;
+#[path = "mobile_history.rs"]
+mod history;
 
 #[derive(Deserialize)]
 #[serde(
@@ -106,6 +108,9 @@ pub(crate) enum Action {
         item: Uuid,
         operation: Uuid,
     },
+    NoteHistory { project: Uuid, item: Uuid, before: Option<String> },
+    CompareNoteHistory { project: Uuid, item: Uuid, before: String, after: String },
+    RestoreNoteText { project: Uuid, item: Uuid, revision: String, current_revision: String },
     Save {
         project: Uuid,
         item: Uuid,
@@ -168,6 +173,9 @@ pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
             ).await
         }
         Action::Tick => Ok(json!(tick(api, &target).await?)),
+        action @ (Action::NoteHistory { .. } | Action::CompareNoteHistory { .. } | Action::RestoreNoteText { .. }) => {
+            history::run(api, &target, action).await
+        }
         Action::ExportProject { project, name } => archive::export(app, api, &target, project, &name).await,
         Action::CloudProjects => {
             let mut state = STATE.lock().await;
@@ -319,7 +327,8 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
         Action::LocalProjects => {
             let projects = Store::projects(&account).map_err(local_error)?.into_iter().map(|id| {
                 let name = target.project_name(user.id, id)?;
-                Ok(json!({"id": id, "name": name.as_ref().map(|name| name.as_str())}))
+                let last_sync = Store::last_sync(&account, id).ok().flatten();
+                Ok(json!({"id": id, "name": name.as_ref().map(|name| name.as_str()), "lastSync": last_sync}))
             }).collect::<Result<Vec<_>>>()?;
             if credentials::identity(target)?.is_none_or(|current| current.id != user.id) {
                 return Ok(json!([]));
@@ -456,7 +465,12 @@ struct Tick {
     more: bool,
     issue: Option<String>,
     recovered: bool,
+    projects: Vec<ProjectSync>,
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectSync { id: Uuid, last_sync: Option<u64>, more: bool, issue: Option<String> }
 
 async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
     let mut result = Tick::default();
@@ -493,6 +507,8 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
         if !target.active()? {
             break;
         }
+        let mut progress = Tick::default();
+        let mut last_sync = Store::last_sync(&account, project).ok().flatten();
         let round = async {
             let key = target
                 .project_key(user.id, project)?
@@ -504,32 +520,39 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
                 store.recover_conflicts().map_err(local_error)
             };
             if let Ok(recovered) = &recovered {
-                result.changed |= *recovered;
-                result.recovered |= *recovered;
+                progress.changed |= *recovered;
+                progress.recovered |= *recovered;
             }
             // Keep pulling when the subscription or quota blocks uploads.
-            let send = send_capture(api, session, target, &store, &key, &mut result).await;
+            let send = send_capture(api, session, target, &store, &key, &mut progress).await;
             let send = match send {
-                Ok(()) => send_folder(api, session, target, &store, &key, &mut result).await,
+                Ok(()) => send_folder(api, session, target, &store, &key, &mut progress).await,
                 error => error,
             };
             let send = match send {
-                Ok(()) => send_attachment_edit(api, session, target, &store, &key, &mut result).await,
+                Ok(()) => send_attachment_edit(api, session, target, &store, &key, &mut progress).await,
                 error => error,
             };
             let send = match send {
-                Ok(()) => send_attachment(api, session, target, &store, &key, &mut result).await,
+                Ok(()) => send_attachment(api, session, target, &store, &key, &mut progress).await,
                 error => error,
             };
-            let pull = pull_notes(api, session, target, &store, &mut result).await;
-            send.and(pull).and(recovered.map(|_| ()))
+            let pull = pull_notes(api, session, target, &store, &mut progress).await;
+            send.and(pull).and(recovered.map(|_| ()))?;
+            if !progress.more && target.active()? {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+                let _ = store.record_sync(now);
+                last_sync = Some(now);
+            }
+            Ok::<(), String>(())
         }
         .await;
-        if let Err(error) = round {
-            result
-                .issue
-                .get_or_insert_with(|| format!("{project}: {error}"));
-        }
+        let issue = round.err();
+        if let Some(error) = &issue { result.issue.get_or_insert_with(|| error.clone()); }
+        result.changed |= progress.changed;
+        result.more |= progress.more;
+        result.recovered |= progress.recovered;
+        result.projects.push(ProjectSync { id: project, last_sync, more: progress.more, issue });
     }
     Ok(result)
 }

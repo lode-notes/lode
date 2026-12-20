@@ -5,9 +5,11 @@
   import type { DesktopVault } from '../lib/vault';
   import DocsLink from './DocsLink.svelte';
   import LodeSyncProjects from './LodeSyncProjects.svelte';
+  import type { SyncRound } from '../lib/sync-activity';
 
-  let { vault, issue = '', inspectProject = false, mobile = false, editing = false, children, onopen, onsync, onbeforesignout }: {
+  let { vault, issue = '', round, historyPath, inspectProject = false, mobile = false, editing = false, children, onopen, onsync, onbeforesignout }: {
     vault?: DesktopVault | null; issue?: string; inspectProject?: boolean; mobile?: boolean; editing?: boolean; children?: Snippet;
+    round?: SyncRound; historyPath?: string;
     onopen?: (root: string) => Promise<void>;
     onsync?: () => void;
     onbeforesignout?: () => Promise<void>;
@@ -125,16 +127,25 @@
   {:else}
     <p class="muted">Changes sync automatically while a synced project is open. <DocsLink path="/settings/sync/#sync-a-project-and-link-a-second-device">Set up another device</DocsLink>.</p>
   {/if}
-  {#if issue && (!mobile || (account && !account.signedIn))}<p role="status">{issue}</p>{/if}
+  {#if issue && account && !account.signedIn}<p role="status">{issue}</p>{/if}
 
   {#if account?.signedIn}
-    <p>{account.email ? `Signed in as ${account.email}` : 'Account saved on this device.'}</p>
     {#if mobile}
       {@render children?.()}
+      <p class="muted">{account.email ? `Signed in as ${account.email}` : 'Account saved on this device.'}</p>
       <div class="sync-actions">
         <button class="secondary" disabled={busy || editing} onclick={signOut}>Sign out on this device</button>
       </div>
     {:else}
+      {#key vault?.root}
+        {#if onopen}<LodeSyncProjects {vault} disabled={busy} canEnroll={account.usage?.can_write ?? false} subscriptionKnown={!!account.usage} {inspectProject} {onopen} {onsync} {round} {issue} {historyPath} />{/if}
+      {/key}
+      {#if account.usage && !account.usage.can_write}
+        <button class="primary" disabled={busy} onclick={() => billing('checkout')}>Set up a Sync subscription</button>
+      {/if}
+      <details class="sync-account">
+      <summary>Account and subscription</summary>
+      <p>{account.email ? `Signed in as ${account.email}` : 'Account saved on this device.'}</p>
       {#if account.usage}
         <p>{account.usage.can_write ? (account.usage.paid_until ? 'Subscription active.' : 'Free trial active.') : 'No active Sync subscription.'}
           {#if account.usage.can_write && account.usage.paid_until} Access paid through {new Date(account.usage.paid_until).toLocaleString()}.
@@ -145,14 +156,11 @@
       {/if}
       <p class="muted">Cloud copies expire after a trial or paid access ends. Local notes and attachments stay on this device. Read the <DocsLink path="/settings/sync/#understand-encryption-pausing-and-cancellation">cloud retention policy</DocsLink>.</p>
       <div class="sync-actions">
-        {#if !account.usage?.can_write}<button class="primary" disabled={busy} onclick={() => billing('checkout')}>Open checkout</button>{/if}
         <button class="secondary" disabled={busy} onclick={() => billing('portal')}>Manage subscription</button>
         <button class="secondary" disabled={busy} onclick={() => run(refresh)}>Refresh subscription status</button>
         <button class="secondary" disabled={busy} onclick={signOut}>Sign out on this device</button>
       </div>
-      {#key vault?.root}
-        {#if onopen}<LodeSyncProjects {vault} disabled={busy} canEnroll={account.usage?.can_write ?? false} {inspectProject} {onopen} {onsync} />{/if}
-      {/key}
+      </details>
     {/if}
   {:else if account && sentTo}
     <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void verifyCode(); }}>
@@ -188,4 +196,7 @@
 
 <style>
   .sync-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .sync-account { border-top: 1px solid var(--line); padding-top: 0.5rem; }
+  .sync-account summary { cursor: pointer; }
+  .sync-account[open] > :not(summary) { margin-top: 0.6rem; }
 </style>

@@ -193,10 +193,24 @@ pub(crate) enum ProjectAction {
     HistoryItems {
         root: String,
     },
+    Activity {
+        root: String,
+    },
+    NoteReview {
+        root: String,
+        path: String,
+        keep_both: bool,
+    },
     HistoryPage {
         root: String,
         item_id: String,
         before: Option<String>,
+    },
+    CompareHistory {
+        root: String,
+        item_id: String,
+        before: String,
+        after: String,
     },
     RestoreRevision {
         root: String,
