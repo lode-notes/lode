@@ -1,5 +1,6 @@
 import { parseSearch } from './search-query';
-import { IndexedSearchDocument } from './vault-search';
+import type { SearchTerm } from './search-query';
+import { IndexedSearchDocument, matchesSearchPath } from './vault-search';
 import type { ScoredMatch, VaultSearchResult } from './vault-search';
 import type { SearchRequest, SearchResponse } from './search-client';
 import { fileName, LinkResolver } from './paths';
@@ -27,10 +28,29 @@ async function search(request: Extract<SearchRequest, { type: 'search' }>) {
     const blockResults: VaultSearchResult[] = [];
     let totalBlocks = 0;
     let resolver: LinkResolver | undefined;
-    const resolveLink = (from: string, link: VaultLink) => {
-      resolver ??= new LinkResolver(index.map(({ document }) => document.path),
-        index.flatMap(({ document: { path, aliases } }) => aliases ? [[path, aliases] as const] : []));
-      return resolver.resolve(from, link);
+    const caseSensitiveTargets = new Map<SearchTerm, Set<string>>();
+    const caseInsensitiveTargets = new Map<SearchTerm, Set<string>>();
+    const links = {
+      resolve(from: string, link: VaultLink) {
+        resolver ??= new LinkResolver(index.map(({ document }) => document.path),
+          index.flatMap(({ document: { path, aliases } }) => aliases ? [[path, aliases] as const] : []));
+        return resolver.resolve(from, link);
+      },
+      from(term: SearchTerm, matchCase: boolean) {
+        const cache = matchCase ? caseSensitiveTargets : caseInsensitiveTargets;
+        const cached = cache.get(term);
+        if (cached) return cached;
+        const targets = new Set<string>();
+        for (const { document: { path, links: outgoing } } of index) {
+          if (!outgoing?.length || !matchesSearchPath(path, term, matchCase)) continue;
+          for (const link of outgoing) {
+            const target = links.resolve(path, link);
+            if (target && target !== path) targets.add(target);
+          }
+        }
+        cache.set(term, targets);
+        return targets;
+      },
     };
     let sliceStarted = performance.now();
     const candidates = mode === 'blocks' ? index.slice().sort((a, b) => byPath(a.document.path, b.document.path)) : index;
@@ -38,13 +58,13 @@ async function search(request: Extract<SearchRequest, { type: 'search' }>) {
       const { path } = document.document;
       if (path !== excludePath && !excludedFolders.some((folder) => path.startsWith(folder + '/'))) {
         if (mode === 'blocks') {
-          const { count, matches } = document.blockResults(expression, matchCase, resolveLink,
-            Math.max(0, offset - totalBlocks), Math.max(0, Math.min(limit, offset + limit - totalBlocks)));
+          const { count, matches } = document.blockResults(expression, matchCase,
+            Math.max(0, offset - totalBlocks), Math.max(0, Math.min(limit, offset + limit - totalBlocks)), links);
           totalBlocks += count;
           if (count) blockPaths.push(path);
           if (matches.length) blockResults.push({ path, matches, score: 0, moreMatches: count > matches.length });
         } else {
-          const hit = document.search(expression, matchCase, resolveLink);
+          const hit = document.search(expression, matchCase, links);
           if (hit) hits.push({ document, hit });
         }
       }

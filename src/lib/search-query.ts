@@ -1,4 +1,4 @@
-export const searchScopes = ['file', 'path', 'ext', 'alias', 'content', 'tag', 'linksto', 'line', 'block', 'section', 'heading',
+export const searchScopes = ['file', 'path', 'folder', 'ext', 'alias', 'content', 'tag', 'linksto', 'linksfrom', 'line', 'block', 'section', 'heading',
   'task', 'task-todo', 'task-done', 'syntax', 'match-case', 'ignore-case'] as const;
 export type SearchScope = typeof searchScopes[number];
 

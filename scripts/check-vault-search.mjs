@@ -84,7 +84,7 @@ test('search matches nested Unicode tags when case folding expands the parent na
   assert.equal(search('tag:#i\u0307', [entry], true).length, 0);
   assert.equal(search('tag:"#i\u0307"', [entry]).length, 0);
   const blocks = new IndexedSearchDocument(entry);
-  assert.equal(blocks.blockResults(parseSearch('#i\u0307'), false, () => undefined, 0, 10).count, 1);
+  assert.equal(blocks.blockResults(parseSearch('#i\u0307'), false, 0, 10).count, 1);
 });
 
 test('transcript parsing distinguishes cue identifiers from format headers', () => {
@@ -206,6 +206,14 @@ test('combines Boolean expressions, phrases, glob and scope filters', () => {
   assert.deepEqual(paths('content:/nasa/i', true), ['Projects/Atlas.md']);
 });
 
+test('folder searches match the immediate parent, with a dot for the project root', () => {
+  const files = ['Overview.md', 'Projects/Atlas.md', 'Projects/Active/Today.md'].map((path) => ({ path }));
+  const result = (query) => search(query, files).map(({ path }) => path);
+  assert.deepEqual(result('folder:projects'), ['Projects/Atlas.md']);
+  assert.deepEqual(result('folder:"Projects/Active"'), ['Projects/Active/Today.md']);
+  assert.deepEqual(result('folder:.'), ['Overview.md']);
+});
+
 test('scopes text to Markdown structure and ignores checkbox syntax inside code', () => {
   assert.deepEqual(paths('section:(launch invoice) task-todo:invoice -task-done:invoice'), ['Projects/Atlas.md']);
   assert.deepEqual(paths('section:(invoice NASA)'), []);
@@ -228,7 +236,7 @@ test('returns distinct Markdown blocks with inline tags and source ranges', () =
     '```md', '#decision', '```',
   ].join('\n');
   const doc = new IndexedSearchDocument({ path: 'Meetings/Launch.md', source });
-  const run = (query, offset = 0, limit = 20) => doc.blockResults(parseSearch(query), false, () => undefined, offset, limit);
+  const run = (query, offset = 0, limit = 20) => doc.blockResults(parseSearch(query), false, offset, limit);
   const { count, matches } = run('path:Meetings/ [status:Ready] #decision');
   assert.equal(count, 4);
   assert.deepEqual(matches.map(({ text }) => text), [
@@ -244,7 +252,7 @@ test('returns distinct Markdown blocks with inline tags and source ranges', () =
   const match = matches[1];
   assert.deepEqual(locateSearchMatch('Intro\n' + source, match), { from: match.from + 6, to: match.to + 6 });
   const attachment = new IndexedSearchDocument({ path: 'Manual.pdf', source });
-  assert.equal(attachment.blockResults(parseSearch('#decision'), false, () => undefined, 0, 20).count, 0);
+  assert.equal(attachment.blockResults(parseSearch('#decision'), false, 0, 20).count, 0);
 });
 
 test('plugin Markdown shares literal payloads and keeps search matches in source coordinates', () => {

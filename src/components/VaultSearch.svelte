@@ -230,8 +230,10 @@
     }}>
       <option value="">Add filter</option>
       <option value={'path:""'}>Folder or path</option>
+      <option value={'folder:""'}>Exact folder</option>
       <option value={'file:""'}>File name</option>
       <option value={'tag:""'}>Tag</option>
+      <option value={'linksfrom:""'}>Linked from note</option>
       <option value={'heading:""'}>Heading</option>
       <option value={'[property:""]'}>Property</option>
       <option value={'task-todo:""'}>Open task</option>
@@ -257,6 +259,8 @@
       <li><code>"exact phrase"</code>, <code>one OR two</code>, <code>-(draft OR old)</code></li>
       <li><code>path:Projects/ tag:#work</code>, <code>section:(due review)</code></li>
       <li><code>linksto:"Projects/Roadmap.md"</code> finds notes that link to that file.</li>
+      <li><code>linksfrom:"Projects/Roadmap.md"</code> finds files that note links to directly.</li>
+      <li><code>folder:Projects</code> finds files directly in Projects. Use <code>folder:.</code> for the project root.</li>
       <li><code>line:(/2026-\d+/)</code>, <code>task-todo:call</code>, <code>task-done:review</code></li>
       <li><code>[status:Active OR Draft]</code>, <code>[due:&gt;=2026-01-01]</code></li>
       <li><code>match-case:NASA</code>, <code>ignore-case:nasa</code></li>

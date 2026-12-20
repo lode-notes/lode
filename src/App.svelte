@@ -6031,8 +6031,8 @@
     return startVaultSearch(`match-case:path:/${path}/${selection ? ' ' + selection : ''}`);
   }
 
-  function searchActiveBacklinks(selection?: string) {
-    return startVaultSearch(`match-case:linksto:${quoteSearchTerm(activePath)}${selection ? ' ' + selection : ''}`);
+  function searchActiveLinks(direction: 'linksto' | 'linksfrom', selection?: string) {
+    return startVaultSearch(`match-case:${direction}:${quoteSearchTerm(activePath)}${selection ? ' ' + selection : ''}`);
   }
 
   function showTag(name: string) {
@@ -6525,8 +6525,11 @@
         keywords: 'selected text phrase across project', run: () => searchSelection ? startVaultSearch(searchSelection) : undefined });
     add(file, { id: 'search-current-folder', title: 'Search current folder', detail: 'Project Search', icon: Search,
       keywords: 'path directory active file project', run: () => searchActiveFolder(searchSelection) });
-    add(markdown, { id: 'search-backlinks', title: 'Search backlinks', detail: 'Project Search', icon: Search,
-      keywords: 'incoming links linked mentions active note', run: () => searchActiveBacklinks(searchSelection) });
+    add(markdown,
+      { id: 'search-backlinks', title: 'Search backlinks', detail: 'Project Search', icon: Search,
+        keywords: 'incoming links linked mentions active note', run: () => searchActiveLinks('linksto', searchSelection) },
+      { id: 'search-outgoing-links', title: 'Search outgoing links', detail: 'Project Search', icon: Search,
+        keywords: 'outbound linked files active note', run: () => searchActiveLinks('linksfrom', searchSelection) });
     add(busy, ...([
       ['titles', 'ext:md file:"title"', 'title', 'note name filename'],
       ['aliases', 'alias:"alias"', 'alias', 'alternate note name'],

@@ -19,9 +19,10 @@ test('vault search links the sidebar, editor, saved searches, and query blocks',
     await page.addInitScript(() => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       localStorage.setItem('lode.sample-notes.v1.Start here.md', '# Search dashboard\n\n' +
-        String.fromCharCode(96).repeat(3) + 'query\n[status:ready] tag:#work\n' + String.fromCharCode(96).repeat(3));
+        '[[Atlas launch]] · [Guide](Writing/Paste%20to%20Markdown.md) · [[#Search dashboard]] · [[Missing]]\n\n' +
+        '```query\nlinksfrom:"Start here.md" [status:ready] tag:#work\n```');
       localStorage.setItem('lode.sample-notes.v1.Writing/Wiki links.md',
-        '---\r\nstatus: Ready\r\ntags: [work/atlas]\r\n---\r\n# Atlas\r\n\r\n- [ ] Confirm NASA launch\r\n');
+        '---\r\nstatus: Ready\r\ntags: [work/atlas]\r\naliases: [Atlas launch]\r\n---\r\n# Atlas\r\n\r\n- [ ] Confirm NASA launch\r\n\r\n[[Daily notes]]');
       localStorage.setItem('lode.sample-notes.v1.Daily notes.md', 'a'.repeat(85));
     });
     await page.goto(server.resolvedUrls.local[0]);
@@ -29,9 +30,24 @@ test('vault search links the sidebar, editor, saved searches, and query blocks',
     await embedded.getByRole('button', { name: /Wiki links\.md/ }).waitFor();
     await embedded.getByRole('button', { name: 'Open in Search' }).click();
     const search = page.getByRole('textbox', { name: 'Search project', exact: true });
-    assert.equal(await search.inputValue(), '[status:ready] tag:#work');
+    assert.equal(await search.inputValue(), 'linksfrom:"Start here.md" [status:ready] tag:#work');
     const results = page.getByRole('list', { name: 'Search results', exact: true });
     await results.getByRole('button', { name: 'Wiki links.md Writing' }).waitFor();
+    await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Search outgoing links');
+    await page.getByRole('option', { name: /^Search outgoing links/ }).click();
+    const outgoing = 'match-case:linksfrom:"Start here.md"';
+    assert.equal(await search.inputValue(), outgoing);
+    await results.getByRole('button', { name: 'Paste to Markdown.md Writing' }).waitFor();
+    assert.deepEqual(await results.locator('.file strong').allTextContents(), ['Paste to Markdown.md', 'Wiki links.md']);
+    await search.fill('linksfrom:(/^start here\\.md$/i OR "Writing/Wiki links.md") -linksfrom:"Start here.md"');
+    await results.getByRole('button', { name: 'Daily notes.md', exact: true }).waitFor();
+    assert.deepEqual(await results.locator('.file strong').allTextContents(), ['Daily notes.md']);
+    await search.fill(outgoing);
+    await results.getByRole('button', { name: 'Wiki links.md Writing' }).waitFor();
+    await page.locator('.document-pane[data-active] .cm-content').press('Control+End');
+    await page.keyboard.insertText('\n\n[[Daily notes]]');
+    await results.getByRole('button', { name: 'Daily notes.md', exact: true }).waitFor();
     const query = 'path:Writing/ task-todo:NASA';
     await search.fill(query);
     await results.locator('mark').getByText('NASA', { exact: true }).waitFor();
@@ -80,7 +96,8 @@ test('block queries can be built, browsed, and updated offline', { timeout: 90_0
     await page.addInitScript(() => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       localStorage.setItem('lode.sample-notes.v1.Start here.md', '# Dashboard\n\nLocal approval #decision\n\n' +
-        '```query-blocks\n#decision\n```');
+        '[[Writing/Wiki links]] · [[Writing/Paste to Markdown]]\n\n' +
+        '```query-blocks\n#decision (folder:. OR linksfrom:"Start here.md")\n```');
       localStorage.setItem('lode.sample-notes.v1.Daily notes.md', '# Daily notes\n\nApprove launch #decision\n');
       localStorage.setItem('lode.sample-notes.v1.Writing/Wiki links.md', '# Team meeting\n\n- Approve launch #decision\n- Confirm budget #decision');
       localStorage.setItem('lode.sample-notes.v1.Writing/Paste to Markdown.md', '# More decisions\n\n' +

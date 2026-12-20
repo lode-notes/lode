@@ -15,7 +15,8 @@ Use **Ctrl+K** (**⌘K** on macOS) and choose **Saved searches** to reopen a boo
 
 - **Search selection** looks for the active note’s selected text as a phrase.
 - **Search current folder** searches the active file’s folder and its subfolders. For a file at the project root, it searches root-level files.
-- **Search backlinks** fills in a `linksto:` filter for the active note. The folder and backlink commands add selected text when present.
+- **Search backlinks** fills in a `linksto:` filter for the active note.
+- **Search outgoing links** fills in a `linksfrom:` filter for the active note. The folder and link search commands add selected text when present.
 - **Search titles**, **Search aliases**, **Search tasks**, **Search properties**, and **Search attachments** start queries with `file:`, `alias:`, `task:`, `[property]`, and `ext:` respectively. Type over the highlighted example value to start searching.
 
 The queries open in Project Search for editing and run offline. Run **Find orphan notes**, **Find notes with no outgoing links**, or **Find duplicate titles** to browse and open audit results in the palette. Orphans have no resolved links to or from another note. The outgoing check looks for resolved links to other notes. Duplicate titles match Markdown filenames, ignoring case and the `.md` extension.
@@ -38,13 +39,17 @@ Try `path:Writing/ clipboard` in the sample project. It finds “clipboard” in
 | --- | --- |
 | Words, phrases, and exclusions | `launch (review OR "next steps") -draft` |
 | Markdown files tagged `#work` in Projects | `path:Projects/ file:*.md tag:#work` |
+| Files directly in a folder, or at the project root | `folder:"Projects/Active"` or `folder:.` |
 | Notes with an alias or files by extension | `alias:Roadmap` or `ext:pdf` |
 | Notes that link to a file and contain a word | `linksto:"Projects/Roadmap.md" review` |
+| Files linked from a reading list, filtered by tag and phrase | `linksfrom:"Research/Reading List.md" tag:#todo "field notes"` |
 | Terms in the same line, block, or section | `line:(launch date)`, `block:(contact email)`, `section:(risks owners)` |
 | Headings or tasks | `heading:Decisions`, `task-todo:invoice`, `task-done:review` |
 | Text inside registered plugin Markdown syntax | `syntax:"example term"` |
 | YAML values, ranges, or missing values | `[status:Active OR Draft] [effort:<5]`, `[due:>=2026-01-01]`, `[owner:null]` |
 | Regular expression or exact case | `content:/ticket-\d+/i`, `match-case:NASA` |
+
+`linksfrom:` follows direct links to files in the current project. Use the source note's project-relative path, including `.md`, or use a regular expression to match multiple source paths. For example, `linksfrom:/^Research\// ext:pdf` finds PDFs linked from notes in `Research` and its subfolders. Use `-linksfrom:/./` to find files that no other indexed note links to.
 
 Click an excerpt to open the match or PDF page. **Search syntax and options** shows how Lode parsed the query and lets you include hidden folders. Sort by relevance, name, path, match count, or file date. Bookmark a query or embed it in a note.
 
@@ -68,7 +73,7 @@ path:/^Meetings\// tag:#decision
 ```
 ````
 
-`tag:#decision` and `#decision` look for an inline tag on the matching block. Use `OR`, quoted phrases, or `-` to combine filters, as in `(#decision OR #action) "launch plan" -draft`. Text terms in this example must match within the same Markdown block. File and property filters apply to the source note.
+`tag:#decision` and `#decision` look for an inline tag on the matching block. Use `OR`, quoted phrases, or `-` to combine filters, as in `(#decision OR #action) "launch plan" -draft`. Text terms in this example must match within the same Markdown block. File, link, and property filters apply to the note containing the block.
 
 ## Find text in images, scans, and recordings
 
