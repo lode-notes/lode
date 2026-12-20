@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.lodenotes.Lode</id>
+  <name>Lode</name>
+  <summary>Offline-first Markdown notes and projects</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <developer id="com.lodenotes">
+    <name>Lode Notes</name>
+  </developer>
+  <description>
+    <p>Write Markdown, link related notes, and search projects stored in local folders.</p>
+  </description>
+  <launchable type="desktop-id">com.lodenotes.Lode.desktop</launchable>
+  <url type="homepage">https://lodenotes.com/</url>
+  <url type="bugtracker">https://github.com/lode-notes/lode/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/lode-notes/lode/v1.4.2/docs/readme/workspace.webp</image>
+      <caption>A Markdown note and the project sidebar</caption>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.4.2" date="2026-12-19"/>
+  </releases>
+</component>

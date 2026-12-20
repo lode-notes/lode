@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Lode
+Comment=An offline Markdown workspace
+Exec=lode %U
+Icon=com.lodenotes.Lode
+Terminal=false
+StartupWMClass=lode
+Categories=Office;
+MimeType=x-scheme-handler/lode;
