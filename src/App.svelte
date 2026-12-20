@@ -123,7 +123,7 @@
   import { detailsTabs, dockOrder, dockWidths, editorWidths, explorerTabs, layoutPresets, layoutWithPreset, loadLayout, noteViews, readingWidths, saveLayout, sideLimits, splitLimits } from './lib/layout';
   import type { Layout, LayoutPreset, NoteView, Panel, ReadingWidth } from './lib/layout';
   import { builtInPanelButtons, commandButtonLabel, type BuiltInPanelButton, type CommandButton, type PanelButtonLocation } from './lib/panel-buttons';
-  import { canBindCommand, changeShortcut, eventChord, keyboardPlatform, keyboardStorageKey, loadKeyboard, saveKeyboard, shortcutCatalog, shortcutLabel, shortcutMap } from './lib/keyboard';
+  import { canBindCommand, changeShortcut, eventChord, keyboardPlatform, keyboardStorageKey, loadKeyboard, paneArrowShortcuts, paneNumberShortcuts, saveKeyboard, shortcutCatalog, shortcutLabel, shortcutMap } from './lib/keyboard';
   import { markdownActions } from './lib/editor-commands';
   import { loadOrderedListSettings, orderedListPattern, orderedListStorageKey, saveOrderedListSettings } from './lib/ordered-list-style';
   import type { OrderedListMarker } from './lib/ordered-list-style';
@@ -195,7 +195,7 @@
   import type { MarkdownSyntaxRule } from './lib/plugin-markdown';
   import { pluginJobs } from './lib/plugin-jobs';
   import { pluginGraphPage, queryPluginBase } from './lib/plugin-data-views';
-  import { pluginLayoutGrid, pluginPaneLimit, removePluginPane, splitPluginPane } from './lib/plugin-layout';
+  import { adjacentPane, pluginLayoutGrid, pluginPaneLimit, removePluginPane, splitPluginPane } from './lib/plugin-layout';
   import type { PluginEditorHooks } from './lib/plugin-editor';
   import type { PluginMarkdownRenderer } from './lib/plugin-render';
   import { loadWordLookupSettings, saveWordLookupSettings, selectedLookupWord, wikipediaSearchTerm, type LookupQuery } from './plugins/word-lookup';
@@ -776,15 +776,15 @@
   const documentStart = $derived(railSpace + order.slice(0, documentDockIndex)
     .reduce((offset, id) => offset + (id === 'document' ? 0 : widths[id]), 0));
   const activeItem = $derived(pane.active);
-  const displayPath = $derived.by(() => activeItem.startsWith(pluginTabPrefix)
-    ? pluginViewTitle(activeItem) ?? 'Plugin view' : activeItem || model.vault?.name || 'Lode');
-  const windowTitle = (name: string) => name ? `${name} — Lode` : 'Lode';
+  const windowTitle = $derived.by(() => {
+    const name = activeItem.startsWith(pluginTabPrefix) ? pluginViewTitle(activeItem) ?? 'Plugin view'
+      : isMarkdown(activeItem) ? noteTitle(activeItem) : fileName(activeItem);
+    const label = name || (panes.length > 1 ? `Note pane ${focusedPane + 1}` : model.vault?.name);
+    return label ? `${label} — Lode` : 'Lode';
+  });
   $effect(() => {
     if (!desktopWindow) return;
-    const item = activeItem;
-    const name = item.startsWith(pluginTabPrefix) ? displayPath
-      : isMarkdown(item) ? noteTitle(item) : fileName(item) || model.vault?.name || '';
-    void getCurrentWindow().setTitle(windowTitle(name)).catch(() => undefined);
+    void getCurrentWindow().setTitle(windowTitle).catch(() => undefined);
   });
   const note = $derived(model.documents.get(activeItem));
   $effect(() => {
@@ -3062,8 +3062,12 @@
     const key = eventChord(event);
     if (!key) return;
     const shortcut = shortcutsByKey.get(key);
+    const previous = defaultShortcuts.get(key);
+    const paneShortcut = shortcut ?? previous;
+    if (paneShortcut && ('direction' in paneShortcut || 'paneIndex' in paneShortcut) && menuRequest) return;
+    if (paneShortcut && 'direction' in paneShortcut && (panes.length === 1 ||
+        (key === 'Alt+ArrowUp' || key === 'Alt+ArrowDown') && event.target instanceof Element && event.target.closest('.outline-jump.reorderable'))) return;
     if (!shortcut) {
-      const previous = defaultShortcuts.get(key);
       if (previous?.group === 'App' || (previous?.group === 'Editor' && event.target instanceof Element &&
           activeEditor?.shortcutTarget(previous.id, event.target))) event.preventDefault();
       else if (!currentModal && !menuRequest && !model.busy && trustedPlugins.runHotkey(key, event)) {
@@ -3598,19 +3602,24 @@
     else {
       const tabs = document.getElementById(paneUI[index].id + '-tabs');
       (preview ?? (panes[index].stacked ? element : tabs)?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
-        ?? element?.querySelector<HTMLElement>('.empty-state button'))?.focus({ preventScroll: true });
+        ?? element?.querySelector<HTMLElement>('.empty-state button:not(:disabled)') ?? element)?.focus({ preventScroll: true });
     }
   }
 
-  async function focusOtherPane() {
-    if (model.busy) return;
-    if (panes.length > 1) focusedPane = (focusedPane + 1) % panes.length;
-    else if (view !== 'split' || !note) return;
-    const index = focusedPane;
-    const reading = panes.length === 1 && !readingFocused();
+  async function focusWorkspacePane(index: number, reading = false) {
+    if (!panes[index] || model.busy) return false;
+    const target = paneUI[index];
+    focusedPane = index;
     if (compact) drawer = undefined;
     await tick();
-    if (!currentModal && focusedPane === index) focusNotePane(index, reading);
+    if (!currentModal && focusedPane === index && panes[index] && paneUI[index] === target) focusNotePane(index, reading);
+    return true;
+  }
+
+  function focusOtherPane() {
+    if (panes.length > 1) return focusWorkspacePane((focusedPane + 1) % panes.length);
+    if (view === 'split' && note) return focusWorkspacePane(focusedPane, !readingFocused());
+    return false;
   }
 
   async function switchNoteTab(direction?: -1 | 1) {
@@ -6594,6 +6603,16 @@
     add(busy ?? (panes.length > 1 || view === 'split' && note ? undefined : 'Split the workspace or use Split view.'),
       { id: 'focus-other-pane', title: 'Focus other note pane', detail: 'Workspace', icon: Columns2,
         run: focusOtherPane, keywords: 'switch focus split source preview tabs' });
+    const bounds = trustedGrid?.bounds ?? pluginLayoutGrid(getTrustedLayout()).bounds;
+    for (const { id, title, direction } of paneArrowShortcuts) {
+      const index = adjacentPane(bounds, focusedPane, direction);
+      add(busy ?? (index === undefined ? 'There is no note pane in that direction.' : undefined),
+        { id, title, detail: 'Workspace', icon: Columns2, run: () => index !== undefined && focusWorkspacePane(index) });
+    }
+    for (const { id, title, paneIndex } of paneNumberShortcuts) {
+      add(busy ?? (panes[paneIndex] ? undefined : 'There is no note pane with that number.'),
+        { id, title, detail: 'Workspace', icon: Columns2, run: () => focusWorkspacePane(paneIndex) });
+    }
     add(busy ?? (pane.tabs.length > 1 ? undefined : 'Open at least two tabs in the active pane.'),
       { id: 'switch-tab', title: 'Switch note tab', detail: 'Tabs', icon: ArrowLeftRight, run: () => switchNoteTab(), keywords: 'recent toggle cycle' },
       { id: 'next-tab', title: 'Next note tab', detail: 'Tabs', icon: ArrowRight, run: () => switchNoteTab(1) },
@@ -7536,7 +7555,7 @@
 {/snippet}
 
 <svelte:head>
-  {#if !desktop}<title>{windowTitle(displayPath === 'Lode' ? '' : displayPath)}</title>{/if}
+  {#if !desktop}<title>{windowTitle}</title>{/if}
 </svelte:head>
 
 <div class="workspace" inert={movingTreeEntry} class:mobile-workspace={mobileApp} class:focus-mode={singlePane} class:distraction-free={distractionFree} data-lode-part="workspace" data-status-bar={statusBar} class:status-hidden={statusBar === 'off' || layout.statusBarAutoHide} style:--workspace-columns={columns}
@@ -7801,7 +7820,7 @@
         {@const stackTabs = current.stacked && activeTab >= 0 && !distractionFree}
         {@const leftSidebar = current.sidebars?.left}
         {@const rightSidebar = current.sidebars?.right}
-        <section class="document-pane" data-lode-part="note-pane" data-active={index === focusedPane ? '' : undefined} aria-label={`Note pane ${index + 1}`}
+        <section class="document-pane" data-lode-part="note-pane" data-active={index === focusedPane ? '' : undefined} aria-label={`Note pane ${index + 1}`} tabindex="-1"
           style:grid-area={singlePane ? undefined : trustedGrid?.areas[index]}
           class:stacked-tabs={stackTabs} style:grid-template-columns={stackTabs ? current.tabs.map((_, tab) => tab === activeTab ? 'minmax(0, 1fr)' : 'var(--stacked-tab-size)').join(' ') : undefined}
           onfocusin={() => { if (!model.busy) focusedPane = index; }}

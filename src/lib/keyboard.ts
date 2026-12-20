@@ -1,3 +1,5 @@
+import { pluginPaneLimit } from './plugin-layout';
+
 type Platform = 'mac' | 'linux' | 'windows';
 const platformName = typeof navigator === 'undefined' ? '' : navigator.platform;
 export const keyboardPlatform: Platform = /Mac|iPhone|iPad/.test(platformName) ? 'mac' : /Linux/.test(platformName) ? 'linux' : 'windows';
@@ -15,6 +17,15 @@ export const headingShortcuts = ([1, 2, 3, 4, 5, 6] as const).map((level) => ({
 } as const));
 
 const footnoteShortcut = { id: 'insert-inline-footnote', title: 'Inline footnote', group: 'Editor', keys: ['Mod+Alt+Shift+f'] } as const;
+
+export const paneArrowShortcuts = ([['left', 'Left'], ['right', 'Right'], ['up', 'Up'], ['down', 'Down']] as const)
+  .map(([direction, arrow]) => ({
+    id: `focus-pane-${direction}`, title: `Focus note pane ${direction}`, group: 'App', direction, keys: [`Alt+Arrow${arrow}`],
+  } as const));
+
+export const paneNumberShortcuts = Array.from({ length: pluginPaneLimit }, (_, paneIndex) => ({
+  id: `focus-pane-${paneIndex + 1}`, title: `Focus note pane ${paneIndex + 1}`, group: 'App', paneIndex, keys: [`Alt+${paneIndex + 1}`],
+} as const));
 
 export const shortcutCatalog = [
   { id: 'palette', title: 'Open command palette', group: 'App', keys: ['Mod+k'] },
@@ -38,6 +49,8 @@ export const shortcutCatalog = [
   { id: 'next-tab', title: 'Next note tab', group: 'App', keys: ['Mod+PageDown'] },
   { id: 'previous-tab', title: 'Previous note tab', group: 'App', keys: ['Mod+Shift+Tab', 'Mod+PageUp'], mac: ['Ctrl+Shift+Tab', 'Mod+PageUp'] },
   { id: 'focus-other-pane', title: 'Focus other note pane', group: 'App', keys: ['Alt+q'] },
+  ...paneArrowShortcuts,
+  ...paneNumberShortcuts,
   { id: 'split-notes', title: 'Split or join note panes', group: 'App' },
   { id: 'note-page-down', title: 'Scroll note down a page', group: 'App', keys: ['Alt+PageDown'] },
   { id: 'note-page-up', title: 'Scroll note up a page', group: 'App', keys: ['Alt+PageUp'] },
@@ -165,8 +178,8 @@ export function bindingsFor(settings: KeyboardSettings, id: string, platform = k
   if (override !== undefined) return override ? [override] : [];
   const item = shortcutCatalog.find((entry) => entry.id === id);
   if (!item) return [];
-  if (platform === 'mac' && 'mac' in item) return item.mac;
-  return 'keys' in item ? item.keys : [];
+  if (platform === 'mac' && 'mac' in item && item.mac) return item.mac;
+  return 'keys' in item ? item.keys ?? [] : [];
 }
 
 function shortcutConflict(settings: KeyboardSettings, id: string, keys: readonly string[], additional: CommandShortcut[], platform: Platform) {
@@ -221,7 +234,7 @@ export function normalizeKeyboard(value: unknown, platform = keyboardPlatform): 
   }
   // Keep custom bindings that predate these defaults.
   const assigned = new Set(Object.values(settings.overrides));
-  for (const { id, keys: [key] } of [...headingShortcuts, footnoteShortcut]) {
+  for (const { id, keys: [key] } of [...headingShortcuts, footnoteShortcut, ...paneArrowShortcuts, ...paneNumberShortcuts]) {
     if (!Object.hasOwn(settings.overrides, id) && assigned.has(key)) settings.overrides[id] = null;
   }
   let changed: boolean;

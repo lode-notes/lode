@@ -781,6 +781,7 @@ test('keyboard navigation switches tabs and panes and scrolls the focused note',
     const tabMenu = (pane) => tabGroups.nth(pane).getByRole('button', { name: 'Open files and tab actions' });
     const activePane = (pane) => notePanes.nth(pane).and(page.locator('.document-pane[data-active]')).waitFor();
     const press = (chord) => page.keyboard.press(chord);
+    const windowTitle = (name) => page.waitForFunction((name) => document.title === `${name} — Lode`, name);
 
     await choose('Notes', 'Paste to Markdown');
     await choose('Notes', 'Daily notes');
@@ -816,9 +817,19 @@ test('keyboard navigation switches tabs and panes and scrolls the focused note',
     await notePanes.first().locator('.cm-content:focus').waitFor();
 
     await choose('Commands', 'Split notes');
+    await windowTitle('Note pane 2');
+    await press('Alt+1');
+    await notePanes.first().locator('.cm-content:focus').waitFor();
+    await windowTitle('Daily notes');
+    await press('Alt+ArrowRight');
+    await activePane(1);
+    await press('Alt+ArrowRight');
+    await press('Alt+8');
+    await windowTitle('Note pane 2');
     await choose('Notes', 'Wiki links');
     await activePane(1);
     await activeTab('Wiki links', 1);
+    await windowTitle('Wiki links');
     await press('Alt+Q');
     await activePane(0);
     await notePanes.first().locator('.cm-content:focus').waitFor();
@@ -829,6 +840,16 @@ test('keyboard navigation switches tabs and panes and scrolls the focused note',
     await activePane(1);
     await notePanes.nth(1).locator('.cm-content:focus').waitFor();
 
+    await press('Alt+ArrowLeft');
+    await windowTitle('Start here');
+    await press('Alt+2');
+    await windowTitle('Wiki links');
+    await choose('Commands', 'Split down');
+    await press('Alt+ArrowUp');
+    await windowTitle('Start here');
+    await press('Alt+ArrowDown');
+    await windowTitle('Wiki links');
+
     await page.setViewportSize({ width: 480, height: 800 });
     const [first, second] = await Promise.all([tabGroups.first().boundingBox(), tabGroups.nth(1).boundingBox()]);
     assert.equal(first.y, second.y);
@@ -836,8 +857,10 @@ test('keyboard navigation switches tabs and panes and scrolls the focused note',
     assert.equal(await notePanes.getByRole('tab').count(), 0);
     await tabMenu(0).click();
     await activePane(0);
+    await windowTitle('Start here');
     await tabMenu(1).click();
     await activePane(1);
+    await windowTitle('Wiki links');
     await workspaceBar.getByRole('button', { name: 'Pin Wiki links' }).click();
     await press('Escape');
     await tabGroups.nth(1).locator('[role="tab"][data-pinned]').waitFor();
