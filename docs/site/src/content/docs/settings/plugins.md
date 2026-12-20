@@ -62,6 +62,8 @@ Enable Lode AI for your project, approve AI and trusted app access, then run **A
 
 Use **Copy**, **Insert at cursor**, **Save response as note**, or **Save conversation as note**. For a selection rewrite in current builds, choose **Review replacement**, compare the original and proposed Markdown, then choose **Replace selection** or **Keep original**. **Ask a side question** uses the current context and recent turns. **Return to conversation** discards the side exchange from the chat.
 
+With a compatible Lode AI package and desktop build, right-click a folder in **Files** and choose **Ask AI about this folder…**. Use **Find notes** to narrow the context, then **Review notes** to preview excerpts from up to five notes in that folder and its subfolders. **Save response as note** puts the response in that folder.
+
 ## Project Terminal
 
 Project Terminal is in development for Windows, Linux, and macOS. It opens a shell in your project folder.
