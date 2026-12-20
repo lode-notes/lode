@@ -45,10 +45,24 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             flatpak ostree desktop-file-utils xvfb xdotool dbus
       - run: rustup update stable --no-self-update
       - run: npm ci
-      - run: npm run tauri -- build --bundles deb -- --locked
+      - run: npm run tauri -- build --bundles deb,appimage -- --locked
+      - name: Launch the AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          appimage="$PWD/src-tauri/target/release/bundle/appimage/Lode_${version}_amd64.AppImage"
+          test -x "$appimage"
+          xvfb-run -a dbus-run-session -- bash -eu -s -- "$appimage" <<'SMOKE'
+            "$1" &
+            pid=$!
+            trap 'kill "$pid" 2>/dev/null || true' EXIT
+            timeout 30s xdotool search --sync --onlyvisible --name '^Lode$'
+          SMOKE
       - name: Install and launch the Debian package
         run: |
           shopt -s nullglob
@@ -91,9 +105,10 @@ jobs:
         run: |
           packages="$RUNNER_TEMP/lode-linux-packages"
           cp src-tauri/target/release/bundle/deb/*.deb "$packages/"
+          cp src-tauri/target/release/bundle/appimage/*.AppImage "$packages/"
           cd "$packages"
           shopt -s nullglob
-          sha256sum *.deb *.flatpak *.flatpakref > SHA256SUMS-linux.txt
+          sha256sum *.deb *.AppImage *.flatpak *.flatpakref > SHA256SUMS-linux.txt
       - name: Install and launch the Flatpak
         run: |
           sudo systemctl start dbus.service
@@ -180,7 +195,7 @@ jobs:
           pending=()
           publish_checksums=false
           shopt -s nullglob
-          for asset in *.deb *.flatpak *.flatpakref SHA256SUMS-linux.txt; do
+          for asset in *.deb *.AppImage *.flatpak *.flatpakref SHA256SUMS-linux.txt; do
             published=$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | (.digest // "unknown")' <<< "$release")
             digest=$(sha256sum "$asset" | cut -d ' ' -f1)
             if [[ -z "$published" ]]; then

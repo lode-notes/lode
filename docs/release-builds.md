@@ -7,7 +7,7 @@ Install Node.js 22.13+ and Rust 1.93+ and run `npm ci` on each build host. See t
 | Platform | Build from the repo root | Distribution |
 | --- | --- | --- |
 | Windows x64 | `npm run build:windows` | NSIS installer from `src-tauri/target/release/bundle/nsis/` and `src-tauri/target/release/Lode-portable.exe`. |
-| Linux x64 | `npm run tauri -- build --bundles deb -- --locked` | `.deb` for Debian and Ubuntu from `src-tauri/target/release/bundle/deb/`; the Flatpak bundle uses the same build. See below for automated release packaging. |
+| Linux x64 | `npm run tauri -- build --bundles deb,appimage -- --locked` | `.deb` and `.AppImage` under `src-tauri/target/release/bundle/`. The Flatpak bundle uses the `.deb` from the same build. |
 | macOS (Apple silicon and Intel) | Run the [macOS release workflow](#macos-release) for the release tag. | Developer ID-signed and notarized universal `.dmg` from the `lode-macos-universal` Actions artifact. |
 | Android | `npm run build:android -- --apk --aab --target aarch64 x86_64 --ci` | Use the release-signed APK for GitHub and the signed AAB for Play Console. Keep the release key outside the repo. With the default Tauri version-code calculation, `1.0.0` produces `1000000`; check it against any previously uploaded builds. |
 | iPhone | On a Mac with Xcode: `npm run build:ios -- --target aarch64 --ci` | Archive with the App Store Connect signing team and upload through Xcode for TestFlight or App Store distribution. Advance the build number for repeated uploads of the same version. |
@@ -38,9 +38,10 @@ Before sharing the download, test opening the app from a browser-downloaded disk
 
 ## Linux packages
 
-The [Linux and Android packages workflow](../.github/workflows/platform-packages.yml) builds and smoke-tests both Linux packages and saves them in the `lode-linux-amd64` Actions artifact. Publishing a stable release builds the Linux assets from the tag and attaches the `.deb`, `.flatpak`, and `SHA256SUMS-linux.txt`. With the signed update feed configured, it also publishes `lode.flatpakref`. Leave the Linux assets off the draft in that case so the workflow can generate and publish the signed bundle. For releases without a configured feed, you can attach a manually built and verified set of Linux assets to the draft. A pre-existing `SHA256SUMS-linux.txt` skips the release build.
+The [Linux and Android packages workflow](../.github/workflows/platform-packages.yml) builds and smoke-tests the `.deb`, `.AppImage`, and `.flatpak`, then saves them in the `lode-linux-amd64` Actions artifact. Publishing a GitHub release builds those packages from the tag and attaches them with `SHA256SUMS-linux.txt`. For stable releases with the signed update feed configured, leave the Linux assets off the draft so the workflow can publish the signed bundle and `lode.flatpakref`. If you attach Linux packages manually, include the complete set of verified packages, including the AppImage, before attaching `SHA256SUMS-linux.txt`. A pre-existing `SHA256SUMS-linux.txt` skips the release build.
 
 - **Debian and Ubuntu (x86-64):** `sudo apt install ./Lode_VERSION_amd64.deb`.
+- To run the **x86-64 AppImage**, use `chmod +x Lode_VERSION_amd64.AppImage`, then `./Lode_VERSION_amd64.AppImage`. If FUSE is unavailable, run `./Lode_VERSION_amd64.AppImage --appimage-extract-and-run`.
 - **Flatpak (x86-64):** `flatpak install --user ./lode.flatpakref`, then `flatpak run app.lode.desktop`. The signed `.flatpak` bundle also sets up the update remote for new installs. Lode uses the GNOME runtime from Flathub and can access project folders in your home directory.
 
 Replace `VERSION` with the version you're installing or packaging. To create the Flatpak locally after building the `.deb`, install `flatpak` and `desktop-file-utils`, then run:
