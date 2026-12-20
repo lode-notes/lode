@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-export async function checkProjectGit(page) {
+export async function checkProjectGit(page, expectSchedule = false) {
   const panel = page.getByRole('dialog', { name: 'Project Git', exact: true });
   const run = async (title) => {
     await page.getByRole('button', { name: 'Command palette', exact: true }).click();
@@ -46,5 +46,36 @@ export async function checkProjectGit(page) {
   const synced = (await log()).filter(({ kind }) => kind === 'sync');
   assert.equal(synced.length, 1);
   assert.equal(synced[0].target.url, 'https://example.test/notes.git');
+  const schedule = panel.getByRole('region', { name: 'Scheduled Git sync' });
+  if (expectSchedule) await schedule.waitFor();
+  if (await schedule.count()) {
+    await page.clock.install();
+    await schedule.getByLabel('Direction').selectOption('pushOnly');
+    await schedule.getByLabel('Run every').selectOption({ label: '5 minutes' });
+    const confirmSchedule = page.getByRole('dialog', { name: 'Schedule Git sync' });
+    await schedule.getByRole('button', { name: 'Enable schedule' }).click();
+    await confirmSchedule.getByRole('button', { name: 'Cancel' }).click();
+    await schedule.getByText('Off', { exact: true }).waitFor();
+    assert.equal((await log()).filter(({ kind }) => kind === 'scheduledSync').length, 0);
+    await schedule.getByRole('button', { name: 'Enable schedule' }).click();
+    await confirmSchedule.getByText(/main will use origin\/main at https:\/\/example\.test\/notes\.git/).waitFor();
+    await confirmSchedule.getByRole('button', { name: 'Enable schedule' }).click();
+    await schedule.getByText(/Next run at/).waitFor();
+    await schedule.getByRole('button', { name: 'Run now' }).click();
+    await schedule.getByText(/Completed at .*Pushed local commits/).waitFor();
+    await close();
+    await page.evaluate(() => {
+      window.fixture.gitScheduleResult = { status: 'paused', message: 'Local and upstream histories have diverged.' };
+    });
+    await page.clock.fastForward(5 * 60_000);
+    await page.waitForFunction(() => window.fixture.gitActions.filter(({ kind }) => kind === 'scheduledSync').length === 2);
+    await run('Open Project Git');
+    await schedule.getByText('Paused', { exact: true }).waitFor();
+    assert.equal(await schedule.getByRole('button', { name: 'Run now' }).isEnabled(), false);
+    const attempts = (await log()).filter(({ kind }) => kind === 'scheduledSync');
+    assert.ok(attempts.every(({ direction, target }) => direction === 'pushOnly' && target.upstream === 'origin/main'));
+    await schedule.getByRole('button', { name: 'Turn off' }).click();
+    await schedule.getByText('Off', { exact: true }).waitFor();
+  }
   await close();
 }

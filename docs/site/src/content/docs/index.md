@@ -27,6 +27,7 @@ Lode opens folders of Markdown notes and attachments. Editing, linking, and sear
 | Review an AI rewrite or ask about selected notes | [Lode AI](settings/plugins.md#use-lode-ai) |
 | Plan tasks, review cards, or explore a note graph | [Tasks and Planning](workflows/tasks.md), [Flashcard Review](workflows/flashcards.md), or [Visual Workspace](workflows/visual-workspace.md) |
 | Link a second device | [Lode Sync](settings/sync.md) |
+| Schedule free Git backups on desktop | [Project Git](workflows/git.md#schedule-free-git-backups) |
 | Make a command, panel, or paste cleanup rule | [Build a plugin](settings/build-a-plugin.md) |
 
 Want to help improve Lode? Read the [contribution guide on GitHub](https://github.com/lode-notes/lode/blob/main/CONTRIBUTING.md).

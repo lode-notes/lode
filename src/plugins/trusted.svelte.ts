@@ -639,16 +639,19 @@ export class TrustedPlugins {
         mount: (root, context) => wrap(modal.mount, () => context.close())(root, context) });
       const projectGit = officialProjectRead && officialProjectGit && desktop ? (() => {
         const git = host.projectGit();
+        const sendGit = async (request: GitRequest) => {
+          check();
+          const reply: unknown = await invoke('community_native_git', { token, action: request });
+          check();
+          return reply;
+        };
+        let schedule: ReturnType<typeof git.createSchedule> | undefined;
         return {
+          createSchedule: () => schedule ??= git.createSchedule(sendGit, signal),
           watchAccess: git.watchAccess,
           prepareDiff: git.prepareDiff,
           openDialog: openWideDialog,
-          request: (action: GitRequest, signal: AbortSignal) => git.request(action, async (request) => {
-            check();
-            const reply: unknown = await invoke('community_native_git', { token, action: request });
-            check();
-            return reply;
-          }, signal),
+          request: (action: GitRequest, signal: AbortSignal) => git.request(action, sendGit, signal),
         };
       })() : undefined;
       const visualWorkspace = officialProjectRead && officialVisualWorkspace ? {

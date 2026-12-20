@@ -11,6 +11,8 @@ Lode Sync is an optional paid hosted service. The client, encryption code, and p
 
 Use a single sync service per project. Hosted deployment, billing, and recovery evidence live in the private backend runbooks. The public client and its local unit tests run without that checkout.
 
+[Project Git](site/src/content/docs/workflows/git.md#schedule-free-git-backups) is a free desktop plugin for scheduled backups of commits to a remote you configure. Its schedule runs locally while the project is open. Use a separate project for Lode Sync.
+
 ## Windows preview
 
 Configured Windows preview builds support six-digit email sign-in, subscription status and usage, Stripe Checkout and the billing portal, and opt-in encrypted project enrollment. Enrollment uploads only the encrypted project-key envelope. After a separate upload approval, the open project syncs Markdown notes and folders and can queue individual attachment uploads. Pausing stops the worker and clears the approval; uploads require a fresh review on resume. Settings and plugin data stay local.

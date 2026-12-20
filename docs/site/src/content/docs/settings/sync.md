@@ -7,6 +7,8 @@ sidebar:
 
 Lode Sync is an optional paid service. App settings and plugin data stay local. See the [billing and trial page](https://lodenotes.com/sync/) for current availability.
 
+For free scheduled backups of committed changes from your desktop to a Git remote you choose, see [Project Git](../workflows/git.md#schedule-free-git-backups). Use one sync method per project.
+
 | Platform | Sync support |
 | --- | --- |
 | Windows | Upload and download selected notes and folders, with attachments on demand. |

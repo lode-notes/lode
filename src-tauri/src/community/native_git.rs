@@ -16,7 +16,7 @@ const WRITE: &[Permission] = &[
 fn authorize(action: &Value, grants: &[Permission]) -> Result<()> {
     let write = match action.get("kind").and_then(Value::as_str) {
         Some("status" | "history" | "commitFiles" | "diff" | "syncTarget") => false,
-        Some("init" | "stage" | "unstage" | "commit" | "sync") => true,
+        Some("init" | "stage" | "unstage" | "commit" | "sync" | "scheduleTarget" | "scheduledSync") => true,
         _ => return Err("Unsupported Project Git action.".into()),
     };
     if !READ.iter().all(|grant| grants.contains(grant)) {
@@ -44,6 +44,17 @@ pub async fn community_native_git(
         let _operation = GIT_OPERATION
             .try_lock()
             .map_err(|_| "Another Lode Git operation is in progress.")?;
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+        if matches!(action.get("kind").and_then(Value::as_str), Some("scheduleTarget" | "scheduledSync"))
+            && crate::lode_sync::has_project_binding(&window, &identity.project)?
+        {
+            let message = "This project is linked to Lode Sync. Use a separate project for scheduled Git sync.";
+            return if action.get("kind").and_then(Value::as_str) == Some("scheduledSync") {
+                Ok(serde_json::json!({ "status": "paused", "message": message }))
+            } else {
+                Err(message.into())
+            };
+        }
         run(
             window.app_handle(),
             &identity,
@@ -73,6 +84,9 @@ mod tests {
         assert!(authorize(&json!({"kind": "commit"}), READ).is_err());
         let grants = [READ, WRITE].concat();
         assert!(authorize(&json!({"kind": "sync"}), &grants).is_ok());
+        assert!(authorize(&json!({"kind": "scheduleTarget"}), READ).is_err());
+        assert!(authorize(&json!({"kind": "scheduledSync"}), READ).is_err());
+        assert!(authorize(&json!({"kind": "scheduledSync"}), &grants).is_ok());
         assert!(authorize(&json!({"kind": "sync", "root": "other"}), &grants).is_err());
         assert!(authorize(&json!({"kind": "command"}), &grants).is_err());
     }

@@ -13,11 +13,13 @@ async function fixturePackage(path) {
   return { ...JSON.parse(bytes), sha256: createHash('sha256').update(bytes).digest('hex') };
 }
 
-test('project palette opens Bases and scoped views from installed official plugins', { timeout: 120_000 }, async () => {
+const gitOnly = process.env.LODE_TEST_PROJECT_GIT_ONLY === '1';
+test(gitOnly ? 'Project Git runs a confirmed schedule with the panel closed' : 'project palette opens Bases and scoped views from installed official plugins', { timeout: 120_000 }, async () => {
   const [visual, git] = await Promise.all([
     fixturePackage(process.env.LODE_TEST_VISUAL_WORKSPACE_PACKAGE),
     fixturePackage(process.env.LODE_TEST_PROJECT_GIT_PACKAGE),
   ]);
+  if (gitOnly && !git) throw new Error('Set LODE_TEST_PROJECT_GIT_PACKAGE to the built package.');
   const outDir = process.env.LODE_TEST_BASES_DIST;
   const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
     : await createServer({ server: { port: 0, strictPort: false } });
@@ -157,7 +159,11 @@ test('project palette opens Bases and scoped views from installed official plugi
                 staged.clear();
                 return 'bbbbbbb';
               }
-              if (action.kind === 'syncTarget') return syncTarget;
+              if (action.kind === 'syncTarget' || action.kind === 'scheduleTarget') return syncTarget;
+              if (action.kind === 'scheduledSync') {
+                if (JSON.stringify(action.target) !== JSON.stringify(syncTarget)) throw new Error('Scheduled Git destination changed');
+                return window.fixture.gitScheduleResult ?? { status: 'complete', message: 'Pushed local commits.' };
+              }
               if (action.kind === 'sync') return 'Pushed local commits.';
               throw new Error(`Unexpected Git action ${action.kind}`);
             }
@@ -225,6 +231,13 @@ test('project palette opens Bases and scoped views from installed official plugi
     await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
     const embed = page.getByRole('region', { name: 'Embedded base', exact: true }).filter({ has: page.getByRole('table', { name: 'Budget' }) });
     await embed.getByRole('table', { name: 'Budget' }).getByText('Sum: 22', { exact: true }).waitFor();
+    if (gitOnly) {
+      await page.locator('.vault-tree [data-tree-path="Atlas.md"]').click();
+      await page.locator('.document-pane[data-active] .cm-content').filter({ hasText: 'Atlas' }).focus();
+      await checkProjectGit(page, true);
+      assert.deepEqual(errors, []);
+      return;
+    }
     const dataview = page.getByRole('region', { name: 'Embedded Dataview' });
     await dataview.getByRole('button', { name: 'Cedar', exact: true }).waitFor();
     await embed.getByRole('button', { name: 'Budget.base' }).click();

@@ -1,10 +1,11 @@
 import type { PluginCleanup, PluginPermission } from '@lode/plugin-sdk';
 import { confirm } from './confirm-dialog';
+import { projectGitSchedule } from './project-git-schedule';
 import type { DesktopVault } from './vault';
 import type { Workspace } from './workspace.svelte';
 
 export type GitRequest = { kind: string; [field: string]: unknown };
-type NativeGit = (action: GitRequest) => Promise<unknown>;
+export type NativeGit = (action: GitRequest) => Promise<unknown>;
 type GitAccess = { busy: boolean; writable: boolean };
 
 export function projectGitAccess(model: Workspace, vault: DesktopVault, active: () => boolean,
@@ -19,6 +20,21 @@ export function projectGitAccess(model: Workspace, vault: DesktopVault, active: 
 
   return {
     watchAccess: (listen: (access: GitAccess) => void) => watch(() => ({ busy: model.busy, writable }), listen),
+    createSchedule(send: NativeGit, signal: AbortSignal) {
+      return projectGitSchedule(vault.root, writable, signal, check, async (request) => {
+        check(signal);
+        return send(request);
+      }, async (request, changesFiles) => {
+        try {
+          return await model.runProjectOperation(vault, () => {
+            check(signal);
+            return send(request);
+          }, changesFiles);
+        } finally {
+          if (changesFiles && model.vault === vault) await reconcileTabs();
+        }
+      }, () => model.busy);
+    },
     async prepareDiff(path: string) {
       check();
       const prepared = await prepareDiff(path);
@@ -26,6 +42,7 @@ export function projectGitAccess(model: Workspace, vault: DesktopVault, active: 
     },
     async request(action: GitRequest, send: NativeGit, operation: AbortSignal) {
       check(operation);
+      if (action.kind === 'scheduledSync' || action.kind === 'scheduleTarget') throw new Error('Use the Project Git schedule controls.');
       if (!['init', 'stage', 'unstage', 'commit', 'sync'].includes(action.kind)) return send(action);
       if (!writable) throw new Error('Allow project changes before using Git write operations.');
       const sync = action.kind === 'sync';

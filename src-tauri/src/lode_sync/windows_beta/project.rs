@@ -210,6 +210,11 @@ fn project_paths(window: &WebviewWindow, path: &str) -> Result<(PathBuf, PathBuf
     Ok((root, binding))
 }
 
+pub(crate) fn has_project_binding(window: &WebviewWindow, path: &Path) -> Result<bool> {
+    let (_, binding) = project_paths(window, path.to_str().ok_or(PREVIEW_FAILED)?)?;
+    Ok(load(&binding)?.is_some())
+}
+
 #[cfg(windows)]
 fn sync_state_dir(profile: &Path) -> std::io::Result<PathBuf> {
     let dir = profile.join("lode-sync");
