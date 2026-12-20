@@ -8,12 +8,13 @@
   import Layers from '@lucide/svelte/icons/layers';
   import Pin from '@lucide/svelte/icons/pin';
   import X from '@lucide/svelte/icons/x';
+  import { visibilityLabels, type Side, type Visibility } from '../lib/layout';
   import { isMarkdown, fileName, noteTitle } from '../lib/paths';
   import type { NotePane, NoteTab } from '../lib/note-tabs';
   import ProjectIcon from './ProjectIcon.svelte';
   import type { ProjectIcon as Icon } from '../lib/project-icons';
 
-  let { pane, id, label, emptyLabel, focused, disabled, customTitle, iconFor, onfocuspane, onopen, onclose, onpin, onstep, onreopen, onstack, ondetach, oncontextmenu }: {
+  let { pane, id, label, emptyLabel, focused, disabled, customTitle, iconFor, onfocuspane, onopen, onclose, onpin, onstep, onreopen, onstack, ondetach, oncontextmenu, onsidebar }: {
     pane: NotePane;
     id: string;
     label: string;
@@ -31,7 +32,11 @@
     onstack: () => void;
     ondetach?: (path: string) => void;
     oncontextmenu: (event: MouseEvent, tab: NoteTab) => void;
+    onsidebar: (side: Side, mode: Visibility) => void;
   } = $props();
+
+  const sides = ['left', 'right'] as const;
+  const modes = ['shown', 'hidden', 'auto'] as const;
 
   let strip = $state<HTMLDivElement>();
   let trigger: HTMLButtonElement;
@@ -111,9 +116,9 @@
     {/each}
   </div>
   {/if}
-  <button class="icon-button small note-tabs-trigger" aria-label="Open files and tab actions" title="Open files and tab actions"
+  <button class="icon-button small note-tabs-trigger" aria-label="Open files and tab actions" title="Open files, tab actions, and pane sidebars"
     aria-expanded={menuOpen} aria-controls={`${id}-tabs-menu`} bind:this={trigger} onclick={toggleMenu}
-    disabled={!pane.tabs.length && !pane.closed.length}>
+    {disabled}>
     <ChevronDown size={17} />
   </button>
   <div class="note-tabs-menu" id={`${id}-tabs-menu`} hidden={!menuOpen} role="group" aria-label="Open files and tab actions" bind:this={menu}>
@@ -146,5 +151,20 @@
       <button disabled={disabled || pane.position >= pane.history.length - 1} onclick={() => closeMenu(() => onstep(1))}><ArrowRight size={15} /> Next file</button>
       <button disabled={disabled || !pane.closed.length} onclick={() => closeMenu(onreopen)}><History size={15} /> Reopen closed file</button>
     </div>
+    <div class="note-menu-sidebars" role="group" aria-label="Pane sidebars">
+      {#each sides as side}
+        <label>{side === 'left' ? 'Left sidebar (Files)' : 'Right sidebar (Outline)'}
+          <select value={pane.sidebars?.[side] ?? 'hidden'} {disabled}
+            onchange={(event) => onsidebar(side, event.currentTarget.value as Visibility)}>
+            {#each modes as mode}<option value={mode}>{visibilityLabels[mode]}</option>{/each}
+          </select>
+        </label>
+      {/each}
+    </div>
   </div>
 </div>
+
+<style>
+  .note-menu-sidebars { display: grid; gap: 4px; margin-top: 4px; padding: 4px 7px; border-top: 1px solid var(--line); font-size: .86rem; }
+  .note-menu-sidebars label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+</style>

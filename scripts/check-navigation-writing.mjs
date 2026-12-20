@@ -117,6 +117,17 @@ test('opening a saved workspace keeps tabs in the background of an empty pane', 
   assert.deepEqual(restored.tabs, [{ path: 'Background.md', pinned: false }]);
 });
 
+test('pane sidebar modes restore independently and survive closing the last tab', () => {
+  const first = { ...openTab(notePane(), 'First.md'), sidebars: { left: 'shown', right: 'auto' } };
+  const second = { ...notePane(), sidebars: { left: 'invalid', right: 'hidden' } };
+  const [saved] = normalizeSavedWorkspaces([{ name: 'Sidebars', vault: null, panes: [first, second], focused: 0 }]);
+  const { panes } = restoreWorkspace(saved, new Set(['First.md']));
+  assert.deepEqual(panes[0].sidebars, { left: 'shown', right: 'auto' });
+  assert.deepEqual(panes[1].sidebars, { right: 'hidden' });
+  assert.deepEqual(closeTab(panes[0], 'First.md').sidebars, panes[0].sidebars);
+  assert.equal(notePane().sidebars, undefined);
+});
+
 test('restoring too many active tabs keeps the focused pane populated', () => {
   const paths = Array.from({ length: 7 }, (_, index) => 'Note ' + index + '.md');
   const panes = paths.map((path) => notePane([{ path, pinned: false }]));
@@ -145,6 +156,16 @@ test('tab eviction accounts for recent visits through back and forward navigatio
   const [opened] = openTabInPanes([pane], 0, 'New.md');
   assert.equal(opened.active, 'New.md');
   assert.deepEqual(opened.tabs.map(({ path }) => path), [...paths.slice(0, -1), 'New.md']);
+});
+
+test('opening a file from a pane sidebar only replaces tabs in that pane', () => {
+  const other = ['A.md', 'B.md', 'C.md', 'D.md', 'E.md'].reduce(openTab, notePane());
+  const current = openTab(notePane(), 'Current.md');
+  const panes = [other, current];
+  const opened = openTabInPanes(panes, 1, 'New.md', false, 'pane');
+  assert.equal(opened[0], other);
+  assert.deepEqual(opened[1].tabs, [{ path: 'New.md', pinned: false }]);
+  assert.equal(openTabInPanes([other, pinTab(current, 'Current.md')], 1, 'New.md', false, 'pane'), undefined);
 });
 
 test('evicting the active tab preserves the navigation branch point', () => {

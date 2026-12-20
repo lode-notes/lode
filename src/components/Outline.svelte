@@ -12,14 +12,14 @@
     readonly: boolean;
     updating?: boolean;
     selected?: number;
-    bookmarked: ReadonlySet<string>;
+    bookmarked?: ReadonlySet<string>;
     contextRow?: string;
     onjump: (section: Section, index: number) => void;
-    onmove: (source: Section, target: Section, side: 'before' | 'after') => void;
-    oncolor: (section: Section) => void;
-    onbookmark: (section: Section) => void;
+    onmove?: (source: Section, target: Section, side: 'before' | 'after') => void;
+    oncolor?: (section: Section) => void;
+    onbookmark?: (section: Section) => void;
     onextract?: (section: Section) => void;
-    oncontextmenu: (event: MouseEvent, section: Section, index: number) => void;
+    oncontextmenu?: (event: MouseEvent, section: Section, index: number) => void;
   } = $props();
 
   let dragging = $state.raw<{ section: Section; snapshot: Section[]; pointer: number; x: number; y: number }>();
@@ -80,7 +80,7 @@
     suppressClick = moved;
     resetDrag();
     const section = destination && sections.find(({ from }) => from === destination.from);
-    if (section && destination) onmove(dragged, section, destination.side);
+    if (section && destination) onmove?.(dragged, section, destination.side);
   }
 
   function jump(event: MouseEvent, section: Section, index: number) {
@@ -92,7 +92,7 @@
   }
 
   function keyboardMove(event: KeyboardEvent, section: Section) {
-    if (readonly || !event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+    if (!onmove || readonly || !event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
     event.preventDefault();
     const siblings = sections.filter(({ level, parent }) => level === section.level && parent === section.parent);
     const above = event.key === 'ArrowUp';
@@ -106,12 +106,12 @@
     <ul class="outline-list" aria-label="Document headings">
       {#each sections as section, index (section.id)}
         {@const words = counts?.get(section.from)}
-        {@const reorderable = !readonly && (siblings.get(`${section.parent}:${section.level}`) ?? 0) > 1}
+        {@const reorderable = Boolean(onmove) && !readonly && (siblings.get(`${section.parent}:${section.level}`) ?? 0) > 1}
         <li class="outline-row" class:drop-before={target?.indicator === section.from && target.side === 'before'}
           class:drop-after={target?.indicator === section.from && target.side === 'after'}
           class:dragging={moved && dragging?.section.from === section.from}
           data-outline-line={index} data-context-target={contextRow === section.id ? '' : undefined}
-          oncontextmenu={(event) => oncontextmenu(event, section, index)}
+          oncontextmenu={(event) => oncontextmenu?.(event, section, index)}
           style:--indent={section.indent} style:--heading-override={colors?.get(index)}>
           <button class="outline-jump" class:reorderable aria-current={selected === index ? 'location' : undefined}
             title={section.title} onclick={(event) => jump(event, section, index)} onkeydown={(event) => keyboardMove(event, section)}
@@ -125,13 +125,18 @@
               <span class="visually-hidden">{label}</span>
             {/if}
           </button>
-          <button class="outline-color outline-bookmark" aria-label={`Bookmark ${section.title}`} aria-pressed={bookmarked.has(section.id)}
-            title={bookmarked.has(section.id) ? 'Remove heading bookmark' : 'Bookmark heading'} onclick={() => onbookmark(section)}>
-            <BookmarkIcon size={13} fill={bookmarked.has(section.id) ? 'currentColor' : 'none'} />
-          </button>
-          <button class="outline-color" aria-label={`Change color for ${section.title}`} title="Heading color" onclick={() => oncolor(section)}>
-            <Palette size={13} />
-          </button>
+          {#if onbookmark}
+            {@const saved = bookmarked?.has(section.id) ?? false}
+            <button class="outline-color outline-bookmark" aria-label={`Bookmark ${section.title}`} aria-pressed={saved}
+              title={saved ? 'Remove heading bookmark' : 'Bookmark heading'} onclick={() => onbookmark?.(section)}>
+              <BookmarkIcon size={13} fill={saved ? 'currentColor' : 'none'} />
+            </button>
+          {/if}
+          {#if oncolor}
+            <button class="outline-color" aria-label={`Change color for ${section.title}`} title="Heading color" onclick={() => oncolor?.(section)}>
+              <Palette size={13} />
+            </button>
+          {/if}
           {#if onextract}
             <button class="outline-color" aria-label={`Extract ${section.title}`} title="Extract section to a new note" disabled={readonly} onclick={() => onextract?.(section)}>
               <Scissors size={13} />

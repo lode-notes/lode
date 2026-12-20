@@ -1382,10 +1382,11 @@
   const projectName = $derived(model.vault?.name ?? (desktop ? 'No project open' : 'Sample project'));
   const vaultStatus = $derived(model.indexing ? 'Indexing project…' : model.indexMisses ? `${model.indexMisses} items could not be indexed` : projectName);
   const sections = $derived(note?.outline ?? []);
-  const currentHeading = $derived.by(() => {
-    const next = sections.findIndex((section) => section.from > currentUI.cursor);
+  const currentHeading = $derived(headingAtCursor(sections, currentUI.cursor));
+  function headingAtCursor(sections: readonly Section[], cursor: number) {
+    const next = sections.findIndex((section) => section.from > cursor);
     return (next === -1 ? sections.length : next) - 1;
-  });
+  }
   const themeNoteKey = $derived(JSON.stringify([theme.mode, vaultKey, activePath]));
   const noteColors = $derived(theme.headings[themeNoteKey]);
   const previewColors = $derived.by(() => {
@@ -3473,7 +3474,7 @@
     return changePanes(panes.map((current, position) => position === index ? next : current), index);
   }
 
-  async function openFileTab(path: string, index = focusedPane, next = panes) {
+  async function openFileTab(path: string, index = focusedPane, next = panes, replacementScope: 'workspace' | 'pane' = 'workspace') {
     if (model.busy || !next[index] || (path.startsWith(pluginTabPrefix) && !pluginViewTitle(path))) return false;
     if (isManagedPluginTab(path)) {
       const from = next.findIndex(({ tabs }) => tabs.some((tab) => tab.path === path));
@@ -3482,7 +3483,7 @@
         if (moved) return changePanes(next.map((pane, position) => position === from ? moved[0] : position === index ? moved[1] : pane), index);
       }
     }
-    const opened = openTabInPanes(next, index, path);
+    const opened = openTabInPanes(next, index, path, false, replacementScope);
     if (!opened) {
       notify(`Close a tab before opening another file. Up to ${openTabLimit} tabs can be open.`);
       return false;
@@ -3814,9 +3815,9 @@
     }
     const workspace: SavedWorkspace = {
       name, vault: vaultKey, focused: focusedPane, paneTree: trustedLayout,
-      panes: panes.map(({ tabs, active, view, stacked }) => ({
+      panes: panes.map(({ tabs, active, view, stacked, sidebars }) => ({
         tabs: tabs.filter(({ path }) => !path.startsWith(pluginTabPrefix) || communityTabs.get(path)?.persistent),
-        active: active.startsWith(pluginTabPrefix) && !communityTabs.get(active)?.persistent ? '' : active, view: view ?? layout.view, stacked,
+        active: active.startsWith(pluginTabPrefix) && !communityTabs.get(active)?.persistent ? '' : active, view: view ?? layout.view, stacked, sidebars,
       })),
       layout: {
         ...layout,
@@ -3963,10 +3964,10 @@
     }
   }
 
-  function jumpTo(section: Section, index: number) {
-    currentUI.blockFocus = undefined;
-    currentUI.heading = { from: section.from, index };
-    currentUI.cursor = section.from;
+  function jumpTo(section: Section, index: number, ui = currentUI) {
+    ui.blockFocus = undefined;
+    ui.heading = { from: section.from, index };
+    ui.cursor = section.from;
   }
 
   async function jumpToResultLocation(path: string, index: number, location?: ResultLocation) {
@@ -7576,6 +7577,7 @@
             onfocuspane={() => { if (!model.busy) focusedPane = index; }} onopen={(path) => openFileTab(path, index)}
             onclose={(path) => activateTabs(closeTab(current, path), index)} onpin={(path) => setPane(index, pinTab(current, path))}
             oncontextmenu={(event, tab) => tabContextMenu(event, index, tab)}
+            onsidebar={(side, mode) => setPane(index, { ...current, sidebars: { ...current.sidebars, [side]: mode } })}
             onstack={() => setPane(index, { ...current, stacked: !current.stacked })} ondetach={mobileApp ? undefined : (path) => detachNoteTab(path, index)}
             onstep={(direction) => activateTabs(stepTab(current, direction), index)} onreopen={() => reopenTab(index)} />
         {/each}
@@ -7797,6 +7799,8 @@
         {@const coloredSections = colors && document ? document.outline ?? [] : []}
         {@const activeTab = current.tabs.findIndex((tab) => tab.path === current.active)}
         {@const stackTabs = current.stacked && activeTab >= 0 && !distractionFree}
+        {@const leftSidebar = current.sidebars?.left}
+        {@const rightSidebar = current.sidebars?.right}
         <section class="document-pane" data-lode-part="note-pane" data-active={index === focusedPane ? '' : undefined} aria-label={`Note pane ${index + 1}`}
           style:grid-area={singlePane ? undefined : trustedGrid?.areas[index]}
           class:stacked-tabs={stackTabs} style:grid-template-columns={stackTabs ? current.tabs.map((_, tab) => tab === activeTab ? 'minmax(0, 1fr)' : 'var(--stacked-tab-size)').join(' ') : undefined}
@@ -7816,10 +7820,27 @@
           {/if}
           <div class="pane-content" id={id + '-content'} data-trusted-plugin-view={trustedView?.scope ?? trustedView?.path}
             role={current.active ? (distractionFree ? 'region' : 'tabpanel') : undefined}
+            class:has-left-sidebar={!singlePane && leftSidebar === 'shown'}
+            class:has-right-sidebar={!singlePane && rightSidebar === 'shown'}
             style:grid-column={stackTabs ? activeTab + 1 : undefined}
             aria-label={distractionFree && document ? noteTitle(document.active) : undefined}
             aria-labelledby={current.active && !distractionFree ? id + '-tab-' + activeTab : undefined}
             oncontextmenu={(event) => customViewContextMenu(event, current.active, index)}>
+             {#if leftSidebar}
+               <aside class="pane-sidebar pane-sidebar-left" class:auto-hide={leftSidebar === 'auto'}
+                 hidden={singlePane || leftSidebar === 'hidden'} aria-label={`Files in note pane ${index + 1}`}>
+                 <h2>Files</h2>
+                 {#if !desktop || model.vault}
+                   {#key vaultKey}
+                     <VaultTree entries={treeEntries} active={current.active} disabled={workspaceBusy} sort={treePreferences.sort}
+                       {hiddenFolders} {folderNotes} hideFolderNoteFiles={treePreferences.hideFolderNoteFiles}
+                       iconFor={projectIconFor} onselect={(entry) => openFileTab(entry.path, index, panes, 'pane')} />
+                   {/key}
+                 {:else}
+                   <p class="panel-empty">Open a project to see its files.</p>
+                 {/if}
+               </aside>
+             {/if}
              {#if trustedView || viewer}
                {#if !trustedView?.managed || !singlePane || index === focusedPane}
                  <TrustedPluginMount mount={trustedView?.mount ?? viewer!.mount} path={current.active} content />
@@ -8027,6 +8048,22 @@
                   <button class="primary" disabled={workspaceBusy} onclick={() => { focusedPane = index; void openPalette('notes'); }}>Find a note</button>
                 {/if}
               </div>
+            {/if}
+            {#if rightSidebar}
+              <aside class="pane-sidebar pane-sidebar-right" class:auto-hide={rightSidebar === 'auto'}
+                hidden={singlePane || rightSidebar === 'hidden'} aria-label={`Outline in note pane ${index + 1}`}>
+                <h2>Outline</h2>
+                <div class="sidebar-content">
+                  {#if document}
+                    {@const paneSections = document.outline ?? []}
+                    <Outline sections={paneSections} source={layout.outlineWordCounts ? document.draft : undefined} readonly
+                      updating={document.outlineUpdating} selected={headingAtCursor(paneSections, ui.cursor)}
+                      onjump={(section, headingIndex) => { if (!model.busy) jumpTo(section, headingIndex, ui); }} />
+                  {:else}
+                    <p class="panel-empty">Open a note to see its outline.</p>
+                  {/if}
+                </div>
+              </aside>
             {/if}
           </div>
         </section>

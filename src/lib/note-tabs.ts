@@ -1,4 +1,4 @@
-import type { NoteView } from './layout';
+import type { NoteView, PaneSidebars } from './layout';
 import type { ResultLocation } from './commands';
 
 export interface NoteTab {
@@ -16,6 +16,7 @@ export interface NotePane {
   closed: NoteTab[];
   view?: NoteView;
   stacked?: boolean;
+  sidebars?: PaneSidebars;
 }
 
 const historyLimit = 50;
@@ -61,7 +62,8 @@ export function replaceActiveTab(pane: NotePane, path: string) {
   return { ...next, tabs };
 }
 
-export function openTabInPanes(panes: NotePane[], index: number, path: string, background = false): NotePane[] | undefined {
+export function openTabInPanes(panes: NotePane[], index: number, path: string, background = false,
+  replacementScope: 'workspace' | 'pane' = 'workspace'): NotePane[] | undefined {
   function open(pane: NotePane) {
     if (background && pane.tabs.some((tab) => tab.path === path)) return pane;
     const next = openTab(pane, path);
@@ -75,8 +77,7 @@ export function openTabInPanes(panes: NotePane[], index: number, path: string, b
   }
 
   let replacement: { index: number; path: string } | undefined;
-  const paneOrder = [...panes.keys()].filter((position) => position !== index);
-  paneOrder.unshift(index);
+  const paneOrder = replacementScope === 'pane' ? [index] : [index, ...[...panes.keys()].filter((position) => position !== index)];
   for (const position of paneOrder) {
     const current = panes[position];
     const candidates = current.tabs.filter((tab) => !tab.pinned && tab.path !== current.active);
@@ -175,7 +176,7 @@ export function closeTab(pane: NotePane, path: string): NotePane {
   const history = uniqueNeighbors([...before, ...after]);
   const position = Math.max(0, previous.length - 1);
   if (history.length) return { ...pane, tabs, active: history[position], recent: visit(recent, history[position]), closed, history, position };
-  return { ...notePane(tabs, tabs[index]?.path ?? tabs[index - 1]?.path, pane.view, pane.stacked), closed };
+  return { ...notePane(tabs, tabs[index]?.path ?? tabs[index - 1]?.path, pane.view, pane.stacked), closed, sidebars: pane.sidebars };
 }
 
 export function pruneTabs(pane: NotePane, available: ReadonlySet<string>): NotePane {

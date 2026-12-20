@@ -47,6 +47,53 @@ async function runPaletteCommand(page, title) {
   await input.press('Enter');
 }
 
+test('pane sidebars target their own pane, reveal at its edges, and restore with a workspace', { timeout: 60000 }, () => withApp(async (page) => {
+  const first = page.getByRole('region', { name: 'Note pane 1' });
+  const second = page.getByRole('region', { name: 'Note pane 2' });
+  const files = second.getByRole('complementary', { name: 'Files in note pane 2' });
+  const outline = second.getByRole('complementary', { name: 'Outline in note pane 2' });
+  await page.getByRole('button', { name: 'Split notes' }).click();
+  await page.getByRole('menuitem', { name: 'Split right' }).click();
+  await second.waitFor();
+  assert.equal(await page.locator('.pane-sidebar:visible').count(), 0);
+
+  const actions = page.getByRole('button', { name: 'Open files and tab actions', exact: true }).nth(1);
+  await actions.click();
+  const left = page.getByLabel('Left sidebar (Files)', { exact: true });
+  const right = page.getByLabel('Right sidebar (Outline)', { exact: true });
+  assert.equal(await left.inputValue(), 'hidden');
+  assert.equal(await right.inputValue(), 'hidden');
+  await left.selectOption('shown');
+  await right.selectOption('auto');
+  await page.keyboard.press('Escape');
+  await files.getByRole('button', { name: 'Daily notes', exact: true }).click();
+  await page.getByRole('tablist', { name: 'Open files in second note pane' })
+    .getByRole('tab', { name: 'Daily notes', selected: true }).waitFor();
+  await page.getByRole('tablist', { name: 'Open files in first note pane' })
+    .getByRole('tab', { name: 'Start here', selected: true }).waitFor();
+  assert.equal(await first.locator('.pane-sidebar').count(), 0);
+
+  await page.mouse.move(0, 0);
+  const clip = () => outline.evaluate((aside) => getComputedStyle(aside).clipPath);
+  assert.notEqual(await clip(), 'none');
+  const bounds = await outline.boundingBox();
+  await page.mouse.move(bounds.x + bounds.width - 2, bounds.y + bounds.height / 2);
+  assert.equal(await clip(), 'none');
+  const heading = outline.getByRole('button', { name: /A starting point/ });
+  await heading.click();
+  assert.equal(await heading.getAttribute('aria-current'), 'location');
+
+  await page.getByRole('button', { name: 'Workspaces', exact: true }).click();
+  const workspaces = page.getByRole('dialog', { name: 'Workspaces' });
+  await workspaces.getByLabel('Workspace name').fill('Pane sidebars');
+  await workspaces.getByRole('button', { name: 'Save workspace' }).click();
+  await page.reload();
+  await page.getByRole('button', { name: 'Workspaces', exact: true }).click();
+  await workspaces.getByRole('button', { name: /^Pane sidebars/ }).click();
+  await files.waitFor();
+  assert.equal(await outline.evaluate((aside) => aside.classList.contains('auto-hide')), true);
+}));
+
 test('footnote placement is saved in the note and changes its reading view', { timeout: 60000 }, () => withApp(async (page) => {
   await runPaletteCommand(page, 'Switch to Read');
   const preview = page.getByRole('article', { name: 'Markdown preview' });

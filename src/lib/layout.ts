@@ -17,6 +17,7 @@ export interface WritingContext {
 const visibilityModes = ['shown', 'auto', 'hidden'] as const;
 export type Visibility = typeof visibilityModes[number];
 export const visibilityLabels: Record<Visibility, string> = { shown: 'Show', auto: 'Auto-hide', hidden: 'Hide' };
+export type PaneSidebars = Partial<Record<Side, Visibility>>;
 export const explorerTabs = ['files', 'search', 'bookmarks', 'tags'] as const;
 export const detailsTabs = ['outline', 'backlinks', 'outgoing', 'relationships', 'lookup'] as const;
 
@@ -139,6 +140,15 @@ export const layoutStorageKey = 'lode.layout.v1';
 
 function choice<T extends string>(value: unknown, options: readonly T[], fallback: T): T {
   return typeof value === 'string' && options.includes(value as T) ? value as T : fallback;
+}
+
+export function normalizePaneSidebars(value: unknown): PaneSidebars | undefined {
+  if (!value || typeof value !== 'object') return;
+  const { left, right } = value as PaneSidebars;
+  const valid: PaneSidebars = {};
+  if (left && visibilityModes.includes(left)) valid.left = left;
+  if (right && visibilityModes.includes(right)) valid.right = right;
+  if (valid.left || valid.right) return valid;
 }
 
 function bounded(value: unknown, min: number, max: number, fallback: number) {
