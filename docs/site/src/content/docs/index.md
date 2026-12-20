@@ -26,6 +26,7 @@ Lode opens folders of Markdown notes and attachments. Editing, linking, and sear
 | Restore a draft or deleted note | [File Recovery](notes/file-recovery.md) |
 | Find a setting or change a key binding | [General settings](settings/general.md) or [Keyboard shortcuts](settings/keyboard-shortcuts.md) |
 | Enable a bundled or downloadable plugin | [Official and community plugins](settings/plugins.md) |
+| Browse every listed plugin | [Plugin catalog](plugins.mdx) |
 | Review an AI rewrite or ask about selected notes | [Lode AI](settings/plugins.md#use-lode-ai) |
 | Plan tasks, review cards, or explore a note graph | [Tasks and Planning](workflows/tasks.md), [Flashcard Review](workflows/flashcards.md), or [Visual Workspace](workflows/visual-workspace.md) |
 | Link a second device | [Lode Sync](settings/sync.md) |
