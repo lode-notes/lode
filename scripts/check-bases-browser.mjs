@@ -63,6 +63,8 @@ test('project palette opens Bases and scoped views from installed official plugi
           + '\n\n![[Planning.canvas]]\n',
         'Atlas.md': '---\nstatus: Active # preserve\nprice: 4\nqty: 3\n---\n# Atlas\n',
         'Cedar.md': '---\nstatus: Active\nprice: 5\nqty: 2\ntags: [project]\n---\n# Cedar\n\n[[Atlas]]\n',
+        'Tag - project.md': '---\naliases: ["#project"]\nlode-tag-schema:\n  extends: [collection]\n  fields:\n    Review Status: [Planned, In review, Done]\n---\n',
+        'Tag - collection.md': '---\naliases: ["#collection"]\nlode-tag-schema:\n  fields: {Review Date: date}\n---\n',
         'Planning.canvas': JSON.stringify({ nodes: [
           { id: 'group', type: 'group', x: -240, y: -120, width: 540, height: 240, label: 'Launch plan', color: '5' },
           { id: 'text', type: 'text', x: -220, y: -80, width: 210, height: 160, text: '# Milestones\n\n' + 'Progress update\n\n'.repeat(16) },
@@ -251,10 +253,16 @@ test('project palette opens Bases and scoped views from installed official plugi
     await base.getByLabel('View name').fill('Gallery');
     await base.getByRole('combobox', { name: /^Layout/ }).selectOption('cards');
     await base.getByRole('combobox', { name: /^Add a column/ }).selectOption('note.status');
+    await base.getByRole('combobox', { name: /^Add a column/ }).selectOption('note.Review Status');
     await base.getByRole('button', { name: 'Save view', exact: true }).click();
     await base.locator('.base-items.cards li').first().waitFor();
     assert.match(await page.evaluate(() => window.fixture.read('Budget.base')), /name: Gallery/);
     assert.equal(await base.getByRole('combobox', { name: 'Base view' }).inputValue(), 'Gallery');
+    await base.getByRole('button', { name: 'Edit Review Status in Cedar', exact: true }).click();
+    await base.getByRole('combobox', { name: 'Value', exact: true }).selectOption('In review');
+    await base.getByRole('button', { name: 'Save property', exact: true }).click();
+    await base.getByRole('button', { name: 'Edit Review Status in Cedar', exact: true }).getByText('In review').waitFor();
+    assert.match(await page.evaluate(() => window.fixture.read('Cedar.md')), /"Review Status": "In review"/u);
 
     await base.getByRole('searchbox', { name: 'Search base results' }).fill('cedar');
     await base.getByRole('button', { name: 'Atlas', exact: true }).waitFor({ state: 'hidden' });
@@ -311,6 +319,24 @@ test('project palette opens Bases and scoped views from installed official plugi
     assert.match(await page.evaluate(() => window.fixture.read('Atlas.md')), /phase: "?Active"? # preserve/);
     assert.match(await page.evaluate(() => window.fixture.read('Cedar.md')), /phase: Active/);
     await page.keyboard.press('Escape');
+
+    await page.locator('.vault-tree [data-tree-path="Cedar.md"]').click();
+    await run('Edit note properties');
+    const properties = page.getByRole('dialog', { name: 'Note properties' });
+    await properties.getByRole('button', { name: 'Review Date Add date' }).click();
+    assert.equal(await properties.getByLabel('Value', { exact: true }).getAttribute('type'), 'date');
+    await properties.getByLabel('Value', { exact: true }).fill('2026-12-20');
+    await properties.getByRole('button', { name: 'Add property', exact: true }).click();
+    await properties.getByRole('button', { name: 'Review Date 2026-12-20' }).waitFor();
+    await properties.getByRole('button', { name: '#project', exact: true }).click();
+    await page.getByRole('button', { name: 'Tag actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Edit tag schema', exact: true }).click();
+    const schemaEditor = page.locator('.document-pane[data-active] [data-note-view="source"]').getByRole('textbox', { name: 'Markdown editor' });
+    await schemaEditor.getByText('  extends: [collection]', { exact: false }).waitFor();
+    await page.waitForFunction(() => window.fixture.read('Cedar.md').includes('"Review Date": 2026-12-20'));
+    assert.match(await page.evaluate(() => window.fixture.read('Tag - project.md')), /Review Status: \[Planned, In review, Done\]/u);
+    await run('Switch to Live Preview');
+    await run('Show files');
 
     if (visual) {
       const originalCanvas = await page.evaluate(() => window.fixture.read('Planning.canvas'));

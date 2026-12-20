@@ -53,7 +53,10 @@
   const options = $derived(pluginViews.find((view) => view.type === type)?.options ?? []);
   const choices = $derived([
     ...['name', 'path', 'folder', 'ext', 'size', 'ctime', 'mtime', 'tags', 'links', 'backlinks', 'embeds'].map((key) => 'file.' + key),
-    ...propertyInventory(baseRows(model.searchCorpus).values()).map(({ name }) => 'note.' + name),
+    ...new Set([
+      ...propertyInventory(baseRows(model.searchCorpus).values()).map(({ name }) => 'note.' + name),
+      ...[...model.tagSchemas.values()].flatMap((schema) => typeof schema === 'string' ? [] : [...schema.fields.keys()].map((name) => 'note.' + name)),
+    ]),
     ...Object.keys(record(base.config.formulas)).map((key) => 'formula.' + key),
   ]);
 

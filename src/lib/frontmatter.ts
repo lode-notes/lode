@@ -119,6 +119,7 @@ function stringNodes(node: unknown) {
 
 const tagProperties = ['tags', 'tag'];
 const aliasProperties = ['aliases', 'alias'];
+export const tagSchemaProperty = 'lode-tag-schema';
 
 function matchingStrings(map: ReturnType<typeof readMapping>, keys: readonly string[]) {
   return map?.items.flatMap(({ key, value }) => plainString(key) && keys.includes(key.value) ? stringNodes(value) : []) ?? [];
@@ -144,7 +145,9 @@ export function renameFrontmatterTags(header: string, rename: (tag: string) => s
   const edits: { start: number; end: number; value: string }[] = [];
   const tags = matchingStrings(map, tagProperties);
   const aliases = matchingStrings(map, aliasProperties).filter(({ value }) => tagAlias(value));
-  for (const node of [...tags, ...aliases]) {
+  const schema = propertyPair(map, tagSchemaProperty)?.value;
+  const parents = isMap(schema) ? stringNodes(schema.get('extends', true)) : [];
+  for (const node of [...tags, ...aliases, ...parents]) {
     const name = tagName(node.value);
     if (!name) continue;
     const prefix = node.value.trim().startsWith('#') ? '#' : '';
@@ -177,6 +180,41 @@ export const propertyTypes = ['text', 'number', 'checkbox', 'date', 'list'] as c
 export type PropertyType = typeof propertyTypes[number];
 export interface PropertyValue { type: PropertyType; input: string }
 export type PropertyChangeRequest = { name: string } & ({ to: string } | { type: PropertyType });
+export interface TagSchemaField { type: PropertyType; choices?: string[] }
+
+export function readTagSchema(source: string) {
+  const header = frontmatter(source);
+  if (!header) return;
+  const pair = propertyPair(readMapping(header.text), tagSchemaProperty);
+  if (!pair) return;
+  const schema = pair.value;
+  if (!isMap(schema)) throw new Error('Use a mapping for the tag schema.');
+  const parents = schema.get('extends', true);
+  const extendsTags = stringNodes(parents).flatMap(({ value }) => tagName(value) ?? []);
+  if (schema.has('extends') && (!isSeq(parents) || extendsTags.length !== parents.items.length)) {
+    throw new Error('List parent tags under “extends”.');
+  }
+  const fields = new Map<string, TagSchemaField>();
+  const definitions = schema.get('fields', true);
+  if (schema.has('fields') && !isMap(definitions)) throw new Error('Use a mapping for “fields”.');
+  for (const { key, value } of isMap(definitions) ? definitions.items : []) {
+    if (!plainString(key) || !key.value || key.value !== key.value.trim() || /[\r\n]/u.test(key.value)
+      || [...tagProperties, ...aliasProperties, tagSchemaProperty, 'lode-footnotes'].includes(key.value)) {
+      throw new Error('Use a non-reserved property name for each field.');
+    }
+    const type = propertyTypes.find((type) => plainString(value) && type === value.value);
+    if (type) fields.set(key.value, { type });
+    else {
+      const choices = stringNodes(value).map(({ value }) => value);
+      if (!isSeq(value) || !choices.length || choices.length !== value.items.length
+        || choices.some((choice) => !choice.trim() || /[\r\n]/u.test(choice))) {
+        throw new Error(`Choose text, number, checkbox, date, list, or a list of choices for “${key.value}”.`);
+      }
+      fields.set(key.value, { type: 'text', choices: [...new Set(choices)] });
+    }
+  }
+  return { extendsTags, fields };
+}
 
 const date = /^\d{4}-\d{2}-\d{2}$/;
 

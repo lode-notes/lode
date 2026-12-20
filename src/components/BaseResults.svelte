@@ -14,6 +14,7 @@
   import LiveBaseResults from './LiveBaseResults.svelte';
   import type { LiveBaseView } from '../lib/plugin-bases';
   import { noteAttachmentReferences } from '../lib/markdown';
+  import { checkTagFieldInput, resolveTagFields } from '../lib/tag-schemas';
   import { downloadBaseCsv, baseExport } from '../lib/bases/export';
   import BaseGroupSettings from './BaseGroupSettings.svelte';
   import BaseTable from './BaseTable.svelte';
@@ -74,17 +75,19 @@
     }) ?? [];
   });
   let shown = $state(40);
-  let editing = $state.raw<{ path: string; source: string; name: string; exists: boolean }>();
+  let editing = $state.raw<{ path: string; source: string; name: string; exists: boolean; tags: readonly string[] }>();
   let input = $state('');
   let type = $state<PropertyType>('text');
   let saving = $state(false);
   let error = $state('');
   let notice = $state('');
   const labels: Record<PropertyType, string> = { text: 'Text', number: 'Number', checkbox: 'Checkbox', date: 'Date', list: 'List' };
+  const defined = $derived(editing && resolveTagFields(editing.tags, model.tagSchemas).fields.get(editing.name));
+  const fieldType = $derived(defined?.type ?? type);
 
   function edit(row: BaseRow, name: string, current?: PropertyValue) {
     if (row.document.source === undefined || model.busy) return;
-    editing = { path: row.path, source: row.document.source, name, exists: Boolean(current) };
+    editing = { path: row.path, source: row.document.source, name, exists: Boolean(current), tags: row.document.tags ?? [] };
     type = current?.type ?? 'text';
     input = current?.input ?? '';
     error = '';
@@ -95,6 +98,7 @@
     saving = true;
     error = '';
     try {
+      if (value) checkTagFieldInput(defined, value.input);
       await model.editBaseProperty(editing.path, editing.name, editing.source, value);
       editing = undefined;
     } catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
@@ -213,15 +217,22 @@
     </form>
   {/if}
   {#if editing}
-    <form class="property-form" onsubmit={(event) => { event.preventDefault(); void save({ type, input }); }}>
+    <form class="property-form" onsubmit={(event) => { event.preventDefault(); void save({ type: fieldType, input }); }}>
       <strong>{editing.name} · {editing.path}</strong>
-      <label>Type <select bind:value={type}>{#each propertyTypes as kind}<option value={kind}>{labels[kind]}</option>{/each}</select></label>
-      {#if type === 'checkbox'}
+      <label>Type <select value={fieldType} disabled={!!defined} onchange={(event) => type = event.currentTarget.value as PropertyType}>
+        {#each propertyTypes as kind}<option value={kind}>{kind === 'text' && defined?.choices ? 'Choice' : labels[kind]}</option>{/each}
+      </select></label>
+      {#if defined?.choices}
+        <label>Value <select bind:value={input} required>
+          {#if !defined.choices.includes(input)}<option value={input} disabled>{input || 'Choose a value'}</option>{/if}
+          {#each defined.choices as choice (choice)}<option value={choice}>{choice}</option>{/each}
+        </select></label>
+      {:else if fieldType === 'checkbox'}
         <label><input type="checkbox" checked={input === 'true'} onchange={(event) => input = String(event.currentTarget.checked)} /> Checked</label>
-      {:else if type === 'list'}
+      {:else if fieldType === 'list'}
         <label>Values (one per line) <textarea rows="3" bind:value={input}></textarea></label>
       {:else}
-        <label>Value <input type={type === 'date' ? 'date' : 'text'} inputmode={type === 'number' ? 'decimal' : undefined} bind:value={input} /></label>
+        <label>Value <input type={fieldType === 'date' ? 'date' : 'text'} inputmode={fieldType === 'number' ? 'decimal' : undefined} bind:value={input} /></label>
       {/if}
       <div class="base-actions">
         <button class="primary" type="submit" disabled={saving || model.busy}>Save property</button>

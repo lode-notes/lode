@@ -12,7 +12,32 @@ const { baseRows, parseBase, propertyInventory, updateBaseView } = await server.
 const { compileExpression, evaluate, scalar } = await server.ssrLoadModule('/src/lib/bases/expression.ts');
 const { evaluateBase } = await server.ssrLoadModule('/src/lib/bases/evaluate.ts');
 const { dataviewFields, parseDataview } = await server.ssrLoadModule('/src/lib/bases/dataview.ts');
-const { addNoteMetadata, copyNoteProperties, noteProperties, renameNoteProperty } = await server.ssrLoadModule('/src/lib/frontmatter.ts');
+const { addNoteMetadata, copyNoteProperties, noteProperties, readTagSchema, renameFrontmatterTags, renameNoteProperty } = await server.ssrLoadModule('/src/lib/frontmatter.ts');
+const { resolveTagFields } = await server.ssrLoadModule('/src/lib/tag-schemas.ts');
+
+test('tag schemas resolve inherited types, choices, overrides, and conflicting tags', () => {
+  const definition = (yaml) => readTagSchema(`---\nlode-tag-schema:\n${yaml}\n---\n`);
+  const schemas = new Map([
+    ['media', definition('  fields: {Author: text, Finished: text, Length: number}')],
+    ['catalog', definition('  fields: {Length: text, Location: list}')],
+    ['book', definition('  extends: ["#media", catalog]\n  fields: {Finished: date, Status: [Planned, Reading, Done]}')],
+    ['loan', definition('  extends: [book, missing, loan]\n  fields: {Author: list, Returned: checkbox}')],
+  ]);
+  const book = resolveTagFields(['BOOK'], schemas);
+  assert.deepEqual(Object.fromEntries(book.fields), {
+    Finished: { type: 'date' }, Status: { type: 'text', choices: ['Planned', 'Reading', 'Done'] },
+    Author: { type: 'text' }, Length: { type: 'number' }, Location: { type: 'list' },
+  });
+  assert.equal(book.warnings.size, 0);
+  const tagged = resolveTagFields(['book', 'loan'], schemas);
+  assert.equal(tagged.fields.has('Author'), false);
+  assert.equal(tagged.fields.get('Returned')?.type, 'checkbox');
+  assert.match([...tagged.warnings].join('\n'), /#missing[\s\S]+cycle[\s\S]+disagree on “Author”/u);
+  assert.throws(() => definition('  fields: {Finished: invalid}'), /Finished/u);
+
+  const yaml = 'aliases: ["#Book"]\r\nlode-tag-schema:\r\n  extends: [\'#media\', catalog] # keep this\r\n  fields: {Author: text}\r\n';
+  assert.equal(renameFrontmatterTags(yaml, (tag) => tag === 'media' ? 'references' : undefined), yaml.replace('#media', '#references'));
+});
 
 test('adds alias and tag values while keeping legacy fields and copies missing YAML properties', () => {
   let target = '\uFEFF---\r\n{status: Current, alias: Old, tag: "#work"}\r\n---\r\n# Body\r\n';

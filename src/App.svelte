@@ -230,6 +230,7 @@
   import { readingWordsPerMinute, selectionCounts, writingMetrics } from './lib/writing-metrics';
   import { tagKey, tagName } from './lib/note-tags';
   import type { TagScope } from './lib/note-tags';
+  import { tagSchemaExample } from './lib/tag-schemas';
   import { firstSampleNote, hasSavedSampleNotes, loadSampleProject, loadSampleProjectRoot, sampleNoteStoragePrefix, sampleProjectRootKey, sampleProjectStorageKey } from './lib/sample';
   import { listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, printMobileDocument } from './lib/mobile';
   import { startMobileSync } from './lib/mobile-sync';
@@ -6048,6 +6049,24 @@
     else showTag(name);
   }
 
+  async function editTagSchema(name: string) {
+    const pages = model.tagBranches.get(tagKey(name))?.pages ?? [];
+    if (pages.length > 1 || model.busy) return;
+    const index = focusedPane;
+    try {
+      const path = pages[0] ?? await model.createTagPage(name);
+      if (!await openFileTab(path, index)) return;
+      const document = model.documents.get(path);
+      if (!document || document.outsideVersion !== undefined) return;
+      const { source, count } = copyNoteProperties(tagSchemaExample, document.draft);
+      if (count) document.change(source);
+      paneUI[index].blockFocus = undefined;
+      void loadEditor().catch(() => {});
+      setPane(index, { ...panes[index], view: 'source' });
+      if (compact) drawer = undefined;
+    } catch (error) { uiError = message(error); }
+  }
+
   function tagActions(name: string, scope: TagScope = 'project'): ContextAction[][] {
     const tag = model.tagBranches.get(tagKey(name));
     const filter = `tag:#${name}`;
@@ -6076,6 +6095,8 @@
       } },
     ], [
       ...(model.vault || tag?.pages.length ? [page] : []),
+      ...(tag?.pages.length === 1 || model.vault && !tag?.pages.length
+        ? [{ label: 'Edit tag schema', disabled: model.busy || model.indexing, run: () => editTagSchema(name) }] : []),
       ...(model.vault ? [{ label: 'Rename tag…', run: () => openTagRename(name) }] : []),
       { label: 'Copy tag', run: () => copy(`#${name}`) },
     ]];
@@ -8591,7 +8612,7 @@
     {/key}
   {:else if currentModal === 'properties' && note}
     {#key note}
-      <NoteProperties source={note.draft} disabled={model.busy} onchange={(next) => note?.change(next)}
+      <NoteProperties source={note.draft} schemas={model.tagSchemas} disabled={model.busy} onchange={(next) => note?.change(next)}
         ontag={(tag) => { closeModal(); showTag(tag); }} />
     {/key}
   {:else if currentModal === 'add-alias' || currentModal === 'add-tag'}

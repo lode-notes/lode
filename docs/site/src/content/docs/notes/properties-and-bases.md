@@ -53,6 +53,25 @@ Use **Rename tag** or **Rename tag across project** to update Markdown tags, YAM
 
 Choose **Create tag page** to create a note for the tag. You can also associate an existing note by adding a quoted tag alias such as `aliases: ["#work/review"]` to its frontmatter. The alias stays with the note when it moves. Use **Open tag page**, find it by its alias in the command palette, or Alt-click (Option-click on Mac) the tag. When several notes share the alias, the Tags sidebar lists the matching pages.
 
+### Define properties for a tag
+
+Choose **Edit tag schema** from the tag’s actions menu to open its tag page in Source view. Lode creates the page if needed and adds example fields the first time. For a reading collection, use this frontmatter on the `#book` tag page.
+
+```yaml
+aliases: ["#book"]
+lode-tag-schema:
+  fields:
+    Author: text
+    Reading Status: [To read, Reading, Finished]
+    Finished Date: date
+```
+
+Add `#book` to a note’s Markdown or YAML tags, then run **Edit note properties**. Select a suggested field and enter its value. Supported field types are `text`, `number`, `checkbox`, `date`, and `list`. A YAML list of strings defines a dropdown. Saving a field writes its value to the note’s frontmatter. Removing a tag leaves saved values in place.
+
+To inherit fields, add `extends: ["#media"]` under `lode-tag-schema` and define a schema on the `#media` tag page. A field defined on the current tag takes precedence over inherited fields. If several parents define the same field, the first listed parent takes precedence. When applied tags disagree on a field, Lode shows a warning and lets you edit the property using the ordinary property controls. Use one schema per tag.
+
+In **Configure view**, add the declared fields as Base columns. When you open a property cell on a tagged note, the editor uses the field’s declared type or choices.
+
 ## Build a Base
 
 1. Run **Create base** or open a `.base` file from **Files**.

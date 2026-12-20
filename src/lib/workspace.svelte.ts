@@ -16,6 +16,7 @@ import type { MarkdownFormatOptions, MarkdownLineChange } from './markdown-quali
 import type { LinkOccurrence, NoteOccurrence, OccurrenceScan, OutgoingOccurrence } from './note-links';
 import { tagInBranch, tagKey, tagName } from './note-tags';
 import type { TagBranch } from './note-tags';
+import { collectTagSchemas } from './tag-schemas';
 import { canvasByteLimit, parseCanvas } from './json-canvas';
 import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, LinkResolver, newBasePath, newNotePath, noteTitle, parentPath, pathInFolder } from './paths';
 import type { VaultLink } from './paths';
@@ -626,6 +627,7 @@ export class Workspace {
     }
     return tags;
   });
+  readonly tagSchemas = $derived(collectTagSchemas(this.tagBranches, (path) => this.currentNoteSource(path)));
   private indexRun = 0;
   private readonly grantedRoots = new Set<string>();
   private scanningTree = false;
