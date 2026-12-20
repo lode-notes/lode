@@ -21,13 +21,15 @@ const DELETE_ACCESS: u32 = 0x10000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[cfg(windows)]
-pub(super) struct Identity(u32, u32, u32, u64);
+pub(in crate::lode_sync) struct Identity(u32, u32, u32, u64);
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[path = "vault_unix.rs"]
 mod posix;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub(super) use posix::{attachment_recovered, create, create_attachment, recover_attachment, retire, Identity};
+pub(super) use posix::{attachment_recovered, create, create_attachment, recover_attachment, retire};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(in crate::lode_sync) use posix::Identity;
 #[cfg(all(any(target_os = "macos", target_os = "linux"), test))]
 pub(super) use posix::RECOVERY;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -260,6 +262,14 @@ pub(in crate::lode_sync) fn open_entry(root: &Path, relative: &str, folder: bool
 pub(super) fn note_identity(root: &Path, relative: &str) -> io::Result<Identity> {
     let (file, _pins) = open_entry(root, relative, false)?;
     identity(&file)
+}
+
+pub(in crate::lode_sync) fn root_identity(root: &Path) -> io::Result<Identity> {
+    #[cfg(windows)]
+    let handle = open(root, true, false)?;
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let handle = unix::open_root(root)?;
+    identity(&handle)
 }
 
 fn read(handle: &fs::File) -> io::Result<String> {

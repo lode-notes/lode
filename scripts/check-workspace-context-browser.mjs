@@ -825,6 +825,82 @@ test('cross-project wiki links open the requested note in a separate project win
   await sourceTab.waitFor();
 }));
 
+test('Repair Sync reconnects, rebuilds, and opens a download-only copy', { timeout: 60000 }, () => withApp(async (page) => {
+  const projectId = '28b01a73-9c3d-46fd-951c-c5dbba2876d4';
+  const sync = page.getByRole('dialog', { name: 'Lode Sync (beta)' });
+  const openSync = () => page.getByRole('button', { name: 'Lode Sync', exact: true }).click();
+  const repair = () => sync.getByText('Repair Sync', { exact: true }).click();
+
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
+  await page.getByRole('tab', { name: 'Studio', exact: true }).waitFor();
+  await openSync();
+  await repair();
+  await sync.getByRole('button', { name: 'Review rebuild' }).click();
+  assert.deepEqual(await page.evaluate(() => window.syncRepairs), []);
+  await sync.getByRole('button', { name: 'Rebuild download state' }).click();
+  await sync.getByText(/Lode will check the cloud again/).waitFor();
+
+  await sync.getByRole('button', { name: 'Locate moved folder' }).click();
+  await sync.getByText('/Projects/Moved', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.syncRepairs), [{ type: 'rebuild_sync', root: '/Projects/Studio' }]);
+  await sync.getByRole('button', { name: 'Reconnect this folder' }).click();
+  await sync.waitFor({ state: 'hidden' });
+  await page.getByRole('tab', { name: 'Moved', exact: true }).waitFor();
+
+  await openSync();
+  await repair();
+  await sync.getByRole('button', { name: 'Open a fresh copy' }).click();
+  await sync.getByLabel('Recovery folder name').fill('Recovery');
+  await sync.getByRole('button', { name: 'Choose location and open' }).click();
+  await sync.waitFor({ state: 'hidden' });
+  await page.getByRole('tab', { name: 'Recovery', exact: true }).waitFor();
+  await openSync();
+  await sync.getByText(/This recovery copy downloads from Sync/).waitFor();
+  assert.equal(await sync.getByRole('button', { name: 'Review upload selection' }).count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.syncRepairs), [
+    { type: 'rebuild_sync', root: '/Projects/Studio' },
+    { type: 'locate_moved_project', root: '/Projects/Moved', projectId },
+    { type: 'open_cloud_project', parent: '/Projects', name: 'Recovery', projectId, recoveryCopy: true },
+  ]);
+}, () => {
+  const projectId = '28b01a73-9c3d-46fd-951c-c5dbba2876d4';
+  window.syncRepairs = [];
+  window.isTauri = true;
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+    transformCallback: () => 1,
+    invoke: async (command, args = {}) => {
+      switch (command) {
+        case 'plugin:dialog|open':
+          if (args.options.title === 'Choose the folder you moved') return '/Projects/Moved';
+          if (args.options.title === 'Choose where to create the recovery folder') return '/Projects';
+          return '/Projects/Studio';
+        case 'plugin:path|join': return args.paths.join('/');
+        case 'plugin:fs|read_dir': return [{ name: `${args.path.split('/').at(-1)}.md`, isFile: true, isDirectory: false, isSymlink: false }];
+        case 'plugin:fs|read_file': return [...new TextEncoder().encode('# Notes\n')];
+        case 'plugin:fs|stat': return { size: 8, isFile: true, isDirectory: false, isSymlink: false, mtime: null };
+        case 'plugin:event|listen': return 1;
+        case 'lode_sync_beta_available': return true;
+        case 'lode_sync_account': return { signedIn: true, email: 'reader@example.test', usage: null };
+        case 'lode_sync_project': {
+          const action = args.action;
+          switch (action.type) {
+            case 'catalog': return { state: 'linked', projectId, paused: false, uploadApproved: !action.root.endsWith('/Recovery'), recoveryCopy: action.root.endsWith('/Recovery') };
+            case 'list': return [{ projectId, name: 'Studio', unlocked: true, repairable: true }];
+            case 'attachment_reviews': return [];
+            case 'rebuild_sync': window.syncRepairs.push(action); return null;
+            case 'locate_moved_project': window.syncRepairs.push(action); return { root: action.root };
+            case 'open_cloud_project': window.syncRepairs.push(action); return { root: `${action.parent}/${action.name}` };
+            default: return null;
+          }
+        }
+        default: return null;
+      }
+    },
+  };
+}));
+
 test('project picker keeps favorites and opens a second workspace with Sync sign-in', { timeout: 60000 }, () => withApp(async (page) => {
   await page.context().addInitScript(() => {
     const projects = { '/Projects/Studio': 'Manuscript.md', '/Projects/Fieldnotes': 'Journal.md' };

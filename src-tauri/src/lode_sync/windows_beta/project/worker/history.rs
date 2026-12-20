@@ -171,7 +171,7 @@ fn open(root: PathBuf, path: &Path, binding: &Binding) -> Result<Worker> {
         return Err("Start Lode Sync for this project before opening history.".into());
     }
     folder_service_check(&root)?;
-    Worker::open(root, &journal_dir(path, binding.project), binding.project).map_err(local_error)
+    Worker::open(root, &journal_dir(path, binding), binding.project).map_err(local_error)
 }
 
 pub(in crate::lode_sync::windows_beta::project) fn history_items(

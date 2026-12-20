@@ -216,8 +216,8 @@ fn folder_scope(binding: &Binding, path: &str, ancestors: bool, incoming: bool) 
     })
 }
 
-fn journal_dir(path: &Path, project: Uuid) -> PathBuf {
-    path.with_extension("state").join(project.to_string())
+fn journal_dir(path: &Path, binding: &Binding) -> PathBuf {
+    binding.local.journal_home(path).join(binding.project.to_string())
 }
 
 fn revision(row: &Value) -> io::Result<u64> {
@@ -1024,7 +1024,7 @@ pub(super) async fn tick(window: WebviewWindow, requested: String, api: &Api) ->
     // Same lock as enrollment, opt-in and sign-out. The UI only starts another
     // tick once the preceding one returns. One process per profile.
     let mut state = STATE.lock().await;
-    let Some(binding) = load(&path)? else {
+    let Some(mut binding) = load(&path)? else {
         return Ok(Value::Null);
     };
     if binding.origin != origin(api)
@@ -1045,6 +1045,9 @@ pub(super) async fn tick(window: WebviewWindow, requested: String, api: &Api) ->
     if state.session.is_none() && credentials::read(&target)?.is_none() {
         return Ok(Value::Null);
     }
+    if repair::identify(&root, &mut binding)? {
+        save(&path, &binding, false)?;
+    }
     let key_target = credentials::project_target(
         &window.config().identifier,
         &api.url,
@@ -1053,7 +1056,7 @@ pub(super) async fn tick(window: WebviewWindow, requested: String, api: &Api) ->
     );
     let key = credentials::read_project(&key_target)?
         .ok_or("Unlock this project's Lode Sync key on this device.")?;
-    let dir = journal_dir(&path, binding.project);
+    let dir = journal_dir(&path, &binding);
     let local_dir = dir.clone();
     let bound = binding.clone();
     let (mut worker, capture) = local(move || {
@@ -1079,9 +1082,39 @@ pub(super) async fn tick(window: WebviewWindow, requested: String, api: &Api) ->
 }
 
 pub(super) fn initial_pull_finished(root: &Path, path: &Path, binding: &Binding) -> Result<bool> {
-    let worker = Worker::open(root.to_owned(), &journal_dir(path, binding.project), binding.project)
+    let worker = Worker::open(root.to_owned(), &journal_dir(path, binding), binding.project)
         .map_err(local_error)?;
     Ok(worker.journal.initial_pull_finished)
+}
+
+pub(super) fn rebuild(root: PathBuf, path: &Path, binding: &Binding) -> Result<()> {
+    let dir = journal_dir(path, binding);
+    // Validate the journal before resetting the derived cursor. It may be the
+    // only place a pending edit or an interrupted write is still recorded.
+    let unreadable = "The local edit journal could not be read. Open a fresh copy to recover the cloud files.";
+    if !dir.join("worker.json").try_exists().map_err(local_error)? {
+        // A worker may never have run on a new folder. An earlier checkpoint
+        // with a missing journal means the local revisions can no longer be verified.
+        let checkpoint = Checkpoint::open(&dir, binding.project).map_err(|_| unreadable)?;
+        if checkpoint.cursor() != 0 {
+            return Err(unreadable.into());
+        }
+    }
+    Worker::open(root, &dir, binding.project).map_err(|_| unreadable)?;
+    Checkpoint::request_rebuild(&dir, binding.project).map_err(local_error)
+}
+
+pub(super) fn matches_legacy_folder(root: &Path, path: &Path, binding: &Binding) -> Result<bool> {
+    let worker = Worker::open(root.to_owned(), &journal_dir(path, binding), binding.project)
+        .map_err(local_error)?;
+    let mut tracked = worker.journal.items.values().filter_map(|item| {
+        let path = item.pending.as_ref().and_then(|change| change.record.as_ref())
+            .map(|record| &record.path).or_else(|| item.baseline.as_ref().map(|stamp| &stamp.path))?;
+        Some((path, item.kind, item.identity?))
+    }).peekable();
+    Ok(tracked.peek().is_some() && tracked.all(|(path, kind, identity)| {
+        vault::observe(root, path, kind).is_ok_and(|file| file.identity == identity)
+    }))
 }
 
 async fn round(
@@ -1097,6 +1130,17 @@ async fn round(
         return Ok(Value::Null);
     }
     folder_service_check(&worker.root)?;
+    let mut checkpoint = Checkpoint::open(dir, binding.project).map_err(local_error)?;
+    if checkpoint.needs_rebuild() {
+        let outcome = checkpoint.recover_snapshot(api, session, || Ok(()), |row| {
+            folder_service_check(&worker.root).map_err(io::Error::other)?;
+            worker.apply(row, key, binding, false)
+        }).await.map_err(local_error)?;
+        if outcome == Outcome::SnapshotRequired {
+            return Err("The cloud project changed during repair. Lode will try again.".into());
+        }
+        return Ok(json!({"active": true, "changed": true, "more": true}));
+    }
     // Resolve lost acknowledgments before applying a competing remote revision.
     let mut blocked = None;
     if allow_pull(worker.send(api, session, key, binding, capture, true).await, &mut blocked)? {
@@ -1109,7 +1153,6 @@ async fn round(
     {
         return Ok(json!({"active": true, "changed": true, "more": true}));
     }
-    let mut checkpoint = Checkpoint::open(dir, binding.project).map_err(local_error)?;
     let cursor = checkpoint.cursor();
     let response = api
         .post(

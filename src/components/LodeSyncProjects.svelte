@@ -15,12 +15,12 @@
   type Entry = { path: string; kind: 'note' | 'folder' | 'attachment'; bytes: number };
   type Selection = { folders: string[]; excludedNotes: string[]; attachments: boolean; automaticAttachments: boolean; followAttachmentChanges: boolean };
   type Catalog = { state: 'available'; entries: Entry[] }
-    | { state: 'pending' | 'enrolled' | 'linked'; projectId: string; paused: boolean; uploadApproved: boolean }
+    | { state: 'pending' | 'enrolled' | 'linked'; projectId: string; paused: boolean; uploadApproved: boolean; recoveryCopy?: boolean }
     | { state: 'other_account' };
   type Draft = { draftId: string; entries: Entry[]; recoveryKey: string };
   type UploadDraft = Omit<Draft, 'recoveryKey'>;
   type UploadCatalog = { entries: Entry[]; selection: Selection };
-  type CloudProject = { projectId: string; unlocked: boolean; name?: string | null };
+  type CloudProject = { projectId: string; unlocked: boolean; name?: string | null; repairable?: boolean };
   type CloudAttachment = { itemId: string; revision: string; path: string; bytes: number };
   type QueuedAttachment = { operationId: string; path: string };
   type AttachmentUploads = { entries: Entry[]; queued: QueuedAttachment | null };
@@ -60,9 +60,12 @@
     | { type: 'disconnect_missing_project'; root: string; projectId: string }
     | { type: 'unlock'; projectId: string; secret: string; recovery: boolean }
     | { type: 'link'; root: string; projectId: string; exclusive: boolean }
-    | { type: 'open_cloud_project'; parent: string; name: string; projectId: string };
+    | { type: 'open_cloud_project'; parent: string; name: string; projectId: string; recoveryCopy?: boolean }
+    | { type: 'locate_moved_project'; root: string; projectId: string }
+    | { type: 'rebuild_sync'; root: string };
 
   let catalog = $state.raw<Catalog>();
+  let inspectionFailed = $state(false);
   let draft = $state.raw<Draft>();
   let uploadDraft = $state.raw<UploadDraft>();
   let uploadCatalog = $state.raw<UploadCatalog>();
@@ -93,6 +96,10 @@
   let linkExclusive = $state(false);
   let folderName = $state('');
   let openingCloud = $state(false);
+  let repairCopyId = $state('');
+  let recoveryFolderName = $state('');
+  let confirmingRebuild = $state(false);
+  let movedFolder = $state<{ root: string; projectId: string }>();
   let loadingCloud = $state(false);
   let triedCloud = false;
   let busy = $state(false);
@@ -116,7 +123,7 @@
     switch (action.type) {
       case 'confirm': case 'retry': case 'confirm_upload': case 'link': case 'set_paused':
       case 'queue_attachment': case 'cancel_attachment_upload': case 'restore_revision':
-      case 'resolve_attachment_review':
+      case 'resolve_attachment_review': case 'rebuild_sync':
         onsync?.();
     }
     return result;
@@ -154,7 +161,13 @@
       attachmentUploads = undefined;
       attachmentReviews = undefined;
       historyItems = historyPage = undefined;
-      catalog = await request<Catalog>({ type: 'catalog', root });
+      inspectionFailed = false;
+      try {
+        catalog = await request<Catalog>({ type: 'catalog', root });
+      } catch (failure) {
+        inspectionFailed = true;
+        throw failure;
+      }
       if (catalog.state === 'enrolled' || catalog.state === 'linked') {
         const found = await request<AttachmentReview[]>({ type: 'attachment_reviews', root }).catch(() => []);
         if (found.length) attachmentReviews = found;
@@ -254,6 +267,8 @@
     folderName = id ? cloud?.find((project) => project.projectId === id)?.name ?? `Lode project ${id.slice(0, 8)}` : '';
     secret = '';
     linkExclusive = openingCloud = false;
+    repairCopyId = '';
+    movedFolder = undefined;
     cancelDeletion();
   }
 
@@ -287,7 +302,7 @@
     return run(async () => {
       try {
         const project = await request<CloudProject>({ type: 'unlock', projectId: selectedProject, secret, recovery });
-        cloud = cloud?.map((entry) => entry.projectId === project.projectId ? project : entry);
+        cloud = cloud?.map((entry) => entry.projectId === project.projectId ? { ...entry, ...project } : entry);
         if (project.name) folderName = project.name;
         notice = 'Project key saved securely on this device.';
       } finally {
@@ -315,6 +330,51 @@
       const destination = await DesktopVault.pick(undefined, 'Choose where to create the synced project folder');
       if (!destination || !mounted) return;
       const { root } = await request<{ root: string }>({ type: 'open_cloud_project', parent: destination.root, name, projectId });
+      if (mounted) await onopen(root);
+    });
+  }
+
+  function chooseMovedFolder(projectId: string) {
+    return run(async () => {
+      const folder = await DesktopVault.pick(undefined, 'Choose the folder you moved');
+      if (!folder || !mounted) return;
+      movedFolder = { root: folder.root, projectId };
+    });
+  }
+
+  function locateMovedProject() {
+    const folder = movedFolder;
+    if (!folder) return;
+    return run(async () => {
+      const { root } = await request<{ root: string }>({ type: 'locate_moved_project', ...folder });
+      if (mounted) await onopen(root);
+    });
+  }
+
+  function rebuildSync() {
+    if (!vault) return;
+    const { root } = vault;
+    return run(async () => {
+      await request({ type: 'rebuild_sync', root });
+      confirmingRebuild = false;
+      notice = 'Lode will check the cloud again when Sync next runs. Pending edits are saved.';
+    });
+  }
+
+  function nameRecoveryCopy(projectId: string) {
+    repairCopyId = projectId;
+    const name = cloud?.find((project) => project.projectId === projectId)?.name
+      || (boundProjectId === projectId ? vault?.name : undefined) || 'Lode project';
+    recoveryFolderName = `${name} (recovery)`;
+  }
+
+  function openRecoveryCopy(projectId: string) {
+    const name = recoveryFolderName.trim();
+    if (!name || repairCopyId !== projectId) return;
+    return run(async () => {
+      const folder = await DesktopVault.pick(undefined, 'Choose where to create the recovery folder');
+      if (!folder || !mounted) return;
+      const { root } = await request<{ root: string }>({ type: 'open_cloud_project', parent: folder.root, name, projectId, recoveryCopy: true });
       if (mounted) await onopen(root);
     });
   }
@@ -506,6 +566,50 @@
   {/key}
 {/snippet}
 
+{#snippet repairActions(projectId: string, current: boolean, canLocate: boolean, canCopy: boolean)}
+  <details>
+    <summary>Repair Sync</summary>
+    {#if canLocate}
+      <p class="muted">If you moved or renamed the project folder, reconnect it to the same cloud project and keep its pending changes.</p>
+      {#if movedFolder?.projectId === projectId}
+        <p class="muted">Reconnect <code>{movedFolder.root}</code> to this cloud project. The repair updates the connection. Sync resumes using the same folder selection.</p>
+        <div class="actions">
+          <button class="primary" disabled={blocked} onclick={locateMovedProject}>Reconnect this folder</button>
+          <SettingsBackButton label="Choose a different folder" disabled={blocked} onclick={() => { movedFolder = undefined; }} />
+        </div>
+      {:else}
+        <button class="secondary" disabled={blocked} onclick={() => chooseMovedFolder(projectId)}>Locate moved folder</button>
+      {/if}
+    {/if}
+    {#if current}
+      <p class="muted">Recheck the cloud if downloads are stuck. Lode keeps the local edit journal and its pending changes.</p>
+      {#if confirmingRebuild}
+        <p class="muted">The rebuild resets where downloads resume. The next sync checks for cloud changes and applies them using the usual conflict handling.</p>
+        <div class="actions">
+          <button class="primary" disabled={blocked} onclick={rebuildSync}>Rebuild download state</button>
+          <SettingsBackButton label="Cancel rebuild" disabled={blocked} onclick={() => { confirmingRebuild = false; }} />
+        </div>
+      {:else}
+        <button class="secondary" disabled={blocked} onclick={() => { confirmingRebuild = true; }}>Review rebuild</button>
+      {/if}
+    {/if}
+    {#if canCopy}
+      <p class="muted">Download cloud notes into a separate folder and retrieve attachments as needed. Edits in the recovery copy stay on this device.</p>
+      {#if repairCopyId === projectId}
+        <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void openRecoveryCopy(projectId); }}>
+          <label>Recovery folder name <input bind:value={recoveryFolderName} required disabled={blocked} /></label>
+          <div class="actions">
+            <button class="primary" type="submit" disabled={blocked || !recoveryFolderName.trim()}>Choose location and open</button>
+            <SettingsBackButton label="Cancel recovery copy" disabled={blocked} onclick={() => { repairCopyId = ''; }} />
+          </div>
+        </form>
+      {:else}
+        <button class="secondary" disabled={blocked} onclick={() => nameRecoveryCopy(projectId)}>Open a fresh copy</button>
+      {/if}
+    {/if}
+  </details>
+{/snippet}
+
 <section class="modal-form project-setup" aria-label="Encrypted project setup" aria-busy={busy}>
   <h3>Encrypted project setup</h3>
   <p class="muted">Your sync passphrase is separate from sign-in. Local files aren’t encrypted by Sync. The service sees opaque IDs, item types, sizes, and sync timing. To recover cloud copies, you need an unlocked device, your sync passphrase, or your recovery key.</p>
@@ -605,22 +709,27 @@
   {:else if catalog?.state === 'enrolled' || catalog?.state === 'linked'}
     <p>{cloud?.find((project) => project.projectId === boundProjectId)?.name ?? vault?.name} is {catalog.state} on this device.</p>
     <p class="muted">Cloud project ID: <code>{catalog.projectId}</code></p>
-    <p class="muted">{catalog.paused ? 'Sync is paused on this device.' : catalog.uploadApproved ? 'Changes sync automatically while this project is open.' : 'Downloads are on. Review the upload selection to sync edits from this device.'}</p>
+    <p class="muted">{catalog.paused ? 'Sync is paused on this device.' : catalog.recoveryCopy ? 'This recovery copy downloads from Sync. Edits stay on this device.' : catalog.uploadApproved ? 'Changes sync automatically while this project is open.' : 'Downloads are on. Review the upload selection to sync edits from this device.'}</p>
     <div class="actions">
       {#if boundProjectId}
         <button class="secondary" disabled={blocked || !canEnroll} onclick={() => editProjectName(boundProjectId!, vault?.name)}>Share project name</button>
       {/if}
       {#if !catalog.paused}
-        <button class="secondary" disabled={blocked} onclick={editUploadSelection}>Review upload selection</button>
+        {#if !catalog.recoveryCopy}
+          <button class="secondary" disabled={blocked} onclick={editUploadSelection}>Review upload selection</button>
+        {/if}
         {#if catalog.state === 'linked' || catalog.uploadApproved}
           <button class="secondary" disabled={blocked} onclick={listAttachments}>{cloudAttachments ? 'Refresh attachments' : 'List cloud attachments'}</button>
           <button class="secondary" disabled={blocked} onclick={listHistoryItems}>{historyItems ? 'Refresh history list' : 'Browse version history'}</button>
         {/if}
       {/if}
-      <button class="secondary" disabled={blocked} onclick={listAttachmentUploads}>{attachmentUploads ? 'Refresh upload queue' : 'Attachment uploads'}</button>
+      {#if !catalog.recoveryCopy}
+        <button class="secondary" disabled={blocked} onclick={listAttachmentUploads}>{attachmentUploads ? 'Refresh upload queue' : 'Attachment uploads'}</button>
+      {/if}
       <button class="secondary" disabled={blocked} onclick={listAttachmentReviews}>{attachmentReviews ? 'Refresh attachment reviews' : 'Review attachment changes'}</button>
       <button class="secondary" disabled={blocked} onclick={togglePaused}>{catalog.paused ? 'Resume sync' : 'Pause sync'}</button>
     </div>
+    {@render repairActions(catalog.projectId, true, !catalog.recoveryCopy, !catalog.recoveryCopy)}
     {#if boundProjectId}{@render devicePairing(boundProjectId, true)}{/if}
     {#if attachmentReviews}
       {#if attachmentReviews.length}
@@ -744,7 +853,11 @@
       {#if selectedCloud && selectedCloud.projectId !== boundProjectId}
         {@render devicePairing(selectedCloud.projectId, selectedCloud.unlocked)}
       {/if}
-      {#if selectedCloud?.unlocked && selectedCloud.projectId !== boundProjectId}
+      {#if selectedCloud && (selectedCloud.repairable || inspectionFailed) && selectedCloud.projectId !== boundProjectId}
+        {#key selectedCloud.projectId}
+          {@render repairActions(selectedCloud.projectId, false, !!selectedCloud.repairable, selectedCloud.unlocked)}
+        {/key}
+      {:else if selectedCloud?.unlocked && selectedCloud.projectId !== boundProjectId}
         <button class="secondary" disabled={blocked || !canEnroll} onclick={() => editProjectName(selectedCloud!.projectId)}>Share project name</button>
         {#if openingCloud}
           <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void openCloudProject(); }}>

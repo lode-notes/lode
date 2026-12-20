@@ -19,6 +19,7 @@ pub(super) fn binding(project: Uuid) -> Binding {
         confirmed: true,
         linked: false,
         consent: Default::default(),
+        local: Default::default(),
     }
 }
 
@@ -73,6 +74,59 @@ fn row(project: Uuid, id: Uuid, revision: u64, key: &crypto::Key, record: Option
 }
 
 #[test]
+fn repair_reconnects_a_moved_folder_and_rebuilds_without_changing_its_queue() {
+    let fixture = tempfile::tempdir().unwrap();
+    let base = dunce::canonicalize(fixture.path()).unwrap();
+    let original = base.join("original");
+    let moved = base.join("moved");
+    let unrelated = base.join("unrelated");
+    fs::create_dir(&original).unwrap();
+    fs::create_dir(&unrelated).unwrap();
+    fs::write(unrelated.join("Keep.md"), "an unrelated note").unwrap();
+    let profile = base.join("profile");
+    let source = binding_path(&profile, &original).unwrap();
+    let destination = binding_path(&profile, &moved).unwrap();
+    let mut binding = binding(Uuid::new_v4());
+    repair::identify(&original, &mut binding).unwrap();
+    save(&source, &binding, true).unwrap();
+    let state = journal_dir(&source, &binding);
+    let key = zeroize::Zeroizing::new([27; 32]);
+    let item = Uuid::new_v4();
+    let mut worker = open(&original, &state, &binding);
+    worker.apply(row(binding.project, item, 1, &key, Some(note("Keep.md", "cloud"))), &key, &binding, false).unwrap();
+    fs::write(original.join("Keep.md"), "pending local edit").unwrap();
+    worker.capture(scan(&original).unwrap(), &binding).unwrap();
+    let journal = fs::read(&worker.path).unwrap();
+    let cursor = state.join(format!("pull-{}.json", binding.project));
+    fs::write(&cursor, "unreadable cursor").unwrap();
+    drop(worker);
+
+    let wrong = binding_path(&profile, &unrelated).unwrap();
+    assert!(repair::move_binding(&unrelated, &wrong, &source, binding.clone()).is_err());
+    assert!(source.exists());
+    assert!(!wrong.exists());
+    fs::rename(&original, &moved).unwrap();
+    repair::move_binding(&moved, &destination, &source, binding).unwrap();
+    assert!(!source.exists());
+    let binding = load(&destination).unwrap().unwrap();
+    assert_eq!(journal_dir(&destination, &binding), state);
+    rebuild(moved.clone(), &destination, &binding).unwrap();
+    assert!(Checkpoint::open(&state, binding.project).unwrap().needs_rebuild());
+    let worker = open(&moved, &state, &binding);
+    assert_eq!(fs::read(&worker.path).unwrap(), journal);
+    assert_eq!(worker.journal.items[&item].pending.as_ref().unwrap().record, Some(note("Keep.md", "pending local edit")));
+    assert_eq!(fs::read_to_string(moved.join("Keep.md")).unwrap(), "pending local edit");
+
+    let mut recovery = binding.clone();
+    recovery.local = repair::LocalBinding::recovery_copy();
+    let recovery_state = journal_dir(&source, &recovery);
+    assert_ne!(recovery_state, state);
+    fs::create_dir(&original).unwrap();
+    let recovery = open(&original, &recovery_state, &recovery);
+    assert!(recovery.journal.items.is_empty());
+}
+
+#[test]
 fn capture_keeps_identity_and_latest_offline_bytes_across_restart() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("vault");
@@ -103,7 +157,7 @@ fn editor_move_retains_synced_item_after_an_atomic_save_and_restart() {
     let binding_path = fixture.path().join("binding.json");
     fs::create_dir(&root).unwrap();
     let binding = binding(Uuid::new_v4());
-    let state = journal_dir(&binding_path, binding.project);
+    let state = journal_dir(&binding_path, &binding);
     let id = Uuid::new_v4();
     let mut worker = open(&root, &state, &binding);
     let key = zeroize::Zeroizing::new([18; 32]);
@@ -510,8 +564,8 @@ pub(in crate::lode_sync::windows_beta::project) async fn verify_two_vaults(
         let b = dir.path().join("b");
         let pa = dir.path().join("a.json");
         let pb = dir.path().join("b.json");
-        let sa = journal_dir(&pa, id);
-        let sb = journal_dir(&pb, id);
+        let sa = journal_dir(&pa, &binding(id));
+        let sb = journal_dir(&pb, &binding(id));
         fs::create_dir(&a).map_err(local_error)?;
         fs::create_dir(&b).map_err(local_error)?;
         fs::write(a.join("a.md"), "start").map_err(local_error)?;

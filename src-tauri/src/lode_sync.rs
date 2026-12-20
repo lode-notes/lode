@@ -130,6 +130,15 @@ pub(crate) enum ProjectAction {
         parent: String,
         name: String,
         project_id: String,
+        #[serde(default)]
+        recovery_copy: bool,
+    },
+    LocateMovedProject {
+        root: String,
+        project_id: uuid::Uuid,
+    },
+    RebuildSync {
+        root: String,
     },
     UploadCatalog {
         root: String,

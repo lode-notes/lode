@@ -30,7 +30,7 @@ pub(in crate::lode_sync::windows_beta::project) fn list_attachments(
 ) -> Result<Value> {
     active(binding)?;
     folder_service_check(&root)?;
-    let worker = Worker::open(root, &journal_dir(path, binding.project), binding.project)
+    let worker = Worker::open(root, &journal_dir(path, binding), binding.project)
         .map_err(local_error)?;
     attachment_list(&worker, binding, key)
 }
@@ -74,7 +74,7 @@ pub(in crate::lode_sync::windows_beta::project) async fn download_attachment(
     folder_service_check(&root)?;
     let item = Uuid::parse_str(item_id).map_err(|_| "Invalid Lode Sync attachment ID.")?;
     let rev = revision(&json!(requested_revision)).map_err(local_error)?;
-    let mut worker = Worker::open(root, &journal_dir(path, binding.project), binding.project)
+    let mut worker = Worker::open(root, &journal_dir(path, binding), binding.project)
         .map_err(local_error)?;
     let saved = worker
         .journal
@@ -148,7 +148,7 @@ pub(in crate::lode_sync::windows_beta::project) async fn verify_download(
     let requested_revision = row["revision"].as_str().ok_or(CHANGED)?.to_owned();
     let mut worker = Worker::open(
         root.clone(),
-        &journal_dir(&binding_path, binding.project),
+        &journal_dir(&binding_path, binding),
         binding.project,
     )
     .map_err(local_error)?;

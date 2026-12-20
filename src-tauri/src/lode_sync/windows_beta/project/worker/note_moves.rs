@@ -26,7 +26,7 @@ pub(in crate::lode_sync::windows_beta::project) fn track_note_move(
         if !vault::path_ok(from, FileKind::Note) || !vault::path_ok(to, FileKind::Note) {
             return Ok(());
         }
-        let journal = journal_dir(path, binding.project).join("worker.json");
+        let journal = journal_dir(path, binding).join("worker.json");
         let saved: Journal = match fs::File::open(&journal) {
             Ok(file) => serde_json::from_reader(io::BufReader::new(file))?,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),

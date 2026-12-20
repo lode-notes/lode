@@ -83,7 +83,7 @@ pub(in crate::lode_sync::windows_beta::project) fn reviews(
     path: &Path,
     binding: &Binding,
 ) -> Result<Value> {
-    let worker = Worker::open(root, &journal_dir(path, binding.project), binding.project)
+    let worker = Worker::open(root, &journal_dir(path, binding), binding.project)
         .map_err(local_error)?;
     Ok(json!(worker
         .journal
@@ -106,7 +106,7 @@ pub(in crate::lode_sync::windows_beta::project) fn resolve(
     delete_cloud: bool,
 ) -> Result<Value> {
     folder_service_check(&root)?;
-    let mut worker = Worker::open(root, &journal_dir(path, binding.project), binding.project)
+    let mut worker = Worker::open(root, &journal_dir(path, binding), binding.project)
         .map_err(local_error)?;
     let changes = &mut worker.journal.attachment_changes;
     let review = changes
@@ -151,7 +151,7 @@ pub(in crate::lode_sync::windows_beta::project) fn track_trash(
     {
         return Ok(());
     }
-    let mut worker = Worker::open(root, &journal_dir(path, binding.project), binding.project)
+    let mut worker = Worker::open(root, &journal_dir(path, binding), binding.project)
         .map_err(local_error)?;
     let changes = &mut worker.journal.attachment_changes;
     let mut matching = changes
@@ -577,7 +577,7 @@ mod tests {
             binding.selection.follow_attachment_changes = true;
             binding.consent = consent::Consent::approve(&[]);
             let mut worker =
-                Worker::open(root.clone(), &journal_dir(&binding_path, project), project).unwrap();
+                Worker::open(root.clone(), &journal_dir(&binding_path, &binding), project).unwrap();
             let key = Zeroizing::new([72; 32]);
             let moved = Uuid::new_v4();
             let removed = Uuid::new_v4();
@@ -635,7 +635,7 @@ mod tests {
             resolve(root.clone(), &binding_path, &binding, moved, 1, false).unwrap();
             resolve(root.clone(), &binding_path, &binding, removed, 1, true).unwrap();
             let worker =
-                Worker::open(root.clone(), &journal_dir(&binding_path, project), project).unwrap();
+                Worker::open(root.clone(), &journal_dir(&binding_path, &binding), project).unwrap();
             assert!(worker.journal.attachment_changes.reviews.is_empty());
             assert_eq!(
                 worker.journal.attachment_changes.trash.get(&removed),

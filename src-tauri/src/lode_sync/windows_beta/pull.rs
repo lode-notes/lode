@@ -36,6 +36,8 @@ struct Saved {
     version: u8,
     project: Uuid,
     cursor: u64,
+    #[serde(default)]
+    rebuild: bool,
 }
 
 pub(super) struct Checkpoint {
@@ -53,6 +55,7 @@ impl Checkpoint {
                 version: 1,
                 project,
                 cursor: 0,
+                rebuild: false,
             },
             Err(err) => return Err(err),
         };
@@ -64,6 +67,18 @@ impl Checkpoint {
 
     pub(super) fn cursor(&self) -> u64 {
         self.saved.cursor
+    }
+
+    pub(super) fn needs_rebuild(&self) -> bool {
+        self.saved.rebuild
+    }
+
+    pub(super) fn request_rebuild(dir: &Path, project: Uuid) -> io::Result<()> {
+        let checkpoint = Self {
+            path: dir.join(format!("pull-{project}.json")),
+            saved: Saved { version: 1, project, cursor: 0, rebuild: true },
+        };
+        checkpoint.persist(&checkpoint.saved)
     }
 
     pub(super) fn apply_page(
@@ -143,13 +158,20 @@ impl Checkpoint {
     }
 
     fn save_cursor(&mut self, cursor: u64) -> io::Result<()> {
-        if cursor == self.cursor() {
+        if cursor == self.cursor() && !self.saved.rebuild {
             return Ok(());
         }
         let saved = Saved {
             cursor,
+            rebuild: false,
             ..self.saved
         };
+        self.persist(&saved)?;
+        self.saved = saved;
+        Ok(())
+    }
+
+    fn persist(&self, saved: &Saved) -> io::Result<()> {
         let dir = self
             .path
             .parent()
@@ -159,7 +181,6 @@ impl Checkpoint {
         serde_json::to_writer(&mut temp, &saved)?;
         temp.as_file().sync_all()?;
         temp.persist(&self.path)?;
-        self.saved = saved;
         Ok(())
     }
 }
@@ -454,6 +475,28 @@ mod tests {
             .apply_page(4, page(&["5", "6"], "6", false), |_, _| Ok(()))
             .unwrap();
         assert_eq!(reopened.cursor(), 6);
+    }
+
+    #[test]
+    fn rebuild_survives_failure_until_the_snapshot_is_committed() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = Uuid::new_v4();
+        let item = Uuid::new_v4();
+        Checkpoint::request_rebuild(dir.path(), project).unwrap();
+        let mut checkpoint = Checkpoint::open(dir.path(), project).unwrap();
+        assert!(checkpoint.needs_rebuild());
+        let snapshot_at_four = || {
+            let mut scan = Snapshot::new(tempfile::tempfile_in(dir.path()).unwrap());
+            scan.stage_page(snapshot(&[(item, "3")], "4", None), 0).unwrap();
+            scan
+        };
+        assert!(snapshot_at_four().commit(&mut checkpoint, |_| Err(invalid("interrupted"))).is_err());
+        let mut checkpoint = Checkpoint::open(dir.path(), project).unwrap();
+        assert!(checkpoint.needs_rebuild());
+        snapshot_at_four().commit(&mut checkpoint, |_| Ok(())).unwrap();
+        let checkpoint = Checkpoint::open(dir.path(), project).unwrap();
+        assert!(!checkpoint.needs_rebuild());
+        assert_eq!(checkpoint.cursor(), 4);
     }
 
     #[test]

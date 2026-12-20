@@ -234,6 +234,7 @@ fn enrolled_binding() -> Binding {
         confirmed: true,
         linked: false,
         consent: Default::default(),
+        local: Default::default(),
     }
 }
 
@@ -573,6 +574,7 @@ pub(in crate::lode_sync::windows_beta) async fn verify_enrollment(
         confirmed: false,
         linked: false,
         consent: Default::default(),
+        local: Default::default(),
     };
     let keys = TemporaryKeys(
         (1..=3)
@@ -619,7 +621,7 @@ pub(in crate::lode_sync::windows_beta) async fn verify_enrollment(
         let destination = tempfile::tempdir().map_err(|e| e.to_string())?;
         let second = dir.path().join("second-profile/binding.json");
         let remote = || RemoteProject { project_id: id, key_envelope: binding.envelope.clone(), name_operation: None, name_ciphertext: None };
-        if link(destination.path(), &second, api, session, remote(), &keys.0[1], false).is_ok() || second.exists() {
+        if link(destination.path(), &second, api, session, remote(), &keys.0[1], LinkMode::ExistingFolder).is_ok() || second.exists() {
             return Err("Linking without an unlocked project created a binding.".into());
         }
         for (index, via) in [(1, crypto::Unlock::Passphrase(pass)), (2, crypto::Unlock::Recovery(&recovery))] {
@@ -631,12 +633,12 @@ pub(in crate::lode_sync::windows_beta) async fn verify_enrollment(
                 return Err("The OS did not store the expected project key.".into());
             }
         }
-        let linked = link(destination.path(), &second, api, session, remote(), &keys.0[1], false)?;
-        let retry = link(destination.path(), &second, api, session, remote(), &keys.0[1], false)?;
+        let linked = link(destination.path(), &second, api, session, remote(), &keys.0[1], LinkMode::ExistingFolder)?;
+        let retry = link(destination.path(), &second, api, session, remote(), &keys.0[1], LinkMode::ExistingFolder)?;
         let duplicate = dir.path().join("second-profile/duplicate.json");
         if linked != json!({"state": "linked", "projectId": id, "paused": false, "uploadApproved": false}) || retry != linked
             || !load(&second)?.is_some_and(|saved| saved.linked && saved.selection.folders.is_empty())
-            || link(destination.path(), &duplicate, api, session, remote(), &keys.0[1], false).is_ok()
+            || link(destination.path(), &duplicate, api, session, remote(), &keys.0[1], LinkMode::ExistingFolder).is_ok()
             || api.status(&session.access).await?.bytes_used != 0 {
             return Err("Second-device linking did not preserve its saved association or prevent a duplicate.".into());
         }

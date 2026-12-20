@@ -45,7 +45,7 @@ pub(super) fn write_upload(worker: &Worker, upload: &Upload) -> Result<()> {
 
 fn open_worker(root: PathBuf, path: &Path, binding: &Binding) -> Result<Worker> {
     folder_service_check(&root)?;
-    Worker::open(root, &journal_dir(path, binding.project), binding.project).map_err(local_error)
+    Worker::open(root, &journal_dir(path, binding), binding.project).map_err(local_error)
 }
 
 pub(in crate::lode_sync::windows_beta::project) fn attachment_upload_catalog(
@@ -318,7 +318,7 @@ pub(in crate::lode_sync::windows_beta::project) async fn verify_upload(
         path.into(),
     )
     .await?;
-    let journal = journal_dir(&binding_path, binding.project);
+    let journal = journal_dir(&binding_path, &binding);
     let upload = read_upload(&journal)?.ok_or("Missing durable attachment upload.")?;
     attachment_ids.push(upload.attachment);
     verify_quota(

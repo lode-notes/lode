@@ -27,6 +27,14 @@ Open **Lode Sync** again to check the current project's Sync status.
 
 To connect a folder that already has notes, open it and choose **Link the current folder for downloads first**. Lode uses one local file for identical notes at the same path. If the text differs, Lode keeps your local file and saves the cloud copy under a different name. Wait for the first download to finish before reviewing which local files to upload. Files at unresolved collision paths stay local.
 
+## Repair Sync on desktop
+
+Open **Lode Sync → Repair Sync** for the current project. If the old folder is unavailable, select the cloud project to find its repair options.
+
+- **Locate moved folder** reconnects the original folder after a move or rename that keeps its identity. Lode uses the same local edit journal and upload settings. If Lode can't verify the folder, use a recovery copy and compare it with the notes you have.
+- **Review rebuild** lets you rebuild the download checkpoint. The next sync checks the current cloud state and keeps queued edits. If Sync is paused, resume it to run the rebuild.
+- **Open a fresh copy** creates and opens a separate recovery folder. Lode downloads the cloud notes there. Attachments are available on demand. Edits you make in the recovery folder stay local, and the original connection keeps its files and pending edits.
+
 ## Open a synced project on mobile
 
 1. After syncing a project from desktop, tap the **Lode Sync** cloud button on your phone and sign in to the same account.

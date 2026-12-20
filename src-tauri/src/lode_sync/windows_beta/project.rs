@@ -19,6 +19,7 @@ use zeroize::Zeroizing;
 mod consent;
 #[cfg(target_os = "macos")]
 mod macos;
+mod repair;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(super) mod unix;
 mod worker;
@@ -94,6 +95,8 @@ struct Binding {
     linked: bool,
     #[serde(default)]
     consent: consent::Consent,
+    #[serde(default)]
+    local: repair::LocalBinding,
 }
 
 impl Binding {
@@ -113,6 +116,7 @@ impl Binding {
         json!({
             "state": state, "projectId": self.project,
             "paused": self.consent.paused(), "uploadApproved": self.consent.approved(),
+            "recoveryCopy": self.local.recovery_copy,
         })
     }
 }
@@ -139,6 +143,7 @@ fn load(path: &Path) -> Result<Option<Binding>> {
                     "The saved Lode Sync enrollment is from an unsupported version.".into(),
                 );
             }
+            binding.local.validate()?;
             Ok(Some(binding))
         }
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
@@ -559,6 +564,13 @@ fn unlock_remote(
     Ok(json!({"projectId": remote.project_id, "unlocked": true, "name": remote.name(&key).ok().flatten()}))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LinkMode {
+    ExistingFolder,
+    NewFolder,
+    RecoveryCopy,
+}
+
 // Runs under the same setup lock as enrollment and sign-out. This only writes
 // app-private binding data, never the destination or any cloud project data.
 fn link(
@@ -568,10 +580,18 @@ fn link(
     session: &Session,
     remote: RemoteProject,
     target: &credentials::Target,
-    editable: bool,
+    mode: LinkMode,
 ) -> Result<Value> {
+    let recovery_copy = mode == LinkMode::RecoveryCopy;
+    let editable = mode == LinkMode::NewFolder;
     if let Some(binding) = load(path)? {
-        if binding.linked && binding.project == remote.project_id && binding.matches(api, session) {
+        if binding.linked && binding.project == remote.project_id && binding.matches(api, session)
+            && binding.local.recovery_copy == recovery_copy
+        {
+            let mut binding = binding;
+            if repair::identify(root, &mut binding)? {
+                save(path, &binding, false)?;
+            }
             return Ok(binding.view(api, session));
         }
         return Err("This folder already has a Lode Sync enrollment.".into());
@@ -580,28 +600,26 @@ fn link(
         return Err("Unlock the cloud project key on this device before linking it.".into());
     }
     let profile = path.parent().expect("binding has a parent directory");
-    match fs::read_dir(profile) {
-        Ok(entries) => {
-            for entry in entries {
-                let other = entry.map_err(|_| PREVIEW_FAILED)?.path();
-                if other
-                    .extension()
-                    .is_some_and(|extension| extension == "json")
-                    && load(&other)?.is_some_and(|binding| {
-                        binding.project == remote.project_id && binding.matches(api, session)
-                    })
-                {
-                    return Err(
-                        "This cloud project is already linked to another local project on this device."
-                            .into(),
-                    );
+    if !recovery_copy {
+        match fs::read_dir(profile) {
+            Ok(entries) => {
+                for entry in entries {
+                    let other = entry.map_err(|_| PREVIEW_FAILED)?.path();
+                    if other.extension().is_some_and(|extension| extension == "json")
+                        && load(&other)?.is_some_and(|binding| {
+                            binding.project == remote.project_id && binding.matches(api, session)
+                                && !binding.local.recovery_copy
+                        })
+                    {
+                        return Err("This cloud project is already linked to another local project on this device.".into());
+                    }
                 }
             }
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(_) => return Err(PREVIEW_FAILED.into()),
         }
-        Err(error) if error.kind() == ErrorKind::NotFound => {}
-        Err(_) => return Err(PREVIEW_FAILED.into()),
     }
-    if editable {
+    if mode != LinkMode::ExistingFolder {
         check_link_destination(root)?;
     } else {
         for ancestor in root.ancestors().skip(1) {
@@ -615,7 +633,7 @@ fn link(
             }
         }
     }
-    let binding = Binding {
+    let mut binding = Binding {
         version: 1,
         origin: origin(api),
         account: session.id,
@@ -628,7 +646,7 @@ fn link(
                 vec![]
             },
             excluded_notes: vec![],
-            attachments: editable,
+            attachments: editable || recovery_copy,
             automatic_attachments: false,
             follow_attachment_changes: false,
         },
@@ -639,7 +657,13 @@ fn link(
         } else {
             Default::default()
         },
+        local: if recovery_copy {
+            repair::LocalBinding::recovery_copy()
+        } else {
+            Default::default()
+        },
     };
+    repair::identify(root, &mut binding)?;
     save(path, &binding, true)?;
     Ok(binding.view(api, session))
 }
@@ -652,6 +676,7 @@ fn open_cloud_project(
     session: &Session,
     remote: RemoteProject,
     target: &credentials::Target,
+    mode: LinkMode,
 ) -> Result<Value> {
     if name.contains('/') || !super::record::relative_path_ok(name) {
         return Err("Choose a valid project folder name.".into());
@@ -685,10 +710,11 @@ fn open_cloud_project(
         }
         if !created && !load(&binding_path)?.is_some_and(|binding| {
             binding.linked && binding.project == remote.project_id && binding.matches(api, session)
+                && binding.local.recovery_copy == (mode == LinkMode::RecoveryCopy)
         }) {
             return Err("A folder with that name already exists. Choose a different name.".into());
         }
-        link(&root, &binding_path, api, session, remote, target, true)?;
+        link(&root, &binding_path, api, session, remote, target, mode)?;
         Ok(json!({"root": root}))
     })();
     if created && result.is_err() {
@@ -748,6 +774,8 @@ pub(in crate::lode_sync) async fn dispatch(
             | ProjectAction::ResolveAttachmentReview { .. }
             | ProjectAction::CancelAttachmentUpload { .. }
             | ProjectAction::HistoryItems { .. }
+            | ProjectAction::LocateMovedProject { .. }
+            | ProjectAction::RebuildSync { .. }
     );
     // Settings for an already identified account must still work offline when
     // its token has expired. Network operations always refresh as usual.
@@ -827,6 +855,7 @@ pub(in crate::lode_sync) async fn dispatch(
                         confirmed: false,
                         linked: false,
                         consent: Default::default(),
+                        local: Default::default(),
                     },
                 },
             );
@@ -864,7 +893,9 @@ pub(in crate::lode_sync) async fn dispatch(
             let draft = drafts.remove(&path).expect("checked draft");
             drop(drafts);
             let (mut draft, fresh) = local(move || {
+                let mut draft = draft;
                 let fresh = consent::reviewed_entries(&root, &draft.binding.selection)?;
+                repair::identify(&root, &mut draft.binding)?;
                 Ok((draft, fresh))
             })
             .await?;
@@ -902,13 +933,15 @@ pub(in crate::lode_sync) async fn dispatch(
             create(api, session, &path, binding).await
         }
         ProjectAction::List => {
+            let bound = repair::primary_bindings(&state_dir(&window)?, api, session)?;
             let projects = list(api, session)
                 .await?
                 .into_iter()
                 .map(|project| {
                     let key = credentials::read_project(&key_target(project.project_id))?;
                     let name = key.as_ref().and_then(|key| project.name(key).ok().flatten());
-                    Ok(json!({"projectId": project.project_id, "unlocked": key.is_some(), "name": name}))
+                    Ok(json!({"projectId": project.project_id, "unlocked": key.is_some(), "name": name,
+                        "repairable": bound.contains_key(&project.project_id)}))
                 })
                 .collect::<Result<Vec<_>>>()?;
             Ok(json!(projects))
@@ -976,20 +1009,44 @@ pub(in crate::lode_sync) async fn dispatch(
                 .ok_or("That project is not available in this account.")?;
             let target = key_target(id);
             // Keep STATE held until the local binding is saved, as in enrollment.
-            link(&root, &path, api, session, remote, &target, false)
+            link(&root, &path, api, session, remote, &target, LinkMode::ExistingFolder)
         }
         ProjectAction::OpenCloudProject {
             parent,
             name,
             project_id,
+            recovery_copy,
         } => {
             let id = Uuid::parse_str(&project_id).map_err(|_| "Invalid Lode Sync project ID.")?;
+            let mode = if recovery_copy {
+                LinkMode::RecoveryCopy
+            } else {
+                LinkMode::NewFolder
+            };
             let remote = list(api, session)
                 .await?
                 .into_iter()
                 .find(|project| project.project_id == id)
                 .ok_or("That project is not available in this account.")?;
-            open_cloud_project(&window, &parent, &name, api, session, remote, &key_target(id))
+            open_cloud_project(&window, &parent, &name, api, session, remote, &key_target(id), mode)
+        }
+        ProjectAction::LocateMovedProject { root, project_id } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let (source, binding) = repair::primary_bindings(&state_dir(&window)?, api, session)?
+                .remove(&project_id).ok_or("There is no saved folder connection for this project.")?;
+            let opened = root.clone();
+            local(move || repair::move_binding(&root, &path, &source, binding)).await?;
+            Ok(json!({"root": opened}))
+        }
+        ProjectAction::RebuildSync { root } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let mut binding = consent::load_bound(&path, api, session)?;
+            folder_service_check(&root)?;
+            if repair::identify(&root, &mut binding)? {
+                save(&path, &binding, false)?;
+            }
+            local(move || worker::rebuild(root, &path, &binding)).await?;
+            Ok(Value::Null)
         }
         ProjectAction::UploadCatalog { root } => {
             let (root, path) = project_paths(&window, &root)?;
@@ -1011,6 +1068,9 @@ pub(in crate::lode_sync) async fn dispatch(
             }
             let (root, path) = project_paths(&window, &root)?;
             let binding = consent::load_bound(&path, api, session)?;
+            if binding.local.recovery_copy {
+                return Err("Uploads are disabled for recovery copies.".into());
+            }
             if binding.linked && binding.selection.folders.is_empty()
                 && !worker::initial_pull_finished(&root, &path, &binding)?
             {
