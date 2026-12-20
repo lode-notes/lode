@@ -2,10 +2,11 @@
   import SettingsBackButton from './SettingsBackButton.svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { onDestroy } from 'svelte';
-  import type { DesktopVault } from '../lib/vault';
+  import { DesktopVault } from '../lib/vault';
 
-  let { vault, canEnroll, disabled, inspectProject }: {
+  let { vault, canEnroll, disabled, inspectProject, onopen }: {
     vault?: DesktopVault | null; canEnroll: boolean; disabled: boolean; inspectProject?: boolean;
+    onopen: (root: string) => Promise<void>;
   } = $props();
 
   type Entry = { path: string; kind: 'note' | 'folder' | 'attachment'; bytes: number };
@@ -40,7 +41,8 @@
     | { type: 'delete_cloud_project'; projectId: string; confirmation: string }
     | { type: 'disconnect_missing_project'; root: string; projectId: string }
     | { type: 'unlock'; projectId: string; secret: string; recovery: boolean }
-    | { type: 'link'; root: string; projectId: string; exclusive: boolean };
+    | { type: 'link'; root: string; projectId: string; exclusive: boolean }
+    | { type: 'open_cloud_project'; parent: string; name: string; projectId: string };
 
   let catalog = $state.raw<Catalog>();
   let draft = $state.raw<Draft>();
@@ -66,6 +68,10 @@
   let secret = $state('');
   let recovery = $state(false);
   let linkExclusive = $state(false);
+  let folderName = $state('');
+  let openingCloud = $state(false);
+  let loadingCloud = $state(false);
+  let triedCloud = false;
   let busy = $state(false);
   let error = $state('');
   let notice = $state('');
@@ -116,7 +122,8 @@
       attachmentUploads = undefined;
       historyItems = historyPage = undefined;
       catalog = await request<Catalog>({ type: 'catalog', root });
-      folders = excludedNotes = [];
+      folders = catalog.state === 'available' ? ['.'] : [];
+      excludedNotes = [];
       attachments = exclusive = false;
     });
   }
@@ -125,6 +132,13 @@
     if (inspectProject && vault && !disabled && !inspected) {
       inspected = true;
       void inspect();
+    }
+  });
+
+  $effect(() => {
+    if (!disabled && !triedCloud) {
+      triedCloud = true;
+      void loadCloudProjects().catch(() => {});
     }
   });
 
@@ -181,9 +195,29 @@
   function listCloudProjects() {
     return run(async () => {
       cancelDeletion();
-      cloud = undefined;
-      cloud = await request<CloudProject[]>({ type: 'list' });
+      await loadCloudProjects();
     });
+  }
+
+  async function loadCloudProjects() {
+    if (loadingCloud) return;
+    loadingCloud = true;
+    try {
+      const projects = await request<CloudProject[]>({ type: 'list' });
+      if (!mounted) return;
+      cloud = projects;
+      if (!projects.some((project) => project.projectId === selectedProject)) {
+        selectCloud(projects.length === 1 ? projects[0].projectId : '');
+      }
+    } finally { loadingCloud = false; }
+  }
+
+  function selectCloud(id: string) {
+    selectedProject = id;
+    folderName = id ? `Lode project ${id.slice(0, 8)}` : '';
+    secret = '';
+    linkExclusive = openingCloud = false;
+    cancelDeletion();
   }
 
   function deleteCloudProject() {
@@ -232,6 +266,18 @@
       catalog = await request<Catalog>({ type: 'link', root, projectId, exclusive: linkExclusive });
       linkExclusive = false;
       selectedProject = '';
+    });
+  }
+
+  function openCloudProject() {
+    if (!selectedCloud?.unlocked || !folderName.trim()) return;
+    const { projectId } = selectedCloud;
+    const name = folderName.trim();
+    return run(async () => {
+      const destination = await DesktopVault.pick(undefined, 'Choose where to create the synced project folder');
+      if (!destination || !mounted) return;
+      const { root } = await request<{ root: string }>({ type: 'open_cloud_project', parent: destination.root, name, projectId });
+      if (mounted) await onopen(root);
     });
   }
 
@@ -382,20 +428,20 @@
 
   {#if draft}
     <h4>Enrollment preview: {vault?.name}</h4>
-    <p class="muted">Review {draft.entries.length} selected items. Enrollment sends only the encrypted project key envelope. You’ll approve the first file upload separately.</p>
-    <ul class="preview" aria-label="Files and folders selected for sync">
+    <p class="muted">Lode will encrypt and sync {draft.entries.length} selected items. New files in this selection will sync automatically.</p>
+    <details><summary>Review selected files</summary><ul class="preview" aria-label="Files and folders selected for sync">
       {#each draft.entries as entry (entry.path)}
         <li>{entry.path}{entry.kind === 'folder' ? '/' : ` · ${size(entry.bytes)}`}</li>
       {/each}
-    </ul>
+    </ul></details>
     <label>Recovery key (shown once)
       <input readonly value={draft.recoveryKey} spellcheck="false" autocomplete="off" />
     </label>
     <p class="muted">Save the key outside this project, ideally in a password manager. Anyone with this key and an encrypted copy can unlock it.</p>
-    <label class="check"><input type="checkbox" bind:checked={recoverySaved} disabled={blocked} /> I saved the recovery key and reviewed this selection.</label>
+    <label class="check"><input type="checkbox" bind:checked={recoverySaved} disabled={blocked} /> I saved the recovery key and approve this upload.</label>
     {#if !canEnroll}<p class="muted">Enrollment requires a subscription. After checkout, refresh its status above.</p>{/if}
     <div class="actions">
-      <button class="primary" disabled={blocked || !canEnroll || !recoverySaved} onclick={enroll}>Enroll project</button>
+      <button class="primary" disabled={blocked || !canEnroll || !recoverySaved} onclick={enroll}>Turn on Sync</button>
       <SettingsBackButton label="Back to selection" disabled={blocked} onclick={() => { resetDraft(); error = notice = ''; }} />
     </div>
   {:else if uploadDraft}
@@ -443,9 +489,7 @@
           </div>
         </fieldset>
       {/if}
-      {#if uploadCatalog}
-        <label class="check"><input type="checkbox" bind:checked={attachments} disabled={blocked} /> Allow me to queue attachment uploads from these folders</label>
-      {/if}
+      <label class="check"><input type="checkbox" bind:checked={attachments} disabled={blocked} /> Include attachments from these folders</label>
       <label class="check"><input type="checkbox" bind:checked={exclusive} disabled={blocked} /> This project is not synced through Git, a cloud folder, or another service.</label>
       {#if !uploadCatalog}
         <label>Sync passphrase
@@ -473,7 +517,7 @@
   {:else if catalog?.state === 'enrolled' || catalog?.state === 'linked'}
     <p>{vault?.name} is {catalog.state} on this device.</p>
     <p class="muted">Cloud project ID: <code>{catalog.projectId}</code></p>
-    <p class="muted">{catalog.paused ? 'Sync paused on this device. Review uploads again to resume.' : catalog.uploadApproved ? 'First upload approved on this device.' : 'Review the first upload.'} Pausing or changing the selection keeps existing copies.</p>
+    <p class="muted">{catalog.paused ? 'Sync is paused on this device.' : catalog.uploadApproved ? 'Changes sync automatically while this project is open.' : 'Downloads are on. Review the upload selection to sync edits from this device.'}</p>
     <div class="actions">
       {#if !catalog.paused}
         <button class="secondary" disabled={blocked} onclick={editUploadSelection}>Review upload selection</button>
@@ -565,11 +609,11 @@
   {/if}
 
   {#if !draft && !uploadCatalog && !uploadDraft}
-    <div class="actions"><button class="secondary" disabled={blocked} onclick={listCloudProjects}>List cloud projects</button></div>
+    <div class="actions"><button class="secondary" disabled={blocked || loadingCloud} onclick={listCloudProjects}>{cloud ? 'Refresh cloud projects' : 'Find cloud projects'}</button></div>
     {#if cloud?.length}
       <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void unlock(); }}>
         <label>Cloud project on this device
-          <select bind:value={selectedProject} onchange={() => { secret = ''; linkExclusive = false; cancelDeletion(); }} required disabled={blocked}>
+          <select value={selectedProject} onchange={(event) => selectCloud(event.currentTarget.value)} required disabled={blocked}>
             <option value="">Choose a project ID</option>
             {#each cloud as project (project.projectId)}
               <option value={project.projectId}>{project.projectId}{project.unlocked ? ' (key saved)' : ''}</option>
@@ -581,16 +625,24 @@
           <label>{recovery ? 'Recovery key' : 'Sync passphrase'}
             <input type="password" bind:value={secret} maxlength="1024" autocomplete="off" required disabled={blocked} />
           </label>
-          <div class="actions"><button class="secondary" type="submit" disabled={blocked}>Unlock project key</button></div>
+          <div class="actions"><button class="primary" type="submit" disabled={blocked}>Unlock project</button></div>
         {/if}
       </form>
-      {#if selectedCloud?.unlocked && (!catalog || catalog.state === 'available')}
-        {#if vault}
-          <p class="muted">Link the cloud project to an empty local project. This only saves the link on this device.</p>
-          <label class="check"><input type="checkbox" bind:checked={linkExclusive} disabled={blocked} /> {vault.name} is not synced through Git, a cloud folder, or another service.</label>
-          <div class="actions"><button class="secondary" disabled={blocked || !linkExclusive} onclick={link}>Link to {vault.name}</button></div>
+      {#if selectedCloud?.unlocked && selectedCloud.projectId !== boundProjectId}
+        {#if openingCloud}
+          <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void openCloudProject(); }}>
+            <label>Folder name <input bind:value={folderName} required disabled={blocked} /></label>
+            <p class="muted">Lode will create a new folder. Changes from this device will sync automatically.</p>
+            <div class="actions"><button class="primary" type="submit" disabled={blocked || !folderName.trim()}>Choose location and open</button></div>
+          </form>
         {:else}
-          <p class="muted">Open an empty local project to link it.</p>
+          <div class="actions"><button class="primary" disabled={blocked} onclick={() => { openingCloud = true; }}>Open project</button></div>
+        {/if}
+        {#if vault && catalog?.state === 'available' && !catalog.entries.length}
+          <details><summary>Link the current empty folder for downloads only</summary>
+            <label class="check"><input type="checkbox" bind:checked={linkExclusive} disabled={blocked} /> This folder is outside Git and other sync services.</label>
+            <div class="actions"><button class="secondary" disabled={blocked || !linkExclusive} onclick={link}>Link to {vault.name}</button></div>
+          </details>
         {/if}
       {/if}
       {#if selectedCloud && deleteProjectId === selectedCloud.projectId}

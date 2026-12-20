@@ -13,35 +13,35 @@ For free scheduled backups of committed changes from your desktop to a Git remot
 | --- | --- |
 | Windows | Upload and download selected notes and folders, with attachments on demand. |
 | Linux (beta) | Supports the same desktop Sync features. Use a local project on Linux kernel 5.6 or later and an unlocked Secret Service keyring (such as GNOME Keyring). |
-| Android (beta) | Read and edit downloaded Markdown notes offline. Lode queues edits and new Inbox captures for upload. |
+| Android (beta) | Create, edit, rename, and delete synced Markdown notes offline. Open synced attachments on demand. |
 | macOS | The public preview is for local projects. Sync requires a configured test build. |
 | iPhone | Sync is available in configured test builds. See [GitHub Releases](https://github.com/lode-notes/lode/releases) for distribution. |
 
 ## Sync a project and link a second device
 
-1. On desktop, choose **Lode Sync** above **Settings** to sign in with an emailed code and set up the open project. Keep the passphrase or recovery key. Signing in doesn't unlock the project.
-2. Use **Review upload selection** to approve what Lode sends. Don't enroll a project managed by Git or another sync service such as OneDrive.
-3. On the second desktop, open an empty project and sign in to the same account. Choose **List cloud projects**, pick the matching project ID, and unlock it with the passphrase or recovery key. The linked project starts in download-only mode. Approve uploads separately to send edits from it.
+1. On desktop, open a local project outside Git and other sync services such as OneDrive. Choose **Lode Sync** and sign in with an emailed code.
+2. Choose what to sync and set a Sync passphrase. Save the displayed recovery key, review your selection, and choose **Turn on Sync**. Edits in the selection sync automatically while the project is open.
+3. On the second desktop, sign in to the same account and unlock the cloud project with the passphrase or recovery key. Choose **Open project**, name the new folder, and pick where to create it. Lode opens the folder and syncs edits from that device automatically.
 
 Open **Lode Sync** again to check the current project's Sync status.
 
-## Read synced notes on Android
+## Open a synced project on mobile
 
 1. After syncing a project from desktop, tap the **Lode Sync** cloud button on your phone and sign in to the same account.
-2. Tap **List cloud projects**, choose the project ID shown on desktop, enter the passphrase or recovery key, and tap **Unlock project**.
-3. Tap **Sync now** to fetch updates. Open a note under **Synced notes**. Downloaded notes remain readable offline.
+2. Enter the passphrase or recovery key and tap **Unlock and open project**. If the account has multiple projects, select the ID shown in desktop Sync settings.
+3. Open a note under **Synced notes**. Lode downloads updates automatically while the app is open and connected. Downloaded notes remain readable offline.
 
 ## Edit synced notes on mobile
 
-On Android, choose **Edit note → Save note** on a downloaded note. The saved Markdown stays on the phone and uploads when Lode is open, connected, and allowed to upload. Attachments, renaming, and deletion require desktop.
+Choose **New note** or open a note and choose **Edit note**, **Rename**, or **Delete…**. Lode saves changes on the phone and queues them for the next connection. Confirm a deletion to remove the note across synced devices.
 
-If another device edits, renames, or deletes the same note before your edit syncs, open **Saved conflict**. Choose **Save as a new Inbox note** to upload your draft as a separate file.
+When simultaneous changes overlap, Lode preserves your edit as a recovered copy and syncs it automatically. Look for **Recovered** in the copy's filename. A queued recovery copy also stays available if uploads are temporarily blocked.
 
-Use **Quick capture to Inbox → Save to Inbox** to add a new note. Lode saves it on the phone and uploads it to `Inbox/` when the app is open, connected, and the account can upload. The receiving desktop must be linked in download-only mode or include `Inbox/` in its Sync selection.
+Use **Quick capture to Inbox → Save to Inbox** for a quick note. Include `Inbox/` in the receiving desktop’s Sync selection to see captures there.
 
 ## Transfer attachments and review history
 
-Include attachments in the upload selection and queue a file under **Attachment uploads**. On the other device, use **List cloud attachments → Download**. Downloads won't overwrite files. Local moves and deletions aren't sent automatically. Use **Browse version history** to restore retained versions.
+Include attachments in the desktop upload selection and queue a file under **Attachment uploads**. Open a synced attachment from a note link, or browse **Attachments** on mobile and **List cloud attachments** on desktop. Downloads preserve existing local files. Attaching a new file and syncing attachment moves or deletions are separate from note editing. Use **Browse version history** on desktop to restore retained versions.
 
 Each synced file keeps its current copy and up to 15 previous revisions after cleanup. Sync keeps the five most recent previous revisions and one additional revision per UTC day for today and the previous nine days, when those days contain older changes. Previous revisions expire 30 days after replacement at the latest. [Cloud retention policy](https://lodenotes.com/sync/retention/).
 

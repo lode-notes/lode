@@ -328,7 +328,7 @@ pub(in crate::lode_sync::windows_beta::project) async fn restore_revision(
     if !target.kind.in_scope(binding, source.path()) {
         return Err("The historical path is outside the current Lode Sync selection.".into());
     }
-    if worker.journal.first_sent != Some(approval) {
+    if binding.consent.needs_first_review(worker.journal.first_sent) {
         consent::recheck_first_upload(&worker.root, binding)?;
     }
     let operation = Uuid::new_v4();
@@ -387,7 +387,7 @@ pub(super) async fn send(
         );
     }
     folder_service_check(&worker.root)?;
-    if worker.journal.first_sent != Some(restore.approval) {
+    if binding.consent.needs_first_review(worker.journal.first_sent) {
         consent::recheck_first_upload(&worker.root, binding)?;
     }
     let row = json!({"item_id": restore.item, "operation_id": restore.operation, "kind": restore.kind,

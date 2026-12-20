@@ -31,6 +31,14 @@ pub(crate) enum Action {
     Notes {
         project: Uuid,
     },
+    Attachments {
+        project: Uuid,
+    },
+    DownloadAttachment {
+        project: Uuid,
+        item: Uuid,
+        revision: String,
+    },
     Read {
         project: Uuid,
         item: Uuid,
@@ -48,6 +56,23 @@ pub(crate) enum Action {
         operation: Uuid,
         path: String,
         text: String,
+    },
+    CreateNote {
+        project: Uuid,
+        item: Uuid,
+        path: String,
+        text: String,
+    },
+    RenameNote {
+        project: Uuid,
+        item: Uuid,
+        operation: Uuid,
+        path: String,
+    },
+    DeleteNote {
+        project: Uuid,
+        item: Uuid,
+        operation: Uuid,
     },
     Recover {
         project: Uuid,
@@ -120,6 +145,41 @@ pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
             .await
             .map_err(|_| "Could not unlock the Lode Sync project.")?
         }
+        Action::DownloadAttachment {
+            project,
+            item,
+            revision,
+        } => {
+            let mut state = STATE.lock().await;
+            if !state.restore(api, &target).await? {
+                return Err("Sign in to open this attachment.".into());
+            }
+            let session = state.session.as_ref().expect("restored session");
+            let key = target
+                .project_key(session.id, project)?
+                .ok_or("Unlock this project first.")?;
+            let account = target.account_dir(session.id)?;
+            let revision = note_revision(&json!(revision)).map_err(local_error)?;
+            let (saved, metadata, blob) = {
+                let _lock = mobile_store::lock().map_err(local_error)?;
+                Store::new(&account, project, &key)
+                    .attachment(item, revision)
+                    .map_err(local_error)?
+            };
+            let current: Vec<Value> = api
+                .post(
+                    "rest/v1/rpc/lode_sync_history",
+                    Some(&session.access),
+                    json!({"p_project_id": project, "p_item_id": item, "p_limit": 1}),
+                )
+                .await
+                .map_err(|err| err.message())?;
+            if current.first() != Some(&saved) {
+                return Err("This attachment changed. Refresh the project and try again.".into());
+            }
+            let bytes = blob.download(api, session, &key).await?;
+            Ok(json!({"path": metadata.path, "base64": STANDARD.encode(bytes.as_slice())}))
+        }
         action => async_runtime::spawn_blocking(move || local(&target, action))
             .await
             .map_err(|_| "Could not complete the local Lode Sync action.")?,
@@ -133,9 +193,13 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
     let project = match action {
         Action::LocalProjects => return Ok(json!(Store::projects(&account).map_err(local_error)?)),
         Action::Notes { project }
+        | Action::Attachments { project }
         | Action::Read { project, .. }
         | Action::ConflictSource { project, .. }
         | Action::Save { project, .. }
+        | Action::CreateNote { project, .. }
+        | Action::RenameNote { project, .. }
+        | Action::DeleteNote { project, .. }
         | Action::Recover { project, .. }
         | Action::Capture { project, .. } => project,
         _ => unreachable!("network actions are handled by dispatch"),
@@ -153,6 +217,7 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
     }
     match action {
         Action::Notes { .. } => Ok(json!(store.notes().map_err(local_error)?)),
+        Action::Attachments { .. } => Ok(json!(store.attachments().map_err(local_error)?)),
         Action::Read { item, conflict, .. } => {
             Ok(json!(store.note(item, conflict).map_err(local_error)?))
         }
@@ -167,9 +232,39 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
             path,
             text,
             ..
-        } => Ok(json!(store
-            .save_edit(item, operation, path, text)
-            .map_err(local_error)?)),
+        } => {
+            let conflict = store
+                .save_edit(item, operation, path, text)
+                .map_err(local_error)?;
+            // The original draft is already durable. A failed copy can be retried by the worker.
+            if conflict {
+                let _ = store.recover_conflicts();
+            }
+            Ok(json!(conflict))
+        }
+        Action::CreateNote {
+            item, path, text, ..
+        } => {
+            store.create_note(item, path, text).map_err(local_error)?;
+            Ok(Value::Null)
+        }
+        Action::RenameNote {
+            item,
+            operation,
+            path,
+            ..
+        } => {
+            store
+                .rename_note(item, operation, path)
+                .map_err(local_error)?;
+            Ok(Value::Null)
+        }
+        Action::DeleteNote {
+            item, operation, ..
+        } => {
+            store.delete_note(item, operation).map_err(local_error)?;
+            Ok(Value::Null)
+        }
         Action::Recover {
             item, operation, ..
         } => {
@@ -189,6 +284,7 @@ struct Tick {
     changed: bool,
     more: bool,
     issue: Option<String>,
+    recovered: bool,
 }
 
 async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
@@ -231,10 +327,18 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
                 .project_key(user.id, project)?
                 .ok_or("Unlock this project again.")?;
             let store = Store::new(&account, project, &key);
+            let recovered = {
+                let _lock = mobile_store::lock().map_err(local_error)?;
+                store.recover_conflicts().map_err(local_error)
+            };
+            if let Ok(recovered) = &recovered {
+                result.changed |= *recovered;
+                result.recovered |= *recovered;
+            }
             // Keep pulling when the subscription or quota blocks uploads.
             let send = send_capture(api, session, target, &store, &key, &mut result).await;
             let pull = pull_notes(api, session, target, &store, &mut result).await;
-            send.and(pull)
+            send.and(pull).and(recovered.map(|_| ()))
         }
         .await;
         if let Err(error) = round {
@@ -265,7 +369,7 @@ async fn send_capture(
         return Ok(());
     }
     let project = store.project;
-    if capture.ciphertext.is_none() {
+    if !capture.delete && capture.ciphertext.is_none() {
         let plaintext = Zeroizing::new(capture.record.encode().map_err(local_error)?);
         let grant = crypto::EncryptionGrant::request(api, session, project).await?;
         let context = note_context(project, item, capture.operation);
@@ -295,13 +399,18 @@ async fn send_capture(
     match reply["status"].as_str() {
         Some("accepted") => {
             let revision = note_revision(&reply["revision"]).map_err(local_error)?;
-            let note = EncryptedNote {
+            if revision < capture.base_revision
+                || (!capture.delete && revision == capture.base_revision)
+            {
+                return Err(
+                    "Unexpected Lode Sync acknowledgment. The change is still queued.".into(),
+                );
+            }
+            let note = capture.ciphertext.take().map(|ciphertext| EncryptedNote {
                 operation: capture.operation,
-                ciphertext: capture.ciphertext.take().expect("sealed capture"),
-            };
-            store
-                .cache(item, revision, Some(note))
-                .map_err(local_error)?;
+                ciphertext,
+            });
+            store.cache(item, revision, note).map_err(local_error)?;
             store
                 .acknowledge(item, revision, capture.operation)
                 .map_err(local_error)?;
@@ -310,6 +419,7 @@ async fn send_capture(
             store
                 .conflict(item, capture.operation)
                 .map_err(local_error)?;
+            result.recovered |= store.recover_conflicts().map_err(local_error)?;
         }
         _ => return Err("Unexpected Lode Sync acknowledgment. The change is still queued.".into()),
     }
@@ -328,7 +438,10 @@ async fn pull_notes(
     if !target.active()? {
         return Ok(());
     }
-    let mut checkpoint = Checkpoint::open(&store.dir, store.project).map_err(local_error)?;
+    // Earlier versions advanced the notes checkpoint past attachment rows.
+    // Replay from a separate checkpoint to populate the attachment index.
+    let mut checkpoint =
+        Checkpoint::open(&store.dir.join("content-index"), store.project).map_err(local_error)?;
     let cursor = checkpoint.cursor();
     let reply = api
         .post(

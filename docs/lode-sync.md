@@ -4,7 +4,7 @@ Lode Sync is an optional paid hosted service. The client, encryption code, and p
 
 ## Product scope
 
-- **Scope:** Desktop syncs selected notes and folders, with on-demand attachments. Configured mobile previews support offline Markdown editing and Inbox capture. Settings and plugin data stay local.
+- **Scope:** Desktop syncs selected notes and folders. Configured mobile builds support offline Markdown creation, editing, renames, deletions, and Inbox capture. Both can open synced attachments on demand. Settings and plugin data stay local.
 - **Local state:** Saves write to disk first. The client queues changes durably, waits about 2.5 seconds for edits to settle, and retries after disconnects. Stable IDs, revisions, and tombstones preserve identity across edits, renames, and deletions.
 - **Encryption:** The client encrypts names, paths, and contents with a project key. A passphrase and a separate recovery key can each unlock that key. Account sign-in and project unlock are separate.
 - **Hosted service:** Supabase Auth, Postgres, private Storage, and Stripe enforce account access, quotas, and billing. See [Lode Sync](https://lodenotes.com/sync/) for current availability.
@@ -15,11 +15,11 @@ Use a single sync service per project. Hosted deployment, billing, and recovery 
 
 ## Windows preview
 
-Configured Windows preview builds support six-digit email sign-in, subscription status and usage, Stripe Checkout and the billing portal, and opt-in encrypted project enrollment. Enrollment uploads only the encrypted project-key envelope. After a separate upload approval, the open project syncs Markdown notes and folders and can queue individual attachment uploads. Pausing stops the worker and clears the approval; uploads require a fresh review on resume. Settings and plugin data stay local.
+Configured Windows preview builds support six-digit email sign-in, subscription status and usage, Stripe Checkout and the billing portal, and opt-in encrypted project enrollment. **Turn on Sync** confirms recovery-key setup and the reviewed upload selection together. The client persists the approval and project envelope before contacting the service and activates the worker once enrollment is confirmed. Individual attachments can be queued for upload. Pausing stops the worker and clears the approval. Uploads require a fresh review on resume.
 
 First-upload approval is bound to the selected paths, kinds, file metadata, and SHA-256 hashes of selected files. If selected bytes change while preserving their size and timestamp, the approval still becomes stale. Builds with earlier metadata-only approvals require a new review. Content hashes are used locally and aren't sent to the service as part of the preview.
 
-To set up a second device, open a new, empty local project and sign in to the same account. In **Settings → Lode Sync (beta)**, list cloud projects, select the ID shown on the first device, and unlock it with the passphrase or recovery key. Confirm the local project is not synced through another service and link it. The linked project initially receives notes and folders without uploading any local changes. To upload from it, review and approve its selection separately. Linking to an existing nonempty local project is not supported.
+To set up a second desktop, sign in, unlock the cloud project, and choose **Open project**. Lode creates a new folder in the selected location and syncs in both directions. For download-only setup, open an empty local folder first and choose **Link the current empty folder for downloads only**. To use an existing populated folder, keep it as a separate local project and bring over the notes you want after opening the cloud project in a new folder.
 
 In **Review upload selection**, opt in to attachments for the selected folders, then choose a file under **Attachment uploads**. Queueing needs a connection for encryption grants. Once queued, the exact encrypted upload is saved on this device and retried after a disconnect or restart. The queue holds one attachment per local project. If the approval changes, clear the old queue and explicitly queue the file again. An upload to an already synced attachment path creates a new version. Local attachment moves and deletes do not change cloud copies automatically.
 
@@ -113,9 +113,9 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --lib lode_sync_linux_k
 
 ## Mobile Sync preview
 
-In a configured Android or iPhone build, tap the **Lode Sync** cloud button. Sign in with the same account as desktop, list cloud projects, and match the project ID shown on desktop. Unlock the project using its Sync passphrase or recovery key. In **Synced notes**, open a downloaded note and choose **Edit note → Save note**. The saved Markdown stays on the device across restarts and syncs when Lode is open, connected, and allowed to upload. The mobile Sync view handles Markdown text. Attachments, project links, renames, and deletions from the phone remain outside this preview.
+In a configured Android or iPhone build, tap **Lode Sync**, sign in, and choose **Unlock and open project** with its Sync passphrase or recovery key. Open, create, edit, rename, or delete Markdown notes. Saved changes persist across restarts and sync while Lode is open, connected, and the account allows uploads. Synced attachments can be opened from a link or the attachment list. Upload attachments from desktop.
 
-Use **Quick capture to Inbox → Save to Inbox** to add a new note. If a peer changes or deletes a note while you edit it, open **Saved conflict** in the mobile note list. Compare your draft with the last downloaded version, including any renamed path or synced deletion. Older drafts may have no matching version available. Choose **Save as a new Inbox note** to upload the saved text as a separate file. To receive a mobile change, the desktop project must be linked pull-only or include the corresponding folder in its sync scope. Subscription and quota checks still apply. Blocked saves stay queued. Use desktop to enroll projects or manage billing.
+Use **Quick capture to Inbox → Save to Inbox** for a quick note. If a peer changes or deletes a note while the phone has a queued edit, Lode saves a recovered copy with a stable ID. The copy queues as a new note and can sync without asking for a merge. Receiving desktops need the corresponding folder in scope. Subscription and quota checks still apply. Blocked saves stay queued. Use desktop to enroll projects or manage billing.
 
 Android Keystore and iPhone Keychain protect the refresh token and project keys. The phone stores downloaded ciphertext and newly saved drafts in app-private storage excluded from backups. If the refresh token expires, you can still save locally and then sign out and sign back in to resume uploading. Signing out hides that account's offline data. Uninstalling or clearing app storage removes any saves that haven't uploaded.
 

@@ -4,9 +4,13 @@ import { diffArrays } from 'diff';
 type MobileSyncAction =
   | { type: 'local_projects' | 'cloud_projects' | 'tick' }
   | { type: 'unlock'; project: string; secret: string; recovery: boolean }
-  | { type: 'notes'; project: string }
+  | { type: 'notes' | 'attachments'; project: string }
+  | { type: 'download_attachment'; project: string; item: string; revision: string }
   | { type: 'read'; project: string; item: string; conflict: boolean }
   | { type: 'save'; project: string; item: string; operation: string; path: string; text: string }
+  | { type: 'create_note'; project: string; item: string; path: string; text: string }
+  | { type: 'rename_note'; project: string; item: string; operation: string; path: string }
+  | { type: 'delete_note'; project: string; item: string; operation: string }
   | { type: 'conflict_source' | 'recover'; project: string; item: string; operation: string }
   | { type: 'capture'; project: string; text: string };
 
@@ -75,7 +79,7 @@ export function restoreSyncedNoteLineEndings(original: string, edit: string) {
   }).join('');
 }
 
-type SyncRound = { changed: boolean; more: boolean; issue: string | null };
+type SyncRound = { changed: boolean; more: boolean; issue: string | null; recovered?: boolean };
 
 export function startMobileSync(update: (round: SyncRound) => void) {
   let stopped = false;

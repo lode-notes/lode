@@ -117,7 +117,7 @@ struct Draft {
     id: Uuid,
     expires: Instant,
     binding: Binding,
-    preview: Vec<Entry>,
+    preview: Vec<consent::ReviewedEntry>,
     key: crypto::Key,
 }
 
@@ -187,16 +187,17 @@ fn project_paths(window: &WebviewWindow, path: &str) -> Result<(PathBuf, PathBuf
     if !root.is_dir() || !scope.is_allowed(&root) || root.to_str().is_none() {
         return Err(outside.into());
     }
-    #[cfg(windows)]
-    let key = root.to_string_lossy().to_lowercase();
     #[cfg(target_os = "macos")]
-    let (root, key) = macos::binding_root(&root).map_err(|_| outside)?;
-    #[cfg(target_os = "linux")]
-    let key = root.to_str().ok_or(outside)?;
+    let (root, _) = macos::binding_root(&root).map_err(|_| outside)?;
     #[cfg(target_os = "macos")]
     if !scope.is_allowed(&root) {
         return Err(outside.into());
     }
+    let binding = binding_path(&state_dir(window)?, &root)?;
+    Ok((root, binding))
+}
+
+fn state_dir(window: &WebviewWindow) -> Result<PathBuf> {
     let profile = window
         .path()
         .app_local_data_dir()
@@ -206,8 +207,15 @@ fn project_paths(window: &WebviewWindow, path: &str) -> Result<(PathBuf, PathBuf
         sync_state_dir(&profile).map_err(|_| "Could not open Lode Sync's local data folder.")?;
     #[cfg(not(windows))]
     let state_dir = profile.join("lode-sync");
-    let binding = state_dir.join(format!("{:x}.json", Sha256::digest(key.as_bytes())));
-    Ok((root, binding))
+    Ok(state_dir)
+}
+
+fn binding_path(state_dir: &Path, root: &Path) -> Result<PathBuf> {
+    #[cfg(windows)]
+    let key = root.to_string_lossy().to_lowercase();
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let key = root.to_str().ok_or(PREVIEW_FAILED)?;
+    Ok(state_dir.join(format!("{:x}.json", Sha256::digest(key.as_bytes()))))
 }
 
 pub(crate) fn has_project_binding(window: &WebviewWindow, path: &Path) -> Result<bool> {
@@ -557,6 +565,7 @@ fn link(
     session: &Session,
     remote: RemoteProject,
     target: &credentials::Target,
+    editable: bool,
 ) -> Result<Value> {
     if let Some(binding) = load(path)? {
         if binding.linked && binding.project == remote.project_id && binding.matches(api, session) {
@@ -596,18 +605,79 @@ fn link(
         account: session.id,
         project: remote.project_id,
         envelope: remote.key_envelope,
-        // Linking is not consent to upload anything from this device.
         selection: Selection {
-            folders: vec![],
+            folders: if editable {
+                vec![".".into()]
+            } else {
+                vec![]
+            },
             excluded_notes: vec![],
-            attachments: false,
+            attachments: editable,
         },
         confirmed: true,
         linked: true,
-        consent: Default::default(),
+        consent: if editable {
+            consent::Consent::allow_empty_link()
+        } else {
+            Default::default()
+        },
     };
     save(path, &binding, true)?;
     Ok(binding.view(api, session))
+}
+
+fn open_cloud_project(
+    window: &WebviewWindow,
+    parent: &str,
+    name: &str,
+    api: &Api,
+    session: &Session,
+    remote: RemoteProject,
+    target: &credentials::Target,
+) -> Result<Value> {
+    if name.contains('/') || !super::record::relative_path_ok(name) {
+        return Err("Choose a valid project folder name.".into());
+    }
+    if credentials::read_project(target)?.is_none() {
+        return Err("Unlock the cloud project before opening it.".into());
+    }
+    let (parent, _) = project_paths(window, parent)?;
+    folder_service_check(&parent)?;
+    let directory = state_dir(window)?;
+    for ancestor in parent.ancestors() {
+        if load(&binding_path(&directory, ancestor)?)?.is_some() {
+            return Err("Choose a location outside an existing Lode Sync project.".into());
+        }
+    }
+    let requested = parent.join(name);
+    let created = match fs::create_dir(&requested) {
+        Ok(()) => true,
+        Err(err) if err.kind() == ErrorKind::AlreadyExists => false,
+        Err(_) => return Err("Could not create the project folder.".into()),
+    };
+    let result = (|| {
+        let metadata = fs::symlink_metadata(&requested).map_err(|_| PREVIEW_FAILED)?;
+        if !metadata.is_dir() || excluded_metadata(&metadata) {
+            return Err("Choose a new project folder inside the selected location.".into());
+        }
+        let (root, binding_path) =
+            project_paths(window, requested.to_str().ok_or(PREVIEW_FAILED)?)?;
+        if root.parent() != Some(parent.as_path()) {
+            return Err("Choose a new project folder inside the selected location.".into());
+        }
+        if !created && !load(&binding_path)?.is_some_and(|binding| {
+            binding.linked && binding.project == remote.project_id && binding.matches(api, session)
+        }) {
+            return Err("A folder with that name already exists. Choose a different name.".into());
+        }
+        link(&root, &binding_path, api, session, remote, target, true)?;
+        Ok(json!({"root": root}))
+    })();
+    if created && result.is_err() {
+        // Only remove the directory we made, and only while it is still empty.
+        let _ = fs::remove_dir(&requested);
+    }
+    result
 }
 
 pub(in crate::lode_sync) async fn dispatch(
@@ -689,14 +759,15 @@ pub(in crate::lode_sync) async fn dispatch(
                 attachments,
             };
             let (selection, preview, project, key, envelope, recovery) = local(move || {
-                let preview = preview(scan(&root)?, &selection)?;
+                let preview = consent::reviewed_entries(&root, &selection)?;
                 let project = Uuid::new_v4();
                 let (key, envelope, recovery) = crypto::new_project(project, &passphrase)?;
                 Ok((selection, preview, project, key, envelope, recovery))
             })
             .await?;
             let id = Uuid::new_v4();
-            let response = json!({"draftId": id, "entries": preview, "recoveryKey": recovery});
+            let entries: Vec<_> = preview.iter().map(|entry| &entry.entry).collect();
+            let response = json!({"draftId": id, "entries": entries, "recoveryKey": recovery});
             let mut drafts = DRAFTS.lock().await;
             let now = Instant::now();
             drafts.retain(|_, draft| draft.expires > now);
@@ -753,8 +824,8 @@ pub(in crate::lode_sync) async fn dispatch(
             }
             let draft = drafts.remove(&path).expect("checked draft");
             drop(drafts);
-            let (draft, fresh) = local(move || {
-                let fresh = preview(scan(&root)?, &draft.binding.selection)?;
+            let (mut draft, fresh) = local(move || {
+                let fresh = consent::reviewed_entries(&root, &draft.binding.selection)?;
                 Ok((draft, fresh))
             })
             .await?;
@@ -763,6 +834,11 @@ pub(in crate::lode_sync) async fn dispatch(
                     "Files in the preview changed. Review a new preview before enrolling.".into(),
                 );
             }
+            draft.binding.consent = if fresh.is_empty() {
+                consent::Consent::allow_empty_link()
+            } else {
+                consent::Consent::approve(&fresh)
+            };
             stage(
                 &path,
                 &draft.binding,
@@ -852,7 +928,20 @@ pub(in crate::lode_sync) async fn dispatch(
                 .ok_or("That project is not available in this account.")?;
             let target = key_target(id);
             // Keep STATE held until the local binding is saved, as in enrollment.
-            link(&root, &path, api, session, remote, &target)
+            link(&root, &path, api, session, remote, &target, false)
+        }
+        ProjectAction::OpenCloudProject {
+            parent,
+            name,
+            project_id,
+        } => {
+            let id = Uuid::parse_str(&project_id).map_err(|_| "Invalid Lode Sync project ID.")?;
+            let remote = list(api, session)
+                .await?
+                .into_iter()
+                .find(|project| project.project_id == id)
+                .ok_or("That project is not available in this account.")?;
+            open_cloud_project(&window, &parent, &name, api, session, remote, &key_target(id))
         }
         ProjectAction::UploadCatalog { root } => {
             let (root, path) = project_paths(&window, &root)?;

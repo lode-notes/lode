@@ -6,8 +6,9 @@
   import DocsLink from './DocsLink.svelte';
   import LodeSyncProjects from './LodeSyncProjects.svelte';
 
-  let { vault, issue = '', inspectProject = false, mobile = false, editing = false, children }: {
+  let { vault, issue = '', inspectProject = false, mobile = false, editing = false, children, onopen }: {
     vault?: DesktopVault | null; issue?: string; inspectProject?: boolean; mobile?: boolean; editing?: boolean; children?: Snippet;
+    onopen?: (root: string) => Promise<void>;
   } = $props();
 
   type Usage = {
@@ -113,10 +114,10 @@
 
 <div class="modal-form" aria-busy={busy}>
   {#if mobile}
-    <p class="muted">Read and edit downloaded Markdown notes offline. Saved changes sync while Lode is open and connected.</p>
+    <p class="muted">Open your project and work offline. Saved changes sync when Lode is open and connected.</p>
     <p class="muted">Set up synced projects and manage your subscription on desktop.</p>
   {:else}
-    <p class="muted">Sync runs while the project is open, with attachments on demand. Work offline without an account. See how to <DocsLink path="/settings/sync/#sync-a-project-and-link-a-second-device">link a second device</DocsLink>.</p>
+    <p class="muted">Changes sync automatically while a synced project is open. <DocsLink path="/settings/sync/#sync-a-project-and-link-a-second-device">Set up another device</DocsLink>.</p>
   {/if}
   {#if issue && (!mobile || (account && !account.signedIn))}<p role="status">{issue}</p>{/if}
 
@@ -144,7 +145,7 @@
         <button class="secondary" disabled={busy} onclick={signOut}>Sign out on this device</button>
       </div>
       {#key vault?.root}
-        <LodeSyncProjects {vault} disabled={busy} canEnroll={account.usage?.can_write ?? false} {inspectProject} />
+        {#if onopen}<LodeSyncProjects {vault} disabled={busy} canEnroll={account.usage?.can_write ?? false} {inspectProject} {onopen} />{/if}
       {/key}
     {/if}
   {:else if account && sentTo}

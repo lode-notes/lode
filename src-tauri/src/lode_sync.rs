@@ -110,6 +110,11 @@ pub(crate) enum ProjectAction {
         project_id: String,
         exclusive: bool,
     },
+    OpenCloudProject {
+        parent: String,
+        name: String,
+        project_id: String,
+    },
     UploadCatalog {
         root: String,
     },

@@ -269,6 +269,8 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
               case 'cloud_projects': return [syncProject];
               case 'unlock': sessionStorage.setItem('sync-unlocked', 'true'); return;
               case 'notes': return syncNotes().map(({ item, path, state }) => ({ item, path, state }));
+              case 'attachments': return [{ item: 'attachment', path: 'Notes/Reference.txt', bytes: 14, revision: '1' }];
+              case 'download_attachment': return { path: 'Notes/Reference.txt', base64: btoa('Reference text') };
               case 'read': return syncNotes().find(({ item, state }) => item === action.item && (state === 'conflict') === action.conflict) ?? null;
               case 'conflict_source':
                 if (edit?.state !== 'conflict' || edit.item !== action.item || edit.operation !== action.operation) {
@@ -282,6 +284,18 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
                 sessionStorage.setItem('sync-edit', JSON.stringify(edit));
                 return false;
               }
+              case 'create_note':
+                captures.push({ item: action.item, path: action.path, text: action.text, operation: action.item, state: 'queued' });
+                sessionStorage.setItem('sync-captures', JSON.stringify(captures));
+                return;
+              case 'rename_note':
+                captures.find(({ item }) => item === action.item).path = action.path;
+                sessionStorage.setItem('sync-captures', JSON.stringify(captures));
+                return;
+              case 'delete_note':
+                captures.splice(captures.findIndex(({ item }) => item === action.item), 1);
+                sessionStorage.setItem('sync-captures', JSON.stringify(captures));
+                return;
               case 'recover':
               case 'capture': {
                 const item = `capture-${captures.length + 1}`;
@@ -296,14 +310,16 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
                  const deleted = !remoteDeleted && sessionStorage.getItem('sync-delete-remote') === 'true';
                  remoteDeleted ||= deleted;
                  const changed = deleted || edit?.state === 'queued' || captures.some(({ state }) => state === 'queued');
-                if (edit?.state === 'queued') {
+                const recovered = edit?.state === 'queued';
+                if (recovered) {
                   remoteNote = { ...remoteNote, operation: 'desktop-edit', text: 'Competing desktop edit.' };
-                  edit.state = 'conflict';
-                  sessionStorage.setItem('sync-edit', JSON.stringify(edit));
+                  captures.push({ ...edit, item: 'recovered', path: 'Notes/Cloud (Recovered).md' });
+                  edit = null;
+                  sessionStorage.removeItem('sync-edit');
                 }
                 for (const capture of captures) capture.state = 'synced';
                 sessionStorage.setItem('sync-captures', JSON.stringify(captures));
-                return { changed, more: false, issue: null };
+                return { changed, recovered, more: false, issue: null };
               }
             }
             throw new Error(`Unexpected mobile Sync action: ${action.type}`);
@@ -592,7 +608,7 @@ test('installed Visual Workspace opens its board, graph, and Canvas embed on mob
   }, false, false, bundle);
 });
 
-test('mobile Sync reopens offline edits and offers both versions of a conflict', { timeout: 60_000 }, () =>
+test('mobile Sync opens directly and preserves both versions of an offline edit automatically', { timeout: 60_000 }, () =>
   withMobile(async (page, tools) => {
     const sync = page.getByRole('dialog', { name: 'Lode Sync (beta)' });
     const openSync = () => tools.getByRole('button', { name: 'Lode Sync', exact: true }).tap();
@@ -604,10 +620,8 @@ test('mobile Sync reopens offline edits and offers both versions of a conflict',
     await sync.getByRole('button', { name: 'Email me a code' }).tap();
     await sync.getByLabel('Six-digit code').fill('123456');
     await sync.getByRole('button', { name: 'Verify and continue' }).tap();
-    await sync.getByRole('button', { name: 'List cloud projects' }).tap();
-    await sync.getByLabel('Cloud project').selectOption({ index: 1 });
     await sync.getByLabel('Sync passphrase').fill('fixture passphrase');
-    await sync.getByRole('button', { name: 'Unlock project' }).tap();
+    await sync.getByRole('button', { name: 'Unlock and open project' }).tap();
     await sync.getByRole('button', { name: 'Notes/Cloud.md', exact: true }).waitFor();
     await page.evaluate(() => {
       sessionStorage.setItem('sync-offline', 'true');
@@ -617,15 +631,16 @@ test('mobile Sync reopens offline edits and offers both versions of a conflict',
     const reader = sync.getByRole('article', { name: 'Markdown note' });
     await reader.getByText('Cached on mobile.').waitFor();
     await sync.getByRole('button', { name: 'Edit note' }).tap();
-    const editor = sync.getByLabel('Markdown', { exact: true });
-    await editor.fill((await editor.inputValue()).replace('Cached on mobile.', 'Offline phone edit.'));
+    const editor = sync.getByLabel('Markdown editor', { exact: true });
+    const edited = '# Read offline\n\nOffline phone edit.\n\nKeep this paragraph.\n';
+    await editor.fill(edited);
     assert.equal(await sync.getByRole('button', { name: 'Close dialog' }).isDisabled(), true);
     await page.keyboard.press('Escape');
     assert.equal(await sync.isVisible(), true);
     await sync.getByRole('button', { name: 'Discard changes and go back' }).tap();
     await reader.getByText('Cached on mobile.').waitFor();
     await sync.getByRole('button', { name: 'Edit note' }).tap();
-    await editor.fill((await editor.inputValue()).replace('Cached on mobile.', 'Offline phone edit.'));
+    await editor.fill(edited);
     await sync.getByRole('button', { name: 'Save note' }).tap();
     await sync.getByRole('button', { name: 'Notes/Cloud.md · Queued', exact: true }).waitFor();
     const savedText = await page.evaluate(() => JSON.parse(sessionStorage.getItem('sync-edit')).text);
@@ -651,27 +666,27 @@ test('mobile Sync reopens offline edits and offers both versions of a conflict',
     await sync.getByRole('button', { name: 'Notes/Cloud.md', exact: true }).tap();
     await reader.getByText('Competing desktop edit.').waitFor();
     await sync.getByRole('button', { name: 'Back to synced notes' }).tap();
+    await sync.getByRole('button', { name: 'Notes/Cloud (Recovered).md', exact: true }).tap();
+    await reader.getByText('Offline phone edit.').waitFor();
+    await sync.getByRole('button', { name: 'Back to synced notes' }).tap();
     await page.evaluate(() => {
       sessionStorage.setItem('sync-offline', 'true');
       window.dispatchEvent(new Event('offline'));
     });
-    await sync.getByRole('button', { name: 'Notes/Cloud.md · Saved conflict' }).tap();
-    const draft = sync.getByRole('article', { name: 'Saved draft' });
-    const downloaded = sync.getByRole('article', { name: 'Last downloaded version' });
-    await draft.getByText('Offline phone edit.').waitFor();
-    await downloaded.getByText('Competing desktop edit.').waitFor();
-    await page.evaluate(() => {
-      sessionStorage.setItem('sync-delete-remote', 'true');
-      sessionStorage.removeItem('sync-offline');
-      window.dispatchEvent(new Event('online'));
-    });
-    await downloaded.getByText('Sync downloaded a deletion for the original note.').waitFor();
-    assert.equal(await draft.getByText('Offline phone edit.').isVisible(), true);
-    await sync.getByRole('button', { name: 'Save as a new Inbox note' }).tap();
-    await sync.getByRole('button', { name: 'Inbox/capture-2.md', exact: true }).tap();
-    await reader.getByText('Offline phone edit.').waitFor();
-    await sync.getByRole('button', { name: 'Back to synced notes' }).tap();
-    assert.equal(await sync.getByRole('button', { name: /^Notes\/Cloud\.md/ }).count(), 0);
+    await sync.getByRole('button', { name: 'New note', exact: true }).tap();
+    await sync.getByLabel('Note name', { exact: true }).fill('Phone note');
+    await editor.fill('Written offline.');
+    await sync.getByRole('button', { name: 'Create note' }).tap();
+    await reader.getByText('Written offline.').waitFor();
+    await sync.getByRole('button', { name: 'Rename', exact: true }).tap();
+    await sync.getByLabel('Note path').fill('Renamed.md');
+    await sync.getByRole('button', { name: 'Rename note' }).tap();
+    await sync.getByText('Renamed.md', { exact: true }).waitFor();
+    await sync.getByRole('button', { name: 'Delete…', exact: true }).tap();
+    await sync.getByRole('button', { name: 'Delete note everywhere' }).tap();
+    await sync.getByRole('button', { name: 'Attachments', exact: true }).tap();
+    await sync.getByRole('button', { name: 'Notes/Reference.txt', exact: true }).tap();
+    await sync.getByRole('link', { name: 'Download Reference.txt' }).waitFor();
   }, true));
 
 test('mobile plugin retains sandboxed inline syntax and attachment viewers', { timeout: 60_000 }, () =>

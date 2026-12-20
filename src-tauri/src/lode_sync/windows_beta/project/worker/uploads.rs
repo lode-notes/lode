@@ -184,7 +184,7 @@ fn permit(binding: &Binding, path: &str) -> Result<()> {
 }
 
 fn verify_review(worker: &Worker, binding: &Binding, path: &str, bytes: &[u8]) -> Result<()> {
-    if worker.journal.first_sent != binding.consent.approval_id()
+    if binding.consent.needs_first_review(worker.journal.first_sent)
         && !consent::recheck_first_upload(&worker.root, binding)?
             .iter()
             .any(|entry| entry.matches_source(path, Kind::Attachment, Some(bytes)))

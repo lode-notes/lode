@@ -779,7 +779,7 @@ impl Worker {
             return Ok(false);
         }
         let approval = binding.consent.approval_id();
-        let first = approval.is_none() || self.journal.first_sent != approval;
+        let first = binding.consent.needs_first_review(self.journal.first_sent);
         let candidates = self.journal.items.iter().filter(|(id, item)| {
             !capture.blocked.contains(id)
                 && item
@@ -1003,7 +1003,7 @@ async fn round(
     }
     // Initial approval is matched before pull can change its reviewed catalog.
     if blocked.is_none() && binding.consent.approved()
-        && worker.journal.first_sent != binding.consent.approval_id()
+        && binding.consent.needs_first_review(worker.journal.first_sent)
         && allow_pull(worker.send(api, session, key, binding, capture, false).await, &mut blocked)?
     {
         return Ok(json!({"active": true, "changed": true}));

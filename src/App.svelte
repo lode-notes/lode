@@ -163,7 +163,7 @@
   import type { NoteDocument } from './lib/workspace.svelte';
   import type { MergePlacement, MergePreview, NoteRange } from './lib/note-composition';
   import type { RecoveryItem } from './lib/recovery';
-  import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, newFolderPath, newNotePath, noteTitle, parentPath, pathInFolder, projectFileDestination, projectLinkTarget, renameAttachmentPath, safeRelative, validProjectLinkName } from './lib/paths';
+  import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, LinkResolver, newFolderPath, newNotePath, noteTitle, parentPath, pathInFolder, projectFileDestination, projectLinkTarget, renameAttachmentPath, safeRelative, validProjectLinkName } from './lib/paths';
   import type { VaultLink } from './lib/paths';
   import { markdownFileLink } from './lib/markdown-file-link';
   import { loadProjectLinkAliases, resolveLinkedProject, resolveLinkedProjectNote, saveProjectLinkAlias } from './lib/project-links';
@@ -252,6 +252,7 @@
   let syncIssue = $state('');
   let mobileSyncIssue = $state('');
   let mobileSyncGeneration = $state(0);
+  let mobileSyncRecovered = $state(0);
   let mobileSyncEditing = $state(false);
   let wakeMobileSync = () => {};
   const modKey = keyboardPlatform === 'mac' ? '⌘' : 'Ctrl+';
@@ -1870,15 +1871,26 @@
       running = false;
       if (!stopped) timer = setTimeout(sync, changed && retry === 1200 ? 0 : retry);
     };
-    const unsubscribe = vault.onLocalWrite(() => {
+    const wake = () => {
       changed = true;
       if (!running && retry === 1200) {
         clearTimeout(timer);
         timer = setTimeout(sync, 0);
       }
-    });
+    };
+    const unsubscribe = vault.onLocalWrite(wake);
+    const reconnect = () => {
+      retry = 1200;
+      wake();
+    };
+    window.addEventListener('online', reconnect);
     timer = setTimeout(sync, 0);
-    return () => { stopped = true; unsubscribe(); clearTimeout(timer); };
+    return () => {
+      stopped = true;
+      unsubscribe();
+      clearTimeout(timer);
+      window.removeEventListener('online', reconnect);
+    };
   });
 
   $effect(() => {
@@ -1886,6 +1898,7 @@
     const sync = startMobileSync((round) => {
       mobileSyncIssue = round.issue ?? '';
       if (round.changed) mobileSyncGeneration += 1;
+      if (round.recovered) mobileSyncRecovered += 1;
     });
     wakeMobileSync = sync.wake;
     return sync.stop;
@@ -4081,6 +4094,7 @@
     const from = link.from ?? panes[index].active;
     const path = model.resolver.resolve(from, link);
     if (!path) {
+      if (await openSyncedAttachment(from, link, index)) return;
       const missing = link.wiki && model.missingWikiNote(from, link.target);
       if (missing) {
         linkedNotePath = missing;
@@ -4090,6 +4104,28 @@
       return;
     }
     await openFileAtFragment(path, linkFragment(link.target), index);
+  }
+
+  async function openSyncedAttachment(from: string | undefined, link: VaultLink, index: number) {
+    const vault = model.vault;
+    if (!desktopWindow || !syncBeta || !vault || !from) return false;
+    const root = vault.root;
+    const attachments = await invoke<{ path: string; itemId: string; revision: string }[]>('lode_sync_project', {
+      action: { type: 'list_attachments', root },
+    }).catch(() => []);
+    if (model.vault !== vault) return true;
+    const path = new LinkResolver(attachments.map((entry) => entry.path)).resolve(from, link);
+    const matches = attachments.filter((entry) => entry.path === path);
+    if (matches.length !== 1) return false;
+    const { itemId, revision } = matches[0];
+    try {
+      const downloaded = await invoke<{ path: string }>('lode_sync_project', { action: { type: 'download_attachment', root, itemId, revision } });
+      if (model.vault === vault) {
+        await model.refreshTree();
+        if (model.vault === vault) await openFileAtFragment(downloaded.path, linkFragment(link.target), index);
+      }
+    } catch (error) { if (model.vault === vault) notify(message(error)); }
+    return true;
   }
 
   async function openLinkedProject({ project, note: target }: NonNullable<ReturnType<typeof projectLinkTarget>>, index: number) {
@@ -9324,11 +9360,16 @@
   {:else if currentModal === 'lode-sync'}
     {#if syncBeta && mobileApp}
       <LodeSyncSettings mobile editing={mobileSyncEditing}>
-        <MobileSyncProjects generation={mobileSyncGeneration} issue={mobileSyncIssue} {listPattern} onsync={() => wakeMobileSync()}
+        <MobileSyncProjects generation={mobileSyncGeneration} recovered={mobileSyncRecovered} issue={mobileSyncIssue}
+          {listPattern} {loadEditor} caret={caretPreferences} typography={theme.typography} {keyboard} oncopy={copy} onsync={() => wakeMobileSync()}
           onediting={(editing) => { mobileSyncEditing = editing; }} />
       </LodeSyncSettings>
     {:else if syncBeta}
-      <LodeSyncSettings vault={model.vault} issue={syncIssue} inspectProject />
+      <LodeSyncSettings vault={model.vault} issue={syncIssue} inspectProject onopen={async (root) => {
+        await switchVault(undefined, undefined, root);
+        if (model.vault?.root !== root) throw model.error || 'Could not open the synced project. Try opening the folder again.';
+        closeModal();
+      }} />
     {:else if desktop && syncBeta === undefined}
       <div class="modal-form"><p role="status">Checking Sync availability…</p></div>
     {:else}

@@ -18,6 +18,8 @@ pub(super) struct Consent {
     first_upload: Option<[u8; 32]>,
     #[serde(default)]
     approval_id: Option<Uuid>,
+    #[serde(default)]
+    empty_link: bool,
 }
 
 impl Consent {
@@ -26,11 +28,33 @@ impl Consent {
     }
 
     pub(super) fn approved(&self) -> bool {
-        !self.paused && self.first_upload.is_some() && self.approval_id.is_some()
+        !self.paused
+            && self.approval_id.is_some()
+            && (self.first_upload.is_some() || self.empty_link)
     }
 
     pub(super) fn approval_id(&self) -> Option<Uuid> {
         self.approval_id
+    }
+
+    pub(super) fn needs_first_review(&self, sent: Option<Uuid>) -> bool {
+        !self.empty_link && sent != self.approval_id
+    }
+
+    pub(super) fn allow_empty_link() -> Self {
+        Self {
+            empty_link: true,
+            approval_id: Some(Uuid::new_v4()),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn approve(entries: &[ReviewedEntry]) -> Self {
+        Self {
+            first_upload: Some(fingerprint(entries)),
+            approval_id: Some(Uuid::new_v4()),
+            ..Self::default()
+        }
     }
 }
 
@@ -150,8 +174,7 @@ pub(super) fn confirm(root: &Path, review: Review) -> Result<Binding> {
         return Err(REVIEW_CHANGED.into());
     }
     binding.selection = selection;
-    binding.consent.first_upload = Some(fingerprint(&entries));
-    binding.consent.approval_id = Some(Uuid::new_v4());
+    binding.consent = Consent::approve(&entries);
     save(&path, &binding, false)?;
     Ok(binding)
 }
@@ -161,8 +184,7 @@ pub(super) fn set_paused(path: &Path, binding: &mut Binding, paused: bool) -> Re
         let mut updated = binding.clone();
         updated.consent = Consent {
             paused,
-            first_upload: None,
-            approval_id: None,
+            ..Consent::default()
         };
         save(path, &updated, false)?;
         *binding = updated;
@@ -186,7 +208,7 @@ pub(super) fn recheck_first_upload(root: &Path, binding: &Binding) -> Result<Vec
     Ok(fresh)
 }
 
-fn reviewed_entries(root: &Path, selection: &Selection) -> Result<Vec<ReviewedEntry>> {
+pub(super) fn reviewed_entries(root: &Path, selection: &Selection) -> Result<Vec<ReviewedEntry>> {
     preview(scan(root)?, selection)?
         .into_iter()
         .map(|entry| {

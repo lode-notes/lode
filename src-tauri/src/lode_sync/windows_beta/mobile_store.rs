@@ -1,13 +1,14 @@
 //! Mobile keeps server ciphertext by item ID and queues explicit note saves.
 
 use super::{
+    attachment::{Blob, Metadata},
     crypto::{mobile_queue, Content, Key},
     pull::counter,
     record::{FileKind, Record, MAX_NOTE},
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 #[cfg(mobile)]
 use std::sync::Mutex;
 use std::{
@@ -86,6 +87,8 @@ pub(super) struct Capture {
     pub(super) ciphertext: Option<String>,
     pub(super) conflict: bool,
     #[serde(default)]
+    pub(super) delete: bool,
+    #[serde(default)]
     pub(super) base_revision: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     conflict_source: Option<Uuid>,
@@ -97,6 +100,8 @@ pub(super) struct Capture {
 struct Edit {
     operation: Uuid,
     record: Record,
+    #[serde(default)]
+    delete: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -128,6 +133,7 @@ impl Capture {
             record,
             ciphertext: None,
             conflict: false,
+            delete: false,
             base_revision,
             conflict_source: None,
             next: None,
@@ -140,6 +146,10 @@ impl Capture {
             .map_or((self.operation, &self.record), |next| {
                 (next.operation, &next.record)
             })
+    }
+
+    fn deleted(&self) -> bool {
+        self.next.as_ref().map_or(self.delete, |next| next.delete)
     }
 }
 
@@ -264,31 +274,129 @@ impl<'a> Store<'a> {
                 "Enter a note of up to 360 KiB of Markdown with a valid path.",
             ));
         }
-        let next_operation = Uuid::new_v4();
         let record = Record {
             path,
             text: Some(text),
         };
+        self.update(item, operation, record, false, true)
+    }
+
+    pub(super) fn create_note(&self, item: Uuid, path: String, text: String) -> io::Result<()> {
+        if !super::record::path_ok(&path, FileKind::Note) || text.len() > MAX_NOTE {
+            return Err(invalid(
+                "Choose a valid Markdown path and enter up to 360 KiB of text.",
+            ));
+        }
+        if self.queued(item)?.is_some()
+            || read_json::<CachedNote>(&self.notes_dir(), item)?.is_some()
+        {
+            return Ok(());
+        }
+        self.check_note_destination(item, &path)?;
+        self.save_capture(
+            item,
+            &Capture::new(
+                Uuid::new_v4(),
+                Record {
+                    path,
+                    text: Some(text),
+                },
+                0,
+            ),
+        )
+    }
+
+    fn check_note_destination(&self, item: Uuid, path: &str) -> io::Result<()> {
+        let normalized = path.to_lowercase();
+        if self
+            .notes()?
+            .iter()
+            .any(|note| note.item != item && note.path.to_lowercase() == normalized)
+        {
+            return Err(invalid("A synced note already uses that name."));
+        }
+        for pending in ids(&self.queue_dir(), false)? {
+            if pending != item
+                && self.queued(pending)?.is_some_and(|change| {
+                    !change.conflict && change.record.path.to_lowercase() == normalized
+                })
+            {
+                return Err(invalid("That name is waiting to sync. Choose a different name or try again after syncing."));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn rename_note(&self, item: Uuid, operation: Uuid, path: String) -> io::Result<()> {
+        if !super::record::path_ok(&path, FileKind::Note) {
+            return Err(invalid("Choose a valid Markdown path."));
+        }
+        if self
+            .note(item, false)?
+            .is_some_and(|note| note.record.path == path)
+        {
+            return Ok(());
+        }
+        let mut note = self.current_note(item, operation)?;
+        self.check_note_destination(item, &path)?;
+        note.record.path = path;
+        self.update(item, operation, note.record, false, false)?;
+        Ok(())
+    }
+
+    pub(super) fn delete_note(&self, item: Uuid, operation: Uuid) -> io::Result<()> {
+        if self.note(item, false)?.is_none() {
+            return Ok(());
+        }
+        let note = self.current_note(item, operation)?;
+        self.update(item, operation, note.record, true, false)?;
+        Ok(())
+    }
+
+    fn current_note(&self, item: Uuid, operation: Uuid) -> io::Result<EditableNote> {
+        self.note(item, false)?
+            .filter(|note| note.operation == operation)
+            .ok_or_else(|| invalid("This note changed on another device. Reopen it and try again."))
+    }
+
+    fn update(
+        &self,
+        item: Uuid,
+        operation: Uuid,
+        record: Record,
+        delete: bool,
+        preserve_edit: bool,
+    ) -> io::Result<bool> {
+        let next_operation = Uuid::new_v4();
         if let Some(mut queued) = self.queued(item)? {
             let (current, saved) = queued.latest();
-            if !queued.conflict && current == operation && saved.path == record.path {
+            if !queued.conflict
+                && !queued.deleted()
+                && current == operation
+                && (!preserve_edit || saved.path == record.path)
+            {
                 queued.next = Some(Edit {
                     operation: next_operation,
                     record,
+                    delete,
                 });
                 self.save_capture(item, &queued)?;
                 return Ok(false);
             }
         } else if let Some(cached) = read_json::<CachedNote>(&self.notes_dir(), item)? {
             if let Some(note) = cached.note.filter(|note| note.operation == operation) {
-                if note.open(self.project, item, self.key)?.path == record.path {
-                    self.save_capture(
-                        item,
-                        &Capture::new(next_operation, record, cached.revision),
-                    )?;
+                if !preserve_edit || note.open(self.project, item, self.key)?.path == record.path {
+                    let mut change = Capture::new(next_operation, record, cached.revision);
+                    change.delete = delete;
+                    self.save_capture(item, &change)?;
                     return Ok(false);
                 }
             }
+        }
+        if !preserve_edit {
+            return Err(invalid(
+                "This note changed on another device. Reopen it and try again.",
+            ));
         }
         // The editor's base changed while it was open. Save the draft under a
         // separate ID so it cannot overwrite or resurrect the original note.
@@ -301,14 +409,56 @@ impl<'a> Store<'a> {
 
     pub(super) fn recover_to_inbox(&self, item: Uuid, operation: Uuid) -> io::Result<()> {
         let copy = self.saved_conflict(item, operation)?;
-        // Use a stable copy ID so an interruption between writing the copy and
-        // removing the conflict cannot create duplicates.
+        self.recover(
+            item,
+            operation,
+            &copy,
+            format!("Inbox/Sync conflict ({operation}).md"),
+        )
+    }
+
+    pub(super) fn recover_conflicts(&self) -> io::Result<bool> {
+        let mut changed = false;
+        for item in ids(&self.queue_dir(), false)? {
+            let Some(copy) = self.queued(item)?.filter(|queued| queued.conflict) else {
+                continue;
+            };
+            let (operation, record) = copy.latest();
+            let (folder, file) = record
+                .path
+                .rsplit_once('/')
+                .map_or(("", record.path.as_str()), |(folder, file)| (folder, file));
+            let stem: String = file
+                .rsplit_once('.')
+                .map_or(file, |(stem, _)| stem)
+                .chars()
+                .take(42)
+                .collect();
+            let name = format!("{stem} (Recovered {operation}).md");
+            let path = if folder.is_empty() {
+                name.clone()
+            } else {
+                format!("{folder}/{name}")
+            };
+            let path = if super::record::path_ok(&path, FileKind::Note) {
+                path
+            } else {
+                format!("Inbox/Recovered {operation}.md")
+            };
+            self.recover(item, operation, &copy, path)?;
+            changed = true;
+        }
+        Ok(changed)
+    }
+
+    fn recover(&self, item: Uuid, operation: Uuid, copy: &Capture, path: String) -> io::Result<()> {
+        // Commit the recovery copy before removing the original queue record.
         let copy_id = operation;
         if self.queued(copy_id)?.is_none()
             && read_json::<CachedNote>(&self.notes_dir(), copy_id)?.is_none()
         {
             let record = Record {
-                path: format!("Inbox/Sync conflict ({copy_id}).md"),
+                path,
                 text: copy.latest().1.text.clone(),
             };
             self.save_capture(copy_id, &Capture::new(Uuid::new_v4(), record, 0))?;
@@ -386,7 +536,9 @@ impl<'a> Store<'a> {
             return Ok(false);
         };
         if let Some(next) = current.next {
-            self.save_capture(item, &Capture::new(next.operation, next.record, revision))?;
+            let mut promoted = Capture::new(next.operation, next.record, revision);
+            promoted.delete = next.delete;
+            self.save_capture(item, &promoted)?;
         } else {
             self.remove_capture(item)?;
         }
@@ -404,7 +556,10 @@ impl<'a> Store<'a> {
     }
 
     pub(super) fn apply(&self, row: Value) -> io::Result<bool> {
-        if matches!(row["kind"].as_str(), Some("folder" | "attachment")) {
+        if row["kind"] == "attachment" {
+            return self.apply_attachment(row);
+        }
+        if row["kind"] == "folder" {
             return Ok(false);
         }
         if row["kind"] != "note" || !row["attachment_id"].is_null() {
@@ -422,20 +577,84 @@ impl<'a> Store<'a> {
         };
         // A pull can confirm an upload whose response was lost, including
         // when the service has since stopped accepting new writes.
-        let confirmed = if let Some(note) = &note {
-            self.queued(item)?.is_some_and(|capture| {
+        let deleted_by = if note.is_none() {
+            row["operation_id"]
+                .as_str()
+                .and_then(|id| Uuid::parse_str(id).ok())
+        } else {
+            None
+        };
+        let confirmed = self.queued(item)?.is_some_and(|capture| match &note {
+            Some(note) => {
                 capture.operation == note.operation
                     && capture.ciphertext.as_deref() == Some(note.ciphertext.as_str())
-            })
-        } else {
-            false
-        };
+            }
+            None => capture.delete && Some(capture.operation) == deleted_by,
+        });
         let changed = self.cache(item, revision, note)?;
         if confirmed {
             let operation = serde_json::from_value(row["operation_id"].clone())?;
             self.acknowledge(item, revision, operation)?;
         }
         Ok(changed || confirmed)
+    }
+
+    fn attachments_dir(&self) -> PathBuf {
+        self.dir.join("attachments")
+    }
+
+    fn apply_attachment(&self, row: Value) -> io::Result<bool> {
+        let item: Uuid = serde_json::from_value(row["item_id"].clone())?;
+        let revision = note_revision(&row["revision"])?;
+        let dir = self.attachments_dir();
+        if read_json::<Value>(&dir, item)?.is_some_and(|saved| {
+            note_revision(&saved["revision"]).is_ok_and(|previous| previous >= revision)
+        }) {
+            return Ok(false);
+        }
+        Metadata::from_row(self.project, item, &row, self.key).map_err(io::Error::other)?;
+        write_json(&dir, item, &row)?;
+        Ok(true)
+    }
+
+    pub(super) fn attachments(&self) -> io::Result<Vec<Value>> {
+        let dir = self.attachments_dir();
+        let mut entries = Vec::new();
+        for item in ids(&dir, false)? {
+            let Some(row) = read_json::<Value>(&dir, item)? else {
+                continue;
+            };
+            if let Some((meta, _)) =
+                Metadata::from_row(self.project, item, &row, self.key).map_err(io::Error::other)?
+            {
+                if super::record::relative_path_ok(&meta.path) {
+                    entries.push(json!({"item": item, "path": meta.path, "bytes": meta.plaintext_bytes, "revision": row["revision"]}));
+                }
+            }
+        }
+        entries.sort_unstable_by(|a, b| {
+            a["path"]
+                .as_str()
+                .cmp(&b["path"].as_str())
+                .then(a["item"].as_str().cmp(&b["item"].as_str()))
+        });
+        Ok(entries)
+    }
+
+    pub(super) fn attachment(
+        &self,
+        item: Uuid,
+        revision: u64,
+    ) -> io::Result<(Value, Metadata, Blob)> {
+        let unavailable = || invalid("This attachment changed. Refresh the project and try again.");
+        let row = read_json::<Value>(&self.attachments_dir(), item)?
+            .filter(|row| note_revision(&row["revision"]).ok() == Some(revision))
+            .ok_or_else(unavailable)?;
+        let (meta, blob) = Metadata::from_row(self.project, item, &row, self.key)
+            .map_err(io::Error::other)?
+            .filter(|(meta, _)| super::record::relative_path_ok(&meta.path))
+            .ok_or_else(unavailable)?;
+        Ok((row, meta, blob))
     }
 
     pub(super) fn cache(
@@ -458,6 +677,9 @@ impl<'a> Store<'a> {
     pub(super) fn note(&self, item: Uuid, conflict: bool) -> io::Result<Option<EditableNote>> {
         if let Some(capture) = self.queued(item)? {
             if capture.conflict == conflict {
+                if !conflict && capture.deleted() {
+                    return Ok(None);
+                }
                 let (operation, record) = capture.latest();
                 return Ok(Some(EditableNote {
                     operation,
@@ -490,6 +712,9 @@ impl<'a> Store<'a> {
                     "conflict"
                 } else {
                     pending.insert(item);
+                    if capture.deleted() {
+                        continue;
+                    }
                     "queued"
                 };
                 notes.push(NoteSummary {
@@ -804,6 +1029,156 @@ mod tests {
             store.conflict_source(conflict.item, draft.operation).unwrap(),
             ConflictSource::Downloaded { note } if note.record.path == "Restored.md"
         ));
+    }
+
+    #[test]
+    fn rename_and_delete_survive_lost_acknowledgments_and_keep_the_item_id() {
+        let account = tempfile::tempdir().unwrap();
+        let key = Zeroizing::new([7; 32]);
+        let item = Uuid::new_v4();
+        let store = Store::new(account.path(), Uuid::new_v4(), &key);
+        store.initialize().unwrap();
+        store
+            .create_note(item, "Plan.md".into(), "Draft".into())
+            .unwrap();
+        store
+            .create_note(item, "Plan.md".into(), "Draft".into())
+            .unwrap();
+        assert!(store
+            .create_note(Uuid::new_v4(), "plan.md".into(), "Duplicate".into())
+            .is_err());
+        let (_, created) = store.next_capture().unwrap().unwrap();
+        store
+            .rename_note(item, created.operation, "Notes/Trip.md".into())
+            .unwrap();
+        let renamed = store.note(item, false).unwrap().unwrap();
+        assert_eq!(renamed.record.path, "Notes/Trip.md");
+        assert!(store.delete_note(item, created.operation).is_err());
+        store.acknowledge(item, 1, created.operation).unwrap();
+        let (_, pending) = store.next_capture().unwrap().unwrap();
+        assert_eq!(pending.operation, renamed.operation);
+        assert_eq!(pending.base_revision, 1);
+        store.delete_note(item, renamed.operation).unwrap();
+        store.acknowledge(item, 2, renamed.operation).unwrap();
+        let (_, deletion) = store.next_capture().unwrap().unwrap();
+        assert!(deletion.delete);
+        assert_eq!(deletion.base_revision, 2);
+        assert!(store.notes().unwrap().is_empty());
+        assert!(store
+            .create_note(Uuid::new_v4(), "Notes/Trip.md".into(), "New".into())
+            .is_err());
+        let tombstone = json!({"kind":"note", "item_id":item, "revision":"3",
+            "operation_id": deletion.operation, "ciphertext":null});
+        let reopened = Store::new(account.path(), store.project, &key);
+        assert!(reopened.apply(tombstone.clone()).unwrap());
+        assert!(!reopened.apply(tombstone).unwrap());
+        assert!(reopened.next_capture().unwrap().is_none());
+        assert!(reopened.note(item, false).unwrap().is_none());
+        reopened
+            .create_note(Uuid::new_v4(), "Notes/Trip.md".into(), "New".into())
+            .unwrap();
+    }
+
+    #[test]
+    fn recovery_keeps_latest_edit_and_resumes_between_copy_and_cleanup() {
+        let account = tempfile::tempdir().unwrap();
+        let key = Zeroizing::new([11; 32]);
+        let project = Uuid::new_v4();
+        let item = Uuid::new_v4();
+        let base = Uuid::new_v4();
+        let store = Store::new(account.path(), project, &key);
+        store.initialize().unwrap();
+        store
+            .apply(row(&store, item, base, 1, "Notes/Plan.md", "Base"))
+            .unwrap();
+        store
+            .save_edit(item, base, "Notes/Plan.md".into(), "First".into())
+            .unwrap();
+        let first = store.note(item, false).unwrap().unwrap();
+        store
+            .save_edit(
+                item,
+                first.operation,
+                "Notes/Plan.md".into(),
+                "Newest".into(),
+            )
+            .unwrap();
+        store
+            .apply(row(
+                &store,
+                item,
+                Uuid::new_v4(),
+                2,
+                "Notes/Peer.md",
+                "Peer",
+            ))
+            .unwrap();
+        store.conflict(item, first.operation).unwrap();
+        let conflict = store.queued(item).unwrap().unwrap();
+        let (copy, _) = conflict.latest();
+        assert!(store.recover_conflicts().unwrap());
+        // Recreate the interrupted state where the copy is durable and the original queue file remains.
+        store.save_capture(item, &conflict).unwrap();
+        let reopened = Store::new(account.path(), project, &key);
+        assert!(reopened.recover_conflicts().unwrap());
+        assert!(!reopened.recover_conflicts().unwrap());
+        let notes = reopened.notes().unwrap();
+        assert_eq!(notes.len(), 2);
+        let recovered = reopened.note(copy, false).unwrap().unwrap();
+        assert!(recovered.record.path.starts_with("Notes/Plan (Recovered "));
+        assert_eq!(recovered.record.text.as_deref(), Some("Newest"));
+        assert_eq!(
+            reopened
+                .note(item, false)
+                .unwrap()
+                .unwrap()
+                .record
+                .text
+                .as_deref(),
+            Some("Peer")
+        );
+    }
+
+    #[test]
+    fn mobile_attachment_index_keeps_revisions_and_tombstones() {
+        let account = tempfile::tempdir().unwrap();
+        let key = Zeroizing::new([4; 32]);
+        let store = Store::new(account.path(), Uuid::new_v4(), &key);
+        store.initialize().unwrap();
+        let item = Uuid::new_v4();
+        let operation = Uuid::new_v4();
+        let attachment = Uuid::new_v4();
+        let metadata = Metadata {
+            version: 1,
+            path: "Images/Picture.png".into(),
+            plaintext_bytes: 3,
+            sha256: super::super::record::digest(b"abc"),
+        };
+        let context = Content::Record {
+            project: store.project,
+            item,
+            operation,
+            attachment: Some(attachment),
+            kind: super::super::crypto::Kind::Attachment,
+        };
+        let ciphertext = STANDARD.encode(
+            context
+                .encrypt(&key, &serde_json::to_vec(&metadata).unwrap())
+                .unwrap(),
+        );
+        let row = json!({"kind":"attachment", "item_id":item, "revision":"5", "operation_id":operation, "attachment_id":attachment, "ciphertext":ciphertext});
+        assert!(store.apply(row.clone()).unwrap());
+        assert_eq!(
+            store.attachments().unwrap()[0]["path"],
+            "Images/Picture.png"
+        );
+        assert_eq!(store.attachment(item, 5).unwrap().0, row);
+        assert!(store.attachment(item, 4).is_err());
+        let deleted = json!({"kind":"attachment", "item_id":item, "revision":"6", "operation_id":Uuid::new_v4(), "attachment_id":null, "ciphertext":null});
+        assert!(store.apply(deleted).unwrap());
+        assert!(!store.apply(row).unwrap());
+        assert!(store.attachments().unwrap().is_empty());
+        assert!(store.attachment(item, 5).is_err());
     }
 
     #[test]
