@@ -55,7 +55,7 @@
   import type { AttachmentInput } from '../lib/attachments';
   import { characterCount } from '../lib/backup-settings';
   import type { PaletteEntry } from '../lib/commands';
-  import { isStandaloneImage, preparePaste, readClipboard, transferClipboard } from '../lib/paste';
+  import { clipboardTableGrid, isStandaloneImage, preparePaste, readClipboard, transferClipboard } from '../lib/paste';
   import type { ClipboardContent, PasteMode } from '../lib/paste';
   import { importPdfFile, isPdfFile, noPdfText } from '../lib/pdf-file';
   import type { PdfImportDetails, PdfProgress } from '../lib/pdf-file';
@@ -82,8 +82,8 @@
   import type { MarkdownFormatOptions } from '../lib/markdown-format-options';
   import type { MarkdownIssue } from '../lib/markdown-quality';
   import { editBasicTaskStatus, editorTaskTarget, nextTaskStatus } from '../lib/markdown-tasks';
-  import { defaultTableColumns, enterTable, leaveTable, navigateTable, runTableCommand, tableAt, tableCommands } from '../lib/markdown-tables';
-  import type { TableCommand } from '../lib/markdown-tables';
+  import { defaultTableColumns, enterTable, leaveTable, navigateTable, planTablePaste, runTableCommand, tableAt, tableCommands, tablePasteTarget } from '../lib/markdown-tables';
+  import type { Table, TableCommand } from '../lib/markdown-tables';
   import { wikiSyntax } from '../lib/markdown';
   import { MarkdownAttachments } from '../lib/markdown-attachments';
   import { createMarkdownHydrator } from '../lib/markdown-hydration';
@@ -178,6 +178,9 @@
   let syncing = false;
   type PasteRange = { from: number; to: number };
   const pending = new Set<PasteRange>();
+  let tablePasteDialog: HTMLDialogElement;
+  let tablePaste = $state.raw<{ view: EditorView; doc: EditorState['doc']; path: string; plan: ReturnType<typeof planTablePaste> }>();
+  let tablePasteLimit = $state(40);
   let pdfJob: AbortController | undefined;
   let pdfProgress = $state.raw<PdfProgress>();
   const display = new Compartment();
@@ -271,6 +274,7 @@
     (link) => onnavigate(link),
     applyCheckbox,
     () => !readonly && !fileChangePending,
+    pasteLiveTable,
   );
 
   $effect(() => {
@@ -779,6 +783,7 @@
   function editTable(command: TableCommand, slash?: SlashQuery, columns = defaultTableColumns) {
     const view = editor;
     if (!view || readonly || fileChangePending || view.compositionStarted) return;
+    if (command === 'paste') return paste(view, 'table');
     const change = command === 'insert' ? insertCommandTable(view.state, columns, slash) : runTableCommand(view.state, command);
     if (change === undefined) return;
     view.focus();
@@ -802,6 +807,46 @@
     return editor === view && view.dom.isConnected && !readonly && !fileChangePending && (!range || pending.has(range));
   }
 
+  function previewTablePaste(view: EditorView, table: Table, grid: string[][], row = table.row, column = table.column) {
+    if (tablePasteDialog.open) return;
+    const plan = planTablePaste(view.state, table, grid, row, column);
+    flushSync(() => {
+      tablePaste = { view, doc: view.state.doc, path, plan };
+      tablePasteLimit = 40;
+    });
+    tablePasteDialog.showModal();
+    tablePasteDialog.querySelector<HTMLButtonElement>('button[value="cancel"]')?.focus();
+  }
+
+  function pasteLiveTable(view: EditorView, event: ClipboardEvent, table: Table, row: number, column: number) {
+    if (!canPaste(view) || !event.clipboardData) return;
+    const grid = clipboardTableGrid(transferClipboard(event.clipboardData));
+    if (!grid) return;
+    event.preventDefault();
+    previewTablePaste(view, table, grid, row, column);
+  }
+
+  function applyTablePaste() {
+    const target = tablePaste;
+    if (!target) return;
+    const { view, doc, plan } = target;
+    if (!canPaste(view) || target.path !== path || view.state.doc !== doc) {
+      tablePasteDialog.close();
+      oncommanderror(new Error('The note changed. Paste again to preview the current table.'));
+      return;
+    }
+    view.dispatch({ ...plan.change, annotations: isolateHistory.of('full'), userEvent: 'input.table' });
+    tablePasteDialog.close();
+    view.focus();
+  }
+
+  function closeTablePaste() {
+    if (tablePasteDialog.open) return;
+    const target = tablePaste;
+    tablePaste = undefined;
+    if (target && target.path === path && canPaste(target.view) && !target.view.hasFocus) target.view.focus();
+  }
+
   function insertPaste(view: EditorView, range: PasteRange, markdown: string, block: boolean, userEvent = 'input.paste') {
     if (!markdown || editor !== view || !view.dom.isConnected || readonly || !pending.has(range)) return false;
     const { from, to } = range;
@@ -823,11 +868,22 @@
   async function paste(view: EditorView, mode: PasteMode, input?: ClipboardContent) {
     if (!canPaste(view)) return;
     const { from, to } = view.state.selection.main;
+    const doc = view.state.doc;
+    const table = mode === 'smart' || mode === 'table' ? tablePasteTarget(view.state) : undefined;
     const range = { from, to };
     pending.add(range);
     try {
       const clipboard = input ?? await readClipboard(mode);
       if (!canPaste(view, range)) return;
+      if (table) {
+        const grid = clipboardTableGrid(clipboard, mode === 'table');
+        if (grid) {
+          if (doc !== view.state.doc) throw new Error('The note changed. Paste again to preview the current table.');
+          previewTablePaste(view, table, grid);
+          return;
+        }
+        if (mode === 'table') throw new Error('No rectangular table on the clipboard.');
+      }
       if (mode === 'attachment') {
         if (!vault) throw new Error('Open a local project to save an attachment.');
         if (!clipboard.files.length) throw new Error('No files or images on the clipboard.');
@@ -1501,6 +1557,36 @@
     </div>
   </div>
 {/if}
+<dialog class="table-paste-dialog" bind:this={tablePasteDialog} aria-label="Paste into table" onclose={closeTablePaste}>
+  {#if tablePaste}
+    {@const { cells, overwritten, addedRows, addedColumns } = tablePaste.plan}
+    <header class="modal-heading"><h2>Paste into table</h2></header>
+    <div class="modal-form">
+      <p>{overwritten} {overwritten === 1 ? 'cell' : 'cells'} to overwrite · {addedRows} new {addedRows === 1 ? 'row' : 'rows'} · {addedColumns} new {addedColumns === 1 ? 'column' : 'columns'}</p>
+      <div class="table-paste-scroll">
+        <table>
+          <thead><tr><th scope="col">Cell</th><th scope="col">Current</th><th scope="col">After paste</th></tr></thead>
+          <tbody>
+            {#each cells.slice(0, tablePasteLimit) as { row, column, before, after }}
+              <tr>
+                <th scope="row">{row ? `Row ${row}` : 'Header'}, column {column + 1}</th>
+                <td>{before === undefined ? 'New cell' : before || 'Empty'}</td>
+                <td>{after || 'Empty'}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+      {#if cells.length > tablePasteLimit}
+        <button type="button" class="secondary" onclick={() => tablePasteLimit += 40}>Show more cells ({cells.length - tablePasteLimit} remaining)</button>
+      {/if}
+      <form method="dialog" class="modal-actions">
+        <button value="cancel" class="secondary">Cancel</button>
+        <button type="button" class="primary" onclick={applyTablePaste}>Apply paste</button>
+      </form>
+    </div>
+  {/if}
+</dialog>
 {#if !readonly}
   <dialog class="format-style-dialog" bind:this={styleDialog} aria-label={styleTarget && styleLabels[styleTarget.field]}
     onclose={() => { if (!styleDialog?.open) styleTarget = undefined; }}>
@@ -1580,6 +1666,11 @@
 
 <style>
   .format-style-dialog { width: min(390px, calc(100vw - 36px)); }
+  .table-paste-dialog { width: min(640px, calc(100vw - 36px)); }
+  .table-paste-scroll { max-height: 50vh; overflow: auto; }
+  .table-paste-scroll table { width: 100%; border-collapse: collapse; }
+  .table-paste-scroll :is(th, td) { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .table-paste-scroll thead { position: sticky; top: 0; background: var(--panel); }
   .format-palette { min-width: 0; border: 0; margin: 0; padding: 0; }
   .format-palette legend { padding: 0 0 5px; }
   .format-swatches { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 5px; }

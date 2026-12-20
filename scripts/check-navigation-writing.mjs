@@ -21,7 +21,7 @@ const { linkMention, mentionOccurrences, mentionPattern } = await server.ssrLoad
 const { markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts');
 const { tagRename } = await server.ssrLoadModule('/src/lib/note-tag-rename.ts');
 const { noteMetadata } = await server.ssrLoadModule('/src/lib/markdown.ts');
-const { navigateTable, resizeTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
+const { navigateTable, planTablePaste, readClipboardGrid, resizeTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
 const { insertMarkdownAction, markdownActions } = await server.ssrLoadModule('/src/lib/editor-commands.ts');
 const { listNewline, listSelection, listSubtreeEdit } = await server.ssrLoadModule('/src/lib/list-subtree.ts');
 const { closeTab, cycleTab, notePane, openTab, openTabInPanes, pinTab, stepTab, toggleRecentTab, transferTab } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
@@ -746,6 +746,44 @@ function editList(source, word, action) {
 function tableEditor(doc, anchor = doc.length) {
   return EditorState.create({ doc, selection: { anchor }, extensions: [markdownEditor] });
 }
+
+test('range paste previews overwritten cells, clears pasted blanks, and grows from the starting cell', () => {
+  const source = '> | A | B |\n> | :- | -: |\n> | left | old |\n\nOutside';
+  const state = tableEditor(source, source.indexOf('old') + 1);
+  const grid = readClipboardGrid('| | New \\| value |\n| --- | --- |\n| | Tail |');
+  const plan = planTablePaste(state, tableAt(state), grid);
+  assert.equal(plan.overwritten, 1);
+  assert.equal(plan.addedRows, 1);
+  assert.equal(plan.addedColumns, 1);
+  assert.deepEqual(plan.cells.map(({ before, after }) => [before, after]), [
+    ['old', ''], [undefined, 'New \\| value'], [undefined, ''], [undefined, 'Tail'],
+  ]);
+  const updated = state.update(plan.change).state;
+  const table = tableAt(updated);
+  assert.deepEqual(table.alignments, ['left', 'right', '']);
+  assert.deepEqual(table.rows.map(({ cells }) => cells.map(({ value }) => value)), [
+    ['A', 'B', ''], ['left', '', 'New \\| value'], ['', '', 'Tail'],
+  ]);
+  assert.equal(updated.doc.line(updated.doc.lines).text, 'Outside');
+});
+
+test('repair preserves extra cells and alignment and avoids converting prose or code', () => {
+  for (const separator of ['| :--- | ---: |\n', '| :--- |\n', '']) {
+    const source = '| A | B |\n' + separator + '| keep | and | extra |\n| short |\n\nOutside';
+    const state = tableEditor(source, source.indexOf('short') + 1);
+    const updated = state.update(runTableCommand(state, 'repair')).state;
+    const table = tableAt(updated);
+    assert.deepEqual(table.alignments, [separator ? 'left' : '', separator.includes('---:') ? 'right' : '', '']);
+    assert.deepEqual(table.rows.map(({ cells }) => cells.map(({ value }) => value)), [
+      ['A', 'B', ''], ['keep', 'and', 'extra'], ['short', '', ''],
+    ]);
+    assert.equal(updated.doc.line(updated.doc.lines).text, 'Outside');
+  }
+  for (const source of ['Before\n| A | B |\n| keep |', '```md\n| A | B |\n| keep |\n```', '---\nkey: value\n\n| A | B |\n| keep |\n\n---']) {
+    const state = tableEditor(source, source.indexOf('keep'));
+    assert.equal(runTableCommand(state, 'repair'), undefined);
+  }
+});
 
 test('a pipe-led heading creates a Markdown table and leaves the caret in its first data cell', () => {
   let state = tableEditor('| Sample \\| name\n# Below', '| Sample \\| name'.length);

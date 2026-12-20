@@ -158,9 +158,40 @@ test('Live Preview tables stay rendered while editing, resizing, and leaving the
     await lines.getByText('Below the table', { exact: true }).waitFor();
     assert.equal(await table.getByRole('row').count(), 2);
 
+    const pastePreview = page.getByRole('dialog', { name: 'Paste into table', exact: true });
+    const pasteGrid = (target, text) => target.evaluate((element, data) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', data);
+      element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    }, text);
+    for (const action of ['Cancel', 'Apply paste']) {
+      await table.getByRole('cell', { name: 'Last cell', exact: true }).click();
+      await pasteGrid(last, 'Edited\tExtra\nNext\tTail');
+      await pastePreview.getByText('1 cell to overwrite · 1 new row · 1 new column', { exact: true }).waitFor();
+      await pastePreview.getByRole('row', { name: /Row 1, column 2 Last cell Edited/ }).waitFor();
+      await pastePreview.getByRole('row', { name: /Row 2, column 3 New cell Tail/ }).waitFor();
+      await pastePreview.getByRole('button', { name: action, exact: true }).click();
+      await pastePreview.waitFor({ state: 'hidden' });
+    }
+    await table.getByRole('cell', { name: 'Tail', exact: true }).waitFor();
+    assert.equal(await table.getByRole('columnheader').count(), 3);
+    assert.equal(await table.getByRole('row').count(), 3);
+    await page.keyboard.press('ControlOrMeta+z');
+    await table.getByRole('cell', { name: 'Last cell', exact: true }).waitFor();
+    assert.equal(await table.getByRole('columnheader').count(), 2);
+    assert.equal(await table.getByRole('row').count(), 2);
+
     await command('Switch to Source');
     await lines.filter({ hasText: '**Name** \\| label' }).waitFor();
-    await lines.filter({ hasText: /\|\s+\| Last cell\s+\|/ }).waitFor();
+    await lines.filter({ hasText: /\|\s+\| Last cell\s+\|/ }).click();
+    await page.keyboard.press('End');
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+      configurable: true, value: { readText: async () => 'CSV value,Extra\nNext,Tail' },
+    }));
+    await command('Paste into table…');
+    await pastePreview.getByRole('row', { name: /Row 1, column 2 Last cell CSV value/ }).waitFor();
+    await page.keyboard.press('Escape');
+    await pastePreview.waitFor({ state: 'hidden' });
     await lines.getByText('Below the table', { exact: true }).click();
     await page.keyboard.press('End');
     await page.keyboard.insertText('\n\n> [!note] Existing table\n>\n> | Header |\n> | --- |\n> | Inside |');
@@ -173,6 +204,16 @@ test('Live Preview tables stay rendered while editing, resizing, and leaving the
     await inside.fill('Edited inside a callout');
     await intro.click();
     await editor.getByRole('cell', { name: 'Edited inside a callout', exact: true }).waitFor();
+
+    await command('Switch to Source');
+    await editor.press('Control+End');
+    await page.keyboard.insertText('\n\n| First | Second |\n| --- |\n| Keep | All | Values |');
+    const malformed = lines.filter({ hasText: '| Keep | All | Values |' });
+    await malformed.waitFor();
+    await command('Repair table');
+    await lines.filter({ hasText: /\| Keep\s+\| All\s+\| Values \|/ }).waitFor();
+    await page.keyboard.press('ControlOrMeta+z');
+    await malformed.waitFor();
   } finally {
     await browser?.close();
     await server.close();

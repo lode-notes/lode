@@ -6,6 +6,7 @@ import type { PasteContext } from '@lode/plugin-sdk';
 import { attachmentInput, attachmentMediaType, transferAttachments } from './attachments';
 import type { AttachmentInput } from './attachments';
 import { normalizeClipboardHtml, simpleClipboardTable } from './clipboard-html';
+import { readClipboardGrid } from './markdown-tables';
 import { clipboardTextTable, clipboardUrl, fencedClipboardText, pasteLink, quotedClipboardText } from './paste-text';
 
 export type PasteMode = 'smart' | 'plain' | 'table' | 'code-block' | 'attachment' | 'quote';
@@ -134,6 +135,18 @@ export function preparePaste(mode: Exclude<PasteMode, 'attachment'>, { html, tex
     if (markdown) return { data: { source: 'text', markdown }, block: true, preferText: true };
   }
   return { data };
+}
+
+export function clipboardTableGrid({ html, text }: ClipboardContent, explicit = false) {
+  if (/<table\b/i.test(html)) {
+    const grid = readClipboardGrid(convertClipboard(html, '', true).markdown);
+    if (grid) return grid;
+  }
+  const markdown = readClipboardGrid(text);
+  if (markdown) return markdown;
+  if (!explicit && !text.includes('\t')) return;
+  const delimited = clipboardTextTable(text, true);
+  return delimited ? readClipboardGrid(delimited) : undefined;
 }
 
 export function isStandaloneImage(markdown: string) {

@@ -530,12 +530,13 @@ class RenderedBlock extends WidgetType {
   ignoreEvent() { return true; }
 }
 
-export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => void, setTask: SetTask, canEdit: () => boolean) {
+export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => void, setTask: SetTask, canEdit: () => boolean,
+  pasteCells: TableRendering['pasteCells']) {
   const tableRenderings = new WeakMap<PluginMarkdownRendering, TableRendering>();
   const tableRendering = (rendering: PluginMarkdownRendering) => {
     let options = tableRenderings.get(rendering);
     if (!options) {
-      options = { hydrate, cleanup: destroyLiveMarkdown, navigate, canEdit,
+      options = { hydrate, cleanup: destroyLiveMarkdown, navigate, canEdit, pasteCells,
         renderCell: (source) => withMarkdownSyntax(rendering.rules, () => withMarkdownSerializers(rendering.serializers,
           () => renderMarkdownInline(source))) };
       tableRenderings.set(rendering, options);

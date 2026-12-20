@@ -58,6 +58,24 @@ function columnAt(cells: Cell[], position: number) {
   return next < 0 ? cells.length - 1 : Math.max(0, next - 1);
 }
 
+function cellAlignment({ value }: Cell): Alignment {
+  if (value.startsWith(':')) return value.endsWith(':') ? 'center' : 'left';
+  return value.endsWith(':') ? 'right' : '';
+}
+
+function isTableDivider(cells: Cell[]) {
+  return cells.every(({ value }) => /^:?-+:?$/.test(value));
+}
+
+export function readClipboardGrid(markdown: string) {
+  const lines = markdown.trim().split(/\r?\n/).map((line) => line.trim());
+  const rows = lines.map((line) => readRow(line, 0).cells);
+  const [header, separator, ...body] = rows;
+  if (!separator || !isTableDivider(separator) || rows.some((cells, index) =>
+    cells.length !== header.length || (cells.length === 1 && !lines[index].startsWith('|')))) return;
+  return [header, ...body].map((cells) => cells.map(({ value }) => value));
+}
+
 function tableNodeAt(state: EditorState, position: number) {
   const tree = ensureSyntaxTree(state, state.doc.lineAt(position).to, 15) ?? syntaxTree(state);
   for (const side of [1, -1] as const) {
@@ -102,10 +120,7 @@ export function readTable(state: EditorState, node: SyntaxNode, position = node.
   if (!header || !separator) return;
   const rows = [header, ...node.getChildren('TableRow')].map(({ from, to }) => readRow(state.sliceDoc(from, to), from));
   const separatorCells = readRow(state.sliceDoc(separator.from, separator.to), separator.from).cells;
-  const alignments = separatorCells.map(({ value }): Alignment => {
-    if (value.startsWith(':')) return value.endsWith(':') ? 'center' : 'left';
-    return value.endsWith(':') ? 'right' : '';
-  });
+  const alignments = separatorCells.map(cellAlignment);
   if (alignments.length !== rows[0].cells.length) return;
   const row = rows.findIndex(({ from, to }) => from <= position && position <= to);
   if (row < 0 && (position < separator.from || position > separator.to)) return;
@@ -379,9 +394,79 @@ function formatTable(state: EditorState, table: Table) {
   return replaceTable(state, table, tableValues(table), table.alignments, row, table.column, offset);
 }
 
+export function tablePasteTarget(state: EditorState, table = tableAt(state)) {
+  if (state.selection.ranges.length !== 1 || !table || table.row < 0) return;
+  const { from, to } = state.selection.main;
+  const row = table.rows[table.row];
+  if (row.from <= from && to <= row.to && columnAt(row.cells, from) === columnAt(row.cells, to)) return table;
+}
+
+export function planTablePaste(state: EditorState, table: Table, grid: string[][], row = table.row, column = table.column) {
+  const rows = tableValues(table);
+  const oldRows = [...rows];
+  const columns = Math.max(rowWidth(rows), column + grid[0].length);
+  const alignments = Array.from({ length: columns }, (_, index) => table.alignments[index] ?? '');
+  const addedRows = Math.max(0, row + grid.length - rows.length);
+  for (let index = 0; index < addedRows; index++) rows.push(emptyRow(columns));
+  for (const cells of rows) while (cells.length < columns) cells.push('');
+  let overwritten = 0;
+  const cells = grid.flatMap((values, y) => values.map((after, x) => {
+    const existing = table.rows[y + row];
+    const before = existing?.cells[x + column]?.value ?? (existing && x + column < table.alignments.length ? '' : undefined);
+    if (before && before !== after) overwritten++;
+    rows[y + row][x + column] = after;
+    return { row: y + row, column: x + column, before, after };
+  }));
+  const columnOrder = alignments.map((_, index) => index < table.alignments.length ? index : -1);
+  const change = replaceTableStructure(state, table, rows, alignments, row, column, oldRows, columnOrder);
+  return { change, cells, overwritten, addedRows, addedColumns: columns - table.alignments.length };
+}
+
+function tableForRepair(state: EditorState, table: Table | undefined) {
+  const position = state.selection.main.head;
+  if (!table) {
+    const line = state.doc.lineAt(position);
+    const tree = ensureSyntaxTree(state, line.to, 15) ?? syntaxTree(state);
+    let block = tree.resolveInner(line.to, -1);
+    while (block.parent && block.parent.name !== 'Document') block = block.parent;
+    if (block.name !== 'Paragraph') return;
+    const first = state.doc.lineAt(block.from);
+    const last = state.doc.lineAt(block.to);
+    if (first.number === last.number) return;
+    const rows: Row[] = [];
+    for (let number = first.number; number <= last.number; number++) {
+      const { text, from } = state.doc.line(number);
+      const prefix = /^ {0,3}(?=\|)/.exec(text)?.[0];
+      if (prefix === undefined) return;
+      rows.push(readRow(text.slice(prefix.length), from + prefix.length));
+    }
+    const separator = isTableDivider(rows[1].cells) ? rows.splice(1, 1)[0] : undefined;
+    const row = rows.findIndex(({ from, to }) => from <= position && position <= to);
+    const prefix = state.sliceDoc(first.from, rows[0].from);
+    table = { rows, alignments: separator?.cells.map(cellAlignment) ?? [], row,
+      column: columnAt((rows[row] ?? separator ?? rows[0]).cells, position), headerPrefix: prefix, continuation: prefix,
+      from: first.from, to: last.to, end: last.to, formulas: [] };
+  } else {
+    const width = table.alignments.length;
+    if (table.rows.every(({ cells }) => cells.length === width)) return;
+  }
+  if (/^\uFEFF?---[ \t]*$/.test(state.doc.line(1).text) && position < (frontmatter(state.doc.toString())?.end ?? 0)) return;
+  return table;
+}
+
+function repairTable(state: EditorState, table: Table) {
+  const rows = tableValues(table);
+  const width = rowWidth(rows);
+  const alignments = Array.from({ length: width }, (_, index) => table.alignments[index] ?? '');
+  for (const cells of rows) while (cells.length < width) cells.push('');
+  return replaceTable(state, table, rows, alignments, Math.max(0, table.row), Math.min(table.column, width - 1));
+}
+
 export const tableCommandLabels = {
   insert: 'Insert table',
   format: 'Format table',
+  paste: 'Paste into table…',
+  repair: 'Repair table',
   'add-row-above': 'Insert row above',
   'add-row-below': 'Insert row below',
   'move-row-up': 'Move row up',
@@ -444,7 +529,9 @@ function commandsForTable(table: Table): TableCommand[] {
 export function tableCommands(state: EditorState) {
   if (state.readOnly || state.selection.ranges.length !== 1) return [];
   const table = tableAt(state);
-  const commands = table ? commandsForTable(table) : insertTable(state) ? ['insert' as const] : [];
+  const commands: TableCommand[] = table ? commandsForTable(table) : insertTable(state) ? ['insert'] : [];
+  if (table && tablePasteTarget(state, table)) commands.unshift('paste');
+  if (tableForRepair(state, table)) commands.unshift('repair');
   return commands.map((id) => ({ id, label: tableCommandLabels[id] }));
 }
 
@@ -482,6 +569,10 @@ export function runTableCommand(state: EditorState, command: TableCommand): Tran
   if (state.readOnly || state.selection.ranges.length !== 1) return;
   if (command === 'insert') return insertTable(state);
   const table = tableAt(state);
+  if (command === 'repair') {
+    const target = tableForRepair(state, table);
+    return target && repairTable(state, target);
+  }
   if (!table || !commandsForTable(table).includes(command)) return;
   if (command === 'format') return formatTable(state, table);
   if (command === 'next-cell') return navigateTable(state, 'next');

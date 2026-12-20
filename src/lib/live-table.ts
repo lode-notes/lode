@@ -12,6 +12,7 @@ export interface TableRendering {
   cleanup: (element: HTMLElement) => void;
   navigate: (link: VaultLink) => void;
   canEdit: () => boolean;
+  pasteCells: (view: EditorView, event: ClipboardEvent, table: Table, row: number, column: number) => void;
 }
 
 const tables = new WeakMap<HTMLElement, LiveTable>();
@@ -210,6 +211,7 @@ class LiveTable {
     };
     input.addEventListener('input', (event) => { if (!(event as InputEvent).isComposing) save(); });
     input.addEventListener('compositionend', save);
+    input.addEventListener('paste', (event) => this.widget.rendering.pasteCells(this.view, event, this.widget.table, row, column));
     input.addEventListener('blur', () => {
       this.active = undefined;
       input.remove();
