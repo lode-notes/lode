@@ -273,6 +273,7 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
                 sessionStorage.setItem('sync-project-name', action.name);
                 return;
               case 'notes': return syncNotes().map(({ item, path, state }) => ({ item, path, state }));
+              case 'folders': return ['Empty synced folder'];
               case 'attachments': {
                 const files = [{ item: 'attachment', path: 'Notes/Reference.txt', bytes: 14, revision: '1' }];
                 const added = sessionStorage.getItem('sync-attachment-sent');
@@ -680,6 +681,11 @@ test('mobile Sync opens directly and preserves both versions of an offline edit 
     await page.getByRole('dialog', { name: 'Projects on this device' }).getByRole('button', { name: 'Field Notes', exact: true }).tap();
     const workspaceEditor = page.locator('.cm-content').filter({ hasText: 'Offline phone edit.' });
     await workspaceEditor.waitFor();
+    const tree = page.getByRole('navigation', { name: 'Project files' });
+    const toggleTree = page.getByRole('button', { name: 'Toggle project sidebar' });
+    if (!await tree.isVisible()) await toggleTree.tap();
+    await tree.getByRole('button', { name: 'Empty synced folder', exact: true }).waitFor();
+    await toggleTree.tap();
     await workspaceEditor.press('End');
     await page.keyboard.insertText(' Workspace edit.');
     await page.waitForFunction(() => JSON.parse(sessionStorage.getItem('sync-edit') ?? '{}').text?.includes('Workspace edit.'));

@@ -2,7 +2,7 @@ use super::*;
 use crate::lode_sync::windows_beta::ApiError;
 use reqwest::{Client, Url};
 
-fn binding(project: Uuid) -> Binding {
+pub(super) fn binding(project: Uuid) -> Binding {
     Binding {
         version: 1,
         origin: String::new(),

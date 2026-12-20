@@ -18,6 +18,8 @@ type Result<T> = std::result::Result<T, String>;
 #[cfg(target_os = "android")]
 #[path = "mobile_job.rs"]
 mod job;
+#[path = "mobile_zip.rs"]
+mod archive;
 
 #[derive(Deserialize)]
 #[serde(
@@ -26,6 +28,10 @@ mod job;
     rename_all_fields = "camelCase"
 )]
 pub(crate) enum Action {
+    PairDevice {
+        project: Uuid,
+        pairing: crate::lode_sync::PairingAction,
+    },
     LocalProjects,
     CloudProjects,
     Unlock {
@@ -41,6 +47,27 @@ pub(crate) enum Action {
     },
     Notes {
         project: Uuid,
+    },
+    Folders {
+        project: Uuid,
+    },
+    ChangeFolder {
+        project: Uuid,
+        from: Option<String>,
+        to: Option<String>,
+    },
+    ExportProject {
+        project: Uuid,
+        name: String,
+    },
+    BatchNotes {
+        project: Uuid,
+        title: String,
+        changes: Vec<mobile_store::BatchInput>,
+    },
+    UndoBatch {
+        project: Uuid,
+        redo: bool,
     },
     Attachments {
         project: Uuid,
@@ -126,7 +153,22 @@ pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
     let api = configured().ok_or("Lode Sync is not enabled in this build.")?;
     let target = credentials::target(&app, &api.url);
     match action {
+        Action::PairDevice { project, pairing } => {
+            let mut state = STATE.lock().await;
+            if !state.restore(api, &target).await? { return Err("Sign in to pair this device.".into()); }
+            let session = state.session.as_ref().expect("restored session");
+            let user = session.id;
+            super::pairing::run(api, session, project, pairing,
+                || target.project_key(user, project),
+                |key, name| {
+                    target.save_project_key(user, project, key)?;
+                    if let Some(name) = name { target.save_project_name(user, project, &name)?; }
+                    Store::new(&target.account_dir(user)?, project, key).initialize().map_err(local_error)
+                },
+            ).await
+        }
         Action::Tick => Ok(json!(tick(api, &target).await?)),
+        Action::ExportProject { project, name } => archive::export(app, api, &target, project, &name).await,
         Action::CloudProjects => {
             let mut state = STATE.lock().await;
             if !state.restore(api, &target).await? {
@@ -135,6 +177,16 @@ pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
             let projects = api
                 .list_projects(state.session.as_ref().expect("restored session"))
                 .await?;
+            let user = state.session.as_ref().expect("restored session").id;
+            for remote in &projects {
+                if let Some(key) = target.project_key(user, remote.project_id)? {
+                    if let Some(name) = remote.name(&key).ok().flatten() {
+                        if target.project_name(user, remote.project_id)?.as_deref().map(String::as_str) != Some(name.as_str()) {
+                            target.save_project_name(user, remote.project_id, &name)?;
+                        }
+                    }
+                }
+            }
             Ok(json!(projects
                 .into_iter()
                 .map(|remote| remote.project_id)
@@ -173,6 +225,7 @@ pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
                         "This key does not match the saved key. No key was replaced.".into(),
                     );
                 }
+                let name = remote.name(&key).ok().flatten().unwrap_or(name);
                 if !name.trim().is_empty() {
                     target.save_project_name(user, project, &name)?;
                 }
@@ -184,6 +237,20 @@ pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
             })
             .await
             .map_err(|_| "Could not unlock the Lode Sync project.")?
+        }
+        Action::NameProject { project, name } => {
+            let mut state = STATE.lock().await;
+            if !state.restore(api, &target).await? {
+                return Err("Sign in to share the project name.".into());
+            }
+            let session = state.session.as_ref().expect("restored session");
+            let key = target.project_key(session.id, project)?.ok_or("Unlock this project first.")?;
+            let remote = api.list_projects(session).await?.into_iter()
+                .find(|remote| remote.project_id == project)
+                .ok_or("This cloud project is no longer available.")?;
+            remote.share_name(api, session, &key, &name).await?;
+            target.save_project_name(session.id, project, &name)?;
+            Ok(Value::Null)
         }
         Action::DownloadAttachment {
             project,
@@ -230,7 +297,8 @@ pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
             #[cfg(target_os = "android")]
             let writes = matches!(action, Action::Save { .. } | Action::CreateNote { .. }
                 | Action::RenameNote { .. } | Action::DeleteNote { .. } | Action::Capture { .. }
-                | Action::Recover { .. } | Action::QueueAttachment { .. } | Action::EditAttachment { .. });
+                | Action::Recover { .. } | Action::QueueAttachment { .. } | Action::EditAttachment { .. }
+                | Action::ChangeFolder { .. } | Action::BatchNotes { .. } | Action::UndoBatch { .. });
             let result = local(&target, action);
             #[cfg(target_os = "android")]
             if writes && result.is_ok() { target.schedule_sync(); }
@@ -259,7 +327,10 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
             return Ok(json!(projects));
         }
         Action::Notes { project }
-        | Action::NameProject { project, .. }
+        | Action::Folders { project }
+        | Action::ChangeFolder { project, .. }
+        | Action::BatchNotes { project, .. }
+        | Action::UndoBatch { project, .. }
         | Action::Attachments { project }
         | Action::QueueAttachment { project, .. }
         | Action::EditAttachment { project, .. }
@@ -285,12 +356,16 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
     if credentials::identity(target)?.is_none_or(|current| current.id != user.id) {
         return Err("The Lode Sync account changed. Reopen the project.".into());
     }
+    store.resume_batch().map_err(local_error)?;
     match action {
-        Action::NameProject { name, .. } => {
-            target.save_project_name(user.id, project, &name)?;
+        Action::Notes { .. } => Ok(json!(store.notes().map_err(local_error)?)),
+        Action::Folders { .. } => Ok(json!(store.folders().map_err(local_error)?)),
+        Action::ChangeFolder { from, to, .. } => {
+            store.change_folder(from, to).map_err(local_error)?;
             Ok(Value::Null)
         }
-        Action::Notes { .. } => Ok(json!(store.notes().map_err(local_error)?)),
+        Action::BatchNotes { title, changes, .. } => Ok(json!(store.apply_batch(title, changes).map_err(local_error)?)),
+        Action::UndoBatch { redo, .. } => Ok(json!(store.undo_batch(redo).map_err(local_error)?)),
         Action::Attachments { .. } => Ok(json!({
             "files": store.attachments().map_err(local_error)?,
             "pending": store.attachment_pending().map_err(local_error)?,
@@ -425,6 +500,7 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
             let store = Store::new(&account, project, &key);
             let recovered = {
                 let _lock = mobile_store::lock().map_err(local_error)?;
+                store.resume_batch().map_err(local_error)?;
                 store.recover_conflicts().map_err(local_error)
             };
             if let Ok(recovered) = &recovered {
@@ -433,6 +509,10 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
             }
             // Keep pulling when the subscription or quota blocks uploads.
             let send = send_capture(api, session, target, &store, &key, &mut result).await;
+            let send = match send {
+                Ok(()) => send_folder(api, session, target, &store, &key, &mut result).await,
+                error => error,
+            };
             let send = match send {
                 Ok(()) => send_attachment_edit(api, session, target, &store, &key, &mut result).await,
                 error => error,
@@ -452,6 +532,65 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
         }
     }
     Ok(result)
+}
+
+async fn send_folder(
+    api: &Api, session: &Session, target: &credentials::Target, store: &Store<'_>,
+    key: &crypto::Key, result: &mut Tick,
+) -> Result<()> {
+    let edit = {
+        let _lock = mobile_store::lock().map_err(local_error)?;
+        store.next_folder_edit().map_err(local_error)?
+    };
+    let Some(mut edit) = edit else { return Ok(()) };
+    if !target.active()? { return Ok(()) }
+    #[cfg(target_os = "ios")]
+    let _transfer = target.begin_transfer();
+    let project = store.project;
+    if let Some(path) = edit.path.as_ref().filter(|_| edit.ciphertext.is_none()) {
+        let record = super::record::Record { path: path.clone(), text: None };
+        let body = Zeroizing::new(record.encode().map_err(local_error)?);
+        let grant = crypto::EncryptionGrant::request(api, session, project).await?;
+        let sealed = mobile_store::folder_context(project, edit.item, edit.operation).encrypt_granted(grant, key, &body)?;
+        let ciphertext = STANDARD.encode(sealed);
+        let _lock = mobile_store::lock().map_err(local_error)?;
+        store.seal_folder_edit(edit.item, edit.operation, ciphertext.clone()).map_err(local_error)?;
+        edit.ciphertext = Some(ciphertext);
+    }
+    if !target.active()? { return Ok(()) }
+    let reply: Value = api.post("rest/v1/rpc/lode_sync_push", Some(&session.access), json!({
+        "p_project_id": project, "p_item_id": edit.item, "p_operation_id": edit.operation,
+        "p_base_revision": edit.base.to_string(), "p_kind": "folder", "p_ciphertext": edit.ciphertext,
+    })).await.map_err(|error| error.message())?;
+    let _lock = mobile_store::lock().map_err(local_error)?;
+    match reply["status"].as_str() {
+        Some("accepted") => {
+            let revision = note_revision(&reply["revision"]).map_err(local_error)?;
+            if revision < edit.base || (edit.path.is_some() && revision == edit.base) {
+                return Err("Unexpected Lode Sync acknowledgment. The folder change is still queued.".into());
+            }
+            store.apply(json!({
+                "item_id": edit.item, "operation_id": edit.operation, "kind": "folder",
+                "revision": revision.to_string(), "ciphertext": edit.ciphertext, "attachment_id": null,
+            })).map_err(local_error)?;
+        }
+        Some("conflict") => {
+            let current = &reply["current"];
+            if !current.is_null() {
+                if current["item_id"] != json!(edit.item) || current["kind"] != "folder" {
+                    return Err("Unexpected Lode Sync folder conflict acknowledgment.".into());
+                }
+                store.apply(current.clone()).map_err(local_error)?;
+            }
+            store.finish_folder_edit(edit.item).map_err(local_error)?;
+            result.changed = true;
+            return Err("An empty folder changed on another device. Review the folder and try again.".into());
+        }
+        _ => return Err("Unexpected Lode Sync acknowledgment. The folder change is still queued.".into()),
+    }
+    result.changed = true;
+    result.more |= store.next_folder_edit().map_err(local_error)?.is_some();
+    Ok(())
 }
 
 async fn send_attachment_edit(
@@ -567,6 +706,7 @@ async fn send_capture(
 ) -> Result<()> {
     let pending = {
         let _lock = mobile_store::lock().map_err(local_error)?;
+        store.resume_batch().map_err(local_error)?;
         store.next_capture().map_err(local_error)?
     };
     let Some((item, mut capture)) = pending else {
@@ -585,6 +725,7 @@ async fn send_capture(
         let sealed = STANDARD.encode(context.encrypt_granted(grant, key, &plaintext)?);
         // A lost push response must replay the same operation and ciphertext.
         let _lock = mobile_store::lock().map_err(local_error)?;
+        store.resume_batch().map_err(local_error)?;
         store
             .seal_capture(item, capture.operation, sealed.clone())
             .map_err(local_error)?;
@@ -605,6 +746,7 @@ async fn send_capture(
         .await
         .map_err(|error| error.message())?;
     let _lock = mobile_store::lock().map_err(local_error)?;
+    store.resume_batch().map_err(local_error)?;
     match reply["status"].as_str() {
         Some("accepted") => {
             let revision = note_revision(&reply["revision"]).map_err(local_error)?;
@@ -656,29 +798,27 @@ async fn pull_notes(
     if !target.active()? {
         return Ok(());
     }
-    // Earlier versions advanced the notes checkpoint past attachment rows.
-    // Replay from a separate checkpoint to populate the attachment index.
+    // Older clients advanced past folders. Upgrade with a current snapshot
+    // instead of transferring every retained version a second time.
     let mut checkpoint =
-        Checkpoint::open(&store.dir.join("content-index"), store.project).map_err(local_error)?;
+        Checkpoint::open(&store.dir.join("content-index-folders"), store.project).map_err(local_error)?;
     let cursor = checkpoint.cursor();
-    let reply = api
-        .post(
-            "rest/v1/rpc/lode_sync_pull",
-            Some(&session.access),
-            json!({
-                "p_project_id": store.project, "p_after": cursor.to_string(),
-            }),
-        )
-        .await
-        .map_err(|error| error.message())?;
+    let upgrade = cursor == 0 &&
+        Checkpoint::open(&store.dir.join("content-index"), store.project).map_err(local_error)?.cursor() != 0;
     let mut apply = |row| {
         let _lock = mobile_store::lock()?;
+        store.resume_batch()?;
         result.changed |= store.apply(row)?;
         Ok(())
     };
-    let mut outcome = checkpoint
-        .apply_page(cursor, reply, |_, row| apply(row))
-        .map_err(local_error)?;
+    let mut outcome = if upgrade {
+        Outcome::SnapshotRequired
+    } else {
+        let reply = api.post("rest/v1/rpc/lode_sync_pull", Some(&session.access), json!({
+            "p_project_id": store.project, "p_after": cursor.to_string(),
+        })).await.map_err(|error| error.message())?;
+        checkpoint.apply_page(cursor, reply, |_, row| apply(row)).map_err(local_error)?
+    };
     if outcome == Outcome::SnapshotRequired {
         outcome = checkpoint
             .recover_snapshot(

@@ -11,7 +11,8 @@ import { writeNoteComposition } from './note-composition-write';
 import { analyzeNote, noteAttachmentReferences, noteMetadata, noteOutline, replaceEmbeddedBlock } from './markdown';
 import { taskMarkerChange } from './markdown-tasks';
 import { backgroundNoteLength, NoteAnalysisClient } from './note-analysis-client';
-import { restoreSyncedNoteLineEndings } from './mobile-sync';
+import { restoreSyncedNoteLineEndings, type SyncedBatch, type SyncedNoteChange } from './mobile-sync';
+import { MobileSyncVault } from './mobile-sync-vault';
 import { frontmatter, frontmatterMetadata, migrateNoteProperties, noteProperties, readStructuredFrontmatter, removeNoteProperty, setNoteProperty, updateStructuredFrontmatter } from './frontmatter';
 import type { PropertyChangeRequest, PropertyValue } from './frontmatter';
 import type { MarkdownFormatOptions, MarkdownLineChange } from './markdown-quality';
@@ -1993,12 +1994,28 @@ export class Workspace {
   }
 
   private async commitVaultChange(vault: DesktopVault, change: VaultChange, check?: () => void, restoreFrom?: string) {
-    if (vault.synced) throw new Error('This multi-file change requires a local project folder.');
-    const history = await this.recovery.vaultChanges(vault.root);
-    if (history.pending) throw new Error('Use Undo last project change to recover the interrupted operation first.');
     const archives = (change.archives ?? []).map((item) => ({ ...item, stored: restoreFrom ?? `${trashFolder}/${crypto.randomUUID()}/${fileName(item.path)}` }));
     const recorded: RecordedVaultChange = { title: change.title, updates: change.updates, archives, relocation: change.relocation,
       restoreArchives: restoreFrom ? true : undefined };
+    if (vault instanceof MobileSyncVault) {
+      if (restoreFrom || archives.some((entry) => !('text' in entry)) || change.relocation?.kind && change.relocation.kind !== 'note'
+        || change.updates.some(({ path }) => !isMarkdown(path))) throw new Error('Choose Markdown notes for this synced project operation.');
+      const relocation = change.relocation;
+      const updates: SyncedNoteChange[] = change.updates.map(({ path, previous, markdown }) => ({
+        path: path === relocation?.to ? relocation.from : path, previous, destination: path, markdown,
+      }));
+      if (relocation?.note !== undefined && !updates.some(({ path }) => path === relocation.from)) {
+        updates.push({ path: relocation.from, previous: relocation.note, destination: relocation.to, markdown: relocation.note });
+      }
+      for (const entry of archives) {
+        if ('text' in entry) updates.push({ path: entry.path, previous: entry.text, destination: null, markdown: null });
+      }
+      check?.();
+      if (updates.length) await this.refreshSyncedBatch(vault, await vault.changeNotes(change.title, updates));
+      return recorded;
+    }
+    const history = await this.recovery.vaultChanges(vault.root);
+    if (history.pending) throw new Error('Use Undo last project change to recover the interrupted operation first.');
     await this.recordVaultChangeNotes(vault, recorded, false);
     check?.();
     await this.recovery.saveVaultChanges(vault.root, { ...history, pending: recorded });
@@ -2017,6 +2034,14 @@ export class Workspace {
   async undoVaultChange(redo = false, check?: () => void, checkAttachment?: () => void,
     checkFolder?: () => void, moved?: (paths: ReadonlyMap<string, string>) => void) {
     return this.manageVaultChange(async (vault) => {
+      if (vault instanceof MobileSyncVault) {
+        check?.();
+        const batch = await vault.undoChange(redo);
+        if (!batch) return;
+        await this.refreshSyncedBatch(vault, batch);
+        if (batch.moves.length) moved?.(new Map(batch.moves));
+        return batch.title;
+      }
       const history = await this.recovery.vaultChanges(vault.root);
       const undoStack = history.undo ?? (history.last ? [history.last] : []);
       const redoStack = history.redo ?? [];
@@ -2045,6 +2070,21 @@ export class Workspace {
       if (recorded.relocation) moved?.(relocationPaths(recorded.relocation, undo));
       return recorded.title;
     });
+  }
+
+  private async refreshSyncedBatch(vault: MobileSyncVault, batch: SyncedBatch) {
+    const { entries, skippedFolders } = await vault.list();
+    this.entries = entries;
+    for (const [from, to] of batch.moves) {
+      if (this.documents.has(from)) {
+        const text = await vault.readNote(to).catch(() => undefined);
+        if (text !== undefined) this.retargetDocument(from, to, text);
+      }
+    }
+    await this.refreshDocuments(vault);
+    this.index.clear();
+    this.canvasIndex.clear();
+    this.startIndex(vault, skippedFolders);
   }
 
   private async recordVaultChangeNotes(vault: DesktopVault, change: RecordedVaultChange, undo: boolean) {
@@ -2516,6 +2556,23 @@ export class Workspace {
           case 'note': return vault.moveNote(from, to, movedRaw.get(move.from)!);
         }
       };
+      if (vault instanceof MobileSyncVault && moves.every(({ kind }) => kind === 'note')) {
+        const byDestination = new Map(updates.map((update) => [update.path, update]));
+        const changes: SyncedNoteChange[] = [];
+        for (const { from, to } of moves) {
+          const previous = movedRaw.get(from)!;
+          const update = byDestination.get(to);
+          changes.push({ path: from, previous, destination: to, markdown: update?.markdown ?? previous });
+          byDestination.delete(to);
+        }
+        for (const { path, previous, markdown } of byDestination.values()) {
+          changes.push({ path, previous, destination: path, markdown });
+        }
+        check();
+        await this.refreshSyncedBatch(vault, await vault.changeNotes(moves.length === 1 ? `Move ${moves[0].from}` : `Move ${moves.length} notes`, changes));
+        onRelocated?.(paths);
+        return { paths, updated: updates.length };
+      }
       if (plugin?.journal) {
         if (moves.length !== 1 || createArchive) throw new Error('Move one project entry at a time.');
         const [move] = moves;

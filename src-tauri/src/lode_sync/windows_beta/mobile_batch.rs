@@ -1,0 +1,449 @@
+use super::*;
+use std::collections::{BTreeMap, HashMap};
+
+const LIMIT: usize = 4 * 1024 * 1024;
+const DEPTH: usize = 8;
+const HISTORY_LIMIT: usize = 8 * 1024 * 1024;
+
+#[derive(Deserialize)]
+pub(crate) struct BatchInput {
+    pub path: String,
+    pub previous: String,
+    pub destination: Option<String>,
+    pub markdown: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn change(path: &str, previous: &str, after: Option<(&str, &str)>) -> BatchInput {
+        BatchInput {
+            path: path.into(),
+            previous: previous.into(),
+            destination: after.map(|(path, _)| path.into()),
+            markdown: after.map(|(_, text)| text.into()),
+        }
+    }
+
+    #[test]
+    fn encrypted_batch_undo_restores_deleted_notes_and_rejects_later_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = Zeroizing::new([71; 32]);
+        let project = Uuid::new_v4();
+        let store = Store::new(dir.path(), project, &key);
+        store.initialize().unwrap();
+        let first = Uuid::new_v4();
+        let second = Uuid::new_v4();
+        store
+            .create_note(first, "First.md".into(), "original draft".into())
+            .unwrap();
+        store
+            .create_note(second, "Second.md".into(), "other text".into())
+            .unwrap();
+        assert!(store
+            .apply_batch(
+                "Move notes".into(),
+                vec![
+                    change("First.md", "original draft", Some(("Moved.md", "new text"))),
+                    change("Second.md", "stale", None),
+                ]
+            )
+            .is_err());
+        assert_eq!(
+            store.note(first, false).unwrap().unwrap().record.path,
+            "First.md"
+        );
+        store
+            .apply_batch(
+                "Merge notes".into(),
+                vec![
+                    change("First.md", "original draft", Some(("Moved.md", "new text"))),
+                    change("Second.md", "other text", None),
+                ],
+            )
+            .unwrap();
+        assert!(store.note(second, false).unwrap().is_none());
+        let recovered = Store::new(dir.path(), project, &key);
+        assert!(
+            !fs::read_to_string(recovered.batch_dir().join(Uuid::nil().to_string()))
+                .unwrap()
+                .contains("original draft")
+        );
+        assert_eq!(
+            recovered.undo_batch(false).unwrap().unwrap().moves,
+            [("Moved.md".into(), "First.md".into())]
+        );
+        assert_eq!(
+            recovered
+                .note(second, false)
+                .unwrap()
+                .unwrap()
+                .record
+                .text
+                .as_deref(),
+            Some("other text")
+        );
+        assert!(recovered.undo_batch(true).unwrap().is_some());
+        let current = recovered.note(first, false).unwrap().unwrap();
+        recovered
+            .save_edit(
+                first,
+                current.operation,
+                current.record.path,
+                "later change".into(),
+            )
+            .unwrap();
+        assert!(recovered.undo_batch(false).is_err());
+        assert!(recovered.note(second, false).unwrap().is_none());
+    }
+
+    #[test]
+    fn interrupted_batch_replays_stable_operation_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = Zeroizing::new([72; 32]);
+        let project = Uuid::new_v4();
+        let first = Uuid::new_v4();
+        let second = Uuid::new_v4();
+        let store = Store::new(dir.path(), project, &key);
+        store.initialize().unwrap();
+        let note = |path: &str| Record {
+            path: path.into(),
+            text: Some("fixture".into()),
+        };
+        let first_edit = Capture::new(Uuid::new_v4(), note("First.md"), 0);
+        let second_edit = Capture::new(Uuid::new_v4(), note("Second.md"), 0);
+        let operations = (first_edit.operation, second_edit.operation);
+        fs::File::create(store.dir.join("batch-pending")).unwrap();
+        store
+            .write_batch(&Journal {
+                pending: vec![(first, first_edit), (second, second_edit)],
+                ..Journal::default()
+            })
+            .unwrap();
+        store
+            .save_capture(first, &store.read_batch().unwrap().pending[0].1)
+            .unwrap();
+        let recovered = Store::new(dir.path(), project, &key);
+        recovered.resume_batch().unwrap();
+        recovered.resume_batch().unwrap();
+        assert_eq!(
+            recovered.note(first, false).unwrap().unwrap().operation,
+            operations.0
+        );
+        assert_eq!(
+            recovered.note(second, false).unwrap().unwrap().operation,
+            operations.1
+        );
+        assert!(!recovered.dir.join("batch-pending").exists());
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+struct Step {
+    item: Uuid,
+    before: Record,
+    after: Option<Record>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Batch {
+    title: String,
+    steps: Vec<Step>,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+struct Journal {
+    undo: Vec<Batch>,
+    redo: Vec<Batch>,
+    pending: Vec<(Uuid, Capture)>,
+}
+
+#[derive(Serialize)]
+pub(in crate::lode_sync::windows_beta) struct BatchReport {
+    title: String,
+    moves: Vec<(String, String)>,
+}
+
+impl Batch {
+    fn bytes(&self) -> usize {
+        self.steps
+            .iter()
+            .map(|step| {
+                step.before.text.as_ref().map_or(0, String::len)
+                    + step
+                        .after
+                        .as_ref()
+                        .and_then(|record| record.text.as_ref())
+                        .map_or(0, String::len)
+            })
+            .sum()
+    }
+
+    fn report(&self, undo: bool) -> BatchReport {
+        let moves = self
+            .steps
+            .iter()
+            .filter_map(|step| {
+                let to = &step.after.as_ref()?.path;
+                let from = &step.before.path;
+                (from != to).then(|| {
+                    if undo {
+                        (to.clone(), from.clone())
+                    } else {
+                        (from.clone(), to.clone())
+                    }
+                })
+            })
+            .collect();
+        BatchReport {
+            title: self.title.clone(),
+            moves,
+        }
+    }
+}
+
+impl Store<'_> {
+    fn batch_dir(&self) -> PathBuf {
+        self.dir.join("batch")
+    }
+
+    fn read_batch(&self) -> io::Result<Journal> {
+        let item = Uuid::nil();
+        let Some(saved) = read_json::<String>(&self.batch_dir(), item)? else {
+            return Ok(Journal::default());
+        };
+        let data = STANDARD.decode(saved).map_err(io::Error::other)?;
+        let body =
+            mobile_queue::decode(self.key, self.project, item, &data).map_err(io::Error::other)?;
+        Ok(serde_json::from_slice(&body)?)
+    }
+
+    fn write_batch(&self, journal: &Journal) -> io::Result<()> {
+        let item = Uuid::nil();
+        let body = Zeroizing::new(serde_json::to_vec(journal)?);
+        let data =
+            mobile_queue::encode(self.key, self.project, item, &body).map_err(io::Error::other)?;
+        write_json(&self.batch_dir(), item, &STANDARD.encode(data))
+    }
+
+    fn complete_batch(&self, journal: &mut Journal) -> io::Result<()> {
+        if journal.pending.is_empty() {
+            return Ok(());
+        }
+        for (item, capture) in &journal.pending {
+            self.save_capture(*item, capture)?;
+        }
+        journal.pending.clear();
+        self.write_batch(journal)
+    }
+
+    pub(in crate::lode_sync::windows_beta) fn resume_batch(&self) -> io::Result<()> {
+        // The marker is present only until the exact planned operations are durable.
+        if self.dir.join("batch-pending").try_exists()? {
+            self.complete_batch(&mut self.read_batch()?)?;
+            let path = self.dir.join("batch-pending");
+            fs::remove_file(path)?;
+            sync_dir(&self.dir)?;
+        }
+        Ok(())
+    }
+
+    fn commit_batch(&self, journal: &Journal) -> io::Result<()> {
+        let marker = self.dir.join("batch-pending");
+        fs::File::create(&marker)?.sync_all()?;
+        sync_dir(&self.dir)?;
+        self.write_batch(journal)?;
+        self.resume_batch()
+    }
+
+    pub(in crate::lode_sync::windows_beta) fn apply_batch(
+        &self,
+        title: String,
+        inputs: Vec<BatchInput>,
+    ) -> io::Result<BatchReport> {
+        if title.is_empty()
+            || title.len() > 240
+            || inputs.is_empty()
+            || inputs.len() > 1000
+            || inputs
+                .iter()
+                .map(|input| input.previous.len() + input.markdown.as_ref().map_or(0, String::len))
+                .sum::<usize>()
+                > LIMIT
+        {
+            return Err(invalid(
+                "Choose up to 1,000 notes and 4 MiB of changes per operation.",
+            ));
+        }
+        let notes = self.notes()?;
+        let mut by_path = BTreeMap::new();
+        for note in notes.iter().filter(|note| note.state != "conflict") {
+            by_path
+                .entry(note.path.as_str())
+                .or_insert_with(Vec::new)
+                .push(note.item);
+        }
+        let mut steps = Vec::new();
+        for input in inputs {
+            let [item] = by_path
+                .get(input.path.as_str())
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+            else {
+                return Err(invalid(
+                    "A selected note moved, was deleted, or has a duplicate path.",
+                ));
+            };
+            let before = Record {
+                path: input.path,
+                text: Some(input.previous),
+            };
+            let after = match (input.destination, input.markdown) {
+                (Some(path), Some(text))
+                    if super::super::record::path_ok(&path, FileKind::Note)
+                        && text.len() <= MAX_NOTE =>
+                {
+                    Some(Record {
+                        path,
+                        text: Some(text),
+                    })
+                }
+                (None, None) => None,
+                _ => {
+                    return Err(invalid(
+                        "A change contains an invalid note path or exceeds 360 KiB.",
+                    ))
+                }
+            };
+            steps.push(Step {
+                item: *item,
+                before,
+                after,
+            });
+        }
+        let batch = Batch { title, steps };
+        let mut journal = self.read_batch()?;
+        journal.pending = self.plan_batch(&batch, false, &notes)?;
+        let report = batch.report(false);
+        journal.redo.clear();
+        journal.undo.push(batch);
+        let mut total = journal.undo.iter().map(Batch::bytes).sum::<usize>();
+        while journal.undo.len() > DEPTH || total > HISTORY_LIMIT {
+            total -= journal.undo.remove(0).bytes();
+        }
+        self.commit_batch(&journal)?;
+        Ok(report)
+    }
+
+    pub(in crate::lode_sync::windows_beta) fn undo_batch(
+        &self,
+        redo: bool,
+    ) -> io::Result<Option<BatchReport>> {
+        let mut journal = self.read_batch()?;
+        let stack = if redo {
+            &mut journal.redo
+        } else {
+            &mut journal.undo
+        };
+        let Some(batch) = stack.pop() else {
+            return Ok(None);
+        };
+        journal.pending = self.plan_batch(&batch, !redo, &self.notes()?)?;
+        let report = batch.report(!redo);
+        if redo {
+            journal.undo.push(batch);
+        } else {
+            journal.redo.push(batch);
+        }
+        self.commit_batch(&journal)?;
+        Ok(Some(report))
+    }
+
+    fn plan_batch(
+        &self,
+        batch: &Batch,
+        undo: bool,
+        notes: &[NoteSummary],
+    ) -> io::Result<Vec<(Uuid, Capture)>> {
+        let moved: BTreeSet<_> = batch.steps.iter().map(|step| step.item).collect();
+        if moved.len() != batch.steps.len() {
+            return Err(invalid("A note appears twice in this operation."));
+        }
+        let mut files: HashMap<String, usize> = HashMap::new();
+        for note in notes
+            .iter()
+            .filter(|note| note.state != "conflict" && !moved.contains(&note.item))
+        {
+            *files.entry(note.path.to_lowercase()).or_default() += 1;
+        }
+        for file in self.attachments()? {
+            if let Some(path) = file["path"].as_str() {
+                *files.entry(path.to_lowercase()).or_default() += 1;
+            }
+        }
+        let folders: BTreeSet<_> = self
+            .folders()?
+            .into_iter()
+            .map(|p| p.to_lowercase())
+            .collect();
+        let mut pending = Vec::new();
+        for step in &batch.steps {
+            let (before, after) = if undo {
+                (step.after.as_ref(), Some(&step.before))
+            } else {
+                (Some(&step.before), step.after.as_ref())
+            };
+            let current = self.note(step.item, false)?;
+            if current.as_ref().map(|note| &note.record) != before
+                || self
+                    .queued(step.item)?
+                    .is_some_and(|change| change.conflict)
+            {
+                return Err(invalid("A note changed after this operation was reviewed. Its current edits were kept."));
+            }
+            if let Some(after) = after {
+                let path = after.path.to_lowercase();
+                if folders.contains(&path) || files.insert(path, 1).is_some() {
+                    return Err(invalid(
+                        "A destination already has a project file or folder.",
+                    ));
+                }
+            }
+            let record = after
+                .or(before)
+                .expect("a batch step has a source or destination")
+                .clone();
+            let operation = Uuid::new_v4();
+            let delete = after.is_none();
+            let capture = if let Some(mut queued) = self.queued(step.item)? {
+                queued.next = Some(Edit {
+                    operation,
+                    record,
+                    delete,
+                });
+                queued
+            } else {
+                let cached = read_json::<CachedNote>(&self.notes_dir(), step.item)?
+                    .ok_or_else(|| invalid("A note is no longer available to undo."))?;
+                let mut capture = Capture::new(operation, record, cached.revision);
+                capture.delete = delete;
+                capture.base = before.cloned();
+                capture
+            };
+            pending.push((step.item, capture));
+        }
+        let mut directories = folders;
+        for file in files.keys() {
+            let mut path = file.as_str();
+            while let Some((parent, _)) = path.rsplit_once('/') {
+                directories.insert(parent.to_owned());
+                path = parent;
+            }
+        }
+        if files.keys().any(|path| directories.contains(path)) {
+            return Err(invalid("A destination overlaps a project file or folder."));
+        }
+        Ok(pending)
+    }
+}

@@ -1,4 +1,4 @@
-import { attachmentBase64, mobileSync, mobileSyncProjectName, type MobileSyncProject } from './mobile-sync';
+import { attachmentBase64, mobileSync, mobileSyncProjectName, type MobileSyncProject, type SyncedBatch, type SyncedNoteChange } from './mobile-sync';
 import { fileName, isMarkdown, noteTitle, parentPath, safeRelative } from './paths';
 import { DesktopVault, imageType, mediaMimeType, OutsideEdit, type VaultEntry } from './vault';
 
@@ -9,6 +9,7 @@ type SyncedFile = { item: string; path: string; revision: string; bytes: number;
 export class MobileSyncVault extends DesktopVault {
   private notes = new Map<string, SyncedNote>();
   private attachments = new Map<string, SyncedFile>();
+  private folders = new Set<string>();
   private opened = new Map<string, Note & { item: string }>();
   private attachmentRead?: { key: string; bytes: Promise<Uint8Array<ArrayBuffer>> };
 
@@ -20,9 +21,10 @@ export class MobileSyncVault extends DesktopVault {
 
   override async list(signal?: AbortSignal) {
     const project = this.project.id;
-    const [notes, attachments] = await Promise.all([
+    const [notes, attachments, explicitFolders] = await Promise.all([
       mobileSync<SyncedNote[]>({ type: 'notes', project }),
       mobileSync<{ files: SyncedFile[] }>({ type: 'attachments', project }),
+      mobileSync<string[]>({ type: 'folders', project }),
     ]);
     signal?.throwIfAborted();
     // Divergent same-path items can be inspected by ID in Sync settings.
@@ -33,11 +35,13 @@ export class MobileSyncVault extends DesktopVault {
       ...Array.from(this.attachments.keys(), (path): VaultEntry => ({ path, kind: 'attachment' })),
     ];
     const files = new Set(entries.map(({ path }) => path));
-    const folders = new Set<string>();
+    const folders = new Set(explicitFolders.filter((path) => safeRelative(path)));
+    for (const path of explicitFolders) for (const parent of ancestors(path)) folders.add(parent);
     for (const { path } of entries) for (let folder = parentPath(path); folder; folder = parentPath(folder)) folders.add(folder);
+    this.folders = new Set([...folders].filter((path) => !files.has(path) && ![...ancestors(path)].some((parent) => files.has(parent))));
     return {
-      entries: [...entries.filter(({ path }) => !folders.has(path) && ![...ancestors(path)].some((folder) => files.has(folder))),
-        ...Array.from(folders, (path): VaultEntry => ({ path, kind: 'folder' }))],
+      entries: [...entries.filter(({ path }) => ![...ancestors(path)].some((folder) => files.has(folder))),
+        ...Array.from(this.folders, (path): VaultEntry => ({ path, kind: 'folder' }))],
       skippedFolders: 0, unreadableFolders: [],
     };
   }
@@ -136,8 +140,39 @@ export class MobileSyncVault extends DesktopVault {
   }
 
   override async relocationExists(path: string, kind: VaultEntry['kind']) {
-    if (kind === 'folder') return [...this.notes.keys(), ...this.attachments.keys()].some((file) => file.startsWith(`${path}/`));
+    if (kind === 'folder') return this.folders.has(path);
     return kind === 'note' ? this.notes.has(path) : this.attachments.has(path);
+  }
+
+  private async changeFolder(from: string | null, to: string | null) {
+    await mobileSync({ type: 'change_folder', project: this.project.id, from, to });
+    if (from) this.folders.delete(from);
+    if (to) this.folders.add(to);
+    this.wrote();
+  }
+
+  override createFolder(path: string) { return this.changeFolder(null, path); }
+  override renameFolder(path: string, destination: string) { return this.changeFolder(path, destination); }
+  override removeEmptyFolder(path: string) { return this.changeFolder(path, null); }
+
+  exportProject() {
+    return mobileSync<string | null>({ type: 'export_project', project: this.project.id, name: this.name });
+  }
+
+  async changeNotes(title: string, changes: SyncedNoteChange[]) {
+    const result = await mobileSync<SyncedBatch>({ type: 'batch_notes', project: this.project.id, title, changes });
+    this.opened.clear();
+    this.wrote();
+    return result;
+  }
+
+  async undoChange(redo: boolean) {
+    const result = await mobileSync<SyncedBatch | null>({ type: 'undo_batch', project: this.project.id, redo });
+    if (result) {
+      this.opened.clear();
+      this.wrote();
+    }
+    return result;
   }
 
   override async importAttachment(folder: string, name: string, contents: Blob, check?: () => void) {

@@ -22,6 +22,15 @@ use std::{
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+#[path = "mobile_folders.rs"]
+mod folders;
+#[cfg(mobile)]
+pub(super) use folders::context as folder_context;
+#[path = "mobile_batch.rs"]
+mod batch;
+#[cfg(mobile)]
+pub(crate) use batch::BatchInput;
+
 const MAX_CIPHERTEXT: usize = 512 * 1024;
 // Local saves and network acknowledgments share the queue. Never hold this
 // lock across a network request.
@@ -205,6 +214,8 @@ impl<'a> Store<'a> {
     pub(super) fn has_pending_writes(account: &Path, project: Uuid) -> io::Result<bool> {
         let dir = account.join(project.to_string());
         Ok(!ids(&dir.join("queue"), false)?.is_empty()
+            || dir.join("batch-pending").try_exists()?
+            || !ids(&dir.join("folder-queue"), false)?.is_empty()
             || !ids(&dir.join("attachment-edits"), false)?.is_empty()
             || dir.join("attachment-draft").try_exists()?
             || dir.join("attachment-stage").join(Uuid::nil().to_string()).try_exists()?)
@@ -354,6 +365,16 @@ impl<'a> Store<'a> {
 
     fn check_note_destination(&self, item: Uuid, path: &str) -> io::Result<()> {
         let normalized = path.to_lowercase();
+        if self.folders()?.iter().any(|folder| folder.to_lowercase() == normalized
+            || folder.to_lowercase().strip_prefix(&normalized).is_some_and(|tail| tail.starts_with('/')))
+            || self.attachments()?.iter().any(|entry| entry["path"].as_str().is_some_and(|path| {
+                let path = path.to_lowercase();
+                path == normalized || path.strip_prefix(&normalized).is_some_and(|tail| tail.starts_with('/'))
+                    || normalized.strip_prefix(&path).is_some_and(|tail| tail.starts_with('/'))
+            }))
+        {
+            return Err(invalid("A synced attachment or folder already uses that path."));
+        }
         if self
             .notes()?
             .iter()
@@ -634,7 +655,7 @@ impl<'a> Store<'a> {
             return self.apply_attachment(row);
         }
         if row["kind"] == "folder" {
-            return Ok(false);
+            return self.apply_folder(row);
         }
         if row["kind"] != "note" || !row["attachment_id"].is_null() {
             return Err(invalid("Invalid synced note kind"));
@@ -989,6 +1010,23 @@ impl<'a> Store<'a> {
                 .then(a.item.cmp(&b.item))
                 .then(a.state.cmp(b.state))
         });
+        Ok(notes)
+    }
+
+    #[cfg(mobile)]
+    pub(super) fn export_notes(&self) -> io::Result<Vec<(String, String)>> {
+        let mut notes = Vec::new();
+        let mut bytes = 0;
+        for note in self.notes()?.into_iter().filter(|note| note.state != "conflict") {
+            if let Some(current) = self.note(note.item, false)? {
+                let text = current.record.text.unwrap_or_default();
+                bytes += text.len();
+                if bytes > 64 * 1024 * 1024 || notes.len() == 20_000 {
+                    return Err(invalid("The project exceeds the ZIP archive’s note limits."));
+                }
+                notes.push((current.record.path, text));
+            }
+        }
         Ok(notes)
     }
 }

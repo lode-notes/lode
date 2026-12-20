@@ -24,6 +24,7 @@ pub(crate) use credentials::plugin as android_credentials_plugin;
 pub(crate) use credentials::plugin_secret;
 mod crypto;
 mod merge;
+mod pairing;
 // Protocol fixture for the initial journal prototype. The running worker
 // commits claims and the revision index in the same file instead.
 #[cfg(all(test, not(mobile)))]
@@ -171,9 +172,58 @@ impl Api {
 struct RemoteProject {
     project_id: Uuid,
     key_envelope: String,
+    name_operation: Option<Uuid>,
+    name_ciphertext: Option<String>,
 }
 
 impl RemoteProject {
+    fn name_context(&self, operation: Uuid) -> crypto::Content {
+        crypto::Content::Record {
+            project: self.project_id,
+            item: self.project_id,
+            operation,
+            kind: crypto::Kind::ProjectName,
+            attachment: None,
+        }
+    }
+
+    fn name(&self, key: &crypto::Key) -> Result<Option<String>, String> {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let (Some(operation), Some(sealed)) = (self.name_operation, &self.name_ciphertext) else {
+            return Ok(None);
+        };
+        if sealed.len() > 684 { return Err("Invalid encrypted project name.".into()); }
+        let data = STANDARD.decode(sealed).map_err(|_| "Invalid encrypted project name.")?;
+        let bytes = self.name_context(operation).decrypt(key, &data)?;
+        let name = std::str::from_utf8(&bytes).map_err(|_| "Invalid encrypted project name.")?;
+        Ok(Some(Self::valid_name(name)?.to_owned()))
+    }
+
+    fn valid_name(name: &str) -> Result<&str, String> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
+            return Err("Choose a project name from 1 to 80 characters long.".into());
+        }
+        Ok(name)
+    }
+
+    async fn share_name(&self, api: &Api, session: &Session, key: &crypto::Key, name: &str) -> Result<(), String> {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let name = Self::valid_name(name)?;
+        let operation = Uuid::new_v4();
+        let grant = crypto::EncryptionGrant::request(api, session, self.project_id).await?;
+        let sealed = self.name_context(operation).encrypt_granted(grant, key, name.as_bytes())?;
+        let reply: Value = api.post("rest/v1/rpc/lode_sync_name_project", Some(&session.access), json!({
+            "p_project_id": self.project_id, "p_previous": self.name_operation,
+            "p_operation": operation, "p_ciphertext": STANDARD.encode(sealed),
+        })).await.map_err(|error| error.message())?;
+        match reply["status"].as_str() {
+            Some("updated") => Ok(()),
+            Some("conflict") => Err("Another device renamed this project. Refresh and try again.".into()),
+            _ => Err("Lode Sync did not confirm the project name.".into()),
+        }
+    }
+
     fn unlock(&self, via: crypto::Unlock<'_>) -> Result<crypto::Key, String> {
         use base64::{engine::general_purpose::STANDARD, Engine};
         if self.key_envelope.len() != crypto::ENVELOPE_LEN.div_ceil(3) * 4 {
@@ -515,6 +565,7 @@ pub(super) async fn account(app: AppHandle, action: Action) -> Result<Account, S
             Ok(state.view(true))
         }
         Action::SignOut => {
+            pairing::clear();
             state.sign_out(&target)?;
             #[cfg(not(mobile))]
             project::clear_draft().await;

@@ -1,7 +1,8 @@
 <script lang="ts">
   import SettingsBackButton from './SettingsBackButton.svelte';
+  import LodeDevicePairing from './LodeDevicePairing.svelte';
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { attachmentBase64, listMobileSyncProjects, mobileSync, mobileSyncProjectName, restoreSyncedNoteLineEndings, type MobileSyncProject } from '../lib/mobile-sync';
+  import { attachmentBase64, listMobileSyncProjects, mobileSync, mobileSyncProjectName, restoreSyncedNoteLineEndings, type MobileSyncProject, type DevicePairingReply } from '../lib/mobile-sync';
   import { renderMarkdown } from '../lib/markdown';
   import type { OrderedListMarker } from '../lib/ordered-list-style';
   import { normalizeLineEndings } from '../lib/text-cleanup';
@@ -83,7 +84,10 @@
       localProjects = await listMobileSyncProjects();
       if (initialProject && localProjects.some(({ id }) => id === initialProject)) select(initialProject);
       else if (localProjects.length === 1) select(localProjects[0].id);
-      if (!localProjects.length && navigator.onLine) await loadCloud();
+      if (navigator.onLine) {
+        if (localProjects.length) await loadCloud().catch(() => {});
+        else await loadCloud();
+      }
     });
   });
 
@@ -193,6 +197,7 @@
 
   async function loadCloud() {
     cloudProjects = await mobileSync<string[]>({ type: 'cloud_projects' });
+    localProjects = await listMobileSyncProjects();
     const locked = cloudProjects.filter((id) => !localIds.has(id));
     if (locked.length === 1) unlockProject = locked[0];
     else if (!locked.includes(unlockProject)) unlockProject = '';
@@ -455,7 +460,7 @@
     <h3>{mobileSyncProjectName(project, localProjects.find(({ id }) => id === project)?.name)}</h3>
     {#if renameProjectOpen}
       <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void renameProject(); }}>
-        <label>Project name on this device <input bind:value={projectName} maxlength="80" disabled={busy} /></label>
+        <label>Project name on your synced devices <input bind:value={projectName} maxlength="80" disabled={busy} required /></label>
         <div class="sync-actions">
           <button type="submit" class="primary" disabled={busy}>Save project name</button>
           <SettingsBackButton label="Cancel rename" disabled={busy} onclick={() => { renameProjectOpen = false; }} />
@@ -645,6 +650,11 @@
           renameProjectOpen = true;
         }}>Name this project</button>
       </details>
+      {#key project}
+        <LodeDevicePairing unlocked disabled={busy} {oncopy}
+          request={(pairing) => mobileSync<DevicePairingReply>({ type: 'pair_device', project, pairing })}
+          onaccepted={() => {}} />
+      {/key}
     {/if}
   {:else}
     {#if localProjects.length}
@@ -677,6 +687,18 @@
           <label>Project name on this device <input bind:value={projectName} maxlength="80" disabled={busy} /></label>
           <button class="primary" type="submit" disabled={busy || !unlockProject || !secret}>Unlock and open project</button>
         </form>
+        {#if unlockProject}
+          {@const id = unlockProject}
+          {#key id}
+            <LodeDevicePairing unlocked={false} disabled={busy} {oncopy}
+              request={(pairing) => mobileSync<DevicePairingReply>({ type: 'pair_device', project: id, pairing })}
+              onaccepted={async () => {
+                localProjects = await listMobileSyncProjects();
+                unlockProject = '';
+                select(id);
+              }} />
+          {/key}
+        {/if}
       {:else}
         <p class="muted">No additional cloud projects are available.</p>
       {/if}

@@ -94,10 +94,11 @@ pub(in crate::lode_sync::windows_beta::project) async fn download_attachment(
         .map_err(|e| e.message())?;
     let current = rows.first().filter(|r| r == &saved).ok_or(CHANGED)?;
     let (metadata, blob) = scoped_attachment(current, item, binding, key)?.ok_or(CHANGED)?;
-    let result = materialize(worker.root.clone(), &metadata, &blob, api, session, key).await?;
-    if binding.selection.follow_attachment_changes && uploads::permit(binding, &metadata.path).is_ok() {
-        attachment_changes::record_download(&mut worker, item, rev, &metadata)?;
+    if attachment_changes::record_download(&mut worker, item, rev, &metadata)? {
+        return Ok(json!({"path": metadata.path}));
     }
+    let result = materialize(worker.root.clone(), &metadata, &blob, api, session, key).await?;
+    attachment_changes::record_download(&mut worker, item, rev, &metadata)?;
     Ok(result)
 }
 

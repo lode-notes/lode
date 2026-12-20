@@ -556,7 +556,7 @@ fn unlock_remote(
         );
     }
     credentials::write_project(target, Some(&key))?;
-    Ok(json!({"projectId": remote.project_id, "unlocked": true}))
+    Ok(json!({"projectId": remote.project_id, "unlocked": true, "name": remote.name(&key).ok().flatten()}))
 }
 
 // Runs under the same setup lock as enrollment and sign-out. This only writes
@@ -744,6 +744,8 @@ pub(in crate::lode_sync) async fn dispatch(
             | ProjectAction::SetPaused { .. }
             | ProjectAction::ListAttachments { .. }
             | ProjectAction::AttachmentUploadCatalog { .. }
+            | ProjectAction::AttachmentReviews { .. }
+            | ProjectAction::ResolveAttachmentReview { .. }
             | ProjectAction::CancelAttachmentUpload { .. }
             | ProjectAction::HistoryItems { .. }
     );
@@ -755,6 +757,13 @@ pub(in crate::lode_sync) async fn dispatch(
     let session = state.session.as_ref().expect("restored session");
     let key_target = |project| credentials::project_target(app_id, &api.url, session.id, project);
     match action {
+        ProjectAction::PairDevice { project_id, pairing } => {
+            let target = key_target(project_id);
+            super::pairing::run(api, session, project_id, pairing,
+                || credentials::read_project(&target),
+                |key, _| credentials::write_project(&target, Some(key)),
+            ).await
+        }
         ProjectAction::Catalog { root } => {
             let (root, path) = project_paths(&window, &root)?;
             if let Some(binding) = load(&path)? {
@@ -897,12 +906,21 @@ pub(in crate::lode_sync) async fn dispatch(
                 .await?
                 .into_iter()
                 .map(|project| {
-                    let unlocked =
-                        credentials::read_project(&key_target(project.project_id))?.is_some();
-                    Ok(json!({"projectId": project.project_id, "unlocked": unlocked}))
+                    let key = credentials::read_project(&key_target(project.project_id))?;
+                    let name = key.as_ref().and_then(|key| project.name(key).ok().flatten());
+                    Ok(json!({"projectId": project.project_id, "unlocked": key.is_some(), "name": name}))
                 })
                 .collect::<Result<Vec<_>>>()?;
             Ok(json!(projects))
+        }
+        ProjectAction::NameProject { project_id, name } => {
+            let key = credentials::read_project(&key_target(project_id))?
+                .ok_or("Unlock this project before sharing its name.")?;
+            let project = list(api, session).await?.into_iter()
+                .find(|project| project.project_id == project_id)
+                .ok_or("That project is not available in this account.")?;
+            project.share_name(api, session, &key, &name).await?;
+            Ok(Value::Null)
         }
         ProjectAction::DeleteCloudProject {
             project_id,
@@ -1049,6 +1067,17 @@ pub(in crate::lode_sync) async fn dispatch(
             let key = credentials::read_project(&key_target(binding.project))?
                 .ok_or("Unlock this project's Lode Sync key on this device.")?;
             local(move || worker::attachment_upload_catalog(root, &path, &binding, &key)).await
+        }
+        ProjectAction::AttachmentReviews { root } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = consent::load_bound(&path, api, session)?;
+            local(move || worker::attachment_reviews(root, &path, &binding)).await
+        }
+        ProjectAction::ResolveAttachmentReview { root, item_id, revision, delete_cloud } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = consent::load_bound(&path, api, session)?;
+            let revision = revision.parse().map_err(|_| "Invalid attachment revision.")?;
+            local(move || worker::resolve_attachment_review(root, &path, &binding, item_id, revision, delete_cloud)).await
         }
         ProjectAction::QueueAttachment {
             root,

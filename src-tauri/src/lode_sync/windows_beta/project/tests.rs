@@ -618,7 +618,7 @@ pub(in crate::lode_sync::windows_beta) async fn verify_enrollment(
         }
         let destination = tempfile::tempdir().map_err(|e| e.to_string())?;
         let second = dir.path().join("second-profile/binding.json");
-        let remote = || RemoteProject { project_id: id, key_envelope: binding.envelope.clone() };
+        let remote = || RemoteProject { project_id: id, key_envelope: binding.envelope.clone(), name_operation: None, name_ciphertext: None };
         if link(destination.path(), &second, api, session, remote(), &keys.0[1], false).is_ok() || second.exists() {
             return Err("Linking without an unlocked project created a binding.".into());
         }

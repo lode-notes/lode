@@ -61,6 +61,14 @@ pub(crate) async fn lode_sync_account(
 )]
 #[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), allow(dead_code))]
 pub(crate) enum ProjectAction {
+    PairDevice {
+        project_id: uuid::Uuid,
+        pairing: PairingAction,
+    },
+    NameProject {
+        project_id: uuid::Uuid,
+        name: String,
+    },
     Tick {
         root: String,
     },
@@ -156,6 +164,15 @@ pub(crate) enum ProjectAction {
     AttachmentUploadCatalog {
         root: String,
     },
+    AttachmentReviews {
+        root: String,
+    },
+    ResolveAttachmentReview {
+        root: String,
+        item_id: uuid::Uuid,
+        revision: String,
+        delete_cloud: bool,
+    },
     QueueAttachment {
         root: String,
         path: String,
@@ -178,6 +195,14 @@ pub(crate) enum ProjectAction {
         revision: String,
         current_revision: String,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub(crate) enum PairingAction {
+    Request,
+    Approve { code: String, fingerprint: String },
+    Accept { code: String, fingerprint: String },
 }
 
 #[tauri::command]

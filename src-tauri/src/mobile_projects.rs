@@ -246,7 +246,7 @@ fn open_attachment(app: &AppHandle, root: &Path, path: &str) -> Result<File> {
 }
 
 #[cfg(target_os = "android")]
-fn save_copy(app: &AppHandle, name: &str, mut source: impl Read) -> Result<Option<String>> {
+pub(crate) fn save_copy(app: &AppHandle, name: &str, mut source: impl Read) -> Result<Option<String>> {
     let mut picker = app.dialog().file().set_file_name(name);
     if let Some((_, extension)) = name.rsplit_once('.') {
         picker = picker.add_filter("Export", &[extension]);
@@ -263,7 +263,7 @@ fn save_copy(app: &AppHandle, name: &str, mut source: impl Read) -> Result<Optio
 }
 
 #[cfg(target_os = "ios")]
-fn save_copy(app: &AppHandle, name: &str, mut source: impl Read) -> Result<Option<String>> {
+pub(crate) fn save_copy(app: &AppHandle, name: &str, mut source: impl Read) -> Result<Option<String>> {
     let directory = app
         .path()
         .document_dir()

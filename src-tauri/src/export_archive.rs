@@ -15,7 +15,7 @@ fn error(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
-fn entry_path(path: &str) -> bool {
+pub(crate) fn entry_path(path: &str) -> bool {
     path.len() <= 1024 && path.split('/').all(portable_name)
 }
 

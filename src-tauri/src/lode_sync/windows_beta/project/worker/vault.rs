@@ -27,7 +27,7 @@ pub(super) struct Identity(u32, u32, u32, u64);
 #[path = "vault_unix.rs"]
 mod posix;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub(super) use posix::{create, create_attachment, retire, Identity};
+pub(super) use posix::{attachment_recovered, create, create_attachment, recover_attachment, retire, Identity};
 #[cfg(all(any(target_os = "macos", target_os = "linux"), test))]
 pub(super) use posix::RECOVERY;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -77,6 +77,10 @@ pub(super) fn read_attachment(
         return Err(invalid("Unsafe attachment path"));
     }
     let (file, _pins) = open_entry(root, relative, false)?;
+    read_attachment_handle(&file, limit)
+}
+
+fn read_attachment_handle(file: &fs::File, limit: usize) -> io::Result<Zeroizing<Vec<u8>>> {
     let before = file.metadata()?;
     let size = before.len();
     if size > limit as u64 {
@@ -85,11 +89,66 @@ pub(super) fn read_attachment(
         ));
     }
     let mut bytes = Zeroizing::new(Vec::with_capacity(size as usize));
-    (&file).take(size + 1).read_to_end(&mut bytes)?;
+    file.take(size + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 != size || changed(&before, &file.metadata()?) {
         return Err(invalid("Attachment changed while it was being read"));
     }
     Ok(bytes)
+}
+
+#[cfg(windows)]
+fn attachment_recovery_path(previous: &Stamp, token: Uuid) -> String {
+    format!(".lode-sync-recovery/{token}/{}", previous.path.rsplit('/').next().unwrap())
+}
+
+#[cfg(windows)]
+pub(super) fn attachment_recovered(root: &Path, previous: &Stamp, token: Uuid) -> io::Result<bool> {
+    if !attachment_path_ok(&previous.path) { return Err(invalid("Unsafe attachment path")); }
+    let attempt = || -> io::Result<bool> {
+        let (path, _pins) = parents(root, &attachment_recovery_path(previous, token), false)?;
+        let handle = open(&path, false, false)?;
+        let bytes = read_attachment_handle(&handle, crate::lode_sync::windows_beta::attachment::PLAINTEXT_LIMIT)?;
+        Ok(digest(&bytes) == previous.hash)
+    };
+    match attempt() {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        other => other,
+    }
+}
+
+#[cfg(windows)]
+pub(super) fn recover_attachment(root: &Path, previous: &Stamp, token: Uuid) -> io::Result<bool> {
+    if !attachment_path_ok(&previous.path) { return Err(invalid("Unsafe attachment path")); }
+    let (path, _pins) = parents(root, &previous.path, false)?;
+    let handle = match open(&path, false, true) {
+        Ok(handle) => handle,
+        Err(err) if matches!(err.kind(), ErrorKind::NotFound | ErrorKind::PermissionDenied) || matches!(err.raw_os_error(), Some(32 | 33)) => return Ok(false),
+        Err(err) => return Err(err),
+    };
+    let bytes = read_attachment_handle(&handle, crate::lode_sync::windows_beta::attachment::PLAINTEXT_LIMIT)?;
+    if digest(&bytes) != previous.hash { return Ok(false); }
+    let recovery = attachment_recovery_path(previous, token);
+    let (destination, _pins) = parents(root, &recovery, true)?;
+    if !attachment_recovered(root, previous, token)? {
+        let mut file = tempfile::NamedTempFile::new_in(destination.parent().unwrap())?;
+        file.write_all(&bytes)?;
+        file.as_file().sync_all()?;
+        file.persist_noclobber(destination).map_err(|error| error.error)?;
+    }
+    delete_locked(&handle)?;
+    Ok(true)
+}
+
+#[cfg(windows)]
+fn delete_locked(handle: &fs::File) -> io::Result<()> {
+    let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+    unsafe {
+        SetFileInformationByHandle(
+            HANDLE(handle.as_raw_handle()), FileDispositionInfo, (&info as *const FILE_DISPOSITION_INFO).cast(),
+            std::mem::size_of_val(&info) as u32,
+        )?;
+    }
+    Ok(())
 }
 
 pub(in crate::lode_sync) fn changed(before: &fs::Metadata, after: &fs::Metadata) -> bool {
@@ -280,15 +339,7 @@ pub(super) fn retire(root: &Path, previous: &Stamp, kind: FileKind) -> io::Resul
         }
         // Delete exactly the verified handle (no path lookup after hashing).
         // Share mode denies a concurrent write/rename until this handle closes.
-        let info = FILE_DISPOSITION_INFO { DeleteFile: true };
-        unsafe {
-            SetFileInformationByHandle(
-                HANDLE(handle.as_raw_handle()),
-                FileDispositionInfo,
-                (&info as *const FILE_DISPOSITION_INFO).cast(),
-                std::mem::size_of_val(&info) as u32,
-            )?
-        };
+        delete_locked(&handle)?;
         Ok(true)
     };
     match attempt() {

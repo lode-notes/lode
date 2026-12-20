@@ -17,6 +17,7 @@ mod note_moves;
 mod uploads;
 mod attachment_changes;
 pub(super) use attachment_changes::track_trash as track_attachment_trash;
+pub(super) use attachment_changes::{resolve as resolve_attachment_review, reviews as attachment_reviews};
 pub(super) use uploads::{attachment_upload_catalog, cancel_attachment_upload, queue_attachment};
 pub(super) use history::{history_items, history_page, restore_revision};
 pub(super) use downloads::{download_attachment, list_attachments};
@@ -1160,6 +1161,11 @@ async fn round(
         }
     }
     worker.clean_retired_folders(binding).map_err(local_error)?;
+    if outcome == (Outcome::Applied { has_more: false })
+        && attachment_changes::receive(worker, api, session, key, binding).await?
+    {
+        return Ok(json!({"active": true, "changed": true, "more": true}));
+    }
     if let Some(message) = blocked {
         return Err(message);
     }

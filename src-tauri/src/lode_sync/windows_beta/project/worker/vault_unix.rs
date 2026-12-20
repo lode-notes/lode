@@ -176,16 +176,57 @@ pub(in crate::lode_sync::windows_beta::project::worker) fn retire(
                 Err(error) => Err(error.into()),
             };
         }
-        let late_edit = || io::Error::new(ErrorKind::WouldBlock, "A note changed during sync");
-        if digest(read(&file)?.as_bytes()) != previous.hash {
-            return Err(late_edit());
-        }
+        let hash = |file: &fs::File| read(file).map(|text| digest(text.as_bytes()));
+        recover_file(&root, &dir, name, &file, previous.hash, Uuid::new_v4(), hash)
+    };
+    match attempt() {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(true),
+        result => result,
+    }
+}
+
+fn attachment_hash(file: &fs::File) -> io::Result<[u8; 32]> {
+    read_attachment_handle(file, crate::lode_sync::windows_beta::attachment::PLAINTEXT_LIMIT).map(|bytes| digest(&bytes))
+}
+
+pub(in crate::lode_sync::windows_beta::project::worker) fn attachment_recovered(root: &Path, previous: &Stamp, token: Uuid) -> io::Result<bool> {
+    if !attachment_path_ok(&previous.path) { return Err(invalid("Unsafe attachment path")); }
+    let attempt = || -> io::Result<bool> {
+        let root = unix::open_root(root)?;
+        let recovery = entry(&root, RECOVERY, true)?;
+        let bucket = entry(&recovery, &token.to_string(), true)?;
+        let file = entry(&bucket, previous.path.rsplit('/').next().unwrap(), false)?;
+        Ok(file.metadata()?.dev() == root.metadata()?.dev() && attachment_hash(&file)? == previous.hash)
+    };
+    match attempt() {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        other => other,
+    }
+}
+
+pub(in crate::lode_sync::windows_beta::project::worker) fn recover_attachment(root: &Path, previous: &Stamp, token: Uuid) -> io::Result<bool> {
+    if !attachment_path_ok(&previous.path) { return Err(invalid("Unsafe attachment path")); }
+    let attempt = || {
+        let (root, dir, name) = parent(root, &previous.path, false)?;
+        let file = entry(&dir, name, false)?;
+        if file.metadata()?.dev() != root.metadata()?.dev() { return Err(invalid("Attachment is on a mounted volume")); }
+        recover_file(&root, &dir, name, &file, previous.hash, token, attachment_hash)
+    };
+    match attempt() {
+        Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::NotFound | ErrorKind::AlreadyExists) => Ok(false),
+        other => other,
+    }
+}
+
+fn recover_file(root: &fs::File, dir: &fs::File, name: &str, file: &fs::File, expected: [u8; 32], token: Uuid, hash: impl Fn(&fs::File) -> io::Result<[u8; 32]>) -> io::Result<bool> {
+        let late_edit = || io::Error::new(ErrorKind::WouldBlock, "A file changed during sync");
+        if hash(file)? != expected { return Err(late_edit()); }
         // POSIX cannot deny other writers like Windows. Save the displaced inode
         // intact, including writes through handles already open in another editor.
         mkdir(&root, RECOVERY, Mode::RWXU)?;
         let recovery = entry(&root, RECOVERY, true)?;
-        let revision = Uuid::new_v4().to_string();
-        at::mkdirat(&recovery, &revision, Mode::RWXU)?;
+        let revision = token.to_string();
+        mkdir(&recovery, &revision, Mode::RWXU)?;
         let bucket = entry(&recovery, &revision, true)?;
         if let Err(error) = at::renameat_with(&dir, name, &bucket, name, RenameFlags::NOREPLACE) {
             let _ = at::unlinkat(&recovery, &revision, AtFlags::REMOVEDIR);
@@ -193,7 +234,7 @@ pub(in crate::lode_sync::windows_beta::project::worker) fn retire(
         }
         let verified = entry(&bucket, name, false).and_then(|moved| {
             Ok(identity(&file)? == identity(&moved)?
-                && digest(read(&moved)?.as_bytes()) == previous.hash)
+                && hash(&moved)? == expected)
         });
         if !matches!(verified, Ok(true)) {
             // An external replacement won the race. Put it back if still vacant;
@@ -203,13 +244,13 @@ pub(in crate::lode_sync::windows_beta::project::worker) fn retire(
                 return Err(late_edit());
             }
             return Err(io::Error::other(
-                "A concurrently replaced note was kept in .lode-sync-recovery",
+                "A concurrently replaced file was kept in .lode-sync-recovery",
             ));
         }
+        // Sync both directory entries before acknowledging retirement in the journal.
+        at::fsync(&bucket)?;
+        at::fsync(&recovery)?;
+        at::fsync(root)?;
+        at::fsync(dir)?;
         Ok(true)
-    };
-    match attempt() {
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(true),
-        result => result,
-    }
 }

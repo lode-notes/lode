@@ -3,6 +3,8 @@
   import { invoke } from '@tauri-apps/api/core';
   import { onDestroy } from 'svelte';
   import { DesktopVault } from '../lib/vault';
+  import LodeDevicePairing from './LodeDevicePairing.svelte';
+  import type { DevicePairing, DevicePairingReply } from '../lib/mobile-sync';
 
   let { vault, canEnroll, disabled, inspectProject, onopen, onsync }: {
     vault?: DesktopVault | null; canEnroll: boolean; disabled: boolean; inspectProject?: boolean;
@@ -18,10 +20,21 @@
   type Draft = { draftId: string; entries: Entry[]; recoveryKey: string };
   type UploadDraft = Omit<Draft, 'recoveryKey'>;
   type UploadCatalog = { entries: Entry[]; selection: Selection };
-  type CloudProject = { projectId: string; unlocked: boolean };
+  type CloudProject = { projectId: string; unlocked: boolean; name?: string | null };
   type CloudAttachment = { itemId: string; revision: string; path: string; bytes: number };
   type QueuedAttachment = { operationId: string; path: string };
   type AttachmentUploads = { entries: Entry[]; queued: QueuedAttachment | null };
+  const reviewReasons = {
+    externalRemoval: 'This file is missing from the local project.',
+    outsideUploadScope: 'This file moved outside the upload selection.',
+    outsideSourceScope: 'This file moved into the upload selection from a folder you excluded.',
+    localChange: 'The cloud version changed. The local file could not be verified and was kept.',
+    occupiedDestination: 'A local file already occupies the new cloud path.',
+    outsideDownloadScope: 'The cloud file moved outside the download selection.',
+  };
+  type AttachmentReview = Pick<CloudAttachment, 'itemId' | 'revision' | 'path'> & {
+    destination: string | null; reason: keyof typeof reviewReasons;
+  };
   type HistoryItem = { itemId: string; path: string; kind: 'note' | 'attachment'; deleted: boolean };
   type HistoryRevision = { revision: string; recordedAt: string; path: string | null; preview: string | null; deleted: boolean };
   type HistoryPage = { versions: HistoryRevision[]; before: string | null; currentRevision: string };
@@ -30,6 +43,8 @@
     | { type: 'download_attachment'; root: string; itemId: string; revision: string }
     | { type: 'queue_attachment'; root: string; path: string }
     | { type: 'cancel_attachment_upload'; root: string; operationId: string }
+    | { type: 'attachment_reviews'; root: string }
+    | { type: 'resolve_attachment_review'; root: string; itemId: string; revision: string; deleteCloud: boolean }
     | { type: 'history_page'; root: string; itemId: string; before: string | null }
     | { type: 'restore_revision'; root: string; itemId: string; revision: string; currentRevision: string }
     | ({ type: 'prepare'; root: string; passphrase: string; exclusive: boolean } & Selection)
@@ -39,6 +54,8 @@
     | { type: 'set_paused'; root: string; paused: boolean }
     | { type: 'discard'; draftId: string }
     | { type: 'list' }
+    | { type: 'name_project'; projectId: string; name: string }
+    | { type: 'pair_device'; projectId: string; pairing: DevicePairing }
     | { type: 'delete_cloud_project'; projectId: string; confirmation: string }
     | { type: 'disconnect_missing_project'; root: string; projectId: string }
     | { type: 'unlock'; projectId: string; secret: string; recovery: boolean }
@@ -50,8 +67,11 @@
   let uploadDraft = $state.raw<UploadDraft>();
   let uploadCatalog = $state.raw<UploadCatalog>();
   let cloud = $state.raw<CloudProject[]>();
+  let renameProjectId = $state('');
+  let sharedName = $state('');
   let cloudAttachments = $state.raw<CloudAttachment[]>();
   let attachmentUploads = $state.raw<AttachmentUploads>();
+  let attachmentReviews = $state.raw<AttachmentReview[]>();
   let attachmentPath = $state('');
   let historyItems = $state.raw<HistoryItem[]>();
   let historyItemId = $state('');
@@ -96,6 +116,7 @@
     switch (action.type) {
       case 'confirm': case 'retry': case 'confirm_upload': case 'link': case 'set_paused':
       case 'queue_attachment': case 'cancel_attachment_upload': case 'restore_revision':
+      case 'resolve_attachment_review':
         onsync?.();
     }
     return result;
@@ -131,8 +152,13 @@
       resetDraft();
       cloudAttachments = undefined;
       attachmentUploads = undefined;
+      attachmentReviews = undefined;
       historyItems = historyPage = undefined;
       catalog = await request<Catalog>({ type: 'catalog', root });
+      if (catalog.state === 'enrolled' || catalog.state === 'linked') {
+        const found = await request<AttachmentReview[]>({ type: 'attachment_reviews', root }).catch(() => []);
+        if (found.length) attachmentReviews = found;
+      }
       folders = catalog.state === 'available' ? ['.'] : [];
       excludedNotes = [];
       attachments = automaticAttachments = followAttachmentChanges = exclusive = false;
@@ -225,7 +251,7 @@
 
   function selectCloud(id: string) {
     selectedProject = id;
-    folderName = id ? `Lode project ${id.slice(0, 8)}` : '';
+    folderName = id ? cloud?.find((project) => project.projectId === id)?.name ?? `Lode project ${id.slice(0, 8)}` : '';
     secret = '';
     linkExclusive = openingCloud = false;
     cancelDeletion();
@@ -262,6 +288,7 @@
       try {
         const project = await request<CloudProject>({ type: 'unlock', projectId: selectedProject, secret, recovery });
         cloud = cloud?.map((entry) => entry.projectId === project.projectId ? project : entry);
+        if (project.name) folderName = project.name;
         notice = 'Project key saved securely on this device.';
       } finally {
         secret = '';
@@ -374,6 +401,38 @@
     });
   }
 
+  function listAttachmentReviews() {
+    if (!vault) return;
+    const { root } = vault;
+    return run(async () => {
+      attachmentReviews = await request<AttachmentReview[]>({ type: 'attachment_reviews', root });
+    });
+  }
+
+  function shareProjectName(projectId: string) {
+    return run(async () => {
+      await request({ type: 'name_project', projectId, name: sharedName });
+      cloud = cloud?.map((project) => project.projectId === projectId ? { ...project, name: sharedName.trim() } : project);
+      renameProjectId = '';
+      notice = 'Project name shared with your unlocked devices.';
+    });
+  }
+
+  function editProjectName(id: string, fallback = '') {
+    renameProjectId = id;
+    sharedName = cloud?.find((project) => project.projectId === id)?.name ?? fallback;
+  }
+
+  function resolveAttachmentReview({ itemId, revision }: AttachmentReview, deleteCloud: boolean) {
+    if (!vault) return;
+    const { root } = vault;
+    return run(async () => {
+      await request({ type: 'resolve_attachment_review', root, itemId, revision, deleteCloud });
+      attachmentReviews = await request<AttachmentReview[]>({ type: 'attachment_reviews', root });
+      notice = deleteCloud ? 'Cloud deletion queued.' : 'Review cleared. Files were kept.';
+    });
+  }
+
   function queueAttachment() {
     if (!vault || !attachmentUploads || !attachmentPath) return;
     const { root } = vault;
@@ -434,6 +493,18 @@
     });
   }
 </script>
+
+{#snippet devicePairing(id: string, unlocked: boolean)}
+  {#key `${id}:${unlocked}`}
+    <LodeDevicePairing {unlocked} disabled={blocked}
+      request={(pairing) => request<DevicePairingReply>({ type: 'pair_device', projectId: id, pairing })}
+      onaccepted={(name) => {
+        cloud = cloud?.map((entry) => entry.projectId === id ? { ...entry, unlocked: true, name } : entry);
+        if (name) folderName = name;
+        notice = 'Project key saved securely on this device.';
+      }} />
+  {/key}
+{/snippet}
 
 <section class="modal-form project-setup" aria-label="Encrypted project setup" aria-busy={busy}>
   <h3>Encrypted project setup</h3>
@@ -532,10 +603,13 @@
     <p>Cloud project <code>{missingProject}</code> is unavailable here. Local files are still available.</p>
     <div class="actions"><button class="secondary" disabled={blocked} onclick={disconnectMissingProject}>Disconnect this project</button></div>
   {:else if catalog?.state === 'enrolled' || catalog?.state === 'linked'}
-    <p>{vault?.name} is {catalog.state} on this device.</p>
+    <p>{cloud?.find((project) => project.projectId === boundProjectId)?.name ?? vault?.name} is {catalog.state} on this device.</p>
     <p class="muted">Cloud project ID: <code>{catalog.projectId}</code></p>
     <p class="muted">{catalog.paused ? 'Sync is paused on this device.' : catalog.uploadApproved ? 'Changes sync automatically while this project is open.' : 'Downloads are on. Review the upload selection to sync edits from this device.'}</p>
     <div class="actions">
+      {#if boundProjectId}
+        <button class="secondary" disabled={blocked || !canEnroll} onclick={() => editProjectName(boundProjectId!, vault?.name)}>Share project name</button>
+      {/if}
       {#if !catalog.paused}
         <button class="secondary" disabled={blocked} onclick={editUploadSelection}>Review upload selection</button>
         {#if catalog.state === 'linked' || catalog.uploadApproved}
@@ -544,8 +618,30 @@
         {/if}
       {/if}
       <button class="secondary" disabled={blocked} onclick={listAttachmentUploads}>{attachmentUploads ? 'Refresh upload queue' : 'Attachment uploads'}</button>
+      <button class="secondary" disabled={blocked} onclick={listAttachmentReviews}>{attachmentReviews ? 'Refresh attachment reviews' : 'Review attachment changes'}</button>
       <button class="secondary" disabled={blocked} onclick={togglePaused}>{catalog.paused ? 'Resume sync' : 'Pause sync'}</button>
     </div>
+    {#if boundProjectId}{@render devicePairing(boundProjectId, true)}{/if}
+    {#if attachmentReviews}
+      {#if attachmentReviews.length}
+        <ul class="preview" aria-label="Attachment changes to review">
+          {#each attachmentReviews as review (review.itemId)}
+            <li>
+              <strong>{review.path}</strong>{#if review.destination} → {review.destination}{/if}
+              <p>{reviewReasons[review.reason]}</p>
+              <div class="actions">
+                <button class="secondary" disabled={blocked} onclick={() => resolveAttachmentReview(review, false)}>Keep files</button>
+                {#if review.reason === 'externalRemoval' || review.reason === 'outsideUploadScope'}
+                  <button class="secondary" disabled={blocked || catalog.paused} onclick={() => resolveAttachmentReview(review, true)}>Delete cloud copy</button>
+                {/if}
+              </div>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="muted">No attachment changes to review.</p>
+      {/if}
+    {/if}
     {#if !catalog.paused && cloudAttachments}
       {#if cloudAttachments.length}
         <ul class="preview" aria-label="Cloud attachments in the current selection">
@@ -633,7 +729,7 @@
           <select value={selectedProject} onchange={(event) => selectCloud(event.currentTarget.value)} required disabled={blocked}>
             <option value="">Choose a project ID</option>
             {#each cloud as project (project.projectId)}
-              <option value={project.projectId}>{project.projectId}{project.unlocked ? ' (key saved)' : ''}</option>
+              <option value={project.projectId}>{project.name || `Synced project ${project.projectId.slice(0, 8)}`}{project.unlocked ? ' (key saved)' : ''}</option>
             {/each}
           </select>
         </label>
@@ -645,7 +741,11 @@
           <div class="actions"><button class="primary" type="submit" disabled={blocked}>Unlock project</button></div>
         {/if}
       </form>
+      {#if selectedCloud && selectedCloud.projectId !== boundProjectId}
+        {@render devicePairing(selectedCloud.projectId, selectedCloud.unlocked)}
+      {/if}
       {#if selectedCloud?.unlocked && selectedCloud.projectId !== boundProjectId}
+        <button class="secondary" disabled={blocked || !canEnroll} onclick={() => editProjectName(selectedCloud!.projectId)}>Share project name</button>
         {#if openingCloud}
           <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void openCloudProject(); }}>
             <label>Folder name <input bind:value={folderName} required disabled={blocked} /></label>
@@ -682,6 +782,15 @@
     {/if}
   {/if}
 
+  {#if renameProjectId}
+    <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void shareProjectName(renameProjectId); }}>
+      <label>Project name on your synced devices <input bind:value={sharedName} maxlength="80" required disabled={blocked} /></label>
+      <div class="actions">
+        <button class="primary" type="submit" disabled={blocked || !sharedName.trim()}>Save project name</button>
+        <SettingsBackButton label="Cancel rename" disabled={blocked} onclick={() => { renameProjectId = ''; }} />
+      </div>
+    </form>
+  {/if}
   {#if error}<p role="alert" class="modal-error">{error}</p>{/if}
   {#if notice}<p role="status" class="muted">{notice}</p>{/if}
 </section>

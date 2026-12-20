@@ -246,6 +246,7 @@ pub(super) enum Kind {
     Note = 1,
     Folder = 2,
     Attachment = 3,
+    ProjectName = 4,
 }
 
 /// One server-accounted encryption. Never stored or cloned; a lost grant is

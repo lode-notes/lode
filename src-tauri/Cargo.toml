@@ -19,6 +19,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 base64 = "0.22"
 dunce = "1"
+hpke = { version = "0.14.1", default-features = false, features = ["alloc", "chacha", "getrandom", "x25519"] }
 percent-encoding = "2"
 rquickjs = { version = "0.15", features = ["parallel"] }
 serde = { version = "1", features = ["derive"] }

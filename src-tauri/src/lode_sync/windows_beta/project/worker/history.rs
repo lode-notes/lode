@@ -198,7 +198,7 @@ pub(in crate::lode_sync::windows_beta::project) fn history_items(
     Ok(json!(entries))
 }
 
-async fn rows(
+pub(super) async fn rows(
     api: &Api,
     session: &Session,
     project: Uuid,

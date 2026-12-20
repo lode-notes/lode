@@ -236,7 +236,7 @@
   import { tagSchemaExample } from './lib/tag-schemas';
   import { firstSampleNote, hasSavedSampleNotes, loadSampleProject, loadSampleProjectRoot, sampleNoteStoragePrefix, sampleProjectRootKey, sampleProjectStorageKey } from './lib/sample';
   import { listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, printMobileDocument } from './lib/mobile';
-  import { listMobileSyncProjects, mobileSyncProjectName, startMobileSync, type MobileSyncProject } from './lib/mobile-sync';
+  import { listMobileSyncProjects, mobileSyncProjectName, refreshMobileSyncProjectNames, startMobileSync, type MobileSyncProject } from './lib/mobile-sync';
   import { MobileSyncVault } from './lib/mobile-sync-vault';
 
   const desktop = isTauri();
@@ -1928,8 +1928,12 @@
   $effect(() => {
     if (!mobileApp || !syncBeta || currentModal !== 'recent-vaults') return;
     let stale = false;
-    void listMobileSyncProjects().then((projects) => {
-      if (!stale) mobileSyncedProjects = projects;
+    void listMobileSyncProjects().then(async (projects) => {
+      if (stale) return;
+      mobileSyncedProjects = projects;
+      if (!projects.length) return;
+      const refreshed = await refreshMobileSyncProjectNames();
+      if (!stale && refreshed) mobileSyncedProjects = refreshed;
     }).catch(() => {});
     return () => { stale = true; };
   });
@@ -3157,6 +3161,15 @@
         { label: 'Delete attachment', run: () => confirmAttachmentTrash(vault, [path], false) });
       if (folder) management.push({ label: 'Rename folder', run: () => openRenameDialog('rename-folder', path) },
         { label: 'Move folder', run: () => openMoveDialog([path]) });
+      if (folder && vault.synced && !model.entries.some((entry) => pathInFolder(entry.path, path) && entry.path !== path)) {
+        management.push({ label: 'Delete empty folder', run: async () => {
+          if (!await confirm(`Delete the empty folder “${fileName(path)}” from Sync?`, {
+            title: 'Delete empty folder', kind: 'warning', okLabel: 'Delete from Sync', cancelLabel: 'Cancel',
+          }) || model.vault !== vault) return;
+          await vault.removeEmptyFolder(path);
+          await model.refreshTree();
+        } });
+      }
     }
     if (folder) management.push({ label: hiddenFolders.has(path) ? 'Unhide folder' : 'Hide folder', run: () => toggleHiddenFolder(path) });
     sidebarContextMenu(event, 'explorer', [treeCreationActions(folder ? path : parentPath(path)), primary,
@@ -3438,13 +3451,17 @@
 
   async function exportProjectArchive() {
     const vault = model.vault;
-    if (!desktop || !vault || vault.synced || model.busy || mobileProjectBusy || exportBusy || recordingPhase) return;
+    if (!desktop || !vault || model.busy || mobileProjectBusy || exportBusy || recordingPhase) return;
     uiError = '';
-    if (mobileApp) return manageMobileProject('export', vault.name);
+    if (mobileApp && !(vault instanceof MobileSyncVault)) return manageMobileProject('export', vault.name);
     exportBusy = true;
     try {
       if (!await model.prepareToLeave()) throw new Error('Save or resolve your note changes before continuing.');
-      if (model.vault === vault && await invoke<boolean>('export_project_archive', { root: vault.root })) notify('Project archive exported');
+      if (model.vault !== vault) return;
+      if (vault instanceof MobileSyncVault) {
+        const saved = await vault.exportProject();
+        if (saved) notify(saved);
+      } else if (await invoke<boolean>('export_project_archive', { root: vault.root })) notify('Project archive exported');
     } catch (error) { uiError = message(error); }
     finally { exportBusy = false; }
   }
@@ -9073,8 +9090,8 @@
       {#if !sampleProjectRoot}
         <button class="secondary" disabled={model.busy || mobileProjectBusy} onclick={openSampleProject}><FolderOpen size={16} /> Open sample project</button>
       {/if}
-      {#if model.vault && !model.vault.synced}
-        <button class="secondary" disabled={mobileProjectBusy || model.busy} onclick={() => manageMobileProject('export', model.vault!.name)}>Export current project as ZIP</button>
+      {#if model.vault}
+        <button class="secondary" disabled={mobileProjectBusy || model.busy || exportBusy} onclick={exportProjectArchive}>Export current project as ZIP</button>
       {/if}
       {#if mobileProjectBusy || mobileProjectStatus}<p class="muted" role="status">{mobileProjectBusy ? 'Working…' : mobileProjectStatus}</p>{/if}
     </div>

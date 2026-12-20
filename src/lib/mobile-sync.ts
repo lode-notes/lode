@@ -1,11 +1,24 @@
 import { invoke } from '@tauri-apps/api/core';
 import { diffArrays } from 'diff';
 
+export type DevicePairing =
+  | { step: 'request' }
+  | { step: 'approve' | 'accept'; code: string; fingerprint: string };
+
+export type DevicePairingReply = { code?: string; fingerprint?: string; name?: string | null };
+export type SyncedNoteChange = { path: string; previous: string; destination: string | null; markdown: string | null };
+export type SyncedBatch = { title: string; moves: [string, string][] };
+
 type MobileSyncAction =
+  | { type: 'pair_device'; project: string; pairing: DevicePairing }
   | { type: 'local_projects' | 'cloud_projects' | 'tick' }
   | { type: 'unlock'; project: string; secret: string; recovery: boolean; name: string }
   | { type: 'name_project'; project: string; name: string }
-  | { type: 'notes' | 'attachments' | 'cancel_attachment'; project: string }
+  | { type: 'notes' | 'folders' | 'attachments' | 'cancel_attachment'; project: string }
+  | { type: 'change_folder'; project: string; from: string | null; to: string | null }
+  | { type: 'batch_notes'; project: string; title: string; changes: SyncedNoteChange[] }
+  | { type: 'undo_batch'; project: string; redo: boolean }
+  | { type: 'export_project'; project: string; name: string }
   | { type: 'download_attachment'; project: string; item: string; revision: string }
   | { type: 'queue_attachment'; project: string; folder: string; name: string; base64: string; exactFolder?: boolean; replacement?: { item: string; revision: string } }
   | { type: 'edit_attachment'; project: string; item: string; revision: string; path: string | null }
@@ -25,6 +38,15 @@ export type MobileSyncProject = { id: string; name: string | null };
 
 export function listMobileSyncProjects() {
   return mobileSync<MobileSyncProject[]>({ type: 'local_projects' });
+}
+
+let lastNameRefresh = 0;
+
+export async function refreshMobileSyncProjectNames() {
+  if (!navigator.onLine || Date.now() - lastNameRefresh < 60_000) return;
+  lastNameRefresh = Date.now();
+  await mobileSync({ type: 'cloud_projects' });
+  return listMobileSyncProjects();
 }
 
 export function mobileSyncProjectName(id: string, name?: string | null) {
