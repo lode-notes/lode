@@ -3,11 +3,13 @@ import { diffArrays } from 'diff';
 
 type MobileSyncAction =
   | { type: 'local_projects' | 'cloud_projects' | 'tick' }
-  | { type: 'unlock'; project: string; secret: string; recovery: boolean }
-  | { type: 'notes' | 'attachments'; project: string }
+  | { type: 'unlock'; project: string; secret: string; recovery: boolean; name: string }
+  | { type: 'name_project'; project: string; name: string }
+  | { type: 'notes' | 'attachments' | 'cancel_attachment'; project: string }
   | { type: 'download_attachment'; project: string; item: string; revision: string }
+  | { type: 'queue_attachment'; project: string; folder: string; name: string; base64: string }
   | { type: 'read'; project: string; item: string; conflict: boolean }
-  | { type: 'save'; project: string; item: string; operation: string; path: string; text: string }
+  | { type: 'save'; project: string; item: string; operation: string; path: string; text: string; original: string }
   | { type: 'create_note'; project: string; item: string; path: string; text: string }
   | { type: 'rename_note'; project: string; item: string; operation: string; path: string }
   | { type: 'delete_note'; project: string; item: string; operation: string }
@@ -16,6 +18,16 @@ type MobileSyncAction =
 
 export function mobileSync<T>(action: MobileSyncAction) {
   return invoke<T>('lode_sync_mobile', { action });
+}
+
+export type MobileSyncProject = { id: string; name: string | null };
+
+export function listMobileSyncProjects() {
+  return mobileSync<MobileSyncProject[]>({ type: 'local_projects' });
+}
+
+export function mobileSyncProjectName(id: string, name?: string | null) {
+  return name || `Synced project ${id.slice(0, 8)}`;
 }
 
 export function restoreSyncedNoteLineEndings(original: string, edit: string) {
@@ -87,10 +99,12 @@ export function startMobileSync(update: (round: SyncRound) => void) {
   let requested = false;
   let timer: ReturnType<typeof setTimeout>;
   let backoff = 5_000;
+  let idle = 12_000;
 
   function wake() {
     clearTimeout(timer);
     if (stopped || document.hidden) return;
+    idle = 12_000;
     if (!navigator.onLine) {
       update({ changed: false, more: false, issue: 'Offline. Saved changes will upload when Lode is open and connected.' });
       timer = setTimeout(wake, 12_000);
@@ -116,7 +130,10 @@ export function startMobileSync(update: (round: SyncRound) => void) {
     update(round);
     backoff = round.issue ? Math.min(60_000, backoff * 2) : 5_000;
     if (requested || !navigator.onLine) wake();
-    else if (!document.hidden) timer = setTimeout(run, round.issue ? backoff : round.more ? 250 : 12_000);
+    else if (!document.hidden) {
+      idle = round.changed || round.more ? 12_000 : Math.min(30_000, idle + 6_000);
+      timer = setTimeout(run, round.issue ? backoff : round.more ? 250 : idle);
+    }
   }
 
   document.addEventListener('visibilitychange', wake);

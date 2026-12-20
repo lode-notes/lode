@@ -107,7 +107,7 @@
     showInsert, insertMenuOpen, toolbarMenuOpen, oninsertmenu, ontoolbarmenu,
     path, resolver, vault, readNote, saveBlockEmbed, heading, headingColors, caret, typography, keyboard, pdfOcr,
     markdownLint = false, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
-    onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, attachmentLink, ontoggleoverwrite,
+    onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, allowAttachments = false, attachmentLink, ontoggleoverwrite,
     oncommanderror, oncopy, oninserttemplate, oninsertemoji, oninsertfootnote, onfindreplace, transform,
   }: MarkdownPreviewOptions & {
     value: string;
@@ -146,6 +146,7 @@
     oncreatelink: (path: string) => Promise<void>;
     onpaste: (source: PasteContext['source'] | 'pdf', details?: PdfImportDetails) => void;
     onattach: (files: AttachmentInput[], insert: (markdown: string) => boolean) => Promise<void>;
+    allowAttachments?: boolean;
     attachmentLink?: (path: string) => string | undefined;
     ontoggleoverwrite: () => void;
     oncommanderror: (error: unknown) => void;
@@ -156,6 +157,8 @@
     oninsertfootnote: () => void | Promise<void>;
     transform?: PluginModule['paste'];
   } = $props();
+
+  let canAttach = $derived(Boolean(vault || allowAttachments));
 
   let parent: HTMLDivElement;
   let editor = $state.raw<EditorView>();
@@ -713,7 +716,7 @@
   export function pasteCommands(): PaletteEntry[] {
     const view = editor;
     if (!view || readonly || fileChangePending) return [];
-    return pasteShortcuts.filter(({ mode }) => mode !== 'attachment' || vault).map(({ mode, id, title, keywords }) => ({
+    return pasteShortcuts.filter(({ mode }) => mode !== 'attachment' || canAttach).map(({ mode, id, title, keywords }) => ({
       id, title, keywords, detail: 'Clipboard', icon: ClipboardPaste, run: () => {
         view.focus();
         return paste(view, mode);
@@ -886,7 +889,7 @@
         if (mode === 'table') throw new Error('No rectangular table on the clipboard.');
       }
       if (mode === 'attachment') {
-        if (!vault) throw new Error('Open a local project to save an attachment.');
+        if (!canAttach) throw new Error('Open a project to save an attachment.');
         if (!clipboard.files.length) throw new Error('No files or images on the clipboard.');
         await pasteAttachments(view, range, clipboard.files);
         return;
@@ -898,7 +901,7 @@
         if (!richSelection) {
           const [{ file }] = clipboard.files;
           if (clipboard.files.length === 1 && isPdfFile(file)) return await pastePdf(view, file, range);
-          if (vault) {
+          if (canAttach) {
             await pasteAttachments(view, range, clipboard.files);
             return;
           }
@@ -950,7 +953,7 @@
 
   export function attachFiles(files: AttachmentInput[], position?: { x: number; y: number }) {
     const view = editor;
-    if (!vault || readonly || fileChangePending || !view?.dom.isConnected) return false;
+    if (!canAttach || readonly || fileChangePending || !view?.dom.isConnected) return false;
     const at = position && view.posAtCoords(position, false);
     const { from, to } = view.state.selection.main;
     const range = typeof at === 'number' ? { from: at, to: at } : { from, to };
@@ -1273,7 +1276,7 @@
       ],
       textStyles,
       pasteShortcuts.map(({ id, title, mode }) => ({ label: title, shortcut: shortcutLabel(keyboard, id),
-        disabled: readonly || fileChangePending || (mode === 'attachment' && !vault), run: () => paste(view, mode) })),
+        disabled: readonly || fileChangePending || (mode === 'attachment' && !canAttach), run: () => paste(view, mode) })),
     ];
     if (mode === 'advanced') groups.push([
       { label: 'Bold', shortcut: shortcutLabel(keyboard, 'insert-bold'), disabled: readonly, run: () => formatSelection(view, '**', 'bold') },

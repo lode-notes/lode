@@ -265,12 +265,24 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
             return { signedIn: sessionStorage.getItem('sync-email') !== null, email: sessionStorage.getItem('sync-email'), usage: null };
           case 'lode_sync_mobile':
             switch (action.type) {
-              case 'local_projects': return sessionStorage.getItem('sync-unlocked') ? [syncProject] : [];
+              case 'local_projects': return sessionStorage.getItem('sync-email') && sessionStorage.getItem('sync-unlocked')
+                ? [{ id: syncProject, name: sessionStorage.getItem('sync-project-name') }] : [];
               case 'cloud_projects': return [syncProject];
-              case 'unlock': sessionStorage.setItem('sync-unlocked', 'true'); return;
+              case 'unlock':
+                sessionStorage.setItem('sync-unlocked', 'true');
+                sessionStorage.setItem('sync-project-name', action.name);
+                return;
               case 'notes': return syncNotes().map(({ item, path, state }) => ({ item, path, state }));
-              case 'attachments': return [{ item: 'attachment', path: 'Notes/Reference.txt', bytes: 14, revision: '1' }];
+              case 'attachments': {
+                const files = [{ item: 'attachment', path: 'Notes/Reference.txt', bytes: 14, revision: '1' }];
+                const added = sessionStorage.getItem('sync-attachment-sent');
+                if (added) files.push({ item: 'added', path: `Attachments/fixture/${added}`, bytes: 11, revision: '1' });
+                return { files, pending: sessionStorage.getItem('sync-attachment-draft') !== null };
+              }
               case 'download_attachment': return { path: 'Notes/Reference.txt', base64: btoa('Reference text') };
+              case 'queue_attachment':
+                sessionStorage.setItem('sync-attachment-draft', JSON.stringify(action));
+                return `Attachments/fixture/${action.name}`;
               case 'read': return syncNotes().find(({ item, state }) => item === action.item && (state === 'conflict') === action.conflict) ?? null;
               case 'conflict_source':
                 if (edit?.state !== 'conflict' || edit.item !== action.item || edit.operation !== action.operation) {
@@ -307,9 +319,14 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
               }
               case 'tick': {
                 if (!navigator.onLine) throw new Error('Attempted an offline tick.');
+                const upload = sessionStorage.getItem('sync-attachment-draft');
+                if (upload) {
+                  sessionStorage.setItem('sync-attachment-sent', JSON.parse(upload).name);
+                  sessionStorage.removeItem('sync-attachment-draft');
+                }
                  const deleted = !remoteDeleted && sessionStorage.getItem('sync-delete-remote') === 'true';
                  remoteDeleted ||= deleted;
-                 const changed = deleted || edit?.state === 'queued' || captures.some(({ state }) => state === 'queued');
+                 const changed = Boolean(upload) || deleted || edit?.state === 'queued' || captures.some(({ state }) => state === 'queued');
                 const recovered = edit?.state === 'queued';
                 if (recovered) {
                   remoteNote = { ...remoteNote, operation: 'desktop-edit', text: 'Competing desktop edit.' };
@@ -620,8 +637,10 @@ test('mobile Sync opens directly and preserves both versions of an offline edit 
     await sync.getByRole('button', { name: 'Email me a code' }).tap();
     await sync.getByLabel('Six-digit code').fill('123456');
     await sync.getByRole('button', { name: 'Verify and continue' }).tap();
-    await sync.getByLabel('Sync passphrase').fill('fixture passphrase');
+    await sync.getByLabel('Sync passphrase or recovery key').fill('fixture passphrase');
+    await sync.getByLabel('Project name on this device').fill('Field Notes');
     await sync.getByRole('button', { name: 'Unlock and open project' }).tap();
+    await sync.getByRole('heading', { name: 'Field Notes' }).waitFor();
     await sync.getByRole('button', { name: 'Notes/Cloud.md', exact: true }).waitFor();
     await page.evaluate(() => {
       sessionStorage.setItem('sync-offline', 'true');
@@ -649,8 +668,13 @@ test('mobile Sync opens directly and preserves both versions of an offline edit 
     await sync.getByLabel('New Inbox capture').fill('# An offline idea\n\nRead this after restarting.');
     await sync.getByRole('button', { name: 'Save to Inbox' }).tap();
     await sync.getByRole('button', { name: 'Inbox/capture-1.md · Queued' }).waitFor();
+    await sync.getByRole('button', { name: 'Attachments', exact: true }).tap();
+    await sync.locator('input[type="file"]').setInputFiles({ name: 'Sketch.pdf', mimeType: 'application/pdf', buffer: Buffer.from('fixture PDF') });
+    await sync.getByText('Sketch.pdf saved on this device and queued for upload.').waitFor();
     await page.reload();
-    await openSync();
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    await page.getByRole('dialog', { name: 'Projects on this device' }).getByRole('button', { name: 'Field Notes', exact: true }).tap();
+    assert.equal(await page.evaluate(() => atob(JSON.parse(sessionStorage.getItem('sync-attachment-draft')).base64)), 'fixture PDF');
     await sync.getByRole('button', { name: 'Notes/Cloud.md · Queued', exact: true }).tap();
     await reader.getByText('Offline phone edit.').waitFor();
     await sync.getByRole('button', { name: 'Back to synced notes' }).tap();
@@ -685,6 +709,7 @@ test('mobile Sync opens directly and preserves both versions of an offline edit 
     await sync.getByRole('button', { name: 'Delete…', exact: true }).tap();
     await sync.getByRole('button', { name: 'Delete note everywhere' }).tap();
     await sync.getByRole('button', { name: 'Attachments', exact: true }).tap();
+    await sync.getByRole('button', { name: 'Attachments/fixture/Sketch.pdf', exact: true }).waitFor();
     await sync.getByRole('button', { name: 'Notes/Reference.txt', exact: true }).tap();
     await sync.getByRole('link', { name: 'Download Reference.txt' }).waitFor();
   }, true));

@@ -1,16 +1,19 @@
 <script lang="ts">
   import SettingsBackButton from './SettingsBackButton.svelte';
-  import { onDestroy, onMount } from 'svelte';
-  import { mobileSync, restoreSyncedNoteLineEndings } from '../lib/mobile-sync';
+  import { onDestroy, onMount, untrack } from 'svelte';
+  import { listMobileSyncProjects, mobileSync, mobileSyncProjectName, restoreSyncedNoteLineEndings, type MobileSyncProject } from '../lib/mobile-sync';
   import { renderMarkdown } from '../lib/markdown';
   import type { OrderedListMarker } from '../lib/ordered-list-style';
   import { normalizeLineEndings } from '../lib/text-cleanup';
-  import { fileName, LinkResolver, type VaultLink } from '../lib/paths';
+  import { fileName, LinkResolver, parentPath, type VaultLink } from '../lib/paths';
+  import { attachmentInput, type AttachmentInput } from '../lib/attachments';
+  import { markdownFileLink } from '../lib/markdown-file-link';
   import type { CaretPreferences } from '../lib/editor-caret';
   import type { KeyboardSettings } from '../lib/keyboard';
   import type { TypingPreferences } from '../lib/theme';
 
-  let { generation, recovered, issue, listPattern, loadEditor, caret, typography, keyboard, oncopy, onsync, onediting }: {
+  let { initialProject, generation, recovered, issue, listPattern, loadEditor, caret, typography, keyboard, oncopy, onsync, onediting }: {
+    initialProject?: string;
     generation: number; recovered: number; issue: string; listPattern: readonly OrderedListMarker[];
     loadEditor: () => Promise<typeof import('./Editor.svelte')>; caret: CaretPreferences; typography: TypingPreferences; keyboard: KeyboardSettings;
     oncopy: (text: string) => Promise<void>; onsync: () => void; onediting: (editing: boolean) => void;
@@ -21,13 +24,18 @@
   type OpenNote = NoteContent & { item: string; conflict: boolean };
   type ConflictSource = { state: 'downloaded'; note: NoteContent } | { state: 'deleted' | 'unavailable' };
   type Attachment = { item: string; path: string; bytes: number; revision: string };
+  type AttachmentList = { files: Attachment[]; pending: boolean };
 
-  let localProjects = $state<string[]>([]);
+  let localProjects = $state<MobileSyncProject[]>([]);
+  let localIds = $derived(new Set(localProjects.map(({ id }) => id)));
   let cloudProjects = $state<string[]>();
   let project = $state('');
   let unlockProject = $state('');
   let secret = $state('');
-  let recovery = $state(false);
+  let recovery = $derived(/^lode1-[A-Za-z0-9_-]{43}$/.test(secret.trim()));
+  let useAsPassphrase = $state(false);
+  let projectName = $state('');
+  let renameProjectOpen = $state(false);
   let notes = $state<Summary[]>([]);
   let openNote = $state<OpenNote>();
   let conflictSource = $state<ConflictSource>();
@@ -38,6 +46,9 @@
   let renaming = $state(false);
   let deleting = $state(false);
   let attachments = $state<Attachment[]>();
+  let attachmentPicker = $state<HTMLInputElement>();
+  let attachmentPending = $state(false);
+  let discardingAttachment = $state(false);
   let attachmentView = $state<{ name: string; url: string; image: boolean }>();
   let captureOpen = $state(false);
   let draft = $state('');
@@ -66,8 +77,9 @@
 
   onMount(() => {
     void run(async () => {
-      localProjects = await mobileSync<string[]>({ type: 'local_projects' });
-      if (localProjects.length === 1) select(localProjects[0]);
+      localProjects = await listMobileSyncProjects();
+      if (initialProject && localProjects.some(({ id }) => id === initialProject)) select(initialProject);
+      else if (localProjects.length === 1) select(localProjects[0].id);
       if (!localProjects.length && navigator.onLine) await loadCloud();
     });
   });
@@ -140,16 +152,33 @@
   });
 
   $effect(() => { captureInput?.focus(); });
-  $effect(() => { onediting(edit !== undefined || captureOpen || renaming || deleting); });
+  $effect(() => {
+    const selected = project;
+    generation;
+    if (!selected || !untrack(() => attachments)) return;
+    let stale = false;
+    void mobileSync<AttachmentList>({ type: 'attachments', project: selected }).then(({ files, pending }) => {
+      if (!stale && project === selected) {
+        attachments = files;
+        attachmentPending = pending;
+        if (!pending) discardingAttachment = false;
+      }
+    }).catch(() => {});
+    return () => { stale = true; };
+  });
+  $effect(() => { onediting(edit !== undefined || captureOpen || renaming || deleting || renameProjectOpen); });
   onDestroy(() => { mounted = false; onediting(false); closeAttachment(); });
 
   function select(id: string) {
     project = id;
     notes = [];
     attachments = undefined;
+    attachmentPending = discardingAttachment = false;
     closeAttachment();
     openNote = undefined;
     captureOpen = false;
+    renameProjectOpen = false;
+    projectName = '';
     error = listError = notice = '';
     if (id) onsync();
   }
@@ -160,21 +189,32 @@
 
   async function loadCloud() {
     cloudProjects = await mobileSync<string[]>({ type: 'cloud_projects' });
-    const locked = cloudProjects.filter((id) => !localProjects.includes(id));
+    const locked = cloudProjects.filter((id) => !localIds.has(id));
     if (locked.length === 1) unlockProject = locked[0];
+    else if (!locked.includes(unlockProject)) unlockProject = '';
   }
 
   function unlock() {
     return run(async () => {
       const id = unlockProject;
       try {
-        await mobileSync({ type: 'unlock', project: id, secret, recovery });
+        const useRecovery = recovery && !useAsPassphrase;
+        await mobileSync({ type: 'unlock', project: id, secret: useRecovery ? secret.trim() : secret, recovery: useRecovery, name: projectName });
       } finally {
         secret = '';
+        useAsPassphrase = false;
       }
-      localProjects = await mobileSync<string[]>({ type: 'local_projects' });
+      localProjects = await listMobileSyncProjects();
       unlockProject = '';
       select(id);
+    });
+  }
+
+  function renameProject() {
+    return run(async () => {
+      await mobileSync({ type: 'name_project', project, name: projectName });
+      localProjects = await listMobileSyncProjects();
+      renameProjectOpen = false;
     });
   }
 
@@ -224,7 +264,7 @@
       if (edit === undefined) return;
       const { item, operation, path } = note;
       const text = restoreSyncedNoteLineEndings(note.text, edit);
-      const conflict = await mobileSync<boolean>({ type: 'save', project, item, operation, path, text });
+      const conflict = await mobileSync<boolean>({ type: 'save', project, item, operation, path, text, original: note.text });
       finishEdit();
       openNote = undefined;
       localGeneration += 1;
@@ -286,7 +326,45 @@
   }
 
   function listAttachments() {
-    return run(async () => { attachments = await mobileSync<Attachment[]>({ type: 'attachments', project }); });
+    return run(refreshAttachments);
+  }
+
+  async function refreshAttachments() {
+    const { files, pending } = await mobileSync<AttachmentList>({ type: 'attachments', project });
+    attachments = files;
+    attachmentPending = pending;
+  }
+
+  function discardAttachment() {
+    return run(async () => {
+      await mobileSync({ type: 'cancel_attachment', project });
+      discardingAttachment = false;
+      await refreshAttachments();
+      onsync();
+    });
+  }
+
+  function addAttachment(files: AttachmentInput[], origin = '', insert?: (markdown: string) => boolean) {
+    if (!files.length) return;
+    return run(async () => {
+      if (files.length !== 1) throw 'Add one attachment at a time.';
+      const [{ file, name }] = files;
+      if (file.size > 25 * 1024 * 1024 - 33) throw 'This file exceeds the 25 MiB encrypted attachment limit.';
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') resolve(reader.result.slice(reader.result.indexOf(',') + 1));
+          else reject('Could not read the attachment.');
+        };
+        reader.onerror = reader.onabort = () => reject('Could not read the attachment.');
+        reader.readAsDataURL(file);
+      });
+      const path = await mobileSync<string>({ type: 'queue_attachment', project, folder: parentPath(origin), name, base64 });
+      insert?.(markdownFileLink(origin, path, name));
+      attachmentPending = true;
+      notice = `${name} saved on this device and queued for upload.`;
+      onsync();
+    });
   }
 
   function openAttachment(attachment: Attachment) {
@@ -317,9 +395,10 @@
     const matches = notes.filter((note) => note.path === path && note.state !== 'conflict');
     if (matches.length === 1) { await read(matches[0]); return; }
     await run(async () => {
-      attachments = await mobileSync<Attachment[]>({ type: 'attachments', project });
-      const target = new LinkResolver(attachments.map((file) => file.path)).resolve(origin, link);
-      const candidates = attachments.filter((file) => file.path === target);
+      await refreshAttachments();
+      const files = attachments ?? [];
+      const target = new LinkResolver(files.map((file) => file.path)).resolve(origin, link);
+      const candidates = files.filter((file) => file.path === target);
       if (candidates.length !== 1) throw 'This link does not point to a unique synced file.';
       await downloadAttachment(candidates[0]);
     });
@@ -347,7 +426,7 @@
         fileChangePending={busy} live={false} showLineNumbers={false} toolbar="hidden" typewriter={false}
         onchange={(value) => { edit = value; }} onselection={() => {}} onnavigate={navigate}
         onwikisuggestions={async () => []} oncreatelink={async () => {}} onpaste={() => {}} {oncopy}
-        onattach={async () => { error = 'Add attachments from desktop.'; }} ontoggleoverwrite={() => {}}
+        allowAttachments onattach={async (files, insert) => { await addAttachment(files, path, insert); }} ontoggleoverwrite={() => {}}
         oncommanderror={(failure) => { error = message(failure); }} onfindreplace={() => {}}
         oninserttemplate={() => {}} oninsertemoji={() => {}} oninsertfootnote={() => {}} />
     </div>
@@ -359,9 +438,18 @@
 <section class="modal-form mobile-sync" aria-label="Synced projects" aria-busy={busy}>
   {#if project}
     <div class="sync-actions">
-      <SettingsBackButton label="Back to synced projects" disabled={busy || captureOpen || edit !== undefined || renaming || deleting} onclick={() => select('')} />
+      <SettingsBackButton label="Back to synced projects" disabled={busy || captureOpen || edit !== undefined || renaming || deleting || renameProjectOpen} onclick={() => select('')} />
     </div>
-    {#if attachmentView}
+    <h3>{mobileSyncProjectName(project, localProjects.find(({ id }) => id === project)?.name)}</h3>
+    {#if renameProjectOpen}
+      <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void renameProject(); }}>
+        <label>Project name on this device <input bind:value={projectName} maxlength="80" disabled={busy} /></label>
+        <div class="sync-actions">
+          <button type="submit" class="primary" disabled={busy}>Save project name</button>
+          <SettingsBackButton label="Cancel rename" disabled={busy} onclick={() => { renameProjectOpen = false; }} />
+        </div>
+      </form>
+    {:else if attachmentView}
       <div class="sync-actions">
         <SettingsBackButton label="Back from attachment" disabled={busy} onclick={closeAttachment} />
         <a href={attachmentView.url} download={attachmentView.name}>Download {attachmentView.name}</a>
@@ -381,7 +469,7 @@
     {:else if newItem}
       <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void createNote(); }}>
         <label>Note name <input bind:value={noteName} required disabled={busy} /></label>
-        {@render noteEditor('Untitled.md')}
+        {@render noteEditor(noteName.trim() ? markdownPath(noteName) : 'Untitled.md')}
         <div class="sync-actions">
           <button class="primary" type="submit" disabled={busy || !noteName.trim()}>Create note</button>
           <SettingsBackButton label="Discard new note" disabled={busy} onclick={finishEdit} />
@@ -458,6 +546,24 @@
         <button class="secondary" disabled={busy} onclick={listAttachments}>{attachments ? 'Refresh attachments' : 'Attachments'}</button>
       </div>
       {#if attachments}
+        <button class="secondary" disabled={busy || attachmentPending} onclick={() => attachmentPicker?.click()}>Add attachment</button>
+        <input bind:this={attachmentPicker} type="file" hidden accept="image/*,application/pdf,audio/*,video/*" onchange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          if (file) void addAttachment([attachmentInput(file, false)]);
+        }} />
+        {#if attachmentPending}
+          {#if discardingAttachment}
+            <p>Discard the queued upload? Any note link to an attachment that hasn’t uploaded will stop working.</p>
+            <div class="sync-actions">
+              <button class="secondary" disabled={busy} onclick={discardAttachment}>Discard upload</button>
+              <SettingsBackButton label="Keep queued upload" disabled={busy} onclick={() => { discardingAttachment = false; }} />
+            </div>
+          {:else}
+            <p role="status">One attachment is waiting to upload.</p>
+            <button class="secondary" disabled={busy} onclick={() => { discardingAttachment = true; }}>Discard queued upload…</button>
+          {/if}
+        {/if}
         {#if attachments.length}
           <ul class="sync-notes" aria-label="Synced attachments">
             {#each attachments as attachment (attachment.item)}
@@ -481,14 +587,18 @@
       <details><summary>Sync details</summary>
         <p class="muted">Project ID <code>{project}</code></p>
         <button class="secondary" disabled={busy} onclick={onsync}>Sync now</button>
+        <button class="secondary" disabled={busy} onclick={() => {
+          projectName = localProjects.find(({ id }) => id === project)?.name ?? '';
+          renameProjectOpen = true;
+        }}>Name this project</button>
       </details>
     {/if}
   {:else}
     {#if localProjects.length}
       <h3>Available offline</h3>
       <ul class="sync-notes">
-        {#each localProjects as id (id)}
-          <li><button class="backlink" disabled={busy} onclick={() => select(id)}>{localProjects.length === 1 ? 'Open project' : id}</button></li>
+        {#each localProjects as { id, name } (id)}
+          <li><button class="backlink" disabled={busy} onclick={() => select(id)}>{mobileSyncProjectName(id, name)}</button></li>
         {/each}
       </ul>
     {/if}
@@ -496,21 +606,22 @@
       <button class="secondary" disabled={busy} onclick={listCloud}>{cloudProjects ? 'Refresh cloud projects' : 'Find cloud projects'}</button>
     </div>
     {#if cloudProjects}
-      {@const locked = cloudProjects.filter((id) => !localProjects.includes(id))}
+      {@const locked = cloudProjects.filter((id) => !localIds.has(id))}
       {#if locked.length}
         <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void unlock(); }}>
           {#if locked.length > 1}
             <label>Cloud project
               <select bind:value={unlockProject} disabled={busy} required>
                 <option value="">Choose the matching project</option>
-                {#each locked as id (id)}<option value={id}>{id}</option>{/each}
+                {#each locked as id (id)}<option value={id}>{mobileSyncProjectName(id)}</option>{/each}
               </select>
             </label>
           {/if}
-          <label class="sync-check"><input type="checkbox" bind:checked={recovery} disabled={busy} /> Use recovery key</label>
-          <label>{recovery ? 'Recovery key' : 'Sync passphrase'}
+          <label>Sync passphrase or recovery key
             <input bind:value={secret} type="password" autocomplete="off" maxlength="1024" disabled={busy} required />
           </label>
+          {#if recovery}<label class="sync-check"><input type="checkbox" bind:checked={useAsPassphrase} disabled={busy} /> Treat this as a passphrase</label>{/if}
+          <label>Project name on this device <input bind:value={projectName} maxlength="80" disabled={busy} /></label>
           <button class="primary" type="submit" disabled={busy || !unlockProject || !secret}>Unlock and open project</button>
         </form>
       {:else}

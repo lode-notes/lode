@@ -4,13 +4,14 @@
   import { onDestroy } from 'svelte';
   import { DesktopVault } from '../lib/vault';
 
-  let { vault, canEnroll, disabled, inspectProject, onopen }: {
+  let { vault, canEnroll, disabled, inspectProject, onopen, onsync }: {
     vault?: DesktopVault | null; canEnroll: boolean; disabled: boolean; inspectProject?: boolean;
     onopen: (root: string) => Promise<void>;
+    onsync?: () => void;
   } = $props();
 
   type Entry = { path: string; kind: 'note' | 'folder' | 'attachment'; bytes: number };
-  type Selection = { folders: string[]; excludedNotes: string[]; attachments: boolean };
+  type Selection = { folders: string[]; excludedNotes: string[]; attachments: boolean; automaticAttachments: boolean };
   type Catalog = { state: 'available'; entries: Entry[] }
     | { state: 'pending' | 'enrolled' | 'linked'; projectId: string; paused: boolean; uploadApproved: boolean }
     | { state: 'other_account' };
@@ -58,6 +59,7 @@
   let folders = $state<string[]>([]);
   let excludedNotes = $state<string[]>([]);
   let attachments = $state(false);
+  let automaticAttachments = $state(false);
   let exclusive = $state(false);
   let passphrase = $state('');
   let repeated = $state('');
@@ -88,7 +90,15 @@
   let missingFolders = $derived(folders.filter((path) => path !== '.' && !entries.some((entry) => entry.kind === 'folder' && entry.path === path)));
   let selectedExclusions = $derived(excludedNotes.filter((path) => inScope(path, folders)));
   let missingNotes = $derived(selectedExclusions.filter((path) => !notes.some((entry) => entry.path === path)));
-  const request = <T,>(action: Action) => invoke<T>('lode_sync_project', { action });
+  async function request<T>(action: Action) {
+    const result = await invoke<T>('lode_sync_project', { action });
+    switch (action.type) {
+      case 'confirm': case 'retry': case 'confirm_upload': case 'link': case 'set_paused':
+      case 'queue_attachment': case 'cancel_attachment_upload': case 'restore_revision':
+        onsync?.();
+    }
+    return result;
+  }
   const size = (bytes: number) => bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} KiB`;
   const discard = (draftId: string) => request({ type: 'discard', draftId }).catch(() => undefined);
   onDestroy(() => {
@@ -124,7 +134,7 @@
       catalog = await request<Catalog>({ type: 'catalog', root });
       folders = catalog.state === 'available' ? ['.'] : [];
       excludedNotes = [];
-      attachments = exclusive = false;
+      attachments = automaticAttachments = exclusive = false;
     });
   }
 
@@ -152,7 +162,7 @@
     return run(async () => {
       if (passphrase !== repeated) throw 'The passphrases do not match.';
       try {
-        const prepared = await request<Draft>({ type: 'prepare', root, folders, excludedNotes: selectedExclusions, attachments, passphrase, exclusive });
+        const prepared = await request<Draft>({ type: 'prepare', root, folders, excludedNotes: selectedExclusions, attachments, automaticAttachments, passphrase, exclusive });
         if (mounted) draft = prepared;
         else void discard(prepared.draftId);
       } finally {
@@ -289,6 +299,7 @@
       folders = current.selection.folders;
       excludedNotes = current.selection.excludedNotes;
       attachments = current.selection.attachments;
+      automaticAttachments = current.selection.automaticAttachments;
       exclusive = false;
       uploadCatalog = current;
     });
@@ -298,7 +309,7 @@
     if (!vault || !uploadCatalog) return;
     const { root } = vault;
     return run(async () => {
-      const review = await request<UploadDraft>({ type: 'preview_upload', root, folders, excludedNotes: selectedExclusions, attachments, exclusive });
+      const review = await request<UploadDraft>({ type: 'preview_upload', root, folders, excludedNotes: selectedExclusions, attachments, automaticAttachments, exclusive });
       if (mounted) uploadDraft = review;
       else void discard(review.draftId);
     });
@@ -490,6 +501,9 @@
         </fieldset>
       {/if}
       <label class="check"><input type="checkbox" bind:checked={attachments} disabled={blocked} /> Include attachments from these folders</label>
+      {#if attachments}
+        <label class="check"><input type="checkbox" bind:checked={automaticAttachments} disabled={blocked} /> Automatically upload new attachments in these folders</label>
+      {/if}
       <label class="check"><input type="checkbox" bind:checked={exclusive} disabled={blocked} /> This project is not synced through Git, a cloud folder, or another service.</label>
       {#if !uploadCatalog}
         <label>Sync passphrase
@@ -638,8 +652,9 @@
         {:else}
           <div class="actions"><button class="primary" disabled={blocked} onclick={() => { openingCloud = true; }}>Open project</button></div>
         {/if}
-        {#if vault && catalog?.state === 'available' && !catalog.entries.length}
-          <details><summary>Link the current empty folder for downloads only</summary>
+        {#if vault && catalog?.state === 'available'}
+          <details><summary>Link the current folder for downloads first</summary>
+            <p class="muted">Matching notes share one local file. If two notes have the same path and different text, Lode keeps your local note and gives the cloud copy a different name. Review an upload selection after the download finishes.</p>
             <label class="check"><input type="checkbox" bind:checked={linkExclusive} disabled={blocked} /> This folder is outside Git and other sync services.</label>
             <div class="actions"><button class="secondary" disabled={blocked || !linkExclusive} onclick={link}>Link to {vault.name}</button></div>
           </details>

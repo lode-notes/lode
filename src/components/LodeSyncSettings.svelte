@@ -6,9 +6,10 @@
   import DocsLink from './DocsLink.svelte';
   import LodeSyncProjects from './LodeSyncProjects.svelte';
 
-  let { vault, issue = '', inspectProject = false, mobile = false, editing = false, children, onopen }: {
+  let { vault, issue = '', inspectProject = false, mobile = false, editing = false, children, onopen, onsync }: {
     vault?: DesktopVault | null; issue?: string; inspectProject?: boolean; mobile?: boolean; editing?: boolean; children?: Snippet;
     onopen?: (root: string) => Promise<void>;
+    onsync?: () => void;
   } = $props();
 
   type Usage = {
@@ -92,6 +93,7 @@
   function verifyCode() {
     return run(async () => {
       account = await request({ type: 'verify_code', email: sentTo, code });
+      if (account.signedIn) onsync?.();
       sentTo = code = email = '';
       if (!mobile) await refresh();
     });
@@ -145,7 +147,7 @@
         <button class="secondary" disabled={busy} onclick={signOut}>Sign out on this device</button>
       </div>
       {#key vault?.root}
-        {#if onopen}<LodeSyncProjects {vault} disabled={busy} canEnroll={account.usage?.can_write ?? false} {inspectProject} {onopen} />{/if}
+        {#if onopen}<LodeSyncProjects {vault} disabled={busy} canEnroll={account.usage?.can_write ?? false} {inspectProject} {onopen} {onsync} />{/if}
       {/key}
     {/if}
   {:else if account && sentTo}

@@ -77,6 +77,8 @@ pub(crate) enum ProjectAction {
         folders: Vec<String>,
         excluded_notes: Vec<String>,
         attachments: bool,
+        #[serde(default)]
+        automatic_attachments: bool,
         passphrase: String,
         exclusive: bool,
     },
@@ -123,6 +125,8 @@ pub(crate) enum ProjectAction {
         folders: Vec<String>,
         excluded_notes: Vec<String>,
         attachments: bool,
+        #[serde(default)]
+        automatic_attachments: bool,
         exclusive: bool,
     },
     ConfirmUpload {

@@ -13,6 +13,14 @@ const FRAME_BYTES: usize = 5 + 12 + 16; // LDSC header, nonce, and GCM tag
 pub(super) const PLAINTEXT_LIMIT: usize = ENCRYPTED_LIMIT - FRAME_BYTES;
 const INVALID_SIZE: &str = "The encrypted Lode Sync attachment has an unexpected size.";
 
+pub(super) fn has_supported_extension(path: &str) -> bool {
+    std::path::Path::new(path).extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
+        matches!(ext.to_ascii_lowercase().as_str(),
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "avif" | "bmp" | "ico" | "pdf"
+            | "mp3" | "wav" | "ogg" | "m4a" | "flac" | "mp4" | "webm" | "mov")
+    })
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Metadata {

@@ -29,6 +29,32 @@ private struct SecretArgs: Decodable {
 
 final class PluginFolders: Plugin, UIDocumentPickerDelegate {
   private var pending: Invoke?
+  private var syncTask: UIBackgroundTaskIdentifier = .invalid
+
+  @objc func beginSyncTransfer(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      if self.syncTask == .invalid, UIApplication.shared.applicationState != .background {
+        self.syncTask = UIApplication.shared.beginBackgroundTask(withName: "Lode Sync upload") { [weak self] in
+          self?.finishSyncTransfer()
+        }
+      }
+      invoke.resolve()
+    }
+  }
+
+  @objc func endSyncTransfer(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      self.finishSyncTransfer()
+      invoke.resolve()
+    }
+  }
+
+  private func finishSyncTransfer() {
+    guard syncTask != .invalid else { return }
+    let task = syncTask
+    syncTask = .invalid
+    UIApplication.shared.endBackgroundTask(task)
+  }
 
   @objc func syncStorage(_ invoke: Invoke) {
     DispatchQueue.main.async {
@@ -40,7 +66,8 @@ final class PluginFolders: Plugin, UIDocumentPickerDelegate {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try directory.setResourceValues(values)
-        invoke.resolve(["directory": directory.path, "active": UIApplication.shared.applicationState == .active])
+        let active = UIApplication.shared.applicationState == .active || self.syncTask != .invalid
+        invoke.resolve(["directory": directory.path, "active": active])
       } catch {
         invoke.reject("Could not open private Lode Sync storage.")
       }

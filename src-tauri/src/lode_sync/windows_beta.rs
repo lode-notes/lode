@@ -11,6 +11,7 @@ use uuid::Uuid;
 // Called on demand by the file worker once it can validate paths and exclusions.
 #[allow(dead_code)]
 mod attachment;
+mod attachment_upload;
 #[cfg(mobile)]
 pub(super) mod mobile;
 #[cfg(any(mobile, test))]
@@ -22,6 +23,7 @@ pub(crate) use credentials::plugin as android_credentials_plugin;
 #[cfg(target_os = "android")]
 pub(crate) use credentials::plugin_secret;
 mod crypto;
+mod merge;
 // Protocol fixture for the initial journal prototype. The running worker
 // commits claims and the revision index in the same file instead.
 #[cfg(all(test, not(mobile)))]

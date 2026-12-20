@@ -75,6 +75,8 @@ struct Selection {
     folders: Vec<String>,
     excluded_notes: Vec<String>,
     attachments: bool,
+    #[serde(default)]
+    automatic_attachments: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -280,7 +282,7 @@ fn file_times(info: &fs::Metadata) -> (u64, u64) {
     return unix::file_times(info);
 }
 
-// The preview cannot reconcile a pre-existing vault with cloud contents. Finder
+// An automatically writable link still requires an empty vault. Finder
 // metadata alone does not make a new macOS vault nonempty.
 fn check_link_destination(root: &Path) -> Result<()> {
     folder_service_check(root)?;
@@ -402,8 +404,7 @@ fn file_kind(path: &str) -> Option<Kind> {
         .as_str()
     {
         "md" => Some(Kind::Note),
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "avif" | "bmp" | "ico" | "pdf"
-        | "mp3" | "wav" | "ogg" | "m4a" | "flac" | "mp4" | "webm" | "mov" => Some(Kind::Attachment),
+        _ if super::attachment::has_supported_extension(path) => Some(Kind::Attachment),
         _ => None,
     }
 }
@@ -598,7 +599,20 @@ fn link(
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         Err(_) => return Err(PREVIEW_FAILED.into()),
     }
-    check_link_destination(root)?;
+    if editable {
+        check_link_destination(root)?;
+    } else {
+        for ancestor in root.ancestors().skip(1) {
+            if load(&binding_path(profile, ancestor)?)?.is_some() {
+                return Err("Choose a folder outside an existing Lode Sync project.".into());
+            }
+        }
+        for entry in scan(root)?.into_iter().filter(|entry| entry.kind == Kind::Folder) {
+            if load(&binding_path(profile, &root.join(entry.path))?)?.is_some() {
+                return Err("This folder contains a linked Lode Sync project. Choose a separate folder.".into());
+            }
+        }
+    }
     let binding = Binding {
         version: 1,
         origin: origin(api),
@@ -613,6 +627,7 @@ fn link(
             },
             excluded_notes: vec![],
             attachments: editable,
+            automatic_attachments: false,
         },
         confirmed: true,
         linked: true,
@@ -742,6 +757,7 @@ pub(in crate::lode_sync) async fn dispatch(
             folders,
             excluded_notes,
             attachments,
+            automatic_attachments,
             passphrase,
             exclusive,
         } => {
@@ -757,6 +773,7 @@ pub(in crate::lode_sync) async fn dispatch(
                 folders,
                 excluded_notes,
                 attachments,
+                automatic_attachments: attachments && automatic_attachments,
             };
             let (selection, preview, project, key, envelope, recovery) = local(move || {
                 let preview = consent::reviewed_entries(&root, &selection)?;
@@ -954,6 +971,7 @@ pub(in crate::lode_sync) async fn dispatch(
             folders,
             excluded_notes,
             attachments,
+            automatic_attachments,
             exclusive,
         } => {
             if !exclusive {
@@ -961,10 +979,16 @@ pub(in crate::lode_sync) async fn dispatch(
             }
             let (root, path) = project_paths(&window, &root)?;
             let binding = consent::load_bound(&path, api, session)?;
+            if binding.linked && binding.selection.folders.is_empty()
+                && !worker::initial_pull_finished(&root, &path, &binding)?
+            {
+                return Err("Let the first cloud download finish before reviewing uploads from this folder.".into());
+            }
             let selection = Selection {
                 folders,
                 excluded_notes,
                 attachments,
+                automatic_attachments: attachments && automatic_attachments,
             };
             let draft = local(move || consent::prepare(&root, path, binding, selection)).await?;
             Ok(consent::offer(draft).await)

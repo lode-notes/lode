@@ -13,6 +13,7 @@ fn binding(project: Uuid) -> Binding {
             folders: vec![".".into()],
             excluded_notes: vec![],
             attachments: false,
+            automatic_attachments: false,
         },
         confirmed: true,
         linked: false,
@@ -250,6 +251,65 @@ fn posix_retirement_recovers_writes_through_an_already_open_file() {
 }
 
 #[test]
+fn merged_note_is_requeued_against_the_remote_revision_and_keeps_its_id() {
+    let root = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let mut binding = binding(Uuid::new_v4());
+    binding.consent = consent::Consent::allow_empty_link();
+    let key = Zeroizing::new([17; 32]);
+    let item = Uuid::new_v4();
+    let mut worker = open(root.path(), state.path(), &binding);
+    let remote = note("Plan.md", "a\r\nb\r\nremote");
+    let expected = note("Plan.md", "local\r\nb\r\nremote");
+    worker.apply(row(binding.project, item, 1, &key, Some(note("Plan.md", "a\r\nb\r\nc"))), &key, &binding, false).unwrap();
+    fs::write(root.path().join("Plan.md"), "local\r\nb\r\nc").unwrap();
+    worker.capture(scan(root.path()).unwrap(), &binding).unwrap();
+    let incoming = row(binding.project, item, 2, &key, Some(remote.clone()));
+    worker.apply(incoming.clone(), &key, &binding, false).unwrap();
+
+    let mut worker = open(root.path(), state.path(), &binding);
+    worker.apply(incoming, &key, &binding, false).unwrap();
+    worker.capture(scan(root.path()).unwrap(), &binding).unwrap();
+    assert_eq!(worker.journal.items.len(), 1);
+    assert_eq!(worker.journal.items[&item].revision, 2);
+    assert_eq!(worker.journal.items[&item].baseline, Some(remote.stamp()));
+    assert_eq!(worker.journal.items[&item].pending.as_ref().unwrap().record.as_ref(), Some(&expected));
+    assert_eq!(fs::read_to_string(root.path().join("Plan.md")).unwrap(), expected.text.unwrap());
+}
+
+#[test]
+fn download_first_adopts_matching_notes_and_preserves_collisions() {
+    let root = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let mut binding = binding(Uuid::new_v4());
+    binding.linked = true;
+    binding.selection.folders.clear();
+    let key = Zeroizing::new([17; 32]);
+    let same = Uuid::new_v4();
+    let different = Uuid::new_v4();
+    fs::write(root.path().join("Same.md"), "same").unwrap();
+    fs::write(root.path().join("Collision.md"), "local").unwrap();
+    let mut worker = open(root.path(), state.path(), &binding);
+    worker.apply(row(binding.project, same, 1, &key, Some(note("Same.md", "same"))), &key, &binding, false).unwrap();
+    worker.apply(row(binding.project, different, 2, &key, Some(note("Collision.md", "cloud"))), &key, &binding, false).unwrap();
+    let renamed = worker.journal.items[&different].baseline.as_ref().unwrap().path.clone();
+    assert_ne!(renamed, "Collision.md");
+    assert_eq!(worker.journal.items[&same].baseline, Some(note("Same.md", "same").stamp()));
+    assert_eq!(fs::read_to_string(root.path().join(&renamed)).unwrap(), "cloud");
+    assert_eq!(fs::read_to_string(root.path().join("Collision.md")).unwrap(), "local");
+
+    binding.selection.folders = vec![".".into()];
+    binding.consent = consent::Consent::allow_empty_link();
+    worker.apply(row(binding.project, different, 3, &key, Some(note("Collision.md", "cloud updated"))), &key, &binding, false).unwrap();
+    let catalog = scan(root.path()).unwrap();
+    assert_eq!(catalog.len(), 3);
+    worker.capture(catalog, &binding).unwrap();
+    assert_eq!(worker.journal.items.len(), 2);
+    assert_eq!(fs::read_to_string(root.path().join(&renamed)).unwrap(), "cloud updated");
+    assert_eq!(fs::read_to_string(root.path().join("Collision.md")).unwrap(), "local");
+}
+
+#[test]
 fn pull_replay_and_both_directions_of_delete_conflict_preserve_local_data() {
     let root = tempfile::tempdir().unwrap();
     let state = tempfile::tempdir().unwrap();
@@ -346,6 +406,8 @@ fn unsafe_windows_paths_are_rejected_and_journal_replays_after_retirement() {
         preserve: vec![],
         policy_paths: vec![before.path.clone(), after.path.clone()],
         last_path: Some(after.path.clone()),
+        merge_base: None,
+        collision_path: None,
     });
     worker.save().unwrap();
     vault::retire(&worker.root, &before.stamp(), FileKind::Note).unwrap();
@@ -383,6 +445,8 @@ fn folder_move_does_not_remove_unsynced_children() {
         preserve: vec![],
         policy_paths: vec!["old".into(), "new".into()],
         last_path: None,
+        merge_base: None,
+        collision_path: None,
     });
     worker.save().unwrap();
     worker.finish_apply().unwrap();

@@ -52,6 +52,24 @@ pub(crate) fn sync_storage(app: &AppHandle) -> Result<(PathBuf, bool)> {
     Ok((storage.directory, storage.active))
 }
 
+#[cfg(target_os = "ios")]
+pub(crate) struct SyncTransfer(AppHandle);
+
+#[cfg(target_os = "ios")]
+impl SyncTransfer {
+    pub(crate) fn begin(app: &AppHandle) -> Option<Self> {
+        let _: Value = app.state::<Folders>().0.run_mobile_plugin("beginSyncTransfer", ()).ok()?;
+        Some(Self(app.clone()))
+    }
+}
+
+#[cfg(target_os = "ios")]
+impl Drop for SyncTransfer {
+    fn drop(&mut self) {
+        let _ = self.0.state::<Folders>().0.run_mobile_plugin::<Value>("endSyncTransfer", ());
+    }
+}
+
 pub(crate) fn init() -> TauriPlugin<Wry> {
     Builder::new("lode-plugin-folders")
         .setup(|app, api| {

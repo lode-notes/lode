@@ -236,7 +236,7 @@
   import { tagSchemaExample } from './lib/tag-schemas';
   import { firstSampleNote, hasSavedSampleNotes, loadSampleProject, loadSampleProjectRoot, sampleNoteStoragePrefix, sampleProjectRootKey, sampleProjectStorageKey } from './lib/sample';
   import { listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, printMobileDocument } from './lib/mobile';
-  import { startMobileSync } from './lib/mobile-sync';
+  import { listMobileSyncProjects, mobileSyncProjectName, startMobileSync, type MobileSyncProject } from './lib/mobile-sync';
 
   const desktop = isTauri();
   const desktopWindow = desktop && !mobileApp;
@@ -254,7 +254,10 @@
   let mobileSyncGeneration = $state(0);
   let mobileSyncRecovered = $state(0);
   let mobileSyncEditing = $state(false);
+  let initialMobileSyncProject = $state<string>();
+  let mobileSyncedProjects = $state.raw<MobileSyncProject[]>([]);
   let wakeMobileSync = () => {};
+  let wakeDesktopSync = () => {};
   const modKey = keyboardPlatform === 'mac' ? '⌘' : 'Ctrl+';
   const defaultShortcuts = shortcutMap();
   const builtInShortcuts = new Set<string>(shortcutCatalog.map(({ id }) => id));
@@ -1842,16 +1845,20 @@
     let running = false;
     let changed = false;
     let retry = 1200;
+    let failed = false;
     let syncStatus: 'complete' | 'error' | undefined;
     let timer: ReturnType<typeof setTimeout>;
     const sync = async () => {
       if (stopped) return;
       running = true;
       changed = false;
+      let delay = 1200;
       if (!model.busy && !model.managingFiles) {
         try {
-          const round = await invoke<{ active: boolean; changed: boolean } | null>('lode_sync_project', { action: { type: 'tick', root: vault.root } });
+          const round = await invoke<{ active: boolean; changed: boolean; more: boolean } | null>('lode_sync_project', { action: { type: 'tick', root: vault.root } });
           retry = 1200;
+          failed = false;
+          delay = round?.more ? 1200 : document.hidden ? 60_000 : round?.active ? 12_000 : 30_000;
           if (!stopped) {
             if (round?.active && (syncStatus !== 'complete' || round.changed)) {
               model.onPluginEvent?.(vault, { type: 'sync', status: 'complete', changed: round.changed });
@@ -1861,6 +1868,8 @@
           }
         } catch (error) {
           retry = Math.min(15_000, retry * 2);
+          failed = true;
+          delay = retry;
           if (!stopped) {
             if (syncStatus !== 'error') model.onPluginEvent?.(vault, { type: 'sync', status: 'error' });
             syncStatus = 'error';
@@ -1869,11 +1878,11 @@
         }
       }
       running = false;
-      if (!stopped) timer = setTimeout(sync, changed && retry === 1200 ? 0 : retry);
+      if (!stopped) timer = setTimeout(sync, changed && !failed ? 0 : delay);
     };
     const wake = () => {
       changed = true;
-      if (!running && retry === 1200) {
+      if (!running && !failed) {
         clearTimeout(timer);
         timer = setTimeout(sync, 0);
       }
@@ -1881,15 +1890,21 @@
     const unsubscribe = vault.onLocalWrite(wake);
     const reconnect = () => {
       retry = 1200;
+      failed = false;
       wake();
     };
+    const resume = () => { if (!document.hidden) reconnect(); };
+    wakeDesktopSync = reconnect;
     window.addEventListener('online', reconnect);
+    document.addEventListener('visibilitychange', resume);
     timer = setTimeout(sync, 0);
     return () => {
       stopped = true;
+      wakeDesktopSync = () => {};
       unsubscribe();
       clearTimeout(timer);
       window.removeEventListener('online', reconnect);
+      document.removeEventListener('visibilitychange', resume);
     };
   });
 
@@ -1902,6 +1917,15 @@
     });
     wakeMobileSync = sync.wake;
     return sync.stop;
+  });
+
+  $effect(() => {
+    if (!mobileApp || !syncBeta || currentModal !== 'recent-vaults') return;
+    let stale = false;
+    void listMobileSyncProjects().then((projects) => {
+      if (!stale) mobileSyncedProjects = projects;
+    }).catch(() => {});
+    return () => { stale = true; };
   });
 
   function updateHeadingColor(value?: string) {
@@ -2247,7 +2271,7 @@
     return { page: currentModal, triggerId: trigger?.id, scrollTop: dialog.querySelector('.settings-scroll')?.scrollTop ?? 0 };
   }
 
-  async function showModal(kind: Modal | 'plugin-suggestion', trigger?: HTMLButtonElement) {
+  async function showModal(kind: Modal | 'plugin-suggestion', trigger?: HTMLButtonElement, syncProject?: string) {
     if (workspaceDeleteDialog?.open || mobileProjectBusy || mobileSyncEditing || settingsTransferBusy || model.managingFiles) return;
     closeLookup(false);
     defaultTemplateRequest = undefined;
@@ -2270,6 +2294,7 @@
     if (kind !== 'daily-template') finishJournalTemplate();
     menuRequest = undefined;
     settingsReturn = kind !== 'palette' && !isSettingsPage(kind) ? settingsLocation(trigger) : undefined;
+    initialMobileSyncProject = syncProject;
     currentModal = kind;
     modalError = '';
     settingsTransferStatus = '';
@@ -2279,6 +2304,7 @@
       if (kind === 'recent-vaults') {
         mobileProjectName = '';
         mobileProjectStatus = '';
+        mobileSyncedProjects = [];
       }
       void listMobileProjects().then((names) => { mobileProjects = names; }).catch((error) => {
         if (currentModal === kind) modalError = message(error);
@@ -8998,6 +9024,16 @@
           {/each}
         </ul>
       {/if}
+      {#if syncBeta}
+        <ul class="saved-workspaces" aria-label="Synced projects">
+          {#each mobileSyncedProjects as { id, name } (id)}
+            <li><button class="backlink" disabled={model.busy || mobileProjectBusy} onclick={() => showModal('lode-sync', undefined, id)}>
+              <Cloud size={16} /><span><strong>{mobileSyncProjectName(id, name)}</strong></span><ArrowRight size={15} />
+            </button></li>
+          {/each}
+        </ul>
+        <button class="secondary" disabled={model.busy || mobileProjectBusy} onclick={() => showModal('lode-sync')}><Cloud size={16} /> Lode Sync</button>
+      {/if}
       <form class="mobile-project-form" onsubmit={(event) => { event.preventDefault(); void manageMobileProject('create', mobileProjectName); }}>
         <label for="mobile-project-name">New project name</label>
         <input id="mobile-project-name" bind:value={mobileProjectName} maxlength="160" disabled={mobileProjectBusy || model.busy} required />
@@ -9360,12 +9396,12 @@
   {:else if currentModal === 'lode-sync'}
     {#if syncBeta && mobileApp}
       <LodeSyncSettings mobile editing={mobileSyncEditing}>
-        <MobileSyncProjects generation={mobileSyncGeneration} recovered={mobileSyncRecovered} issue={mobileSyncIssue}
+        <MobileSyncProjects initialProject={initialMobileSyncProject} generation={mobileSyncGeneration} recovered={mobileSyncRecovered} issue={mobileSyncIssue}
           {listPattern} {loadEditor} caret={caretPreferences} typography={theme.typography} {keyboard} oncopy={copy} onsync={() => wakeMobileSync()}
           onediting={(editing) => { mobileSyncEditing = editing; }} />
       </LodeSyncSettings>
     {:else if syncBeta}
-      <LodeSyncSettings vault={model.vault} issue={syncIssue} inspectProject onopen={async (root) => {
+      <LodeSyncSettings vault={model.vault} issue={syncIssue} inspectProject onsync={() => wakeDesktopSync()} onopen={async (root) => {
         await switchVault(undefined, undefined, root);
         if (model.vault?.root !== root) throw model.error || 'Could not open the synced project. Try opening the folder again.';
         closeModal();

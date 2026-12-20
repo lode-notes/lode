@@ -89,6 +89,11 @@ impl Target {
     }
 
     #[cfg(target_os = "ios")]
+    pub(super) fn begin_transfer(&self) -> Option<crate::community::platform::mobile_folders::SyncTransfer> {
+        crate::community::platform::mobile_folders::SyncTransfer::begin(&self.app)
+    }
+
+    #[cfg(target_os = "ios")]
     fn keychain_name(&self, suffix: &str) -> String {
         format!(
             "{:x}",
@@ -187,6 +192,18 @@ impl Target {
         key: &Key,
     ) -> Result<(), String> {
         self.write_blob(&format!("{user}-{project}"), Some(key.as_ref()))
+    }
+
+    pub(super) fn project_name(&self, user: Uuid, project: Uuid) -> Result<Option<Zeroizing<String>>, String> {
+        self.read_credential(&format!("{user}-{project}-name"))
+    }
+
+    pub(super) fn save_project_name(&self, user: Uuid, project: Uuid, name: &str) -> Result<(), String> {
+        let name = name.trim();
+        if name.chars().count() > 80 || name.chars().any(char::is_control) {
+            return Err("Choose a project name up to 80 characters long.".into());
+        }
+        self.write_credential(&format!("{user}-{project}-name"), (!name.is_empty()).then_some(name))
     }
 }
 

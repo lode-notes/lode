@@ -7,6 +7,7 @@ fn selection() -> Selection {
         folders: vec!["Archive/Selected".into()],
         excluded_notes: vec!["Archive/Selected/Private.md".into()],
         attachments: true,
+        automatic_attachments: false,
     }
 }
 
@@ -350,6 +351,7 @@ fn pause_resume_and_narrowing_scope_preserve_vault_and_outbox() {
         folders: vec![".".into()],
         excluded_notes: vec![],
         attachments: true,
+        automatic_attachments: false,
     };
     save(&path, &binding, true).unwrap();
     let requested = binding.selection.clone();

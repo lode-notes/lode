@@ -2,175 +2,20 @@
 //! record are saved together before any reservation or upload is attempted.
 use super::*;
 use crate::lode_sync::windows_beta::{
-    attachment::{Blob, Metadata, PLAINTEXT_LIMIT},
-    ApiError,
+    attachment::{Metadata, PLAINTEXT_LIMIT},
+    attachment_upload::{Submission, Upload},
 };
 
 const QUEUE: &str = "attachment-upload.json";
-const CONFLICT: &str = "The cloud attachment changed. The upload is still queued and the local file is unchanged. Clear the queue, refresh the cloud list, and review before uploading again.";
 
-#[derive(Deserialize, Serialize)]
-struct Upload {
-    project: Uuid,
-    item: Uuid,
-    attachment: Uuid,
-    operation: Uuid,
-    approved_under: Uuid,
-    base: u64,
-    record: String,
-    ciphertext: String,
-}
-
-impl Upload {
-    fn read(dir: &Path) -> Result<Option<Self>> {
-        match fs::File::open(dir.join(QUEUE)) {
-            Ok(file) => serde_json::from_reader(io::BufReader::new(file))
-                .map_err(io::Error::other)
-                .map_err(local_error),
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(local_error(e)),
-        }
+fn read_upload(dir: &Path) -> Result<Option<Upload>> {
+    match fs::File::open(dir.join(QUEUE)) {
+        Ok(file) => serde_json::from_reader(io::BufReader::new(file))
+            .map_err(io::Error::other)
+            .map_err(local_error),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(local_error(e)),
     }
-
-    async fn stage(
-        api: &Api,
-        session: &Session,
-        key: &crypto::Key,
-        project: Uuid,
-        item: Uuid,
-        base: u64,
-        approved_under: Uuid,
-        metadata: &Metadata,
-        bytes: &[u8],
-    ) -> Result<Self> {
-        let attachment = Uuid::new_v4();
-        let operation = Uuid::new_v4();
-        let blob = crypto::Content::Blob {
-            project,
-            item,
-            attachment,
-        };
-        let record = crypto::Content::Record {
-            project,
-            item,
-            operation,
-            kind: crypto::Kind::Attachment,
-            attachment: Some(attachment),
-        };
-        let encoded = Zeroizing::new(
-            serde_json::to_vec(metadata)
-                .map_err(io::Error::other)
-                .map_err(local_error)?,
-        );
-        let grant = crypto::EncryptionGrant::request(api, session, project).await?;
-        let ciphertext = STANDARD.encode(blob.encrypt_granted(grant, key, bytes)?);
-        let grant = crypto::EncryptionGrant::request(api, session, project).await?;
-        let record = STANDARD.encode(record.encrypt_granted(grant, key, &encoded)?);
-        Ok(Self {
-            project,
-            item,
-            attachment,
-            operation,
-            approved_under,
-            base,
-            record,
-            ciphertext,
-        })
-    }
-
-    fn metadata(&self, key: &crypto::Key) -> Result<(Metadata, Blob)> {
-        Metadata::from_row(
-            self.project,
-            self.item,
-            &json!({
-                "item_id": self.item, "operation_id": self.operation, "kind": "attachment",
-                "ciphertext": self.record, "attachment_id": self.attachment,
-            }),
-            key,
-        )?
-        .ok_or_else(|| "Invalid queued Lode Sync attachment.".into())
-    }
-
-    async fn push(&self, api: &Api, session: &Session) -> std::result::Result<Value, ApiError> {
-        api.post("rest/v1/rpc/lode_sync_push", Some(&session.access), json!({
-            "p_project_id": self.project, "p_item_id": self.item, "p_operation_id": self.operation,
-            "p_base_revision": self.base.to_string(), "p_kind": "attachment",
-            "p_ciphertext": self.record, "p_attachment_id": self.attachment,
-        })).await
-    }
-
-    async fn reserve(
-        &self,
-        api: &Api,
-        session: &Session,
-        size: usize,
-    ) -> std::result::Result<Value, ApiError> {
-        api.post(
-            "rest/v1/rpc/lode_sync_reserve_attachment", Some(&session.access), json!({
-                "p_project_id": self.project, "p_item_id": self.item, "p_attachment_id": self.attachment,
-                "p_encrypted_bytes": size,
-            }),
-        ).await
-    }
-
-    async fn upload_blob(&self, api: &Api, session: &Session, bytes: Vec<u8>) -> bool {
-        api.client
-            .post(
-                api.url
-                    .join(&format!("storage/v1/object/lode-sync/{}", self.attachment,))
-                    .expect("Storage path with UUID"),
-            )
-            .header("apikey", &api.key)
-            .bearer_auth(&session.access)
-            .header("Content-Type", "application/octet-stream")
-            .body(bytes)
-            .send()
-            .await
-            .is_ok_and(|r| r.status().is_success())
-    }
-
-    async fn submit(&self, api: &Api, session: &Session, bytes: Vec<u8>) -> Result<Submission> {
-        let uploaded = match self.reserve(api, session, bytes.len()).await {
-            Ok(response) if response["object_name"] == self.attachment.to_string() => {
-                match response["state"].as_str() {
-                    Some("linked") => true,
-                    Some("reserved") => self.upload_blob(api, session, bytes).await,
-                    _ => return Err("Unexpected Lode Sync attachment reservation state.".into()),
-                }
-            }
-            // Still try the exact push: a previously accepted operation can
-            // be replayed without re-uploading the blob.
-            Err(e) if reservation_unavailable(&e) => false,
-            Err(e) => return Err(e.message()),
-            Ok(_) => return Err("Unexpected Lode Sync attachment reservation.".into()),
-        };
-        match self.push(api, session).await {
-            Ok(reply) if reply["status"] == "accepted" => {
-                if revision(&reply["revision"]).map_err(local_error)? <= self.base {
-                    return Err("Unexpected Lode Sync attachment acknowledgment.".into());
-                }
-                Ok(Submission::Accepted)
-            }
-            Ok(reply) if reply["status"] == "conflict" => Err(CONFLICT.into()),
-            Ok(_) => Err("Unexpected Lode Sync attachment upload response.".into()),
-            Err(e) if reservation_unavailable(&e) => Ok(Submission::Expired),
-            // Includes a lost Storage ACK and a duplicate response. The push
-            // above checks the stored size; only retry when it cannot link it.
-            Err(e) if !uploaded && e.postgres("P0001", "attachment upload missing or wrong size") => {
-                Err("Could not finish the Lode Sync attachment upload. It will retry automatically.".into())
-            }
-            Err(e) => Err(e.message()),
-        }
-    }
-}
-
-enum Submission {
-    Accepted,
-    Expired,
-}
-
-fn reservation_unavailable(error: &ApiError) -> bool {
-    error.postgres("P0001", "attachment reservation unavailable")
 }
 
 fn permit(binding: &Binding, path: &str) -> Result<()> {
@@ -207,7 +52,7 @@ pub(in crate::lode_sync::windows_beta::project) fn attachment_upload_catalog(
 ) -> Result<Value> {
     let worker = open_worker(root, path, binding)?;
     let dir = worker.path.parent().unwrap();
-    let queued = if let Some(upload) = Upload::read(dir)? {
+    let queued = if let Some(upload) = read_upload(dir)? {
         if upload.project != binding.project {
             return Err("Invalid Lode Sync attachment queue binding.".into());
         }
@@ -231,7 +76,7 @@ pub(in crate::lode_sync::windows_beta::project) fn cancel_attachment_upload(
 ) -> Result<Value> {
     let worker = open_worker(root, binding_path, binding)?;
     let dir = worker.path.parent().unwrap();
-    if Upload::read(dir)?.is_some_and(|upload| upload.operation.to_string() == operation_id) {
+    if read_upload(dir)?.is_some_and(|upload| upload.operation.to_string() == operation_id) {
         fs::remove_file(dir.join(QUEUE)).map_err(local_error)?;
     }
     Ok(Value::Null)
@@ -283,7 +128,7 @@ pub(in crate::lode_sync::windows_beta::project) async fn queue_attachment(
         binding.project,
         item,
         base,
-        approval,
+        Some(approval),
         &metadata,
         &bytes,
     )
@@ -299,18 +144,18 @@ pub(super) async fn send(
     session: &Session,
     key: &crypto::Key,
     binding: &Binding,
-) -> Result<()> {
+) -> Result<bool> {
     if !binding.consent.approved() || !binding.selection.attachments {
-        return Ok(());
+        return Ok(false);
     }
     let dir = worker.path.parent().unwrap().to_owned();
-    let Some(upload) = Upload::read(&dir)? else {
-        return Ok(());
+    let Some(upload) = read_upload(&dir)? else {
+        return Ok(false);
     };
     if upload.project != binding.project {
         return Err("Invalid Lode Sync attachment queue binding.".into());
     }
-    if Some(upload.approved_under) != binding.consent.approval_id() {
+    if upload.approved_under != binding.consent.approval_id() {
         return Err("The upload selection changed. Clear the queued attachment and queue it again under the new approval.".into());
     }
     let (metadata, blob) = upload.metadata(key)?;
@@ -347,7 +192,57 @@ pub(super) async fn send(
             local(move || save_json(&queue, &replacement).map_err(local_error)).await?;
         }
     }
-    Ok(())
+    Ok(true)
+}
+
+pub(super) async fn queue_new(
+    worker: &Worker,
+    api: &Api,
+    session: &Session,
+    key: &crypto::Key,
+    binding: &Binding,
+    entries: &[Entry],
+) -> Result<bool> {
+    if entries.is_empty() || !binding.selection.automatic_attachments || !binding.consent.approved() {
+        return Ok(false);
+    }
+    let mut paths = HashSet::new();
+    let mut missing_hashes = HashSet::new();
+    for (&id, row) in &worker.journal.deferred {
+        if row["kind"] == "attachment" {
+            if let Some((cloud, _)) = Metadata::from_row(binding.project, id, row, key)? {
+                paths.insert(folded(&cloud.path));
+                if vault::attachment_path_ok(&cloud.path)
+                    && matches!(fs::symlink_metadata(worker.root.join(&cloud.path)), Err(err) if err.kind() == ErrorKind::NotFound)
+                {
+                    missing_hashes.insert(cloud.sha256);
+                }
+            }
+        }
+    }
+    for entry in entries {
+        if entry.bytes > PLAINTEXT_LIMIT as u64 || paths.contains(&folded(&entry.path)) || permit(binding, &entry.path).is_err() {
+            continue;
+        }
+        let bytes = match vault::read_attachment(&worker.root, &entry.path, PLAINTEXT_LIMIT) {
+            Ok(bytes) => bytes,
+            Err(_) => continue, // A scan and a concurrent file save can overlap.
+        };
+        let sha256 = digest(&bytes);
+        if missing_hashes.contains(&sha256) {
+            // A missing cloud path with matching bytes may be a local move.
+            // Keep it for review until the worker can track moves.
+            continue;
+        }
+        verify_review(worker, binding, &entry.path, &bytes)?;
+        let metadata = Metadata { version: 1, path: entry.path.clone(), plaintext_bytes: bytes.len() as u64, sha256 };
+        let upload = Upload::stage(api, session, key, binding.project, Uuid::new_v4(), 0,
+            binding.consent.approval_id(), &metadata, &bytes).await?;
+        let path = worker.path.with_file_name(QUEUE);
+        local(move || save_json(&path, &upload).map_err(local_error)).await?;
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 #[cfg(test)]
@@ -372,6 +267,7 @@ pub(in crate::lode_sync::windows_beta::project) async fn verify_upload(
         folders: vec![".".into()],
         excluded_notes: vec![],
         attachments: true,
+        automatic_attachments: false,
     };
     let approve = |binding: Binding| {
         let review = consent::prepare(
@@ -414,7 +310,7 @@ pub(in crate::lode_sync::windows_beta::project) async fn verify_upload(
     )
     .await?;
     let journal = journal_dir(&binding_path, binding.project);
-    let upload = Upload::read(&journal)?.ok_or("Missing durable attachment upload.")?;
+    let upload = read_upload(&journal)?.ok_or("Missing durable attachment upload.")?;
     attachment_ids.push(upload.attachment);
     verify_quota(
         backend,
@@ -467,7 +363,7 @@ pub(in crate::lode_sync::windows_beta::project) async fn verify_upload(
         )
         .await
         .map_err(|e| e.message())?;
-    if Upload::read(&journal)?.is_some() || history.len() != 1 {
+    if read_upload(&journal)?.is_some() || history.len() != 1 {
         return Err(
             "Restart after losing the push acknowledgment did not clear the queue exactly once."
                 .into(),
@@ -502,7 +398,7 @@ pub(in crate::lode_sync::windows_beta::project) async fn verify_upload(
         path.into(),
     )
     .await?;
-    let newer = Upload::read(&journal)?.ok_or("Missing second attachment upload.")?;
+    let newer = read_upload(&journal)?.ok_or("Missing second attachment upload.")?;
     attachment_ids.push(newer.attachment);
     send(&mut reopened, api, session, key, &binding).await?;
     let fetch_history = || {

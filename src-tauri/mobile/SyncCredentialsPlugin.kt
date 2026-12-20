@@ -33,7 +33,7 @@ class SyncCredential {
 @TauriPlugin
 class SyncCredentialsPlugin(private val activity: Activity) : Plugin(activity) {
   private val alias = "lode-sync-local-v1"
-  private val credentialNames = Regex("[a-f0-9]{64}-(session|[a-f0-9-]{36}-[a-f0-9-]{36})")
+  private val credentialNames = Regex("[a-f0-9]{64}-(session|[a-f0-9-]{36}-[a-f0-9-]{36}(-name)?)")
   private val directory = File(activity.noBackupFilesDir, "lode-sync-credentials")
 
   @Command
