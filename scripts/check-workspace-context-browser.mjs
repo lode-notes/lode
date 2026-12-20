@@ -52,6 +52,8 @@ test('pane sidebars target their own pane, reveal at its edges, and restore with
   const second = page.getByRole('region', { name: 'Note pane 2' });
   const files = second.getByRole('complementary', { name: 'Files in note pane 2' });
   const outline = second.getByRole('complementary', { name: 'Outline in note pane 2' });
+  const borderColor = (pane) => pane.evaluate((element) => getComputedStyle(element).borderTopColor);
+  assert.equal(await borderColor(first), 'rgb(102, 181, 138)');
   await page.getByRole('button', { name: 'Split notes' }).click();
   await page.getByRole('menuitem', { name: 'Split right' }).click();
   await second.waitFor();
@@ -59,8 +61,9 @@ test('pane sidebars target their own pane, reveal at its edges, and restore with
 
   const actions = page.getByRole('button', { name: 'Open files and tab actions', exact: true }).nth(1);
   await actions.click();
-  const left = page.getByLabel('Left sidebar (Files)', { exact: true });
-  const right = page.getByLabel('Right sidebar (Outline)', { exact: true });
+  const sidebars = page.getByRole('group', { name: 'Pane sidebars', exact: true });
+  const left = sidebars.getByRole('combobox', { name: /^Left sidebar \(Files\)/ });
+  const right = sidebars.getByRole('combobox', { name: /^Right sidebar \(Outline\)/ });
   assert.equal(await left.inputValue(), 'hidden');
   assert.equal(await right.inputValue(), 'hidden');
   await left.selectOption('shown');
@@ -71,6 +74,9 @@ test('pane sidebars target their own pane, reveal at its edges, and restore with
     .getByRole('tab', { name: 'Daily notes', selected: true }).waitFor();
   await page.getByRole('tablist', { name: 'Open files in first note pane' })
     .getByRole('tab', { name: 'Start here', selected: true }).waitFor();
+  await page.getByRole('complementary', { name: 'Project sidebar', exact: true }).waitFor();
+  assert.equal(await borderColor(first), 'rgba(0, 0, 0, 0)');
+  assert.equal(await borderColor(second), 'rgb(102, 181, 138)');
   assert.equal(await first.locator('.pane-sidebar').count(), 0);
 
   await page.mouse.move(0, 0);
@@ -92,6 +98,13 @@ test('pane sidebars target their own pane, reveal at its edges, and restore with
   await workspaces.getByRole('button', { name: /^Pane sidebars/ }).click();
   await files.waitFor();
   assert.equal(await outline.evaluate((aside) => aside.classList.contains('auto-hide')), true);
+
+  await runPaletteCommand(page, 'Switch to light mode');
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  await page.keyboard.press('Alt+1');
+  await first.and(page.locator('[data-active]')).waitFor();
+  assert.equal(await borderColor(first), 'rgb(82, 102, 60)');
+  assert.equal(await borderColor(second), 'rgba(0, 0, 0, 0)');
 }));
 
 test('footnote placement is saved in the note and changes its reading view', { timeout: 60000 }, () => withApp(async (page) => {
