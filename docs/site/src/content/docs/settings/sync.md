@@ -31,11 +31,11 @@ To connect a folder that already has notes, open it and choose **Link the curren
 
 1. After syncing a project from desktop, tap the **Lode Sync** cloud button on your phone and sign in to the same account.
 2. Enter the passphrase or recovery key and tap **Unlock and open project**. If the account has multiple projects, match the project ID shown in desktop Sync settings. Give the project a name on this device to find it in the **Projects** picker later.
-3. Open a note under **Synced notes**. Lode downloads updates automatically while the app is open and connected. Downloaded notes remain readable offline.
+3. Choose **Open in workspace**, or open the named project from the **Projects** picker. Use the regular editor, file tree, tabs, and note search. Downloaded notes remain readable offline.
 
 ## Edit synced notes on mobile
 
-Choose **New note** or open a note and choose **Edit note**, **Rename**, or **Delete…**. Lode saves changes on the phone and queues them for the next connection. Confirm a deletion to remove the note across synced devices.
+Create a note, edit it in the workspace, or use its file actions to rename or delete it. Lode saves changes on the phone and queues them for the next connection. Confirm a deletion to remove the note across synced devices. On Android, queued saves can upload while the app is closed if Android runs its job and provides a connection.
 
 Lode can merge edits to separate lines of a shared Markdown revision. When changes overlap, Lode preserves your edit as a recovered copy and syncs it automatically. Look for **Recovered** in the copy’s filename. A queued recovery copy stays available if uploads are temporarily blocked.
 
@@ -43,7 +43,7 @@ Use **Quick capture to Inbox → Save to Inbox** for a quick note. Include `Inbo
 
 ## Transfer attachments and review history
 
-To upload on desktop, include attachments in the selection, then enable automatic uploads for new attachments or queue a file under **Attachment uploads**. On mobile, choose **Attachments → Add attachment** to queue a file, including while offline. Open synced files from a note link or the attachment list. Desktop downloads preserve existing local files. Moving or deleting a local attachment leaves its cloud copy in place. Use **Browse version history** on desktop to restore retained versions.
+To upload on desktop, include attachments in the selection, then enable automatic uploads for new attachments or queue a file under **Attachment uploads**. A separate option syncs replacements, moves within the selection, and Lode Trash actions for files already verified against the cloud. On mobile, choose **Attachments → Add attachment** to queue a file, or use **Manage** on a synced attachment to move, replace, or delete it. Open synced files from a link or the attachment list. Desktop downloads preserve existing local files. Use **Browse version history** on desktop to restore retained versions.
 
 Each synced file keeps its current copy and up to 15 previous revisions after cleanup. Sync keeps the five most recent previous revisions and one additional revision per UTC day for today and the previous nine days, when those days contain older changes. Previous revisions expire 30 days after replacement at the latest. [Cloud retention policy](https://lodenotes.com/sync/retention/).
 

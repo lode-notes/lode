@@ -11,6 +11,7 @@ import { writeNoteComposition } from './note-composition-write';
 import { analyzeNote, noteAttachmentReferences, noteMetadata, noteOutline, replaceEmbeddedBlock } from './markdown';
 import { taskMarkerChange } from './markdown-tasks';
 import { backgroundNoteLength, NoteAnalysisClient } from './note-analysis-client';
+import { restoreSyncedNoteLineEndings } from './mobile-sync';
 import { frontmatter, frontmatterMetadata, migrateNoteProperties, noteProperties, readStructuredFrontmatter, removeNoteProperty, setNoteProperty, updateStructuredFrontmatter } from './frontmatter';
 import type { PropertyChangeRequest, PropertyValue } from './frontmatter';
 import type { MarkdownFormatOptions, MarkdownLineChange } from './markdown-quality';
@@ -199,7 +200,7 @@ export class NoteDocument {
   }
 
   private scheduleCheckpoint() {
-    if (this.disposed || !this.vault || !this.dirty || this.checkpointTimer !== undefined) return;
+    if (this.disposed || !this.vault || this.vault.synced || !this.dirty || this.checkpointTimer !== undefined) return;
     this.checkpointTimer = setTimeout(async () => {
       this.checkpointTimer = undefined;
       const vault = this.vault;
@@ -224,6 +225,7 @@ export class NoteDocument {
   }
 
   async restoreDraft(vault: DesktopVault) {
+    if (vault.synced) return;
     const path = this.active;
     const raw = this.raw;
     let savedDraft: RecoveryDraft | undefined;
@@ -285,7 +287,7 @@ export class NoteDocument {
   async checkOutsideEdit(force = false) {
     const vault = this.vault;
     const path = this.active;
-    if (this.disposed || !vault || !path || this.workspace.busy || this.saving) return;
+    if (this.disposed || !vault || !path || this.workspace.busy || this.saving || (vault.synced && this.dirty)) return;
     if (this.pendingCheck) return this.pendingCheck;
     this.pendingCheck = (async () => {
       try {
@@ -373,7 +375,8 @@ export class NoteDocument {
             const value = this.draft;
             const changes = this.backupChanges || charactersChanged(this.saved, value);
             const previous = this.raw;
-            const raw = diskText(value, previous);
+            const raw = vault.synced ? (previous.startsWith('\ufeff') ? '\ufeff' : '')
+              + restoreSyncedNoteLineEndings(previous.replace(/^\ufeff/, ''), value) : diskText(value, previous);
             await vault.save(path, previous, raw);
             this.lastSavedAt = Date.now();
             this.backupChanges = Math.max(0, this.backupChanges - changes);
@@ -415,7 +418,7 @@ export class NoteDocument {
     if (await this.flush()) return true;
     const vault = this.vault;
     const path = this.active;
-    if (!vault || this.outsideVersion === undefined) return false;
+    if (!vault || vault.synced || this.outsideVersion === undefined) return false;
     try {
       while (this.vault === vault && this.active === path && this.outsideVersion !== undefined) {
         const draft = this.draft;
@@ -649,11 +652,12 @@ export class Workspace {
   }
 
   saveRecovery(vault: DesktopVault, path: string, versions: RecoveryVersion[], draft?: RecoveryDraft | null) {
+    if (vault.synced) return Promise.resolve();
     return this.queueRecovery(() => this.recovery.write(vault.root, path, versions, draft));
   }
 
   async trackBackupEdit(document: NoteDocument, vault: DesktopVault, path: string, raw: string, changes: number) {
-    if (!changes) return;
+    if (!changes || vault.synced) return;
     const bytes = new TextEncoder().encode(raw).byteLength;
     const time = Date.now();
     try {
@@ -672,7 +676,7 @@ export class Workspace {
     if (this.backupSweep && !trim) return this.backupSweep;
     if (this.backupSweep) await this.backupSweep;
     const vault = this.vault;
-    if (!vault) return;
+    if (!vault || vault.synced) return;
     const sweep = this.queueRecovery(async () => {
       for (const note of await this.recovery.backupNotes(vault.root)) {
         if (this.vault !== vault) return;
@@ -755,7 +759,7 @@ export class Workspace {
     return recent && this.grantedRoots.has(recent) ? new DesktopVault(recent) : DesktopVault.pick(recent, title);
   }
 
-  async openFolder(recent?: string, requested?: string | { projectNote: string }, grantedRoot?: string, preferredNote?: string) {
+  async openFolder(recent?: string, requested?: string | { projectNote: string }, grantedRoot?: string | DesktopVault, preferredNote?: string) {
     if (this.busy) return;
     this.busy = this.managingFiles = true;
     this.error = '';
@@ -763,7 +767,7 @@ export class Workspace {
       if (!(await this.prepareToLeave())) return;
       // The native file scope already includes the folder selected by the originating window.
       const root = grantedRoot ?? (typeof requested === 'string' && requested ? recent : undefined);
-      const vault = root ? new DesktopVault(root) : await this.selectProjectFolder(recent);
+      const vault = root instanceof DesktopVault ? root : root ? new DesktopVault(root) : await this.selectProjectFolder(recent);
       if (!vault) return;
       if (vault.root === this.vault?.root) return;
       const { entries, skippedFolders } = await vault.list();
@@ -772,7 +776,7 @@ export class Workspace {
       if (typeof requested === 'string' && requested && !entries.some(({ path, kind }) => path === requested && kind !== 'folder')) {
         throw new Error('The tab’s file is no longer in the project.');
       }
-      this.grantedRoots.add(vault.root);
+      if (!vault.synced) this.grantedRoots.add(vault.root);
       if (this.vault) await this.onPluginProjectClose?.(this.vault);
       this.clearDocuments();
       this.pluginSearch.destroy();
@@ -812,7 +816,10 @@ export class Workspace {
 
   private async readDocument(path: string) {
     const vault = this.vault;
-    const [raw, stamp] = await Promise.all([vault ? this.readNoteForWorkspace(vault, path) : this.sampleText(path), vault?.noteStamp(path).catch(() => undefined)]);
+    const [raw, stamp] = await Promise.all([
+      vault?.synced ? vault.readEditableNote(path) : vault ? this.readNoteForWorkspace(vault, path) : this.sampleText(path),
+      vault && !vault.synced ? vault.noteStamp(path).catch(() => undefined) : undefined,
+    ]);
     if (raw === undefined) throw new Error('This note could not be found.');
     const document = new NoteDocument(this, path, raw, stamp?.modifiedAt);
     const source = document.draft;
@@ -1161,6 +1168,7 @@ export class Workspace {
   }
 
   async indexSearchAttachments(vault: DesktopVault, entries: readonly VaultEntry[], ocr: PdfOcrOptions | undefined, signal: AbortSignal) {
+    if (vault.synced) return;
     if (vault !== this.attachmentIndexVault) {
       this.attachmentIndex.clear();
       this.attachmentIndexVault = vault;
@@ -1985,6 +1993,7 @@ export class Workspace {
   }
 
   private async commitVaultChange(vault: DesktopVault, change: VaultChange, check?: () => void, restoreFrom?: string) {
+    if (vault.synced) throw new Error('This multi-file change requires a local project folder.');
     const history = await this.recovery.vaultChanges(vault.root);
     if (history.pending) throw new Error('Use Undo last project change to recover the interrupted operation first.');
     const archives = (change.archives ?? []).map((item) => ({ ...item, stored: restoreFrom ?? `${trashFolder}/${crypto.randomUUID()}/${fileName(item.path)}` }));
@@ -2664,6 +2673,12 @@ export class Workspace {
   async trashAttachments(expected: DesktopVault, paths: readonly string[], onlyUnused: boolean) {
     return this.manageVaultChange(async (vault) => {
       if (vault !== expected) throw new Error('The active project changed. Review the attachments again.');
+      if (vault.synced) {
+        if (paths.length !== 1 || onlyUnused) throw new Error('Delete one synced attachment at a time from the file list.');
+        await vault.trashSyncedAttachment(paths[0]);
+        this.entries = this.entries.filter(({ path }) => path !== paths[0]);
+        return;
+      }
       const archives: VaultArchive[] = [];
       for (const path of paths) archives.push({ path, fingerprint: await vault.attachmentIdentity(path) });
       if (onlyUnused && (await this.unusedAttachments(vault, paths)).length !== paths.length) {

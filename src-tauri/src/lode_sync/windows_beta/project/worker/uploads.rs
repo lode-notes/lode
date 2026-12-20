@@ -18,7 +18,7 @@ fn read_upload(dir: &Path) -> Result<Option<Upload>> {
     }
 }
 
-fn permit(binding: &Binding, path: &str) -> Result<()> {
+pub(super) fn permit(binding: &Binding, path: &str) -> Result<()> {
     if !binding.consent.approved() || !binding.selection.attachments {
         return Err("Approve a sync selection that includes attachment uploads first.".into());
     }
@@ -28,7 +28,7 @@ fn permit(binding: &Binding, path: &str) -> Result<()> {
     Ok(())
 }
 
-fn verify_review(worker: &Worker, binding: &Binding, path: &str, bytes: &[u8]) -> Result<()> {
+pub(super) fn verify_review(worker: &Worker, binding: &Binding, path: &str, bytes: &[u8]) -> Result<()> {
     if binding.consent.needs_first_review(worker.journal.first_sent)
         && !consent::recheck_first_upload(&worker.root, binding)?
             .iter()
@@ -37,6 +37,10 @@ fn verify_review(worker: &Worker, binding: &Binding, path: &str, bytes: &[u8]) -
         return Err("The queued attachment no longer matches the upload review.".into());
     }
     Ok(())
+}
+
+pub(super) fn write_upload(worker: &Worker, upload: &Upload) -> Result<()> {
+    save_json(&worker.path.with_file_name(QUEUE), upload).map_err(local_error)
 }
 
 fn open_worker(root: PathBuf, path: &Path, binding: &Binding) -> Result<Worker> {
@@ -169,8 +173,11 @@ pub(super) async fn send(
     folder_service_check(&worker.root)?;
     let queue = dir.join(QUEUE);
     match upload.submit(api, session, ciphertext).await? {
-        Submission::Accepted => {
+        Submission::Accepted(revision) => {
             worker.journal.first_sent = binding.consent.approval_id();
+            if binding.selection.follow_attachment_changes {
+                attachment_changes::record_upload(worker, upload.item, upload.base, revision, &metadata)?;
+            }
             worker.save().map_err(local_error)?;
             fs::remove_file(queue).map_err(local_error)?;
         }
@@ -221,7 +228,8 @@ pub(super) async fn queue_new(
         }
     }
     for entry in entries {
-        if entry.bytes > PLAINTEXT_LIMIT as u64 || paths.contains(&folded(&entry.path)) || permit(binding, &entry.path).is_err() {
+        if entry.bytes > PLAINTEXT_LIMIT as u64 || paths.contains(&folded(&entry.path))
+            || worker.journal.attachment_changes.holds_path(&entry.path) || permit(binding, &entry.path).is_err() {
             continue;
         }
         let bytes = match vault::read_attachment(&worker.root, &entry.path, PLAINTEXT_LIMIT) {
@@ -268,6 +276,7 @@ pub(in crate::lode_sync::windows_beta::project) async fn verify_upload(
         excluded_notes: vec![],
         attachments: true,
         automatic_attachments: false,
+        follow_attachment_changes: false,
     };
     let approve = |binding: Binding| {
         let review = consent::prepare(
@@ -347,7 +356,7 @@ pub(in crate::lode_sync::windows_beta::project) async fn verify_upload(
     // Let push commit, but simulate losing its ACK by retaining the queue.
     if !matches!(
         upload.submit(api, session, ciphertext).await?,
-        Submission::Accepted
+        Submission::Accepted(_)
     ) {
         return Err(
             "Retry after losing the Storage acknowledgment did not link the attachment.".into(),

@@ -55,20 +55,25 @@ if (platform === 'android') {
     }
   }
   const config = JSON.parse(readFileSync(new URL('../src-tauri/tauri.android.conf.json', import.meta.url), 'utf8'));
-  for (const name of ['MainActivity.kt', 'PrintPlugin.kt', 'SyncCredentialsPlugin.kt', 'PluginFolders.kt', 'CaptureWidgetProvider.kt']) {
+  for (const name of ['MainActivity.kt', 'PrintPlugin.kt', 'SyncCredentialsPlugin.kt', 'SyncJob.kt', 'PluginFolders.kt', 'CaptureWidgetProvider.kt']) {
     copyFileSync(new URL(`../src-tauri/mobile/${name}`, import.meta.url),
       new URL(`app/src/main/java/${config.identifier.replaceAll('.', '/')}/${name}`, project));
   }
   cpSync(new URL('../src-tauri/mobile/res/', import.meta.url), new URL('app/src/main/res/', project), { recursive: true });
   const manifest = new URL('app/src/main/AndroidManifest.xml', project);
   const xml = readFileSync(manifest, 'utf8');
-  const manifestEntries = ['RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS', 'ACCESS_NETWORK_STATE']
+  const manifestEntries = ['RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS', 'ACCESS_NETWORK_STATE', 'RECEIVE_BOOT_COMPLETED']
     .filter((name) => !xml.includes(`android.permission.${name}"`))
     .map((name) => `\n    <uses-permission android:name="android.permission.${name}" />`);
   if (!xml.includes('android.hardware.microphone"')) {
     manifestEntries.push('\n    <uses-feature android:name="android.hardware.microphone" android:required="false" />');
   }
   let updated = xml.replace(/<manifest\b[^>]*>/, (tag) => tag + manifestEntries.join(''));
+  if (!updated.includes('android:name=".SyncJob"')) {
+    updated = updated.replace('    </application>', `        <service android:name=".SyncJob"
+            android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
+    </application>`);
+  }
   if (!updated.includes('android:name=".CaptureWidgetProvider"')) {
     updated = updated.replace('    </application>', `        <receiver
             android:name=".CaptureWidgetProvider"

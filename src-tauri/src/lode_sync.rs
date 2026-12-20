@@ -69,6 +69,10 @@ pub(crate) enum ProjectAction {
         from: String,
         to: String,
     },
+    TrackAttachmentTrash {
+        root: String,
+        path: String,
+    },
     Catalog {
         root: String,
     },
@@ -79,6 +83,8 @@ pub(crate) enum ProjectAction {
         attachments: bool,
         #[serde(default)]
         automatic_attachments: bool,
+        #[serde(default)]
+        follow_attachment_changes: bool,
         passphrase: String,
         exclusive: bool,
     },
@@ -127,6 +133,8 @@ pub(crate) enum ProjectAction {
         attachments: bool,
         #[serde(default)]
         automatic_attachments: bool,
+        #[serde(default)]
+        follow_attachment_changes: bool,
         exclusive: bool,
     },
     ConfirmUpload {

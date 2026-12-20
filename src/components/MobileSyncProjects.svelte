@@ -1,7 +1,7 @@
 <script lang="ts">
   import SettingsBackButton from './SettingsBackButton.svelte';
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { listMobileSyncProjects, mobileSync, mobileSyncProjectName, restoreSyncedNoteLineEndings, type MobileSyncProject } from '../lib/mobile-sync';
+  import { attachmentBase64, listMobileSyncProjects, mobileSync, mobileSyncProjectName, restoreSyncedNoteLineEndings, type MobileSyncProject } from '../lib/mobile-sync';
   import { renderMarkdown } from '../lib/markdown';
   import type { OrderedListMarker } from '../lib/ordered-list-style';
   import { normalizeLineEndings } from '../lib/text-cleanup';
@@ -12,18 +12,19 @@
   import type { KeyboardSettings } from '../lib/keyboard';
   import type { TypingPreferences } from '../lib/theme';
 
-  let { initialProject, generation, recovered, issue, listPattern, loadEditor, caret, typography, keyboard, oncopy, onsync, onediting }: {
+  let { initialProject, generation, recovered, issue, listPattern, loadEditor, caret, typography, keyboard, oncopy, onsync, onopen, onediting }: {
     initialProject?: string;
     generation: number; recovered: number; issue: string; listPattern: readonly OrderedListMarker[];
     loadEditor: () => Promise<typeof import('./Editor.svelte')>; caret: CaretPreferences; typography: TypingPreferences; keyboard: KeyboardSettings;
     oncopy: (text: string) => Promise<void>; onsync: () => void; onediting: (editing: boolean) => void;
+    onopen: (project: MobileSyncProject) => Promise<void>;
   } = $props();
 
   type Summary = { item: string; path: string; state: 'synced' | 'queued' | 'conflict' };
   type NoteContent = { path: string; text: string; operation: string };
   type OpenNote = NoteContent & { item: string; conflict: boolean };
   type ConflictSource = { state: 'downloaded'; note: NoteContent } | { state: 'deleted' | 'unavailable' };
-  type Attachment = { item: string; path: string; bytes: number; revision: string };
+  type Attachment = { item: string; path: string; bytes: number; revision: string; pending?: boolean };
   type AttachmentList = { files: Attachment[]; pending: boolean };
 
   let localProjects = $state<MobileSyncProject[]>([]);
@@ -50,6 +51,8 @@
   let attachmentPending = $state(false);
   let discardingAttachment = $state(false);
   let attachmentView = $state<{ name: string; url: string; image: boolean }>();
+  let attachmentAction = $state<{ kind: 'rename' | 'delete' | 'replace'; file: Attachment }>();
+  let attachmentDestination = $state('');
   let captureOpen = $state(false);
   let draft = $state('');
   let captureInput = $state<HTMLTextAreaElement>();
@@ -174,6 +177,7 @@
     notes = [];
     attachments = undefined;
     attachmentPending = discardingAttachment = false;
+    attachmentAction = undefined;
     closeAttachment();
     openNote = undefined;
     captureOpen = false;
@@ -344,22 +348,30 @@
     });
   }
 
-  function addAttachment(files: AttachmentInput[], origin = '', insert?: (markdown: string) => boolean) {
+  function changeAttachment() {
+    const action = attachmentAction;
+    if (!action || action.kind === 'replace') return;
+    return run(async () => {
+      const { item, revision } = action.file;
+      const path = action.kind === 'delete' ? null : attachmentDestination.trim();
+      if (path === '') return;
+      await mobileSync({ type: 'edit_attachment', project, item, revision, path });
+      attachmentAction = undefined;
+      await refreshAttachments();
+      notice = 'Attachment change queued for sync.';
+      onsync();
+    });
+  }
+
+  function addAttachment(files: AttachmentInput[], origin = '', insert?: (markdown: string) => boolean, replacement?: Attachment) {
     if (!files.length) return;
     return run(async () => {
       if (files.length !== 1) throw 'Add one attachment at a time.';
       const [{ file, name }] = files;
-      if (file.size > 25 * 1024 * 1024 - 33) throw 'This file exceeds the 25 MiB encrypted attachment limit.';
-      const base64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (typeof reader.result === 'string') resolve(reader.result.slice(reader.result.indexOf(',') + 1));
-          else reject('Could not read the attachment.');
-        };
-        reader.onerror = reader.onabort = () => reject('Could not read the attachment.');
-        reader.readAsDataURL(file);
-      });
-      const path = await mobileSync<string>({ type: 'queue_attachment', project, folder: parentPath(origin), name, base64 });
+      const base64 = await attachmentBase64(file);
+      const path = await mobileSync<string>({ type: 'queue_attachment', project, folder: parentPath(origin), name, base64,
+        replacement: replacement && { item: replacement.item, revision: replacement.revision } });
+      attachmentAction = undefined;
       insert?.(markdownFileLink(origin, path, name));
       attachmentPending = true;
       notice = `${name} saved on this device and queued for upload.`;
@@ -541,7 +553,11 @@
       {/if}
     {:else}
       <div class="sync-actions">
-        <button class="primary" disabled={busy} onclick={beginNewNote}>New note</button>
+        <button class="primary" disabled={busy} onclick={() => run(async () => {
+          const saved = localProjects.find(({ id }) => id === project);
+          if (saved) await onopen(saved);
+        })}>Open in workspace</button>
+        <button class="secondary" disabled={busy} onclick={beginNewNote}>New note</button>
         <button class="secondary" disabled={busy} onclick={() => { captureOpen = true; }}>Quick capture to Inbox</button>
         <button class="secondary" disabled={busy} onclick={listAttachments}>{attachments ? 'Refresh attachments' : 'Attachments'}</button>
       </div>
@@ -567,10 +583,47 @@
         {#if attachments.length}
           <ul class="sync-notes" aria-label="Synced attachments">
             {#each attachments as attachment (attachment.item)}
-              <li><button class="backlink" disabled={busy} onclick={() => openAttachment(attachment)}>{attachment.path}</button></li>
+              <li>
+                <button class="backlink" disabled={busy} onclick={() => openAttachment(attachment)}>{attachment.path}{attachment.pending ? ' · Queued' : ''}</button>
+                {#if !attachment.pending}
+                  <details><summary>Manage {fileName(attachment.path)}</summary>
+                    <div class="sync-actions">
+                      <button class="secondary" disabled={busy || attachmentPending} onclick={() => {
+                        attachmentDestination = attachment.path;
+                        attachmentAction = { kind: 'rename', file: attachment };
+                      }}>Move or rename</button>
+                      <button class="secondary" disabled={busy || attachmentPending} onclick={() => { attachmentAction = { kind: 'replace', file: attachment }; }}>Replace file</button>
+                      <button class="secondary" disabled={busy || attachmentPending} onclick={() => { attachmentAction = { kind: 'delete', file: attachment }; }}>Delete from Sync…</button>
+                    </div>
+                  </details>
+                {/if}
+              </li>
             {/each}
           </ul>
         {:else}<p class="muted">No attachments available.</p>{/if}
+        {#if attachmentAction}
+          {@const action = attachmentAction}
+          <div class="modal-form" role="group" aria-label={`Change ${fileName(action.file.path)}`}>
+            {#if action.kind === 'rename'}
+              <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void changeAttachment(); }}>
+                <label>New attachment path <input bind:value={attachmentDestination} required disabled={busy} /></label>
+                <button class="primary" type="submit" disabled={busy || !attachmentDestination.trim()}>Queue move</button>
+              </form>
+            {:else if action.kind === 'replace'}
+              <label>Replace {fileName(action.file.path)}
+                <input disabled={busy} type="file" accept="image/*,application/pdf,audio/*,video/*" onchange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  if (file) void addAttachment([attachmentInput(file, false)], '', undefined, action.file);
+                }} />
+              </label>
+            {:else}
+              <p>Delete {action.file.path} from Sync? Existing links may stop working.</p>
+              <button class="secondary" disabled={busy} onclick={changeAttachment}>Queue deletion</button>
+            {/if}
+            <SettingsBackButton label="Cancel attachment change" disabled={busy} onclick={() => { attachmentAction = undefined; }} />
+          </div>
+        {/if}
       {/if}
       <h3>Synced notes</h3>
       {#if notes.length}

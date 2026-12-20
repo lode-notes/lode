@@ -1,5 +1,5 @@
 use super::{
-    attachment_upload::{Submission, Upload},
+    attachment_upload::{AttachmentEdit, EditReply, Submission, Upload},
     configured, credentials, crypto,
     mobile_store::{self, note_context, note_revision, EncryptedNote, Store},
     pull::{Checkpoint, Outcome},
@@ -14,6 +14,10 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, String>;
+
+#[cfg(target_os = "android")]
+#[path = "mobile_job.rs"]
+mod job;
 
 #[derive(Deserialize)]
 #[serde(
@@ -46,6 +50,15 @@ pub(crate) enum Action {
         folder: String,
         name: String,
         base64: Zeroizing<String>,
+        #[serde(default)]
+        exact_folder: bool,
+        replacement: Option<AttachmentVersion>,
+    },
+    EditAttachment {
+        project: Uuid,
+        item: Uuid,
+        revision: String,
+        path: Option<String>,
     },
     CancelAttachment {
         project: Uuid,
@@ -101,6 +114,12 @@ pub(crate) enum Action {
         text: String,
     },
     Tick,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct AttachmentVersion {
+    item: Uuid,
+    revision: String,
 }
 
 pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
@@ -207,7 +226,16 @@ pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
             async_runtime::spawn_blocking(move || local(&target, action))
                 .await.map_err(|_| "Could not clear the attachment queue.")?
         }
-        action => async_runtime::spawn_blocking(move || local(&target, action))
+        action => async_runtime::spawn_blocking(move || {
+            #[cfg(target_os = "android")]
+            let writes = matches!(action, Action::Save { .. } | Action::CreateNote { .. }
+                | Action::RenameNote { .. } | Action::DeleteNote { .. } | Action::Capture { .. }
+                | Action::Recover { .. } | Action::QueueAttachment { .. } | Action::EditAttachment { .. });
+            let result = local(&target, action);
+            #[cfg(target_os = "android")]
+            if writes && result.is_ok() { target.schedule_sync(); }
+            result
+        })
             .await
             .map_err(|_| "Could not complete the local Lode Sync action.")?,
     }
@@ -234,6 +262,7 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
         | Action::NameProject { project, .. }
         | Action::Attachments { project }
         | Action::QueueAttachment { project, .. }
+        | Action::EditAttachment { project, .. }
         | Action::CancelAttachment { project }
         | Action::Read { project, .. }
         | Action::ConflictSource { project, .. }
@@ -266,8 +295,18 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
             "files": store.attachments().map_err(local_error)?,
             "pending": store.attachment_pending().map_err(local_error)?,
         })),
-        Action::QueueAttachment { folder, name, base64, .. } => {
-            Ok(json!(store.queue_attachment(&folder, &name, &base64).map_err(local_error)?))
+        Action::QueueAttachment { folder, name, base64, exact_folder, replacement, .. } => {
+            let folder = if folder.is_empty() { "Attachments".into() }
+                else if exact_folder { folder } else { format!("{folder}/Attachments") };
+            let replacement = replacement.map(|version| {
+                note_revision(&json!(version.revision)).map(|revision| (version.item, revision)).map_err(local_error)
+            }).transpose()?;
+            Ok(json!(store.queue_attachment(&folder, &name, &base64, replacement).map_err(local_error)?))
+        }
+        Action::EditAttachment { item, revision, path, .. } => {
+            let revision = note_revision(&json!(revision)).map_err(local_error)?;
+            store.queue_attachment_edit(item, revision, path).map_err(local_error)?;
+            Ok(Value::Null)
         }
         Action::CancelAttachment { .. } => {
             store.clear_attachment_draft().map_err(local_error)?;
@@ -395,6 +434,10 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
             // Keep pulling when the subscription or quota blocks uploads.
             let send = send_capture(api, session, target, &store, &key, &mut result).await;
             let send = match send {
+                Ok(()) => send_attachment_edit(api, session, target, &store, &key, &mut result).await,
+                error => error,
+            };
+            let send = match send {
                 Ok(()) => send_attachment(api, session, target, &store, &key, &mut result).await,
                 error => error,
             };
@@ -409,6 +452,53 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
         }
     }
     Ok(result)
+}
+
+async fn send_attachment_edit(
+    api: &Api, session: &Session, target: &credentials::Target, store: &Store<'_>, key: &crypto::Key, result: &mut Tick,
+) -> Result<()> {
+    let pending = {
+        let _lock = mobile_store::lock().map_err(local_error)?;
+        store.next_attachment_edit().map_err(local_error)?
+    };
+    let Some(mut pending) = pending else { return Ok(()); };
+    if !target.active()? { return Ok(()); }
+    #[cfg(target_os = "ios")]
+    let _transfer = target.begin_transfer();
+    if pending.sealed_request.is_none() {
+        let request = if let Some(path) = &pending.path {
+            let attachment = {
+                let _lock = mobile_store::lock().map_err(local_error)?;
+                store.attachment(pending.item, pending.base)
+            };
+            let (_, mut metadata, blob) = match attachment {
+                Ok(attachment) => attachment,
+                Err(err) if err.kind() == io::ErrorKind::InvalidData => {
+                    let _lock = mobile_store::lock().map_err(local_error)?;
+                    store.clear_attachment_edit(pending.item).map_err(local_error)?;
+                    result.changed = true;
+                    return Err("The attachment changed on another device. Reopen it and try again.".into());
+                }
+                Err(err) => return Err(local_error(err)),
+            };
+            metadata.path = path.clone();
+            AttachmentEdit::rename(api, session, key, &blob, pending.base, &metadata).await?
+        } else {
+            AttachmentEdit::delete(pending.item, pending.base)
+        };
+        let _lock = mobile_store::lock().map_err(local_error)?;
+        pending.sealed_request = Some(request);
+        store.save_attachment_edit(&pending).map_err(local_error)?;
+    }
+    let reply = pending.sealed_request.as_ref().unwrap().send(api, session, store.project).await?;
+    let _lock = mobile_store::lock().map_err(local_error)?;
+    store.clear_attachment_edit(pending.item).map_err(local_error)?;
+    result.changed = true;
+    result.more |= store.next_attachment_edit().map_err(local_error)?.is_some();
+    match reply {
+        EditReply::Accepted(_) => Ok(()),
+        EditReply::Conflict => Err("The attachment changed on another device. Reopen it and try again.".into()),
+    }
 }
 
 async fn send_attachment(
@@ -433,13 +523,13 @@ async fn send_attachment(
     let upload = if let Some(upload) = upload {
         upload
     } else {
-        let Some((item, metadata, bytes)) = draft else { return Ok(()); };
-        let upload = Upload::stage(api, session, key, store.project, item, 0, None, &metadata, &bytes).await?;
+        let Some((item, base, metadata, bytes)) = draft else { return Ok(()); };
+        let upload = Upload::stage(api, session, key, store.project, item, base, None, &metadata, &bytes).await?;
         let _lock = mobile_store::lock().map_err(local_error)?;
         store.stage_attachment(&upload).map_err(local_error)?;
         upload
     };
-    if upload.project != store.project || upload.base != 0 || upload.approved_under.is_some() {
+    if upload.project != store.project || upload.approved_under.is_some() {
         return Err("Invalid mobile attachment queue binding.".into());
     }
     if !target.active()? {
@@ -449,7 +539,7 @@ async fn send_attachment(
     let ciphertext = STANDARD.decode(&upload.ciphertext).map_err(io::Error::other).map_err(local_error)?;
     let bytes = blob.verify(key, &ciphertext)?;
     match upload.submit(api, session, ciphertext).await? {
-        Submission::Accepted => {
+        Submission::Accepted(_) => {
             let _lock = mobile_store::lock().map_err(local_error)?;
             // Keeping the exact request until last makes cleanup safe to retry.
             store.clear_attachment_draft().map_err(local_error)?;
@@ -458,7 +548,7 @@ async fn send_attachment(
             result.more = true;
         }
         Submission::Expired => {
-            let replacement = Upload::stage(api, session, key, store.project, upload.item, 0, None, &metadata, &bytes).await?;
+            let replacement = Upload::stage(api, session, key, store.project, upload.item, upload.base, None, &metadata, &bytes).await?;
             let _lock = mobile_store::lock().map_err(local_error)?;
             store.stage_attachment(&replacement).map_err(local_error)?;
             result.more = true;

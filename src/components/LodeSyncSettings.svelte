@@ -6,10 +6,11 @@
   import DocsLink from './DocsLink.svelte';
   import LodeSyncProjects from './LodeSyncProjects.svelte';
 
-  let { vault, issue = '', inspectProject = false, mobile = false, editing = false, children, onopen, onsync }: {
+  let { vault, issue = '', inspectProject = false, mobile = false, editing = false, children, onopen, onsync, onbeforesignout }: {
     vault?: DesktopVault | null; issue?: string; inspectProject?: boolean; mobile?: boolean; editing?: boolean; children?: Snippet;
     onopen?: (root: string) => Promise<void>;
     onsync?: () => void;
+    onbeforesignout?: () => Promise<void>;
   } = $props();
 
   type Usage = {
@@ -109,7 +110,10 @@
   }
 
   async function signOut() {
-    await run(async () => { account = await request({ type: 'sign_out' }); });
+    await run(async () => {
+      await onbeforesignout?.();
+      account = await request({ type: 'sign_out' });
+    });
     if (!error) { await tick(); emailInput?.focus(); }
   }
 </script>

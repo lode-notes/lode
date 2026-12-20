@@ -48,10 +48,10 @@ export class DesktopVault {
     return () => this.writes.removeEventListener('write', listener);
   }
 
-  private wrote() { this.writes.dispatchEvent(new Event('write')); }
+  protected wrote() { this.writes.dispatchEvent(new Event('write')); }
 
-  constructor(readonly root: string) {
-    this.name = root.split(/[\\/]/).filter(Boolean).at(-1) ?? root;
+  constructor(readonly root: string, name?: string, readonly synced = false) {
+    this.name = name ?? root.split(/[\\/]/).filter(Boolean).at(-1) ?? root;
   }
 
   static async pick(defaultPath?: string, title = 'Open project') {
@@ -60,6 +60,7 @@ export class DesktopVault {
   }
 
   private absolute(path: string) {
+    if (this.synced) throw new Error('This action requires a local project folder.');
     if (!safeRelative(path)) throw new Error('This path is outside the project.');
     return join(this.root, ...path.split('/'));
   }
@@ -97,6 +98,8 @@ export class DesktopVault {
     if (!isMarkdown(path)) throw new Error('Select a Markdown note.');
     return markdownDecoder.decode(await readFile(await this.absolute(path)));
   }
+
+  readEditableNote(path: string) { return this.readNote(path); }
 
   async findFolderNote(name: string, folder = '') {
     const siblings = await readDir(await this.directory(folder));
@@ -440,6 +443,7 @@ export class DesktopVault {
   }
 
   private directory(path: string) {
+    if (this.synced) throw new Error('This action requires a local project folder.');
     return path ? this.absolute(path) : Promise.resolve(this.root);
   }
 
@@ -516,6 +520,10 @@ export class DesktopVault {
 
   async moveAttachment(path: string, destination: string) {
     await this.renameToNewPath(await this.checkedEntry(path, 'file'), await this.absolute(destination));
+  }
+
+  async trashSyncedAttachment(_path: string): Promise<void> {
+    throw new Error('This operation requires a synced project.');
   }
 
   async renameFolder(path: string, destination: string) {
@@ -731,6 +739,12 @@ export class DesktopVault {
       await this.renameFolder(from, to);
     } else {
       await this.renameToNewPath(await this.absolute(from), await this.absolute(to), undefined, verify);
+      if (!restore && !isMarkdown(path) && !mobileApp) {
+        syncAvailable ??= invoke<boolean>('lode_sync_beta_available').catch(() => false);
+        if (await syncAvailable) await invoke('lode_sync_project', {
+          action: { type: 'track_attachment_trash', root: this.root, path },
+        }).catch(() => undefined);
+      }
       this.wrote();
     }
   }
@@ -745,7 +759,7 @@ export class DesktopVault {
     if (!mobileApp && !/\bLinux\b/.test(navigator.userAgent)) return convertFileSrc(absolute, 'vault-media');
 
     // WebKitGTK's GStreamer loader accepts Blob URLs, but not custom URI schemes.
-    const type = linuxMediaType(path);
+    const type = mediaMimeType(path);
     if (!type) throw new Error('This file type cannot be played in Lode.');
     const file = await open(absolute, { read: true });
     let blob: Blob;
@@ -901,7 +915,7 @@ const imageTypes: Record<string, string> = {
   webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', svg: 'image/svg+xml',
 };
 
-function linuxMediaType(path: string) {
+export function mediaMimeType(path: string) {
   switch (path.slice(path.lastIndexOf('.') + 1).toLowerCase()) {
     case 'mp3': return 'audio/mpeg';
     case 'wav': return 'audio/wav';

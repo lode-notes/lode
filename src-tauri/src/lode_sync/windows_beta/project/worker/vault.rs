@@ -39,6 +39,20 @@ pub(super) fn attachment_path_ok(path: &str) -> bool {
     relative_path_ok(path) && file_kind(path) == Some(Kind::Attachment)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct AttachmentFile {
+    pub(super) identity: Identity,
+    pub(super) bytes: u64,
+    modified: u64,
+}
+
+pub(super) fn attachment_file(root: &Path, relative: &str) -> io::Result<AttachmentFile> {
+    if !attachment_path_ok(relative) { return Err(invalid("Unsafe attachment path")); }
+    let (file, _pins) = open_entry(root, relative, false)?;
+    let meta = file.metadata()?;
+    Ok(AttachmentFile { identity: identity(&file)?, bytes: meta.len(), modified: file_times(&meta).0 })
+}
+
 #[cfg(windows)]
 pub(super) fn create_attachment(root: &Path, relative: &str, bytes: &[u8]) -> io::Result<()> {
     if !attachment_path_ok(relative) {

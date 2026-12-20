@@ -651,15 +651,19 @@ test('mobile Sync opens directly and preserves both versions of an offline edit 
     await reader.getByText('Cached on mobile.').waitFor();
     await sync.getByRole('button', { name: 'Edit note' }).tap();
     const editor = sync.getByLabel('Markdown editor', { exact: true });
+    const replaceText = async (text) => {
+      await editor.press('ControlOrMeta+a');
+      await page.keyboard.insertText(text);
+    };
     const edited = '# Read offline\n\nOffline phone edit.\n\nKeep this paragraph.\n';
-    await editor.fill(edited);
+    await replaceText(edited);
     assert.equal(await sync.getByRole('button', { name: 'Close dialog' }).isDisabled(), true);
     await page.keyboard.press('Escape');
     assert.equal(await sync.isVisible(), true);
     await sync.getByRole('button', { name: 'Discard changes and go back' }).tap();
     await reader.getByText('Cached on mobile.').waitFor();
     await sync.getByRole('button', { name: 'Edit note' }).tap();
-    await editor.fill(edited);
+    await replaceText(edited);
     await sync.getByRole('button', { name: 'Save note' }).tap();
     await sync.getByRole('button', { name: 'Notes/Cloud.md · Queued', exact: true }).waitFor();
     const savedText = await page.evaluate(() => JSON.parse(sessionStorage.getItem('sync-edit')).text);
@@ -674,9 +678,15 @@ test('mobile Sync opens directly and preserves both versions of an offline edit 
     await page.reload();
     await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
     await page.getByRole('dialog', { name: 'Projects on this device' }).getByRole('button', { name: 'Field Notes', exact: true }).tap();
+    const workspaceEditor = page.locator('.cm-content').filter({ hasText: 'Offline phone edit.' });
+    await workspaceEditor.waitFor();
+    await workspaceEditor.press('End');
+    await page.keyboard.insertText(' Workspace edit.');
+    await page.waitForFunction(() => JSON.parse(sessionStorage.getItem('sync-edit') ?? '{}').text?.includes('Workspace edit.'));
     assert.equal(await page.evaluate(() => atob(JSON.parse(sessionStorage.getItem('sync-attachment-draft')).base64)), 'fixture PDF');
+    await openSync();
     await sync.getByRole('button', { name: 'Notes/Cloud.md · Queued', exact: true }).tap();
-    await reader.getByText('Offline phone edit.').waitFor();
+    await reader.getByText('Offline phone edit.', { exact: false }).waitFor();
     await sync.getByRole('button', { name: 'Back to synced notes' }).tap();
     await sync.getByRole('button', { name: 'Inbox/capture-1.md · Queued' }).tap();
     await reader.getByText('Read this after restarting.').waitFor();
@@ -699,7 +709,7 @@ test('mobile Sync opens directly and preserves both versions of an offline edit 
     });
     await sync.getByRole('button', { name: 'New note', exact: true }).tap();
     await sync.getByLabel('Note name', { exact: true }).fill('Phone note');
-    await editor.fill('Written offline.');
+    await replaceText('Written offline.');
     await sync.getByRole('button', { name: 'Create note' }).tap();
     await reader.getByText('Written offline.').waitFor();
     await sync.getByRole('button', { name: 'Rename', exact: true }).tap();

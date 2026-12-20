@@ -45,15 +45,39 @@ pub(crate) fn plugin() -> TauriPlugin<Wry> {
 }
 
 pub(super) struct Target {
+    #[cfg(target_os = "ios")]
     app: AppHandle,
+    #[cfg(target_os = "android")]
+    host: AndroidHost,
     origin: String,
 }
 
 pub(super) fn target(app: &AppHandle, url: &Url) -> Target {
     Target {
+        #[cfg(target_os = "ios")]
         app: app.clone(),
-        origin: format!("{:x}", Sha256::digest(url.origin().ascii_serialization())),
+        #[cfg(target_os = "android")]
+        host: AndroidHost::Foreground(app.clone()),
+        origin: origin_id(url),
     }
+}
+
+fn origin_id(url: &Url) -> String {
+    format!("{:x}", Sha256::digest(url.origin().ascii_serialization()))
+}
+
+#[cfg(target_os = "android")]
+enum AndroidHost {
+    Foreground(AppHandle),
+    Background { vm: jni::JavaVM, task: jni::objects::GlobalRef },
+}
+
+#[cfg(target_os = "android")]
+pub(super) fn job_target(env: &jni::JNIEnv<'_>, task: &jni::objects::JObject<'_>, url: &Url) -> jni::errors::Result<Target> {
+    Ok(Target {
+        host: AndroidHost::Background { vm: env.get_java_vm()?, task: env.new_global_ref(task)? },
+        origin: origin_id(url),
+    })
 }
 
 #[cfg(target_os = "android")]
@@ -65,12 +89,35 @@ struct Device {
 
 impl Target {
     #[cfg(target_os = "android")]
+    fn android_job<T>(&self, call: impl FnOnce(&mut jni::JNIEnv<'_>, &jni::objects::JObject<'_>) -> jni::errors::Result<T>) -> Result<T, String> {
+        let AndroidHost::Background { vm, task } = &self.host else { unreachable!() };
+        let failed = "Could not access Android background Sync storage.";
+        let mut env = vm.attach_current_thread().map_err(|_| failed)?;
+        let result = env.with_local_frame(8, |env| call(env, task.as_obj()));
+        if env.exception_check().unwrap_or(false) { let _ = env.exception_clear(); }
+        result.map_err(|_| failed.into())
+    }
+
+    #[cfg(target_os = "android")]
     fn device(&self) -> Result<Device, String> {
-        self.app
-            .state::<Credentials>()
-            .0
-            .run_mobile_plugin("device", ())
-            .map_err(|_| "Could not open Android Sync storage.".into())
+        match &self.host {
+            AndroidHost::Foreground(app) => app.state::<Credentials>().0.run_mobile_plugin("device", ())
+                .map_err(|_| "Could not open Android Sync storage.".into()),
+            AndroidHost::Background { .. } => self.android_job(|env, task| {
+                let value = env.call_method(task, "directory", "()Ljava/lang/String;", &[])?.l()?;
+                let value = jni::objects::JString::from(value);
+                let directory: String = env.get_string(&value)?.into();
+                let active = env.call_method(task, "active", "()Z", &[])?.z()?;
+                Ok(Device { directory: PathBuf::from(directory), active })
+            }),
+        }
+    }
+
+    #[cfg(target_os = "android")]
+    pub(super) fn schedule_sync(&self) {
+        if let AndroidHost::Foreground(app) = &self.host {
+            let _ = app.state::<Credentials>().0.run_mobile_plugin::<serde_json::Value>("scheduleSync", ());
+        }
     }
 
     pub(super) fn account_dir(&self, user: Uuid) -> Result<PathBuf, String> {
@@ -107,16 +154,22 @@ impl Target {
         struct Blob {
             value: Option<Zeroizing<String>>,
         }
-        let reply: Blob = self
-            .app
-            .state::<Credentials>()
-            .0
-            .run_mobile_plugin(
-                "readCredential",
-                json!({"name": format!("{}-{suffix}", self.origin)}),
-            )
-            .map_err(|_| "Could not read a Lode Sync credential from Android Keystore.")?;
-        Ok(reply.value)
+        let name = format!("{}-{suffix}", self.origin);
+        match &self.host {
+            AndroidHost::Foreground(app) => {
+                let reply: Blob = app.state::<Credentials>().0.run_mobile_plugin("readCredential", json!({"name": name}))
+                    .map_err(|_| "Could not read a Lode Sync credential from Android Keystore.")?;
+                Ok(reply.value)
+            }
+            AndroidHost::Background { .. } => self.android_job(|env, task| {
+                let name = env.new_string(name)?;
+                let value = env.call_method(task, "read", "(Ljava/lang/String;)Ljava/lang/String;", &[(&name).into()])?.l()?;
+                if value.is_null() { return Ok(None); }
+                let value = jni::objects::JString::from(value);
+                let value: String = env.get_string(&value)?.into();
+                Ok(Some(Zeroizing::new(value)))
+            }),
+        }
     }
 
     #[cfg(target_os = "ios")]
@@ -146,17 +199,19 @@ impl Target {
             name: String,
             value: Option<&'a str>,
         }
-        self.app
-            .state::<Credentials>()
-            .0
-            .run_mobile_plugin(
-                "writeCredential",
-                Write {
-                    name: format!("{}-{suffix}", self.origin),
-                    value,
-                },
-            )
-            .map_err(|_| "Could not update a Lode Sync credential in Android Keystore.".into())
+        let name = format!("{}-{suffix}", self.origin);
+        match &self.host {
+            AndroidHost::Foreground(app) => app.state::<Credentials>().0.run_mobile_plugin("writeCredential", Write { name, value })
+                .map_err(|_| "Could not update a Lode Sync credential in Android Keystore.".into()),
+            AndroidHost::Background { .. } => self.android_job(|env, task| {
+                let name = env.new_string(name)?;
+                let value = value.map(|value| env.new_string(value)).transpose()?;
+                let null = jni::objects::JObject::null();
+                env.call_method(task, "write", "(Ljava/lang/String;Ljava/lang/String;)V",
+                    &[(&name).into(), value.as_ref().map_or(&null, |value| value.as_ref()).into()])?;
+                Ok(())
+            }),
+        }
     }
 
     #[cfg(target_os = "ios")]
@@ -195,7 +250,13 @@ impl Target {
     }
 
     pub(super) fn project_name(&self, user: Uuid, project: Uuid) -> Result<Option<Zeroizing<String>>, String> {
-        self.read_credential(&format!("{user}-{project}-name"))
+        match self.read_blob(&format!("{user}-{project}-label"))? {
+            Some(bytes) if bytes.is_empty() => Ok(None),
+            Some(bytes) => String::from_utf8(bytes.to_vec())
+                .map(|label| Some(Zeroizing::new(label)))
+                .map_err(|_| "The saved Lode Sync project name is invalid.".into()),
+            None => self.read_credential(&format!("{user}-{project}-name")),
+        }
     }
 
     pub(super) fn save_project_name(&self, user: Uuid, project: Uuid, name: &str) -> Result<(), String> {
@@ -203,7 +264,9 @@ impl Target {
         if name.chars().count() > 80 || name.chars().any(char::is_control) {
             return Err("Choose a project name up to 80 characters long.".into());
         }
-        self.write_credential(&format!("{user}-{project}-name"), (!name.is_empty()).then_some(name))
+        // Use the same encoded payload on both mobile platforms. An empty
+        // label also overrides any name saved by an older build.
+        self.write_blob(&format!("{user}-{project}-label"), Some(name.as_bytes()))
     }
 }
 

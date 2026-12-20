@@ -142,10 +142,11 @@ impl Upload {
         };
         match self.push(api, session).await {
             Ok(reply) if reply["status"] == "accepted" => {
-                if counter(reply["revision"].as_str().unwrap_or_default()).map_err(|e| e.to_string())? <= self.base {
+                let revision = counter(reply["revision"].as_str().unwrap_or_default()).map_err(|e| e.to_string())?;
+                if revision <= self.base {
                     return Err("Unexpected Lode Sync attachment acknowledgment.".into());
                 }
-                Ok(Submission::Accepted)
+                Ok(Submission::Accepted(revision))
             }
             Ok(reply) if reply["status"] == "conflict" => Err(CONFLICT.into()),
             Ok(_) => Err("Unexpected Lode Sync attachment upload response.".into()),
@@ -161,8 +162,152 @@ impl Upload {
 }
 
 pub(super) enum Submission {
-    Accepted,
+    Accepted(#[cfg_attr(mobile, allow(dead_code))] u64),
     Expired,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub(super) struct AttachmentEdit {
+    pub(super) item: Uuid,
+    pub(super) base: u64,
+    pub(super) operation: Uuid,
+    attachment: Option<Uuid>,
+    ciphertext: Option<String>,
+}
+
+pub(super) enum EditReply {
+    Accepted(#[cfg_attr(mobile, allow(dead_code))] u64),
+    Conflict,
+}
+
+impl AttachmentEdit {
+    pub(super) fn delete(item: Uuid, base: u64) -> Self {
+        Self {
+            item,
+            base,
+            operation: Uuid::new_v4(),
+            attachment: None,
+            ciphertext: None,
+        }
+    }
+
+    pub(super) async fn rename(
+        api: &Api,
+        session: &Session,
+        key: &crypto::Key,
+        blob: &Blob,
+        base: u64,
+        metadata: &Metadata,
+    ) -> Result<Self> {
+        let grant = crypto::EncryptionGrant::request(api, session, blob.project).await?;
+        Self::seal_rename(grant, key, blob, base, metadata)
+    }
+
+    fn seal_rename(
+        grant: crypto::EncryptionGrant,
+        key: &crypto::Key,
+        blob: &Blob,
+        base: u64,
+        metadata: &Metadata,
+    ) -> Result<Self> {
+        let operation = Uuid::new_v4();
+        let encoded = Zeroizing::new(serde_json::to_vec(metadata).map_err(|err| err.to_string())?);
+        let ciphertext = crypto::Content::Record {
+            project: blob.project,
+            item: blob.item,
+            operation,
+            kind: crypto::Kind::Attachment,
+            attachment: Some(blob.attachment),
+        }
+        .encrypt_granted(grant, key, &encoded)?;
+        Ok(Self {
+            item: blob.item,
+            base,
+            operation,
+            attachment: Some(blob.attachment),
+            ciphertext: Some(STANDARD.encode(ciphertext)),
+        })
+    }
+
+    fn body(&self, project: Uuid) -> Value {
+        json!({"p_project_id": project, "p_item_id": self.item, "p_operation_id": self.operation,
+            "p_base_revision": self.base.to_string(), "p_kind": "attachment",
+            "p_ciphertext": self.ciphertext, "p_attachment_id": self.attachment})
+    }
+
+    pub(super) async fn send(
+        &self,
+        api: &Api,
+        session: &Session,
+        project: Uuid,
+    ) -> Result<EditReply> {
+        let reply: Value = api
+            .post(
+                "rest/v1/rpc/lode_sync_push",
+                Some(&session.access),
+                self.body(project),
+            )
+            .await
+            .map_err(|err| err.message())?;
+        match reply["status"].as_str() {
+            Some("accepted") => {
+                let revision = counter(reply["revision"].as_str().unwrap_or_default())
+                    .map_err(|err| err.to_string())?;
+                if revision < self.base || (revision == self.base && self.attachment.is_some()) {
+                    return Err("Unexpected Lode Sync attachment acknowledgment.".into());
+                }
+                Ok(EditReply::Accepted(revision))
+            }
+            Some("conflict") => Ok(EditReply::Conflict),
+            _ => Err("Unexpected Lode Sync attachment response.".into()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn attachment_rename_reuses_its_blob_and_replays_the_same_request() {
+        let key = Zeroizing::new([7; 32]);
+        let metadata = Metadata {
+            version: 1,
+            path: "New/Diagram.png".into(),
+            plaintext_bytes: 12,
+            sha256: [1; 32],
+        };
+        let blob = Blob {
+            project: Uuid::new_v4(),
+            item: Uuid::new_v4(),
+            attachment: Uuid::new_v4(),
+            plaintext_bytes: metadata.plaintext_bytes,
+            sha256: metadata.sha256,
+        };
+        let grant = crypto::EncryptionGrant::fixture(blob.project);
+        let renamed = AttachmentEdit::seal_rename(grant, &key, &blob, 17, &metadata).unwrap();
+        let body = renamed.body(blob.project);
+        assert_eq!(body["p_attachment_id"], json!(blob.attachment));
+        assert_eq!(body["p_item_id"], json!(blob.item));
+        assert_eq!(body["p_base_revision"], "17");
+        let row = json!({"item_id": blob.item, "kind": "attachment", "operation_id": renamed.operation,
+            "attachment_id": blob.attachment, "ciphertext": body["p_ciphertext"]});
+        let (decoded, _) = Metadata::from_row(blob.project, blob.item, &row, &key)
+            .unwrap()
+            .unwrap();
+        assert_eq!(decoded.path, metadata.path);
+        assert_eq!(decoded.sha256, metadata.sha256);
+        let saved = serde_json::to_vec(&renamed).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<AttachmentEdit>(&saved)
+                .unwrap()
+                .body(blob.project),
+            body
+        );
+        let deleted = AttachmentEdit::delete(blob.item, 18).body(blob.project);
+        assert_eq!(deleted["p_base_revision"], "18");
+        assert!(deleted["p_ciphertext"].is_null() && deleted["p_attachment_id"].is_null());
+    }
 }
 
 fn reservation_unavailable(error: &ApiError) -> bool {

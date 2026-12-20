@@ -1,6 +1,7 @@
 package app.lode.mobile
 
 import android.app.Activity
+import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
@@ -32,10 +33,6 @@ class SyncCredential {
 @Keep
 @TauriPlugin
 class SyncCredentialsPlugin(private val activity: Activity) : Plugin(activity) {
-  private val alias = "lode-sync-local-v1"
-  private val credentialNames = Regex("[a-f0-9]{64}-(session|[a-f0-9-]{36}-[a-f0-9-]{36}(-name)?)")
-  private val directory = File(activity.noBackupFilesDir, "lode-sync-credentials")
-
   @Command
   fun device(invoke: Invoke) {
     activity.runOnUiThread {
@@ -44,7 +41,47 @@ class SyncCredentialsPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  private val pluginDirectory = File(activity.noBackupFilesDir, "lode-plugin-secrets")
+  @Command
+  fun scheduleSync(invoke: Invoke) {
+    SyncJob.schedule(activity.applicationContext)
+    invoke.resolve()
+  }
+
+  @Command
+  fun readCredential(invoke: Invoke) = read(invoke, false)
+
+  @Command
+  fun readPluginSecret(invoke: Invoke) = read(invoke, true)
+
+  private fun read(invoke: Invoke, pluginSecret: Boolean) {
+    try {
+      val args = invoke.parseArgs(SyncCredential::class.java)
+      val value = CredentialStorage.read(activity, args.name, pluginSecret)
+      invoke.resolve(if (value == null) JSObject() else JSObject().put("value", value))
+    } catch (_: Exception) {
+      invoke.reject("Could not read the credential from Android Keystore.")
+    }
+  }
+
+  @Command
+  fun writeCredential(invoke: Invoke) = write(invoke, false)
+
+  @Command
+  fun writePluginSecret(invoke: Invoke) = write(invoke, true)
+
+  private fun write(invoke: Invoke, pluginSecret: Boolean) {
+    try {
+      val args = invoke.parseArgs(SyncCredential::class.java)
+      CredentialStorage.write(activity, args.name, args.value, pluginSecret)
+      invoke.resolve()
+    } catch (_: Exception) {
+      invoke.reject("Could not update the credential in Android Keystore.")
+    }
+  }
+}
+
+internal object CredentialStorage {
+  private val credentialNames = Regex("[a-f0-9]{64}-(session|[a-f0-9-]{36}-[a-f0-9-]{36}(-(name|label))?)")
 
   private fun key(create: Boolean, alias: String): SecretKey {
     val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -60,90 +97,63 @@ class SyncCredentialsPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  @Command
   @Synchronized
-  fun readCredential(invoke: Invoke) = read(invoke, false)
-
-  @Command
-  @Synchronized
-  fun readPluginSecret(invoke: Invoke) = read(invoke, true)
-
-  private fun read(invoke: Invoke, pluginSecret: Boolean) {
-    try {
-      val args = invoke.parseArgs(SyncCredential::class.java)
-      val (directory, alias) = storage(args.name, pluginSecret)
-      val file = AtomicFile(File(directory, args.name))
-      val encrypted = try { file.readFully() } catch (missing: FileNotFoundException) {
-        check(!file.baseFile.exists())
-        invoke.resolve(JSObject())
-        return
-      }
-      require(encrypted.size >= 28)
-      val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-      cipher.init(Cipher.DECRYPT_MODE, key(false, alias), GCMParameterSpec(128, encrypted, 0, 12))
-      cipher.updateAAD(args.name.toByteArray(Charsets.UTF_8))
-      val plaintext = cipher.doFinal(encrypted, 12, encrypted.size - 12)
-      try {
-        invoke.resolve(JSObject().put("value", Base64.encodeToString(plaintext, Base64.NO_WRAP)))
-      } finally {
-        plaintext.fill(0)
-      }
-    } catch (_: Exception) {
-      invoke.reject("Could not read the credential from Android Keystore.")
+  fun read(context: Context, name: String, pluginSecret: Boolean = false): String? {
+    val (directory, alias) = storage(context, name, pluginSecret)
+    val file = AtomicFile(File(directory, name))
+    val encrypted = try { file.readFully() } catch (missing: FileNotFoundException) {
+      check(!file.baseFile.exists())
+      return null
+    }
+    require(encrypted.size >= 28)
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.DECRYPT_MODE, key(false, alias), GCMParameterSpec(128, encrypted, 0, 12))
+    cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
+    val plaintext = cipher.doFinal(encrypted, 12, encrypted.size - 12)
+    return try {
+      Base64.encodeToString(plaintext, Base64.NO_WRAP)
+    } finally {
+      plaintext.fill(0)
     }
   }
 
-  @Command
-  @Synchronized
-  fun writeCredential(invoke: Invoke) = write(invoke, false)
-
-  @Command
-  @Synchronized
-  fun writePluginSecret(invoke: Invoke) = write(invoke, true)
-
-  private fun storage(name: String, pluginSecret: Boolean): Pair<File, String> {
+  private fun storage(context: Context, name: String, pluginSecret: Boolean): Pair<File, String> {
     if (pluginSecret) {
       require(name.length == 64 && name.all { it in '0'..'9' || it in 'a'..'f' })
-      return pluginDirectory to "lode-plugin-secrets-v1"
+      return File(context.noBackupFilesDir, "lode-plugin-secrets") to "lode-plugin-secrets-v1"
     }
     require(credentialNames.matches(name))
-    return directory to alias
+    return File(context.noBackupFilesDir, "lode-sync-credentials") to "lode-sync-local-v1"
   }
 
-  private fun write(invoke: Invoke, pluginSecret: Boolean) {
-    try {
-      val args = invoke.parseArgs(SyncCredential::class.java)
-      val (directory, alias) = storage(args.name, pluginSecret)
-      val file = AtomicFile(File(directory, args.name))
-      val value = args.value
-      if (value == null) {
-        file.delete()
-        check(!file.baseFile.exists())
-      } else {
-        check(directory.isDirectory || directory.mkdirs())
-        val plaintext = Base64.decode(value, Base64.NO_WRAP)
-        val encrypted = try {
-          val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-          cipher.init(Cipher.ENCRYPT_MODE, key(true, alias))
-          cipher.updateAAD(args.name.toByteArray(Charsets.UTF_8))
-          cipher.iv + cipher.doFinal(plaintext)
-        } finally {
-          plaintext.fill(0)
-        }
-        val stream = file.startWrite()
-        try {
-          stream.write(encrypted)
-          stream.fd.sync()
-          file.finishWrite(stream)
-        } catch (error: Exception) {
-          file.failWrite(stream)
-          throw error
-        }
-        check(file.readFully().contentEquals(encrypted))
-      }
-      invoke.resolve()
-    } catch (_: Exception) {
-      invoke.reject("Could not update the credential in Android Keystore.")
+  @Synchronized
+  fun write(context: Context, name: String, value: String?, pluginSecret: Boolean = false) {
+    val (directory, alias) = storage(context, name, pluginSecret)
+    val file = AtomicFile(File(directory, name))
+    if (value == null) {
+      file.delete()
+      check(!file.baseFile.exists())
+      return
     }
+    check(directory.isDirectory || directory.mkdirs())
+    val plaintext = Base64.decode(value, Base64.NO_WRAP)
+    val encrypted = try {
+      val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+      cipher.init(Cipher.ENCRYPT_MODE, key(true, alias))
+      cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
+      cipher.iv + cipher.doFinal(plaintext)
+    } finally {
+      plaintext.fill(0)
+    }
+    val stream = file.startWrite()
+    try {
+      stream.write(encrypted)
+      stream.fd.sync()
+      file.finishWrite(stream)
+    } catch (error: Exception) {
+      file.failWrite(stream)
+      throw error
+    }
+    check(file.readFully().contentEquals(encrypted))
   }
 }

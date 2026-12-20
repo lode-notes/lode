@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 #[cfg(mobile)]
 use std::sync::Mutex;
 #[cfg(mobile)]
-use super::attachment_upload::Upload;
+use super::attachment_upload::{AttachmentEdit, Upload};
 use std::{
     collections::BTreeSet,
     fs,
@@ -171,6 +171,15 @@ pub(super) struct Store<'a> {
     key: &'a Key,
 }
 
+#[cfg(mobile)]
+#[derive(Deserialize, Serialize)]
+pub(super) struct QueuedAttachmentEdit {
+    pub(super) item: Uuid,
+    pub(super) base: u64,
+    pub(super) path: Option<String>,
+    pub(super) sealed_request: Option<AttachmentEdit>,
+}
+
 impl<'a> Store<'a> {
     pub(super) fn new(account: &Path, project: Uuid, key: &'a Key) -> Self {
         Self {
@@ -190,6 +199,15 @@ impl<'a> Store<'a> {
 
     pub(super) fn projects(account: &Path) -> io::Result<Vec<Uuid>> {
         ids(account, true)
+    }
+
+    #[cfg(target_os = "android")]
+    pub(super) fn has_pending_writes(account: &Path, project: Uuid) -> io::Result<bool> {
+        let dir = account.join(project.to_string());
+        Ok(!ids(&dir.join("queue"), false)?.is_empty()
+            || !ids(&dir.join("attachment-edits"), false)?.is_empty()
+            || dir.join("attachment-draft").try_exists()?
+            || dir.join("attachment-stage").join(Uuid::nil().to_string()).try_exists()?)
     }
 
     fn notes_dir(&self) -> PathBuf {
@@ -672,16 +690,24 @@ impl<'a> Store<'a> {
             || self.attachment_stage_dir().join(Uuid::nil().to_string()).try_exists()?)
     }
 
-    pub(super) fn queue_attachment(&self, folder: &str, name: &str, base64: &str) -> io::Result<String> {
+    pub(super) fn queue_attachment(&self, folder: &str, name: &str, base64: &str, replacement: Option<(Uuid, u64)>) -> io::Result<String> {
         if name.contains('/') || !attachment::has_supported_extension(name) {
             return Err(invalid("Choose a supported image, PDF, audio, or video file."));
         }
         if self.attachment_pending()? {
             return Err(invalid("An attachment is already waiting to sync from this device."));
         }
-        let item = Uuid::new_v4();
-        let path = if folder.is_empty() { format!("Attachments/{item}/{name}") }
-            else { format!("{folder}/Attachments/{item}/{name}") };
+        let (item, revision, path) = if let Some((item, revision)) = replacement {
+            #[cfg(mobile)]
+            if self.read_attachment_edit(item)?.is_some() {
+                return Err(invalid("Wait for the queued attachment change to sync first."));
+            }
+            let (_, metadata, _) = self.attachment(item, revision)?;
+            (item, revision, metadata.path)
+        } else {
+            let item = Uuid::new_v4();
+            (item, 0, format!("{folder}/{item}/{name}"))
+        };
         if !super::record::relative_path_ok(&path) || base64.len() > PLAINTEXT_LIMIT.div_ceil(3) * 4 {
             return Err(invalid("Choose a valid path and an attachment within the 25 MiB sync limit."));
         }
@@ -689,7 +715,9 @@ impl<'a> Store<'a> {
         if bytes.len() > PLAINTEXT_LIMIT {
             return Err(invalid("This file exceeds the 25 MiB encrypted attachment limit."));
         }
-        let mut data = Zeroizing::new(Vec::with_capacity(path.len() + 1 + bytes.len()));
+        let mut data = Zeroizing::new(Vec::with_capacity(9 + path.len() + 1 + bytes.len()));
+        data.push(0); // No legacy path can start with a NUL.
+        data.extend_from_slice(&revision.to_be_bytes());
         data.extend_from_slice(path.as_bytes());
         data.push(0);
         data.extend_from_slice(&bytes);
@@ -703,7 +731,7 @@ impl<'a> Store<'a> {
         Ok(path)
     }
 
-    pub(super) fn attachment_draft(&self) -> io::Result<Option<(Uuid, Metadata, Zeroizing<Vec<u8>>)>> {
+    pub(super) fn attachment_draft(&self) -> io::Result<Option<(Uuid, u64, Metadata, Zeroizing<Vec<u8>>)>> {
         let saved = match fs::read(self.attachment_draft_path()) {
             Ok(saved) => saved,
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -712,6 +740,12 @@ impl<'a> Store<'a> {
         let (id, sealed) = saved.split_first_chunk::<16>().ok_or_else(|| invalid("Invalid queued attachment"))?;
         let item = Uuid::from_bytes(*id);
         let data = mobile_queue::decode(self.key, self.project, item, sealed).map_err(io::Error::other)?;
+        let (revision, data) = if let Some(data) = data.strip_prefix(&[0]) {
+            let (revision, rest) = data.split_first_chunk().ok_or_else(|| invalid("Invalid queued attachment revision"))?;
+            (u64::from_be_bytes(*revision), rest)
+        } else {
+            (0, data.as_slice())
+        };
         let split = data.iter().position(|byte| *byte == 0).ok_or_else(|| invalid("Invalid queued attachment path"))?;
         let path = std::str::from_utf8(&data[..split]).map_err(io::Error::other)?.to_owned();
         let bytes = Zeroizing::new(data[split + 1..].to_vec());
@@ -719,7 +753,63 @@ impl<'a> Store<'a> {
             return Err(invalid("Invalid queued attachment"));
         }
         let metadata = Metadata { version: 1, path, plaintext_bytes: bytes.len() as u64, sha256: super::record::digest(&bytes) };
-        Ok(Some((item, metadata, bytes)))
+        Ok(Some((item, revision, metadata, bytes)))
+    }
+
+    #[cfg(mobile)]
+    fn attachment_edits(&self) -> PathBuf { self.dir.join("attachment-edits") }
+
+    #[cfg(mobile)]
+    pub(super) fn save_attachment_edit(&self, edit: &QueuedAttachmentEdit) -> io::Result<()> {
+        let source = Zeroizing::new(serde_json::to_vec(edit)?);
+        let sealed = mobile_queue::encode(self.key, self.project, edit.item, &source).map_err(io::Error::other)?;
+        write_json(&self.attachment_edits(), edit.item, &STANDARD.encode(sealed))
+    }
+
+    #[cfg(mobile)]
+    fn read_attachment_edit(&self, item: Uuid) -> io::Result<Option<QueuedAttachmentEdit>> {
+        let Some(saved) = read_json::<String>(&self.attachment_edits(), item)? else { return Ok(None); };
+        let bytes = STANDARD.decode(saved).map_err(io::Error::other)?;
+        let source = mobile_queue::decode(self.key, self.project, item, &bytes).map_err(io::Error::other)?;
+        let edit: QueuedAttachmentEdit = serde_json::from_slice(&source)?;
+        if edit.item != item { return Err(invalid("Invalid queued attachment edit")); }
+        Ok(Some(edit))
+    }
+
+    #[cfg(mobile)]
+    pub(super) fn queue_attachment_edit(&self, item: Uuid, base: u64, path: Option<String>) -> io::Result<()> {
+        if self.attachment_pending()? || self.read_attachment_edit(item)?.is_some() {
+            return Err(invalid("Wait for the queued attachment change to sync first."));
+        }
+        let (_, metadata, _) = self.attachment(item, base)?;
+        if let Some(path) = &path {
+            if path == &metadata.path { return Ok(()); }
+            if !super::record::relative_path_ok(path) || !attachment::has_supported_extension(path) {
+                return Err(invalid("Choose a valid attachment path with a supported extension."));
+            }
+            let old_extension = std::path::Path::new(&metadata.path).extension().and_then(|ext| ext.to_str());
+            let new_extension = std::path::Path::new(path).extension().and_then(|ext| ext.to_str());
+            if !old_extension.zip(new_extension).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b)) {
+                return Err(invalid("Keep the current file extension when renaming an attachment."));
+            }
+            if self.attachments()?.iter().any(|row| row["item"] != json!(item) && row["path"].as_str().is_some_and(|other| other.eq_ignore_ascii_case(path))) {
+                return Err(invalid("A synced attachment already uses that path."));
+            }
+        }
+        self.save_attachment_edit(&QueuedAttachmentEdit { item, base, path, sealed_request: None })
+    }
+
+    #[cfg(mobile)]
+    pub(super) fn next_attachment_edit(&self) -> io::Result<Option<QueuedAttachmentEdit>> {
+        let Some(item) = ids(&self.attachment_edits(), false)?.into_iter().next() else { return Ok(None); };
+        self.read_attachment_edit(item)
+    }
+
+    #[cfg(mobile)]
+    pub(super) fn clear_attachment_edit(&self, item: Uuid) -> io::Result<()> {
+        let dir = self.attachment_edits();
+        fs::remove_file(dir.join(item.to_string()))?;
+        sync_dir(&dir)
     }
 
     #[cfg(mobile)]
@@ -774,8 +864,19 @@ impl<'a> Store<'a> {
             if let Some((meta, _)) =
                 Metadata::from_row(self.project, item, &row, self.key).map_err(io::Error::other)?
             {
-                if super::record::relative_path_ok(&meta.path) {
-                    entries.push(json!({"item": item, "path": meta.path, "bytes": meta.plaintext_bytes, "revision": row["revision"]}));
+                #[cfg(mobile)]
+                let queued = self.read_attachment_edit(item)?.filter(|edit| {
+                    note_revision(&row["revision"]).ok() == Some(edit.base)
+                });
+                #[cfg(mobile)]
+                let (path, pending) = match queued {
+                    Some(edit) => match edit.path { Some(path) => (path, true), None => continue },
+                    None => (meta.path, false),
+                };
+                #[cfg(not(mobile))]
+                let (path, pending) = (meta.path, false);
+                if super::record::relative_path_ok(&path) {
+                    entries.push(json!({"item": item, "path": path, "bytes": meta.plaintext_bytes, "revision": row["revision"], "pending": pending}));
                 }
             }
         }
@@ -971,15 +1072,16 @@ mod tests {
         store.initialize().unwrap();
         let payload = b"sample PDF bytes\0\xff";
         let encoded = STANDARD.encode(payload);
-        assert!(store.queue_attachment("../outside", "Private.pdf", &encoded).is_err());
-        let path = store.queue_attachment("Notes", "Private.pdf", &encoded).unwrap();
-        assert!(store.queue_attachment("Notes", "Extra.pdf", &encoded).is_err());
+        assert!(store.queue_attachment("../outside", "Private.pdf", &encoded, None).is_err());
+        let path = store.queue_attachment("Notes", "Private.pdf", &encoded, None).unwrap();
+        assert!(store.queue_attachment("Notes", "Extra.pdf", &encoded, None).is_err());
         let raw = fs::read(store.attachment_draft_path()).unwrap();
         assert!(!raw.windows("Private.pdf".len()).any(|part| part == b"Private.pdf"));
         assert!(!raw.windows(payload.len()).any(|part| part == payload));
 
         let reopened = Store::new(account.path(), project, &key);
-        let (_, metadata, bytes) = reopened.attachment_draft().unwrap().unwrap();
+        let (_, base, metadata, bytes) = reopened.attachment_draft().unwrap().unwrap();
+        assert_eq!(base, 0);
         assert_eq!(bytes.as_slice(), payload);
         assert_eq!(metadata.path, path);
         assert_eq!(metadata.sha256, super::super::record::digest(payload));
@@ -1389,6 +1491,13 @@ mod tests {
         );
         assert_eq!(store.attachment(item, 5).unwrap().0, row);
         assert!(store.attachment(item, 4).is_err());
+        let replacement = STANDARD.encode(b"replacement");
+        assert!(store.queue_attachment("Images", "Replacement.png", &replacement, Some((item, 4))).is_err());
+        assert_eq!(store.queue_attachment("Images", "Replacement.png", &replacement, Some((item, 5))).unwrap(), metadata.path);
+        let (queued, revision, metadata, bytes) = store.attachment_draft().unwrap().unwrap();
+        assert_eq!((queued, revision), (item, 5));
+        assert_eq!(metadata.path, "Images/Picture.png");
+        assert_eq!(bytes.as_slice(), b"replacement");
         let deleted = json!({"kind":"attachment", "item_id":item, "revision":"6", "operation_id":Uuid::new_v4(), "attachment_id":null, "ciphertext":null});
         assert!(store.apply(deleted).unwrap());
         assert!(!store.apply(row).unwrap());

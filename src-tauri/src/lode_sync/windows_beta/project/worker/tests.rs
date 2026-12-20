@@ -14,6 +14,7 @@ fn binding(project: Uuid) -> Binding {
             excluded_notes: vec![],
             attachments: false,
             automatic_attachments: false,
+            follow_attachment_changes: false,
         },
         confirmed: true,
         linked: false,

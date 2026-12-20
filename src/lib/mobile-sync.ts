@@ -7,7 +7,8 @@ type MobileSyncAction =
   | { type: 'name_project'; project: string; name: string }
   | { type: 'notes' | 'attachments' | 'cancel_attachment'; project: string }
   | { type: 'download_attachment'; project: string; item: string; revision: string }
-  | { type: 'queue_attachment'; project: string; folder: string; name: string; base64: string }
+  | { type: 'queue_attachment'; project: string; folder: string; name: string; base64: string; exactFolder?: boolean; replacement?: { item: string; revision: string } }
+  | { type: 'edit_attachment'; project: string; item: string; revision: string; path: string | null }
   | { type: 'read'; project: string; item: string; conflict: boolean }
   | { type: 'save'; project: string; item: string; operation: string; path: string; text: string; original: string }
   | { type: 'create_note'; project: string; item: string; path: string; text: string }
@@ -28,6 +29,19 @@ export function listMobileSyncProjects() {
 
 export function mobileSyncProjectName(id: string, name?: string | null) {
   return name || `Synced project ${id.slice(0, 8)}`;
+}
+
+export function attachmentBase64(file: Blob) {
+  if (file.size > 25 * 1024 * 1024 - 33) throw new Error('This file exceeds the 25 MiB encrypted attachment limit.');
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result.slice(reader.result.indexOf(',') + 1));
+      else reject(new Error('Could not read the attachment.'));
+    };
+    reader.onerror = reader.onabort = () => reject(new Error('Could not read the attachment.'));
+    reader.readAsDataURL(file);
+  });
 }
 
 export function restoreSyncedNoteLineEndings(original: string, edit: string) {

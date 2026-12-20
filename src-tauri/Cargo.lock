@@ -2728,6 +2728,7 @@ dependencies = [
  "hkdf 0.12.4",
  "httparse",
  "icu_normalizer",
+ "jni 0.21.1",
  "libloading 0.8.9",
  "lode-plugin-folders-ios",
  "percent-encoding",

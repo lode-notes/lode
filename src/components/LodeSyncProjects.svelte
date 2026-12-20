@@ -11,7 +11,7 @@
   } = $props();
 
   type Entry = { path: string; kind: 'note' | 'folder' | 'attachment'; bytes: number };
-  type Selection = { folders: string[]; excludedNotes: string[]; attachments: boolean; automaticAttachments: boolean };
+  type Selection = { folders: string[]; excludedNotes: string[]; attachments: boolean; automaticAttachments: boolean; followAttachmentChanges: boolean };
   type Catalog = { state: 'available'; entries: Entry[] }
     | { state: 'pending' | 'enrolled' | 'linked'; projectId: string; paused: boolean; uploadApproved: boolean }
     | { state: 'other_account' };
@@ -60,6 +60,7 @@
   let excludedNotes = $state<string[]>([]);
   let attachments = $state(false);
   let automaticAttachments = $state(false);
+  let followAttachmentChanges = $state(false);
   let exclusive = $state(false);
   let passphrase = $state('');
   let repeated = $state('');
@@ -134,7 +135,7 @@
       catalog = await request<Catalog>({ type: 'catalog', root });
       folders = catalog.state === 'available' ? ['.'] : [];
       excludedNotes = [];
-      attachments = automaticAttachments = exclusive = false;
+      attachments = automaticAttachments = followAttachmentChanges = exclusive = false;
     });
   }
 
@@ -162,7 +163,7 @@
     return run(async () => {
       if (passphrase !== repeated) throw 'The passphrases do not match.';
       try {
-        const prepared = await request<Draft>({ type: 'prepare', root, folders, excludedNotes: selectedExclusions, attachments, automaticAttachments, passphrase, exclusive });
+        const prepared = await request<Draft>({ type: 'prepare', root, folders, excludedNotes: selectedExclusions, attachments, automaticAttachments, followAttachmentChanges, passphrase, exclusive });
         if (mounted) draft = prepared;
         else void discard(prepared.draftId);
       } finally {
@@ -300,6 +301,7 @@
       excludedNotes = current.selection.excludedNotes;
       attachments = current.selection.attachments;
       automaticAttachments = current.selection.automaticAttachments;
+      followAttachmentChanges = current.selection.followAttachmentChanges;
       exclusive = false;
       uploadCatalog = current;
     });
@@ -309,7 +311,7 @@
     if (!vault || !uploadCatalog) return;
     const { root } = vault;
     return run(async () => {
-      const review = await request<UploadDraft>({ type: 'preview_upload', root, folders, excludedNotes: selectedExclusions, attachments, automaticAttachments, exclusive });
+      const review = await request<UploadDraft>({ type: 'preview_upload', root, folders, excludedNotes: selectedExclusions, attachments, automaticAttachments, followAttachmentChanges, exclusive });
       if (mounted) uploadDraft = review;
       else void discard(review.draftId);
     });
@@ -503,6 +505,7 @@
       <label class="check"><input type="checkbox" bind:checked={attachments} disabled={blocked} /> Include attachments from these folders</label>
       {#if attachments}
         <label class="check"><input type="checkbox" bind:checked={automaticAttachments} disabled={blocked} /> Automatically upload new attachments in these folders</label>
+        <label class="check"><input type="checkbox" bind:checked={followAttachmentChanges} disabled={blocked} /> Sync replacements, moves, and Trash actions for known attachments</label>
       {/if}
       <label class="check"><input type="checkbox" bind:checked={exclusive} disabled={blocked} /> This project is not synced through Git, a cloud folder, or another service.</label>
       {#if !uploadCatalog}

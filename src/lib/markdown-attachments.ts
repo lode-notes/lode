@@ -31,7 +31,7 @@ export class MarkdownAttachments {
       const wiki = kind === 'wiki' || kind === 'wiki-embed';
       const path = resolver.resolve(origin, { target, wiki });
       if (kind === 'wiki') element.classList.toggle('unresolved', !path);
-      if (!vault || !path || isMarkdown(path) || this.rendered.has(element)) continue;
+      if (!vault || vault.synced || !path || isMarkdown(path) || this.rendered.has(element)) continue;
       const embed = kind === 'image' || kind === 'wiki-embed';
       const media = mediaKind(path);
       if (embed && imageType(path)) {

@@ -15,6 +15,8 @@ mod downloads;
 mod history;
 mod note_moves;
 mod uploads;
+mod attachment_changes;
+pub(super) use attachment_changes::track_trash as track_attachment_trash;
 pub(super) use uploads::{attachment_upload_catalog, cancel_attachment_upload, queue_attachment};
 pub(super) use history::{history_items, history_page, restore_revision};
 pub(super) use downloads::{download_attachment, list_attachments};
@@ -112,6 +114,8 @@ struct Journal {
     retired_folders: BTreeMap<String, String>,
     #[serde(default)]
     initial_pull_finished: bool,
+    #[serde(default)]
+    attachment_changes: attachment_changes::State,
     applying: Option<Apply>,
 }
 
@@ -246,6 +250,7 @@ impl Worker {
                 implicit_folders: HashSet::new(),
                 retired_folders: BTreeMap::new(),
                 initial_pull_finished: false,
+                attachment_changes: Default::default(),
                 applying: None,
             },
             Err(e) => return Err(e),
@@ -300,7 +305,7 @@ impl Worker {
                 Kind::Folder => FileKind::Folder,
                 Kind::Note => FileKind::Note,
                 Kind::Attachment => {
-                    if binding.selection.automatic_attachments {
+                    if binding.selection.automatic_attachments || binding.selection.follow_attachment_changes {
                         capture.attachments.push(entry);
                     }
                     continue;
@@ -1161,6 +1166,9 @@ async fn round(
     if outcome == (Outcome::Applied { has_more: false }) {
         history::send(worker, api, session, key, binding).await?;
         if uploads::send(worker, api, session, key, binding).await? {
+            return Ok(json!({"active": true, "changed": changed, "more": true}));
+        }
+        if attachment_changes::sync(worker, api, session, key, binding, &capture.attachments).await? {
             return Ok(json!({"active": true, "changed": changed, "more": true}));
         }
         if uploads::queue_new(worker, api, session, key, binding, &capture.attachments).await? {

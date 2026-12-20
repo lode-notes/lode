@@ -237,6 +237,7 @@
   import { firstSampleNote, hasSavedSampleNotes, loadSampleProject, loadSampleProjectRoot, sampleNoteStoragePrefix, sampleProjectRootKey, sampleProjectStorageKey } from './lib/sample';
   import { listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, printMobileDocument } from './lib/mobile';
   import { listMobileSyncProjects, mobileSyncProjectName, startMobileSync, type MobileSyncProject } from './lib/mobile-sync';
+  import { MobileSyncVault } from './lib/mobile-sync-vault';
 
   const desktop = isTauri();
   const desktopWindow = desktop && !mobileApp;
@@ -254,7 +255,6 @@
   let mobileSyncGeneration = $state(0);
   let mobileSyncRecovered = $state(0);
   let mobileSyncEditing = $state(false);
-  let initialMobileSyncProject = $state<string>();
   let mobileSyncedProjects = $state.raw<MobileSyncProject[]>([]);
   let wakeMobileSync = () => {};
   let wakeDesktopSync = () => {};
@@ -867,7 +867,7 @@
     try { changeProjectIcons(next); closeModal(); }
     catch (error) { modalError = message(error); }
   }
-  const activeCommunity = $derived(community.forProject(vaultKey));
+  const activeCommunity = $derived(model.vault?.synced ? [] : community.forProject(vaultKey));
   const pluginBaseViews = $derived.by(() => {
     const views = trustedPlugins.baseViews.map(({ type, title, options }) => ({ type, title, options }));
     const types = new Set(views.map(({ type }) => type));
@@ -1912,8 +1912,14 @@
     if (!mobileApp || !syncBeta) return;
     const sync = startMobileSync((round) => {
       mobileSyncIssue = round.issue ?? '';
-      if (round.changed) mobileSyncGeneration += 1;
-      if (round.recovered) mobileSyncRecovered += 1;
+      if (round.changed) {
+        mobileSyncGeneration += 1;
+        if (model.vault?.synced) void refresh();
+      }
+      if (round.recovered) {
+        mobileSyncRecovered += 1;
+        if (model.vault?.synced) notify('Sync saved both edits. Look for the recovered note in your project.');
+      }
     });
     wakeMobileSync = sync.wake;
     return sync.stop;
@@ -1926,6 +1932,11 @@
       if (!stale) mobileSyncedProjects = projects;
     }).catch(() => {});
     return () => { stale = true; };
+  });
+
+  $effect(() => {
+    const vault = model.vault;
+    if (vault?.synced) return vault.onLocalWrite(() => wakeMobileSync());
   });
 
   function updateHeadingColor(value?: string) {
@@ -2023,14 +2034,21 @@
         if (!captureRequests.length || !firstLaunch) await openSampleProject();
       }
       else if (mobileApp) {
+        if (recentVaults[0].startsWith('lode-sync:')) {
+          const latest = recentVaults[0];
+          const projects = await listMobileSyncProjects().catch(() => []);
+          const project = projects.find(({ id }) => MobileSyncVault.rootFor(id) === latest);
+          if (project && !disposed && !currentModal && !model.vault) await openMobileSyncWorkspace(project);
+          return;
+        }
         const last = new DesktopVault(recentVaults[0]).name;
         const names: string[] = await listMobileProjects().catch(() => []);
         if (!disposed && !currentModal && !model.vault && names.includes(last)) await manageMobileProject('open', last);
       }
       offerTour();
     };
-    const outsideEdits = setInterval(() => { if (!document.hidden) void checkEditorFile(); }, 2500);
-    const outsideFiles = setInterval(() => { if (!document.hidden) void checkVaultTree(); }, 5000);
+    const outsideEdits = setInterval(() => { if (!document.hidden && !model.vault?.synced) void checkEditorFile(); }, 2500);
+    const outsideFiles = setInterval(() => { if (!document.hidden && !model.vault?.synced) void checkVaultTree(); }, 5000);
     const scheduledBackups = setInterval(() => { if (!document.hidden) void model.runScheduledBackups(); }, 60_000);
     const appUpdates = desktopWindow ? setInterval(checkDailyAppUpdate, 60_000) : undefined;
     if (desktopWindow) {
@@ -2271,7 +2289,7 @@
     return { page: currentModal, triggerId: trigger?.id, scrollTop: dialog.querySelector('.settings-scroll')?.scrollTop ?? 0 };
   }
 
-  async function showModal(kind: Modal | 'plugin-suggestion', trigger?: HTMLButtonElement, syncProject?: string) {
+  async function showModal(kind: Modal | 'plugin-suggestion', trigger?: HTMLButtonElement) {
     if (workspaceDeleteDialog?.open || mobileProjectBusy || mobileSyncEditing || settingsTransferBusy || model.managingFiles) return;
     closeLookup(false);
     defaultTemplateRequest = undefined;
@@ -2294,7 +2312,6 @@
     if (kind !== 'daily-template') finishJournalTemplate();
     menuRequest = undefined;
     settingsReturn = kind !== 'palette' && !isSettingsPage(kind) ? settingsLocation(trigger) : undefined;
-    initialMobileSyncProject = syncProject;
     currentModal = kind;
     modalError = '';
     settingsTransferStatus = '';
@@ -3421,7 +3438,7 @@
 
   async function exportProjectArchive() {
     const vault = model.vault;
-    if (!desktop || !vault || model.busy || mobileProjectBusy || exportBusy || recordingPhase) return;
+    if (!desktop || !vault || vault.synced || model.busy || mobileProjectBusy || exportBusy || recordingPhase) return;
     uiError = '';
     if (mobileApp) return manageMobileProject('export', vault.name);
     exportBusy = true;
@@ -3432,7 +3449,15 @@
     finally { exportBusy = false; }
   }
 
-  async function switchVault(recent?: string, requested?: string | { projectNote: string }, grantedRoot?: string, preferredNote?: string): Promise<void> {
+  async function openMobileSyncWorkspace(project: MobileSyncProject) {
+    const vault = new MobileSyncVault(project);
+    await switchVault(undefined, undefined, vault);
+    if (model.vault?.root !== vault.root) throw new Error(model.error || 'Could not open the synced project.');
+    if (currentModal === 'lode-sync' || currentModal === 'recent-vaults') closeModal();
+    wakeMobileSync();
+  }
+
+  async function switchVault(recent?: string, requested?: string | { projectNote: string }, grantedRoot?: string | DesktopVault, preferredNote?: string): Promise<void> {
     if (recordingPhase) {
       notify('Finish the audio recording before switching projects.');
       return;
@@ -4946,35 +4971,35 @@
   async function deleteNote(path: string) {
     const vault = model.vault;
     if (!vault || model.busy) return;
-    const accepted = await confirm(`Move “${noteTitle(path)}” to ${trashFolder} in this project?`, {
-      title: 'Delete note', kind: 'warning', okLabel: 'Move to Trash', cancelLabel: 'Cancel',
+    const accepted = await confirm(vault.synced ? `Delete “${noteTitle(path)}” on all synced devices?` : `Move “${noteTitle(path)}” to ${trashFolder} in this project?`, {
+      title: 'Delete note', kind: 'warning', okLabel: vault.synced ? 'Delete everywhere' : 'Move to Trash', cancelLabel: 'Cancel',
     });
     if (!accepted || model.vault !== vault) return;
     await model.trashNote(path);
     await reconcileTabs();
-    notify(`Note moved to ${trashFolder}`);
+    notify(vault.synced ? 'Note deletion queued' : `Note moved to ${trashFolder}`);
   }
 
   async function confirmAttachmentTrash(vault: DesktopVault, paths: string[], removedLinks: boolean) {
     const single = paths.length === 1;
     const files = single ? `“${paths[0]}”` : `these ${paths.length} attachments`;
-    const question = `Move ${files} to ${trashFolder}?`;
+    const question = vault.synced ? `Delete ${files} from Sync?` : `Move ${files} to ${trashFolder}?`;
     const prompt = removedLinks
       ? `The last project ${single ? 'link to this attachment was' : 'links to these attachments were'} removed. ${question}${single ? '' : `\n\n${paths.join('\n')}`}`
       : `${question} Existing links to the attachment may stop working.`;
     const accepted = await confirm(prompt, {
       title: removedLinks ? (single ? 'Attachment link removed' : 'Attachment links removed') : 'Delete attachment',
-      kind: 'warning', okLabel: 'Move to Trash', cancelLabel: removedLinks ? (single ? 'Keep file' : 'Keep files') : 'Cancel',
+      kind: 'warning', okLabel: vault.synced ? 'Delete from Sync' : 'Move to Trash', cancelLabel: removedLinks ? (single ? 'Keep file' : 'Keep files') : 'Cancel',
     });
     if (!accepted || model.vault !== vault) return;
     await model.trashAttachments(vault, paths, removedLinks);
     await reconcileTabs();
-    notify(`${single ? 'Attachment' : `${paths.length} attachments`} moved to ${trashFolder}`);
+    notify(vault.synced ? 'Attachment deletion queued' : `${single ? 'Attachment' : `${paths.length} attachments`} moved to ${trashFolder}`);
   }
 
   function changeEditorNote(note: NoteDocument, value: string, changes: number) {
     const vault = model.vault;
-    if (vault && note.draft !== value) {
+    if (vault && !vault.synced && note.draft !== value) {
       const previous = attachmentLinkEdits.get(note);
       if (note.draft.includes('[') && (previous?.path !== note.active || previous.revision !== note.documentRevision)) {
         attachmentLinkEdits.set(note, { path: note.active, source: note.draft, revision: note.documentRevision });
@@ -7807,6 +7832,8 @@
   if (!desktopWindow && document.hidden) {
     if (mobileApp && recordingPhase === 'recording') recording?.stop();
     void model.flush();
+  } else if (!document.hidden && model.vault?.synced) {
+    void refresh();
   }
 }} />
 <svelte:window bind:innerWidth={viewportWidth} onkeydowncapture={shortcuts}
@@ -9027,7 +9054,7 @@
       {#if syncBeta}
         <ul class="saved-workspaces" aria-label="Synced projects">
           {#each mobileSyncedProjects as { id, name } (id)}
-            <li><button class="backlink" disabled={model.busy || mobileProjectBusy} onclick={() => showModal('lode-sync', undefined, id)}>
+            <li><button class="backlink" disabled={model.busy || mobileProjectBusy} onclick={() => openMobileSyncWorkspace({ id, name }).catch((error) => { modalError = message(error); })}>
               <Cloud size={16} /><span><strong>{mobileSyncProjectName(id, name)}</strong></span><ArrowRight size={15} />
             </button></li>
           {/each}
@@ -9046,7 +9073,7 @@
       {#if !sampleProjectRoot}
         <button class="secondary" disabled={model.busy || mobileProjectBusy} onclick={openSampleProject}><FolderOpen size={16} /> Open sample project</button>
       {/if}
-      {#if model.vault}
+      {#if model.vault && !model.vault.synced}
         <button class="secondary" disabled={mobileProjectBusy || model.busy} onclick={() => manageMobileProject('export', model.vault!.name)}>Export current project as ZIP</button>
       {/if}
       {#if mobileProjectBusy || mobileProjectStatus}<p class="muted" role="status">{mobileProjectBusy ? 'Working…' : mobileProjectStatus}</p>{/if}
@@ -9395,10 +9422,14 @@
     <AboutSettings />
   {:else if currentModal === 'lode-sync'}
     {#if syncBeta && mobileApp}
-      <LodeSyncSettings mobile editing={mobileSyncEditing}>
-        <MobileSyncProjects initialProject={initialMobileSyncProject} generation={mobileSyncGeneration} recovered={mobileSyncRecovered} issue={mobileSyncIssue}
+      <LodeSyncSettings mobile editing={mobileSyncEditing} onbeforesignout={async () => {
+        if (!model.vault?.synced) return;
+        await openSampleProject();
+        if (model.vault?.synced) throw new Error('Save your changes and switch projects before signing out.');
+      }}>
+        <MobileSyncProjects initialProject={model.vault instanceof MobileSyncVault ? model.vault.project.id : undefined} generation={mobileSyncGeneration} recovered={mobileSyncRecovered} issue={mobileSyncIssue}
           {listPattern} {loadEditor} caret={caretPreferences} typography={theme.typography} {keyboard} oncopy={copy} onsync={() => wakeMobileSync()}
-          onediting={(editing) => { mobileSyncEditing = editing; }} />
+          onopen={openMobileSyncWorkspace} onediting={(editing) => { mobileSyncEditing = editing; }} />
       </LodeSyncSettings>
     {:else if syncBeta}
       <LodeSyncSettings vault={model.vault} issue={syncIssue} inspectProject onsync={() => wakeDesktopSync()} onopen={async (root) => {

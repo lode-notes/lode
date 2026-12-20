@@ -77,6 +77,8 @@ struct Selection {
     attachments: bool,
     #[serde(default)]
     automatic_attachments: bool,
+    #[serde(default)]
+    follow_attachment_changes: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -628,6 +630,7 @@ fn link(
             excluded_notes: vec![],
             attachments: editable,
             automatic_attachments: false,
+            follow_attachment_changes: false,
         },
         confirmed: true,
         linked: true,
@@ -712,6 +715,14 @@ pub(in crate::lode_sync) async fn dispatch(
         }
         return Ok(Value::Null);
     }
+    if let ProjectAction::TrackAttachmentTrash { root, path: attachment } = action {
+        let _state = STATE.lock().await;
+        let (root, path) = project_paths(&window, &root)?;
+        if let Some(binding) = load(&path)?.filter(|b| b.confirmed && b.origin == origin(api)) {
+            local(move || worker::track_attachment_trash(root, &path, &binding, &attachment)).await?;
+        }
+        return Ok(Value::Null);
+    }
     if let ProjectAction::Discard { draft_id } = &action {
         let Ok(id) = Uuid::parse_str(draft_id) else {
             return Ok(Value::Null);
@@ -758,6 +769,7 @@ pub(in crate::lode_sync) async fn dispatch(
             excluded_notes,
             attachments,
             automatic_attachments,
+            follow_attachment_changes,
             passphrase,
             exclusive,
         } => {
@@ -774,6 +786,7 @@ pub(in crate::lode_sync) async fn dispatch(
                 excluded_notes,
                 attachments,
                 automatic_attachments: attachments && automatic_attachments,
+                follow_attachment_changes: attachments && follow_attachment_changes,
             };
             let (selection, preview, project, key, envelope, recovery) = local(move || {
                 let preview = consent::reviewed_entries(&root, &selection)?;
@@ -972,6 +985,7 @@ pub(in crate::lode_sync) async fn dispatch(
             excluded_notes,
             attachments,
             automatic_attachments,
+            follow_attachment_changes,
             exclusive,
         } => {
             if !exclusive {
@@ -989,6 +1003,7 @@ pub(in crate::lode_sync) async fn dispatch(
                 excluded_notes,
                 attachments,
                 automatic_attachments: attachments && automatic_attachments,
+                follow_attachment_changes: attachments && follow_attachment_changes,
             };
             let draft = local(move || consent::prepare(&root, path, binding, selection)).await?;
             Ok(consent::offer(draft).await)
@@ -1104,7 +1119,8 @@ pub(in crate::lode_sync) async fn dispatch(
         }
         ProjectAction::Discard { .. }
         | ProjectAction::Tick { .. }
-        | ProjectAction::TrackNoteMove { .. } => unreachable!(),
+        | ProjectAction::TrackNoteMove { .. }
+        | ProjectAction::TrackAttachmentTrash { .. } => unreachable!(),
     }
 }
 

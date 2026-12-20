@@ -74,7 +74,7 @@ pub(in crate::lode_sync::windows_beta::project) async fn download_attachment(
     folder_service_check(&root)?;
     let item = Uuid::parse_str(item_id).map_err(|_| "Invalid Lode Sync attachment ID.")?;
     let rev = revision(&json!(requested_revision)).map_err(local_error)?;
-    let worker = Worker::open(root, &journal_dir(path, binding.project), binding.project)
+    let mut worker = Worker::open(root, &journal_dir(path, binding.project), binding.project)
         .map_err(local_error)?;
     let saved = worker
         .journal
@@ -94,7 +94,11 @@ pub(in crate::lode_sync::windows_beta::project) async fn download_attachment(
         .map_err(|e| e.message())?;
     let current = rows.first().filter(|r| r == &saved).ok_or(CHANGED)?;
     let (metadata, blob) = scoped_attachment(current, item, binding, key)?.ok_or(CHANGED)?;
-    materialize(worker.root, &metadata, &blob, api, session, key).await
+    let result = materialize(worker.root.clone(), &metadata, &blob, api, session, key).await?;
+    if binding.selection.follow_attachment_changes && uploads::permit(binding, &metadata.path).is_ok() {
+        attachment_changes::record_download(&mut worker, item, rev, &metadata)?;
+    }
+    Ok(result)
 }
 
 const CHANGED: &str = "This cloud attachment changed or is no longer selected. Refresh the attachment list and try again.";
