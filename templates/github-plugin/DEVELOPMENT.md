@@ -700,3 +700,5 @@ Try embedding a heading that itself embeds a block from a third note. Check the 
 ## Project folder imports
 
 Trusted import workflows can use `api.projectFiles` on desktop and mobile. Use `attachmentPaths?.()` for indexed attachment paths in a picker. Listing and bounded reads require `attachments:read`, and reading Markdown also requires `vault:read`. Creating folders requires `folders:write`, and importing files requires `attachments:write` plus `vault:write` for Markdown. Use `api.notes.merge` with a synchronous transform when background imports may update an existing note. It needs `vault:read`, `vault:write`, `vault:modify`, and `vault:background-write`. Both APIs honor the project activation lifetime. `api.conversion` offers the shared PDF, image OCR, HTML, and table converters.
+
+To save edits to a regular attachment, pass its original `stat` result and a `Blob` to `api.projectFiles.replace`. This optional API 15 method needs `attachments:read` and `attachments:write`. It checks the original file's version, replaces it with the staged bytes, and returns a fresh `stat` result. On older hosts, use `importFile` to save an edited copy.
