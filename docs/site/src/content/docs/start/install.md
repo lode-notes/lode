@@ -1,11 +1,11 @@
 ---
 title: Install Lode
-description: Install Lode on Windows, Linux, or Android and check macOS, iPhone, and Lode Sync availability.
+description: Install or update Lode on Windows, Linux, macOS, and Android, and check iPhone preview availability.
 sidebar:
   label: Install and platform support
 ---
 
-Get the latest package for your platform from the [Lode download page](https://lodenotes.com/download/). [GitHub Releases](https://github.com/lode-notes/lode/releases) has release notes and SHA-256 checksums. Windows is stable. Linux and Android are in beta. macOS and iPhone still need contributors.
+Get the latest package for your platform from the [Lode download page](https://lodenotes.com/download/). [GitHub Releases](https://github.com/lode-notes/lode/releases) has release notes and SHA-256 checksums. Windows is stable, Linux and Android are in beta, and Apple builds are previews. Packages can become available at different times for the same release.
 
 ## Install on Windows
 
@@ -28,6 +28,15 @@ sudo apt install ./Lode_VERSION_amd64.deb
 
 Open **Lode** from your app menu. The `.deb` requires WebKitGTK 4.1, and media playback depends on your installed codecs.
 
+When the download page lists an x86-64 **AppImage**, download it and run the following from a folder you can write to. Replace `VERSION` with the version in the filename.
+
+```sh
+chmod +x Lode_VERSION_amd64.AppImage
+./Lode_VERSION_amd64.AppImage
+```
+
+If FUSE is unavailable, run `./Lode_VERSION_amd64.AppImage --appimage-extract-and-run`.
+
 For the x86-64 Flatpak, install [Flatpak and enable Flathub](https://flatpak.org/setup/) for the GNOME runtime. Download the Flatpak bundle from the Lode download page and run these commands from the download folder. Replace `VERSION` with the version in the filename.
 
 ```sh
@@ -49,14 +58,18 @@ Linux supports [Lode Sync](../settings/sync.md) in Sync-enabled builds. Use a de
 2. Open the APK from your downloads. If Android prompts you, allow installs from the browser or file manager opening the APK, then tap **Install**.
 3. Open Lode. To update, open the newer APK and install it over the existing app.
 
-Android opens local projects for editing and can [edit downloaded Markdown notes offline](../settings/sync.md#edit-synced-notes-on-mobile).
+Android opens local projects for editing. Compatible builds can [edit synced Markdown notes offline](../settings/sync.md#edit-synced-notes-on-mobile) and [start drafts from a home-screen widget](../notes/templates-and-journal.md#capture-an-idea-without-switching-notes).
 
 ### macOS and iPhone
 
-On macOS 13.3 or later, use the **Universal DMG** when it appears in the [release assets](https://github.com/lode-notes/lode/releases). Open the disk image and drag `Lode.app` to **Applications**. The universal build supports Apple silicon and Intel Macs.
+On macOS 13.3 or later, use the **Universal DMG** when it appears in the [release assets](https://github.com/lode-notes/lode/releases). The DMG is signed and notarized and supports Apple silicon and Intel Macs. Open the disk image and drag `Lode.app` to **Applications**.
 
 The Apple silicon and Intel ZIP downloads are development previews. They lack Apple notarization, so Gatekeeper can block them on first launch. Developers can also [build Lode from source](https://github.com/lode-notes/lode#build-from-source).
 
 The **iOS Simulator** ZIP runs in Xcode Simulator on Apple silicon. Unzip the download and drag `Lode.app` onto a booted iPhone simulator running iOS 16.4 or later. Contributors can help with physical-device testing and distribution. See the [contributing guide](https://github.com/lode-notes/lode/blob/main/CONTRIBUTING.md).
 
 See [plugin platform support](../settings/plugins.md#feature-and-plugin-platform-support) and the [platform compatibility notes](https://github.com/lode-notes/lode/blob/main/docs/platform-compatibility.md) for prerequisites and test coverage.
+
+## Update Lode
+
+On desktop, open **Settings → General → Updates**. Updater-enabled Windows installers, Linux AppImages, and universal macOS apps can show **Download and update**. Install the first updater-enabled release manually. On Linux, keep the AppImage in a writable folder. On macOS, run Lode from **Applications**. For other packages, update through the channel you used to install Lode or download the newer package.

@@ -10,6 +10,7 @@ Lode opens folders of Markdown notes and attachments. Editing, linking, and sear
 - [Install Lode](start/install.md)
 - [Write your first note in Lode](start/quick-start.md)
 - [Open an existing Obsidian vault](start/obsidian.md)
+- [What changed since v1.4.2](start/whats-new.md)
 
 ## Common tasks
 
@@ -19,6 +20,7 @@ Lode opens folders of Markdown notes and attachments. Editing, linking, and sear
 | Link notes | [Wiki links and backlinks](notes/links.md) |
 | Search notes, PDFs, and screenshots | [Project Search](notes/search.md) |
 | Save a web page as a note | [Lode Web Clipper](import-export/web-clipper.md) |
+| Open a spreadsheet or reuse an attachment template | [Images and attachments](notes/attachments.md) |
 | Convert a document to Markdown | [PDF import](import-export/pdf-and-ocr.md) or [rich text paste](import-export/paste.md) |
 | Share a note or publish a site | [Print and export](import-export/export.md) or [Project Publish](import-export/publish.md) |
 | Restore a draft or deleted note | [File Recovery](notes/file-recovery.md) |

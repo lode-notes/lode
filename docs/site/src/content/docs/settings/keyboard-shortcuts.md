@@ -47,6 +47,8 @@ Use **Go to tab 1**, **Go to tab 2**, and so on to jump within the focused pane.
 | Next note tab | Ctrl+Page Down | ⌘Page Down |
 | Previous note tab | Ctrl+Shift+Tab or Ctrl+Page Up | Control+Shift+Tab or ⌘Page Up |
 | Focus the other split pane | Alt+Q | Option+Q |
+| Focus a note pane in a direction | Alt+↑/↓/←/→ | Option+↑/↓/←/→ |
+| Focus an existing note pane by number | Alt+1 through Alt+8 | Option+1 through Option+8 |
 | Scroll note a page | Alt+Page Up or Alt+Page Down | Option+Page Up or Option+Page Down |
 | Scroll to top or bottom of note | Alt+Home or Alt+End | Option+Home or Option+End |
 | Find in the current note | Ctrl+F | ⌘F |

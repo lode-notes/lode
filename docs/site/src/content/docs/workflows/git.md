@@ -23,11 +23,17 @@ With Project Git 0.2.0 or later, choose **Restore this revision**, then **Restor
 
 Set an upstream and credentials in Git. Project Git needs one HTTPS or SSH URL for fetch and push. With a clean working tree, choose **Sync** and confirm the destination. Project Git fetches and fast-forwards or pushes local commits. If the branches diverge, reconcile them in Git and refresh the panel.
 
+## Resolve a Markdown conflict
+
+With Project Git 0.3.0 and a compatible desktop build, choose **Resolve** next to a conflicted Markdown note in **Changes**. Compare **Ours** and **Theirs** and edit **Result**, choose one side, or accept a deletion when one side deleted the note. Choose **Save and stage resolution**. Lode keeps the previous working text in File Recovery. The editor supports regular UTF-8 Markdown versions up to 512 KiB each.
+
+After staging all resolutions in a merge, review the staged list and choose **Commit merge**. Continue a rebase, cherry-pick, or revert in Git.
+
 ## Schedule free Git backups
 
 **Automatic sync** runs on your desktop while the project is open, even with the Project Git panel closed. It uses your local Git installation and the remote you configure. The plugin is free and requires no Lode account.
 
-1. Open **Project Git** in a branch with an upstream. If **Automatic sync** is missing, update Lode and Project Git to versions that support scheduling.
+1. Open **Project Git** in a branch with an upstream. Scheduling requires Project Git 0.3.0 and a Lode build with the scheduling integration.
 2. Choose **Push only** to back up commits to your remote. Choose **Pull only** to bring remote commits into your project. Choose **Two-way** to let Git fast-forward whichever branch is behind.
 3. Choose an interval, select **Enable schedule**, and confirm the branch, upstream, and remote URL. Lode shows the next run and the last result. Use **Run now** for an immediate run with the saved direction.
 

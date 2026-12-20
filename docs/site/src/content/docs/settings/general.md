@@ -7,7 +7,7 @@ sidebar:
 
 Open **Settings** from the tool rail or run **Open settings** from the command palette. The **General** page groups editor preferences and options for the open project.
 
-At the top of **General**, choose **Updates → Check for updates**. If you installed Lode from GitHub using the Linux AppImage, Windows installer, or macOS disk image, choose **Download and update** to install and restart. Older builds need a one-time download of a release that includes the updater.
+At the top of **General**, choose **Updates → Check for updates**. Updater-enabled Linux AppImage, Windows installer, and universal macOS builds can update in place. Choose **Download and update** or **Restart and update** when an update is already downloaded. [Install the first updater-enabled build](../start/install.md#update-lode) if needed.
 
 Turn on **Automatically install updates** to check once a day, download updates in the background, and install a ready update when you quit Lode. **Automatically check for updates** can also notify you without installing an update. Both options are off by default. If you installed via a store or package manager, use that channel for updates. Other desktop builds can open the GitHub release from Settings.
 

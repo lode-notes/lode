@@ -25,6 +25,8 @@ For free scheduled backups of committed changes from your desktop to a Git remot
 
 Open **Lode Sync** again to check the current project's Sync status.
 
+To set up downloads only, open an empty local folder first and choose **Link the current empty folder for downloads only**. If you already have a populated folder, open the cloud project in a new folder and copy over the notes you want to bring with you.
+
 ## Open a synced project on mobile
 
 1. After syncing a project from desktop, tap the **Lode Sync** cloud button on your phone and sign in to the same account.

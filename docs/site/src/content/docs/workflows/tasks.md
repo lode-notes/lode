@@ -20,6 +20,10 @@ Use **Create task** in the palette to open the form with the focused note select
 | **Agenda** | Dated tasks over a 7- or 30-day window. |
 | **Kanban** | Drag cards between **To do**, **In progress**, and **Done**. |
 
+## Edit an existing Markdown board
+
+With Tasks and Planning 0.2.0 or later, open a note with `kanban-plugin` in its frontmatter and run **Open Markdown board**. Drag a card within or between columns, or select it and use the move controls. The plugin saves the new order in the original note and preserves archived cards, board settings, and Markdown such as nested lists, links, and tags.
+
 ## Store dates and recurrence in Markdown
 
 Store dates, priority, and recurrence on the checkbox line. Use emoji fields or inline fields such as `[due:: 2026-12-31]`.

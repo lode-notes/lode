@@ -17,6 +17,10 @@ Run **Show note attachments** or select **Attachments** in the note sidebar. The
 
 To create a file from a template, put a reusable file such as a blank workbook or diagram in your project’s `Templates/Attachments` folder. Select it in the pane and click **New from template**. Lode copies it into your configured attachment folder and inserts a link at the cursor. Template files can be up to 100 MiB. If a file with the same name already exists, Lode gives the copy a numbered suffix.
 
+## Preview a spreadsheet
+
+Open an `.xlsx` file from **Files** or a note link to browse it in a read-only grid. Use **Sheet** to switch worksheets. The built-in viewer works offline, accepts unencrypted workbooks up to 32 MiB, and shows saved values. To edit `.xlsx`, `.csv`, or `.tsv` files on desktop, install and enable [IronCalc Spreadsheets](https://github.com/lode-notes/official-plugins/tree/main/lode-ironcalc-spreadsheets). Use **Save a copy** if your build lacks in-place attachment saving or if the original has changed.
+
 ## Embed a local image
 
 ```markdown

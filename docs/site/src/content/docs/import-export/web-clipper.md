@@ -1,7 +1,6 @@
 ---
 title: Save web pages with Lode Web Clipper
 description: Install the Lode Web Clipper browser extension and save articles, selections, links, and highlights as Markdown notes in a Lode project.
-editUrl: https://github.com/lode-notes/lode/edit/next-release/docs/site/src/content/docs/import-export/web-clipper.md
 sidebar:
   label: Lode Web Clipper
 ---

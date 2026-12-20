@@ -1,6 +1,6 @@
 # Lode user guide
 
-The [Lode documentation](site/src/content/docs/index.md) covers current app behavior. Use the topic links below or the [Windows smoke check](#windows-smoke-check) to verify a build.
+The [Lode documentation](site/src/content/docs/index.md) covers current app behavior. See [changes since v1.4.2](site/src/content/docs/start/whats-new.md) or use the [Windows smoke check](#windows-smoke-check) to verify a build.
 
 ## Lode Web Clipper
 
@@ -11,8 +11,8 @@ The [Lode documentation](site/src/content/docs/index.md) covers current app beha
 - [Open, move, and back up projects](site/src/content/docs/start/projects.md)
 - [Edit Markdown, format notes, and use math or diagrams](site/src/content/docs/notes/editing.md)
 - [Link notes and repair broken links](site/src/content/docs/notes/links.md)
-- [Insert templates and open daily or weekly notes](site/src/content/docs/notes/templates-and-journal.md)
-- [Choose attachment locations and embed files](site/src/content/docs/notes/attachments.md)
+- [Insert templates and open daily through yearly journal notes](site/src/content/docs/notes/templates-and-journal.md)
+- [Browse, template, embed, or preview attachments](site/src/content/docs/notes/attachments.md)
 - [Change the layout, typography, or theme](site/src/content/docs/settings/appearance-and-layout.md)
 - [Use the command palette and keyboard shortcuts](site/src/content/docs/settings/keyboard-shortcuts.md)
 
@@ -56,19 +56,19 @@ Install and enable the official plugin for a local project. [Import KOReader hig
 
 ## Visual Workspace
 
-[Preview a Canvas file, browse note graphs, or group notes by property](site/src/content/docs/workflows/visual-workspace.md).
+[Create and edit Canvas files, browse note graphs, or group notes by property](site/src/content/docs/workflows/visual-workspace.md).
 
 ## Project Git
 
-[Review diffs, commit files, and sync with a Git remote](site/src/content/docs/workflows/git.md).
+[Review diffs, resolve Markdown conflicts, and schedule Git backups](site/src/content/docs/workflows/git.md).
 
 ## Project Publish
 
-[Export selected notes as a searchable website](site/src/content/docs/import-export/publish.md).
+[Preview selected notes in your browser and export a searchable website](site/src/content/docs/import-export/publish.md).
 
 ## Offline Charts
 
-[Chart a Markdown table or CSV](site/src/content/docs/workflows/charts.md).
+[Chart a Markdown table, CSV, or TSV](site/src/content/docs/workflows/charts.md).
 
 ## PDF import and OCR
 

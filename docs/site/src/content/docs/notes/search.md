@@ -51,6 +51,8 @@ Try `path:Writing/ clipboard` in the sample project. It finds “clipboard” in
 
 `linksfrom:` follows direct links to files in the current project. Use the source note's project-relative path, including `.md`, or use a regular expression to match multiple source paths. For example, `linksfrom:/^Research\// ext:pdf` finds PDFs linked from notes in `Research` and its subfolders. Use `-linksfrom:/./` to find files that no other indexed note links to.
 
+`folder:` matches the exact parent folder. Use `path:` when you want to include its subfolders. Exact folder and link path filters match equivalent Unicode spellings, such as an accented letter stored as one character or as a letter with a combining accent.
+
 Click an excerpt to open the match or PDF page. **Search syntax and options** shows how Lode parsed the query and lets you include hidden folders. Sort by relevance, name, path, match count, or file date. Bookmark a query or embed it in a note.
 
 ````markdown

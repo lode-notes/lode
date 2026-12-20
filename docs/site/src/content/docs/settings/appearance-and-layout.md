@@ -35,6 +35,10 @@ In the command palette, highlight a note, heading, or file bookmark and use **Op
 
 Run **Split right** to put two note panes side by side or **Split down** to stack them. **Move current tab to other pane** transfers the tab and its pin. **Duplicate tab into split** keeps both copies open. Either action can create the second pane.
 
+The focused pane has an accent-colored outline. Press **Alt** and an arrow key (**Option** on macOS) to focus a pane in that direction, or **Alt+1** through **Alt+8** to jump to an existing pane by number. A pane with stacked tabs shows its active file in the header.
+
+Open a pane’s tab menu with the down chevron. Under **Pane sidebars**, set **Left sidebar (Files)** and **Right sidebar (Outline)** to **Show**, **Auto-hide**, or **Hide**. The left sidebar can open a file directly in that pane. The right sidebar follows that pane’s note. Save the workspace to reuse these settings.
+
 Run **Toggle focus mode** to show the active note pane and hide the sidebars, formatting toolbar, tool rail, and status bar. Run it again or choose **Leave focus mode** to restore the layout. **Toggle reading width** cycles through narrow, standard, and wide for Live Preview and Read. Run **Focus editor** from an editing view, **Focus project tree** to reach **Files**, or **Focus note sidebar** to reach its current tab.
 
 For full-screen writing, configure how many lines appear above and below the cursor in **Layout → Distraction-free mode**. See [Write without distractions](../notes/editing.md#write-without-distractions) for the shortcut and controls.

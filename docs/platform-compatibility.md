@@ -11,7 +11,7 @@ See [GitHub Releases](https://github.com/lode-notes/lode/releases) for packages,
 | Platform | What testers can verify |
 | --- | --- |
 | Linux | Build the Tauri desktop app on the target distro. Project I/O uses its GTK folder picker and ordinary filesystem paths. Use an up-to-date WebKitGTK 4.1 runtime; the ABI name alone does not tell you the WebKit version. |
-| macOS | Build the Tauri desktop app on macOS 13.3 or later, the conservative floor for WebKit 16.4 features such as Markdown's regex lookbehind. Start with Apple silicon and include an Intel build if you intend to distribute one. |
+| macOS | Test on macOS 13.3 or later, the conservative floor for WebKit 16.4 features such as Markdown's regex lookbehind. Test the signed and notarized universal DMG on Apple silicon and Intel when it is available. |
 | iPhone | Build the [native mobile app](mobile.md) on macOS with Xcode. The minimum iOS version is 16.4. |
 | Android | Build the [native mobile app](mobile.md) with Android Studio and the NDK. Android 8.0+ with an up-to-date Android System WebView is required. |
 
@@ -24,7 +24,7 @@ npm ci
 npm run tauri -- dev
 ```
 
-For an Ubuntu/Debian test package, run `npm run tauri -- build --bundles deb -- --locked`. On macOS, run `npm run tauri -- build --bundles app -- --locked`. Build on the target OS. If distributing macOS builds, plan for code signing and notarization; include the audio-input entitlement in hardened-runtime release signing if enabling recording. The app bundle supplies a microphone usage description for the system prompt.
+Build on the target OS. On Linux x64, use `npm run tauri -- build --bundles deb,appimage -- --locked`. For a local macOS app bundle, run `npm run tauri -- build --bundles app -- --locked`. Use the [release build guide](release-builds.md#macos-release) for a distributable universal DMG. The app bundle supplies a microphone usage description for the system prompt.
 
 ## Manual desktop checks
 

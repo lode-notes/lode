@@ -12,7 +12,8 @@ Copy your Obsidian vault, including attachments and subfolders. In Lode, choose 
 - Follow a [wiki link](../notes/links.md) and open a note with a local image or embed.
 - Check callouts, highlights, and math in [Read or Live Preview](../notes/editing.md).
 - Compare [.base files and Dataview queries](../notes/properties-and-bases.md) with the originals.
-- Preview existing JSON Canvas files in [Visual Workspace](../workflows/visual-workspace.md). Open Markdown checkboxes in [Tasks and Planning](../workflows/tasks.md).
+- Open or edit existing JSON Canvas files in [Visual Workspace](../workflows/visual-workspace.md). Open an existing [Markdown Kanban board](../workflows/tasks.md#edit-an-existing-markdown-board) in Tasks and Planning.
+- Reuse [supported Templater commands](../notes/templates-and-journal.md#reuse-imported-templates) by copying the Markdown templates into `Templates/`. Open Obsidian drawings with the [Excalidraw plugin](https://github.com/lode-notes/official-plugins/tree/main/lode-excalidraw).
 
 ## What does not automatically transfer?
 

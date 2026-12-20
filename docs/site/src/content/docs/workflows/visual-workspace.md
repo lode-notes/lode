@@ -1,6 +1,6 @@
 ---
 title: JSON Canvas, note graphs, and property boards
-description: View and embed Canvas files, explore note links, or group notes by a YAML property in Visual Workspace.
+description: Create, edit, and embed JSON Canvas files, explore note links, or group notes by a YAML property in Visual Workspace.
 sidebar:
   label: Visual Workspace
 ---
@@ -16,6 +16,12 @@ Drag to pan, scroll to zoom, or choose **Fit** to frame the board. Scroll inside
 Use **Copy embed link** or type `![[My canvas.canvas]]` to preview the saved Canvas in **Live Preview** or **Read**.
 
 Full-size previews use GPU compositing for pan and zoom when the webview supports it. This is enabled by default in [Performance settings](../settings/appearance-and-layout.md#gpu-acceleration).
+
+## Create or edit a Canvas
+
+With Visual Workspace 0.2.0 or later, run **New Canvas** from the command palette or open an existing `.canvas` file. In its tab, select **Edit canvas**. Grant attachment write access to save changes.
+
+Use the toolbar to add text cards, file cards, web links, or groups. Drag a card by its header, resize it from its edge, and connect cards using the side handles. Select a card or connection to edit its properties. Changes save to the `.canvas` file automatically. If the file changes outside the editor, save your draft as a new Canvas to keep both versions.
 
 ## Explore connections with the graph
 

@@ -5,7 +5,7 @@ sidebar:
   label: Official and community plugins
 ---
 
-Lode’s built-in commands are available from the command palette. Daily and weekly note commands are grouped under **Journal**. To assign keys, open [Keyboard shortcuts](keyboard-shortcuts.md#change-a-binding).
+Lode’s built-in commands are available from the command palette. Daily, weekly, monthly, and yearly note commands are grouped under **Journal**. To assign keys, open [Keyboard shortcuts](keyboard-shortcuts.md#change-a-binding).
 
 ## Built-in settings
 
@@ -22,23 +22,29 @@ Dictionary & Thesaurus settings apply to the app profile and include the Lookup 
 
 Open **Settings → Official plugins** and select **Refresh catalog** to see releases from the [official catalog](https://github.com/lode-notes/official-plugins/blob/main/catalog.json). These packages use Plugin API v15. Some downloads also need the app integration noted below. When you install with a project open, the confirmation lets you enable the plugin for that project. Choose **Settings** in the same pane when the plugin offers configuration.
 
-The downloadable Project Git and Pandoc Export packages require Lode 1.4.2 or later to load their native helpers.
+The downloadable Project Git and Pandoc Export packages require Lode 1.4.2 or later to load their native helpers. Features such as automatic Git sync, live browser publishing previews, and in-place attachment saving need builds with the corresponding host integration. See [changes since v1.4.2](../start/whats-new.md).
 
 | Plugin | Where to use it | Package requirements |
 | --- | --- | --- |
 | [Linked Glossaries](https://github.com/lode-notes/official-plugins/tree/main/lode-glossaries) | Click the information button beside a glossary term in Live Preview or Reading view on desktop. Definitions come from the linked Markdown note and work offline. | Desktop |
 | [Bases Map](../notes/properties-and-bases.md#plot-places-on-a-map) | Choose **Map** and configure the coordinate and marker properties in a desktop Base view. | Desktop |
 | [Lode AI](#use-lode-ai) | Ask a model about note context, draft Markdown, or review a proposed rewrite on desktop. | Desktop |
-| [Tasks and Planning](../workflows/tasks.md) | Open the planner, calendar, agenda, or Kanban. Set the default inbox note, opening view, and first day of the week under the plugin’s settings. | Desktop and mobile |
+| [Tasks and Planning](../workflows/tasks.md) | Open the planner, calendar, agenda, or Kanban. Edit existing Markdown Kanban boards. | Desktop and mobile |
 | [Flashcard Review](../workflows/flashcards.md) | Review Markdown flashcards offline. Set daily limits and the scheduling preset in the plugin’s settings. | Desktop and mobile |
 | [Offline Charts](../workflows/charts.md) | Create bar, line, and scatter charts from Markdown tables and project CSV or TSV files. | Desktop and mobile |
 | [Project Git](../workflows/git.md) | Review diffs, stage files, commit, and schedule free backups of commits to your Git remote. | Desktop with Git installed and [Lode's Project Git integration](https://github.com/lode-notes/official-plugins/tree/main/lode-project-git) |
-| [Visual Workspace](../workflows/visual-workspace.md) | Open local and project graphs, group notes by property, and preview and embed JSON Canvas files. | Desktop or mobile with [Lode's Visual Workspace integration](https://github.com/lode-notes/official-plugins/tree/main/lode-visual-workspace) |
-| [Project Publish](../import-export/publish.md) | Export a searchable website and save reusable export profiles. | Desktop or mobile with [Lode's official export integration](https://github.com/lode-notes/official-plugins/tree/main/lode-project-publish) |
+| [Visual Workspace](../workflows/visual-workspace.md) | Open graphs, group notes by property, and create, edit, and embed JSON Canvas files. | Desktop or mobile with [Lode's Visual Workspace integration](https://github.com/lode-notes/official-plugins/tree/main/lode-visual-workspace) |
+| [Project Publish](../import-export/publish.md) | Export a searchable website, save reusable export profiles, and preview changes live in a desktop browser on supported builds. | Desktop or mobile with [Lode's official export integration](https://github.com/lode-notes/official-plugins/tree/main/lode-project-publish) |
 | [Pandoc Export](../import-export/export.md#export-to-word-and-other-formats-with-pandoc) | Export notes to Word, EPUB, PowerPoint, and other formats using a local Pandoc installation. | Desktop with Pandoc installed and [Lode's official export integration](https://github.com/lode-notes/official-plugins/tree/main/lode-pandoc-export) |
 | [Import Inbox](../workflows/import-inbox.md) | Watch a project folder and review conversions before saving Markdown notes. Set destinations and automatic preparation in the plugin settings. | Desktop and mobile |
 | [Reading Highlight Sync](../workflows/reading-highlights.md) | Import KOReader JSON exports. Set the watched folder, pause sync, and choose a destination for new notes in the plugin settings. | Desktop and mobile |
 | [Zotero Citations](https://github.com/lode-notes/official-plugins/tree/main/lode-zotero) | On desktop, set **Zotero library path** in the plugin settings, then insert citations or use the bibliography export commands. | Desktop |
+| [IronCalc Spreadsheets](../notes/attachments.md#preview-a-spreadsheet) | Edit `.xlsx`, `.csv`, and `.tsv` offline. | Desktop |
+| [Excalidraw](https://github.com/lode-notes/official-plugins/tree/main/lode-excalidraw) | Create and embed drawings, open Obsidian drawing notes, and export regular or transparent PNGs. | Desktop |
+| [Project Importer](https://github.com/lode-notes/official-plugins/tree/main/lode-importer) | Preview and import Evernote, Google Keep, Markdown archives, HTML, or spreadsheet rows. | Desktop |
+| [Recipe Cards](https://github.com/lode-notes/official-plugins/tree/main/lode-recipes) | Render recipes from Markdown and scale quantities in preview. | Desktop |
+| [Spell Check](https://github.com/lode-notes/official-plugins/tree/main/lode-spell-check) | Check prose with an offline dictionary and a personal word list. | Desktop |
+| [Auto-scroll Reading](https://github.com/lode-notes/official-plugins/tree/main/lode-auto-scroll-reading) | Scroll rendered notes at a chosen pace and mirror text for a teleprompter. | Desktop and mobile |
 
 ## Use Lode AI
 

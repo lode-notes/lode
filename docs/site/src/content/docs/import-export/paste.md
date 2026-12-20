@@ -19,6 +19,8 @@ sidebar:
 
 Find paste commands in the editor context menu or command palette. Each paste can be undone separately. If a command can't read the clipboard, try the system paste shortcut.
 
+To fill an existing table, paste a copied spreadsheet range into its first destination cell in Live Preview. For CSV or Markdown table text, run **Paste into table…**. Check the preview before applying it. Blank cells in the copied range clear their destinations. [Edit and repair tables](../notes/editing.md#reorder-headings-and-edit-tables)
+
 ## Preview a conversion
 
 Run **Open Paste Lab** to preview conversions. For files on disk, see [PDF import](pdf-and-ocr.md) or [Import Inbox](../workflows/import-inbox.md).
