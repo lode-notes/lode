@@ -368,7 +368,7 @@ export class DesktopVault {
   }
 
   private async createProjectAttachment(path: string, text: string) {
-    const folder = await this.prepareAttachmentFolder(parentPath(path));
+    const folder = await this.prepareProjectFolder(parentPath(path));
     const destination = (folder ? folder + '/' : '') + fileName(path);
     await this.writeNew(await this.absolute(destination), text);
     return destination;
@@ -384,16 +384,16 @@ export class DesktopVault {
     return markdownDecoder.decode(await this.readAttachmentWithin(path, maxBytes, signal));
   }
 
-  async prepareAttachmentFolder(folder: string, check?: () => void) {
+  async prepareProjectFolder(folder: string, check?: () => void) {
     if (!folder) return '';
-    if (!safeRelative(folder)) throw new Error('Choose an attachment folder in the project.');
+    if (!safeRelative(folder)) throw new Error('Choose a folder in the project.');
     let current = '';
     for (const segment of folder.split('/')) {
       const entries = await readDir(await this.directory(current));
       check?.();
       const entry = entries.find(({ name }) => name === segment)
         ?? entries.find(({ name }) => name.toLowerCase() === segment.toLowerCase());
-      if (entry && (!entry.isDirectory || entry.isSymlink)) throw new Error(`“${segment}” is already in use. Choose a different attachment folder.`);
+      if (entry && (!entry.isDirectory || entry.isSymlink)) throw new Error(`“${segment}” is already in use. Choose a different folder.`);
       current = current ? `${current}/${entry?.name ?? segment}` : entry?.name ?? segment;
       if (!entry) await mkdir(await this.absolute(current), { recursive: true });
     }
@@ -768,7 +768,7 @@ export class DesktopVault {
   }
 
   async createRecording(extension: 'webm' | 'm4a' | 'ogg', folder: string) {
-    const destinationFolder = await this.prepareAttachmentFolder(folder);
+    const destinationFolder = await this.prepareProjectFolder(folder);
     const prefix = destinationFolder ? `${destinationFolder}/` : '';
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
     const name = `Recording-${stamp}-${crypto.randomUUID()}`;

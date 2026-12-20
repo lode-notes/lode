@@ -193,3 +193,6 @@ pub(crate) async fn lode_sync_mobile(
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux", mobile))]
 mod windows_beta;
+
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+pub(crate) use windows_beta::project::has_project_binding;

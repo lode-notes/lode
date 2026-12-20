@@ -3,7 +3,7 @@ import { noteAttachmentReferences } from './markdown';
 import { encodePath } from './markdown-file-link';
 import { resolvedLinkRewriter } from './note-relocation';
 import type { LinkDestination } from './note-relocation';
-import { isMarkdown, LinkResolver, linkFragment } from './paths';
+import { isMarkdown, LinkResolver, linkFragment, projectLinkTarget } from './paths';
 import type { VaultLink } from './paths';
 
 export type ProjectText = { path: string; previous: string };
@@ -16,7 +16,7 @@ export interface LinkSnapshot {
 type LinkRepair = (path: string, link: VaultLink) => LinkDestination | undefined;
 type LinkRewrite = (source: string, path: string) => string;
 type CanvasRetarget = (path: string, fragment: string) => LinkDestination | undefined;
-const localTarget = (target: string) => Boolean(target) && !/^(?:[a-z][\w+.-]*:|\/\/)/iu.test(target);
+const localTarget = (link: VaultLink) => Boolean(link.target) && !/^(?:[a-z][\w+.-]*:|\/\/)/iu.test(link.target) && !projectLinkTarget(link);
 
 export function projectLinks(files: readonly string[], notes: readonly ProjectText[]) {
   const references = new Map(notes.map(({ path, previous }) => [path, noteAttachmentReferences(previous)]));
@@ -24,7 +24,7 @@ export function projectLinks(files: readonly string[], notes: readonly ProjectTe
   const resolver = new LinkResolver(files, aliases);
   const hasFragment = (path: string, fragment: string) => !fragment || !isMarkdown(path) || Boolean(references.get(path)?.hasFragment(fragment));
   const broken = (path: string, link: VaultLink) => {
-    if (!localTarget(link.target)) return false;
+    if (!localTarget(link)) return false;
     const destination = resolver.resolve(path, link);
     return !destination || !hasFragment(destination, linkFragment(link.target));
   };
@@ -100,7 +100,7 @@ export function inspectProjectLinks(snapshot: LinkSnapshot, skipCanvas?: (path: 
   const targets = new Map<string, RepairTarget & { paths: Set<string> }>();
   const referenced = new Set<string>();
   visitProjectLinks(snapshot, resolver, (path, link) => {
-    if (!localTarget(link.target)) return;
+    if (!localTarget(link)) return;
     const destination = resolver.resolve(path, link);
     if (destination) {
       referenced.add(destination);

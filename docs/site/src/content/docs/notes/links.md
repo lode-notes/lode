@@ -23,6 +23,14 @@ For wiki links with folder paths, Lode checks the project root before the curren
 
 Put a block ID at the end of its paragraph, such as `^first-release`. Add `!` to embed a note, heading, or block, as in `![[Roadmap#Milestones]]`. Previews expand up to three levels and show a link for circular or deeper embeds. See [image embeds](attachments.md).
 
+## Link to a note in another project
+
+In Lode Desktop, open the destination project once. Use its folder name in a link such as `[[Reference::Field guide]]` or `[[Reference::/Manuals/Field guide#Setup|Setup guide]]`. Use the project-relative path when notes share a name. You can also open the destination note and run **Copy cross-project note link** from the command palette, then paste the link into the source note.
+
+Lode looks for the project in your recent and favorite projects. Star a project to keep its folder name available after it leaves the recent list. To use a shorter or unique name, open the destination project and run **Set project link alias**. Aliases take precedence over folder names and are saved on this device. Project names and aliases are case-insensitive.
+
+Follow the link to open the destination in a new project window. Lode may ask you to confirm the destination folder. If you move or rename the destination note, update links to it in other projects.
+
 ## Focus on one block
 
 While editing, right-click a block and choose **Focus block**, or run **Focus block under cursor** from the command palette. In Reading view, the right-click action is available on list items and named blocks. Focusing a list item shows its nested items and hides the rest of the note. Use **Back to full note** to return, or **Edit in note** to resume editing at the block.

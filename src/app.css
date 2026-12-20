@@ -672,6 +672,9 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .section-tabs > button:focus-visible { outline-offset: -3px; }
 .sidebar-tabs { display: grid; grid-template-columns: repeat(var(--sidebar-tab-count, 4), minmax(0, 1fr)); flex: none; gap: 0; padding-inline: 4px; border-bottom: 1px solid var(--lode-divider); }
 .sidebar-tabs > button { min-height: 34px; padding-inline: 4px; overflow-wrap: anywhere; }
+@container (max-width: 25em) {
+  .sidebar-tabs:has(> button:nth-child(5)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @container (max-width: 17em) {
   .sidebar-tabs:has(> button:nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

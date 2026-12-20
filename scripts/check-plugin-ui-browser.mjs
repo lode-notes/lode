@@ -39,6 +39,13 @@ for (const mobile of [false, true]) {
         const root = mobile ? '/private/Projects/Review fixture' : 'C:/Review fixture';
         const encoder = new TextEncoder();
         const files = new Map([`${root}/Home.md`, `${root}/Today.md`].map((path) => [path, encoder.encode('# Note\n')]));
+        const directories = new Set([root]);
+        if (aiPackage && !mobile) {
+          for (const folder of ['Research', 'Research/Interviews', 'Research archive']) directories.add(`${root}/${folder}`);
+          files.set(`${root}/Research/Overview.md`, encoder.encode('# Research overview\n'));
+          files.set(`${root}/Research/Interviews/Notes.md`, encoder.encode('The next milestone is a field interview.\n'));
+          for (let i = 0; i < 31; i++) files.set(`${root}/Research archive/milestone ${i}.md`, encoder.encode('Outside this folder.'));
+        }
         const workbookPath = `${root}/Workbook fixture.xlsx`;
         const stamps = new Map();
         const updateWorkbook = (data) => {
@@ -46,12 +53,19 @@ for (const mobile of [false, true]) {
           stamps.set(workbookPath, (stamps.get(workbookPath) ?? Date.now()) + 1000);
         };
         if (spreadsheetPackage) updateWorkbook(workbookBytes);
-        const updateCsv = (text) => files.set(`${root}/Chart fixture.csv`, encoder.encode(text));
-        if (chartsPackage) updateCsv('Month,Total\nJun,12\n');
+        const updateChartFile = (name, text) => {
+          const path = `${root}/${name}`;
+          files.set(path, encoder.encode(text));
+          stamps.set(path, (stamps.get(path) ?? Date.now()) + 1000);
+        };
+        if (chartsPackage) {
+          updateChartFile('Chart fixture.csv', 'Month,Total\nJun,12\n');
+          updateChartFile('Chart fixture.tsv', 'Week\tHours\nJun 1\t7\n');
+        }
         const handles = new Map();
         let handle = 0;
         const metadata = (path) => ({ size: files.get(path)?.length ?? 0,
-          isFile: files.has(path), isDirectory: path === root, isSymlink: false,
+          isFile: files.has(path), isDirectory: directories.has(path), isSymlink: false,
           mtime: stamps.has(path) ? new Date(stamps.get(path)).toISOString() : null });
         const plugin = {
           manifest: {
@@ -92,8 +106,9 @@ for (const mobile of [false, true]) {
         }, ...[ai, charts, spreadsheets].filter(Boolean).map(({ manifest, sha256 }) => ({
           project: root, id: manifest.id, fingerprint: sha256, permissions: manifest.permissions,
         }))]));
-        const fixture = window.fixture = { paneStates: [], activations: 0, questions: [], models: ['local-model:latest'], updateCsv,
-          updateWorkbook: () => updateWorkbook(workbookBytes), readWorkbook: () => [...files.get(workbookPath)] };
+        const fixture = window.fixture = { paneStates: [], activations: 0, questions: [], models: ['local-model:latest'], updateChartFile,
+          updateWorkbook: () => updateWorkbook(workbookBytes), readWorkbook: () => [...files.get(workbookPath)],
+          readProjectNote: (path) => new TextDecoder().decode(files.get(`${root}/${path}`)) };
         let imported;
         let catalogInstall;
         const replies = new Map();
@@ -110,8 +125,8 @@ for (const mobile of [false, true]) {
               case 'plugin:dialog|open': return root;
               case 'plugin:path|join': return args.paths.join('/').replace(/\\/g, '/');
               case 'plugin:event|listen': return 1;
-              case 'plugin:fs|exists': return path === root || files.has(path);
-              case 'plugin:fs|read_dir': return [...files.keys()].filter((file) => file.startsWith(path + '/') && !file.slice(path.length + 1).includes('/'))
+              case 'plugin:fs|exists': return directories.has(path) || files.has(path);
+              case 'plugin:fs|read_dir': return [...directories, ...files.keys()].filter((file) => file.startsWith(path + '/') && !file.slice(path.length + 1).includes('/'))
                 .map((file) => ({ name: file.slice(path.length + 1), ...metadata(file) }));
               case 'plugin:fs|stat': case 'plugin:fs|lstat': return metadata(path);
               case 'plugin:fs|read_file': return [...(files.get(path) ?? [])];
@@ -544,6 +559,32 @@ for (const mobile of [false, true]) {
         await dialog.getByRole('alert').filter({ hasText: 'AI request cancelled.' }).waitFor();
         assert.equal(await dialog.getByRole('region', { name: 'Conversation' }).count(), 0);
         await dialog.getByRole('button', { name: 'Close dialog' }).click();
+
+        await page.locator('[data-tree-path="Research"]').click({ button: 'right' });
+        await page.getByRole('menuitem', { name: 'Ask AI about this folder…' }).click();
+        const folderChat = page.getByRole('dialog', { name: 'Ask AI about this folder' });
+        const group = folderChat.getByRole('group', { name: 'Notes in Research' });
+        const folderSend = folderChat.getByRole('button', { name: 'Send to local server' });
+        const earlierRequests = await page.evaluate(() => window.fixture.questions.length);
+        await folderChat.getByRole('textbox', { name: 'Question', exact: true }).fill('What is the next milestone?');
+        assert.equal(await folderSend.isDisabled(), true);
+        await group.getByRole('button', { name: 'Review notes' }).click();
+        await group.getByText(/Research\/Overview\.md/).waitFor();
+        assert.equal(await group.getByText(/Research archive/).count(), 0);
+        await group.getByRole('textbox', { name: 'Find notes (optional)' }).fill('milestone');
+        assert.equal(await folderSend.isDisabled(), true);
+        await group.getByRole('button', { name: 'Review notes' }).click();
+        await group.getByText('[1] Research/Interviews/Notes.md', { exact: true }).waitFor();
+        assert.equal(await page.evaluate(() => window.fixture.questions.length), earlierRequests);
+        await folderSend.click();
+        await folderChat.getByRole('button', { name: '[1] Research/Interviews/Notes.md' }).waitFor();
+        const folderRequest = await page.evaluate(() => window.fixture.questions.at(-1));
+        assert.deepEqual(folderRequest.history, []);
+        assert.deepEqual(folderRequest.sources, [{ label: 'Research/Interviews/Notes.md', markdown: 'The next milestone is a field interview.\n' }]);
+        await folderChat.getByRole('textbox', { name: 'New note title' }).fill('Milestone summary');
+        await folderChat.getByRole('button', { name: 'Save response as note' }).click();
+        await folderChat.waitFor({ state: 'hidden' });
+        assert.equal(await page.evaluate(() => window.fixture.readProjectNote('Research/Milestone summary.md')), `Answer ${earlierRequests + 1}`);
       }
 
       await (await findCommand('Open community plugins')).click();
@@ -657,33 +698,53 @@ for (const mobile of [false, true]) {
         await setup.waitFor({ state: 'hidden' });
         assert.match(await editor.innerText(), /lode-chart-table:.+\s+[\s\S]*```lode-chart/);
 
-        await (await findCommand('Create offline chart')).click();
-        await setup.getByLabel('Data source').selectOption('csv');
-        await setup.locator('datalist option[value="Chart fixture.csv"]').waitFor({ state: 'attached' });
-        await setup.getByLabel(/CSV path/).fill('Chart fixture.csv');
-        await setup.getByRole('button', { name: 'Insert chart' }).click();
-        await setup.waitFor({ state: 'hidden' });
+        for (const path of ['Chart fixture.csv', 'Chart fixture.tsv']) {
+          await (await findCommand('Create offline chart')).click();
+          await setup.getByLabel('Data source').selectOption({ label: 'Local CSV or TSV' });
+          await setup.locator(`datalist option[value="${path}"]`).waitFor({ state: 'attached' });
+          await setup.getByLabel(/CSV or TSV path/).fill(path);
+          await setup.getByRole('button', { name: 'Insert chart' }).click();
+          await setup.waitFor({ state: 'hidden' });
+        }
         await (await findCommand('Switch to Live Preview')).click();
         const tableChart = page.getByRole('img', { name: 'line chart: Cost by Week, 2 points' });
         const csvChart = page.getByRole('img', { name: 'bar chart: Total by Month, 2 points' });
+        const tsvChart = page.getByRole('img', { name: 'bar chart: Hours by Week, 2 points' });
         await tableChart.waitFor();
-        await page.evaluate(() => window.fixture.updateCsv('Month,Total\nJun,12\nJul,24\n'));
+        await page.getByRole('img', { name: 'bar chart: Hours by Week, 1 points' }).waitFor();
+        await page.evaluate(() => {
+          window.fixture.updateChartFile('Chart fixture.csv', 'Month,Total\nJun,12\nJul,24\n');
+          window.fixture.updateChartFile('Chart fixture.tsv', 'Week\tHours\nJun 1\t7\nJun 8\t9\n');
+        });
         await csvChart.waitFor();
+        await tsvChart.waitFor();
 
         await (await findCommand('Switch to Read')).click();
         await tableChart.waitFor();
         await csvChart.waitFor();
+        await tsvChart.waitFor();
         await (await findCommand('Manage plugins')).click();
         const official = page.getByRole('dialog', { name: 'Official plugins' });
+        await official.getByRole('button', { name: /^Installed/ }).click();
+        await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Offline Charts/ }).click();
+        await official.getByRole('checkbox', { name: 'Grant permission to read and search attachments' }).uncheck();
+        await official.getByRole('button', { name: 'Close dialog' }).click();
+        await tableChart.waitFor();
+        await csvChart.waitFor({ state: 'detached' });
+        await tsvChart.waitFor({ state: 'detached' });
+        const deniedCharts = page.locator('.lode-chart-detail').filter({ hasText: 'This operation needs attachments:read' });
+        await deniedCharts.nth(1).waitFor();
+
+        await (await findCommand('Manage plugins')).click();
         await official.getByRole('button', { name: /^Installed/ }).click();
         await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Offline Charts/ }).click();
         await official.getByRole('switch', { name: 'Enable Offline Charts for this project' }).uncheck();
         await official.getByRole('button', { name: 'Close dialog' }).click();
         await tableChart.waitFor({ state: 'detached' });
         await csvChart.waitFor({ state: 'detached' });
+        await tsvChart.waitFor({ state: 'detached' });
         const fallback = page.locator('pre > code.language-lode-chart:visible');
-        assert.equal(await fallback.count(), 2);
-        assert.deepEqual((await fallback.allTextContents()).map((code) => JSON.parse(code).source.kind).sort(), ['csv', 'table']);
+        assert.deepEqual((await fallback.allTextContents()).map((code) => JSON.parse(code).source.kind).sort(), ['csv', 'table', 'tsv']);
       }
 
       if (spreadsheetPackage && !mobile) {

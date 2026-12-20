@@ -55,10 +55,11 @@ if (platform === 'android') {
     }
   }
   const config = JSON.parse(readFileSync(new URL('../src-tauri/tauri.android.conf.json', import.meta.url), 'utf8'));
-  for (const name of ['MainActivity.kt', 'PrintPlugin.kt', 'SyncCredentialsPlugin.kt', 'PluginFolders.kt']) {
+  for (const name of ['MainActivity.kt', 'PrintPlugin.kt', 'SyncCredentialsPlugin.kt', 'PluginFolders.kt', 'CaptureWidgetProvider.kt']) {
     copyFileSync(new URL(`../src-tauri/mobile/${name}`, import.meta.url),
       new URL(`app/src/main/java/${config.identifier.replaceAll('.', '/')}/${name}`, project));
   }
+  cpSync(new URL('../src-tauri/mobile/res/', import.meta.url), new URL('app/src/main/res/', project), { recursive: true });
   const manifest = new URL('app/src/main/AndroidManifest.xml', project);
   const xml = readFileSync(manifest, 'utf8');
   const manifestEntries = ['RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS', 'ACCESS_NETWORK_STATE']
@@ -67,7 +68,20 @@ if (platform === 'android') {
   if (!xml.includes('android.hardware.microphone"')) {
     manifestEntries.push('\n    <uses-feature android:name="android.hardware.microphone" android:required="false" />');
   }
-  if (manifestEntries.length) writeFileSync(manifest, xml.replace(/<manifest\b[^>]*>/, (tag) => tag + manifestEntries.join('')));
+  let updated = xml.replace(/<manifest\b[^>]*>/, (tag) => tag + manifestEntries.join(''));
+  if (!updated.includes('android:name=".CaptureWidgetProvider"')) {
+    updated = updated.replace('    </application>', `        <receiver
+            android:name=".CaptureWidgetProvider"
+            android:label="@string/lode_capture_widget_name"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/lode_capture_widget" />
+        </receiver>
+    </application>`);
+  }
+  if (updated !== xml) writeFileSync(manifest, updated);
   // Pin a stable Android SDK level rather than inherit the CLI template's moving default.
   const gradle = new URL('app/build.gradle.kts', project);
   const original = readFileSync(gradle, 'utf8');

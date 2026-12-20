@@ -64,18 +64,18 @@ export interface BaseRow {
   document: SearchDocument;
   properties: ReturnType<typeof noteProperties>;
   data: ReadonlyMap<string, BaseValue>;
-  dataview: boolean;
+  dataview: boolean | 'task';
 }
 
-export function baseRow(document: SearchDocument, dataview = false): BaseRow {
+export function baseRow(document: SearchDocument, dataview: BaseRow['dataview'] = false): BaseRow {
   const properties = noteProperties(isMarkdown(document.path) ? document.source ?? '' : '');
-  const data = dataview && isMarkdown(document.path) ? dataviewFields(document.source ?? '') : new Map();
+  const data = dataview && isMarkdown(document.path) ? dataviewFields(document.source ?? '', dataview !== 'task') : new Map();
   for (const field of properties.fields) data.set(field.name, field.data);
   return { path: document.path, name: noteTitle(document.path), document, properties,
     data, dataview };
 }
 
-export function baseRows(documents: readonly SearchDocument[], previous: ReadonlyMap<string, BaseRow> = new Map(), dataview = false) {
+export function baseRows(documents: readonly SearchDocument[], previous: ReadonlyMap<string, BaseRow> = new Map(), dataview: BaseRow['dataview'] = false) {
   const rows = new Map<string, BaseRow>();
   for (const document of documents) {
     const old = previous.get(document.path);

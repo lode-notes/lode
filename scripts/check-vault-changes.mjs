@@ -34,7 +34,7 @@ test('prepending a merge preserves the destination frontmatter and both heading 
   assert.equal(originalJump?.from, merged.markdown.lastIndexOf('# Review'));
 });
 
-test('resolves and suggests the shortest unique wiki suffix without changing relative Markdown links', () => {
+test('resolves and suggests the shortest unique wiki suffix without changing relative Markdown links', async () => {
   const from = 'Notes/Index.md';
   const target = 'Archive/Planning/Roadmap.md';
   const paths = [from, target, 'Old/Roadmap.md', 'Archive/Files/Café.png'];
@@ -53,9 +53,9 @@ test('resolves and suggests the shortest unique wiki suffix without changing rel
   assert.equal(resolver.wikiTarget(from, target, 'project'), 'Archive/Planning/Roadmap');
   assert.equal(resolver.wikiTarget(from, 'Archive/Files/Café.png'), 'Café.png');
 
-  const context = { from, notes: paths.slice(0, 3).map((path) => ({ path })), resolver, index: new Map(), headings: () => [], canCreate: true };
-  assert.equal(wikiSuggestions('Planning/Roadmap', context)[0].target, 'Planning/Roadmap|Roadmap');
-  assert.equal(wikiSuggestions('Planning/Roadmap', { ...context, pathStyle: 'project' })[0].target, 'Archive/Planning/Roadmap|Roadmap');
+  const context = { from, notes: paths.slice(0, 3).map((path) => ({ path })), resolver, aliases: new Map(), headings: () => [], canCreate: true };
+  assert.equal((await wikiSuggestions('Planning/Roadmap', context))[0].target, 'Planning/Roadmap|Roadmap');
+  assert.equal((await wikiSuggestions('Planning/Roadmap', { ...context, pathStyle: 'project' }))[0].target, 'Archive/Planning/Roadmap|Roadmap');
   const ambiguous = new LinkResolver([...paths, 'Other/Planning/Roadmap.md']);
   assert.equal(missingWikiNote(from, 'Planning/Roadmap', context.notes, ambiguous), undefined);
   assert.equal(ambiguous.wikiTarget(from, target), 'Archive/Planning/Roadmap');
@@ -288,6 +288,12 @@ test('repairs the selected broken link while preserving valid links, labels, cod
   assert.deepEqual(repairProjectLinks(snapshot, { target: '/missing.png', wiki: false }, 'real.png', ''), [
     { ...board, markdown: board.previous.replace('missing.png', 'real.png') },
   ]);
+});
+
+test('project health skips cross-project links and still reports missing local notes', () => {
+  const files = ['Source.md'];
+  const notes = [{ path: files[0], previous: '[[Field notes::/Guide%20book.md#Setup|Guide]]\n\n[[Missing]]' }];
+  assert.deepEqual(brokenProjectLinks({ files, notes, canvases: [] }), [{ target: 'Missing', wiki: true, count: 1 }]);
 });
 
 test('consolidation protects recordings with canonically equivalent transcript names', () => {

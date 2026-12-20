@@ -14,8 +14,9 @@ export function nextTaskStatus(status: TaskStatus): TaskStatus {
   return status === 'todo' ? 'doing' : status === 'doing' ? 'done' : 'todo';
 }
 
-export function taskMarkerChange(marker: string, offset: number, checked: boolean) {
-  if (!/^\[[ xX]\]$/.test(marker) || (marker[1] !== ' ') === checked) return;
+export function taskMarkerChange(marker: string, offset: number, checked: boolean, custom = false) {
+  const valid = custom ? /^\[([^\s\[\]\\]| )\]$/u.test(marker) && marker.length === 3 : /^\[[ xX]\]$/.test(marker);
+  if (!valid || (checked ? /^[xX]$/u.test(marker[1]) : marker[1] === ' ')) return;
   return { from: offset, to: offset + 1, insert: checked ? 'x' : ' ' };
 }
 

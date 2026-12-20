@@ -11,6 +11,12 @@ While editing, run **Attach local file** to copy one or more selected files into
 
 Open an attachment in the focused pane and run **Save a copy of attachment** from the command palette. On desktop, use **Open attachment in system viewer** to open a PDF in the default viewer.
 
+## Browse a note’s attachments
+
+Run **Show note attachments** or select **Attachments** in the note sidebar. The pane lists files linked or embedded in the active note, including links you just typed. Select a file to open it. While editing, drag a file into the editor or use its **Insert into note** button. Lode inserts a relative link and embeds images.
+
+To create a file from a template, put a reusable file such as a blank workbook or diagram in your project’s `Templates/Attachments` folder. Select it in the pane and click **New from template**. Lode copies it into your configured attachment folder and inserts a link at the cursor. Template files can be up to 100 MiB. If a file with the same name already exists, Lode gives the copy a numbered suffix.
+
 ## Embed a local image
 
 ```markdown

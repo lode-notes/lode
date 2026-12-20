@@ -31,8 +31,8 @@
   let error = $state('');
   let incoming = $state.raw<OccurrenceScan<NoteOccurrence>>({ results: [], skipped: 0 });
   let outgoing = $state.raw<OutgoingOccurrence[]>([]);
-  const resolved = $derived(outgoing.filter(({ destination, external }) => destination || external));
-  const unresolved = $derived(outgoing.filter(({ destination, external }) => !destination && !external));
+  const resolved = $derived(outgoing.filter(({ destination, external, project }) => destination || external || project));
+  const unresolved = $derived(outgoing.filter(({ destination, external, project }) => !destination && !external && !project));
   let mentionResult = $state.raw<OccurrenceScan<NoteOccurrence>>();
   let searching = $state(false);
   let mentionError = $state('');
@@ -140,6 +140,7 @@
             <strong>{title}</strong>
             {#if !target}<small>{parentPath(entry.path) || 'Project root'}</small>
             {:else if target.external}<small>External link</small>
+            {:else if target.project}<small>Project · {target.project}</small>
             {:else if target.destination}<small>{target.destination}</small>{/if}
             <span class="occurrence-excerpt">{entry.before}<mark>{entry.match}</mark>{entry.after}</span>
           </span>
@@ -147,7 +148,7 @@
         {#if group === 'mentions'}
           <button class="icon-button small" disabled={model.busy || converting || searching} aria-label={`Link mention in ${entry.path}`}
             title="Link mention" onclick={() => convert(entry)}><Link size={15} /></button>
-        {:else if target && (target.destination || target.external)}
+        {:else if target && (target.destination || target.external || target.project)}
           <button class="icon-button small" disabled={model.busy} aria-label={`Open ${target.destination ? fileName(target.destination) : title}`}
             title="Open link target" onclick={() => onnavigate({ ...target.link, from: entry.path })}
             oncontextmenu={(event) => openContextMenu(event, entry)}><ArrowRight size={15} /></button>

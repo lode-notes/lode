@@ -26,6 +26,7 @@ export interface LinkOccurrence extends NoteOccurrence {
 
 export interface OutgoingOccurrence extends LinkOccurrence {
   destination?: string;
+  project?: string;
   external: boolean;
 }
 

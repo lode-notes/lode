@@ -4,6 +4,8 @@ import { asDate, baseText, compareBase, compileExpression, evaluate, isEmpty, sc
 import type { BaseFunctions, BaseLookup, Namespace, Value } from './expression';
 import { baseLayouts, baseRow, propertyName, record } from './model';
 import type { BaseDefinition, BaseRow, BaseValue, BaseView } from './model';
+import { dataviewTasks } from './dataview';
+import type { DataviewTask } from './dataview';
 
 type Predicate = (lookup: BaseLookup) => boolean;
 type Expression = ReturnType<typeof compileExpression>;
@@ -37,6 +39,8 @@ export interface EvaluatedRow {
   row: BaseRow;
   get: (name: string) => BaseValue;
   errors: Map<string, string>;
+  task?: DataviewTask;
+  day?: string;
 }
 export interface EvaluatedGroup {
   value: BaseValue;
@@ -86,6 +90,12 @@ function fileNamespace(row: BaseRow, env: BaseEnvironment, backlinks: (path: str
         case 'backlinks': return backlinks(path);
         case 'ctime': case 'cday': return document.createdAt === undefined ? null : new Date(document.createdAt).toISOString().slice(0, key === 'cday' ? 10 : undefined);
         case 'mtime': case 'mday': return document.modifiedAt === undefined ? null : new Date(document.modifiedAt).toISOString().slice(0, key === 'mday' ? 10 : undefined);
+        case 'day': {
+          for (const date of [name.match(/\d{4}-\d{2}-\d{2}/u)?.[0], data.get('date'), data.get('Date')]) {
+            if (typeof date === 'string' && asDate(date)) return date.slice(0, 10);
+          }
+          return null;
+        }
         case 'size': return document.source === undefined ? document.size ?? null : new TextEncoder().encode(document.source).byteLength;
         case 'properties': return properties;
         default: throw new Error('Unsupported file property ' + key + '.');
@@ -123,10 +133,14 @@ function formulaMap(object: unknown) {
 }
 
 function rowValues(row: BaseRow, formulas: ReadonlyMap<string, Expression>, env: BaseEnvironment,
-  file: Namespace, origin: Namespace | null, resolveFile: (origin: string, link: string) => Namespace | null) {
+  file: Namespace, origin: Namespace | null, resolveFile: (origin: string, link: string) => Namespace | null, task?: DataviewTask) {
   const cached = new Map<string, Value>();
   const visiting = new Set<string>();
-  const note: Namespace = { kind: 'note', get: (name) => row.data.get(name) ?? null };
+  const note: Namespace = { kind: 'note', get: (name) => {
+    if (task?.fields.has(name)) return task.fields.get(name)!;
+    if (task && name === 'path') return row.path;
+    return row.data.get(name) ?? null;
+  } };
   const formula: Namespace = { kind: 'formula', get: (name) => {
     if (cached.has(name)) return cached.get(name)!;
     if (visiting.has(name) || visiting.size >= 32) throw new Error('Circular or excessively nested formula “' + name + '”.');
@@ -161,7 +175,8 @@ function rowValues(row: BaseRow, formulas: ReadonlyMap<string, Expression>, env:
       return null;
     }
   };
-  return { lookup, item: { row, get, errors } satisfies EvaluatedRow };
+  const item: EvaluatedRow = { row, get, errors, task };
+  return { lookup, item };
 }
 
 function sortRules(value: unknown) {
@@ -218,7 +233,10 @@ function aggregate(name: string, values: BaseValue[], custom: Map<string, Expres
 }
 
 export function evaluateBase(rows: Iterable<BaseRow>, base: BaseDefinition, view: BaseView, env: BaseEnvironment = {}) {
-  if (!baseLayouts.some((type) => type === view.type)) throw new Error('Unavailable layout “' + view.type + '”. Select another layout or enable the plugin that provides it.');
+  const dataview = base.config.language === 'dataview';
+  const tasks = dataview && view.type === 'task';
+  const date = dataview && view.type === 'calendar' && typeof view.config.date === 'string' ? view.config.date : undefined;
+  if (!tasks && !date && !baseLayouts.some((type) => type === view.type)) throw new Error('Unavailable layout “' + view.type + '”. Select another layout or enable the plugin that provides it.');
   const formulas = formulaMap(base.config.formulas);
   const custom = formulaMap(base.config.summaries);
   const global = compileFilter(base.config.filters, 0, env.functions);
@@ -268,18 +286,30 @@ export function evaluateBase(rows: Iterable<BaseRow>, base: BaseDefinition, view
   for (const value of manual ?? []) groupValues.set(JSON.stringify(value), value);
   const matches: EvaluatedRow[] = [];
   for (const row of byPath.values()) {
-    if (base.config.language === 'dataview' && !isMarkdown(row.path)) continue;
-    const { lookup, item } = rowValues(row, formulas, env, fileFor(row), origin, resolveFile);
-    if (!global(lookup) || !local(lookup)) continue;
-    if (grouped) {
-      const value = item.get(grouped.property);
-      groupValues.set(JSON.stringify(value), value);
+    if (dataview && !isMarkdown(row.path)) continue;
+    const file = fileFor(row);
+    const page = rowValues(row, formulas, env, file, origin, resolveFile);
+    if (!global(page.lookup)) continue;
+    const entries = tasks ? dataviewTasks(row.document.source ?? '').map((task) =>
+      rowValues(row, formulas, env, file, origin, resolveFile, task)) : [page];
+    for (const { lookup, item } of entries) {
+      if (!local(lookup)) continue;
+      if (date) {
+        const value = item.get(date);
+        if (item.errors.has(date)) throw new Error(item.errors.get(date));
+        if (typeof value !== 'string' || !asDate(value) || value.startsWith('0000')) continue;
+        item.day = value.slice(0, 10);
+      }
+      if (grouped) {
+        const value = item.get(grouped.property);
+        groupValues.set(JSON.stringify(value), value);
+      }
+      if (search.length) {
+        const text = view.order.map((column) => baseText(item.get(column))).join(' ').toLocaleLowerCase();
+        if (!search.every((term) => text.includes(term))) continue;
+      }
+      matches.push(item);
     }
-    if (search.length) {
-      const text = view.order.map((column) => baseText(item.get(column))).join(' ').toLocaleLowerCase();
-      if (!search.every((term) => text.includes(term))) continue;
-    }
-    matches.push(item);
   }
   const rules = sortRules(view.config.sort);
   matches.sort((left, right) => {
@@ -291,7 +321,7 @@ export function evaluateBase(rows: Iterable<BaseRow>, base: BaseDefinition, view
         if (order) return order;
       }
     }
-    return compareBase(left.row.path, right.row.path);
+    return compareBase(left.row.path, right.row.path) || (left.task?.offset ?? 0) - (right.task?.offset ?? 0);
   });
   const groupOrder = manual && new Map(manual.map((value, index) => [JSON.stringify(value), index]));
   const groups = new Map<string, EvaluatedGroup>();

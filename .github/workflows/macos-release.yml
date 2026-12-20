@@ -11,6 +11,14 @@ on:
         description: Publish the verified macOS assets to GitHub Releases
         default: false
         type: boolean
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      updater:
+        required: true
+        type: boolean
 
 permissions:
   contents: read
@@ -28,7 +36,7 @@ env:
 
 jobs:
   package:
-    if: github.repository == 'lode-notes/lode' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.repository == 'lode-notes/lode' && (inputs.updater || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     runs-on: macos-26
     timeout-minutes: 90
     outputs:
@@ -68,6 +76,10 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
           APPLE_SIGNING_IDENTITY: Developer ID Application
+          BUILD_UPDATER: ${{ inputs.updater || false }}
+          LODE_UPDATER_PUBLIC_KEY: ${{ inputs.updater && vars.LODE_UPDATER_PUBLIC_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.updater && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.updater && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: |
           for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_API_KEY APPLE_API_ISSUER APPLE_API_PRIVATE_KEY; do
             if [[ -z "${!name}" ]]; then
@@ -81,12 +93,22 @@ jobs:
           trap 'rm -f "$APPLE_API_KEY_PATH"; rmdir "$key_dir"' EXIT
           printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$APPLE_API_KEY_PATH"
           unset APPLE_API_PRIVATE_KEY
-          npm run tauri -- build --target universal-apple-darwin --bundles dmg -- --locked
+          updater_config=()
+          bundles=dmg
+          if [[ "$BUILD_UPDATER" == true ]]; then
+            node scripts/updater-config.mjs "$RUNNER_TEMP/lode-updater.json"
+            updater_config=(--config "$RUNNER_TEMP/lode-updater.json")
+            bundles=app,dmg
+          fi
+          npm run tauri -- build "${updater_config[@]}" --target universal-apple-darwin --bundles "$bundles" -- --locked
 
           name="Lode_${RELEASE_TAG#v}_universal.dmg"
           mkdir -p "$RUNNER_TEMP/lode-macos-release"
           image="$RUNNER_TEMP/lode-macos-release/$name"
           cp "src-tauri/target/universal-apple-darwin/release/bundle/dmg/$name" "$image"
+          if [[ "$BUILD_UPDATER" == true ]]; then
+            cp src-tauri/target/universal-apple-darwin/release/bundle/macos/Lode.app.tar.gz{,.sig} "$RUNNER_TEMP/lode-macos-release/"
+          fi
           codesign --verify --strict --verbose=2 "$image"
 
           # Tauri notarizes the app bundle. Submit the outer image as well.
@@ -99,6 +121,8 @@ jobs:
           fi
           xcrun stapler staple "$image"
       - name: Verify Gatekeeper policy and build metadata
+        env:
+          BUILD_UPDATER: ${{ inputs.updater || false }}
         run: |
           name="Lode_${RELEASE_TAG#v}_universal.dmg"
           cd "$RUNNER_TEMP/lode-macos-release"
@@ -121,6 +145,14 @@ jobs:
           exe=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$plist")
           lipo "$app/Contents/MacOS/$exe" -verify_arch arm64 x86_64
           shasum -a 256 "$name" > SHA256SUMS-macos.txt
+          if [[ "$BUILD_UPDATER" == true ]]; then
+            update_dir=$(mktemp -d "$RUNNER_TEMP/lode-update.XXXXXX")
+            tar -xzf Lode.app.tar.gz -C "$update_dir"
+            codesign --verify --deep --strict --verbose=2 "$update_dir/Lode.app"
+            xcrun stapler validate "$update_dir/Lode.app"
+            lipo "$update_dir/Lode.app/Contents/MacOS/$exe" -verify_arch arm64 x86_64
+            shasum -a 256 Lode.app.tar.gz Lode.app.tar.gz.sig >> SHA256SUMS-macos.txt
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lode-macos-universal

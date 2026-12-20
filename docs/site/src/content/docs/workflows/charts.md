@@ -1,6 +1,6 @@
 ---
-title: Offline charts for Markdown and CSV
-description: Create bar, line, or scatter charts from Markdown tables and local CSV files.
+title: Offline charts for Markdown, CSV, and TSV
+description: Create bar, line, or scatter charts from Markdown tables and local CSV or TSV files.
 sidebar:
   label: Offline Charts
 ---
@@ -18,6 +18,6 @@ Install **Offline Charts** from **Settings → Official plugins** and enable it 
 
 Choose **Bar** or **Line**, set X to **Week** and Y to **Spending**, then click **Insert chart**. Bar and line charts use row order for X. Y must be numeric. **Scatter** requires numbers on both axes. Changes to the table update the chart in Live Preview or Split.
 
-For CSV, choose **Local CSV** and enter a project path such as `Data/spending.csv`. Use UTF-8, commas, and a header row. The chart checks for file changes while visible.
+For a file, choose **Local CSV or TSV** and enter a project path such as `Data/spending.tsv`. Use UTF-8 and a header row. Use commas in `.csv` files and tabs in `.tsv` files. The chart checks for file changes while visible.
 
 Settings live in a `lode-chart` block in the note. Lode displays the block as code when the plugin is disabled. Re-enable the plugin to see the chart again. If you move the source table, move its generated marker too.

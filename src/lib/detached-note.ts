@@ -13,6 +13,7 @@ interface DetachedNote {
 interface ProjectWindow {
   kind: 'project';
   vault: string;
+  note?: string;
 }
 
 type WindowTransfer = DetachedNote | ProjectWindow;
@@ -30,10 +31,12 @@ export function windowTransferToken(hash: string, kind: 'detached' | 'project') 
 export function readWindowTransfer(token: string): WindowTransfer | undefined {
   try {
     const data = JSON.parse(localStorage.getItem(storageKey(token)) ?? 'null');
-    const request = data?.request as Partial<DetachedNote> & { kind?: unknown } | undefined;
+    const request = data?.request as Partial<DetachedNote> & { kind?: unknown; note?: unknown } | undefined;
     if (!request || !Number.isFinite(data.expires) || data.expires < Date.now()) return;
     if (request.kind === 'project') {
-      return typeof request.vault === 'string' && request.vault ? { kind: 'project', vault: request.vault } : undefined;
+      if (typeof request.vault !== 'string' || !request.vault ||
+        (request.note !== undefined && (typeof request.note !== 'string' || !request.note))) return;
+      return { kind: 'project', vault: request.vault, note: request.note };
     }
     if ((request.vault !== null && typeof request.vault !== 'string') || !request.view || !noteViews.includes(request.view) ||
       typeof request.tab?.path !== 'string' || !safeRelative(request.tab.path)) return;
@@ -59,8 +62,8 @@ export function launchDetachedNote(request: DetachedNote, desktop: boolean) {
   return launchWindow(request, desktop);
 }
 
-export function launchProjectWindow(vault: string) {
-  return launchWindow({ kind: 'project', vault }, true);
+export function launchProjectWindow(vault: string, note?: string) {
+  return launchWindow({ kind: 'project', vault, note }, true);
 }
 
 async function launchWindow(request: WindowTransfer, desktop: boolean) {

@@ -1,23 +1,154 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::{collections::VecDeque, sync::Mutex};
 
+#[cfg(desktop)]
 const CAPTURE_ARGUMENT: &str = "--capture";
 
-pub struct CaptureRequest(AtomicBool);
+#[derive(Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct CaptureRequest {
+    path: Option<String>,
+    text: Option<String>,
+    today: bool,
+}
 
 impl CaptureRequest {
-    pub fn from_arguments() -> Self {
-        Self(AtomicBool::new(
-            std::env::args_os()
-                .skip(1)
-                .take_while(|arg| arg != "--")
-                .any(|arg| arg == CAPTURE_ARGUMENT),
-        ))
+    #[cfg(desktop)]
+    fn parse(args: &[String], pipe_delimited: bool) -> Option<Self> {
+        let args = match args {
+            [flag, rest @ ..] if flag == "--portable" => rest,
+            _ => args,
+        };
+        let [flag, rest @ ..] = args else { return None };
+        if flag != CAPTURE_ARGUMENT {
+            return None;
+        }
+        let (path, rest) = match rest {
+            [arg, rest @ ..] if arg.starts_with("--to=") => (Some(arg[5..].to_owned()), rest),
+            _ => (None, rest),
+        };
+        let text = match rest {
+            [] => None,
+            [arg] => Some(arg.strip_prefix("--text=")?.to_owned()),
+            // The Windows single-instance transport splits arguments on every pipe.
+            // Text is the final argument, so its pipes can be reconstructed here.
+            [arg, tail @ ..] if pipe_delimited => {
+                let mut text = arg.strip_prefix("--text=")?.to_owned();
+                for part in tail {
+                    text.push('|');
+                    text.push_str(part);
+                }
+                Some(text)
+            }
+            _ => return None,
+        };
+        Some(Self { path, text, today: false })
+    }
+
+    #[cfg(any(mobile, test))]
+    fn from_link(url: &reqwest::Url) -> Option<Self> {
+        if url.scheme() != "lode"
+            || url.as_str().len() > 32 * 1024
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.port().is_some()
+            || !matches!(url.path(), "" | "/")
+            || url.fragment().is_some()
+        {
+            return None;
+        }
+        match url.host_str()? {
+            "today" | "daily" if url.query().is_none() => Some(Self {
+                today: true,
+                ..Self::default()
+            }),
+            "capture" => {
+                let mut request = Self::default();
+                for (key, value) in url.query_pairs() {
+                    let field = match key.as_ref() {
+                        "text" => &mut request.text,
+                        "path" => &mut request.path,
+                        _ => return None,
+                    };
+                    if field.is_some() {
+                        return None;
+                    }
+                    *field = Some(value.into_owned());
+                }
+                Some(request)
+            }
+            _ => None,
+        }
     }
 }
 
+#[derive(Default)]
+pub struct CaptureRequests(Mutex<VecDeque<CaptureRequest>>);
+
+impl CaptureRequests {
+    pub fn from_arguments() -> Self {
+        let requests = Self::default();
+        #[cfg(desktop)]
+        if let Ok(args) = std::env::args_os()
+            .skip(1)
+            .map(|arg| arg.into_string())
+            .collect::<Result<Vec<_>, _>>()
+        {
+            if let Some(request) = CaptureRequest::parse(&args, false) {
+                requests.push(request);
+            }
+        }
+        requests
+    }
+
+    fn push(&self, request: CaptureRequest) {
+        if let Ok(mut queue) = self.0.lock() {
+            if queue.len() == 16 {
+                queue.pop_front();
+            }
+            queue.push_back(request);
+        }
+    }
+}
+
+#[cfg(mobile)]
+pub fn mobile_shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    use tauri::{Emitter, Manager};
+    use tauri_plugin_deep_link::DeepLinkExt;
+
+    tauri::plugin::Builder::new("mobile-shortcuts")
+        .setup(|app, _| {
+            // Install the listener before Tauri creates the WebView so cold launches enter the same queue.
+            let handle = app.clone();
+            app.deep_link().on_open_url(move |event| {
+                let queue = handle.state::<CaptureRequests>();
+                let mut queued = false;
+                for url in event.urls() {
+                    if let Some(request) = CaptureRequest::from_link(&url) {
+                        queue.push(request);
+                        queued = true;
+                    }
+                }
+                if queued {
+                    let _ = handle.emit("quick-capture-requested", ());
+                }
+            });
+            Ok(())
+        })
+        .build()
+}
+
 #[tauri::command]
-pub fn take_capture_request(request: tauri::State<'_, CaptureRequest>) -> bool {
-    request.0.swap(false, Ordering::Relaxed)
+pub fn take_capture_request(
+    window: tauri::Window,
+    requests: tauri::State<'_, CaptureRequests>,
+) -> VecDeque<CaptureRequest> {
+    if window.label() != "main" && !window.label().starts_with("project-") {
+        return VecDeque::new();
+    }
+    requests
+        .0
+        .lock()
+        .map(|mut queue| std::mem::take(&mut *queue))
+        .unwrap_or_default()
 }
 
 #[cfg(windows)]
@@ -37,12 +168,10 @@ pub fn portable_profile() -> Option<std::path::PathBuf> {
 pub fn forward_launch(app: &tauri::AppHandle, args: Vec<String>, _cwd: String) {
     use tauri::{Emitter, Manager};
 
-    let capture = args
-        .iter()
-        .skip(1)
-        .take_while(|arg| *arg != "--")
-        .any(|arg| arg == CAPTURE_ARGUMENT);
-    let launch = PluginLaunch::parse(args.get(1..).unwrap_or_default());
+    let launch_args = args.get(1..).unwrap_or_default();
+    let request = CaptureRequest::parse(launch_args, cfg!(windows));
+    let capture = request.is_some();
+    let launch = PluginLaunch::parse(launch_args);
     let plugin_launch = launch.is_some()
         || args
             .get(1)
@@ -54,10 +183,8 @@ pub fn forward_launch(app: &tauri::AppHandle, args: Vec<String>, _cwd: String) {
     if let Some(launch) = launch {
         app.state::<PluginLaunches>().push(launch);
     }
-    if capture {
-        app.state::<CaptureRequest>()
-            .0
-            .store(true, Ordering::Relaxed);
+    if let Some(request) = request {
+        app.state::<CaptureRequests>().push(request);
     }
     let window = if plugin_launch {
         launch_window(app)
@@ -225,6 +352,78 @@ pub fn take_plugin_launches(
 #[cfg(all(test, desktop))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capture_launch_keeps_destination_and_literal_text() {
+        let args = ["--portable", "--capture", "--to=Inbox/Meeting Notes.md", "--text=Résumé\n--safe-mode | a"]
+            .map(str::to_owned);
+        let expected = CaptureRequest {
+            path: Some("Inbox/Meeting Notes.md".into()),
+            text: Some("Résumé\n--safe-mode | a".into()),
+            today: false,
+        };
+        assert_eq!(CaptureRequest::parse(&args, false), Some(expected));
+        let wire = args.join("|");
+        let forwarded = wire.split('|').map(str::to_owned).collect::<Vec<_>>();
+        assert_eq!(CaptureRequest::parse(&forwarded, true), CaptureRequest::parse(&args, false));
+        assert!(CaptureRequest::parse(&forwarded, false).is_none());
+    }
+
+    #[test]
+    fn capture_launch_requires_its_own_command() {
+        assert_eq!(CaptureRequest::parse(&["--capture".into()], false), Some(CaptureRequest::default()));
+        for args in [
+            ["--plugin-hook", "--capture"],
+            ["--capture", "--to"],
+            ["--", "--capture"],
+        ] {
+            assert!(CaptureRequest::parse(&args.map(str::to_owned), true).is_none());
+        }
+    }
+
+    #[test]
+    fn mobile_links_only_request_today_or_capture_review() {
+        let parse = |text: &str| CaptureRequest::from_link(&reqwest::Url::parse(text).unwrap());
+        assert_eq!(
+            parse("lode://today"),
+            Some(CaptureRequest {
+                today: true,
+                ..CaptureRequest::default()
+            })
+        );
+        assert_eq!(parse("lode://daily"), parse("lode://today"));
+        assert_eq!(parse("lode://capture"), Some(CaptureRequest::default()));
+        assert_eq!(
+            parse("lode://capture?text=R%C3%A9sum%C3%A9%20%26%20%2B%0Asecond%20line%20%2523"),
+            Some(CaptureRequest {
+                text: Some("Résumé & +\nsecond line %23".into()),
+                ..CaptureRequest::default()
+            })
+        );
+        assert_eq!(
+            parse("lode://capture?path=Inbox%2FMeeting%20notes.md&text=Hi"),
+            Some(CaptureRequest {
+                path: Some("Inbox/Meeting notes.md".into()),
+                text: Some("Hi".into()),
+                ..CaptureRequest::default()
+            })
+        );
+        for url in [
+            "https://capture?text=Hi",
+            "lode://today?text=Hi",
+            "lode://plugin-global/hook",
+            "lode://capture?text=Hi&save=true",
+            "lode://capture?path=One.md&path=Two.md",
+            "lode://capture?text=Hi&text=Again",
+            "lode://capture/other",
+            "lode://user@capture",
+            "lode://capture:7",
+            "lode://capture#ignored",
+        ] {
+            assert!(parse(url).is_none(), "{url}");
+        }
+        assert!(parse(&format!("lode://capture?text={}", "a".repeat(32 * 1024))).is_none());
+    }
 
     #[test]
     fn plugin_cli_keeps_arguments_after_the_separator() {

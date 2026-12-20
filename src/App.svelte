@@ -3,6 +3,7 @@
   import { prefersReducedMotion } from 'svelte/motion';
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { listen } from '@tauri-apps/api/event';
   import { confirm } from './lib/confirm-dialog';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
@@ -89,7 +90,7 @@
   import OrderedListSettings from './components/OrderedListSettings.svelte';
   import SettingsBackButton from './components/SettingsBackButton.svelte';
   import BuiltInPluginSettings from './components/BuiltInPluginSettings.svelte';
-  import { builtInSettingsPrefix, loadBuiltInSettings } from './lib/built-in-settings';
+  import { builtInSettingsPrefix, journalKinds, journalLabels, loadBuiltInSettings } from './lib/built-in-settings';
   import PluginSettingsPage from './components/PluginSettingsPage.svelte';
   import CommunityPluginsPanel from './components/CommunityPlugins.svelte';
   import CommunityPanel from './components/CommunityPanel.svelte';
@@ -162,8 +163,10 @@
   import type { NoteDocument } from './lib/workspace.svelte';
   import type { MergePlacement, MergePreview, NoteRange } from './lib/note-composition';
   import type { RecoveryItem } from './lib/recovery';
-  import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, newFolderPath, newNotePath, noteTitle, parentPath, pathInFolder, projectFileDestination, renameAttachmentPath, safeRelative } from './lib/paths';
+  import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, newFolderPath, newNotePath, noteTitle, parentPath, pathInFolder, projectFileDestination, projectLinkTarget, renameAttachmentPath, safeRelative, validProjectLinkName } from './lib/paths';
   import type { VaultLink } from './lib/paths';
+  import { markdownFileLink } from './lib/markdown-file-link';
+  import { loadProjectLinkAliases, resolveLinkedProject, resolveLinkedProjectNote, saveProjectLinkAlias } from './lib/project-links';
   import type { VaultEntry } from './lib/vault';
   import type { SearchDocument, SearchMatch } from './lib/vault-search';
   import type { MatchRange } from './lib/find-replace';
@@ -178,7 +181,7 @@
   import { frontmatterIcon, loadProjectIcons, projectIconKey, resolveProjectIcon, saveProjectIcons } from './lib/project-icons';
   import type { IconAssignment } from './lib/project-icons';
   import { expandTemplate, folderTemplatePath, renderTemplate, templateFields, templateFolderPath, templatePaths, type RenderedTemplate } from './lib/templates';
-  import { dailyNoteDate, journalNote, parseJournalDate, shiftDay, weeklyNoteDate } from './lib/journal';
+  import { journalNote, journalNoteDate, parseJournalDate, shiftJournalDate } from './lib/journal';
   import type { JournalKind } from './lib/journal';
   import { cleanPaste, dailyNote } from './plugins';
   import { CommunityPlugins, communityAfterHook, communityGrantCheck, communityProjectStorage, platformPluginPermissions, supportsPluginApi, supportsPluginPlatform } from './plugins/community.svelte';
@@ -264,12 +267,19 @@
   const fullSaveTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'long', timeStyle: 'short' });
   const guidedTourKey = 'lode.guided-tour.v1';
   const autoCheckAppUpdatesKey = 'lode.auto-check-app-updates.v1';
+  const autoInstallAppUpdatesKey = 'lode.auto-install-app-updates.v1';
   const lastAppUpdateCheckKey = 'lode.last-app-update-check.v1';
   const appUpdateCheckInterval = 24 * 60 * 60 * 1000;
   let autoCheckAppUpdates = $state(loadEnabledPreference(autoCheckAppUpdatesKey));
+  let autoInstallAppUpdates = $state(loadEnabledPreference(autoInstallAppUpdatesKey));
+  type AppUpdateStatus = { supported: boolean; tag: string | null; downloaded: boolean; canRestart: boolean };
+  let appUpdaterAvailable = $state(false);
   let lastAppUpdateCheck = 0;
   let checkingAppUpdates = $state(false);
-  let appUpdateResult = $state<{ tag: string | null } | { error: string }>();
+  let downloadingAppUpdate = $state(false);
+  let appUpdateResult = $state<{ tag: string | null; downloaded?: boolean }>();
+  let appUpdateError = $state('');
+  let autoInstallFailed = false;
   const markdownLintKey = 'lode.markdown-lint.v1';
   const cleanPasteKey = 'lode.clean-paste.v1';
   let closeToTray = $state(loadEnabledPreference(closeToTrayStorageKey));
@@ -372,6 +382,7 @@
   const loadMarkdownFormatting = () => import('./components/MarkdownFormatting.svelte');
   const loadBaseFile = () => import('./components/BaseFile.svelte');
   const loadNoteLinks = () => import('./components/NoteLinks.svelte');
+  const loadNoteAttachments = () => import('./components/NoteAttachments.svelte');
   const loadLocalGraph = () => import('./components/LocalGraph.svelte');
   const loadLinkHoverPreview = () => import('./components/LinkHoverPreview.svelte');
   type Editor = ReturnType<typeof import('./components/Editor.svelte').default>;
@@ -419,11 +430,11 @@
   const modalTitles = { new: 'New note', 'linked-note': 'Create linked note', rename: 'Rename note', 'rename-attachment': 'Rename attachment', move: 'Move files', 'format-markdown': 'Format Markdown', 'new-folder': 'New folder', 'rename-folder': 'Rename folder', duplicate: 'Duplicate note', 'recent-vaults': 'Open project', paste: 'Paste Lab', 'import-pdf': 'Import PDF', appearance: 'Appearance', 'heading-color': 'Heading color', layout: 'Layout', settings: 'Settings', advanced: 'Advanced settings', recovery: 'File Recovery', compare: 'Compare versions', workspaces: 'Workspaces', export: 'Print and export', properties: 'Note properties', 'add-alias': 'Add alias', 'add-tag': 'Add tag', 'rename-tag': 'Rename tag', 'insert-template': 'Insert template', 'new-template': 'Create template', 'note-from-template': 'New note from template', 'daily-template': 'Create today’s note', 'extract-note': 'Extract to a new note', 'merge-notes': 'Merge notes' };
   const explorerLabels: Record<Layout['explorerTab'], string> = { files: 'Files', search: 'Search', bookmarks: 'Bookmarks', tags: 'Tags' };
   const detailsLabels: Record<Layout['detailsTab'], string> = {
-    outline: 'Outline', backlinks: 'Backlinks', outgoing: 'Outgoing', relationships: 'Relations', lookup: 'Lookup',
+    outline: 'Outline', backlinks: 'Backlinks', outgoing: 'Outgoing', relationships: 'Relations', attachments: 'Attachments', lookup: 'Lookup',
   };
   const projectModalTitles = { 'find-replace': 'Find and Replace', 'insert-block-query': 'Insert block query', 'compare-notes': 'Compare notes', 'compare-recovery': 'Compare with recovery snapshot',
     'project-trash': 'Lode Trash', 'rename-pattern': 'Rename files by pattern', 'archive-files': 'Archive files', 'project-health': 'Project health check',
-    'project-writing-stats': 'Project writing statistics',
+    'project-writing-stats': 'Project writing statistics', 'project-link-alias': 'Set project link alias',
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
@@ -485,7 +496,7 @@
   let builtInSettingsRevision = $state(0);
   const appPlugins = [
     { id: 'journal', name: 'Daily Notes', icon: CalendarDays, requiresProject: true,
-      description: 'Create daily and weekly notes with custom folders, filenames, and templates.' },
+      description: 'Create daily, weekly, monthly, and yearly notes with custom folders, filenames, and templates.' },
     { id: 'relationships', name: 'Note Relationships', icon: Link2,
       description: 'Connect notes with parent, child, previous, next, and peer relationships.' },
   ] as const;
@@ -617,6 +628,12 @@
   let journalRunning = $state(false);
   let journalMonth = $state.raw(new Date());
   let journalDateKind = $state<JournalKind>('daily');
+  const journalDateExamples: Record<JournalKind, string> = {
+    daily: '2026-01-31', weekly: '2026-01-31', monthly: '2026-01', yearly: '2026',
+  };
+  const currentJournalLabels: Record<JournalKind, string> = {
+    daily: 'today’s note', weekly: 'this week’s note', monthly: 'this month’s note', yearly: 'this year’s note',
+  };
   type AppendDestination = JournalKind | { path: string };
   type AppendOrigin = { vault: NonNullable<typeof model.vault>; pane: number; path: string };
   let appendTarget = $state.raw<{ origin: AppendOrigin; destination: AppendDestination }>();
@@ -669,8 +686,13 @@
   let pdfJob: AbortController | undefined;
   let pdfProgress = $state.raw<PdfProgress>();
   let pdfStatus = $state('');
-  let captureText = $state('');
-  let captureRequested = $state(false);
+  type CaptureLaunch = { path: string | null; text: string | null; today?: boolean };
+  const captureDraft = $state({ text: '', path: undefined as string | undefined });
+  let captureLaunch = $state<{ text: string; path?: string }>();
+  let capture = $derived(captureLaunch ?? captureDraft);
+  let captureRequests = $state<CaptureLaunch[]>([]);
+  let mobileStartupPending = $state(mobileApp);
+  let shortcutProject = $state<'capture' | 'today'>();
   let pastePlain = $state(false);
   const rememberedOcr = desktop ? loadPdfOcr() : undefined;
   let pdfOcr = $state<PdfOcrOptions | undefined>(rememberedOcr);
@@ -758,7 +780,8 @@
   $effect(() => {
     if ((!singlePane && !linksPanel) || (temporaryDetailsTab === 'lookup' && !showLookupTab)) temporaryDetailsTab = undefined;
   });
-  const availableDetailsTabs = $derived(detailsTabs.filter((tab) => tab !== 'lookup' || showLookupTab));
+  const availableDetailsTabs = $derived(detailsTabs.filter((tab) =>
+    (tab !== 'lookup' || showLookupTab) && (tab !== 'attachments' || model.vault)));
   const sidebarTabs = $derived(availableDetailsTabs.filter((tab) => tab === temporaryDetailsTab || !layout.hiddenDetailsTabs.includes(tab)));
   const sidebarTab = $derived(temporaryDetailsTab && sidebarTabs.includes(temporaryDetailsTab) ? temporaryDetailsTab
     : sidebarTabs.includes(layout.detailsTab) ? layout.detailsTab : sidebarTabs.at(0));
@@ -795,12 +818,13 @@
   const defaultSharedFolder = $derived(model.entries.find(({ path, kind }) => kind === 'folder' && path.toLowerCase() === 'attachments')?.path ?? 'Attachments');
   const attachmentFolders = $derived([...new Set([defaultSharedFolder, ...model.entries.filter(({ kind }) => kind === 'folder').map(({ path }) => path),
     ...(treePreferences.attachments.mode === 'shared' ? [treePreferences.attachments.folder] : [])])].sort((a, b) => a.localeCompare(b)));
-  const currentDailyDate = $derived(dailyNoteDate(activePath, builtInSettings.journal.daily));
-  const currentWeeklyDate = $derived(weeklyNoteDate(activePath, builtInSettings.journal.weekly));
+  const journalDates = $derived(new Map(journalKinds.map((kind) => [kind, journalNoteDate(kind, activePath, builtInSettings.journal[kind])])));
+  const currentJournalKind = $derived(journalKinds.find((kind) => journalDates.get(kind)));
   const activeTitle = $derived(activePath ? noteTitle(activePath) : '');
   const draft = $derived(note?.draft ?? '');
   const attachment = $derived.by(() => activeItem && !activeItem.startsWith(pluginTabPrefix) && !isMarkdown(activeItem) ? activeItem : '');
   const vaultKey = $derived(model.vault?.root ?? null);
+  const linkableProjects = $derived([...recentVaults, ...favoriteVaults, ...(vaultKey ? [vaultKey] : [])]);
   $effect(() => {
     const lookup = lookupAnchor?.wikipedia;
     if (lookup && (view !== 'read' || lookup.pane !== focusedPane || lookup.path !== activePath || lookup.project !== vaultKey)) {
@@ -1282,6 +1306,7 @@
   const pasteTransform = $derived(cleanPasteEnabled || community.forProject(vaultKey).some((plugin) => plugin.manifest.pasteTransform)
     ? applyPasteTransforms : undefined);
   const templateFolder = $derived(templateFolderPath(model.entries));
+  const attachmentTemplateFolder = $derived(`${templateFolder}/Attachments`);
   const availableTemplates = $derived(templatePaths(model.entries, templateFolder));
   const creatingNote = $derived(currentModal === 'new' || currentModal === 'new-folder-note');
   const newNoteDefaultTemplate = $derived(creatingNote ? folderTemplatePath(availableTemplates, templateFolder, newNoteFolder) : undefined);
@@ -1881,7 +1906,7 @@
     if (trayReady) void invoke('set_tray_preferences', { closeToTray, minimizeToTray }).catch((error) => { uiError = message(error); });
   });
 
-  async function closeDesktopWindow(allowTray: boolean) {
+  async function closeDesktopWindow(allowTray: boolean, restartForUpdate = false) {
     if (recordingPhase) {
       notify('Finish the audio recording before closing Lode.');
       return;
@@ -1895,10 +1920,35 @@
     const needsSave = [...model.documents.values()].some((document) => document.dirty || document.saving);
     model.busy = model.managingFiles = true;
     try {
+      if (restartForUpdate && !(await invoke<AppUpdateStatus>('app_update', { action: 'status' })).canRestart) {
+        appUpdateError = 'Close the other Lode windows before restarting to update.';
+        return;
+      }
       if ((needsSave || hasCloseHook) && !await model.prepareToLeave()) return;
       if (allowTray && await invoke<boolean>('hide_to_tray').catch(() => false)) return;
       if (vault && (needsSave || hasCloseHook)) await model.onPluginProjectClose?.(vault);
-      await getCurrentWindow().destroy();
+      const finishClosing = async () => {
+        if (!appUpdaterAvailable || (!restartForUpdate && (!autoInstallAppUpdates || autoInstallFailed))) {
+          await getCurrentWindow().destroy();
+          return;
+        }
+        try {
+          await invoke<AppUpdateStatus>('app_update', { action: restartForUpdate ? 'installAndRestart' : 'install' });
+        } catch (error) {
+          appUpdateError = message(error);
+          if (!restartForUpdate) {
+            autoInstallFailed = true;
+            uiError = `${appUpdateError} You can quit again or retry in Settings → General.`;
+          }
+          return;
+        }
+        if (!restartForUpdate) await getCurrentWindow().destroy();
+      };
+      if (appUpdaterAvailable && autoInstallAppUpdates && navigator.locks) {
+        await navigator.locks.request('lode.app-update-close', finishClosing);
+      } else {
+        await finishClosing();
+      }
     } catch (error) { uiError = message(error); }
     finally { model.busy = model.managingFiles = false; }
   }
@@ -1925,14 +1975,16 @@
     visualViewport?.addEventListener('resize', updateMobileViewport);
     const firstLaunch = !recentVaults.length;
     const offerTour = () => {
-      if (transferToken || disposed || captureRequested || !firstLaunch) return;
+      if (transferToken || disposed || captureRequests.length || !firstLaunch) return;
       try { if (localStorage.getItem(guidedTourKey) || hasSavedSampleNotes()) return; }
       catch { /* The tour can still be dismissed for this session. */ }
       openGuidedTour();
     };
     const openStartupProject = async () => {
-      if (transferToken || disposed || captureRequested || currentModal || model.busy || model.vault) return;
-      if (firstLaunch || recentVaults[0] === sampleProjectRoot) await openSampleProject();
+      if (transferToken || disposed || (!mobileApp && captureRequests.length) || currentModal || model.busy || model.vault) return;
+      if (firstLaunch || recentVaults[0] === sampleProjectRoot) {
+        if (!captureRequests.length || !firstLaunch) await openSampleProject();
+      }
       else if (mobileApp) {
         const last = new DesktopVault(recentVaults[0]).name;
         const names: string[] = await listMobileProjects().catch(() => []);
@@ -1944,7 +1996,11 @@
     const outsideFiles = setInterval(() => { if (!document.hidden) void checkVaultTree(); }, 5000);
     const scheduledBackups = setInterval(() => { if (!document.hidden) void model.runScheduledBackups(); }, 60_000);
     const appUpdates = desktopWindow ? setInterval(checkDailyAppUpdate, 60_000) : undefined;
-    checkDailyAppUpdate();
+    if (desktopWindow) {
+      void invoke<AppUpdateStatus>('app_update', { action: 'status' }).then(({ supported }) => {
+        if (!disposed) appUpdaterAvailable = supported;
+      }).catch(() => undefined).finally(() => { if (!disposed) checkDailyAppUpdate(); });
+    }
     if (desktop) {
       void removeLegacyFastOcr().catch(() => {});
     }
@@ -1996,17 +2052,23 @@
         return invoke<string[] | null>('plugin:deep-link|get_current').then(route);
       }).catch((error) => { community.record('lode', 'warn', message(error)); });
     }
-    if (desktopWindow) {
-      const checkCaptureRequest = async () => {
-        try {
-          if (await invoke<boolean>('take_capture_request') && !disposed) captureRequested = true;
-        } catch (error) { if (!disposed) uiError = message(error); }
-      };
-      if (!detachedToken) void getCurrentWindow().listen('quick-capture-requested', () => { void checkCaptureRequest(); }).then((stop) => {
+    const checkCaptureRequest = async () => {
+      try {
+        const requests = await invoke<CaptureLaunch[]>('take_capture_request');
+        if (!disposed && requests.length) captureRequests = [...captureRequests, ...requests].slice(-16);
+      } catch (error) { if (!disposed) uiError = message(error); }
+    };
+    const captureReady = mobileApp || desktopWindow && !detachedToken
+      ? (mobileApp
+        ? listen('quick-capture-requested', checkCaptureRequest)
+        : getCurrentWindow().listen('quick-capture-requested', checkCaptureRequest)).then((stop) => {
         if (disposed) stop();
         else unlistenCapture = stop;
-        if (!projectToken) return checkCaptureRequest();
-      }).catch((error) => { if (!disposed) uiError = message(error); }).then(async () => {
+        if (!disposed && !projectToken) return checkCaptureRequest();
+      }).catch((error) => { if (!disposed) uiError = message(error); })
+      : undefined;
+    if (desktopWindow) {
+      if (captureReady) void captureReady.then(async () => {
         await pluginLaunchStartup;
         await openStartupProject();
       });
@@ -2033,7 +2095,9 @@
           }
         }
       }).catch((error) => { uiError = message(error); });
-    } else if (mobileApp) void openStartupProject();
+    } else if (mobileApp) {
+      void Promise.resolve(captureReady).then(openStartupProject).finally(() => { mobileStartupPending = false; });
+    }
     else offerTour();
     return () => {
       styleManager.destroy();
@@ -2059,10 +2123,26 @@
   });
 
   $effect(() => {
-    if (!captureRequested || guidedTourOpen || model.busy || model.managingFiles || exportBusy || settingsTransferBusy || presentation || journalRunning ||
-        (currentModal && currentModal !== 'capture')) return;
-    captureRequested = false;
-    untrack(() => { void openCapture(); });
+    if ((!shortcutProject && !captureRequests.length) || mobileStartupPending || currentModal || guidedTourOpen ||
+        model.busy || model.managingFiles || mobileProjectBusy || mobileSyncEditing || recordingPhase ||
+        exportBusy || settingsTransferBusy || presentation || journalRunning || workspaceDeleteDialog?.open) return;
+    untrack(() => {
+      const resume = shortcutProject;
+      shortcutProject = undefined;
+      if (resume === 'capture') {
+        void showModal('capture');
+      } else if (resume === 'today') {
+        if (model.vault) void runJournalNote('daily');
+      } else {
+        const request = captureRequests.shift();
+        if (!request?.today) void openCapture(request);
+        else if (model.vault) void runJournalNote('daily');
+        else {
+          shortcutProject = 'today';
+          void openFolder();
+        }
+      }
+    });
   });
 
   async function checkEditorFile(force = false) {
@@ -2085,20 +2165,21 @@
   }
 
   function checkDailyAppUpdate() {
-    if (!desktopWindow || !autoCheckAppUpdates) return;
+    const enabled = () => autoCheckAppUpdates || (appUpdaterAvailable && autoInstallAppUpdates);
+    if (!desktopWindow || !enabled()) return;
     if (!navigator.locks) {
       void checkForAppUpdates(true);
       return;
     }
     void navigator.locks.request(lastAppUpdateCheckKey, { ifAvailable: true }, (lock) => {
-      if (lock && autoCheckAppUpdates) return checkForAppUpdates(true);
+      if (lock && enabled()) return checkForAppUpdates(true);
     }).catch(() => {
-      if (autoCheckAppUpdates) void checkForAppUpdates(true);
+      if (enabled()) void checkForAppUpdates(true);
     });
   }
 
   async function checkForAppUpdates(automatic = false) {
-    if (checkingAppUpdates) return;
+    if (checkingAppUpdates || downloadingAppUpdate) return;
     const now = Date.now();
     try { lastAppUpdateCheck = Math.max(lastAppUpdateCheck, Number(localStorage.getItem(lastAppUpdateCheckKey)) || 0); }
     catch { /* Keep the last check time for this session. */ }
@@ -2107,14 +2188,39 @@
     try { localStorage.setItem(lastAppUpdateCheckKey, String(now)); }
     catch { /* Keep the last check time for this session. */ }
     checkingAppUpdates = true;
+    appUpdateError = '';
     try {
-      const tag = await invoke<string | null>('check_app_update');
-      appUpdateResult = { tag };
-      if (automatic && tag && autoCheckAppUpdates) notify(`Lode ${tag} is available. See Settings → General.`);
+      appUpdateResult = appUpdaterAvailable
+        ? await invoke<AppUpdateStatus>('app_update', { action: 'check' })
+        : { tag: await invoke<string | null>('check_app_update') };
+      if (appUpdateResult.tag && appUpdaterAvailable && autoInstallAppUpdates) {
+        checkingAppUpdates = false;
+        await downloadAppUpdate(false);
+        if (automatic && appUpdateResult.downloaded) notify('A Lode update is ready and will install when you quit.');
+      } else if (automatic && appUpdateResult.tag && autoCheckAppUpdates) {
+        notify(`Lode ${appUpdateResult.tag} is available. See Settings → General.`);
+      }
     } catch (error) {
-      appUpdateResult = { error: message(error) };
+      appUpdateError = message(error);
     } finally {
       checkingAppUpdates = false;
+    }
+  }
+
+  async function downloadAppUpdate(restart: boolean) {
+    if (downloadingAppUpdate) return;
+    downloadingAppUpdate = true;
+    appUpdateError = '';
+    try {
+      appUpdateResult = await invoke<AppUpdateStatus>('app_update', { action: 'download' });
+      if (appUpdateResult.downloaded) {
+        autoInstallFailed = false;
+        if (restart) await closeDesktopWindow(false, true);
+      }
+    } catch (error) {
+      appUpdateError = message(error);
+    } finally {
+      downloadingAppUpdate = false;
     }
   }
 
@@ -2154,7 +2260,8 @@
     currentModal = kind;
     modalError = '';
     settingsTransferStatus = '';
-    newTitle = kind === 'name-command' ? commandNameDraft?.title ?? '' : '';
+    newTitle = kind === 'name-command' ? commandNameDraft?.title ?? ''
+      : kind === 'project-link-alias' && vaultKey ? loadProjectLinkAliases().get(vaultKey) ?? '' : '';
     if (mobileApp && (kind === 'recent-vaults' || kind === 'palette')) {
       if (kind === 'recent-vaults') {
         mobileProjectName = '';
@@ -2714,8 +2821,8 @@
       if ('external' in entry) {
         const link = { ...entry.link, from: entry.path };
         const canCreate = link.wiki && model.missingWikiNote(entry.path, link.target);
-        if (entry.destination || entry.external || canCreate) {
-          actions.push({ label: entry.destination ? 'Open link target' : entry.external ? 'Open in browser' : 'Create linked note…',
+        if (entry.destination || entry.external || entry.project || canCreate) {
+          actions.push({ label: entry.destination || entry.project ? 'Open link target' : entry.external ? 'Open in browser' : 'Create linked note…',
             disabled: model.busy, run: () => navigate(link) });
         }
         actions.push({ label: 'Copy link target', run: () => copy(link.target) });
@@ -2967,6 +3074,12 @@
         } });
       else if (model.vault) primary.push({ label: 'Create folder note', run: () => openNewFolderNoteDialog(path) });
     }
+    const project = vaultKey;
+    const folderAi = folder && project && activeCommunity.find((plugin) => hasLodeAiUi(plugin)
+      && plugin.manifest.commands?.some(({ id }) => id === 'ask-project')
+      && community.hasPermission(plugin, project, 'ai:ask') && community.hasPermission(plugin, project, 'app:trusted'));
+    if (folderAi) primary.push({ label: 'Ask AI about this folder…', run: () =>
+      runCommunityCommand(folderAi, 'ask-project', { path, useSelection: false, menu: 'folder' }) });
     const extra: ContextAction[] = [];
     if (contextMenuMode === 'advanced') {
       if (kind === 'note') extra.push({ label: 'Copy note link', run: () => copyNoteLink(path) });
@@ -3142,6 +3255,30 @@
     catch (error) { modalError = `Could not save project favorites. ${message(error)}`; }
   }
 
+  function submitProjectLinkAlias(event: SubmitEvent) {
+    event.preventDefault();
+    if (!vaultKey || model.busy) return;
+    try {
+      saveProjectLinkAlias(vaultKey, newTitle.trim());
+      closeModal();
+    } catch (error) { modalError = message(error); }
+  }
+
+  async function copyProjectNoteLink() {
+    if (!model.vault || !activePath) return;
+    const { root, name } = model.vault;
+    const aliases = loadProjectLinkAliases();
+    const project = aliases.get(root) ?? name;
+    if (!validProjectLinkName(project)) throw new Error('Set a project link alias to link to this project.');
+    if (resolveLinkedProject(project, linkableProjects, aliases) !== root) {
+      throw new Error('This project name is already used as an alias. Set a unique project link alias.');
+    }
+    const path = activePath.split('/').map(encodeURIComponent).join('/');
+    const title = noteTitle(activePath);
+    const label = /[\[\]|\r\n]/u.test(title) ? '' : `|${title}`;
+    await copy(`[[${project}::/${path}${label}]]`);
+  }
+
   async function openInNewProjectWindow(recent?: string) {
     if (!desktopWindow || model.busy) return;
     model.busy = model.managingFiles = true;
@@ -3256,7 +3393,7 @@
     finally { exportBusy = false; }
   }
 
-  async function switchVault(recent?: string, detachedPath?: string, grantedRoot?: string, preferredNote?: string): Promise<void> {
+  async function switchVault(recent?: string, requested?: string | { projectNote: string }, grantedRoot?: string, preferredNote?: string): Promise<void> {
     if (recordingPhase) {
       notify('Finish the audio recording before switching projects.');
       return;
@@ -3265,12 +3402,12 @@
       uiError = 'Open the Lode desktop app to select a local folder.';
       return;
     }
-    if (recent && recent === sampleProjectRoot && !detachedPath && !grantedRoot) return openSampleProject();
+    if (recent && recent === sampleProjectRoot && !requested && !grantedRoot) return openSampleProject();
     const previous = model.vault;
     uiError = '';
     modalError = '';
-    if (layout.view !== 'read' && (!detachedPath || isMarkdown(detachedPath))) void loadEditor().catch(() => {});
-    await model.openFolder(recent, detachedPath, grantedRoot, preferredNote);
+    if (layout.view !== 'read' && (typeof requested !== 'string' || isMarkdown(requested))) void loadEditor().catch(() => {});
+    await model.openFolder(recent, requested, grantedRoot, preferredNote);
     if (previous !== model.vault) {
       leaveFocusMode();
       activeWorkspace = undefined;
@@ -3520,10 +3657,12 @@
       if (!request || ('kind' in request) !== project) throw new Error(expired);
       const { vault } = request;
       const tab = 'tab' in request ? request.tab : undefined;
+      const target = 'kind' in request ? request.note : undefined;
       if (vault !== null) {
-        await switchVault(undefined, tab?.path, vault);
+        await switchVault(undefined, target ? { projectNote: target } : tab?.path, vault);
         if (model.vault?.root !== vault || model.error) throw new Error(model.error || 'Could not open the project in the new window.');
       }
+      if (target && activePath) await openFileAtFragment(activePath, linkFragment(target));
       if ('tab' in request && (!model.entries.some(({ path, kind }) => path === request.tab.path && kind !== 'folder') ||
         !(await changePanes([notePane([request.tab], request.tab.path, request.view)], 0)))) {
         throw new Error(model.error || 'Could not open the tab in the new window.');
@@ -3930,6 +4069,8 @@
       else showTag(link.target);
       return;
     }
+    const projectLink = projectLinkTarget(link);
+    if (projectLink) return openLinkedProject(projectLink, index);
     if (!link.wiki && externalUrl(link.target)) {
       try {
         if (desktop) await openUrl(link.target);
@@ -3949,6 +4090,26 @@
       return;
     }
     await openFileAtFragment(path, linkFragment(link.target), index);
+  }
+
+  async function openLinkedProject({ project, note: target }: NonNullable<ReturnType<typeof projectLinkTarget>>, index: number) {
+    if (!desktopWindow) { notify('Project links are available in Lode Desktop.'); return; }
+    if (model.busy) return;
+    uiError = '';
+    try {
+      const root = resolveLinkedProject(project, linkableProjects, loadProjectLinkAliases());
+      if (root === vaultKey) {
+        await openFileAtFragment(resolveLinkedProjectNote(model.entries, target), linkFragment(target), index);
+        return;
+      }
+      model.busy = model.managingFiles = true;
+      try {
+        const vault = await model.selectProjectFolder(root, `Confirm folder for “${project}”`);
+        if (!vault) return;
+        if (vault.root !== root) throw new Error(`Choose the registered folder for “${project}”.`);
+        await launchProjectWindow(root, target);
+      } finally { model.busy = model.managingFiles = false; }
+    } catch (error) { uiError = message(error); }
   }
 
   async function openFileAtFragment(path: string, fragment: string, index = focusedPane) {
@@ -4361,9 +4522,18 @@
     }
   }
 
-  function openCapture() {
+  function openCapture(request?: CaptureLaunch) {
     if (currentModal === 'capture') { field?.focus(); return; }
+    captureLaunch = request && (request.path !== null || request.text !== null)
+      ? { text: request.text ?? '', path: request.path ?? undefined }
+      : undefined;
     return showModal('capture');
+  }
+
+  function chooseCaptureProject() {
+    if (!mobileApp) return switchVault(recentVaults[0]);
+    shortcutProject = 'capture';
+    return openFolder();
   }
 
   async function saveCaptureShortcut() {
@@ -4372,13 +4542,13 @@
 
   async function saveCapture(event: SubmitEvent) {
     event.preventDefault();
-    if (!model.vault || !captureText.trim() || model.busy) return;
+    if (!model.vault || !capture.text.trim() || model.busy) return;
     modalError = '';
     try {
-      await model.saveQuickCapture(captureText, new Date());
-      captureText = '';
+      const path = await model.saveQuickCapture(capture.text, new Date(), capture.path);
+      capture.text = '';
       closeModal();
-      notify(`Saved to ${quickCapturePath}`);
+      notify(`Saved to ${path}`);
     } catch (error) { modalError = message(error); }
   }
 
@@ -4394,6 +4564,7 @@
     const vault = model.vault;
     let path: string;
     let cursor: number | undefined;
+    let preservedCommands: number | undefined;
     modalError = '';
     try {
       if (fixedPath && !model.entries.some((entry) => entry.path === folder && entry.kind === 'folder')) {
@@ -4401,7 +4572,7 @@
       }
       path = fixedPath ? projectFileDestination(fixedPath, fileName(fixedPath), folder) : newNotePath(title, folder);
       const result = content(path);
-      if (typeof result !== 'string') cursor = result.cursor;
+      if (typeof result !== 'string') ({ cursor, preservedCommands } = result);
       await model.createNote(path, typeof result === 'string' ? result : result.markdown);
     } catch (error) {
       modalError = message(error);
@@ -4412,6 +4583,13 @@
     await select({ path, kind: 'note' });
     if (view === 'read') setView('live');
     if (cursor !== undefined) await placeTemplateCursor(path, cursor, vault);
+    notifyTemplateWarning(preservedCommands);
+  }
+
+  function notifyTemplateWarning(count?: number) {
+    if (!count) return false;
+    notify(`${count} unsupported or unresolved template ${count === 1 ? 'command was' : 'commands were'} left as text.`);
+    return true;
   }
 
   async function placeTemplateCursor(path: string, cursor: number, vault: typeof model.vault) {
@@ -4478,7 +4656,10 @@
   function applyTemplate(target: NoteInsertionTarget & { slash?: SlashQuery }, markdown: string, answers: TemplateAnswers) {
     if (!canApplyNoteInsertion(target)) return false;
     const selection = target.slash ? '' : target.note.slice(target.selection.from, target.selection.to);
-    return target.editor.insertTemplate(renderTemplate(markdown, target.path, answers, { selection }), target, target.slash);
+    const rendered = renderTemplate(markdown, target.path, answers, { selection });
+    const inserted = target.editor.insertTemplate(rendered, target, target.slash);
+    if (inserted) notifyTemplateWarning(rendered.preservedCommands);
+    return inserted;
   }
 
   function submitNamedTemplate(markdown: string, answers: TemplateAnswers) {
@@ -5005,8 +5186,7 @@
 
   function openJournalCalendar() {
     if (!model.vault || model.busy || journalRunning) return;
-    const date = currentDailyDate ?? currentWeeklyDate ?? new Date();
-    journalMonth = date;
+    journalMonth = (currentJournalKind && journalDates.get(currentJournalKind)) || new Date();
     return showModal('journal-calendar');
   }
 
@@ -5017,23 +5197,29 @@
   }
 
   function openJournalDate() {
-    journalDateKind = currentWeeklyDate ? 'weekly' : 'daily';
+    journalDateKind = currentJournalKind ?? 'daily';
     return showModal('journal-date');
   }
 
   function submitJournalDate(event: SubmitEvent) {
     event.preventDefault();
-    const date = parseJournalDate(newTitle);
+    const date = parseJournalDate(newTitle, journalDateKind);
     if (!date) {
-      modalError = 'Enter a valid date such as 2026-01-31, yesterday, or in 2 weeks.';
+      modalError = `Enter a valid date such as ${journalDateExamples[journalDateKind]}, yesterday, or in 2 weeks.`;
       return;
     }
     return openCalendarNote(journalDateKind, date);
   }
 
   function stepJournalNote(kind: JournalKind, direction: -1 | 1) {
-    const date = kind === 'daily' ? currentDailyDate : currentWeeklyDate;
-    if (date) return runJournalNote(kind, shiftDay(date, direction * (kind === 'daily' ? 1 : 7)));
+    const date = journalDates.get(kind);
+    if (!date) return;
+    const target = shiftJournalDate(kind, date, direction);
+    if (target.getFullYear() < 1 || target.getFullYear() > 9999) {
+      notify('That date is outside the supported journal range.');
+      return;
+    }
+    return runJournalNote(kind, target);
   }
 
   async function runJournalNote(kind: JournalKind, day = new Date()) {
@@ -5049,7 +5235,7 @@
     journalRunning = true;
     try {
       if (lastGrant !== vault) {
-        const accepted = await confirm(`Let Daily Notes open, create, and append to daily and weekly notes in “${vault.name}” until you switch projects or quit?`, {
+        const accepted = await confirm(`Let Daily Notes open, create, and append to journal notes in “${vault.name}” until you switch projects or quit?`, {
           title: 'Grant project access', kind: 'info', okLabel: 'Allow', cancelLabel: 'Deny',
         });
         if (!accepted || model.vault !== vault) return;
@@ -5058,7 +5244,7 @@
       const { prepareJournalNote } = await dailyNote.load();
       if (model.vault !== vault || model.busy || currentModal || settingsTransferBusy) return;
       const location = builtInSettings.journal[kind];
-      const expected = `${templateFolder}/${kind === 'daily' ? 'Daily' : 'Weekly'}.md`;
+      const expected = `${templateFolder}/${journalLabels[kind]}.md`;
       const path = location.template || (availableTemplates.includes(expected) ? expected : availableTemplates.find((path) => path.toLowerCase() === expected.toLowerCase()));
       const { notes } = model.pluginContext(dailyNote.manifest.permissions, async (path) => {
         if (paneUI[index] === ui && await openFileTab(path, index)) {
@@ -5067,6 +5253,7 @@
         }
       });
       let cursor: number | undefined;
+      let preservedCommands: number | undefined;
       const target = await prepareJournalNote(notes, kind, day,
         path ? async (read, _, date) => {
           const markdown = await expandTemplate(path, read, availableTemplates, templateFolder);
@@ -5077,7 +5264,7 @@
           }) : new Map<string, string>();
           if (answers) {
             const rendered = renderTemplate(markdown, journalNote(kind, day, location).path, answers, { date });
-            cursor = rendered.cursor;
+            ({ cursor, preservedCommands } = rendered);
             return rendered.markdown;
           }
         } : undefined, location,
@@ -5091,6 +5278,7 @@
           await placeTemplateCursor(target.path, cursor, vault);
         }
       }
+      if (!notifyTemplateWarning(preservedCommands) && append !== undefined) notify(`Appended to ${target.path}`);
       return target.path;
     } finally { journalRunning = false; }
   }
@@ -5169,7 +5357,7 @@
       return;
     }
     if (appendTarget === target) closeModal();
-    notify(`Appended to ${path}`);
+    if (!journal) notify(`Appended to ${path}`);
     await tick();
     if (!currentModal && focusedPane === origin.pane && activeItem === origin.path && model.vault === origin.vault) focusNotePane(origin.pane);
   }
@@ -5392,7 +5580,7 @@
       journal: {
         currentDate: () => {
           check('vault:read');
-          return currentDailyDate ?? currentWeeklyDate;
+          return journalDates.get('daily') ?? journalDates.get('weekly');
         },
         open: async (kind, date) => {
           check('vault:read');
@@ -5718,8 +5906,9 @@
     const timer = setTimeout(() => abort.abort(), 5000);
     const context = communityHost(plugin, project, { active, signal: abort.signal }, (path) => select({ path, kind: 'note' }),
       toolbar ? 'toolbar' : target ? 'note-menu' : 'command', target);
-    const path = target?.path ?? (attachment ? '' : activePath);
-    const editor = path === activePath && view !== 'read' ? activeEditor : undefined;
+    const folder = target?.menu === 'folder' && hasLodeAiUi(plugin) ? target.path : undefined;
+    const path = folder ? '' : target?.path ?? (attachment ? '' : activePath);
+    const editor = !folder && path === activePath && view !== 'read' ? activeEditor : undefined;
     const cursor = editor?.aiTarget();
     const selection = (target?.useSelection ?? true) ? cursor?.selection ?? '' : '';
     let openedAI = false;
@@ -5736,8 +5925,8 @@
       if (!uiActive()) throw new Error('Enable Lode AI and trusted app access for this project.');
       const ui = await loadLodeAiUi(uiPlugin, abort.signal);
       if (!active() || !uiActive() || currentModal) return;
-      const paths = new Set(model.notes.map((entry) => entry.path));
-      void openTrustedModal({ title: 'Ask AI', mount(root, { signal: dialogSignal, close }) {
+      const paths = new Set(model.notes.map((entry) => entry.path).filter((candidate) => !folder || pathInFolder(candidate, folder)));
+      void openTrustedModal({ title: folder ? 'Ask AI about this folder' : 'Ask AI', mount(root, { signal: dialogSignal, close }) {
         const check = () => {
           dialogSignal.throwIfAborted();
           if (!uiActive()) throw new Error('Project access is no longer active.');
@@ -5745,11 +5934,11 @@
         const checkNote = async (candidate: string, signal: AbortSignal) => {
           check();
           const current = () => uiActive() && !dialogSignal.aborted && !signal.aborted;
-          if (!current() || !paths.has(candidate)) throw new Error('Choose a note from the active project.');
+          if (!current() || !paths.has(candidate)) throw new Error(folder ? 'Choose a note from this folder.' : 'Choose a note from the active project.');
           await vault.checkPluginNotePath(candidate, false, current);
         };
         return ui.mountChat(root, {
-          initialScope: scope, path, selection, notes: [...paths], active: uiActive, checkNote,
+          initialScope: folder ? 'project-search' : scope, path, folder, selection, notes: [...paths], active: uiActive, checkNote,
           host: aiConnectionHost(plugin, uiActive, dialogSignal),
           read: async (candidate, operation) => withPluginSignal(dialogSignal, operation, async (signal) => {
             await checkNote(candidate, signal);
@@ -5760,7 +5949,7 @@
             if (markdown === undefined || utf8Size(markdown) > limit) throw new Error('That note is too large. Highlight a smaller selection in the editor.');
             return markdown;
           }),
-          search: (term) => { check(); return model.search(term).map((hit) => hit.path).filter((candidate) => paths.has(candidate)); },
+          search: (term) => { check(); return model.search(term, folder).map((hit) => hit.path).filter((candidate) => paths.has(candidate)); },
           copy: async (text) => { check(); await navigator.clipboard.writeText(text); notify('Copied to clipboard'); },
           insert: editor && cursor ? (text, replaceSelection) => {
             if (!uiActive() || model.busy || activePath !== path || activeEditor !== editor
@@ -5771,8 +5960,10 @@
           } : undefined,
           save: async (title, text) => {
             check();
-            const destination = newNotePath(title, parentPath(path));
-            await model.createNote(destination, text);
+            if (folder) await vault.checkPluginPath(folder, 'folder', 'exists', () => uiActive() && !dialogSignal.aborted);
+            check();
+            const destination = newNotePath(title, folder ?? parentPath(path));
+            await model.createNote(destination, text, folder ? false : undefined);
             if (!uiActive()) return false;
             close();
             await select({ path: destination, kind: 'note' });
@@ -6361,6 +6552,39 @@
     if (attachmentPickerTarget) attachmentPicker.click();
   }
 
+  function noteAttachmentLink(from: string, path: string) {
+    if (!model.vault || model.busy || !model.entries.some((entry) => entry.path === path && entry.kind === 'attachment')) return;
+    return (imageType(path) ? '!' : '') + markdownFileLink(from, path, fileName(path));
+  }
+
+  function insertNoteAttachment(path: string) {
+    const target = captureNoteInsertion();
+    if (!target) return;
+    const markdown = noteAttachmentLink(target.path, path);
+    if (markdown && applyNoteInsertion(target, markdown)) return;
+    notify('Could not insert the attachment. Check the active note and project files.');
+  }
+
+  async function createAttachmentFromTemplate(path: string) {
+    const target = captureNoteInsertion();
+    const vault = target?.vault;
+    if (!target || !vault || parentPath(path) !== attachmentTemplateFolder ||
+        !model.entries.some((entry) => entry.path === path && entry.kind === 'attachment')) return;
+    uiError = '';
+    try {
+      const bytes = await vault.readAttachmentWithin(path, 100 * 1024 * 1024);
+      const current = target.editor.sourceSelection();
+      if (!canApplyNoteInsertion(target) || current?.note !== target.note ||
+          current.selection.from !== target.selection.from || current.selection.to !== target.selection.to ||
+          !target.editor.attachFiles([attachmentInput(new File([bytes], fileName(path)), false)])) {
+        notify('The active note or selection changed. Choose the template again.');
+        return;
+      }
+      target.editor.focus();
+      await attachmentWrite;
+    } catch (error) { uiError = `Could not create the attachment. ${message(error)}`; }
+  }
+
   function attachPickedFiles(event: Event & { currentTarget: HTMLInputElement }) {
     const target = attachmentPickerTarget;
     attachmentPickerTarget = undefined;
@@ -6464,6 +6688,10 @@
         run: openSampleProject, keywords: 'example starter local folder' },
       { id: 'recent-vaults', title: 'Recent projects', detail: 'Project', icon: History,
         unavailable: mobileApp ? 'Choose Open project on mobile.' : undefined, run: openRecentProjects, keywords: 'switch vaults' },
+      { id: 'project-link-alias', title: 'Set project link alias', detail: 'Project', icon: Link2,
+        unavailable: desktopOnly ?? project, run: () => showModal('project-link-alias'), keywords: 'cross-project link name nickname' },
+      { id: 'copy-project-note-link', title: 'Copy cross-project note link', detail: 'Note', icon: Link2,
+        unavailable: desktopOnly ?? project ?? markdown, run: copyProjectNoteLink, keywords: 'cross-project wiki clipboard' },
       { id: 'search-projects', title: 'Search projects and workspaces', detail: 'Command palette', icon: Search,
         run: () => openPalette('projects'), keywords: 'switch open load project vault saved workspace' },
       { id: 'paste-lab', title: 'Open Paste Lab', detail: 'Paste / Import PDF', icon: ClipboardPaste, run: () => showModal('paste'), keywords: 'convert HTML rich text clipboard extract PDF import file' },
@@ -6582,7 +6810,7 @@
     add(project ?? editor, { id: 'attach-local-file', title: 'Attach local file', detail: 'Editor', icon: Paperclip, editorOnly: true,
       keywords: 'add import upload local files attachments images', run: openLocalAttachmentPicker });
     add(desktop ? undefined : 'Available in the installed app.',
-      { id: 'quick-capture', title: 'Quick capture', detail: quickCapturePath, category: 'Journal', icon: Inbox, run: openCapture, keywords: 'inbox jot timestamp journal' });
+      { id: 'quick-capture', title: 'Quick capture', detail: quickCapturePath, category: 'Journal', icon: Inbox, run: () => openCapture(), keywords: 'inbox jot timestamp journal' });
     entries.push({ id: 'plugins', title: 'Manage plugins', detail: 'Official plugins', icon: Settings, run: () => showModal('plugins'), keywords: 'official dictionary install extensions updates' });
     addNameable(!activeItem || activeItem.startsWith(pluginTabPrefix) ? 'Open a project file first.' : undefined,
       { id: 'project-icon', title: 'Customize current file icon', detail: 'Project Icons', icon: Palette,
@@ -6593,6 +6821,9 @@
     addNameable(markdown,
       { id: 'note-relationships', title: 'Show note relationships', detail: 'Note sidebar', icon: ListTree,
         run: () => showSidebar('relationships'), keywords: 'hierarchy ancestors descendants parents children typed links previous next' });
+    addNameable(markdown ?? project,
+      { id: 'note-attachments', title: 'Show note attachments', detail: 'Note sidebar', icon: Paperclip,
+        run: () => showSidebar('attachments'), keywords: 'attachment browser linked files images thumbnails templates' });
     addNameable(markdown ?? (view === 'read' ? 'Switch to an editing view first.' : undefined),
       { id: 'inline-property-example', title: 'Insert inline property example', detail: 'Inline Properties', icon: List,
         run: insertInlinePropertyExample, keywords: 'frontmatter properties controls select input value button' });
@@ -6860,27 +7091,27 @@
         run: () => showModal('project-trash'), keywords: 'Lode Trash deleted files restore recover destination' },
     );
     add(journal,
-      { id: 'daily', title: 'Open today’s note', detail: 'Journal', icon: CalendarDays, run: () => runJournalNote('daily'), keywords: 'journal daily note today' },
-      { id: 'weekly', title: 'Open this week’s note', detail: 'Journal', icon: CalendarDays, run: () => runJournalNote('weekly'), keywords: 'journal weekly note template' },
-      { id: 'journal-calendar', title: 'Open journal calendar', detail: 'Journal', icon: CalendarDays, run: openJournalCalendar, keywords: 'month date picker daily weekly' },
+      ...journalKinds.map((kind): PaletteEntry => ({
+        id: kind, title: `Open ${currentJournalLabels[kind]}`, detail: 'Journal', icon: CalendarDays,
+        run: () => runJournalNote(kind), keywords: `journal ${kind} note template`,
+      })),
+      { id: 'journal-calendar', title: 'Open journal calendar', detail: 'Journal', icon: CalendarDays, run: openJournalCalendar, keywords: 'month date picker daily weekly monthly yearly' },
       { id: 'journal-date', title: 'Open journal note by date', detail: 'Journal', icon: CalendarDays,
-        run: openJournalDate, keywords: 'type date relative yesterday tomorrow next last week daily weekly' },
-      { id: 'append-daily', title: 'Append to today’s note', detail: 'Journal', icon: CalendarDays,
-        run: () => openAppendNote('daily'), keywords: 'capture add daily journal today text selection' },
-      { id: 'append-weekly', title: 'Append to this week’s note', detail: 'Journal', icon: CalendarDays,
-        run: () => openAppendNote('weekly'), keywords: 'capture add weekly journal text selection' },
+        run: openJournalDate, keywords: 'type date relative yesterday tomorrow next last week daily weekly monthly yearly' },
+      ...journalKinds.map((kind): PaletteEntry => ({
+        id: `append-${kind}`, title: `Append to ${currentJournalLabels[kind]}`, detail: 'Journal', icon: CalendarDays,
+        run: () => openAppendNote(kind), keywords: `capture add ${kind} journal text selection`,
+      })),
     );
     add(project ?? (model.notes.length ? undefined : 'Create a note in this project first.'),
       { id: 'append-note', title: 'Append to a note', detail: 'Note composer', icon: PenLine,
         run: () => openAppendNote(), keywords: 'append to heading capture add chosen destination Markdown text selection' });
-    add(journal ?? (currentDailyDate ? undefined : 'Open a daily note in the active pane.'),
-      { id: 'previous-daily', title: 'Previous daily note', detail: 'Journal', icon: ChevronLeft, run: () => stepJournalNote('daily', -1) },
-      { id: 'next-daily', title: 'Next daily note', detail: 'Journal', icon: ChevronRight, run: () => stepJournalNote('daily', 1) },
-    );
-    add(journal ?? (currentWeeklyDate ? undefined : 'Open a weekly note in the active pane.'),
-      { id: 'previous-weekly', title: 'Previous weekly note', detail: 'Journal', icon: ChevronLeft, run: () => stepJournalNote('weekly', -1) },
-      { id: 'next-weekly', title: 'Next weekly note', detail: 'Journal', icon: ChevronRight, run: () => stepJournalNote('weekly', 1) },
-    );
+    for (const kind of journalKinds) {
+      add(journal ?? (journalDates.get(kind) ? undefined : `Open a ${kind} note in the active pane.`),
+        { id: `previous-${kind}`, title: `Previous ${kind} note`, detail: 'Journal', icon: ChevronLeft, run: () => stepJournalNote(kind, -1) },
+        { id: `next-${kind}`, title: `Next ${kind} note`, detail: 'Journal', icon: ChevronRight, run: () => stepJournalNote(kind, 1) },
+      );
+    }
     const batchUnavailable = project ?? (!batchFilePaths.length ? 'Select files or open a file in the active pane.' : undefined);
     add(batchUnavailable, { id: 'move-selected-files', title: 'Move selected files', detail: 'Project', icon: FolderOpen,
       run: () => openMoveDialog(batchFilePaths), keywords: 'bulk relocate folder destination collision preview' });
@@ -7538,8 +7769,9 @@
       closeToTray = loadEnabledPreference(closeToTrayStorageKey);
       minimizeToTray = loadEnabledPreference(minimizeToTrayStorageKey);
     }
-    if (event.key === autoCheckAppUpdatesKey || event.key === null) {
+    if (event.key === autoCheckAppUpdatesKey || event.key === autoInstallAppUpdatesKey || event.key === null) {
       autoCheckAppUpdates = loadEnabledPreference(autoCheckAppUpdatesKey);
+      autoInstallAppUpdates = loadEnabledPreference(autoInstallAppUpdatesKey);
       checkDailyAppUpdate();
     }
     if (event.key === cleanPasteKey || event.key === null) cleanPasteEnabled = loadEnabledPreference(cleanPasteKey, true);
@@ -7681,7 +7913,7 @@
     data-lode-part="tool-rail" aria-label="Workspace tools" oncontextmenu={(event) => panelButtonContextMenu(event, 'rail')}>
     <button class="icon-button" title="Workspaces" aria-label="Workspaces" data-tour="workspaces" disabled={workspaceBusy} onclick={showWorkspaces}><Layers size={19} /></button>
     {@render paletteControl()}
-    {#if desktop}<button class="icon-button" title="Quick capture" aria-label="Quick capture" data-tour="quick-capture" disabled={workspaceBusy} onclick={openCapture}><Inbox size={18} /></button>{/if}
+    {#if desktop}<button class="icon-button" title="Quick capture" aria-label="Quick capture" data-tour="quick-capture" disabled={workspaceBusy} onclick={() => openCapture()}><Inbox size={18} /></button>{/if}
     {@render customCommandButtons('rail')}
     <div class="rail-spacer"></div>
     {#if showSync}
@@ -8013,13 +8245,14 @@
                           oncommanderror={(error) => uiError = message(error)}
                           onfindreplace={() => { focusedPane = index; return openFindReplace(index); }}
                           onattach={(files, insert) => importAttachments(document, files, insert)}
+                          attachmentLink={(path) => noteAttachmentLink(document.active, path)}
                           oncopy={copy} oninserttemplate={(slash) => { focusedPane = index; return openInsertTemplate(slash); }}
                           oninsertemoji={() => openEmojiPicker(index)}
                           oninsertfootnote={() => { focusedPane = index; return openNamedFootnote(); }}
                           onchange={(value, changes) => { ui.heading = undefined; changeEditorNote(document, value, changes); }}
                           onselection={(position, counts) => { ui.cursor = position; ui.editorSelection = counts; }}
                           onnavigate={(link) => navigate(link, index)}
-                          onwikisuggestions={(query) => model.wikiSuggestions(document.active, query,
+                          onwikisuggestions={(query, signal) => model.wikiSuggestions(document.active, query, signal,
                             index === focusedPane ? () => sections.map(({ title }) => title) : undefined)}
                           oncreatelink={(path) => createLinkedNote(path, index)} onpaste={pasted} transform={pasteTransform} />
                       {/key}
@@ -8193,6 +8426,19 @@
                 {#if linksPanel}
                   <WordLookup library={dictionaryLibrary} query={lookupQuery} onquery={(query) => lookupQuery = query} />
                 {/if}
+              {:else if tab === 'attachments'}
+                {#if note && activePath && model.vault}
+                  {#await loadNoteAttachments()}
+                    <p class="panel-empty" role="status">Loading attachments…</p>
+                  {:then { default: NoteAttachments }}
+                    {#key note}
+                      <NoteAttachments path={activePath} source={draft} vault={model.vault} resolver={model.resolver}
+                        entries={model.entries} templateFolder={attachmentTemplateFolder} disabled={model.busy}
+                        editable={view !== 'read' && !!activeEditor && !model.busy}
+                        onopen={(path) => openFileTab(path)} oninsert={insertNoteAttachment} oncreate={createAttachmentFromTemplate} />
+                    {/key}
+                  {:catch error}<p class="panel-empty" role="alert">{message(error)}</p>{/await}
+                {:else}<p class="panel-empty">Open a note to see its attachments.</p>{/if}
               {:else if activePath}
                 {#await loadNoteLinks()}
                   <p class="panel-empty" role="status">Loading links…</p>
@@ -8624,6 +8870,12 @@
       <label>{kind === 'alias' ? 'Alias' : 'Tag'}<input bind:this={field} bind:value={newTitle} required disabled={model.busy} autocomplete="off" /></label>
       <button class="primary" type="submit" disabled={model.busy || !newTitle.trim()}>Add {kind}</button>
     </form>
+  {:else if currentModal === 'project-link-alias' && model.vault}
+    <form class="modal-form" onsubmit={submitProjectLinkAlias}>
+      <label>Project link alias<input bind:this={field} bind:value={newTitle} placeholder={model.vault.name} disabled={model.busy} autocomplete="off" /></label>
+      <p class="muted">Use this name in links to this project. Clear the field to remove its alias.</p>
+      <button class="primary" type="submit" disabled={model.busy}>Save alias</button>
+    </form>
   {:else if currentModal === 'attachment-inspector' && model.vault}
     {#if attachmentScanError}<p class="modal-error" role="alert">{attachmentScanError}</p>{/if}
     {#await import('./components/AttachmentInspector.svelte')}
@@ -8782,26 +9034,48 @@
             <div>
               <strong>Lode updates</strong>
               <p class="muted setting-description" role="status">
-                {#if checkingAppUpdates}Checking for updates…
-                {:else if !appUpdateResult}Check for a new Lode release on GitHub.
-                {:else if 'error' in appUpdateResult}{appUpdateResult.error}
+                {#if downloadingAppUpdate}Downloading or installing the update…
+                {:else if checkingAppUpdates}Checking for updates…
+                {:else if appUpdateError}{appUpdateError}
+                {:else if !appUpdateResult}Check for a new Lode release.
+                {:else if appUpdateResult.downloaded}Lode {appUpdateResult.tag} is ready to install.
                 {:else if appUpdateResult.tag}Lode {appUpdateResult.tag} is available.
                 {:else}Lode is up to date.{/if}
               </p>
             </div>
-            <button class="secondary" disabled={checkingAppUpdates} onclick={() => checkForAppUpdates()}>Check for updates</button>
+            <button class="secondary" disabled={checkingAppUpdates || downloadingAppUpdate} onclick={() => checkForAppUpdates()}>Check for updates</button>
           </div>
-          {#if !checkingAppUpdates && appUpdateResult && 'tag' in appUpdateResult && appUpdateResult.tag}
+          {#if !checkingAppUpdates && appUpdateResult?.tag}
             {@const tag = appUpdateResult.tag}
-            <button class="secondary" onclick={() => openAppRelease(tag)}>View release on GitHub</button>
+            {#if appUpdaterAvailable}
+              <button class="primary" disabled={downloadingAppUpdate} onclick={() => downloadAppUpdate(true)}>
+                {appUpdateResult.downloaded ? 'Restart and update' : 'Download and update'}
+              </button>
+            {:else}
+              <button class="secondary" onclick={() => openAppRelease(tag)}>View release on GitHub</button>
+            {/if}
+          {/if}
+          {#if appUpdaterAvailable}
+            <div class="settings-row">
+              <div>
+                <label for="auto-install-app-updates">Automatically install updates</label>
+                <p id="auto-install-app-updates-description" class="muted setting-description">Check daily, download in the background, and install when you quit Lode.</p>
+              </div>
+              <input id="auto-install-app-updates" type="checkbox" class="settings-switch" role="switch" checked={autoInstallAppUpdates}
+                aria-describedby="auto-install-app-updates-description" onchange={(event) => {
+                  autoInstallAppUpdates = event.currentTarget.checked;
+                  saveEnabledPreference(autoInstallAppUpdatesKey, autoInstallAppUpdates);
+                  if (autoInstallAppUpdates) void checkForAppUpdates();
+                }} />
+            </div>
           {/if}
           <div class="settings-row">
             <div>
               <label for="auto-check-app-updates">Automatically check for updates</label>
               <p id="auto-check-app-updates-description" class="muted setting-description">Check once a day while Lode is running.</p>
             </div>
-            <input id="auto-check-app-updates" type="checkbox" class="settings-switch" role="switch" checked={autoCheckAppUpdates}
-              aria-describedby="auto-check-app-updates-description" onchange={(event) => {
+            <input id="auto-check-app-updates" type="checkbox" class="settings-switch" role="switch" checked={autoCheckAppUpdates || (appUpdaterAvailable && autoInstallAppUpdates)}
+              disabled={appUpdaterAvailable && autoInstallAppUpdates} aria-describedby="auto-check-app-updates-description" onchange={(event) => {
                 autoCheckAppUpdates = event.currentTarget.checked;
                 saveEnabledPreference(autoCheckAppUpdatesKey, autoCheckAppUpdates);
                 checkDailyAppUpdate();
@@ -9235,11 +9509,12 @@
   {:else if currentModal === 'journal-date'}
     <form class="modal-form" onsubmit={submitJournalDate}>
       <label for="journal-date">Date</label>
-      <input id="journal-date" bind:this={field} bind:value={newTitle} required autocomplete="off" placeholder="YYYY-MM-DD or yesterday" />
+      <input id="journal-date" bind:this={field} bind:value={newTitle} required autocomplete="off" placeholder={`${journalDateExamples[journalDateKind]} or yesterday`} />
       <label for="journal-date-kind">Note type</label>
       <select id="journal-date-kind" bind:value={journalDateKind}>
-        <option value="daily">Daily note</option>
-        <option value="weekly">Weekly note</option>
+        {#each journalKinds as kind (kind)}
+          <option value={kind}>{journalLabels[kind]} note</option>
+        {/each}
       </select>
       <button class="primary" disabled={model.busy || journalRunning} type="submit">Open note</button>
     </form>
@@ -9258,7 +9533,8 @@
         {#if appendHeadingsLoading}<p class="muted" role="status">Reading headings…</p>{/if}
         {#if modalError}<button type="button" class="secondary" disabled={model.busy || appendHeadingsLoading} onclick={refreshAppendHeadings}>Refresh headings</button>{/if}
       {:else}
-        <p class="muted">{destination === 'daily' ? 'Today’s note' : 'This week’s note'}</p>
+        {@const label = currentJournalLabels[destination]}
+        <p class="muted">{label[0].toUpperCase() + label.slice(1)}</p>
       {/if}
       <label for="append-text">Markdown to append</label>
       <textarea id="append-text" bind:this={appendField} bind:value={appendText} rows="5" required disabled={model.busy}></textarea>
@@ -9286,8 +9562,12 @@
     </form>
   {:else if currentModal === 'capture'}
     <form class="modal-form" onsubmit={saveCapture}>
+      {#if capture.path !== undefined}
+        <label for="capture-path">Destination note</label>
+        <input id="capture-path" bind:value={capture.path} placeholder="Folder/Note.md" readonly={model.managingFiles} required />
+      {/if}
       <label for="capture-text">Capture text</label>
-      <textarea id="capture-text" bind:this={field} bind:value={captureText} rows="7" placeholder="Capture a thought…" required
+      <textarea id="capture-text" bind:this={field} bind:value={capture.text} rows="7" placeholder="Capture a thought…" readonly={model.managingFiles} required
         onkeydown={(event) => {
           if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.isComposing) return;
           event.preventDefault();
@@ -9295,11 +9575,11 @@
         }}></textarea>
       {#if model.vault}
         <div class="recovery-actions">
-          <button class="primary" type="submit" disabled={model.busy || !captureText.trim()}><Inbox size={16} /> Save capture</button>
-          <span class="muted">{model.vault.name} / {quickCapturePath}</span>
+          <button class="primary" type="submit" disabled={model.busy || !capture.text.trim()}><Inbox size={16} /> Save capture</button>
+          <span class="muted">{model.vault.name}{capture.path === undefined ? ` / ${quickCapturePath}` : ''}</span>
         </div>
       {:else}
-         <button class="secondary" type="button" disabled={model.busy} onclick={() => mobileApp ? openFolder() : switchVault(recentVaults[0])}><FolderOpen size={16} /> Choose project</button>
+         <button class="secondary" type="button" disabled={model.busy} onclick={chooseCaptureProject}><FolderOpen size={16} /> Choose project</button>
       {/if}
     </form>
   {:else if currentModal === 'import-pdf' && model.vault}

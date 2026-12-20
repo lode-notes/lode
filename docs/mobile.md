@@ -4,6 +4,23 @@ Android and iPhone are **beta previews**. See [GitHub Releases](https://github.c
 
 The mobile app uses Lode's existing editor, Markdown files, links, search, and local recovery. Use the folder button in the bottom toolbar to create, import, reopen, or export a project. The file drawer's **…** buttons open note and folder actions without a mouse.
 
+## Quick Capture shortcuts
+
+On Android, add **Lode Capture** from your home screen's widget picker. Tap **Quick Capture** to start a draft or **Today’s note** to open the current project's daily journal note. The Today shortcut uses your project's Daily Notes folder, filename, and template settings.
+
+Use these links on Android and iPhone, including in the **Open URLs** action in iOS Shortcuts.
+
+| Link | Opens |
+| --- | --- |
+| `lode://today` or `lode://daily` | Today’s journal note |
+| `lode://capture` | A blank Quick Capture draft |
+| `lode://capture?text=Call%20Sam%0AAsk%20about%20Friday` | Quick Capture with two prefilled lines |
+| `lode://capture?path=Inbox%2FCalls.md&text=Call%20Sam` | Quick Capture with editable text and an editable destination |
+
+In Shortcuts, turn on **Show in Share Sheet** and set the shortcut to receive text. Apply **URL Encode** to **Shortcut Input**, put the result after `lode://capture?text=` in a **URL** action, then use **Open URLs**.
+
+Lode uses the open or most recently opened project when available. If there is no project, choose one in Lode and continue with the same draft. Review the text and any destination before tapping **Save capture**. A destination must be a project-relative Markdown path. Lode appends to `Quick Capture.md` when the link omits the destination.
+
 ## Moving projects between devices
 
 1. On desktop, ZIP the **contents** of a project folder, so its top-level notes and folders are at the root of the ZIP.

@@ -26,7 +26,11 @@
   },
   "plugins": {
     "fs": { "scopeDroppedPaths": false },
-    "deep-link": { "desktop": { "schemes": ["lode"] } }
+    "deep-link": {
+      "desktop": { "schemes": ["lode"] },
+      "mobile": [{ "scheme": ["lode"] }]
+    },
+    "updater": { "pubkey": "" }
   },
   "bundle": {
     "active": true,

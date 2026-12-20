@@ -1,9 +1,9 @@
 import { templateDate } from './templates';
 import { defaultJournal, journalTokens } from './built-in-settings';
-import type { JournalLocation } from './built-in-settings';
+import type { JournalKind, JournalLocation } from './built-in-settings';
 import { newNotePath } from './paths';
 
-export type JournalKind = 'daily' | 'weekly';
+export type { JournalKind } from './built-in-settings';
 
 export function timestampedName(now: Date) {
   const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map((part) => String(part).padStart(2, '0')).join('');
@@ -38,14 +38,17 @@ function dateFromIso(value: string) {
   if (templateDate(date) === value) return date;
 }
 
-export function dailyNoteDate(path: string, location = defaultJournal.daily) {
-  const fields = journalFields(path, location);
-  if (fields) return dateFromIso(`${fields.year}-${fields.month}-${fields.day}`);
+export function shiftJournalDate(kind: JournalKind, date: Date, offset: number) {
+  if (kind === 'monthly') return calendarDate(date.getFullYear(), date.getMonth() + offset, 1);
+  if (kind === 'yearly') return calendarDate(date.getFullYear() + offset, 0, 1);
+  return shiftDay(date, offset * (kind === 'weekly' ? 7 : 1));
 }
 
-export function parseJournalDate(input: string, today = new Date()) {
+export function parseJournalDate(input: string, kind: JournalKind, today = new Date()) {
   const value = input.trim().toLowerCase().replace(/\s+/g, ' ');
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return dateFromIso(value);
+  if (kind === 'monthly' && /^\d{4}-\d{2}$/.test(value)) return dateFromIso(`${value}-01`);
+  if (kind === 'yearly' && /^\d{4}$/.test(value)) return dateFromIso(`${value}-01-01`);
   const offsets = new Map([
     ['yesterday', -1], ['today', 0], ['tomorrow', 1],
     ['last week', -7], ['this week', 0], ['next week', 7],
@@ -70,10 +73,12 @@ function weekStart(date: Date) {
 
 export function journalNote(kind: JournalKind, day: Date, location = defaultJournal[kind]) {
   const format = (parts: Record<string, string>) => location.pattern.replace(journalTokens, (_, field: string) => parts[field]);
-  if (kind === 'daily') {
-    const [year, month, date] = templateDate(day).split('-');
-    const title = format({ year, month, day: date });
-    return { path: newNotePath(title, location.folder), title, date: day, markdown: `# ${title}\n\n## Notes\n\n` };
+  if (kind !== 'weekly') {
+    const date = kind === 'daily' ? day : shiftJournalDate(kind, day, 0);
+    const [year, month, dayOfMonth] = templateDate(date).split('-');
+    const title = format({ year, month, day: dayOfMonth });
+    const sections = kind === 'daily' ? '## Notes\n\n' : '## Review\n\n## Plan\n\n';
+    return { path: newNotePath(title, location.folder), title, date, markdown: `# ${title}\n\n${sections}` };
   }
   const date = weekStart(day);
   const year = shiftDay(date, 3).getFullYear();
@@ -84,9 +89,10 @@ export function journalNote(kind: JournalKind, day: Date, location = defaultJour
   return { path: newNotePath(title, location.folder), title, weekNumber, date, markdown: `# ${title}\n\n## Priorities\n\n## Notes\n\n` };
 }
 
-export function weeklyNoteDate(path: string, location = defaultJournal.weekly) {
+export function journalNoteDate(kind: JournalKind, path: string, location = defaultJournal[kind]) {
   const fields = journalFields(path, location);
   if (!fields) return;
+  if (kind !== 'weekly') return dateFromIso(`${fields.year}-${fields.month ?? '01'}-${fields.day ?? '01'}`);
   const year = Number(fields.year);
   const week = Number(fields.week);
   if (!year || week < 1 || week > 53) return;

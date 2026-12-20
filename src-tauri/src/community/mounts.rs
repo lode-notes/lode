@@ -306,6 +306,7 @@ pub async fn community_mount(
     }
     if matches!(action, Action::Stop) {
         state.mounts.stop(label, &token);
+        state.preview.stop(label, &token)?;
         return Ok(Value::Null);
     }
     let selected = if let Action::Request { write } = action {

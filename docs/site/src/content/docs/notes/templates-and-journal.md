@@ -1,6 +1,6 @@
 ---
-title: Templates, daily notes, and quick capture
-description: Reuse Markdown templates, customize daily and weekly notes, and save timestamped entries with Quick Capture.
+title: Templates, journal notes, and quick capture
+description: Reuse Markdown templates, customize daily through yearly journal notes, and save timestamped entries with Quick Capture.
 sidebar:
   label: Templates and journal
 ---
@@ -34,6 +34,20 @@ Follow up: {{date+1w}}
 | `{{include: Shared/Next actions}}` | Reuses `Templates/Shared/Next actions.md`. Use the exact path relative to `Templates/`. Includes can contain placeholders, prompts, and other includes. |
 | `{{selection}}`, `{{cursor}}` | Reuses selected Markdown on insertion and places the caret at the first cursor marker after insertion or creation. |
 
+## Reuse imported templates
+
+Copy Markdown templates into `Templates/` and apply them with the usual template commands. Lode recognizes these commands in `<% … %>` blocks alongside its own placeholders.
+
+| Command | Result |
+| --- | --- |
+| `tp.file.title`, `tp.file.selection()` | The destination note title and selected Markdown. |
+| `tp.date.now("YYYY-MM-DD", -1)`, `tp.date.tomorrow()`, `tp.date.yesterday()` | Dates relative to the current local day. `now` accepts an optional day offset. Formats include `YYYY-MM-DD`, `dddd, MMMM Do`, and `HH:mm`. Use square brackets for literal words. |
+| `tp.system.prompt("Project name", "Planning")` | A field in the template form. The second argument is an optional starting value. Repeated labels share one answer. |
+| `tp.file.include("[[Shared/Next actions]]")` | Includes a Markdown file inside `Templates/`. Use the exact path or a unique filename. |
+| `tp.file.cursor()` | Places the caret at the first cursor marker after insertion or creation. |
+
+Use literal arguments, with single or double quotes for text. If a command or include cannot be resolved, Lode leaves its text intact and shows a warning. Script blocks stay as text.
+
 ## Set a default template for a folder
 
 To prefill new notes in `Projects/Client`, add `Templates/_defaults/Projects/Client/Default.md`. **New note** uses the closest matching folder default, then falls back to `Templates/_defaults/Default.md` for the project. This applies to the **New note** dialog outside `Templates/`. Choose **Use template** to pick a different one or **Create without template** to start with the usual heading.
@@ -44,15 +58,45 @@ To prefill new notes in `Projects/Client`, add `Templates/_defaults/Projects/Cli
 
 - **Open today’s note** opens or creates `Daily/YYYY-MM-DD.md`. New notes use `Templates/Daily.md` if it exists.
 - **Open this week’s note** opens or creates the current ISO week’s note.
-- **Open journal note by date** accepts `YYYY-MM-DD`, `today`, `yesterday`, `tomorrow`, `last week`, `next week`, and inputs such as `3 days ago`, `in 2 weeks`, or `+3d`. Choose whether to open a daily or weekly note.
+- **Open journal note by date** accepts `YYYY-MM-DD`, `today`, `yesterday`, `tomorrow`, `last week`, `next week`, and inputs such as `3 days ago`, `in 2 weeks`, or `+3d`. Choose which type of journal note to open.
 - **Previous daily note**, **Next daily note**, **Previous weekly note**, and **Next weekly note** step from the journal note in the focused pane.
 - **Open journal calendar** opens daily or weekly notes by date. **Open task calendar** displays scheduled tasks and journal notes together. [Tasks and Planning](../workflows/tasks.md)
 - Weekly notes use `Weekly/YYYY-Www.md` and `Templates/Weekly.md`. In journal templates, `{{date}}` is the selected day or the Monday of the selected week. [Customize paths, filenames, and templates](../settings/plugins.md#built-in-settings)
 
+## Open a monthly or yearly note
+
+Run **Open this month’s note** or **Open this year’s note** from Ctrl+K. In the **Journal calendar**, pick a month and choose **Monthly note** or **Yearly note**. **Open journal note by date** also accepts `YYYY-MM` for a monthly note and `YYYY` for a yearly note. Use the **Previous** and **Next** commands for the type of journal note in the focused pane.
+
+| Note | Default path | Default template | Template date |
+| --- | --- | --- | --- |
+| Monthly | `Monthly/YYYY-MM.md` | `Templates/Monthly.md` | First day of the month |
+| Yearly | `Yearly/YYYY.md` | `Templates/Yearly.md` | January 1 |
+
+Without a template, new monthly and yearly notes start with **Review** and **Plan** headings. To change where notes go or which templates they use, open **Settings → Official plugins → Daily Notes** in the project. [Customize paths, filenames, and templates](../settings/plugins.md#built-in-settings)
+
 ## Capture an idea without switching notes
 
-Run **Append to today’s note**, **Append to this week’s note**, or **Append to a note** from Ctrl+K. Type Markdown or edit the text filled from your selection. For **Append to a note**, search for the destination and choose **End of note** or a heading. Lode inserts heading text before the next heading and returns focus to the original note after saving. A missing daily or weekly note is created with its usual template.
+Run **Append to today’s note**, **Append to this week’s note**, **Append to this month’s note**, **Append to this year’s note**, or **Append to a note** from Ctrl+K. Type Markdown or edit the text filled from your selection. For **Append to a note**, search for the destination and choose **End of note** or a heading. Lode inserts heading text before the next heading and returns focus to the original note after saving. A missing journal note is created with its usual template.
 
 **Quick capture** (**Ctrl+Shift+Enter** or **⌘⇧Enter**) appends to `Quick Capture.md` at the project root. If no project is open, pick one in the dialog. On Windows, **Save Quick Capture shortcut** creates a launcher that works when Lode is closed.
+
+On Android, add the **Lode Capture** home-screen widget to open Quick Capture or today’s note. On Android and iPhone, `lode://today` or `lode://daily` opens today’s journal note. Use `lode://capture?text=Call%20Sam` to prefill a draft or add `&path=Inbox%2FCalls.md` to propose a destination inside the project. In iOS Shortcuts, enable **Show in Share Sheet** for text, apply **URL Encode** to **Shortcut Input**, then pass the resulting link to **Open URLs**. Review or edit the draft in Lode, then tap **Save capture**.
+
+To customize a Windows shortcut, append `"--to=Inbox/Meeting Notes.md" "--text=Follow up on the budget"` after `--capture` in its **Target** field. Use a project-relative Markdown path with `/` between folders. Lode creates the note and any missing folders when you save. You can edit the destination and text in the dialog before saving.
+
+In PowerShell 7, pass the clipboard contents as a single text argument.
+
+```powershell
+& .\Lode-portable.exe --capture '--to=Inbox/Meeting Notes.md' "--text=$(Get-Clipboard -Raw)"
+```
+
+In a POSIX shell, pass text from standard input as an argument.
+
+```sh
+printf '%s\n' 'Follow up on the budget' |
+  (lode --capture '--to=Inbox/Meeting Notes.md' "--text=$(cat)")
+```
+
+Both options are optional. Put `--text` last and keep each `--option=value` together as one argument. Pass only text you are comfortable exposing in local process command lines.
 
 **New timestamped note** creates a blank dated note in the current note's folder.

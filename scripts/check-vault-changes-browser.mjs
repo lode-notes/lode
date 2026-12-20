@@ -1262,7 +1262,7 @@ test('Plugin reloads a watched local file and renews consent for changed permiss
   }, false, 'hooks'));
 
 function checkDesktopExport(exportPackages = []) {
-  return withProject(async ({ page, read }) => {
+  return withProject(async ({ page, read, openProject }) => {
     await page.evaluate(() => {
       window.fixture.write('00 Home.md', '# Home\n\n#work/review\n');
       window.fixture.write('Copy.md', '---\ntags: [work/review]\n---\n# Copy\n');
@@ -1361,7 +1361,8 @@ function checkDesktopExport(exportPackages = []) {
     await run('Export note as PDF');
     await page.waitForFunction(() => window.paletteCalls.some(([name]) => name === 'pdf'));
     assert.match((await calls('pdf'))[0][1], /Outside palette edit\./u);
-    if (exportPackages.some(({ manifest }) => manifest.id === 'lode-tools.pandoc-export')) {
+    const hasPandoc = exportPackages.some(({ manifest }) => manifest.id === 'lode-tools.pandoc-export');
+    if (hasPandoc) {
       await run('Open keyboard shortcuts');
       const keyboard = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
       await keyboard.getByRole('searchbox', { name: 'Search keyboard shortcuts' }).fill('Pandoc');
@@ -1404,6 +1405,16 @@ function checkDesktopExport(exportPackages = []) {
       assert.equal(cited.citations, true);
       assert.equal(cited.source.trim(), manuscript);
       assert.deepEqual(cited.metadata, assembled.metadata);
+
+      const format = exportDialog.getByLabel('Format', { exact: true });
+      await format.selectOption('docx');
+      assert.equal(await exportDialog.getByLabel('Add a table of contents').isChecked(), false);
+      assert.equal(await exportDialog.getByLabel('Format citations from a bibliography').isChecked(), false);
+      await exportDialog.getByLabel('Choose a reference document for styles and layout').check();
+      await format.selectOption('html5');
+      assert.equal(await exportDialog.getByLabel('Add a table of contents').isChecked(), true);
+      assert.equal(await exportDialog.getByLabel('Format citations from a bibliography').isChecked(), true);
+      await exportDialog.getByLabel('Choose a custom template').uncheck();
       await page.keyboard.press('Escape');
 
     } else {
@@ -1421,6 +1432,31 @@ function checkDesktopExport(exportPackages = []) {
     await run('Save a copy of attachment');
     await page.waitForFunction(() => window.paletteCalls.some(([name]) => name === 'copy'));
     assert.deepEqual(await calls('copy'), [['copy', 'C:/Vault changes fixture/Report.pdf', 'C:/Exports/Report.pdf']]);
+
+    if (hasPandoc) {
+      await page.reload();
+      await openProject();
+      await run('Print and export');
+      const exportDialog = page.getByRole('dialog', { name: 'Print and export' });
+      const format = exportDialog.getByLabel('Format', { exact: true });
+      await format.selectOption('docx');
+      assert.equal(await exportDialog.getByLabel('Choose a reference document for styles and layout').isChecked(), true);
+      await format.selectOption('html5');
+      assert.equal(await exportDialog.getByLabel('Choose a custom template').isChecked(), false);
+      assert.equal(await exportDialog.getByLabel('Add a table of contents').isChecked(), true);
+      assert.equal(await exportDialog.getByLabel('Format citations from a bibliography').isChecked(), true);
+      await page.keyboard.press('Escape');
+
+      await run('Manage plugins');
+      const official = page.getByRole('dialog', { name: 'Official plugins' });
+      await official.getByRole('button', { name: /^Installed/ }).click();
+      await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Pandoc Export/ }).click();
+      await official.getByRole('checkbox', { name: 'Grant permission to read and search attachments' }).uncheck();
+      await official.getByRole('button', { name: 'Close dialog' }).click();
+      await run('Print and export');
+      await exportDialog.waitFor();
+      assert.equal(await exportDialog.getByText('More formats with Pandoc').count(), 0);
+    }
   }, false, null, false, exportPackages);
 }
 
@@ -1931,6 +1967,56 @@ test('Find and Replace searches notes, folders, and the project and previews bul
     await run('Undo last project change');
     await page.getByText('Project change undone · Replace in project', { exact: true }).waitFor();
     assert.match(await read('Copy.md'), /Identical notes\./u);
+  }));
+
+test('browses and inserts note attachments and creates a new copy from a template', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const run = async (name) => {
+      await page.keyboard.press('Control+k');
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(`>${name}`);
+      await page.getByRole('option', { name: new RegExp(`^${name}(?: |$)`, 'u') }).click();
+    };
+    await page.evaluate(() => {
+      window.fixture.mkdir('Templates');
+      window.fixture.mkdir('Templates/Attachments');
+      window.fixture.write('Templates/Attachments/Workbook.xlsx', 'Template bytes');
+      window.fixture.write('Workbook.xlsx', 'Existing workbook');
+      window.fixture.write('images/Diagram.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12"/></svg>');
+    });
+    await page.getByRole('button', { name: 'Refresh project', exact: true }).click();
+    await run('Switch to Source');
+    await run('Show note attachments');
+
+    const panel = page.getByRole('tabpanel', { name: 'Attachments', exact: true });
+    const files = panel.getByRole('list', { name: 'Linked attachments' });
+    const editor = page.locator('.document-pane[data-active] .cm-content');
+    await files.getByRole('button', { name: /^copy\.png/u }).waitFor();
+    assert.equal(await files.getByText('original.png', { exact: true }).count(), 0);
+    await editor.press('Control+End');
+    await page.keyboard.insertText('\n![[Diagram.svg]]\n');
+    const diagram = files.getByRole('button', { name: /^Diagram\.svg/u });
+    await diagram.locator('img:not([hidden])').waitFor();
+    await panel.getByRole('button', { name: 'Insert Diagram.svg' }).click();
+    await editor.getByText('![Diagram.svg](images/Diagram.svg)', { exact: true }).waitFor();
+
+    await editor.press('Control+End');
+    await editor.press('Enter');
+    await diagram.dragTo(editor.locator('.cm-line').last(), { targetPosition: { x: 3, y: 6 } });
+    assert.equal(await editor.getByText('![Diagram.svg](images/Diagram.svg)', { exact: true }).count(), 2);
+
+    await panel.getByRole('combobox', { name: 'Attachment template' }).selectOption('Templates/Attachments/Workbook.xlsx');
+    await panel.getByRole('button', { name: 'New from template', exact: true }).click();
+    await files.getByRole('button', { name: 'Workbook (2).xlsx', exact: true }).waitFor();
+    assert.equal(await read('Workbook (2).xlsx'), 'Template bytes');
+    assert.equal(await read('Workbook.xlsx'), 'Existing workbook');
+    assert.equal(await read('Templates/Attachments/Workbook.xlsx'), 'Template bytes');
+    await page.waitForFunction(() => window.fixture.read('00 Home.md').includes('[Workbook (2).xlsx](Workbook%20%282%29.xlsx)'));
+
+    await run('Switch to Read');
+    assert.equal(await panel.getByRole('button', { name: 'Insert Diagram.svg' }).isDisabled(), true);
+    assert.equal(await panel.getByRole('button', { name: 'New from template' }).isDisabled(), true);
+    await page.getByRole('navigation', { name: 'Project files' }).getByRole('button', { name: 'Copy', exact: true }).click();
+    await panel.getByText('This note has no linked attachments.').waitFor();
   }));
 
 test('deletes an attachment from Files or after removing its last project link', { timeout: 60_000 }, () =>

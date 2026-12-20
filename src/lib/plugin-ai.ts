@@ -56,7 +56,7 @@ export function aiConnectionHost(plugin: InstalledPlugin, active: () => boolean,
 
 type ConnectionHost = ReturnType<typeof aiConnectionHost>;
 type ChatContext = {
-  initialScope: AiScope; path: string; selection: string; notes: readonly string[];
+  initialScope: AiScope; path: string; folder?: string; selection: string; notes: readonly string[];
   checkNote(path: string, signal: AbortSignal): Promise<void>;
   read(path: string, signal: AbortSignal): Promise<string>;
   search(term: string): readonly string[];

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lode_capture_widget_name">Lode Capture</string>
+    <string name="lode_capture_widget_description">Open Quick Capture or today’s note in Lode.</string>
+    <string name="lode_capture_widget_capture">Quick Capture</string>
+    <string name="lode_capture_widget_today">Today’s note</string>
+</resources>

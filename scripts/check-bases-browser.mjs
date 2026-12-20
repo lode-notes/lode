@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { checkGraphAndBoard, trackWebGL } from './visual-workspace-browser.mjs';
+import { checkCanvasEditing, checkGraphAndBoard, trackWebGL } from './visual-workspace-browser.mjs';
 import { checkProjectGit } from './project-git-browser.mjs';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
@@ -13,11 +13,19 @@ async function fixturePackage(path) {
   return { ...JSON.parse(bytes), sha256: createHash('sha256').update(bytes).digest('hex') };
 }
 
-test('project palette opens Bases and scoped views from installed official plugins', { timeout: 120_000 }, async () => {
+const gitOnly = process.env.LODE_TEST_PROJECT_GIT_ONLY === '1';
+const canvasOnly = process.env.LODE_TEST_CANVAS_ONLY === '1';
+test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
+  : gitOnly ? 'Project Git restores revisions and resolves Markdown conflicts in a scoped panel'
+  : 'project palette opens Bases and scoped views from installed official plugins', { timeout: 120_000 }, async () => {
   const [visual, git] = await Promise.all([
     fixturePackage(process.env.LODE_TEST_VISUAL_WORKSPACE_PACKAGE),
     fixturePackage(process.env.LODE_TEST_PROJECT_GIT_PACKAGE),
   ]);
+  const gitReadOnly = process.env.LODE_TEST_PROJECT_GIT_READ_ONLY === '1';
+  const editableCanvas = visual?.manifest.permissions.includes('attachments:write');
+  if (gitOnly && !git) throw new Error('Set LODE_TEST_PROJECT_GIT_PACKAGE to the built package.');
+  if (canvasOnly && !editableCanvas) throw new Error('Set LODE_TEST_VISUAL_WORKSPACE_PACKAGE to a Canvas editing build.');
   const outDir = process.env.LODE_TEST_BASES_DIST;
   const server = outDir ? await preview({ build: { outDir }, preview: { port: 0 } })
     : await createServer({ server: { port: 0, strictPort: false } });
@@ -33,7 +41,7 @@ test('project palette opens Bases and scoped views from installed official plugi
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     if (visual) await page.addInitScript(trackWebGL);
-    await page.addInitScript(({ visual, git }) => {
+    await page.addInitScript(({ visual, git, gitReadOnly }) => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       const fence = String.fromCharCode(96).repeat(3);
       const root = 'C:/Bases smoke';
@@ -55,20 +63,26 @@ test('project palette opens Bases and scoped views from installed official plugi
       }
       localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([
         { project: root, id: plugin.manifest.id, fingerprint: plugin.sha256, permissions: ['app:trusted'] },
-        ...official.map(({ manifest, sha256 }) => ({ project: root, id: manifest.id, fingerprint: sha256, permissions: manifest.permissions })),
+        ...official.map(({ manifest, sha256 }) => ({ project: root, id: manifest.id, fingerprint: sha256,
+          permissions: gitReadOnly && manifest.id === git?.manifest.id
+            ? manifest.permissions.filter((permission) => ['app:trusted', 'vault:read', 'attachments:read'].includes(permission))
+            : manifest.permissions })),
       ]));
       const data = new Map(Object.entries({
         '00 Dashboard.md': '# Dashboard\n\n![[Budget.base#Budget]]\n\n' + fence + 'dataview\nLIST price WHERE price > 0 SORT price DESC\n' + fence
+          + '\n\n' + fence + 'dataview\nTASK WHERE contains(text, "draft")\n' + fence
+          + '\n\n' + fence + 'dataview\nCALENDAR due\n' + fence
           + '\n\n![[Budget.base#Live]]\n\n' + fence + 'base\nfilters: price > 0\nviews:\n  - type: fixture.data:report\n    name: Inline report\n    order: [note.price]\n' + fence
           + '\n\n![[Planning.canvas]]\n',
-        'Atlas.md': '---\nstatus: Active # preserve\nprice: 4\nqty: 3\n---\n# Atlas\n',
-        'Cedar.md': '---\nstatus: Active\nprice: 5\nqty: 2\ntags: [project]\n---\n# Cedar\n\n[[Atlas]]\n',
+        'Atlas.md': '---\r\nstatus: Active # preserve\r\nprice: 4\r\nqty: 3\r\ndue: 2026-12-21\r\n---\r\n# Atlas\r\n\r\n- [ ] Review draft\r\n',
+        'Cedar.md': '---\nstatus: Active\nprice: 5\nqty: 2\ntags: [project]\ndue: 2026-12-21\n---\n# Cedar\n\n[[Atlas]]\n',
+        'Calendar follow-up.md': 'due:: 2027-04-10\n',
         'Tag - project.md': '---\naliases: ["#project"]\nlode-tag-schema:\n  extends: [collection]\n  fields:\n    Review Status: [Planned, In review, Done]\n---\n',
         'Tag - collection.md': '---\naliases: ["#collection"]\nlode-tag-schema:\n  fields: {Review Date: date}\n---\n',
-        'Planning.canvas': JSON.stringify({ nodes: [
+        'Planning.canvas': JSON.stringify({ metadata: { vendor: 'fixtures' }, nodes: [
           { id: 'group', type: 'group', x: -240, y: -120, width: 540, height: 240, label: 'Launch plan', color: '5' },
           { id: 'text', type: 'text', x: -220, y: -80, width: 210, height: 160, text: '# Milestones\n\n' + 'Progress update\n\n'.repeat(16) },
-          { id: 'file', type: 'file', x: 60, y: -80, width: 210, height: 160, file: 'Atlas.md', subpath: '#Atlas' },
+          { id: 'file', type: 'file', x: 60, y: -80, width: 210, height: 160, file: 'Atlas.md', subpath: '#Atlas', metadata: { keep: true } },
         ], edges: [{ id: 'review', fromNode: 'text', toNode: 'file', label: 'Review' }] }),
         'Templates/Standup.md': 'Standup for {{title}}\n',
         'Budget.base': 'filters: price > 0\nformulas:\n  total: price * qty\nviews:\n  - type: table\n    name: Budget\n    order: [file.name, note.price, formula.total]\n    groupBy: {property: note.status}\n    summaries: {formula.total: Sum}\n',
@@ -83,6 +97,9 @@ test('project palette opens Bases and scoped views from installed official plugi
       };
       const staged = new Set();
       const dirty = new Set(['Atlas.md', 'Cedar.md']);
+      const revisions = new Map();
+      let merging = false;
+      let conflictPath;
       let gitToken;
       const syncTarget = { branch: 'main', upstream: 'origin/main', remote: 'origin',
         remoteRef: 'refs/heads/main', trackingRef: 'refs/remotes/origin/main', url: 'https://example.test/notes.git' };
@@ -90,6 +107,12 @@ test('project palette opens Bases and scoped views from installed official plugi
         gitActions: [],
         read: (name) => decoder.decode(data.get(root + '/' + name)),
         write: (name, source) => data.set(root + '/' + name, encoder.encode(source)),
+        startGitConflict: () => {
+          merging = true;
+          conflictPath = 'Atlas.md';
+          dirty.add(conflictPath);
+          window.fixture.write(conflictPath, '# Atlas\n\n<<<<<<< HEAD\nLocal notes\n=======\nIncoming notes\n>>>>>>> incoming\n');
+        },
       };
       window.isTauri = true;
       window.__TAURI_INTERNALS__ = {
@@ -145,13 +168,44 @@ test('project palette opens Bases and scoped views from installed official plugi
               const action = args.action;
               window.fixture.gitActions.push(action);
               if (action.kind === 'status') return {
-                branch: 'main', head: 'a'.repeat(40), upstream: 'origin/main', ahead: 1, behind: 0, indexKey: 'reviewed',
-                changes: [...dirty].map((path) => ({ path, index: staged.has(path) ? 'M' : '.',
-                  worktree: staged.has(path) ? '.' : 'M', conflict: false, submodule: false })),
+                branch: 'main', head: 'a'.repeat(40), upstream: 'origin/main', ahead: 1, behind: 0,
+                merging, inProgress: merging, indexKey: merging ? 'reviewed-merge' : 'reviewed',
+                changes: [...dirty].map((path) => ({ path, index: path === conflictPath ? 'U' : staged.has(path) ? 'M' : '.',
+                  worktree: path === conflictPath ? 'U' : staged.has(path) ? '.' : 'M', conflict: path === conflictPath, submodule: false })),
               };
-              if (action.kind === 'diff') return { text: `+Changed ${action.path}`, truncated: false };
+              if (action.kind === 'conflict' && action.path === conflictPath) {
+                const working = window.fixture.read(conflictPath);
+                return { path: conflictPath, key: 'conflict:' + working, working, base: '# Atlas\n',
+                  ours: '# Atlas\n\nLocal notes\n', theirs: '# Atlas\n\nIncoming notes\n', markerSize: 7 };
+              }
+              if (action.kind === 'resolveConflict' && !gitReadOnly && action.path === conflictPath &&
+                action.key === 'conflict:' + window.fixture.read(conflictPath) && action.resolution.kind === 'text') {
+                window.fixture.write(conflictPath, action.resolution.markdown);
+                staged.add(conflictPath);
+                conflictPath = undefined;
+                return null;
+              }
+              if (action.kind === 'commitMerge' && !gitReadOnly && merging && !conflictPath && action.indexKey === 'reviewed-merge') {
+                merging = false;
+                for (const path of staged) dirty.delete(path);
+                staged.clear();
+                return 'ccccccc';
+              }
+              if (action.kind === 'diff') {
+                const diff = { text: `+Changed ${action.path}`, truncated: false };
+                if (action.includeRevision) {
+                  if (!revisions.has(action.path)) {
+                    const note = window.fixture.read(action.path);
+                    const newline = note.match(/\r\n|\r|\n/u)?.[0] ?? '\n';
+                    revisions.set(action.path, `${note}${newline}Historical content.${newline}`);
+                  }
+                  diff.revision = revisions.get(action.path);
+                }
+                return diff;
+              }
               if (action.kind === 'history') return [{ id: 'a'.repeat(40), shortId: 'aaaaaaa', author: 'Test',
                 date: '2026-01-01T00:00:00Z', subject: 'Edited Atlas' }];
+              if (action.kind === 'commitFiles') return [{ path: 'Atlas.md', status: 'M' }, { path: 'Cedar.md', status: 'M' }];
               if (action.kind === 'stage') { staged.add(action.path); return null; }
               if (action.kind === 'unstage') { staged.delete(action.path); return null; }
               if (action.kind === 'commit' && action.indexKey === 'reviewed') {
@@ -159,7 +213,11 @@ test('project palette opens Bases and scoped views from installed official plugi
                 staged.clear();
                 return 'bbbbbbb';
               }
-              if (action.kind === 'syncTarget') return syncTarget;
+              if (action.kind === 'syncTarget' || action.kind === 'scheduleTarget') return syncTarget;
+              if (action.kind === 'scheduledSync' && !gitReadOnly) {
+                if (JSON.stringify(action.target) !== JSON.stringify(syncTarget)) throw new Error('Scheduled Git destination changed');
+                return window.fixture.gitScheduleResult ?? { status: 'complete', message: 'Pushed local commits.' };
+              }
               if (action.kind === 'sync') return 'Pushed local commits.';
               throw new Error(`Unexpected Git action ${action.kind}`);
             }
@@ -180,7 +238,7 @@ test('project palette opens Bases and scoped views from installed official plugi
                 const bundle = packages.find(({ manifest }) => manifest.id === args.id);
                 if (bundle) {
                   if (git && args.id === git.manifest.id) {
-                    if (args.project !== root || !args.projectGrants.includes('attachments:write')) {
+                    if (args.project !== root || args.projectGrants.includes('attachments:write') === gitReadOnly) {
                       throw new Error('Missing scoped Project Git grant');
                     }
                     gitToken = args.token;
@@ -221,14 +279,66 @@ test('project palette opens Bases and scoped views from installed official plugi
           }
         },
       };
-    }, { visual, git });
+    }, { visual, git, gitReadOnly });
     await page.goto(server.resolvedUrls.local[0]);
     await page.getByRole('button', { name: 'Open project', exact: true }).click();
     await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
+    const run = async (name) => {
+      await page.keyboard.press('Control+Shift+P');
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name).catch(async (error) => {
+        const dialog = await page.locator('dialog[open]').allTextContents();
+        throw new Error(`Could not open the palette for “${name}”. ${JSON.stringify({ dialog, errors })}`, { cause: error });
+      });
+      await page.getByRole('option').filter({ has: page.locator('strong').and(page.getByText(name, { exact: true })) }).click();
+    };
     const embed = page.getByRole('region', { name: 'Embedded base', exact: true }).filter({ has: page.getByRole('table', { name: 'Budget' }) });
     await embed.getByRole('table', { name: 'Budget' }).getByText('Sum: 22', { exact: true }).waitFor();
+    if (canvasOnly) {
+      await run('Open Canvas · Planning');
+      await checkCanvasEditing(page, run).catch((error) => {
+        assert.deepEqual(errors, [], `Canvas browser errors before ${error.message}`);
+        throw error;
+      });
+      assert.deepEqual(errors, []);
+      return;
+    }
+    if (gitOnly) {
+      await page.locator('.vault-tree [data-tree-path="Atlas.md"]').click();
+      await page.locator('.document-pane[data-active] .cm-content').filter({ hasText: 'Atlas' }).focus();
+      await checkProjectGit(page, gitReadOnly);
+      assert.deepEqual(errors, []);
+      return;
+    }
     const dataview = page.getByRole('region', { name: 'Embedded Dataview' });
-    await dataview.getByRole('button', { name: 'Cedar', exact: true }).waitFor();
+    await dataview.filter({ hasNot: page.getByRole('table', { name: 'Dataview calendar' }) })
+      .getByRole('button', { name: 'Cedar', exact: true }).waitFor();
+    const task = dataview.getByRole('checkbox', { name: 'Review draft' });
+    const beforeTask = await page.evaluate(() => window.fixture.read('Atlas.md'));
+    await task.click();
+    await page.waitForFunction(() => window.fixture.read('Atlas.md').includes('- [x] Review draft'));
+    assert.equal(await page.evaluate(() => window.fixture.read('Atlas.md')), beforeTask.replace('[ ] Review draft', '[x] Review draft'));
+    await task.click();
+    await page.waitForFunction(() => window.fixture.read('Atlas.md').includes('- [ ] Review draft'));
+    assert.equal(await page.evaluate(() => window.fixture.read('Atlas.md')), beforeTask);
+    await page.evaluate((source) => window.fixture.write('Atlas.md', source + '\r\nExternal edit.\r\n'), beforeTask);
+    await task.click();
+    await dataview.getByRole('alert').filter({ hasText: 'source note changed' }).waitFor();
+    assert.equal(await task.isChecked(), false);
+    assert.equal(await page.evaluate(() => window.fixture.read('Atlas.md')), beforeTask + '\r\nExternal edit.\r\n');
+    await page.evaluate((source) => window.fixture.write('Atlas.md', source), beforeTask);
+    const calendar = dataview.filter({ has: page.getByRole('table', { name: 'Dataview calendar' }) });
+    await calendar.getByLabel('Calendar month').fill('2026-12');
+    await calendar.getByRole('button', { name: /2 notes/u }).click();
+    await calendar.getByRole('list', { name: 'Notes for 2026-12-21' }).getByRole('button', { name: 'Cedar' }).waitFor();
+    await calendar.getByRole('button', { name: 'Next month with results' }).click();
+    await calendar.getByRole('list', { name: 'Notes for 2027-04-10' }).getByRole('button', { name: 'Calendar follow-up' }).waitFor();
+    await calendar.getByLabel('Calendar month').fill('2027-02');
+    await calendar.getByText('No dated notes this month.').waitFor();
+    await calendar.getByRole('button', { name: 'Previous month with results' }).click();
+    await calendar.getByRole('list', { name: 'Notes for 2026-12-21' }).getByRole('button', { name: 'Cedar' }).click();
+    const cedarNote = page.locator('.document-pane[data-active] [data-note-path="Cedar.md"]');
+    await cedarNote.waitFor();
+    await page.locator('.vault-tree [data-tree-path="00 Dashboard.md"]').click();
     await embed.getByRole('button', { name: 'Budget.base' }).click();
     const base = page.getByRole('region', { name: 'Budget.base', exact: true });
     await base.getByRole('button', { name: 'Edit price in Atlas' }).click();
@@ -284,14 +394,6 @@ test('project palette opens Bases and scoped views from installed official plugi
     await move.selectOption({ label: 'Active' });
     await base.getByRole('region', { name: 'Active', exact: true }).getByRole('button', { name: 'Atlas', exact: true }).waitFor();
 
-    const run = async (name) => {
-      await page.keyboard.press('Control+Shift+P');
-      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name).catch(async (error) => {
-        const dialog = await page.locator('dialog[open]').allTextContents();
-        throw new Error(`Could not open the palette for “${name}”. ${JSON.stringify({ dialog, errors })}`, { cause: error });
-      });
-      await page.getByRole('option').filter({ has: page.locator('strong').and(page.getByText(name, { exact: true })) }).click();
-    };
     const view = base.getByRole('combobox', { name: 'Base view' });
     await view.selectOption('Budget');
     await run('Open Base view · Gallery');
@@ -321,6 +423,7 @@ test('project palette opens Bases and scoped views from installed official plugi
     await page.keyboard.press('Escape');
 
     await page.locator('.vault-tree [data-tree-path="Cedar.md"]').click();
+    await cedarNote.waitFor();
     await run('Edit note properties');
     const properties = page.getByRole('dialog', { name: 'Note properties' });
     await properties.getByRole('button', { name: 'Review Date Add date' }).click();
@@ -348,7 +451,7 @@ test('project palette opens Bases and scoped views from installed official plugi
       await canvasFrame.getByRole('heading', { name: 'Milestones' }).waitFor();
       await canvasFrame.getByText('Review', { exact: true }).waitFor();
       await canvas.getByRole('button', { name: 'Copy embed link' }).waitFor();
-      assert.equal(await canvas.getByRole('button', { name: /^(Edit|Save) canvas$/i }).count(), 0);
+      assert.equal(await canvas.getByRole('button', { name: 'Edit canvas', exact: true }).count(), editableCanvas ? 1 : 0);
       assert.equal(await canvasScene.evaluate((scene) => getComputedStyle(scene).willChange), 'transform');
       await canvas.getByRole('button', { name: 'Fit', exact: true }).click();
       const fitted = await canvasScene.evaluate((scene) => getComputedStyle(scene).transform);
@@ -369,7 +472,7 @@ test('project palette opens Bases and scoped views from installed official plugi
       await page.keyboard.press('Control+Shift+P');
       await page.getByRole('combobox', { name: 'Search the command palette' }).fill('canvas');
       await page.getByRole('option', { name: /^Open Canvas · Planning\b/ }).waitFor();
-      assert.equal(await page.getByRole('option', { name: /New canvas|Edit canvas|Add note to Canvas/i }).count(), 0);
+      assert.equal(await page.getByRole('option', { name: /^New Canvas\b/ }).count(), editableCanvas ? 1 : 0);
       await page.keyboard.press('Escape');
 
       const fileMenu = page.getByRole('menu', { name: 'Context menu' });
@@ -385,6 +488,7 @@ test('project palette opens Bases and scoped views from installed official plugi
       await page.locator('.vault-tree [data-tree-path="00 Dashboard.md"]').click();
       const embeddedCanvas = canvas.locator('.lode-canvas-embed[data-embed-path="Planning.canvas"]');
       await embeddedCanvas.getByRole('heading', { name: 'Milestones' }).waitFor();
+      assert.equal(await embeddedCanvas.getByRole('button', { name: 'Edit canvas' }).count(), 0);
       await run('Switch to Read');
       await canvas.getByLabel('Markdown preview').locator('.lode-canvas-embed').getByRole('heading', { name: 'Milestones' }).waitFor();
       await run('Switch to Live Preview');
@@ -399,6 +503,7 @@ test('project palette opens Bases and scoped views from installed official plugi
       await settings.getByRole('button', { name: 'Close dialog' }).click();
       await page.locator('.vault-tree [data-tree-path="Planning.canvas"]').click();
       assert.equal(await canvasScene.evaluate((scene) => getComputedStyle(scene).willChange), 'auto');
+      if (editableCanvas) await checkCanvasEditing(page, run);
     } else {
       await page.locator('.vault-tree [data-tree-path="00 Dashboard.md"]').click();
       const note = page.locator('.document-pane[data-active]');
@@ -408,7 +513,7 @@ test('project palette opens Bases and scoped views from installed official plugi
     await page.locator('.vault-tree [data-tree-path="Atlas.md"]').click();
     await page.locator('.document-pane[data-active] .cm-content').filter({ hasText: 'Atlas' }).focus();
 
-    if (git) await checkProjectGit(page);
+    if (git) await checkProjectGit(page, gitReadOnly);
     else {
       await page.getByRole('button', { name: 'Command palette', exact: true }).click();
       await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Open Project Git');

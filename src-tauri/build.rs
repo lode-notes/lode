@@ -34,6 +34,7 @@ fn main() {
         tauri_build::Attributes::new()
             .app_manifest(tauri_build::AppManifest::new().commands(&[
                 "check_app_update",
+                "app_update",
                 "mobile_projects",
                 "mobile_export",
                 "mobile_print_document",
@@ -78,6 +79,7 @@ fn main() {
                 "community_platform",
                 "community_native_export",
                 "community_native_git",
+                "community_publish_preview",
                 "community_mount",
                 "community_manage_mounts",
                 "community_ai_key",

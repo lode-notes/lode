@@ -117,6 +117,60 @@ test('Dataview TABLE and LIST support source, inline data, aliases, expressions,
   assert.deepEqual([...dataviewFields('x:: 4\n\n[person:: [[Team|Team name]]]\n\n\`[fake:: 9]\`\n\n~~~\nfake2:: 9\n~~~')], [['x', 4], ['person', '[[Team|Team name]]']]);
 });
 
+test('Dataview TASK filters individual Markdown tasks and keeps task metadata scoped to each item', () => {
+  const source = '---\r\nproject: Atlas\r\n---\r\n\n'
+    + '- [x] Parent [priority:: 1]\r\n  - [ ] Child [priority:: 3] 📅 2026-12-21\r\n'
+    + '> 1. [/] Quoted task [priority:: 2]\r\n'
+    + '\n- [ ] No priority\n\n~~~\n- [ ] Fenced [priority:: 10]\n~~~';
+  const rows = baseRows([
+    { path: 'Projects/Atlas.md', source }, { path: 'Elsewhere.md', source },
+  ], undefined, 'task');
+  const query = parseDataview('TASK FROM "Projects" WHERE project = "Atlas" AND !completed AND priority GROUP BY project SORT priority DESC LIMIT 2');
+  const { groups, count } = evaluateBase(rows.values(), query, query.views[0]);
+  assert.equal(count, 2);
+  assert.equal(groups[0].value, 'Atlas');
+  const [child, quoted] = groups[0].rows;
+  assert.equal(child.get('text'), 'Child [priority:: 3] 📅 2026-12-21');
+  assert.equal(child.get('due'), '2026-12-21');
+  assert.equal(child.get('parent'), 4);
+  assert.equal(child.task.offset, source.indexOf('[ ] Child') + 1);
+  assert.equal(quoted.get('status'), '/');
+  assert.equal(quoted.get('checked'), true);
+  assert.equal(quoted.get('completed'), false);
+  const parent = parseDataview('TASK WHERE completed AND !fullyCompleted');
+  assert.equal(evaluateBase(rows.values(), parent, parent.views[0]).count, 2);
+  assert.throws(() => parseDataview('TASK WITHOUT ID'), /directly after TASK/u);
+
+  const today = scalar(evaluate(compileExpression('today()'), () => null));
+  const datedTasks = baseRows([{ path: 'Today.md', source: `- [ ] Check date(today) [due:: ${today}]\n- [ ] No due date` }], undefined, 'task');
+  const due = parseDataview('TASK WHERE due = date(today) AND contains(text, "date(today)")');
+  assert.equal(evaluateBase(datedTasks.values(), due, due.views[0]).count, 1);
+});
+
+test('Dataview CALENDAR maps note expressions and file dates to valid calendar days', () => {
+  const rows = baseRows([
+    { path: 'Projects/Atlas.md', source: '---\ndue: 2026-12-21\n---\n', createdAt: Date.UTC(2025, 1, 24) },
+    { path: 'Projects/Cedar.md', source: 'due:: 2026-12-21T23:30:00-05:00' },
+    { path: 'Projects/Invalid.md', source: 'due:: 2026-02-30' },
+    { path: 'Projects/Unknown.md', source: '# No date' },
+    { path: 'Other.md', source: 'due:: 2026-12-21' },
+    { path: 'Journal/2026-05-12 Plan.md', source: '' },
+    { path: 'Journal/2026-02-30 Draft.md', source: '---\nDate: 2026-03-04\n---\n' },
+  ], undefined, true);
+  const evaluate = (source) => {
+    const query = parseDataview(source);
+    return evaluateBase(rows.values(), query, query.views[0]).groups.flatMap((group) =>
+      group.rows.map((item) => [item.row.name, item.day]));
+  };
+  assert.deepEqual(evaluate('CALENDAR due FROM "Projects"'), [['Atlas', '2026-12-21'], ['Cedar', '2026-12-21']]);
+  assert.deepEqual(evaluate('CALENDAR date(due) + "1d" FROM "Projects" WHERE file.name = "Atlas" LIMIT 1'), [['Atlas', '2026-12-22']]);
+  assert.deepEqual(evaluate('CALENDAR date(2026-12-22) WHERE file.name = "Atlas"'), [['Atlas', '2026-12-22']]);
+  assert.deepEqual(evaluate('CALENDAR file.cday'), [['Atlas', '2025-02-24']]);
+  const fileDays = [['2026-02-30 Draft', '2026-03-04'], ['2026-05-12 Plan', '2026-05-12']];
+  assert.deepEqual(evaluate('CALENDAR file.day'), fileDays);
+  assert.deepEqual(evaluate('CALENDAR FROM "Journal"'), fileDays);
+});
+
 test('formula engine short-circuits branches and reports invalid or circular expressions', () => {
   const lookup = (key) => ({ a: 3, b: 8 })[key] ?? null;
   assert.equal(evaluate(compileExpression('if(a < b, (b - a) * 2 + -1, 1 / 0)'), lookup), 9);

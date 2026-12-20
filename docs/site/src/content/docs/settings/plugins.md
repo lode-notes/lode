@@ -13,7 +13,7 @@ Open **Settings → Official plugins** and select a built-in tool’s card to op
 
 | Tool | Settings |
 | --- | --- |
-| Daily Notes | Choose a folder, filename pattern, and template path for daily and weekly notes. Leave a folder blank to use the project root. Daily patterns use `{year}`, `{month}`, and `{day}`, and weekly patterns use the ISO `{year}` and `{week}`. Include each placeholder once and leave off `.md`. An empty template path uses Lode’s standard template lookup. |
+| Daily Notes | Choose a folder, filename pattern, and template path for each journal period. Leave a folder blank to use the project root. Daily patterns use `{year}`, `{month}`, and `{day}`. Weekly patterns use the ISO `{year}` and `{week}`. Monthly patterns use `{year}` and `{month}`, and yearly patterns use `{year}`. Include each placeholder once and leave off `.md`. An empty template path uses Lode’s standard template lookup. |
 | Note Relationships | Add project-specific property names for parents, children, previous notes, next notes, and peers. Links using `up`, `down`, `prev`, `next`, and `same` remain valid. |
 
 Dictionary & Thesaurus settings apply to the app profile and include the Lookup tab and offline dictionary library.
@@ -31,8 +31,8 @@ The downloadable Project Git and Pandoc Export packages require Lode 1.4.2 or la
 | [Lode AI](#use-lode-ai) | Ask a model about note context, draft Markdown, or review a proposed rewrite on desktop. | Desktop |
 | [Tasks and Planning](../workflows/tasks.md) | Open the planner, calendar, agenda, or Kanban. Set the default inbox note, opening view, and first day of the week under the plugin’s settings. | Desktop and mobile |
 | [Flashcard Review](../workflows/flashcards.md) | Review Markdown flashcards offline. Set daily limits and the scheduling preset in the plugin’s settings. | Desktop and mobile |
-| [Offline Charts](../workflows/charts.md) | Create bar, line, and scatter charts from Markdown tables and project CSVs. | Desktop and mobile |
-| [Project Git](../workflows/git.md) | Review diffs, stage files, commit, and sync the project using Git on desktop. | Desktop with Git installed and [Lode's Project Git integration](https://github.com/lode-notes/official-plugins/tree/main/lode-project-git) |
+| [Offline Charts](../workflows/charts.md) | Create bar, line, and scatter charts from Markdown tables and project CSV or TSV files. | Desktop and mobile |
+| [Project Git](../workflows/git.md) | Review diffs, stage files, commit, and schedule free backups of commits to your Git remote. | Desktop with Git installed and [Lode's Project Git integration](https://github.com/lode-notes/official-plugins/tree/main/lode-project-git) |
 | [Visual Workspace](../workflows/visual-workspace.md) | Open local and project graphs, group notes by property, and preview and embed JSON Canvas files. | Desktop or mobile with [Lode's Visual Workspace integration](https://github.com/lode-notes/official-plugins/tree/main/lode-visual-workspace) |
 | [Project Publish](../import-export/publish.md) | Export a searchable website and save reusable export profiles. | Desktop or mobile with [Lode's official export integration](https://github.com/lode-notes/official-plugins/tree/main/lode-project-publish) |
 | [Pandoc Export](../import-export/export.md#export-to-word-and-other-formats-with-pandoc) | Export notes to Word, EPUB, PowerPoint, and other formats using a local Pandoc installation. | Desktop with Pandoc installed and [Lode's official export integration](https://github.com/lode-notes/official-plugins/tree/main/lode-pandoc-export) |

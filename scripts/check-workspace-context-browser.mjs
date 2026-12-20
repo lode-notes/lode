@@ -744,6 +744,87 @@ test('Ctrl+K switches to named projects and cross-project workspaces', { timeout
   assert.equal(await scroll.evaluate((element) => element.scrollTop), scrollTop);
 }));
 
+test('cross-project wiki links open the requested note in a separate project window', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.context().addInitScript(() => {
+    const contents = {
+      '/Projects/Reference/Introduction.md': '# Introduction',
+      '/Projects/Reference/Guide #1.md': '# Guide\n\n## Setup\n\nInstructions.',
+      '/Projects/Work/Plan.md': '# Plan\n\n[[rEF::/Guide%20%231.md#setup|Reference setup]]\n\n' +
+        '[[reference::Introduction|Reference introduction]]\n\n[[Ref::Missing|Missing note]]\n\n[[Unknown::Plan|Unknown project]]',
+    };
+    const label = location.hash.startsWith('#project=') ? `project-${location.hash.slice(9)}` : 'main';
+    window.projectFolder = '/Projects/Reference';
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.copied = text; } } });
+    const scrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (...args) {
+      if (this.hasAttribute('data-heading')) window.jumpedHeading = this.getAttribute('data-heading');
+      scrollIntoView.apply(this, args);
+    };
+    window.isTauri = true;
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label }, currentWebview: { label } }, transformCallback: () => 1,
+      invoke: async (command, args = {}) => {
+        switch (command) {
+          case 'plugin:dialog|open': return args.options.defaultPath ?? window.projectFolder;
+          case 'plugin:path|join': return args.paths.join('/');
+          case 'plugin:fs|read_dir': return Object.keys(contents).filter((path) => path.startsWith(`${args.path}/`))
+            .map((path) => ({ name: path.slice(args.path.length + 1), isFile: true, isDirectory: false, isSymlink: false }));
+          case 'plugin:fs|read_file': return [...new TextEncoder().encode(contents[args.path])];
+          case 'plugin:event|listen': return 1;
+          case 'open_project_window': window.open(`#project=${args.token}`, '_blank'); return;
+          case 'plugin:window|destroy': window.close(); return;
+          default: return null;
+        }
+      },
+    };
+  });
+  await page.reload();
+  const openFolder = async () => {
+    await page.getByRole('button', { name: 'Open project', exact: true }).click();
+    await page.getByRole('button', { name: 'Open folder…' }).click();
+  };
+  const sourceTab = page.getByRole('tab', { name: 'Plan', exact: true, selected: true });
+  await openFolder();
+  await page.getByRole('tab', { name: 'Introduction', exact: true, selected: true }).waitFor();
+  await runPaletteCommand(page, 'Set project link alias');
+  const alias = page.getByRole('dialog', { name: 'Set project link alias' });
+  await alias.getByLabel('Project link alias').fill('Ref');
+  await alias.getByRole('button', { name: 'Save alias' }).click();
+  await alias.waitFor({ state: 'hidden' });
+  await page.locator('[data-tree-path="Guide #1.md"]').click();
+  await page.getByRole('tab', { name: 'Guide #1', exact: true, selected: true }).waitFor();
+  await runPaletteCommand(page, 'Copy cross-project note link');
+  await page.waitForFunction(() => window.copied === '[[Ref::/Guide%20%231.md|Guide #1]]');
+
+  await page.evaluate(() => { window.projectFolder = '/Projects/Work'; });
+  await openFolder();
+  await sourceTab.waitFor();
+  await runPaletteCommand(page, 'Switch to Read');
+  const preview = page.getByRole('article', { name: 'Markdown preview' });
+  const opened = page.waitForEvent('popup');
+  await preview.getByRole('link', { name: 'Reference setup' }).click();
+  const guide = await opened;
+  await guide.getByRole('tab', { name: 'Guide #1', exact: true, selected: true }).waitFor().catch(async (error) => {
+    const notice = await page.locator('.notice[role="alert"]').textContent({ timeout: 2000 }).catch(() => '');
+    throw new Error(`The target note did not open. ${notice}`, { cause: error });
+  });
+  await guide.waitForFunction(() => window.jumpedHeading === 'setup');
+  await sourceTab.waitFor();
+  await guide.close();
+
+  const byName = page.waitForEvent('popup');
+  await preview.getByRole('link', { name: 'Reference introduction' }).click();
+  const introduction = await byName;
+  await introduction.getByRole('tab', { name: 'Introduction', exact: true, selected: true }).waitFor();
+  await introduction.close();
+
+  await preview.getByRole('link', { name: 'Missing note' }).click();
+  await page.getByText(/Could not find a unique note for “Missing”/).waitFor();
+  await preview.getByRole('link', { name: 'Unknown project' }).click();
+  await page.getByText(/Project “Unknown” is unavailable/).waitFor();
+  await sourceTab.waitFor();
+}));
+
 test('project picker keeps favorites and opens a second workspace with Sync sign-in', { timeout: 60000 }, () => withApp(async (page) => {
   await page.context().addInitScript(() => {
     const projects = { '/Projects/Studio': 'Manuscript.md', '/Projects/Fieldnotes': 'Journal.md' };

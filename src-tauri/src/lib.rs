@@ -122,7 +122,7 @@ pub fn run() {
     };
 
     let builder = tauri::Builder::default()
-        .manage(capture::CaptureRequest::from_arguments())
+        .manage(capture::CaptureRequests::from_arguments())
         .manage(community::Community::new())
         .on_window_event(|window, event| {
             use tauri::Manager;
@@ -137,21 +137,26 @@ pub fn run() {
         });
     #[cfg(desktop)]
     let builder = builder.manage(terminal::Terminals::default())
+        .manage(app_updates::AppUpdates::default())
         .manage(capture::PluginLaunches::from_arguments())
         .manage(tray::Tray::default())
         .on_menu_event(tray::on_menu_event)
-        .plugin(tauri_plugin_single_instance::init(capture::forward_launch));
+        .plugin(tauri_plugin_single_instance::init(capture::forward_launch))
+        .plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(target_os = "android")]
     let builder = builder
         .plugin(mobile_print::init())
         .plugin(lode_sync::android_credentials_plugin());
+    let builder = builder.plugin(tauri_plugin_deep_link::init());
     #[cfg(mobile)]
-    let builder = builder.plugin(community::platform::mobile_folders::init());
+    let builder = builder
+        .plugin(capture::mobile_shortcuts())
+        .plugin(community::platform::mobile_folders::init());
     #[cfg(windows)]
     let builder = builder.manage(graphics);
 
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_deep_link::init()).setup(|app| {
+    let builder = builder.setup(|app| {
         capture::register_global_links(app.handle());
         tray::watch_minimized_windows(app.handle());
         #[cfg(windows)]
@@ -195,6 +200,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             #[cfg(desktop)]
             app_updates::check_app_update,
+            #[cfg(desktop)]
+            app_updates::app_update,
             sample_project::open_sample_project,
             #[cfg(mobile)]
             mobile_projects::mobile_projects,
@@ -260,6 +267,8 @@ pub fn run() {
             #[cfg(desktop)]
             community::native_git::community_native_git,
             #[cfg(desktop)]
+            community::publish_preview::community_publish_preview,
+            #[cfg(desktop)]
             community::mounts::community_mount,
             #[cfg(desktop)]
             community::mounts::community_manage_mounts,
@@ -278,8 +287,19 @@ pub fn run() {
         .expect("could not build Lode")
         .run(|_app, _event| {
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { has_visible_windows: false, .. } = _event {
-                tray::open(_app);
+            {
+                use tauri::{Emitter, Manager};
+                match _event {
+                    tauri::RunEvent::Reopen { has_visible_windows: false, .. } => tray::open(_app),
+                    tauri::RunEvent::ExitRequested { code: None, api, .. }
+                        if !_app.webview_windows().is_empty()
+                            && _app.state::<app_updates::AppUpdates>().ready_to_install() =>
+                    {
+                        api.prevent_exit();
+                        let _ = _app.emit("tray-quit-requested", ());
+                    }
+                    _ => {}
+                }
             }
         });
 }

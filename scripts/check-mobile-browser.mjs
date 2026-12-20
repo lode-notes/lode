@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { chromium, devices } from 'playwright-core';
 import { createServer } from 'vite';
 
-async function withMobile(check, syncEnabled = false, pluginEnabled = false, officialBundle = null) {
+async function withMobile(check, syncEnabled = false, pluginEnabled = false, officialBundle = null, captureRequests = []) {
   const server = await createServer({ server: { port: 0, strictPort: false } });
   let browser;
   try {
@@ -18,7 +18,7 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
     page.setDefaultTimeout(10_000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.addInitScript(({ syncEnabled, pluginEnabled, officialBundle }) => {
+    await page.addInitScript(({ syncEnabled, pluginEnabled, officialBundle, captureRequests }) => {
       const dataViews = pluginEnabled === 'bases';
       const platformFixture = pluginEnabled === 'platform';
       const vaultFixture = pluginEnabled === 'vault';
@@ -104,10 +104,24 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
       let handle = 0;
       const record = (path) => ({ size: encoder.encode(files.get(path) ?? '').length, isFile: files.has(path), isDirectory: !files.has(path), isSymlink: false, mtime: null });
       const save = () => sessionStorage.setItem('files', JSON.stringify([...files]));
+      const callbacks = new Map();
+      let captureListener;
+      window.launchCaptureShortcut = (request) => {
+        captureRequests.push(request);
+        callbacks.get(captureListener)({ event: 'quick-capture-requested', id: captureListener });
+      };
       window.isTauri = true;
-      window.__TAURI_INTERNALS__ = { transformCallback: () => 1, invoke: async (command, args = {}) => {
+      window.__TAURI_INTERNALS__ = { transformCallback: (callback) => {
+        const id = callbacks.size + 1;
+        callbacks.set(id, callback);
+        return id;
+      }, invoke: async (command, args = {}) => {
         const { action, path, paths, rid, data, oldPath, newPath, source, options, len } = args;
         switch (command) {
+          case 'plugin:event|listen':
+            if (args.event === 'quick-capture-requested') captureListener = args.handler;
+            return args.handler;
+          case 'take_capture_request': return captureRequests.splice(0);
           case 'open_sample_project': {
             const name = 'Sample project';
             const root = `/private/Projects/${name}`;
@@ -296,7 +310,7 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
           default: throw new Error(`Unexpected native command: ${command}`);
         }
       } };
-    }, { syncEnabled, pluginEnabled, officialBundle });
+    }, { syncEnabled, pluginEnabled, officialBundle, captureRequests });
     await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 30_000 });
     const tools = page.getByRole('navigation', { name: 'Workspace tools' });
     await check(page, tools);
@@ -306,6 +320,54 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
     await server.close();
   }
 }
+
+test('mobile shortcuts preserve capture review and open today’s journal note', { timeout: 120_000 }, () => {
+  const prefilled = 'Résumé & +\nCapture from another app';
+  const capture = (text, path = null) => ({ text, path, today: false });
+  return withMobile(async (page) => {
+    const review = page.getByRole('dialog', { name: 'Quick capture' });
+    const text = review.getByLabel('Capture text');
+    const destination = review.getByLabel('Destination note');
+    const readCapture = () => page.evaluate(() => new Map(JSON.parse(sessionStorage.getItem('files') ?? '[]'))
+      .get('/private/Projects/Fieldnotes/Inbox/Meeting notes.md'));
+    await review.waitFor();
+    assert.equal(await text.inputValue(), prefilled);
+    assert.equal(await destination.inputValue(), 'Inbox/Meeting notes.md');
+    assert.equal(await readCapture(), undefined);
+    await review.getByRole('button', { name: 'Choose project' }).tap();
+    const projects = page.getByRole('dialog', { name: 'Projects on this device' });
+    await projects.getByLabel('New project name').fill('Fieldnotes');
+    await projects.getByRole('button', { name: 'Create project' }).tap();
+    await review.getByRole('button', { name: 'Save capture' }).waitFor();
+    assert.equal(await text.inputValue(), prefilled);
+    assert.equal(await destination.inputValue(), 'Inbox/Meeting notes.md');
+    assert.equal(await readCapture(), undefined);
+
+    await page.evaluate((request) => window.launchCaptureShortcut(request), capture('Discard this capture'));
+    assert.equal(await text.inputValue(), prefilled);
+    await text.fill(prefilled + '\nReviewed');
+    await destination.fill('../Outside.md');
+    await review.getByRole('button', { name: 'Save capture' }).tap();
+    await review.getByRole('alert').filter({ hasText: 'project-relative Markdown path' }).waitFor();
+    assert.equal(await readCapture(), undefined);
+    await destination.fill('Inbox/Meeting notes.md');
+    await review.getByRole('button', { name: 'Save capture' }).tap();
+    await page.waitForFunction(() => document.querySelector('#capture-text')?.value === 'Discard this capture');
+    assert.match(await readCapture(), /Résumé & \+\nCapture from another app\nReviewed/u);
+    await review.getByRole('button', { name: 'Close dialog' }).tap();
+    assert.doesNotMatch(await readCapture(), /Discard this capture/u);
+
+    await page.evaluate(() => window.launchCaptureShortcut({ text: null, path: null, today: true }));
+    await page.getByRole('dialog', { name: 'Grant project access' }).getByRole('button', { name: 'Allow', exact: true }).tap();
+    await page.locator('.document-pane[data-active] [data-note-path^="Daily/"]').waitFor();
+    const daily = await page.locator('.document-pane[data-active] [data-note-path^="Daily/"]').getAttribute('data-note-path');
+    const today = await page.evaluate(() => {
+      const date = new Date();
+      return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+    });
+    assert.equal(daily, `Daily/${today}.md`);
+  }, false, false, null, [capture(prefilled, 'Inbox/Meeting notes.md')]);
+});
 
 test('guided tour points to phone controls and ends in Sync', { timeout: 60_000 }, () =>
   withMobile(async (page) => {
@@ -332,6 +394,8 @@ test('guided tour points to phone controls and ends in Sync', { timeout: 60_000 
     await tour.getByRole('button', { name: 'Back' }).tap();
     await checkStep('Find your notes', '#toggle-project-sidebar');
     await next();
+    await next();
+    await checkStep('Rearrange headings', '#toggle-note-sidebar');
     await next();
     await checkStep('Link your notes', '#toggle-note-sidebar');
     await next();
@@ -505,6 +569,18 @@ test('installed Visual Workspace opens its board, graph, and Canvas embed on mob
     await inline.getByRole('heading', { name: 'Mobile map', exact: true }).waitFor();
     await inline.getByRole('button', { name: 'Open canvas', exact: true }).tap();
     await page.getByRole('region', { name: /Map\.canvas preview/ }).getByRole('heading', { name: 'Mobile map' }).waitFor();
+    if (bundle.manifest.permissions.includes('attachments:write')) {
+      await page.getByRole('button', { name: 'Edit canvas', exact: true }).tap();
+      const editor = page.getByRole('region', { name: 'Map.canvas editor', exact: true });
+      await editor.locator('.svelte-flow__node[data-id="intro"] .lode-canvas-card-header').tap();
+      const field = editor.getByRole('textbox', { name: 'Card text' });
+      await field.fill('# Edited mobile map');
+      await field.press('Tab');
+      await editor.getByRole('heading', { name: 'Edited mobile map', exact: true }).waitFor();
+      await editor.getByText('Saved', { exact: true }).waitFor();
+      await editor.getByRole('button', { name: 'Preview', exact: true }).tap();
+      await page.getByRole('region', { name: /Map\.canvas preview/ }).getByRole('heading', { name: 'Edited mobile map' }).waitFor();
+    }
     await command('Open note property board');
     const board = page.getByRole('dialog', { name: 'Note property board' });
     await board.getByRole('region', { name: 'Ready' }).getByRole('button', { name: 'Imported' }).tap();

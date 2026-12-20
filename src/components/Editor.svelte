@@ -51,7 +51,7 @@
   import NoteTitle from './NoteTitle.svelte';
   import type { ProjectIcon } from '../lib/project-icons';
   import PdfProgressIndicator from './PdfProgress.svelte';
-  import { attachmentBlock } from '../lib/attachments';
+  import { attachmentBlock, attachmentDragType } from '../lib/attachments';
   import type { AttachmentInput } from '../lib/attachments';
   import { characterCount } from '../lib/backup-settings';
   import type { PaletteEntry } from '../lib/commands';
@@ -107,7 +107,7 @@
     showInsert, insertMenuOpen, toolbarMenuOpen, oninsertmenu, ontoolbarmenu,
     path, resolver, vault, readNote, saveBlockEmbed, heading, headingColors, caret, typography, keyboard, pdfOcr,
     markdownLint = false, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
-    onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, ontoggleoverwrite,
+    onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, attachmentLink, ontoggleoverwrite,
     oncommanderror, oncopy, oninserttemplate, oninsertemoji, oninsertfootnote, onfindreplace, transform,
   }: MarkdownPreviewOptions & {
     value: string;
@@ -142,10 +142,11 @@
     onrename?: (title: string) => Promise<void>;
     onselection: (position: number, counts: ReturnType<typeof selectionCounts>) => void;
     onnavigate: (link: VaultLink) => void;
-    onwikisuggestions: (query: string) => WikiSuggestion[];
+    onwikisuggestions: (query: string, signal: AbortSignal) => Promise<WikiSuggestion[]>;
     oncreatelink: (path: string) => Promise<void>;
     onpaste: (source: PasteContext['source'] | 'pdf', details?: PdfImportDetails) => void;
     onattach: (files: AttachmentInput[], insert: (markdown: string) => boolean) => Promise<void>;
+    attachmentLink?: (path: string) => string | undefined;
     ontoggleoverwrite: () => void;
     oncommanderror: (error: unknown) => void;
     onfindreplace: () => void;
@@ -1330,9 +1331,11 @@
     return true;
   });
 
-  function linkSuggestions(view: EditorView, match: SlashQuery) {
+  async function linkSuggestions(view: EditorView, match: SlashQuery, signal: AbortSignal) {
     if (fileChangePending) return [];
-    return onwikisuggestions(match.query).map(({ title, detail, target, create }) => ({
+    const suggestions = await onwikisuggestions(match.query, signal);
+    if (signal.aborted || fileChangePending) return [];
+    return suggestions.map(({ title, detail, target, create }) => ({
       title, detail,
       run() {
         if (fileChangePending) return;
@@ -1440,6 +1443,24 @@
         EditorView.domEventHandlers({
           click: openSourceTagPage,
           auxclick: openSourceTagPage,
+          dragover(event) {
+            if (!event.dataTransfer?.types.includes(attachmentDragType) || !attachmentLink || readonly || fileChangePending) return false;
+            event.dataTransfer.dropEffect = 'copy';
+            return true;
+          },
+          drop(event, view) {
+            const transfer = event.dataTransfer;
+            if (!transfer?.types.includes(attachmentDragType)) return false;
+            if (readonly || fileChangePending) return true;
+            const markdown = attachmentLink?.(transfer.getData(attachmentDragType));
+            const from = renderedTablePosition(view, event.target) ?? view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+            if (markdown && from !== null) {
+              view.dispatch({ changes: { from, insert: markdown }, selection: { anchor: from + markdown.length },
+                annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.drop' });
+              view.focus();
+            }
+            return true;
+          },
           paste(event, view) {
             const clipboard = event.clipboardData;
             if (readonly || fileChangePending) return true;

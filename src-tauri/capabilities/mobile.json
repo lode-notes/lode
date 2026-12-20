@@ -9,6 +9,7 @@
     "core:path:allow-join",
     "core:resources:allow-close",
     "allow-mobile-projects",
+    "allow-take-capture-request",
     "allow-open-sample-project",
     "allow-mobile-export",
     "allow-mobile-print-document",

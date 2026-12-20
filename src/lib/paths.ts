@@ -99,6 +99,20 @@ export function linkFragment(target: string) {
   return hash === -1 ? '' : decoded(target.slice(hash + 1));
 }
 
+export function validProjectLinkName(name: string) {
+  return name.trim().length > 0 && !/[\\/:\[\]#|\x00-\x1f]/u.test(name);
+}
+
+export function projectLinkTarget({ target, wiki }: Pick<VaultLink, 'target' | 'wiki'>) {
+  if (!wiki) return;
+  const separator = target.indexOf('::');
+  if (separator < 0) return;
+  const project = target.slice(0, separator).trim();
+  const note = target.slice(separator + 2).trim();
+  const path = note.split('#', 1)[0].trim().replace(/^\//u, '');
+  if (validProjectLinkName(project) && safeRelative(path)) return { project, note };
+}
+
 export function externalUrl(target: string) {
   return /^(https?:\/\/|mailto:)/i.test(target);
 }

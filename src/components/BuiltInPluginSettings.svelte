@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { loadBuiltInSettings, saveBuiltInSettings } from '../lib/built-in-settings';
+  import { journalFields, journalKinds, journalLabels, loadBuiltInSettings, saveBuiltInSettings } from '../lib/built-in-settings';
   import type { SettingsKind } from '../lib/built-in-settings';
 
   let { kind, project, onsave }: {
@@ -40,13 +40,12 @@
 
 <form class="plugin-fields" onsubmit={save}>
   {#if kind === 'journal'}
-    {#each ['daily', 'weekly'] as period (period)}
-      {@const key = period as 'daily' | 'weekly'}
+    {#each journalKinds as key (key)}
       <fieldset class="plugin-fields">
-        <legend>{key === 'daily' ? 'Daily notes' : 'Weekly notes'}</legend>
+        <legend>{journalLabels[key]} notes</legend>
         <label>Folder <input bind:value={journal[key].folder} maxlength="240" placeholder="Project root" /></label>
         <label>Filename pattern <input bind:value={journal[key].pattern} maxlength="120" required /></label>
-        <small>Use {key === 'daily' ? '{year}, {month}, and {day}' : '{year} and {week}'}.</small>
+        <small>Use {journalFields[key].map((field) => `{${field}}`).join(', ')}.</small>
         <label>Template path <input bind:value={journal[key].template} maxlength="240" placeholder="Use the default template" /></label>
       </fieldset>
     {/each}

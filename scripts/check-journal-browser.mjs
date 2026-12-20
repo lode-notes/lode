@@ -26,6 +26,10 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       const root = 'C:/Journal fixture';
       const settingsPath = 'C:/lode-settings.json';
+      localStorage.setItem(`lode.built-in-settings.v1.${JSON.stringify([root, 'journal'])}`, JSON.stringify({
+        daily: { folder: 'Daily', pattern: '{year}-{month}-{day}', template: 'Templates/Legacy daily.md' },
+        weekly: { folder: 'Weekly', pattern: '{year}-W{week}', template: '' },
+      }));
       const dirs = new Set([root, `${root}/Daily`, `${root}/Templates`, `${root}/Templates/Meetings`,
         `${root}/Templates/_defaults`, `${root}/Templates/_defaults/Daily`]);
       const files = new Map([
@@ -35,10 +39,13 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
         [`${root}/Templates/Meetings/Brief.md`, 'Meeting brief\r\nNext item'],
         [`${root}/Templates/Wrapper.md`, 'Before {{include: Meetings/Label}}\r\nBegin{{cursor}}End'],
         [`${root}/Templates/Meetings/Label.md`, '{{prompt: Label}} {{selection}}'],
-        [`${root}/Templates/Daily.md`, '# {{title}}\n\nTomorrow: {{date+1d: YYYY/MM/DD}}\n\nStart{{cursor}}End'],
+        [`${root}/Templates/Imported review.md`, '# <% tp.file.title %>\r\n<% tp.date.now("YYYY-MM-DD", -1) %>\r\n<% await tp.system.prompt("Owner", "Planning") %>\r\n<% tp.file.include("[[Meetings/Brief]]") %>\r\nStart<% tp.file.cursor() %>End\r\n<%* tR += "{{title}}" %>'],
+        [`${root}/Templates/Legacy daily.md`, '# {{title}}\n\nTomorrow: {{date+1d: YYYY/MM/DD}}\n\nStart{{cursor}}End'],
         [`${root}/Templates/_defaults/Default.md`, 'Project default'],
         [`${root}/Templates/_defaults/Daily/Default.md`, '# {{title}}\r\n\r\nDaily default for {{path}}\r\n\r\n{{prompt: Goal}}\r\nStart{{cursor}}End'],
         [`${root}/Templates/Weekly.md`, '# {{title}}\n\nWeek of {{date}}\n\n{{prompt: Focus}}'],
+        [`${root}/Templates/Monthly.md`, '# {{title}}\n\nMonth starts {{date}}'],
+        [`${root}/Templates/Yearly.md`, '# {{title}}\n\nYear starts {{date}}\n\n{{prompt: Intention}}'],
       ]);
       const handles = new Map();
       let handle = 0;
@@ -249,9 +256,15 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
     await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Daily Notes/ }).click();
     const journalSettings = official.getByRole('article', { name: 'Daily Notes' });
     const dailySettings = journalSettings.getByRole('group', { name: 'Daily notes', exact: true });
+    assert.equal(await dailySettings.getByLabel('Template path').inputValue(), 'Templates/Legacy daily.md');
+    assert.equal(await journalSettings.getByRole('group', { name: 'Yearly notes', exact: true }).getByLabel('Folder').inputValue(), 'Yearly');
     await dailySettings.getByLabel('Folder', { exact: true }).fill('Journal/Days');
     await dailySettings.getByLabel('Filename pattern').fill('{day}-{month}-{year}');
     await dailySettings.getByLabel('Template path').fill('Templates/Meetings/Brief.md');
+    const monthlySettings = journalSettings.getByRole('group', { name: 'Monthly notes', exact: true });
+    await monthlySettings.getByLabel('Folder', { exact: true }).fill('Journal/Reviews');
+    await monthlySettings.getByLabel('Filename pattern').fill('{month}-{year} review');
+    await monthlySettings.getByLabel('Template path').fill('Templates/Monthly.md');
     await journalSettings.getByRole('button', { name: 'Save settings' }).click();
     await journalSettings.getByText('Settings saved.', { exact: true }).waitFor();
     await page.keyboard.press('Escape');
@@ -259,6 +272,63 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
     await page.locator('[data-note-path="Journal/Days/18-02-2026.md"] .cm-line').filter({ hasText: 'Meeting brief' }).waitFor();
     await run('Next daily note');
     await page.locator('[data-note-path="Journal/Days/19-02-2026.md"] .cm-line').filter({ hasText: 'Meeting brief' }).waitFor();
+
+    await run('Open journal calendar');
+    await standalone.getByLabel('Journal month').fill('2024-12');
+    await standalone.getByRole('button', { name: 'Monthly note 12-2024 review', exact: true }).click();
+    await noteOpen('Month starts 2024-12-01');
+    assert.match(await page.evaluate(() => window.readFixture('Journal/Reviews/12-2024 review.md')), /Month starts 2024-12-01/u);
+    await run('Next monthly note');
+    await noteOpen('Month starts 2025-01-01');
+    await run('Previous monthly note');
+    await noteOpen('Month starts 2024-12-01');
+    await run('Open journal calendar');
+    assert.equal(await standalone.getByLabel('Journal month').inputValue(), '2024-12');
+    await standalone.getByRole('button', { name: 'Monthly note 12-2024 review, existing note', exact: true }).waitFor();
+    await standalone.getByRole('button', { name: 'Yearly note 2024', exact: true }).click();
+    const yearlyTemplate = page.getByRole('dialog', { name: 'Create yearly note' });
+    await yearlyTemplate.getByLabel('Intention').fill('Make time to review');
+    await yearlyTemplate.getByRole('button', { name: 'Create note', exact: true }).click();
+    await noteOpen('Year starts 2024-01-01');
+    assert.match(await page.evaluate(() => window.readFixture('Yearly/2024.md')), /Make time to review/u);
+
+    await run('Open journal note by date');
+    assert.equal(await datePicker.getByLabel('Note type').inputValue(), 'yearly');
+    await datePicker.getByLabel('Note type').selectOption('monthly');
+    await datePicker.getByLabel('Date', { exact: true }).fill('2024-13');
+    await datePicker.getByRole('button', { name: 'Open note', exact: true }).click();
+    await datePicker.getByRole('alert').getByText(/Enter a valid date/).waitFor();
+    await datePicker.getByLabel('Date', { exact: true }).fill('2024-02');
+    await datePicker.getByRole('button', { name: 'Open note', exact: true }).click();
+    await noteOpen('Month starts 2024-02-01');
+    await run('Open journal note by date');
+    await datePicker.getByLabel('Note type').selectOption('yearly');
+    await datePicker.getByLabel('Date', { exact: true }).fill('2024');
+    await datePicker.getByRole('button', { name: 'Open note', exact: true }).click();
+    await noteOpen('Make time to review');
+    await run('Open this month’s note');
+    await noteOpen('Month starts 2026-02-01');
+    await run('Append to this year’s note');
+    await appendDialog.getByLabel('Markdown to append').fill('Yearly capture');
+    await appendDialog.getByRole('button', { name: 'Append', exact: true }).click();
+    await yearlyTemplate.getByLabel('Intention').fill('Plan the year');
+    await yearlyTemplate.getByRole('button', { name: 'Create note', exact: true }).click();
+    await page.getByText('Appended to Yearly/2026.md', { exact: true }).waitFor();
+    await noteOpen('Month starts 2026-02-01');
+    await run('Open this year’s note');
+    await noteOpen('Year starts 2026-01-01');
+    await noteOpen('Yearly capture');
+
+    await run('New note from template · Imported review');
+    await newFromTemplate.getByLabel('File name').fill('Imported result');
+    assert.equal(await newFromTemplate.getByLabel('Owner', { exact: true }).inputValue(), 'Planning');
+    await newFromTemplate.getByRole('button', { name: 'Create note', exact: true }).click();
+    await newFromTemplate.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => window.readFixture('Yearly/Imported result.md')),
+      '# Imported result\r\n2026-02-17\r\nPlanning\r\nMeeting brief\r\nNext item\r\nStartEnd\r\n<%* tR += "{{title}}" %>');
+    await page.getByText('1 unsupported or unresolved template command was left as text.', { exact: true }).first().waitFor();
+    await page.keyboard.insertText(' here ');
+    await noteOpen('Start here End');
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

@@ -1,6 +1,6 @@
 ---
 title: YAML properties, Bases, and Dataview
-description: Add YAML frontmatter to Markdown notes, build editable Bases views, and run Dataview TABLE and LIST queries.
+description: Add YAML frontmatter to Markdown notes, build editable Bases views, and run Dataview TABLE, LIST, TASK, and CALENDAR queries.
 sidebar:
   label: Properties, Bases, and Dataview
 ---
@@ -114,7 +114,7 @@ Approved plugins can add live layouts and formula functions. Lode stores the lay
 
 ## Read a Dataview query
 
-Fenced Dataview `TABLE` and `LIST` queries read frontmatter and common `field:: value` fields. Supported clauses: `FROM`, `WHERE`, `SORT`, `GROUP BY`, and `LIMIT`. Lode doesn't run DataviewJS.
+Fenced Dataview `TABLE`, `LIST`, `TASK`, and `CALENDAR` queries can use frontmatter and common `field:: value` fields. Lode supports `FROM`, `WHERE`, `SORT`, `GROUP BY`, and `LIMIT`. Lode doesn't run DataviewJS.
 
 ````markdown
 ```dataview
@@ -122,6 +122,27 @@ TABLE budget, spent, budget - spent AS "Remaining"
 FROM "Projects" AND #active
 WHERE budget > 0
 SORT spent DESC
+```
+````
+
+`TASK` filters individual Markdown checkboxes. Tasks inherit note properties and can define their own fields with annotations such as `[due:: 2026-12-21]`. Checking or unchecking a result updates the checkbox in its source note.
+
+````markdown
+```dataview
+TASK
+FROM "Projects"
+WHERE !completed
+WHERE due <= date(today)
+SORT due ASC
+```
+````
+
+`CALENDAR` plots notes by a date expression, such as a YAML date or `file.mday`. It defaults to `file.day`, which uses a date in the note name or its `date` property. The arrows jump to the previous or next month with results. Select a day to see and open its matching notes.
+
+````markdown
+```dataview
+CALENDAR due
+FROM "Projects"
 ```
 ````
 

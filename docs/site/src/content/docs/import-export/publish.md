@@ -13,6 +13,12 @@ Install **Project Publish** from **Settings → Official plugins** and enable it
 
 Run **Open Publish preview for current note** to prepare the export review with the focused Markdown note selected. Review the note and referenced files before choosing whether to export.
 
+## Preview the site while editing
+
+On desktop, select your notes and choose **Review export → Open live preview in browser**. The preview uses the reviewed title, selection, and image setting. Edit any selected note in Lode and the browser refreshes the page you’re viewing. You can follow links and try search as you edit.
+
+The preview stays on your computer until you switch projects, close the project window, or run **Stop Publish live preview**. Use **Reopen Publish live preview in browser** to open it again from the command palette.
+
 ## Export the site
 
 1. Run **Publish project as website** in an open project.

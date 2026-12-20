@@ -29,6 +29,7 @@ You can also browse the [Lode documentation](https://docs.lodenotes.com/) direct
 - Explore the note graph and preview JSON Canvas files in [Visual Workspace](docs/site/src/content/docs/workflows/visual-workspace.md).
 - [Import PDFs](docs/site/src/content/docs/import-export/pdf-and-ocr.md), paste rich text as Markdown, and [export to PDF or HTML](docs/site/src/content/docs/import-export/export.md).
 - Clip web pages with [Lode Web Clipper](https://github.com/lode-notes/lode-web-clipper) and add tools from the [official](https://github.com/lode-notes/official-plugins) or [community](https://github.com/lode-notes/community-plugins) plugin catalogs.
+- Back up committed changes for free with [Project Git](docs/site/src/content/docs/workflows/git.md#schedule-free-git-backups). The schedule runs on your desktop while the project is open and sends commits to a Git remote you choose.
 
 | Markdown and preview | Search and backlinks |
 | --- | --- |

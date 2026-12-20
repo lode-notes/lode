@@ -1,5 +1,176 @@
 use std::time::Duration;
 
+use tauri::{Manager, State};
+use tauri_plugin_updater::{Update, UpdaterExt};
+use tokio::sync::Mutex;
+
+#[derive(Default)]
+pub struct AppUpdates(Mutex<Option<PendingUpdate>>);
+
+#[cfg(target_os = "macos")]
+impl AppUpdates {
+    pub fn ready_to_install(&self) -> bool {
+        self.0.try_lock().is_ok_and(|pending| {
+            pending
+                .as_ref()
+                .is_some_and(|pending| pending.bytes.is_some())
+        })
+    }
+}
+
+struct PendingUpdate {
+    update: Update,
+    bytes: Option<Vec<u8>>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateAction {
+    Status,
+    Check,
+    Download,
+    Install,
+    InstallAndRestart,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateStatus {
+    supported: bool,
+    tag: Option<String>,
+    downloaded: bool,
+    can_restart: bool,
+}
+
+#[tauri::command]
+pub async fn app_update(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    state: State<'_, AppUpdates>,
+    action: UpdateAction,
+) -> Result<UpdateStatus, String> {
+    use tauri::utils::{config::BundleType, platform::bundle_type};
+
+    let supported_package = match bundle_type() {
+        #[cfg(target_os = "linux")]
+        Some(BundleType::AppImage) => app.env().appimage.is_some(),
+        #[cfg(target_os = "macos")]
+        Some(BundleType::App) => true,
+        #[cfg(windows)]
+        Some(BundleType::Nsis) => crate::capture::portable_profile().is_none(),
+        _ => false,
+    };
+    let supported = supported_package
+        && app
+            .config()
+            .plugins
+            .0
+            .get("updater")
+            .and_then(|config| config.get("pubkey"))
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|key| !key.is_empty());
+    let can_restart = supported && app.webview_windows().len() == 1;
+    let mut status = UpdateStatus {
+        supported,
+        tag: None,
+        downloaded: false,
+        can_restart,
+    };
+    if !supported || matches!(action, UpdateAction::Status) {
+        return Ok(status);
+    }
+
+    if matches!(
+        action,
+        UpdateAction::Install | UpdateAction::InstallAndRestart
+    ) {
+        let restart = matches!(action, UpdateAction::InstallAndRestart);
+        // The calling window has saved its work. Never exit another workspace.
+        if !can_restart || app.get_webview_window(window.label()).is_none() {
+            return if restart {
+                Err("Close the other Lode windows before restarting to update.".into())
+            } else {
+                Ok(status)
+            };
+        }
+        let Ok(mut pending) = state.0.try_lock() else {
+            return if restart {
+                Err("Wait for the update download to finish.".into())
+            } else {
+                Ok(status)
+            };
+        };
+        if let Some(PendingUpdate {
+            update,
+            bytes: Some(bytes),
+        }) = pending.take_if(|pending| pending.bytes.is_some())
+        {
+            let (update, bytes, result) = tauri::async_runtime::spawn_blocking(move || {
+                let result = update
+                    .clone()
+                    .restart_after_install(restart)
+                    .install(&bytes);
+                (update, bytes, result)
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+            if let Err(error) = result {
+                *pending = Some(PendingUpdate {
+                    update,
+                    bytes: Some(bytes),
+                });
+                return Err(format!("Could not install the update. {error}"));
+            }
+            if restart {
+                app.restart();
+            }
+        } else if restart {
+            return Err("Check for updates again to download the latest release.".into());
+        }
+        return Ok(status);
+    }
+
+    let mut pending = state.0.lock().await;
+    if matches!(action, UpdateAction::Check) || pending.is_none() {
+        let update = app
+            .updater_builder()
+            .timeout(Duration::from_secs(15))
+            .build()
+            .map_err(|error| error.to_string())?
+            .check()
+            .await
+            .map_err(|error| format!("Could not check for updates. {error}"))?;
+        let same_download = pending
+            .as_ref()
+            .zip(update.as_ref())
+            .is_some_and(|(old, new)| {
+                old.bytes.is_some()
+                    && old.update.version == new.version
+                    && old.update.signature == new.signature
+                    && old.update.download_url == new.download_url
+            });
+        if !same_download {
+            *pending = update.map(|update| PendingUpdate {
+                update,
+                bytes: None,
+            });
+        }
+    }
+    if let Some(pending) = pending.as_mut() {
+        status.tag = Some(format!("v{}", pending.update.version));
+        if matches!(action, UpdateAction::Download) && pending.bytes.is_none() {
+            let mut update = pending.update.clone();
+            update.timeout = Some(Duration::from_secs(300));
+            pending.bytes =
+                Some(update.download(|_, _| {}, || {}).await.map_err(|error| {
+                    format!("Could not download and verify the update. {error}")
+                })?);
+        }
+        status.downloaded = pending.bytes.is_some();
+    }
+    Ok(status)
+}
+
 #[derive(serde::Deserialize)]
 struct Release {
     tag_name: String,

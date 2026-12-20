@@ -2,12 +2,17 @@ import { newNotePath, parentPath, portableFolder } from './paths';
 
 
 export interface JournalLocation { folder: string; pattern: string; template: string }
-export type JournalSettings = Record<'daily' | 'weekly', JournalLocation>;
+export const journalKinds = ['daily', 'weekly', 'monthly', 'yearly'] as const;
+export type JournalKind = typeof journalKinds[number];
+export type JournalSettings = Record<JournalKind, JournalLocation>;
 export type RelationshipFields = Record<'up' | 'down' | 'prev' | 'next' | 'same', string>;
 
+export const journalLabels: Record<JournalKind, string> = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' };
 export const defaultJournal: JournalSettings = {
   daily: { folder: 'Daily', pattern: '{year}-{month}-{day}', template: '' },
   weekly: { folder: 'Weekly', pattern: '{year}-W{week}', template: '' },
+  monthly: { folder: 'Monthly', pattern: '{year}-{month}', template: '' },
+  yearly: { folder: 'Yearly', pattern: '{year}', template: '' },
 };
 export const defaultRelations: RelationshipFields = { up: 'up', down: 'down', prev: 'prev', next: 'next', same: 'same' };
 const defaults = {
@@ -20,9 +25,14 @@ export const builtInSettingsPrefix = 'lode.built-in-settings.v1.';
 const storageKey = (project: string | null, kind: SettingsKind) => builtInSettingsPrefix + JSON.stringify([project, kind]);
 
 export const journalTokens = /\{([^{}]+)\}/g;
-const journalFields = { daily: ['year', 'month', 'day'], weekly: ['year', 'week'] };
+export const journalFields: Record<JournalKind, readonly string[]> = {
+  daily: ['year', 'month', 'day'],
+  weekly: ['year', 'week'],
+  monthly: ['year', 'month'],
+  yearly: ['year'],
+};
 
-export function validateJournalLocation(kind: keyof JournalSettings, location: JournalLocation): JournalLocation {
+export function validateJournalLocation(kind: JournalKind, location: JournalLocation): JournalLocation {
   const folder = portableFolder(location.folder);
   const pattern = location.pattern.trim();
   const fields = [...pattern.matchAll(journalTokens)].map((match) => match[1]);
@@ -45,7 +55,7 @@ function shapedLike(value: unknown, example: unknown): boolean {
 function validate(kind: SettingsKind, settings: BuiltInSettings[SettingsKind]) {
   if (kind === 'journal') {
     const journal = settings as JournalSettings;
-    return { daily: validateJournalLocation('daily', journal.daily), weekly: validateJournalLocation('weekly', journal.weekly) };
+    return Object.fromEntries(journalKinds.map((period) => [period, validateJournalLocation(period, journal[period])])) as JournalSettings;
   }
   return settings;
 }
@@ -53,7 +63,8 @@ function validate(kind: SettingsKind, settings: BuiltInSettings[SettingsKind]) {
 export function loadBuiltInSettings<K extends SettingsKind>(project: string | null, kind: K): BuiltInSettings[K] {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(storageKey(project, kind)) ?? 'null');
-    if (shapedLike(saved, defaults[kind])) return validate(kind, saved as BuiltInSettings[K]) as BuiltInSettings[K];
+    const value = kind === 'journal' && record(saved) ? { ...defaultJournal, ...saved } : saved;
+    if (shapedLike(value, defaults[kind])) return validate(kind, value as BuiltInSettings[K]) as BuiltInSettings[K];
   } catch { /* Use the built-in defaults if storage is unavailable. */ }
   return structuredClone(defaults[kind]);
 }

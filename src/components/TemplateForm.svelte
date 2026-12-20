@@ -44,7 +44,7 @@
     if (markdown === undefined || busy) return;
     const data = new FormData(event.currentTarget);
     const values = data.getAll('answer');
-    return apply(markdown, new Map(fields.map((field, index) => [field, String(values[index] ?? '')])), String(data.get('name') ?? ''));
+    return apply(markdown, new Map(fields.map(({ label }, index) => [label, String(values[index] ?? '')])), String(data.get('name') ?? ''));
   }
 </script>
 
@@ -67,9 +67,9 @@
     {/if}
     {#if loading}<p class="muted" role="status">Loading template…</p>{/if}
     {#if readError}<p class="modal-error" role="alert">{readError}</p>{/if}
-    {#each fields as label, index (label)}
+    {#each fields as { label, defaultValue }, index (label)}
       <label for={'template-field-' + index}>{label}</label>
-      <input id={'template-field-' + index} name="answer" autocomplete="off" disabled={busy}
+      <input id={'template-field-' + index} name="answer" value={defaultValue ?? ''} autocomplete="off" disabled={busy}
         data-template-focus={fixedSource !== undefined && (folder === undefined || name) && index === 0 ? '' : undefined} />
     {/each}
     <button class="primary" type="submit" disabled={markdown === undefined || busy}>{submitLabel}</button>

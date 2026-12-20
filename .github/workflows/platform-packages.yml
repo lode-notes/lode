@@ -17,13 +17,14 @@ env:
 jobs:
   linux:
     # A release can ship the verified packages from a manual run of this workflow.
-    if: github.event_name != 'release' || !contains(github.event.release.assets.*.name, 'SHA256SUMS-linux.txt')
+    if: github.event_name != 'release' || !contains(github.event.release.assets.*.name, 'SHA256SUMS-linux.txt') || (github.repository == 'lode-notes/lode' && !github.event.release.prerelease && vars.LODE_UPDATER_PUBLIC_KEY != '')
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     concurrency:
       group: ${{ github.event_name == 'release' && !github.event.release.prerelease && 'lode-flatpak-stable' || format('linux-{0}', github.run_id) }}
     env:
       FLATPAK_REPO_URL: ${{ github.event_name == 'release' && !github.event.release.prerelease && vars.LODE_FLATPAK_REPO_URL || '' }}
+      BUILD_UPDATER: ${{ github.repository == 'lode-notes/lode' && github.event_name == 'release' && !github.event.release.prerelease && vars.LODE_UPDATER_PUBLIC_KEY != '' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -49,7 +50,18 @@ jobs:
             flatpak ostree desktop-file-utils xvfb xdotool dbus
       - run: rustup update stable --no-self-update
       - run: npm ci
-      - run: npm run tauri -- build --bundles deb,appimage -- --locked
+      - name: Build the Linux packages
+        env:
+          LODE_UPDATER_PUBLIC_KEY: ${{ env.BUILD_UPDATER == 'true' && vars.LODE_UPDATER_PUBLIC_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ env.BUILD_UPDATER == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ env.BUILD_UPDATER == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+        run: |
+          updater_config=()
+          if [[ "$BUILD_UPDATER" == true ]]; then
+            node scripts/updater-config.mjs "$RUNNER_TEMP/lode-updater.json"
+            updater_config=(--config "$RUNNER_TEMP/lode-updater.json")
+          fi
+          npm run tauri -- build "${updater_config[@]}" --bundles deb,appimage -- --locked
       - name: Launch the AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
@@ -106,9 +118,12 @@ jobs:
           packages="$RUNNER_TEMP/lode-linux-packages"
           cp src-tauri/target/release/bundle/deb/*.deb "$packages/"
           cp src-tauri/target/release/bundle/appimage/*.AppImage "$packages/"
+          if [[ "$BUILD_UPDATER" == true ]]; then
+            cp src-tauri/target/release/bundle/appimage/*.AppImage.sig "$packages/"
+          fi
           cd "$packages"
           shopt -s nullglob
-          sha256sum *.deb *.AppImage *.flatpak *.flatpakref > SHA256SUMS-linux.txt
+          sha256sum *.deb *.AppImage *.AppImage.sig *.flatpak *.flatpakref > SHA256SUMS-linux.txt
       - name: Install and launch the Flatpak
         run: |
           sudo systemctl start dbus.service
@@ -195,7 +210,7 @@ jobs:
           pending=()
           publish_checksums=false
           shopt -s nullglob
-          for asset in *.deb *.AppImage *.flatpak *.flatpakref SHA256SUMS-linux.txt; do
+          for asset in *.deb *.AppImage *.AppImage.sig *.flatpak *.flatpakref SHA256SUMS-linux.txt; do
             published=$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | (.digest // "unknown")' <<< "$release")
             digest=$(sha256sum "$asset" | cut -d ' ' -f1)
             if [[ -z "$published" ]]; then
@@ -215,6 +230,59 @@ jobs:
           if [[ "$publish_checksums" == true ]]; then
             gh release upload "$RELEASE_TAG" SHA256SUMS-linux.txt --repo "$GITHUB_REPOSITORY"
           fi
+
+  updater-windows:
+    if: github.repository == 'lode-notes/lode' && github.event_name == 'release' && !github.event.release.prerelease && vars.LODE_UPDATER_PUBLIC_KEY != ''
+    uses: ./.github/workflows/windows.yml
+    with:
+      tag: ${{ github.event.release.tag_name }}
+    secrets: inherit
+
+  updater-macos:
+    if: github.repository == 'lode-notes/lode' && github.event_name == 'release' && !github.event.release.prerelease && vars.LODE_UPDATER_PUBLIC_KEY != ''
+    uses: ./.github/workflows/macos-release.yml
+    permissions:
+      contents: write
+    with:
+      tag: ${{ github.event.release.tag_name }}
+      updater: true
+    secrets: inherit
+
+  publish-desktop-updates:
+    needs: [publish-linux, updater-windows, updater-macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: lode-desktop-updates-${{ github.event.release.id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: lode-*
+          path: packages
+      - run: sudo apt-get update && sudo apt-get install -y minisign
+      - name: Publish the signed Windows and macOS packages and the update manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          LODE_UPDATER_PUBLIC_KEY: ${{ vars.LODE_UPDATER_PUBLIC_KEY }}
+        run: |
+          node scripts/publish-desktop-updates.mjs packages/lode-linux-amd64 \
+            packages/lode-windows-nsis packages/lode-windows-portable packages/lode-macos-universal
+
+  windows-package-manifests:
+    needs: publish-desktop-updates
+    uses: ./.github/workflows/windows-package-manifests.yml
+    with:
+      tag: ${{ github.event.release.tag_name }}
 
   android:
     if: github.event_name != 'release'

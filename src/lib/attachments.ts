@@ -3,6 +3,7 @@ import { fileName, isReservedFileName, parentPath, safeRelative } from './paths'
 
 export type AttachmentLocation = { mode: 'note' | 'subfolder' } | { mode: 'shared'; folder: string };
 export type AttachmentInput = { file: File; name: string };
+export const attachmentDragType = 'application/x-lode-attachment';
 
 export function normalizeAttachmentLocation(value: unknown): AttachmentLocation {
   const location = value as { mode?: unknown; folder?: unknown } | null;

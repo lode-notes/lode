@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { untrack } from 'svelte';
 import type { Extension } from '@codemirror/state';
 import type { PluginCleanup, PluginFileTreeBadge, PluginFileTreeDropTarget, PluginFileTreeItem, PluginMarkdownExtensions,
@@ -179,6 +180,7 @@ export class TrustedPlugins {
     const platformGrants = grants.filter((permission) => platformPluginPermissions.includes(permission));
     const owner = plugin.manifest.id;
     const officialProjectGit = plugin.official && owner === 'lode-tools.project-git';
+    const officialProjectPublish = plugin.official && owner === 'lode-tools.project-publish';
     const officialVisualWorkspace = plugin.official && owner === 'lode-tools.visual-workspace';
     const { signal } = controller;
     const active = () => !signal.aborted && allowed();
@@ -621,7 +623,32 @@ export class TrustedPlugins {
         },
       };
       const officialProjectRead = plugin.official && grants.includes('vault:read') && grants.includes('attachments:read');
-      const projectPublish = officialProjectRead && owner === 'lode-tools.project-publish' ? host.exports().publish : undefined;
+      const projectPublish = officialProjectRead && officialProjectPublish ? (() => {
+        const access = host.exports();
+        let url: string | undefined;
+        const headers = { 'x-lode-preview-session': token };
+        async function stop() {
+          url = undefined;
+          await invoke('community_publish_preview', new Uint8Array(), {
+            headers: { ...headers, 'x-lode-preview-action': 'stop' },
+          });
+        }
+        return { ...access.publish, livePreview: desktop ? {
+          async replace(snapshot: ArrayBuffer) {
+            check();
+            url = await invoke<string>('community_publish_preview', snapshot, { headers });
+            if (!active()) await stop();
+            check();
+          },
+          open() {
+            check();
+            if (!url) throw new Error('Start the live preview before opening it.');
+            return openUrl(url);
+          },
+          stop,
+          notify: access.document.notify,
+        } : undefined };
+      })() : undefined;
       const documentExport = officialProjectRead && desktop && owner === 'lode-tools.pandoc-export' ? {
         ...host.exports().document,
         registerPanel: (mount: PluginMount) => {
@@ -639,16 +666,20 @@ export class TrustedPlugins {
         mount: (root, context) => wrap(modal.mount, () => context.close())(root, context) });
       const projectGit = officialProjectRead && officialProjectGit && desktop ? (() => {
         const git = host.projectGit();
+        const sendGit = async (request: GitRequest) => {
+          check();
+          const reply: unknown = await invoke('community_native_git', { token, action: request });
+          check();
+          return reply;
+        };
+        let schedule: ReturnType<typeof git.createSchedule> | undefined;
         return {
+          conflictResolution: true,
+          createSchedule: () => schedule ??= git.createSchedule(sendGit, signal),
           watchAccess: git.watchAccess,
           prepareDiff: git.prepareDiff,
           openDialog: openWideDialog,
-          request: (action: GitRequest, signal: AbortSignal) => git.request(action, async (request) => {
-            check();
-            const reply: unknown = await invoke('community_native_git', { token, action: request });
-            check();
-            return reply;
-          }, signal),
+          request: (action: GitRequest, signal: AbortSignal) => git.request(action, sendGit, signal),
         };
       })() : undefined;
       const visualWorkspace = officialProjectRead && officialVisualWorkspace ? {
@@ -683,7 +714,7 @@ export class TrustedPlugins {
       dispose(() => clearTimeout(timer));
       await invoke('community_activate_webview', { id: owner, sha256: plugin.sha256, token,
         project: desktop || platformGrants.length ? project : null, grants: platformGrants,
-        projectGrants: desktop && officialProjectGit ? grants : undefined });
+        projectGrants: desktop && (officialProjectGit || officialProjectPublish) ? grants : undefined });
       if (desktop) dispose(() => { void invoke('community_mount', { token, action: { type: 'stop' } }).catch(() => {}); });
       if (platformGrants.length) dispose(() => { void invoke('community_platform', { token, action: { type: 'stop' } }).catch(() => {}); });
     } catch (error) {

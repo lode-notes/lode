@@ -239,25 +239,60 @@ test('moving a tab does not use the destination’s previously closed search loc
   assert.deepEqual(transferTab(source, target, path)[1].tabs[0].pendingLocation, pendingLocation);
 });
 
-test('wiki heading completion links to each duplicate and punctuated heading', () => {
+test('wiki heading completion links to each duplicate and punctuated heading', async () => {
   const path = 'Example.md';
   const headings = ['Review', 'Review', 'Notes | follow-up]', '100%20 complete'].map((title) => ({ title, level: 1 }));
-  const suggestions = wikiSuggestions('Example#', { from: path, notes: [{ path }], resolver: new LinkResolver([path]),
-    index: new Map(), headings: () => headings.map(({ title }) => title), canCreate: false });
+  const suggestions = await wikiSuggestions('Example#', { from: path, notes: [{ path }], resolver: new LinkResolver([path]),
+    aliases: new Map(), headings: () => headings.map(({ title }) => title), canCreate: false });
   assert.deepEqual(suggestions.map(({ target }) => {
     const link = wikiSyntax.exec(`[[${target}]]`);
     return link?.[0] === `[[${target}]]` ? findHeading(headings, linkFragment(link[2])) : -1;
   }), [0, 1, 2, 3]);
 });
 
-test('wiki alias completion inserts a valid link for aliases containing closing brackets', () => {
+test('wiki alias completion inserts a valid link for aliases containing closing brackets', async () => {
   const path = 'Example.md';
   const alias = 'Planning [2026]';
-  const suggestions = wikiSuggestions('planning', { from: 'Other.md', notes: [{ path }], resolver: new LinkResolver([path]),
-    index: new Map([[path, { aliases: [alias], headings: [] }]]), headings: () => [], canCreate: false });
+  const suggestions = await wikiSuggestions('planning', { from: 'Other.md', notes: [{ path }], resolver: new LinkResolver([path]),
+    aliases: new Map([[path, [alias]]]), headings: () => [], canCreate: false });
   const markdown = `[[${suggestions[0].target}]]`;
   assert.equal(wikiSyntax.exec(markdown)?.[0], markdown);
   assert.equal(suggestions[0].title, alias);
+});
+
+test('wiki completion bounds target resolution and finds late matches in a large project', async (t) => {
+  const notes = Array.from({ length: 100_000 }, (_, i) => ({ path: `people/Person ${String(i).padStart(6, '0')}.md` }));
+  const late = 'teams/Café.md';
+  notes.push({ path: late }, { path: 'archive/Café.md' });
+  const aliases = new Map([[late, ['Person', 'Operations Team']]]);
+  const resolver = new LinkResolver(notes.map(({ path }) => path), aliases);
+  const targetResolution = t.mock.method(resolver, 'wikiTarget');
+  const context = { from: 'Index.md', notes, resolver, aliases, headings: () => [], canCreate: true };
+
+  const results = await wikiSuggestions('Person', context);
+  assert.equal(results.length, 8);
+  assert.equal(results[0].target, 'teams/Café|Person');
+  assert.equal(results.at(-1).target, 'Person 000006');
+  assert.equal(targetResolution.mock.callCount(), 9);
+
+  assert.equal((await wikiSuggestions('people/Person 099999.md', context))[0].target, 'Person 099999');
+  assert.equal((await wikiSuggestions('Cafe\u0301', context))[1].target, 'archive/Café|Café');
+  assert.equal((await wikiSuggestions('ations Te', context))[0].target, 'teams/Café|Operations Team');
+  assert.equal((await wikiSuggestions('Operations Team', { ...context, aliases: new Map() }))[0], undefined);
+  assert.equal((await wikiSuggestions('New note', context)).at(-1).create, 'New note.md');
+});
+
+test('an interrupted wiki lookup drops its results before scanning the rest of the project', async (t) => {
+  const notes = Array.from({ length: 2_000 }, (_, i) => ({ path: `Note ${i}.md` }));
+  const resolver = new LinkResolver(notes.map(({ path }) => path));
+  const context = { from: 'Index.md', notes, resolver, aliases: new Map(), headings: () => [], canCreate: false };
+  let time = 0;
+  t.mock.method(performance, 'now', () => time += 10);
+  const controller = new AbortController();
+  const pending = wikiSuggestions('Note 1999', context, controller.signal);
+  controller.abort();
+  assert.deepEqual(await pending, []);
+  assert.equal((await wikiSuggestions('Note 1999', context))[0].target, 'Note 1999');
 });
 
 test('missing relative wiki links offer creation at their resolved project paths', () => {
@@ -277,12 +312,12 @@ test('missing relative wiki links offer creation at their resolved project paths
   assert.equal(missingWikiNote(from, '../../Existing', notes, resolver), undefined);
 });
 
-test('wiki completion closes an empty alias as a valid link', () => {
+test('wiki completion closes an empty alias as a valid link', async () => {
   const path = 'Example.md';
   const context = { from: path, notes: [{ path }], resolver: new LinkResolver([path]),
-    index: new Map(), headings: () => ['Overview'], canCreate: true };
+    aliases: new Map(), headings: () => ['Overview'], canCreate: true };
   for (const query of ['Example|', 'Example\\|', 'Example#Overview|', 'New note|']) {
-    const [suggestion] = wikiSuggestions(query, context);
+    const [suggestion] = await wikiSuggestions(query, context);
     const markdown = `[[${suggestion.target}]]`;
     assert.equal(wikiSyntax.exec(markdown)?.[0], markdown);
   }
@@ -648,7 +683,7 @@ test('templates expand nested includes and preserve literal answers and editor o
     return sources.get(path);
   };
   const source = await expandTemplate('Templates/Review.md', read, paths, folder);
-  assert.deepEqual(templateFields(source), ['Owner']);
+  assert.deepEqual(templateFields(source), [{ label: 'Owner', defaultValue: undefined }]);
   const now = new Date(2026, 11, 15, 10, 11, 12);
   const date = new Date(2024, 1, 29, 12);
   const result = renderTemplate(source, 'Projects/Review.md', new Map([['Owner', '{{date}}']]), { now, date, selection: '🪨' });
@@ -656,6 +691,35 @@ test('templates expand nested includes and preserve literal answers and editor o
   assert.deepEqual(result, { markdown: `${expected}End `, cursor: expected.replace(/\r\n/g, '\n').length });
   await assert.rejects(expandTemplate('Templates/Loop.md', read, paths, folder), /Circular template include/);
   await assert.rejects(expandTemplate('Templates/Outside.md', read, paths, folder), /include “\.\.\/Other” is unavailable/);
+});
+
+test('imported template commands use literal arguments and preserve unsupported blocks', async () => {
+  const path = 'Templates/Review.md';
+  const partial = 'Templates/Shared/Fields.md';
+  const preserved = [
+    '<%*\r\n{{include: Missing}} {{prompt: Ignore}} {{title}}\r\n%>',
+    '<% tp.file.include("[[../Private]]") %>',
+    '<% tp.file.include("[[Missing]]") %>',
+    '<% tp.date.now("DDDD") %>',
+    '<% tp.system.prompt("Dynamic", tp.file.title) %>',
+    '<% tp.file.title;',
+  ].join('\r\n');
+  const source = [
+    '# <% tp.file.title %>',
+    '<% tp.date.now("dddd, MMMM Do", -1) %> / <% tp.date.tomorrow() %> / <% tp.date.yesterday("MM/DD") %>',
+    '<% await tp.file.include("[[Templates/Shared/Fields]]") %>',
+    '<% tp.file.selection() %><% tp.file.cursor(1) %>End',
+    preserved,
+  ].join('\r\n');
+  const included = await expandTemplate(path, async (target) => {
+    assert.ok(target === path || target === partial);
+    return target === path ? source : '<% await tp.system.prompt("Owner, team", "O\'Brien") %> / {{prompt: Owner, team}}';
+  }, [path, partial], 'Templates');
+  assert.deepEqual(templateFields(included), [{ label: 'Owner, team', defaultValue: "O'Brien" }]);
+  const prefix = '# New note\r\nSaturday, February 28th / 2026-03-02 / 02/28\r\n<% tp.file.title %> / <% tp.file.title %>\r\n🪨';
+  assert.deepEqual(renderTemplate(included, 'New note.md', new Map([['Owner, team', '<% tp.file.title %>']]), {
+    now: new Date(2026, 2, 1, 12), selection: '🪨',
+  }), { markdown: `${prefix}End\r\n${preserved}`, cursor: prefix.replace(/\r\n/g, '\n').length, preservedCommands: 6 });
 });
 
 test('folder defaults inherit the closest matching template and skip the templates folder', () => {

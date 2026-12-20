@@ -18,6 +18,7 @@
   import { downloadBaseCsv, baseExport } from '../lib/bases/export';
   import BaseGroupSettings from './BaseGroupSettings.svelte';
   import BaseTable from './BaseTable.svelte';
+  import DataviewCalendar from './DataviewCalendar.svelte';
 
   let { model, base, view, onopen, pluginView, functions, path, embedPath, ongroups, groupBusy }: {
     model: Workspace; base: BaseDefinition; view: BaseView; onopen: (path: string) => void; pluginView?: LiveBaseView;
@@ -32,6 +33,8 @@
   let dragging = $state('');
   let managingGroups = $state(false);
   const board = $derived(view.type === 'kanban');
+  const tasks = $derived(base.config.language === 'dataview' && view.type === 'task');
+  const calendar = $derived(base.config.language === 'dataview' && view.type === 'calendar');
   const groupColumn = $derived(record(view.config.groupBy).property);
   const groupProperty = $derived(typeof groupColumn === 'string' ? propertyName(groupColumn) : undefined);
   const movableGroup = $derived(Boolean(groupProperty || groupColumn === 'file.folder'));
@@ -51,7 +54,7 @@
   const result = $derived.by(() => {
     if (needsDates && timed?.from !== corpus) return;
     const documents = needsDates ? timed!.rows : corpus;
-    cache = baseRows(documents, cache, base.config.language === 'dataview');
+    cache = baseRows(documents, cache, tasks ? 'task' : base.config.language === 'dataview');
     try {
       const value = evaluateBase(cache.values(), base, pluginView ? { ...view, type: 'table' } : view, {
         functions, origin: embedPath ?? path, search,
@@ -84,6 +87,20 @@
   const labels: Record<PropertyType, string> = { text: 'Text', number: 'Number', checkbox: 'Checkbox', date: 'Date', list: 'List' };
   const defined = $derived(editing && resolveTagFields(editing.tags, model.tagSchemas).fields.get(editing.name));
   const fieldType = $derived(defined?.type ?? type);
+
+  async function toggleTask(item: EvaluatedRow, input: HTMLInputElement) {
+    const { task, row } = item;
+    if (!task || row.document.source === undefined) return;
+    const checked = input.checked;
+    input.checked = task.completed;
+    if (saving || model.busy) return;
+    saving = true;
+    error = '';
+    try {
+      await model.toggleDataviewTask(row.path, row.document.source, task.offset, checked);
+    } catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
+    finally { saving = false; }
+  }
 
   function edit(row: BaseRow, name: string, current?: PropertyValue) {
     if (row.document.source === undefined || model.busy) return;
@@ -249,8 +266,10 @@
     {#key pluginView}
       <LiveBaseResults plugin={pluginView} {base} {view} result={result?.value} indexing={model.indexing} {path} {embedPath} {onopen} />
     {/key}
+  {:else if calendar && result?.value}
+    <DataviewCalendar groups={result.value.groups} indexing={model.indexing} {onopen} />
   {:else if result?.value}
-    <p class="muted base-count" role="status">{result.value.count} {result.value.count === 1 ? 'file' : 'files'}{model.indexing ? ' · Indexing…' : ''}</p>
+    <p class="muted base-count" role="status">{result.value.count} {tasks ? (result.value.count === 1 ? 'task' : 'tasks') : (result.value.count === 1 ? 'file' : 'files')}{model.indexing ? ' · Indexing…' : ''}</p>
     {#if board && !result.value.grouped}<p class="muted">Choose a grouping property in Configure view to add board columns.</p>{/if}
     <div class:board style:--column-width={(Number(view.config.columnWidth) || 240) + 'px'}>
     {#each visibleGroups as { group, items } (JSON.stringify(group.value))}
@@ -274,6 +293,21 @@
         {#if board || !collapsed[key]}
         {#if view.type === 'table'}
           <BaseTable {model} {base} {view} {items} {cell} summaries={result.value.grouped ? group.summaries : result.value.summary} />
+        {:else if tasks}
+          <ul class="task-results">
+            {#each items as item (JSON.stringify([item.row.path, item.task?.offset]))}
+              {#if item.task}
+                <li>
+                  <label>
+                    <input type="checkbox" checked={item.task.completed} disabled={saving || model.busy}
+                      onchange={(event) => void toggleTask(item, event.currentTarget)} />
+                    <span>{item.task.text || 'Untitled task'}</span>
+                  </label>
+                  <button type="button" class="task-source" title={item.row.path} onclick={() => onopen(item.row.path)}>{item.row.name}</button>
+                </li>
+              {/if}
+            {/each}
+          </ul>
         {:else if markedList}
           <svelte:element this={view.config.markers === 'numbers' ? 'ol' : 'ul'} class="marked-list" class:unmarked={view.config.markers === 'none'}>
             {#each items as item (item.row.path)}
@@ -340,6 +374,12 @@
 <style>
   .base-results { display: grid; gap: 6px; min-width: 0; }
   .base-count { margin: 0; font-size: .82em; }
+  .task-results { list-style: none; margin: 0; padding-inline-start: 0; }
+  .task-results li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .6em; padding-inline-start: 0; }
+  .task-results label { display: flex; flex: 1 1 12em; align-items: baseline; gap: .35em; min-width: 0; white-space: pre-line; overflow-wrap: anywhere; }
+  .task-results input { flex: none; accent-color: var(--accent); }
+  .task-results input:enabled, .task-results label { cursor: pointer; }
+  .task-source { color: var(--accent); font-size: .85em; text-align: start; overflow-wrap: anywhere; }
   :is(.base-link, .base-cell) { text-align: start; width: 100%; border-radius: var(--lode-control-radius); overflow-wrap: anywhere; }
   :is(.base-link, .base-cell):hover { background: var(--highlight); }
   .base-link { color: var(--accent); font-weight: 600; }

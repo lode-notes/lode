@@ -43,6 +43,8 @@ Separate slides with a top-level `---` and blank lines on both sides. Run **Pres
 2. In **Print and export → More formats with Pandoc**, choose **Check again** or **Locate Pandoc…**.
 3. Choose a format such as Word (`.docx`), OpenDocument, EPUB, PowerPoint, or plain text. Word, OpenDocument, and PowerPoint accept a reference file for styles. Pandoc HTML, LaTeX, and Typst accept custom templates. Check **Choose a custom template** to select one when you export.
 
+The Pandoc panel remembers your checkbox choices for each format across sessions. Lode asks you to select any reference document, template, or bibliography when you export.
+
 When Lode detects Pandoc on desktop, you can run commands such as **Export note as Word** and **Export note as EPUB 3** directly from the palette. Assign a key in **Settings → Keyboard shortcuts** or from the command’s palette menu. Use **Print and export** to choose a reference document.
 
 Conversion runs locally. Check image links in the exported file. To share several linked notes as a site, use [Project Publish](publish.md).

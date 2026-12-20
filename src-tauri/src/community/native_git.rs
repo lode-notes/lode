@@ -15,18 +15,20 @@ const WRITE: &[Permission] = &[
 
 fn authorize(action: &Value, grants: &[Permission]) -> Result<()> {
     let write = match action.get("kind").and_then(Value::as_str) {
-        Some("status" | "history" | "commitFiles" | "diff" | "syncTarget") => false,
-        Some("init" | "stage" | "unstage" | "commit" | "sync") => true,
+        Some("status" | "history" | "commitFiles" | "diff" | "conflict" | "syncTarget") => false,
+        Some("init" | "stage" | "unstage" | "commit" | "resolveConflict" | "commitMerge" | "sync" | "scheduleTarget" | "scheduledSync") => true,
         _ => return Err("Unsupported Project Git action.".into()),
     };
     if !READ.iter().all(|grant| grants.contains(grant)) {
         return Err("Allow reading project notes and attachments before using Project Git.".into());
     }
     if write && !WRITE.iter().all(|grant| grants.contains(grant)) {
-        return Err("Allow project changes before staging, committing, or syncing.".into());
+        return Err("Allow project changes before using Git write operations.".into());
     }
-    if action.get("root").is_some() || serde_json::to_vec(action).map_err(error)?.len() > 128 * 1024
-    {
+    let resolution = action.get("kind").and_then(Value::as_str) == Some("resolveConflict");
+    // JSON escaping can use up to six bytes per byte of a 512 KiB Markdown result.
+    let limit = if resolution { 6 * 512 * 1024 + 128 * 1024 } else { 128 * 1024 };
+    if action.get("root").is_some() || serde_json::to_vec(action).map_err(error)?.len() > limit {
         return Err("Invalid Project Git request.".into());
     }
     Ok(())
@@ -44,6 +46,17 @@ pub async fn community_native_git(
         let _operation = GIT_OPERATION
             .try_lock()
             .map_err(|_| "Another Lode Git operation is in progress.")?;
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+        if matches!(action.get("kind").and_then(Value::as_str), Some("scheduleTarget" | "scheduledSync"))
+            && crate::lode_sync::has_project_binding(&window, &identity.project)?
+        {
+            let message = "This project is linked to Lode Sync. Use a separate project for scheduled Git sync.";
+            return if action.get("kind").and_then(Value::as_str) == Some("scheduledSync") {
+                Ok(serde_json::json!({ "status": "paused", "message": message }))
+            } else {
+                Err(message.into())
+            };
+        }
         run(
             window.app_handle(),
             &identity,
@@ -70,9 +83,17 @@ mod tests {
     fn git_requests_require_project_grants_and_never_accept_a_root() {
         assert!(authorize(&json!({"kind": "status"}), &[]).is_err());
         assert!(authorize(&json!({"kind": "diff"}), READ).is_ok());
+        assert!(authorize(&json!({"kind": "conflict"}), READ).is_ok());
         assert!(authorize(&json!({"kind": "commit"}), READ).is_err());
+        assert!(authorize(&json!({"kind": "resolveConflict"}), READ).is_err());
+        assert!(authorize(&json!({"kind": "commitMerge"}), READ).is_err());
         let grants = [READ, WRITE].concat();
         assert!(authorize(&json!({"kind": "sync"}), &grants).is_ok());
+        assert!(authorize(&json!({"kind": "resolveConflict"}), &grants).is_ok());
+        assert!(authorize(&json!({"kind": "commitMerge"}), &grants).is_ok());
+        assert!(authorize(&json!({"kind": "scheduleTarget"}), READ).is_err());
+        assert!(authorize(&json!({"kind": "scheduledSync"}), READ).is_err());
+        assert!(authorize(&json!({"kind": "scheduledSync"}), &grants).is_ok());
         assert!(authorize(&json!({"kind": "sync", "root": "other"}), &grants).is_err());
         assert!(authorize(&json!({"kind": "command"}), &grants).is_err());
     }

@@ -12,6 +12,8 @@ pub(crate) mod native_export;
 mod native_helpers;
 #[cfg(desktop)]
 pub(crate) mod native_git;
+#[cfg(desktop)]
+pub(crate) mod publish_preview;
 pub(crate) mod runtime;
 pub(crate) mod platform;
 pub(crate) mod settings;
@@ -50,6 +52,8 @@ pub struct Community {
     ai: ai::Service,
     #[cfg(desktop)]
     mounts: mounts::Sessions,
+    #[cfg(desktop)]
+    preview: publish_preview::Sessions,
 }
 
 impl Community {
@@ -64,6 +68,8 @@ impl Community {
             ai: ai::Service::default(),
             #[cfg(desktop)]
             mounts: mounts::Sessions::default(),
+            #[cfg(desktop)]
+            preview: publish_preview::Sessions::default(),
         }
     }
 
@@ -76,6 +82,8 @@ impl Community {
         self.platform.close(label);
         #[cfg(desktop)]
         self.mounts.close(label);
+        #[cfg(desktop)]
+        self.preview.close(label);
     }
 }
 

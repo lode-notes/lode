@@ -1,7 +1,7 @@
 import { Prec, StateEffect, StateField } from '@codemirror/state';
 import type { EditorState } from '@codemirror/state';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { EditorView, keymap, showTooltip } from '@codemirror/view';
+import { EditorView, keymap, repositionTooltips, showTooltip } from '@codemirror/view';
 import type { TooltipView } from '@codemirror/view';
 import { rankEntries } from './commands';
 import type { PaletteEntry } from './commands';
@@ -63,7 +63,7 @@ function inLiteralBlock(state: EditorState, position: number, wiki: boolean) {
 let menuNumber = 0;
 
 export function editorMenu(commands: (state: EditorState) => EditorPaletteEntry[],
-  links: (view: EditorView, query: SlashQuery) => MenuEntry[], onerror: (error: unknown) => void) {
+  links: (view: EditorView, query: SlashQuery, signal: AbortSignal) => Promise<MenuEntry[]>, onerror: (error: unknown) => void) {
   const id = `editor-menu-${++menuNumber}`;
   const dismiss = StateEffect.define<null>();
   let menu: { step: (offset: number) => boolean; choose: () => boolean } | undefined;
@@ -107,7 +107,8 @@ export function editorMenu(commands: (state: EditorState) => EditorPaletteEntry[
     let choices: MenuEntry[] = [];
     let options: HTMLButtonElement[] = [];
     let selected = 0;
-    let current: SlashQuery | undefined;
+    let current: MenuQuery | undefined;
+    let lookup: AbortController | undefined;
 
     function highlight(scroll = false) {
       options.forEach((option, index) => option.setAttribute('aria-selected', String(index === selected)));
@@ -120,7 +121,7 @@ export function editorMenu(commands: (state: EditorState) => EditorPaletteEntry[
 
     function select(entry: MenuEntry) {
       const match = view.state.field(session);
-      if (!match) return false;
+      if (!match || match !== current || !choices.includes(entry)) return false;
       const actual = readMenuQuery(view.state, match.kind);
       if (actual?.from !== match.from || actual.to !== match.to || actual.query !== match.query) return false;
       view.dispatch({ effects: dismiss.of(null) });
@@ -129,11 +130,8 @@ export function editorMenu(commands: (state: EditorState) => EditorPaletteEntry[
       return true;
     }
 
-    function render() {
-      const match = view.state.field(session);
-      if (!match || match === current) return;
-      current = match;
-      choices = match.kind === 'wiki' ? links(view, match) : rankEntries(commands(view.state), match.query);
+    function showChoices(match: MenuQuery, entries: MenuEntry[], status?: string) {
+      choices = entries;
       selected = 0;
       options = choices.map((entry, index) => {
         const button = dom.ownerDocument.createElement('button');
@@ -154,11 +152,34 @@ export function editorMenu(commands: (state: EditorState) => EditorPaletteEntry[
       else {
         const empty = dom.ownerDocument.createElement('p');
         empty.setAttribute('role', 'status');
-        empty.textContent = !wiki ? 'No matching commands' : match.query.split('|', 1)[0].includes('#') ? 'No matching headings' : 'No matching notes';
+        empty.textContent = status ?? (!wiki ? 'No matching commands' : match.query.split('|', 1)[0].includes('#') ? 'No matching headings' : 'No matching notes');
         dom.replaceChildren(empty);
       }
       dom.scrollTop = 0;
       highlight();
+    }
+
+    function render() {
+      const match = view.state.field(session);
+      if (!match || match === current) return;
+      current = match;
+      lookup?.abort();
+      if (match.kind === 'slash') {
+        showChoices(match, rankEntries(commands(view.state), match.query));
+        return;
+      }
+      const signal = (lookup = new AbortController()).signal;
+      showChoices(match, [], 'Searching…');
+      void links(view, match, signal).then((entries) => {
+        if (signal.aborted || view.state.field(session, false) !== match) return;
+        showChoices(match, entries);
+        repositionTooltips(view);
+      }).catch((error) => {
+        if (signal.aborted || view.state.field(session, false) !== match) return;
+        showChoices(match, [], 'Link suggestions unavailable');
+        repositionTooltips(view);
+        onerror(error);
+      });
     }
 
     menu = {
@@ -173,6 +194,7 @@ export function editorMenu(commands: (state: EditorState) => EditorPaletteEntry[
     view.contentDOM.setAttribute('aria-controls', id);
     render();
     return { dom, offset: { x: 0, y: 3 }, update: render, destroy() {
+      lookup?.abort();
       menu = undefined;
       view.contentDOM.removeAttribute('aria-controls');
       view.contentDOM.removeAttribute('aria-activedescendant');

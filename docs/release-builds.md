@@ -14,7 +14,18 @@ Install Node.js 22.13+ and Rust 1.93+ and run `npm ci` on each build host. See t
 
 In PowerShell, use `npm.cmd` and quote the argument separator as `'--'` for npm commands that pass flags. Hosted sign-in requires the build-time `LODE_SYNC_URL` and `LODE_SYNC_PUBLISHABLE_KEY`. See [Sync client builds](lode-sync.md#build-and-test-the-client).
 
-Before publishing, check versions, architectures, signatures where applicable, and installation on the target OS or device. Attach the Windows and macOS desktop packages and Android APK to the matching GitHub Release with SHA-256 checksums. Linux assets are attached automatically. Update the website and the install guide to point to those assets and the available mobile distribution links.
+Before publishing, check versions, architectures, signatures where applicable, and installation on the target OS or device. Attach the Android APK to the matching GitHub Release with SHA-256 checksums. The configured desktop updater workflow attaches the Windows, macOS, and Linux packages for stable releases. Otherwise, attach Windows and macOS packages manually and let the Linux workflow attach its assets. Update the website and the install guide to point to those assets and the available mobile distribution links.
+
+### Signed desktop updates
+
+For stable GitHub releases, the Linux and Android packages workflow can build the Windows x64 NSIS installer, Linux x64 AppImage, and universal macOS app with Tauri's updater enabled. It publishes `latest.json` after verifying the version and signature of each update bundle. Both Apple silicon and Intel Macs use the same update archive.
+
+1. Generate a dedicated key pair with `npm run tauri -- signer generate -w <path-outside-the-repo>`. Keep a protected backup of the private key. Future releases need the same key to update existing installs.
+2. Set the GitHub Actions repository variable `LODE_UPDATER_PUBLIC_KEY` to the contents of the generated `.pub` file. Set the `TAURI_SIGNING_PRIVATE_KEY` secret to the contents of the private key file and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if you set a password. Configure the Apple signing and notarization secrets below. The updater key is independent of those credentials.
+3. Publish a new stable tag and GitHub release through the GitHub UI or an authenticated CLI. Let the workflow attach the desktop assets and `latest.json`. Leave the Windows, macOS, and Linux assets off the draft for this release path. Prereleases continue to use the existing packaging steps.
+4. Test an update from a previous updater-enabled release for each installer, including **Check for updates**, **Download and update**, and automatic installation when quitting. Verify that notes reopen with the last saved changes. Existing users need to install the first updater-enabled release manually.
+
+The workflow publishes the manifest at `releases/latest/download/latest.json`. Keep this asset on each stable release. The Linux AppImage must be in a writable location. On macOS, install the app from the disk image into Applications before updating. Microsoft Store, Windows portable, Flatpak, and Debian packages use their existing distribution paths.
 
 ## macOS release
 
@@ -38,7 +49,7 @@ Before sharing the download, test opening the app from a browser-downloaded disk
 
 ## Linux packages
 
-The [Linux and Android packages workflow](../.github/workflows/platform-packages.yml) builds and smoke-tests the `.deb`, `.AppImage`, and `.flatpak`, then saves them in the `lode-linux-amd64` Actions artifact. Publishing a GitHub release builds those packages from the tag and attaches them with `SHA256SUMS-linux.txt`. For stable releases with the signed update feed configured, leave the Linux assets off the draft so the workflow can publish the signed bundle and `lode.flatpakref`. If you attach Linux packages manually, include the complete set of verified packages, including the AppImage, before attaching `SHA256SUMS-linux.txt`. A pre-existing `SHA256SUMS-linux.txt` skips the release build.
+The [Linux and Android packages workflow](../.github/workflows/platform-packages.yml) builds and smoke-tests the `.deb`, `.AppImage`, and `.flatpak`, then saves them in the `lode-linux-amd64` Actions artifact. Publishing a GitHub release builds those packages from the tag and attaches them with `SHA256SUMS-linux.txt`. For stable releases with a signed desktop or Flatpak update feed configured, leave the Linux assets off the draft. When publishing prebuilt Linux packages manually, include the complete set of verified packages, including the AppImage, before attaching `SHA256SUMS-linux.txt`. A pre-existing `SHA256SUMS-linux.txt` skips the release build when desktop update signing is disabled.
 
 - **Debian and Ubuntu (x86-64):** `sudo apt install ./Lode_VERSION_amd64.deb`.
 - To run the **x86-64 AppImage**, use `chmod +x Lode_VERSION_amd64.AppImage`, then `./Lode_VERSION_amd64.AppImage`. If FUSE is unavailable, run `./Lode_VERSION_amd64.AppImage --appimage-extract-and-run`.
@@ -69,7 +80,7 @@ For local signed packaging, import the signing key into your GPG keyring and set
 
 ## Windows package managers
 
-Attach `Lode_<version>_x64-setup.exe` and `Lode-portable.exe` to the draft release before publishing it. The **Windows package manifests** workflow runs when a release or prerelease is published and uploads a `windows-package-manifests-v<version>` Actions artifact. It uses the published asset URLs and SHA-256 digests from GitHub. If the assets were added afterward, run the workflow manually with the published tag.
+For stable releases with desktop updater signing enabled, the release workflow attaches the Windows installer and portable executable and then generates the Windows package manifests. For other releases, attach `Lode_<version>_x64-setup.exe` and `Lode-portable.exe` to the draft before publishing. The **Windows package manifests** workflow uploads a `windows-package-manifests-v<version>` Actions artifact using the published URLs and SHA-256 digests from GitHub. If the assets were added afterward, run the workflow manually with the published tag.
 
 You can also generate and validate the manifests locally with the release version in both commands.
 

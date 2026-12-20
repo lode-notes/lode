@@ -84,3 +84,80 @@ export async function checkGraphAndBoard(page) {
   await board.getByRole('region', { name: 'Active', exact: true }).getByRole('button', { name: 'Atlas', exact: true }).waitFor();
   await close();
 }
+
+export async function checkCanvasEditing(page, run) {
+  const pane = page.locator('.document-pane[data-active]');
+  const edit = () => pane.getByRole('button', { name: 'Edit canvas', exact: true }).click();
+  const planning = pane.getByRole('region', { name: 'Planning.canvas editor', exact: true });
+  const readCanvas = (path) => page.evaluate((file) => JSON.parse(window.fixture.read(file)), path);
+  await edit();
+  const text = planning.locator('.svelte-flow__node[data-id="text"]');
+  await text.locator('.lode-canvas-card-header').click().catch(async (error) => {
+    throw new Error(`Canvas editor did not render the text card. ${JSON.stringify(await pane.allTextContents())}`, { cause: error });
+  });
+  const textField = planning.getByRole('textbox', { name: 'Card text' });
+  await textField.fill('# Revised milestones');
+  await textField.press('Tab');
+  await page.waitForFunction(() => JSON.parse(window.fixture.read('Planning.canvas')).nodes.find(({ id }) => id === 'text').text === '# Revised milestones');
+  await planning.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.waitForFunction(() => JSON.parse(window.fixture.read('Planning.canvas')).nodes.find(({ id }) => id === 'text').text.startsWith('# Milestones'));
+  await planning.getByRole('button', { name: 'Redo', exact: true }).click();
+  await page.waitForFunction(() => JSON.parse(window.fixture.read('Planning.canvas')).nodes.find(({ id }) => id === 'text').text === '# Revised milestones');
+
+  const header = text.locator('.lode-canvas-card-header');
+  const box = await header.boundingBox();
+  assert.ok(box);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 35, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForFunction(() => JSON.parse(window.fixture.read('Planning.canvas')).nodes.find(({ id }) => id === 'text').x !== -220);
+  await header.click();
+  const resize = text.locator('.svelte-flow__resize-control.bottom.right.handle');
+  await resize.waitFor();
+  const grip = await resize.boundingBox();
+  assert.ok(grip);
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 + 30, grip.y + grip.height / 2 + 20, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForFunction(() => JSON.parse(window.fixture.read('Planning.canvas')).nodes.find(({ id }) => id === 'text').width > 210);
+
+  const handle = (id, side) => planning.locator(`.svelte-flow__node[data-id="${id}"] [data-handleid="${side}"]`);
+  await handle('text', 'bottom').click();
+  await handle('file', 'bottom').click();
+  await page.waitForFunction(() => JSON.parse(window.fixture.read('Planning.canvas')).edges.length === 2);
+  const saved = await readCanvas('Planning.canvas');
+  assert.deepEqual(saved.metadata, { vendor: 'fixtures' });
+  assert.deepEqual(saved.nodes.find(({ id }) => id === 'file').metadata, { keep: true });
+  assert.equal(saved.nodes.find(({ id }) => id === 'file').subpath, '#Atlas');
+  assert.equal(saved.edges.find(({ id }) => id === 'review').label, 'Review');
+  assert.equal(saved.edges[1].fromSide, 'bottom');
+  assert.equal(saved.edges[1].toSide, 'bottom');
+
+  await page.evaluate(() => window.fixture.write('Planning.canvas', window.fixture.read('Planning.canvas') + '\n '));
+  await planning.getByRole('button', { name: 'Add group', exact: true }).click();
+  await planning.getByRole('alert').filter({ hasText: 'The source file changed' }).waitFor();
+  assert.equal((await readCanvas('Planning.canvas')).nodes.length, saved.nodes.length);
+  await planning.getByRole('button', { name: 'Save as a new canvas' }).click();
+  await pane.getByRole('region', { name: /^Planning copy\.canvas preview/ }).waitFor().catch(async (error) => {
+    throw new Error(`Canvas copy did not open. ${JSON.stringify(await pane.allTextContents())}`, { cause: error });
+  });
+  assert.equal((await readCanvas('Planning copy.canvas')).nodes.length, saved.nodes.length + 1);
+
+  await run('New Canvas');
+  const create = page.getByRole('dialog', { name: 'New Canvas', exact: true });
+  await create.getByRole('textbox', { name: 'Canvas name', exact: true }).fill('Fresh board');
+  await create.getByRole('button', { name: 'Create canvas', exact: true }).click();
+  await pane.getByText('No cards to show.', { exact: true }).waitFor();
+  assert.deepEqual(await readCanvas('Fresh board.canvas'), { nodes: [], edges: [] });
+  await edit();
+  const fresh = pane.getByRole('region', { name: 'Fresh board.canvas editor', exact: true });
+  await fresh.getByRole('button', { name: 'Add text card', exact: true }).click();
+  const freshText = fresh.getByRole('textbox', { name: 'Card text' });
+  await freshText.fill('A new board');
+  await freshText.press('Tab');
+  await page.waitForFunction(() => JSON.parse(window.fixture.read('Fresh board.canvas')).nodes[0]?.text === 'A new board');
+  await fresh.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.waitForFunction(() => JSON.parse(window.fixture.read('Fresh board.canvas')).nodes.length === 0);
+}

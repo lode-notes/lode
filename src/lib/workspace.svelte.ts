@@ -9,6 +9,7 @@ import { timestampedName } from './journal';
 import type { MergePlacement, MergePreview, NoteComposition, NoteRange } from './note-composition';
 import { writeNoteComposition } from './note-composition-write';
 import { analyzeNote, noteAttachmentReferences, noteMetadata, noteOutline, replaceEmbeddedBlock } from './markdown';
+import { taskMarkerChange } from './markdown-tasks';
 import { backgroundNoteLength, NoteAnalysisClient } from './note-analysis-client';
 import { frontmatter, frontmatterMetadata, migrateNoteProperties, noteProperties, readStructuredFrontmatter, removeNoteProperty, setNoteProperty, updateStructuredFrontmatter } from './frontmatter';
 import type { PropertyChangeRequest, PropertyValue } from './frontmatter';
@@ -18,8 +19,9 @@ import { tagInBranch, tagKey, tagName } from './note-tags';
 import type { TagBranch } from './note-tags';
 import { collectTagSchemas } from './tag-schemas';
 import { canvasByteLimit, parseCanvas } from './json-canvas';
-import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, LinkResolver, newBasePath, newNotePath, noteTitle, parentPath, pathInFolder } from './paths';
+import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, LinkResolver, newBasePath, newNotePath, noteTitle, parentPath, pathInFolder, portableFolder, projectLinkTarget, safeRelative } from './paths';
 import type { VaultLink } from './paths';
+import { resolveLinkedProjectNote } from './project-links';
 import { FileRecovery } from './recovery';
 import type { RecoveryDraft, RecoveryItem, RecoveryVersion } from './recovery';
 import { firstSampleNote, loadSampleNotes, loadSampleProject, saveSampleNote, saveSampleProject } from './sample';
@@ -581,8 +583,13 @@ export class Workspace {
   private attachmentIndex = new SvelteMap<string, CachedAttachment>();
   private attachmentCache = new SearchAttachmentCache();
   private searchDates = new Map<string, NonNullable<Awaited<ReturnType<DesktopVault['noteStamp']>>>>();
-  readonly resolver = $derived(new LinkResolver(this.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path),
-    Array.from(this.index, ([path, { aliases }]) => [path, aliases] as const)));
+  private readonly wikiCatalog = $derived.by(() => {
+    const aliases = new Map<string, readonly string[]>();
+    for (const [path, entry] of this.index) if (entry.aliases.length) aliases.set(path, entry.aliases);
+    const paths = this.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path);
+    return { aliases, resolver: new LinkResolver(paths, aliases) };
+  });
+  readonly resolver = $derived(this.wikiCatalog.resolver);
   linkSettings = $state.raw(loadLinkSettings());
 
   updateLinkSettings(settings: LinkSettings, persist = true) {
@@ -744,23 +751,25 @@ export class Workspace {
     }
   }
 
-  async selectProjectFolder(recent?: string) {
-    return recent && this.grantedRoots.has(recent) ? new DesktopVault(recent) : DesktopVault.pick(recent);
+  async selectProjectFolder(recent?: string, title?: string) {
+    return recent && this.grantedRoots.has(recent) ? new DesktopVault(recent) : DesktopVault.pick(recent, title);
   }
 
-  async openFolder(recent?: string, detachedPath?: string, grantedRoot?: string, preferredNote?: string) {
+  async openFolder(recent?: string, requested?: string | { projectNote: string }, grantedRoot?: string, preferredNote?: string) {
     if (this.busy) return;
     this.busy = this.managingFiles = true;
     this.error = '';
     try {
       if (!(await this.prepareToLeave())) return;
       // The native file scope already includes the folder selected by the originating window.
-      const root = grantedRoot ?? (detachedPath ? recent : undefined);
+      const root = grantedRoot ?? (typeof requested === 'string' && requested ? recent : undefined);
       const vault = root ? new DesktopVault(root) : await this.selectProjectFolder(recent);
       if (!vault) return;
       if (vault.root === this.vault?.root) return;
       const { entries, skippedFolders } = await vault.list();
-      if (detachedPath && !entries.some(({ path, kind }) => path === detachedPath && kind !== 'folder')) {
+      const requestedPath = typeof requested === 'string' ? requested
+        : requested && resolveLinkedProjectNote(entries, requested.projectNote);
+      if (typeof requested === 'string' && requested && !entries.some(({ path, kind }) => path === requested && kind !== 'folder')) {
         throw new Error('The tab’s file is no longer in the project.');
       }
       this.grantedRoots.add(vault.root);
@@ -776,7 +785,7 @@ export class Workspace {
       this.canvasIndex.clear();
       this.searchDates.clear();
       this.baseRevisions.clear();
-      const document = detachedPath ? (isMarkdown(detachedPath) ? await this.readDocument(detachedPath) : undefined) : await this.openFirstNote(preferredNote);
+      const document = requestedPath ? (isMarkdown(requestedPath) ? await this.readDocument(requestedPath) : undefined) : await this.openFirstNote(preferredNote);
       if (document) this.documents.set(document.active, document);
       this.startIndex(vault, skippedFolders);
       void this.runScheduledBackups(true);
@@ -1230,12 +1239,16 @@ export class Workspace {
     return documents;
   }
 
-  wikiSuggestions(from: string, query: string, liveHeadings?: () => readonly string[]) {
-    return wikiSuggestions(query, {
-      from, notes: this.notes, resolver: this.resolver, index: this.index, canCreate: Boolean(this.vault) && !this.busy,
-      pathStyle: this.linkSettings.wikiPathStyle,
+  async wikiSuggestions(from: string, query: string, signal: AbortSignal, liveHeadings?: () => readonly string[]) {
+    const entries = this.entries;
+    const vault = this.vault;
+    const pathStyle = this.linkSettings.wikiPathStyle;
+    const suggestions = await wikiSuggestions(query, {
+      ...this.wikiCatalog, from, notes: this.notes, canCreate: Boolean(vault) && !this.busy, pathStyle,
       headings: (path) => (path === from ? liveHeadings?.() : undefined) ?? this.index.get(path)?.headings ?? [],
-    });
+    }, signal);
+    return signal.aborted || entries !== this.entries || vault !== this.vault || pathStyle !== this.linkSettings.wikiPathStyle
+      ? [] : suggestions;
   }
 
   missingWikiNote(from: string, target: string) {
@@ -1254,11 +1267,12 @@ export class Workspace {
     }
   }
 
-  search(query: string): SearchHit[] {
+  search(query: string, folder?: string): SearchHit[] {
     const term = query.trim().toLowerCase();
     const titles: SearchHit[] = [];
     const bodies: SearchHit[] = [];
     for (const { path } of this.notes) {
+      if (folder && !pathInFolder(path, folder)) continue;
       const title = noteTitle(path);
       const detail = parentPath(path) || this.vault?.name || 'Sample project';
       if (!term || path.toLowerCase().includes(term)) {
@@ -1364,6 +1378,7 @@ export class Workspace {
     const resolver = this.resolver;
     return linkOccurrences(path, source).map((entry) => ({ ...entry,
       external: !entry.link.wiki && externalUrl(entry.link.target), destination: resolver.resolve(path, entry.link),
+      project: projectLinkTarget(entry.link)?.project,
     }));
   }
 
@@ -1430,8 +1445,8 @@ export class Workspace {
     return { results, skipped };
   }
 
-  async createNote(path: string, markdown: string) {
-    return this.manageVaultChange((vault) => this.createInVault(vault, path, markdown));
+  async createNote(path: string, markdown: string, updateLinks = this.linkSettings.updateLinks) {
+    return this.manageVaultChange((vault) => this.createInVault(vault, path, markdown, updateLinks));
   }
 
   async appendToNote(expected: DesktopVault, path: string, content: string, options: { initial?: string; heading?: { index: number; source: string } } = {}) {
@@ -1462,7 +1477,7 @@ export class Workspace {
         if (vault !== expected || !active()) throw new Error('Project access is no longer active.');
       };
       check();
-      return vault.prepareAttachmentFolder(folder, check);
+      return vault.prepareProjectFolder(folder, check);
     });
   }
 
@@ -1502,25 +1517,29 @@ export class Workspace {
     });
   }
 
-  async saveQuickCapture(content: string, now: Date) {
-    await this.manageFiles(async (vault) => {
+  async saveQuickCapture(content: string, now: Date, destination = quickCapturePath) {
+    const path = destination.trim();
+    if (!safeRelative(path) || !isMarkdown(path)) throw new Error('Enter a project-relative Markdown path such as Inbox/Notes.md.');
+    const name = fileName(path);
+    const folder = parentPath(path);
+    if (newNotePath(name) !== `${noteTitle(name)}.md`) throw new Error('Enter a valid destination note name.');
+    if (portableFolder(folder) !== folder) throw new Error('Enter a valid destination folder.');
+    return this.manageFiles(async (vault) => {
       const entry = `## ${now.toLocaleString()}\n\n${editorText(content)}\n`;
-      const path = await vault.findFolderNote(quickCapturePath);
-      if (!path) {
-        await this.createInVault(vault, quickCapturePath, `# ${noteTitle(quickCapturePath)}\n\n${entry}`);
-        return;
+      const directory = await vault.prepareProjectFolder(folder);
+      const existing = await vault.findFolderNote(name, directory);
+      if (!existing) {
+        const created = await this.createInVault(vault, directory ? `${directory}/${name}` : name, `# ${noteTitle(name)}\n\n${entry}`);
+        return created.path;
       }
 
-      const raw = await vault.readNote(path);
-      const text = editorText(raw);
-      const separator = !text || text.endsWith('\n\n') ? '' : text.endsWith('\n') ? '\n' : '\n\n';
-      const markdown = diskText(text + separator + entry, raw);
-      await vault.save(path, raw, markdown);
-      this.addImportedFile(path);
-      const document = this.documents.get(path);
-      if (document) document.replaceFromDisk(markdown, Date.now());
-      else this.indexNote(path, markdown);
-      this.reportPluginNoteChange(vault, path, raw, markdown);
+      await this.writeStoredNote(vault, existing, (raw) => {
+        const text = editorText(raw);
+        const separator = !text || text.endsWith('\n\n') ? '' : text.endsWith('\n') ? '\n' : '\n\n';
+        return diskText(text + separator + entry, raw);
+      });
+      this.addImportedFile(existing, vault);
+      return existing;
     });
   }
 
@@ -1624,6 +1643,21 @@ export class Workspace {
 
   async editBaseProperty(path: string, name: string, expected: string, next?: PropertyValue) {
     return this.editStoredNote(path, (raw) => this.basePropertyText(raw, expected, [{ name, value: next }]));
+  }
+
+  async toggleDataviewTask(path: string, expected: string, offset: number, checked: boolean) {
+    return this.editStoredNote(path, (raw) => {
+      if (editorText(raw) !== expected) throw new Error('The task’s source note changed. Refresh the view and try again.');
+      const change = taskMarkerChange(expected.slice(offset - 1, offset + 2), offset, checked, true);
+      if (!change) return raw;
+      // Convert the editor offset to the raw file so the line endings and BOM are preserved.
+      let position = raw.startsWith('\ufeff') ? change.from + 1 : change.from;
+      for (const newline of raw.matchAll(/\r\n/gu)) {
+        if (newline.index >= position) break;
+        position++;
+      }
+      return raw.slice(0, position) + change.insert + raw.slice(position + 1);
+    });
   }
 
   async editStoredFrontmatter(path: string, expected: string, data: PluginFrontmatter) {
@@ -2150,7 +2184,7 @@ export class Workspace {
       const links: string[] = [];
       let importedNotes = false;
       let problem = '';
-      const destination = await vault.prepareAttachmentFolder(folder);
+      const destination = await vault.prepareProjectFolder(folder);
       for (const { name, file } of files) {
         try {
           const path = await vault.importAttachment(destination, name, file);

@@ -6,6 +6,49 @@ import { createServer, preview } from 'vite';
 const serverOptions = { port: 0, strictPort: false };
 const testServer = () => process.env.LODE_TEST_PRODUCTION ? preview({ preview: serverOptions }) : createServer({ server: serverOptions });
 
+test('wiki suggestions follow the latest query and insert a heading with Tab', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const url = new URL(server.resolvedUrls.local[0]);
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Start of note');
+      localStorage.setItem('lode.sample-notes.v1.Writing/Paste to Markdown.md', '## Clipboard workflow\n\nUse the clipboard.');
+    });
+    await page.goto(url.href);
+    await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+    await page.getByRole('button', { name: 'Commands', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Switch to Source');
+    const source = page.getByRole('option').filter({ has: page.getByText('Switch to Source', { exact: true }) });
+    if (await source.isEnabled()) await source.click();
+    else await page.keyboard.press('Escape');
+
+    const editor = page.getByRole('textbox', { name: 'Markdown editor', exact: true });
+    const menu = page.getByRole('listbox', { name: 'Link suggestions' });
+    await editor.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('[[Dai');
+    await menu.getByRole('option', { name: /Daily notes/, selected: true }).waitFor();
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace');
+    await page.keyboard.type('Paste to Markdown#Cli');
+    await menu.getByRole('option', { name: /^Clipboard workflow/, selected: true }).waitFor();
+    assert.equal(await menu.getByRole('option').count(), 1);
+    await page.keyboard.press('Tab');
+    await editor.locator('.cm-line').filter({ hasText: '[[Paste to Markdown#clipboard-workflow]]' }).waitFor();
+
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('[[Wiki');
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+  } finally { await browser?.close(); await server.close(); }
+});
+
 test('Live Preview heading fold arrows appear on hover only while the heading is rendered', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;
