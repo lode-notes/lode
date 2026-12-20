@@ -30,6 +30,7 @@
   let player = $state<HTMLMediaElement>();
   const media = $derived(mediaKind(path));
   const pdf = $derived(isPdf(path));
+  const spreadsheet = $derived(/\.xlsx$/i.test(path));
   const canOpenSystemViewer = $derived(pdf && !mobileApp);
   const pdfTarget = $derived(pdfLink ?? (match?.location?.kind === 'pdf' ? { page: match.location.page } : undefined));
 
@@ -88,7 +89,8 @@
   });
 </script>
 
-<div class="attachment-pane" class:pdf-attachment={pdf} bind:this={pane} role="presentation" tabindex="-1" oncontextmenu={attachmentContextMenu}>
+<div class="attachment-pane" class:pdf-attachment={pdf} class:spreadsheet-attachment={spreadsheet}
+  bind:this={pane} role="presentation" tabindex="-1" oncontextmenu={attachmentContextMenu}>
   {#if match?.location}
     <p class="search-passage"><strong>{searchMatchLabel(match)}</strong> {match.before}<mark>{match.text}</mark>{match.after}</p>
   {/if}
@@ -99,6 +101,14 @@
       <PdfViewer {vault} {path} destination={pdfTarget} scrollPane={pane} {oncopy} />
     {:catch}
       <p role="alert">Could not load the PDF viewer.</p>
+    {/await}
+  {:else if spreadsheet}
+    {#await import('./SpreadsheetViewer.svelte')}
+      <p role="status">Opening workbook…</p>
+    {:then { default: SpreadsheetViewer }}
+      <SpreadsheetViewer {vault} {path} />
+    {:catch}
+      <p role="alert">Could not load the spreadsheet viewer.</p>
     {/await}
   {:else if url && media}
     <div class="empty-state"><h1>{fileName(path)}</h1></div>

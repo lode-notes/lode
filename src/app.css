@@ -757,6 +757,8 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .empty-state :is(h1,p) { margin: 0; }
 .attachment-pane { display: grid; flex: 1; min-height: 0; align-content: center; justify-items: center; gap: 13px; overflow: auto; padding: 20px; }
 .attachment-pane.pdf-attachment { align-content: start; grid-template-columns: minmax(0, 1fr); }
+.attachment-pane.spreadsheet-attachment { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.spreadsheet-attachment .recovery-actions { align-self: center; }
 .attachment-pane img { max-height: 55vh; }
 .primary, .secondary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 35px; padding: 6px 11px; border-radius: var(--lode-control-radius); font-weight: 600; }
 .primary { background: var(--accent); color: var(--accent-ink); }

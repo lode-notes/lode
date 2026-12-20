@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createRequire, stripTypeScriptTypes } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { atRule } from 'postcss';
@@ -42,6 +42,7 @@ export default defineConfig({
         }
       }
       this.emitFile({ type: 'asset', fileName: 'licenses/pdfjs.txt', source: readFileSync(require.resolve('pdfjs-dist/LICENSE')) });
+      this.emitFile({ type: 'asset', fileName: 'licenses/sheetjs.txt', source: readFileSync(new URL('./LICENSE', pathToFileURL(require.resolve('xlsx')))) });
       this.emitFile({ type: 'asset', fileName: 'licenses/mermaid.txt', source: readFileSync(new URL('./docs/licenses/mermaid.txt', import.meta.url)) });
       this.emitFile({ type: 'asset', fileName: 'licenses/temml.txt', source: readFileSync(require.resolve('temml/LICENSE')) });
       this.emitFile({ type: 'asset', fileName: 'licenses/noto-sans-math.txt', source: readFileSync(require.resolve('@fontsource/noto-sans-math/LICENSE')) });
@@ -54,7 +55,7 @@ export default defineConfig({
   }],
   clearScreen: false,
   envPrefix: ['VITE_', 'TAURI_ENV_PLATFORM'],
-  optimizeDeps: { include: ['@lezer/markdown'] },
+  optimizeDeps: { include: ['@lezer/markdown', 'xlsx/dist/xlsx.mini.min.js'] },
   css: { postcss: { plugins: [{
     postcssPlugin: 'lode-base-layer',
     OnceExit(root) {
