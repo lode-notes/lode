@@ -96,7 +96,7 @@ export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> 
       text: text.status === 'fulfilled' ? text.value : '',
       files: files.status === 'fulfilled' ? files.value : [],
     };
-    if (mode !== 'attachment' && !result.text && !result.files.length && clipboard.readText) {
+    if (mode !== 'attachment' && !result.text && clipboard.readText) {
       try { result.text = await clipboard.readText(); }
       catch { /* Keep any readable rich formats and report their failures below. */ }
     }
@@ -120,7 +120,7 @@ export function preparePaste(mode: Exclude<PasteMode, 'attachment'>, { html, tex
   if (mode === 'table') {
     const table = convertClipboard(html, '', true);
     if (table.markdown) return { data: table, block: true };
-    const markdown = clipboardTextTable(text, true);
+    const markdown = readClipboardGrid(text) ? text.trim() : clipboardTextTable(text, true);
     if (markdown) return { data: { source: 'text', markdown }, block: true };
     return;
   }

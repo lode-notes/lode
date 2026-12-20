@@ -21,7 +21,7 @@ const { linkMention, mentionOccurrences, mentionPattern } = await server.ssrLoad
 const { markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts');
 const { tagRename } = await server.ssrLoadModule('/src/lib/note-tag-rename.ts');
 const { noteMetadata } = await server.ssrLoadModule('/src/lib/markdown.ts');
-const { navigateTable, planTablePaste, readClipboardGrid, resizeTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
+const { insertTable, navigateTable, planTablePaste, readClipboardGrid, resizeTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
 const { insertMarkdownAction, markdownActions } = await server.ssrLoadModule('/src/lib/editor-commands.ts');
 const { listNewline, listSelection, listSubtreeEdit } = await server.ssrLoadModule('/src/lib/list-subtree.ts');
 const { closeTab, cycleTab, notePane, openTab, openTabInPanes, pinTab, stepTab, toggleRecentTab, transferTab } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
@@ -37,7 +37,7 @@ const { summarizeTableValues } = await server.ssrLoadModule('/src/lib/markdown-t
 const { LinkResolver, linkFragment, newNotePath } = await server.ssrLoadModule('/src/lib/paths.ts');
 const { missingWikiNote, wikiSuggestions } = await server.ssrLoadModule('/src/lib/wiki-completion.ts');
 const { clipboardTextTable, pasteLink } = await server.ssrLoadModule('/src/lib/paste-text.ts');
-const { readClipboard } = await server.ssrLoadModule('/src/lib/paste.ts');
+const { clipboardTableGrid, preparePaste, readClipboard } = await server.ssrLoadModule('/src/lib/paste.ts');
 const { pdfMarkdown, pdfOcrMarkdown } = await server.ssrLoadModule('/src/lib/pdf-markdown.ts');
 const { pdfHighlightMarkdown } = await server.ssrLoadModule('/src/lib/pdf-highlight.ts');
 const { markdownFileLink } = await server.ssrLoadModule('/src/lib/markdown-file-link.ts');
@@ -311,6 +311,41 @@ test('Paste as table accepts CSV cells containing tabs', () => {
     assert.equal(clipboardTextTable(`Name,Value\nExample,${cell}`, true),
       '| Name | Value |\n| --- | --- |\n| Example | left\tright |');
   }
+});
+
+test('Paste as table reads a BOM before a quoted CSV field', () => {
+  assert.equal(clipboardTextTable('\uFEFF"Last, First",Role\r\n"Ng, Taylor",Writer', true),
+    '| Last, First | Role |\n| --- | --- |\n| Ng, Taylor | Writer |');
+});
+
+test('pasting a blank spreadsheet range clears every cell in the range', () => {
+  const source = '| A | B |\n| --- | --- |\n| first | second |\n| third | fourth |';
+  const state = tableEditor(source, source.indexOf('first'));
+  const grid = clipboardTableGrid({ html: '', text: '\t\r\n\t\r\n', files: [] });
+  assert.deepEqual(grid, [['', ''], ['', '']]);
+  const plan = planTablePaste(state, tableAt(state), grid);
+  assert.equal(plan.overwritten, 4);
+  assert.deepEqual(tableAt(state.update(plan.change).state).rows.slice(1).map(({ cells }) =>
+    cells.map(({ value }) => value)), grid);
+});
+
+test('Paste as table preserves an existing Markdown table and its alignment', () => {
+  const text = '| Label | Value |\n| :--- | ---: |\n| **Name** | 12 |';
+  assert.deepEqual(preparePaste('table', { html: '', text, files: [] }, ''), {
+    data: { source: 'text', markdown: text }, block: true,
+  });
+});
+
+test('smart paste recovers the plain-text representation even when the clipboard also has an image', async (t) => {
+  const url = 'https://example.com/photo';
+  mockClipboard(t, {
+    read: async () => [{ types: ['image/png'], getType: async () => new Blob(['pixels'], { type: 'image/png' }) }],
+    readText: async () => url,
+  });
+  const clipboard = await readClipboard('smart');
+  assert.equal(clipboard.files.length, 1);
+  assert.equal(clipboard.text, url);
+  assert.equal(preparePaste('smart', clipboard, 'Photo').data.markdown, `[Photo](${url})`);
 });
 
 test('paste as table can fall back to text-only clipboard access', async (t) => {
@@ -746,6 +781,20 @@ function editList(source, word, action) {
 function tableEditor(doc, anchor = doc.length) {
   return EditorState.create({ doc, selection: { anchor }, extensions: [markdownEditor] });
 }
+
+test('pasting a Markdown table pads short rows and rejects content outside the table', () => {
+  const text = 'First | Second\r\n--- | ---\r\n| One |';
+  assert.deepEqual(readClipboardGrid(text), [['First', 'Second'], ['One', '']]);
+  assert.equal(readClipboardGrid(text + '\r\n# Heading | outside the table'), undefined);
+});
+
+test('Insert table leaves YAML frontmatter intact', () => {
+  const source = '---\ntitle: Meeting\n---\n\nNotes';
+  for (const anchor of [0, source.indexOf('Meeting'), source.lastIndexOf('---')]) {
+    assert.equal(insertTable(tableEditor(source, anchor)), undefined);
+  }
+  assert.ok(insertTable(tableEditor(source)));
+});
 
 test('range paste previews overwritten cells, clears pasted blanks, and grows from the starting cell', () => {
   const source = '> | A | B |\n> | :- | -: |\n> | left | old |\n\nOutside';

@@ -156,7 +156,8 @@ function sameText(left: string, right: string, matchCase: boolean) {
 }
 
 export function matchesSearchPath(path: string, term: SearchTerm, matchCase: boolean) {
-  return term.kind === 'regex' ? test(getPattern(term, matchCase, false), path) : sameText(path, term.value, matchCase);
+  return term.kind === 'regex' ? test(getPattern(term, matchCase, false), path)
+    : sameText(path.normalize('NFC'), term.value.normalize('NFC'), matchCase);
 }
 
 export class IndexedSearchDocument {
@@ -185,7 +186,12 @@ export class IndexedSearchDocument {
     if (source === undefined) return [];
     if (type === 'line') {
       if (!this.lines) {
-        this.lines = this.starts().map((from, index, starts) => ({ from, to: (starts[index + 1] ?? source.length + 1) - 1 }));
+        this.lines = this.starts().map((from, index, starts) => {
+          const next = starts[index + 1];
+          if (next === undefined) return { from, to: source.length };
+          const breakLength = source[next - 2] === '\r' && source[next - 1] === '\n' ? 2 : 1;
+          return { from, to: next - breakLength };
+        });
       }
       return this.lines;
     }
@@ -259,7 +265,9 @@ export class IndexedSearchDocument {
     if (!this.lineStarts) {
       this.lineStarts = [0];
       const source = this.source ?? '';
-      for (let at = source.indexOf('\n'); at !== -1; at = source.indexOf('\n', at + 1)) this.lineStarts.push(at + 1);
+      for (const lineBreak of source.matchAll(/\r\n?|\n/gu)) {
+        this.lineStarts.push(lineBreak.index + lineBreak[0].length);
+      }
     }
     return this.lineStarts;
   }
@@ -271,7 +279,7 @@ export class IndexedSearchDocument {
     const low = floorIndex(starts, from, (start) => start);
     const anchorOffset = Math.min(32, from);
     const start = Math.max(starts[low], from - 96);
-    const tail = source.slice(to, Math.min(to + 97, location?.to ?? source.length)).split('\n', 1)[0];
+    const tail = source.slice(to, Math.min(to + 97, location?.to ?? source.length)).split(/[\r\n]/u, 1)[0];
     const text = source.slice(from, Math.min(to, from + 160));
     const endAnchor = to - from > 160 ? source.slice(to - 32, to + 32) : undefined;
     return {

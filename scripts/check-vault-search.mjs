@@ -9,7 +9,7 @@ const server = await createServer({
 });
 after(() => server.close());
 const { parseSearch } = await server.ssrLoadModule('/src/lib/search-query.ts');
-const { IndexedSearchDocument, locateSearchMatch, searchMatchLabel, searchResultLinks } = await server.ssrLoadModule('/src/lib/vault-search.ts');
+const { IndexedSearchDocument, locateSearchMatch, matchesSearchPath, searchMatchLabel, searchResultLinks } = await server.ssrLoadModule('/src/lib/vault-search.ts');
 const { VaultSearchClient } = await server.ssrLoadModule('/src/lib/search-client.ts');
 const { LinkResolver } = await server.ssrLoadModule('/src/lib/paths.ts');
 const { noteAttachmentReferences } = await server.ssrLoadModule('/src/lib/markdown.ts');
@@ -33,6 +33,16 @@ test('line searches inside a task use only the part of the line in the task', ()
   assert.equal(search('task-todo:line:(Send invoice)', fixture).length, 1);
   assert.equal(search('task-todo:line:"[ ]"', fixture).length, 0);
   assert.equal(search('task-todo:line:receipt', fixture).length, 0);
+});
+
+test('line search recognizes CRLF and CR in attachment text and preserves match offsets', () => {
+  const text = 'Heading\r\nFirst line\rSecond line\r\nFooter';
+  const fixture = [{ path: 'Manual.pdf', passages: [{ text, location: { kind: 'pdf', page: 2 } }] }];
+  const [hit] = search('line:/^(First|Second) line$/', fixture);
+  assert.deepEqual(hit.matches.map(({ line, from, to, after, location }) =>
+    [line, text.slice(from, to), after, location.page]), [[2, 'First line', '', 2], [3, 'Second line', '', 2]]);
+  const [partial] = search('content:First', fixture);
+  assert.equal(partial.matches[0].after, ' line');
 });
 
 test('a long match at the former end of a note survives appended text', () => {
@@ -95,12 +105,26 @@ test('transcript parsing distinguishes cue identifiers from format headers', () 
   assert.deepEqual(transcriptPassages(srt).map(({ text }) => text), ['Third cue']);
 });
 
+test('transcript indexing preserves literal angle brackets and removes cue markup', () => {
+  const vtt = 'WEBVTT\n\n00:01.000 --> 00:02.000\n<v Speaker><c.math>1 < 2 and 3 > 2</c> <00:01.500><i>yes</i>';
+  assert.deepEqual(transcriptPassages(vtt).map(({ text }) => text), ['1 < 2 and 3 > 2 yes']);
+  const srt = '1\n00:00:01,000 --> 00:00:02,000\n<font color="red">Keep <filename> <b>here</b></font>';
+  assert.deepEqual(transcriptPassages(srt).map(({ text }) => text), ['Keep <filename> here']);
+});
+
 test('transcript pairing recognizes case and Unicode variants without guessing between recordings', () => {
   const recording = 'Audio/Café.MP4';
   assert.equal(transcriptMedia('audio/Cafe\u0301.mp4.vtt', [recording]), recording);
   assert.equal(transcriptMedia('Audio/café.srt', [recording]), recording);
   assert.equal(transcriptMedia('Audio/café.srt', [recording, 'Audio/Cafe\u0301.wav']), undefined);
   assert.equal(transcriptMedia('Audio/Café.MP4.srt', [recording, 'Audio/CAFÉ.mp4']), recording);
+});
+
+test('a transcript with a bare stem pairs only when it is unique across case and Unicode variants', () => {
+  const wav = 'Audio/Café.wav';
+  const mp4 = 'Audio/CAFE\u0301.mp4';
+  assert.equal(transcriptMedia('Audio/Café.vtt', [wav, mp4]), undefined);
+  assert.equal(transcriptMedia('Audio/Café.wav.vtt', [wav, mp4]), wav);
 });
 
 test('regular expressions with explicit flags preserve their case behavior', () => {
@@ -204,6 +228,14 @@ test('combines Boolean expressions, phrases, glob and scope filters', () => {
   assert.deepEqual(paths('ignore-case:nasa', true), ['Projects/Atlas.md']);
   assert.deepEqual(paths('match-case:nasa'), []);
   assert.deepEqual(paths('content:/nasa/i', true), ['Projects/Atlas.md']);
+});
+
+test('exact folder and link filters match canonically equivalent Unicode paths', () => {
+  const fixture = [{ path: 'Cafe\u0301/Notes.md' }];
+  assert.equal(search('folder:"Café"', fixture, true).length, 1);
+  assert.equal(search('folder:"CAFÉ"', fixture, true).length, 0);
+  assert.equal(search('folder:"CAFÉ"', fixture).length, 1);
+  assert.equal(matchesSearchPath(fixture[0].path, { kind: 'phrase', value: 'Café/Notes.md' }, true), true);
 });
 
 test('folder searches match the immediate parent, with a dot for the project root', () => {

@@ -67,9 +67,10 @@ function tableWidth(rows: string[][] | undefined) {
 }
 
 export function clipboardTextTable(input: string, explicit = false) {
-  if (!explicit && !input.includes('\t')) return;
-  const text = input.replace(/\r\n?/g, '\n');
-  if (!text.trim() || (!explicit && !text.includes('\n'))) return;
+  const hasTabs = input.includes('\t');
+  if (!explicit && !hasTabs) return;
+  const text = input.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  if ((!text.trim() && !hasTabs) || (!explicit && !text.includes('\n'))) return;
   let rows = delimitedRows(text, '\t');
   if (!explicit) {
     // One line, tab indentation, and Markdown source are too ambiguous to reinterpret.

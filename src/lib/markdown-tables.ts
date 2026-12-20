@@ -1,6 +1,7 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { EditorState, TransactionSpec } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
+import { parser, Table as MarkdownTable } from '@lezer/markdown';
 import { frontmatter } from './frontmatter';
 import { calculateTableFormulas, numericTableValue, remapTableFormula, summarizeTableValues, tableFormulaComment } from './markdown-table-formulas';
 
@@ -67,13 +68,20 @@ function isTableDivider(cells: Cell[]) {
   return cells.every(({ value }) => /^:?-+:?$/.test(value));
 }
 
+const clipboardTableParser = parser.configure(MarkdownTable);
+
 export function readClipboardGrid(markdown: string) {
-  const lines = markdown.trim().split(/\r?\n/).map((line) => line.trim());
-  const rows = lines.map((line) => readRow(line, 0).cells);
-  const [header, separator, ...body] = rows;
-  if (!separator || !isTableDivider(separator) || rows.some((cells, index) =>
-    cells.length !== header.length || (cells.length === 1 && !lines[index].startsWith('|')))) return;
-  return [header, ...body].map((cells) => cells.map(({ value }) => value));
+  if (!markdown.includes('|')) return;
+  const source = markdown.trim().replace(/\r\n?/g, '\n');
+  const table = clipboardTableParser.parse(source).topNode.firstChild;
+  if (table?.name !== 'Table' || table.nextSibling) return;
+  const header = table.getChild('TableHeader')!;
+  const divider = table.getChild('TableDelimiter')!;
+  const readCells = ({ from, to }: SyntaxNode) => readRow(source.slice(from, to), from).cells;
+  const width = readCells(divider).length;
+  const rows = [header, ...table.getChildren('TableRow')].map(readCells);
+  if (rows[0].length !== width || rows.some((cells) => cells.length > width)) return;
+  return rows.map((cells) => Array.from({ length: width }, (_, column) => cells[column]?.value ?? ''));
 }
 
 function tableNodeAt(state: EditorState, position: number) {
@@ -218,9 +226,14 @@ function replaceTableStructure(state: EditorState, table: Table, rows: string[][
 
 export const defaultTableColumns = 3;
 
+function inFrontmatter(state: EditorState, position: number) {
+  return /^\uFEFF?---[ \t]*$/.test(state.doc.line(1).text) && position < (frontmatter(state.doc.toString())?.end ?? 0);
+}
+
 export function insertTable(state: EditorState, columns = defaultTableColumns): TransactionSpec | undefined {
   if (state.readOnly || state.selection.ranges.length !== 1) return;
   const line = state.doc.lineAt(state.selection.main.to);
+  if (inFrontmatter(state, line.from)) return;
   const tree = ensureSyntaxTree(state, line.to, 15) ?? syntaxTree(state);
   for (let node: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(line.to, -1); node; node = node.parent) {
     if (['Table', 'FencedCode', 'CodeBlock', 'HTMLBlock'].includes(node.name)) return;
@@ -250,7 +263,7 @@ function navigateTableDraft(state: EditorState, direction: TableDirection): Tran
   while (block.parent && block.parent.name !== 'Document') block = block.parent;
   const from = line.from + prefix.length;
   if (block.name !== 'Paragraph' || block.from !== from || block.to !== line.to) return;
-  if (/^\uFEFF?---[ \t]*$/.test(state.doc.line(1).text) && line.from < (frontmatter(state.doc.toString())?.end ?? 0)) return;
+  if (inFrontmatter(state, line.from)) return;
 
   const { cells } = readRow(line.text.slice(prefix.length), from, true);
   if (!cells.some(({ value }) => value)) return;
@@ -450,7 +463,7 @@ function tableForRepair(state: EditorState, table: Table | undefined) {
     const width = table.alignments.length;
     if (table.rows.every(({ cells }) => cells.length === width)) return;
   }
-  if (/^\uFEFF?---[ \t]*$/.test(state.doc.line(1).text) && position < (frontmatter(state.doc.toString())?.end ?? 0)) return;
+  if (inFrontmatter(state, position)) return;
   return table;
 }
 

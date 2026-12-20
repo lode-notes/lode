@@ -7,7 +7,8 @@ import type { SearchPassage } from './vault-search';
 import { isSearchTranscript, transcriptPassages } from './search-transcripts';
 
 export function attachmentSearchKey(path: string, stamp: string, ocr: PdfOcrOptions | undefined) {
-  return JSON.stringify([stamp, isSearchTranscript(path) ? undefined : ocr]);
+  // Version transcript extraction so existing cues are reindexed after parser changes.
+  return JSON.stringify([stamp, isSearchTranscript(path) ? 1 : ocr]);
 }
 
 export function searchableAttachment(path: string) {

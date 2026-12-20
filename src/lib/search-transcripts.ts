@@ -4,6 +4,7 @@ import type { SearchPassage } from './vault-search';
 export const isSearchTranscript = (path: string) => /\.(?:vtt|srt)$/iu.test(path);
 
 const timestamp = /^(?:(\d{2,}):)?([0-5]\d):([0-5]\d)[.,](\d{3})$/u;
+const cueMarkup = /<\/?(?:b|i|u|s|c|v|lang|ruby|rt|font|br)(?=[\t .>]|\/>)[^<>\n]*>|<(?:(?:\d{2,}):)?[0-5]\d:[0-5]\d\.\d{3}>/giu;
 
 function cueTime(value: string) {
   const parsed = timestamp.exec(value);
@@ -28,7 +29,7 @@ export function transcriptPassages(source: string): SearchPassage[] {
     const seconds = cueTime(row[1]);
     const end = cueTime(row[2]);
     if (!Number.isFinite(seconds) || !Number.isSafeInteger(Math.round(end * 1000)) || end <= seconds) continue;
-    const text = lines.slice(timing + 1).join('\n').replace(/<[^>\n]*>/gu, '')
+    const text = lines.slice(timing + 1).join('\n').replace(cueMarkup, '')
       .replace(/&(amp|lt|gt|nbsp|lrm|rlm);/gu, (_, entity: string) => cueEntities[entity]).trim();
     if (text) passages.push({ text, location: { kind: 'transcript', seconds } });
   }
@@ -43,8 +44,6 @@ export function transcriptMedia(path: string, attachments: readonly string[]) {
   if (media.includes(stem)) return stem;
   const fullMatches = media.filter((candidate) => normalize(candidate) === key);
   if (fullMatches.length) return fullMatches.length === 1 ? fullMatches[0] : undefined;
-  const exact = media.filter((candidate) => candidate.replace(/\.[^./]+$/u, '') === stem);
-  if (exact.length) return exact.length === 1 ? exact[0] : undefined;
   const matches = media.filter((candidate) => normalize(candidate.replace(/\.[^./]+$/u, '')) === key);
   if (matches.length === 1) return matches[0];
 }
