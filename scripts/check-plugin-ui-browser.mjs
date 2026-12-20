@@ -10,9 +10,18 @@ async function readPackage(path) {
   const bytes = await readFile(path);
   return { ...JSON.parse(bytes), sha256: createHash('sha256').update(bytes).digest('hex') };
 }
-const [aiPackage, chartsPackage] = await Promise.all([
+const [aiPackage, chartsPackage, spreadsheetPackage] = await Promise.all([
   readPackage(process.env.LODE_TEST_AI_PACKAGE), readPackage(process.env.LODE_TEST_CHARTS_PACKAGE),
+  readPackage(process.env.LODE_TEST_IRONCALC_PACKAGE),
 ]);
+let workbookBytes;
+if (spreadsheetPackage) {
+  const { utils, write } = await import('xlsx');
+  const workbook = utils.book_new();
+  utils.book_append_sheet(workbook, utils.aoa_to_sheet([[10, { t: 'n', f: 'A1*2', v: 20 }]]), 'Summary');
+  utils.book_append_sheet(workbook, utils.aoa_to_sheet([['Second sheet']]), 'Details');
+  workbookBytes = [...new Uint8Array(write(workbook, { type: 'array', bookType: 'xlsx' }))];
+}
 
 for (const mobile of [false, true]) {
   test(`plugin porting adapters and trusted UI on ${mobile ? 'mobile' : 'desktop'}`, { timeout: 90_000 }, async () => {
@@ -26,16 +35,24 @@ for (const mobile of [false, true]) {
       page.setDefaultTimeout(12_000);
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      await page.addInitScript(({ mobile, aiPackage, chartsPackage }) => {
+      await page.addInitScript(({ mobile, aiPackage, chartsPackage, spreadsheetPackage, workbookBytes }) => {
         const root = mobile ? '/private/Projects/Review fixture' : 'C:/Review fixture';
         const encoder = new TextEncoder();
         const files = new Map([`${root}/Home.md`, `${root}/Today.md`].map((path) => [path, encoder.encode('# Note\n')]));
+        const workbookPath = `${root}/Workbook fixture.xlsx`;
+        const stamps = new Map();
+        const updateWorkbook = (data) => {
+          files.set(workbookPath, Uint8Array.from(data));
+          stamps.set(workbookPath, (stamps.get(workbookPath) ?? Date.now()) + 1000);
+        };
+        if (spreadsheetPackage) updateWorkbook(workbookBytes);
         const updateCsv = (text) => files.set(`${root}/Chart fixture.csv`, encoder.encode(text));
         if (chartsPackage) updateCsv('Month,Total\nJun,12\n');
         const handles = new Map();
         let handle = 0;
         const metadata = (path) => ({ size: files.get(path)?.length ?? 0,
-          isFile: files.has(path), isDirectory: path === root, isSymlink: false, mtime: null });
+          isFile: files.has(path), isDirectory: path === root, isSymlink: false,
+          mtime: stamps.has(path) ? new Date(stamps.get(path)).toISOString() : null });
         const plugin = {
           manifest: {
             id: 'example.review', name: 'Review fixture', author: 'Example', description: 'Test the review UI',
@@ -62,6 +79,7 @@ for (const mobile of [false, true]) {
           },
         };
         const charts = chartsPackage && { ...terminal, sha256: chartsPackage.sha256, manifest: chartsPackage.manifest };
+        const spreadsheets = spreadsheetPackage && { ...terminal, sha256: spreadsheetPackage.sha256, manifest: spreadsheetPackage.manifest };
         const catalogListing = {
           id: 'example.catalog-only', name: 'Catalog-only fixture', author: 'Example', description: 'A downloadable plugin',
           version: '1.0.0', apiVersion: 15, repository: 'example/catalog-only', sha256: 'f'.repeat(64),
@@ -71,10 +89,11 @@ for (const mobile of [false, true]) {
           project: root, id: plugin.manifest.id, fingerprint: plugin.sha256, permissions: plugin.manifest.permissions,
         }, {
           project: root, id: terminal.manifest.id, fingerprint: terminal.sha256, permissions: [],
-        }, ...[ai, charts].filter(Boolean).map(({ manifest, sha256 }) => ({
+        }, ...[ai, charts, spreadsheets].filter(Boolean).map(({ manifest, sha256 }) => ({
           project: root, id: manifest.id, fingerprint: sha256, permissions: manifest.permissions,
         }))]));
-        const fixture = window.fixture = { paneStates: [], activations: 0, questions: [], models: ['local-model:latest'], updateCsv };
+        const fixture = window.fixture = { paneStates: [], activations: 0, questions: [], models: ['local-model:latest'], updateCsv,
+          updateWorkbook: () => updateWorkbook(workbookBytes), readWorkbook: () => [...files.get(workbookPath)] };
         let imported;
         let catalogInstall;
         const replies = new Map();
@@ -116,13 +135,17 @@ for (const mobile of [false, true]) {
                 files.set(file.path, Uint8Array.from([...original, ...args.data]));
                 return args.data.length;
               }
-              case 'plugin:fs|rename': files.set(args.newPath, files.get(args.oldPath)); files.delete(args.oldPath); return;
+              case 'plugin:fs|rename':
+                if (args.newPath === workbookPath) updateWorkbook(files.get(args.oldPath));
+                else files.set(args.newPath, files.get(args.oldPath));
+                files.delete(args.oldPath);
+                return;
               case 'plugin:fs|remove': files.delete(path); return;
               case 'plugin:resources|close': handles.delete(rid); return;
               case 'community_settings': return {
                 enabled: true, safeMode: false, defaultRepository: 'example/catalog', officialRepository: 'lode-notes/official-plugins',
               };
-              case 'community_plugins': return structuredClone([plugin, terminal, ai, charts, imported, catalogInstall].filter(Boolean));
+              case 'community_plugins': return structuredClone([plugin, terminal, ai, charts, spreadsheets, imported, catalogInstall].filter(Boolean));
               case 'community_ai_key': return false;
               case 'community_ai_list_models':
                 if (args.provider !== 'local' || args.endpoint !== 'http://127.0.0.1:11434/v1') throw new Error('Expected the local model endpoint');
@@ -221,6 +244,12 @@ for (const mobile of [false, true]) {
                   window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail }));
                   return;
                 }
+                if (args.id === spreadsheets?.manifest.id) {
+                  if (mobile || args.sha256 !== spreadsheets.sha256) throw new Error('Expected the desktop IronCalc package');
+                  const detail = new Function(spreadsheetPackage.webview + '\nreturn LodeWebviewPlugin;');
+                  window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail }));
+                  return;
+                }
                 if (args.id === imported?.manifest.id) {
                   window.dispatchEvent(new CustomEvent(`lode:trusted-plugin:${args.token}`, { detail: () => ({
                     activate() {
@@ -245,7 +274,7 @@ for (const mobile of [false, true]) {
             }
           },
         };
-      }, { mobile, aiPackage, chartsPackage });
+      }, { mobile, aiPackage, chartsPackage, spreadsheetPackage: mobile ? undefined : spreadsheetPackage, workbookBytes });
 
       await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 45_000 });
       if (!mobile && aiPackage) {
@@ -655,6 +684,45 @@ for (const mobile of [false, true]) {
         const fallback = page.locator('pre > code.language-lode-chart:visible');
         assert.equal(await fallback.count(), 2);
         assert.deepEqual((await fallback.allTextContents()).map((code) => JSON.parse(code).source.kind).sort(), ['csv', 'table']);
+      }
+
+      if (spreadsheetPackage && !mobile) {
+        await page.evaluate(() => window.fixture.api.workspace.openFile('Workbook fixture.xlsx'));
+        const spreadsheet = page.getByRole('region', { name: 'Spreadsheet Workbook fixture.xlsx' });
+        await spreadsheet.getByRole('button', { name: 'B1, 20', exact: true }).waitFor();
+        const denied = await page.evaluate(async () => {
+          try {
+            await window.fixture.api.projectFiles.replace({ path: 'Workbook fixture.xlsx', size: 0, stamp: '' }, new Blob());
+          } catch (error) { return error.message; }
+        });
+        assert.match(denied, /attachments:write/);
+        await spreadsheet.getByRole('textbox', { name: 'Edit A1' }).fill('30');
+        await spreadsheet.getByRole('button', { name: 'Apply', exact: true }).click();
+        await spreadsheet.getByRole('button', { name: 'B1, 60', exact: true }).waitFor();
+        await spreadsheet.getByRole('button', { name: 'Save', exact: true }).click();
+        await spreadsheet.getByRole('status').getByText('Saved.', { exact: true }).waitFor();
+        const { read } = await import('xlsx');
+        const edited = read(Uint8Array.from(await page.evaluate(() => window.fixture.readWorkbook())));
+        assert.equal(edited.Sheets.Summary.A1.v, 30);
+        assert.equal(edited.Sheets.Summary.B1.f, 'A1*2');
+        assert.equal(edited.Sheets.Details.A1.v, 'Second sheet');
+        await spreadsheet.getByRole('button', { name: 'C1', exact: true }).click();
+        await spreadsheet.getByRole('textbox', { name: 'Edit C1' }).fill('Updated');
+        await spreadsheet.getByRole('button', { name: 'Apply', exact: true }).click();
+        await spreadsheet.getByRole('button', { name: 'Save', exact: true }).click();
+        await spreadsheet.getByRole('status').getByText('Saved.', { exact: true }).waitFor();
+        const resaved = read(Uint8Array.from(await page.evaluate(() => window.fixture.readWorkbook())));
+        assert.equal(resaved.Sheets.Summary.A1.v, 30);
+        assert.equal(resaved.Sheets.Summary.C1.v, 'Updated');
+        await spreadsheet.getByRole('textbox', { name: 'Edit C1' }).fill('Conflicting edit');
+        await spreadsheet.getByRole('button', { name: 'Apply', exact: true }).click();
+        await page.evaluate(() => window.fixture.updateWorkbook());
+        await spreadsheet.getByRole('button', { name: 'Save', exact: true }).click();
+        await spreadsheet.getByRole('alert').getByText(/source file changed/).waitFor();
+        assert.deepEqual(await page.evaluate(() => window.fixture.readWorkbook()), workbookBytes);
+        await spreadsheet.getByRole('button', { name: 'Reload', exact: true }).click();
+        await spreadsheet.getByRole('button', { name: 'Discard and reload', exact: true }).click();
+        await spreadsheet.getByRole('button', { name: 'B1, 20', exact: true }).waitFor();
       }
 
       assert.deepEqual(errors, []);

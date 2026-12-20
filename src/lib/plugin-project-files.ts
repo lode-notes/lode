@@ -48,5 +48,30 @@ export function pluginProjectFiles(model: Workspace, vault: DesktopVault, projec
       if (file.size > fileLimit) throw new Error('Choose a file no larger than 100 MiB.');
       return model.importPluginFile(vault, folder, name, file, () => !projectSignal.aborted);
     },
+    replace: (file, content, signal) => withPluginSignal(projectSignal, signal, async (live) => {
+      check('attachments:write');
+      check('attachments:read');
+      if (isMarkdown(file.path)) throw new Error('Use the plugin notes API to replace a note.');
+      if (content.size > fileLimit) throw new Error('Choose a file no larger than 100 MiB.');
+      const active = () => !live.aborted && model.vault === vault;
+      const replace = async () => {
+        const version = await vault.pluginAttachmentVersion(file.path, active);
+        const current = await stat(file.path);
+        if (current.stamp !== file.stamp || current.size !== file.size) {
+          throw new Error('The source file changed. Reopen it before saving over it.');
+        }
+        const stage = await vault.stagePluginAttachment(file.path, version, active);
+        try {
+          const chunkSize = 512 * 1024;
+          for (let offset = 0; offset < content.size; offset += chunkSize) {
+            live.throwIfAborted();
+            await stage.write(new Uint8Array(await content.slice(offset, offset + chunkSize).arrayBuffer()));
+          }
+          await model.finishPluginAttachment(vault, stage, active);
+          return vault.fileStamp(file.path);
+        } finally { await stage.cancel(); }
+      };
+      return navigator.locks ? navigator.locks.request(`lode-vault-change:${vault.root.toLowerCase()}`, { signal: live }, replace) : replace();
+    }),
   };
 }

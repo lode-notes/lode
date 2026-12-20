@@ -946,6 +946,8 @@ export interface PluginProjectFiles {
   ensureFolder(folder: string): Promise<string>;
   /** Import a file, choosing an unused filename. Markdown additionally requires vault:write. */
   importFile(folder: string, file: File): Promise<string>;
+  /** Replace an unchanged regular attachment up to 100 MiB. Requires attachments:read and attachments:write. */
+  replace?(file: PluginProjectFile, content: Blob, signal?: AbortSignal): Promise<PluginProjectFile>;
 }
 
 export type PluginPdfProgress =
