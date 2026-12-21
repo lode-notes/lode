@@ -4,7 +4,7 @@ use super::{
     attachment::{self, Blob, Metadata, PLAINTEXT_LIMIT},
     crypto::{mobile_queue, Content, Key},
     pull::counter,
-    record::{FileKind, Record, MAX_NOTE},
+    record::{path_key, FileKind, Record, MAX_NOTE},
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -383,7 +383,7 @@ impl<'a> Store<'a> {
         {
             return Ok(());
         }
-        self.check_note_destination(item, &path)?;
+        self.check_file_destination(item, &path)?;
         self.save_capture(
             item,
             &Capture::new(
@@ -397,29 +397,33 @@ impl<'a> Store<'a> {
         )
     }
 
-    fn check_note_destination(&self, item: Uuid, path: &str) -> io::Result<()> {
-        let normalized = path.to_lowercase();
-        if self.folders()?.iter().any(|folder| folder.to_lowercase() == normalized
-            || folder.to_lowercase().strip_prefix(&normalized).is_some_and(|tail| tail.starts_with('/')))
-            || self.attachments()?.iter().any(|entry| entry["path"].as_str().is_some_and(|path| {
-                let path = path.to_lowercase();
-                path == normalized || path.strip_prefix(&normalized).is_some_and(|tail| tail.starts_with('/'))
-                    || normalized.strip_prefix(&path).is_some_and(|tail| tail.starts_with('/'))
-            }))
+    fn check_file_destination(&self, item: Uuid, path: &str) -> io::Result<()> {
+        let normalized = path_key(path);
+        let below = |path: &str, parent: &str| path.strip_prefix(parent).is_some_and(|tail| tail.starts_with('/'));
+        let overlaps = |other: &str| {
+            let other = path_key(other);
+            other == normalized || below(&other, &normalized) || below(&normalized, &other)
+        };
+        if self.folders()?.iter().any(|folder| {
+            let folder = path_key(folder);
+            folder == normalized || below(&folder, &normalized)
+        }) || self.attachments()?.iter().any(|entry| {
+            entry["item"] != json!(item) && entry["path"].as_str().is_some_and(overlaps)
+        })
         {
             return Err(invalid("A synced attachment or folder already uses that path."));
         }
         if self
             .notes()?
             .iter()
-            .any(|note| note.item != item && note.path.to_lowercase() == normalized)
+            .any(|note| note.item != item && overlaps(&note.path))
         {
             return Err(invalid("A synced note already uses that name."));
         }
         for pending in ids(&self.queue_dir(), false)? {
             if pending != item
                 && self.queued(pending)?.is_some_and(|change| {
-                    !change.conflict && change.record.path.to_lowercase() == normalized
+                    !change.conflict && overlaps(&change.record.path)
                 })
             {
                 return Err(invalid("That name is waiting to sync. Choose a different name or try again after syncing."));
@@ -439,7 +443,7 @@ impl<'a> Store<'a> {
             return Ok(());
         }
         let mut note = self.current_note(item, operation)?;
-        self.check_note_destination(item, &path)?;
+        self.check_file_destination(item, &path)?;
         note.record.path = path;
         self.update(item, operation, note.record, false, false)?;
         Ok(())
@@ -847,9 +851,7 @@ impl<'a> Store<'a> {
             if !old_extension.zip(new_extension).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b)) {
                 return Err(invalid("Keep the current file extension when renaming an attachment."));
             }
-            if self.attachments()?.iter().any(|row| row["item"] != json!(item) && row["path"].as_str().is_some_and(|other| other.eq_ignore_ascii_case(path))) {
-                return Err(invalid("A synced attachment already uses that path."));
-            }
+            self.check_file_destination(item, path)?;
         }
         self.save_attachment_edit(&QueuedAttachmentEdit { item, base, path, sealed_request: None })
     }
@@ -1048,7 +1050,7 @@ impl<'a> Store<'a> {
     }
 
     #[cfg(mobile)]
-    pub(super) fn export_notes(&self) -> io::Result<Vec<(String, String)>> {
+    pub(super) fn export_notes(&self) -> io::Result<Vec<(Uuid, String, String)>> {
         let mut notes = Vec::new();
         let mut bytes = 0;
         for note in self.notes()?.into_iter().filter(|note| note.state != "conflict") {
@@ -1058,7 +1060,7 @@ impl<'a> Store<'a> {
                 if bytes > 64 * 1024 * 1024 || notes.len() == 20_000 {
                     return Err(invalid("The project exceeds the ZIP archive’s note limits."));
                 }
-                notes.push((current.record.path, text));
+                notes.push((note.item, current.record.path, text));
             }
         }
         Ok(notes)

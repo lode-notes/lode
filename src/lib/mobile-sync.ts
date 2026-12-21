@@ -16,7 +16,7 @@ type MobileSyncAction =
   | { type: 'name_project'; project: string; name: string }
   | { type: 'notes' | 'folders' | 'attachments' | 'cancel_attachment'; project: string }
   | { type: 'change_folder'; project: string; from: string | null; to: string | null }
-  | { type: 'batch_notes'; project: string; title: string; changes: SyncedNoteChange[] }
+  | { type: 'batch_notes'; project: string; title: string; changes: (SyncedNoteChange & { item: string })[] }
   | { type: 'undo_batch'; project: string; redo: boolean }
   | { type: 'export_project'; project: string; name: string }
   | { type: 'export_cloud_project'; project: string; name: string }

@@ -121,6 +121,12 @@ pub(super) fn path_ok(path: &str, kind: FileKind) -> bool {
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("md")))
 }
 
+pub(super) fn path_key(path: &str) -> String {
+    icu_normalizer::ComposingNormalizer::new_nfc()
+        .normalize(path)
+        .to_lowercase()
+}
+
 pub(super) fn relative_path_ok(path: &str) -> bool {
     !path.is_empty()
         && path.encode_utf16().count() <= 4000

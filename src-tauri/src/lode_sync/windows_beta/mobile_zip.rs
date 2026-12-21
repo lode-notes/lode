@@ -1,8 +1,5 @@
 use super::*;
-use std::{
-    collections::BTreeSet,
-    io::{Seek, Write},
-};
+use std::io::{Seek, Write};
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
 pub(super) async fn export_cloud(
@@ -56,7 +53,7 @@ pub(super) async fn export(
     project: Uuid,
     name: &str,
 ) -> Result<Value> {
-    use super::super::attachment::Blob;
+    use super::super::{attachment::Blob, project_backup::Layout};
     let mut state = STATE.lock().await;
     let user = credentials::identity(target)?.ok_or("Sign in to export this project.")?;
     let key = target
@@ -74,14 +71,14 @@ pub(super) async fn export(
         if store.attachment_pending().map_err(local_error)? {
             return Err("Let the queued attachment upload finish before exporting.".into());
         }
-        let mut blobs: Vec<(String, Blob)> = Vec::new();
+        let mut blobs: Vec<(Uuid, String, Blob)> = Vec::new();
         for entry in store.attachments().map_err(local_error)? {
             let item =
                 serde_json::from_value(entry["item"].clone()).map_err(|err| err.to_string())?;
             let rev = note_revision(&entry["revision"]).map_err(local_error)?;
             let (_, meta, blob) = store.attachment(item, rev).map_err(local_error)?;
             let path = entry["path"].as_str().unwrap_or(&meta.path).to_owned();
-            blobs.push((path, blob));
+            blobs.push((item, path, blob));
         }
         (
             store.export_notes().map_err(local_error)?,
@@ -92,57 +89,25 @@ pub(super) async fn export(
     if !attachments.is_empty() && !state.restore(api, target).await? {
         return Err("Connect to Lode Sync to include cloud attachments in the ZIP.".into());
     }
-    let mut directory = BTreeSet::new();
-    let mut files = BTreeSet::new();
-    let entry = |path: &str| {
-        if crate::export_archive::entry_path(path) {
-            Ok(path.to_lowercase())
-        } else {
-            Err(format!("The ZIP cannot include the path “{path}”."))
-        }
-    };
-    for folder in &folders {
-        directory.insert(entry(folder)?);
-    }
-    for path in notes
-        .iter()
-        .map(|(path, _)| path)
-        .chain(attachments.iter().map(|(path, _)| path))
-    {
-        if !files.insert(entry(path)?) || directory.contains(&path.to_lowercase()) {
-            return Err(format!(
-                "More than one synced entry uses “{path}”. Resolve the duplicate before exporting."
-            ));
-        }
-        let mut parent = path.as_str();
-        while let Some((next, _)) = parent.rsplit_once('/') {
-            directory.insert(next.to_lowercase());
-            parent = next;
-        }
-    }
-    if files.iter().any(|path| directory.contains(path)) || files.len() + directory.len() > 20_000 {
-        return Err("The project has conflicting archive paths or exceeds 20,000 entries.".into());
-    }
+    let mut layout = Layout::mobile_zip();
     let mut file = tempfile::tempfile().map_err(local_error)?;
     let mut zip = ZipWriter::new(&mut file);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     let zip_error = |err: zip::result::ZipError| err.to_string();
-    let mut included = BTreeSet::new();
     for folder in folders {
-        if included.insert(folder.to_lowercase()) {
+        if let Some(folder) = layout.folder(&folder)? {
             zip.add_directory(format!("{folder}/"), options)
                 .map_err(zip_error)?;
-        } else {
-            return Err(format!("More than one synced folder uses “{folder}”."));
         }
     }
     let mut size = 0;
-    for (path, text) in notes {
+    for (item, path, text) in notes {
         size += text.len();
+        let path = layout.file(item, &path, text.len())?;
         zip.start_file(path, options).map_err(zip_error)?;
         zip.write_all(text.as_bytes()).map_err(local_error)?;
     }
-    for (path, blob) in attachments {
+    for (item, path, blob) in attachments {
         let session = state
             .session
             .as_ref()
@@ -156,6 +121,7 @@ pub(super) async fn export(
         if size > 256 * 1024 * 1024 {
             return Err("The project exceeds the 256 MiB ZIP export limit.".into());
         }
+        let path = layout.file(item, &path, data.len())?;
         zip.start_file(path, options).map_err(zip_error)?;
         zip.write_all(&data).map_err(local_error)?;
     }

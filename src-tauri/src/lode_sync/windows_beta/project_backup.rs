@@ -2,7 +2,7 @@ use super::{
     attachment::Metadata,
     crypto,
     pull::counter,
-    record::{relative_path_ok, FileKind, Record},
+    record::{path_key, relative_path_ok, FileKind, Record},
     Api, ApiError, Session,
 };
 #[cfg(desktop)]
@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 #[cfg(desktop)]
 use std::io::{self, ErrorKind};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{HashMap, HashSet},
     fs,
     io::Write,
     path::Path,
@@ -67,42 +67,131 @@ struct Page {
 }
 
 #[derive(Default)]
-struct Layout {
-    paths: BTreeMap<String, (String, bool)>,
-    entries: HashSet<String>,
+pub(super) struct Layout {
+    occupied: HashSet<String>,
+    // Remember a folder's exported spelling (or conflict name) for every descendant.
+    directories: HashMap<String, String>,
+    written_folders: HashSet<String>,
     bytes: usize,
+    #[cfg(mobile)]
+    mobile_zip: bool,
 }
 
 impl Layout {
-    fn add(&mut self, path: &str, directory: bool, bytes: usize) -> Result<()> {
-        if !relative_path_ok(path) || !self.entries.insert(path.to_owned()) {
-            return Err(format!("Invalid or duplicate project path: {path}"));
+    #[cfg(mobile)]
+    pub(super) fn mobile_zip() -> Self {
+        Self {
+            mobile_zip: true,
+            ..Self::default()
         }
-        let mut partial = path;
-        let mut is_directory = directory;
-        loop {
-            let key = partial.to_lowercase();
-            if self
-                .paths
-                .get(&key)
-                .is_some_and(|(previous, is_dir)| previous != partial || *is_dir != is_directory)
-            {
-                return Err(format!("Conflicting project paths at “{partial}”."));
-            }
-            self.paths
-                .entry(key)
-                .or_insert_with(|| (partial.to_owned(), is_directory));
-            let Some((parent, _)) = partial.rsplit_once('/') else {
-                break;
-            };
-            partial = parent;
-            is_directory = true;
+    }
+
+    pub(super) fn file(&mut self, item: Uuid, path: &str, bytes: usize) -> Result<String> {
+        self.validate(path, bytes)?;
+        let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+        let folder = self.directory(parent)?;
+        self.claim(&folder, name, Some(item))
+    }
+
+    pub(super) fn folder(&mut self, path: &str) -> Result<Option<String>> {
+        self.validate(path, 0)?;
+        let folder = self.directory(path)?;
+        Ok(self
+            .written_folders
+            .insert(folder.clone())
+            .then_some(folder))
+    }
+
+    fn validate(&mut self, path: &str, bytes: usize) -> Result<()> {
+        if !self.path_ok(path) {
+            return Err(format!("Invalid project path: {path}"));
         }
-        self.bytes += bytes;
-        if self.paths.len() > MAX_ENTRIES || self.bytes > MAX_BYTES {
+        self.bytes = self.bytes.saturating_add(bytes);
+        if self.bytes > MAX_BYTES {
             return Err("The project backup exceeds 20,000 entries or 1 GiB.".into());
         }
         Ok(())
+    }
+
+    fn path_ok(&self, path: &str) -> bool {
+        #[cfg(mobile)]
+        if self.mobile_zip && !crate::export_archive::entry_path(path) {
+            return false;
+        }
+        relative_path_ok(path)
+    }
+
+    fn directory(&mut self, path: &str) -> Result<String> {
+        let mut source = String::new();
+        let mut destination = String::new();
+        for name in path.split('/').filter(|name| !name.is_empty()) {
+            source = join_path(&source, name);
+            let key = path_key(&source);
+            destination = if let Some(saved) = self.directories.get(&key) {
+                saved.clone()
+            } else {
+                let folder = self.claim(&destination, name, None)?;
+                self.directories.insert(key, folder.clone());
+                folder
+            };
+        }
+        Ok(destination)
+    }
+
+    fn claim(&mut self, folder: &str, name: &str, item: Option<Uuid>) -> Result<String> {
+        let path = join_path(folder, name);
+        if self.path_ok(&path) && self.occupied.insert(path_key(&path)) {
+            return self.check_entries(path);
+        }
+        let (stem, extension) = if item.is_some() {
+            name.rsplit_once('.')
+                .map_or((name, String::new()), |(stem, ext)| {
+                    (stem, format!(".{ext}"))
+                })
+        } else {
+            (name, String::new())
+        };
+        let label = item.map(|id| id.to_string()[..8].to_owned());
+        for attempt in 1..=MAX_ENTRIES {
+            let suffix = match (&label, attempt) {
+                (Some(label), 1) => format!(" (sync conflict {label}){extension}"),
+                (Some(label), _) => format!(" (sync conflict {label}-{attempt}){extension}"),
+                (None, _) => format!(" (sync conflict {attempt})"),
+            };
+            let mut end = stem.len().min(240usize.saturating_sub(suffix.len()));
+            while !stem.is_char_boundary(end) {
+                end -= 1;
+            }
+            let name = format!("{}{suffix}", stem[..end].trim_end());
+            let name = if self.path_ok(&name) {
+                name
+            } else {
+                format!("Copy{suffix}")
+            };
+            let mut path = join_path(folder, &name);
+            if !self.path_ok(&path) {
+                path = name;
+            }
+            if self.path_ok(&path) && self.occupied.insert(path_key(&path)) {
+                return self.check_entries(path);
+            }
+        }
+        Err("Could not assign a unique path in the project copy.".into())
+    }
+
+    fn check_entries(&self, path: String) -> Result<String> {
+        if self.occupied.len() > MAX_ENTRIES {
+            return Err("The project backup exceeds 20,000 entries.".into());
+        }
+        Ok(path)
+    }
+}
+
+fn join_path(folder: &str, name: &str) -> String {
+    if folder.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{folder}/{name}")
     }
 }
 
@@ -211,28 +300,31 @@ async fn materialize(
             if row["kind"] == "attachment" {
                 let (metadata, blob) =
                     Metadata::from_row(project, item, &row, key)?.ok_or(INVALID)?;
-                layout.add(&metadata.path, false, metadata.plaintext_bytes as usize)?;
+                let path = layout.file(item, &metadata.path, metadata.plaintext_bytes as usize)?;
                 let data = blob
                     .download(api, session, key)
                     .await
                     .map_err(|error| format!("Could not include “{}”. {error}", metadata.path))?;
-                destination.write(&metadata.path, Some(&data))?;
+                destination.write(&path, Some(&data))?;
                 copied.attachments += 1;
             } else {
                 let kind = serde_json::from_value(row["kind"].clone()).map_err(|_| INVALID)?;
                 let record = Record::from_row(project, item, kind, &row, key)
                     .map_err(|_| INVALID)?
                     .ok_or(INVALID)?;
-                let bytes = record.text.as_deref().map(str::as_bytes);
-                layout.add(
-                    &record.path,
-                    kind == FileKind::Folder,
-                    bytes.map_or(0, <[u8]>::len),
-                )?;
-                destination.write(&record.path, bytes)?;
                 match kind {
-                    FileKind::Folder => copied.folders += 1,
-                    FileKind::Note => copied.notes += 1,
+                    FileKind::Folder => {
+                        if let Some(path) = layout.folder(&record.path)? {
+                            destination.write(&path, None)?;
+                        }
+                        copied.folders += 1;
+                    }
+                    FileKind::Note => {
+                        let bytes = record.text.as_deref().ok_or(INVALID)?.as_bytes();
+                        let path = layout.file(item, &record.path, bytes.len())?;
+                        destination.write(&path, Some(bytes))?;
+                        copied.notes += 1;
+                    }
                 }
             }
         }
@@ -463,7 +555,7 @@ mod tests {
                 "note",
                 None,
                 Record {
-                    path: "Notes/Trip.md".into(),
+                    path: "Notes/Café.md".into(),
                     text: Some("Flight notes\r\n".into()),
                 }
                 .encode()
@@ -503,8 +595,21 @@ mod tests {
             }
             .encrypt(&key, b"%PDF\0")
             .unwrap();
-            let manifest = json!({"id":backup,"createdAt":"2026-12-20T12:00:00Z","notes":1,"attachments":1,"folders":1});
-            let page = json!({ "backup": manifest, "items": [note, attachment_row, empty], "nextItem": null });
+            let duplicate = record(
+                Uuid::from_u128(4),
+                "4",
+                crypto::Kind::Note,
+                "note",
+                None,
+                Record {
+                    path: "notes/Cafe\u{301}.md".into(),
+                    text: Some("Other device's flight notes".into()),
+                }
+                .encode()
+                .unwrap(),
+            );
+            let manifest = json!({"id":backup,"createdAt":"2026-12-20T12:00:00Z","notes":2,"attachments":1,"folders":1});
+            let page = json!({ "backup": manifest, "items": [note, attachment_row, empty, duplicate], "nextItem": null });
             let read = "/rest/v1/rpc/lode_sync_read_project_backup";
             let download = "/functions/v1/sync-download";
             let responses = [
@@ -575,11 +680,18 @@ mod tests {
                 .unwrap();
             assert_eq!(bytes, b"%PDF\0");
             let mut text = String::new();
-            zip.by_name("Notes/Trip.md")
+            zip.by_name("Notes/Café.md")
                 .unwrap()
                 .read_to_string(&mut text)
                 .unwrap();
             assert_eq!(text, "Flight notes\r\n");
+            let copy_path = "Notes/Cafe\u{301} (sync conflict 00000000).md";
+            let mut copy = String::new();
+            zip.by_name(copy_path)
+                .unwrap()
+                .read_to_string(&mut copy)
+                .unwrap();
+            assert_eq!(copy, "Other device's flight notes");
             assert!(zip.by_name("Empty/").unwrap().is_dir());
 
             let folder = tempfile::tempdir().unwrap();
@@ -591,8 +703,12 @@ mod tests {
                 b"%PDF\0"
             );
             assert_eq!(
-                fs::read_to_string(folder.path().join("Notes/Trip.md")).unwrap(),
+                fs::read_to_string(folder.path().join("Notes/Café.md")).unwrap(),
                 text
+            );
+            assert_eq!(
+                fs::read_to_string(folder.path().join(copy_path)).unwrap(),
+                copy
             );
             assert!(folder.path().join("Empty").is_dir());
             server.join().unwrap();
@@ -600,14 +716,27 @@ mod tests {
     }
 
     #[test]
-    fn rejects_conflicting_and_duplicate_paths() {
+    fn allocates_distinct_paths_without_losing_directories_or_file_extensions() {
         let mut layout = Layout::default();
-        layout.add("Notes/One.md", false, 4).unwrap();
-        layout.add("Notes", true, 0).unwrap();
-        assert!(layout.add("Notes/One.md", false, 4).is_err());
-        assert!(layout.add("notes/Two.md", false, 4).is_err());
-        assert!(layout.add("Notes/One.md/Child.md", false, 4).is_err());
-        assert!(layout.add("../Other.md", false, 4).is_err());
+        let item = Uuid::nil();
+        assert_eq!(
+            layout.file(item, "Notes/One.pdf", 4).unwrap(),
+            "Notes/One.pdf"
+        );
+        assert_eq!(layout.folder("notes").unwrap().as_deref(), Some("Notes"));
+        assert_eq!(
+            layout.file(item, "notes/One.pdf", 4).unwrap(),
+            "Notes/One (sync conflict 00000000).pdf"
+        );
+        assert_eq!(
+            layout.file(item, "Notes/One.pdf", 4).unwrap(),
+            "Notes/One (sync conflict 00000000-2).pdf"
+        );
+        assert_eq!(
+            layout.file(item, "notes/one.pdf/Child.md", 4).unwrap(),
+            "Notes/one.pdf (sync conflict 1)/Child.md"
+        );
+        assert!(layout.file(item, "../Other.md", 4).is_err());
     }
 
     #[test]

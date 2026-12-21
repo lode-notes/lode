@@ -9,7 +9,7 @@ import { fingerprintFile } from './file-fingerprint';
 import type { FolderArchiveEntry, VaultRelocation } from './vault-change';
 import { mobileApp, saveMobileExport } from './mobile';
 
-export type VaultEntry = { path: string; kind: 'folder' | 'note' | 'attachment'; modifiedAt?: number; createdAt?: number };
+export type VaultEntry = { path: string; kind: 'folder' | 'note' | 'attachment'; modifiedAt?: number; createdAt?: number; syncItem?: string };
 export type TrashEntry = { stored: string; name: string; original?: string; folder?: boolean };
 export type StorageCapabilities = Readonly<{
   writeBases: boolean;

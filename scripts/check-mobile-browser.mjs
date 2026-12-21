@@ -320,11 +320,39 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
               case 'create_note':
                 captures.push({ item: action.item, path: action.path, text: action.text, operation: action.item, state: 'queued' });
                 sessionStorage.setItem('sync-captures', JSON.stringify(captures));
+                if (captures.includes(previous)) {
+                  Object.assign(previous, { operation: 'edit', state: 'queued', text: action.text });
+                  sessionStorage.setItem('sync-captures', JSON.stringify(captures));
+                  return false;
+                }
                 return;
               case 'rename_note':
                 captures.find(({ item }) => item === action.item).path = action.path;
                 sessionStorage.setItem('sync-captures', JSON.stringify(captures));
                 return;
+              case 'delete_note':
+                captures.splice(captures.findIndex(({ item }) => item === action.item), 1);
+                sessionStorage.setItem('sync-captures', JSON.stringify(captures));
+                return;
+              case 'recover':
+              case 'capture': {
+                const item = `capture-${captures.length + 1}`;
+              case 'batch_notes': {
+                const moves = [];
+                for (const change of action.changes) {
+                  const note = captures.find(({ item }) => item === change.item);
+                  if (!note || note.path !== change.path || note.text !== change.previous) {
+                    throw new Error('The workspace did not target the selected synced note.');
+                  }
+                  if (change.destination === null) captures.splice(captures.indexOf(note), 1);
+                  else {
+                    if (change.destination !== note.path) moves.push([note.path, change.destination]);
+                    Object.assign(note, { path: change.destination, text: change.markdown });
+                  }
+                }
+                sessionStorage.setItem('sync-captures', JSON.stringify(captures));
+                return { title: action.title, moves };
+              }
               case 'delete_note':
                 captures.splice(captures.findIndex(({ item }) => item === action.item), 1);
                 sessionStorage.setItem('sync-captures', JSON.stringify(captures));
@@ -708,6 +736,64 @@ test('synced mobile projects disable local storage commands and report unavailab
     const health = page.getByRole('dialog', { name: 'Project health check' });
     await health.getByRole('button', { name: 'Duplicate attachments', exact: true }).tap();
     await health.getByText('Checking for identical attachments requires a local project folder.').waitFor();
+  }, true));
+
+test('mobile Sync opens directly and preserves both versions of an offline edit automatically', { timeout: 60_000 }, () =>
+  withMobile(async (page, tools) => {
+    const sync = page.getByRole('dialog', { name: 'Lode Sync (beta)' });
+    const openSync = () => tools.getByRole('button', { name: 'Lode Sync', exact: true }).tap();
+    await openSync();
+    await sync.getByLabel('Email address').fill('fixture@example.com');
+    await sync.getByRole('button', { name: 'Email me a code' }).tap();
+test('mobile workspace opens and renames individual copies with colliding synced paths', { timeout: 60_000 }, () =>
+  withMobile(async (page, tools) => {
+    await page.evaluate(() => {
+      sessionStorage.setItem('sync-email', 'fixture@example.com');
+      sessionStorage.setItem('sync-unlocked', 'true');
+      sessionStorage.setItem('sync-project-name', 'Field Notes');
+      sessionStorage.setItem('sync-offline', 'true');
+      sessionStorage.setItem('sync-captures', JSON.stringify([
+        { item: '11111111', path: 'Café.md', operation: 'first', text: 'First device', state: 'synced' },
+        { item: '22222222', path: 'Café.md', operation: 'second', text: 'Second device', state: 'synced' },
+        { item: '33333333', path: 'Cafe\u0301.md', operation: 'third', text: 'Third device', state: 'synced' },
+      ]));
+    });
+    await page.reload();
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    await page.getByRole('dialog', { name: 'Projects on this device' }).getByRole('button', { name: 'Field Notes', exact: true }).tap();
+    const tree = page.getByRole('navigation', { name: 'Project files' });
+    if (!await tree.isVisible()) await page.getByRole('button', { name: 'Toggle project sidebar' }).tap();
+    const first = tree.getByRole('button', { name: 'Café (sync conflict 11111111)', exact: true });
+    const second = tree.getByRole('button', { name: 'Café (sync conflict 22222222)', exact: true });
+    await first.waitFor();
+    await tree.getByRole('button', { name: 'Cafe\u0301 (sync conflict 33333333)', exact: true }).waitFor();
+    await second.tap();
+    const editor = page.locator('.cm-content').filter({ hasText: 'Second device' });
+    await editor.waitFor();
+    await editor.press('End');
+    await page.keyboard.insertText(' edited');
+    await page.waitForFunction(() => JSON.parse(sessionStorage.getItem('sync-captures'))[1].text === 'Second device edited');
+    if (!await tree.isVisible()) await page.getByRole('button', { name: 'Toggle project sidebar' }).tap();
+    await tree.getByRole('button', { name: 'Actions for Café (sync conflict 22222222).md', exact: true }).tap();
+    await page.getByRole('menuitem', { name: 'Rename note', exact: true }).tap();
+    const rename = page.getByRole('dialog', { name: 'Rename note', exact: true });
+    await rename.getByRole('textbox').fill('Second copy');
+    await rename.getByRole('button', { name: 'Rename', exact: true }).tap();
+    await page.getByRole('tab', { name: 'Second copy', exact: true }).waitFor();
+    const copies = await page.evaluate(() => JSON.parse(sessionStorage.getItem('sync-captures')));
+    assert.deepEqual(copies.map(({ path, text }) => [path, text]), [
+      ['Café.md', 'First device'], ['Second copy.md', 'Second device edited'], ['Cafe\u0301.md', 'Third device'],
+    ]);
+    if (!await tree.isVisible()) await page.getByRole('button', { name: 'Toggle project sidebar' }).tap();
+    await tree.getByRole('button', { name: 'Actions for Cafe\u0301 (sync conflict 33333333).md', exact: true }).tap();
+    await page.getByRole('menuitem', { name: 'Merge note into another note', exact: true }).tap();
+    const merge = page.getByRole('dialog', { name: 'Merge notes', exact: true });
+    await merge.getByLabel('Destination note').selectOption('Café (sync conflict 11111111).md');
+    await merge.getByRole('button', { name: 'Merge notes', exact: true }).tap();
+    await page.getByRole('tab', { name: 'Café', exact: true }).waitFor();
+    const merged = await page.evaluate(() => JSON.parse(sessionStorage.getItem('sync-captures')));
+    assert.equal(merged.length, 2);
+    assert.match(merged.find(({ item }) => item === '11111111').text, /First device\s+Third device/);
   }, true));
 
 test('mobile Sync opens directly and preserves both versions of an offline edit automatically', { timeout: 60_000 }, () =>

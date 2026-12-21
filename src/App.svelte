@@ -3192,6 +3192,7 @@
       }
       if (!mobileApp && kind === 'attachment' && isPdf(path)) management.push({ label: 'Open in system viewer', run: () => vault.openPdfAttachment(path) });
       if (kind === 'attachment') management.push(
+        ...(vault instanceof MobileSyncVault ? [{ label: 'Rename attachment', run: () => openRenameDialog('rename-attachment', path) }] : []),
         { label: 'Move file', run: () => openMoveDialog([path]) },
         { label: 'Delete attachment', run: () => confirmAttachmentTrash(vault, [path], false) });
       if (folder) management.push({ label: 'Rename folder', run: () => openRenameDialog('rename-folder', path) },
@@ -4580,12 +4581,12 @@
     modalError = '';
     const revisions = panes.map(({ active }) => model.documents.get(active)?.documentRevision);
     try {
-      await model.mergeNotes(preview);
-      const paths = new Map([[preview.source, preview.destination]]);
-      panes = panes.map((current) => retargetTabs(current, paths));
+      const destination = await model.mergeNotes(preview, (paths) => {
+        panes = panes.map((current) => retargetTabs(current, paths));
+      });
       pruneSelection(visibleTree);
       closeModal();
-      await select({ path: preview.destination, kind: 'note' });
+      await select({ path: destination, kind: 'note' });
       notify('Notes merged. Use Undo last project change to revert.');
     } catch (error) {
       mergePreview = undefined;
@@ -5098,7 +5099,7 @@
 
   async function refresh() {
     uiError = '';
-    await model.refresh();
+    await model.refresh(retargetVaultPaths);
     await reconcileTabs();
   }
 
@@ -9535,7 +9536,7 @@
         await openSampleProject();
         if (model.vault?.synced) throw new Error('Save your changes and switch projects before signing out.');
       }}>
-        <MobileSyncProjects initialProject={model.vault instanceof MobileSyncVault ? model.vault.project.id : undefined} initialHistoryPath={syncHistoryPath} generation={mobileSyncGeneration} recovered={mobileSyncRecovered} issue={mobileSyncIssue} progress={mobileSyncProgress}
+        <MobileSyncProjects initialProject={model.vault instanceof MobileSyncVault ? model.vault.project.id : undefined} initialHistoryPath={syncHistoryPath} initialHistoryItem={model.entries.find(({ path }) => path === syncHistoryPath)?.syncItem} generation={mobileSyncGeneration} recovered={mobileSyncRecovered} issue={mobileSyncIssue} progress={mobileSyncProgress}
           {listPattern} {loadEditor} caret={caretPreferences} typography={theme.typography} {keyboard} oncopy={copy} onsync={() => wakeMobileSync()}
           onopen={openMobileSyncWorkspace} onopenlocal={async (root) => {
             await switchVault(undefined, undefined, root);

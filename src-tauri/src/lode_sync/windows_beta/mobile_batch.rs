@@ -1,5 +1,6 @@
+use super::super::record::path_key;
 use super::*;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 const LIMIT: usize = 4 * 1024 * 1024;
 const DEPTH: usize = 8;
@@ -7,6 +8,7 @@ const HISTORY_LIMIT: usize = 8 * 1024 * 1024;
 
 #[derive(Deserialize)]
 pub(crate) struct BatchInput {
+    pub item: Uuid,
     pub path: String,
     pub previous: String,
     pub destination: Option<String>,
@@ -17,8 +19,9 @@ pub(crate) struct BatchInput {
 mod tests {
     use super::*;
 
-    fn change(path: &str, previous: &str, after: Option<(&str, &str)>) -> BatchInput {
+    fn change(item: Uuid, path: &str, previous: &str, after: Option<(&str, &str)>) -> BatchInput {
         BatchInput {
+            item,
             path: path.into(),
             previous: previous.into(),
             destination: after.map(|(path, _)| path.into()),
@@ -45,8 +48,13 @@ mod tests {
             .apply_batch(
                 "Move notes".into(),
                 vec![
-                    change("First.md", "original draft", Some(("Moved.md", "new text"))),
-                    change("Second.md", "stale", None),
+                    change(
+                        first,
+                        "First.md",
+                        "original draft",
+                        Some(("Moved.md", "new text"))
+                    ),
+                    change(second, "Second.md", "stale", None),
                 ]
             )
             .is_err());
@@ -58,8 +66,13 @@ mod tests {
             .apply_batch(
                 "Merge notes".into(),
                 vec![
-                    change("First.md", "original draft", Some(("Moved.md", "new text"))),
-                    change("Second.md", "other text", None),
+                    change(
+                        first,
+                        "First.md",
+                        "original draft",
+                        Some(("Moved.md", "new text")),
+                    ),
+                    change(second, "Second.md", "other text", None),
                 ],
             )
             .unwrap();
@@ -137,6 +150,69 @@ mod tests {
         );
         assert!(!recovered.dir.join("batch-pending").exists());
     }
+
+    #[test]
+    fn duplicate_note_paths_can_be_resolved_by_item_and_restored_by_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = Zeroizing::new([73; 32]);
+        let store = Store::new(dir.path(), Uuid::new_v4(), &key);
+        store.initialize().unwrap();
+        let first = Uuid::new_v4();
+        let second = Uuid::new_v4();
+        let third = Uuid::new_v4();
+        for (item, path) in [
+            (first, "Café.md"),
+            (second, "Café.md"),
+            (third, "Cafe\u{301}.md"),
+        ] {
+            let record = Record {
+                path: path.into(),
+                text: Some("same text".into()),
+            };
+            store
+                .save_capture(item, &Capture::new(Uuid::new_v4(), record, 0))
+                .unwrap();
+        }
+        assert!(store
+            .apply_batch(
+                "Still occupied".into(),
+                vec![change(
+                    second,
+                    "Café.md",
+                    "same text",
+                    Some(("CAFÉ.md", "same text"))
+                ),]
+            )
+            .is_err());
+        store
+            .apply_batch(
+                "Rename second copy".into(),
+                vec![change(
+                    second,
+                    "Café.md",
+                    "same text",
+                    Some(("Second.md", "edited second copy")),
+                )],
+            )
+            .unwrap();
+        assert_eq!(
+            store.note(first, false).unwrap().unwrap().record.path,
+            "Café.md"
+        );
+        assert_eq!(
+            store.note(second, false).unwrap().unwrap().record.path,
+            "Second.md"
+        );
+        assert_eq!(
+            store.note(third, false).unwrap().unwrap().record.path,
+            "Cafe\u{301}.md"
+        );
+        store.undo_batch(false).unwrap().unwrap();
+        assert_eq!(
+            store.note(second, false).unwrap().unwrap().record.path,
+            "Café.md"
+        );
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -150,6 +226,8 @@ struct Step {
 struct Batch {
     title: String,
     steps: Vec<Step>,
+    #[serde(default)]
+    path_peers: BTreeMap<String, BTreeSet<Uuid>>,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -277,24 +355,16 @@ impl Store<'_> {
             ));
         }
         let notes = self.notes()?;
-        let mut by_path = BTreeMap::new();
+        let mut by_path: BTreeMap<String, BTreeSet<Uuid>> = BTreeMap::new();
         for note in notes.iter().filter(|note| note.state != "conflict") {
             by_path
-                .entry(note.path.as_str())
-                .or_insert_with(Vec::new)
-                .push(note.item);
+                .entry(path_key(&note.path))
+                .or_default()
+                .insert(note.item);
         }
         let mut steps = Vec::new();
+        let mut path_peers = BTreeMap::new();
         for input in inputs {
-            let [item] = by_path
-                .get(input.path.as_str())
-                .map(Vec::as_slice)
-                .unwrap_or_default()
-            else {
-                return Err(invalid(
-                    "A selected note moved, was deleted, or has a duplicate path.",
-                ));
-            };
             let before = Record {
                 path: input.path,
                 text: Some(input.previous),
@@ -316,13 +386,23 @@ impl Store<'_> {
                     ))
                 }
             };
+            if after.as_ref().is_none_or(|after| after.path != before.path) {
+                let key = path_key(&before.path);
+                if let Some(peers) = by_path.remove(&key).filter(|peers| peers.len() > 1) {
+                    path_peers.insert(key, peers);
+                }
+            }
             steps.push(Step {
-                item: *item,
+                item: input.item,
                 before,
                 after,
             });
         }
-        let batch = Batch { title, steps };
+        let batch = Batch {
+            title,
+            steps,
+            path_peers,
+        };
         let mut journal = self.read_batch()?;
         journal.pending = self.plan_batch(&batch, false, &notes)?;
         let report = batch.report(false);
@@ -370,23 +450,44 @@ impl Store<'_> {
         if moved.len() != batch.steps.len() {
             return Err(invalid("A note appears twice in this operation."));
         }
-        let mut files: HashMap<String, usize> = HashMap::new();
+        let mut files: BTreeMap<String, Vec<Uuid>> = BTreeMap::new();
         for note in notes
             .iter()
             .filter(|note| note.state != "conflict" && !moved.contains(&note.item))
         {
-            *files.entry(note.path.to_lowercase()).or_default() += 1;
+            files
+                .entry(path_key(&note.path))
+                .or_default()
+                .push(note.item);
         }
         for file in self.attachments()? {
             if let Some(path) = file["path"].as_str() {
-                *files.entry(path.to_lowercase()).or_default() += 1;
+                let item = serde_json::from_value(file["item"].clone())?;
+                files.entry(path_key(path)).or_default().push(item);
             }
         }
-        let folders: BTreeSet<_> = self
-            .folders()?
-            .into_iter()
-            .map(|p| p.to_lowercase())
-            .collect();
+        let folders: Vec<_> = self.folders()?.into_iter().map(|p| path_key(&p)).collect();
+        let mut directories: BTreeSet<_> = folders.iter().cloned().collect();
+        // Pre-existing collisions must not block other changes, or edits to a
+        // copy whose path stays the same. Check only new destinations.
+        for step in &batch.steps {
+            let (before, after) = if undo {
+                (step.after.as_ref(), Some(&step.before))
+            } else {
+                (Some(&step.before), step.after.as_ref())
+            };
+            if let Some(after) =
+                after.filter(|after| before.is_some_and(|before| before.path == after.path))
+            {
+                files
+                    .entry(path_key(&after.path))
+                    .or_default()
+                    .push(step.item);
+            }
+        }
+        for path in files.keys().chain(&folders) {
+            directories.extend(ancestors(path).map(str::to_owned));
+        }
         let mut pending = Vec::new();
         for step in &batch.steps {
             let (before, after) = if undo {
@@ -402,13 +503,29 @@ impl Store<'_> {
             {
                 return Err(invalid("A note changed after this operation was reviewed. Its current edits were kept."));
             }
-            if let Some(after) = after {
-                let path = after.path.to_lowercase();
-                if folders.contains(&path) || files.insert(path, 1).is_some() {
+            if let Some(after) =
+                after.filter(|after| before.is_none_or(|before| before.path != after.path))
+            {
+                let path = path_key(&after.path);
+                // Undo may restore a collision the user just resolved, as long
+                // as no new item has claimed the old name in the meantime.
+                let claimed = files.get(&path).is_some_and(|items| {
+                    !undo
+                        || batch
+                            .path_peers
+                            .get(&path)
+                            .is_none_or(|peers| items.iter().any(|item| !peers.contains(item)))
+                });
+                if directories.contains(&path)
+                    || claimed
+                    || ancestors(&path).any(|parent| files.contains_key(parent))
+                {
                     return Err(invalid(
                         "A destination already has a project file or folder.",
                     ));
                 }
+                directories.extend(ancestors(&path).map(str::to_owned));
+                files.entry(path).or_default().push(step.item);
             }
             let record = after
                 .or(before)
@@ -433,17 +550,13 @@ impl Store<'_> {
             };
             pending.push((step.item, capture));
         }
-        let mut directories = folders;
-        for file in files.keys() {
-            let mut path = file.as_str();
-            while let Some((parent, _)) = path.rsplit_once('/') {
-                directories.insert(parent.to_owned());
-                path = parent;
-            }
-        }
-        if files.keys().any(|path| directories.contains(path)) {
-            return Err(invalid("A destination overlaps a project file or folder."));
-        }
         Ok(pending)
     }
+}
+
+fn ancestors(mut path: &str) -> impl Iterator<Item = &str> {
+    std::iter::from_fn(move || {
+        path = path.rsplit_once('/')?.0;
+        Some(path)
+    })
 }

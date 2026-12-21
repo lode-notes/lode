@@ -15,8 +15,8 @@
   import type { KeyboardSettings } from '../lib/keyboard';
   import type { TypingPreferences } from '../lib/theme';
 
-  let { initialProject, initialHistoryPath, generation, recovered, issue, progress, listPattern, loadEditor, caret, typography, keyboard, oncopy, onsync, onopen, onopenlocal, onediting }: {
-    initialProject?: string; initialHistoryPath?: string;
+  let { initialProject, initialHistoryPath, initialHistoryItem, generation, recovered, issue, progress, listPattern, loadEditor, caret, typography, keyboard, oncopy, onsync, onopen, onopenlocal, onediting }: {
+    initialProject?: string; initialHistoryPath?: string; initialHistoryItem?: string;
     generation: number; recovered: number; issue: string; progress: MobileSyncProgress[]; listPattern: readonly OrderedListMarker[];
     loadEditor: () => Promise<typeof import('./Editor.svelte')>; caret: CaretPreferences; typography: TypingPreferences; keyboard: KeyboardSettings;
     oncopy: (text: string) => Promise<void>; onsync: () => void; onediting: (editing: boolean) => void;
@@ -121,7 +121,8 @@
 
   $effect(() => {
     if (!initialHistoryPath || !initialProject || project !== initialProject || busy || openedInitialHistory) return;
-    const match = notes.find((note) => note.path === initialHistoryPath && note.state !== 'conflict');
+    const match = notes.find((note) => note.state !== 'conflict'
+      && (initialHistoryItem ? note.item === initialHistoryItem : note.path === initialHistoryPath));
     if (match) {
       openedInitialHistory = true;
       untrack(() => { void read(match, true); });

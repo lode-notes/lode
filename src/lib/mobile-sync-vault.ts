@@ -1,10 +1,12 @@
 import { attachmentBase64, mobileSync, mobileSyncProjectName, type MobileSyncProject, type SyncedBatch, type SyncedNoteChange } from './mobile-sync';
-import { fileName, isMarkdown, noteTitle, parentPath, safeRelative } from './paths';
+import { fileName, isMarkdown, isReservedFileName, noteTitle, parentPath, safeRelative } from './paths';
 import { DesktopVault, imageType, mediaMimeType, OutsideEdit, type StorageCapabilities, type VaultEntry } from './vault';
 
 type SyncedNote = { item: string; path: string; state: 'synced' | 'queued' | 'conflict' };
 type Note = { text: string; operation: string };
 type SyncedFile = { item: string; path: string; revision: string; bytes: number; pending?: boolean };
+
+const pathKey = (path: string) => path.normalize('NFC').toLowerCase();
 
 export class MobileSyncVault extends DesktopVault {
   override readonly storageCapabilities: StorageCapabilities = {
@@ -15,7 +17,7 @@ export class MobileSyncVault extends DesktopVault {
   private notes = new Map<string, SyncedNote>();
   private attachments = new Map<string, SyncedFile>();
   private folders = new Set<string>();
-  private opened = new Map<string, Note & { item: string }>();
+  private opened = new Map<string, Note & { item: string; path: string }>();
   private attachmentRead?: { key: string; bytes: Promise<Uint8Array<ArrayBuffer>> };
 
   static rootFor(project: string) { return `lode-sync:${project}`; }
@@ -32,30 +34,41 @@ export class MobileSyncVault extends DesktopVault {
       mobileSync<string[]>({ type: 'folders', project }),
     ]);
     signal?.throwIfAborted();
-    // Divergent same-path items can be inspected by ID in Sync settings.
-    this.notes = this.uniquePaths(notes.filter(({ state }) => state !== 'conflict'));
-    this.attachments = this.uniquePaths(attachments.files);
-    const entries: VaultEntry[] = [
-      ...Array.from(this.notes.keys(), (path): VaultEntry => ({ path, kind: 'note' })),
-      ...Array.from(this.attachments.keys(), (path): VaultEntry => ({ path, kind: 'attachment' })),
-    ];
-    const files = new Set(entries.map(({ path }) => path));
+    const liveNotes = notes.filter(({ state, path }) => state !== 'conflict' && safeRelative(path));
+    const liveFiles = attachments.files.filter(({ path }) => safeRelative(path));
     const folders = new Set(explicitFolders.filter((path) => safeRelative(path)));
-    for (const path of explicitFolders) for (const parent of ancestors(path)) folders.add(parent);
-    for (const { path } of entries) for (let folder = parentPath(path); folder; folder = parentPath(folder)) folders.add(folder);
-    this.folders = new Set([...folders].filter((path) => !files.has(path) && ![...ancestors(path)].some((parent) => files.has(parent))));
+    const files = [...liveNotes, ...liveFiles].sort((a, b) => a.item.localeCompare(b.item, 'en'));
+    const counts = new Map<string, number>();
+    for (const { path } of files) {
+      const key = pathKey(path);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      for (const parent of ancestors(path)) folders.add(parent);
+    }
+    for (const path of folders) for (const parent of ancestors(path)) folders.add(parent);
+    this.folders = folders;
+    const folderKeys = new Set([...folders].map(pathKey));
+    // Reserve real paths before assigning display names; writes still use the stored item and path.
+    const occupied = new Set([...folderKeys, ...counts.keys()]);
+    const paths = new Map<string, string>();
+    for (const file of files) {
+      const key = pathKey(file.path);
+      const path = counts.get(key) === 1 && !folderKeys.has(key) ? file.path : conflictName(file, occupied);
+      paths.set(file.item, path);
+    }
+    this.notes = new Map(liveNotes.map((file) => [paths.get(file.item)!, file]));
+    this.attachments = new Map(liveFiles.map((file) => [paths.get(file.item)!, file]));
     return {
-      entries: [...entries.filter(({ path }) => ![...ancestors(path)].some((folder) => files.has(folder))),
-        ...Array.from(this.folders, (path): VaultEntry => ({ path, kind: 'folder' }))],
+      entries: [
+        ...Array.from(this.notes, ([path, { item }]): VaultEntry => ({ path, kind: 'note', syncItem: item })),
+        ...Array.from(this.attachments, ([path, { item }]): VaultEntry => ({ path, kind: 'attachment', syncItem: item })),
+        ...Array.from(folders, (path): VaultEntry => ({ path, kind: 'folder' })),
+      ],
       skippedFolders: 0, unreadableFolders: [],
     };
   }
 
-  private uniquePaths<T extends { path: string }>(files: T[]) {
-    const counts = new Map<string, number>();
-    const key = (path: string) => path.normalize('NFC').toLowerCase();
-    for (const { path } of files) counts.set(key(path), (counts.get(key(path)) ?? 0) + 1);
-    return new Map(files.filter(({ path }) => safeRelative(path) && counts.get(key(path)) === 1).map((file) => [file.path, file]));
+  itemAt(path: string) {
+    return this.notes.get(path)?.item;
   }
 
   private async note(path: string) {
@@ -64,7 +77,7 @@ export class MobileSyncVault extends DesktopVault {
     const result = await mobileSync<(Note & { path: string }) | null>({
       type: 'read', project: this.project.id, item: note.item, conflict: false,
     });
-    if (!result || result.path !== path) throw new Error('This synced note moved or was deleted.');
+    if (!result || result.path !== note.path) throw new Error('This synced note moved or was deleted.');
     return { ...result, item: note.item };
   }
 
@@ -92,9 +105,10 @@ export class MobileSyncVault extends DesktopVault {
   override async save(path: string, previous: string, text: string, beforeCommit?: () => void) {
     const known = this.opened.get(path);
     const base = known?.text === previous ? known : await this.note(path);
+    if (known && base.item !== known.item) throw new Error('This synced note moved or was deleted.');
     if (base.text !== previous) throw new OutsideEdit(base.text);
     beforeCommit?.();
-    await mobileSync({ type: 'save', project: this.project.id, item: base.item, operation: base.operation, path, text, original: previous });
+    await mobileSync({ type: 'save', project: this.project.id, item: base.item, operation: base.operation, path: base.path, text, original: previous });
     this.opened.delete(path);
     this.wrote();
   }
@@ -109,7 +123,8 @@ export class MobileSyncVault extends DesktopVault {
 
   override async findFolderNote(name: string, folder = '') {
     const path = folder ? `${folder}/${name}` : name;
-    return [...this.notes.keys()].find((note) => note.normalize('NFC').toLowerCase() === path.normalize('NFC').toLowerCase());
+    const key = pathKey(path);
+    return [...this.notes.keys()].find((note) => pathKey(note) === key);
   }
 
   override async prepareProjectFolder(folder: string, check?: () => void) {
@@ -165,7 +180,13 @@ export class MobileSyncVault extends DesktopVault {
   }
 
   async changeNotes(title: string, changes: SyncedNoteChange[]) {
-    const result = await mobileSync<SyncedBatch>({ type: 'batch_notes', project: this.project.id, title, changes });
+    const inputs = changes.map((change) => {
+      const note = this.notes.get(change.path);
+      if (!note) throw new Error('A selected note moved or was deleted. Refresh the project.');
+      return { ...change, item: note.item, path: note.path,
+        destination: change.destination === change.path ? note.path : change.destination };
+    });
+    const result = await mobileSync<SyncedBatch>({ type: 'batch_notes', project: this.project.id, title, changes: inputs });
     this.opened.clear();
     this.wrote();
     return result;
@@ -266,4 +287,25 @@ export class MobileSyncVault extends DesktopVault {
 
 function* ancestors(path: string) {
   for (let folder = parentPath(path); folder; folder = parentPath(folder)) yield folder;
+}
+
+function conflictName(file: SyncedNote | SyncedFile, occupied: Set<string>) {
+  const name = fileName(file.path);
+  const dot = name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const extension = dot > 0 ? name.slice(dot) : '';
+  const folder = file.path.slice(0, file.path.length - name.length);
+  for (let attempt = 1; ; attempt++) {
+    const suffix = ` (sync conflict ${file.item.slice(0, 8)}${attempt === 1 ? '' : `-${attempt}`})${extension}`;
+    const available = Math.max(0, Math.min(255, 4000 - folder.length) - suffix.length);
+    let prefix = stem.slice(0, available).replace(/[\uD800-\uDBFF]$/u, '').trimEnd();
+    // Avoid a leading dot or a Windows device name after shortening a long filename.
+    if (!prefix || isReservedFileName(prefix + suffix)) prefix = 'Copy';
+    const path = folder + prefix + suffix;
+    const key = pathKey(path);
+    if (!occupied.has(key)) {
+      occupied.add(key);
+      return path;
+    }
+  }
 }

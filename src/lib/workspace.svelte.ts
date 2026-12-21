@@ -11,7 +11,7 @@ import { writeNoteComposition } from './note-composition-write';
 import { analyzeNote, noteAttachmentReferences, noteMetadata, replaceEmbeddedBlock } from './markdown';
 import { taskMarkerChange } from './markdown-tasks';
 import { backgroundNoteLength, NoteAnalysisClient } from './note-analysis-client';
-import { restoreSyncedNoteLineEndings, type SyncedBatch, type SyncedNoteChange } from './mobile-sync';
+import { restoreSyncedNoteLineEndings, type SyncedNoteChange } from './mobile-sync';
 import { MobileSyncVault } from './mobile-sync-vault';
 import { frontmatter, frontmatterMetadata, migrateNoteProperties, noteProperties, readStructuredFrontmatter, removeNoteProperty, setNoteProperty, updateStructuredFrontmatter } from './frontmatter';
 import type { PropertyChangeRequest, PropertyValue } from './frontmatter';
@@ -1016,13 +1016,14 @@ export class Workspace {
     return (await Promise.all([...this.documents.values()].map((document) => document.prepareToLeave()))).every(Boolean);
   }
 
-  async refresh() {
+  async refresh(onRelocated?: (paths: ReadonlyMap<string, string>) => void) {
     if (!this.vault || this.busy) return;
     this.busy = this.managingFiles = true;
     this.error = '';
     try {
       if (!(await this.flush())) return;
-      await this.reloadProjectFiles(this.vault);
+      const moved = await this.reloadProjectFiles(this.vault);
+      onRelocated?.(moved);
     } catch (error) {
       this.error = message(error);
     } finally {
@@ -1031,7 +1032,9 @@ export class Workspace {
   }
 
   private async reloadProjectFiles(vault: DesktopVault) {
+    const previous = this.entries;
     const { entries, skippedFolders, unreadableFolders } = await vault.list();
+    const moved = vault instanceof MobileSyncVault ? await this.retargetSyncedDocuments(vault, previous, entries) : new Map<string, string>();
     this.entries = this.withUnreadableEntries(entries, unreadableFolders);
     await this.refreshDocuments(vault);
     this.clearNoteIndex();
@@ -1040,6 +1043,7 @@ export class Workspace {
     this.searchDates.clear();
     for (const { path } of entries) if (isBase(path)) this.bumpBase(path);
     this.startIndex(vault, skippedFolders);
+    return moved;
   }
 
   async refreshTree(watch?: { paths: ReadonlySet<string>; reconcile: boolean; signal: AbortSignal }) {
@@ -1805,7 +1809,8 @@ export class Workspace {
     for (let folder = parentPath(path); folder; folder = parentPath(folder)) {
       if (!this.entries.some((entry) => entry.path === folder)) folders.push({ path: folder, kind: 'folder' });
     }
-    this.entries = [...this.entries, ...folders, { path, kind: 'note' }];
+    this.entries = [...this.entries, ...folders, { path, kind: 'note',
+      syncItem: vault instanceof MobileSyncVault ? vault.itemAt(path) : undefined }];
     this.indexNote(path, markdown);
     for (const { path, previous, markdown } of updates) {
       this.documents.get(path)?.applyFileChange(path, markdown);
@@ -2236,7 +2241,10 @@ export class Workspace {
         if ('text' in entry) updates.push({ path: entry.path, previous: entry.text, destination: null, markdown: null });
       }
       check?.();
-      if (updates.length) await this.refreshSyncedBatch(vault, await vault.changeNotes(change.title, updates));
+      if (updates.length) {
+        await vault.changeNotes(change.title, updates);
+        await this.reloadProjectFiles(vault);
+      }
       return recorded;
     }
     const history = await this.recovery.vaultChanges(vault.root);
@@ -2263,8 +2271,8 @@ export class Workspace {
         check?.();
         const batch = await vault.undoChange(redo);
         if (!batch) return;
-        await this.refreshSyncedBatch(vault, batch);
-        if (batch.moves.length) moved?.(new Map(batch.moves));
+        const paths = await this.reloadProjectFiles(vault);
+        moved?.(paths);
         return batch.title;
       }
       const history = await this.recovery.vaultChanges(vault.root);
@@ -2297,19 +2305,33 @@ export class Workspace {
     });
   }
 
-  private async refreshSyncedBatch(vault: MobileSyncVault, batch: SyncedBatch) {
-    const { entries, skippedFolders } = await vault.list();
-    this.entries = entries;
-    for (const [from, to] of batch.moves) {
-      if (this.documents.has(from)) {
-        const text = await vault.readNote(to).catch(() => undefined);
-        if (text !== undefined) this.retargetDocument(from, to, text);
+  private async retargetSyncedDocuments(vault: MobileSyncVault, previous: VaultEntry[], entries: VaultEntry[]) {
+    const byItem = new Map(entries.filter(({ syncItem }) => syncItem).map((entry) => [entry.syncItem, entry.path]));
+    const moved = new Map<string, string>();
+    const documents: { document: NoteDocument; to: string }[] = [];
+    for (const { path, syncItem } of previous) {
+      if (!syncItem) continue;
+      const to = byItem.get(syncItem);
+      if (to === path) continue;
+      if (to) moved.set(path, to);
+      const document = this.documents.get(path);
+      if (!document) continue;
+      if (to) {
+        this.documents.delete(path);
+        documents.push({ document, to });
+      } else {
+        this.removeDocument(path);
       }
     }
-    await this.refreshDocuments(vault);
-    this.clearNoteIndex();
-    this.canvasIndex.clear();
-    this.startIndex(vault, skippedFolders);
+    for (const { document, to } of documents) {
+      const text = await vault.readEditableNote(to).catch(() => undefined);
+      if (text === undefined) document.dispose();
+      else {
+        document.applyFileChange(to, text, { preserveEditor: true });
+        this.documents.set(to, document);
+      }
+    }
+    return moved;
   }
 
   private async recordVaultChangeNotes(vault: DesktopVault, change: RecordedVaultChange, undo: boolean) {
@@ -2535,12 +2557,18 @@ export class Workspace {
     return this.planVaultMerge(vault, source, destination, placement);
   }
 
-  async mergeNotes(preview: MergePreview) {
+  async mergeNotes(preview: MergePreview, onRelocated?: (paths: ReadonlyMap<string, string>) => void) {
     return this.manageVaultChange(async (vault) => {
       if (vault !== preview.vault) throw new Error('The active project changed. Preview the merge again.');
       const current = await this.planVaultMerge(vault, preview.source, preview.destination, preview.placement);
       if (!sameVaultChange(preview, current)) throw new Error('Project files changed after the preview. Preview the merge again.');
+      const previous = this.entries;
       await this.commitVaultChange(vault, current);
+      const item = previous.find(({ path }) => path === preview.destination)?.syncItem;
+      const destination = (item && this.entries.find(({ syncItem }) => syncItem === item)?.path) || preview.destination;
+      const moved = new Map([[preview.source, destination], [preview.destination, destination]]);
+      onRelocated?.(moved);
+      return destination;
     });
   }
 
@@ -2694,7 +2722,8 @@ export class Workspace {
       throw error;
     }
 
-    this.entries = [...entries, { path: destination.path, kind: 'note' }];
+    this.entries = [...entries, { path: destination.path, kind: 'note',
+      syncItem: vault instanceof MobileSyncVault ? vault.itemAt(destination.path) : undefined }];
     this.indexNote(destination.path, destination.markdown);
     this.onPluginEvent?.(vault, { type: 'file-create', path: destination.path, kind: 'note' });
     for (const { path, markdown, previous } of updates) {
@@ -2747,6 +2776,14 @@ export class Workspace {
         await vault.checkPluginPath(destination, plugin.kind, 'new', plugin.active);
       }
       const { entries, skippedFolders } = await vault.list();
+      if (vault instanceof MobileSyncVault) {
+        const current = new Map(entries.map(({ path, syncItem }) => [path, syncItem]));
+        for (const { path, syncItem } of this.entries) {
+          if (syncItem && requested.has(path) && current.get(path) !== syncItem) {
+            throw new Error('A selected synced file changed paths. Refresh the project and select it again.');
+          }
+        }
+      }
       if (createArchive) {
         if (entries.some(({ path }) => path.toLowerCase() === projectArchiveFolder.toLowerCase())) {
           throw new Error('The Archive path changed. Review the destinations again.');
@@ -2798,9 +2835,11 @@ export class Workspace {
           changes.push({ path, previous, destination: path, markdown });
         }
         check();
-        await this.refreshSyncedBatch(vault, await vault.changeNotes(moves.length === 1 ? `Move ${moves[0].from}` : `Move ${moves.length} notes`, changes));
-        onRelocated?.(paths);
-        return { paths, updated: updates.length };
+        const title = moves.length === 1 ? `Move ${fileName(moves[0].from)}` : `Move ${moves.length} notes`;
+        await vault.changeNotes(encoder.encode(title).length <= 240 ? title : 'Move note', changes);
+        const displayed = await this.reloadProjectFiles(vault);
+        onRelocated?.(displayed);
+        return { paths: displayed, updated: updates.length };
       }
       if (plugin?.journal) {
         if (moves.length !== 1 || createArchive) throw new Error('Move one project entry at a time.');
@@ -2890,9 +2929,18 @@ export class Workspace {
         if (document && document.draft !== editorText(markdown)) document.applyFileChange(path, markdown, { preserveEditor: true });
       }
       // Publish the moved documents and their open tabs in the same update.
+      if (vault instanceof MobileSyncVault) {
+        const projected = await this.reloadProjectFiles(vault);
+        for (const [from, to] of paths) {
+          paths.set(from, projected.get(to) ?? to);
+          projected.delete(to);
+        }
+        for (const [from, to] of projected) paths.set(from, to);
+      } else {
+        this.clearNoteIndex();
+        this.startIndex(vault, 0);
+      }
       onRelocated?.(paths);
-      this.clearNoteIndex();
-      this.startIndex(vault, 0);
       for (const { path } of notes) {
         const destination = paths.get(path);
         if (destination) this.onPluginEvent?.(vault, { type: 'note-rename', previousPath: path, path: destination });
