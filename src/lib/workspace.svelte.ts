@@ -26,7 +26,7 @@ import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, Link
 import type { VaultLink } from './paths';
 import { resolveLinkedProjectNote } from './project-links';
 import { FileRecovery } from './recovery';
-import type { RecoveryDraft, RecoveryItem, RecoveryVersion } from './recovery';
+import type { DraftContent, RecoveryItem, RecoveryVersion } from './recovery';
 import { firstSampleNote, loadSampleNotes, loadSampleProject, saveSampleNote, saveSampleProject } from './sample';
 import { DesktopVault, imageType, OutsideEdit, trashFolder } from './vault';
 import type { VaultEntry } from './vault';
@@ -197,7 +197,7 @@ export class NoteDocument {
   private backupDraft(vault: DesktopVault, path: string, versions: RecoveryVersion[] = []) {
     this.checkpointed = true;
     return this.workspace.saveRecovery(vault, path, versions, {
-      vault: vault.root, path, base: this.raw, text: this.draft, time: Date.now(),
+      base: this.raw, text: this.draft, time: Date.now(),
     });
   }
 
@@ -207,7 +207,7 @@ export class NoteDocument {
       this.checkpointTimer = undefined;
       const vault = this.vault;
       const path = this.active;
-      if (!vault || !path || !this.dirty) return;
+      if (!vault || !path || this.draft === this.saved) return;
       try {
         const outside = this.outsideVersion;
         if (outside !== undefined && outside !== this.backedOutside) {
@@ -230,13 +230,14 @@ export class NoteDocument {
     if (vault.synced) return;
     const path = this.active;
     const raw = this.raw;
-    let savedDraft: RecoveryDraft | undefined;
-    let readError = '';
-    try { savedDraft = await this.workspace.recovery.draft(vault.root, path); }
-    catch (error) { readError = `Could not read File Recovery. ${message(error)}`; }
-    this.recoveryError = readError;
-    if (!savedDraft) return;
     try {
+      const drafts = await this.workspace.recovery.drafts(vault.root, path);
+      this.recoveryError = '';
+      const session = this.workspace.editorSession;
+      // Another session may still be editing; offer its draft in File Recovery.
+      this.recoveredDraft = drafts.some((draft) => draft.session !== session && draft.text !== this.draft);
+      const savedDraft = drafts.find((draft) => draft.session === session);
+      if (!savedDraft) return;
       if (savedDraft.text === this.draft) {
         await this.workspace.saveRecovery(vault, path, [], null);
       } else if (savedDraft.base !== raw && this.draft !== editorText(savedDraft.base)) {
@@ -656,6 +657,7 @@ export class Workspace {
   private indexRun = 0;
   private readonly grantedRoots = new Set<string>();
   private scanningTree = false;
+  readonly editorSession = crypto.randomUUID();
   readonly recovery = new FileRecovery();
   private recoveryWrites = Promise.resolve();
   private backupSweep?: Promise<void>;
@@ -666,9 +668,10 @@ export class Workspace {
     return write;
   }
 
-  saveRecovery(vault: DesktopVault, path: string, versions: RecoveryVersion[], draft?: RecoveryDraft | null) {
+  saveRecovery(vault: DesktopVault, path: string, versions: RecoveryVersion[], draft?: DraftContent | null) {
     if (vault.synced) return Promise.resolve();
-    return this.queueRecovery(() => this.recovery.write(vault.root, path, versions, draft));
+    const update = draft === undefined ? undefined : { session: this.editorSession, draft };
+    return this.queueRecovery(() => this.recovery.write(vault.root, path, versions, update));
   }
 
   async trackBackupEdit(document: NoteDocument, vault: DesktopVault, path: string, raw: string, changes: number) {

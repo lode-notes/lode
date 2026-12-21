@@ -9,13 +9,19 @@ type FileJournal = {
   covered?: PluginFileChange[];
 };
 
-export interface RecoveryDraft {
-  vault: string;
-  path: string;
+export interface DraftContent {
   base: string;
   text: string;
   time: number;
 }
+
+export interface RecoveryDraft extends DraftContent {
+  vault: string;
+  path: string;
+  session: string;
+}
+
+type DraftUpdate = { session: string; draft: DraftContent | null };
 
 export type RecoveryVersion = { kind: 'previous' | 'outside' | 'edits'; text: string };
 
@@ -46,11 +52,10 @@ export class FileRecovery {
 
   private database() {
     this.opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('lode-file-recovery', 4);
+      const request = indexedDB.open('lode-file-recovery', 5);
       request.onupgradeneeded = (event) => {
         if (event.oldVersion < 1) {
           request.result.createObjectStore('versions', { keyPath: 'id' }).createIndex('vault', 'vault');
-          request.result.createObjectStore('drafts', { keyPath: ['vault', 'path'] }).createIndex('vault', 'vault');
         }
         if (event.oldVersion < 3) {
           request.result.createObjectStore('backup-notes', { keyPath: ['vault', 'path'] }).createIndex('vault', 'vault');
@@ -58,6 +63,23 @@ export class FileRecovery {
         }
         if (event.oldVersion < 2) request.transaction!.objectStore('versions').createIndex('note-kind-time', ['vault', 'path', 'kind', 'time']);
         if (event.oldVersion < 4) request.result.createObjectStore('plugin-files');
+        if (event.oldVersion < 5) {
+          const drafts = request.result.createObjectStore('draft-checkpoints', { keyPath: ['vault', 'path', 'session'] });
+          drafts.createIndex('vault', 'vault');
+          drafts.createIndex('note', ['vault', 'path']);
+          if (event.oldVersion > 0) {
+            const cursor = request.transaction!.objectStore('drafts').openCursor();
+            cursor.onsuccess = () => {
+              const entry = cursor.result;
+              if (!entry) {
+                request.result.deleteObjectStore('drafts');
+                return;
+              }
+              drafts.put({ ...entry.value, session: 'legacy' });
+              entry.continue();
+            };
+          }
+        }
       };
       request.onsuccess = () => {
         const db = request.result;
@@ -72,26 +94,27 @@ export class FileRecovery {
     return this.opening;
   }
 
-  async write(vault: string, path: string, versions: RecoveryVersion[], draft?: RecoveryDraft | null) {
+  async write(vault: string, path: string, versions: RecoveryVersion[], update?: DraftUpdate) {
     const time = Date.now();
     const snapshots = await Promise.all(versions.map(async (version): Promise<RecoverySnapshot> => {
       const hash = await contentHash(version.text);
       return { ...version, id: JSON.stringify([vault, path, version.kind, hash]), vault, path, time };
     }));
     const db = await this.database();
-    await new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction(['versions', 'drafts'], 'readwrite', { durability: 'strict' });
-      transaction.oncomplete = () => resolve();
-      transaction.onabort = () => reject(transaction.error);
-      for (const snapshot of snapshots) transaction.objectStore('versions').put(snapshot);
-      if (draft) transaction.objectStore('drafts').put(draft);
-      else if (draft === null) transaction.objectStore('drafts').delete([vault, path]);
-    });
+    const transaction = db.transaction(['versions', 'draft-checkpoints'], 'readwrite', { durability: 'strict' });
+    const done = committed(transaction);
+    for (const snapshot of snapshots) transaction.objectStore('versions').put(snapshot);
+    if (update) {
+      const drafts = transaction.objectStore('draft-checkpoints');
+      if (update.draft) drafts.put({ ...update.draft, vault, path, session: update.session });
+      else drafts.delete([vault, path, update.session]);
+    }
+    await done;
   }
 
-  async draft(vault: string, path: string): Promise<RecoveryDraft | undefined> {
+  async drafts(vault: string, path: string): Promise<RecoveryDraft[]> {
     const db = await this.database();
-    return readResult(db.transaction('drafts').objectStore('drafts').get([vault, path]));
+    return readResult(db.transaction('draft-checkpoints').objectStore('draft-checkpoints').index('note').getAll([vault, path]));
   }
 
   async vaultChanges(vault: string): Promise<VaultChangeHistory> {
@@ -232,12 +255,12 @@ export class FileRecovery {
 
   async list(vault: string): Promise<RecoveryItem[]> {
     const db = await this.database();
-    const transaction = db.transaction(['versions', 'drafts']);
+    const transaction = db.transaction(['versions', 'draft-checkpoints']);
     const [versions, drafts] = await Promise.all([
       readResult<(RecoverySnapshot | AutomaticBackup)[]>(transaction.objectStore('versions').index('vault').getAll(vault)),
-      readResult<RecoveryDraft[]>(transaction.objectStore('drafts').index('vault').getAll(vault)),
+      readResult<RecoveryDraft[]>(transaction.objectStore('draft-checkpoints').index('vault').getAll(vault)),
     ]);
-    return [...versions, ...drafts.map((draft) => ({ ...draft, id: JSON.stringify([vault, draft.path, 'draft']), kind: 'draft' as const }))]
+    return [...versions, ...drafts.map((draft) => ({ ...draft, id: JSON.stringify([vault, draft.path, 'draft', draft.session]), kind: 'draft' as const }))]
       .sort((a, b) => b.time - a.time);
   }
 }
