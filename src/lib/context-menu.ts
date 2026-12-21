@@ -1,10 +1,13 @@
 import type { VaultLink } from './paths';
+import type Square from '@lucide/svelte/icons/square';
 
 export type ContextMenuMode = 'simple' | 'advanced';
 
 export interface ContextAction {
   label: string;
   shortcut?: string;
+  key?: string;
+  icon?: typeof Square;
   disabled?: boolean;
   checked?: boolean;
   checkbox?: boolean;

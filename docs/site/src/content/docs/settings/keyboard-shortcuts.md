@@ -46,6 +46,7 @@ Use **Go to tab 1**, **Go to tab 2**, and so on to jump within the focused pane.
 | Switch note tab | Ctrl+Tab | Control+Tab |
 | Next note tab | Ctrl+Page Down | ⌘Page Down |
 | Previous note tab | Ctrl+Shift+Tab or Ctrl+Page Up | Control+Shift+Tab or ⌘Page Up |
+| Choose a pane layout | Alt+Shift+Q | Option+Shift+Q |
 | Focus the other split pane | Alt+Q | Option+Q |
 | Focus a note pane in a direction | Alt+↑/↓/←/→ | Option+↑/↓/←/→ |
 | Focus an existing note pane by number | Alt+1 through Alt+8 | Option+1 through Option+8 |
@@ -65,6 +66,8 @@ Use **Go to tab 1**, **Go to tab 2**, and so on to jump within the focused pane.
 | Toggle overwrite | Insert | Insert |
 
 ## Change a binding
+
+With the **Panes** menu open, press **1** for one pane, **2** for side by side, **3** for top and bottom, or **4** for a grid. You can also use the arrow keys and **Enter**. Assign keys to **Use one note pane**, **Split right**, **Split down**, **Use four note panes**, or **Close focused pane** to run them directly.
 
 Highlight a palette command, choose **Assign shortcut** or **Change shortcut**, and press the new keys. Lode names any conflicting action. Installed plugin commands and panels can receive shortcuts when the plugin is allowed in the active project. Detected Pandoc formats can also receive shortcuts on desktop.
 

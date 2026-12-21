@@ -9,7 +9,7 @@
   } = $props();
 
   const docks = ['explorer', 'details'] as const;
-  const viewOptions: Record<NoteView, string> = { live: 'Live Preview', source: 'Source', split: 'Split', read: 'Read' };
+  const viewOptions: Record<NoteView, string> = { live: 'Live Preview', source: 'Source', split: 'Source and preview', read: 'Read' };
   const normalized = $derived(JSON.stringify(normalizeLayout(layout)));
 
   function changePanel(panel: Panel, update: Partial<Layout['panels'][Panel]>) {
@@ -35,9 +35,9 @@
   </select></label>
 {/snippet}
 
-<div class="layout-settings">
-  <div class="layout-presets" aria-label="Layout presets">
-    {#each layoutPresets as preset (preset.name)}
+{#snippet presetButtons(presets: readonly LayoutPreset[])}
+  <div class="layout-presets">
+    {#each presets as preset (preset.name)}
       <button class="layout-preset" aria-pressed={normalized === JSON.stringify(normalizeLayout(layoutWithPreset(layout, preset)))}
         onclick={() => onpreset(preset)}>
         <span class="layout-preview" aria-hidden="true">
@@ -52,6 +52,43 @@
       </button>
     {/each}
   </div>
+{/snippet}
+
+<div class="layout-settings">
+  <fieldset class="palette-group">
+    <legend>Layout presets</legend>
+    {@render presetButtons(layoutPresets.slice(0, 6))}
+    <details class="layout-more-presets">
+      <summary>More presets</summary>
+      {@render presetButtons(layoutPresets.slice(6))}
+    </details>
+  </fieldset>
+
+  <fieldset class="palette-group">
+    <legend>Sidebars</legend>
+    <div class="layout-controls">
+      <label class="check-label"><input type="checkbox" class="settings-switch" checked={layout.outlineWordCounts}
+        onchange={(event) => onchange({ ...layout, outlineWordCounts: event.currentTarget.checked })} /> Word counts in Outline</label>
+    </div>
+    <div class="layout-controls">
+      {#each docks as panel (panel)}
+        {@const dock = layout.panels[panel]}
+        <div class="layout-dock-control">
+          {@render visibilityControl(panelNames[panel], dock.visible ? dock.autoHide ? 'auto' : 'shown' : 'hidden',
+            (mode) => changePanel(panel, { visible: mode !== 'hidden', autoHide: mode === 'auto' }))}
+          <label>Dock side<select aria-label={`${panelNames[panel]} side`} value={dock.side}
+            onchange={(event) => changePanel(panel, { side: event.currentTarget.value as Side })}>
+            <option value="left">Left</option><option value="right">Right</option>
+          </select></label>
+          <label><span>Width <output>{dock.width}px</output></span><input type="range" aria-label={`${panelNames[panel]} width`}
+            min={sideLimits.min} max={sideLimits.max} value={dock.width} oninput={(event) => changePanel(panel, { width: event.currentTarget.valueAsNumber })} /></label>
+        </div>
+      {/each}
+    </div>
+    {#if docks.some((panel) => layout.panels[panel].visible && layout.panels[panel].autoHide)}
+      <p class="muted setting-description">Hover at the docked edge to reveal a sidebar. On a shared edge, use the upper half for Project and the lower half for Note.</p>
+    {/if}
+  </fieldset>
 
   <fieldset class="palette-group">
     <legend>Toolbars</legend>
@@ -65,6 +102,29 @@
         {#if layout.formattingToolbar === 'auto'}Hover at the top of the editor for formatting.{/if}
       </p>
     {/if}
+  </fieldset>
+
+  <fieldset class="palette-group">
+    <legend>Note display</legend>
+    <div class="layout-controls">
+      <label>Note view<select aria-label="Note view" value={layout.view}
+        onchange={(event) => onchange({ ...layout, view: event.currentTarget.value as NoteView })}>
+        {#each Object.entries(viewOptions) as [id, name] (id)}<option value={id}>{name}</option>{/each}
+      </select></label>
+      <label>Reading width<select value={layout.readingWidth}
+        onchange={(event) => onchange({ ...layout, readingWidth: event.currentTarget.value as ReadingWidth })}>
+        <option value="narrow">Narrow</option><option value="standard">Standard</option><option value="wide">Wide</option>
+      </select></label>
+      {#if layout.view === 'split'}
+        <label>Source and preview arrangement<select aria-label="Source and preview arrangement" value={layout.splitDirection}
+          onchange={(event) => onchange({ ...layout, splitDirection: event.currentTarget.value as SplitDirection })}>
+          <option value="columns">Side by side</option><option value="rows">Top and bottom</option>
+        </select></label>
+        <label><span>Source size <output>{layout.splitShare}%</output></span><input type="range" aria-label="Source size"
+          min={splitLimits.min} max={splitLimits.max} value={layout.splitShare}
+          oninput={(event) => onchange({ ...layout, splitShare: event.currentTarget.valueAsNumber })} /></label>
+      {/if}
+    </div>
   </fieldset>
 
   <fieldset class="palette-group">
@@ -120,49 +180,4 @@
     {/if}
   </fieldset>
 
-  <fieldset class="palette-group">
-    <legend>Sidebars</legend>
-    <div class="layout-controls">
-      <label class="check-label"><input type="checkbox" class="settings-switch" checked={layout.outlineWordCounts}
-        onchange={(event) => onchange({ ...layout, outlineWordCounts: event.currentTarget.checked })} /> Word counts in Outline</label>
-    </div>
-    <div class="layout-controls">
-      {#each docks as panel (panel)}
-        {@const dock = layout.panels[panel]}
-        <div class="layout-dock-control">
-          {@render visibilityControl(panelNames[panel], dock.visible ? dock.autoHide ? 'auto' : 'shown' : 'hidden',
-            (mode) => changePanel(panel, { visible: mode !== 'hidden', autoHide: mode === 'auto' }))}
-          <label>Dock side<select aria-label={`${panelNames[panel]} side`} value={dock.side}
-            onchange={(event) => changePanel(panel, { side: event.currentTarget.value as Side })}>
-            <option value="left">Left</option><option value="right">Right</option>
-          </select></label>
-          <label><span>Width <output>{dock.width}px</output></span><input type="range" aria-label={`${panelNames[panel]} width`}
-            min={sideLimits.min} max={sideLimits.max} value={dock.width} oninput={(event) => changePanel(panel, { width: event.currentTarget.valueAsNumber })} /></label>
-        </div>
-      {/each}
-    </div>
-    {#if docks.some((panel) => layout.panels[panel].visible && layout.panels[panel].autoHide)}
-      <p class="muted setting-description">Hover at the docked edge to reveal a sidebar. On a shared edge, use the upper half for Project and the lower half for Note.</p>
-    {/if}
-  </fieldset>
-
-  <fieldset class="palette-group">
-    <legend>Note area</legend>
-    <div class="layout-controls">
-      <label>View<select value={layout.view} onchange={(event) => onchange({ ...layout, view: event.currentTarget.value as NoteView })}>
-        {#each Object.entries(viewOptions) as [id, name] (id)}<option value={id}>{name}</option>{/each}
-      </select></label>
-      <label>Reading width<select value={layout.readingWidth}
-        onchange={(event) => onchange({ ...layout, readingWidth: event.currentTarget.value as ReadingWidth })}>
-        <option value="narrow">Narrow</option><option value="standard">Standard</option><option value="wide">Wide</option>
-      </select></label>
-      <label>Split direction<select value={layout.splitDirection}
-        onchange={(event) => onchange({ ...layout, splitDirection: event.currentTarget.value as SplitDirection })}>
-        <option value="columns">Side by side</option><option value="rows">Stacked</option>
-      </select></label>
-      <label><span>Source pane <output>{layout.splitShare}%</output></span><input type="range" aria-label="Source pane share"
-        min={splitLimits.min} max={splitLimits.max} value={layout.splitShare}
-        oninput={(event) => onchange({ ...layout, splitShare: event.currentTarget.valueAsNumber })} /></label>
-    </div>
-  </fieldset>
 </div>

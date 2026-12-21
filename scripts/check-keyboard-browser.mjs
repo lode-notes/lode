@@ -1124,10 +1124,33 @@ test('keyboard navigation switches tabs and panes and scrolls the focused note',
     await tabGroups.nth(1).getByRole('button', { name: 'Pin Wiki links' }).click();
     await press('Escape');
     await tabGroups.nth(1).locator('[role="tab"][data-pinned]').waitFor();
-    await workspaceBar.getByRole('button', { name: 'Pane layout' }).click();
+    await workspaceBar.getByRole('button', { name: 'Panes', exact: true }).click();
     await page.getByRole('menu', { name: 'Pane layout' }).getByRole('menuitemradio', { name: '1 pane' }).click();
     await activeTab('Wiki links');
     assert.equal(await tabGroups.count(), 1);
+
+    const paneMenu = page.getByRole('menu', { name: 'Pane layout' });
+    await notePanes.first().locator('.cm-content').focus();
+    await press('Alt+Shift+Q');
+    await paneMenu.getByRole('menuitemradio', { name: '1 pane', checked: true }).and(page.locator(':focus')).waitFor();
+    await press('Escape');
+    await notePanes.first().locator('.cm-content:focus').waitFor();
+    await press('Alt+Shift+Q');
+    await paneMenu.waitFor();
+    await press('4');
+    await notePanes.nth(3).waitFor();
+    await notePanes.first().locator('.cm-content:focus').waitFor();
+    await press('Alt+ArrowDown');
+    await activePane(2);
+    await press('Alt+ArrowRight');
+    await activePane(3);
+    await choose('Commands', 'Close focused pane');
+    await notePanes.nth(3).waitFor({ state: 'detached' });
+    await press('Alt+Shift+Q');
+    await paneMenu.waitFor();
+    await press('1');
+    await activeTab('Wiki links');
+    assert.equal(await notePanes.count(), 1);
 
     await page.reload();
     await choose('Commands', 'Open keyboard shortcuts');

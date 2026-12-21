@@ -1557,7 +1557,7 @@
   function toggleNoteViewMenu(trigger: HTMLButtonElement) {
     const formattingShown = layout.formattingToolbar === 'shown';
     toggleButtonMenu(trigger, 'Note view', [views.map(({ id, title }) => ({
-      label: title,
+      label: id === 'split' ? 'Source and preview' : title,
       checked: view === id,
       run: () => { if (!model.busy && note && view !== id) setView(id); },
     })), !mobileApp && !singlePane && view !== 'read' ? [{
@@ -2975,13 +2975,12 @@
     focusedPane = index;
     openContextMenu(event, [[
       { label: tab.pinned ? 'Unpin tab' : 'Pin tab', run: () => setPane(index, pinTab(panes[index], tab.path)) },
-      { label: 'Open in other pane', run: () => openInOtherPane(tab.path, index) },
-      ...(panes.length > 2 ? [{
-        label: 'Move tab to pane',
-        actions: panes.flatMap((_, target) => target === index ? [] : [{
-          label: `Pane ${target + 1}`, run: () => moveNoteTab(tab.path, index, target),
-        }]),
-      }] : [{ label: 'Move tab to other pane', run: () => moveNoteTab(tab.path, index) }]),
+      panes.length > 2
+        ? { label: 'Open in pane', actions: paneDestinations(index, (target) => openFileTab(tab.path, target, panes, 'pane')) }
+        : { label: 'Open in other pane', run: () => openInOtherPane(tab.path, index) },
+      panes.length > 2
+        ? { label: 'Move tab to pane', actions: paneDestinations(index, (target) => moveNoteTab(tab.path, index, target)) }
+        : { label: 'Move tab to other pane', run: () => moveNoteTab(tab.path, index) },
       ...((desktopSyncRound?.active || model.vault?.synced) && isMarkdown(tab.path) ? [{ label: 'Sync version history', run: () => showModal('lode-sync', undefined, tab.path) }] : []),
       ...(!mobileApp && !tab.path.startsWith(pluginTabPrefix) ? [{ label: 'Move tab to new window', run: () => detachNoteTab(tab.path, index) }] : []),
     ], !tab.path.startsWith(pluginTabPrefix) ? [{ label: 'Customize icon', run: () => openProjectIcon(tab.path) }] : [], [
@@ -4155,6 +4154,19 @@
     const moved = transferTab(panes[from], notePane([], '', view), path);
     if (!moved) return;
     if (await changePanes(moved, to)) await focusWorkspacePane(to);
+  }
+
+  function paneDestinations(from: number, run: (target: number) => Promise<boolean | void>): ContextAction[] {
+    return panes.flatMap(({ active }, target) => {
+      if (target === from) return [];
+      const title = active ? pluginViewTitle(active) ?? (isMarkdown(active) ? noteTitle(active) : fileName(active)) : 'Empty';
+      return [{ label: `Pane ${target + 1} · ${title}`, run: () => run(target) }];
+    });
+  }
+
+  function moveTabFromMenu(trigger: HTMLButtonElement, path: string, from: number) {
+    if (panes.length < 3) return moveNoteTab(path, from);
+    toggleButtonMenu(trigger, 'Move tab to pane', [paneDestinations(from, (target) => moveNoteTab(path, from, target))]);
   }
 
   function swapNotePanes() {
@@ -6940,6 +6952,7 @@
   const paletteCommands = $derived.by((): PaletteEntry[] => {
     const vault = model.vault;
     const busy = model.busy ? 'Wait for the current project operation to finish.' : undefined;
+    const panesUnavailable = busy ?? (distractionFree ? 'Leave distraction-free mode first.' : undefined);
     const project = !vault ? 'Open a local project.' : busy;
     const file = !activeItem ? 'Open a file in the active pane.' : busy;
     const markdown = !activePath ? 'Open a Markdown note in the active pane.' : busy;
@@ -6978,7 +6991,10 @@
       { id: 'appearance', title: 'Open appearance settings', detail: 'Appearance', icon: Palette, run: () => openAppearance(), keywords: 'theme presets nord colors palettes preferences' },
       { id: 'community-themes', title: 'Browse themes and CSS snippets', detail: 'Appearance', icon: Palette, run: () => openAppearance('themes'), keywords: 'install catalog custom stylesheet author live reload' },
       { id: 'theme', title: `Switch to ${theme.mode === 'dark' ? 'light' : 'dark'} mode`, detail: 'Appearance', icon: Palette, run: () => updateTheme(switchThemeMode(theme, theme.mode === 'dark' ? 'light' : 'dark', activeStyle)), keywords: 'toggle theme' },
-      { id: 'layout', title: 'Customize layout', detail: 'Workspace', icon: PanelsTopLeft, run: () => showModal('layout'), keywords: 'preset dock resize split workspace status bar left tool bar toolbar tool rail sidebar auto hide editor width line numbers' },
+      { id: 'layout', title: 'Customize layout', detail: 'Workspace', icon: PanelsTopLeft, run: () => showModal('layout'), keywords: 'preset dock resize workspace status bar left tool bar toolbar tool rail sidebar auto hide editor width line numbers' },
+      { id: 'choose-pane-layout', title: 'Choose pane layout', detail: 'Workspace', icon: Columns2,
+        run: () => togglePaneLayoutMenu(), unavailable: panesUnavailable,
+        keywords: 'split compare one two four notes grid' },
       { id: 'command-buttons', title: 'Manage custom buttons', detail: 'Workspace', icon: Command, run: () => openCommandButtons(), keywords: 'toolbar tool rail top bar status bar command shortcuts' },
       { id: 'project-writing-stats', title: 'Project writing statistics', detail: 'Project', icon: Type,
         run: () => showModal('project-writing-stats'), unavailable: desktop && !model.vault ? 'Open a project first.' : undefined,
@@ -6986,7 +7002,8 @@
       { id: 'fullscreen', title: 'Toggle fullscreen', detail: 'Workspace', icon: Maximize, run: toggleFullscreen,
         unavailable: mobileApp ? 'Available on desktop or in a browser.' : undefined, keywords: 'full screen window' },
       { id: 'workspaces', title: 'Open Workspaces', detail: 'Workspace', icon: Layers, run: showWorkspaces, keywords: 'save load open tabs sidebar' },
-      { id: 'split-notes', title: panes.length > 1 ? 'Join note panes' : 'Split notes', detail: 'Workspace', icon: Columns2, run: toggleNoteSplit, unavailable: busy, keywords: 'compare notes side by side' },
+      { id: 'split-notes', title: panes.length > 1 ? 'Join note panes' : 'Split notes', detail: 'Workspace', icon: Columns2,
+        run: toggleNoteSplit, unavailable: panesUnavailable, keywords: 'compare notes side by side' },
       { id: 'settings', title: 'Open settings', detail: 'Workspace', icon: Settings, run: () => showModal('settings'), keywords: 'performance animations motion blur hover previews file tree folder notes right click context menu simple advanced complex editor caret cursor blink insert overwrite replace' },
       { id: 'keyboard', title: 'Open keyboard shortcuts', detail: 'Workspace', icon: Command, run: () => showModal('keyboard'), keywords: 'remap hotkeys keybindings vim' },
       { id: 'backup-settings', title: 'Automatic backup settings', detail: 'Advanced settings', icon: History, run: () => showModal('advanced'), keywords: 'file recovery copies snapshots retention interval threshold' },
@@ -7047,9 +7064,15 @@
       id: `search-${kind}`, title: `Search ${kind}`, detail: 'Project Search', icon: Search, keywords,
       run: () => startVaultSearch(query, example),
     })));
-    add(busy,
+    add(panesUnavailable,
       { id: 'split-right', title: 'Split right', detail: 'Workspace', icon: Columns2, keywords: 'note panes horizontal side by side', run: () => splitNotePanes('columns') },
-      { id: 'split-down', title: 'Split down', detail: 'Workspace', icon: Columns2, keywords: 'note panes vertical stacked below', run: () => splitNotePanes('rows') },
+      { id: 'split-down', title: 'Split down', detail: 'Workspace', icon: Rows2, keywords: 'note panes vertical stacked below', run: () => splitNotePanes('rows') },
+      { id: 'one-note-pane', title: 'Use one note pane', detail: 'Workspace', icon: Square, keywords: 'merge join tabs',
+        run: () => setNotePaneLayout('single') },
+      { id: 'four-note-panes', title: 'Use four note panes', detail: 'Workspace', icon: Grid2X2, keywords: 'split grid 2×2',
+        run: () => setNotePaneLayout('grid') },
+    );
+    add(busy,
       { id: 'toggle-focus-mode', title: 'Toggle focus mode', detail: 'Workspace', icon: Maximize,
         keywords: 'hide sidebars restore previous layout', run: toggleFocusMode },
       { id: 'toggle-reading-width', title: 'Toggle reading width', detail: 'Workspace', icon: BookOpen,
@@ -7062,6 +7085,9 @@
       ...vaultWorkspaces.map((workspace) => ({ id: `load-workspace:${JSON.stringify([vaultKey, workspace.name])}`, title: `Load workspace: ${workspace.name}`,
         detail: 'Saved workspace', icon: Layers, run: () => loadWorkspace(workspace), keywords: 'open restore layout', nameable: 'project' as const })),
     );
+    add(busy ?? (singlePane || panes.length < 2 ? 'Show at least two note panes first.' : undefined),
+      { id: 'close-note-pane', title: 'Close focused pane', detail: 'Workspace', icon: X, keywords: 'merge keep tabs open',
+        run: () => closeNotePane(focusedPane) });
     add(distractionFree ? undefined : mobileApp ? desktopOnly : editor, {
       id: 'toggle-distraction-free', title: 'Toggle distraction-free mode', detail: 'Editor', icon: Maximize,
       keywords: 'full screen writing focus hide buttons', run: toggleDistractionFree,
@@ -7483,10 +7509,35 @@
     };
   }
 
-  function togglePaneLayoutMenu(trigger: HTMLButtonElement) {
-    toggleButtonMenu(trigger, 'Pane layout', [paneLayouts.map(({ id, label }) => ({
-      label, checked: id === paneLayout, run: () => setNotePaneLayout(id),
-    }))]);
+  function togglePaneLayoutMenu(trigger?: HTMLButtonElement) {
+    if (workspaceBusy || distractionFree) return;
+    if (menuRequest?.label === 'Pane layout') {
+      const { restoreFocus } = menuRequest;
+      menuRequest = undefined;
+      restoreFocus();
+      return;
+    }
+    const active = document.activeElement;
+    const origin = trigger ?? (active instanceof HTMLElement ? active : undefined);
+    const fromPane = origin && notePaneElement()?.contains(origin);
+    const reading = fromPane && readingFocused();
+    const anchor = document.getElementById('pane-layout-button') ?? document.getElementById('toggle-note-sidebar');
+    const bounds = anchor?.getBoundingClientRect();
+    menuRequest = {
+      label: 'Pane layout', trigger: anchor?.id === 'pane-layout-button' ? anchor : undefined,
+      x: bounds?.right ?? window.innerWidth, y: bounds?.bottom ?? 0,
+      restoreFocus: () => origin?.focus({ preventScroll: true }),
+      groups: [paneLayouts.map(({ id, label, icon }, index) => ({
+        label, icon, key: String(index + 1), checked: id === paneLayout,
+        run: async () => {
+          await setNotePaneLayout(id);
+          if ((fromPane || origin && !origin.isConnected) &&
+            (document.activeElement === origin || document.activeElement === document.body)) {
+            await focusWorkspacePane(focusedPane, reading);
+          }
+        },
+      }))],
+    };
   }
 
   function toggleInsertMenu(trigger: HTMLButtonElement, index: number) {
@@ -8100,6 +8151,7 @@
 {#snippet noteTabBar(current: NotePane, index: number)}
   <NoteTabs pane={current} id={paneUI[index].id} disabled={workspaceBusy} customTitle={pluginViewTitle} iconFor={projectIconFor}
     label={panes.length === 1 ? 'Open files' : `Open files in note pane ${index + 1}`}
+    paneNumber={showPaneTabBars ? index + 1 : undefined}
     emptyLabel={showPaneTabBars ? 'No open tabs' : model.vault?.name ?? 'Workspace'}
     focused={showPaneTabBars && index === focusedPane}
     onopen={(path) => openFileTab(path, index)}
@@ -8108,6 +8160,7 @@
     onsidebar={(side, mode) => setPane(index, { ...current, sidebars: { ...current.sidebars, [side]: mode } })}
     onstack={() => setPane(index, { ...current, stacked: !current.stacked })} ondetach={mobileApp ? undefined : (path) => detachNoteTab(path, index)}
     onstep={(direction) => activateTabs(stepTab(current, direction), index)} onreopen={() => reopenTab(index)}
+    onmovetab={(trigger, path) => moveTabFromMenu(trigger, path, index)}
     onclosepane={showPaneTabBars ? () => closeNotePane(index) : undefined} />
 {/snippet}
 
@@ -8133,7 +8186,6 @@
         {#if focusMode}
           <button class="icon-button" title="Leave focus mode" aria-label="Leave focus mode" onclick={toggleFocusMode}><Maximize size={18} /></button>
         {:else}
-          <button class="icon-button" title="Layout" aria-label="Layout" onclick={() => showModal('layout')}><PanelsTopLeft size={18} /></button>
           {@render projectPickerControl()}
         {/if}
       {/if}
@@ -8169,11 +8221,6 @@
           {/each}
         </div>
       {/if}
-      {#if panelButtonVisible('split')}
-        <button id="pane-layout-button" class="icon-button menu-button" type="button" title="Pane layout" aria-label="Pane layout"
-          aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'pane-layout-button'} disabled={workspaceBusy}
-          onclick={(event) => togglePaneLayoutMenu(event.currentTarget)}><PaneLayoutIcon size={17} /><span>Panes</span><ChevronDown size={11} /></button>
-      {/if}
       <button id="toggle-note-sidebar" class="icon-button" title={linksPanel ? 'Hide note sidebar' : 'Show note sidebar'} aria-label="Toggle note sidebar"
         aria-pressed={linksPanel} onclick={() => togglePanel('details')} oncontextmenu={(event) => sidebarContextMenu(event, 'details')}><PanelRight size={18} /></button>
       {#if note}
@@ -8188,10 +8235,26 @@
             onclick={() => runPanelCommand('bookmark-file')}><BookmarkIcon size={17} fill={activeBookmarked ? 'currentColor' : 'none'} /></button>
         {/if}
         {#if panelButtonVisible('view')}
-          <button id="note-view-button" type="button" class="icon-button menu-button" title={`Note view: ${mode.title}`} aria-label={`Note view: ${mode.title}`}
+          {@const modeTitle = mode.id === 'split' ? 'Source and preview' : mode.title}
+          <button id="note-view-button" type="button" class="icon-button menu-button" title={`Note view: ${modeTitle}`} aria-label={`Note view: ${modeTitle}`}
             aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'note-view-button'} disabled={workspaceBusy}
             onclick={(event) => toggleNoteViewMenu(event.currentTarget)}><mode.icon size={17} /><ChevronDown size={11} /></button>
         {/if}
+      {/if}
+      {#if !mobileApp || panelButtonVisible('split')}
+        <div class="workspace-layout-tools" role="group" aria-label="Pane and layout controls">
+          {#if panelButtonVisible('split')}
+            {@const key = shortcutLabel(keyboard, 'choose-pane-layout')}
+            <button id="pane-layout-button" class="icon-button menu-button" type="button"
+              title={key ? `Arrange note panes (${key})` : 'Arrange note panes'} aria-label="Panes"
+              aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'pane-layout-button'} disabled={workspaceBusy}
+              onclick={(event) => togglePaneLayoutMenu(event.currentTarget)}><PaneLayoutIcon size={17} /><span>Panes</span><ChevronDown size={11} /></button>
+          {/if}
+          {#if !mobileApp}
+            <button class="icon-button" type="button" title="Workspace layout settings" aria-label="Layout" aria-haspopup="dialog"
+              onclick={() => showModal('layout')}><PanelsTopLeft size={17} /><span>Layout</span></button>
+          {/if}
+        </div>
       {/if}
       {#if customWindowFrame}<WindowControls onerror={(error) => uiError = message(error)} />{/if}
     </div>
@@ -8218,7 +8281,6 @@
     {/if}
     <button class="icon-button" title="Settings" aria-label="Settings" data-tour="settings" onclick={() => showModal('settings')}><Settings size={18} /></button>
     {#if !mobileApp}
-      <button class="icon-button" title="Layout" aria-label="Layout" onclick={() => showModal('layout')}><PanelsTopLeft size={18} /></button>
       <button class="icon-button" title="Appearance" aria-label="Appearance" onclick={() => openAppearance()}><Palette size={18} /></button>
     {/if}
     {@render projectPickerControl()}

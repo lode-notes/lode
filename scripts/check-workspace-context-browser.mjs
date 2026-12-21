@@ -319,7 +319,7 @@ test('pane sidebars target their own pane, reveal at its edges, and restore with
   const outline = second.getByRole('complementary', { name: 'Outline in note pane 2' });
   const borderColor = (pane) => pane.evaluate((element) => getComputedStyle(element).borderTopColor);
   assert.equal(await borderColor(first), 'rgb(102, 181, 138)');
-  await page.getByRole('button', { name: 'Pane layout' }).click();
+  await page.getByRole('button', { name: 'Panes', exact: true }).click();
   await page.getByRole('menuitemradio', { name: '2 panes side by side' }).click();
   await second.waitFor();
   assert.equal(await page.locator('.pane-sidebar:visible').count(), 0);
@@ -2662,7 +2662,10 @@ test('panel buttons find, bookmark, insert and arrange the open note', { timeout
   await page.getByRole('menuitemcheckbox', { name: 'Find in note', checked: true }).click();
   await findButton.waitFor({ state: 'detached' });
 
-  const layout = header.getByRole('button', { name: 'Pane layout' });
+  const controls = header.getByRole('group', { name: 'Pane and layout controls' });
+  const layout = controls.getByRole('button', { name: 'Panes', exact: true });
+  const layoutSettings = controls.getByRole('button', { name: 'Layout', exact: true });
+  assert.equal(await page.getByRole('button', { name: 'Layout', exact: true }).count(), 1);
   const chooseLayout = async (name) => {
     await layout.click();
     await page.getByRole('menu', { name: 'Pane layout' }).getByRole('menuitemradio', { name, exact: true }).click();
@@ -2681,8 +2684,9 @@ test('panel buttons find, bookmark, insert and arrange the open note', { timeout
   const right = await pane(2).boundingBox();
   assert.equal(left.y, right.y);
   assert.ok(left.x + left.width <= right.x);
-  await tab(pane(1), 'Start here').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Move tab to other pane' }).click();
+  const tabActions = (index) => pane(index).getByRole('button', { name: 'Open files and tab actions' });
+  await tabActions(1).click();
+  await pane(1).getByRole('button', { name: 'Move current tab' }).click();
   await tab(pane(2), 'Start here').waitFor();
 
   await chooseLayout('4 panes');
@@ -2698,11 +2702,24 @@ test('panel buttons find, bookmark, insert and arrange the open note', { timeout
   assert.equal(await page.getByRole('menuitemradio', { name: '4 panes' }).getAttribute('aria-checked'), 'true');
   await page.keyboard.press('Escape');
 
+  await layoutSettings.click();
+  const settings = page.getByRole('dialog', { name: 'Layout', exact: true });
+  await settings.getByRole('group', { name: 'Sidebars' }).waitFor();
+  assert.equal(await settings.getByRole('button', { name: /^Manuscript/ }).count(), 0);
+  await settings.getByText('More presets', { exact: true }).click();
+  await settings.getByRole('button', { name: /^Manuscript/ }).waitFor();
+  const noteView = settings.getByLabel('Note view', { exact: true });
+  await noteView.selectOption('split');
+  await settings.getByLabel('Source and preview arrangement').selectOption('rows');
+  await noteView.selectOption('source');
+  await settings.getByRole('button', { name: 'Close dialog' }).click();
+  await pane(4).waitFor();
+
   await tab(pane(2), 'Start here').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Pin tab', exact: true }).click();
-  await tab(pane(2), 'Start here').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Move tab to pane', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Pane 4', exact: true }).click();
+  await tabActions(2).click();
+  await pane(2).getByRole('button', { name: 'Move current tab' }).click();
+  await page.getByRole('menu', { name: 'Move tab to pane' }).getByRole('menuitem', { name: 'Pane 4 · Empty' }).click();
   await tab(pane(4), 'Start here').waitFor();
   const workspacesButton = page.getByRole('button', { name: 'Workspaces', exact: true });
   await workspacesButton.click();
@@ -2736,6 +2753,14 @@ test('panel buttons find, bookmark, insert and arrange the open note', { timeout
   await pane(3).getByRole('button', { name: 'Open files and tab actions' }).click();
   await pane(3).getByRole('button', { name: 'Reopen closed file' }).click();
   await tab(pane(3), 'Start here').waitFor();
+
+  await header.locator('.workspace-brand').click({ button: 'right' });
+  await page.getByRole('menuitemcheckbox', { name: 'Panes', exact: true }).click();
+  await layout.waitFor({ state: 'detached' });
+  await page.keyboard.press('Alt+Shift+Q');
+  await page.getByRole('menu', { name: 'Pane layout' }).waitFor();
+  await page.keyboard.press('1');
+  await tab(header, 'Start here').waitFor();
 
   await page.reload();
   await toolbar.waitFor();

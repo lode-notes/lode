@@ -28,6 +28,8 @@ export const paneNumberShortcuts = Array.from({ length: pluginPaneLimit }, (_, p
   id: `focus-pane-${paneIndex + 1}`, title: `Focus note pane ${paneIndex + 1}`, group: 'App', paneIndex, keys: [`Alt+${paneIndex + 1}`],
 } as const));
 
+const paneLayoutShortcut = { id: 'choose-pane-layout', title: 'Choose pane layout', group: 'App', keys: ['Alt+Shift+q'] } as const;
+
 export const shortcutCatalog = [
   { id: 'palette', title: 'Open command palette', group: 'App', keys: ['Mod+k'] },
   { id: 'commands', title: 'Search commands', group: 'App', keys: ['Mod+p', 'Mod+Shift+p'] },
@@ -52,6 +54,7 @@ export const shortcutCatalog = [
   { id: 'focus-other-pane', title: 'Focus other note pane', group: 'App', keys: ['Alt+q'] },
   ...paneArrowShortcuts,
   ...paneNumberShortcuts,
+  paneLayoutShortcut,
   { id: 'split-notes', title: 'Split or join note panes', group: 'App' },
   { id: 'note-page-down', title: 'Scroll note down a page', group: 'App', keys: ['Alt+PageDown'] },
   { id: 'note-page-up', title: 'Scroll note up a page', group: 'App', keys: ['Alt+PageUp'] },
@@ -116,6 +119,7 @@ export const contextualShortcuts: readonly ContextualShortcut[] = [
   { title: 'Navigate Markdown table cells', group: 'Markdown tables', keys: ['Tab', 'Shift+Tab', 'Enter', 'Shift+Enter'] },
   { title: 'Move a heading section up or down', group: 'Outline', keys: ['Alt+ArrowUp', 'Alt+ArrowDown'] },
   { title: 'Focus another tab on the tab strip', group: 'Note tabs', keys: ['ArrowLeft', 'ArrowRight', 'Home', 'End'] },
+  { title: 'Choose a layout by menu number', group: 'Pane layout menu', keys: ['1', '2', '3', '4'] },
   { title: 'Move between Base cells', group: 'Bases tables', keys: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'] },
   { title: 'Extend a Base cell selection', group: 'Bases tables', keys: ['Shift+ArrowUp', 'Shift+ArrowDown', 'Shift+ArrowLeft', 'Shift+ArrowRight'] },
   { title: 'Open a Base cell action', group: 'Bases tables', keys: ['Enter'] },
@@ -236,7 +240,7 @@ export function normalizeKeyboard(value: unknown, platform = keyboardPlatform): 
   }
   // Keep custom bindings that predate these defaults.
   const assigned = new Set(Object.values(settings.overrides));
-  for (const { id, keys: [key] } of [...headingShortcuts, footnoteShortcut, ...paneArrowShortcuts, ...paneNumberShortcuts]) {
+  for (const { id, keys: [key] } of [...headingShortcuts, footnoteShortcut, ...paneArrowShortcuts, ...paneNumberShortcuts, paneLayoutShortcut]) {
     if (!Object.hasOwn(settings.overrides, id) && assigned.has(key)) settings.overrides[id] = null;
   }
   let changed: boolean;

@@ -132,9 +132,12 @@ svg { flex: none; }
 .workspace-bar .icon-button { width: 30px; height: 28px; }
 .workspace-bar .menu-button { display: flex; justify-content: center; gap: 2px; width: 36px; }
 .mobile-workspace .workspace-bar .menu-button { width: 44px; }
-#pane-layout-button { width: auto; gap: 5px; padding-inline: 6px; }
+.workspace-layout-tools { display: flex; gap: 3px; flex: none; padding-inline-start: 5px; border-inline-start: 1px solid var(--lode-divider); }
+.workspace-layout-tools > .icon-button { display: flex; justify-content: center; width: auto; gap: 5px; padding-inline: 6px; }
 @media (max-width: 620px) {
-  #pane-layout-button > span { display: none; }
+  .workspace-layout-tools > button > span { display: none; }
+  .workspace-bar:has(.custom-window-frame) .workspace-brand { display: none; }
+  .workspace-bar .window-drag-region { min-width: 0; }
 }
 .workspace-brand { display: flex; align-items: center; gap: 7px; padding-inline-start: 3px; color: var(--text); font-size: .9rem; font-weight: 650; letter-spacing: -.02em; user-select: none; }
 .workspace-mark { width: 25px; height: 25px; padding: 3px; border-radius: var(--lode-control-radius); color: var(--accent); background: var(--highlight); }
@@ -294,6 +297,7 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
   background: var(--lode-tabs-surface, var(--chrome));
 }
 .note-stack-name { flex: 1; }
+.note-pane-number { flex: none; padding-inline: 3px; color: var(--muted); font: 600 .72rem var(--lode-meta-font); }
 .note-tab-strip { display: flex; flex: 1; gap: var(--lode-tab-gap, 3px); min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .workspace-tabs .note-tab-strip { flex: 0 1 auto; }
 .note-tab-strip::-webkit-scrollbar { display: none; }
@@ -967,6 +971,8 @@ dialog.command-dialog[open] { display: grid; grid-template-rows: auto auto minma
 .performance-options { display: grid; gap: 10px; }
 .performance-options .check-label { color: var(--text); font-size: .85rem; }
 .layout-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.layout-more-presets > summary { width: fit-content; margin-block: 2px 6px; padding: 3px 0; cursor: pointer; color: var(--muted); font-size: .85rem; }
+.layout-more-presets > summary:hover { color: var(--text); }
 .layout-preset { min-width: 0; display: grid; text-align: left; gap: 3px; padding: 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
 .layout-preset:is(:hover,[aria-pressed='true']) { border-color: var(--accent); background: var(--highlight); }
 .layout-preset strong { font-size: .88rem; font-weight: 625; }

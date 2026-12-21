@@ -27,13 +27,13 @@ Installed CSS themes and enabled snippets can also supply their own controls. Th
 
 ## Arrange the editor and sidebars
 
-Open **Layout** on the tool rail to dock or hide sidebars, set reading width, or stack source and preview. Resize a divider by dragging it or using the arrow keys while it's focused. **Status bar** sets how much detail to show. **Toolbars** sets which toolbars are visible. **Writing controls** toggles line numbers and typewriter mode.
+On desktop, open **Layout** in the top right to dock or hide sidebars, set reading width, or set how the source and preview are arranged. Under **Note view**, choose **Source and preview** to edit and preview the same note together in one pane. **Status bar** sets how much detail to show. **Toolbars** sets which toolbars are visible. **Writing controls** toggles line numbers and typewriter mode. Resize a divider by dragging it or using the arrow keys while it's focused.
 
 Select text in the editor or Read view to see the selection’s word count, character count, and reading time in the status bar. Choose **Detailed** under **Layout → Status bar** to customize note-level character, line, and sentence counts. Turn on **Word counts in Outline** under **Layout → Sidebars** for section totals, including subheadings. Click the status bar’s word count or run **Project writing statistics** to count all Markdown notes in the project, including unsaved edits.
 
-In the command palette, highlight a note, heading, or file bookmark and use **Open in → Other pane** to compare it with the current note. Choose **Open in → Background tab** to keep reading while you queue up another file, or **Open in → New window** to open the result separately on desktop.
+Use **Panes** in the top right to show one pane, two side by side, two top and bottom, or a four-pane grid. Each split pane has its own numbered tab bar. Open its tab menu and choose **Move current tab** to move the selected note. Closing a pane keeps its tabs open in a remaining pane.
 
-Run **Split right** to put two note panes side by side or **Split down** to stack them. **Move current tab to other pane** transfers the tab and its pin. **Duplicate tab into split** keeps both copies open. Either action can create the second pane.
+In the command palette, highlight a note, heading, or file bookmark and use **Open in → Other pane** to compare it with the current note. Choose **Open in → Background tab** to keep reading while you queue up another file, or **Open in → New window** to open the result separately on desktop. **Split right**, **Split down**, and **Duplicate tab into split** can also create a second pane.
 
 The focused pane has an accent-colored outline. Press **Alt** and an arrow key (**Option** on macOS) to focus a pane in that direction, or **Alt+1** through **Alt+8** to jump to an existing pane by number. A pane with stacked tabs shows its active file in the header.
 
@@ -51,7 +51,7 @@ Right-click a bar to toggle its buttons. The formatting toolbar menu can hide **
 
 ## Save a workspace for the project
 
-Run **Save current workspace** from the command palette and enter a name to save tabs, panes, views, and sidebar settings. Save under the same name to update it. Search for **Load workspace** and the saved name to reopen the layout for this project. **Split notes** creates two tab groups, and **Swap note panes** reverses their positions. To move layouts to another computer, [export your settings](../start/projects.md#move-a-project-to-another-computer).
+Run **Save current workspace** from the command palette and enter a name to save tabs, panes, views, and sidebar settings. Save under the same name to update it. Search for **Load workspace** and the saved name to reopen the layout for this project. To move layouts to another computer, [export your settings](../start/projects.md#move-a-project-to-another-computer).
 
 ## GPU acceleration
 

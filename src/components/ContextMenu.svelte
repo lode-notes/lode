@@ -35,7 +35,9 @@
 
   onMount(() => {
     positionMenu();
-    (items()[0] ?? menu).focus({ preventScroll: true });
+    const buttons = items();
+    (buttons.find((button) => button.matches('[role="menuitemradio"][aria-checked="true"]')) ?? buttons[0] ?? menu)
+      .focus({ preventScroll: true });
   });
 
   async function changeSubmenu(next?: ContextSubmenu, opener?: HTMLButtonElement) {
@@ -59,6 +61,15 @@
   }
 
   function keydown(event: KeyboardEvent) {
+    if (!event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      const action = groups.flat().find((item): item is ContextAction => 'run' in item && !item.disabled && item.key === event.key);
+      if (action) {
+        event.preventDefault();
+        event.stopPropagation();
+        onchoose(action);
+        return;
+      }
+    }
     if (submenu && (event.key === 'ArrowLeft' || event.key === 'Escape')) {
       event.preventDefault();
       event.stopPropagation();
@@ -104,11 +115,17 @@
       {#if index > 0}<div class="context-separator" role="separator"></div>{/if}
       {#each group as action (action)}
         {@const checked = 'checked' in action ? action.checked : undefined}
+        {@const Icon = 'icon' in action ? action.icon : undefined}
         <button role={checked === undefined ? 'menuitem' : 'checkbox' in action && action.checkbox ? 'menuitemcheckbox' : 'menuitemradio'} aria-checked={checked}
+          aria-keyshortcuts={'key' in action ? action.key : undefined}
           tabindex="-1" disabled={action.disabled} aria-haspopup={'actions' in action ? 'menu' : undefined}
           onclick={(event) => 'actions' in action ? changeSubmenu(action, event.currentTarget) : onchoose(action)}>
-          <span>{action.label}</span>
+          <span class:menu-label={Icon}>{#if Icon}<Icon size={16} aria-hidden="true" />{/if}{action.label}</span>
           {#if 'actions' in action}<ChevronRight size={14} aria-hidden="true" />
+          {:else if action.key}
+            <span class="menu-key" aria-hidden="true"><kbd>{action.key}</kbd>
+              {#if checked}<Check size={14} />{:else}<span class="menu-check-space"></span>{/if}
+            </span>
           {:else if checked}<Check size={14} aria-hidden="true" />
           {:else if action.swatch}<span class="swatch" style:background-color={action.swatch} aria-hidden="true"></span>
           {:else if action.shortcut}<kbd>{action.shortcut}</kbd>{/if}
@@ -119,5 +136,7 @@
 </div>
 
 <style>
+  .menu-label, .menu-key { display: flex; align-items: center; gap: 8px; }
+  .menu-check-space { width: 14px; }
   .swatch { width: 1rem; height: 1rem; border: 1px solid var(--line); border-radius: 50%; }
 </style>

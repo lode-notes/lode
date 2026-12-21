@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import Check from '@lucide/svelte/icons/check';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -15,10 +16,11 @@
   import ProjectIcon from './ProjectIcon.svelte';
   import type { ProjectIcon as Icon } from '../lib/project-icons';
 
-  let { pane, id, label, emptyLabel, focused, disabled, customTitle, iconFor, onopen, onclose, onpin, onstep, onreopen, onstack, ondetach, oncontextmenu, onsidebar, onclosepane }: {
+  let { pane, id, label, paneNumber, emptyLabel, focused, disabled, customTitle, iconFor, onopen, onclose, onpin, onstep, onreopen, onstack, ondetach, oncontextmenu, onsidebar, onmovetab, onclosepane }: {
     pane: NotePane;
     id: string;
     label: string;
+    paneNumber?: number;
     emptyLabel: string;
     focused: boolean;
     disabled: boolean;
@@ -33,6 +35,7 @@
     ondetach?: (path: string) => void;
     oncontextmenu: (event: MouseEvent, tab: NoteTab) => void;
     onsidebar: (side: Side, mode: Visibility) => void;
+    onmovetab: (trigger: HTMLButtonElement, path: string) => void;
     onclosepane?: () => void;
   } = $props();
 
@@ -114,7 +117,13 @@
   }} />
 
 <div class="note-tabs" id={`${id}-tabs`} data-lode-part="note-tabs" data-active={focused ? '' : undefined}
-  role="group" aria-label={pane.tabs.length ? undefined : label}>
+  role="group" aria-label={pane.tabs.length ? undefined : label}
+  onfocusout={(event) => {
+    if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) menuOpen = false;
+  }}>
+  {#if paneNumber}
+    <span class="note-pane-number" title={`Pane ${paneNumber}`} aria-hidden="true">{paneNumber}</span>
+  {/if}
   {#if pane.stacked && pane.active}
     <span class="note-tabs-empty note-stack-name" title={pane.active}>{@render tabIcon(pane.active)} {titleFor(pane.active)}</span>
     <button class="icon-button small note-tab-close" type="button" aria-label={`Close tab: ${titleFor(pane.active)}`} title="Close tab" {disabled}
@@ -165,7 +174,10 @@
         {/each}
       </ul>
     {/if}
-    <div class="note-menu-history" role="group" aria-label="File history">
+    <div class="note-menu-history" role="group" aria-label="Tab actions">
+      {#if pane.active}
+        <button {disabled} onclick={() => closeMenu(() => onmovetab(trigger, pane.active))}><ArrowLeftRight size={15} /> Move current tab</button>
+      {/if}
       <button disabled={disabled || !pane.tabs.length} aria-pressed={Boolean(pane.stacked)} onclick={() => closeMenu(onstack)}>
         <Layers size={15} /> {pane.stacked ? 'Unstack tabs' : 'Stack tabs'}
       </button>
