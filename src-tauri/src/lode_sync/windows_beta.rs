@@ -261,6 +261,9 @@ enum ApiError {
     Rejected(StatusCode, ErrorBody),
 }
 
+const STORAGE_QUOTA_MESSAGE: &str =
+    "The Lode Sync account is at or near its cloud storage limit. This upload is queued and the local file is unchanged.";
+
 impl ApiError {
     fn postgres(&self, code: &str, message: &str) -> bool {
         matches!(self, Self::Rejected(status, body) if status.is_client_error()
@@ -307,7 +310,7 @@ impl ApiError {
 
     fn message(&self) -> String {
         if self.storage_quota_exceeded() {
-            return "The Lode Sync account is at or near its cloud storage limit. This upload is queued and the local file is unchanged.".into();
+            return STORAGE_QUOTA_MESSAGE.into();
         }
         if self.postgres("42501", "active subscription required") {
             return "Lode Sync needs an active subscription for uploads. Local files are unchanged.".into();

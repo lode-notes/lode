@@ -32,6 +32,42 @@ mod batch;
 pub(crate) use batch::BatchInput;
 
 const MAX_CIPHERTEXT: usize = 512 * 1024;
+const QUOTA_RETRY_MS: u64 = 30_000;
+
+pub(super) fn upload_time() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+#[cfg(mobile)]
+pub(super) fn quota_retry_at() -> u64 {
+    upload_time() + QUOTA_RETRY_MS
+}
+
+fn next_ready_upload<T>(
+    dir: &Path,
+    now: u64,
+    mut read: impl FnMut(Uuid) -> io::Result<Option<(T, Option<u64>)>>,
+) -> io::Result<(Option<T>, bool)> {
+    let mut quota_blocked = false;
+    let mut retry = None;
+    for item in ids(dir, false)? {
+        let Some((pending, retry_at)) = read(item)? else { continue };
+        let Some(at) = retry_at else {
+            // Let fresh writes through even if earlier failures are ready to retry.
+            return Ok((Some(pending), quota_blocked));
+        };
+        if (1..=QUOTA_RETRY_MS).contains(&at.saturating_sub(now)) {
+            quota_blocked = true;
+        } else if retry.as_ref().is_none_or(|(_, oldest)| at < *oldest) {
+            retry = Some((pending, at));
+        }
+    }
+    Ok((retry.map(|(pending, _)| pending), quota_blocked))
+}
+
 // Local saves and network acknowledgments share the queue. Never hold this
 // lock across a network request.
 #[cfg(mobile)]
@@ -109,6 +145,8 @@ pub(super) struct Capture {
     legacy_operation: Option<Uuid>,
     #[serde(default)]
     next: Option<Edit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    quota_retry_at: Option<u64>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -154,6 +192,7 @@ impl Capture {
             conflict_source: None,
             legacy_operation: None,
             next: None,
+            quota_retry_at: None,
         }
     }
 
@@ -190,6 +229,8 @@ pub(super) struct QueuedAttachmentEdit {
     pub(super) base: u64,
     pub(super) path: Option<String>,
     pub(super) sealed_request: Option<AttachmentEdit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) quota_retry_at: Option<u64>,
 }
 
 impl<'a> Store<'a> {
@@ -686,27 +727,41 @@ impl<'a> Store<'a> {
         Ok(true)
     }
 
-    pub(super) fn next_capture(&self) -> io::Result<Option<(Uuid, Capture)>> {
-        let dir = self.queue_dir();
-        for item in ids(&dir, false)? {
-            if let Some(mut capture) = self.queued(item)?.filter(|c| !c.conflict) {
-                if !capture.delete && !super::record::path_ok(&capture.record.path, FileKind::Note) {
-                    let Some(next) = capture.next.take().filter(|next| {
-                        next.delete || super::record::path_ok(&next.record.path, FileKind::Note)
-                    }) else {
-                        continue;
-                    };
-                    capture.legacy_operation = capture.ciphertext.as_ref().map(|_| capture.operation);
-                    capture.operation = next.operation;
-                    capture.record = next.record;
-                    capture.delete = next.delete;
-                    capture.ciphertext = None;
-                    self.save_capture(item, &capture)?;
-                }
-                return Ok(Some((item, capture)));
+    #[cfg(test)]
+    fn next_capture(&self) -> io::Result<Option<(Uuid, Capture)>> {
+        Ok(self.ready_capture(upload_time())?.0)
+    }
+
+    pub(super) fn ready_capture(&self, now: u64) -> io::Result<(Option<(Uuid, Capture)>, bool)> {
+        next_ready_upload(&self.queue_dir(), now, |item| {
+            let Some(mut capture) = self.queued(item)?.filter(|capture| !capture.conflict) else {
+                return Ok(None);
+            };
+            if !capture.delete && !super::record::path_ok(&capture.record.path, FileKind::Note) {
+                let Some(next) = capture.next.take().filter(|next| {
+                    next.delete || super::record::path_ok(&next.record.path, FileKind::Note)
+                }) else {
+                    return Ok(None);
+                };
+                capture.legacy_operation = capture.ciphertext.as_ref().map(|_| capture.operation);
+                capture.operation = next.operation;
+                capture.record = next.record;
+                capture.delete = next.delete;
+                capture.ciphertext = None;
+                capture.quota_retry_at = None;
+                self.save_capture(item, &capture)?;
             }
+            let retry_at = capture.quota_retry_at;
+            Ok(Some(((item, capture), retry_at)))
+        })
+    }
+
+    pub(super) fn defer_capture(&self, item: Uuid, operation: Uuid, retry_at: u64) -> io::Result<()> {
+        if let Some(mut capture) = self.queued(item)?.filter(|capture| capture.operation == operation) {
+            capture.quota_retry_at = Some(retry_at);
+            self.save_capture(item, &capture)?;
         }
-        Ok(None)
+        Ok(())
     }
 
     pub(super) fn apply(&self, row: Value) -> io::Result<bool> {
@@ -912,19 +967,21 @@ impl<'a> Store<'a> {
             }
             self.check_file_destination(item, path)?;
         }
-        self.save_attachment_edit(&QueuedAttachmentEdit { item, base, path, sealed_request: None })
+        self.save_attachment_edit(&QueuedAttachmentEdit {
+            item, base, path, sealed_request: None, quota_retry_at: None,
+        })
     }
 
     #[cfg(mobile)]
-    pub(super) fn next_attachment_edit(&self) -> io::Result<Option<QueuedAttachmentEdit>> {
-        for item in ids(&self.attachment_edits(), false)? {
-            if let Some(edit) = self.read_attachment_edit(item)?.filter(|edit| {
+    pub(super) fn ready_attachment_edit(&self, now: u64) -> io::Result<(Option<QueuedAttachmentEdit>, bool)> {
+        next_ready_upload(&self.attachment_edits(), now, |item| {
+            Ok(self.read_attachment_edit(item)?.filter(|edit| {
                 edit.path.as_ref().is_none_or(|path| super::record::relative_path_ok(path))
-            }) {
-                return Ok(Some(edit));
-            }
-        }
-        Ok(None)
+            }).map(|edit| {
+                let retry_at = edit.quota_retry_at;
+                (edit, retry_at)
+            }))
+        })
     }
 
     #[cfg(mobile)]
@@ -1333,6 +1390,63 @@ fn invalid(message: &'static str) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quota_deferral_keeps_the_exact_note_and_releases_other_writes() {
+        let account = tempfile::tempdir().unwrap();
+        let key = Zeroizing::new([31; 32]);
+        let project = Uuid::new_v4();
+        let store = Store::new(account.path(), project, &key);
+        let blocked = Uuid::from_u128(1);
+        let smaller = Uuid::from_u128(2);
+        let deleted = Uuid::from_u128(3);
+        let now = 10_000;
+        let retry_at = now + QUOTA_RETRY_MS;
+        store.create_note(blocked, "Large.md".into(), "text".repeat(512)).unwrap();
+        store.create_note(smaller, "Small.md".into(), "small".into()).unwrap();
+        let deletion_base = Uuid::new_v4();
+        let existing = Record { path: "Old.md".into(), text: Some("old".into()) };
+        let existing_bytes = note_context(project, deleted, deletion_base)
+            .encrypt(&key, &existing.encode().unwrap())
+            .unwrap();
+        store.cache(deleted, 3, Some(EncryptedNote {
+            operation: deletion_base,
+            ciphertext: STANDARD.encode(existing_bytes),
+        })).unwrap();
+        store.delete_note(deleted, deletion_base).unwrap();
+
+        let (next, deferred) = store.ready_capture(now).unwrap();
+        let (item, pending) = next.unwrap();
+        assert_eq!(item, blocked);
+        assert!(!deferred);
+        let ciphertext = STANDARD.encode(note_context(project, item, pending.operation)
+            .encrypt(&key, &pending.record.encode().unwrap()).unwrap());
+        store.seal_capture(item, pending.operation, ciphertext.clone()).unwrap();
+        store.defer_capture(item, pending.operation, retry_at).unwrap();
+
+        // The queue order and the exact request survive a fresh Store.
+        let reopened = Store::new(account.path(), project, &key);
+        assert_eq!(reopened.ready_capture(retry_at).unwrap().0.unwrap().0, smaller);
+        let (next, deferred) = reopened.ready_capture(now).unwrap();
+        let (item, small) = next.unwrap();
+        assert!(deferred);
+        assert_eq!(item, smaller);
+        reopened.acknowledge(item, 4, small.operation).unwrap();
+        let (item, deletion) = reopened.ready_capture(now).unwrap().0.unwrap();
+        assert_eq!(item, deleted);
+        assert!(deletion.delete);
+        reopened.acknowledge(item, 5, deletion.operation).unwrap();
+        let (next, deferred) = reopened.ready_capture(now).unwrap();
+        assert!(next.is_none());
+        assert!(deferred);
+
+        let (next, deferred) = reopened.ready_capture(retry_at).unwrap();
+        let (item, retried) = next.unwrap();
+        assert!(!deferred);
+        assert_eq!(item, blocked);
+        assert_eq!(retried.operation, pending.operation);
+        assert_eq!(retried.ciphertext.as_deref(), Some(ciphertext.as_str()));
+    }
     use serde_json::json;
     use zeroize::Zeroizing;
 

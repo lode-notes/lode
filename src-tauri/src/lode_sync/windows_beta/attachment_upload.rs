@@ -3,7 +3,7 @@ use super::{
     attachment::{Blob, Metadata},
     crypto,
     pull::counter,
-    Api, ApiError, Session,
+    Api, ApiError, Session, STORAGE_QUOTA_MESSAGE,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -13,6 +13,53 @@ use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, String>;
 const CONFLICT: &str = "The cloud attachment changed. The upload is still queued. Refresh the cloud list before uploading again.";
+
+#[derive(Debug)]
+pub(super) enum UploadError {
+    Quota,
+    Other(String),
+}
+
+#[cfg(mobile)]
+impl UploadError {
+    pub(super) fn message(&self) -> &str {
+        match self {
+            Self::Quota => STORAGE_QUOTA_MESSAGE,
+            Self::Other(message) => message,
+        }
+    }
+}
+
+impl From<ApiError> for UploadError {
+    fn from(error: ApiError) -> Self {
+        if error.storage_quota_exceeded() {
+            Self::Quota
+        } else {
+            Self::Other(error.message())
+        }
+    }
+}
+
+impl From<String> for UploadError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
+impl From<&str> for UploadError {
+    fn from(message: &str) -> Self {
+        Self::Other(message.into())
+    }
+}
+
+impl From<UploadError> for String {
+    fn from(error: UploadError) -> Self {
+        match error {
+            UploadError::Quota => STORAGE_QUOTA_MESSAGE.into(),
+            UploadError::Other(message) => message,
+        }
+    }
+}
 
 #[derive(Deserialize, Serialize)]
 pub(super) struct Upload {
@@ -128,7 +175,7 @@ impl Upload {
         api: &Api,
         session: &Session,
         bytes: Vec<u8>,
-    ) -> Result<Submission> {
+    ) -> std::result::Result<Submission, UploadError> {
         let uploaded = match self.reserve(api, session, bytes.len()).await {
             Ok(response) if response["object_name"] == self.attachment.to_string() => {
                 match response["state"].as_str() {
@@ -140,7 +187,7 @@ impl Upload {
             // Still try the exact push: a previously accepted operation can
             // be replayed without re-uploading the blob.
             Err(e) if reservation_unavailable(&e) => false,
-            Err(e) => return Err(e.message()),
+            Err(e) => return Err(e.into()),
             Ok(_) => return Err("Unexpected Lode Sync attachment reservation.".into()),
         };
         match self.push(api, session).await {
@@ -159,7 +206,7 @@ impl Upload {
             Err(e) if !uploaded && e.postgres("P0001", "attachment upload missing or wrong size") => {
                 Err("Could not finish the Lode Sync attachment upload. It will retry automatically.".into())
             }
-            Err(e) => Err(e.message()),
+            Err(e) => Err(e.into()),
         }
     }
 }
@@ -246,15 +293,14 @@ impl AttachmentEdit {
         api: &Api,
         session: &Session,
         project: Uuid,
-    ) -> Result<EditReply> {
+    ) -> std::result::Result<EditReply, UploadError> {
         let reply: Value = api
             .post(
                 "rest/v1/rpc/lode_sync_push",
                 Some(&session.access),
                 self.body(project),
             )
-            .await
-            .map_err(|err| err.message())?;
+            .await?;
         match reply["status"].as_str() {
             Some("accepted") => {
                 let revision = counter(reply["revision"].as_str().unwrap_or_default())

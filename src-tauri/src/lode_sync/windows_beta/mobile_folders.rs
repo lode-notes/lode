@@ -9,11 +9,46 @@ pub(in crate::lode_sync::windows_beta) struct FolderEdit {
     pub ciphertext: Option<String>,
     #[serde(default)]
     next: Option<FolderNext>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    quota_retry_at: Option<u64>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quota_deferred_folder_does_not_hold_a_later_deletion() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = Zeroizing::new([69; 32]);
+        let store = Store::new(dir.path(), Uuid::new_v4(), &key);
+        let rename = FolderEdit {
+            item: Uuid::from_u128(1),
+            operation: Uuid::new_v4(),
+            base: 1,
+            path: Some("Renamed".into()),
+            ciphertext: None,
+            next: None,
+            quota_retry_at: None,
+        };
+        let deletion = FolderEdit {
+            item: Uuid::from_u128(2),
+            operation: Uuid::new_v4(),
+            base: 2,
+            path: None,
+            ciphertext: None,
+            next: None,
+            quota_retry_at: None,
+        };
+        store.save_folder_edit(&rename).unwrap();
+        store.save_folder_edit(&deletion).unwrap();
+        let now = 10_000;
+        assert_eq!(store.ready_folder_edit(now).unwrap().0.unwrap().item, rename.item);
+        store.defer_folder_edit(rename.item, rename.operation, now + QUOTA_RETRY_MS).unwrap();
+        let (next, deferred) = store.ready_folder_edit(now).unwrap();
+        assert!(deferred);
+        assert_eq!(next.unwrap().item, deletion.item);
+    }
 
     #[test]
     fn empty_folder_round_trip_keeps_offline_rename_and_refuses_nonempty_removal() {
@@ -151,6 +186,7 @@ impl Store<'_> {
                         path: next.path,
                         ciphertext: None,
                         next: None,
+                        quota_retry_at: None,
                     })?;
                 } else {
                     self.finish_folder_edit(item)?;
@@ -196,21 +232,37 @@ impl Store<'_> {
         self.save_folder_edit(&edit)
     }
 
-    pub(in crate::lode_sync::windows_beta) fn next_folder_edit(
-        &self,
-    ) -> io::Result<Option<FolderEdit>> {
-        for item in ids(&self.folder_queue(), false)? {
-            let Some(mut edit) = self.folder_edit(item)? else { continue };
+    #[cfg(test)]
+    fn next_folder_edit(&self) -> io::Result<Option<FolderEdit>> {
+        Ok(self.ready_folder_edit(upload_time())?.0)
+    }
+
+    pub(in crate::lode_sync::windows_beta) fn ready_folder_edit(
+        &self, now: u64,
+    ) -> io::Result<(Option<FolderEdit>, bool)> {
+        next_ready_upload(&self.folder_queue(), now, |item| {
+            let Some(mut edit) = self.folder_edit(item)? else { return Ok(None) };
             if edit.path.as_ref().is_some_and(|path| !super::super::record::path_ok(path, FileKind::Folder)) {
-                let Some(next) = edit.next.take() else { continue };
+                let Some(next) = edit.next.take() else { return Ok(None) };
                 edit.operation = next.operation;
                 edit.path = next.path;
                 edit.ciphertext = None;
+                edit.quota_retry_at = None;
                 self.save_folder_edit(&edit)?;
             }
-            return Ok(Some(edit));
+            let retry_at = edit.quota_retry_at;
+            Ok(Some((edit, retry_at)))
+        })
+    }
+
+    pub(in crate::lode_sync::windows_beta) fn defer_folder_edit(
+        &self, item: Uuid, operation: Uuid, retry_at: u64,
+    ) -> io::Result<()> {
+        if let Some(mut edit) = self.folder_edit(item)?.filter(|edit| edit.operation == operation) {
+            edit.quota_retry_at = Some(retry_at);
+            self.save_folder_edit(&edit)?;
         }
-        Ok(None)
+        Ok(())
     }
 
     pub(in crate::lode_sync::windows_beta) fn finish_folder_edit(
@@ -347,6 +399,7 @@ impl Store<'_> {
                 path: to,
                 ciphertext: None,
                 next: None,
+                quota_retry_at: None,
             })
         }
     }

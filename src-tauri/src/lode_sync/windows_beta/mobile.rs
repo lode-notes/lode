@@ -1,9 +1,9 @@
 use super::{
-    attachment_upload::{AttachmentEdit, EditReply, Submission, Upload},
+    attachment_upload::{AttachmentEdit, EditReply, Submission, Upload, UploadError},
     configured, credentials, crypto,
-    mobile_store::{self, note_context, note_revision, EncryptedNote, Store},
+    mobile_store::{self, note_context, note_revision, quota_retry_at, upload_time, EncryptedNote, Store},
     pull::{Checkpoint, Outcome},
-    Api, Session, STATE,
+    Api, Session, STATE, STORAGE_QUOTA_MESSAGE,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -14,6 +14,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, String>;
+type UploadResult = std::result::Result<(), UploadError>;
 
 #[cfg(target_os = "android")]
 #[path = "mobile_job.rs"]
@@ -576,6 +577,30 @@ struct Tick {
     issue: Option<String>,
     recovered: bool,
     projects: Vec<ProjectSync>,
+    #[serde(skip)]
+    quota_blocked: bool,
+}
+
+impl Tick {
+    fn eligible_upload<T>(&mut self, (next, deferred): (Option<T>, bool)) -> Option<T> {
+        self.quota_blocked |= deferred;
+        next
+    }
+
+    fn more_uploads<T>(&mut self, queue: (Option<T>, bool)) {
+        let next = self.eligible_upload(queue);
+        self.more |= next.is_some();
+    }
+
+    fn continue_uploads(&mut self, result: UploadResult) -> Result<()> {
+        match result {
+            Err(UploadError::Quota) => {
+                self.quota_blocked = true;
+                Ok(())
+            }
+            other => other.map_err(String::from),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -640,27 +665,22 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
                 progress.changed |= *recovered;
                 progress.recovered |= *recovered;
             }
-            // Keep pulling when the subscription or quota blocks uploads.
-            let send = send_capture(api, session, target, &store, &key, &mut progress).await;
-            let send = match send {
-                Ok(()) => send_folder(api, session, target, &store, &key, &mut progress).await,
-                error => error,
-            };
-            let send = match send {
-                Ok(()) => send_attachment_edit(api, session, target, &store, &key, &mut progress).await,
-                error => error,
-            };
-            let send = if send.is_ok() {
+            let send = async {
+                let sent = send_capture(api, session, target, &store, &key, &mut progress).await;
+                progress.continue_uploads(sent)?;
+                let sent = send_folder(api, session, target, &store, &key, &mut progress).await;
+                progress.continue_uploads(sent)?;
+                let sent = send_attachment_edit(api, session, target, &store, &key, &mut progress).await;
+                progress.continue_uploads(sent)?;
                 let send = send_attachment(api, session, target, &store, &key, &mut progress).await;
-                attachment_issue = send.as_ref().err().cloned();
-                send
-            } else {
-                send
-            };
+                attachment_issue = send.as_ref().err().map(|error| error.message().into());
+                progress.continue_uploads(send)
+            }.await;
+            // Keep pulling even when uploads are blocked.
             let pull = pull_notes(api, session, target, &store, &mut progress).await;
             send.and(pull).and(recovered.map(|_| ()))?;
-            if !progress.more && target.active()? {
-                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+            if !progress.more && !progress.quota_blocked && target.active()? {
+                let now = upload_time();
                 let _ = store.record_sync(now);
                 last_sync = Some(now);
             }
@@ -672,6 +692,7 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
         result.changed |= progress.changed;
         result.more |= progress.more;
         result.recovered |= progress.recovered;
+        let issue = issue.or_else(|| progress.quota_blocked.then(|| STORAGE_QUOTA_MESSAGE.into()));
         result.projects.push(ProjectSync { id: project, last_sync, more: progress.more, issue, attachment_issue });
     }
     Ok(result)
@@ -680,10 +701,10 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
 async fn send_folder(
     api: &Api, session: &Session, target: &credentials::Target, store: &Store<'_>,
     key: &crypto::Key, result: &mut Tick,
-) -> Result<()> {
+) -> UploadResult {
     let edit = {
         let _lock = mobile_store::lock().map_err(local_error)?;
-        store.next_folder_edit().map_err(local_error)?
+        result.eligible_upload(store.ready_folder_edit(upload_time()).map_err(local_error)?)
     };
     let Some(mut edit) = edit else { return Ok(()) };
     if !target.active()? { return Ok(()) }
@@ -701,11 +722,16 @@ async fn send_folder(
         edit.ciphertext = Some(ciphertext);
     }
     if !target.active()? { return Ok(()) }
-    let reply: Value = api.post("rest/v1/rpc/lode_sync_push", Some(&session.access), json!({
+    let reply = api.post::<Value>("rest/v1/rpc/lode_sync_push", Some(&session.access), json!({
         "p_project_id": project, "p_item_id": edit.item, "p_operation_id": edit.operation,
         "p_base_revision": edit.base.to_string(), "p_kind": "folder", "p_ciphertext": edit.ciphertext,
-    })).await.map_err(|error| error.message())?;
+    })).await.map_err(UploadError::from);
     let _lock = mobile_store::lock().map_err(local_error)?;
+    if matches!(reply, Err(UploadError::Quota)) {
+        store.defer_folder_edit(edit.item, edit.operation, quota_retry_at()).map_err(local_error)?;
+        result.more_uploads(store.ready_folder_edit(upload_time()).map_err(local_error)?);
+    }
+    let reply = reply?;
     match reply["status"].as_str() {
         Some("accepted") => {
             let revision = note_revision(&reply["revision"]).map_err(local_error)?;
@@ -732,16 +758,16 @@ async fn send_folder(
         _ => return Err("Unexpected Lode Sync acknowledgment. The folder change is still queued.".into()),
     }
     result.changed = true;
-    result.more |= store.next_folder_edit().map_err(local_error)?.is_some();
+    result.more_uploads(store.ready_folder_edit(upload_time()).map_err(local_error)?);
     Ok(())
 }
 
 async fn send_attachment_edit(
     api: &Api, session: &Session, target: &credentials::Target, store: &Store<'_>, key: &crypto::Key, result: &mut Tick,
-) -> Result<()> {
+) -> UploadResult {
     let pending = {
         let _lock = mobile_store::lock().map_err(local_error)?;
-        store.next_attachment_edit().map_err(local_error)?
+        result.eligible_upload(store.ready_attachment_edit(upload_time()).map_err(local_error)?)
     };
     let Some(mut pending) = pending else { return Ok(()); };
     if !target.active()? { return Ok(()); }
@@ -761,7 +787,7 @@ async fn send_attachment_edit(
                     result.changed = true;
                     return Err("The attachment changed on another device. Reopen it and try again.".into());
                 }
-                Err(err) => return Err(local_error(err)),
+                Err(err) => return Err(local_error(err).into()),
             };
             metadata.path = path.clone();
             AttachmentEdit::rename(api, session, key, &blob, pending.base, &metadata).await?
@@ -772,11 +798,17 @@ async fn send_attachment_edit(
         pending.sealed_request = Some(request);
         store.save_attachment_edit(&pending).map_err(local_error)?;
     }
-    let reply = pending.sealed_request.as_ref().unwrap().send(api, session, store.project).await?;
+    let reply = pending.sealed_request.as_ref().unwrap().send(api, session, store.project).await;
     let _lock = mobile_store::lock().map_err(local_error)?;
+    if matches!(reply, Err(UploadError::Quota)) {
+        pending.quota_retry_at = Some(quota_retry_at());
+        store.save_attachment_edit(&pending).map_err(local_error)?;
+        result.more_uploads(store.ready_attachment_edit(upload_time()).map_err(local_error)?);
+    }
+    let reply = reply?;
     store.clear_attachment_edit(pending.item).map_err(local_error)?;
     result.changed = true;
-    result.more |= store.next_attachment_edit().map_err(local_error)?.is_some();
+    result.more_uploads(store.ready_attachment_edit(upload_time()).map_err(local_error)?);
     match reply {
         EditReply::Accepted(_) => Ok(()),
         EditReply::Conflict => Err("The attachment changed on another device. Reopen it and try again.".into()),
@@ -790,7 +822,7 @@ async fn send_attachment(
     store: &Store<'_>,
     key: &crypto::Key,
     result: &mut Tick,
-) -> Result<()> {
+) -> UploadResult {
     let (upload, draft) = {
         let _lock = mobile_store::lock().map_err(local_error)?;
         let upload = store.staged_attachment().map_err(local_error)?;
@@ -849,11 +881,11 @@ async fn send_capture(
     store: &Store<'_>,
     key: &crypto::Key,
     result: &mut Tick,
-) -> Result<()> {
+) -> UploadResult {
     let pending = {
         let _lock = mobile_store::lock().map_err(local_error)?;
         store.resume_batch().map_err(local_error)?;
-        store.next_capture().map_err(local_error)?
+        result.eligible_upload(store.ready_capture(upload_time()).map_err(local_error)?)
     };
     let Some((item, mut capture)) = pending else {
         return Ok(());
@@ -880,8 +912,8 @@ async fn send_capture(
     if !target.active()? {
         return Ok(());
     }
-    let reply: Value = api
-        .post(
+    let reply = api
+        .post::<Value>(
             "rest/v1/rpc/lode_sync_push",
             Some(&session.access),
             json!({
@@ -890,9 +922,14 @@ async fn send_capture(
             }),
         )
         .await
-        .map_err(|error| error.message())?;
+        .map_err(UploadError::from);
     let _lock = mobile_store::lock().map_err(local_error)?;
     store.resume_batch().map_err(local_error)?;
+    if matches!(reply, Err(UploadError::Quota)) {
+        store.defer_capture(item, capture.operation, quota_retry_at()).map_err(local_error)?;
+        result.more_uploads(store.ready_capture(upload_time()).map_err(local_error)?);
+    }
+    let reply = reply?;
     match reply["status"].as_str() {
         Some("accepted") => {
             let revision = note_revision(&reply["revision"]).map_err(local_error)?;
@@ -930,7 +967,7 @@ async fn send_capture(
         _ => return Err("Unexpected Lode Sync acknowledgment. The change is still queued.".into()),
     }
     result.changed = true;
-    result.more |= store.next_capture().map_err(local_error)?.is_some();
+    result.more_uploads(store.ready_capture(upload_time()).map_err(local_error)?);
     Ok(())
 }
 
