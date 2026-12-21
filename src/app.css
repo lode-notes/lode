@@ -70,7 +70,7 @@ svg { flex: none; }
 .workspace.status-hidden { --status-bar-height: 0px; }
 .workspace.distraction-free { --workspace-bar-height: 0px; }
 .distraction-free .note-panes.split { display: flex; }
-.distraction-free :is(.note-panes > .resize-handle, .reading-pane:not(.block-focus-pane .reading-pane), .editor-pdf-progress, .notice > button) { display: none; }
+.distraction-free :is(.note-panes > .resize-handle, .reading-pane:not(.block-focus-pane .reading-pane), .editor-pdf-progress, .notice > button:not(.sync-sign-in-button)) { display: none; }
 
 .workspace.mobile-workspace {
   --workspace-bar-height: 48px;

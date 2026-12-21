@@ -1312,10 +1312,6 @@ pub(super) async fn tick(window: WebviewWindow, requested: String, api: &Api) ->
     {
         return Ok(Value::Null);
     }
-    let target = credentials::target(&window.config().identifier, &api.url);
-    if state.session.is_none() && credentials::read(&target)?.is_none() {
-        return Ok(Value::Null);
-    }
     if binding.consent.paused() || (!binding.linked && !binding.consent.approved()) {
         if !state.session.as_ref().is_some_and(|session| binding.matches(api, session)) {
             return Ok(Value::Null);
@@ -1323,6 +1319,20 @@ pub(super) async fn tick(window: WebviewWindow, requested: String, api: &Api) ->
         let activity = local(move || activity(root, &path, &binding, None)).await?;
         return Ok(json!({"active": false, "changed": false, "more": false, "activity": activity}));
     }
+    let target = credentials::target(&window.config().identifier, &api.url);
+    let session = match state.restore(api, &target).await {
+        Ok(true) => {
+            let session = state.session.as_ref().expect("restored session");
+            if !binding.matches(api, session) {
+                return Ok(Value::Null);
+            }
+            Ok(session)
+        }
+        Ok(false) => {
+            return Ok(json!({"active": false, "changed": false, "more": false, "signInRequired": true}));
+        }
+        Err(issue) => Err(issue),
+    };
     if repair::identify(&root, &mut binding)? {
         save(&path, &binding, false)?;
     }
@@ -1349,13 +1359,8 @@ pub(super) async fn tick(window: WebviewWindow, requested: String, api: &Api) ->
         let capture = worker.capture(catalog, &binding).map_err(local_error)?;
         Ok((worker, capture, binding))
     }).await?;
-    let result = match state.restore(api, &target).await {
-        Ok(true) => {
-            let session = state.session.as_ref().unwrap();
-            if !binding.matches(api, session) { return Ok(Value::Null); }
-            round(&mut worker, &dir, api, session, &key, &binding, &capture).await
-        }
-        Ok(false) => return Ok(Value::Null),
+    let result = match session {
+        Ok(session) => round(&mut worker, &dir, api, session, &key, &binding, &capture).await,
         Err(issue) => Err(issue),
     };
     let mut reply = match result {

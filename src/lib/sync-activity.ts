@@ -13,7 +13,9 @@ export type SyncActivity = {
   attachmentReviews: number;
 };
 
-export type SyncRound = { active: boolean; changed: boolean; more: boolean; activity?: SyncActivity; issue?: string };
+export type SyncRound = { active: boolean; changed: boolean; more: boolean; activity?: SyncActivity; issue?: string; signInRequired?: boolean };
+
+export const syncSignInLabel = 'Sign in again · changes saved on this device';
 
 export function syncActivityLabel(activity: SyncActivity | undefined, more: boolean, issue: string, paused = false, readOnly = false) {
   if (paused) return 'Sync is paused';

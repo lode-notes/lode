@@ -5,7 +5,7 @@
   import type { DesktopVault } from '../lib/vault';
   import DocsLink from './DocsLink.svelte';
   import LodeSyncProjects from './LodeSyncProjects.svelte';
-  import type { SyncRound } from '../lib/sync-activity';
+  import { syncSignInLabel, type SyncRound } from '../lib/sync-activity';
 
   let { vault, issue = '', round, historyPath, inspectProject = false, mobile = false, editing = false, children, onopen, onsync, onbeforesignout }: {
     vault?: DesktopVault | null; issue?: string; inspectProject?: boolean; mobile?: boolean; editing?: boolean; children?: Snippet;
@@ -46,6 +46,11 @@
   let notice = $state('');
   let codeInput = $state<HTMLInputElement>();
   let emailInput = $state<HTMLInputElement>();
+  const signInRequired = $derived(round?.signInRequired === true);
+
+  $effect(() => {
+    if (signInRequired) account = { signedIn: false, email: null, usage: null };
+  });
 
   const units = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
   function size(bytes: number) {
@@ -134,7 +139,8 @@
   {:else}
     <p class="muted">Changes sync automatically while a synced project is open. <DocsLink path="/settings/sync/#sync-a-project-and-link-a-second-device">Set up another device</DocsLink>.</p>
   {/if}
-  {#if issue && account && !account.signedIn}<p role="status">{issue}</p>{/if}
+  {#if signInRequired && !account?.signedIn}<p role="status">{syncSignInLabel}</p>
+  {:else if issue && account && !account.signedIn}<p role="status">{issue}</p>{/if}
 
   {#if account?.signedIn}
     {#if mobile}

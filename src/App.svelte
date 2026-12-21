@@ -240,7 +240,7 @@
   import { listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, printMobileDocument } from './lib/mobile';
   import { listMobileSyncProjects, mobileSyncProjectName, refreshMobileSyncProjectNames, startMobileSync, syncedNoteLimit, type MobileDeviceExport, type MobileSyncProject, type MobileSyncProgress } from './lib/mobile-sync';
   import { MobileSyncVault } from './lib/mobile-sync-vault';
-  import { syncActivityLabel, type SyncRound } from './lib/sync-activity';
+  import { syncActivityLabel, syncSignInLabel, type SyncRound } from './lib/sync-activity';
 
   const desktop = isTauri();
   const desktopWindow = desktop && !mobileApp;
@@ -256,7 +256,7 @@
   let syncIssue = $state('');
   let desktopSyncRound = $state.raw<SyncRound>();
   let syncHistoryPath = $state<string>();
-  const desktopSyncLabel = $derived(desktopSyncRound?.activity
+  const desktopSyncLabel = $derived(desktopSyncRound?.signInRequired ? syncSignInLabel : desktopSyncRound?.activity
     ? syncActivityLabel(desktopSyncRound.activity, desktopSyncRound.more, syncIssue, desktopSyncRound.activity.paused, desktopSyncRound.activity.downloadOnly) : undefined);
   let mobileSyncIssue = $state('');
   let mobileSyncProgress = $state.raw<MobileSyncProgress[]>([]);
@@ -8130,7 +8130,9 @@
       <button class="icon-button sync-indicator" title={desktopSyncLabel ?? 'Lode Sync'} aria-label="Lode Sync" aria-describedby={desktopSyncLabel ? 'project-sync-status' : undefined} aria-haspopup="dialog" data-tour="sync"
         onclick={() => showModal('lode-sync')}><Cloud size={18} />
         {#if desktopSyncLabel}<span class="visually-hidden" id="project-sync-status">{desktopSyncLabel}</span>{/if}
-        {#if desktopSyncRound?.activity && !desktopSyncRound.activity.paused}
+        {#if desktopSyncRound?.signInRequired}
+          <span aria-hidden="true" class="sync-dot attention"></span>
+        {:else if desktopSyncRound?.activity && !desktopSyncRound.activity.paused}
           {@const activity = desktopSyncRound.activity}
           <span aria-hidden="true" class="sync-dot" class:attention={syncIssue || activity.blocked.length || activity.localOnly?.length || activity.failedUploads?.length || activity.failedDownloads?.length || activity.noteReviews.length || activity.attachmentReviews} class:pending={desktopSyncRound.more || activity.uploads.length || activity.downloads.length}></span>
         {/if}
@@ -8255,6 +8257,12 @@
   {/snippet}
 
   <main class="document" data-lode-part="document">
+    {#if showSync && desktopSyncRound?.signInRequired}
+      <div class="notice">
+        <span role="status">{syncSignInLabel}</span>
+        <button type="button" class="sync-sign-in-button" aria-haspopup="dialog" onclick={(event) => showModal('lode-sync', event.currentTarget)}>Sign in again</button>
+      </div>
+    {/if}
     {#if importingAttachments}<div class="notice" role="status">Saving attachments…</div>{/if}
     {#if recordingPhase}
       <div class="notice">

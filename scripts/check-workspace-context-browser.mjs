@@ -1154,6 +1154,34 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
   await page.getByRole('tab', { name: 'Studio', exact: true }).waitFor();
   await openSync();
   await sync.getByText('Last successful sync on this device', { exact: false }).waitFor();
+
+  const signInLabel = 'Sign in again · changes saved on this device';
+  const reauthenticate = page.getByRole('button', { name: 'Sign in again', exact: true });
+  const syncIndicator = page.getByRole('button', { name: 'Lode Sync', exact: true });
+  await page.evaluate(() => {
+    window.syncSessionExpired = true;
+    window.dispatchEvent(new Event('online'));
+  });
+  await sync.getByText(signInLabel, { exact: true }).waitFor();
+  await sync.getByRole('button', { name: 'Close dialog' }).click();
+  await reauthenticate.waitFor();
+  const expiredTicks = await page.evaluate(() => {
+    const ticks = window.expiredSyncTicks;
+    window.dispatchEvent(new Event('online'));
+    return ticks;
+  });
+  await page.waitForFunction((ticks) => window.expiredSyncTicks > ticks, expiredTicks);
+  assert.equal(await syncIndicator.getAttribute('title'), signInLabel);
+  await reauthenticate.click();
+  await sync.getByLabel('Email address').fill('reader@example.test');
+  await sync.getByRole('button', { name: 'Email me a code' }).click();
+  await sync.getByLabel('Six-digit code').fill('123456');
+  await sync.getByRole('button', { name: 'Verify and continue' }).click();
+  await sync.getByText('Last successful sync on this device', { exact: false }).waitFor();
+  await sync.getByRole('button', { name: 'Close dialog' }).click();
+  await reauthenticate.waitFor({ state: 'hidden' });
+  await openSync();
+
   await sync.getByRole('button', { name: 'Review saved copy (1)' }).click();
   await sync.getByText('Waiting to upload (1)', { exact: true }).waitFor();
   await sync.getByRole('button', { name: 'Saved copy.md' }).click();
@@ -1220,6 +1248,7 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
   window.syncRepairs = [];
   window.syncRestores = [];
   window.syncBackups = [];
+  window.expiredSyncTicks = 0;
   let reviewed = false;
   const activity = () => ({ projectId, paused: false, downloadOnly: false, lastSuccess: Date.parse('2026-01-01T12:00:00Z'),
     uploads: ['Pending.md'], downloads: [], blocked: [], noteReviews: reviewed ? [] : ['Saved copy.md'], attachmentReviews: 0 });
@@ -1242,13 +1271,21 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
         case 'plugin:fs|stat': return { size: 8, isFile: true, isDirectory: false, isSymlink: false, mtime: null };
         case 'plugin:event|listen': return 1;
         case 'lode_sync_beta_available': return true;
-        case 'lode_sync_account': return { signedIn: true, email: 'reader@example.test', usage: { can_write: true, bytes_used: 0, bytes_limit: 100, attachment_bytes_limit: 100 } };
+        case 'lode_sync_account':
+          if (args.action.type === 'verify_code') window.syncSessionExpired = false;
+          return window.syncSessionExpired ? { signedIn: false, email: null, usage: null }
+            : { signedIn: true, email: 'reader@example.test', usage: { can_write: true, bytes_used: 0, bytes_limit: 100, attachment_bytes_limit: 100 } };
         case 'lode_sync_project': {
           const action = args.action;
           switch (action.type) {
             case 'catalog': return { state: 'linked', projectId, paused: false, uploadApproved: !action.root.endsWith('/Recovery'), recoveryCopy: action.root.endsWith('/Recovery') };
             case 'activity': return activity();
-            case 'tick': return { active: true, changed: false, more: false, activity: activity() };
+            case 'tick':
+              if (window.syncSessionExpired) {
+                window.expiredSyncTicks++;
+                return { active: false, changed: false, more: false, signInRequired: true };
+              }
+              return { active: true, changed: false, more: false, activity: activity() };
             case 'note_review':
               if (action.keepBoth) { reviewed = true; return null; }
               return { path: action.path, otherPath: 'Studio.md', saved: 'Recovered work.', other: 'Cloud work.' };
