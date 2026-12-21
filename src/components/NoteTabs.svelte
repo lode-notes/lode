@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import Check from '@lucide/svelte/icons/check';
@@ -14,7 +15,7 @@
   import ProjectIcon from './ProjectIcon.svelte';
   import type { ProjectIcon as Icon } from '../lib/project-icons';
 
-  let { pane, id, label, emptyLabel, focused, disabled, customTitle, iconFor, onfocuspane, onopen, onclose, onpin, onstep, onreopen, onstack, ondetach, oncontextmenu, onsidebar }: {
+  let { pane, id, label, emptyLabel, focused, disabled, customTitle, iconFor, onopen, onclose, onpin, onstep, onreopen, onstack, ondetach, oncontextmenu, onsidebar, onclosepane }: {
     pane: NotePane;
     id: string;
     label: string;
@@ -23,9 +24,8 @@
     disabled: boolean;
     customTitle?: (path: string) => string | undefined;
     iconFor?: (path: string) => Icon | undefined;
-    onfocuspane: () => void;
     onopen: (path: string) => void;
-    onclose: (path: string) => void;
+    onclose: (path: string) => Promise<boolean>;
     onpin: (path: string) => void;
     onstep: (direction: -1 | 1) => void;
     onreopen: () => void;
@@ -33,6 +33,7 @@
     ondetach?: (path: string) => void;
     oncontextmenu: (event: MouseEvent, tab: NoteTab) => void;
     onsidebar: (side: Side, mode: Visibility) => void;
+    onclosepane?: () => void;
   } = $props();
 
   const sides = ['left', 'right'] as const;
@@ -49,7 +50,21 @@
   });
 
   function revealActiveTab() {
-    strip?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const tab = strip?.querySelector('.note-tab-item:has([aria-selected="true"])');
+    if (!tab || !strip) return;
+    const view = strip.getBoundingClientRect();
+    const item = tab.getBoundingClientRect();
+    if (item.left < view.left) strip.scrollBy({ left: item.left - view.left });
+    else if (item.right > view.right) strip.scrollBy({ left: item.right - view.right });
+  }
+
+  async function closeFromTab(path: string, button: HTMLButtonElement) {
+    if (!(await onclose(path))) return;
+    await tick();
+    if (document.activeElement === button || (!button.isConnected && document.activeElement === document.body)) {
+      const selected = pane.tabs.findIndex((tab) => tab.path === pane.active);
+      (document.getElementById(`${id}-tab-${selected}`) ?? trigger)?.focus();
+    }
   }
 
   function tabKeys(event: KeyboardEvent, index: number) {
@@ -99,18 +114,25 @@
   }} />
 
 <div class="note-tabs" id={`${id}-tabs`} data-lode-part="note-tabs" data-active={focused ? '' : undefined}
-  role="group" aria-label={pane.tabs.length ? undefined : label} onfocusin={onfocuspane} onpointerdown={onfocuspane}>
+  role="group" aria-label={pane.tabs.length ? undefined : label}>
   {#if pane.stacked && pane.active}
     <span class="note-tabs-empty note-stack-name" title={pane.active}>{@render tabIcon(pane.active)} {titleFor(pane.active)}</span>
+    <button class="icon-button small note-tab-close" type="button" aria-label={`Close tab: ${titleFor(pane.active)}`} title="Close tab" {disabled}
+      onclick={(event) => closeFromTab(pane.active, event.currentTarget)}><X size={13} /></button>
   {:else}
   <div class="note-tab-strip" role={pane.tabs.length ? 'tablist' : undefined} aria-label={pane.tabs.length ? label : undefined} bind:this={strip}>
     {#each pane.tabs as tab, index (tab.path)}
       {@const title = titleFor(tab.path)}
-      <button class="note-tab" data-lode-part="note-tab" data-pinned={tab.pinned ? '' : undefined} role="tab" aria-selected={pane.active === tab.path} aria-controls={`${id}-content`}
-        id={`${id}-tab-${index}`} tabindex={pane.active === tab.path || (!pane.active && index === 0) ? 0 : -1} title={tab.path} {disabled}
-        onclick={() => onopen(tab.path)} onkeydown={(event) => tabKeys(event, index)} oncontextmenu={(event) => oncontextmenu(event, tab)}>
-        {#if tab.pinned}<Pin size={12} aria-hidden="true" />{/if}{@render tabIcon(tab.path)}<span>{title}</span>
-      </button>
+      <div class="note-tab-item" role="presentation">
+        <button class="note-tab" data-lode-part="note-tab" data-pinned={tab.pinned ? '' : undefined} role="tab" aria-selected={pane.active === tab.path} aria-controls={`${id}-content`}
+          id={`${id}-tab-${index}`} tabindex={pane.active === tab.path || (!pane.active && index === 0) ? 0 : -1} title={tab.path} {disabled}
+          onclick={() => onopen(tab.path)} onkeydown={(event) => tabKeys(event, index)} oncontextmenu={(event) => oncontextmenu(event, tab)}>
+          {#if tab.pinned}<Pin size={12} aria-hidden="true" />{/if}{@render tabIcon(tab.path)}<span>{title}</span>
+        </button>
+        <button class="icon-button note-tab-close" type="button" aria-label={`Close tab: ${title}`} title="Close tab" {disabled}
+          tabindex={pane.active === tab.path ? 0 : -1}
+          onclick={(event) => closeFromTab(tab.path, event.currentTarget)}><X size={13} /></button>
+      </div>
     {:else}
       <span class="note-tabs-empty" title={emptyLabel}>{emptyLabel}</span>
     {/each}
@@ -162,6 +184,10 @@
       {/each}
     </div>
   </div>
+  {#if onclosepane}
+    <button class="icon-button small note-pane-close" type="button" aria-label="Close pane" title="Close pane and keep its tabs" {disabled}
+      onclick={onclosepane}><X size={16} /></button>
+  {/if}
 </div>
 
 <style>

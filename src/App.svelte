@@ -53,6 +53,9 @@
   import Scissors from '@lucide/svelte/icons/scissors';
   import Settings from '@lucide/svelte/icons/settings';
   import Columns2 from '@lucide/svelte/icons/columns-2';
+  import Rows2 from '@lucide/svelte/icons/rows-2';
+  import Grid2X2 from '@lucide/svelte/icons/grid-2x2';
+  import Square from '@lucide/svelte/icons/square';
   import Plus from '@lucide/svelte/icons/plus';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Search from '@lucide/svelte/icons/search';
@@ -377,6 +380,19 @@
   };
   let trustedLayout = $state.raw<PluginWorkspaceTree>();
   const trustedGrid = $derived(trustedLayout && pluginLayoutGrid(trustedLayout));
+  const fourPaneTree: PluginWorkspaceTree = {
+    direction: 'vertical',
+    first: { direction: 'horizontal', first: { pane: 0 }, second: { pane: 1 } },
+    second: { direction: 'horizontal', first: { pane: 2 }, second: { pane: 3 } },
+  };
+  const fourPaneGrid = pluginLayoutGrid(fourPaneTree);
+  const paneLayouts = [
+    { id: 'single', label: '1 pane', icon: Square },
+    { id: 'columns', label: '2 panes side by side', icon: Columns2 },
+    { id: 'rows', label: '2 panes top and bottom', icon: Rows2 },
+    { id: 'grid', label: '4 panes', icon: Grid2X2 },
+  ] as const;
+  type PaneLayout = typeof paneLayouts[number]['id'];
   const pluginTransfers = new PluginTransfers();
   const readPreviewNote = $derived.by(() => {
     model.blockEmbedRevision;
@@ -815,6 +831,17 @@
     ? relationshipIndex.update(model.notes, (path) => model.currentNoteSource(path), model.resolver, builtInSettings.relationships) : undefined);
   const stacked = $derived(layout.splitDirection === 'rows' || viewportWidth < 620);
   const notePanesStacked = $derived(layout.noteSplitDirection === 'rows' || layout.noteSplitDirection === 'auto' && viewportWidth < 750);
+  const paneLayout = $derived.by((): PaneLayout | undefined => {
+    if (panes.length === 1) return 'single';
+    if (panes.length === 2) {
+      const stacked = trustedGrid ? trustedGrid.bounds[0][0] === trustedGrid.bounds[1][0] : notePanesStacked;
+      return stacked ? 'rows' : 'columns';
+    }
+    if (panes.length === 4 && trustedGrid?.columns === fourPaneGrid.columns && trustedGrid.rows === fourPaneGrid.rows
+      && trustedGrid.areas.every((area, index) => area === fourPaneGrid.areas[index])) return 'grid';
+  });
+  const PaneLayoutIcon = $derived(paneLayouts.find(({ id }) => id === paneLayout)?.icon ?? PanelsTopLeft);
+  const showPaneTabBars = $derived(panes.length > 1 && !singlePane);
   const order = $derived(compact || singlePane ? ['document'] as const : dockOrder(docks));
   const documentDockIndex = $derived(order.indexOf('document'));
   const editorEdgeDocks = $derived([order[documentDockIndex - 1], order[documentDockIndex + 1]]);
@@ -2948,7 +2975,13 @@
     focusedPane = index;
     openContextMenu(event, [[
       { label: tab.pinned ? 'Unpin tab' : 'Pin tab', run: () => setPane(index, pinTab(panes[index], tab.path)) },
-      { label: 'Open in other pane', run: () => openInOtherPane(tab.path) },
+      { label: 'Open in other pane', run: () => openInOtherPane(tab.path, index) },
+      ...(panes.length > 2 ? [{
+        label: 'Move tab to pane',
+        actions: panes.flatMap((_, target) => target === index ? [] : [{
+          label: `Pane ${target + 1}`, run: () => moveNoteTab(tab.path, index, target),
+        }]),
+      }] : [{ label: 'Move tab to other pane', run: () => moveNoteTab(tab.path, index) }]),
       ...((desktopSyncRound?.active || model.vault?.synced) && isMarkdown(tab.path) ? [{ label: 'Sync version history', run: () => showModal('lode-sync', undefined, tab.path) }] : []),
       ...(!mobileApp && !tab.path.startsWith(pluginTabPrefix) ? [{ label: 'Move tab to new window', run: () => detachNoteTab(tab.path, index) }] : []),
     ], !tab.path.startsWith(pluginTabPrefix) ? [{ label: 'Customize icon', run: () => openProjectIcon(tab.path) }] : [], [
@@ -3741,21 +3774,25 @@
     panes = panes.map((current, position) => index === position ? discardClosedPluginViews(next) : current);
   }
 
-  async function changePanes(next: NotePane[], focus = focusedPane) {
+  async function changePanes(next: NotePane[], focus = focusedPane,
+    tree: PluginWorkspaceTree | null | undefined = next.length === panes.length ? trustedLayout : undefined, nextUI = paneUI) {
     if (model.busy) return false;
     uiError = '';
     const previous = panes;
+    const previousUI = paneUI;
     const visible = next.map(({ active }) => active).filter((path) => path && isMarkdown(path));
     const leaving = [...model.documents.values()].filter((document) => !visible.includes(document.active));
     if (next.some(({ active, view }) => isMarkdown(active) && (view ?? layout.view) !== 'read')) void loadEditor().catch(() => {});
     if (!(await model.showNotes(visible))) return false;
-    paneUI.forEach((ui, index) => { if (previous[index]?.active !== next[index]?.active) ui.reset(); });
     if (leaving.some((document) => document.outsideVersion === null)) {
       const available = availableTabs();
       next = next.map((pane) => pruneTabs(pane, available));
     }
+    nextUI.forEach((ui, index) => { if (previous[previousUI.indexOf(ui)]?.active !== next[index]?.active) ui.reset(); });
+    paneUI = nextUI;
     panes = next.map(discardClosedPluginViews);
     focusedPane = focus;
+    trustedLayout = tree ?? undefined;
     await Promise.all(next.map(async ({ active }, index) => {
       const pending = next[index].tabs.find((tab) => tab.path === active)?.pendingLocation;
       if (!pending) return;
@@ -3767,7 +3804,7 @@
   }
 
   async function activateTabs(next: NotePane, index = focusedPane) {
-    if (model.busy) return false;
+    if (model.busy || !panes[index]) return false;
     if (next.active === panes[index].active) {
       setPane(index, next);
       focusedPane = index;
@@ -3867,6 +3904,10 @@
     return notePanes?.children[index] as HTMLElement | undefined;
   }
 
+  function trackNotePaneFocus(event: Event, index: number) {
+    if (!model.busy && !(event.target instanceof Element && event.target.closest('.note-pane-close'))) focusedPane = index;
+  }
+
   $effect(() => {
     if (!readingFind) return;
     const current = panes[paneUI.indexOf(readingFind.ui)];
@@ -3894,6 +3935,7 @@
   }
 
   function focusNotePane(index: number, reading = false) {
+    if (!panes[index]) return;
     const element = notePaneElement(index);
     const preview = element?.querySelector<HTMLElement>('.reading-pane:not([hidden] *)');
     if (paneUI[index].blockFocus && preview) { preview.focus({ preventScroll: true }); return; }
@@ -3917,7 +3959,7 @@
   }
 
   function focusOtherPane() {
-    if (panes.length > 1) return focusWorkspacePane((focusedPane + 1) % panes.length);
+    if (panes.length > 1) return focusWorkspacePane(nextPaneIndex(focusedPane));
     if (view === 'split' && note) return focusWorkspacePane(focusedPane, !readingFocused());
     return false;
   }
@@ -3948,7 +3990,9 @@
   function mergedPanes(primary: NotePane, others: NotePane[]) {
     const combined = new Map(primary.tabs.map((tab) => [tab.path, tab]));
     for (const other of others) for (const tab of other.tabs) {
-      if (!combined.has(tab.path) || tab.pinned) combined.set(tab.path, tab);
+      const current = combined.get(tab.path);
+      combined.set(tab.path, current ? { ...current, pinned: current.pinned || tab.pinned,
+        pendingLocation: current.pendingLocation ?? tab.pendingLocation } : tab);
     }
     const tabs = [...combined.values()];
     const closed = new Map([primary, ...others].flatMap(({ closed }) => closed.map((tab) => [tab.path, tab])));
@@ -3963,9 +4007,7 @@
     const count = nextTree ? pluginLayoutGrid(nextTree).areas.length : Math.min(panes.length, 2);
     const next = Array.from({ length: count }, (_, index) => panes[index] ?? notePane([], '', view));
     if (count < panes.length) next[0] = mergedPanes(next[0], panes.slice(count));
-    if (!await changePanes(next, Math.min(focusedPane, count - 1))) return false;
-    trustedLayout = nextTree;
-    return true;
+    return changePanes(next, Math.min(focusedPane, count - 1), nextTree ?? null);
   }
 
   function getTrustedLayout(): PluginWorkspaceTree {
@@ -3994,8 +4036,7 @@
     const added = panes.length;
     const tree = splitPluginPane(getTrustedLayout(), index, added, direction, ratio);
     pluginLayoutGrid(tree);
-    if (!await changePanes([...panes, notePane([], '', panes[index].view ?? layout.view)], added)) return null;
-    trustedLayout = tree;
+    if (!await changePanes([...panes, notePane([], '', panes[index].view ?? layout.view)], added, tree)) return null;
     await focusTrustedPane(added, active);
     return added;
   }
@@ -4008,9 +4049,12 @@
     const merged = mergedPanes(panes[neighbor], [panes[index]]);
     const selected = (focusedPane === index ? panes[index].active : merged.active) || merged.active || panes[index].active;
     const next = panes.map((pane, position) => position === neighbor ? (selected ? openTab(merged, selected) : merged) : pane);
-    if (!await changePanes(next.filter((_, position) => position !== index), focus > index ? focus - 1 : focus)) return false;
-    trustedLayout = tree;
-    return true;
+    const nextUI = [...paneUI.filter((_, position) => position !== index), paneUI[index]];
+    return changePanes(next.filter((_, position) => position !== index), focus > index ? focus - 1 : focus, tree, nextUI);
+  }
+
+  async function closeNotePane(index: number) {
+    if (await closeTrustedPane(index)) await focusWorkspacePane(focusedPane);
   }
 
   function setPluginPaneView(index: number, mode: NoteView) {
@@ -4054,50 +4098,63 @@
   }
 
   async function toggleNoteSplit() {
-    if (panes.length > 1) {
-      const primary = mergedPanes({ ...panes[0], view, stacked: pane.stacked }, panes.slice(1));
-      const active = pane.active || primary.active || primary.tabs[0]?.path;
-      if (await changePanes([active ? openTab(primary, active) : primary], 0)) trustedLayout = undefined;
-    } else await splitNotePanes();
+    if (panes.length > 1) await setNotePaneLayout('single');
+    else await splitNotePanes();
   }
 
   async function splitNotePanes(direction = layout.noteSplitDirection) {
+    await setNotePaneLayout(direction, true);
+  }
+
+  async function setNotePaneLayout(preset: PaneLayout | 'auto', focusNew = false) {
     if (model.busy) return;
-    const creating = panes.length === 1;
-    if (creating && !(await changePanes([{ ...pane, view }, notePane([], '', view)], 1))) return;
-    if (panes.length === 2) trustedLayout = undefined;
-    if (layout.noteSplitDirection !== direction) applyLayout({ ...layout, noteSplitDirection: direction });
-    if (creating) {
-      if (compact) drawer = undefined;
-      await tick();
-      if (!currentModal && focusedPane === 1) focusNotePane(1);
+    const count = preset === 'single' ? 1 : preset === 'grid' ? 4 : 2;
+    const kept = panes.slice(0, count).map((_, index) => index);
+    if (focusedPane >= count) kept[count - 1] = focusedPane;
+    const focusNewPane = focusNew && panes.length === 1 && count > 1;
+    const focus = focusNewPane ? 1 : kept.indexOf(focusedPane);
+    const others = panes.filter((_, index) => !kept.includes(index));
+    const next = kept.map((index) => panes[index]);
+    if (others.length) {
+      const merged = mergedPanes(next[focus], others);
+      const active = merged.active || others.find((pane) => pane.active)?.active || merged.tabs[0]?.path;
+      next[focus] = active ? openTab(merged, active) : merged;
     }
+    if (next.length === 1 && count > 1) next[0] = { ...next[0], view };
+    while (next.length < count) next.push(notePane([], '', view));
+    const nextUI = [...kept.map((index) => paneUI[index]), ...paneUI.filter((_, index) => !kept.includes(index))];
+    const tree = preset === 'grid' ? fourPaneTree : null;
+    if (!(await changePanes(next, focus, tree, nextUI))) return;
+    if (preset === 'columns' || preset === 'rows' || preset === 'auto') {
+      if (layout.noteSplitDirection !== preset) applyLayout({ ...layout, noteSplitDirection: preset });
+    }
+    if (count > 1) leaveFocusMode();
+    if (focusNewPane) await focusWorkspacePane(focus);
+  }
+
+  function nextPaneIndex(origin: number) {
+    return panes.length > 1 ? (origin + 1) % panes.length : 1;
   }
 
   async function openInOtherPane(path: string, origin = focusedPane) {
-    const index = origin === 0 ? 1 : 0;
+    const index = nextPaneIndex(origin);
     const next = panes.map((current, position) => position === index ? current : { ...current, view: current.view ?? layout.view });
-    const creating = next.length === 1;
-    if (creating) next.push(notePane([], '', view));
+    if (next.length === 1) next.push(notePane([], '', view));
     const opened = await openFileTab(path, index, next);
-    if (opened && creating) trustedLayout = undefined;
     if (opened && compact) drawer = undefined;
     return opened;
   }
 
-  async function moveCurrentTabToOtherPane() {
-    if (model.busy) return;
-    const index = focusedPane === 0 ? 1 : 0;
-    const moved = transferTab(pane, panes[index] ?? notePane([], '', view), activeItem);
+  async function moveNoteTab(path = activeItem, from = focusedPane, to = nextPaneIndex(from)) {
+    if (model.busy || !panes[from]) return;
+    if (panes[to]) {
+      if (await movePluginTab(path, from, to)) await focusWorkspacePane(to);
+      return;
+    }
+    if (panes.length !== 1 || to !== 1) return;
+    const moved = transferTab(panes[from], notePane([], '', view), path);
     if (!moved) return;
-    const next = [...panes];
-    next[focusedPane] = moved[0];
-    next[index] = moved[1];
-    if (!(await changePanes(next, index))) return;
-    if (trustedGrid?.areas.length !== next.length) trustedLayout = undefined;
-    if (compact) drawer = undefined;
-    await tick();
-    if (!currentModal && focusedPane === index) focusNotePane(index);
+    if (await changePanes(moved, to)) await focusWorkspacePane(to);
   }
 
   function swapNotePanes() {
@@ -4182,13 +4239,12 @@
     const available = new Set([...model.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path),
       ...[...communityTabs].filter(([, session]) => session.persistent).map(([path]) => path)]);
     const { panes, missing } = restoreWorkspace(workspace, available);
-    if (!(await changePanes(panes, workspace.focused))) {
+    if (!(await changePanes(panes, workspace.focused, workspace.paneTree ?? null))) {
       const error = model.error || 'Save or recover your edits before opening a workspace.';
       if (fromDialog && currentModal === 'workspaces') modalError = error;
       else uiError = error;
       return;
     }
-    trustedLayout = workspace.paneTree;
     activeWorkspace = workspace;
     temporaryDetailsTab = undefined;
     const { layout: savedLayout } = workspace;
@@ -5669,7 +5725,7 @@
     if (!active() || model.busy || typeof action !== 'object' || action === null) throw new Error('The workspace is unavailable.');
     if (action.type === 'split') {
       if (action.direction !== 'horizontal' && action.direction !== 'vertical') throw new Error('Choose a split direction.');
-      await splitNotePanes(action.direction === 'horizontal' ? 'columns' : 'rows');
+      if (panes.length <= 2) await splitNotePanes(action.direction === 'horizontal' ? 'columns' : 'rows');
       return;
     }
     if (!('pane' in action) || !Number.isInteger(action.pane) || !panes[action.pane]) throw new Error('Choose an open pane.');
@@ -7132,7 +7188,7 @@
     add(file,
       { id: 'close-tab', title: 'Close current tab', detail: 'Tabs', icon: X, run: async () => { await activateTabs(closeTab(pane, activeItem)); } },
       { id: 'move-tab-other-pane', title: 'Move current tab to other pane', detail: 'Tabs', icon: ArrowLeftRight,
-        keywords: 'transfer tab to another split', run: moveCurrentTabToOtherPane },
+        keywords: 'transfer tab to another split', run: () => moveNoteTab() },
       { id: 'reveal-active-file', title: 'Reveal active file in project tree', detail: 'Files', icon: ListTree,
         keywords: 'show current note attachment reveal in files sidebar file explorer', run: () => revealActiveFile(false) },
       { id: 'go-to-parent-folder', title: 'Go to parent folder', detail: 'Files', icon: FolderOpen,
@@ -7150,7 +7206,7 @@
     add(desktopOnly ?? project ?? file,
       { id: 'reveal-active-file-in-manager', title: 'Reveal active file in system file manager', detail: 'Files', icon: ExternalLink,
         keywords: 'show current note attachment in explorer finder containing folder', run: () => model.vault?.showInFileManager(activeItem) });
-    const otherHasFile = panes[focusedPane === 0 ? 1 : 0]?.tabs.some(({ path }) => path === activeItem);
+    const otherHasFile = panes[nextPaneIndex(focusedPane)]?.tabs.some(({ path }) => path === activeItem);
     add(file ?? (!otherHasFile && panes.reduce((total, current) => total + current.tabs.length, 0) >= openTabLimit
       ? 'Close a tab to make room for the duplicate.' : undefined),
       { id: 'duplicate-tab-into-split', title: 'Duplicate tab into split', detail: 'Tabs', icon: Columns2,
@@ -7427,12 +7483,10 @@
     };
   }
 
-  function toggleSplitMenu(trigger: HTMLButtonElement) {
-    toggleButtonMenu(trigger, 'Split notes', [[
-      panelCommandItem('split-right', 'Split right'),
-      panelCommandItem('split-down', 'Split down'),
-      panelCommandItem('move-tab-other-pane', 'Move tab to other pane'),
-    ], panes.length > 1 ? [panelCommandItem('split-notes', 'Join note panes')] : []].filter((group) => group.length));
+  function togglePaneLayoutMenu(trigger: HTMLButtonElement) {
+    toggleButtonMenu(trigger, 'Pane layout', [paneLayouts.map(({ id, label }) => ({
+      label, checked: id === paneLayout, run: () => setNotePaneLayout(id),
+    }))]);
   }
 
   function toggleInsertMenu(trigger: HTMLButtonElement, index: number) {
@@ -7943,9 +7997,9 @@
       }
       return;
     }
-    const destinationPane = destination === 'other-pane' ? (index === 0 ? 1 : 0) : index;
+    const destinationPane = destination === 'other-pane' ? nextPaneIndex(index) : index;
     const replace = destination === 'current' ? replaceActiveTab(pane, path) : undefined;
-    const opened = destination === 'other-pane' ? await openInOtherPane(path)
+    const opened = destination === 'other-pane' ? await openInOtherPane(path, index)
       : replace ? await activateTabs(replace, index) : await openFileTab(path, index);
     if (!opened || panes[destinationPane]?.active !== path) return;
     await jumpToResultLocation(path, destinationPane, location);
@@ -8043,6 +8097,20 @@
   {#if !desktop}<title>{windowTitle}</title>{/if}
 </svelte:head>
 
+{#snippet noteTabBar(current: NotePane, index: number)}
+  <NoteTabs pane={current} id={paneUI[index].id} disabled={workspaceBusy} customTitle={pluginViewTitle} iconFor={projectIconFor}
+    label={panes.length === 1 ? 'Open files' : `Open files in note pane ${index + 1}`}
+    emptyLabel={showPaneTabBars ? 'No open tabs' : model.vault?.name ?? 'Workspace'}
+    focused={showPaneTabBars && index === focusedPane}
+    onopen={(path) => openFileTab(path, index)}
+    onclose={(path) => activateTabs(closeTab(current, path), index)} onpin={(path) => setPane(index, pinTab(current, path))}
+    oncontextmenu={(event, tab) => tabContextMenu(event, index, tab)}
+    onsidebar={(side, mode) => setPane(index, { ...current, sidebars: { ...current.sidebars, [side]: mode } })}
+    onstack={() => setPane(index, { ...current, stacked: !current.stacked })} ondetach={mobileApp ? undefined : (path) => detachNoteTab(path, index)}
+    onstep={(direction) => activateTabs(stepTab(current, direction), index)} onreopen={() => reopenTab(index)}
+    onclosepane={showPaneTabBars ? () => closeNotePane(index) : undefined} />
+{/snippet}
+
 <div class="workspace" inert={movingTreeEntry} class:mobile-workspace={mobileApp} class:focus-mode={singlePane} class:distraction-free={distractionFree} data-lode-part="workspace" data-status-bar={statusBar} class:status-hidden={statusBar === 'off' || layout.statusBarAutoHide} style:--workspace-columns={columns}
   class:default-writing-width={layout.editorWidth === 'default' && layout.readingWidth === 'standard'}
   style:--workspace-areas={`"topbar ${order.map(() => 'topbar').join(' ')}" "rail ${order.join(' ')}"`}
@@ -8071,21 +8139,13 @@
       {/if}
     </div>
     <div class="workspace-center" class:custom-window-frame={customWindowFrame}>
-      <div class="workspace-tabs">
-        {#each panes as current, index (paneUI[index])}
-          <NoteTabs pane={current} id={paneUI[index].id} disabled={workspaceBusy} customTitle={pluginViewTitle} iconFor={projectIconFor}
-            label={panes.length === 1 ? 'Open files' : panes.length > 2 ? `Open files in note pane ${index + 1}`
-              : index === 0 ? 'Open files in first note pane' : 'Open files in second note pane'}
-            emptyLabel={panes.length === 1 ? model.vault?.name ?? 'Workspace' : 'No open files'}
-            focused={panes.length > 1 && index === focusedPane}
-            onfocuspane={() => { if (!model.busy) focusedPane = index; }} onopen={(path) => openFileTab(path, index)}
-            onclose={(path) => activateTabs(closeTab(current, path), index)} onpin={(path) => setPane(index, pinTab(current, path))}
-            oncontextmenu={(event, tab) => tabContextMenu(event, index, tab)}
-            onsidebar={(side, mode) => setPane(index, { ...current, sidebars: { ...current.sidebars, [side]: mode } })}
-            onstack={() => setPane(index, { ...current, stacked: !current.stacked })} ondetach={mobileApp ? undefined : (path) => detachNoteTab(path, index)}
-            onstep={(direction) => activateTabs(stepTab(current, direction), index)} onreopen={() => reopenTab(index)} />
-        {/each}
-      </div>
+      {#if !showPaneTabBars && !distractionFree}
+        <div class="workspace-tabs">
+          {#key paneUI[focusedPane]}
+            {@render noteTabBar(pane, focusedPane)}
+          {/key}
+        </div>
+      {/if}
       {#if !focusMode && layout.panelButtons.custom.some((button) => button.location === 'header' && button.visible)}
         <div class="workspace-plugin-actions" role="group" aria-label="Top bar custom buttons">
           {@render customCommandButtons('header')}
@@ -8110,9 +8170,9 @@
         </div>
       {/if}
       {#if panelButtonVisible('split')}
-        <button id="split-notes-button" class="icon-button menu-button" type="button" title="Split notes" aria-label="Split notes"
-          aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'split-notes-button'} disabled={workspaceBusy}
-          onclick={(event) => toggleSplitMenu(event.currentTarget)}><Columns2 size={17} /><ChevronDown size={11} /></button>
+        <button id="pane-layout-button" class="icon-button menu-button" type="button" title="Pane layout" aria-label="Pane layout"
+          aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'pane-layout-button'} disabled={workspaceBusy}
+          onclick={(event) => togglePaneLayoutMenu(event.currentTarget)}><PaneLayoutIcon size={17} /><span>Panes</span><ChevronDown size={11} /></button>
       {/if}
       <button id="toggle-note-sidebar" class="icon-button" title={linksPanel ? 'Hide note sidebar' : 'Show note sidebar'} aria-label="Toggle note sidebar"
         aria-pressed={linksPanel} onclick={() => togglePanel('details')} oncontextmenu={(event) => sidebarContextMenu(event, 'details')}><PanelRight size={18} /></button>
@@ -8320,8 +8380,11 @@
         <section class="document-pane" data-lode-part="note-pane" data-active={index === focusedPane ? '' : undefined} aria-label={`Note pane ${index + 1}`} tabindex="-1"
           style:grid-area={singlePane ? undefined : trustedGrid?.areas[index]}
           class:stacked-tabs={stackTabs} style:grid-template-columns={stackTabs ? current.tabs.map((_, tab) => tab === activeTab ? 'minmax(0, 1fr)' : 'var(--stacked-tab-size)').join(' ') : undefined}
-          onfocusin={() => { if (!model.busy) focusedPane = index; }}
-          onpointerdown={() => { if (!model.busy) focusedPane = index; }}>
+          onfocusin={(event) => trackNotePaneFocus(event, index)}
+          onpointerdown={(event) => trackNotePaneFocus(event, index)}>
+          {#if showPaneTabBars}
+            {@render noteTabBar(current, index)}
+          {/if}
           {#if stackTabs}
             <div class="stacked-tab-list" role="tablist" aria-label="Stacked note tabs">
               {#each current.tabs as tab, tabIndex (tab.path)}
@@ -8575,7 +8638,8 @@
                   <button class="primary" disabled={workspaceBusy} onclick={() => { focusedPane = index; void openNewNoteDialog(); }}>New note</button>
                 {:else}
                   <h1>{current.active ? 'Note unavailable' : 'Open a note'}</h1>
-                  <p>{current.active ? 'Try another tab or open a note from Files.' : 'Choose a note from Files or jump to one by name.'}</p>
+                  {#if current.active}<p>Try another tab or open a note from Files.</p>
+                  {:else if !showPaneTabBars}<p>Choose a note from Files or jump to one by name.</p>{/if}
                   <button class="primary" disabled={workspaceBusy} onclick={() => { focusedPane = index; void openPalette('notes'); }}>Find a note</button>
                 {/if}
               </div>
@@ -9286,7 +9350,7 @@
               : (panels?.details.visible ? 'Note sidebar' : 'Sidebars hidden')}
             <li class="saved-workspace-row">
               <button class="backlink" disabled={model.busy} onclick={() => loadWorkspace(workspace)} oncontextmenu={(event) => workspaceContextMenu(event, workspace)}>
-                <Layers size={16} /><span><strong>{workspace.name}</strong><small>{count} {count === 1 ? 'tab' : 'tabs'}{workspace.panes.length === 2 ? ' · 2 panes' : ''}{panels ? ' · ' + sidebars : ''}</small></span><ArrowRight size={15} />
+                <Layers size={16} /><span><strong>{workspace.name}</strong><small>{count} {count === 1 ? 'tab' : 'tabs'}{workspace.panes.length > 1 ? ` · ${workspace.panes.length} panes` : ''}{panels ? ' · ' + sidebars : ''}</small></span><ArrowRight size={15} />
               </button>
               <button class="icon-button workspace-delete" type="button" disabled={model.busy} title="Delete workspace"
                 aria-label={`Delete workspace ${workspace.name}`} onclick={() => requestWorkspaceDeletion(workspace)}><Trash2 size={17} /></button>

@@ -1031,7 +1031,7 @@ test('keyboard navigation switches tabs and panes and scrolls the focused note',
     };
     const notePanes = page.locator('.document-pane');
     const workspaceBar = page.locator('.workspace-bar');
-    const tabGroups = workspaceBar.locator('.note-tabs');
+    const tabGroups = page.locator('.note-tabs:visible');
     const activeTab = async (name, pane = 0) => {
       const tab = tabGroups.nth(pane).getByRole('tab', { name, exact: true, selected: true });
       const panel = notePanes.nth(pane).getByRole('tabpanel', { name, exact: true });
@@ -1112,20 +1112,20 @@ test('keyboard navigation switches tabs and panes and scrolls the focused note',
 
     await page.setViewportSize({ width: 480, height: 800 });
     const [first, second] = await Promise.all([tabGroups.first().boundingBox(), tabGroups.nth(1).boundingBox()]);
-    assert.equal(first.y, second.y);
-    assert.ok(first.x + first.width <= second.x);
-    assert.equal(await notePanes.getByRole('tab').count(), 0);
+    assert.equal(first.x, second.x);
+    assert.ok(first.y + first.height <= second.y);
+    assert.equal(await notePanes.nth(1).locator('.note-tabs').count(), 1);
     await tabMenu(0).click();
     await activePane(0);
     await windowTitle('Start here');
     await tabMenu(1).click();
     await activePane(1);
     await windowTitle('Wiki links');
-    await workspaceBar.getByRole('button', { name: 'Pin Wiki links' }).click();
+    await tabGroups.nth(1).getByRole('button', { name: 'Pin Wiki links' }).click();
     await press('Escape');
     await tabGroups.nth(1).locator('[role="tab"][data-pinned]').waitFor();
-    await workspaceBar.getByRole('button', { name: 'Split notes' }).click();
-    await page.getByRole('menu', { name: 'Split notes' }).getByRole('menuitem', { name: 'Join note panes' }).click();
+    await workspaceBar.getByRole('button', { name: 'Pane layout' }).click();
+    await page.getByRole('menu', { name: 'Pane layout' }).getByRole('menuitemradio', { name: '1 pane' }).click();
     await activeTab('Wiki links');
     assert.equal(await tabGroups.count(), 1);
 

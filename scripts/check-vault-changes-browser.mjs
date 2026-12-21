@@ -1349,7 +1349,7 @@ test('Plugin wires lifecycle, editor, rendering, docking, and undoable vault ope
     await page.getByRole('dialog', { name: 'Delete note' }).getByRole('button', { name: 'Move to Trash' }).click();
     await page.waitForFunction(() => window.pluginInvocations.some(({ event }) => event?.type === 'note-trash' && event.path === 'Renamed.md'));
     assert.equal(await read('Renamed.md'), null);
-    await page.waitForFunction(() => !document.querySelector('button[aria-label="Split notes"]')?.disabled);
+    await page.waitForFunction(() => !document.querySelector('button[aria-label="Pane layout"]')?.disabled);
 
     await run('Open community plugins');
     await page.getByRole('button', { name: /^Installed/ }).click();
@@ -2382,7 +2382,7 @@ test('keeps the editor and workspace steady while dragging notes between folders
       }, { once: true });
     });
 
-    const split = page.locator('button[aria-label="Split notes"]');
+    const split = page.getByRole('button', { name: 'Pane layout' });
     const undo = page.locator('.format-toolbar button[aria-label="Undo"]');
     const opacity = (control) => control.evaluate((element) => getComputedStyle(element).opacity);
     const splitOpacity = await opacity(split);

@@ -8,7 +8,7 @@ export const panelButtonLocations = {
 export type PanelButtonLocation = keyof typeof panelButtonLocations;
 
 export const builtInPanelButtons = {
-  header: { find: 'Find in note', bookmark: 'Bookmark note', view: 'Note view', split: 'Split notes' },
+  header: { find: 'Find in note', bookmark: 'Bookmark note', view: 'Note view', split: 'Pane layout' },
   formatting: { insert: 'Insert' },
   rail: {},
 } as const;

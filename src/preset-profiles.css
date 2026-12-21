@@ -54,7 +54,7 @@
   color: var(--text);
 }
 :root[data-lode-preset='graphite'] .tree-row[data-active]::before { background: var(--muted); }
-:root[data-lode-preset='graphite'] .workspace-tabs:has(> .note-tabs + .note-tabs) > .note-tabs[data-active] {
+:root[data-lode-preset='graphite'] .document-pane[data-active] > .note-tabs {
   box-shadow: inset 0 -1px var(--muted);
 }
 :root[data-lode-preset='graphite'] .markdown-body ul li::marker,
