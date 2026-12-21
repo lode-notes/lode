@@ -33,6 +33,8 @@ Sync keeps the current copy of each file and up to 15 previous revisions after c
 
 **Recover project** opens a point-in-time copy in a new, local project. The service captures one backup per UTC day during the existing maintenance cycle while the account can write, with up to seven days of retention. A backup pins the encrypted revisions and attachment blobs that were current at capture. These bytes continue to count against the account quota until they can be reclaimed. Per-file history applies its own retention rules. **Download whole project as ZIP** captures the current cloud project and downloads all included attachments, including uncached attachments. Both actions require an unlocked project and a network connection.
 
+In **Settings → Lode Sync → Account and subscription**, cloud usage shows current files, file history, project backups, pending attachment reservations, and any bytes awaiting cleanup. Each attachment blob is counted once. Desktop keeps an upload that hits the storage limit queued while continuing to sync eligible writes, including deletions. Deleting a file moves its previous cloud copy into history. Space becomes available when maintenance removes the data after its last retained reference expires.
+
 Keys are separate from account sign-in. Only the device gets the passphrase and recovery key. Local files remain readable on disk, and Lode's private local journal can contain copies of pending note edits, interrupted writes, and shared revisions used for merging. The service sees account information, opaque IDs, item kinds, sizes, and timing. Paths, titles, and contents are encrypted before upload. Keep access to an unlocked device, the passphrase, or the separate recovery key for account recovery.
 
 Use **Share project name** in desktop Sync settings or **Name this project** on mobile. Other unlocked devices read the encrypted name when they refresh their Sync project list. Locked projects show their short ID so you can match the project on both devices.
@@ -153,7 +155,7 @@ Use a signed-in Supabase user's JWT with these PostgREST RPCs (`POST /rest/v1/rp
 
 | RPC | Inputs and behavior |
 | --- | --- |
-| `lode_sync_status` | Returns `can_write`, `paid_until`, `trial_until`, `retain_until`, `bytes_used`, `bytes_limit`, and `attachment_bytes_limit`. |
+| `lode_sync_status` | Returns `can_write`, `paid_until`, `trial_until`, `retain_until`, `bytes_used`, `bytes_limit`, `attachment_bytes_limit`, and `storage_breakdown` with `current_bytes`, `history_bytes`, `backup_bytes`, `pending_upload_bytes`, and `cleanup_bytes`. Shared attachment bytes go to current files first, then history, then backups. |
 | `lode_sync_list_projects` | Returns project IDs, key envelopes and versions, and cursor head/floor. |
 | `lode_sync_create_project` | `p_project_id`, `p_key_envelope`. Retries return the existing canonical envelope; confirm it can be opened before writing. |
 | `lode_sync_rewrap_key` | `p_project_id`, `p_key_version`, `p_key_envelope`. Replace wrappers around the **same** project key. Returns `updated` or `conflict` and the current project. |

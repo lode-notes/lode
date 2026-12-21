@@ -1074,9 +1074,14 @@ impl Worker {
                 && (item.claimed.is_some()
                     || (!retries_only && item.pending.is_some() && item.due <= now_ms()))
         }).collect();
-        // Give fresh uploads a chance and rotate through previously failed items.
-        candidates.sort_by_key(|(id, _)| {
-            self.journal.upload_failures.get(id).map(|failure| failure.last_attempt)
+        // Deletions can succeed at quota. Within each group, give fresh writes
+        // a chance and rotate through previously failed items.
+        candidates.sort_by_key(|(id, item)| {
+            let source = item.claimed.as_ref().map(|claim| &claim.source).or(item.pending.as_ref());
+            (
+                source.is_some_and(|change| change.record.is_some()),
+                self.journal.upload_failures.get(id).map(|failure| failure.last_attempt),
+            )
         });
         let mut selected = None;
         let mut review = None;
@@ -1191,7 +1196,8 @@ impl Worker {
             .map_err(|error| {
                 let message = error.message();
                 match error {
-                    error if error.write_blocked() => SendError::WriteBlocked(message),
+                    error if error.subscription_required() => SendError::WriteBlocked(message),
+                    error if error.storage_quota_exceeded() => SendError::Failed(message),
                     super::super::ApiError::Rejected(status, _) => {
                         SendError::Failed(format!("{message} (HTTP {})", status.as_u16()))
                     }

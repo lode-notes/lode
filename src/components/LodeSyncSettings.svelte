@@ -23,6 +23,13 @@
     bytes_used: number;
     bytes_limit: number;
     attachment_bytes_limit: number;
+    storage_breakdown?: {
+      current_bytes: number;
+      history_bytes: number;
+      backup_bytes: number;
+      pending_upload_bytes: number;
+      cleanup_bytes: number;
+    };
   };
   type Account = { signedIn: boolean; email: string | null; usage: Usage | null };
   type Action =
@@ -147,12 +154,26 @@
       <summary>Account and subscription</summary>
       <p>{account.email ? `Signed in as ${account.email}` : 'Account saved on this device.'}</p>
       {#if account.usage}
+        {@const storage = account.usage.storage_breakdown}
         <p>{account.usage.can_write ? (account.usage.paid_until ? 'Subscription active.' : 'Free trial active.') : 'No active Sync subscription.'}
           {#if account.usage.can_write && account.usage.paid_until} Access paid through {new Date(account.usage.paid_until).toLocaleString()}.
           {:else if account.usage.can_write && account.usage.trial_until} Trial ends {new Date(account.usage.trial_until).toLocaleString()}.
           {:else if account.usage.retain_until && Date.parse(account.usage.retain_until) > Date.now()} Cloud copies are read-only until {new Date(account.usage.retain_until).toLocaleString()}.
           {/if}</p>
         <p class="muted">Cloud usage: {size(account.usage.bytes_used)} of {size(account.usage.bytes_limit)}. Encrypted attachment limit: {size(account.usage.attachment_bytes_limit)}.</p>
+        {#if storage}
+          <dl class="sync-storage" aria-label="Cloud storage breakdown">
+            <dt>Current files</dt><dd>{size(storage.current_bytes)}</dd>
+            <dt>File history</dt><dd>{size(storage.history_bytes)}</dd>
+            <dt>Project backups</dt><dd>{size(storage.backup_bytes)}</dd>
+            <dt>Pending uploads</dt><dd>{size(storage.pending_upload_bytes)}</dd>
+            {#if storage.cleanup_bytes > 0}
+              <dt>Awaiting cleanup</dt><dd>{size(storage.cleanup_bytes)}</dd>
+            {/if}
+          </dl>
+          <p class="muted">Deleting a file moves its cloud copy into history. History can keep it for up to 30 days and a daily project backup can keep it for up to 7 days from capture. Space becomes available after cleanup removes data that no current file, history entry, or backup still uses.</p>
+          <p class="muted">A pending attachment reserves {size(account.usage.attachment_bytes_limit)} until it finishes uploading or its reservation expires after 24 hours and is cleaned up.</p>
+        {/if}
       {/if}
       <p class="muted">Cloud copies expire after a trial or paid access ends. Local notes and attachments stay on this device. Read the <DocsLink path="/settings/sync/#understand-encryption-pausing-and-cancellation">cloud retention policy</DocsLink>.</p>
       <div class="sync-actions">
@@ -199,4 +220,6 @@
   .sync-account { border-top: 1px solid var(--line); padding-top: 0.5rem; }
   .sync-account summary { cursor: pointer; }
   .sync-account[open] > :not(summary) { margin-top: 0.6rem; }
+  .sync-storage { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 1rem; }
+  .sync-storage dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
 </style>

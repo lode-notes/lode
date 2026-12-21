@@ -265,9 +265,12 @@ impl ApiError {
     }
 
     #[cfg(not(mobile))]
-    fn write_blocked(&self) -> bool {
+    fn subscription_required(&self) -> bool {
+        self.postgres("42501", "active subscription required")
+    }
+
+    fn storage_quota_exceeded(&self) -> bool {
         self.postgres("P0001", "storage quota exceeded")
-            || self.postgres("42501", "active subscription required")
     }
 
     fn project_missing(&self) -> bool {
@@ -300,7 +303,7 @@ impl ApiError {
     }
 
     fn message(&self) -> String {
-        if self.postgres("P0001", "storage quota exceeded") {
+        if self.storage_quota_exceeded() {
             return "The Lode Sync account is at or near its cloud storage limit. This upload is queued and the local file is unchanged.".into();
         }
         if self.postgres("42501", "active subscription required") {

@@ -671,6 +671,15 @@ fn failed_conflict_copy_keeps_its_write_plan_and_allows_another_download() {
 
 #[test]
 fn failed_upload_retry_still_pulls_and_reuses_the_saved_request() {
+    check_upload_retry(false);
+}
+
+#[test]
+fn quota_blocked_upload_retry_allows_pull_and_a_queued_deletion() {
+    check_upload_retry(true);
+}
+
+fn check_upload_retry(quota_blocked: bool) {
     use std::io::{BufRead, Read};
     use std::net::TcpListener;
 
@@ -682,8 +691,16 @@ fn failed_upload_retry_still_pulls_and_reuses_the_saved_request() {
         let key = Zeroizing::new([17; 32]);
         let mut worker = open(root.path(), state.path(), &binding);
         fs::write(root.path().join("Local.md"), "queued edit").unwrap();
+        let deleted_item = Uuid::new_v4();
+        let mut pulled_rows = Vec::new();
+        if quota_blocked {
+            let previous = row(binding.project, deleted_item, 1, &key, Some(note("Deleted.md", "old")));
+            worker.apply(previous.clone(), &key, &binding, false).unwrap();
+            fs::remove_file(root.path().join("Deleted.md")).unwrap();
+            pulled_rows.push(previous);
+        }
         let capture = worker.capture(scan(root.path()).unwrap(), &binding).unwrap();
-        let (&item, queued) = worker.journal.items.iter_mut().next().unwrap();
+        let (&item, queued) = worker.journal.items.iter_mut().find(|(id, _)| **id != deleted_item).unwrap();
         let encoded = row(binding.project, item, 1, &key, Some(note("Local.md", "queued edit")));
         let claim = Claimed {
             operation: serde_json::from_value(encoded["operation_id"].clone()).unwrap(),
@@ -692,18 +709,34 @@ fn failed_upload_retry_still_pulls_and_reuses_the_saved_request() {
             ciphertext: Some(encoded["ciphertext"].as_str().unwrap().into()),
         };
         queued.claimed = Some(claim.clone());
+        if quota_blocked {
+            worker.journal.items.get_mut(&deleted_item).unwrap().due = 0;
+        }
         worker.save().unwrap();
 
         let push = claim.body(binding.project, item, FileKind::Note);
         let pull = json!({"p_project_id": binding.project, "p_after": "0"});
-        let later = row(binding.project, Uuid::new_v4(), 1, &key, Some(note("Later.md", "downloaded")));
-        let replies = [
-            ("push", push.clone(), "422 Unprocessable Content", json!({})),
+        let cursor = if quota_blocked { 2 } else { 1 };
+        pulled_rows.push(row(binding.project, Uuid::new_v4(), cursor, &key, Some(note("Later.md", "downloaded"))));
+        let (status, failure, reason) = if quota_blocked {
+            ("400 Bad Request", json!({"code": "P0001", "message": "storage quota exceeded"}), "cloud storage limit")
+        } else {
+            ("422 Unprocessable Content", json!({}), "HTTP 422")
+        };
+        let mut replies = vec![
+            ("push", push.clone(), status, failure),
             ("pull", pull, "200 OK", json!({
-                "status": "ok", "changes": [later], "next_cursor": "1", "has_more": false
+                "status": "ok", "changes": pulled_rows, "next_cursor": cursor.to_string(), "has_more": false
             })),
-            ("push", push, "200 OK", json!({"status": "accepted", "revision": "2"})),
         ];
+        if quota_blocked {
+            replies.push(("push", json!({
+                "p_project_id": binding.project, "p_item_id": deleted_item, "p_base_revision": "1",
+                "p_kind": "note", "p_ciphertext": null
+            }), "200 OK", json!({"status": "accepted", "revision": "3"})));
+        }
+        let uploaded_revision = if quota_blocked { "4" } else { "2" };
+        replies.push(("push", push, "200 OK", json!({"status": "accepted", "revision": uploaded_revision})));
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
@@ -725,7 +758,12 @@ fn failed_upload_retry_still_pulls_and_reuses_the_saved_request() {
                 }
                 let mut body = vec![0; length.unwrap()];
                 reader.read_exact(&mut body).unwrap();
-                assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), request);
+                let mut actual: Value = serde_json::from_slice(&body).unwrap();
+                if rpc == "push" && request.get("p_operation_id").is_none() {
+                    let operation = actual.as_object_mut().unwrap().remove("p_operation_id").unwrap();
+                    assert!(!serde_json::from_value::<Uuid>(operation).unwrap().is_nil());
+                }
+                assert_eq!(actual, request);
                 let response = response.to_string();
                 write!(socket, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).unwrap();
             }
@@ -744,12 +782,17 @@ fn failed_upload_retry_still_pulls_and_reuses_the_saved_request() {
         let reply = round(&mut worker, state.path(), &api, &session, &key, &binding, &capture).await.unwrap();
         assert_eq!(reply["changed"], true);
         let mut worker = open(root.path(), state.path(), &binding);
-        assert_eq!(Checkpoint::open(state.path(), binding.project).unwrap().cursor(), 1);
+        assert_eq!(Checkpoint::open(state.path(), binding.project).unwrap().cursor(), cursor);
         assert_eq!(fs::read_to_string(root.path().join("Local.md")).unwrap(), "queued edit");
         assert_eq!(fs::read_to_string(root.path().join("Later.md")).unwrap(), "downloaded");
+        if quota_blocked {
+            let deleted = &worker.journal.items[&deleted_item];
+            assert_eq!(deleted.revision, 3);
+            assert!(deleted.baseline.is_none() && deleted.claimed.is_none() && deleted.pending.is_none());
+        }
         let activity = json!(worker.activity(&binding, None, None));
         assert_eq!(activity["failedUploads"][0]["path"], "Local.md");
-        assert!(activity["failedUploads"][0]["reason"].as_str().unwrap().contains("HTTP 422"));
+        assert!(activity["failedUploads"][0]["reason"].as_str().unwrap().contains(reason));
         round(&mut worker, state.path(), &api, &session, &key, &binding, &capture).await.unwrap();
         assert!(worker.journal.items[&item].claimed.is_none());
         assert!(worker.journal.upload_failures.is_empty());
