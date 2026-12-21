@@ -88,3 +88,58 @@ test('the live corpus reuses draft metadata and ignores obsolete worker results'
     await server.close();
   }
 });
+
+test('workspace updates aliases without rebuilding file lookups or mutating older resolvers', { timeout: 60_000 }, async () => {
+  const server = await createServer({ server: { host: '127.0.0.1', port: 0 } });
+  let browser;
+  try {
+    await server.listen();
+    const executablePath = process.env.LODE_TEST_BROWSER;
+    browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'msedge' });
+    const page = await browser.newPage();
+    const url = new URL('/resolver-test', server.resolvedUrls.local[0]).href;
+    await page.route(url, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+    await page.goto(url);
+    const result = await page.evaluate(async () => {
+      const { Workspace } = await import('/src/lib/workspace.svelte.ts');
+      const workspace = new Workspace();
+      const first = 'First/Guide.md';
+      const second = 'Second/Guide.md';
+      workspace.entries = [
+        { path: first, kind: 'note' }, { path: second, kind: 'note' }, { path: 'Files/Layout.png', kind: 'attachment' },
+      ];
+      const note = (alias, body = '') => `---\naliases: [${JSON.stringify(alias)}]\n---\n${body}`;
+      const resolve = (resolver, target) => resolver.resolve('Home.md', { target, wiki: true }) ?? null;
+
+      workspace.indexNote(first, note('Café'));
+      const initial = workspace.resolver;
+      workspace.indexNote(first, note('Café', 'Changed body'));
+      const sameAlias = workspace.resolver;
+      workspace.indexNote(second, note('CAFE\u0301'));
+      const ambiguous = workspace.resolver;
+      workspace.indexNote(first, 'No alias');
+      const remaining = workspace.resolver;
+      workspace.entries = [{ path: 'New folder', kind: 'folder' }, ...workspace.entries.toReversed()];
+      const reordered = workspace.resolver;
+      workspace.entries = workspace.entries.filter(({ path }) => path !== second);
+      const afterRemoval = workspace.resolver;
+
+      return {
+        sameAlias: sameAlias === initial,
+        reusedFiles: ambiguous.files === initial.files && remaining.files === initial.files && reordered === remaining,
+        aliasTargets: [initial, ambiguous, remaining, afterRemoval].map((resolver) => resolve(resolver, 'café')),
+        suffixes: [initial, ambiguous, remaining, afterRemoval].map((resolver) => resolver.wikiSuffix('Guide')),
+        attachment: resolve(remaining, 'layout.png'),
+      };
+    });
+    assert.deepEqual(result, {
+      sameAlias: true, reusedFiles: true,
+      aliasTargets: ['First/Guide.md', null, 'Second/Guide.md', null],
+      suffixes: [null, null, null, 'First/Guide.md'],
+      attachment: 'Files/Layout.png',
+    });
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});

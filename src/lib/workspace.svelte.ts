@@ -616,7 +616,7 @@ export class Workspace {
   setPluginMarkdownSyntax(rules: readonly MarkdownSyntaxRule[]) {
     if (JSON.stringify(this.pluginMarkdownSyntax) === JSON.stringify(rules)) return;
     this.pluginMarkdownSyntax = rules;
-    this.index.clear();
+    this.clearNoteIndex();
     if (this.vault) this.startIndex(this.vault, this.indexMisses);
     else this.indexSamples();
     for (const document of this.documents.values()) document.scheduleDraftAnalysis();
@@ -631,7 +631,8 @@ export class Workspace {
     this.sampleStartPath ? [[this.sampleStartPath, new NoteDocument(this, this.sampleStartPath, this.sampleText(this.sampleStartPath) ?? '')]] : [],
   );
 
-  private index = new SvelteMap<string, IndexedNote>();
+  private readonly index = new SvelteMap<string, IndexedNote>();
+  private readonly indexedAliases = new SvelteMap<string, readonly string[]>();
 
   constructor() {
     this.indexSamples();
@@ -649,19 +650,21 @@ export class Workspace {
   private attachmentIndex = new SvelteMap<string, CachedAttachment>();
   private attachmentCache = new SearchAttachmentCache();
   private searchDates = new Map<string, NonNullable<Awaited<ReturnType<DesktopVault['noteStamp']>>>>();
-  private cachedWikiCatalog?: { paths: string[]; aliases: Map<string, readonly string[]>; resolver: LinkResolver };
+  private cachedWikiFiles?: { paths: ReadonlySet<string>; resolver: LinkResolver };
+  private readonly wikiFiles = $derived.by(() => {
+    const paths = new Set<string>();
+    for (const { path, kind } of this.entries) if (kind !== 'folder') paths.add(path);
+    const cached = this.cachedWikiFiles;
+    if (cached && paths.size === cached.paths.size && [...paths].every((path) => cached.paths.has(path))) return cached;
+    return this.cachedWikiFiles = { paths, resolver: new LinkResolver([...paths]) };
+  });
+  private cachedWikiCatalog?: { files: Workspace['wikiFiles']; aliases: ReadonlyMap<string, readonly string[]>; resolver: LinkResolver };
   private readonly wikiCatalog = $derived.by(() => {
-    const aliases = new Map<string, readonly string[]>();
-    for (const [path, entry] of this.index) if (entry.aliases.length) aliases.set(path, entry.aliases);
-    const paths = this.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path);
+    const files = this.wikiFiles;
+    const aliases = new Map(this.indexedAliases);
     const cached = this.cachedWikiCatalog;
-    // A saved text change need not invalidate link resolution or remount previews.
-    if (cached && paths.length === cached.paths.length && paths.every((path, index) => path === cached.paths[index]) &&
-      aliases.size === cached.aliases.size && [...aliases].every(([path, names]) => {
-        const previous = cached.aliases.get(path);
-        return previous?.length === names.length && names.every((name, index) => name === previous[index]);
-      })) return cached;
-    return this.cachedWikiCatalog = { paths, aliases, resolver: new LinkResolver(paths, aliases) };
+    const resolver = (cached?.files === files ? cached.resolver : files.resolver).withAliases(aliases);
+    return this.cachedWikiCatalog = { files, aliases, resolver };
   });
   readonly resolver = $derived(this.wikiCatalog.resolver);
   // Keep unsaved text out of the project-wide snapshot so typing only invalidates the draft links.
@@ -905,7 +908,7 @@ export class Workspace {
       this.entries = entries;
       this.noteAnalysis.stop();
       this.savedLinkBuild = undefined;
-      this.index.clear();
+      this.clearNoteIndex();
       this.canvasIndex.clear();
       this.searchDates.clear();
       this.baseRevisions.clear();
@@ -996,7 +999,7 @@ export class Workspace {
         this.entries = this.entries.filter((entry) => entry.path !== path);
         if (vault) this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'deleted' });
       }
-      this.index.delete(path);
+      this.removeIndexedNote(path);
       this.searchDates.delete(path);
     }
   }
@@ -1031,7 +1034,7 @@ export class Workspace {
     const { entries, skippedFolders, unreadableFolders } = await vault.list();
     this.entries = this.withUnreadableEntries(entries, unreadableFolders);
     await this.refreshDocuments(vault);
-    this.index.clear();
+    this.clearNoteIndex();
     this.canvasIndex.clear();
     this.canvasChange++;
     this.searchDates.clear();
@@ -1060,7 +1063,7 @@ export class Workspace {
       const before = new Map(previous.map(({ path, kind }) => [path, kind]));
       for (const { path, kind } of entries) if (kind !== 'folder' && !before.has(path)) this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'created' });
       for (const { path, kind } of previous) if (kind !== 'folder' && !paths.has(path)) this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'deleted' });
-      for (const path of this.index.keys()) if (paths.get(path) !== 'note') this.index.delete(path);
+      for (const path of this.index.keys()) if (paths.get(path) !== 'note') this.removeIndexedNote(path);
       for (const path of this.canvasIndex.keys()) if (!paths.has(path)) this.canvasIndex.delete(path);
       for (const path of this.searchDates.keys()) if (!paths.has(path)) this.searchDates.delete(path);
       for (const document of this.documents.values()) {
@@ -1205,7 +1208,7 @@ export class Workspace {
       const old = previous.get(entry.id);
       if (old && old.path !== entry.path) {
         paths.set(old.path, entry.path);
-        this.index.delete(old.path);
+        this.removeIndexedNote(old.path);
       }
     }
     for (const entry of this.samples) {
@@ -1280,7 +1283,7 @@ export class Workspace {
             else canvasMisses++;
           }
         }
-        for (const [path, entry] of notes) if (stillListed(path) && !this.index.has(path)) this.index.set(path, entry);
+        for (const [path, entry] of notes) if (stillListed(path) && !this.index.has(path)) this.setIndexedNote(path, entry);
         for (const [path, entry] of canvases) if (stillListed(path) && !this.canvasIndex.has(path)) this.canvasIndex.set(path, entry);
         this.indexMisses += noteMisses;
         this.canvasIndexMisses += canvasMisses;
@@ -1295,25 +1298,49 @@ export class Workspace {
     this.indexSource(path, source, source === text ? analysis : undefined);
   }
 
+  private setIndexedNote(path: string, entry: IndexedNote) {
+    this.index.set(path, entry);
+    const names = entry.aliases;
+    if (!names.length) {
+      this.indexedAliases.delete(path);
+      return;
+    }
+    const previous = this.indexedAliases.get(path);
+    if (previous?.length !== names.length || names.some((name, index) => name !== previous[index])) {
+      this.indexedAliases.set(path, names);
+    }
+  }
+
+  private removeIndexedNote(path: string) {
+    this.index.delete(path);
+    this.indexedAliases.delete(path);
+  }
+
+  private clearNoteIndex() {
+    this.index.clear();
+    this.indexedAliases.clear();
+  }
+
   private indexSource(path: string, source: string, analysis?: NoteAnalysis | Promise<NoteAnalysis>) {
-    const previous = this.index.get(path)?.source;
-    if (previous === source) return;
-    if (previous !== undefined) this.searchDates.delete(path);
+    const previous = this.index.get(path);
+    if (previous?.source === source) return;
+    if (previous) this.searchDates.delete(path);
     const entry = { source, text: source.toLowerCase() };
     const syntax = this.pluginMarkdownSyntax;
     if (!analysis && source.length < backgroundNoteLength) analysis = withMarkdownSyntax(syntax, () => analyzeNote(source));
     if (analysis && !(analysis instanceof Promise)) {
-      this.index.set(path, { ...entry, ...analysis });
+      this.setIndexedNote(path, { ...entry, ...analysis });
       return;
     }
-    const pending: IndexedNote = { ...entry, aliases: [], tags: [], tagAliases: [], headings: [], links: [] };
-    this.index.set(path, pending);
+    // Retain known aliases while a replacement is being analyzed.
+    const pending: IndexedNote = { ...entry, aliases: previous?.aliases ?? [], tags: [], tagAliases: [], headings: [], links: [] };
+    this.setIndexedNote(path, pending);
     this.pendingNoteAnalysis++;
     void (analysis ?? this.noteAnalysis.analyze(source, syntax)).then((analysis) => {
-      if (this.index.get(path) === pending) this.index.set(path, { ...entry, ...analysis });
+      if (this.index.get(path) === pending) this.setIndexedNote(path, { ...entry, ...analysis });
     }).catch(() => {
       if (this.index.get(path) !== pending) return;
-      this.index.delete(path);
+      this.removeIndexedNote(path);
       this.indexMisses++;
     }).finally(() => this.pendingNoteAnalysis--);
   }
@@ -1421,8 +1448,9 @@ export class Workspace {
     const entries = this.entries;
     const vault = this.vault;
     const pathStyle = this.linkSettings.wikiPathStyle;
+    const { resolver, aliases } = this.wikiCatalog;
     const suggestions = await wikiSuggestions(query, {
-      ...this.wikiCatalog, from, notes: this.notes, canCreate: Boolean(vault) && !this.busy, pathStyle,
+      resolver, aliases, from, notes: this.notes, canCreate: Boolean(vault) && !this.busy, pathStyle,
       headings: (path) => (path === from ? liveHeadings?.() : undefined) ?? this.index.get(path)?.headings ?? [],
     }, signal);
     return signal.aborted || entries !== this.entries || vault !== this.vault || pathStyle !== this.linkSettings.wikiPathStyle
@@ -2057,7 +2085,7 @@ export class Workspace {
           this.saveRecovery(vault, path, [{ kind: 'previous', text: previous }]));
       } catch (error) {
         await this.refreshDocuments(vault).catch(() => undefined);
-        this.index.clear();
+        this.clearNoteIndex();
         this.startIndex(vault, 0);
         throw error;
       }
@@ -2279,7 +2307,7 @@ export class Workspace {
       }
     }
     await this.refreshDocuments(vault);
-    this.index.clear();
+    this.clearNoteIndex();
     this.canvasIndex.clear();
     this.startIndex(vault, skippedFolders);
   }
@@ -2314,7 +2342,7 @@ export class Workspace {
       await this.queueRecovery(async () => {
         for (const [path, destination] of moved) if (kinds.get(path) === 'note') await this.recovery.moveBackups(vault.root, path, destination);
       }).catch((error) => { this.error = 'Could not move automatic backup history. ' + message(error); });
-      this.index.clear();
+      this.clearNoteIndex();
       this.canvasIndex.clear();
     }
     const restoring = change.restoreArchives ? !undo : undo;
@@ -2328,7 +2356,7 @@ export class Workspace {
     }
     for (const { path, kind } of archiveEntries) {
       if (!restoring) this.removeDocument(path);
-      this.index.delete(path);
+      this.removeIndexedNote(path);
       this.searchDates.delete(path);
       if (!restoring && kind === 'note') this.onPluginEvent?.(vault, { type: 'note-trash', path });
       else if (!restoring) this.onPluginFileChange?.(vault, { operation: 'trash', path, kind });
@@ -2352,7 +2380,7 @@ export class Workspace {
       const current = await vault.list();
       this.entries = this.withUnreadableEntries(current.entries, current.unreadableFolders);
       await this.refreshDocuments(vault);
-      this.index.clear();
+      this.clearNoteIndex();
       this.canvasIndex.clear();
       this.startIndex(vault, current.skippedFolders);
     } catch { /* The next refresh can reconcile the files. */ }
@@ -2660,7 +2688,7 @@ export class Workspace {
         const current = await vault.list();
         this.entries = this.withUnreadableEntries(current.entries, current.unreadableFolders);
         await this.refreshDocuments(vault);
-        this.index.clear();
+        this.clearNoteIndex();
         this.startIndex(vault, current.skippedFolders);
       } catch { /* The next vault refresh can reconcile the files. */ }
       throw error;
@@ -2676,7 +2704,7 @@ export class Workspace {
       this.reportPluginNoteChange(vault, path, previous, markdown);
     }
     const paths = new Set(this.notes.map(({ path }) => path));
-    for (const path of this.index.keys()) if (!paths.has(path)) this.index.delete(path);
+    for (const path of this.index.keys()) if (!paths.has(path)) this.removeIndexedNote(path);
     this.startIndex(vault, 0);
   }
 
@@ -2836,7 +2864,7 @@ export class Workspace {
         onRelocated?.(remainingPaths);
         if (current) try {
           await this.refreshDocuments(vault);
-          this.index.clear();
+          this.clearNoteIndex();
           this.startIndex(vault, current.skippedFolders);
         } catch { /* The next refresh can reconcile the on-disk state. */ }
         throw new RelocationError('Could not restore these files after the move: ' + [...restoreErrors].join(', ') + '. ' + message(error), remainingPaths);
@@ -2863,7 +2891,7 @@ export class Workspace {
       }
       // Publish the moved documents and their open tabs in the same update.
       onRelocated?.(paths);
-      this.index.clear();
+      this.clearNoteIndex();
       this.startIndex(vault, 0);
       for (const { path } of notes) {
         const destination = paths.get(path);
@@ -2899,7 +2927,7 @@ export class Workspace {
     return this.manageNote(path, async (vault) => {
       await vault.trashNote(path, await vault.readNote(path));
       this.entries = this.entries.filter((entry) => entry.path !== path);
-      this.index.delete(path);
+      this.removeIndexedNote(path);
       this.removeDocument(path);
       if (this.indexing) this.startIndex(vault, this.indexMisses);
       this.onPluginEvent?.(vault, { type: 'note-trash', path });
@@ -3045,7 +3073,7 @@ export class Workspace {
             this.saveRecovery(vault, path, [{ kind: 'previous', text: previous }]));
         } catch (error) {
           await this.refreshDocuments(vault).catch(() => undefined);
-          this.index.clear();
+          this.clearNoteIndex();
           this.startIndex(vault, 0);
           throw error;
         }
@@ -3059,7 +3087,7 @@ export class Workspace {
         this.reportPluginNoteChange(vault, path, previous, markdown);
       }
       const files = new Set(notes.map(({ path }) => path));
-      for (const path of this.index.keys()) if (!files.has(path)) this.index.delete(path);
+      for (const path of this.index.keys()) if (!files.has(path)) this.removeIndexedNote(path);
       this.startIndex(vault, 0);
       return { kind: 'renamed' as const, updated: updates.length, skippedHeaders, name: destination };
     });

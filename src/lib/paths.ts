@@ -132,13 +132,12 @@ function* pathSuffixes(path: string) {
   yield path;
 }
 
-export class LinkResolver {
-  private exact: Set<string>;
-  private paths = new Map<string, string | null>();
-  private suffixes = new Map<string, string | null>();
-  private aliases = new Map<string, string | null>();
+class LinkPathIndex {
+  readonly exact: ReadonlySet<string>;
+  readonly paths = new Map<string, string | null>();
+  readonly suffixes = new Map<string, string | null>();
 
-  constructor(paths: readonly string[], aliases: Iterable<readonly [string, readonly string[]]> = []) {
+  constructor(paths: readonly string[]) {
     this.exact = new Set(paths);
     for (const path of paths) {
       this.add(this.paths, path, path);
@@ -147,10 +146,6 @@ export class LinkResolver {
         if (isMarkdown(path)) this.add(this.suffixes, withoutMarkdownExtension(suffix), path);
       }
     }
-    for (const [path, names] of aliases) {
-      if (!this.exact.has(path) || !isMarkdown(path)) continue;
-      for (const name of names) this.add(this.aliases, name, path);
-    }
   }
 
   private add(index: Map<string, string | null>, key: string, path: string) {
@@ -158,17 +153,72 @@ export class LinkResolver {
     const existing = index.get(key);
     index.set(key, existing === undefined || existing === path ? path : null);
   }
+}
+
+type NoteAliases = ReadonlyMap<string, readonly string[]>;
+
+export class LinkResolver {
+  private readonly files: LinkPathIndex;
+  private aliasNames: NoteAliases = new Map();
+  private aliases: ReadonlyMap<string, ReadonlySet<string>> = new Map();
+
+  constructor(paths: readonly string[] | LinkPathIndex, aliases: Iterable<readonly [string, readonly string[]]> = []) {
+    this.files = paths instanceof LinkPathIndex ? paths : new LinkPathIndex(paths);
+    const byPath = new Map<string, readonly string[]>();
+    for (const [path, names] of aliases) {
+      if (names.length) byPath.set(path, [...(byPath.get(path) ?? []), ...names]);
+    }
+    this.aliases = this.updatedAliases(byPath);
+    this.aliasNames = byPath;
+  }
+
+  withAliases(names: NoteAliases) {
+    const aliases = this.updatedAliases(names);
+    if (aliases === this.aliases) return this;
+    // Existing readers keep their alias snapshot and share the immutable file lookups.
+    const next = new LinkResolver(this.files);
+    next.aliasNames = names;
+    next.aliases = aliases;
+    return next;
+  }
+
+  private updatedAliases(names: NoteAliases) {
+    const changed = new Map<string, Set<string>>();
+    const update = (path: string, names: readonly string[], add: boolean) => {
+      if (!this.files.exact.has(path) || !isMarkdown(path)) return;
+      for (const name of names) {
+        const key = pathKey(name);
+        let paths = changed.get(key);
+        if (!paths) changed.set(key, paths = new Set(this.aliases.get(key)));
+        if (add) paths.add(path);
+        else paths.delete(path);
+      }
+    };
+    for (const [path, previous] of this.aliasNames) {
+      if (previous !== names.get(path)) update(path, previous, false);
+    }
+    for (const [path, current] of names) {
+      if (current !== this.aliasNames.get(path)) update(path, current, true);
+    }
+    if (!changed.size) return this.aliases;
+    const aliases = new Map(this.aliases);
+    for (const [key, paths] of changed) {
+      if (paths.size) aliases.set(key, paths);
+      else aliases.delete(key);
+    }
+    return aliases;
+  }
 
   // null means several files share this suffix. undefined means no indexed file has it.
   wikiSuffix(target: string) {
-    return this.suffixes.get(pathKey(target));
+    return this.files.suffixes.get(pathKey(target));
   }
 
   hasWikiPathCollision(path: string, aliases: readonly string[]) {
     for (const suffix of pathSuffixes(path)) {
       const key = pathKey(suffix);
       const short = withoutMarkdownExtension(key);
-      if (this.suffixes.has(key) || this.suffixes.has(short) || this.aliases.has(key) || this.aliases.has(short)) return true;
+      if (this.files.suffixes.has(key) || this.files.suffixes.has(short) || this.aliases.has(key) || this.aliases.has(short)) return true;
     }
     return aliases.some((alias) => this.aliases.has(pathKey(alias)));
   }
@@ -205,13 +255,14 @@ export class LinkResolver {
     }
     for (const candidate of candidates.filter(Boolean)) {
       for (const path of [candidate, `${candidate}.md`]) {
-        const match = this.exact.has(path) ? path : this.paths.get(pathKey(path));
+        const match = this.files.exact.has(path) ? path : this.files.paths.get(pathKey(path));
         if (match) return match;
       }
     }
     if (!wiki || absolute || parentRelative) return;
     const suffix = name.startsWith('./') ? undefined : this.wikiSuffix(name);
     if (suffix !== undefined) return suffix ?? undefined;
-    return this.aliases.get(pathKey(name)) ?? undefined;
+    const aliases = this.aliases.get(pathKey(name));
+    if (aliases?.size === 1) return aliases.values().next().value;
   }
 }
