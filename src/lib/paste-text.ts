@@ -16,9 +16,9 @@ export function pasteLink(url: string, selection: string) {
     `[${label}](${destination})` + selection.slice(selection.trimEnd().length);
 }
 
-export function fencedClipboardText(text: string) {
+export function fencedClipboardText(text: string, language = '') {
   const delimiter = '`'.repeat([...text.matchAll(/`{3,}/g)].reduce((size, [run]) => Math.max(size, run.length + 1), 3));
-  return `${delimiter}\n${text}${/[\r\n]$/.test(text) ? '' : '\n'}${delimiter}`;
+  return `${delimiter}${language}\n${text}${/[\r\n]$/.test(text) ? '' : '\n'}${delimiter}`;
 }
 
 export function quotedClipboardText(text: string) {

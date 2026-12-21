@@ -16,6 +16,10 @@ export interface ClipboardContent {
   files: AttachmentInput[];
 }
 
+export type ClipboardChoice = { label: string } & (
+  { markdown: string; block?: boolean } | { files: AttachmentInput[] }
+);
+
 type PreparedPaste = { data: PasteContext; block?: boolean; preferText?: boolean };
 
 const converter = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' });
@@ -35,7 +39,13 @@ converter.addRule('clipboardStrikethrough', {
 });
 
 export function transferClipboard(clipboard: DataTransfer): ClipboardContent {
-  return { html: clipboard.getData('text/html'), text: clipboard.getData('text/plain'), files: transferAttachments(clipboard, true) };
+  let text = clipboard.getData('text/plain');
+  if (!text) {
+    const urls = clipboard.getData('text/uri-list').split(/\r?\n/).map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('#'));
+    if (urls.length === 1) text = clipboardUrl(urls[0]) ?? '';
+  }
+  return { html: clipboard.getData('text/html'), text, files: transferAttachments(clipboard, true) };
 }
 
 export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> {
@@ -154,15 +164,56 @@ export function isStandaloneImage(markdown: string) {
   return tokens.length === 1 && tokens[0].type === 'image';
 }
 
-export function convertClipboard(html: string, text: string, tablesOnly = false): PasteContext {
-  if (!html.trim()) return { source: 'text', markdown: text };
+function sanitizedClipboardHtml(html: string) {
   const clean = DOMPurify.sanitize(html, { USE_PROFILES: { html: true }, RETURN_DOM: true });
-  if (!(clean instanceof HTMLElement)) return { source: 'text', markdown: text };
+  if (!(clean instanceof HTMLElement)) return;
   normalizeClipboardHtml(clean);
+  return clean;
+}
+
+export function convertClipboard(html: string, text: string, tablesOnly = false): PasteContext {
+  const clean = html.trim() && sanitizedClipboardHtml(html);
+  if (!clean) return { source: 'text', markdown: text };
   if (tablesOnly) {
     const tables = [...clean.querySelectorAll('table')].filter((table) => !table.parentElement?.closest('table'));
     clean.replaceChildren(...tables);
   }
   const markdown = converter.turndown(clean);
   return markdown.trim() ? { source: 'html', markdown } : { source: 'text', markdown: text };
+}
+
+function plainClipboardHtml(html: string) {
+  const root = sanitizedClipboardHtml(html);
+  if (!root) return '';
+  for (const node of root.querySelectorAll('style, script, template, noscript')) node.remove();
+  for (const node of root.querySelectorAll('br')) node.replaceWith('\n');
+  for (const node of root.querySelectorAll('p, div, li, h1, h2, h3, h4, h5, h6, blockquote, pre, tr')) node.append('\n');
+  for (const node of root.querySelectorAll('td:not(:last-child), th:not(:last-child)')) node.append('\t');
+  return (root.textContent ?? '').trim();
+}
+
+export function clipboardChoices(clipboard: ClipboardContent, selection: string, canAttach: boolean, wikiEmbed?: string) {
+  const { html, files } = clipboard;
+  const text = clipboard.text || (html && plainClipboardHtml(html));
+  const choices: ClipboardChoice[] = [];
+  const url = clipboardUrl(text);
+  if (url) {
+    const link = pasteLink(url, selection.trim() ? selection : new URL(url).hostname);
+    choices.push({ label: 'Plain URL', markdown: url }, { label: 'Markdown link', markdown: link },
+      { label: 'Link callout', markdown: `> [!info] Link\n> ${link.trim()}`, block: true });
+  } else if (text.trim()) {
+    choices.push({ label: 'Plain text', markdown: text });
+    if (wikiEmbed) choices.push({ label: 'Embed project item', markdown: wikiEmbed });
+    choices.push({ label: 'Quote', markdown: quotedClipboardText(text), block: true },
+      { label: 'Code block', markdown: fencedClipboardText(text), block: true });
+  }
+  const htmlTable = /<table\b/i.test(html);
+  const table = !htmlTable && /[\r\n]/.test(text) && /[,\t|]/.test(text) ? clipboardTableGrid({ ...clipboard, text }, true) : undefined;
+  if (htmlTable || (table && table.length > 1 && table[0].length > 1)) {
+    const result = preparePaste('table', { ...clipboard, text }, '');
+    if (result?.data.markdown) choices.push({ label: 'Markdown table', markdown: result.data.markdown, block: true });
+  }
+  if (html.trim()) choices.push({ label: 'HTML source', markdown: fencedClipboardText(html, 'html'), block: true });
+  if (canAttach && files.length) choices.push({ label: 'Save as attachment', files });
+  return choices;
 }

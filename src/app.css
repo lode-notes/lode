@@ -411,10 +411,11 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .source-editor .cm-textfield { background: var(--field); color: var(--text); border-color: var(--line); }
 .source-editor .cm-button { background: var(--surface); color: var(--text); border-color: var(--line); }
 .source-editor .cm-searchMatch { background: var(--selection); color: var(--text); }
-.cm-tooltip:is(.slash-menu, .wiki-menu) { z-index: 4; width: min(225px, calc(100vw - 20px)); max-height: min(245px, 40vh); overflow: auto; padding: 4px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--lode-panel-radius); box-shadow: var(--lode-menu-shadow); }
+.cm-tooltip:is(.slash-menu, .wiki-menu, .paste-options-menu) { z-index: 4; width: min(225px, calc(100vw - 20px)); max-height: min(245px, 40vh); overflow: auto; padding: 4px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--lode-panel-radius); box-shadow: var(--lode-menu-shadow); }
 .cm-tooltip.wiki-menu { width: min(285px, calc(100vw - 20px)); }
-:is(.slash-menu, .wiki-menu) button { display: block; width: 100%; padding: 5px 8px; border-radius: var(--lode-control-radius); text-align: start; }
-:is(.slash-menu, .wiki-menu) button:is(:hover, [aria-selected='true']) { color: var(--accent); background: var(--highlight); }
+.cm-tooltip.paste-options-menu { width: min(190px, calc(100vw - 20px)); }
+:is(.slash-menu, .wiki-menu, .paste-options-menu) button { display: block; width: 100%; padding: 5px 8px; border-radius: var(--lode-control-radius); text-align: start; }
+:is(.slash-menu, .wiki-menu, .paste-options-menu) button:is(:hover, [aria-selected='true']) { color: var(--accent); background: var(--highlight); }
 :is(.slash-menu, .wiki-menu) p { margin: 5px 8px; color: var(--muted); font-size: .85rem; }
 .wiki-menu button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wiki-menu small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: .78rem; }

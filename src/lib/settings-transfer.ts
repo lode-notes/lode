@@ -31,6 +31,7 @@ import type { TreePreferences } from './vault-organization';
 export interface SettingsSnapshot extends PerformanceSettings {
   closeToTray: boolean;
   minimizeToTray: boolean;
+  showPasteOptions: boolean;
   appearance: ThemePreferences;
   layout: Layout;
   caret: CaretPreferences;
@@ -47,6 +48,7 @@ export interface SettingsSnapshot extends PerformanceSettings {
 
 export const closeToTrayStorageKey = 'lode.close-to-tray.v1';
 export const minimizeToTrayStorageKey = 'lode.minimize-to-tray.v1';
+export const pasteOptionsStorageKey = 'lode.paste-options.v1';
 
 export type SettingsFileKind = 'settings' | 'theme';
 type TransferFileKind = SettingsFileKind | 'style-preset';
@@ -128,6 +130,7 @@ export function decodeSettings(text: string): SettingsSnapshot {
   return {
     closeToTray: payload.closeToTray === true,
     minimizeToTray: payload.minimizeToTray === true,
+    showPasteOptions: payload.showPasteOptions === true,
     appearance: normalizeTheme(appearance), layout: normalizeLayout(layout), caret: normalizeCaretPreferences(caret),
     keyboard: normalizeKeyboard(keyboard), links: normalizeLinkSettings(payload.links),
     orderedLists: normalizeOrderedListSettings(payload.orderedLists), contextMenu, ...normalizePerformanceSettings(payload),
@@ -149,6 +152,7 @@ export function storeSettings(settings: SettingsSnapshot) {
   writes.set(contextMenuStorageKey, settings.contextMenu);
   writes.set(closeToTrayStorageKey, String(settings.closeToTray));
   writes.set(minimizeToTrayStorageKey, String(settings.minimizeToTray));
+  writes.set(pasteOptionsStorageKey, String(settings.showPasteOptions));
   for (const setting of Object.keys(performanceStorageKeys) as PerformanceSetting[]) {
     writes.set(performanceStorageKeys[setting], String(settings[setting]));
   }

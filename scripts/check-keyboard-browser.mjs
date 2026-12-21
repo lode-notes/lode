@@ -6,6 +6,114 @@ import { createServer, preview } from 'vite';
 const serverOptions = { port: 0, strictPort: false };
 const testServer = () => process.env.LODE_TEST_PRODUCTION ? preview({ preview: serverOptions }) : createServer({ server: serverOptions });
 
+test('paste options are opt-in, match the clipboard, and replace only the last paste', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      if (localStorage.getItem('lode.sample-notes.v1.Start here.md') === null) {
+        localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Start of note');
+      }
+    });
+    await page.goto(server.resolvedUrls.local[0]);
+    await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    await palette.getByRole('button', { name: 'Commands', exact: true }).click();
+    await palette.getByRole('combobox', { name: 'Search the command palette' }).fill('Switch to Source');
+    const source = palette.getByRole('option').filter({ hasText: 'Switch to Source' });
+    if (await source.isEnabled()) await source.click();
+    else await page.keyboard.press('Escape');
+
+    const editor = page.getByRole('textbox', { name: 'Markdown editor', exact: true });
+    const menu = page.getByRole('listbox', { name: 'Paste options' });
+    const option = (name) => menu.getByRole('option', { name, exact: true });
+    const content = async () => (await editor.locator('.cm-line').allTextContents()).join('\n');
+    const paste = (formats) => editor.evaluate((element, formats) => {
+      const clipboardData = new DataTransfer();
+      for (const [type, text] of Object.entries(formats)) clipboardData.setData(type, text);
+      element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    }, formats);
+    const reset = async (text) => {
+      await editor.click();
+      await editor.press('Control+Home');
+      await editor.press('Control+Shift+End');
+      await editor.press('Backspace');
+      await page.keyboard.insertText(text);
+      assert.equal(await content(), text);
+    };
+
+    const openSettings = page.getByRole('button', { name: 'Settings', exact: true });
+    const general = page.getByRole('dialog', { name: 'General', exact: true });
+    const setting = general.getByRole('switch', { name: 'Show paste options' });
+    const toggleSettings = general.getByRole('button', { name: 'Close dialog', exact: true });
+    await openSettings.click();
+    assert.equal(await setting.isChecked(), false);
+    await toggleSettings.click();
+    await reset('Outside ');
+    await paste({ 'text/plain': 'text' });
+    await editor.locator('.cm-line').filter({ hasText: 'Outside text' }).waitFor();
+    assert.equal(await menu.count(), 0);
+
+    await openSettings.click();
+    await setting.check();
+    await toggleSettings.click();
+    await page.reload();
+    await openSettings.click();
+    assert.equal(await setting.isChecked(), true);
+    await toggleSettings.click();
+    await reset('Before after');
+    await editor.press('Home');
+    for (let index = 0; index < 'Before '.length; index++) await editor.press('ArrowRight');
+    const url = 'https://example.com/topic';
+    await paste({ 'text/uri-list': `# Copied link\r\n${url}` });
+    await menu.waitFor();
+    assert.equal(await content(), `Before ${url}after`);
+    assert.equal(await option('HTML source').count(), 0);
+    for (let index = 0; index < 3; index++) await editor.press('ArrowDown');
+    assert.equal(await option('Markdown link').getAttribute('aria-selected'), 'true');
+    await editor.press('Enter');
+    await menu.waitFor({ state: 'hidden' });
+    assert.equal(await content(), `Before [example.com](${url})after`);
+
+    await reset('Before ');
+    await paste({ 'text/html': '<p>Rich <strong>text</strong><br>Second line</p>' });
+    await option('HTML source').waitFor();
+    assert.match(await content(), /Rich \*\*text\*\*/);
+    await option('Plain text').click();
+    await menu.waitFor({ state: 'hidden' });
+    assert.equal(await content(), 'Before Rich text\nSecond line');
+
+    await reset('Before ');
+    await paste({ 'text/html': '<em>Rich version</em>', 'text/plain': 'Plain version' });
+    await option('HTML source').waitFor();
+    await option('Plain text').click();
+    assert.equal(await content(), 'Before Plain version');
+
+    await reset('Before ');
+    await paste({ 'text/plain': 'Name,Count\nExample,4' });
+    await option('Markdown table').waitFor();
+    await editor.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    assert.equal(await content(), 'Before Name,Count\nExample,4');
+
+    await paste({ 'text/plain': 'Words' });
+    await option('Quote').waitFor();
+    await page.keyboard.insertText(' continue');
+    await menu.waitFor({ state: 'hidden' });
+    assert.match(await content(), /Words continue$/);
+
+    await reset('Before ');
+    const wiki = '[[Writing/Paste to Markdown]]';
+    await paste({ 'text/plain': wiki });
+    await option('Embed project item').click();
+    assert.equal(await content(), `Before !${wiki}`);
+  } finally { await browser?.close(); await server.close(); }
+});
+
 test('wiki suggestions follow the latest query and insert a heading with Tab', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;

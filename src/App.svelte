@@ -135,7 +135,7 @@
   import type { NotePane, NoteTab } from './lib/note-tabs';
   import { loadSavedWorkspaces, restoreWorkspace, writeSavedWorkspaces } from './lib/saved-workspaces';
   import type { SavedWorkspace } from './lib/saved-workspaces';
-  import { closeToTrayStorageKey, decodeSettings, decodeTheme, encodeSettings, encodeTheme, exportSettingsFile, importSettingsFile, minimizeToTrayStorageKey, storeImportedTheme, storeSettings } from './lib/settings-transfer';
+  import { closeToTrayStorageKey, decodeSettings, decodeTheme, encodeSettings, encodeTheme, exportSettingsFile, importSettingsFile, minimizeToTrayStorageKey, pasteOptionsStorageKey, storeImportedTheme, storeSettings } from './lib/settings-transfer';
   import type { SettingsFileKind, SettingsSnapshot } from './lib/settings-transfer';
   import VaultTree from './components/VaultTree.svelte';
   import ProjectIconPicker from './components/ProjectIconPicker.svelte';
@@ -739,6 +739,7 @@
   let ocrSetupBusy = $state(false);
   let ocrSetupStatus = $state('');
   let cleanPasteEnabled = $state(loadEnabledPreference(cleanPasteKey, true));
+  let showPasteOptions = $state(loadEnabledPreference(pasteOptionsStorageKey));
   let modalError = $state('');
   let uiError = $state('');
   let importingAttachments = $state(false);
@@ -1775,7 +1776,7 @@
     const vaults = new Set([...storedTreeVaults(), vaultKey]);
     return {
       appearance: theme, layout, caret: caretPreferences, keyboard, links: model.linkSettings, orderedLists, contextMenu: contextMenuMode,
-      ...performanceSettings, closeToTray, minimizeToTray, backups: model.backupSettings,
+      ...performanceSettings, closeToTray, minimizeToTray, showPasteOptions, backups: model.backupSettings,
       fileTrees: [...vaults].map((vault) => ({ vault, preferences: vault === vaultKey ? treePreferences : loadTreePreferences(vault) })),
       bookmarks, workspaces: savedWorkspaces, recentVaults,
     };
@@ -1796,6 +1797,7 @@
     performanceSettings = normalizePerformanceSettings(settings);
     closeToTray = settings.closeToTray;
     minimizeToTray = settings.minimizeToTray;
+    showPasteOptions = settings.showPasteOptions;
     model.updateBackupSettings(settings.backups, false);
     model.updateLinkSettings(settings.links, false);
     bookmarks = settings.bookmarks;
@@ -7994,6 +7996,7 @@
       checkDailyAppUpdate();
     }
     if (event.key === cleanPasteKey || event.key === null) cleanPasteEnabled = loadEnabledPreference(cleanPasteKey, true);
+    if (event.key === pasteOptionsStorageKey || event.key === null) showPasteOptions = loadEnabledPreference(pasteOptionsStorageKey);
     if (event.key === null || event.key.startsWith(builtInSettingsPrefix)) builtInSettingsRevision++;
     if (event.key === sampleProjectStorageKey || event.key?.startsWith(sampleNoteStoragePrefix)) retargetVaultPaths(model.syncSamples());
   }}
@@ -8483,7 +8486,7 @@
                           ontoolbarmenu={(event) => panelButtonContextMenu(event, 'formatting', id)}
                           typewriter={layout.typewriter} writingContext={distractionFree && index === focusedPane ? layout.writingContext : undefined}
                              {...previewOptions} readNote={readLivePreviewNote} noteSource={livePreviewNoteSource}
-                             pluginEditor={communityEditor} heading={ui.heading} {markdownLint} {markdownFormatOptions} taskEdit={trustedPlugins.editTask}
+                             pluginEditor={communityEditor} heading={ui.heading} {markdownLint} {markdownFormatOptions} {showPasteOptions} taskEdit={trustedPlugins.editTask}
                            headingColors={colors && new Map(coloredSections.flatMap((section) => colors[section.id] ? [[section.from, colors[section.id]]] : []))}
                            caret={caretPreferences} typography={theme.typography} {keyboard} {pdfOcr} ontoggleoverwrite={() => updateCaret({ overwrite: !caretPreferences.overwrite })}
                           oncommanderror={(error) => uiError = message(error)}
@@ -9393,6 +9396,17 @@
       {/if}
       <fieldset class="palette-group">
         <legend>Editor</legend>
+        <div class="settings-row">
+          <div>
+            <label for="paste-options-setting">Show paste options</label>
+            <p id="paste-options-description" class="muted setting-description">Offer alternate formats next to what you just pasted.</p>
+          </div>
+          <input id="paste-options-setting" type="checkbox" class="settings-switch" role="switch" checked={showPasteOptions}
+            aria-describedby="paste-options-description" onchange={(event) => {
+              showPasteOptions = event.currentTarget.checked;
+              saveEnabledPreference(pasteOptionsStorageKey, showPasteOptions);
+            }} />
+        </div>
         <OrderedListSettings settings={orderedLists} onchange={(settings) => {
           orderedLists = settings;
           saveOrderedListSettings(settings);
