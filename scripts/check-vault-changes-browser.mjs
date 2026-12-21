@@ -398,7 +398,6 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
     const openProject = async () => {
       await page.getByRole('button', { name: 'Open project', exact: true }).click();
       await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
-      await page.locator('.vault-name').getByText('Vault changes fixture', { exact: true }).waitFor();
       await page.locator('.cm-content').filter({ hasText: /Home|Identical notes/u }).first().waitFor();
     };
     await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 30_000 });
@@ -591,7 +590,7 @@ test('opens wiki path suffixes and keeps links intact when creating a same-name 
     const tree = page.getByRole('navigation', { name: 'Project files' });
     const row = (path) => tree.getByRole('button').and(tree.locator(`[title="${path}"]`));
     const create = async (folder, name) => {
-      const target = folder ? row(folder) : tree.getByRole('button', { name: 'Project root' });
+      const target = folder ? row(folder) : tree.getByRole('button', { name: 'Vault changes fixture', exact: true });
       await target.click({ button: 'right' });
       await page.getByRole('menuitem', { name: 'New note', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: 'New note', exact: true });
@@ -2281,7 +2280,7 @@ test('Ctrl+K previews file paths, restores Trash, and opens project health repai
 test('creates notes and folders from the file tree and drags them between folders and the root', { timeout: 90_000 }, () =>
   withProject(async ({ page, read }) => {
     const tree = page.getByRole('navigation', { name: 'Project files' });
-    const root = tree.getByRole('button', { name: 'Project root' });
+    const root = tree.getByRole('button', { name: 'Vault changes fixture', exact: true });
     const row = (path) => tree.getByRole('button').and(tree.locator(`[title="${path}"]`));
     const dragOver = async (source, target) => {
       const from = await source.boundingBox();
@@ -2405,7 +2404,7 @@ test('keeps the editor and workspace steady while dragging notes between folders
     await page.locator('[data-note-path="00 Home.md"] .cm-editor').waitFor();
     await editor.evaluate((element) => { window.originalEditor = element; });
     await page.evaluate(() => { delete window.fixtureBeforeRename; });
-    await row('images/Copy.md').dragTo(page.getByRole('button', { name: 'Project root' }));
+    await row('images/Copy.md').dragTo(page.getByRole('button', { name: 'Vault changes fixture', exact: true }));
     await row('Copy.md').waitFor();
     assert.match(await read('00 Home.md'), /\(Copy\.md\)/u);
     assert.equal(await editor.evaluate((element) => element === window.originalEditor), true);
@@ -2455,7 +2454,9 @@ test('sorts project files by last edit, creation date, and file type', { timeout
     await page.getByRole('menuitem', { name: 'Hide folder', exact: true }).click();
     const resize = page.getByRole('separator', { name: 'Resize project sidebar' });
     await resize.press('Home');
-    const tabs = page.getByRole('tablist', { name: 'Project sidebar views' });
+    const header = page.getByRole('banner', { name: 'Workspace layout' });
+    const tabs = header.getByRole('tablist', { name: 'Project sidebar views' });
+    const toggle = header.getByRole('button', { name: 'Toggle project sidebar' });
     const actions = page.getByRole('group', { name: 'Project sidebar actions' });
     const buttons = await actions.getByRole('button').evaluateAll((items) => items.map((item) => ({
       top: item.getBoundingClientRect().top,
@@ -2469,6 +2470,23 @@ test('sorts project files by last edit, creation date, and file type', { timeout
     assert.ok(buttons[0].top >= tabsBounds.y + tabsBounds.height);
     assert.ok(buttons.every(({ top, right, text, tooltip }) =>
       top === buttons[0].top && right <= actionsBounds.x + actionsBounds.width && !text && tooltip));
+
+    const headerBounds = await header.boundingBox();
+    const toggleBounds = await toggle.boundingBox();
+    const windowControls = header.getByRole('group', { name: 'Window controls' });
+    const buttonGroupEnd = await windowControls.count() ? (await windowControls.boundingBox()).x : headerBounds.x + headerBounds.width;
+    assert.ok(tabsBounds.x - headerBounds.x < 12);
+    assert.ok(Math.abs(buttonGroupEnd - toggleBounds.x - toggleBounds.width) < 12);
+    await toggle.click();
+    const sidebar = page.getByRole('complementary', { name: 'Project sidebar' });
+    await sidebar.waitFor({ state: 'detached' });
+    const searchTab = tabs.getByRole('tab', { name: 'Search', exact: true });
+    await searchTab.click();
+    await sidebar.getByRole('textbox', { name: 'Search project', exact: true }).and(page.locator(':focus')).waitFor();
+    await searchTab.press('End');
+    await tabs.getByRole('tab', { name: 'Tags', selected: true }).and(page.locator(':focus')).waitFor();
+    await tabs.getByRole('tab', { name: 'Files', exact: true }).click();
+    await tree.getByRole('button', { name: 'Vault changes fixture', exact: true }).waitFor();
 
     await actions.getByRole('button', { name: 'Go to note', exact: true }).click();
     await page.getByPlaceholder('Search notes…', { exact: true }).waitFor();

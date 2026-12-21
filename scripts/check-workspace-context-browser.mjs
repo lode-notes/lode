@@ -2658,7 +2658,7 @@ test('panel buttons find, bookmark, insert and arrange the open note', { timeout
   await insert.click({ button: 'right' });
   await page.getByRole('menuitemcheckbox', { name: 'Insert', checked: true }).click();
   await insert.waitFor({ state: 'detached' });
-  await header.locator('.workspace-brand').click({ button: 'right' });
+  await header.click({ button: 'right', position: { x: 1, y: 1 } });
   await page.getByRole('menuitemcheckbox', { name: 'Find in note', checked: true }).click();
   await findButton.waitFor({ state: 'detached' });
 
@@ -2754,7 +2754,7 @@ test('panel buttons find, bookmark, insert and arrange the open note', { timeout
   await pane(3).getByRole('button', { name: 'Reopen closed file' }).click();
   await tab(pane(3), 'Start here').waitFor();
 
-  await header.locator('.workspace-brand').click({ button: 'right' });
+  await header.click({ button: 'right', position: { x: 1, y: 1 } });
   await page.getByRole('menuitemcheckbox', { name: 'Panes', exact: true }).click();
   await layout.waitFor({ state: 'detached' });
   await page.keyboard.press('Alt+Shift+Q');
@@ -2766,7 +2766,7 @@ test('panel buttons find, bookmark, insert and arrange the open note', { timeout
   await toolbar.waitFor();
   assert.equal(await insert.count(), 0);
   assert.equal(await findButton.count(), 0);
-  await header.locator('.workspace-brand').click({ button: 'right' });
+  await header.click({ button: 'right', position: { x: 1, y: 1 } });
   await page.getByRole('menuitemcheckbox', { name: 'Find in note', checked: false }).click();
   await findButton.waitFor();
 }, () => {
@@ -2835,7 +2835,7 @@ test('the window blocks the browser menu and keeps Lode menus available', { time
     }), true);
   };
 
-  await shouldSuppress(page.locator('.workspace-brand'));
+  await shouldSuppress(page.getByRole('banner', { name: 'Workspace layout' }));
   assert.equal(await menu.count(), 0);
   await page.getByRole('button', { name: 'Toggle project sidebar' }).click({ button: 'right' });
   await menu.getByRole('menuitem', { name: /sidebar/ }).first().waitFor();
@@ -2889,7 +2889,7 @@ test('tab, search, and bookmark menus act on the selected item', { timeout: 6000
 test('sample notes and folders move by drag and persist across reloads', { timeout: 60000 }, () => withApp(async (page) => {
   const tree = page.getByRole('navigation', { name: 'Project files' });
   const row = (path) => tree.locator(`[data-tree-path="${path}"]`);
-  const root = tree.getByRole('button', { name: 'Project root' });
+  const root = tree.getByRole('button', { name: 'Sample project', exact: true });
   await row('Start here.md').dragTo(row('Archive'));
   await row('Archive/Start here.md').waitFor();
   assert.equal(await row('Archive/Start here.md').getAttribute('aria-current'), 'page');

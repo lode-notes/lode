@@ -471,6 +471,7 @@
 
   const modalTitles = { new: 'New note', 'linked-note': 'Create linked note', rename: 'Rename note', 'rename-attachment': 'Rename attachment', move: 'Move files', 'format-markdown': 'Format Markdown', 'new-folder': 'New folder', 'rename-folder': 'Rename folder', duplicate: 'Duplicate note', 'recent-vaults': 'Open project', paste: 'Paste Lab', 'import-pdf': 'Import PDF', appearance: 'Appearance', 'heading-color': 'Heading color', layout: 'Layout', settings: 'Settings', advanced: 'Advanced settings', recovery: 'File Recovery', compare: 'Compare versions', workspaces: 'Workspaces', export: 'Print and export', properties: 'Note properties', 'add-alias': 'Add alias', 'add-tag': 'Add tag', 'rename-tag': 'Rename tag', 'insert-template': 'Insert template', 'new-template': 'Create template', 'note-from-template': 'New note from template', 'daily-template': 'Create today’s note', 'extract-note': 'Extract to a new note', 'merge-notes': 'Merge notes' };
   const explorerLabels: Record<Layout['explorerTab'], string> = { files: 'Files', search: 'Search', bookmarks: 'Bookmarks', tags: 'Tags' };
+  const explorerIcons = { files: FolderOpen, search: Search, bookmarks: BookmarkIcon, tags: Tag };
   const detailsLabels: Record<Layout['detailsTab'], string> = {
     outline: 'Outline', backlinks: 'Backlinks', outgoing: 'Outgoing', relationships: 'Relations', attachments: 'Attachments', lookup: 'Lookup',
   };
@@ -1635,8 +1636,8 @@
 
   function dismissAutoSidebar(event: PointerEvent) {
     if (distractionFree || compact || !drawer || !layout.panels[drawer].autoHide || currentModal || guidedTourOpen) return;
-    const toggle = drawer === 'explorer' ? 'toggle-project-sidebar' : 'toggle-note-sidebar';
-    if (event.target instanceof Element && !event.target.closest(`#dock-${drawer}, #${toggle}, .context-menu`)) drawer = undefined;
+    const controls = drawer === 'explorer' ? '#toggle-project-sidebar, .vault-tabs' : '#toggle-note-sidebar';
+    if (event.target instanceof Element && !event.target.closest(`#dock-${drawer}, ${controls}, .context-menu`)) drawer = undefined;
   }
 
   function dismissDrawer(event: KeyboardEvent) {
@@ -8184,14 +8185,17 @@
   <div class="workspace-bar" data-lode-part="workspace-bar" role="banner" aria-label="Workspace layout" hidden={distractionFree}
     oncontextmenu={(event) => panelButtonContextMenu(event, 'header')}>
     <div class="workspace-tools">
-      <span class="workspace-brand">
-        <svg class="workspace-mark" viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="m4 11 6-6 6 6M6.5 14l3.5-3.5 3.5 3.5" />
-        </svg>
-        Lode
-      </span>
-      <button id="toggle-project-sidebar" class="icon-button" title={explorer ? 'Hide project sidebar' : 'Show project sidebar'} aria-label="Toggle project sidebar"
-        aria-pressed={explorer} onclick={() => togglePanel('explorer')} oncontextmenu={(event) => sidebarContextMenu(event, 'explorer')}><PanelLeft size={17} /></button>
+      {#if !singlePane && (!desktop || model.vault)}
+        <div class="section-tabs vault-tabs" role="tablist" aria-label="Project sidebar views">
+          {#each explorerTabs as tab (tab)}
+            {@const Icon = explorerIcons[tab]}
+            <button id={`tab-${tab}`} type="button" role="tab" aria-label={explorerLabels[tab]} title={explorerLabels[tab]}
+              aria-controls={explorer || autoExplorer ? `panel-${tab}` : undefined} aria-selected={explorer && layout.explorerTab === tab}
+              tabindex={layout.explorerTab === tab ? 0 : -1} onclick={() => tab === 'search' ? showVaultSearch() : showExplorer(tab)}
+              onkeydown={(event) => sidebarKeys(event, explorerTabs, layout.explorerTab, showExplorer)}><Icon size={17} /></button>
+          {/each}
+        </div>
+      {/if}
       {#if focusMode || !mobileApp && layout.toolRail === 'hidden'}
         {@render paletteControl()}
         {#if focusMode}
@@ -8217,56 +8221,61 @@
       {#if customWindowFrame}<div class="window-drag-region" data-tauri-drag-region aria-hidden="true"></div>{/if}
     </div>
     <div class="workspace-tools">
-      {#if (toolbarPlugins.some(({ location }) => location === 'workspace') || trustedPlugins.widgets.some(({ location }) => location === 'workspace')) && !focusMode}
-        <div class="workspace-plugin-actions" role="group" aria-label="Plugin actions">
-          {#each trustedPlugins.widgets.filter(({ location }) => location === 'workspace') as widget (widget.key)}
-            <TrustedPluginMount mount={widget.mount} path={activeItem} />
-          {/each}
-          {#each toolbarPlugins.filter(({ location }) => location === 'workspace') as { plugin, kind, contribution } (`${plugin.manifest.id}:${kind}:${contribution.id}`)}
-            <button class="icon-button" title={`${plugin.manifest.name}: ${contribution.title}`} aria-label={`${plugin.manifest.name}: ${contribution.title}`}
-              disabled={workspaceBusy || settingsTransferBusy}
-              onclick={() => kind === 'panel' ? openCommunityPanel(plugin, contribution)
-                : runCommunityCommand(plugin, contribution.id, undefined, true).catch((error) => uiError = message(error))}>
-              {#if kind === 'panel'}<PanelsTopLeft size={17} />{:else}<Command size={17} />{/if}
-            </button>
-          {/each}
-        </div>
-      {/if}
-      <button id="toggle-note-sidebar" class="icon-button" title={linksPanel ? 'Hide note sidebar' : 'Show note sidebar'} aria-label="Toggle note sidebar"
-        aria-pressed={linksPanel} onclick={() => togglePanel('details')} oncontextmenu={(event) => sidebarContextMenu(event, 'details')}><PanelRight size={18} /></button>
-      {#if note}
-        {@const mode = views.find(({ id }) => id === view) ?? views[0]}
-        {#if panelButtonVisible('find')}
-          <button id="find-in-note-button" class="icon-button" type="button" title="Find in note" aria-label="Find in note"
-            disabled={workspaceBusy || view !== 'read' && !currentUI.blockFocus && !activeEditor} onclick={() => runPanelCommand('find')}><Search size={17} /></button>
+      <div class="workspace-note-tools">
+        {#if (toolbarPlugins.some(({ location }) => location === 'workspace') || trustedPlugins.widgets.some(({ location }) => location === 'workspace')) && !focusMode}
+          <div class="workspace-plugin-actions" role="group" aria-label="Plugin actions">
+            {#each trustedPlugins.widgets.filter(({ location }) => location === 'workspace') as widget (widget.key)}
+              <TrustedPluginMount mount={widget.mount} path={activeItem} />
+            {/each}
+            {#each toolbarPlugins.filter(({ location }) => location === 'workspace') as { plugin, kind, contribution } (`${plugin.manifest.id}:${kind}:${contribution.id}`)}
+              <button class="icon-button" title={`${plugin.manifest.name}: ${contribution.title}`} aria-label={`${plugin.manifest.name}: ${contribution.title}`}
+                disabled={workspaceBusy || settingsTransferBusy}
+                onclick={() => kind === 'panel' ? openCommunityPanel(plugin, contribution)
+                  : runCommunityCommand(plugin, contribution.id, undefined, true).catch((error) => uiError = message(error))}>
+                {#if kind === 'panel'}<PanelsTopLeft size={17} />{:else}<Command size={17} />{/if}
+              </button>
+            {/each}
+          </div>
         {/if}
-        {#if panelButtonVisible('bookmark')}
-          <button class="icon-button" type="button" title={activeBookmarked ? 'Remove note bookmark' : 'Bookmark note'}
-            aria-label="Bookmark note" aria-pressed={activeBookmarked} disabled={workspaceBusy}
-            onclick={() => runPanelCommand('bookmark-file')}><BookmarkIcon size={17} fill={activeBookmarked ? 'currentColor' : 'none'} /></button>
-        {/if}
-        {#if panelButtonVisible('view')}
-          {@const modeTitle = mode.id === 'split' ? 'Source and preview' : mode.title}
-          <button id="note-view-button" type="button" class="icon-button menu-button" title={`Note view: ${modeTitle}`} aria-label={`Note view: ${modeTitle}`}
-            aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'note-view-button'} disabled={workspaceBusy}
-            onclick={(event) => toggleNoteViewMenu(event.currentTarget)}><mode.icon size={17} /><ChevronDown size={11} /></button>
-        {/if}
-      {/if}
-      {#if !mobileApp || panelButtonVisible('split')}
-        <div class="workspace-layout-tools" role="group" aria-label="Pane and layout controls">
-          {#if panelButtonVisible('split')}
-            {@const key = shortcutLabel(keyboard, 'choose-pane-layout')}
-            <button id="pane-layout-button" class="icon-button menu-button" type="button"
-              title={key ? `Arrange note panes (${key})` : 'Arrange note panes'} aria-label="Panes"
-              aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'pane-layout-button'} disabled={workspaceBusy}
-              onclick={(event) => togglePaneLayoutMenu(event.currentTarget)}><PaneLayoutIcon size={17} /><span>Panes</span><ChevronDown size={11} /></button>
+        <button id="toggle-note-sidebar" class="icon-button" title={linksPanel ? 'Hide note sidebar' : 'Show note sidebar'} aria-label="Toggle note sidebar"
+          aria-pressed={linksPanel} onclick={() => togglePanel('details')} oncontextmenu={(event) => sidebarContextMenu(event, 'details')}><PanelRight size={18} /></button>
+        {#if note}
+          {@const mode = views.find(({ id }) => id === view) ?? views[0]}
+          {#if panelButtonVisible('find')}
+            <button id="find-in-note-button" class="icon-button" type="button" title="Find in note" aria-label="Find in note"
+              disabled={workspaceBusy || view !== 'read' && !currentUI.blockFocus && !activeEditor} onclick={() => runPanelCommand('find')}><Search size={17} /></button>
           {/if}
-          {#if !mobileApp}
-            <button class="icon-button" type="button" title="Workspace layout settings" aria-label="Layout" aria-haspopup="dialog"
-              onclick={() => showModal('layout')}><PanelsTopLeft size={17} /><span>Layout</span></button>
+          {#if panelButtonVisible('bookmark')}
+            <button class="icon-button" type="button" title={activeBookmarked ? 'Remove note bookmark' : 'Bookmark note'}
+              aria-label="Bookmark note" aria-pressed={activeBookmarked} disabled={workspaceBusy}
+              onclick={() => runPanelCommand('bookmark-file')}><BookmarkIcon size={17} fill={activeBookmarked ? 'currentColor' : 'none'} /></button>
           {/if}
-        </div>
-      {/if}
+          {#if panelButtonVisible('view')}
+            {@const modeTitle = mode.id === 'split' ? 'Source and preview' : mode.title}
+            <button id="note-view-button" type="button" class="icon-button menu-button" title={`Note view: ${modeTitle}`} aria-label={`Note view: ${modeTitle}`}
+              aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'note-view-button'} disabled={workspaceBusy}
+              onclick={(event) => toggleNoteViewMenu(event.currentTarget)}><mode.icon size={17} /><ChevronDown size={11} /></button>
+          {/if}
+        {/if}
+        {#if !mobileApp || panelButtonVisible('split')}
+          <div class="workspace-layout-tools" role="group" aria-label="Pane and layout controls">
+            {#if panelButtonVisible('split')}
+              {@const key = shortcutLabel(keyboard, 'choose-pane-layout')}
+              <button id="pane-layout-button" class="icon-button menu-button" type="button"
+                title={key ? `Arrange note panes (${key})` : 'Arrange note panes'} aria-label="Panes"
+                aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'pane-layout-button'} disabled={workspaceBusy}
+                onclick={(event) => togglePaneLayoutMenu(event.currentTarget)}><PaneLayoutIcon size={17} /><span>Panes</span><ChevronDown size={11} /></button>
+            {/if}
+            {#if !mobileApp}
+              <button class="icon-button" type="button" title="Workspace layout settings" aria-label="Layout" aria-haspopup="dialog"
+                onclick={() => showModal('layout')}><PanelsTopLeft size={17} /><span>Layout</span></button>
+            {/if}
+          </div>
+        {/if}
+      </div>
+      <button id="toggle-project-sidebar" type="button" class="icon-button" title={explorer ? 'Hide project sidebar' : 'Show project sidebar'}
+        aria-label="Toggle project sidebar" aria-pressed={explorer} aria-controls={explorer || autoExplorer ? 'dock-explorer' : undefined}
+        onclick={() => togglePanel('explorer')} oncontextmenu={(event) => sidebarContextMenu(event, 'explorer')}><PanelLeft size={17} /></button>
       {#if customWindowFrame}<WindowControls onerror={(error) => uiError = message(error)} />{/if}
     </div>
   </div>
@@ -8313,14 +8322,6 @@
       {@render dockHandle('explorer')}
       {#if !desktop || model.vault}
         {@const noteShortcut = shortcutLabel(keyboard, 'search-notes')}
-        <div class="section-tabs vault-tabs" role="tablist" aria-label="Project sidebar views">
-          {#each explorerTabs as tab (tab)}
-            <button id={`tab-${tab}`} role="tab" aria-controls={`panel-${tab}`} aria-selected={layout.explorerTab === tab} tabindex={layout.explorerTab === tab ? 0 : -1}
-              onclick={() => tab === 'search' ? showVaultSearch() : showExplorer(tab)} onkeydown={(event) => sidebarKeys(event, explorerTabs, layout.explorerTab, showExplorer)}>
-              {explorerLabels[tab]}
-            </button>
-          {/each}
-        </div>
         <div class="file-tree-options" role="group" aria-label="Project sidebar actions">
           <button type="button" class="icon-button small" aria-label="Go to note" aria-haspopup="dialog"
             title={noteShortcut ? `Go to note (${noteShortcut})` : 'Go to note'} onclick={() => openPalette('notes')}><Search size={16} /></button>
@@ -8356,7 +8357,8 @@
             </div>
           {/if}
           {#key vaultKey}
-            <VaultTree entries={treeEntries} active={activeItem} contextPath={menuRequest?.surface === 'explorer' ? menuRequest.row : undefined} disabled={workspaceBusy} {selectedFiles} sort={treePreferences.sort}
+            <VaultTree entries={treeEntries} active={activeItem} rootName={projectName} rootPath={model.vault?.root}
+              contextPath={menuRequest?.surface === 'explorer' ? menuRequest.row : undefined} disabled={workspaceBusy} {selectedFiles} sort={treePreferences.sort}
               {hiddenFolders} {folderNotes} hideFolderNoteFiles={treePreferences.hideFolderNoteFiles} reveal={revealFolder} touch={mobileApp} ontoggleselection={toggleFileSelection}
               badges={trustedPlugins.fileTreeBadges} iconFor={projectIconFor} pluginDropTarget={(path, source) => trustedPlugins.findDropTarget(path, source)}
               onselect={selectFromTree} oncontextmenu={treeContextMenu} onrootmenu={treeRootContextMenu} onmove={moveTreeEntry} />
@@ -8386,11 +8388,8 @@
             {/key}
           {/if}
         </div>
-        <footer class="vault-heading project-label">
-          <h2 class="vault-name" title={model.vault?.root ?? projectName}>{projectName}</h2>
-        </footer>
       {:else}
-        <header class="vault-heading"><h2 class="vault-name">{projectName}</h2></header>
+        <p class="panel-empty">{projectName}</p>
       {/if}
     </aside>
   {/if}
@@ -8862,7 +8861,7 @@
       data-lode-part="status-bar" aria-label="Status bar" oncontextmenu={statusContextMenu}>
       <div class="status-left">
         <span class="status-feedback" role={layout.statusBarAutoHide ? undefined : 'status'} title={feedback || undefined}>{feedback}</span>
-        {#if !feedback && (!explorer || vaultStatus !== projectName)}<span title={vaultStatus}>{vaultStatus}</span>{/if}
+        {#if !feedback && (!explorer || layout.explorerTab !== 'files' || vaultStatus !== projectName)}<span title={vaultStatus}>{vaultStatus}</span>{/if}
       </div>
       {#if layout.panelButtons.custom.some((button) => button.location === 'status' && button.visible)}
         <div class="workspace-plugin-actions" role="group" aria-label="Status bar custom buttons">

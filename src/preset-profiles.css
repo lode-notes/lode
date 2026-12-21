@@ -48,7 +48,7 @@
 }
 :root[data-lode-preset='graphite'] .workspace:not(.distraction-free) .note-panes[data-note-view='live'] > .editor-pane { overflow: hidden; }
 
-:root[data-lode-preset='graphite'] :is(.workspace-mark, .tree-row.current > svg,
+:root[data-lode-preset='graphite'] :is(.tree-row.current > svg,
   .tree-folder-note.current > button > svg, .tag-browser-header strong, .backlink, .bookmark-open,
   .context-menu button:is(:hover, :focus-visible):enabled, .palette-option:is(:hover, [data-highlighted])) {
   color: var(--text);
@@ -136,7 +136,6 @@
   --lode-folio-typewriter-font: 'Courier Prime', 'Courier New', Courier, monospace;
   --lode-meta-font: var(--lode-folio-typewriter-font);
   --lode-vault-font: var(--font-heading, var(--lode-heading-font));
-  --lode-vault-size: 1.2rem;
   --lode-toolbar-height: 41px;
   --lode-status-height: 25px;
   --lode-tab-active: var(--paper);
@@ -147,10 +146,6 @@
   --style-workspace-note-gutter: clamp(24px, 8%, 64px);
   --style-workspace-note-top-padding: clamp(38px, 8vh, 72px);
   --style-workspace-paragraph-spacing: 1.2em;
-}
-[data-lode-family='folio'] .workspace-brand {
-  font-family: var(--font-heading, var(--lode-heading-font));
-  font-size: 1rem;
 }
 [data-lode-family='folio'] .note-title {
   font-family: var(--style-workspace-folio-title-font, var(--font-heading, var(--lode-folio-typewriter-font)));
@@ -236,8 +231,6 @@
   --lode-tab-indicator: inset 0 -2px var(--accent);
   --lode-menu-shadow: 0 8px 24px #18251445;
   --lode-vault-font: var(--font-heading, var(--lode-heading-font));
-  --lode-vault-size: 1.45rem;
-  --lode-vault-padding: 17px 14px 10px;
   --lode-drawer-duration: 145ms;
   --lode-green-page: color-mix(in srgb, var(--paper), var(--rail) var(--style-workspace-lode-green-page-tint, 12%));
   --style-workspace-note-top-padding: clamp(26px, 6vh, 56px);
@@ -248,16 +241,10 @@
   --style-workspace-file-marker-width: 3px;
 }
 
-[data-lode-family='lode-green'] :is(.workspace-bar, .vault-heading) {
+[data-lode-family='lode-green'] .workspace-bar {
   border-block-end: 1px solid var(--line);
 }
 
-[data-lode-family='lode-green'] .workspace-brand {
-  font-family: var(--lode-vault-font);
-  font-size: 1.05rem;
-}
-
-[data-lode-family='lode-green'] .vault-heading { margin-inline: 8px; }
 
 [data-lode-family='lode-green'] .note-title::after {
   border-radius: var(--lode-control-radius);
@@ -303,8 +290,6 @@
   --lode-tab-indicator: inset 0 -2px var(--accent);
   --lode-section-indicator: inset 0 -1px var(--accent);
   --lode-vault-font: var(--font-heading, var(--lode-heading-font));
-  --lode-vault-size: 1.4rem;
-  --lode-vault-padding: 16px 14px 10px;
   --lode-dracula-shadow-ink: #08030c;
   --lode-dracula-shadow-strength: 65%;
   --lode-menu-shadow: 0 12px 28px color-mix(in srgb, var(--lode-dracula-shadow-ink)
@@ -323,10 +308,6 @@
 [data-lode-family='dracula'] .workspace-bar {
   border-block-end: 1px solid var(--line);
   background-image: linear-gradient(105deg, transparent 35%, color-mix(in srgb, var(--accent) 12%, transparent));
-}
-
-[data-lode-family='dracula'] .workspace-brand {
-  font: 700 1.05rem var(--lode-vault-font);
 }
 
 [data-lode-family='dracula'] .note-title::after {
@@ -370,8 +351,6 @@
   --lode-tab-active: var(--highlight);
   --lode-tab-indicator: inset 0 0 0 1px var(--line);
   --lode-vault-font: var(--font-heading, var(--lode-heading-font));
-  --lode-vault-size: 1.2rem;
-  --lode-vault-padding: 16px 14px 9px;
   --lode-menu-shadow: 0 10px 30px #39251d45;
   --lode-drawer-duration: 165ms;
   --lode-drawer-opacity: .72;
@@ -488,8 +467,6 @@
   --lode-section-active: var(--highlight);
   --lode-section-indicator: inset 0 0 0 1px var(--line);
   --lode-vault-font: var(--font-heading, var(--lode-heading-font));
-  --lode-vault-size: 1.55rem;
-  --lode-vault-padding: 19px 15px 12px;
   --lode-menu-shadow: 0 12px 30px var(--strawberry-shadow);
   --lode-popup-blur: none;
   --lode-drawer-duration: 135ms;
@@ -528,12 +505,6 @@
 
 [data-lode-family='strawberry-milk'] .workspace-bar { border-block-end: 1px solid var(--strawberry-edge); }
 [data-lode-family='strawberry-milk'] .status-bar { border-block-start-color: var(--strawberry-edge); }
-
-[data-lode-family='strawberry-milk'] .workspace-brand { font: italic 650 1.26rem var(--lode-vault-font); }
-[data-lode-family='strawberry-milk'] .workspace-mark {
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px var(--strawberry-edge);
-}
 
 [data-lode-family='strawberry-milk'] .workspace:not(.mobile-workspace) > .rail:not(.auto-hide) {
   margin: 10px 2px;
@@ -747,11 +718,11 @@
   background-size: var(--style-workspace-blueprint-grid-size, 14px) var(--style-workspace-blueprint-grid-size, 14px);
 }
 
-[data-lode-family='blueprint'] :is(.workspace-brand, .vault-tabs, .sidebar-tabs) {
+[data-lode-family='blueprint'] .sidebar-tabs {
   font-family: var(--lode-meta-font);
 }
 
-[data-lode-family='blueprint'] :is(.vault-heading, .status-bar) {
+[data-lode-family='blueprint'] .status-bar {
   border-block-end: 1px dashed var(--line);
 }
 
@@ -794,8 +765,6 @@
   --lode-tab-gap: 2px;
   --lode-tab-active: var(--surface);
   --lode-vault-font: var(--font-heading, var(--lode-heading-font));
-  --lode-vault-size: 1.65rem;
-  --lode-vault-padding: 18px 14px 9px;
   --lode-meta-font: var(--font-heading, var(--lode-heading-font));
   --lode-meta-tracking: .025em;
   --lode-tab-indicator: inset 0 -1px var(--accent);
@@ -807,18 +776,7 @@
   --style-workspace-paragraph-spacing: 1em;
 }
 
-[data-lode-family='newsprint'] .workspace-brand {
-  font: 700 1.12rem var(--lode-meta-font);
-  letter-spacing: -.03em;
-}
-
 [data-lode-family='newsprint'] .workspace-bar { border-block-end: 3px double var(--line); }
-
-[data-lode-family='newsprint'] .vault-heading {
-  border-block-end: 3px double var(--line);
-  margin: 0 10px 5px;
-  padding-inline: 4px;
-}
 
 [data-lode-family='newsprint'] .note-title::after {
   background: linear-gradient(to bottom, var(--text) 0 36%, transparent 36% 75%, var(--accent) 75%);

@@ -22,8 +22,6 @@
   --lode-title-rule-height: 2px;
   --lode-title-spacing: .68em;
   --lode-vault-font: var(--font-heading, var(--lode-heading-font));
-  --lode-vault-size: 1.55rem;
-  --lode-vault-padding: 19px 15px 12px;
   --lode-meta-tracking: .035em;
   --lode-menu-shadow: 0 14px 32px var(--tokyo-shadow);
   --lode-popup-blur: none;
@@ -68,17 +66,6 @@
 [data-lode-family='tokyo'] .workspace-bar { border-block-end: 1px solid var(--tokyo-rim); }
 [data-lode-family='tokyo'] .status-bar { border-block-start-color: var(--tokyo-rim); }
 
-[data-lode-family='tokyo'] .workspace-brand {
-  font: 600 1.3rem var(--lode-vault-font);
-  letter-spacing: -.035em;
-}
-
-[data-lode-family='tokyo'] .workspace-mark {
-  border-radius: 50%;
-  background: var(--highlight);
-  box-shadow: inset 0 0 0 1px var(--tokyo-rim);
-}
-
 [data-lode-family='tokyo'] .workspace:not(.mobile-workspace) > .rail:not(.auto-hide) {
   margin: 12px 2px;
   background: color-mix(in srgb, var(--rail) 92%, transparent);
@@ -103,7 +90,7 @@
   --tokyo-dock-color: var(--panel);
   background-image: linear-gradient(215deg, var(--tokyo-glow-cool) 0, transparent 145px);
 }
-[data-lode-family='tokyo'] .workspace :is(.vault-tabs, .sidebar-tabs) { border-block-end-color: transparent; }
+[data-lode-family='tokyo'] .workspace .sidebar-tabs { border-block-end-color: transparent; }
 [data-lode-family='tokyo'] .workspace :is(.vault-tabs, .sidebar-tabs) > button { border-radius: var(--lode-control-radius); }
 [data-lode-family='tokyo'] .tree-row[data-kind='folder'] { font-weight: 650; }
 [data-lode-family='tokyo'] .tree-row[data-active] { box-shadow: inset 0 0 0 1px var(--tokyo-rim); }

@@ -17,10 +17,12 @@
   import ProjectIcon from './ProjectIcon.svelte';
   import type { ProjectIcon as Icon } from '../lib/project-icons';
 
-  let { entries, active, contextPath, disabled, touch = false, selectedFiles, sort, hiddenFolders, folderNotes, hideFolderNoteFiles, reveal = { path: '' },
+  let { entries, active, rootName = 'Project root', rootPath, contextPath, disabled, touch = false, selectedFiles, sort, hiddenFolders, folderNotes, hideFolderNoteFiles, reveal = { path: '' },
     badges, iconFor, pluginDropTarget, ontoggleselection, onselect, oncontextmenu, onrootmenu, onmove }: {
     entries: readonly VaultEntry[];
     active: string;
+    rootName?: string;
+    rootPath?: string;
     contextPath?: string;
     disabled: boolean;
     touch?: boolean;
@@ -279,9 +281,9 @@
     if (event.target instanceof Element && !event.target.closest('.tree-row')) onrootmenu?.(event);
   }}>
   {#if onrootmenu}
-    <button class="tree-row tree-root" aria-haspopup="menu" {disabled} data-drop-target={dropFolder === '' || dropPlugin?.path === '' ? '' : undefined}
+    <button class="tree-row tree-root" title={rootPath ?? rootName} aria-haspopup="menu" {disabled} data-drop-target={dropFolder === '' || dropPlugin?.path === '' ? '' : undefined}
       data-context-target={contextPath === '' ? '' : undefined} onclick={onrootmenu} oncontextmenu={onrootmenu}>
-      <span>Project root</span>{@render rowBadges('')}<Ellipsis size={15} />
+      <span>{rootName}</span>{@render rowBadges('')}<Ellipsis size={15} />
     </button>
   {/if}
   {@render level('', 0)}

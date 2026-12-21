@@ -24,8 +24,6 @@
   --lode-meta-font: var(--mono);
   --lode-meta-tracking: .01em;
   --lode-vault-font: var(--font-heading, var(--lode-heading-font));
-  --lode-vault-size: 1.5rem;
-  --lode-vault-padding: 18px 14px 11px;
   --lode-menu-shadow: 0 12px 32px var(--rose-shadow), 0 0 14px var(--rose-halo);
   --lode-popup-blur: none;
   --lode-drawer-duration: 140ms;
@@ -93,9 +91,7 @@
 }
 
 [data-lode-family='rose-pine'] .status-bar { border-block-start-color: var(--rose-edge); }
-[data-lode-family='rose-pine'] .workspace-brand { font: 600 1.22rem var(--lode-vault-font); }
-
-[data-lode-family='rose-pine'] :is(.workspace-mark, .workspace-bar .icon-button, .rail .icon-button) {
+[data-lode-family='rose-pine'] :is(.workspace-bar .icon-button, .rail .icon-button) {
   background-color: color-mix(in srgb, var(--surface) 72%, transparent);
   box-shadow: inset 0 0 0 1px var(--lode-divider);
 }
@@ -121,11 +117,6 @@
   background: linear-gradient(145deg, var(--rose-halo), transparent 155px),
     linear-gradient(var(--rose-dock-color) 26%, color-mix(in srgb, var(--rose-dock-color) 75%, transparent));
   box-shadow: inset 0 0 0 1px var(--rose-edge), 0 0 16px var(--rose-halo);
-}
-
-[data-lode-family='rose-pine'] .vault-heading {
-  margin: 0 9px 9px;
-  border-block-end: 1px solid var(--rose-edge);
 }
 
 [data-lode-family='rose-pine'] .workspace :is(.vault-tabs, .sidebar-tabs) > button { border-radius: var(--lode-control-radius); }

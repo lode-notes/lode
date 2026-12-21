@@ -17,8 +17,6 @@
   --lode-section-indicator: inset 0 -2px var(--accent);
   --lode-tree-row-height: 28px;
   --lode-tree-gap: 1px;
-  --lode-vault-size: 1.45rem;
-  --lode-vault-padding: 19px 15px 12px;
   --lode-menu-shadow: 0 14px 26px #160c09a0;
   --lode-popup-blur: none;
   --style-workspace-note-top-padding: clamp(36px, 7vh, 68px);
@@ -41,15 +39,6 @@
   border-color: var(--mocha-edge);
 }
 
-[data-lode-preset='catppuccin-mocha'] .workspace-brand {
-  font: 600 1.28rem var(--lode-vault-font);
-}
-
-[data-lode-preset='catppuccin-mocha'] .workspace-mark {
-  border: 1px solid var(--mocha-edge);
-  border-radius: 50%;
-}
-
 [data-lode-preset='catppuccin-mocha'] .workspace:not(.mobile-workspace) .rail:not(.auto-hide) {
   background-color: var(--mocha-cover);
   border-inline-end: 1px solid var(--lode-divider);
@@ -69,11 +58,6 @@
 
 [data-lode-preset='catppuccin-mocha'] .explorer { --mocha-dock-color: var(--sidebar); }
 [data-lode-preset='catppuccin-mocha'] .note-sidebar { --mocha-dock-color: var(--panel); }
-
-[data-lode-preset='catppuccin-mocha'] .vault-heading {
-  margin: 0 10px 10px;
-  border-block-end: 1px solid var(--mocha-edge);
-}
 
 [data-lode-preset='catppuccin-mocha'] .tree-row[data-kind='folder'] > svg { color: var(--accent); }
 

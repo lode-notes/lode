@@ -551,7 +551,9 @@ function checkPhoneWorkspace(publishBundle = null) {
     await projects.getByRole('button', { name: 'Create project' }).tap();
     await projects.waitFor({ state: 'hidden' });
     const toggleProject = () => page.getByRole('button', { name: 'Toggle project sidebar' }).tap();
-    await toggleProject();
+    const header = page.getByRole('banner', { name: 'Workspace layout' });
+    await header.getByRole('tab', { name: 'Files', exact: true }).tap();
+    await page.getByRole('navigation', { name: 'Project files' }).getByRole('button', { name: 'Fieldnotes', exact: true }).waitFor();
     await page.getByRole('complementary', { name: 'Project sidebar' }).getByRole('button', { name: 'New note', exact: true }).tap();
     await page.getByLabel('File name').fill('Day one');
     await page.getByRole('button', { name: 'Create note' }).tap();

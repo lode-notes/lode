@@ -24,7 +24,7 @@
 
   const steps: TourStep[] = [
     { title: 'Open a project', description: openProject, targets: ['[data-tour="open-project"]'] },
-    { title: 'Find your notes', description: findNotes, targets: ['#dock-explorer.revealed #tab-files', '#toggle-project-sidebar'] },
+    { title: 'Find your notes', description: findNotes, targets: ['#toggle-project-sidebar[aria-pressed="false"]', '#tab-files'] },
     {
       title: 'Write in Markdown',
       description: writeMarkdown,
