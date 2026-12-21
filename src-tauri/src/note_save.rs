@@ -1,6 +1,8 @@
+#[cfg(unix)]
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::{
     fs,
-    io::{self, Read},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -43,7 +45,7 @@ pub async fn save_project_text(
     .map_err(|error| error.to_string())?
 }
 
-fn read_note(path: &Path) -> io::Result<String> {
+fn read_note(path: &Path) -> io::Result<(String, fs::Metadata)> {
     #[cfg(unix)]
     let mut file = {
         use rustix::fs::{open, Mode, OFlags};
@@ -79,7 +81,7 @@ fn read_note(path: &Path) -> io::Result<String> {
     }
     let mut text = String::new();
     file.read_to_string(&mut text)?;
-    Ok(text)
+    Ok((text, metadata))
 }
 
 fn save(
@@ -90,21 +92,31 @@ fn save(
 ) -> Result<Option<String>, String> {
     let error = |error: io::Error| error.to_string();
     // Project listing, Sync, and archive export skip this temporary directory.
-    let scratch = tempfile::Builder::new()
+    let mut scratch_options = tempfile::Builder::new();
+    #[cfg(unix)]
+    scratch_options.permissions(fs::Permissions::from_mode(0o700));
+    let scratch = scratch_options
         .prefix("._lode-save-")
         .tempdir_in(path.parent().expect("note has a parent"))
         .map_err(error)?;
     let draft = scratch.path().join("draft.md");
     let outside = scratch.path().join("outside.md");
     let replaced = scratch.path().join("replaced.md");
-    fs::write(&draft, markdown).map_err(error)?;
+    let mut draft_options = fs::OpenOptions::new();
+    draft_options.write(true).create_new(true);
+    #[cfg(unix)]
+    draft_options.mode(0o600);
+    let mut draft_file = draft_options.open(&draft).map_err(error)?;
+    draft_file.write_all(markdown.as_bytes()).map_err(error)?;
+    #[cfg(windows)]
+    drop(draft_file);
 
     // All workspaces share this lock, including detached windows. Also inspect
     // the actual file displaced by the replacement because other editors do not.
     let _guard = SAVES
         .lock()
         .map_err(|_| "Could not lock the note for saving.")?;
-    let current = read_note(path).map_err(error)?;
+    let (current, _) = read_note(path).map_err(error)?;
     if current != previous {
         return Ok(Some(current));
     }
@@ -113,20 +125,28 @@ fn save(
     let outcome = (|| {
         let outside = replace(path, &draft, &outside)?;
         let displaced = read_note(&outside);
-        if displaced.as_deref().is_ok_and(|text| text == previous) {
-            return Ok(None);
+        if let Ok((text, _metadata)) = &displaced {
+            if text == previous {
+                // Keep the draft private until we know which file it replaced.
+                // chmod through the open handle so an outside rename can't redirect it.
+                #[cfg(unix)]
+                draft_file.set_permissions(fs::Permissions::from_mode(
+                    _metadata.permissions().mode() & 0o777,
+                ))?;
+                return Ok(None);
+            }
         }
 
         // Restore the outside edit for the normal conflict UI. If the note
         // changed again, preserve the captured files and report their location.
-        if read_note(path)? != markdown || !fs::symlink_metadata(&outside)?.is_file() {
+        if read_note(path)?.0 != markdown || !fs::symlink_metadata(&outside)?.is_file() {
             return Err(io::Error::other("The note changed again while saving."));
         }
         let replaced = replace(path, &outside, &replaced)?;
-        if read_note(&replaced)? != markdown {
+        if read_note(&replaced)?.0 != markdown {
             return Err(io::Error::other("The note changed again while saving."));
         }
-        displaced.map(Some)
+        displaced.map(|(text, _)| Some(text))
     })();
 
     match outcome {
@@ -205,6 +225,45 @@ fn replace(path: &Path, incoming: &Path, backup: &Path) -> io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn save_preserves_unix_file_permissions() {
+        let directory = tempfile::tempdir().unwrap();
+        let note = directory.path().join("Note.md");
+        for mode in [0o600, 0o640] {
+            fs::write(&note, "original").unwrap();
+            fs::set_permissions(&note, fs::Permissions::from_mode(mode)).unwrap();
+
+            assert_eq!(save(&note, "original", "draft", || {}).unwrap(), None);
+            assert_eq!(fs::read_to_string(&note).unwrap(), "draft");
+            assert_eq!(
+                fs::metadata(&note).unwrap().permissions().mode() & 0o777,
+                mode
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_preserves_permissions_changed_during_save() {
+        let directory = tempfile::tempdir().unwrap();
+        let note = directory.path().join("Note.md");
+        fs::write(&note, "original").unwrap();
+        fs::set_permissions(&note, fs::Permissions::from_mode(0o644)).unwrap();
+
+        let result = save(&note, "original", "draft", || {
+            fs::set_permissions(&note, fs::Permissions::from_mode(0o600)).unwrap();
+        })
+        .unwrap();
+
+        assert_eq!(result, None);
+        assert_eq!(fs::read_to_string(&note).unwrap(), "draft");
+        assert_eq!(
+            fs::metadata(&note).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
 
     #[test]
     fn one_of_two_saves_from_the_same_version_reports_the_winner() {
