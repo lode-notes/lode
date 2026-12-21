@@ -226,7 +226,8 @@ mod tests {
     #[test]
     fn link_preview_compares_note_contents_without_writing_files() {
         let folder = tempfile::tempdir().unwrap();
-        let root = folder.path();
+        // Match project_paths when Windows TEMP uses a short path.
+        let root = &dunce::canonicalize(folder.path()).unwrap();
         fs::write(root.join("Same.md"), "same text").unwrap();
         fs::write(root.join("Different.md"), "local text").unwrap();
         fs::write(root.join("Local.md"), "local only").unwrap();
