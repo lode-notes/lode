@@ -3700,9 +3700,14 @@
     uiError = '';
     const previous = panes;
     const visible = next.map(({ active }) => active).filter((path) => path && isMarkdown(path));
+    const leaving = [...model.documents.values()].filter((document) => !visible.includes(document.active));
     if (next.some(({ active, view }) => isMarkdown(active) && (view ?? layout.view) !== 'read')) void loadEditor().catch(() => {});
     if (!(await model.showNotes(visible))) return false;
     paneUI.forEach((ui, index) => { if (previous[index]?.active !== next[index]?.active) ui.reset(); });
+    if (leaving.some((document) => document.outsideVersion === null)) {
+      const available = availableTabs();
+      next = next.map((pane) => pruneTabs(pane, available));
+    }
     panes = next.map(discardClosedPluginViews);
     focusedPane = focus;
     await Promise.all(next.map(async ({ active }, index) => {
@@ -5102,9 +5107,13 @@
     return true;
   }
 
-  async function reconcileTabs() {
-    const available = new Set([...model.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path), ...model.documents.keys(),
+  function availableTabs() {
+    return new Set([...model.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path), ...model.documents.keys(),
       ...communityTabs.keys(), ...trustedPlugins.views.map(({ path }) => path)]);
+  }
+
+  async function reconcileTabs() {
+    const available = availableTabs();
     pruneSelection(visibleTree);
     const next = panes.map((current) => pruneTabs(current, available));
     if (next.some((current, index) => current !== panes[index])) await changePanes(next);
@@ -5174,6 +5183,27 @@
     if (currentModal === 'compare') closeModal();
     panes.forEach(({ active }, index) => { if (active === document.active) paneUI[index].reset(); });
     if (resolved) notify(use === 'mine' ? 'Your edits were saved' : 'Other version opened');
+  }
+
+  async function resolveMissingNote(action: 'copy' | 'discard', document: NoteDocument, index = focusedPane) {
+    const path = document.active;
+    if (action === 'discard' && !(await confirm(`Discard the unsaved draft of “${noteTitle(path)}”?`, {
+      title: 'Discard draft', kind: 'warning', okLabel: 'Discard', cancelLabel: 'Cancel',
+    }))) return;
+    const result = await model.resolveMissingNote(document, action);
+    if (!result) {
+      if (document.outsideVersion === undefined && currentModal === 'compare') closeModal();
+      return;
+    }
+    if (currentModal === 'compare') closeModal();
+    if (result.copy) {
+      const paths = new Map([[path, result.copy.path]]);
+      await changePanes(panes.map((pane) => retargetTabs(pane, paths)), index);
+      notify('Draft saved as a copy');
+    } else {
+      await reconcileTabs();
+      notify('Draft discarded');
+    }
   }
 
   async function copy(text: string, reportWorkspaceError = true) {
@@ -8273,7 +8303,13 @@
                {@const panel = pluginTab ?? fileView!}
                {#key panel}<CommunityPanel run={panel.run} />{/key}
              {:else if document}
-              {#if document.outsideVersion !== undefined}
+              {#if document.outsideVersion === null}
+                <div class="notice" role="status">
+                  <span>This note was moved or deleted outside Lode.</span>
+                  <button disabled={workspaceBusy} onclick={() => resolveMissingNote('copy', document, index)}>Save as copy</button>
+                  <button disabled={workspaceBusy} onclick={() => resolveMissingNote('discard', document, index)}>Discard</button>
+                </div>
+              {:else if document.outsideVersion !== undefined}
                 <div class="notice" role="status">
                   <span>This note also changed outside Lode.</span>
                   <button disabled={workspaceBusy} onclick={() => resolveConflict('mine', document)}>Keep my edits</button>
@@ -9517,7 +9553,16 @@
       <button class="secondary" disabled={!noteColors?.[colorHeading.id]} onclick={() => updateHeadingColor()}>Use heading level color</button>
     </div>
   {:else if currentModal === 'compare'}
-    {#if note?.outsideVersion !== undefined}
+    {#if note?.outsideVersion === null}
+      {#if note.recoveryError}<p class="modal-error" role="alert">{note.recoveryError}</p>{/if}
+      <div class="modal-form">
+        <p>This note was moved or deleted outside Lode.</p>
+        <div class="recovery-actions">
+          <button class="primary" disabled={model.busy} onclick={() => note && resolveMissingNote('copy', note)}>Save as copy</button>
+          <button class="secondary" disabled={model.busy} onclick={() => note && resolveMissingNote('discard', note)}>Discard</button>
+        </div>
+      </div>
+    {:else if note?.outsideVersion !== undefined}
       {#if note.recoveryError}<p class="modal-error" role="alert">{note.recoveryError}</p>{/if}
       <div class="modal-form">
         <div class="recovery-compare">

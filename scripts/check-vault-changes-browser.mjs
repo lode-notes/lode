@@ -178,6 +178,7 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
       window.fixture = {
         read: (name) => files.get(root + '/' + name) ?? null,
         write: (name, text) => { files.set(root + '/' + name, text); persist(); },
+        remove: (name) => { files.delete(root + '/' + name); persist(); },
         mkdir: (name) => { directories.add(root + '/' + name); persist(); },
         rebuild: (newPermissions) => {
           const bundle = JSON.parse(files.get(localPackage));
@@ -189,8 +190,12 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
       if (startInSample && !sessionStorage.getItem('fixture.installed')) return;
       window.isTauri = true;
       window.__TAURI_INTERNALS__ = {
-        metadata: { currentWindow: { label: 'main' } }, transformCallback: () => 1,
-        invoke: async (command, { path, paths, rid, len, data, options, buttons, id, oldPath, newPath, invocation, entries, requests, call, ok, value, source, session, token, onEvent, action, project, revoke } = {}) => {
+        metadata: { currentWindow: { label: 'main' } }, callbacks: new Map(),
+        transformCallback(callback) {
+          this.callbacks.set(++serial, callback);
+          return serial;
+        },
+        invoke: async (command, { path, paths, rid, len, data, options, buttons, id, oldPath, newPath, invocation, entries, requests, call, ok, value, source, session, token, onEvent, action, project, revoke, event, handler } = {}) => {
           switch (command) {
             case 'open_sample_project': {
               const sample = root + '/Sample project';
@@ -320,7 +325,10 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
               return options?.filters?.[0]?.extensions?.includes('lode-plugin') ? localPackage : root;
             case 'plugin:dialog|message': return pluginFixture === 'hooks' || pluginFixture === 'trusted' ? buttons?.OkCancelCustom?.[0] ?? 'Ok' : null;
             case 'plugin:path|join': return paths.join('/').replace(/\\/gu, '/');
-            case 'plugin:event|listen': return 1;
+            case 'plugin:event|listen':
+              if (event === 'tauri://close-requested') window.fixtureCloseRequested = window.__TAURI_INTERNALS__.callbacks.get(handler);
+              return 1;
+            case 'plugin:window|destroy': window.fixtureWindowDestroyed = true; return;
             case 'plugin:fs|exists': return directories.has(path) || files.has(path);
             case 'plugin:fs|watch':
               window.emitFileEvent = (event) => onEvent.onmessage(event);
@@ -330,7 +338,9 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
               !item.slice(path.length + 1).includes('/')).map((item) => ({ name: item.slice(path.length + 1), ...info(item) }));
             case 'plugin:fs|stat': case 'plugin:fs|lstat': return info(path);
             case 'plugin:fs|fstat': return info(handles.get(rid).path);
-            case 'plugin:fs|read_file': return [...encoder.encode(files.get(path))];
+            case 'plugin:fs|read_file':
+              if (!files.has(path)) throw new Error('Fixture file is missing');
+              return [...encoder.encode(files.get(path))];
             case 'plugin:fs|open':
               if (options?.createNew) {
                 if (files.has(path) || directories.has(path)) throw new Error('Fixture path exists');
@@ -390,6 +400,87 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
     await server.close();
   }
 }
+
+test('a watched note moved outside Lode can be saved as a copy', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const path = '00 Home.md';
+    const original = await read(path);
+    const editor = page.locator('.document-pane[data-active] .cm-content');
+    await editor.press('Control+End');
+    await page.keyboard.insertText('Unpublished edit');
+    await page.evaluate(({ path, original }) => {
+      window.fixture.remove(path);
+      window.fixture.write('Moved.md', original);
+      window.fixture.write('00 Home (recovered).md', 'Existing copy');
+      window.emitFileEvent({ paths: ['C:/Vault changes fixture/' + path], type: { remove: {} } });
+    }, { path, original });
+    await page.getByText('This note was moved or deleted outside Lode.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Save as copy', exact: true }).click();
+    await editor.filter({ hasText: 'Unpublished edit' }).waitFor();
+    await page.getByText('Draft saved as a copy', { exact: true }).waitFor();
+    assert.equal(await read(path), null);
+    assert.equal(await read('Moved.md'), original);
+    assert.equal(await read('00 Home (recovered).md'), 'Existing copy');
+    assert.equal(await read('00 Home (recovered 2).md'), original + 'Unpublished edit');
+  }));
+
+test('a note deleted before autosave can be recovered and discarded', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const path = '00 Home.md';
+    const original = await read(path);
+    const editor = page.locator('.document-pane[data-active] .cm-content');
+    const recovery = page.getByRole('dialog', { name: 'File Recovery', exact: true });
+    const openRecovery = async (command) => {
+      await page.keyboard.press('Control+k');
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(`>${command}`);
+      await page.keyboard.press('Enter');
+      await recovery.waitFor();
+    };
+    await page.evaluate((path) => window.fixture.remove(path), path);
+    await editor.press('Control+End');
+    await page.keyboard.insertText('Recover this draft');
+    const missing = page.getByText('This note was moved or deleted outside Lode.', { exact: true });
+    await missing.waitFor();
+    await openRecovery('File Recovery for current note');
+    await recovery.getByRole('option', { name: /^00 Home\.md · Unsaved draft/u }).waitFor({ state: 'attached' });
+    await recovery.getByRole('button', { name: 'Recover as copy' }).click();
+    await recovery.waitFor({ state: 'hidden' });
+    await page.getByText('Recovered as a new note', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Close 00 Home', exact: true }).waitFor({ state: 'detached' });
+    assert.equal(await read('00 Home (recovered).md'), original + 'Recover this draft');
+    assert.equal(await read(path), null);
+
+    await page.evaluate(() => window.fixture.remove('00 Home (recovered).md'));
+    await editor.press('Control+End');
+    await page.keyboard.insertText('Discard this edit');
+    await missing.waitFor();
+    await page.getByRole('button', { name: 'Discard', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Discard draft' }).getByRole('button', { name: 'Discard', exact: true }).click();
+    await missing.waitFor({ state: 'hidden' });
+    await page.getByText('Draft discarded', { exact: true }).waitFor();
+    assert.equal(await read('00 Home (recovered).md'), null);
+    await openRecovery('File Recovery');
+    await recovery.getByRole('option', { name: /^00 Home\.md · Unsaved draft/u }).waitFor({ state: 'attached' });
+    assert.equal(await recovery.getByRole('option', { name: /^00 Home \(recovered\)\.md · Unsaved draft/u }).count(), 0);
+  }));
+
+test('normal window close checkpoints a missing note before exiting', { timeout: 60_000 }, () =>
+  withProject(async ({ page }) => {
+    const editor = page.locator('.document-pane[data-active] .cm-content');
+    await editor.press('Control+End');
+    await page.keyboard.insertText('Keep through close');
+    await page.evaluate(async () => {
+      window.fixture.remove('00 Home.md');
+      await window.fixtureCloseRequested({ event: 'tauri://close-requested', id: 1 });
+    });
+    assert.equal(await page.evaluate(() => window.fixtureWindowDestroyed), true);
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>File Recovery for current note');
+    await page.keyboard.press('Enter');
+    const recovery = page.getByRole('dialog', { name: 'File Recovery', exact: true });
+    await recovery.getByRole('option', { name: /^00 Home\.md · Unsaved draft/u }).waitFor({ state: 'attached' });
+    assert.match(await recovery.locator('textarea').inputValue(), /Keep through close/u);
+  }));
 
 test('creates, opens, hides, and reveals folder notes in Files', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {

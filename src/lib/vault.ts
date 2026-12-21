@@ -166,6 +166,34 @@ export class DesktopVault {
     return markdownDecoder.decode(await readFile(await this.absolute(path)));
   }
 
+  async noteDirectory(path: string) {
+    if (!safeRelative(path)) throw new Error('This path is outside the project.');
+    let folder = '';
+    let entries = await readDir(await this.directory(folder));
+    for (const name of path.split('/').slice(0, -1)) {
+      const entry = entries.find((entry) => entry.name === name);
+      if (!entry) return;
+      folder = folder ? `${folder}/${name}` : name;
+      if (!entry.isDirectory || entry.isSymlink) throw new Error(`“${folder}” is no longer a regular project folder.`);
+      entries = await readDir(await this.directory(folder));
+    }
+    return { folder, entries };
+  }
+
+  async noteMissing(path: string) {
+    // A successful directory listing can confirm absence even when a read error cannot.
+    const directory = await this.noteDirectory(path);
+    return !directory?.entries.some(({ name }) => name === fileName(path));
+  }
+
+  async readOutsideVersion(path: string) {
+    try { return await this.readNote(path); }
+    catch (error) {
+      if (!this.synced && await this.noteMissing(path).catch(() => false)) return null;
+      throw error;
+    }
+  }
+
   readEditableNote(path: string) { return this.readNote(path); }
 
   async findFolderNote(name: string, folder = '') {

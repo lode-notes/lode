@@ -123,7 +123,8 @@ export class NoteDocument {
   documentRevision = $state(0);
   saveError = $state('');
   recoveryError = $state('');
-  outsideVersion = $state<string>();
+  // Null means the original path is missing. Undefined means there is no conflict.
+  outsideVersion = $state<string | null>();
   recoveredDraft = $state(false);
   private draftOutline = $state.raw<{ source: string; sections: ReturnType<typeof noteOutline> }>();
   readonly outline = $derived.by(() => this.draftOutline?.source === this.draft
@@ -210,13 +211,16 @@ export class NoteDocument {
       if (!vault || !path || this.draft === this.saved) return;
       try {
         const outside = this.outsideVersion;
-        if (outside !== undefined && outside !== this.backedOutside) {
+        if (typeof outside === 'string' && outside !== this.backedOutside) {
           await this.backupDraft(vault, path, [{ kind: 'outside', text: outside }]);
           if (this.vault === vault && this.active === path && this.outsideVersion === outside) {
             this.backedOutside = outside;
             this.recoveryError = '';
           }
-        } else await this.backupDraft(vault, path);
+        } else {
+          await this.backupDraft(vault, path);
+          if (this.vault === vault && this.active === path && this.outsideVersion === null) this.recoveryError = '';
+        }
       } catch (error) {
         if (this.vault === vault && this.active === path) {
           this.recoveryError = `Could not save a recovery copy. ${message(error)}`;
@@ -254,7 +258,7 @@ export class NoteDocument {
     } catch (error) { this.recoveryError = `Could not read File Recovery. ${message(error)}`; }
   }
 
-  async receiveOutsideEdit(vault: DesktopVault, path: string, incoming: string) {
+  async receiveOutsideEdit(vault: DesktopVault, path: string, incoming: string | null) {
     if (incoming === this.raw) {
       if (this.outsideVersion !== undefined) {
         this.outsideVersion = undefined;
@@ -263,28 +267,38 @@ export class NoteDocument {
       }
       return;
     }
-    if (this.outsideVersion !== incoming) this.workspace.reportPluginOutsideEdit(vault, path, this.raw, incoming);
-    const sameText = () => editorText(incoming) === this.draft;
-    if (!this.dirty || sameText()) {
-      await this.workspace.saveRecovery(vault, path, [{ kind: 'previous', text: this.raw }]);
+    if (incoming === null) {
+      if (!this.dirty || this.outsideVersion === null) return;
+      this.diskStamp = undefined;
+    } else {
+      if (this.outsideVersion !== incoming) this.workspace.reportPluginOutsideEdit(vault, path, this.raw, incoming);
+      const sameText = () => editorText(incoming) === this.draft;
       if (!this.dirty || sameText()) {
-        const changes = charactersChanged(editorText(this.raw), editorText(incoming));
-        const checkpointed = this.checkpointed;
-        this.replaceFromDisk(incoming);
-        if (checkpointed) await this.workspace.saveRecovery(vault, path, [], null);
-        await this.workspace.trackBackupEdit(this, vault, path, incoming, changes);
-        return;
+        await this.workspace.saveRecovery(vault, path, [{ kind: 'previous', text: this.raw }]);
+        if (!this.dirty || sameText()) {
+          const changes = charactersChanged(editorText(this.raw), editorText(incoming));
+          const checkpointed = this.checkpointed;
+          this.replaceFromDisk(incoming);
+          if (checkpointed) await this.workspace.saveRecovery(vault, path, [], null);
+          await this.workspace.trackBackupEdit(this, vault, path, incoming, changes);
+          return;
+        }
       }
+      if (this.outsideVersion === incoming && this.backedOutside === incoming) return;
     }
-    if (this.outsideVersion === incoming && this.backedOutside === incoming) return;
     this.outsideVersion = incoming;
     this.saveError = '';
     clearTimeout(this.timer);
     clearTimeout(this.checkpointTimer);
     this.checkpointTimer = undefined;
-    await this.backupDraft(vault, path, [{ kind: 'outside', text: incoming }]);
-    this.backedOutside = incoming;
-    this.recoveryError = '';
+    try {
+      await this.backupDraft(vault, path, incoming === null ? [] : [{ kind: 'outside', text: incoming }]);
+      this.backedOutside = incoming ?? undefined;
+      this.recoveryError = '';
+    } catch (error) {
+      this.scheduleCheckpoint();
+      throw error;
+    }
   }
 
   async checkOutsideEdit(force = false) {
@@ -295,8 +309,8 @@ export class NoteDocument {
     this.pendingCheck = (async () => {
       try {
         const stamp = await vault.noteStamp(path).catch(() => undefined);
-        if (!force && stamp && this.diskStamp === stamp.key && (this.outsideVersion === undefined || this.dirty)) return;
-        const incoming = await vault.readNote(path).catch(() => undefined);
+        if (!force && stamp && this.diskStamp === stamp.key && this.outsideVersion !== null && (this.outsideVersion === undefined || this.dirty)) return;
+        const incoming = await vault.readOutsideVersion(path).catch(() => undefined);
         if (incoming === undefined || this.disposed) return;
         await this.receiveOutsideEdit(vault, path, incoming);
         this.diskStamp = stamp?.key;
@@ -397,8 +411,10 @@ export class NoteDocument {
             });
           }
         } catch (error) {
-          if (error instanceof OutsideEdit) {
-            await this.receiveOutsideEdit(vault, path, error.text).catch((failure) => {
+          const outside = error instanceof OutsideEdit ? error.text
+            : !vault.synced && await vault.noteMissing(path).catch(() => false) ? null : undefined;
+          if (outside !== undefined) {
+            await this.receiveOutsideEdit(vault, path, outside).catch((failure) => {
               this.recoveryError = `Could not save a recovery copy. ${message(failure)}`;
             });
           } else this.saveError = message(error);
@@ -425,10 +441,10 @@ export class NoteDocument {
     try {
       while (this.vault === vault && this.active === path && this.outsideVersion !== undefined) {
         const draft = this.draft;
-        const outside: string = this.outsideVersion;
-        await this.backupDraft(vault, path, [{ kind: 'outside', text: outside }]);
+        const outside: string | null = this.outsideVersion;
+        await this.backupDraft(vault, path, outside === null ? [] : [{ kind: 'outside', text: outside }]);
         if (draft === this.draft && outside === this.outsideVersion) {
-          this.backedOutside = outside;
+          this.backedOutside = outside ?? undefined;
           this.recoveryError = '';
           return true;
         }
@@ -443,13 +459,13 @@ export class NoteDocument {
   async resolveOutsideEdit(use: 'mine' | 'outside') {
     const vault = this.vault;
     const path = this.active;
-    if (!vault || !path || this.outsideVersion === undefined || this.workspace.busy) return false;
+    if (!vault || !path || typeof this.outsideVersion !== 'string' || this.workspace.busy) return false;
     this.workspace.busy = this.workspace.managingFiles = true;
     try {
       await this.pendingCheck;
       await this.pendingSave;
-      if (this.outsideVersion === undefined) return false;
-      const incoming = await vault.readNote(path);
+      if (typeof this.outsideVersion !== 'string') return false;
+      const incoming = await vault.readOutsideVersion(path);
       if (this.outsideVersion !== incoming) {
         await this.receiveOutsideEdit(vault, path, incoming);
         return false;
@@ -466,7 +482,7 @@ export class NoteDocument {
         await this.workspace.trackBackupEdit(this, vault, path, next, changes);
       } else {
         await this.workspace.saveRecovery(vault, path, [{ kind: 'outside', text: incoming }, { kind: 'edits', text: this.draft }]);
-        const latest = await vault.readNote(path);
+        const latest = await vault.readOutsideVersion(path);
         if (latest !== incoming) {
           await this.receiveOutsideEdit(vault, path, latest);
           return false;
@@ -478,12 +494,24 @@ export class NoteDocument {
       }
       return true;
     } catch (error) {
-      if (error instanceof OutsideEdit) {
-        await this.receiveOutsideEdit(vault, path, error.text).catch((failure) => { this.recoveryError = message(failure); });
+      const outside = error instanceof OutsideEdit ? error.text
+        : !vault.synced && await vault.noteMissing(path).catch(() => false) ? null : undefined;
+      if (outside !== undefined) {
+        await this.receiveOutsideEdit(vault, path, outside).catch((failure) => { this.recoveryError = message(failure); });
       } else this.recoveryError = message(error);
       return false;
     } finally {
       this.workspace.busy = this.workspace.managingFiles = false;
+    }
+  }
+
+  async clearMissingDraft(vault: DesktopVault, path: string) {
+    clearTimeout(this.checkpointTimer);
+    this.checkpointTimer = undefined;
+    try { await this.workspace.saveRecovery(vault, path, [], null); }
+    catch (error) {
+      this.scheduleCheckpoint();
+      throw error;
     }
   }
 
@@ -756,18 +784,50 @@ export class Workspace {
 
   async recoverCopy(item: RecoveryItem) {
     const vault = this.vault;
-    if (!vault || item.vault !== vault.root || this.busy) return;
+    if (!vault || vault.synced || item.vault !== vault.root || this.busy) return;
     this.busy = this.managingFiles = true;
     try {
       if (!(await this.prepareToLeave())) return;
-      const originalFolder = parentPath(item.path);
-      const folder = this.entries.some(({ path, kind }) => path === originalFolder && kind === 'folder') ? originalFolder : '';
-      const taken = new Set(this.entries.map(({ path }) => path.toLowerCase()));
-      const name = noteTitle(item.path).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 170).trim() || 'Note';
-      for (let copy = 1; ; copy++) {
-        const path = newNotePath(`${name} (recovered${copy > 1 ? ` ${copy}` : ''})`, folder);
-        if (!taken.has(path.toLowerCase())) return await this.createInVault(vault, path, item.text);
+      return await this.createRecoveredCopy(vault, item.path, item.text);
+    } finally {
+      this.busy = this.managingFiles = false;
+    }
+  }
+
+  private async createRecoveredCopy(vault: DesktopVault, original: string, text: string, updateLinks = this.linkSettings.updateLinks) {
+    const { folder, entries } = (await vault.noteDirectory(original)) ?? (await vault.noteDirectory(fileName(original)))!;
+    const nameKey = (name: string) => name.normalize('NFC').toLowerCase();
+    const taken = new Set(entries.map(({ name }) => nameKey(name)));
+    const name = noteTitle(original).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 170).trim() || 'Note';
+    for (let copy = 1; ; copy++) {
+      const path = newNotePath(`${name} (recovered${copy > 1 ? ` ${copy}` : ''})`, folder);
+      if (!taken.has(nameKey(fileName(path)))) return this.createInVault(vault, path, text, updateLinks);
+    }
+  }
+
+  async resolveMissingNote(document: NoteDocument, action: 'copy' | 'discard') {
+    const vault = this.vault;
+    const path = document.active;
+    if (!vault || vault.synced || this.busy || this.documents.get(path) !== document || document.outsideVersion !== null) return;
+    this.busy = this.managingFiles = true;
+    try {
+      await document.flush();
+      if (document.outsideVersion !== null) return;
+      const incoming = await vault.readOutsideVersion(path);
+      if (incoming !== null) {
+        await document.receiveOutsideEdit(vault, path, incoming);
+        return;
       }
+      const copy = action === 'copy' ? await this.createRecoveredCopy(vault, path, document.draft, false) : undefined;
+      try { await document.clearMissingDraft(vault, path); }
+      catch (error) {
+        if (!copy) throw error;
+        this.recoveryError = `Could not clear the saved draft checkpoint. ${message(error)}`;
+      }
+      this.removeDocument(path);
+      return { copy };
+    } catch (error) {
+      document.recoveryError = message(error);
     } finally {
       this.busy = this.managingFiles = false;
     }
@@ -886,8 +946,18 @@ export class Workspace {
   }
 
   private removeDocument(path: string) {
-    this.documents.get(path)?.dispose();
+    const document = this.documents.get(path);
+    document?.dispose();
     this.documents.delete(path);
+    if (document?.outsideVersion === null) {
+      const vault = this.vault;
+      if (this.entries.some((entry) => entry.path === path && entry.kind === 'note')) {
+        this.entries = this.entries.filter((entry) => entry.path !== path);
+        if (vault) this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'deleted' });
+      }
+      this.index.delete(path);
+      this.searchDates.delete(path);
+    }
   }
 
   private clearDocuments() {
