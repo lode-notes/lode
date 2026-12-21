@@ -4,6 +4,7 @@
   import { onDestroy, tick } from 'svelte';
   import { DesktopVault } from '../lib/vault';
   import LodeDevicePairing from './LodeDevicePairing.svelte';
+  import LodeSyncProjectBackups, { type ProjectBackup } from './LodeSyncProjectBackups.svelte';
   import type { DevicePairing, DevicePairingReply } from '../lib/mobile-sync';
   import { syncActivityLabel, type SyncActivity, type SyncRound } from '../lib/sync-activity';
   import SyncNoteDiff from './SyncNoteDiff.svelte';
@@ -68,6 +69,9 @@
     | { type: 'unlock'; projectId: string; secret: string; recovery: boolean }
     | { type: 'link'; root: string; projectId: string; exclusive: boolean }
     | { type: 'open_cloud_project'; parent: string; name: string; projectId: string; recoveryCopy?: boolean }
+    | { type: 'export_cloud_project'; projectId: string; name: string }
+    | { type: 'list_project_backups'; projectId: string }
+    | { type: 'open_project_backup'; projectId: string; backupId: string; parent: string; name: string }
     | { type: 'locate_moved_project'; root: string; projectId: string }
     | { type: 'rebuild_sync'; root: string };
 
@@ -122,11 +126,12 @@
   let loadingCloud = $state(false);
   let triedCloud = false;
   let busy = $state(false);
+  let backupBusy = $state(false);
   let error = $state('');
   let notice = $state('');
   let mounted = true;
   let inspected = false;
-  let blocked = $derived(disabled || busy);
+  let blocked = $derived(disabled || busy || backupBusy);
   let selectedCloud = $derived(cloud?.find((project) => project.projectId === selectedProject));
   let boundProjectId = $derived(catalog?.state === 'enrolled' || catalog?.state === 'linked' ? catalog.projectId : null);
   let liveActivity = $derived(round?.activity?.projectId === boundProjectId ? round.activity : undefined);
@@ -438,6 +443,13 @@
       const { root } = await request<{ root: string }>({ type: 'open_cloud_project', parent: folder.root, name, projectId, recoveryCopy: true });
       if (mounted) await onopen(root);
     });
+  }
+
+  async function recoverBackup(projectId: string, backupId: string, name: string) {
+    const parent = await DesktopVault.pick(undefined, 'Choose where to create the recovered project');
+    if (!parent || !mounted) return;
+    const { root } = await request<{ root: string }>({ type: 'open_project_backup', parent: parent.root, name, projectId, backupId });
+    if (mounted) await onopen(root);
   }
 
   function editUploadSelection() {
@@ -1034,6 +1046,9 @@
   {/if}
 
   {#if !draft && !uploadCatalog && !uploadDraft}
+    {#if boundProjectId && !missingProject}
+      {@render projectBackups(boundProjectId, vault?.name ?? 'Lode project')}
+    {/if}
     <div class="actions"><button class="secondary" disabled={blocked || loadingCloud} onclick={listCloudProjects}>{cloud ? 'Refresh cloud projects' : 'Find cloud projects'}</button></div>
     {#if cloud?.length}
       <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void unlock(); }}>
@@ -1053,6 +1068,9 @@
           <div class="actions"><button class="primary" type="submit" disabled={blocked}>Unlock project</button></div>
         {/if}
       </form>
+      {#if selectedCloud?.unlocked && selectedCloud.projectId !== boundProjectId}
+        {@render projectBackups(selectedCloud.projectId, selectedCloud.name ?? 'Lode project')}
+      {/if}
       {#if selectedCloud && selectedCloud.projectId !== boundProjectId}
         {@render devicePairing(selectedCloud.projectId, selectedCloud.unlocked)}
       {/if}
@@ -1081,7 +1099,7 @@
       {/if}
       {#if selectedCloud && deleteProjectId === selectedCloud.projectId}
         <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void deleteCloudProject(); }}>
-          <p>Permanently delete cloud notes, attachments, and version history for <code>{deleteProjectId}</code> from Sync on all devices? Local files stay. Cloud-only files and versions can’t be recovered.</p>
+          <p>Permanently delete cloud notes, attachments, version history, and backups for <code>{deleteProjectId}</code> from Sync on all devices? Local files stay. Cloud-only files and versions can’t be recovered.</p>
           <label>Type the cloud project ID to confirm
             <input bind:value={deletionConfirmation} spellcheck="false" autocomplete="off" required disabled={blocked} />
           </label>
@@ -1098,7 +1116,19 @@
     {/if}
   {/if}
 
-  {#if renameProjectId}
+{#snippet projectBackups(projectId: string, name: string)}
+  {#key projectId}
+    <LodeSyncProjectBackups disabled={blocked} onbusy={(working) => { backupBusy = working; }}
+      list={() => request<ProjectBackup[]>({ type: 'list_project_backups', projectId })}
+      download={async () => {
+        const saved = await request<string | null>({ type: 'export_cloud_project', projectId, name });
+        return saved ? 'Project ZIP saved.' : null;
+      }}
+      recover={(backupId, name) => recoverBackup(projectId, backupId, name)} />
+  {/key}
+{/snippet}
+
+{#if renameProjectId}
     <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void shareProjectName(renameProjectId); }}>
       <label>Project name on your synced devices <input bind:value={sharedName} maxlength="80" required disabled={blocked} /></label>
       <div class="actions">

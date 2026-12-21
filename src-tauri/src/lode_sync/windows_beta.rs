@@ -31,6 +31,7 @@ mod pairing;
 mod outbox;
 #[cfg(not(mobile))]
 pub(super) mod project;
+mod project_backup;
 mod pull;
 mod record;
 

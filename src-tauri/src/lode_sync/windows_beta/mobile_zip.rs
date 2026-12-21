@@ -5,6 +5,50 @@ use std::{
 };
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
+pub(super) async fn export_cloud(
+    app: AppHandle,
+    api: &Api,
+    target: &credentials::Target,
+    project: Uuid,
+    name: &str,
+) -> Result<Value> {
+    use super::super::project_backup;
+    let mut state = STATE.lock().await;
+    if !state.restore(api, target).await? {
+        return Err("Sign in to Lode Sync to download this project.".into());
+    }
+    let session = state.session.as_ref().expect("restored session");
+    let key = target.project_key(session.id, project)?.ok_or("Unlock this project first.")?;
+    let file = tempfile::tempfile().map_err(local_error)?;
+    let mut zip = project_backup::build_zip(api, session, &key, project, file).await?;
+    drop(state);
+    zip.rewind().map_err(local_error)?;
+    let filename = project_backup::zip_name(name);
+    async_runtime::spawn_blocking(move || {
+        crate::mobile_projects::save_copy(&app, &filename, zip).map(|saved| json!(saved))
+    }).await.map_err(|_| "Could not save the project ZIP.")?
+}
+
+pub(super) async fn recover(
+    app: AppHandle,
+    api: &Api,
+    target: &credentials::Target,
+    project: Uuid,
+    backup_id: Uuid,
+    name: &str,
+) -> Result<Value> {
+    use super::super::project_backup;
+    let mut state = STATE.lock().await;
+    if !state.restore(api, target).await? {
+        return Err("Sign in to Lode Sync to recover this project.".into());
+    }
+    let session = state.session.as_ref().expect("restored session");
+    let key = target.project_key(session.id, project)?.ok_or("Unlock this project first.")?;
+    let staging = crate::mobile_projects::stage_recovery(&app, name)?;
+    project_backup::write_folder(api, session, &key, project, backup_id, staging.path()).await?;
+    crate::mobile_projects::finish_recovery(&app, name, staging).map(|root| json!(root))
+}
+
 pub(super) async fn export(
     app: AppHandle,
     api: &Api,

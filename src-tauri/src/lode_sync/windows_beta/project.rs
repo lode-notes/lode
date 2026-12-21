@@ -1,4 +1,4 @@
-use super::{configured, credentials, crypto, Api, RemoteProject, Session, STATE};
+use super::{configured, credentials, crypto, project_backup as backup, Api, RemoteProject, Session, STATE};
 use crate::lode_sync::ProjectAction;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -469,7 +469,7 @@ fn preview(entries: Vec<Entry>, selection: &Selection) -> Result<Vec<Entry>> {
         .collect())
 }
 
-async fn local<T: Send + 'static>(task: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+pub(super) async fn local<T: Send + 'static>(task: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     async_runtime::spawn_blocking(task)
         .await
         .map_err(|_| "Could not complete the local Lode Sync action.")?
@@ -668,6 +668,17 @@ fn link(
     Ok(binding.view(api, session))
 }
 
+pub(super) fn recovery_parent(window: &WebviewWindow, parent: &str) -> Result<PathBuf> {
+    let (parent, _) = project_paths(window, parent)?;
+    let directory = state_dir(window)?;
+    for ancestor in parent.ancestors() {
+        if load(&binding_path(&directory, ancestor)?)?.is_some() {
+            return Err("Choose a location outside an existing Lode Sync project.".into());
+        }
+    }
+    Ok(parent)
+}
+
 fn open_cloud_project(
     window: &WebviewWindow,
     parent: &str,
@@ -684,14 +695,8 @@ fn open_cloud_project(
     if credentials::read_project(target)?.is_none() {
         return Err("Unlock the cloud project before opening it.".into());
     }
-    let (parent, _) = project_paths(window, parent)?;
+    let parent = recovery_parent(window, parent)?;
     folder_service_check(&parent)?;
-    let directory = state_dir(window)?;
-    for ancestor in parent.ancestors() {
-        if load(&binding_path(&directory, ancestor)?)?.is_some() {
-            return Err("Choose a location outside an existing Lode Sync project.".into());
-        }
-    }
     let requested = parent.join(name);
     let created = match fs::create_dir(&requested) {
         Ok(()) => true,
@@ -758,6 +763,9 @@ pub(in crate::lode_sync) async fn dispatch(
         return Ok(Value::Null);
     }
     let app_id = &window.config().identifier;
+    if let ProjectAction::ExportCloudProject { project_id, name } = action {
+        return backup::export(&window, api, project_id, name).await;
+    }
     let account = credentials::target(app_id, &api.url);
     // Serialize setup with sign-out and account changes so keys are saved only to the intended account.
     let mut state = STATE.lock().await;
@@ -1032,6 +1040,14 @@ pub(in crate::lode_sync) async fn dispatch(
                 .ok_or("That project is not available in this account.")?;
             open_cloud_project(&window, &parent, &name, api, session, remote, &key_target(id), mode)
         }
+        ProjectAction::ListProjectBackups { project_id } => {
+            backup::list(api, session, project_id).await
+        }
+        ProjectAction::OpenProjectBackup { project_id, backup_id, parent, name } => {
+            let key = credentials::read_project(&key_target(project_id))?
+                .ok_or("Unlock the cloud project before recovering it.")?;
+            backup::recover(&window, api, session, &key, project_id, backup_id, &parent, &name).await
+        }
         ProjectAction::LocateMovedProject { root, project_id } => {
             let (root, path) = project_paths(&window, &root)?;
             let (source, binding) = repair::primary_bindings(&state_dir(&window)?, api, session)?
@@ -1226,7 +1242,8 @@ pub(in crate::lode_sync) async fn dispatch(
                 .ok_or("Unlock this project's Lode Sync key on this device.")?;
             worker::compare_history(root, &path, &binding, &key, api, session, &item_id, &before, &after).await
         }
-        ProjectAction::Discard { .. }
+        ProjectAction::ExportCloudProject { .. }
+        | ProjectAction::Discard { .. }
         | ProjectAction::Tick { .. }
         | ProjectAction::TrackNoteMove { .. }
         | ProjectAction::TrackAttachmentTrash { .. } => unreachable!(),

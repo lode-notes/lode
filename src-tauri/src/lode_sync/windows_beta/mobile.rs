@@ -62,6 +62,18 @@ pub(crate) enum Action {
         project: Uuid,
         name: String,
     },
+    ExportCloudProject {
+        project: Uuid,
+        name: String,
+    },
+    ListProjectBackups {
+        project: Uuid,
+    },
+    OpenProjectBackup {
+        project: Uuid,
+        backup_id: Uuid,
+        name: String,
+    },
     BatchNotes {
         project: Uuid,
         title: String,
@@ -177,6 +189,17 @@ pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
             history::run(api, &target, action).await
         }
         Action::ExportProject { project, name } => archive::export(app, api, &target, project, &name).await,
+        Action::ExportCloudProject { project, name } => archive::export_cloud(app, api, &target, project, &name).await,
+        Action::ListProjectBackups { project } => {
+            let mut state = STATE.lock().await;
+            if !state.restore(api, &target).await? {
+                return Err("Sign in to see project backups.".into());
+            }
+            super::project_backup::list(api, state.session.as_ref().expect("restored session"), project).await
+        }
+        Action::OpenProjectBackup { project, backup_id, name } => {
+            archive::recover(app, api, &target, project, backup_id, &name).await
+        }
         Action::CloudProjects => {
             let mut state = STATE.lock().await;
             if !state.restore(api, &target).await? {

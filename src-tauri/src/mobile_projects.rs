@@ -86,6 +86,22 @@ fn grant(app: &AppHandle, path: &Path) -> Result<String> {
         .ok_or_else(|| "Invalid project folder.".into())
 }
 
+pub(crate) fn stage_recovery(app: &AppHandle, name: &str) -> Result<tempfile::TempDir> {
+    let root = projects(app)?;
+    project_path(&root, name)?;
+    ensure_available(&root, name)?;
+    tempfile::Builder::new().prefix(".recovery-").tempdir_in(root).map_err(error)
+}
+
+pub(crate) fn finish_recovery(app: &AppHandle, name: &str, staging: tempfile::TempDir) -> Result<String> {
+    let root = projects(app)?;
+    let path = project_path(&root, name)?;
+    let _lock = PROJECT_CHANGES.lock().map_err(error)?;
+    ensure_available(&root, name)?;
+    fs::rename(staging.path(), &path).map_err(error)?;
+    grant(app, &path)
+}
+
 #[tauri::command]
 pub async fn mobile_projects(app: AppHandle, action: ProjectAction) -> Result<ProjectResult> {
     tauri::async_runtime::spawn_blocking(move || run_projects(&app, action))

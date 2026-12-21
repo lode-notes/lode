@@ -59,6 +59,14 @@ Open **Sync version history** from a synced note’s file or tab menu. You can a
 
 Each synced file keeps its current copy and up to 15 previous revisions after cleanup. Sync keeps the five most recent previous revisions and one additional revision per UTC day for today and the previous nine days, when those days contain older changes. Previous revisions expire 30 days after replacement at the latest. [Cloud retention policy](https://lodenotes.com/sync/retention/).
 
+## Back up or recover a synced project
+
+In **Lode Sync**, open or unlock your cloud project. Choose **Download whole project as ZIP** to save the current cloud copy, including attachments you haven’t downloaded to this device. The ZIP contains the notes, folders, and attachments that finished syncing. Store the ZIP somewhere you control and protect it as you would any copy of your project files.
+
+Choose **Recover project** to see available daily backups. Pick a date, review the counts of notes, attachments, and folders, and choose **Open recovered copy**. Lode creates a separate local project you can open and edit. On desktop you choose its location. On mobile it appears in **Projects**.
+
+Lode creates one encrypted backup per UTC day after the project starts syncing, while the account has active Sync access. Lode holds backups for up to seven days. Revisions and attachments still held by backups count toward Sync storage. You can access existing backups during the read-only grace period until they expire. Deleting the cloud project removes access to its backups.
+
 ## Understand encryption, pausing, and cancellation
 
 Lode encrypts names, paths, and contents before upload. The service can see account information, opaque IDs, item types, sizes, and timing. Local notes stay readable on disk. Resetting sign-in doesn't recover encrypted copies.

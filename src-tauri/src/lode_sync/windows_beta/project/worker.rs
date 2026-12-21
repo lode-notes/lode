@@ -515,30 +515,10 @@ impl Worker {
             return defer();
         }
         let kind: FileKind = serde_json::from_value(raw["kind"].clone())?;
-        let operation: Uuid = serde_json::from_value(raw["operation_id"].clone())?;
-        if existing.is_some_and(|v| v.kind != kind) || !raw["attachment_id"].is_null() {
+        if existing.is_some_and(|v| v.kind != kind) {
             return Err(invalid("Sync item kind changed"));
         }
-        let mut incoming = if raw["ciphertext"].is_null() {
-            None
-        } else {
-            let ciphertext = raw["ciphertext"]
-                .as_str()
-                .ok_or_else(|| invalid("Invalid record ciphertext"))?;
-            if ciphertext.len() > 524_288_usize.div_ceil(3) * 4 {
-                return Err(invalid("Oversize record ciphertext"));
-            }
-            let data = STANDARD.decode(ciphertext).map_err(io::Error::other)?;
-            let context = crypto::Content::Record {
-                project: binding.project,
-                item,
-                operation,
-                kind: kind.crypto(),
-                attachment: None,
-            };
-            let plaintext = context.decrypt(key, &data).map_err(io::Error::other)?;
-            Some(Record::decode(&plaintext, kind)?)
-        };
+        let mut incoming = Record::from_row(binding.project, item, kind, &raw, key)?;
         let baseline = existing.and_then(|v| v.baseline.as_ref());
         let pending = existing.and_then(|v| {
             v.pending

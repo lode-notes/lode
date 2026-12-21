@@ -29,7 +29,9 @@ When devices edit separate lines of the same Markdown revision, Lode can combine
 
 On another device, choose **List cloud attachments**, then **Download** beside a file. Lode checks the current revision, authenticates the bytes, verifies size and SHA-256, and writes only if the destination is vacant. **Browse version history** lets you review and restore retained note and attachment versions. Restoring writes a new cloud revision against the version you reviewed.
 
-Sync keeps the current copy of each file and up to 15 previous revisions after cleanup. It keeps the five most recent previous revisions and one additional revision per UTC day for today and the previous nine days, when those days contain older changes. Previous revisions expire 30 days after replacement at the latest. Versions already stored when this policy takes effect keep their existing retention window. Restore points apply to individual files.
+Sync keeps the current copy of each file and up to 15 previous revisions after cleanup. It keeps the five most recent previous revisions and one additional revision per UTC day for today and the previous nine days, when those days contain older changes. Previous revisions expire 30 days after replacement at the latest. Versions already stored when this policy takes effect keep their existing retention window. File history restores individual files.
+
+**Recover project** opens a point-in-time copy in a new, local project. The service captures one backup per UTC day during the existing maintenance cycle while the account can write, with up to seven days of retention. A backup pins the encrypted revisions and attachment blobs that were current at capture. These bytes continue to count against the account quota until they can be reclaimed. Per-file history applies its own retention rules. **Download whole project as ZIP** captures the current cloud project and downloads all included attachments, including uncached attachments. Both actions require an unlocked project and a network connection.
 
 Keys are separate from account sign-in. Only the device gets the passphrase and recovery key. Local files remain readable on disk, and Lode's private local journal can contain copies of pending note edits, interrupted writes, and shared revisions used for merging. The service sees account information, opaque IDs, item kinds, sizes, and timing. Paths, titles, and contents are encrypted before upload. Keep access to an unlocked device, the passphrase, or the separate recovery key for account recovery.
 
@@ -126,6 +128,8 @@ In a configured Android or iPhone build, tap **Lode Sync**, sign in, and unlock 
 Project-wide Markdown changes, including note moves and link updates, use an encrypted local undo history. Use **Undo last project change** or **Redo project change** from the command palette. Lode checks the current notes before changing them again. Each change can include up to 1,000 notes or 4 MiB of text changes.
 
 Use **Export current project as ZIP** in the Projects picker or **Export project archive** from the command palette. The ZIP includes saved notes, folders, and verified attachment bytes. Connect to Sync to export a project with cloud attachments and let pending attachment uploads finish first.
+
+To work from the current cloud copy, open the unlocked project in **Lode Sync** and tap **Download whole project as ZIP**. Tap **Recover project** to open a daily cloud backup as a local project.
 
 On Android, saving Sync changes schedules a one-off job that can send them with the editor closed when Android grants runtime and network access. The job checks for local writes before contacting the service. On iPhone, an upload already in progress can briefly continue when you switch apps if iOS grants time. Opening Lode still wakes Sync promptly.
 

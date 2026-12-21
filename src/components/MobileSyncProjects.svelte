@@ -1,6 +1,7 @@
 <script lang="ts">
   import SettingsBackButton from './SettingsBackButton.svelte';
   import LodeDevicePairing from './LodeDevicePairing.svelte';
+  import LodeSyncProjectBackups, { type ProjectBackup } from './LodeSyncProjectBackups.svelte';
   import SyncNoteDiff from './SyncNoteDiff.svelte';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { attachmentBase64, listMobileSyncProjects, mobileSync, mobileSyncProjectName, restoreSyncedNoteLineEndings, type MobileSyncProject, type MobileSyncProgress, type DevicePairingReply } from '../lib/mobile-sync';
@@ -14,12 +15,13 @@
   import type { KeyboardSettings } from '../lib/keyboard';
   import type { TypingPreferences } from '../lib/theme';
 
-  let { initialProject, initialHistoryPath, generation, recovered, issue, progress, listPattern, loadEditor, caret, typography, keyboard, oncopy, onsync, onopen, onediting }: {
+  let { initialProject, initialHistoryPath, generation, recovered, issue, progress, listPattern, loadEditor, caret, typography, keyboard, oncopy, onsync, onopen, onopenlocal, onediting }: {
     initialProject?: string; initialHistoryPath?: string;
     generation: number; recovered: number; issue: string; progress: MobileSyncProgress[]; listPattern: readonly OrderedListMarker[];
     loadEditor: () => Promise<typeof import('./Editor.svelte')>; caret: CaretPreferences; typography: TypingPreferences; keyboard: KeyboardSettings;
     oncopy: (text: string) => Promise<void>; onsync: () => void; onediting: (editing: boolean) => void;
     onopen: (project: MobileSyncProject) => Promise<void>;
+    onopenlocal: (root: string) => Promise<void>;
   } = $props();
 
   type Summary = { item: string; path: string; state: 'synced' | 'queued' | 'conflict' };
@@ -695,6 +697,17 @@
         <button class="secondary" disabled={busy} onclick={() => { captureOpen = true; }}>Quick capture to Inbox</button>
         <button class="secondary" disabled={busy} onclick={listAttachments}>{attachments ? 'Refresh attachments' : 'Attachments'}</button>
       </div>
+      {#key project}
+        <LodeSyncProjectBackups disabled={busy} onbusy={(working) => { busy = working; }}
+          list={() => mobileSync<ProjectBackup[]>({ type: 'list_project_backups', project })}
+          download={() => mobileSync<string | null>({
+            type: 'export_cloud_project', project, name: mobileSyncProjectName(project, localProjects.find(({ id }) => id === project)?.name),
+          })}
+          recover={async (backupId, name) => {
+            const root = await mobileSync<string>({ type: 'open_project_backup', project, backupId, name });
+            if (mounted) await onopenlocal(root);
+          }} />
+      {/key}
       {#if attachments}
         <button class="secondary" disabled={busy || attachmentPending} onclick={() => attachmentPicker?.click()}>Add attachment</button>
         <input bind:this={attachmentPicker} type="file" hidden accept="image/*,application/pdf,audio/*,video/*" onchange={(event) => {

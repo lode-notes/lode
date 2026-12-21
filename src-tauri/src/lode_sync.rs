@@ -133,6 +133,19 @@ pub(crate) enum ProjectAction {
         #[serde(default)]
         recovery_copy: bool,
     },
+    ExportCloudProject {
+        project_id: uuid::Uuid,
+        name: String,
+    },
+    ListProjectBackups {
+        project_id: uuid::Uuid,
+    },
+    OpenProjectBackup {
+        project_id: uuid::Uuid,
+        backup_id: uuid::Uuid,
+        parent: String,
+        name: String,
+    },
     LocateMovedProject {
         root: String,
         project_id: uuid::Uuid,

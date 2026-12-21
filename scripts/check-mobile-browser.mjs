@@ -274,6 +274,21 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
                 return;
               case 'notes': return syncNotes().map(({ item, path, state }) => ({ item, path, state }));
               case 'folders': return ['Empty synced folder'];
+              case 'export_cloud_project':
+                sessionStorage.setItem('sync-project-download', JSON.stringify(action));
+                return 'Saved Field Notes.zip.';
+              case 'list_project_backups': return [
+                { id: 'current-backup', createdAt: '2026-01-03T12:00:00Z', notes: 3, attachments: 0, folders: 2 },
+                { id: 'older-backup', createdAt: '2026-01-02T12:00:00Z', notes: 1, attachments: 1, folders: 0 },
+              ];
+              case 'open_project_backup': {
+                sessionStorage.setItem('sync-project-recovery', JSON.stringify(action));
+                const root = `/private/Projects/${action.name}`;
+                projects.add(action.name);
+                files.set(`${root}/Recovered.md`, '# Recovered cloud note');
+                save();
+                return root;
+              }
               case 'attachments': {
                 const files = [{ item: 'attachment', path: 'Notes/Reference.txt', bytes: 14, revision: '1' }];
                 const added = sessionStorage.getItem('sync-attachment-sent');
@@ -630,6 +645,30 @@ test('installed Visual Workspace opens its board, graph, and Canvas embed on mob
     await graph.getByRole('button', { name: 'Close dialog' }).tap();
   }, false, false, bundle);
 });
+
+test('mobile Sync exports the current project and opens the selected daily backup locally', { timeout: 60_000 }, () =>
+  withMobile(async (page, tools) => {
+    await page.evaluate(() => {
+      sessionStorage.setItem('sync-email', 'fixture@example.com');
+      sessionStorage.setItem('sync-unlocked', 'true');
+      sessionStorage.setItem('sync-project-name', 'Field Notes');
+    });
+    await page.reload();
+    await tools.getByRole('button', { name: 'Lode Sync', exact: true }).tap();
+    const sync = page.getByRole('dialog', { name: 'Lode Sync (beta)' });
+    await sync.getByRole('heading', { name: 'Field Notes' }).waitFor();
+    await sync.getByRole('button', { name: 'Download whole project as ZIP' }).tap();
+    await sync.getByText('Saved Field Notes.zip.').waitFor();
+    assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('sync-project-download')).name), 'Field Notes');
+    await sync.getByRole('button', { name: 'Recover project' }).tap();
+    await sync.getByLabel('Backup date').selectOption('older-backup');
+    await sync.getByText(/1 note, 1 attachment, 0 folders/).waitFor();
+    assert.match(await sync.getByLabel('Recovered folder name').inputValue(), /^Recovered project 2026-01-0[23]$/);
+    await sync.getByRole('button', { name: 'Open recovered copy' }).tap();
+    await sync.waitFor({ state: 'hidden' });
+    await page.getByRole('tab', { name: 'Recovered', exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('sync-project-recovery')).backupId), 'older-backup');
+  }, true));
 
 test('mobile Sync opens directly and preserves both versions of an offline edit automatically', { timeout: 60_000 }, () =>
   withMobile(async (page, tools) => {

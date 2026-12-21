@@ -9473,7 +9473,11 @@
       }}>
         <MobileSyncProjects initialProject={model.vault instanceof MobileSyncVault ? model.vault.project.id : undefined} initialHistoryPath={syncHistoryPath} generation={mobileSyncGeneration} recovered={mobileSyncRecovered} issue={mobileSyncIssue} progress={mobileSyncProgress}
           {listPattern} {loadEditor} caret={caretPreferences} typography={theme.typography} {keyboard} oncopy={copy} onsync={() => wakeMobileSync()}
-          onopen={openMobileSyncWorkspace} onediting={(editing) => { mobileSyncEditing = editing; }} />
+          onopen={openMobileSyncWorkspace} onopenlocal={async (root) => {
+            await switchVault(undefined, undefined, root);
+            if (model.vault?.root !== root) throw model.error || 'Could not open the recovered project. Find it in the Projects picker.';
+            closeModal();
+          }} onediting={(editing) => { mobileSyncEditing = editing; }} />
       </LodeSyncSettings>
     {:else if syncBeta}
       <LodeSyncSettings vault={model.vault} issue={syncIssue} round={desktopSyncRound} historyPath={syncHistoryPath} inspectProject onsync={() => wakeDesktopSync()} onopen={async (root) => {

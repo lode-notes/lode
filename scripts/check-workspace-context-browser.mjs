@@ -887,10 +887,24 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
     { type: 'locate_moved_project', root: '/Projects/Moved', projectId },
     { type: 'open_cloud_project', parent: '/Projects', name: 'Recovery', projectId, recoveryCopy: true },
   ]);
+  await sync.getByRole('button', { name: 'Download whole project as ZIP' }).click();
+  await sync.getByText('Project ZIP saved.').waitFor();
+  await sync.getByRole('button', { name: 'Recover project' }).click();
+  await sync.getByLabel('Backup date').selectOption('older-backup');
+  await sync.getByText(/1 note, 1 attachment, 0 folders/).waitFor();
+  await sync.getByLabel('Recovered folder name').fill('Dated recovery');
+  await sync.getByRole('button', { name: 'Open recovered copy' }).click();
+  await sync.waitFor({ state: 'hidden' });
+  await page.getByRole('tab', { name: 'Dated recovery', exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.syncBackups), [
+    { type: 'export_cloud_project', projectId, name: 'Recovery' },
+    { type: 'open_project_backup', parent: '/Projects', name: 'Dated recovery', projectId, backupId: 'older-backup' },
+  ]);
 }, () => {
   const projectId = '28b01a73-9c3d-46fd-951c-c5dbba2876d4';
   window.syncRepairs = [];
   window.syncRestores = [];
+  window.syncBackups = [];
   let reviewed = false;
   const activity = () => ({ projectId, paused: false, downloadOnly: false, lastSuccess: Date.parse('2026-01-01T12:00:00Z'),
     uploads: ['Pending.md'], downloads: [], blocked: [], noteReviews: reviewed ? [] : ['Saved copy.md'], attachmentReviews: 0 });
@@ -905,6 +919,7 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
         case 'plugin:dialog|open':
           if (args.options.title === 'Choose the folder you moved') return '/Projects/Moved';
           if (args.options.title === 'Choose where to create the recovery folder') return '/Projects';
+          if (args.options.title === 'Choose where to create the recovered project') return '/Projects';
           return '/Projects/Studio';
         case 'plugin:path|join': return args.paths.join('/');
         case 'plugin:fs|read_dir': return [{ name: `${args.path.split('/').at(-1)}.md`, isFile: true, isDirectory: false, isSymlink: false }];
@@ -931,6 +946,12 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
             case 'rebuild_sync': window.syncRepairs.push(action); return null;
             case 'locate_moved_project': window.syncRepairs.push(action); return { root: action.root };
             case 'open_cloud_project': window.syncRepairs.push(action); return { root: `${action.parent}/${action.name}` };
+            case 'export_cloud_project': window.syncBackups.push(action); return '/Projects/Recovery.zip';
+            case 'list_project_backups': return [
+              { id: 'current-backup', createdAt: '2026-01-03T12:00:00Z', notes: 2, attachments: 0, folders: 1 },
+              { id: 'older-backup', createdAt: '2026-01-02T12:00:00Z', notes: 1, attachments: 1, folders: 0 },
+            ];
+            case 'open_project_backup': window.syncBackups.push(action); return { root: `${action.parent}/${action.name}` };
             default: return null;
           }
         }

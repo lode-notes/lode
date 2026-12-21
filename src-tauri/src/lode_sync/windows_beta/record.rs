@@ -1,8 +1,10 @@
 use super::crypto;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{io, path::Path};
+use uuid::Uuid;
 
 pub(super) const MAX_NOTE: usize = 360 * 1024;
 
@@ -38,6 +40,40 @@ struct Wire {
 }
 
 impl Record {
+    pub(super) fn from_row(
+        project: Uuid,
+        item: Uuid,
+        kind: FileKind,
+        row: &Value,
+        key: &crypto::Key,
+    ) -> io::Result<Option<Self>> {
+        let operation: Uuid = serde_json::from_value(row["operation_id"].clone())?;
+        if !row["attachment_id"].is_null() {
+            return Err(invalid("Unexpected attachment on a note or folder"));
+        }
+        if row["ciphertext"].is_null() {
+            return Ok(None);
+        }
+        const RECORD_LIMIT: usize = 512 * 1024;
+        let ciphertext = row["ciphertext"]
+            .as_str()
+            .filter(|text| text.len() <= RECORD_LIMIT.div_ceil(3) * 4)
+            .ok_or_else(|| invalid("Invalid record ciphertext"))?;
+        let data = STANDARD.decode(ciphertext).map_err(io::Error::other)?;
+        if data.len() > RECORD_LIMIT {
+            return Err(invalid("Oversize record ciphertext"));
+        }
+        let context = crypto::Content::Record {
+            project,
+            item,
+            operation,
+            kind: kind.crypto(),
+            attachment: None,
+        };
+        let plaintext = context.decrypt(key, &data).map_err(io::Error::other)?;
+        Ok(Some(Self::decode(&plaintext, kind)?))
+    }
+
     pub(super) fn encode(&self) -> io::Result<Vec<u8>> {
         Ok(serde_json::to_vec(&Wire {
             version: 1,
