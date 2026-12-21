@@ -167,6 +167,47 @@ test('the search client refreshes changed tags, aliases, and links for an unchan
   assert.deepEqual(sent.filter(({ type }) => type === 'sync').flatMap(({ upsert }) => upsert), [initial, tagUpdate, aliasUpdate, linkUpdate]);
 });
 
+test('the search worker pages cached rankings and invalidates them when the index changes', async (t) => {
+  let receive;
+  let respond;
+  t.mock.method(IndexedSearchDocument.prototype, 'search');
+  const previousListener = Object.getOwnPropertyDescriptor(globalThis, 'addEventListener');
+  const previousPost = Object.getOwnPropertyDescriptor(globalThis, 'postMessage');
+  Object.defineProperty(globalThis, 'addEventListener', { configurable: true, value: (_, listener) => { receive = listener; } });
+  Object.defineProperty(globalThis, 'postMessage', { configurable: true, value: (response) => {
+    if (response.type !== 'progress') respond(response);
+  } });
+  t.after(() => {
+    if (previousListener) Object.defineProperty(globalThis, 'addEventListener', previousListener);
+    else delete globalThis.addEventListener;
+    if (previousPost) Object.defineProperty(globalThis, 'postMessage', previousPost);
+    else delete globalThis.postMessage;
+  });
+  await server.ssrLoadModule('/src/lib/search-worker.ts');
+  const sync = (upsert) => receive({ data: { type: 'sync', remove: [], upsert } });
+  const request = (data) => new Promise((resolve) => { respond = resolve; receive({ data }); });
+  const query = { type: 'search', query: 'needle', matchCase: false, sort: 'name', excludedFolders: [], offset: 0, limit: 1 };
+  sync(['A.md', 'B.md', 'C.md'].map((path) => ({ path, source: 'needle' })));
+  const first = (await request({ ...query, id: 1 })).page;
+  assert.deepEqual(first.paths, ['A.md', 'B.md', 'C.md']);
+  assert.deepEqual(first.results.map(({ path }) => path), ['A.md']);
+  const next = (await request({ type: 'page', id: 2, ranking: first.ranking, offset: 1, limit: 2 })).page;
+  assert.deepEqual(next.paths, []);
+  assert.deepEqual(next.results.map(({ path }) => path), ['B.md', 'C.md']);
+  const cached = (await request({ ...query, id: 3, offset: 1, limit: 2 })).page;
+  assert.equal(cached.ranking, first.ranking);
+  assert.equal(IndexedSearchDocument.prototype.search.mock.callCount(), 3);
+
+  sync([{ path: 'A.md', source: 'new text' }]);
+  const expired = (await request({ type: 'page', id: 4, ranking: first.ranking, offset: 1, limit: 2 })).page;
+  assert.equal(expired.ranking, undefined);
+  const refreshed = (await request({ ...query, id: 5 })).page;
+  assert.deepEqual(refreshed.paths, ['B.md', 'C.md']);
+  assert.equal(IndexedSearchDocument.prototype.search.mock.callCount(), 6);
+  const reversed = (await request({ ...query, id: 6, sort: 'name-desc' })).page;
+  assert.deepEqual(reversed.paths, ['C.md', 'B.md']);
+});
+
 test('project search rejects an unreadable worker response and starts a fresh worker', async (t) => {
   const workers = [];
   class SearchWorker extends EventTarget {

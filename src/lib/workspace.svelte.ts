@@ -17,6 +17,7 @@ import { frontmatter, frontmatterMetadata, migrateNoteProperties, noteProperties
 import type { PropertyChangeRequest, PropertyValue } from './frontmatter';
 import type { MarkdownFormatOptions, MarkdownLineChange } from './markdown-quality';
 import type { LinkOccurrence, NoteOccurrence, OccurrenceScan, OutgoingOccurrence } from './note-links';
+import { NoteLinkIndex } from './note-link-index';
 import { tagInBranch, tagKey, tagName } from './note-tags';
 import type { TagBranch } from './note-tags';
 import { collectTagSchemas } from './tag-schemas';
@@ -594,6 +595,19 @@ export class Workspace {
     return { aliases, resolver: new LinkResolver(paths, aliases) };
   });
   readonly resolver = $derived(this.wikiCatalog.resolver);
+  // Keep unsaved text out of the project-wide snapshot so typing only invalidates the draft links.
+  private readonly savedLinkSources = $derived.by(() => {
+    const notes = this.notes.map(({ path }) => ({ path, links: this.index.get(path)?.links ?? [] }));
+    return { notes, order: new Map(notes.map(({ path }, index) => [path, index])), resolver: this.resolver };
+  });
+  private savedLinkBuild?: { source: Workspace['savedLinkSources']; result: Promise<NoteLinkIndex> };
+  private readonly draftLinks = $derived.by(() => {
+    const links = new NoteLinkIndex(this.resolver);
+    for (const [path, document] of this.documents) {
+      if (document.dirty) links.add(path, withMarkdownSyntax(this.pluginMarkdownSyntax, () => noteMetadata(document.draft)).links);
+    }
+    return links;
+  });
   linkSettings = $state.raw(loadLinkSettings());
 
   updateLinkSettings(settings: LinkSettings, persist = true) {
@@ -786,6 +800,7 @@ export class Workspace {
       this.pluginDiskOffset = 0;
       this.entries = entries;
       this.noteAnalysis.stop();
+      this.savedLinkBuild = undefined;
       this.index.clear();
       this.canvasIndex.clear();
       this.searchDates.clear();
@@ -1366,41 +1381,68 @@ export class Workspace {
     return { paths, skipped: this.indexMisses };
   }
 
-  async localGraph(path: string, signal: AbortSignal, limit = 30): Promise<LocalGraphSnapshot> {
-    const resolver = this.resolver;
-    const notes = this.notes;
-    const snapshot: LocalGraphSnapshot = { neighbors: [], truncated: false, skipped: this.indexMisses };
-    const outgoing = new Set<string>();
-    for (const link of this.indexedLinks(path)) {
-      const target = resolver.resolve(path, link);
-      if (target && target !== path && isMarkdown(target)) outgoing.add(target);
-    }
-    // Use indexed links rather than re-reading notes or building a project-wide graph.
-    for (let offset = 0; offset < notes.length && !signal.aborted; offset += 32) {
-      for (const { path: source } of notes.slice(offset, offset + 32)) {
-        if (source === path) continue;
-        const pointsOut = outgoing.has(source);
-        const pointsIn = this.indexedLinks(source).some((link) => resolver.resolve(source, link) === path);
-        if (!pointsOut && !pointsIn) continue;
-        if (snapshot.neighbors.length === limit) {
-          snapshot.truncated = true;
-          return snapshot;
-        }
-        snapshot.neighbors.push({ path: source, direction: pointsOut ? (pointsIn ? 'both' : 'outgoing') : 'incoming' });
+  private async buildNoteLinkIndex(source: Workspace['savedLinkSources']) {
+    const links = new NoteLinkIndex(source.resolver);
+    let started = performance.now();
+    for (const { path, links: outgoing } of source.notes) {
+      links.add(path, outgoing);
+      if (performance.now() - started > 12) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (this.savedLinkBuild?.source !== source) break;
+        started = performance.now();
       }
-      if (offset + 32 < notes.length) await new Promise((resolve) => setTimeout(resolve, 0));
     }
-    return snapshot;
+    return links;
+  }
+
+  private async resolvedNoteLinks(signal: AbortSignal) {
+    const vault = this.vault;
+    while (!signal.aborted && vault === this.vault) {
+      const source = this.savedLinkSources;
+      if (this.savedLinkBuild?.source !== source) {
+        this.savedLinkBuild = { source, result: this.buildNoteLinkIndex(source) };
+      }
+      const saved = await this.savedLinkBuild.result;
+      if (signal.aborted || vault !== this.vault) return;
+      if (this.savedLinkSources === source) {
+        return { saved, drafts: this.draftLinks, order: source.order, resolver: source.resolver };
+      }
+    }
+  }
+
+  async localGraph(path: string, signal: AbortSignal, limit = 30): Promise<LocalGraphSnapshot> {
+    const index = await this.resolvedNoteLinks(signal);
+    const skipped = this.indexMisses;
+    if (!index || signal.aborted) return { neighbors: [], truncated: false, skipped };
+    const { saved, drafts, order } = index;
+    const outgoing = drafts.outgoing.get(path) ?? saved.outgoing.get(path);
+    const incoming = new Set(drafts.sources(path));
+    for (const source of saved.sources(path) ?? []) if (!drafts.outgoing.has(source)) incoming.add(source);
+    const paths = [...new Set([...incoming, ...(outgoing ?? [])])]
+      .filter((neighbor) => neighbor !== path && order.has(neighbor))
+      .sort((a, b) => order.get(a)! - order.get(b)!);
+    const neighbors = paths.slice(0, limit).map((neighbor) => ({
+      path: neighbor,
+      direction: outgoing?.has(neighbor) ? (incoming.has(neighbor) ? 'both' as const : 'outgoing' as const) : 'incoming' as const,
+    }));
+    return { neighbors, truncated: paths.length > limit, skipped };
   }
 
   async incomingLinks(path: string, signal: AbortSignal, block?: string): Promise<OccurrenceScan<LinkOccurrence>> {
+    const vault = this.vault;
     const { linkOccurrences } = await import('./note-links');
-    const resolver = this.resolver;
+    if (signal.aborted || vault !== this.vault) return { results: [], skipped: this.indexMisses };
+    const index = await this.resolvedNoteLinks(signal);
+    if (!index || signal.aborted) return { results: [], skipped: this.indexMisses };
+    const { saved, drafts, order, resolver } = index;
     const pointsHere = (source: string, link: VaultLink) => (block === undefined || linkFragment(link.target) === `^${block}`)
       && resolver.resolve(source, link) === path;
-    return this.scanOccurrences(path, signal, (source, indexed, draft) => draft !== undefined
-      || Boolean(indexed?.links.some((link) => pointsHere(source, link))),
-    (source, text) => linkOccurrences(source, text, (link) => pointsHere(source, link), block !== undefined), block !== undefined);
+    // Inspect open drafts even when their parsed metadata omits a link that has a source range.
+    const paths = [...new Set([...(saved.sources(path, block) ?? []), ...drafts.outgoing.keys()])]
+      .filter((source) => (source !== path || block !== undefined) && order.has(source))
+      .sort((a, b) => order.get(a)! - order.get(b)!);
+    return this.scanOccurrences(paths, signal, (source, text) =>
+      linkOccurrences(source, text, (link) => pointsHere(source, link), block !== undefined));
   }
 
   async outgoingLinks(path: string, signal: AbortSignal): Promise<OutgoingOccurrence[]> {
@@ -1429,8 +1471,10 @@ export class Workspace {
     const names = [noteTitle(path), ...this.noteAliases(path)];
     const pattern = mentionPattern(names);
     const prefilter = new RegExp(mentionPattern(names.map((name) => name.toLowerCase())).source, 'iu');
-    return this.scanOccurrences(path, signal, (_, indexed, draft) => prefilter.test(draft?.toLowerCase() ?? indexed?.text ?? ''),
-      (source, text) => mentionOccurrences(source, text, pattern));
+    return this.scanOccurrences(this.notes.map(({ path }) => path), signal, (source, text) => mentionOccurrences(source, text, pattern), (source) => {
+      const document = this.documents.get(source);
+      return source !== path && prefilter.test(document?.dirty ? document.draft.toLowerCase() : this.index.get(source)?.text ?? '');
+    });
   }
 
   async convertMention(path: string, entry: NoteOccurrence) {
@@ -1446,22 +1490,17 @@ export class Workspace {
     });
   }
 
-  private async scanOccurrences<T>(path: string, signal: AbortSignal,
-    candidate: (source: string, indexed: IndexedNote | undefined, draft: string | undefined) => boolean,
-    evaluate: (source: string, text: string) => T[], includeCurrent = false): Promise<OccurrenceScan<T>> {
+  private async scanOccurrences<T>(notes: readonly string[], signal: AbortSignal, evaluate: (source: string, text: string) => T[],
+    candidate?: (source: string) => boolean): Promise<OccurrenceScan<T>> {
     const vault = this.vault;
-    const notes = this.notes;
     const results: T[] = [];
     let skipped = this.indexMisses;
     const running = () => !signal.aborted && vault === this.vault;
     for (let offset = 0; offset < notes.length && running(); offset += 32) {
-      const paths = notes.slice(offset, offset + 32).filter(({ path: source }) => {
-        if (source === path && !includeCurrent) return false;
-        const doc = this.documents.get(source);
-        return candidate(source, this.index.get(source), doc?.dirty ? doc.draft : undefined);
-      });
+      const batchPaths = notes.slice(offset, offset + 32);
+      const paths = candidate ? batchPaths.filter(candidate) : batchPaths;
       for (let start = 0; start < paths.length && running(); start += 4) {
-        const batch = await Promise.allSettled(paths.slice(start, start + 4).map(async ({ path: source }) => {
+        const batch = await Promise.allSettled(paths.slice(start, start + 4).map(async (source) => {
           const text = await this.previewNote(source, vault);
           if (text === undefined) throw new Error('Note unavailable');
           return { source, text };

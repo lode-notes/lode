@@ -21,11 +21,13 @@ export interface SearchPage {
   paths: string[];
   results: VaultSearchResult[];
   totalBlocks?: number;
+  ranking?: number;
 }
 
+type SearchJob = ({ type: 'search' } & SearchOptions) | { type: 'page'; ranking: number; offset: number; limit: number };
 export type SearchRequest = { type: 'sync'; remove: string[]; upsert: SearchDocument[] }
   | { type: 'cancel'; id: number }
-  | ({ type: 'search'; id: number } & SearchOptions);
+  | (SearchJob & { id: number });
 export type SearchResponse = { id: number; type: 'progress' }
   | { id: number; type: 'result'; page: SearchPage }
   | { id: number; type: 'error'; message: string };
@@ -80,11 +82,11 @@ export class VaultSearchClient {
     this.semantic = undefined;
   }
 
-  async runSemantic(documents: Iterable<SearchDocument>, model: string, query: string, limit: number,
+  async runSemantic(documents: Iterable<SearchDocument>, model: string, query: string,
     excludedFolders: readonly string[], signal: AbortSignal, onprogress: (completed: number, total: number) => void) {
     const { SemanticVaultSearch } = await import('./search-semantic');
     signal.throwIfAborted();
-    return (this.semantic ??= new SemanticVaultSearch()).run(documents, model, query, limit, excludedFolders, signal, onprogress);
+    return (this.semantic ??= new SemanticVaultSearch()).run(documents, model, query, Infinity, excludedFolders, signal, onprogress);
   }
 
   async run(documents: Iterable<SearchDocument>, options: SearchOptions, signal: AbortSignal): Promise<SearchPage> {
@@ -105,6 +107,17 @@ export class VaultSearchClient {
       worker.postMessage({ type: 'sync', remove, upsert } satisfies SearchRequest);
       this.documents = next;
     }
+    return this.request(worker, { type: 'search', ...options }, signal);
+  }
+
+  async nextPage(ranking: number, offset: number, limit: number, signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (!this.worker) return;
+    const page = await this.request(this.worker, { type: 'page', ranking, offset, limit }, signal);
+    return page.ranking === ranking ? page.results : undefined;
+  }
+
+  private request(worker: Worker, request: SearchJob, signal: AbortSignal): Promise<SearchPage> {
     const id = ++this.serial;
     return new Promise((resolve, reject) => {
       const abort = () => {
@@ -126,7 +139,7 @@ export class VaultSearchClient {
       };
       signal.addEventListener('abort', abort, { once: true });
       this.pending.set(id, { finish, timer: this.watchdog() });
-      try { worker.postMessage({ type: 'search', id, ...options } satisfies SearchRequest); }
+      try { worker.postMessage({ ...request, id } satisfies SearchRequest); }
       catch (error) { finish(error); }
     });
   }

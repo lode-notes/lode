@@ -10,19 +10,44 @@ const documents = new Map<string, IndexedSearchDocument>();
 const running = new Set<number>();
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const byPath = (a: string, b: string) => byName.compare(a, b) || (a < b ? -1 : Number(a > b));
+type RankedHit = { document: IndexedSearchDocument; hit: ScoredMatch };
+type Ranking = { id: number; paths: string[]; hits: RankedHit[] };
+const rankings = new Map<string, Ranking>();
+let indexRevision = 0;
 
 function send(response: SearchResponse) { globalThis.postMessage(response); }
 
+function sendPage(id: number, ranking: Ranking | undefined, offset: number, limit: number, includePaths: boolean) {
+  try {
+    send({ id, type: 'result', page: {
+      ranking: ranking?.id,
+      paths: includePaths ? ranking?.paths ?? [] : [],
+      results: ranking?.hits.slice(offset, offset + limit).map(({ document, hit }) => document.result(hit)) ?? [],
+    } });
+  } catch (error) {
+    send({ id, type: 'error', message: error instanceof Error ? error.message : String(error) });
+  }
+}
+
 async function search(request: Extract<SearchRequest, { type: 'search' }>) {
   const { id, query, matchCase, limit, offset, sort, excludedFolders, excludePath, mode } = request;
+  const revision = indexRevision;
+  const key = JSON.stringify([query, matchCase, sort, excludedFolders, excludePath]);
   running.add(id);
   try {
+    const cached = mode !== 'blocks' && rankings.get(key);
+    if (cached) {
+      rankings.delete(key);
+      rankings.set(key, cached);
+      sendPage(id, cached, offset, limit, true);
+      return;
+    }
     const expression = parseSearch(query);
     if (!expression) {
       send({ id, type: 'result', page: { paths: [], results: [] } });
       return;
     }
-    const hits: { document: IndexedSearchDocument; hit: ScoredMatch }[] = [];
+    const hits: RankedHit[] = [];
     const index = [...documents.values()];
     const blockPaths: string[] = [];
     const blockResults: VaultSearchResult[] = [];
@@ -97,10 +122,14 @@ async function search(request: Extract<SearchRequest, { type: 'search' }>) {
       }
       return right.hit.score - left.hit.score || name || path;
     });
-    send({ id, type: 'result', page: {
-      paths: hits.map(({ document }) => document.document.path),
-      results: hits.slice(offset, offset + limit).map(({ document, hit }) => document.result(hit)),
-    } });
+    const ranking = { id, paths: hits.map(({ document }) => document.document.path), hits };
+    // A search can yield while the client publishes a newer index.
+    if (revision === indexRevision) {
+      rankings.delete(key);
+      rankings.set(key, ranking);
+      if (rankings.size > 3) rankings.delete(rankings.keys().next().value!);
+    }
+    sendPage(id, ranking, offset, limit, true);
   } catch (error) {
     send({ id, type: 'error', message: error instanceof Error ? error.message : String(error) });
   } finally {
@@ -111,9 +140,14 @@ async function search(request: Extract<SearchRequest, { type: 'search' }>) {
 globalThis.addEventListener('message', (event: MessageEvent<SearchRequest>) => {
   const request = event.data;
   if (request.type === 'sync') {
+    indexRevision++;
+    rankings.clear();
     for (const path of request.remove) documents.delete(path);
     for (const document of request.upsert) documents.set(document.path, new IndexedSearchDocument(document));
   } else if (request.type === 'cancel') {
     running.delete(request.id);
+  } else if (request.type === 'page') {
+    const ranking = [...rankings.values()].find(({ id }) => id === request.ranking);
+    sendPage(request.id, ranking, request.offset, request.limit, false);
   } else void search(request);
 });

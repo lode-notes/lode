@@ -47,6 +47,96 @@ async function runPaletteCommand(page, title) {
   await input.press('Enter');
 }
 
+test('project search appends ranked pages and replaces them when the corpus changes', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.evaluate(() => {
+    for (let number = 1; number <= 81; number++) {
+      window.watchFixture.add(`Note ${String(number).padStart(2, '0')}.md`, 'paginationneedle');
+    }
+    window.searchRequests = [];
+    window.Worker = class extends Worker {
+      constructor(url, options) {
+        super(url, options);
+        this.searchWorker = String(url).includes('search-worker');
+      }
+      postMessage(request, ...options) {
+        if (this.searchWorker && ['search', 'page'].includes(request.type)) {
+          window.searchRequests.push([request.type, request.offset, request.limit]);
+        }
+        super.postMessage(request, ...options);
+      }
+    };
+  });
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
+  await page.getByRole('tab', { name: 'Search', exact: true }).click();
+  const search = page.getByRole('textbox', { name: 'Search project', exact: true });
+  const results = page.getByRole('list', { name: 'Search results', exact: true });
+  const more = page.getByRole('button', { name: 'Show more files', exact: true });
+  await search.fill('content:paginationneedle');
+  await page.getByText('81 files', { exact: true }).waitFor();
+  await results.getByRole('button', { name: 'Note 40.md', exact: true }).waitFor();
+  assert.equal(await results.locator('.file').count(), 40);
+  await results.getByRole('button', { name: 'Note 01.md', exact: true }).evaluate((element) => { element.dataset.firstPage = ''; });
+  await more.click();
+  await results.getByRole('button', { name: 'Note 80.md', exact: true }).waitFor();
+  assert.equal(await results.locator('.file').count(), 80);
+  assert.equal(await results.locator('[data-first-page]').count(), 1);
+  assert.deepEqual(await page.evaluate(() => window.searchRequests.slice(-2)), [['search', 0, 40], ['page', 40, 40]]);
+
+  await page.locator('.document-pane[data-active] .cm-content').press('Control+End');
+  await page.keyboard.insertText('\n\npaginationneedle');
+  await page.getByText('82 files', { exact: true }).waitFor();
+  assert.equal(await results.locator('.file').count(), 80);
+  await more.click();
+  await results.getByRole('button', { name: 'Note 81.md', exact: true }).waitFor();
+  assert.equal(await results.locator('.file').count(), 82);
+  assert.deepEqual(await page.evaluate(() => window.searchRequests.slice(-2)), [['search', 0, 80], ['page', 80, 40]]);
+
+  await page.getByRole('combobox', { name: 'Sort search results' }).selectOption('name-desc');
+  await results.locator('.file').first().and(results.getByRole('button', { name: 'Note 81.md', exact: true })).waitFor();
+  assert.equal(await results.locator('.file').count(), 40);
+}, installWatchFixture));
+
+test('backlinks and the local graph reuse saved link resolution and account for unsaved edits', { timeout: 60000 }, () => withApp(async (page) => {
+  const observed = await page.evaluate(async () => {
+    const { Workspace } = await import('/src/lib/workspace.svelte.ts');
+    const model = new Workspace();
+    const source = 'Start here.md';
+    const target = 'Writing/Wiki links.md';
+    const resolver = model.resolver;
+    const resolve = resolver.resolve.bind(resolver);
+    let lookups = 0;
+    resolver.resolve = (from, link) => { lookups++; return resolve(from, link); };
+    const signal = new AbortController().signal;
+    const direction = async () => (await model.localGraph(target, signal)).neighbors.find(({ path }) => path === source)?.direction;
+    const first = await direction();
+    const initialLookups = lookups;
+    const backlink = (await model.incomingLinks(target, signal)).results.find(({ path }) => path === source)?.match;
+    lookups = 0;
+    const second = await direction();
+    const reusedLookups = lookups;
+
+    const document = model.documents.get(source);
+    const original = document.draft;
+    document.change('The link was removed.');
+    try {
+      const draft = await direction();
+      const stillLinked = (await model.incomingLinks(target, signal)).results.some(({ path }) => path === source);
+      return { first, initialLookups, backlink, second, reusedLookups, draft, stillLinked };
+    } finally {
+      document.change(original);
+    }
+  });
+  assert.ok(observed.initialLookups > 0);
+  assert.deepEqual({ ...observed, initialLookups: undefined }, {
+    first: 'both', initialLookups: undefined, backlink: 'an alias', second: 'both', reusedLookups: 0,
+    draft: 'outgoing', stillLinked: false,
+  });
+}, () => {
+  localStorage.setItem('lode.sample-notes.v1.Start here.md', '# Home\n\nLinked through [[A sample alias|an alias]].');
+  localStorage.setItem('lode.sample-notes.v1.Writing/Wiki links.md', '---\naliases: [A sample alias]\n---\n\n[[Start here]]');
+}));
+
 test('native project changes refresh affected folders in batches and reconcile missed events', { timeout: 60000 }, () => withApp(async (page) => {
   await page.clock.install();
   await page.getByRole('button', { name: 'Open project', exact: true }).click();
@@ -167,6 +257,12 @@ function installWatchFixture() {
         case 'plugin:fs|read_file':
           if (!entries.has(path)) throw new Error('File does not exist');
           return new TextEncoder().encode(entries.get(path));
+        case 'save_project_text': {
+          const current = entries.get(path);
+          if (current !== args.previous) return current;
+          entries.set(path, args.markdown);
+          return null;
+        }
         default: return null;
       }
     },

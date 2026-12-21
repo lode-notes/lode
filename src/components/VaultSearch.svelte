@@ -40,7 +40,8 @@
   let history = $state.raw<string[]>([]);
   let page = $state.raw(empty);
   let sort = $state<SearchSort>('relevance');
-  let limit = $state(pageSize);
+  let limit = pageSize;
+  let pagination: { signal: AbortSignal; next: (current: SearchPage) => Promise<SearchPage> } | undefined;
   let pending = $state(false);
   let workerError = $state('');
   let collapsed = $state(false);
@@ -77,17 +78,6 @@
   });
 
   $effect(() => {
-    query;
-    vaultKey;
-    matchCase;
-    sort;
-    includeHidden;
-    meaningSearch;
-    limit = pageSize;
-    expanded = new Set();
-  });
-
-  $effect(() => {
     if (meaningRequest && meaningRequest.query !== query.trim()) meaningRequest = undefined;
   });
 
@@ -95,30 +85,46 @@
     const text = query.trim();
     const project = vaultKey;
     const meaning = meaningSearch;
-    const displayKey = JSON.stringify([project, text, matchCase, sort, includeHidden, meaning?.model]);
+    const excludedFolders = includeHidden ? [] : hiddenFolders;
+    const displayKey = JSON.stringify([project, text, matchCase, sort, excludedFolders, meaning?.model]);
     if (displayedQuery !== displayKey) {
       displayedQuery = displayKey;
+      limit = pageSize;
+      expanded = new Set();
       page = empty;
     }
+    pagination = undefined;
     meaningProgress = undefined;
     workerError = '';
     if (!text || search.error) { pending = false; return; }
     if (meaning && loadingIndex) { pending = true; return; }
-    const options = { query: text, matchCase, sort, limit, offset: 0, excludedFolders: includeHidden ? [] : hiddenFolders };
+    const options = { query: text, matchCase, sort, limit, offset: 0, excludedFolders };
     const documents = model.searchCorpus;
     const controller = new AbortController();
+    const { signal } = controller;
     pending = true;
     const timer = setTimeout(async () => {
       try {
-        let next: SearchPage;
         if (meaning) {
-          next = await client.runSemantic(documents, meaning.model, text, limit, options.excludedFolders, controller.signal,
+          const ranked = await client.runSemantic(documents, meaning.model, text, excludedFolders, signal,
             (completed, total) => { meaningProgress = { completed, total }; });
+          if (signal.aborted) return;
+          page = { ...ranked, results: ranked.results.slice(0, options.limit) };
+          pagination = { signal, next: async (current) => ({ ...ranked, results: ranked.results.slice(0, current.results.length + pageSize) }) };
         } else {
-          const dated = dateSearchSort(options.sort) ? await model.searchDatedCorpus(documents, controller.signal) : documents;
-          next = await client.run(dated, options, controller.signal);
+          const corpus = dateSearchSort(options.sort) ? await model.searchDatedCorpus(documents, signal) : documents;
+          const first = await client.run(corpus, options, signal);
+          if (signal.aborted) return;
+          page = first;
+          pagination = { signal, next: async (current) => {
+            const offset = current.results.length;
+            if (current.ranking !== undefined) {
+              const results = await client.nextPage(current.ranking, offset, pageSize, signal);
+              if (results) return { ...current, results: [...current.results, ...results] };
+            }
+            return client.run(corpus, { ...options, limit: offset + pageSize }, signal);
+          } };
         }
-        if (!controller.signal.aborted) page = next;
       } catch (error) {
         if (!controller.signal.aborted) workerError = message(error);
       } finally {
@@ -127,6 +133,23 @@
     }, 140);
     return () => { clearTimeout(timer); controller.abort(); };
   });
+
+  async function showMoreFiles() {
+    const session = pagination;
+    if (!session || pending || session.signal.aborted) return;
+    const current = page;
+    pending = true;
+    try {
+      const next = await session.next(current);
+      if (session.signal.aborted) return;
+      limit = current.results.length + pageSize;
+      page = next;
+    } catch (error) {
+      if (!session.signal.aborted) workerError = message(error);
+    } finally {
+      if (!session.signal.aborted) pending = false;
+    }
+  }
 
   function remember() {
     const text = query.trim();
@@ -331,7 +354,7 @@
       {/each}
     </ul>
     {#if page.results.length < page.paths.length}
-      <button class="secondary show-more" disabled={pending} onclick={() => limit += pageSize}>Show more files</button>
+      <button class="secondary show-more" disabled={pending} onclick={showMoreFiles}>Show more files</button>
     {/if}
   {:else if history.length}
     <p class="muted summary">Recent searches</p>
