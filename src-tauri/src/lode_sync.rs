@@ -160,6 +160,8 @@ pub(crate) enum ProjectAction {
         root: String,
         folders: Vec<String>,
         excluded_notes: Vec<String>,
+        previous_exclusions: Vec<String>,
+        previous_exclusion_review_needed: bool,
         attachments: bool,
         #[serde(default)]
         automatic_attachments: bool,

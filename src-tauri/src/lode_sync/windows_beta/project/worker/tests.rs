@@ -16,6 +16,7 @@ pub(super) fn binding(project: Uuid) -> Binding {
             automatic_attachments: false,
             follow_attachment_changes: false,
         },
+        excluded_note_ids: BTreeMap::new(),
         confirmed: true,
         linked: false,
         consent: Default::default(),
@@ -25,6 +26,123 @@ pub(super) fn binding(project: Uuid) -> Binding {
 
 fn open(root: &Path, dir: &Path, binding: &Binding) -> Worker {
     Worker::open(dunce::canonicalize(root).unwrap(), dir, binding.project).unwrap()
+}
+
+#[test]
+fn exclusion_follows_external_note_and_folder_moves_after_reopening() {
+    let project = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(project.path()).unwrap();
+    let path = state.path().join("binding.json");
+    let mut binding = binding(Uuid::new_v4());
+    binding.selection.folders = vec!["Selected".into()];
+    binding.selection.excluded_notes = vec!["Selected/Private.md".into()];
+    fs::create_dir(root.join("Selected")).unwrap();
+    fs::write(root.join("Selected/Private.md"), "private").unwrap();
+    save(&path, &binding, true).unwrap();
+
+    // Existing bindings learn the file ID when their old path still exists.
+    let mut binding = load(&path).unwrap().unwrap();
+    exclusions::refresh(&root, &path, &scan(&root).unwrap(), &mut binding).unwrap();
+    fs::rename(root.join("Selected/Private.md"), root.join("Selected/Renamed.md")).unwrap();
+    let catalog = scan(&root).unwrap();
+    exclusions::refresh(&root, &path, &catalog, &mut binding).unwrap();
+    assert_eq!(binding.selection.excluded_notes, ["Selected/Renamed.md"]);
+    let mut worker = open(&root, state.path(), &binding);
+    assert!(!worker.capture(catalog, &binding).unwrap().missing_exclusion);
+    assert!(worker.journal.items.values().all(|item| item.kind != FileKind::Note));
+
+    fs::rename(root.join("Selected"), root.join("Outside")).unwrap();
+    fs::create_dir(root.join("Selected")).unwrap();
+    fs::write(root.join("Selected/Shared.md"), "share me").unwrap();
+    let mut binding = load(&path).unwrap().unwrap();
+    let catalog = scan(&root).unwrap();
+    exclusions::refresh(&root, &path, &catalog, &mut binding).unwrap();
+    assert_eq!(binding.selection.excluded_notes, ["Outside/Renamed.md"]);
+    assert!(preview(catalog.clone(), &binding.selection).unwrap().iter().any(|entry| entry.path == "Selected/Shared.md"));
+    assert!(!worker.capture(catalog, &binding).unwrap().missing_exclusion);
+    binding.selection.folders = vec![".".into()];
+    worker.capture(scan(&root).unwrap(), &binding).unwrap();
+    let notes: Vec<_> = worker.journal.items.values().filter(|item| item.kind == FileKind::Note)
+        .filter_map(|item| item.pending.as_ref().map(|change| change.path.as_str())).collect();
+    assert_eq!(notes, ["Selected/Shared.md"]);
+}
+
+#[test]
+fn exclusion_follows_verified_editor_move_after_atomic_save() {
+    let project = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(project.path()).unwrap();
+    let path = state.path().join("binding.json");
+    let mut binding = binding(Uuid::new_v4());
+    binding.selection.excluded_notes = vec!["Private.md".into()];
+    fs::write(root.join("Private.md"), "previous").unwrap();
+    exclusions::remember(&root, &mut binding).unwrap();
+    save(&path, &binding, true).unwrap();
+
+    replace_note(&root, "Private.md", "private replacement").unwrap();
+    exclusions::track_move(&root, &path, &binding, "Private.md", "Renamed.md").unwrap();
+    move_replacing_reservation(&root, "Private.md", "Renamed.md").unwrap();
+    fs::write(root.join("Private.md"), "new note at the old path").unwrap();
+    let catalog = scan(&root).unwrap();
+    exclusions::refresh(&root, &path, &catalog, &mut binding).unwrap();
+    assert_eq!(
+        load(&path).unwrap().unwrap().selection.excluded_notes,
+        ["Private.md", "Renamed.md"]
+    );
+    let mut worker = open(&root, state.path(), &binding);
+    assert!(!worker.capture(catalog, &binding).unwrap().missing_exclusion);
+    assert!(worker.journal.items.is_empty());
+}
+
+#[test]
+fn missing_exclusion_holds_new_notes_and_allows_edits_to_known_files() {
+    let project = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(project.path()).unwrap();
+    let path = state.path().join("binding.json");
+    let mut binding = binding(Uuid::new_v4());
+    binding.selection.excluded_notes = vec!["Private.md".into()];
+    fs::write(root.join("Private.md"), "private").unwrap();
+    exclusions::remember(&root, &mut binding).unwrap();
+    save(&path, &binding, true).unwrap();
+    let mut worker = open(&root, state.path(), &binding);
+    let item = Uuid::new_v4();
+    let key = Zeroizing::new([17; 32]);
+    worker.apply(row(binding.project, item, 1, &key, Some(note("Shared.md", "shared"))), &key, &binding, false).unwrap();
+
+    replace_note(&root, "Private.md", "private replacement").unwrap();
+    exclusions::track_move(&root, &path, &binding, "Private.md", "Unrelated.md").unwrap();
+    fs::write(root.join("Unrelated.md"), "the intended destination was taken").unwrap();
+    fs::rename(root.join("Private.md"), root.join("Unknown.md")).unwrap();
+    fs::write(root.join("Shared.md"), "safe edit").unwrap();
+    let catalog = scan(&root).unwrap();
+    exclusions::refresh(&root, &path, &catalog, &mut binding).unwrap();
+    assert_eq!(binding.selection.excluded_notes, ["Private.md"]);
+    let capture = worker.capture(catalog, &binding).unwrap();
+    assert!(capture.missing_exclusion);
+    assert!(!capture.blocked.contains(&item));
+    assert_eq!(worker.journal.items.len(), 1);
+    assert_eq!(worker.journal.items[&item].pending.as_ref().unwrap().record, Some(note("Shared.md", "safe edit")));
+
+    fs::write(root.join("Private.md"), "new note at the old path").unwrap();
+    let mut binding = load(&path).unwrap().unwrap();
+    consent::set_paused(&path, &mut binding, true).unwrap();
+    consent::set_paused(&path, &mut binding, false).unwrap();
+    let catalog = scan(&root).unwrap();
+    exclusions::refresh(&root, &path, &catalog, &mut binding).unwrap();
+    assert!(worker.capture(catalog, &binding).unwrap().missing_exclusion);
+    assert_eq!(worker.journal.items.len(), 1);
+
+    let mut selection = binding.selection.clone();
+    selection.excluded_notes.push("Unknown.md".into());
+    let review = consent::prepare(&root, path, binding, selection).unwrap();
+    let binding = consent::confirm(&root, review).unwrap();
+    assert!(!worker.capture(scan(&root).unwrap(), &binding).unwrap().missing_exclusion);
+    let queued: HashSet<_> = worker.journal.items.values()
+        .filter_map(|item| item.pending.as_ref().map(|change| change.path.as_str()))
+        .collect();
+    assert_eq!(queued, HashSet::from(["Shared.md", "Unrelated.md"]));
 }
 
 fn note(path: &str, text: &str) -> Record {
@@ -148,6 +266,34 @@ fn capture_keeps_identity_and_latest_offline_bytes_across_restart() {
         worker.journal.items[&id].pending.as_ref().unwrap().record,
         Some(note("New.md", "outside edit"))
     );
+}
+
+#[test]
+fn missing_exclusion_holds_a_first_upload_claim_across_restart() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().join("vault");
+    let state = fixture.path().join("state");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("PreviouslyQueued.md"), "local bytes").unwrap();
+    let mut binding = binding(Uuid::new_v4());
+    let mut worker = open(&root, &state, &binding);
+    worker.capture(scan(&root).unwrap(), &binding).unwrap();
+    let (&id, item) = worker.journal.items.iter_mut().next().unwrap();
+    item.claimed = Some(Claimed {
+        operation: Uuid::new_v4(),
+        base: 0,
+        source: item.pending.take().unwrap(),
+        ciphertext: None,
+    });
+    worker.save().unwrap();
+
+    // A legacy exclusion can have no saved identity, and the old path may
+    // already have disappeared by the time the worker reopens.
+    binding.selection.excluded_notes.push("Private.md".into());
+    let mut worker = open(&root, &state, &binding);
+    let capture = worker.capture(scan(&root).unwrap(), &binding).unwrap();
+    assert!(capture.blocked.contains(&id));
+    assert!(worker.journal.items[&id].claimed.is_some());
 }
 
 #[test]

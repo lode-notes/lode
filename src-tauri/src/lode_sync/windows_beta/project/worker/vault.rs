@@ -259,7 +259,7 @@ pub(in crate::lode_sync) fn open_entry(root: &Path, relative: &str, folder: bool
     Ok((open(&path, folder, false)?, _pins))
 }
 
-pub(super) fn note_identity(root: &Path, relative: &str) -> io::Result<Identity> {
+pub(in crate::lode_sync::windows_beta::project) fn note_identity(root: &Path, relative: &str) -> io::Result<Identity> {
     let (file, _pins) = open_entry(root, relative, false)?;
     identity(&file)
 }

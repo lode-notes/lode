@@ -602,6 +602,13 @@ export class DesktopVault {
     const source = await this.checkedNote(path);
     const target = await this.absolute(destination);
     if (!isMarkdown(destination)) throw new Error('Notes need an .md extension.');
+    // A save may have changed the note's identity since Sync last saw it.
+    syncAvailable ??= invoke<boolean>('lode_sync_beta_available').catch(() => false);
+    if (await syncAvailable) {
+      await invoke('lode_sync_project', {
+        action: { type: 'track_note_move', root: this.root, from: path, to: destination },
+      }).catch(() => undefined);
+    }
     if (parentPath(path) === parentPath(destination) && path.toLowerCase() === destination.toLowerCase() && await exists(target)) {
       const siblings = await readDir(await this.directory(parentPath(path)));
       const aliases = siblings.filter(({ name }) => name.toLowerCase() === fileName(destination).toLowerCase());
@@ -611,14 +618,6 @@ export class DesktopVault {
         this.wrote();
         return;
       }
-    }
-    // The sync worker may not have seen the file ID created by the last save.
-    // Give it a local move hint without making ordinary file moves depend on sync.
-    syncAvailable ??= invoke<boolean>('lode_sync_beta_available').catch(() => false);
-    if (await syncAvailable) {
-      await invoke('lode_sync_project', {
-        action: { type: 'track_note_move', root: this.root, from: path, to: destination },
-      }).catch(() => undefined);
     }
     await this.renameToNewPath(source, target, previous);
     this.wrote();

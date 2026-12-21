@@ -17,6 +17,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 mod consent;
+mod exclusions;
 #[cfg(target_os = "macos")]
 mod macos;
 mod repair;
@@ -90,6 +91,8 @@ struct Binding {
     project: Uuid,
     envelope: String,
     selection: Selection,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    excluded_note_ids: BTreeMap<String, worker::vault::Identity>,
     confirmed: bool,
     #[serde(default)]
     linked: bool,
@@ -444,7 +447,7 @@ fn preview(entries: Vec<Entry>, selection: &Selection) -> Result<Vec<Entry>> {
     };
     let notes: HashSet<_> = entries
         .iter()
-        .filter(|e| e.kind == Kind::Note && selected(&e.path))
+        .filter(|e| e.kind == Kind::Note)
         .map(|e| e.path.as_str())
         .collect();
     if !excluded.is_subset(&notes) {
@@ -650,6 +653,7 @@ fn link(
             automatic_attachments: false,
             follow_attachment_changes: false,
         },
+        excluded_note_ids: BTreeMap::new(),
         confirmed: true,
         linked: true,
         consent: if editable {
@@ -742,7 +746,10 @@ pub(in crate::lode_sync) async fn dispatch(
     if let ProjectAction::TrackNoteMove { root, from, to } = action {
         let (root, path) = project_paths(&window, &root)?;
         if let Some(binding) = load(&path)?.filter(|b| b.confirmed && b.origin == origin(api)) {
-            local(move || worker::track_note_move(root, &path, &binding, &from, &to)).await?;
+            local(move || {
+                exclusions::track_move(&root, &path, &binding, &from, &to)?;
+                worker::track_note_move(root, &path, &binding, &from, &to)
+            }).await?;
         }
         return Ok(Value::Null);
     }
@@ -862,6 +869,7 @@ pub(in crate::lode_sync) async fn dispatch(
                         project,
                         envelope: STANDARD.encode(envelope),
                         selection,
+                        excluded_note_ids: BTreeMap::new(),
                         confirmed: false,
                         linked: false,
                         consent: Default::default(),
@@ -904,6 +912,7 @@ pub(in crate::lode_sync) async fn dispatch(
             drop(drafts);
             let (mut draft, fresh) = local(move || {
                 let mut draft = draft;
+                exclusions::remember(&root, &mut draft.binding)?;
                 let fresh = consent::reviewed_entries(&root, &draft.binding.selection)?;
                 repair::identify(&root, &mut draft.binding)?;
                 Ok((draft, fresh))
@@ -1068,14 +1077,24 @@ pub(in crate::lode_sync) async fn dispatch(
         }
         ProjectAction::UploadCatalog { root } => {
             let (root, path) = project_paths(&window, &root)?;
-            let binding = consent::load_bound(&path, api, session)?;
-            let entries = local(move || scan(&root)).await?;
-            Ok(json!({"entries": entries, "selection": binding.selection}))
+            let mut binding = consent::load_bound(&path, api, session)?;
+            let (entries, binding) = local(move || {
+                let entries = scan(&root)?;
+                exclusions::refresh(&root, &path, &entries, &mut binding)?;
+                Ok((entries, binding))
+            }).await?;
+            Ok(json!({
+                "entries": entries,
+                "selection": binding.selection,
+                "exclusionReviewNeeded": binding.consent.exclusion_review_needed(),
+            }))
         }
         ProjectAction::PreviewUpload {
             root,
             folders,
             excluded_notes,
+            previous_exclusions,
+            previous_exclusion_review_needed,
             attachments,
             automatic_attachments,
             follow_attachment_changes,
@@ -1085,7 +1104,7 @@ pub(in crate::lode_sync) async fn dispatch(
                 return Err("Confirm this project is not synced by another service.".into());
             }
             let (root, path) = project_paths(&window, &root)?;
-            let binding = consent::load_bound(&path, api, session)?;
+            let mut binding = consent::load_bound(&path, api, session)?;
             if binding.local.recovery_copy {
                 return Err("Uploads are disabled for recovery copies.".into());
             }
@@ -1101,12 +1120,24 @@ pub(in crate::lode_sync) async fn dispatch(
                 automatic_attachments: attachments && automatic_attachments,
                 follow_attachment_changes: attachments && follow_attachment_changes,
             };
-            let draft = local(move || consent::prepare(&root, path, binding, selection)).await?;
+            let draft = local(move || {
+                exclusions::refresh(&root, &path, &scan(&root)?, &mut binding)?;
+                if previous_exclusions != binding.selection.excluded_notes
+                    || previous_exclusion_review_needed != binding.consent.exclusion_review_needed()
+                {
+                    return Err("Excluded notes changed. Reopen the upload selection to review them.".into());
+                }
+                consent::prepare(&root, path, binding, selection)
+            }).await?;
             Ok(consent::offer(draft).await)
         }
         ProjectAction::ConfirmUpload { root, draft_id } => {
             let (root, path) = project_paths(&window, &root)?;
-            let binding = consent::load_bound(&path, api, session)?;
+            let mut binding = consent::load_bound(&path, api, session)?;
+            let (root, path, binding) = local(move || {
+                exclusions::refresh(&root, &path, &scan(&root)?, &mut binding)?;
+                Ok((root, path, binding))
+            }).await?;
             let review = consent::take(&path, &binding, &draft_id).await?;
             let binding = local(move || consent::confirm(&root, review)).await?;
             Ok(binding.view(api, session))

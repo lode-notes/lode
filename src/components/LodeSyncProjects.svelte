@@ -23,7 +23,7 @@
     | { state: 'other_account' };
   type Draft = { draftId: string; entries: Entry[]; recoveryKey: string };
   type UploadDraft = Omit<Draft, 'recoveryKey'>;
-  type UploadCatalog = { entries: Entry[]; selection: Selection };
+  type UploadCatalog = { entries: Entry[]; selection: Selection; exclusionReviewNeeded: boolean };
   type CloudProject = { projectId: string; unlocked: boolean; name?: string | null; repairable?: boolean };
   type CloudAttachment = { itemId: string; revision: string; path: string; bytes: number };
   type QueuedAttachment = { operationId: string; path: string };
@@ -56,7 +56,7 @@
     | { type: 'compare_history'; root: string; itemId: string; before: string; after: string }
     | { type: 'restore_revision'; root: string; itemId: string; revision: string; currentRevision: string }
     | ({ type: 'prepare'; root: string; passphrase: string; exclusive: boolean } & Selection)
-    | ({ type: 'preview_upload'; root: string; exclusive: boolean } & Selection)
+    | ({ type: 'preview_upload'; root: string; exclusive: boolean; previousExclusions: string[]; previousExclusionReviewNeeded: boolean } & Selection)
     | { type: 'confirm'; root: string; draftId: string; recoverySaved: boolean }
     | { type: 'confirm_upload'; root: string; draftId: string }
     | { type: 'set_paused'; root: string; paused: boolean }
@@ -142,10 +142,9 @@
 
   const inScope = (path: string, choices: string[]) => choices.some((folder) => folder === '.' || path.startsWith(`${folder}/`));
   let entries = $derived(uploadCatalog?.entries ?? (catalog?.state === 'available' ? catalog.entries : []));
-  let notes = $derived(entries.filter((entry) => entry.kind === 'note' && inScope(entry.path, folders)));
+  let notes = $derived(entries.filter((entry) => entry.kind === 'note' && (inScope(entry.path, folders) || excludedNotes.includes(entry.path))));
   let missingFolders = $derived(folders.filter((path) => path !== '.' && !entries.some((entry) => entry.kind === 'folder' && entry.path === path)));
-  let selectedExclusions = $derived(excludedNotes.filter((path) => inScope(path, folders)));
-  let missingNotes = $derived(selectedExclusions.filter((path) => !notes.some((entry) => entry.path === path)));
+  let missingNotes = $derived(excludedNotes.filter((path) => !notes.some((entry) => entry.path === path)));
   async function request<T>(action: Action) {
     const result = await invoke<T>('lode_sync_project', { action });
     switch (action.type) {
@@ -268,7 +267,7 @@
     return run(async () => {
       if (passphrase !== repeated) throw 'The passphrases do not match.';
       try {
-        const prepared = await request<Draft>({ type: 'prepare', root, folders, excludedNotes: selectedExclusions, attachments, automaticAttachments, followAttachmentChanges, passphrase, exclusive });
+        const prepared = await request<Draft>({ type: 'prepare', root, folders, excludedNotes, attachments, automaticAttachments, followAttachmentChanges, passphrase, exclusive });
         if (mounted) draft = prepared;
         else void discard(prepared.draftId);
       } finally {
@@ -470,8 +469,11 @@
   function previewUpload() {
     if (!vault || !uploadCatalog) return;
     const { root } = vault;
+    const { selection, exclusionReviewNeeded } = uploadCatalog;
     return run(async () => {
-      const review = await request<UploadDraft>({ type: 'preview_upload', root, folders, excludedNotes: selectedExclusions, attachments, automaticAttachments, followAttachmentChanges, exclusive });
+      const review = await request<UploadDraft>({ type: 'preview_upload', root, folders, excludedNotes, attachments,
+        automaticAttachments, followAttachmentChanges, exclusive, previousExclusions: selection.excludedNotes,
+        previousExclusionReviewNeeded: exclusionReviewNeeded });
       if (mounted) uploadDraft = review;
       else void discard(review.draftId);
     });
@@ -760,6 +762,9 @@
   {:else if uploadCatalog || catalog?.state === 'available'}
     <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void (uploadCatalog ? previewUpload() : prepare()); }}>
       <h4>Sync selection: {vault?.name}</h4>
+      {#if uploadCatalog?.exclusionReviewNeeded}
+        <p>An excluded note could not be identified. Select any notes that should stay local, then remove exclusions for paths marked “not found” and preview the upload.</p>
+      {/if}
       <fieldset disabled={blocked}>
         <legend>Include folders and their contents</legend>
         <div class="preview">
@@ -779,7 +784,7 @@
             {#each notes as entry (entry.path)}
               <label class="check"><input type="checkbox" checked={excludedNotes.includes(entry.path)} onchange={(event) => {
                 excludedNotes = event.currentTarget.checked ? [...excludedNotes, entry.path] : excludedNotes.filter((note) => note !== entry.path);
-              }} /> {entry.path}</label>
+              }} /> {entry.path}{inScope(entry.path, folders) ? '' : ' (outside selected folders)'}</label>
             {/each}
             {#each missingNotes as path (path)}
               <label class="check"><input type="checkbox" checked onchange={() => { excludedNotes = excludedNotes.filter((note) => note !== path); }} /> {path} (not found)</label>

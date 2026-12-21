@@ -86,6 +86,13 @@ struct Item {
     collision_path: Option<String>,
 }
 
+impl Item {
+    fn claimed_file_path(&self) -> Option<&String> {
+        let source = &self.claimed.as_ref()?.source;
+        source.record.as_ref().map(|_| &source.path)
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Apply {
     item: Uuid,
@@ -138,6 +145,7 @@ struct Worker {
 struct Capture {
     blocked: HashSet<Uuid>,
     attachments: Vec<Entry>,
+    missing_exclusion: bool,
 }
 
 enum SendError {
@@ -236,7 +244,7 @@ fn revision(row: &Value) -> io::Result<u64> {
         .ok_or_else(|| invalid("Invalid revision"))
 }
 
-fn save_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
+pub(super) fn save_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
     serde_json::to_writer(&mut file, value)?;
     file.as_file().sync_all()?;
@@ -312,6 +320,15 @@ impl Worker {
         let mut uncertain = HashSet::new();
         let mut identities = HashMap::<_, Option<String>>::new();
         let mut capture = Capture::default();
+        if !binding.selection.excluded_notes.is_empty() {
+            let names: HashSet<_> = catalog.iter().filter(|entry| entry.kind == Kind::Note)
+                .map(|entry| entry.path.as_str()).collect();
+            capture.missing_exclusion = binding.consent.exclusion_review_needed()
+                || binding.selection.excluded_notes.iter().any(|name| {
+                    !names.contains(name.as_str()) || vault::note_identity(&self.root, name).is_err()
+                });
+        }
+        let protected_ids: HashSet<_> = binding.excluded_note_ids.values().copied().collect();
         for entry in catalog {
             let kind = match entry.kind {
                 Kind::Folder => FileKind::Folder,
@@ -330,6 +347,10 @@ impl Worker {
             }
             match vault::observe(&self.root, &entry.path, kind) {
                 Ok(value) => {
+                    if kind == FileKind::Note && protected_ids.contains(&value.identity) {
+                        uncertain.insert(key);
+                        continue;
+                    }
                     identities
                         .entry(value.identity)
                         .and_modify(|v| *v = None)
@@ -353,6 +374,7 @@ impl Worker {
                     .filter(|c| c.record.is_some())
                     .map(|c| &c.path)
                     .or_else(|| item.baseline.as_ref().map(|s| &s.path))
+                    .or_else(|| item.claimed_file_path())
                     .map(|p| folded(p))
             })
             .collect();
@@ -360,11 +382,28 @@ impl Worker {
             .filter_map(|item| item.collision_path.as_ref().map(|path| folded(path))).collect();
         let due = now_ms() + 2_500;
         for (&id, item) in &mut self.journal.items {
+            if item.kind == FileKind::Note
+                && item.identity.is_some_and(|identity| protected_ids.contains(&identity))
+            {
+                capture.blocked.insert(id);
+                continue;
+            }
+            if capture.missing_exclusion && item.kind == FileKind::Note
+                && item.claimed.as_ref().is_some_and(|claim| {
+                    claim.source.record.is_some() && item.baseline.as_ref().is_none_or(|base| {
+                        folded(&base.path) != folded(&claim.source.path)
+                    })
+                })
+            {
+                // The first claim may already have consumed the pending change.
+                capture.blocked.insert(id);
+            }
             let Some(path) = item
                 .pending
                 .as_ref()
                 .map(|v| &v.path)
                 .or_else(|| item.baseline.as_ref().map(|v| &v.path))
+                .or_else(|| item.claimed_file_path())
             else {
                 continue;
             };
@@ -398,6 +437,9 @@ impl Worker {
                 let actual = &value.record.path;
                 if !scope(binding, path, item.kind, false)
                     || !scope(binding, actual, item.kind, false)
+                    || (capture.missing_exclusion && item.kind == FileKind::Note
+                        && (item.identity != Some(value.identity)
+                            || item.baseline.as_ref().is_none_or(|base| folded(&base.path) != folded(actual))))
                 {
                     // A move across the selection boundary is never a deletion.
                     paths.remove(&new_key);
@@ -454,6 +496,7 @@ impl Worker {
                 || uncertain.contains(&key)
                 || collision_paths.contains(&key)
                 || !scope(binding, &value.record.path, kind, false)
+                || (kind == FileKind::Note && capture.missing_exclusion)
                 || (kind == FileKind::Folder && self.journal.implicit_folders.contains(&key))
             {
                 continue;
@@ -1063,18 +1106,21 @@ pub(super) async fn tick(window: WebviewWindow, requested: String, api: &Api) ->
         .ok_or("Unlock this project's Lode Sync key on this device.")?;
     let dir = journal_dir(&path, &binding);
     let local_dir = dir.clone();
-    let bound = binding.clone();
-    let (mut worker, capture) = local(move || {
+    let (mut worker, capture, binding) = local(move || {
         folder_service_check(&root)?;
-        let mut worker = Worker::open(root, &local_dir, bound.project).map_err(local_error)?;
+        let mut catalog = scan(&root)?;
+        exclusions::refresh(&root, &path, &catalog, &mut binding)?;
+        let mut worker = Worker::open(root, &local_dir, binding.project).map_err(local_error)?;
         if let Some(plan) = &worker.journal.applying {
-            if plan.policy_paths.iter().any(|path| !scope(&bound, path, plan.kind, true)) {
+            if plan.policy_paths.iter().any(|path| !scope(&binding, path, plan.kind, true)) {
                 return Err("A pending recovery write is outside the current selection. No files were written.".into());
             }
             worker.finish_apply().map_err(local_error)?;
+            catalog = scan(&worker.root)?;
+            exclusions::refresh(&worker.root, &path, &catalog, &mut binding)?;
         }
-        let capture = worker.capture(scan(&worker.root)?, &bound).map_err(local_error)?;
-        Ok((worker, capture))
+        let capture = worker.capture(catalog, &binding).map_err(local_error)?;
+        Ok((worker, capture, binding))
     }).await?;
     let result = match state.restore(api, &target).await {
         Ok(true) => {
@@ -1248,7 +1294,9 @@ async fn round(
             worker.can_send(item, change, binding, None)
         })
     });
-    Ok(json!({"active": true, "changed": changed, "more": more}))
+    let issue = (capture.missing_exclusion && outcome == (Outcome::Applied { has_more: false }))
+        .then_some("An excluded note could not be located. Review upload selection before syncing unverified notes.");
+    Ok(json!({"active": true, "changed": changed, "more": more, "issue": issue}))
 }
 
 fn conflict_copy(mut record: Record, item: Uuid, rev: u64, side: &str) -> Record {

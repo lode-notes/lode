@@ -20,6 +20,8 @@ pub(super) struct Consent {
     approval_id: Option<Uuid>,
     #[serde(default)]
     empty_link: bool,
+    #[serde(default)]
+    exclusion_review_needed: bool,
 }
 
 impl Consent {
@@ -39,6 +41,14 @@ impl Consent {
 
     pub(super) fn needs_first_review(&self, sent: Option<Uuid>) -> bool {
         !self.empty_link && sent != self.approval_id
+    }
+
+    pub(super) fn exclusion_review_needed(&self) -> bool {
+        self.exclusion_review_needed
+    }
+
+    pub(super) fn require_exclusion_review(&mut self) {
+        self.exclusion_review_needed = true;
     }
 
     pub(super) fn allow_empty_link() -> Self {
@@ -170,10 +180,11 @@ pub(super) fn confirm(root: &Path, review: Review) -> Result<Binding> {
         entries,
         ..
     } = review;
-    if reviewed_entries(root, &selection)? != entries {
+    binding.selection = selection;
+    exclusions::remember(root, &mut binding)?;
+    if reviewed_entries(root, &binding.selection)? != entries {
         return Err(REVIEW_CHANGED.into());
     }
-    binding.selection = selection;
     binding.consent = Consent::approve(&entries);
     save(&path, &binding, false)?;
     Ok(binding)
@@ -184,6 +195,7 @@ pub(super) fn set_paused(path: &Path, binding: &mut Binding, paused: bool) -> Re
         let mut updated = binding.clone();
         updated.consent = Consent {
             paused,
+            exclusion_review_needed: binding.consent.exclusion_review_needed,
             ..Consent::default()
         };
         save(path, &updated, false)?;
