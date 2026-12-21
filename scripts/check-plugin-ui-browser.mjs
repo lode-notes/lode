@@ -31,11 +31,12 @@ for (const mobile of [false, true]) {
       await server.listen();
       browser = await chromium.launch(process.env.LODE_TEST_BROWSER
         ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
-      const page = await browser.newPage(mobile ? devices['Pixel 7'] : { viewport: { width: 1280, height: 900 } });
+      const context = await browser.newContext(mobile ? devices['Pixel 7'] : { viewport: { width: 1280, height: 900 } });
+      const page = await context.newPage();
       page.setDefaultTimeout(12_000);
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      await page.addInitScript(({ mobile, aiPackage, chartsPackage, spreadsheetPackage, workbookBytes }) => {
+      await context.addInitScript(({ mobile, aiPackage, chartsPackage, spreadsheetPackage, workbookBytes }) => {
         const root = mobile ? '/private/Projects/Review fixture' : 'C:/Review fixture';
         const encoder = new TextEncoder();
         const files = new Map([`${root}/Home.md`, `${root}/Today.md`].map((path) => [path, encoder.encode('# Note\n')]));
@@ -99,14 +100,15 @@ for (const mobile of [false, true]) {
           version: '1.0.0', apiVersion: 15, repository: 'example/catalog-only', sha256: 'f'.repeat(64),
         };
         localStorage.setItem('lode.guided-tour.v1', 'seen');
-        localStorage.setItem('lode.community-plugin-grants.v1', JSON.stringify([{
+        const grantsKey = 'lode.community-plugin-grants.v1';
+        if (localStorage.getItem(grantsKey) === null) localStorage.setItem(grantsKey, JSON.stringify([{
           project: root, id: plugin.manifest.id, fingerprint: plugin.sha256, permissions: plugin.manifest.permissions,
         }, {
           project: root, id: terminal.manifest.id, fingerprint: terminal.sha256, permissions: [],
         }, ...[ai, charts, spreadsheets].filter(Boolean).map(({ manifest, sha256 }) => ({
           project: root, id: manifest.id, fingerprint: sha256, permissions: manifest.permissions,
         }))]));
-        const fixture = window.fixture = { paneStates: [], activations: 0, questions: [], models: ['local-model:latest'], updateChartFile,
+        const fixture = window.fixture = { paneStates: [], activations: 0, cleanups: 0, questions: [], models: ['local-model:latest'], updateChartFile,
           updateWorkbook: () => updateWorkbook(workbookBytes), readWorkbook: () => [...files.get(workbookPath)],
           readProjectNote: (path) => new TextDecoder().decode(files.get(`${root}/${path}`)) };
         let imported;
@@ -281,6 +283,7 @@ for (const mobile of [false, true]) {
                     fixture.activations++;
                     activate(api);
                     api.workspace.onPaneChange((state) => fixture.paneStates.push(state));
+                    return () => { fixture.cleanups++; };
                   },
                 }) }));
                 return;
@@ -654,7 +657,7 @@ for (const mobile of [false, true]) {
       await trust.and(page.locator(':checked')).waitFor();
       assert.equal(await enable.isChecked(), true);
 
-      await trust.uncheck();
+      await trust.click();
       await row(access, 'Run with Lode’s app-window privileges').getByText('Off', { exact: true }).waitFor();
       assert.equal(await enable.isChecked(), true);
       await page.waitForFunction(() => window.fixture.importedCleanups === 2);
@@ -673,7 +676,9 @@ for (const mobile of [false, true]) {
         await (await findCommand('Manage plugins')).click();
         await page.getByRole('button', { name: /^Installed/ }).click();
         await page.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Project Terminal/ }).click();
-        await page.getByRole('checkbox', { name: 'Grant permission to open a local shell' }).check();
+        const allowShell = page.getByRole('checkbox', { name: 'Grant permission to open a local shell' });
+        await allowShell.click();
+        await allowShell.and(page.locator(':checked')).waitFor();
         await page.getByRole('button', { name: 'Close dialog' }).click();
         assert.equal(await (await findCommand('Open Project Terminal')).getAttribute('aria-disabled'), null);
         await page.keyboard.press('Escape');
@@ -784,6 +789,39 @@ for (const mobile of [false, true]) {
         await spreadsheet.getByRole('button', { name: 'Reload', exact: true }).click();
         await spreadsheet.getByRole('button', { name: 'Discard and reload', exact: true }).click();
         await spreadsheet.getByRole('button', { name: 'B1, 20', exact: true }).waitFor();
+      }
+
+      if (!mobile) {
+        const peer = await context.newPage();
+        peer.setDefaultTimeout(12_000);
+        peer.on('pageerror', (error) => errors.push(error.message));
+        await peer.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded', timeout: 45_000 });
+        await peer.getByRole('button', { name: 'Open project', exact: true }).first().click();
+        await peer.getByRole('button', { name: 'Open folder…', exact: true }).click();
+        await peer.waitForFunction(() => window.fixture.api);
+        await page.evaluate(() => {
+          window.fixture.beforeRevocation = window.fixture.api;
+          window.fixture.priorCleanups = window.fixture.cleanups;
+        });
+        assert.ok(await page.evaluate(() => window.fixture.beforeRevocation.notes.read('Home.md')));
+
+        await peer.getByRole('button', { name: 'Settings', exact: true }).click();
+        await peer.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Community plugins', exact: true }).click();
+        await peer.getByRole('list', { name: 'Community plugins' }).getByRole('button', { name: /Review fixture/ }).click();
+        const access = peer.getByRole('article', { name: 'Review fixture' });
+        const enabled = access.getByRole('switch', { name: 'Enable Review fixture for this project' });
+        const read = access.getByRole('checkbox', { name: 'Grant permission to read, search, and open notes' });
+        await read.click();
+        await page.waitForFunction(() => window.fixture.cleanups === window.fixture.priorCleanups + 1
+          && window.fixture.api !== window.fixture.beforeRevocation);
+        assert.equal(await enabled.isChecked(), true);
+        await assert.rejects(page.evaluate(() => window.fixture.beforeRevocation.notes.read('Home.md')), /needs vault:read/);
+        await assert.rejects(page.evaluate(() => window.fixture.api.notes.read('Home.md')), /needs vault:read/);
+
+        await enabled.click();
+        await page.waitForFunction(() => window.fixture.cleanups === window.fixture.priorCleanups + 2);
+        await assert.rejects(page.evaluate(() => window.fixture.api.workspace.getViews()), /no longer active/);
+        await peer.close();
       }
 
       assert.deepEqual(errors, []);

@@ -101,14 +101,19 @@ function readPreference(key: string) {
   try { return localStorage.getItem(key); } catch { return null; }
 }
 
-function loadGrants(): Grant[] {
+function parseGrants(source: string | null): readonly Grant[] {
   try {
-    const values: unknown = JSON.parse(readPreference(grantsKey) ?? '[]');
+    const values: unknown = source === null ? [] : JSON.parse(source);
     if (Array.isArray(values)) return values.filter((item): item is Grant => item && typeof item.id === 'string'
       && typeof item.project === 'string' && typeof item.fingerprint === 'string'
       && (item.permissions === undefined || Array.isArray(item.permissions)));
   } catch { /* Ignore an invalid preference. */ }
   return [];
+}
+
+function readGrantSnapshot() {
+  const source = readPreference(grantsKey);
+  return { source, grants: parseGrants(source) };
 }
 
 function fingerprint(plugin: InstalledPlugin) {
@@ -194,7 +199,7 @@ export class CommunityPlugins {
   private lastUpdateCheck = 0;
   private stopWatch?: () => void;
   private watchedPlugin?: string;
-  private grants = $state.raw(loadGrants());
+  private grantSnapshot = $state.raw(readGrantSnapshot());
   private initialization?: Promise<void>;
   private settingsWrites = new Map<string, Promise<void>>();
   private tail = Promise.resolve();
@@ -366,8 +371,14 @@ export class CommunityPlugins {
         const { version: _version, ...manifest } = plugin.manifest;
         return JSON.stringify(manifest);
       };
-      if (!stopped && prior && !installed.manifest.permissions.includes('app:trusted') && this.canRun(prior, project) && entries.some((plugin) => plugin.sha256 === installed.sha256 && !plugin.blocked)
-        && identicalAccess(prior) === identicalAccess(installed)) this.grant(installed, project, true, this.permissions(prior, project));
+      if (!stopped && prior && !installed.manifest.permissions.includes('app:trusted') && entries.some((plugin) => plugin.sha256 === installed.sha256 && !plugin.blocked)
+        && identicalAccess(prior) === identicalAccess(installed)) {
+        await this.updateGrants((grants) => {
+          const grant = this.projectGrant(prior, project, grants);
+          if (stopped || !grant || !this.canRun(prior, project)) return grants;
+          return grants.map((entry) => entry === grant ? { ...entry, fingerprint: fingerprint(installed) } : entry);
+        });
+      }
       this.plugins = entries;
       previousContents = contents;
       previousStamp = stamp;
@@ -405,7 +416,7 @@ export class CommunityPlugins {
     if (this.watchedPlugin === id) this.stopWatching();
     await invoke('community_manage', { id, action });
     if (action === 'remove') {
-      this.saveGrants(this.grants.filter((grant) => grant.id !== id));
+      await this.updateGrants((grants) => grants.filter((grant) => grant.id !== id));
       try {
         const prefix = `${storagePrefix}${id}:`;
         for (const key of Object.keys(localStorage).filter((key) => key.startsWith(prefix))) localStorage.removeItem(key);
@@ -426,10 +437,23 @@ export class CommunityPlugins {
     finally { if (this.settingsWrites.get(id) === saved) this.settingsWrites.delete(id); }
   }
 
-  private projectGrant(plugin: InstalledPlugin, project: string) {
+  syncGrantStorage(key: string | null) {
+    if (key !== grantsKey && key !== null) return;
+    const snapshot = readGrantSnapshot();
+    if (snapshot.source !== this.grantSnapshot.source) this.grantSnapshot = snapshot;
+  }
+
+  private get grants() {
+    // Read shared storage for authorization even before this window processes the storage event.
+    const snapshot = this.grantSnapshot;
+    const source = readPreference(grantsKey);
+    return source === snapshot.source ? snapshot.grants : parseGrants(source);
+  }
+
+  private projectGrant(plugin: InstalledPlugin, project: string, grants = this.grants) {
     if (!supportsPluginApi(plugin.manifest)) return undefined;
     const key = fingerprint(plugin);
-    return this.grants.find((grant) => grant.project === project && grant.id === plugin.manifest.id && grant.fingerprint === key);
+    return grants.find((grant) => grant.project === project && grant.id === plugin.manifest.id && grant.fingerprint === key);
   }
 
   granted(plugin: InstalledPlugin, project: string | null) {
@@ -479,18 +503,37 @@ export class CommunityPlugins {
     });
   }
 
-  private saveGrants(grants: Grant[]) {
-    this.grants = grants;
-    try { localStorage.setItem(grantsKey, JSON.stringify(grants)); } catch { /* Session-only if storage is unavailable. */ }
+  private async updateGrants(update: (grants: readonly Grant[]) => readonly Grant[]) {
+    const save = () => {
+      const current = this.grants;
+      const grants = update(current);
+      if (grants === current) return;
+      const source = JSON.stringify(grants);
+      localStorage.setItem(grantsKey, source);
+      this.grantSnapshot = { source, grants };
+    };
+    if (navigator.locks) await navigator.locks.request(grantsKey, save);
+    else save();
   }
 
   grant(plugin: InstalledPlugin, project: string, allowed: boolean, permissions?: readonly PluginPermission[]) {
     const id = plugin.manifest.id;
-    const grants = this.grants.filter((grant) => grant.id !== id || grant.project !== project);
-    if (allowed && this.enabledFor(!!plugin.official) && !plugin.blocked && supportsPluginApi(plugin.manifest) && supportsPluginPlatform(plugin)) {
-      grants.push({ project, id, fingerprint: fingerprint(plugin), permissions: plugin.manifest.permissions.filter((permission) => permissions ? permissions.includes(permission) : pluginPermissionDefault(permission)) });
-    }
-    this.saveGrants(grants);
+    return this.updateGrants((grants) => {
+      const next = grants.filter((grant) => grant.id !== id || grant.project !== project);
+      if (allowed && this.enabledFor(!!plugin.official) && !plugin.blocked && supportsPluginApi(plugin.manifest) && supportsPluginPlatform(plugin)) {
+        next.push({ project, id, fingerprint: fingerprint(plugin), permissions: plugin.manifest.permissions.filter((permission) => permissions ? permissions.includes(permission) : pluginPermissionDefault(permission)) });
+      }
+      return next;
+    });
+  }
+
+  setGrantPermission(plugin: InstalledPlugin, project: string, permission: PluginPermission, allowed: boolean) {
+    return this.updateGrants((grants) => {
+      const grant = this.projectGrant(plugin, project, grants);
+      if (!grant || !plugin.manifest.permissions.includes(permission)) return grants;
+      const permissions = plugin.manifest.permissions.filter((key) => key === permission ? allowed : grant.permissions?.includes(key));
+      return grants.map((entry) => entry === grant ? { ...entry, permissions } : entry);
+    });
   }
 
   canRun(plugin: InstalledPlugin, project: string | null) {

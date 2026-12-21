@@ -7895,6 +7895,7 @@
   onkeydown={dismissDrawer} onpointerdowncapture={dismissAutoSidebar}
   onafterprint={() => { if (!savingPrintPdf) releasePrintSurface(); }}
   onstorage={(event) => {
+    community.syncGrantStorage(event.key);
     if (event.key === projectIconKey(vaultKey) || event.key === null) iconStorageRevision++;
     if (event.key === themeStorageKey) displayTheme(loadTheme());
     styleManager.syncStorage(event.key);

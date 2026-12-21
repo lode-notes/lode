@@ -225,7 +225,7 @@
       if (!isCurrentRelease(plugin, current) || !canGrant(plugin) || manager.granted(plugin, current)) return;
       const requested = selectedPermissions(plugin, current);
       if (await reviewProjectAccess(plugin, targetName, requested, true) && isCurrentRelease(plugin, current) && canGrant(plugin)) {
-        manager.grant(plugin, current, true, requested);
+        await manager.grant(plugin, current, true, requested);
         status = `${name} installed and enabled for this project.`;
       }
     });
@@ -265,11 +265,11 @@
       `Trust ${plugin.manifest.name} to run code with Lode’s privileges in this window?`,
       { title: 'Trust this plugin release', kind: 'warning', okLabel: 'Trust release', cancelLabel: backLabel },
     ) || !isCurrentRelease(plugin, current) || !manager.granted(plugin, current))) return;
-    if (!active && key === 'vault:background-write') return;
+    if (active) return act(() => manager.setGrantPermission(plugin, current, key, checked));
+    if (key === 'vault:background-write') return;
     const selected = selectedPermissions(plugin, current);
     const next = checked ? [...selected, key] : selected.filter((permission) => permission !== key);
-    if (active) manager.grant(plugin, current, true, next);
-    else pendingGrants.set(grantKey(plugin, current), next);
+    pendingGrants.set(grantKey(plugin, current), next);
   }
 
   async function reviewProjectAccess(plugin: InstalledPlugin, targetName: string | undefined, requested: readonly PluginPermission[], justInstalled = false) {
@@ -303,7 +303,7 @@
     return act(async () => {
       const requested = selectedPermissions(plugin, current);
       if (allowed && !await reviewProjectAccess(plugin, projectName, requested)) return;
-      if (isCurrentRelease(plugin, current)) manager.grant(plugin, current, allowed, requested);
+      if (isCurrentRelease(plugin, current)) await manager.grant(plugin, current, allowed, requested);
     });
   }
 
