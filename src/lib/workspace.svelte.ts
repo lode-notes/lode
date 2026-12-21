@@ -8,7 +8,7 @@ import type { AttachmentInput } from './attachments';
 import { timestampedName } from './journal';
 import type { MergePlacement, MergePreview, NoteComposition, NoteRange } from './note-composition';
 import { writeNoteComposition } from './note-composition-write';
-import { analyzeNote, noteAttachmentReferences, noteMetadata, noteOutline, replaceEmbeddedBlock } from './markdown';
+import { analyzeNote, noteAttachmentReferences, noteMetadata, replaceEmbeddedBlock } from './markdown';
 import { taskMarkerChange } from './markdown-tasks';
 import { backgroundNoteLength, NoteAnalysisClient } from './note-analysis-client';
 import { restoreSyncedNoteLineEndings, type SyncedBatch, type SyncedNoteChange } from './mobile-sync';
@@ -52,10 +52,12 @@ import type { ProjectText, RepairTarget } from './vault-change-links';
 
 export const quickCapturePath = 'Quick Capture.md';
 
-interface IndexedNote extends Omit<ReturnType<typeof analyzeNote>, 'outline'> {
+type NoteAnalysis = ReturnType<typeof analyzeNote>;
+
+interface IndexedNote extends Omit<NoteAnalysis, 'outline'> {
   text: string;
   source: string;
-  outline?: ReturnType<typeof noteOutline>;
+  outline?: NoteAnalysis['outline'];
 }
 
 interface IndexedTag { name: string; paths: string[] }
@@ -126,12 +128,21 @@ export class NoteDocument {
   // Null means the original path is missing. Undefined means there is no conflict.
   outsideVersion = $state<string | null>();
   recoveredDraft = $state(false);
-  private draftOutline = $state.raw<{ source: string; sections: ReturnType<typeof noteOutline> }>();
-  readonly outline = $derived.by(() => this.draftOutline?.source === this.draft
-    ? this.draftOutline.sections : this.workspace.outlineFor(this.active, this.draft));
+  private completedDraftAnalysis = $state.raw<{ source: string; syntax: readonly MarkdownSyntaxRule[]; analysis: NoteAnalysis }>();
+  private smallDraftAnalysis?: { source: string; syntax: readonly MarkdownSyntaxRule[]; analysis: NoteAnalysis };
+  // The draft text is the content revision. documentRevision only tracks editor resets.
+  readonly analysis = $derived.by(() => {
+    const source = this.draft;
+    const indexed = this.workspace.indexedAnalysis(this.active, source);
+    if (indexed) return indexed;
+    if (source.length < backgroundNoteLength) return this.analyzeSmallDraft(source);
+    const completed = this.completedDraftAnalysis;
+    if (completed?.source === source && completed.syntax === this.workspace.pluginMarkdownSyntax) return completed.analysis;
+  });
+  readonly outline = $derived(this.analysis?.outline);
   readonly outlineUpdating = $derived.by(() => this.outline === undefined && (this.dirty || this.workspace.indexing));
-  private outlineTimer?: ReturnType<typeof setTimeout>;
-  private draftAnalysis?: { source: string; result: Promise<ReturnType<typeof analyzeNote>>; running: boolean };
+  private analysisTimer?: ReturnType<typeof setTimeout>;
+  private draftAnalysis?: { source: string; syntax: readonly MarkdownSyntaxRule[]; result: Promise<NoteAnalysis>; running: boolean };
   private raw = '';
   private saved = '';
   private timer?: ReturnType<typeof setTimeout>;
@@ -162,7 +173,7 @@ export class NoteDocument {
   dispose() {
     this.disposed = true;
     clearTimeout(this.timer);
-    clearTimeout(this.outlineTimer);
+    clearTimeout(this.analysisTimer);
     clearTimeout(this.checkpointTimer);
   }
 
@@ -171,8 +182,8 @@ export class NoteDocument {
     this.raw = raw;
     this.saved = editorText(raw);
     this.draft = this.saved;
-    this.draftOutline = this.draftAnalysis = undefined;
-    clearTimeout(this.outlineTimer);
+    this.completedDraftAnalysis = this.draftAnalysis = undefined;
+    clearTimeout(this.analysisTimer);
     this.dirty = false;
     this.saveError = '';
     this.recoveryError = '';
@@ -249,7 +260,7 @@ export class NoteDocument {
         this.saved = editorText(savedDraft.base);
         this.draft = savedDraft.text;
         this.dirty = true;
-        this.scheduleDraftOutline();
+        this.scheduleDraftAnalysis();
         await this.receiveOutsideEdit(vault, path, raw);
       } else {
         await this.workspace.saveRecovery(vault, path, [{ kind: 'edits', text: savedDraft.text }], null);
@@ -329,7 +340,7 @@ export class NoteDocument {
     this.backupChanges += changes;
     this.draft = value;
     this.dirty = value !== this.saved;
-    this.scheduleDraftOutline();
+    this.scheduleDraftAnalysis();
     if (!this.dirty && !this.saving) this.backupChanges = 0;
     if (!this.vault && !this.dirty) this.saveError = '';
     clearTimeout(this.timer);
@@ -337,25 +348,47 @@ export class NoteDocument {
     this.scheduleCheckpoint();
   }
 
-  private scheduleDraftOutline() {
-    clearTimeout(this.outlineTimer);
+  scheduleDraftAnalysis() {
+    clearTimeout(this.analysisTimer);
     const source = this.draft;
-    if (this.disposed || !this.dirty || source.length < backgroundNoteLength ||
-      this.draftOutline?.source === source || this.draftAnalysis?.running) return;
-    this.outlineTimer = setTimeout(() => {
-      const job = { source, result: this.workspace.noteAnalysis.analyze(source), running: true };
+    const syntax = this.workspace.pluginMarkdownSyntax;
+    if (this.disposed || source === this.saved || source.length < backgroundNoteLength || this.draftAnalysis?.running ||
+      (this.completedDraftAnalysis?.source === source && this.completedDraftAnalysis.syntax === syntax)) return;
+    this.analysisTimer = setTimeout(async () => {
+      if (source === this.saved) return;
+      const job = { source, syntax, result: this.workspace.noteAnalysis.analyze(source, syntax), running: true };
       this.draftAnalysis = job;
-      void job.result.then(({ outline }) => {
-        if (!this.disposed && this.draftAnalysis === job && this.draft === source) {
-          this.draftOutline = { source, sections: outline };
+      try {
+        const analysis = await job.result;
+        if (!this.disposed && this.draftAnalysis === job && this.draft === source && this.workspace.pluginMarkdownSyntax === syntax) {
+          this.completedDraftAnalysis = { source, syntax, analysis };
         }
-      }).catch(() => {
+      } catch {
         if (this.draftAnalysis === job) this.draftAnalysis = undefined;
-      }).finally(() => {
+      } finally {
         job.running = false;
-        if (this.draft !== source && (!this.draftAnalysis || this.draftAnalysis === job)) this.scheduleDraftOutline();
-      });
+        if ((!this.draftAnalysis || this.draftAnalysis === job) && (this.draft !== source || this.workspace.pluginMarkdownSyntax !== syntax)) {
+          this.scheduleDraftAnalysis();
+        }
+      }
     }, 150);
+  }
+
+  private analysisForSave(source: string) {
+    if (source.length < backgroundNoteLength) return source === this.draft ? this.analyzeSmallDraft(source) : undefined;
+    const syntax = this.workspace.pluginMarkdownSyntax;
+    const completed = this.completedDraftAnalysis;
+    if (completed?.source === source && completed.syntax === syntax) return completed.analysis;
+    const pending = this.draftAnalysis;
+    if (pending?.source === source && pending.syntax === syntax) return pending.result;
+  }
+
+  private analyzeSmallDraft(source: string) {
+    const syntax = this.workspace.pluginMarkdownSyntax;
+    if (this.smallDraftAnalysis?.source !== source || this.smallDraftAnalysis.syntax !== syntax) {
+      this.smallDraftAnalysis = { source, syntax, analysis: withMarkdownSyntax(syntax, () => analyzeNote(source)) };
+    }
+    return this.smallDraftAnalysis.analysis;
   }
 
   async flush() {
@@ -370,7 +403,7 @@ export class NoteDocument {
           throw new Error('This sample note changed in another window. Copy your draft before reloading.');
         }
         const modifiedAt = saveSampleNote(this.active, this.draft);
-        this.workspace.sampleSaved(this.active, this.draft, modifiedAt);
+        this.workspace.sampleSaved(this.active, this.draft, modifiedAt, this.analysisForSave(this.draft));
         this.saved = this.draft;
         this.dirty = false;
         this.saveError = '';
@@ -399,8 +432,7 @@ export class NoteDocument {
             this.backupChanges = Math.max(0, this.backupChanges - changes);
             this.raw = raw;
             this.saved = value;
-            const analysis = this.draftAnalysis?.source === value ? this.draftAnalysis.result : undefined;
-            this.workspace.indexNote(path, value, analysis);
+            this.workspace.indexNote(path, value, this.analysisForSave(value));
             this.workspace.reportPluginNoteChange(vault, path, previous, raw);
             await this.workspace.trackBackupEdit(this, vault, path, raw, changes);
           }
@@ -583,10 +615,10 @@ export class Workspace {
   setPluginMarkdownSyntax(rules: readonly MarkdownSyntaxRule[]) {
     if (JSON.stringify(this.pluginMarkdownSyntax) === JSON.stringify(rules)) return;
     this.pluginMarkdownSyntax = rules;
-    if (this.vault) {
-      this.index.clear();
-      this.startIndex(this.vault, this.indexMisses);
-    }
+    this.index.clear();
+    if (this.vault) this.startIndex(this.vault, this.indexMisses);
+    else this.indexSamples();
+    for (const document of this.documents.values()) document.scheduleDraftAnalysis();
   }
 
   readonly searchCorpus = $derived.by(() => [...this.searchDocuments()]);
@@ -597,13 +629,11 @@ export class Workspace {
     this.sampleStartPath ? [[this.sampleStartPath, new NoteDocument(this, this.sampleStartPath, this.sampleText(this.sampleStartPath) ?? '')]] : [],
   );
 
-  private index = new SvelteMap<string, IndexedNote>(
-    this.samples.flatMap((entry) => {
-      if (entry.kind !== 'note') return [];
-      const source = editorText(entry.markdown);
-      return [[entry.path, { text: source.toLowerCase(), source, ...analyzeNote(source) }]];
-    }),
-  );
+  private index = new SvelteMap<string, IndexedNote>();
+
+  constructor() {
+    this.indexSamples();
+  }
 
   currentNoteSource(path: string) {
     return this.documents.get(path)?.draft ?? this.index.get(path)?.source;
@@ -633,7 +663,8 @@ export class Workspace {
   private readonly draftLinks = $derived.by(() => {
     const links = new NoteLinkIndex(this.resolver);
     for (const [path, document] of this.documents) {
-      if (document.dirty) links.add(path, withMarkdownSyntax(this.pluginMarkdownSyntax, () => noteMetadata(document.draft)).links);
+      if (document.dirty) links.add(path, document.analysis?.links ??
+        withMarkdownSyntax(this.pluginMarkdownSyntax, () => noteMetadata(document.draft)).links);
     }
     return links;
   });
@@ -1144,10 +1175,14 @@ export class Workspace {
     return entry?.kind === 'note' ? entry.markdown : undefined;
   }
 
-  sampleSaved(path: string, text: string, modifiedAt?: number) {
+  private indexSamples() {
+    for (const entry of this.samples) if (entry.kind === 'note') this.indexNote(entry.path, entry.markdown);
+  }
+
+  sampleSaved(path: string, text: string, modifiedAt?: number, analysis?: NoteAnalysis | Promise<NoteAnalysis>) {
     this.samples = this.samples.map((entry) => entry.kind === 'note' && entry.path === path ? { ...entry, markdown: text, modifiedAt } : entry);
     this.entries = this.sampleTreeEntries();
-    this.indexNote(path, text);
+    this.indexNote(path, text, analysis);
   }
 
   syncSamples(relocating = false) {
@@ -1225,7 +1260,7 @@ export class Workspace {
             if (!current()) return;
             if (kind === 'note' && this.index.has(path)) continue;
             const source = editorText(text);
-            const analysis = await this.noteAnalysis.analyze(source);
+            const analysis = await this.noteAnalysis.analyze(source, this.pluginMarkdownSyntax);
             if (!current()) return;
             if (kind === 'note') notes.push([path, { source, text: source.toLowerCase(), ...analysis }]);
             else canvases.push([path, { source, tags: analysis.tags, aliases: [] }]);
@@ -1245,23 +1280,26 @@ export class Workspace {
     })();
   }
 
-  indexNote(path: string, text: string, analysis?: Promise<ReturnType<typeof analyzeNote>>) {
-    this.indexSource(path, editorText(text), analysis);
+  indexNote(path: string, text: string, analysis?: NoteAnalysis | Promise<NoteAnalysis>) {
+    const source = editorText(text);
+    this.indexSource(path, source, source === text ? analysis : undefined);
   }
 
-  private indexSource(path: string, source: string, analysis?: Promise<ReturnType<typeof analyzeNote>>) {
+  private indexSource(path: string, source: string, analysis?: NoteAnalysis | Promise<NoteAnalysis>) {
     const previous = this.index.get(path)?.source;
     if (previous === source) return;
     if (previous !== undefined) this.searchDates.delete(path);
     const entry = { source, text: source.toLowerCase() };
-    if (!this.vault || source.length < backgroundNoteLength) {
-      this.index.set(path, { ...entry, ...analyzeNote(source) });
+    const syntax = this.pluginMarkdownSyntax;
+    if (!analysis && source.length < backgroundNoteLength) analysis = withMarkdownSyntax(syntax, () => analyzeNote(source));
+    if (analysis && !(analysis instanceof Promise)) {
+      this.index.set(path, { ...entry, ...analysis });
       return;
     }
     const pending: IndexedNote = { ...entry, aliases: [], tags: [], tagAliases: [], headings: [], links: [] };
     this.index.set(path, pending);
     this.pendingNoteAnalysis++;
-    void (analysis ?? this.noteAnalysis.analyze(source)).then((analysis) => {
+    void (analysis ?? this.noteAnalysis.analyze(source, syntax)).then((analysis) => {
       if (this.index.get(path) === pending) this.index.set(path, { ...entry, ...analysis });
     }).catch(() => {
       if (this.index.get(path) !== pending) return;
@@ -1270,11 +1308,9 @@ export class Workspace {
     }).finally(() => this.pendingNoteAnalysis--);
   }
 
-  outlineFor(path: string, source: string) {
+  indexedAnalysis(path: string, source: string) {
     const indexed = this.index.get(path);
-    if (indexed?.source === source) return indexed.outline;
-    if (source.length >= backgroundNoteLength) return;
-    return noteOutline(source);
+    if (indexed?.source === source && indexed.outline) return indexed;
   }
 
   noteSections(path: string) {
@@ -1332,11 +1368,12 @@ export class Workspace {
     for (const { path, kind } of this.entries) {
       if (kind === 'folder') continue;
       const canvas = kind === 'attachment' && isCanvas(path);
-      const indexed = kind === 'note' ? this.index.get(path) : undefined;
-      const indexedCanvas = canvas ? this.canvasIndex.get(path) : undefined;
       const document = kind === 'note' ? this.documents.get(path) : undefined;
+      const indexed = kind === 'note' && !document ? this.index.get(path) : undefined;
+      const indexedCanvas = canvas ? this.canvasIndex.get(path) : undefined;
       const source = document?.draft ?? indexed?.source ?? indexedCanvas?.source;
-      const metadata = !document || source === indexed?.source ? (indexed?.outline ? indexed : undefined) : noteMetadata(document.draft);
+      // Keep live text available without pairing a pending draft with older metadata.
+      const metadata = document ? document.analysis : indexed?.outline ? indexed : undefined;
       const passages = kind === 'attachment' ? this.indexedAttachmentPassages(path) : undefined;
       yield { path, source, passages, markdownSyntax: kind === 'note' ? this.pluginMarkdownSyntax : undefined, tags: indexedCanvas?.tags ?? metadata?.tags, aliases: canvas ? undefined : metadata?.aliases, canvas,
         links: kind === 'note' ? metadata?.links : undefined, modifiedAt: this.vault ? document?.lastSavedAt : undefined };
@@ -1416,13 +1453,13 @@ export class Workspace {
 
   indexedLinks(path: string) {
     const document = this.documents.get(path);
-    return document?.dirty ? noteMetadata(document.draft).links : this.index.get(path)?.links ?? [];
+    return (document ? document.analysis : this.index.get(path))?.links ?? [];
   }
 
   graphNotes() {
     return this.notes.map(({ path }) => {
       const document = this.documents.get(path);
-      const metadata = document?.dirty ? noteMetadata(document.draft) : this.index.get(path);
+      const metadata = document ? document.analysis : this.index.get(path);
       return { path, links: metadata?.links ?? [], tags: metadata?.tags, aliases: metadata?.aliases };
     });
   }
@@ -1443,7 +1480,10 @@ export class Workspace {
     const incoming = new Set<string>();
     const resolver = this.resolver;
     for (const { path } of notes) {
-      for (const link of this.indexedLinks(path)) {
+      const document = this.documents.get(path);
+      const links = document?.dirty ? document.analysis?.links ??
+        withMarkdownSyntax(this.pluginMarkdownSyntax, () => noteMetadata(document.draft)).links : this.indexedLinks(path);
+      for (const link of links) {
         const target = resolver.resolve(path, link);
         if (!target || target === path || !isMarkdown(target)) continue;
         outgoing.add(path);

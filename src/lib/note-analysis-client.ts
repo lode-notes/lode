@@ -46,8 +46,8 @@ export class NoteAnalysisClient {
     this.pending.clear();
   }
 
-  async analyze(source: string) {
-    return (await this.run({ kind: 'analyze', source, syntax: markdownSyntax() })).analysis;
+  async analyze(source: string, syntax = markdownSyntax()) {
+    return (await this.run({ kind: 'analyze', source, syntax })).analysis;
   }
 
   async footnotes(source: string, syntax: readonly MarkdownSyntaxRule[]) {
