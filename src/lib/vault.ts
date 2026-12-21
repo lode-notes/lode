@@ -11,6 +11,11 @@ import { mobileApp, saveMobileExport } from './mobile';
 
 export type VaultEntry = { path: string; kind: 'folder' | 'note' | 'attachment'; modifiedAt?: number; createdAt?: number };
 export type TrashEntry = { stored: string; name: string; original?: string; folder?: boolean };
+export type StorageCapabilities = Readonly<{
+  writeBases: boolean;
+  recordAudio: boolean;
+  fingerprintAttachments: boolean;
+}>;
 
 const markdownDecoder = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true });
 const saveTemporary = /^lode-save-[\da-f-]{36}\.tmp$/i;
@@ -45,6 +50,11 @@ export class OutsideEdit extends Error {
 
 export class DesktopVault {
   readonly name: string;
+  readonly storageCapabilities: StorageCapabilities = {
+    writeBases: true,
+    recordAudio: true,
+    fingerprintAttachments: true,
+  };
   private readonly writes = new EventTarget();
 
   onLocalWrite(listener: () => void) {
@@ -461,6 +471,7 @@ export class DesktopVault {
 
 
   async createBase(path: string, text: string) {
+    if (!this.storageCapabilities.writeBases) throw new Error('Creating bases requires a local project folder.');
     if (!isBase(path) || !safeRelative(path)) throw new Error('Choose a .base file inside the project.');
     return this.createProjectAttachment(path, text);
   }

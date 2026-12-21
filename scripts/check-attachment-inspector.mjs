@@ -11,11 +11,13 @@ after(() => server.close());
 const { scanAttachments } = await server.ssrLoadModule('/src/lib/attachment-inspector.ts');
 const { normalizeTreePreferences } = await server.ssrLoadModule('/src/lib/vault-organization.ts');
 
-function fixture(notes, attachments, { unreadableFolders = [], onRead } = {}) {
+function fixture(notes, attachments, { unreadableFolders = [], onRead, fingerprintAttachments = true } = {}) {
+  const sized = [];
   const opened = [];
   const closed = [];
   return {
-    opened, closed,
+    sized, opened, closed,
+    storageCapabilities: { writeBases: true, recordAudio: true, fingerprintAttachments },
     async list() {
       return {
         entries: [
@@ -30,6 +32,7 @@ function fixture(notes, attachments, { unreadableFolders = [], onRead } = {}) {
       return notes[path];
     },
     async attachmentSize(path) {
+      sized.push(path);
       if (attachments[path] === null) throw new Error('Missing image');
       return attachments[path].length;
     },
@@ -112,10 +115,25 @@ test('groups byte-identical images across folders and reports incomplete coverag
     'D/single.png': Buffer.from('small'), 'E/missing.png': null, 'F/file.txt': bytes,
   }, { unreadableFolders: ['Private'] });
   const report = await scanAttachments(vault, new Map(), new AbortController().signal);
+  assert.equal(report.duplicatesChecked, true);
   assert.deepEqual(report.duplicates, [{ size: bytes.length, paths: ['A/first.png', 'B/second.webp'] }]);
   assert.deepEqual(report.skipped, { folders: 1, notes: 1, images: 1 });
   assert.deepEqual(vault.opened, ['A/first.png', 'B/second.webp', 'C/different.png']);
   assert.deepEqual(vault.closed, vault.opened);
+});
+
+test('keeps checking references when storage cannot fingerprint attachments', async () => {
+  const bytes = Buffer.from('image');
+  const vault = fixture({ 'Start.md': '![[A.png]] ![[Missing.png]]' }, { 'A.png': bytes, 'B.png': bytes },
+    { fingerprintAttachments: false });
+  const report = await scanAttachments(vault, new Map(), new AbortController().signal);
+  assert.equal(report.duplicatesChecked, false);
+  assert.deepEqual(report.duplicates, []);
+  assert.deepEqual(report.broken.map(({ target }) => target), ['Missing.png']);
+  assert.deepEqual(report.unused, ['B.png']);
+  assert.deepEqual(report.skipped, { folders: 0, notes: 0, images: 0 });
+  assert.deepEqual(vault.sized, []);
+  assert.deepEqual(vault.opened, []);
 });
 
 test('reports distinct broken embed reasons for the same target text', async () => {

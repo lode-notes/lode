@@ -5,7 +5,7 @@ import { fingerprintFile } from './file-fingerprint';
 import type { DesktopVault } from './vault';
 
 type ImageReader = Pick<Awaited<ReturnType<DesktopVault['openAttachmentReadOnly']>>, 'read' | 'stat' | 'close'>;
-type ScanVault = Pick<DesktopVault, 'list' | 'readNote' | 'attachmentSize'> & {
+type ScanVault = Pick<DesktopVault, 'storageCapabilities' | 'list' | 'readNote' | 'attachmentSize'> & {
   openAttachmentReadOnly(path: string): Promise<ImageReader>;
 };
 
@@ -19,6 +19,7 @@ export interface BrokenEmbed {
 export interface AttachmentReport {
   broken: BrokenEmbed[];
   duplicates: { size: number; paths: string[] }[];
+  duplicatesChecked: boolean;
   unused: string[];
   notes: number;
   attachments: number;
@@ -94,6 +95,20 @@ export async function scanAttachments(vault: ScanVault, drafts: ReadonlyMap<stri
     for (const issue of issues.values()) broken.push(issue);
   }
 
+  const duplicatesChecked = vault.storageCapabilities.fingerprintAttachments;
+  const { duplicates, skippedImages } = duplicatesChecked ? await scanDuplicateImages(vault, attachments, signal)
+    : { duplicates: [], skippedImages: 0 };
+  skipped.images = skippedImages;
+  signal.throwIfAborted();
+  return {
+    broken, duplicates, duplicatesChecked,
+    unused: attachments.map(({ path }) => path).filter((path) => !used.has(path)),
+    notes: notes.size, attachments: attachments.length, skipped, checkedAt: Date.now(),
+  };
+}
+
+async function scanDuplicateImages(vault: ScanVault, attachments: readonly { path: string }[], signal: AbortSignal) {
+  let skippedImages = 0;
   const sameSize = new Map<number, string[]>();
   for (const { path } of attachments) {
     if (!imageType(path) && !imageExtension.test(path)) continue;
@@ -105,7 +120,7 @@ export async function scanAttachments(vault: ScanVault, drafts: ReadonlyMap<stri
       else sameSize.set(size, [path]);
     } catch {
       signal.throwIfAborted();
-      skipped.images++;
+      skippedImages++;
     }
   }
 
@@ -122,16 +137,12 @@ export async function scanAttachments(vault: ScanVault, drafts: ReadonlyMap<stri
         else sameContent.set(digest, [path]);
       } catch {
         signal.throwIfAborted();
-        skipped.images++;
+        skippedImages++;
       }
     }
     for (const paths of sameContent.values()) if (paths.length > 1) duplicates.push({ size, paths });
   }
 
-  signal.throwIfAborted();
-  return {
-    broken, duplicates: duplicates.sort((a, b) => b.size - a.size || a.paths[0].localeCompare(b.paths[0])),
-    unused: attachments.map(({ path }) => path).filter((path) => !used.has(path)),
-    notes: notes.size, attachments: attachments.length, skipped, checkedAt: Date.now(),
-  };
+  duplicates.sort((a, b) => b.size - a.size || a.paths[0].localeCompare(b.paths[0]));
+  return { duplicates, skippedImages };
 }

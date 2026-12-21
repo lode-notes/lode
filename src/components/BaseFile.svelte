@@ -30,6 +30,7 @@
   let reload = $state(0);
   let busy = $state(false);
   let managing = $state(false);
+  const canEdit = $derived(model.vault?.storageCapabilities.writeBases ?? false);
   const parsed = $derived.by(() => {
     if (source === undefined) return;
     try { return { base: parseBase(source), error: '' }; }
@@ -58,7 +59,7 @@
   });
 
   async function save(text: string, nextView?: string) {
-    if (source === undefined || busy) return;
+    if (!canEdit || source === undefined || busy) return;
     busy = true;
     error = '';
     try {
@@ -131,11 +132,15 @@
           <select aria-label="Base view" value={view.name} disabled={editing || Boolean(configuring) || busy} onchange={(event) => selected = event.currentTarget.value}>
             {#each parsed.base.views as item (item.name)}<option value={item.name}>{item.name}</option>{/each}
           </select>
-          <button class="secondary" disabled={editing || Boolean(configuring)} onclick={() => configuring = 'edit'}>Configure view</button>
-          <button class="secondary" disabled={editing || Boolean(configuring)} onclick={() => configuring = 'new'}>Add view</button>
-          <button class="secondary" disabled={editing || Boolean(configuring) || busy} aria-expanded={managing} onclick={() => managing = !managing}>Manage view</button>
+          {#if canEdit}
+            <button class="secondary" disabled={editing || Boolean(configuring)} onclick={() => configuring = 'edit'}>Configure view</button>
+            <button class="secondary" disabled={editing || Boolean(configuring)} onclick={() => configuring = 'new'}>Add view</button>
+            <button class="secondary" disabled={editing || Boolean(configuring) || busy} aria-expanded={managing} onclick={() => managing = !managing}>Manage view</button>
+          {/if}
         {/if}
-        <button class="secondary" disabled={editing || Boolean(configuring)} onclick={() => { draft = source ?? ''; editing = true; error = ''; }}>Edit YAML</button>
+        {#if canEdit}
+          <button class="secondary" disabled={editing || Boolean(configuring)} onclick={() => { draft = source ?? ''; editing = true; error = ''; }}>Edit YAML</button>
+        {/if}
         <button class="secondary" onclick={() => reload++} disabled={editing || Boolean(configuring) || busy}>Reload</button>
         <button class="secondary" onclick={copyEmbed}>Copy embed</button>
       </div>
@@ -171,7 +176,7 @@
     {#if panel}
       {#key panel}<CommunityPanel run={panel.run} />{/key}
     {:else}
-      {#key view.name}<BaseResults {model} base={parsed.base} {view} {pluginView} {functions} {path} {onopen} ongroups={saveGroups} groupBusy={busy} />{/key}
+      {#key view.name}<BaseResults {model} base={parsed.base} {view} {pluginView} {functions} {path} {onopen} ongroups={canEdit ? saveGroups : undefined} groupBusy={busy} />{/key}
     {/if}
   {:else if !error}
     <p class="muted" role="status">Loading base…</p>

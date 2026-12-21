@@ -30,6 +30,7 @@ export interface AudioRecording {
 }
 
 export async function recordAudio(vault: DesktopVault, folder: string, onStopping: () => void): Promise<AudioRecording> {
+  if (!vault.storageCapabilities.recordAudio) throw new Error('Recording audio requires a local project folder.');
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
     throw new Error('Microphone recording is unavailable in this WebView.');
   }

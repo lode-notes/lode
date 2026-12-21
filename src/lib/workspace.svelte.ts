@@ -1779,6 +1779,7 @@ export class Workspace {
 
   async saveBase(path: string, previous: string, source: string) {
     return this.manageFiles(async (vault) => {
+      if (!vault.storageCapabilities.writeBases) throw new Error('Editing bases requires a local project folder.');
       if (!this.entries.some((entry) => entry.path === path && entry.kind === 'attachment')) throw new Error('This base is no longer available.');
       if (new TextEncoder().encode(source).byteLength > 512 * 1024) throw new Error('Bases can be up to 512 KiB.');
       if (await vault.readBase(path) !== previous) throw new Error('This base changed on disk. Reload it before saving.');
@@ -2507,7 +2508,7 @@ export class Workspace {
 
   async findVaultAttachmentCopies(signal: AbortSignal) {
     const vault = this.vault;
-    if (!vault) throw new Error('Open a local project to consolidate attachments.');
+    if (!vault?.storageCapabilities.fingerprintAttachments) throw new Error('Open a local project to consolidate attachments.');
     const entries = await this.compositionEntries(vault, signal);
     const { findAttachmentCopies } = await import('./vault-change-attachments');
     return findAttachmentCopies(vault, entries, signal);
@@ -2523,13 +2524,14 @@ export class Workspace {
     ]);
     signal.throwIfAborted();
     const { broken, referenced } = links.inspectProjectLinks(snapshot, (path) => missingLinks.add(path));
-    const copies = await attachments.findAttachmentCopies(vault, snapshot.entries, signal,
-      { includeAll: true, onUnreadable: (path) => unreadableAttachments.add(path) });
+    const duplicatesChecked = vault.storageCapabilities.fingerprintAttachments;
+    const copies = duplicatesChecked ? await attachments.findAttachmentCopies(vault, snapshot.entries, signal,
+      { includeAll: true, onUnreadable: (path) => unreadableAttachments.add(path) }) : [];
     if (this.vault !== vault) throw new Error('The active project changed. Run the health check again.');
     const eligible = new Set(attachments.consolidatableAttachments(snapshot.entries));
     const duplicates = copies.map((group) => ({ ...group, keep: attachments.duplicateConsolidationTarget(group.paths, eligible) }));
     const unused = [...eligible].filter((path) => !referenced.has(path)).sort((a, b) => a.localeCompare(b));
-    return { broken, duplicates, unused, missingLinks: [...missingLinks].sort(), unreadableAttachments: [...unreadableAttachments].sort() };
+    return { broken, duplicates, duplicatesChecked, unused, missingLinks: [...missingLinks].sort(), unreadableAttachments: [...unreadableAttachments].sort() };
   }
 
   async previewMaintenance(request: MaintenanceRequest, signal?: AbortSignal) {
@@ -2548,6 +2550,9 @@ export class Workspace {
   }
 
   private async planMaintenance(vault: DesktopVault, request: MaintenanceRequest, signal?: AbortSignal): Promise<MaintenanceChange> {
+    if (request.kind === 'consolidate' && !vault.storageCapabilities.fingerprintAttachments) {
+      throw new Error('Open a local project to consolidate attachments.');
+    }
     const snapshot = await this.vaultLinkSnapshot(vault, signal);
     const { repairProjectLinks, retargetProjectAttachments } = await import('./vault-change-links');
     signal?.throwIfAborted();

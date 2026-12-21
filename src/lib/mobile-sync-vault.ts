@@ -1,12 +1,17 @@
 import { attachmentBase64, mobileSync, mobileSyncProjectName, type MobileSyncProject, type SyncedBatch, type SyncedNoteChange } from './mobile-sync';
 import { fileName, isMarkdown, noteTitle, parentPath, safeRelative } from './paths';
-import { DesktopVault, imageType, mediaMimeType, OutsideEdit, type VaultEntry } from './vault';
+import { DesktopVault, imageType, mediaMimeType, OutsideEdit, type StorageCapabilities, type VaultEntry } from './vault';
 
 type SyncedNote = { item: string; path: string; state: 'synced' | 'queued' | 'conflict' };
 type Note = { text: string; operation: string };
 type SyncedFile = { item: string; path: string; revision: string; bytes: number; pending?: boolean };
 
 export class MobileSyncVault extends DesktopVault {
+  override readonly storageCapabilities: StorageCapabilities = {
+    writeBases: false,
+    recordAudio: false,
+    fingerprintAttachments: false,
+  };
   private notes = new Map<string, SyncedNote>();
   private attachments = new Map<string, SyncedFile>();
   private folders = new Set<string>();

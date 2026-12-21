@@ -60,11 +60,13 @@
       {#each ['broken', 'duplicates', 'unused'] as key (key)}
         {@const id = key as keyof typeof sections}
         <button class="secondary" aria-pressed={category === id} onclick={() => { category = id; limit = pageSize; }}>
-          {sections[id]} · {report[id].length}
+          {sections[id]}{#if id !== 'duplicates' || report.duplicatesChecked} · {report[id].length}{/if}
         </button>
       {/each}
     </div>
-    {#if !report[category].length}
+    {#if category === 'duplicates' && !report.duplicatesChecked}
+      <p role="status">Checking for identical attachments requires a local project folder.</p>
+    {:else if !report[category].length}
       <p role="status">{empty[category]}</p>
     {:else if category === 'broken'}
       <ul class="findings" aria-label={sections.broken}>

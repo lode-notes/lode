@@ -3549,7 +3549,7 @@
 
   async function startRecording() {
     const vault = model.vault;
-    if (!audioRecordingAvailable || !vault || !activePath || model.busy || recordingPhase) return;
+    if (!audioRecordingAvailable || !vault?.storageCapabilities.recordAudio || !activePath || model.busy || recordingPhase) return;
     recordingNote = activePath;
     recordingPhase = 'permission';
     uiError = '';
@@ -4616,6 +4616,7 @@
   }
 
   function openVaultMaintenance(kind: 'repair-vault-links' | 'consolidate-attachments', initial?: string) {
+    if (kind === 'consolidate-attachments' && !model.vault?.storageCapabilities.fingerprintAttachments) return;
     maintenanceSelection = initial;
     return showModal(kind);
   }
@@ -6547,7 +6548,7 @@
 
   async function submitBase(event: SubmitEvent) {
     event.preventDefault();
-    if (!model.vault || model.busy) return;
+    if (!model.vault?.storageCapabilities.writeBases || model.busy) return;
     try {
       const { baseDefaults } = await import('./lib/bases/model');
       const path = await model.createBase(newTitle, parentPath(activeItem), baseDefaults);
@@ -6830,8 +6831,9 @@
   });
 
   const paletteCommands = $derived.by((): PaletteEntry[] => {
+    const vault = model.vault;
     const busy = model.busy ? 'Wait for the current project operation to finish.' : undefined;
-    const project = !model.vault ? 'Open a local project.' : busy;
+    const project = !vault ? 'Open a local project.' : busy;
     const file = !activeItem ? 'Open a file in the active pane.' : busy;
     const markdown = !activePath ? 'Open a Markdown note in the active pane.' : busy;
     const editor = markdown ?? (view === 'read' ? 'Switch to an editing view.' : !activeEditor ? 'Wait for the editor to load.' : undefined);
@@ -7143,7 +7145,8 @@
       ...views.map((mode) => ({ id: mode.id, title: `Switch to ${mode.title}`, detail: 'Note view', icon: mode.icon,
         unavailable: view === mode.id ? `The active pane already uses ${mode.title}.` : undefined, run: () => setView(mode.id) })),
     );
-    add(markdown ?? project ?? (!audioRecordingAvailable ? 'Audio recording is unavailable on this device.' : recordingPhase ? 'Finish recording first.' : undefined),
+    add(markdown ?? project ?? (vault?.storageCapabilities.recordAudio === false ? 'Recording audio requires a local project folder.'
+      : !audioRecordingAvailable ? 'Audio recording is unavailable on this device.' : recordingPhase ? 'Finish recording first.' : undefined),
       { id: 'record-audio', title: 'Record audio', detail: 'Note', icon: Mic, run: startRecording, keywords: 'microphone voice attachment' });
     add(markdown ?? (exportBusy ? 'Wait for the current export to finish.' : undefined),
       { id: 'export-note', title: 'Print and export', detail: 'Export', icon: Printer, run: openExport, keywords: 'pdf html slides' },
@@ -7169,7 +7172,6 @@
       { id: 'task-convert-list-item', title: 'Convert list item to task', detail: 'Markdown tasks', icon: ListChecks, editorOnly: true,
         keywords: 'bullet ordered list add checkbox', run: () => runTaskCommand('convert') });
 
-    const vault = model.vault;
     const attachmentPath = attachment;
     const attachmentReason = project ?? (model.entries.some(({ kind, path }) => kind === 'attachment' && path === attachmentPath)
       ? undefined : 'Open a project attachment in the active pane.');
@@ -7237,13 +7239,15 @@
     }
     add(project,
       { id: 'new', title: 'New note', detail: 'Project', icon: Plus, run: () => openNewNoteDialog(), keywords: 'create markdown file' },
-      { id: 'new-base', title: 'Create base', detail: 'Project', icon: List, run: () => showModal('new-base'), keywords: 'database saved view table properties' },
+      { id: 'new-base', title: 'Create base', detail: 'Project', icon: List, run: () => showModal('new-base'), keywords: 'database saved view table properties',
+        unavailable: vault?.storageCapabilities.writeBases === false ? 'Creating bases requires a local project folder.' : undefined },
       { id: 'undo-vault-change', title: 'Undo last project change', detail: 'Project', icon: History, run: undoVaultChange, keywords: 'undo bulk merge normalization links attachments restore' },
       { id: 'redo-vault-change', title: 'Redo project change', detail: 'Project', icon: History, run: () => undoVaultChange(true), keywords: 'redo bulk merge normalization links attachments' },
       { id: 'repair-vault-links', title: 'Repair broken links', detail: 'Project', icon: Link2,
         run: () => openVaultMaintenance('repair-vault-links'), keywords: 'fix broken embeds Markdown Canvas replace destination' },
       { id: 'consolidate-attachments', title: 'Consolidate duplicate attachments', detail: 'Project', icon: Paperclip,
-        run: () => openVaultMaintenance('consolidate-attachments'), keywords: 'deduplicate identical files images audio attachments' },
+        run: () => openVaultMaintenance('consolidate-attachments'), keywords: 'deduplicate identical files images audio attachments',
+        unavailable: vault?.storageCapabilities.fingerprintAttachments === false ? 'Consolidating attachments requires a local project folder.' : undefined },
       { id: 'project-health', title: 'Run project health check', detail: 'Project', icon: ListChecks,
         run: () => showModal('project-health'), keywords: 'audit broken links unused orphan duplicate attachments repair scan' },
       { id: 'import-pdf', title: 'Import PDF', detail: 'Create a Markdown note', category: 'Import', icon: FileText,

@@ -670,6 +670,46 @@ test('mobile Sync exports the current project and opens the selected daily backu
     assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('sync-project-recovery')).backupId), 'older-backup');
   }, true));
 
+test('synced mobile projects disable local storage commands and report unavailable duplicate scans', { timeout: 60_000 }, () =>
+  withMobile(async (page, tools) => {
+    await page.evaluate(() => {
+      sessionStorage.setItem('sync-email', 'fixture@example.com');
+      sessionStorage.setItem('sync-unlocked', 'true');
+      sessionStorage.setItem('sync-project-name', 'Field Notes');
+    });
+    await page.reload();
+    await tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    await page.getByRole('dialog', { name: 'Projects on this device' }).getByRole('button', { name: 'Field Notes', exact: true }).tap();
+    await page.locator('.cm-content').filter({ hasText: 'Cached on mobile.' }).waitFor();
+
+    const command = async (title) => {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).tap();
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>' + title);
+      return page.getByRole('option', { name: new RegExp(`^${title}`) });
+    };
+    for (const title of ['Create base', 'Record audio', 'Consolidate duplicate attachments']) {
+      const option = await command(title);
+      await option.getByText(/requires a local project folder/).waitFor();
+      assert.equal(await option.isDisabled(), true);
+      await page.keyboard.press('Escape');
+    }
+
+    await (await command('Attachment inspector')).tap();
+    const inspector = page.getByRole('dialog', { name: 'Attachment inspector' });
+    await inspector.getByRole('button', { name: 'Check now' }).tap();
+    await inspector.getByText('No broken embeds.').waitFor();
+    await inspector.getByRole('button', { name: 'Duplicate image groups', exact: true }).tap();
+    await inspector.getByText('Checking for identical images requires a local project folder.').waitFor();
+    await inspector.getByRole('button', { name: /Potentially unused files/ }).tap();
+    await inspector.getByRole('button', { name: 'Notes/Reference.txt', exact: true }).waitFor();
+    await inspector.getByRole('button', { name: 'Close dialog' }).tap();
+
+    await (await command('Run project health check')).tap();
+    const health = page.getByRole('dialog', { name: 'Project health check' });
+    await health.getByRole('button', { name: 'Duplicate attachments', exact: true }).tap();
+    await health.getByText('Checking for identical attachments requires a local project folder.').waitFor();
+  }, true));
+
 test('mobile Sync opens directly and preserves both versions of an offline edit automatically', { timeout: 60_000 }, () =>
   withMobile(async (page, tools) => {
     const sync = page.getByRole('dialog', { name: 'Lode Sync (beta)' });

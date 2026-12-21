@@ -27,7 +27,7 @@
 </script>
 
 <div class="modal-form inspector">
-  <p class="muted">Check <strong>{project}</strong> for broken embeds, identical images, and attachments not linked from notes.</p>
+  <p class="muted">Check attachments in <strong>{project}</strong> and how they’re linked from notes.</p>
   <div class="controls">
     <label>Scan schedule
       <select value={interval} disabled={busy} onchange={(event) => {
@@ -61,12 +61,15 @@
       {#each ['broken', 'duplicates', 'unused'] as key (key)}
         {@const id = key as keyof typeof categories}
         <button class="secondary" aria-pressed={id === category} onclick={() => { category = id; limit = pageSize; }}>
-          {categories[id]} <span class="badge">{count.format(report[id].length)}</span>
+          {categories[id]}
+          {#if id !== 'duplicates' || report.duplicatesChecked}<span class="badge">{count.format(report[id].length)}</span>{/if}
         </button>
       {/each}
     </div>
     {#if category === 'unused'}<p class="muted">No scanned notes link to these files. They may be used elsewhere.</p>{/if}
-    {#if !report[category].length}
+    {#if category === 'duplicates' && !report.duplicatesChecked}
+      <p class="muted">Checking for identical images requires a local project folder.</p>
+    {:else if !report[category].length}
       <p class="muted">{empty[category]}</p>
     {:else if category === 'broken'}
       <ul aria-label={categories.broken}>
