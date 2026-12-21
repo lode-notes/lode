@@ -910,17 +910,22 @@ export class Workspace {
     this.startIndex(vault, skippedFolders);
   }
 
-  async refreshTree() {
+  async refreshTree(watch?: { paths: ReadonlySet<string>; reconcile: boolean; signal: AbortSignal }) {
     const vault = this.vault;
-    if (!vault || this.busy || this.scanningTree) return false;
+    const signal = watch?.signal;
+    if (!vault || this.busy || this.scanningTree || signal?.aborted) return;
     const previous = this.entries;
     this.scanningTree = true;
     try {
-      const listed = await vault.list();
-      if (this.vault !== vault || this.busy || this.entries !== previous) return false;
+      const listed = !watch || watch.reconcile ? await vault.list(signal) : await vault.listChanged(previous, watch.paths, watch.signal).catch(() => {
+        // A watched folder may have moved or become unreadable while we were inspecting it.
+        watch.signal.throwIfAborted();
+        return vault.list(signal);
+      });
+      if (signal?.aborted || this.vault !== vault || this.busy || this.entries !== previous) return;
       const entries = this.withUnreadableEntries(listed.entries, listed.unreadableFolders);
       const paths = new Map(entries.map(({ path, kind }) => [path, kind]));
-      void this.checkPluginDisk(vault, entries).catch(() => {});
+      if (!watch || watch.reconcile) void this.checkPluginDisk(vault, entries).catch(() => {});
       if (previous.length === entries.length && previous.every(({ path, kind }) => paths.get(path) === kind)) return false;
       this.entries = entries;
       const before = new Map(previous.map(({ path, kind }) => [path, kind]));
@@ -940,6 +945,26 @@ export class Workspace {
     } finally {
       this.scanningTree = false;
     }
+  }
+
+  async refreshWatchedNotes(paths: ReadonlySet<string>, signal: AbortSignal) {
+    const vault = this.vault;
+    if (!vault) return false;
+    const listed = this.entries;
+    const notes = new Set(this.notes.map(({ path }) => path));
+    const current = () => !signal.aborted && this.vault === vault && !this.busy && this.entries === listed;
+    for (const path of paths) {
+      if (!current()) return false;
+      if (!notes.has(path) || this.documents.has(path)) continue;
+      const previous = this.index.get(path)?.source;
+      const text = await vault.readNote(path).catch(() => undefined);
+      if (!current()) return false;
+      if (text === undefined || this.documents.has(path) || editorText(text) === this.index.get(path)?.source) continue;
+      if (this.index.get(path)?.source !== previous) return false;
+      this.indexNote(path, text);
+      if (previous !== undefined) this.reportPluginOutsideEdit(vault, path, previous, text);
+    }
+    return true;
   }
 
   private async checkPluginDisk(vault: DesktopVault, entries: VaultEntry[]) {

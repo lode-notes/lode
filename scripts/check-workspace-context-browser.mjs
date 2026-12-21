@@ -47,6 +47,143 @@ async function runPaletteCommand(page, title) {
   await input.press('Enter');
 }
 
+test('native project changes refresh affected folders in batches and reconcile missed events', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.clock.install();
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
+  const tree = page.getByRole('navigation', { name: 'Project files' });
+  const row = (path) => tree.locator(`[data-tree-path="${path}"]`);
+  await row('00 Home.md').waitFor();
+  await page.waitForFunction(() => window.watchFixture.reads('Unchanged/Deep') === 2);
+  await page.evaluate(() => window.watchFixture.clearReads());
+  await page.clock.fastForward(5500);
+  assert.deepEqual(await page.evaluate(() => window.watchFixture.directoryReads()), []);
+
+  await row('Notes').click();
+  await page.evaluate(() => {
+    const { add, emit } = window.watchFixture;
+    add('Notes/Added.md', '# Added');
+    add('Notes/Also added.md', '# Also added');
+    add('Notes/First.md', '# First\n\nwatchneedle');
+    emit({ create: { kind: 'file' } }, ['Notes/Added.md']);
+    emit({ create: { kind: 'file' } }, ['Notes/Also added.md', 'Notes/Added.md']);
+    emit({ modify: { kind: 'data' } }, ['Notes/First.md']);
+    emit({ modify: { kind: 'data' } }, ['.git/index', 'lode-save-00000000-0000-0000-0000-000000000000.tmp']);
+  });
+  await row('Notes/Added.md').waitFor();
+  await row('Notes/Also added.md').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.watchFixture.directoryReads()), [['Notes', 1]]);
+  await page.getByRole('tab', { name: 'Search', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Search project', exact: true }).fill('watchneedle');
+  await page.getByRole('list', { name: 'Search results', exact: true }).getByRole('button', { name: /First\.md/u }).waitFor();
+  await page.getByRole('tab', { name: 'Files', exact: true }).click();
+
+  await row('Notes/Added.md').click();
+  await page.getByRole('tab', { name: 'Added', exact: true, selected: true }).waitFor();
+  await page.evaluate(() => {
+    const { add, remove, emit } = window.watchFixture;
+    remove('Notes/Added.md');
+    remove('Old folder');
+    remove('Old folder/Nested');
+    remove('Old folder/Nested/Moved.md');
+    add('Incoming', null);
+    add('Incoming/Nested', null);
+    add('Incoming/Nested/Moved.md', '# Moved');
+    emit({ remove: { kind: 'file' } }, ['Notes/Added.md']);
+    emit({ modify: { kind: 'rename', mode: 'both' } }, ['Old folder', 'Incoming']);
+  });
+  await row('Notes/Added.md').waitFor({ state: 'hidden' });
+  await page.getByRole('tab', { name: 'Added', exact: true }).waitFor({ state: 'hidden' });
+  await row('Old folder').waitFor({ state: 'hidden' });
+  await row('Incoming').click();
+  await row('Incoming/Nested').click();
+  await row('Incoming/Nested/Moved.md').waitFor();
+  assert.equal(await page.evaluate(() => window.watchFixture.reads('Unchanged/Deep')), 0);
+
+  await page.evaluate(() => {
+    const { add, emit } = window.watchFixture;
+    add('Recovered by overflow.md', '# Overflow');
+    emit('other', [], { flag: 'Rescan' });
+  });
+  await row('Recovered by overflow.md').waitFor();
+  await page.evaluate(() => window.watchFixture.add('Recovered by timer.md', '# Timer'));
+  await page.clock.fastForward(60_000);
+  await row('Recovered by timer.md').waitFor();
+}, installWatchFixture));
+
+test('project polling reconciles changes when the native watcher cannot start', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.clock.install();
+  await page.evaluate(() => window.watchFixture.failWatch());
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
+  const tree = page.getByRole('navigation', { name: 'Project files' });
+  await tree.locator('[data-tree-path="00 Home.md"]').waitFor();
+  await page.waitForFunction(() => window.watchFixture.attempted());
+  await page.evaluate(() => window.watchFixture.add('Recovered by fallback.md', '# Fallback'));
+  await page.clock.fastForward(5500);
+  await tree.locator('[data-tree-path="Recovered by fallback.md"]').waitFor();
+}, installWatchFixture));
+
+function installWatchFixture() {
+  const root = 'C:/Projects/Native watch';
+  const entries = new Map([
+    ['00 Home.md', '# Home'],
+    ['Notes', null],
+    ['Notes/First.md', '# First'],
+    ['Old folder', null],
+    ['Old folder/Nested', null],
+    ['Old folder/Nested/Moved.md', '# Moved'],
+    ['Unchanged', null],
+    ['Unchanged/Deep', null],
+    ['Unchanged/Deep/Keep.md', '# Keep'],
+  ]);
+  const reads = new Map();
+  let watcher;
+  let failWatch = false;
+  let attempted = false;
+  const info = (path) => ({ isFile: typeof entries.get(path) === 'string', isDirectory: entries.get(path) === null, isSymlink: false,
+    mtime: null, size: entries.get(path)?.length ?? 0 });
+  window.isTauri = true;
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+    transformCallback: () => 1,
+    invoke: async (command, args = {}) => {
+      const path = args.path?.slice(root.length + 1);
+      switch (command) {
+        case 'plugin:dialog|open': return root;
+        case 'plugin:path|join': return args.paths.join('/');
+        case 'plugin:fs|watch':
+          attempted = true;
+          if (failWatch) throw new Error('The watch backend is unavailable');
+          if (args.paths[0] !== root || !args.options.recursive) throw new Error('Expected a recursive project watch');
+          watcher = args.onEvent;
+          return 1;
+        case 'plugin:fs|read_dir':
+          reads.set(path, (reads.get(path) ?? 0) + 1);
+          return [...entries.keys()].filter((entry) => (entry.includes('/') ? entry.slice(0, entry.lastIndexOf('/')) : '') === path)
+            .map((entry) => ({ name: entry.split('/').at(-1), ...info(entry) }));
+        case 'plugin:fs|stat':
+        case 'plugin:fs|lstat': return info(path);
+        case 'plugin:fs|read_file':
+          if (!entries.has(path)) throw new Error('File does not exist');
+          return new TextEncoder().encode(entries.get(path));
+        default: return null;
+      }
+    },
+  };
+  window.watchFixture = {
+    add: (path, content) => entries.set(path, content),
+    remove: (path) => entries.delete(path),
+    failWatch: () => { failWatch = true; },
+    attempted: () => attempted,
+    reads: (path) => reads.get(path) ?? 0,
+    clearReads: () => reads.clear(),
+    directoryReads: () => [...reads],
+    emit: (type, paths, attrs = {}) => watcher.onmessage({ type, attrs,
+      paths: paths.map((path) => '\\\\?\\' + `${root}/${path}`.replaceAll('/', '\\')) }),
+  };
+}
+
 test('pane sidebars target their own pane, reveal at its edges, and restore with a workspace', { timeout: 60000 }, () => withApp(async (page) => {
   const first = page.getByRole('region', { name: 'Note pane 1' });
   const second = page.getByRole('region', { name: 'Note pane 2' });

@@ -21,6 +21,10 @@ const trashId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const trashOrigin = (id: string) => `${trashFolder}/${id}.json`;
 let syncAvailable: Promise<boolean> | undefined;
 
+export function visibleVaultPath(path: string) {
+  return safeRelative(path) && path.split('/').every((name) => !name.startsWith('.') && !saveTemporary.test(name));
+}
+
 async function writeBytes(file: Awaited<ReturnType<typeof open>>, bytes: Uint8Array) {
   let offset = 0;
   while (offset < bytes.length) {
@@ -65,33 +69,96 @@ export class DesktopVault {
     return join(this.root, ...path.split('/'));
   }
 
-  async list(signal?: AbortSignal) {
+  private async listChildren(folder: string) {
+    const children = await readDir(await this.directory(folder));
     const entries: VaultEntry[] = [];
-    const pending = [''];
+    for (const entry of children) {
+      const path = folder ? `${folder}/${entry.name}` : entry.name;
+      if (entry.isSymlink || !visibleVaultPath(path)) continue;
+      if (entry.isDirectory) {
+        if (path === trashFolder && await this.hasTrashMarker(await this.absolute(path))) continue;
+        entries.push({ path, kind: 'folder' });
+      } else if (entry.isFile) {
+        entries.push({ path, kind: isMarkdown(path) ? 'note' : 'attachment' });
+      }
+    }
+    return entries;
+  }
+
+  private async listFolders(pending: string[], signal?: AbortSignal) {
+    const entries: VaultEntry[] = [];
     const unreadableFolders: string[] = [];
-    for (const folder of pending) {
+    for (let offset = 0; offset < pending.length;) {
       signal?.throwIfAborted();
-      const directory = folder ? await this.absolute(folder) : this.root;
-      const children = await readDir(directory).catch((error: unknown) => {
+      const batch = pending.slice(offset, offset + 8);
+      offset += batch.length;
+      const children = await Promise.all(batch.map((folder) => this.listChildren(folder).catch((error: unknown) => {
         if (!folder) throw error;
         unreadableFolders.push(folder);
         return [];
-      });
-      for (const entry of children) {
-        signal?.throwIfAborted();
-        if (entry.isSymlink || entry.name.startsWith('.') || saveTemporary.test(entry.name)) continue;
-        const path = folder ? `${folder}/${entry.name}` : entry.name;
-        if (!safeRelative(path)) continue;
-        if (entry.isDirectory) {
-          if (path === trashFolder && await this.hasTrashMarker(await this.absolute(path))) continue;
-          entries.push({ path, kind: 'folder' });
-          pending.push(path);
-        } else if (entry.isFile) {
-          entries.push({ path, kind: isMarkdown(path) ? 'note' : 'attachment' });
-        }
+      })));
+      signal?.throwIfAborted();
+      for (const group of children) for (const entry of group) {
+        entries.push(entry);
+        if (entry.kind === 'folder') pending.push(entry.path);
       }
     }
     return { entries, skippedFolders: unreadableFolders.length, unreadableFolders };
+  }
+
+  list(signal?: AbortSignal) {
+    return this.listFolders([''], signal);
+  }
+
+  async listChanged(previous: readonly VaultEntry[], paths: ReadonlySet<string>, signal: AbortSignal) {
+    const entries = new Map(previous.map((entry) => [entry.path, entry]));
+    const childrenByFolder = new Map<string, VaultEntry[]>();
+    for (const entry of previous) {
+      const folder = parentPath(entry.path);
+      const children = childrenByFolder.get(folder);
+      if (children) children.push(entry);
+      else childrenByFolder.set(folder, [entry]);
+    }
+    const folders = new Set<string>();
+    for (const path of paths) {
+      const markerChanged = path === `${trashFolder}/${trashMarker}`;
+      if (!markerChanged && path.startsWith(`${trashFolder}/`) && !entries.has(trashFolder)) continue;
+      let folder = markerChanged ? '' : parentPath(path);
+      while (folder && entries.get(folder)?.kind !== 'folder') folder = parentPath(folder);
+      folders.add(folder);
+      if (entries.get(path)?.kind === 'folder') folders.add(path);
+    }
+
+    const validated = new Set(['']);
+    const validate = async (folder: string): Promise<void> => {
+      if (validated.has(folder)) return;
+      await validate(parentPath(folder));
+      signal.throwIfAborted();
+      const info = await lstat(await this.absolute(folder));
+      if (!info.isDirectory || info.isSymlink) throw new Error('A project folder changed during the scan.');
+      validated.add(folder);
+    };
+    const addedFolders: string[] = [];
+    for (const folder of [...folders].sort((a, b) => a.length - b.length)) {
+      signal.throwIfAborted();
+      if (folder && entries.get(folder)?.kind !== 'folder') continue;
+      await validate(folder);
+      const children = await this.listChildren(folder);
+      const kinds = new Map(children.map(({ path, kind }) => [path, kind]));
+      const removed = (childrenByFolder.get(folder) ?? []).filter(({ path, kind }) => kinds.get(path) !== kind);
+      for (const { path, kind } of removed) {
+        entries.delete(path);
+        if (kind === 'folder') for (const child of childrenByFolder.get(path) ?? []) removed.push(child);
+      }
+      for (const entry of children) {
+        if (entries.has(entry.path)) continue;
+        entries.set(entry.path, entry);
+        if (entry.kind === 'folder') addedFolders.push(entry.path);
+      }
+    }
+    const added = await this.listFolders(addedFolders, signal);
+    for (const entry of added.entries) entries.set(entry.path, entry);
+    return { ...added, entries: [...entries.values()] };
   }
 
   async readNote(path: string) {

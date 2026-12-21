@@ -175,6 +175,7 @@
   import type { SearchEmbedContext } from './lib/search-embed';
   import type { BaseEmbedContext } from './lib/base-embed';
   import { DesktopVault, imageType, isPdf, trashFolder } from './lib/vault';
+  import { watchProject } from './lib/project-watch';
   import { addNoteMetadata, copyNoteProperties, frontmatter, readStructuredFrontmatter, updateStructuredFrontmatter } from './lib/frontmatter';
   import { favoriteVaultsStorageKey, folderContains, folderNoteFilePath, indexFolderNotes, loadFavoriteVaults, loadRecentVaults, loadTreePreferences, planPatternRename, planRelocation, projectArchiveFolder, recentVaultsStorageKey, RelocationError, rememberVault, storedTreeVaults, toggleFavoriteVault, treeSortLabels, writeTreePreferences } from './lib/vault-organization';
   import type { AttachmentCheckInterval, TreePreferences, TreeSort } from './lib/vault-organization';
@@ -2070,7 +2071,6 @@
       offerTour();
     };
     const outsideEdits = setInterval(() => { if (!document.hidden && !model.vault?.synced) void checkEditorFile(); }, 2500);
-    const outsideFiles = setInterval(() => { if (!document.hidden && !model.vault?.synced) void checkVaultTree(); }, 5000);
     const scheduledBackups = setInterval(() => { if (!document.hidden) void model.runScheduledBackups(); }, 60_000);
     const appUpdates = desktopWindow ? setInterval(checkDailyAppUpdate, 60_000) : undefined;
     if (desktopWindow) {
@@ -2190,7 +2190,6 @@
       visualViewport?.removeEventListener('resize', updateMobileViewport);
       if (visualViewport) document.documentElement.style.removeProperty('--mobile-height');
       clearInterval(outsideEdits);
-      clearInterval(outsideFiles);
       clearInterval(scheduledBackups);
       clearInterval(appUpdates);
       clearInterval(pluginUpdates);
@@ -2222,8 +2221,15 @@
     });
   });
 
-  async function checkEditorFile(force = false) {
-    const documents = [...model.documents.values()].map((document) => ({ document, revision: document.documentRevision }));
+  $effect(() => {
+    const vault = model.vault;
+    if (!vault || vault.synced) return;
+    return watchProject(vault.root, desktopWindow, checkVaultTree);
+  });
+
+  async function checkEditorFile(force = false, paths?: ReadonlySet<string>) {
+    const documents = [...model.documents.values()].filter((document) => !paths || paths.has(document.active))
+      .map((document) => ({ document, revision: document.documentRevision }));
     const focused = document.activeElement?.matches('.cm-content');
     await Promise.all(documents.map(({ document }) => document.checkOutsideEdit(force)));
     const changed = documents.filter(({ document, revision }) => document.documentRevision !== revision);
@@ -5083,9 +5089,17 @@
     await reconcileTabs();
   }
 
-  async function checkVaultTree() {
-    void pluginTransfers.prune().catch(() => {});
-    if (await model.refreshTree()) await reconcileTabs();
+  async function checkVaultTree(paths: ReadonlySet<string>, reconcile: boolean, signal: AbortSignal) {
+    const changed = await model.refreshTree({ paths, reconcile, signal });
+    if (changed === undefined) return false;
+    if (signal.aborted) return true;
+    if (reconcile) void pluginTransfers.prune().catch(() => {});
+    if (changed) await reconcileTabs();
+    if (!signal.aborted && paths.size) {
+      const [, updated] = await Promise.all([checkEditorFile(true, paths), model.refreshWatchedNotes(paths, signal)]);
+      return updated;
+    }
+    return true;
   }
 
   async function reconcileTabs() {
@@ -7906,7 +7920,7 @@
     if (event.key === null || event.key.startsWith(builtInSettingsPrefix)) builtInSettingsRevision++;
     if (event.key === sampleProjectStorageKey || event.key?.startsWith(sampleNoteStoragePrefix)) retargetVaultPaths(model.syncSamples());
   }}
-  onfocus={() => { if (sortTreeByDate) treeDateRefresh++; void checkEditorFile(true); void checkVaultTree(); void model.runScheduledBackups(); checkDailyAppUpdate(); }}
+  onfocus={() => { if (sortTreeByDate) treeDateRefresh++; void checkEditorFile(true); void model.runScheduledBackups(); checkDailyAppUpdate(); }}
   onpagehide={() => { if (!desktopWindow) void model.flush(); }} />
 
 {#snippet dockHandle(panel: Panel)}
