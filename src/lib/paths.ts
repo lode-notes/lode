@@ -4,6 +4,17 @@ export const noteTitle = (path: string) => fileName(path).replace(/\.md$/i, '');
 export const isMarkdown = (path: string) => /\.md$/i.test(path);
 export const isBase = (path: string) => /\.base$/i.test(path);
 export const isCanvas = (path: string) => /\.canvas$/i.test(path);
+const filenameEncoder = new TextEncoder();
+const portablePathError = 'Choose a portable file name or folder name with at most 255 UTF-8 bytes per path segment, including the extension.';
+
+export function portableProjectPath(path: string) {
+  return path.length <= 4000 && path.split('/').every(validName);
+}
+
+export function requirePortableProjectPath(path: string) {
+  if (!portableProjectPath(path)) throw new Error(portablePathError);
+  return path;
+}
 
 export function canvasEmbedLink(path: string) {
   if (!/[\[\]#|\r\n]/u.test(path)) return `![[/${path}]]`;
@@ -12,8 +23,8 @@ export function canvasEmbedLink(path: string) {
 
 export function newBasePath(input: string, folder = '') {
   const name = input.trim().replace(/\.base$/i, '').trim();
-  if (!validName(name)) throw new Error('Enter a file name that works on Windows, macOS, and Linux.');
-  return (folder ? folder + '/' : '') + name + '.base';
+  if (!name || name.includes('/') || name.endsWith('.')) throw new Error(portablePathError);
+  return requirePortableProjectPath((folder ? folder + '/' : '') + name + '.base');
 }
 
 export function safeRelative(path: string) {
@@ -23,34 +34,38 @@ export function safeRelative(path: string) {
 
 export function newNotePath(input: string, folder = '') {
   const name = input.trim().replace(/\.md$/i, '').trim();
-  if (!validName(name)) throw new Error('Enter a file name that works on Windows, macOS, and Linux.');
-  return `${folder ? `${folder}/` : ''}${name}.md`;
+  if (!name || name.includes('/') || name.endsWith('.')) throw new Error(portablePathError);
+  return requirePortableProjectPath(`${folder ? `${folder}/` : ''}${name}.md`);
 }
 
 export function renameAttachmentPath(path: string, input: string) {
   const name = input.trim();
-  if (!validName(name) || isMarkdown(name)) throw new Error('Enter a valid attachment file name.');
+  if (name.includes('/') || isMarkdown(name)) throw new Error('Enter a valid attachment file name.');
   const folder = parentPath(path);
-  return folder ? `${folder}/${name}` : name;
+  return requirePortableProjectPath(folder ? `${folder}/${name}` : name);
 }
 
 export function projectFileDestination(path: string, name: string, folder: string) {
-  if (!validName(name) || isMarkdown(path) !== isMarkdown(name)) throw new Error('Enter a valid file name and keep its file type.');
-  return folder ? `${folder}/${name}` : name;
+  if (name.includes('/') || isMarkdown(path) !== isMarkdown(name)) throw new Error('Enter a valid file name and keep its file type.');
+  return requirePortableProjectPath(folder ? `${folder}/${name}` : name);
 }
 
 function validName(name: string) {
-  return name && !/[<>:"/\\|?*\x00-\x1f]|[. ]$|^\./.test(name) && !isReservedFileName(name);
+  return name.length > 0 && filenameEncoder.encode(name).length <= 255
+    && !/[<>:"/\\|?*\p{Cc}\uD800-\uDFFF]|[. ]$|^\./u.test(name)
+    && name.toLowerCase() !== 'lode trash' && !isReservedFileName(name);
 }
 
 export function isReservedFileName(name: string) {
-  return /^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$)/i.test(name);
+  return /^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³])$/i.test(
+    name.split('.', 1)[0].replace(/\p{White_Space}+$/u, ''),
+  );
 }
 
 export function newFolderPath(input: string, parent = '') {
   const name = input.trim();
-  if (!validName(name)) throw new Error('Enter a folder name that works on Windows, macOS, and Linux.');
-  return parent ? `${parent}/${name}` : name;
+  if (name.includes('/')) throw new Error(portablePathError);
+  return requirePortableProjectPath(parent ? `${parent}/${name}` : name);
 }
 
 export function portableFolder(input: string, optional = true) {

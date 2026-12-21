@@ -1,17 +1,25 @@
 <script lang="ts">
   import SettingsBackButton from './SettingsBackButton.svelte';
-  import { invoke } from '@tauri-apps/api/core';
+  import { invoke, isTauri } from '@tauri-apps/api/core';
+  import { openUrl } from '@tauri-apps/plugin-opener';
   import { onMount, tick, type Snippet } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
   import type { DesktopVault } from '../lib/vault';
   import DocsLink from './DocsLink.svelte';
   import LodeSyncProjects from './LodeSyncProjects.svelte';
-  import { syncSignInLabel, type SyncRound } from '../lib/sync-activity';
+  import SyncStatusCard from './SyncStatusCard.svelte';
+  import { mobileSync, mobileSyncProjectName, type MobileDeviceExport, type MobileLocalChanges } from '../lib/mobile-sync';
+  import { syncSignInLabel, type SyncAccess, type SyncRound } from '../lib/sync-activity';
+  import { syncErrorCategory, syncSupportReport } from '../lib/sync-support';
 
-  let { vault, issue = '', round, historyPath, inspectProject = false, mobile = false, editing = false, children, onopen, onsync, onbeforesignout }: {
+  let { vault, issue = '', round, historyPath, inspectProject = false, mobile = false, editing = false, children, onopen, onrename, onsync, onaccess, onreviewsignout, onbeforesignout }: {
     vault?: DesktopVault | null; issue?: string; inspectProject?: boolean; mobile?: boolean; editing?: boolean; children?: Snippet;
     round?: SyncRound; historyPath?: string;
     onopen?: (root: string) => Promise<void>;
+    onrename?: (path: string, kind: 'folder' | 'note' | 'attachment') => void;
     onsync?: () => void;
+    onaccess?: (access: SyncAccess | undefined) => void;
+    onreviewsignout?: () => Promise<void>;
     onbeforesignout?: () => Promise<void>;
   } = $props();
 
@@ -31,28 +39,127 @@
       cleanup_bytes: number;
     };
   };
-  type Account = { signedIn: boolean; email: string | null; usage: Usage | null };
+  type BillingStatus = {
+    state: 'none' | 'active' | 'payment_due' | 'canceling' | 'canceled';
+    checkout: 'trial' | 'paid' | null;
+    next_charge_at?: string | null;
+    cancellation_at?: string | null;
+  };
+  type Account = { signedIn: boolean; email: string | null; usage: Usage | null; billing?: BillingStatus };
+  type BillingAction = 'checkout' | 'portal' | 'update_payment_method';
   type Action =
-    | { type: 'account' | 'refresh' | 'checkout' | 'portal' | 'sign_out' }
+    | { type: 'account' | 'refresh' | 'billing_status' | 'sign_out' | BillingAction }
     | { type: 'send_code'; email: string }
     | { type: 'verify_code'; email: string; code: string };
 
+  const resendDelay = 60_000;
+  const requestHelp = {
+    account: ['Saved sign-in', 'Couldn’t check your saved sign-in. Select Retry.'],
+    refresh: ['Sync status', 'Couldn’t refresh Sync status. Select Refresh subscription status to try again.'],
+    send: ['Code delivery', 'Couldn’t send a code. Check the email address and try again.'],
+    verify: ['Code verification', 'Couldn’t verify the code. Enter the latest code or request a new one.'],
+    billing: ['Billing', 'Couldn’t open billing. Refresh subscription status and try again.'],
+    signOut: ['Sign-out', 'Couldn’t sign out. Try signing out on this device again.'],
+    export: ['Device export', 'Couldn’t export this project. Try saving the local ZIP again.'],
+  } as const;
+
   let account = $state.raw<Account>();
+  let subscription = $state.raw<BillingStatus | null>();
+  let billingReturn = $state<'portal' | 'payment' | 'waiting' | 'ready' | null>(null);
+  let refreshOnReturn = $state(false);
+  let pollUntil = $state(0);
   let email = $state('');
   let sentTo = $state('');
+  let editingEmail = $state(false);
   let code = $state('');
   let busy = $state(false);
   let error = $state('');
   let notice = $state('');
   let codeInput = $state<HTMLInputElement>();
   let emailInput = $state<HTMLInputElement>();
+  let projects = $state<LodeSyncProjects>();
+  let accountDetails = $state<HTMLDetailsElement>();
+  let signOutReview = $state.raw<{ projects?: MobileLocalChanges[]; issue?: string }>();
+  let signOutHeading = $state<HTMLHeadingElement>();
+  let localChanges = $derived(signOutReview?.projects?.reduce((total, project) => total + project.changes, 0));
+  const resendDeadlines = new SvelteMap<string, number>();
+  let resendSeconds = $state(0);
+  const showCode = $derived(!!sentTo && !editingEmail);
+  const codeAddress = $derived((showCode ? sentTo : email.trim()).toLowerCase());
+  const supportErrors = new Set<string>();
+  let report = $state('');
+  let reportInput = $state<HTMLTextAreaElement>();
+  let reportNotice = $state('');
   const signInRequired = $derived(round?.signInRequired === true);
+  const access = $derived<SyncAccess | undefined>(
+    account?.signedIn && account.usage?.can_write === false
+      ? subscription?.state === 'payment_due' ? 'payment-required' : 'subscription-required'
+      : undefined
+  );
 
   $effect(() => {
-    if (signInRequired) account = { signedIn: false, email: null, usage: null };
+    if (signInRequired) {
+      account = { signedIn: false, email: null, usage: null };
+      clearBillingReturn();
+    }
+  });
+  $effect(() => {
+    if (account && !busy) onaccess?.(access);
+  });
+  $effect(() => {
+    if (busy || !account?.signedIn) return;
+    if (refreshOnReturn) {
+      const timer = window.setTimeout(checkBilling, 0);
+      return () => window.clearTimeout(timer);
+    }
+    if (billingReturn === 'waiting' && Date.now() < pollUntil) {
+      const timer = window.setTimeout(() => {
+        if (!document.hidden) void run(() => refresh(false), 'refresh');
+      }, 3_000);
+      return () => window.clearTimeout(timer);
+    }
+  });
+  $effect(() => {
+    const deadline = resendDeadlines.get(codeAddress) ?? 0;
+    const remaining = () => Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    const seconds = remaining();
+    resendSeconds = seconds;
+    if (seconds === 0) return;
+    const timer = window.setInterval(() => {
+      const seconds = remaining();
+      resendSeconds = seconds;
+      if (seconds === 0) window.clearInterval(timer);
+    }, 250);
+    return () => window.clearInterval(timer);
   });
 
   const units = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+  const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+  const dateTimes = new Intl.DateTimeFormat(undefined, {
+    year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
+  });
+  function formatDate(value: string | null | undefined, format: Intl.DateTimeFormat) {
+    const time = Date.parse(value ?? '');
+    return Number.isFinite(time) ? format.format(time) : '';
+  }
+  const nextCharge = $derived(formatDate(subscription?.next_charge_at, dates));
+  const cancellation = $derived(formatDate(subscription?.cancellation_at, dates));
+  const exportDeadline = $derived(formatDate(account?.usage?.retain_until, dateTimes));
+  const portalLabel = $derived(subscription?.state === 'active' || subscription?.state === 'payment_due'
+    ? 'Manage or cancel subscription' : 'Manage subscription');
+
+  function accessSummary(usage: Usage) {
+    const paid = Date.parse(usage.paid_until ?? '') || 0;
+    const trial = Date.parse(usage.trial_until ?? '') || 0;
+    const retain = Date.parse(usage.retain_until ?? '') || 0;
+    const now = Date.now();
+    if (usage.can_write) {
+      if (paid > now && paid >= trial) return `Paid access through ${dates.format(paid)}.`;
+      if (trial > now) return `Trial access through ${dates.format(trial)}.`;
+      return 'Sync access is active.';
+    }
+    return retain > now ? 'Cloud copies are read-only.' : 'No active Sync access.';
+  }
   function size(bytes: number) {
     if (bytes === 250_000_000) return '250 MB';
     if (bytes >= 1024 ** 3) return `${units.format(bytes / 1024 ** 3)} GiB`;
@@ -65,44 +172,149 @@
     return invoke<Account>('lode_sync_account', { action });
   }
 
-  async function run(task: () => Promise<void>) {
+  function showFailure(failure: unknown, action: keyof typeof requestHelp) {
+    const [category, nextStep] = requestHelp[action];
+    const message = typeof failure === 'string' ? failure : '';
+    supportErrors.add(syncErrorCategory(message, category));
+    if (!message || message.startsWith('Lode Sync could not complete the request')) error = nextStep;
+    else if (message === "Checkout isn't open for this account right now.") error = `${message} Contact support if you expected access.`;
+    else error = message;
+  }
+
+  async function run(task: () => Promise<void>, action: keyof typeof requestHelp) {
     if (busy) return;
     busy = true;
     error = notice = '';
     try { await task(); }
-    catch (failure) { error = typeof failure === 'string' ? failure : 'Lode Sync could not complete the request.'; }
+    catch (failure) { showFailure(failure, action); }
     finally { busy = false; }
   }
 
-  async function refresh() {
-    account = await request({ type: 'refresh' });
-    if (!account.signedIn) notice = 'Session ended. Sign in again.';
+  async function refresh(includeBilling = true) {
+    try {
+      account = await request({ type: 'refresh' });
+      if (!account.signedIn) notice = 'Session ended. Sign in again.';
+    } finally {
+      if (account?.signedIn && (includeBilling || account.usage?.can_write)) await refreshBilling();
+    }
+    if (!account.signedIn || (billingReturn === 'ready' && !account.usage?.can_write)) clearBillingReturn();
+    if (account.usage?.can_write) {
+      if (billingReturn === 'waiting') {
+        clearBillingReturn();
+        billingReturn = 'ready';
+      }
+      onsync?.();
+    }
+  }
+
+  function clearBillingReturn() {
+    billingReturn = null;
+    refreshOnReturn = false;
+    pollUntil = 0;
+  }
+
+  function returnedFromBrowser() {
+    if (!document.hidden && (billingReturn === 'payment' || billingReturn === 'portal' || billingReturn === 'waiting')) {
+      refreshOnReturn = true;
+    }
+  }
+
+  function checkBilling() {
+    if (busy) return;
+    refreshOnReturn = false;
+    if (billingReturn === 'payment' || billingReturn === 'waiting') {
+      billingReturn = 'waiting';
+      pollUntil = Date.now() + 60_000;
+    } else if (billingReturn === 'portal') {
+      billingReturn = null;
+    }
+    return run(() => refresh(), 'refresh');
+  }
+
+  function continueSetup() {
+    clearBillingReturn();
+    void projects?.continueSetup();
+  }
+
+  function returnToBillingOptions() {
+    clearBillingReturn();
+    if (accountDetails) {
+      accountDetails.open = true;
+      accountDetails.querySelector('summary')?.focus();
+    }
+  }
+
+  async function refreshBilling() {
+    try {
+      const result = await request({ type: 'billing_status' });
+      if (!result.signedIn) {
+        account = result;
+        notice = 'Session ended. Sign in again.';
+      }
+      subscription = result.billing ?? null;
+    } catch (failure) {
+      supportErrors.add(syncErrorCategory(typeof failure === 'string' ? failure : '', 'Billing status'));
+      subscription = null;
+    }
   }
 
   function openAccount() {
     return run(async () => {
       account = await request({ type: 'account' });
-      if (account.signedIn && !mobile) await refresh();
-    });
+      if (account.signedIn && !mobile) await refresh().catch((failure) => showFailure(failure, 'refresh'));
+    }, 'account');
   }
 
   onMount(() => { void openAccount(); });
 
   async function sendCode() {
-    const address = sentTo || email.trim();
+    if (busy || Date.now() < (resendDeadlines.get(codeAddress) ?? 0)) return;
+    const address = showCode ? sentTo : email.trim();
+    const destination = codeAddress;
     await run(async () => {
-      await request({ type: 'send_code', email: address });
+      try {
+        await request({ type: 'send_code', email: address });
+      } catch (failure) {
+        if (typeof failure === 'string' && syncErrorCategory(failure, '') === 'Rate limit') {
+          resendDeadlines.set(destination, Date.now() + resendDelay);
+        }
+        throw failure;
+      }
+      resendDeadlines.set(destination, Date.now() + resendDelay);
       sentTo = address;
+      editingEmail = false;
       code = '';
-      notice = `If ${address} can sign in, it’ll receive a code.`;
-    });
+      notice = 'Check your inbox and spam folder for an email from Lode.';
+    }, 'send');
     if (!error) { await tick(); codeInput?.focus(); }
   }
 
   async function changeEmail() {
-    sentTo = code = error = notice = '';
+    editingEmail = true;
+    code = error = notice = '';
     await tick();
     emailInput?.focus();
+  }
+
+  async function backToCode() {
+    editingEmail = false;
+    error = notice = '';
+    await tick();
+    codeInput?.focus();
+  }
+
+  function pasteCode(event: ClipboardEvent) {
+    event.preventDefault();
+    const text = event.clipboardData?.getData('text').trim() ?? '';
+    const digits = text.replace(/[\s-]/g, '');
+    const matches = /^\d{6}$/.test(digits) ? [digits] : text.match(/\b\d{6}\b/g);
+    if (matches?.length === 1) {
+      code = matches[0];
+      error = notice = '';
+    } else {
+      notice = '';
+      error = 'Copy just the six-digit code from your latest Lode email and paste it again.';
+    }
   }
 
   function verifyCode() {
@@ -110,62 +322,209 @@
       account = await request({ type: 'verify_code', email: sentTo, code });
       if (account.signedIn) onsync?.();
       sentTo = code = email = '';
-      if (!mobile) await refresh();
-    });
+      if (!mobile) await refresh().catch((failure) => showFailure(failure, 'refresh'));
+    }, 'verify');
   }
 
-  function billing(type: 'checkout' | 'portal') {
+  function billing(type: BillingAction) {
     return run(async () => {
-      account = await request({ type });
-      notice = account.signedIn
-        ? 'Finish in your browser, then refresh subscription status here.'
-        : 'Session ended. Sign in again.';
-    });
+      clearBillingReturn();
+      billingReturn = type === 'checkout' || (type === 'update_payment_method' && !account?.usage?.can_write)
+        ? 'payment' : 'portal';
+      try {
+        account = await request({ type });
+      } catch (failure) {
+        clearBillingReturn();
+        // The subscription may have changed in Stripe since these controls loaded.
+        if (type === 'checkout') await refresh().catch(() => undefined);
+        throw failure;
+      }
+      if (!account.signedIn) {
+        clearBillingReturn();
+        notice = 'Session ended. Sign in again.';
+      }
+    }, 'billing');
+  }
+
+  async function reviewSignOut() {
+    await run(async () => {
+      await onreviewsignout?.();
+      try {
+        signOutReview = { projects: await mobileSync<MobileLocalChanges[]>({ type: 'local_changes' }) };
+      } catch (failure) {
+        signOutReview = { issue: typeof failure === 'string' ? failure : 'Local storage could not be read.' };
+      }
+    }, 'signOut');
+    await tick();
+    signOutHeading?.focus();
+  }
+
+  function exportBeforeSignOut(project: MobileLocalChanges) {
+    return run(async () => {
+      const result = await mobileSync<MobileDeviceExport | null>({
+        type: 'export_project', project: project.id, name: mobileSyncProjectName(project.id, project.name),
+      });
+      if (!result) return;
+      const report = result.unavailableAttachments.length || result.attachmentWarnings.length
+        ? ' See the ZIP’s attachment report for files that couldn’t be included.' : '';
+      notice = result.saved + report;
+    }, 'export');
   }
 
   async function signOut() {
     await run(async () => {
       await onbeforesignout?.();
       account = await request({ type: 'sign_out' });
-    });
+      signOutReview = undefined;
+      subscription = undefined;
+      clearBillingReturn();
+    }, 'signOut');
     if (!error) { await tick(); emailInput?.focus(); }
+  }
+
+  function previewReport(event: Event) {
+    if (!(event.currentTarget as HTMLDetailsElement).open) return;
+    const errors = new Set(supportErrors);
+    const syncIssue = issue || round?.issue;
+    if (syncIssue) errors.add(syncErrorCategory(syncIssue, 'Project sync'));
+    if (signInRequired) errors.add('Sign-in required');
+    report = syncSupportReport(projects ? projects.supportActivity() : round?.activity, errors);
+    reportNotice = '';
+  }
+
+  async function copyReport() {
+    try {
+      await navigator.clipboard.writeText(report);
+      reportNotice = 'Report copied.';
+    } catch {
+      reportInput?.focus();
+      reportInput?.select();
+      reportNotice = 'Automatic copy failed. Copy the selected report using your device’s copy command.';
+    }
+  }
+
+  async function emailSupport(event: MouseEvent & { currentTarget: HTMLAnchorElement }) {
+    if (!isTauri()) return;
+    event.preventDefault();
+    try {
+      await openUrl(event.currentTarget.href);
+    } catch {
+      reportNotice = 'Couldn’t open your email app. Send your report to support@lodenotes.com.';
+    }
   }
 </script>
 
-<div class="modal-form" aria-busy={busy}>
-  {#if mobile}
-    <p class="muted">Open your project and work offline. Saved changes sync when Lode is open and connected.</p>
-    <p class="muted">Set up synced projects and manage your subscription on desktop.</p>
-  {:else}
-    <p class="muted">Changes sync automatically while a synced project is open. <DocsLink path="/settings/sync/#sync-a-project-and-link-a-second-device">Set up another device</DocsLink>.</p>
-  {/if}
-  {#if signInRequired && !account?.signedIn}<p role="status">{syncSignInLabel}</p>
-  {:else if issue && account && !account.signedIn}<p role="status">{issue}</p>{/if}
+<svelte:window onfocus={returnedFromBrowser} />
+<svelte:document onvisibilitychange={returnedFromBrowser} />
 
-  {#if account?.signedIn}
-    {#if mobile}
-      {@render children?.()}
-      <p class="muted">{account.email ? `Signed in as ${account.email}` : 'Account saved on this device.'}</p>
-      <div class="sync-actions">
-        <button class="secondary" disabled={busy || editing} onclick={signOut}>Sign out on this device</button>
+{#snippet cancellationDetails()}
+  <p class="muted">Canceling stops renewal for every device on this account. Sync continues through your current trial or paid period. Cloud copies then become read-only until the export deadline. Notes and attachments already saved on your devices stay there.</p>
+  <p class="muted">If you resubscribe before the deadline, approved folders can upload again. After the deadline, set up Sync and review uploads again.</p>
+{/snippet}
+
+{#snippet nextBillingAction()}
+  {#if billingReturn === null}
+    {#if subscription?.state === 'payment_due'}
+      <button class="primary" disabled={busy} onclick={() => billing('update_payment_method')}>Update payment method</button>
+    {:else if subscription?.checkout}
+      <button class="primary" disabled={busy} onclick={() => billing('checkout')}>{subscription.checkout === 'trial' ? 'Start trial' : 'Resubscribe'}</button>
+    {:else if subscription && subscription.state !== 'none'}
+      <div class="sync-billing-return">
+        {@render cancellationDetails()}
+        <div class="sync-actions"><button class="primary" disabled={busy} onclick={() => billing('portal')}>{portalLabel}</button></div>
       </div>
     {:else}
-      {#key vault?.root}
-        {#if onopen}<LodeSyncProjects {vault} disabled={busy} canEnroll={account.usage?.can_write ?? false} subscriptionKnown={!!account.usage} {inspectProject} {onopen} {onsync} {round} {issue} {historyPath} />{/if}
-      {/key}
-      {#if account.usage && !account.usage.can_write}
-        <button class="primary" disabled={busy} onclick={() => billing('checkout')}>Set up a Sync subscription</button>
+      <button class="primary" disabled={busy} onclick={checkBilling}>Refresh subscription status</button>
+    {/if}
+  {/if}
+{/snippet}
+
+<div class="modal-form sync-home" aria-busy={busy}>
+  {#if !account?.signedIn && !signOutReview}
+    <SyncStatusCard label={signInRequired ? syncSignInLabel : 'Saved on this device'} project={vault?.name}
+      detail={account ? (issue && !signInRequired ? issue : showCode ? undefined : 'Sign in or create an account') : busy ? 'Checking this device…' : undefined}>
+      {#if account && !showCode}
+        <button class="primary" disabled={busy} onclick={() => emailInput?.focus()}>{signInRequired ? 'Sign in again' : 'Sign in'}</button>
+      {:else if !account && error}
+        <button class="primary" onclick={openAccount}>Retry</button>
       {/if}
-      <details class="sync-account">
+    </SyncStatusCard>
+  {/if}
+
+  {#if signOutReview}
+    <h3 bind:this={signOutHeading} tabindex="-1">Before you sign out</h3>
+    {#if localChanges !== undefined}
+      <p><strong>{localChanges} {localChanges === 1 ? 'change exists' : 'changes exist'} only on this phone.</strong></p>
+    {:else}
+      <p role="alert">Lode couldn’t count the changes only on this phone. {signOutReview.issue}</p>
+    {/if}
+    <p class="muted">Signing out hides this account’s offline projects. Sign in with the same account to see them again. Clearing app storage or uninstalling removes anything that hasn’t synced.</p>
+    {#if signOutReview.projects?.length}
+      <p class="muted">Save a local ZIP to keep a copy you can open after signing out. You can do this without internet.</p>
+      <ul class="sign-out-exports">
+        {#each signOutReview.projects as project (project.id)}
+          {@const name = mobileSyncProjectName(project.id, project.name)}
+          <li>
+            <span>{name} · {project.changes} {project.changes === 1 ? 'local change' : 'local changes'}</span>
+            <button class="secondary" disabled={busy} aria-label={`Export local ZIP for ${name}`} onclick={() => exportBeforeSignOut(project)}>Export local ZIP</button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <div class="sync-actions">
+      <button class="primary" disabled={busy} onclick={signOut}>Sign out</button>
+      <SettingsBackButton label="Cancel sign-out" disabled={busy} onclick={() => { signOutReview = undefined; error = notice = ''; }} />
+    </div>
+  {:else if account?.signedIn}
+    {#if mobile}
+      {@render children?.()}
+      <p class="muted">Set up synced projects and manage your subscription on desktop.</p>
+      <p class="muted">{account.email ? `Signed in as ${account.email}` : 'Account saved on this device.'}</p>
+      <div class="sync-actions">
+        <button class="secondary" disabled={busy || editing} onclick={reviewSignOut}>Sign out on this device</button>
+      </div>
+    {:else}
+      <p class="sync-email">{account.email ? `Signed in as ${account.email}` : 'Account saved on this device.'}</p>
+      {#if nextCharge || cancellation || exportDeadline}
+        <dl class="sync-dates">
+          {#if nextCharge}<dt>Next charge</dt><dd><time datetime={subscription?.next_charge_at}>{nextCharge}</time></dd>{/if}
+          {#if cancellation}<dt>Cancellation date</dt><dd><time datetime={subscription?.cancellation_at}>{cancellation}</time></dd>{/if}
+          {#if exportDeadline}<dt>Cloud export deadline</dt><dd><time datetime={account.usage?.retain_until}>{exportDeadline}</time></dd>{/if}
+        </dl>
+      {/if}
+      {#if billingReturn}
+        <div class="sync-billing-return">
+          <p role="status">
+            {#if billingReturn === 'waiting'}Waiting for payment confirmation
+            {:else if billingReturn === 'ready'}Sync access is ready.
+            {:else}Finish in your browser, then return to Lode.
+            {/if}
+          </p>
+          <div class="sync-actions">
+            {#if billingReturn === 'ready'}
+              {#if onopen}<button class="primary" disabled={busy || !projects} onclick={continueSetup}>Continue setup</button>{/if}
+            {:else}
+              <button class="secondary" disabled={busy} onclick={checkBilling}>Check status now</button>
+              <button class="secondary" disabled={busy} onclick={returnToBillingOptions}>Back to billing options</button>
+            {/if}
+          </div>
+        </div>
+      {/if}
+      {#key vault?.root}
+        {#if onopen}<LodeSyncProjects bind:this={projects} {vault} disabled={busy} canEnroll={account.usage?.can_write ?? false} {access} billingAction={nextBillingAction} {inspectProject} {onopen} {onrename} {onsync} {round} {issue} {historyPath} />{/if}
+      {/key}
+      <details bind:this={accountDetails} class="sync-account">
       <summary>Account and subscription</summary>
-      <p>{account.email ? `Signed in as ${account.email}` : 'Account saved on this device.'}</p>
+      {#if subscription?.state === 'payment_due'}<p>Payment needs attention.</p>{/if}
+      {#if account.usage || subscription?.state === 'canceled' || subscription?.state === 'canceling'}
+        <p>{subscription?.state === 'canceling' ? 'Cancellation scheduled. ' : subscription?.state === 'canceled' ? 'Canceled. ' : ''}{account.usage ? accessSummary(account.usage) : ''}</p>
+      {/if}
+      {#if subscription === null}<p class="muted">Billing status is unavailable. Refresh subscription status to try again.</p>{/if}
+      {#if subscription?.checkout === null && (subscription.state === 'none' || subscription.state === 'canceled')}
+        <p class="muted">Checkout isn’t open for this account right now.</p>
+      {/if}
       {#if account.usage}
         {@const storage = account.usage.storage_breakdown}
-        <p>{account.usage.can_write ? (account.usage.paid_until ? 'Subscription active.' : 'Free trial active.') : 'No active Sync subscription.'}
-          {#if account.usage.can_write && account.usage.paid_until} Access paid through {new Date(account.usage.paid_until).toLocaleString()}.
-          {:else if account.usage.can_write && account.usage.trial_until} Trial ends {new Date(account.usage.trial_until).toLocaleString()}.
-          {:else if account.usage.retain_until && Date.parse(account.usage.retain_until) > Date.now()} Cloud copies are read-only until {new Date(account.usage.retain_until).toLocaleString()}.
-          {/if}</p>
         <p class="muted">Cloud usage: {size(account.usage.bytes_used)} of {size(account.usage.bytes_limit)}. Encrypted attachment limit: {size(account.usage.attachment_bytes_limit)}.</p>
         {#if storage}
           <dl class="sync-storage" aria-label="Cloud storage breakdown">
@@ -181,51 +540,77 @@
           <p class="muted">A pending attachment reserves {size(account.usage.attachment_bytes_limit)} until it finishes uploading or its reservation expires after 24 hours and is cleaned up.</p>
         {/if}
       {/if}
-      <p class="muted">Cloud copies expire after a trial or paid access ends. Local notes and attachments stay on this device. Read the <DocsLink path="/settings/sync/#understand-encryption-pausing-and-cancellation">cloud retention policy</DocsLink>.</p>
+      {#if subscription && subscription.state !== 'none'}{@render cancellationDetails()}{/if}
+      <DocsLink path="/settings/sync/#understand-encryption-pausing-and-cancellation">Cloud retention policy</DocsLink>
       <div class="sync-actions">
-        <button class="secondary" disabled={busy} onclick={() => billing('portal')}>Manage subscription</button>
-        <button class="secondary" disabled={busy} onclick={() => run(refresh)}>Refresh subscription status</button>
+        {#if subscription?.state === 'payment_due'}
+          <button class="secondary" disabled={busy} onclick={() => billing('update_payment_method')}>Update payment method</button>
+        {:else if subscription?.checkout}
+          <button class="secondary" disabled={busy} onclick={() => billing('checkout')}>{subscription.checkout === 'trial' ? 'Start trial' : 'Resubscribe'}</button>
+        {/if}
+        {#if subscription && subscription.state !== 'none'}
+          <button class="secondary" disabled={busy} onclick={() => billing('portal')}>{portalLabel}</button>
+        {/if}
+        <button class="secondary" disabled={busy} onclick={checkBilling}>Refresh subscription status</button>
         <button class="secondary" disabled={busy} onclick={signOut}>Sign out on this device</button>
       </div>
       </details>
     {/if}
-  {:else if account && sentTo}
+  {:else if account && showCode}
     <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void verifyCode(); }}>
+      <p id="lode-sync-code-destination" class="muted sync-email">Enter the code sent to <strong>{sentTo}</strong>. You’ll unlock each project separately.</p>
       <label>Six-digit code
-        <input bind:this={codeInput} bind:value={code} type="text" inputmode="numeric" autocomplete="one-time-code" pattern={'[0-9]{6}'} maxlength="6" required disabled={busy} />
+        <input bind:this={codeInput} bind:value={code} type="text" inputmode="numeric" autocomplete="one-time-code" pattern={'[0-9]{6}'} maxlength="6" required disabled={busy} aria-describedby="lode-sync-code-destination" onpaste={pasteCode} />
       </label>
       <div class="sync-actions">
         <button type="submit" class="primary" disabled={busy}>Verify and continue</button>
-        <button type="button" class="secondary" disabled={busy} onclick={sendCode}>Send a new code</button>
-        <SettingsBackButton label="Back to email" disabled={busy} onclick={changeEmail} />
+        <button type="button" class="secondary" disabled={busy || resendSeconds > 0} onclick={sendCode}>{resendSeconds ? `Resend in ${resendSeconds}s` : 'Resend code'}</button>
+        <SettingsBackButton label="Use another email" disabled={busy} onclick={changeEmail} />
       </div>
     </form>
   {:else if account}
     <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void sendCode(); }}>
-      <strong>Sign in or create an account</strong>
+      <p class="muted">Lode emails you a one-time code to sign in to Sync.</p>
       <label>Email address
         <input bind:this={emailInput} bind:value={email} type="email" autocomplete="email" maxlength="254" required disabled={busy} />
       </label>
-      <div class="sync-actions"><button type="submit" class="primary" disabled={busy}>Email me a code</button></div>
+      <div class="sync-actions">
+        <button type="submit" class="primary" disabled={busy || resendSeconds > 0}>{resendSeconds ? `Send again in ${resendSeconds}s` : 'Email me a code'}</button>
+        {#if sentTo}<button type="button" class="secondary" disabled={busy} onclick={backToCode}>Back to code</button>{/if}
+      </div>
     </form>
-  {:else if busy}
-    <p role="status">Checking this device…</p>
   {:else if error}
     <div class="sync-actions">
-      <button class="secondary" onclick={openAccount}>Retry</button>
-      <button class="secondary" onclick={signOut}>Clear sign-in on this device</button>
+      <button class="secondary" disabled={busy} onclick={mobile ? reviewSignOut : signOut}>Clear sign-in on this device</button>
     </div>
   {/if}
 
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
   {#if notice}<p class="muted" role="status">{notice}</p>{/if}
+  <details class="sync-support" ontoggle={previewReport}>
+    <summary>Preview support report</summary>
+    <p class="muted">Review the report before sharing it with Lode Support. It contains only version, platform, queue counts, and error categories.</p>
+    <textarea aria-label="Sync support report" bind:this={reportInput} value={report} readonly rows="7"></textarea>
+    <div class="sync-actions">
+      <button type="button" class="secondary" disabled={!report} onclick={copyReport}>Copy report</button>
+      <a href="mailto:support@lodenotes.com" onclick={emailSupport}>Email Lode Support</a>
+    </div>
+    {#if reportNotice}<p class="muted" role="status">{reportNotice}</p>{/if}
+  </details>
 </div>
 
 <style>
+  .sync-home, .sync-home > form { padding: 0; }
   .sync-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-  .sync-account { border-top: 1px solid var(--line); padding-top: 0.5rem; }
-  .sync-account summary { cursor: pointer; }
-  .sync-account[open] > :not(summary) { margin-top: 0.6rem; }
+  .sign-out-exports { display: grid; gap: 0.75rem; padding: 0; margin: 0; list-style: none; }
+  .sign-out-exports li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; overflow-wrap: anywhere; }
+  .sync-account, .sync-support { border-top: 1px solid var(--line); padding-top: 0.5rem; }
+  :is(.sync-account, .sync-support) summary { cursor: pointer; }
+  :is(.sync-account, .sync-support)[open] > :not(summary) { margin-top: 0.6rem; }
+  .sync-email { overflow-wrap: anywhere; }
+  .sync-dates { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.25rem 0.75rem; }
+  .sync-dates dd { margin: 0; }
+  .sync-billing-return { display: grid; gap: 0.5rem; }
   .sync-storage { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 1rem; }
   .sync-storage dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
 </style>

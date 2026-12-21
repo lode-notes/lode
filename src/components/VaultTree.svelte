@@ -185,7 +185,10 @@
   {@render rowBadges(path)}
 {/snippet}
 
-{#snippet rowBadges(path: string)}
+{#snippet rowBadges(path: string, availableOffline?: boolean)}
+  {#if availableOffline !== undefined}
+    <span class="tree-plugin-badge">{availableOffline ? 'Available offline' : 'Needs internet'}</span>
+  {/if}
   {#each badges?.get(path) ?? [] as badge}
     <span class="tree-plugin-badge" class:accent={badge.tone === 'accent'} title={badge.tooltip}>{badge.text}</span>
   {/each}
@@ -249,7 +252,7 @@
           <input type="checkbox" checked={selectedFiles.has(entry.path)} {disabled} onchange={() => ontoggleselection?.(entry.path)} />
           {#if icon}<ProjectIcon {icon} />{/if}
           <span>{entry.kind === 'note' ? noteTitle(entry.path) : fileName(entry.path)}</span>
-          {@render rowBadges(entry.path)}
+          {@render rowBadges(entry.path, entry.availableOffline)}
         </label>
       {:else}
         {@const menu = (event: MouseEvent) => oncontextmenu?.(event, entry)}
@@ -262,7 +265,7 @@
           onclick={() => onselect(entry)} oncontextmenu={menu}>
           {#if icon}<ProjectIcon {icon} />{:else if entry.kind === 'note'}<FileText size={16} />{:else}<Paperclip size={16} />{/if}
           <span>{entry.kind === 'note' ? noteTitle(entry.path) : fileName(entry.path)}</span>
-          {@render rowBadges(entry.path)}
+          {@render rowBadges(entry.path, entry.availableOffline)}
         </button>
         {/snippet}
         {@render rowActions(entry.path, menu, fileRow)}

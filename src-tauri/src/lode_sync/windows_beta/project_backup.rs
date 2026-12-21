@@ -90,6 +90,8 @@ impl Layout {
     }
 
     pub(super) fn file(&mut self, item: Uuid, path: &str, bytes: usize) -> Result<String> {
+        let recovered = super::record::recover_path(path, true);
+        let path = recovered.as_deref().unwrap_or(path);
         self.validate(path, bytes)?;
         let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
         let folder = self.directory(parent)?;
@@ -97,6 +99,8 @@ impl Layout {
     }
 
     pub(super) fn folder(&mut self, path: &str) -> Result<Option<String>> {
+        let recovered = super::record::recover_path(path, false);
+        let path = recovered.as_deref().unwrap_or(path);
         self.validate(path, 0)?;
         let folder = self.directory(path)?;
         Ok(self
@@ -414,7 +418,7 @@ pub(super) async fn export(
             .dialog()
             .file()
             .set_parent(&dialog_window)
-            .set_title("Download whole project")
+            .set_title("Download the current cloud copy")
             .set_file_name(zip_name(&name))
             .add_filter("ZIP archive", &["zip"])
             .blocking_save_file()

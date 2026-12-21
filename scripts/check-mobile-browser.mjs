@@ -255,6 +255,13 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
             return data.length;
           }
           case 'plugin:fs|mkdir': return;
+          case 'save_project_text': {
+            const current = files.get(path);
+            if (current !== args.previous) return current;
+            files.set(path, args.markdown);
+            save();
+            return null;
+          }
           case 'plugin:fs|rename': files.set(newPath, files.get(oldPath)); files.delete(oldPath); save(); return;
           case 'plugin:fs|remove': files.delete(path); save(); return;
           case 'plugin:resources|close': handles.delete(rid); return;
@@ -267,16 +274,30 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
             switch (action.type) {
               case 'local_projects': return sessionStorage.getItem('sync-email') && sessionStorage.getItem('sync-unlocked')
                 ? [{ id: syncProject, name: sessionStorage.getItem('sync-project-name') }] : [];
+              case 'local_changes':
+                return [{
+                  id: syncProject, name: sessionStorage.getItem('sync-project-name'),
+                  changes: syncNotes().filter(({ state }) => state === 'queued' || state === 'conflict').length
+                    + Number(sessionStorage.getItem('sync-attachment-draft') !== null),
+                }];
               case 'cloud_projects': return [syncProject];
               case 'unlock':
                 sessionStorage.setItem('sync-unlocked', 'true');
                 sessionStorage.setItem('sync-project-name', action.name);
                 return;
               case 'notes': return syncNotes().map(({ item, path, state }) => ({ item, path, state }));
+              case 'queued_edits': {
+                const draft = JSON.parse(sessionStorage.getItem('sync-attachment-draft'));
+                return [...syncNotes().filter(({ state }) => state !== 'synced').map(({ path }) => path),
+                  ...(draft ? [`Attachments/fixture/${draft.name}`] : [])];
+              }
               case 'folders': return ['Empty synced folder'];
               case 'export_project':
                 sessionStorage.setItem('sync-device-export', JSON.stringify(action));
-                return { saved: 'Saved device notes.zip.', unavailableAttachments: ['Notes/Reference.txt'], attachmentWarnings: [] };
+                return {
+                  saved: 'Saved device notes.zip.', attachmentWarnings: [],
+                  unavailableAttachments: sessionStorage.getItem('sync-offline-attachment') ? [] : ['Notes/Reference.txt'],
+                };
               case 'export_cloud_project':
                 sessionStorage.setItem('sync-project-download', JSON.stringify(action));
                 if (!navigator.onLine) throw new Error('Connect to Lode Sync to download the cloud copy.');
@@ -294,12 +315,25 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
                 return root;
               }
               case 'attachments': {
-                const files = [{ item: 'attachment', path: 'Notes/Reference.txt', bytes: 14, revision: '1' }];
+                const files = [{
+                  item: 'attachment', path: 'Notes/Reference.txt', bytes: 14, revision: '1',
+                  availableOffline: sessionStorage.getItem('sync-offline-attachment') === 'true',
+                }];
                 const added = sessionStorage.getItem('sync-attachment-sent');
-                if (added) files.push({ item: 'added', path: `Attachments/fixture/${added}`, bytes: 11, revision: '1' });
-                return { files, pending: sessionStorage.getItem('sync-attachment-draft') !== null };
+                if (added) files.push({ item: 'added', path: `Attachments/fixture/${added}`, bytes: 11, revision: '1', availableOffline: false });
+                const draft = JSON.parse(sessionStorage.getItem('sync-attachment-draft'));
+                return { files, upload: draft ? { path: `Attachments/fixture/${draft.name}`, renamePath: null } : null };
               }
-              case 'download_attachment': return { path: 'Notes/Reference.txt', base64: btoa('Reference text') };
+              case 'download_attachment':
+                if (action.offline && !sessionStorage.getItem('sync-offline-attachment')) {
+                  throw 'This attachment needs internet. Connect to download it.';
+                }
+                if (action.keepOffline) {
+                  sessionStorage.setItem('sync-offline-attachment', 'true');
+                  return null;
+                }
+                return { path: 'Notes/Reference.txt', base64: btoa('Reference text') };
+              case 'remove_offline_attachment': sessionStorage.removeItem('sync-offline-attachment'); return null;
               case 'queue_attachment':
                 sessionStorage.setItem('sync-attachment-draft', JSON.stringify(action));
                 return `Attachments/fixture/${action.name}`;
@@ -682,14 +716,18 @@ test('mobile Sync exports the current project and opens the selected daily backu
     await tools.getByRole('button', { name: 'Lode Sync', exact: true }).tap();
     const sync = page.getByRole('dialog', { name: 'Lode Sync (beta)' });
     await sync.getByRole('heading', { name: 'Field Notes' }).waitFor();
-    await sync.getByRole('button', { name: 'Download whole project as ZIP' }).tap();
+    await sync.getByRole('button', { name: 'Download the current cloud copy', exact: true }).tap();
+    await sync.getByText(/Choose where to save the ZIP when the download is ready/).waitFor();
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('sync-project-download')), null);
+    await sync.getByRole('button', { name: 'Download ZIP', exact: true }).tap();
     await sync.getByText('Saved Field Notes.zip.').waitFor();
     assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('sync-project-download')).name), 'Field Notes');
-    await sync.getByRole('button', { name: 'Recover project' }).tap();
+    await sync.getByRole('button', { name: 'Recover a project from a date', exact: true }).tap();
     await sync.getByLabel('Backup date').selectOption('older-backup');
     await sync.getByText(/1 note, 1 attachment, 0 folders/).waitFor();
-    assert.match(await sync.getByLabel('Recovered folder name').inputValue(), /^Recovered project 2026-01-0[23]$/);
-    await sync.getByRole('button', { name: 'Open recovered copy' }).tap();
+    assert.match(await sync.getByLabel('Recovered project name').inputValue(), /^Recovered project 2026-01-0[23]$/);
+    await sync.getByText(/A separate local project will appear in Projects/).waitFor();
+    await sync.getByRole('button', { name: 'Recover a project from a date', exact: true }).tap();
     await sync.waitFor({ state: 'hidden' });
     await page.getByRole('tab', { name: 'Recovered', exact: true }).waitFor();
     assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('sync-project-recovery')).backupId), 'older-backup');
@@ -760,10 +798,13 @@ test('mobile Sync exports notes offline and offers a separate cloud ZIP', { time
       cloud: sessionStorage.getItem('sync-project-download'),
     })), { device: 'Field Notes', cloud: null });
 
-    await projects.getByRole('button', { name: 'Download complete cloud ZIP' }).tap();
+    await projects.getByRole('button', { name: 'Download the current cloud copy', exact: true }).tap();
+    await projects.getByRole('list', { name: 'Edits waiting to sync' }).getByText('Attachments/fixture/Queued.pdf').waitFor();
+    await projects.getByRole('button', { name: 'Download ZIP', exact: true }).tap();
     await projects.getByRole('alert').getByText('Connect to Lode Sync to download the cloud copy.').waitFor();
     await page.evaluate(() => sessionStorage.removeItem('sync-offline'));
-    await projects.getByRole('button', { name: 'Download complete cloud ZIP' }).tap();
+    await projects.getByRole('button', { name: 'Download the current cloud copy', exact: true }).tap();
+    await projects.getByRole('button', { name: 'Download ZIP', exact: true }).tap();
     await projects.getByText('Saved Field Notes.zip.').waitFor();
   }, true));
 
@@ -825,8 +866,9 @@ test('mobile Sync opens directly and preserves both versions of an offline edit 
     await openSync();
     await sync.getByLabel('Email address').fill('fixture@example.com');
     await sync.getByRole('button', { name: 'Email me a code' }).tap();
-    await sync.getByRole('button', { name: 'Back to email' }).tap();
+    await sync.getByRole('button', { name: 'Use another email' }).tap();
     assert.equal(await sync.getByLabel('Email address').inputValue(), 'fixture@example.com');
+    await sync.getByLabel('Email address').fill('mobile@example.com');
     await sync.getByRole('button', { name: 'Email me a code' }).tap();
     await sync.getByLabel('Six-digit code').fill('123456');
     await sync.getByRole('button', { name: 'Verify and continue' }).tap();
@@ -840,8 +882,15 @@ test('mobile Sync opens directly and preserves both versions of an offline edit 
     await sync.getByRole('heading', { name: 'Version history' }).waitFor();
     await sync.getByRole('button', { name: /2026/ }).last().tap();
     await sync.getByRole('region', { name: 'Changes between the two versions' }).getByText('Original phone example.').waitFor();
+    await sync.getByRole('button', { name: 'Restore a file version…', exact: true }).tap();
+    await sync.getByRole('region', { name: 'Restore a file version' }).getByText(/Save to Notes\/Cloud.md on this phone/).waitFor();
+    await sync.getByRole('button', { name: 'Cancel restore' }).tap();
     await sync.getByRole('button', { name: 'Back to note', exact: true }).tap();
     await sync.getByRole('button', { name: 'Back to synced notes' }).tap();
+    await sync.getByRole('button', { name: 'Attachments', exact: true }).tap();
+    await sync.getByText('Needs internet', { exact: true }).waitFor();
+    await sync.getByRole('button', { name: 'Keep offline', exact: true }).tap();
+    await sync.getByText('Available offline', { exact: true }).waitFor();
     await page.evaluate(() => {
       sessionStorage.setItem('sync-offline', 'true');
       window.dispatchEvent(new Event('offline'));
@@ -880,7 +929,6 @@ test('mobile Sync opens directly and preserves both versions of an offline edit 
     await capture.fill('# An offline idea\n\nRead this after restarting.');
     await saveCapture.tap();
     await sync.getByRole('button', { name: 'Inbox/capture-1.md · Queued' }).waitFor();
-    await sync.getByRole('button', { name: 'Attachments', exact: true }).tap();
     await sync.locator('input[type="file"]').setInputFiles({ name: 'Sketch.pdf', mimeType: 'application/pdf', buffer: Buffer.from('fixture PDF') });
     await sync.getByText('Sketch.pdf saved on this device and queued for upload.').waitFor();
     await page.reload();
@@ -892,12 +940,25 @@ test('mobile Sync opens directly and preserves both versions of an offline edit 
     const toggleTree = page.getByRole('button', { name: 'Toggle project sidebar' });
     if (!await tree.isVisible()) await toggleTree.tap();
     await tree.getByRole('button', { name: 'Empty synced folder', exact: true }).waitFor();
+    const notesFolder = tree.getByRole('button', { name: 'Notes', exact: true });
+    if (await notesFolder.getAttribute('aria-expanded') === 'false') await notesFolder.tap();
+    await tree.getByRole('button', { name: 'Reference.txt Available offline' }).waitFor();
     await toggleTree.tap();
     await workspaceEditor.press('End');
     await page.keyboard.insertText(' Workspace edit.');
     await page.waitForFunction(() => JSON.parse(sessionStorage.getItem('sync-edit') ?? '{}').text?.includes('Workspace edit.'));
     assert.equal(await page.evaluate(() => atob(JSON.parse(sessionStorage.getItem('sync-attachment-draft')).base64)), 'fixture PDF');
     await openSync();
+    const activity = sync.locator('details').filter({ has: page.locator('summary', { hasText: 'Sync activity' }) });
+    await activity.getByText('Notes/Cloud.md', { exact: true }).waitFor();
+    await activity.getByText('Attachments/fixture/Sketch.pdf', { exact: true }).waitFor();
+    await activity.getByText('· Waiting for internet.', { exact: true }).waitFor();
+    await sync.getByRole('button', { name: 'Sign out on this device' }).tap();
+    await sync.getByText('3 changes exist only on this phone.').waitFor();
+    await sync.getByRole('button', { name: 'Export local ZIP for Field Notes' }).tap();
+    await sync.getByText(/Saved device notes.zip./).waitFor();
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('sync-email')), 'mobile@example.com');
+    await sync.getByRole('button', { name: 'Cancel sign-out' }).tap();
     await sync.getByRole('button', { name: 'Notes/Cloud.md · Queued', exact: true }).tap();
     await reader.getByText('Offline phone edit.', { exact: false }).waitFor();
     await sync.getByRole('button', { name: 'Back to synced notes' }).tap();
@@ -935,6 +996,13 @@ test('mobile Sync opens directly and preserves both versions of an offline edit 
     await sync.getByRole('button', { name: 'Attachments/fixture/Sketch.pdf', exact: true }).waitFor();
     await sync.getByRole('button', { name: 'Notes/Reference.txt', exact: true }).tap();
     await sync.getByRole('link', { name: 'Download Reference.txt' }).waitFor();
+    await sync.getByRole('button', { name: 'Back from attachment' }).tap();
+    await sync.getByRole('button', { name: 'Remove offline copy' }).tap();
+    await sync.getByRole('button', { name: 'Notes/Reference.txt', exact: true }).tap();
+    await sync.getByRole('alert').filter({ hasText: 'This attachment needs internet.' }).waitFor();
+    await sync.getByRole('button', { name: 'Sign out on this device' }).tap();
+    await sync.getByRole('button', { name: 'Sign out', exact: true }).tap();
+    await sync.getByLabel('Email address').waitFor();
   }, true));
 
 test('mobile plugin retains sandboxed inline syntax and attachment viewers', { timeout: 60_000 }, () =>

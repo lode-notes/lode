@@ -16,7 +16,7 @@ async function withApp(run, initialize) {
     await page.addInitScript(() => localStorage.setItem('lode.guided-tour.v1', 'seen'));
     if (initialize) await page.addInitScript(initialize);
     await page.goto(server.resolvedUrls.local[0], { timeout: 30000 });
-    await run(page);
+    await run(page, browser);
   } finally {
     await browser?.close();
     await server.close();
@@ -1140,6 +1140,386 @@ test('cross-project wiki links open the requested note in a separate project win
   await sourceTab.waitFor();
 }));
 
+test('Sync billing offers payment recovery instead of Checkout when payment fails', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
+  await page.getByRole('tab', { name: 'Studio', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Lode Sync', exact: true }).click();
+  const sync = page.getByRole('dialog', { name: 'Lode Sync (beta)' });
+  const status = sync.getByRole('region', { name: 'Sync status' });
+  await status.getByText('Saved on this device', { exact: true }).waitFor();
+  await status.getByRole('button', { name: 'Start trial' }).click();
+
+  // The last status said Checkout was available, but a subscription appeared
+  // before the click. The controls must switch to payment recovery.
+  await status.getByText('Uploads paused until you update payment', { exact: true }).waitFor();
+  const update = status.getByRole('button', { name: 'Update payment method' });
+  await update.click();
+  await sync.getByRole('button', { name: 'Back to billing options' }).click();
+  await sync.getByText('Cloud copies are read-only.', { exact: true }).waitFor();
+  assert.equal(await sync.getByRole('button', { name: 'Start trial' }).count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.billingActions), ['checkout', 'update_payment_method']);
+
+  await page.evaluate(() => { window.billingState = 'canceled'; });
+  const account = sync.locator('details.sync-account');
+  await account.getByRole('button', { name: 'Refresh subscription status' }).click();
+  await sync.getByText('Canceled. Cloud copies are read-only.', { exact: true }).waitFor();
+  await status.getByText('Saved on this device', { exact: true }).waitFor();
+  await account.getByRole('button', { name: 'Resubscribe' }).waitFor();
+  assert.equal(await update.count(), 0);
+
+  await page.evaluate(() => { window.billingState = 'active'; });
+  await account.getByRole('button', { name: 'Refresh subscription status' }).click();
+  await status.getByText('Uploading 3 files', { exact: true }).waitFor();
+  await sync.getByText('Preview support report', { exact: true }).click();
+  const report = sync.getByRole('textbox', { name: 'Sync support report' });
+  await sync.getByRole('button', { name: 'Copy report' }).and(sync.locator('button:enabled')).waitFor();
+  const preview = await report.inputValue();
+  assert.match(preview, /App version: \d+\.\d+\.\d+/);
+  assert.match(preview, /Queued uploads: 3/);
+  assert.match(preview, /Error categories: Billing/);
+  assert.doesNotMatch(preview, /\.md|Studio|reader@example\.test|28b01a73/);
+  await page.evaluate(() => { window.uploads = []; });
+  await status.getByRole('button', { name: 'Sync now' }).click();
+  await status.getByText('Up to date', { exact: true }).waitFor();
+}, () => {
+  const projectId = '28b01a73-9c3d-46fd-951c-c5dbba2876d4';
+  const activity = () => ({ projectId, paused: false, downloadOnly: false, lastSuccess: Date.now(),
+    uploads: window.uploads, downloads: [], blocked: [], noteReviews: [], attachmentReviews: 0 });
+  window.billingActions = [];
+  window.billingState = 'none';
+  window.uploads = ['One.md', 'Two.md', 'Three.md'];
+  window.isTauri = true;
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+    transformCallback: () => 1,
+    invoke: async (command, args = {}) => {
+      switch (command) {
+        case 'plugin:dialog|open': return '/Projects/Studio';
+        case 'plugin:path|join': return args.paths.join('/');
+        case 'plugin:fs|read_dir': return [{ name: 'Studio.md', isFile: true, isDirectory: false, isSymlink: false }];
+        case 'plugin:fs|read_file': return [...new TextEncoder().encode('# Notes\n')];
+        case 'plugin:event|listen': return 1;
+        case 'lode_sync_beta_available': return true;
+        case 'lode_sync_account': {
+          const { type } = args.action;
+          if (type === 'checkout') {
+            window.billingActions.push(type);
+            window.billingState = 'payment_due';
+            throw 'Manage your existing subscription in the billing portal.';
+          }
+          if (type === 'update_payment_method') window.billingActions.push(type);
+          const state = window.billingState;
+          return {
+            signedIn: true, email: 'reader@example.test',
+            usage: { can_write: state === 'active', retain_until: state === 'none' ? null : new Date(Date.now() + 604_800_000).toISOString(),
+              bytes_used: 0, bytes_limit: 250_000_000, attachment_bytes_limit: 26_214_400 },
+            billing: { state, checkout: state === 'none' ? 'trial' : state === 'canceled' ? 'paid' : null },
+          };
+        }
+        case 'lode_sync_project':
+          switch (args.action.type) {
+            case 'catalog': return { state: 'linked', projectId, paused: false, uploadApproved: true };
+            case 'activity': return activity();
+            case 'tick': return { active: true, changed: false, more: false, activity: activity() };
+            case 'list': return [{ projectId, name: 'Studio', unlocked: true }];
+          }
+          return null;
+        default: return null;
+      }
+    },
+  };
+}));
+
+test('Desktop Sync offers setup choices and previews a folder before connecting it', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
+  await page.getByRole('tab', { name: 'Studio', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Lode Sync', exact: true }).click();
+  const sync = page.getByRole('dialog', { name: 'Lode Sync (beta)' });
+  await sync.getByRole('button', { name: 'Set up Sync', exact: true }).click();
+  await sync.getByRole('heading', { name: 'What would you like to do?' }).waitFor();
+  await sync.getByRole('button', { name: 'Sync this folder', exact: true }).waitFor();
+  await sync.getByRole('button', { name: 'Open my project on this device', exact: true }).click();
+  await sync.getByLabel('Synced project').selectOption({ label: 'Field Notes' });
+  assert.equal(await sync.getByLabel('New folder name').inputValue(), 'Field Notes');
+  await sync.getByRole('button', { name: 'Back to setup options' }).click();
+
+  await sync.getByRole('button', { name: 'Connect a folder that already has notes' }).click();
+  await sync.getByRole('button', { name: 'Choose another folder' }).click();
+  await sync.getByText('/Projects/Local Notes', { exact: false }).waitFor();
+  assert.equal(await sync.getByRole('button', { name: 'Connect folder', exact: true }).count(), 0);
+  const previewButton = sync.getByRole('button', { name: 'Preview connection', exact: true });
+  await previewButton.click();
+  const preview = sync.getByRole('region', { name: 'Connection preview' });
+  await preview.getByText('Matching notes', { exact: true }).waitFor();
+  assert.deepEqual(await preview.locator('dd').allTextContents(), ['2', '3', '1']);
+  assert.equal(await preview.getByRole('button', { name: 'Connect folder' }).isEnabled(), false);
+  assert.deepEqual(await page.evaluate(() => window.connectionActions.map(({ type }) => type)), ['preview_link']);
+
+  await sync.getByLabel('Synced project').selectOption({ label: 'Another project' });
+  await preview.waitFor({ state: 'hidden' });
+  await sync.getByLabel('Synced project').selectOption({ label: 'Field Notes' });
+  await previewButton.click();
+  const connect = preview.getByRole('button', { name: 'Connect folder', exact: true });
+  const exclusive = preview.getByRole('checkbox', { name: /outside Git/ });
+  await exclusive.check();
+  await connect.click();
+  await sync.getByRole('alert').getByText(/Preview the connection again/).waitFor();
+  await previewButton.click();
+  await exclusive.check();
+  await connect.click();
+  await sync.waitFor({ state: 'hidden' });
+  await page.getByRole('tab', { name: 'Local Notes', exact: true }).waitFor();
+  const actions = await page.evaluate(() => window.connectionActions);
+  assert.equal(actions.at(-1).root, '/Projects/Local Notes');
+  assert.equal(actions.at(-1).previewId, 'preview-3');
+}, () => {
+  const projectId = '28b01a73-9c3d-46fd-951c-c5dbba2876d4';
+  const otherId = '4ae6b6e0-f85e-4baf-88a3-b6d049b965c8';
+  let previews = 0;
+  let attempted = false;
+  window.connectionActions = [];
+  window.isTauri = true;
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+    transformCallback: () => 1,
+    invoke: async (command, args = {}) => {
+      switch (command) {
+        case 'plugin:dialog|open': return args.options.title === 'Choose the folder that already has notes' ? '/Projects/Local Notes' : '/Projects/Studio';
+        case 'plugin:path|join': return args.paths.join('/');
+        case 'plugin:fs|read_dir': return [{ name: `${args.path.split('/').at(-1)}.md`, isFile: true, isDirectory: false, isSymlink: false }];
+        case 'plugin:fs|read_file': return [...new TextEncoder().encode('# Notes\n')];
+        case 'plugin:event|listen': return 1;
+        case 'lode_sync_beta_available': return true;
+        case 'lode_sync_account': return { signedIn: true, email: 'reader@example.test', usage: { can_write: true } };
+        case 'lode_sync_project': {
+          const action = args.action;
+          switch (action.type) {
+            case 'catalog': return { state: 'available', entries: [] };
+            case 'list': return [{ projectId, name: 'Field Notes', unlocked: true }, { projectId: otherId, name: 'Another project', unlocked: true }];
+            case 'preview_link':
+              window.connectionActions.push(action);
+              return { previewId: `preview-${++previews}`, matches: 2, downloads: 3, needsReview: 1, attachments: 2 };
+            case 'link':
+              window.connectionActions.push(action);
+              if (!attempted) {
+                attempted = true;
+                throw 'The preview is out of date. Preview the connection again.';
+              }
+              return { state: 'linked', projectId, paused: false, uploadApproved: false };
+          }
+          return null;
+        }
+        default: return null;
+      }
+    },
+  };
+}));
+
+test('Desktop Sync keeps searchable upload choices when a review goes stale', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
+  await page.getByRole('tab', { name: 'Studio', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Lode Sync', exact: true }).click();
+  const sync = page.getByRole('dialog', { name: 'Lode Sync (beta)' });
+  await sync.getByRole('region', { name: 'Sync status' }).getByRole('button', { name: 'Review upload selection' }).click();
+  const search = sync.getByRole('searchbox', { name: 'Search folders and files' });
+  const folder = sync.getByRole('checkbox', { name: 'Writing 2 notes · 1 attachment' });
+  await sync.getByRole('button', { name: 'Expand Writing', exact: true }).click();
+  await folder.check();
+  await search.fill('private');
+  await sync.getByRole('checkbox', { name: 'Private.md · Keep on this device' }).check();
+  await search.fill('diagram');
+  await sync.getByText('Diagram.png', { exact: false }).waitFor();
+  const excluded = sync.getByRole('list', { name: 'Excluded notes' });
+  await excluded.getByText('Writing/Drafts/Private.md', { exact: true }).waitFor();
+  const preset = sync.getByLabel('Attachment preset');
+  assert.equal(await preset.inputValue(), 'manual');
+  await preset.selectOption({ label: 'Also sync attachment moves and deletions' });
+  const exclusive = sync.getByRole('checkbox', { name: /This project is not synced/ });
+  await exclusive.check();
+  await search.press('Enter');
+  assert.equal(await page.evaluate(() => window.uploadPreviews.length), 0);
+  const preview = sync.getByRole('button', { name: 'Preview first upload' });
+  await preview.click();
+  const approve = sync.getByRole('button', { name: 'Approve this upload selection' });
+  await approve.click();
+  const changed = sync.getByRole('list', { name: 'Changes since the upload review' });
+  await changed.getByText('Writing/Drafts/Chapter.md', { exact: true }).waitFor();
+  await changed.getByText('Writing/Drafts/New.md', { exact: true }).waitFor();
+  assert.equal(await approve.count(), 0);
+  assert.equal(await search.inputValue(), 'diagram');
+  assert.equal(await sync.getByRole('checkbox', { name: 'Writing 3 notes · 1 attachment' }).isChecked(), true);
+  assert.equal(await exclusive.isChecked(), true);
+  assert.equal(await preset.inputValue(), 'changes');
+  await excluded.getByText('Writing/Drafts/Private.md', { exact: true }).waitFor();
+  await preview.click();
+  const previews = await page.evaluate(() => window.uploadPreviews);
+  assert.equal(previews.length, 2);
+  assert.deepEqual(previews[1], previews[0]);
+  assert.deepEqual(previews[1].folders, ['Writing']);
+  assert.deepEqual(previews[1].excludedNotes, ['Writing/Drafts/Private.md']);
+  assert.equal(previews[1].automaticAttachments, true);
+  assert.equal(previews[1].followAttachmentChanges, true);
+}, () => {
+  const projectId = '28b01a73-9c3d-46fd-951c-c5dbba2876d4';
+  const catalog = { state: 'linked', projectId, paused: false, uploadApproved: false };
+  const activity = { projectId, paused: false, downloadOnly: true, lastSuccess: null,
+    uploads: [], downloads: [], blocked: [], noteReviews: [], attachmentReviews: 0 };
+  const entries = [
+    { path: 'Writing', kind: 'folder', bytes: 0 },
+    { path: 'Writing/Drafts', kind: 'folder', bytes: 0 },
+    { path: 'Writing/Drafts/Chapter.md', kind: 'note', bytes: 7 },
+    { path: 'Writing/Drafts/Private.md', kind: 'note', bytes: 7 },
+    { path: 'Writing/Diagram.png', kind: 'attachment', bytes: 10 },
+  ];
+  const selection = { folders: [], excludedNotes: [], attachments: true, automaticAttachments: false, followAttachmentChanges: false };
+  window.uploadPreviews = [];
+  window.isTauri = true;
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+    transformCallback: () => 1,
+    invoke: async (command, args = {}) => {
+      switch (command) {
+        case 'plugin:dialog|open': return '/Projects/Studio';
+        case 'plugin:path|join': return args.paths.join('/');
+        case 'plugin:fs|read_dir': return [{ name: 'Studio.md', isFile: true, isDirectory: false, isSymlink: false }];
+        case 'plugin:fs|read_file': return [...new TextEncoder().encode('# Notes\n')];
+        case 'plugin:event|listen': return 1;
+        case 'lode_sync_beta_available': return true;
+        case 'lode_sync_account': return { signedIn: true, email: 'reader@example.test', usage: { can_write: true } };
+        case 'lode_sync_project': {
+          const action = args.action;
+          switch (action.type) {
+            case 'catalog': return catalog;
+            case 'activity': return activity;
+            case 'tick': return { active: true, changed: false, more: false, activity };
+            case 'list': return [{ projectId, name: 'Studio', unlocked: true }];
+            case 'upload_catalog': return { entries, selection, exclusionReviewNeeded: false };
+            case 'preview_upload':
+              window.uploadPreviews.push(action);
+              return { draftId: 'upload-review', entries: entries.filter(({ path }) => !action.excludedNotes.includes(path))
+                .map((entry) => ({ ...entry, blockedReason: null })) };
+            case 'confirm_upload':
+              entries.push({ path: 'Writing/Drafts/New.md', kind: 'note', bytes: 6 });
+              return { state: 'review_stale', changes: { 'Writing/Drafts/Chapter.md': 'modified', 'Writing/Drafts/New.md': 'added' },
+                catalog: { entries, selection, exclusionReviewNeeded: false } };
+          }
+          return null;
+        }
+        default: return null;
+      }
+    },
+  };
+}));
+
+test('Desktop Sync transfers device approvals by QR and restarts an expired request', { timeout: 90000 }, () => withApp(async (page, browser) => {
+  const other = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await other.addInitScript(() => localStorage.setItem('lode.guided-tour.v1', 'seen'));
+  await other.addInitScript(installDevicePairingFixture);
+  const url = new URL(page.url());
+  url.searchParams.set('unlocked', 'true');
+  other.setDefaultTimeout(10000);
+  await other.goto(url.toString());
+  async function openSync(device) {
+    await device.getByRole('button', { name: 'Open project', exact: true }).click();
+    await device.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
+    await device.getByRole('tab', { name: 'Studio', exact: true }).waitFor();
+    await device.getByRole('button', { name: 'Lode Sync', exact: true }).click();
+    return device.getByRole('dialog', { name: 'Lode Sync (beta)' });
+  }
+  const [newSync, oldSync] = await Promise.all([openSync(page), openSync(other)]);
+  await newSync.getByRole('button', { name: 'Set up Sync' }).click();
+  await newSync.getByRole('button', { name: 'Open my project on this device' }).click();
+  await newSync.getByText('Unlock with another device', { exact: true }).click();
+  await oldSync.getByText('Approve a new device', { exact: true }).click();
+  await page.clock.install();
+  await newSync.getByRole('button', { name: 'Create device request' }).click();
+  await newSync.getByRole('timer').filter({ hasText: /Expires in 0:/ }).waitFor();
+  await newSync.getByRole('button', { name: 'Copy code', exact: true }).waitFor();
+  await page.clock.fastForward(21_000);
+  await newSync.getByText('Device setup expired.', { exact: false }).waitFor();
+  assert.equal(await newSync.getByRole('button', { name: 'Copy code', exact: true }).count(), 0);
+  await newSync.getByRole('button', { name: 'Restart device setup' }).click();
+  await newSync.getByRole('radio', { name: 'Scan a QR code' }).check();
+  await oldSync.getByRole('radio', { name: 'Scan a QR code' }).check();
+
+  const devicePhoto = (buffer) => ({ name: 'device-code.png', mimeType: 'image/png', buffer });
+  const requestImage = await newSync.getByRole('img', { name: 'Device request QR code' }).screenshot();
+  await newSync.getByLabel('Scan a QR code from a photo').setInputFiles(devicePhoto(requestImage));
+  await newSync.getByRole('alert').getByText(/isn’t a Lode device approval/).waitFor();
+  await oldSync.getByLabel('Scan a QR code from a photo').setInputFiles(devicePhoto(requestImage));
+  await oldSync.getByText('Device request read.', { exact: false }).waitFor();
+  const approve = oldSync.getByRole('button', { name: 'Create approval code' });
+  assert.equal(await approve.isEnabled(), false);
+  await oldSync.getByLabel('Verification code from the other device').fill('AAAA-BBBB-CCCC');
+  await approve.click();
+  const approvalImage = await oldSync.getByRole('img', { name: 'Device approval QR code' }).screenshot();
+  await newSync.getByLabel('Scan a QR code from a photo').setInputFiles(devicePhoto(approvalImage));
+  await newSync.getByText('Device approval read.', { exact: false }).waitFor();
+  await newSync.getByLabel('Verification code from the other device').fill('1111-2222-3333');
+  await newSync.getByRole('button', { name: 'Unlock this device' }).click();
+  await newSync.getByLabel('New folder name').waitFor();
+
+  const steps = await page.evaluate(() => window.pairingSteps);
+  assert.deepEqual(steps, [
+    { step: 'request' }, { step: 'request' },
+    { step: 'accept', code: `lode-approve1-${'ZYx_9'.repeat(40)}-second`, fingerprint: '1111-2222-3333' },
+  ]);
+  assert.deepEqual(await other.evaluate(() => window.pairingSteps), [
+    { step: 'approve', code: `lode-device1-${'Ab3_R7'.repeat(60)}-second`, fingerprint: 'AAAA-BBBB-CCCC' },
+  ]);
+}, installDevicePairingFixture));
+
+function installDevicePairingFixture() {
+  const projectId = '28b01a73-9c3d-46fd-951c-c5dbba2876d4';
+  const activity = { projectId, paused: false, downloadOnly: false, lastSuccess: null,
+    uploads: [], downloads: [], blocked: [], noteReviews: [], attachmentReviews: 0 };
+  let requests = 0;
+  window.pairingSteps = [];
+  window.isTauri = true;
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+    transformCallback: () => 1,
+    invoke: async (command, args = {}) => {
+      const unlocked = new URL(location.href).searchParams.has('unlocked');
+      switch (command) {
+        case 'plugin:dialog|open': return '/Projects/Studio';
+        case 'plugin:path|join': return args.paths.join('/');
+        case 'plugin:fs|read_dir': return [{ name: 'Studio.md', isFile: true, isDirectory: false, isSymlink: false }];
+        case 'plugin:fs|read_file': return [...new TextEncoder().encode('# Notes\n')];
+        case 'plugin:event|listen': return 1;
+        case 'lode_sync_beta_available': return true;
+        case 'lode_sync_account': return { signedIn: true, email: 'reader@example.test', usage: { can_write: true } };
+        case 'lode_sync_project':
+          switch (args.action.type) {
+            case 'catalog': return unlocked
+              ? { state: 'linked', projectId, paused: false, uploadApproved: true }
+              : { state: 'available', entries: [] };
+            case 'list': return [{ projectId, name: 'Studio', unlocked }];
+            case 'activity': return activity;
+            case 'tick': return { active: unlocked, changed: false, more: false, ...(unlocked ? { activity } : {}) };
+            case 'pair_device': {
+              const pairing = args.action.pairing;
+              window.pairingSteps.push(pairing);
+              if (pairing.step === 'request') {
+                return { code: ++requests === 1 ? 'lode-device1-first' : `lode-device1-${'Ab3_R7'.repeat(60)}-second`,
+                  fingerprint: 'AAAA-BBBB-CCCC', expiresAt: Date.now() + (requests === 1 ? 20000 : 600000) };
+              }
+              if (pairing.step === 'approve') {
+                return { code: `lode-approve1-${'ZYx_9'.repeat(40)}-second`, fingerprint: '1111-2222-3333', expiresAt: Date.now() + 600000 };
+              }
+              return { name: 'Studio' };
+            }
+          }
+          return null;
+        default: return null;
+      }
+    },
+  };
+}
+
 test('Paid Sync shows activity, reviews saved copies, compares versions, and offers repair', { timeout: 60000 }, () => withApp(async (page) => {
   const projectId = '28b01a73-9c3d-46fd-951c-c5dbba2876d4';
   const sync = page.getByRole('dialog', { name: 'Lode Sync (beta)' });
@@ -1196,9 +1576,10 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
   await sync.getByRole('button', { name: 'Compare version', exact: true }).last().click();
   await diff.getByText('A complete older paragraph.').waitFor();
   await diff.getByText('A complete newer paragraph.').waitFor();
-  await sync.getByRole('button', { name: 'Restore earlier version…' }).click();
+  await sync.getByRole('button', { name: 'Restore a file version…', exact: true }).click();
+  await sync.getByRole('region', { name: 'Restore a file version' }).getByRole('list', { name: 'Edits waiting to sync' }).getByText('Pending.md').waitFor();
   assert.deepEqual(await page.evaluate(() => window.syncRestores), []);
-  await sync.getByRole('button', { name: 'Restore as new version' }).click();
+  await sync.getByRole('button', { name: 'Restore a file version', exact: true }).click();
   await sync.getByText(/Restored as a new cloud revision/).waitFor();
   assert.deepEqual(await page.evaluate(() => window.syncRestores.map(({ revision, currentRevision }) => [revision, currentRevision])), [['1', '3']]);
   await repair();
@@ -1222,6 +1603,9 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
   await sync.waitFor({ state: 'hidden' });
   await page.getByRole('tab', { name: 'Recovery', exact: true }).waitFor();
   await openSync();
+  const status = sync.getByRole('region', { name: 'Sync status' });
+  await status.getByText('Saved on this device', { exact: true }).waitFor();
+  await status.getByRole('button', { name: 'Check for downloads' }).waitFor();
   await sync.getByText('Project sync settings', { exact: true }).click();
   await sync.getByText(/This recovery copy downloads from Sync/).waitFor();
   assert.equal(await sync.getByRole('button', { name: 'Review upload selection' }).count(), 0);
@@ -1230,18 +1614,23 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
     { type: 'locate_moved_project', root: '/Projects/Moved', projectId },
     { type: 'open_cloud_project', parent: '/Projects', name: 'Recovery', projectId, recoveryCopy: true },
   ]);
-  await sync.getByRole('button', { name: 'Download whole project as ZIP' }).click();
+  await sync.getByRole('button', { name: 'Download the current cloud copy', exact: true }).click();
+  await sync.getByRole('button', { name: 'Choose where to save the ZIP' }).click();
   await sync.getByText('1 of 2 files · 512 bytes downloaded').waitFor();
   await sync.getByRole('button', { name: 'Cancel download' }).click();
   await sync.getByText('Download paused. Resume to continue from the saved files.').waitFor();
   await sync.getByRole('button', { name: 'Resume ZIP download' }).click();
+  await sync.getByRole('button', { name: 'Choose where to save the ZIP' }).click();
   await sync.getByText('Project ZIP saved.').waitFor();
-  await sync.getByRole('button', { name: 'Recover project' }).click();
+  await sync.getByRole('button', { name: 'Recover a project from a date', exact: true }).click();
   assert.equal(await sync.getByRole('option', { name: /Expires/ }).count(), 2);
   await sync.getByLabel('Backup date').selectOption('older-backup');
   await sync.getByText(/1 note, 1 attachment, 0 folders/).waitFor();
   await sync.getByLabel('Recovered folder name').fill('Dated recovery');
-  await sync.getByRole('button', { name: 'Open recovered copy' }).click();
+  await sync.getByRole('button', { name: 'Choose destination folder' }).click();
+  await sync.getByRole('form', { name: 'Recover a project from a date' }).getByText('Lode will create Dated recovery in /Projects.', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.syncBackups.some(({ type }) => type === 'open_project_backup')), false);
+  await sync.getByRole('button', { name: 'Recover a project from a date', exact: true }).click();
   await sync.waitFor({ state: 'hidden' });
   await page.getByRole('tab', { name: 'Dated recovery', exact: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.syncBackups), [
@@ -1250,16 +1639,50 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
     { type: 'export_cloud_project', projectId, name: 'Recovery' },
     { type: 'open_project_backup', parent: '/Projects', name: 'Dated recovery', projectId, backupId: 'older-backup' },
   ]);
+  await openSync();
+  await sync.getByText('Account and subscription', { exact: true }).click();
+  await sync.getByRole('button', { name: 'Manage or cancel subscription' }).waitFor();
+  await sync.getByText(/Canceling stops renewal for every device/).waitFor();
+
+  await sync.getByText('Project sync settings', { exact: true }).click();
+  await sync.getByText(/Pause stops uploads and downloads for this project on this device/).waitFor();
+  await sync.getByRole('button', { name: 'Pause sync on this device' }).click();
+  await status.getByText(/Review what to upload before your edits can sync again/).waitFor();
+  await status.getByRole('button', { name: 'Resume sync' }).click();
+  await status.getByRole('button', { name: 'Review upload selection' }).waitFor();
+
+  await sync.getByText('Cloud projects', { exact: true }).click();
+  await sync.getByRole('button', { name: 'Delete cloud project…' }).click();
+  await sync.getByText(/ends access immediately on every device/).waitFor();
+  await sync.getByText('Download the current cloud copy before deleting this project.').locator('..')
+    .getByRole('button', { name: 'Download the current cloud copy', exact: true }).click();
+  await sync.getByRole('button', { name: 'Choose where to save the ZIP' }).click();
+  await sync.getByText('Project ZIP saved.', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.syncBackups.at(-1)), { type: 'export_cloud_project', projectId, name: 'Studio' });
+  assert.deepEqual(await page.evaluate(() => window.syncRemoval), []);
+  await sync.getByLabel(/Type .* to confirm deletion/).fill(projectId);
+  await sync.getByRole('button', { name: 'Permanently delete cloud project' }).click();
+  await status.getByText(/Disconnect removes the link on this device/).waitFor();
+  await status.getByRole('button', { name: 'Disconnect this project on this device' }).click();
+  await sync.getByText('Disconnected from the missing cloud project. Local files kept.').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.syncRemoval), [
+    { type: 'delete_cloud_project', projectId, confirmation: projectId },
+    { type: 'disconnect_missing_project', projectId, root: '/Projects/Dated recovery' },
+  ]);
 }, () => {
   const projectId = '28b01a73-9c3d-46fd-951c-c5dbba2876d4';
   window.syncRepairs = [];
   window.syncRestores = [];
   window.syncBackups = [];
+  window.syncRemoval = [];
   window.expiredSyncTicks = 0;
   let reviewed = false;
   let pauseDownload;
   let exportPaused = false;
-  const activity = () => ({ projectId, paused: false, downloadOnly: false, lastSuccess: Date.parse('2026-01-01T12:00:00Z'),
+  let paused = false;
+  let needsUploadReview = false;
+  let cloudDeleted = false;
+  const activity = (root) => ({ projectId, paused, downloadOnly: needsUploadReview || root.endsWith('/Recovery'), lastSuccess: Date.parse('2026-01-01T12:00:00Z'),
     uploads: ['Pending.md'], downloads: [], blocked: [], noteReviews: reviewed ? [] : ['Saved copy.md'], attachmentReviews: 0 });
   const versions = ['3', '2', '1'].map((revision) => ({ revision, recordedAt: `2026-01-0${revision}T12:00:00Z`,
     path: 'Studio.md', preview: 'A short preview.', deleted: false }));
@@ -1272,7 +1695,7 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
         case 'plugin:dialog|open':
           if (args.options.title === 'Choose the folder you moved') return '/Projects/Moved';
           if (args.options.title === 'Choose where to create the recovery folder') return '/Projects';
-          if (args.options.title === 'Choose where to create the recovered project') return '/Projects';
+           if (args.options.title === 'Recover a project from a date') return '/Projects';
           return '/Projects/Studio';
         case 'plugin:path|join': return args.paths.join('/');
         case 'plugin:fs|read_dir': return [{ name: `${args.path.split('/').at(-1)}.md`, isFile: true, isDirectory: false, isSymlink: false }];
@@ -1283,18 +1706,23 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
         case 'lode_sync_account':
           if (args.action.type === 'verify_code') window.syncSessionExpired = false;
           return window.syncSessionExpired ? { signedIn: false, email: null, usage: null }
-            : { signedIn: true, email: 'reader@example.test', usage: { can_write: true, bytes_used: 0, bytes_limit: 100, attachment_bytes_limit: 100 } };
+            : { signedIn: true, email: 'reader@example.test', usage: { can_write: true, bytes_used: 0, bytes_limit: 100, attachment_bytes_limit: 100 },
+              billing: { state: 'active', checkout: null } };
         case 'lode_sync_project': {
           const action = args.action;
           switch (action.type) {
-            case 'catalog': return { state: 'linked', projectId, paused: false, uploadApproved: !action.root.endsWith('/Recovery'), recoveryCopy: action.root.endsWith('/Recovery') };
-            case 'activity': return activity();
+            case 'set_paused':
+              paused = action.paused;
+              needsUploadReview = true;
+              // The local binding is refreshed just as it is when opening settings.
+            case 'catalog': return { state: 'linked', projectId, paused, uploadApproved: !needsUploadReview && !action.root.endsWith('/Recovery'), recoveryCopy: action.root.endsWith('/Recovery') };
+            case 'activity': return activity(action.root);
             case 'tick':
               if (window.syncSessionExpired) {
                 window.expiredSyncTicks++;
                 return { active: false, changed: false, more: false, signInRequired: true };
               }
-              return { active: true, changed: false, more: false, activity: activity() };
+              return { active: true, changed: false, more: false, activity: activity(action.root) };
             case 'note_review':
               if (action.keepBoth) { reviewed = true; return null; }
               return { path: action.path, otherPath: 'Studio.md', saved: 'Recovered work.', other: 'Cloud work.' };
@@ -1302,13 +1730,16 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
             case 'history_page': return { versions, before: null, currentRevision: '3' };
             case 'compare_history': return { before: 'A complete older paragraph.', after: 'A complete newer paragraph.' };
             case 'restore_revision': window.syncRestores.push(action); return null;
-            case 'list': return [{ projectId, name: 'Studio', unlocked: true, repairable: true }];
+            case 'list': return cloudDeleted ? [] : [{ projectId, name: 'Studio', unlocked: true, repairable: true }];
+            case 'delete_cloud_project': cloudDeleted = true; window.syncRemoval.push(action); return null;
+            case 'disconnect_missing_project': window.syncRemoval.push(action); return null;
             case 'attachment_reviews': return [];
             case 'rebuild_sync': window.syncRepairs.push(action); return null;
             case 'locate_moved_project': window.syncRepairs.push(action); return { root: action.root };
             case 'open_cloud_project': window.syncRepairs.push(action); return { root: `${action.parent}/${action.name}` };
             case 'export_cloud_project':
               window.syncBackups.push(action);
+              if (action.name === 'Studio') return '/Projects/Studio.zip';
               if (!exportPaused) return new Promise((resolve) => { pauseDownload = resolve; });
               exportPaused = false;
               return '/Projects/Recovery.zip';
@@ -1346,6 +1777,7 @@ test('project picker keeps favorites and opens a second workspace with Sync sign
     window.chooseFolder = (folder) => { nextFolder = folder; };
     window.syncActions = [];
     window.discardedSyncDrafts = [];
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { window.syncClipboard = text; } } });
     window.isTauri = true;
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label }, currentWebview: { label } },
@@ -1362,8 +1794,11 @@ test('project picker keeps favorites and opens a second workspace with Sync sign
           case 'lode_sync_beta_available': return sessionStorage.getItem('mockSyncUnavailable') !== 'true';
           case 'lode_sync_account':
             window.syncActions.push(args.action);
+            if (args.action.type === 'verify_code' && args.action.code !== '012345') {
+              throw 'That code is invalid or expired. Check the code or request a new one.';
+            }
             if (args.action.type === 'verify_code') email = args.action.email;
-            return { signedIn: Boolean(email), email, usage: null };
+            return { signedIn: Boolean(email), email, usage: email ? { can_write: true } : null };
           case 'lode_sync_project':
             if (args.action.type === 'prepare') return { draftId: 'preview', entries: [], recoveryKey: 'fixture key' };
             if (args.action.type === 'discard') window.discardedSyncDrafts.push(args.action.draftId);
@@ -1415,20 +1850,68 @@ test('project picker keeps favorites and opens a second workspace with Sync sign
   await sync.getByText('Sign in or create an account').waitFor();
   await sync.getByLabel('Email address').fill('reader@example.test');
   await sync.getByRole('button', { name: 'Email me a code' }).click();
-  await sync.getByLabel('Six-digit code').fill('123456');
+  await sync.getByText('reader@example.test', { exact: true }).waitFor();
+  assert.equal(await sync.getByRole('button', { name: /Resend in \d+s/ }).isDisabled(), true);
+  await sync.getByRole('button', { name: 'Use another email' }).click();
+  assert.equal(await sync.getByRole('button', { name: /Send again in \d+s/ }).isDisabled(), true);
+  await sync.getByRole('button', { name: 'Back to code' }).click();
+  const code = sync.getByLabel('Six-digit code');
+  await code.fill('123456');
+  await sync.getByRole('button', { name: 'Verify and continue' }).click();
+  await sync.getByRole('alert').getByText('That code is invalid or expired.', { exact: false }).waitFor();
+  await code.evaluate((input) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', ' 012-345 ');
+    input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+  });
+  assert.equal(await code.inputValue(), '012345');
   await sync.getByRole('button', { name: 'Verify and continue' }).click();
   await sync.getByText('Account and subscription', { exact: true }).click();
   await sync.getByText('Signed in as reader@example.test').waitFor();
   assert.deepEqual(await second.evaluate(() => window.syncActions.filter(({ type }) => type === 'send_code' || type === 'verify_code')), [
     { type: 'send_code', email: 'reader@example.test' },
     { type: 'verify_code', email: 'reader@example.test', code: '123456' },
+    { type: 'verify_code', email: 'reader@example.test', code: '012345' },
   ]);
+  const status = sync.getByRole('region', { name: 'Sync status' });
+  await status.getByText('Saved on this device', { exact: true }).waitFor();
+  await status.getByRole('button', { name: 'Set up Sync', exact: true }).click();
+  await sync.getByRole('button', { name: 'Sync this folder', exact: true }).click();
+  await sync.getByRole('heading', { name: 'Choose what to sync' }).waitFor();
   const entireProject = sync.getByRole('checkbox', { name: /Entire project/ });
   await entireProject.check();
   await sync.getByRole('checkbox', { name: /This project is not synced/ }).check();
-  await sync.getByLabel('Sync passphrase', { exact: true }).fill('fixture passphrase');
+  const passphrase = sync.getByLabel('Sync passphrase', { exact: true });
+  await passphrase.fill('fixture passphrase');
+  assert.equal(await passphrase.getAttribute('type'), 'password');
+  await sync.getByRole('button', { name: 'Show passphrase' }).click();
+  assert.equal(await passphrase.getAttribute('type'), 'text');
+  await sync.getByRole('button', { name: 'Hide passphrase' }).click();
+  assert.equal(await passphrase.getAttribute('type'), 'password');
   await sync.getByLabel('Confirm sync passphrase').fill('fixture passphrase');
   await sync.getByRole('button', { name: 'Preview upload and create recovery key' }).click();
+  await sync.getByRole('button', { name: 'Copy recovery key' }).click();
+  const copiedKey = await second.evaluate(() => window.syncClipboard);
+  assert.equal(copiedKey, 'fixture key');
+  const savedKey = sync.getByLabel('Paste the recovery key from where you saved it');
+  const verifyKey = sync.getByRole('button', { name: 'Verify recovery key', exact: true });
+  const approve = sync.getByRole('checkbox', { name: 'I approve this upload selection.' });
+  await savedKey.fill('wrong key');
+  await verifyKey.click();
+  await sync.getByRole('alert').getByText('That key doesn’t match.', { exact: false }).waitFor();
+  assert.equal(await approve.isEnabled(), false);
+  await savedKey.fill(` ${copiedKey} `);
+  await verifyKey.click();
+  await sync.getByText('Recovery key verified.', { exact: true }).waitFor();
+  await sync.getByText('Preview support report', { exact: true }).click();
+  const report = sync.getByRole('textbox', { name: 'Sync support report' });
+  await sync.getByRole('button', { name: 'Copy report' }).click();
+  const preview = await report.inputValue();
+  assert.match(preview, /Error categories: Invalid or expired code/);
+  assert.doesNotMatch(preview, /reader@example\.test|012345|fixture key|fixture passphrase|Journal/);
+  assert.equal(await second.evaluate(() => window.syncClipboard), preview);
+  await approve.check();
+  assert.equal(await sync.getByRole('button', { name: 'Turn on Sync', exact: true }).isEnabled(), true);
   await sync.getByRole('button', { name: 'Back to selection' }).click();
   assert.equal(await entireProject.isChecked(), true);
   assert.equal(await sync.getByLabel('Sync passphrase', { exact: true }).inputValue(), '');

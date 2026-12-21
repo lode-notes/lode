@@ -3,33 +3,37 @@
   import LodeDevicePairing from './LodeDevicePairing.svelte';
   import LodeSyncProjectBackups, { type ProjectBackup } from './LodeSyncProjectBackups.svelte';
   import SyncNoteDiff from './SyncNoteDiff.svelte';
-  import { onDestroy, onMount, untrack } from 'svelte';
-  import { attachmentBase64, listMobileSyncProjects, mobileSync, mobileSyncProjectName, restoreSyncedNoteLineEndings, syncedNoteLimit, syncedNoteTooLarge, type MobileSyncProject, type MobileSyncProgress, type DevicePairingReply } from '../lib/mobile-sync';
+  import SyncStatusCard from './SyncStatusCard.svelte';
+  import SyncQueuedEdits from './SyncQueuedEdits.svelte';
+  import { restoreFileVersion } from '../lib/sync-recovery';
+  import { syncStatus } from '../lib/sync-activity';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import { attachmentBase64, listMobileSyncProjects, mobileQueuedEdits, mobileSync, mobileSyncProjectName, restoreSyncedNoteLineEndings, setMobileAttachmentOffline, syncedNoteLimit, syncedNoteTooLarge, type MobileAttachmentList, type MobileSyncAttachment, type MobileSyncProject, type MobileSyncProgress, type DevicePairingReply } from '../lib/mobile-sync';
   import { renderMarkdown } from '../lib/markdown';
   import type { OrderedListMarker } from '../lib/ordered-list-style';
   import { normalizeLineEndings } from '../lib/text-cleanup';
-  import { fileName, LinkResolver, parentPath, type VaultLink } from '../lib/paths';
+  import { fileName, LinkResolver, parentPath, portableProjectPath, requirePortableProjectPath, type VaultLink } from '../lib/paths';
   import { attachmentInput, type AttachmentInput } from '../lib/attachments';
   import { markdownFileLink } from '../lib/markdown-file-link';
   import type { CaretPreferences } from '../lib/editor-caret';
   import type { KeyboardSettings } from '../lib/keyboard';
   import type { TypingPreferences } from '../lib/theme';
 
-  let { initialProject, initialHistoryPath, initialHistoryItem, generation, recovered, issue, progress, listPattern, loadEditor, caret, typography, keyboard, oncopy, onsync, onopen, onopenlocal, onediting }: {
+  let { initialProject, initialHistoryPath, initialHistoryItem, generation, recovered, issue, progress, listPattern, loadEditor, caret, typography, keyboard, oncopy, onsync, onopen, onopenlocal, onediting, onbusy, onofflinechange }: {
     initialProject?: string; initialHistoryPath?: string; initialHistoryItem?: string;
     generation: number; recovered: number; issue: string; progress: MobileSyncProgress[]; listPattern: readonly OrderedListMarker[];
     loadEditor: () => Promise<typeof import('./Editor.svelte')>; caret: CaretPreferences; typography: TypingPreferences; keyboard: KeyboardSettings;
     oncopy: (text: string) => Promise<void>; onsync: () => void; onediting: (editing: boolean) => void;
     onopen: (project: MobileSyncProject) => Promise<void>;
     onopenlocal: (root: string) => Promise<void>;
+    onbusy: (busy: boolean) => void;
+    onofflinechange: (project: string) => void;
   } = $props();
 
   type Summary = { item: string; path: string; state: 'synced' | 'queued' | 'conflict' };
   type NoteContent = { path: string; text: string; operation: string };
   type OpenNote = NoteContent & { item: string; conflict: boolean };
   type ConflictSource = { state: 'downloaded'; note: NoteContent } | { state: 'deleted' | 'unavailable' };
-  type Attachment = { item: string; path: string; bytes: number; revision: string; pending?: boolean };
-  type AttachmentList = { files: Attachment[]; pending: boolean };
   type Revision = { revision: string; recordedAt: string; path: string | null; deleted: boolean };
   type HistoryPage = { versions: Revision[]; before: string | null };
   type Comparison = { before: string | null; after: string | null; older: string; newer: string };
@@ -40,6 +44,7 @@
   let project = $state('');
   let unlockProject = $state('');
   let secret = $state('');
+  let showUnlockSecret = $state(false);
   let recovery = $derived(/^lode1-[A-Za-z0-9_-]{43}$/.test(secret.trim()));
   let useAsPassphrase = $state(false);
   let projectName = $state('');
@@ -58,12 +63,17 @@
   let noteName = $state('');
   let renaming = $state(false);
   let deleting = $state(false);
-  let attachments = $state<Attachment[]>();
+  let attachmentList = $state.raw<MobileAttachmentList>();
+  let attachments = $derived(attachmentList?.files);
+  let upload = $derived(attachmentList?.upload);
+  let showAttachments = $state(false);
+  let attachmentHeading = $state<HTMLHeadingElement>();
+  let attachmentRequest = 0;
+  let attachmentError = $state('');
   let attachmentPicker = $state<HTMLInputElement>();
-  let attachmentPending = $state(false);
   let discardingAttachment = $state(false);
   let attachmentView = $state<{ name: string; url: string; image: boolean }>();
-  let attachmentAction = $state<{ kind: 'rename' | 'delete' | 'replace'; file: Attachment }>();
+  let attachmentAction = $state<{ kind: 'rename' | 'delete' | 'replace'; file: MobileSyncAttachment }>();
   let attachmentDestination = $state('');
   let captureOpen = $state(false);
   let draft = $state('');
@@ -77,21 +87,29 @@
   let error = $state('');
   let listError = $state('');
   let notice = $state('');
+  let activityDetails = $state<HTMLDetailsElement>();
   let shownRecovery: number | undefined;
   let mounted = true;
   let resolver = $derived(new LinkResolver([...notes.filter((note) => note.state !== 'conflict'), ...(attachments ?? [])].map((item) => item.path)));
   let currentProgress = $derived(progress.find((entry) => entry.id === project));
   let projectIssue = $derived(issue || currentProgress?.issue || '');
   let lastSync = $derived(currentProgress?.lastSync ?? localProjects.find(({ id }) => id === project)?.lastSync);
-  let queuedNotes = $derived(notes.filter((note) => note.state === 'queued'));
+  let queuedNotes = $derived(notes.filter((note) => note.state === 'queued' && portableProjectPath(note.path)));
+  let notesToRename = $derived(notes.filter((note) => note.state !== 'conflict' && !portableProjectPath(note.path)));
   let noteConflicts = $derived(notes.filter((note) => note.state === 'conflict'));
-  let status = $derived(projectIssue ? (projectIssue.startsWith('Offline') || projectIssue.startsWith('Could not reach')
-    ? 'Waiting for a connection · changes stay on this device' : 'Sync needs attention') : listError ? 'Could not read sync activity'
-    : noteConflicts.length ? 'Changes to review' : (queuedNotes.length || attachmentPending || currentProgress?.more) ? 'Syncing changes…'
-    : lastSync ? 'Up to date on this device' : 'Waiting for the first sync');
+  let status = $derived(syncStatus({
+    issue: projectIssue, needsAttention: !!(listError || attachmentError),
+    needsReview: !!(noteConflicts.length || notesToRename.length || upload?.renamePath),
+    uploads: queuedNotes.length + Number(!!upload), more: currentProgress?.more, lastSync,
+  }));
+  let uploadStatus = $derived(upload?.renamePath ? 'Shorten the path to continue uploading.'
+    : status.kind === 'offline' ? 'Waiting for internet.'
+    : status.kind === 'subscription' ? 'Waiting for an active subscription.'
+    : currentProgress?.attachmentIssue || 'Waiting to upload.');
 
   function message(failure: unknown) {
-    return typeof failure === 'string' ? failure : 'Lode Sync could not complete the request.';
+    return typeof failure === 'string' ? failure
+      : failure instanceof Error ? failure.message : 'Lode Sync could not complete the request.';
   }
 
   async function run(task: () => Promise<void>) {
@@ -196,25 +214,17 @@
   $effect(() => {
     const selected = project;
     generation;
-    if (!selected || !untrack(() => attachments)) return;
-    let stale = false;
-    void mobileSync<AttachmentList>({ type: 'attachments', project: selected }).then(({ files, pending }) => {
-      if (!stale && project === selected) {
-        attachments = files;
-        attachmentPending = pending;
-        if (!pending) discardingAttachment = false;
-      }
-    }).catch(() => {});
-    return () => { stale = true; };
+    if (selected) untrack(() => { void refreshAttachments(); });
   });
   $effect(() => { onediting(edit !== undefined || captureOpen || renaming || deleting || renameProjectOpen); });
-  onDestroy(() => { mounted = false; onediting(false); closeAttachment(); });
+  $effect(() => { onbusy(busy); });
+  onDestroy(() => { mounted = false; onediting(false); onbusy(false); closeAttachment(); });
 
   function select(id: string) {
     project = id;
     notes = [];
-    attachments = undefined;
-    attachmentPending = discardingAttachment = false;
+    attachmentList = undefined;
+    showAttachments = discardingAttachment = false;
     attachmentAction = undefined;
     closeAttachment();
     openNote = undefined;
@@ -222,7 +232,7 @@
     captureOpen = false;
     renameProjectOpen = false;
     projectName = '';
-    error = listError = notice = '';
+    error = listError = attachmentError = notice = '';
     if (id) onsync();
   }
 
@@ -246,6 +256,7 @@
         await mobileSync({ type: 'unlock', project: id, secret: useRecovery ? secret.trim() : secret, recovery: useRecovery, name: projectName });
       } finally {
         secret = '';
+        showUnlockSecret = false;
         useAsPassphrase = false;
       }
       localProjects = await listMobileSyncProjects();
@@ -411,14 +422,35 @@
     });
   }
 
-  function listAttachments() {
-    return run(refreshAttachments);
+  async function listAttachments() {
+    showAttachments = true;
+    await tick();
+    attachmentHeading?.focus();
+    await refreshAttachments();
   }
 
   async function refreshAttachments() {
-    const { files, pending } = await mobileSync<AttachmentList>({ type: 'attachments', project });
-    attachments = files;
-    attachmentPending = pending;
+    const selected = project;
+    const request = ++attachmentRequest;
+    try {
+      const list = await mobileSync<MobileAttachmentList>({ type: 'attachments', project: selected });
+      if (!mounted || project !== selected || request !== attachmentRequest) return;
+      attachmentList = list;
+      attachmentError = '';
+      if (!list.upload) discardingAttachment = false;
+    } catch (failure) {
+      if (mounted && project === selected && request === attachmentRequest) attachmentError = message(failure);
+    }
+  }
+
+  function renameQueuedAttachment(form: HTMLFormElement) {
+    const requested = String(new FormData(form).get('path') ?? '').trim();
+    return run(async () => {
+      const path = requirePortableProjectPath(requested);
+      await mobileSync({ type: 'rename_attachment_draft', project, path });
+      await refreshAttachments();
+      onsync();
+    });
   }
 
   function discardAttachment() {
@@ -445,7 +477,7 @@
     });
   }
 
-  function addAttachment(files: AttachmentInput[], origin = '', insert?: (markdown: string) => boolean, replacement?: Attachment) {
+  function addAttachment(files: AttachmentInput[], origin = '', insert?: (markdown: string) => boolean, replacement?: MobileSyncAttachment) {
     if (!files.length) return;
     return run(async () => {
       if (files.length !== 1) throw 'Add one attachment at a time.';
@@ -455,18 +487,20 @@
         replacement: replacement && { item: replacement.item, revision: replacement.revision } });
       attachmentAction = undefined;
       insert?.(markdownFileLink(origin, path, name));
-      attachmentPending = true;
+      await refreshAttachments();
       notice = `${name} saved on this device and queued for upload.`;
       onsync();
     });
   }
 
-  function openAttachment(attachment: Attachment) {
+  function openAttachment(attachment: MobileSyncAttachment) {
     return run(async () => { await downloadAttachment(attachment); });
   }
 
-  async function downloadAttachment(attachment: Attachment) {
-    const file = await mobileSync<{ path: string; base64: string }>({ type: 'download_attachment', project, item: attachment.item, revision: attachment.revision });
+  async function downloadAttachment(attachment: MobileSyncAttachment) {
+    const file = await mobileSync<{ path: string; base64: string }>({
+      type: 'download_attachment', project, item: attachment.item, revision: attachment.revision, offline: !navigator.onLine,
+    });
     if (!mounted) return;
     const content = atob(file.base64);
     const bytes = new Uint8Array(content.length);
@@ -475,6 +509,16 @@
     const mime = extension && ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif' } as Record<string, string>)[extension];
     closeAttachment();
     attachmentView = { name: fileName(file.path), url: URL.createObjectURL(new Blob([bytes], { type: mime || 'application/octet-stream' })), image: Boolean(mime) };
+  }
+
+  function changeOfflineAvailability(attachment: MobileSyncAttachment) {
+    return run(async () => {
+      const keep = !attachment.availableOffline;
+      await setMobileAttachmentOffline(project, attachment, keep);
+      onofflinechange(project);
+      await refreshAttachments();
+      notice = keep ? `${fileName(attachment.path)} is available offline.` : 'Offline copy removed from this phone.';
+    });
   }
 
   function closeAttachment() {
@@ -538,7 +582,6 @@
     <div class="sync-actions">
       <SettingsBackButton label="Back to synced projects" disabled={busy || captureOpen || edit !== undefined || renaming || deleting || renameProjectOpen} onclick={() => select('')} />
     </div>
-    <h3>{mobileSyncProjectName(project, localProjects.find(({ id }) => id === project)?.name)}</h3>
     {#if renameProjectOpen}
       <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void renameProject(); }}>
         <label>Project name on your synced devices <input bind:value={projectName} maxlength="80" disabled={busy} required /></label>
@@ -630,12 +673,21 @@
           {/key}
           {#if comparison.before !== null}
             {#if restoreOpen}
-              <p>Restore the earlier text to this note? Its current name and folder stay the same.</p>
-              <div class="sync-actions">
-                <button class="primary" disabled={busy} onclick={() => comparison && restoreText(note, comparison.older)}>Restore note text</button>
-                <SettingsBackButton label="Cancel restore" disabled={busy} onclick={() => { restoreOpen = false; }} />
-              </div>
-            {:else}<button class="secondary" disabled={busy} onclick={() => { restoreOpen = true; }}>Restore earlier text…</button>{/if}
+              {@const earlier = history.versions.find(({ revision }) => revision === comparison?.older)}
+              <section class="modal-form" aria-label={restoreFileVersion}>
+                <p>Use the note text from {earlier ? new Date(earlier.recordedAt).toLocaleString() : 'the earlier version'}.</p>
+                <p>Save to <strong>{note.path}</strong> on this phone. The name and folder stay the same. The restored text waits to sync.</p>
+                <p class="muted">If this note already has a queued edit, sync that edit first.</p>
+                <SyncQueuedEdits load={() => mobileQueuedEdits(project)}>
+                  {#snippet children(checking)}
+                    <div class="sync-actions">
+                      <button class="primary" disabled={busy || checking} onclick={() => comparison && restoreText(note, comparison.older)}>{restoreFileVersion}</button>
+                      <SettingsBackButton label="Cancel restore" disabled={busy} onclick={() => { restoreOpen = false; }} />
+                    </div>
+                  {/snippet}
+                </SyncQueuedEdits>
+              </section>
+            {:else}<button class="secondary" disabled={busy} onclick={() => { restoreOpen = true; }}>{restoreFileVersion}…</button>{/if}
           {/if}
         {/if}
       {:else}
@@ -678,20 +730,46 @@
         {/if}
       {/if}
     {:else}
-      <div class="mobile-sync-summary">
-        <strong role="status">{status}</strong>
-        {#if lastSync}
-          <p class="muted">Last successful sync <time datetime={new Date(lastSync).toISOString()}>{new Date(lastSync).toLocaleString()}</time></p>
+      <SyncStatusCard label={status.label} project={mobileSyncProjectName(project, localProjects.find(({ id }) => id === project)?.name)} {lastSync}
+        detail={status.kind === 'offline' ? 'Sync will try again when you’re connected.'
+          : status.kind === 'subscription' ? 'Uploads need an active subscription. Manage it in Lode on desktop.'
+           : status.kind === 'attention' ? projectIssue || listError || attachmentError : undefined}>
+        {#if status.kind === 'review'}
+          <button class="primary" disabled={busy} onclick={() => {
+            if (!activityDetails) return;
+            activityDetails.open = true;
+            activityDetails.querySelector('summary')?.focus();
+          }}>Review changes</button>
+        {:else}
+          <button class="secondary" disabled={busy} onclick={onsync}>{status.kind === 'subscription' ? 'Check for downloads'
+            : status.kind === 'attention' || status.kind === 'offline' ? 'Try again' : 'Sync now'}</button>
         {/if}
-        <button class="secondary" disabled={busy} onclick={onsync}>Sync now</button>
-        {#if queuedNotes.length || noteConflicts.length || attachmentPending}
-          <details>
+      </SyncStatusCard>
+      {#key project}
+        <LodeDevicePairing unlocked disabled={busy}
+          request={(pairing) => mobileSync<DevicePairingReply>({ type: 'pair_device', project, pairing })}
+          onaccepted={() => {}} />
+      {/key}
+        {#if queuedNotes.length || noteConflicts.length || notesToRename.length || upload}
+          <details bind:this={activityDetails} open={!!upload}>
             <summary>Sync activity</summary>
             {#if queuedNotes.length}
-              <p>Notes waiting to upload</p>
+              <p>{status.kind === 'subscription' ? 'Notes saved on this device' : 'Notes waiting to upload'}</p>
               <ul class="sync-notes">{#each queuedNotes as note (note.item)}<li>{note.path}</li>{/each}</ul>
             {/if}
-            {#if attachmentPending}<p>An attachment is waiting to sync.</p>{/if}
+            {#if upload}
+              <p>Attachment saved on this phone</p>
+              <ul class="sync-notes">
+                <li><strong>{upload.path}</strong> <span class="muted">· {uploadStatus}</span></li>
+              </ul>
+              <button class="secondary" disabled={busy} onclick={listAttachments}>Manage queued attachment</button>
+            {/if}
+            {#if notesToRename.length}
+              <p>Open a saved note to shorten its path.</p>
+              <ul class="sync-notes">{#each notesToRename as note (note.item)}
+                <li><button class="backlink" disabled={busy} onclick={() => read(note)}>{note.path}</button></li>
+              {/each}</ul>
+            {/if}
             {#if noteConflicts.length}
               <p>Saved copies to review</p>
               <ul class="sync-notes">{#each noteConflicts as note (note.item)}
@@ -700,7 +778,6 @@
             {/if}
           </details>
         {/if}
-      </div>
       <div class="sync-actions">
         <button class="primary" disabled={busy} onclick={() => run(async () => {
           const saved = localProjects.find(({ id }) => id === project);
@@ -708,34 +785,45 @@
         })}>Open in workspace</button>
         <button class="secondary" disabled={busy} onclick={beginNewNote}>New note</button>
         <button class="secondary" disabled={busy} onclick={() => { captureOpen = true; }}>Quick capture to Inbox</button>
-        <button class="secondary" disabled={busy} onclick={listAttachments}>{attachments ? 'Refresh attachments' : 'Attachments'}</button>
+        <button class="secondary" disabled={busy} onclick={listAttachments}>{showAttachments ? 'Refresh attachments' : 'Attachments'}</button>
       </div>
       {#key project}
         <LodeSyncProjectBackups mobile projectId={project}
           name={mobileSyncProjectName(project, localProjects.find(({ id }) => id === project)?.name)}
           disabled={busy} onbusy={(working) => { busy = working; }}
+          queuedEdits={() => mobileQueuedEdits(project)}
           list={() => mobileSync<ProjectBackup[]>({ type: 'list_project_backups', project })}
           recover={async (backupId, name) => {
             const root = await mobileSync<string>({ type: 'open_project_backup', project, backupId, name });
             if (mounted) await onopenlocal(root);
           }} />
       {/key}
-      {#if attachments}
-        <button class="secondary" disabled={busy || attachmentPending} onclick={() => attachmentPicker?.click()}>Add attachment</button>
+      {#if showAttachments}
+        <h3 bind:this={attachmentHeading} tabindex="-1">Attachments</h3>
+        <p class="muted">Choose Keep offline before going offline. Lode saves the current version on this phone.</p>
+      {/if}
+      {#if showAttachments && attachments}
+        <button class="secondary" disabled={busy || !!upload} onclick={() => attachmentPicker?.click()}>Add attachment</button>
         <input bind:this={attachmentPicker} type="file" hidden accept="image/*,application/pdf,audio/*,video/*" onchange={(event) => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = '';
           if (file) void addAttachment([attachmentInput(file, false)]);
         }} />
-        {#if attachmentPending}
+        {#if upload}
           {#if discardingAttachment}
             <p>Discard the queued upload? Any note link to an attachment that hasn’t uploaded will stop working.</p>
             <div class="sync-actions">
               <button class="secondary" disabled={busy} onclick={discardAttachment}>Discard upload</button>
               <SettingsBackButton label="Keep queued upload" disabled={busy} onclick={() => { discardingAttachment = false; }} />
             </div>
+          {:else if upload.renamePath !== null}
+            <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void renameQueuedAttachment(event.currentTarget); }}>
+              <p>This attachment was saved on this device. Shorten its path to continue uploading.</p>
+              <label>Attachment path <input name="path" value={upload.renamePath} required disabled={busy} /></label>
+              <button class="primary" type="submit" disabled={busy}>Rename queued attachment</button>
+            </form>
           {:else}
-            <p role="status">One attachment is waiting to upload.</p>
+            <p role="status">{fileName(upload.path)} · {uploadStatus}</p>
             <button class="secondary" disabled={busy} onclick={() => { discardingAttachment = true; }}>Discard queued upload…</button>
           {/if}
         {/if}
@@ -744,15 +832,21 @@
             {#each attachments as attachment (attachment.item)}
               <li>
                 <button class="backlink" disabled={busy} onclick={() => openAttachment(attachment)}>{attachment.path}{attachment.pending ? ' · Queued' : ''}</button>
+                <div class="sync-actions attachment-availability">
+                  <span class="muted">{attachment.availableOffline ? 'Available offline' : 'Needs internet'}</span>
+                  <button class="secondary" disabled={busy} onclick={() => changeOfflineAvailability(attachment)}>
+                    {attachment.availableOffline ? 'Remove offline copy' : 'Keep offline'}
+                  </button>
+                </div>
                 {#if !attachment.pending}
                   <details><summary>Manage {fileName(attachment.path)}</summary>
                     <div class="sync-actions">
-                      <button class="secondary" disabled={busy || attachmentPending} onclick={() => {
+                      <button class="secondary" disabled={busy || !!upload} onclick={() => {
                         attachmentDestination = attachment.path;
                         attachmentAction = { kind: 'rename', file: attachment };
                       }}>Move or rename</button>
-                      <button class="secondary" disabled={busy || attachmentPending} onclick={() => { attachmentAction = { kind: 'replace', file: attachment }; }}>Replace file</button>
-                      <button class="secondary" disabled={busy || attachmentPending} onclick={() => { attachmentAction = { kind: 'delete', file: attachment }; }}>Delete from Sync…</button>
+                      <button class="secondary" disabled={busy || !!upload} onclick={() => { attachmentAction = { kind: 'replace', file: attachment }; }}>Replace file</button>
+                      <button class="secondary" disabled={busy || !!upload} onclick={() => { attachmentAction = { kind: 'delete', file: attachment }; }}>Delete from Sync…</button>
                     </div>
                   </details>
                 {/if}
@@ -789,7 +883,7 @@
         <ul class="sync-notes">
           {#each notes as note (`${note.item}:${note.state === 'conflict'}`)}
             <li><button class="backlink" disabled={busy} onclick={() => read(note)}>
-              {note.path}{note.state === 'queued' ? ' · Queued' : note.state === 'conflict' ? ' · Saved conflict' : ''}
+              {note.path}{note.state === 'conflict' ? ' · Saved conflict' : !portableProjectPath(note.path) ? ' · Rename to sync' : note.state === 'queued' ? ' · Queued' : ''}
             </button></li>
           {/each}
         </ul>
@@ -803,13 +897,12 @@
           renameProjectOpen = true;
         }}>Name this project</button>
       </details>
-      {#key project}
-        <LodeDevicePairing unlocked disabled={busy} {oncopy}
-          request={(pairing) => mobileSync<DevicePairingReply>({ type: 'pair_device', project, pairing })}
-          onaccepted={() => {}} />
-      {/key}
     {/if}
   {:else}
+    <SyncStatusCard label={localProjects.length ? 'Saved on this device' : 'Choose a project to sync'}
+      detail={localProjects.length ? 'Open an offline project or find a project from another device.' : undefined}>
+      <button class="primary" disabled={busy} onclick={listCloud}>{cloudProjects ? 'Refresh cloud projects' : 'Find cloud projects'}</button>
+    </SyncStatusCard>
     {#if localProjects.length}
       <h3>Available offline</h3>
       <ul class="sync-notes">
@@ -818,24 +911,31 @@
         {/each}
       </ul>
     {/if}
-    <div class="sync-actions">
-      <button class="secondary" disabled={busy} onclick={listCloud}>{cloudProjects ? 'Refresh cloud projects' : 'Find cloud projects'}</button>
-    </div>
     {#if cloudProjects}
       {@const locked = cloudProjects.filter((id) => !localIds.has(id))}
       {#if locked.length}
         <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void unlock(); }}>
           {#if locked.length > 1}
             <label>Cloud project
-              <select bind:value={unlockProject} disabled={busy} required>
+              <select bind:value={unlockProject} disabled={busy} required onchange={() => {
+                secret = '';
+                showUnlockSecret = useAsPassphrase = false;
+              }}>
                 <option value="">Choose the matching project</option>
                 {#each locked as id (id)}<option value={id}>{mobileSyncProjectName(id)}</option>{/each}
               </select>
             </label>
           {/if}
+          <p class="muted">You’re signed in. Enter the passphrase you chose for this project or the recovery key you saved during setup. If the project is unlocked on another device, you can also use device approval below.</p>
           <label>Sync passphrase or recovery key
-            <input bind:value={secret} type="password" autocomplete="off" maxlength="1024" disabled={busy} required />
+            <input bind:value={secret} type={showUnlockSecret ? 'text' : 'password'} autocomplete="off"
+              autocapitalize="off" spellcheck="false" maxlength="1024" disabled={busy} required />
           </label>
+          <div class="sync-actions">
+            <button type="button" class="secondary" disabled={busy} onclick={() => { showUnlockSecret = !showUnlockSecret; }}>
+              {showUnlockSecret ? 'Hide' : 'Show'} {recovery && !useAsPassphrase ? 'recovery key' : 'passphrase'}
+            </button>
+          </div>
           {#if recovery}<label class="sync-check"><input type="checkbox" bind:checked={useAsPassphrase} disabled={busy} /> Treat this as a passphrase</label>{/if}
           <label>Project name on this device <input bind:value={projectName} maxlength="80" disabled={busy} /></label>
           <button class="primary" type="submit" disabled={busy || !unlockProject || !secret}>Unlock and open project</button>
@@ -843,11 +943,12 @@
         {#if unlockProject}
           {@const id = unlockProject}
           {#key id}
-            <LodeDevicePairing unlocked={false} disabled={busy} {oncopy}
+            <LodeDevicePairing unlocked={false} disabled={busy}
               request={(pairing) => mobileSync<DevicePairingReply>({ type: 'pair_device', project: id, pairing })}
               onaccepted={async () => {
                 localProjects = await listMobileSyncProjects();
-                unlockProject = '';
+                unlockProject = secret = '';
+                showUnlockSecret = useAsPassphrase = false;
                 select(id);
               }} />
           {/key}
@@ -857,20 +958,20 @@
       {/if}
     {/if}
   {/if}
-  {#if error || listError}<p class="modal-error" role="alert">{error || listError}</p>{/if}
+  {#if error || listError || attachmentError}<p class="modal-error" role="alert">{error || listError || attachmentError}</p>{/if}
   {#if notice}<p class="muted" role="status">{notice}</p>{/if}
-  {#if projectIssue}<p class="muted" role="status">{projectIssue}</p>{/if}
+  {#if projectIssue && !project}<p class="muted" role="status">{projectIssue}</p>{/if}
 </section>
 
 <style>
   .synced-editor { min-height: 15rem; display: grid; border: 1px solid var(--line); }
   .synced-image { max-width: 100%; max-height: 65vh; object-fit: contain; }
   .sync-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .attachment-availability { align-items: center; margin-block: 0.25rem; }
   .sync-notes { list-style: none; padding: 0; margin: 0; }
   .sync-notes button { text-align: start; white-space: normal; overflow-wrap: anywhere; }
-  .mobile-sync { min-width: 0; overflow-wrap: anywhere; }
-  .mobile-sync-summary { display: grid; gap: 0.5rem; padding: 0.75rem; background: var(--field); border-radius: var(--lode-control-radius); }
-  .mobile-sync-summary summary { cursor: pointer; }
+  .mobile-sync { min-width: 0; padding: 0; overflow-wrap: anywhere; }
+  .mobile-sync summary { cursor: pointer; }
   .mobile-sync textarea { width: 100%; resize: vertical; }
   .conflict-versions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 0.75rem; }
   .conflict-version { min-width: 0; border: 1px solid var(--line); border-radius: var(--lode-control-radius); padding: 0.75rem; }

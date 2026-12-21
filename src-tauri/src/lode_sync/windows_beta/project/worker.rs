@@ -2,7 +2,9 @@
 //! The cursor may lag the journal, and replays are fenced by item revision.
 use super::*;
 use crate::lode_sync::windows_beta::pull::{Checkpoint, Outcome};
-use crate::lode_sync::windows_beta::record::{digest, FileKind, Record};
+use crate::lode_sync::windows_beta::record::{
+    digest, legacy_path_ok, overlong_component, recover_path, FileKind, Record,
+};
 use std::{
     collections::{BTreeMap, HashMap},
     io,
@@ -86,6 +88,8 @@ struct Item {
     last_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     collision_path: Option<String>,
+    #[serde(default)]
+    collision_resolving: bool,
 }
 
 impl Item {
@@ -101,6 +105,13 @@ impl Item {
     fn claimed_file_path(&self) -> Option<&String> {
         let source = &self.claimed.as_ref()?.source;
         source.record.as_ref().map(|_| &source.path)
+    }
+
+    fn unresolved_note_collision(&self) -> Option<(&str, &str)> {
+        if self.kind != FileKind::Note || self.collision_resolving {
+            return None;
+        }
+        Some((self.baseline.as_ref()?.path.as_str(), self.collision_path.as_deref()?))
     }
 }
 
@@ -121,6 +132,8 @@ struct Apply {
     collision_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     copied_from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recovered_from: Option<String>,
 }
 
 impl Apply {
@@ -136,6 +149,14 @@ impl Apply {
 struct FileIssue {
     path: String,
     reason: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RenameIssue {
+    path: String,
+    kind: Kind,
+    original_path: Option<String>,
 }
 
 impl FileIssue {
@@ -183,6 +204,8 @@ struct Journal {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     upload_failures: BTreeMap<Uuid, UploadFailure>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    recovered_names: BTreeMap<Uuid, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     local_only: BTreeMap<String, String>,
 }
 
@@ -198,6 +221,7 @@ struct Capture {
     blocked: HashSet<Uuid>,
     attachments: Vec<Entry>,
     missing_exclusion: bool,
+    rename_paths: BTreeMap<String, Kind>,
 }
 
 enum SendError {
@@ -243,12 +267,24 @@ impl From<io::Error> for ApplyError {
 fn invalid(msg: &'static str) -> io::Error {
     io::Error::new(ErrorKind::InvalidData, msg)
 }
-fn folded(path: &str) -> String {
+pub(super) fn folded(path: &str) -> String {
     let lower = path.to_lowercase();
     #[cfg(windows)]
     return lower;
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     return unix::nfc(&lower);
+}
+
+pub(super) fn local_note_digest(root: &Path, path: &str) -> io::Result<[u8; 32]> {
+    let local = vault::observe(root, path, FileKind::Note)?;
+    Ok(digest(local.record.text.as_deref().unwrap_or_default().as_bytes()))
+}
+
+pub(super) fn blocked_parent(root: &Path, path: &str) -> bool {
+    path.match_indices('/').any(|(index, _)| {
+        fs::symlink_metadata(root.join(&path[..index]))
+            .is_ok_and(|entry| !entry.is_dir() || excluded_metadata(&entry))
+    })
 }
 
 fn scope_key(path: &str) -> String {
@@ -348,6 +384,7 @@ impl Worker {
                 pending_applies: BTreeMap::new(),
                 download_failures: BTreeMap::new(),
                 upload_failures: BTreeMap::new(),
+                recovered_names: BTreeMap::new(),
                 local_only: BTreeMap::new(),
             },
             Err(e) => return Err(e),
@@ -424,6 +461,12 @@ impl Worker {
         }
         let protected_ids: HashSet<_> = binding.excluded_note_ids.values().copied().collect();
         for entry in catalog {
+            if let Some(path) = overlong_component(&entry.path).filter(|_| legacy_path_ok(&entry.path)) {
+                let kind = if path == entry.path { entry.kind } else { Kind::Folder };
+                if folder_scope(binding, &entry.path, kind == Kind::Folder, true) {
+                    capture.rename_paths.insert(path.to_owned(), kind);
+                }
+            }
             let in_scope = upload_entry_in_scope(binding, &entry);
             let kind = match entry.kind {
                 Kind::Folder => FileKind::Folder,
@@ -511,8 +554,7 @@ impl Worker {
                     .map(|p| folded(p))
             })
             .collect();
-        let collision_paths: HashSet<_> = self.journal.items.values()
-            .filter_map(|item| item.collision_path.as_ref().map(|path| folded(path))).collect();
+        let collision_paths: HashSet<_> = self.collision_paths().map(folded).collect();
         let due = now_ms() + 2_500;
         for (&id, item) in &mut self.journal.items {
             if self.journal.pending_applies.contains_key(&id) {
@@ -587,7 +629,11 @@ impl Worker {
                     .as_ref()
                     .map(|c| c.source.record.as_ref().map(Record::stamp))
                     .unwrap_or_else(|| item.baseline.clone());
-                if Some(value.record.stamp()) == base {
+                // The materialized copy already has the new path locally, but
+                // the cloud still needs a rename even if the bytes are unchanged.
+                if Some(value.record.stamp()) == base
+                    && !(item.collision_resolving && item.claimed.is_none())
+                {
                     None
                 } else {
                     Some(Change {
@@ -651,6 +697,7 @@ impl Worker {
                     due,
                     last_path: None,
                     collision_path: None,
+                    collision_resolving: false,
                 },
             );
             dirty = true;
@@ -743,8 +790,39 @@ impl Worker {
         {
             return self.defer_download(item, rev, &raw, None);
         }
-        if existing.is_some_and(|v| v.claimed.is_some()) && !force_conflict {
+        // The old client may have committed this upload before the new client
+        // held it back. A confirmed acknowledgment keeps a queued rename on
+        // the same item instead of treating the rename as a conflicting edit.
+        if let Some((previous, claim)) = existing.and_then(|previous| previous.claimed.as_ref().map(|claim| (previous, claim))) {
+            if claim.source.record.as_ref().is_some_and(|record| !vault::path_ok(&record.path, kind))
+                && raw["operation_id"] == json!(claim.operation)
+                && raw["ciphertext"] == json!(claim.ciphertext)
+                && previous.pending.as_ref().is_some_and(|change| {
+                    change.record.as_ref().is_none_or(|record| vault::path_ok(&record.path, kind))
+                })
+            {
+                if kind == FileKind::Note {
+                    self.save_merge_base(item, incoming.as_ref())?;
+                }
+                let saved = self.journal.items.get_mut(&item).unwrap();
+                saved.revision = rev;
+                saved.baseline = incoming.as_ref().map(Record::stamp);
+                saved.claimed = None;
+                self.clear_deferred(item, rev);
+                self.journal.upload_failures.remove(&item);
+                return self.save();
+            }
+        }
+        if existing.and_then(|v| v.claimed.as_ref()).is_some_and(|claim| {
+            claim.source.record.as_ref().is_none_or(|record| vault::path_ok(&record.path, kind))
+        }) && !force_conflict {
             return self.defer_download(item, rev, &raw, None);
+        }
+        let mut recovered_from = None;
+        if let Some(remote) = incoming.as_mut() {
+            if let Some(path) = recover_path(&remote.path, kind == FileKind::Note) {
+                recovered_from = Some(std::mem::replace(&mut remote.path, path));
+            }
         }
         let mut preserve = vec![];
         let mut retire = None;
@@ -756,11 +834,26 @@ impl Worker {
             .and_then(|c| c.record.as_ref())
             .map(|r| r.path.as_str())
             .or_else(|| baseline.map(|s| s.path.as_str()));
+        if let Some(remote) = incoming.as_mut() {
+            if let Some(original) = existing
+                .filter(|item| item.collision_resolving)
+                .and_then(|item| item.collision_path.as_ref())
+                .filter(|original| folded(original) == folded(&remote.path))
+            {
+                // A newer cloud edit at the old path still belongs at the
+                // chosen copy. Merge or preserve edits there before retrying.
+                if let Some(path) = source_path {
+                    remote.path = path.to_owned();
+                    collision_path = Some(original.clone());
+                }
+            }
+        }
         if let Some(path) = source_path {
             match vault::observe(&self.root, path, kind) {
                 Ok(current) => {
                     let stamp = current.record.stamp();
-                    let dirty = baseline != Some(&stamp);
+                    let dirty = baseline != Some(&stamp)
+                        || (incoming.is_none() && existing.is_some_and(|item| item.collision_resolving));
                     if incoming.as_ref().map(Record::stamp).as_ref() != Some(&stamp) {
                         if dirty && kind == FileKind::Note {
                             // If the queue and disk disagree, preserve both sources as before.
@@ -809,10 +902,7 @@ impl Worker {
             let same = source_path.is_some_and(|path| folded(path) == folded(&remote.path));
             if !same {
                 let occupied = fs::symlink_metadata(self.root.join(&remote.path)).is_ok();
-                let blocked_parent = remote.path.match_indices('/').any(|(index, _)| {
-                    fs::symlink_metadata(self.root.join(&remote.path[..index]))
-                        .is_ok_and(|entry| !entry.is_dir() || excluded_metadata(&entry))
-                });
+                let blocked_parent = blocked_parent(&self.root, &remote.path);
                 let folded_remote = folded(&remote.path);
                 let can_adopt = occupied && !blocked_parent && !self.journal.items.values().any(|other| {
                     other.baseline.as_ref().is_some_and(|base| folded(&base.path) == folded_remote)
@@ -821,8 +911,10 @@ impl Worker {
                     || (kind == FileKind::Folder && self.journal.implicit_folders.contains(&folded_remote)))
                     && vault::observe(&self.root, &remote.path, kind).is_ok_and(|file| file.record == *remote);
                 if blocked_parent || (occupied && !can_adopt) {
-                    collision_path = Some(remote.path.clone());
-                    if let Some(base) = baseline.filter(|_| existing.and_then(|item| item.collision_path.as_ref()) == collision_path.as_ref()) {
+                    if recovered_from.is_none() {
+                        collision_path = Some(remote.path.clone());
+                    }
+                    if let Some(base) = baseline.filter(|_| collision_path.is_some() && existing.and_then(|item| item.collision_path.as_ref()) == collision_path.as_ref()) {
                         remote.path = base.path.clone();
                     } else {
                         copied_from = Some(remote.path.clone());
@@ -848,7 +940,7 @@ impl Worker {
             .map(|v| v.path.clone())
             .into_iter()
             .chain(pending.map(|v| v.path.clone()))
-            .chain(incoming.as_ref().map(|v| v.path.clone()))
+            .chain(recovered_from.clone().or_else(|| incoming.as_ref().map(|v| v.path.clone())))
             .collect();
         let last_path = incoming.as_ref().map(|r| r.path.clone()).or_else(|| {
             baseline.map(|s| s.path.clone()).or_else(|| existing.and_then(|item| item.last_path.clone()))
@@ -865,6 +957,7 @@ impl Worker {
             merge_base,
             collision_path,
             copied_from,
+            recovered_from,
         });
         self.save()?;
         self.finish_apply(item)
@@ -914,6 +1007,29 @@ impl Worker {
     }
 
     fn materialize(&mut self, mut plan: Apply) -> std::result::Result<(), ApplyError> {
+        // A journal written before the portable limit may already have a
+        // durable write plan. Recover its destination before replaying it.
+        let mut updated_plan = false;
+        if let Some(record) = plan.write.as_mut() {
+            if let Some(path) = recover_path(&record.path, plan.kind == FileKind::Note) {
+                plan.recovered_from = Some(std::mem::replace(&mut record.path, path));
+                plan.last_path = Some(record.path.clone());
+                if let Some(base) = plan.merge_base.as_mut() {
+                    base.path.clone_from(&record.path);
+                }
+                updated_plan = true;
+            }
+        }
+        for record in &mut plan.preserve {
+            if let Some(path) = recover_path(&record.path, record.text.is_some()) {
+                record.path = path;
+                updated_plan = true;
+            }
+        }
+        if updated_plan {
+            self.journal.pending_applies.insert(plan.item, plan.clone());
+            self.save()?;
+        }
         for record in &plan.preserve {
             vault::create(&self.root, record)
                 .map_err(|error| ApplyError::File(FileIssue::new(&record.path, error)))?;
@@ -978,8 +1094,21 @@ impl Worker {
             None
         };
         let base = plan.merge_base.as_ref().or(plan.write.as_ref());
+        let collision_resolving = plan.collision_path.is_some()
+            && self.journal.items.get(&plan.item).is_some_and(|item| {
+                item.collision_resolving && item.collision_path == plan.collision_path
+            });
         if plan.kind == FileKind::Note {
             self.save_merge_base(plan.item, base)?;
+            if let Some(previous) = self.journal.items.get(&plan.item) {
+                if let Some((original, copy)) = previous.collision_path.as_ref().zip(previous.baseline.as_ref()) {
+                    if plan.collision_path.as_ref() != Some(original)
+                        && self.journal.note_reviews.get(&copy.path).and_then(Option::as_ref) == Some(original)
+                    {
+                        self.journal.note_reviews.remove(&copy.path);
+                    }
+                }
+            }
             for copy in &plan.preserve {
                 let other = plan.write.as_ref().map(|record| record.path.clone());
                 self.journal.note_reviews.insert(copy.path.clone(), other);
@@ -988,9 +1117,9 @@ impl Worker {
                 self.journal.note_reviews.insert(copy.path.clone(), Some(original));
             }
         }
-        let pending = plan.merge_base.as_ref().and_then(|_| plan.write.as_ref()).map(|write| Change {
-            record: Some(write.clone()), path: write.path.clone(),
-        });
+        let pending = plan.write.as_ref()
+            .filter(|_| plan.merge_base.is_some() || collision_resolving)
+            .map(|write| Change { record: Some(write.clone()), path: write.path.clone() });
         self.journal.items.insert(
             plan.item,
             Item {
@@ -1003,8 +1132,14 @@ impl Worker {
                 due: 0,
                 last_path: plan.last_path,
                 collision_path: plan.collision_path,
+                collision_resolving,
             },
         );
+        if let Some(original) = plan.recovered_from {
+            self.journal.recovered_names.insert(plan.item, original);
+        } else {
+            self.journal.recovered_names.remove(&plan.item);
+        }
         self.clear_deferred(plan.item, plan.revision);
         self.journal.pending_applies.remove(&plan.item);
         self.journal.download_failures.remove(&plan.item);
@@ -1044,13 +1179,19 @@ impl Worker {
 
     fn can_send(
         &self,
+        id: Uuid,
         item: &Item,
         source: &Change,
         binding: &Binding,
         review: Option<&[consent::ReviewedEntry]>,
     ) -> bool {
         binding.consent.approved()
-            && item.collision_path.is_none()
+            && !self.collision_blocks_upload(item, source, binding)
+            && source.record.as_ref().is_none_or(|record| {
+                vault::path_ok(&record.path, item.kind)
+                    && !(self.journal.recovered_names.contains_key(&id)
+                        && item.baseline.as_ref().is_some_and(|base| base.path == source.path))
+            })
             && scope(binding, &source.path, item.kind, false)
             && item
                 .baseline
@@ -1072,6 +1213,30 @@ impl Worker {
                     )
                 })
             })
+    }
+
+    fn collision_blocks_upload(&self, item: &Item, source: &Change, binding: &Binding) -> bool {
+        if let Some(original) = &item.collision_path {
+            if !item.collision_resolving
+                || source.record.is_none()
+                || !scope(binding, original, item.kind, false)
+            {
+                return true;
+            }
+        }
+        // A pull can add a collision after this round's capture. Recheck the
+        // reservation before sending any item at the occupied path.
+        let path = folded(&source.path);
+        let baseline = item.baseline.as_ref().map(|base| folded(&base.path));
+        self.collision_paths().any(|original| {
+            let original = folded(original);
+            original == path || baseline.as_ref() == Some(&original)
+        })
+    }
+
+    fn collision_paths(&self) -> impl Iterator<Item = &str> {
+        self.journal.items.values().filter_map(|item| item.collision_path.as_deref())
+            .chain(self.journal.pending_applies.values().filter_map(|plan| plan.collision_path.as_deref()))
     }
 
     async fn claim(
@@ -1154,20 +1319,21 @@ impl Worker {
         let mut selected = None;
         let mut review = None;
         for (&id, item) in candidates {
-            let source = item
-                .claimed
-                .as_ref()
+            let claim = item.claimed.as_ref().filter(|claim| {
+                claim.source.record.as_ref().is_none_or(|record| vault::path_ok(&record.path, item.kind))
+            });
+            let source = claim
                 .map(|claim| &claim.source)
-                .or(item.pending.as_ref())
-                .unwrap();
-            if !self.can_send(item, source, binding, None) {
+                .or_else(|| (!retries_only && item.due <= now_ms()).then_some(item.pending.as_ref()).flatten());
+            let Some(source) = source else { continue };
+            if !self.can_send(id, item, source, binding, None) {
                 continue;
             }
             if first && review.is_none() {
                 review = Some(consent::recheck_first_upload(&self.root, binding)?);
             }
-            if self.can_send(item, source, binding, review.as_deref()) {
-                selected = Some((id, item.clone(), source.clone(), true));
+            if self.can_send(id, item, source, binding, review.as_deref()) {
+                selected = Some((id, item.clone(), source.clone(), claim.is_some()));
                 break;
             }
             // A new review may approve a newer save but not the exact bytes
@@ -1178,7 +1344,7 @@ impl Worker {
                 if let Some(next) = item
                     .pending
                     .as_ref()
-                    .filter(|next| self.can_send(item, next, binding, review.as_deref()))
+                    .filter(|next| self.can_send(id, item, next, binding, review.as_deref()))
                 {
                     selected = Some((id, item.clone(), next.clone(), false));
                     break;
@@ -1221,10 +1387,14 @@ impl Worker {
             (true, Some(claim)) => claim,
             _ => self.claim(api, session, key, id, source).await?,
         };
+        if claim.source.record.as_ref().is_some_and(|record| !vault::path_ok(&record.path, item.kind)) {
+            return Err(super::super::record::PORTABLE_NAME_ERROR.into());
+        }
         folder_service_check(&self.root)?;
         if first {
             let reviewed = consent::recheck_first_upload(&self.root, binding)?;
             if !self.can_send(
+                id,
                 &self.journal.items[&id],
                 &claim.source,
                 binding,
@@ -1279,15 +1449,7 @@ impl Worker {
                 if revision < claim.base || (revision == claim.base && claim.ciphertext.is_some()) {
                     return Err("Unexpected Lode Sync acknowledgment.".into());
                 }
-                if item.kind == FileKind::Note {
-                    self.save_merge_base(id, claim.source.record.as_ref()).map_err(SendError::Journal)?;
-                }
-                let item = self.journal.items.get_mut(&id).unwrap();
-                item.revision = revision;
-                item.last_path = Some(claim.source.path.clone());
-                item.baseline = claim.source.record.as_ref().map(Record::stamp);
-                item.claimed = None;
-                self.clear_deferred(id, revision);
+                self.acknowledge_upload(id, revision, &claim.source).map_err(SendError::Journal)?;
             }
             Some("conflict") => {
                 let current = &reply["current"];
@@ -1327,6 +1489,24 @@ impl Worker {
         self.journal.upload_failures.remove(&id);
         self.save().map_err(SendError::Journal)?;
         Ok(true)
+    }
+
+    fn acknowledge_upload(&mut self, id: Uuid, revision: u64, source: &Change) -> io::Result<()> {
+        if self.journal.items[&id].kind == FileKind::Note {
+            self.save_merge_base(id, source.record.as_ref())?;
+        }
+        let item = self.journal.items.get_mut(&id).unwrap();
+        item.revision = revision;
+        item.last_path = Some(source.path.clone());
+        item.baseline = source.record.as_ref().map(Record::stamp);
+        item.claimed = None;
+        if item.collision_resolving {
+            item.collision_path = None;
+            item.collision_resolving = false;
+        }
+        self.journal.recovered_names.remove(&id);
+        self.clear_deferred(id, revision);
+        Ok(())
     }
 }
 
@@ -1559,7 +1739,7 @@ async fn round(
             && !worker.journal.upload_failures.contains_key(id)
             && !worker.journal.download_failures.contains_key(id)
             && !worker.journal.pending_applies.contains_key(id)
-            && item.pending.as_ref().is_some_and(|change| worker.can_send(item, change, binding, None))
+            && item.pending.as_ref().is_some_and(|change| worker.can_send(*id, item, change, binding, None))
     });
     let issue = (capture.missing_exclusion && outcome == (Outcome::Applied { has_more: false }))
         .then_some("An excluded note could not be located. Review upload selection before syncing unverified notes.");
@@ -1567,6 +1747,9 @@ async fn round(
 }
 
 fn conflict_copy(mut record: Record, item: Uuid, rev: u64, side: &str) -> Record {
+    if let Some(path) = recover_path(&record.path, record.text.is_some()) {
+        record.path = path;
+    }
     let parent = record
         .path
         .rsplit_once('/')
@@ -1578,8 +1761,10 @@ fn conflict_copy(mut record: Record, item: Uuid, rev: u64, side: &str) -> Record
     } else {
         leaf
     };
-    let stem: String = stem.chars().take(48).collect();
+    let stem: String = stem.chars().take(32).collect();
     let ext = if record.text.is_some() { ".md" } else { "" };
-    record.path = format!("{parent}{stem} (sync conflict {side} {item}-{rev}){ext}");
+    let leaf = format!("{stem} (sync conflict {side} {item}-{rev}){ext}");
+    let path = format!("{parent}{leaf}");
+    record.path = if super::super::record::relative_path_ok(&path) { path } else { leaf };
     record
 }

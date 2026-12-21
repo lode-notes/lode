@@ -89,16 +89,7 @@ pub(super) async fn export_device(
             warnings.push("The list of cloud attachments saved on this device could not be read.");
             Vec::new()
         });
-        let mut unavailable: Vec<_> = attachments
-            .iter()
-            .filter_map(|entry| {
-                let path = entry["path"].as_str()?;
-                let included = queued.as_ref().is_some_and(|(item, draft_path, _)| {
-                    entry["item"] == json!(item) && path == draft_path
-                });
-                (!included).then_some(path)
-            })
-            .collect();
+        let mut unavailable: Vec<&str> = Vec::new();
 
         let mut layout = project_backup::Layout::mobile_zip();
         let file = tempfile::tempfile().map_err(local_error)?;
@@ -121,6 +112,34 @@ pub(super) async fn export_device(
                 let name = layout.file(*item, path, data.len())?;
                 zip.start_file(name, options).map_err(zip_error)?;
                 zip.write_all(data).map_err(local_error)?;
+            } else {
+                unavailable.push(path);
+            }
+        }
+        for entry in &attachments {
+            let Some(path) = entry["path"].as_str() else { continue };
+            if queued.as_ref().is_some_and(|(item, draft_path, _)| entry["item"] == json!(item) && path == draft_path) {
+                continue;
+            }
+            if entry["availableOffline"] != true || !crate::export_archive::entry_path(path) {
+                unavailable.push(path);
+                continue;
+            }
+            let item: Uuid = serde_json::from_value(entry["item"].clone()).map_err(io::Error::other).map_err(local_error)?;
+            let revision = note_revision(&entry["revision"]).map_err(local_error)?;
+            // Read one verified blob at a time so large projects don't load all
+            // their attachments into memory. Skip revisions that changed during export.
+            let bytes = {
+                let _lock = mobile_store::lock().map_err(local_error)?;
+                if credentials::identity(&target)?.is_none_or(|current| current.id != user.id) {
+                    return Err("The Lode Sync account changed. Reopen the project.".into());
+                }
+                store.attachment(item, revision).and_then(|(_, _, blob)| store.read_offline_attachment(&blob))
+            };
+            if let Ok(Some(bytes)) = bytes {
+                let name = layout.file(item, path, bytes.len())?;
+                zip.start_file(name, options).map_err(zip_error)?;
+                zip.write_all(&bytes).map_err(local_error)?;
             } else {
                 unavailable.push(path);
             }

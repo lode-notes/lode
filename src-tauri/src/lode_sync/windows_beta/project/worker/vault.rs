@@ -253,7 +253,7 @@ fn identity(handle: &fs::File) -> io::Result<Identity> {
 
 #[cfg(windows)]
 pub(in crate::lode_sync) fn open_entry(root: &Path, relative: &str, folder: bool) -> io::Result<(fs::File, Vec<fs::File>)> {
-    if !relative_path_ok(relative) {
+    if !legacy_path_ok(relative) {
         return Err(invalid("Unsafe Lode Sync project path"));
     }
     let (path, _pins) = parents(root, relative, false)?;
@@ -311,6 +311,10 @@ pub(super) fn observe(root: &Path, relative: &str, kind: FileKind) -> io::Result
 
 #[cfg(windows)]
 pub(super) fn create(root: &Path, record: &Record) -> io::Result<()> {
+    let kind = if record.text.is_some() { FileKind::Note } else { FileKind::Folder };
+    if !path_ok(&record.path, kind) {
+        return Err(invalid("Unsafe Lode Sync record path"));
+    }
     let (path, _pins) = parents(root, &record.path, true)?;
     if let Some(text) = &record.text {
         let mut temp = tempfile::Builder::new()

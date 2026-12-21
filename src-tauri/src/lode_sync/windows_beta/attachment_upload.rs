@@ -38,6 +38,9 @@ impl Upload {
         metadata: &Metadata,
         bytes: &[u8],
     ) -> Result<Self> {
+        if !super::record::relative_path_ok(&metadata.path) {
+            return Err(super::record::PORTABLE_NAME_ERROR.into());
+        }
         let attachment = Uuid::new_v4();
         let operation = Uuid::new_v4();
         let blob = crypto::Content::Blob {
@@ -210,6 +213,9 @@ impl AttachmentEdit {
         base: u64,
         metadata: &Metadata,
     ) -> Result<Self> {
+        if !super::record::relative_path_ok(&metadata.path) {
+            return Err(super::record::PORTABLE_NAME_ERROR.into());
+        }
         let operation = Uuid::new_v4();
         let encoded = Zeroizing::new(serde_json::to_vec(metadata).map_err(|err| err.to_string())?);
         let ciphertext = crypto::Content::Record {

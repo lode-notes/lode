@@ -195,7 +195,7 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
           this.callbacks.set(++serial, callback);
           return serial;
         },
-        invoke: async (command, { path, paths, rid, len, data, options, buttons, id, oldPath, newPath, invocation, entries, requests, call, ok, value, source, session, token, onEvent, action, project, revoke, event, handler } = {}) => {
+        invoke: async (command, { path, paths, rid, len, data, options, buttons, id, oldPath, newPath, invocation, entries, requests, call, ok, value, source, session, token, onEvent, action, project, revoke, previous, markdown, event, handler } = {}) => {
           switch (command) {
             case 'open_sample_project': {
               const sample = root + '/Sample project';
@@ -360,6 +360,15 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
               const file = handles.get(rid);
               files.set(file.path, files.get(file.path) + decoder.decode(Uint8Array.from(data))); persist(); return data.length;
             }
+            case 'save_project_text': {
+              await window.fixtureBeforeSave?.(path);
+              const current = files.get(path);
+              if (current === undefined) throw new Error('Fixture file is missing');
+              if (current !== previous) return current;
+              files.set(path, markdown);
+              persist();
+              return null;
+            }
             case 'plugin:fs|rename':
               await window.fixtureBeforeRename?.(oldPath, newPath);
               if (directories.has(oldPath)) {
@@ -400,6 +409,33 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
     await server.close();
   }
 }
+
+test('autosave presents both versions when another writer saves the same note', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const path = '00 Home.md';
+    const original = await read(path);
+    const outside = original + '\nExternal edit\n';
+    const editor = page.locator('.document-pane[data-active] .cm-content');
+    await page.evaluate(({ path, outside }) => {
+      window.fixtureBeforeSave = (absolute) => {
+        if (!absolute.endsWith('/' + path)) return;
+        delete window.fixtureBeforeSave;
+        window.fixture.write(path, outside);
+      };
+    }, { path, outside });
+    await editor.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.insertText('My edit');
+    await page.getByText('This note also changed outside Lode.', { exact: true }).waitFor();
+    assert.equal(await read(path), outside);
+    await page.getByRole('button', { name: 'Compare', exact: true }).click();
+    const comparison = page.getByRole('dialog', { name: 'Compare versions' });
+    assert.match(await comparison.getByLabel('Your edits').inputValue(), /My edit/u);
+    assert.equal(await comparison.getByLabel('Other version').inputValue(), outside);
+    await comparison.getByRole('button', { name: 'Keep my edits' }).click();
+    await comparison.waitFor({ state: 'hidden' });
+    assert.match(await read(path), /My edit/u);
+  }));
 
 test('a watched note moved outside Lode can be saved as a copy', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {
@@ -1787,8 +1823,8 @@ test('rolls back a failed selection move and undoes a successful retry', { timeo
     const submit = dialog.getByRole('button', { name: 'Move selection', exact: true });
 
     await page.evaluate(() => {
-      window.fixtureBeforeRename = (_from, to) => {
-        if (to.endsWith('/00 Home.md')) throw new Error('Fixture source write failed');
+      window.fixtureBeforeSave = (path) => {
+        if (path.endsWith('/00 Home.md')) throw new Error('Fixture source write failed');
       };
     });
     await submit.click();
@@ -1798,7 +1834,7 @@ test('rolls back a failed selection move and undoes a successful retry', { timeo
     assert.equal(await read('Copy.md'), links);
     assert.equal(await read('Board.canvas'), board);
 
-    await page.evaluate(() => { delete window.fixtureBeforeRename; });
+    await page.evaluate(() => { delete window.fixtureBeforeSave; });
     await submit.click();
     await dialog.waitFor({ state: 'hidden' });
     assert.equal(await read('00 Home.md'), source.replace(block, '[Kept](Kept.md)'));

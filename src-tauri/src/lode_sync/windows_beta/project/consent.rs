@@ -1,6 +1,9 @@
 //! Local file-upload consent. Enrollment and linking never grant it.
 use super::*;
-use std::io::{self, Read};
+use std::{
+    collections::HashMap,
+    io::{self, Read},
+};
 use worker::vault;
 
 const REVIEW_CHANGED: &str =
@@ -77,6 +80,76 @@ pub(super) struct Review {
     entries: Vec<ReviewedEntry>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Change {
+    Added,
+    Removed,
+    Modified,
+    ExclusionChanged,
+}
+
+pub(super) type Changes = BTreeMap<String, Change>;
+
+pub(super) fn stale_view(changes: Changes, catalog: Value) -> Value {
+    json!({"state": "review_stale", "changes": changes, "catalog": catalog})
+}
+
+pub(super) fn missing_choices<'a>(
+    entries: &[Entry],
+    selection: &'a Selection,
+) -> Vec<(&'a str, Kind)> {
+    let paths: HashMap<_, _> = entries
+        .iter()
+        .map(|entry| (entry.path.as_str(), entry.kind))
+        .collect();
+    selection
+        .folders
+        .iter()
+        .filter(|path| *path != ".")
+        .map(|path| (path.as_str(), Kind::Folder))
+        .chain(
+            selection
+                .excluded_notes
+                .iter()
+                .map(|path| (path.as_str(), Kind::Note)),
+        )
+        .filter(|(path, kind)| paths.get(path) != Some(kind))
+        .collect()
+}
+
+pub(super) fn missing_changes(entries: &[Entry], selection: &Selection) -> Changes {
+    missing_choices(entries, selection)
+        .into_iter()
+        .map(|(path, _)| (path.into(), Change::Removed))
+        .collect()
+}
+
+pub(super) fn review_changes(
+    root: &Path,
+    catalog: &[Entry],
+    selection: &Selection,
+    reviewed: &[ReviewedEntry],
+) -> Changes {
+    let mut changes = missing_changes(catalog, selection);
+    let mut previous: BTreeMap<_, _> = reviewed
+        .iter()
+        .map(|entry| (entry.entry.path.as_str(), entry))
+        .collect();
+    for entry in scoped_entries(catalog.to_vec(), selection) {
+        let before = previous.remove(entry.path.as_str());
+        let Some(before) = before else {
+            changes.insert(entry.path, Change::Added);
+            continue;
+        };
+        if before.entry != entry || *before != review_entry(root, entry) {
+            changes.insert(before.entry.path.clone(), Change::Modified);
+        }
+    }
+    changes.extend(previous.into_keys().map(|path| (path.into(), Change::Removed)));
+    changes
+}
+
 #[derive(PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ReviewedEntry {
@@ -115,16 +188,27 @@ pub(super) fn load_bound(path: &Path, api: &Api, session: &Session) -> Result<Bi
     Ok(binding)
 }
 
+#[cfg(test)]
 pub(super) fn prepare(
     root: &Path,
     path: PathBuf,
     binding: Binding,
     selection: Selection,
 ) -> Result<Review> {
+    prepare_from_catalog(root, path, binding, selection, scan(root)?)
+}
+
+pub(super) fn prepare_from_catalog(
+    root: &Path,
+    path: PathBuf,
+    binding: Binding,
+    selection: Selection,
+    catalog: Vec<Entry>,
+) -> Result<Review> {
     if binding.consent.paused {
         return Err(PAUSED.into());
     }
-    let entries = reviewed_entries(root, &selection)?;
+    let entries = preflight_entries(root, preview(catalog, &selection)?)?;
     if entries.is_empty() {
         return Err("There are no files or folders in this upload selection.".into());
     }
@@ -161,33 +245,71 @@ pub(super) async fn clear_project(path: &Path) {
 pub(super) async fn take(path: &Path, binding: &Binding, id: &str) -> Result<Review> {
     let id = Uuid::parse_str(id).map_err(|_| REVIEW_CHANGED)?;
     let mut drafts = DRAFTS.lock().await;
-    let now = Instant::now();
-    drafts.retain(|_, review| review.expires > now);
-    if !drafts
-        .get(path)
-        .is_some_and(|review| review.id == id && review.binding == *binding)
-    {
+    if !drafts.get(path).is_some_and(|review| {
+        review.id == id
+            && review.binding.project == binding.project
+            && review.binding.origin == binding.origin
+            && review.binding.account == binding.account
+    }) {
         return Err(REVIEW_CHANGED.into());
     }
     Ok(drafts.remove(path).expect("checked review"))
 }
 
+#[cfg(test)]
 pub(super) fn confirm(root: &Path, review: Review) -> Result<Binding> {
-    let Review {
-        path,
-        mut binding,
-        selection,
-        entries,
-        ..
-    } = review;
-    binding.selection = selection;
-    exclusions::remember(root, &mut binding)?;
-    if reviewed_entries(root, &binding.selection)? != entries {
-        return Err(REVIEW_CHANGED.into());
+    let binding = review.binding.clone();
+    review
+        .confirm(root, &binding)?
+        .map_err(|_| REVIEW_CHANGED.into())
+}
+
+impl Review {
+    pub(super) fn confirm(
+        self,
+        root: &Path,
+        binding: &Binding,
+    ) -> Result<std::result::Result<Binding, Value>> {
+        let current = self.expires > Instant::now() && self.binding == *binding;
+        let mut proposed = binding.clone();
+        proposed.selection = self.selection;
+        let remembered = if current {
+            exclusions::remember(root, &mut proposed)
+        } else {
+            Ok(())
+        };
+        let catalog = scan(root)?;
+        let mut changes = review_changes(root, &catalog, &proposed.selection, &self.entries);
+        record_exclusion_changes(
+            &self.binding.selection.excluded_notes,
+            binding,
+            &mut changes,
+        );
+        if !current || !changes.is_empty() {
+            return Ok(Err(stale_view(
+                changes,
+                upload_catalog_view(catalog, binding),
+            )));
+        }
+        remembered?;
+        proposed.consent = Consent::approve(&self.entries);
+        save(&self.path, &proposed, false)?;
+        Ok(Ok(proposed))
     }
-    binding.consent = Consent::approve(&entries);
-    save(&path, &binding, false)?;
-    Ok(binding)
+}
+
+pub(super) fn record_exclusion_changes(
+    previous: &[String],
+    binding: &Binding,
+    changes: &mut Changes,
+) {
+    let previous: HashSet<_> = previous.iter().collect();
+    let current: HashSet<_> = binding.selection.excluded_notes.iter().collect();
+    for path in previous.symmetric_difference(&current) {
+        changes
+            .entry((*path).clone())
+            .or_insert(Change::ExclusionChanged);
+    }
 }
 
 pub(super) fn set_paused(path: &Path, binding: &mut Binding, paused: bool) -> Result<()> {
@@ -221,22 +343,27 @@ pub(super) fn recheck_first_upload(root: &Path, binding: &Binding) -> Result<Vec
 }
 
 pub(super) fn reviewed_entries(root: &Path, selection: &Selection) -> Result<Vec<ReviewedEntry>> {
-    let entries = preview(scan(root)?, selection)?;
+    preflight_entries(root, preview(scan(root)?, selection)?)
+}
+
+pub(super) fn preflight_entries(root: &Path, entries: Vec<Entry>) -> Result<Vec<ReviewedEntry>> {
     check_scan_limit(root, entries.iter())?;
     Ok(entries
         .into_iter()
-        .map(|entry| {
-            let (sha256, blocked_reason) = match preflight(root, &entry) {
-                Ok(hash) => (hash, None),
-                Err(reason) => (None, Some(reason.to_owned())),
-            };
-            ReviewedEntry {
-                entry,
-                sha256,
-                blocked_reason,
-            }
-        })
+        .map(|entry| review_entry(root, entry))
         .collect())
+}
+
+fn review_entry(root: &Path, entry: Entry) -> ReviewedEntry {
+    let (sha256, blocked_reason) = match preflight(root, &entry) {
+        Ok(hash) => (hash, None),
+        Err(reason) => (None, Some(reason.to_owned())),
+    };
+    ReviewedEntry {
+        entry,
+        sha256,
+        blocked_reason,
+    }
 }
 
 fn preflight(root: &Path, entry: &Entry) -> std::result::Result<Option<[u8; 32]>, &'static str> {
@@ -244,7 +371,7 @@ fn preflight(root: &Path, entry: &Entry) -> std::result::Result<Option<[u8; 32]>
         return Err(reason);
     }
     if !record::relative_path_ok(&entry.path) {
-        return Err("This path contains a name that Lode Sync cannot use");
+        return Err(record::PORTABLE_NAME_ERROR);
     }
     const UNREADABLE: &str = "Lode could not read this path for the upload review";
     let folder = entry.kind == Kind::Folder;

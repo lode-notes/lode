@@ -1,5 +1,5 @@
 use super::*;
-use crate::lode_sync::windows_beta::attachment::{Blob, Metadata};
+use crate::lode_sync::windows_beta::attachment::{has_supported_extension, Blob, Metadata};
 
 fn active(binding: &Binding) -> Result<()> {
     if binding.consent.paused() || (!binding.linked && !binding.consent.approved()) {
@@ -16,7 +16,8 @@ pub(super) fn scoped_attachment(
 ) -> Result<Option<(Metadata, Blob)>> {
     Ok(
         Metadata::from_row(binding.project, item, row, key)?.filter(|(metadata, _)| {
-            vault::attachment_path_ok(&metadata.path)
+            legacy_path_ok(&metadata.path)
+                && has_supported_extension(&metadata.path)
                 && folder_scope(binding, &metadata.path, false, true)
         }),
     )
@@ -43,19 +44,21 @@ fn attachment_list(worker: &Worker, binding: &Binding, key: &crypto::Key) -> Res
         }
         if let Some((metadata, _)) = scoped_attachment(row, item, binding, key)? {
             revision(&row["revision"]).map_err(local_error)?;
+            let recovered = recover_path(&metadata.path, true);
             entries.push((
-                metadata.path,
+                recovered.clone().unwrap_or_else(|| metadata.path.clone()),
                 item,
                 &row["revision"],
                 metadata.plaintext_bytes,
+                recovered.map(|_| metadata.path),
             ));
         }
     }
     entries.sort_unstable_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
     Ok(json!(entries
         .into_iter()
-        .map(|(path, id, rev, bytes)| {
-            json!({"itemId": id, "revision": rev, "path": path, "bytes": bytes})
+        .map(|(path, id, rev, bytes, original)| {
+            json!({"itemId": id, "revision": rev, "path": path, "bytes": bytes, "originalPath": original})
         })
         .collect::<Vec<_>>()))
 }
@@ -93,7 +96,10 @@ pub(in crate::lode_sync::windows_beta::project) async fn download_attachment(
         .await
         .map_err(|e| e.message())?;
     let current = rows.first().filter(|r| r == &saved).ok_or(CHANGED)?;
-    let (metadata, blob) = scoped_attachment(current, item, binding, key)?.ok_or(CHANGED)?;
+    let (mut metadata, blob) = scoped_attachment(current, item, binding, key)?.ok_or(CHANGED)?;
+    if let Some(path) = recover_path(&metadata.path, true) {
+        metadata.path = path;
+    }
     if attachment_changes::record_download(&mut worker, item, rev, &metadata)? {
         return Ok(json!({"path": metadata.path}));
     }

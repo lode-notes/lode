@@ -23,7 +23,7 @@ pub(in crate::lode_sync::windows_beta::project) fn track_note_move(
     to: &str,
 ) -> Result<()> {
     let record = || -> io::Result<()> {
-        if !vault::path_ok(from, FileKind::Note) || !vault::path_ok(to, FileKind::Note) {
+        if !legacy_path_ok(from) || !vault::path_ok(to, FileKind::Note) {
             return Ok(());
         }
         let journal = journal_dir(path, binding).join("worker.json");

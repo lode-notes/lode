@@ -237,7 +237,7 @@ async fn send_pending(
     pending: Pending,
 ) -> Result<bool> {
     if Some(pending.approval) != binding.consent.approval_id()
-        || uploads::permit(binding, &pending.source).is_err()
+        || !permits_tracked_source(binding, &pending.source)
         || pending
             .target
             .as_ref()
@@ -273,6 +273,12 @@ async fn send_pending(
             Err("An attachment changed on another device. Your local move or Trash entry was kept. Review cloud attachments before trying again.".into())
         }
     }
+}
+
+fn permits_tracked_source(binding: &Binding, path: &str) -> bool {
+    binding.consent.approved() && binding.selection.attachments
+        && legacy_path_ok(path) && attachment::has_supported_extension(path)
+        && folder_scope(binding, path, false, false)
 }
 
 fn vacant(root: &Path, path: &str) -> bool {
@@ -357,12 +363,13 @@ pub(super) async fn receive(
         }
     }
     for (item, mut track, version) in tracked {
-        let remote =
+        let mut remote =
             Metadata::from_row(binding.project, item, &worker.journal.deferred[&item], key)?;
         let destination = remote.as_ref().map(|(metadata, _)| metadata.path.clone());
         if !folder_scope(binding, &track.path, false, true)
             || destination.as_ref().is_some_and(|path| {
-                !vault::attachment_path_ok(path) || !folder_scope(binding, path, false, true)
+                !legacy_path_ok(path) || !attachment::has_supported_extension(path)
+                    || !folder_scope(binding, path, false, true)
             })
         {
             review_remote(
@@ -374,6 +381,11 @@ pub(super) async fn receive(
                 ReviewReason::OutsideDownloadScope,
             )?;
             continue;
+        }
+        if let Some((metadata, _)) = remote.as_mut() {
+            if let Some(path) = recover_path(&metadata.path, true) {
+                metadata.path = path;
+            }
         }
         if track.sha256.is_none()
             && !track.gone
@@ -897,7 +909,11 @@ pub(super) async fn sync(
         if row["kind"] != "attachment" {
             continue;
         }
-        if let Some((metadata, blob)) = Metadata::from_row(binding.project, item, row, key)? {
+        if let Some((mut metadata, blob)) = Metadata::from_row(binding.project, item, row, key)? {
+            let has_original = changes.tracked.get(&item).is_some_and(|track| track.path == metadata.path);
+            if let Some(path) = recover_path(&metadata.path, true).filter(|_| !has_original) {
+                metadata.path = path;
+            }
             *by_path.entry(folded(&metadata.path)).or_default() += 1;
             cloud.push((
                 revision(&row["revision"]).map_err(local_error)?,
@@ -919,7 +935,7 @@ pub(super) async fn sync(
             .get(&blob.item)
             .filter(|track| track.revision == revision && track.path == metadata.path);
         if let Some(tracked) = tracked {
-            if uploads::permit(binding, &metadata.path).is_err() {
+            if !permits_tracked_source(binding, &metadata.path) {
                 if let Some((path, _)) = changed_path(&worker.root, tracked, entries, &by_path)
                     .filter(|(path, _)| uploads::permit(binding, path).is_ok())
                 {

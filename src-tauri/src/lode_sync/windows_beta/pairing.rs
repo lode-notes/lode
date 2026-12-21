@@ -159,11 +159,12 @@ pub(super) async fn run(
                 public: public.to_bytes().into(),
             };
             let code = encode(REQUEST_PREFIX, &request)?;
+            let expires_at = request.expires * 1000;
             *PENDING
                 .lock()
                 .map_err(|_| "Could not start device pairing.")? =
                 Some(Pending { request, secret });
-            Ok(json!({"code": code, "fingerprint": fingerprint(&code)}))
+            Ok(json!({"code": code, "fingerprint": fingerprint(&code), "expiresAt": expires_at}))
         }
         PairingAction::Approve {
             code,
@@ -174,7 +175,7 @@ pub(super) async fn run(
             confirm_fingerprint(&code, &supplied)?;
             let key = read()?.ok_or("Unlock this project before approving a new device.")?;
             let code = encode(APPROVAL_PREFIX, &approve_key(&request, &key)?)?;
-            Ok(json!({"code": code, "fingerprint": fingerprint(&code)}))
+            Ok(json!({"code": code, "fingerprint": fingerprint(&code), "expiresAt": request.expires * 1000}))
         }
         PairingAction::Accept {
             code,

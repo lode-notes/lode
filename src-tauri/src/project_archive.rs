@@ -1,14 +1,22 @@
+use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt, OpenOptionsSyncExt};
+use cap_std::fs::{Dir, Metadata, OpenOptions as CapOpenOptions};
 use std::{
-    fs::{self, File},
+    fs,
     io::{self, Read, Seek, Write},
-    path::{Path, PathBuf},
+    path::Path,
 };
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
+#[cfg(any(desktop, test))]
+use {
+    cap_std::ambient_authority,
+    std::path::{Component, PathBuf},
+};
 #[cfg(any(mobile, test))]
 use {std::collections::HashMap, std::fs::OpenOptions, zip::ZipArchive};
 
 const PROJECT_LIMIT: u64 = 1024 * 1024 * 1024;
 const ENTRY_LIMIT: usize = 20_000;
+const UNSUPPORTED_ENTRY: &str = "Project ZIPs cannot include symbolic links or special files.";
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 pub fn portable_name(name: &str) -> bool {
@@ -109,53 +117,125 @@ pub fn unpack(source: impl Read + Seek, destination: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn pack(
-    root: &Path,
+fn validate_entry(metadata: &Metadata, directory: bool) -> Result<()> {
+    // Windows has reparse points (including junctions) beyond regular symlinks.
+    #[cfg(windows)]
+    {
+        use cap_std::fs::MetadataExt;
+        use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+            return Err(UNSUPPORTED_ENTRY.into());
+        }
+    }
+    if (directory && metadata.is_dir()) || (!directory && metadata.is_file()) {
+        Ok(())
+    } else {
+        Err(UNSUPPORTED_ENTRY.into())
+    }
+}
+
+pub(crate) fn open_directory(parent: &Dir, name: &Path) -> Result<Dir> {
+    let dir = parent.open_dir_nofollow(name)?;
+    validate_entry(&dir.dir_metadata()?, true)?;
+    Ok(dir)
+}
+
+#[cfg(any(desktop, test))]
+fn open_project_dir(path: &Path) -> Result<Dir> {
+    if !path.is_absolute() {
+        return Err("The project folder is unavailable.".into());
+    }
+
+    // Open only the filesystem root by absolute path. Every subsequent
+    // component must be a real directory opened from its parent handle.
+    let mut components = path.components();
+    let mut anchor = PathBuf::new();
+    for component in &mut components {
+        anchor.push(component);
+        if component == Component::RootDir {
+            break;
+        }
+        if !matches!(component, Component::Prefix(_)) {
+            return Err("The project folder is unavailable.".into());
+        }
+    }
+    let mut dir = Dir::open_ambient_dir(anchor, ambient_authority())?;
+    validate_entry(&dir.dir_metadata()?, true)?;
+    for component in components {
+        let Component::Normal(name) = component else {
+            return Err("The project folder is unavailable.".into());
+        };
+        dir = open_directory(&dir, Path::new(name))?;
+    }
+    Ok(dir)
+}
+
+pub(crate) fn pack(
+    root: Dir,
     output: impl Write + Seek,
     include: impl Fn(&Path) -> Result<bool>,
 ) -> Result<()> {
     let mut zip = ZipWriter::new(output);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    let mut folders = vec![(PathBuf::from(root), String::new())];
-    let mut count = 0;
+    let mut file_options = CapOpenOptions::new();
+    // Nonblocking open prevents a substituted FIFO from hanging export on Unix.
+    file_options
+        .read(true)
+        .follow(FollowSymlinks::No)
+        .nonblock(true);
+
+    // Keep only the handles along the current branch open.
+    let mut folders = vec![(root.entries()?, root, String::new())];
     let mut remaining = PROJECT_LIMIT;
     let mut seen = std::collections::HashSet::new();
-    while let Some((parent, prefix)) = folders.pop() {
-        for entry in fs::read_dir(parent)? {
-            let entry = entry?;
-            let name = entry
-                .file_name()
-                .into_string()
-                .map_err(|_| "Project contains a filename that is not UTF-8.")?;
-            if ignored(&name) || !include(&entry.path())? {
-                continue;
+    while let Some((entries, parent, prefix)) = folders.last_mut() {
+        let Some(entry) = entries.next() else {
+            folders.pop();
+            continue;
+        };
+        let entry = entry?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| "Project contains a filename that is not UTF-8.")?;
+        if ignored(&name) {
+            continue;
+        }
+        let path = format!("{prefix}{name}");
+        if !include(Path::new(&path))? {
+            continue;
+        }
+        archive_parts(&path)?;
+        if !seen.insert(path.to_lowercase()) {
+            return Err(format!("Project contains conflicting paths: {path}").into());
+        }
+        if seen.len() > ENTRY_LIMIT {
+            return Err("This project has too many files and folders (maximum 20,000).".into());
+        }
+
+        // The directory entry hints at which kind of handle to open. The
+        // opened handle determines whether it is safe to traverse or read.
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            let dir = open_directory(parent, Path::new(&name))?;
+            let prefix = format!("{path}/");
+            zip.add_directory(&prefix, options)?;
+            folders.push((dir.entries()?, dir, prefix));
+        } else if kind.is_file() {
+            let file = parent.open_with(&name, &file_options)?;
+            let metadata = file.metadata()?;
+            validate_entry(&metadata, false)?;
+            if metadata.len() > remaining {
+                return Err("This project exceeds the 1 GiB unpacked limit.".into());
             }
-            let path = format!("{prefix}{name}");
-            archive_parts(&path)?;
-            if !seen.insert(path.to_lowercase()) {
-                return Err(format!("Project contains conflicting paths: {path}").into());
-            }
-            count += 1;
-            if count > ENTRY_LIMIT {
-                return Err("This project has too many files and folders (maximum 20,000).".into());
-            }
-            let kind = entry.file_type()?;
-            if kind.is_dir() {
-                zip.add_directory(format!("{path}/"), options)?;
-                folders.push((entry.path(), format!("{path}/")));
-            } else if kind.is_file() {
-                let file = File::open(entry.path())?;
-                if file.metadata()?.len() > remaining {
-                    return Err("This project exceeds the 1 GiB unpacked limit.".into());
-                }
-                zip.start_file(path, options)?;
-                let written = io::copy(&mut file.take(remaining + 1), &mut zip)?;
-                remaining = remaining
-                    .checked_sub(written)
-                    .ok_or("This project exceeds the 1 GiB unpacked limit.")?;
-            } else {
-                return Err("Project ZIPs cannot include symbolic links or special files.".into());
-            }
+            zip.start_file(path, options)?;
+            let written = io::copy(&mut file.take(remaining + 1), &mut zip)?;
+            remaining = remaining
+                .checked_sub(written)
+                .ok_or("This project exceeds the 1 GiB unpacked limit.")?;
+        } else {
+            return Err(UNSUPPORTED_ENTRY.into());
         }
     }
     zip.finish()?;
@@ -178,9 +258,10 @@ pub async fn export_project_archive(
             return Err("Open the project before exporting it.".into());
         }
         let root = dunce::canonicalize(requested)?;
-        if !root.is_dir() || !scope.is_allowed(&root) {
+        if !scope.is_allowed(&root) {
             return Err("Open the project before exporting it.".into());
         }
+        let project = open_project_dir(&root)?;
         let name = root
             .file_name()
             .and_then(|name| name.to_str())
@@ -216,10 +297,12 @@ pub async fn export_project_archive(
             .prefix("lode-save-")
             .suffix(".tmp")
             .tempfile_in(&parent)?;
-        pack(&root, archive.as_file_mut(), |path| {
-            let canonical = dunce::canonicalize(path)?;
+        pack(project, archive.as_file_mut(), |relative| {
+            // Use absolute paths for the scope and destination checks only.
+            let path = root.join(relative);
+            let canonical = dunce::canonicalize(&path)?;
             if !canonical.starts_with(&root)
-                || !scope.is_allowed(path)
+                || !scope.is_allowed(&path)
                 || !scope.is_allowed(&canonical)
             {
                 return Err("A file or folder is outside the granted project access.".into());
@@ -255,7 +338,8 @@ mod tests {
         fs::write(source.path().join("Photo.png"), [0, 42, 255]).unwrap();
         fs::write(source.path().join(".DS_Store"), []).unwrap();
         let mut bytes = Cursor::new(Vec::new());
-        pack(source.path(), &mut bytes, |_| Ok(true)).unwrap();
+        let dir = open_project_dir(&dunce::canonicalize(source.path()).unwrap()).unwrap();
+        pack(dir, &mut bytes, |_| Ok(true)).unwrap();
         let target = tempfile::tempdir().unwrap();
         unpack(bytes, target.path()).unwrap();
         assert_eq!(
@@ -268,6 +352,54 @@ mod tests {
         );
         assert!(target.path().join("Empty").is_dir());
         assert!(!target.path().join(".DS_Store").exists());
+    }
+
+    #[test]
+    fn project_archive_stays_bound_to_the_open_project() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(temp.path()).unwrap();
+        let root = base.join("project");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("Note.md"), "original").unwrap();
+        let dir = open_project_dir(&root).unwrap();
+
+        let rename = fs::rename(&root, base.join("renamed"));
+        #[cfg(windows)]
+        assert!(rename.is_err(), "the open Windows directory is pinned");
+        #[cfg(unix)]
+        {
+            rename.unwrap();
+            fs::create_dir(&root).unwrap();
+            fs::write(root.join("Note.md"), "replacement").unwrap();
+        }
+
+        let mut bytes = Cursor::new(Vec::new());
+        pack(dir, &mut bytes, |_| Ok(true)).unwrap();
+        let mut zip = ZipArchive::new(bytes).unwrap();
+        let mut note = String::new();
+        zip.by_name("Note.md")
+            .unwrap()
+            .read_to_string(&mut note)
+            .unwrap();
+        assert_eq!(note, "original");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn project_archive_rejects_symlink_entries() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(temp.path()).unwrap();
+        let root = base.join("project");
+        fs::create_dir(&root).unwrap();
+        fs::write(base.join("Note.md"), "note").unwrap();
+        fs::create_dir(base.join("Folder")).unwrap();
+        for name in ["Note.md", "Folder"] {
+            let link = root.join(name);
+            std::os::unix::fs::symlink(base.join(name), &link).unwrap();
+            let dir = open_project_dir(&root).unwrap();
+            assert!(pack(dir, Cursor::new(Vec::new()), |_| Ok(true)).is_err());
+            fs::remove_file(link).unwrap();
+        }
     }
 
     #[test]

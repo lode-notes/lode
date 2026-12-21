@@ -1,10 +1,9 @@
-import { attachmentBase64, mobileSync, mobileSyncProjectName, type MobileDeviceExport, type MobileSyncProject, type SyncedBatch, type SyncedNoteChange } from './mobile-sync';
+import { attachmentBase64, mobileSync, mobileSyncProjectName, setMobileAttachmentOffline, type MobileAttachmentList, type MobileDeviceExport, type MobileSyncAttachment, type MobileSyncProject, type SyncedBatch, type SyncedNoteChange } from './mobile-sync';
 import { fileName, isMarkdown, isReservedFileName, noteTitle, parentPath, safeRelative } from './paths';
 import { DesktopVault, imageType, mediaMimeType, OutsideEdit, type StorageCapabilities, type VaultEntry } from './vault';
 
 type SyncedNote = { item: string; path: string; state: 'synced' | 'queued' | 'conflict' };
 type Note = { text: string; operation: string };
-type SyncedFile = { item: string; path: string; revision: string; bytes: number; pending?: boolean };
 
 const pathKey = (path: string) => path.normalize('NFC').toLowerCase();
 
@@ -15,7 +14,7 @@ export class MobileSyncVault extends DesktopVault {
     fingerprintAttachments: false,
   };
   private notes = new Map<string, SyncedNote>();
-  private attachments = new Map<string, SyncedFile>();
+  private attachments = new Map<string, MobileSyncAttachment>();
   private folders = new Set<string>();
   private opened = new Map<string, Note & { item: string; path: string }>();
   private attachmentRead?: { key: string; bytes: Promise<Uint8Array<ArrayBuffer>> };
@@ -30,7 +29,7 @@ export class MobileSyncVault extends DesktopVault {
     const project = this.project.id;
     const [notes, attachments, explicitFolders] = await Promise.all([
       mobileSync<SyncedNote[]>({ type: 'notes', project }),
-      mobileSync<{ files: SyncedFile[] }>({ type: 'attachments', project }),
+      mobileSync<MobileAttachmentList>({ type: 'attachments', project }),
       mobileSync<string[]>({ type: 'folders', project }),
     ]);
     signal?.throwIfAborted();
@@ -60,7 +59,9 @@ export class MobileSyncVault extends DesktopVault {
     return {
       entries: [
         ...Array.from(this.notes, ([path, { item }]): VaultEntry => ({ path, kind: 'note', syncItem: item })),
-        ...Array.from(this.attachments, ([path, { item }]): VaultEntry => ({ path, kind: 'attachment', syncItem: item })),
+        ...Array.from(this.attachments, ([path, { item, availableOffline }]): VaultEntry => ({
+          path, kind: 'attachment', syncItem: item, availableOffline,
+        })),
         ...Array.from(folders, (path): VaultEntry => ({ path, kind: 'folder' })),
       ],
       skippedFolders: 0, unreadableFolders: [],
@@ -217,6 +218,11 @@ export class MobileSyncVault extends DesktopVault {
 
   override async attachmentSize(path: string) { return this.file(path).bytes; }
 
+  async setAttachmentOffline(path: string, keep: boolean) {
+    await setMobileAttachmentOffline(this.project.id, this.file(path), keep);
+    this.attachmentRead = undefined;
+  }
+
   override async moveAttachment(path: string, destination: string) {
     const file = this.file(path);
     if (file.pending) throw new Error('Wait for the queued rename to sync first.');
@@ -247,9 +253,10 @@ export class MobileSyncVault extends DesktopVault {
     signal?.throwIfAborted();
     const { item, revision, bytes } = this.file(path);
     if (bytes > maxBytes) throw new Error('This attachment exceeds the preview limit.');
-    const key = `${item}:${revision}`;
+    const offline = !navigator.onLine;
+    const key = `${item}:${revision}:${offline}`;
     if (this.attachmentRead?.key !== key) {
-      const bytes = mobileSync<{ base64: string }>({ type: 'download_attachment', project: this.project.id, item, revision })
+      const bytes = mobileSync<{ base64: string }>({ type: 'download_attachment', project: this.project.id, item, revision, offline })
         .then((content) => Uint8Array.from(atob(content.base64), (char) => char.charCodeAt(0)))
         .catch((error) => {
           if (this.attachmentRead?.key === key) this.attachmentRead = undefined;
@@ -289,7 +296,7 @@ function* ancestors(path: string) {
   for (let folder = parentPath(path); folder; folder = parentPath(folder)) yield folder;
 }
 
-function conflictName(file: SyncedNote | SyncedFile, occupied: Set<string>) {
+function conflictName(file: SyncedNote | MobileSyncAttachment, occupied: Set<string>) {
   const name = fileName(file.path);
   const dot = name.lastIndexOf('.');
   const stem = dot > 0 ? name.slice(0, dot) : name;

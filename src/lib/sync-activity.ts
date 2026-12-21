@@ -18,6 +18,7 @@ export type SyncActivity = {
   failedUploads?: { path: string; reason: string }[];
   failedDownloads?: { path: string; reason: string }[];
   noteReviews: string[];
+  renamePaths?: { path: string; kind: 'folder' | 'note' | 'attachment'; originalPath?: string | null }[];
   attachmentReviews: number;
   attachmentUploadReview?: QueuedAttachment | null;
 };
@@ -26,16 +27,42 @@ export type SyncRound = { active: boolean; changed: boolean; more: boolean; acti
 
 export const syncSignInLabel = 'Sign in again · changes saved on this device';
 
-export function syncActivityLabel(activity: SyncActivity | undefined, more: boolean, issue: string, paused = false, readOnly = false) {
-  if (paused) return 'Sync is paused';
-  if (issue) return issue.startsWith('Could not reach Lode Sync')
-    ? 'Waiting for a connection · changes stay on this device' : 'Sync needs attention';
-  if (!activity) return 'Checking sync status…';
-  if (activity.blocked.length || activity.localOnly?.length || activity.failedUploads?.length || activity.failedDownloads?.length) return 'Some files need attention';
-  if (activity.noteReviews.length || activity.attachmentReviews || activity.attachmentUploadReview) return 'Changes to review';
-  const waiting = activity.uploads.length + activity.downloads.length;
-  if (waiting) return `${waiting} ${waiting === 1 ? 'file' : 'files'} waiting to sync`;
-  if (more) return 'Syncing changes…';
-  if (readOnly) return 'Download only · edits stay on this device';
-  return activity.lastSuccess ? 'Up to date on this device' : 'Waiting for the first sync';
+export type SyncAccess = 'subscription-required' | 'payment-required';
+
+export function syncStatus({
+  paused, readOnly, access, issue = '', needsAttention, needsReview, uploads = 0,
+  downloads = 0, more, lastSync,
+}: {
+  paused?: boolean; readOnly?: boolean; access?: SyncAccess; issue?: string;
+  needsAttention?: boolean; needsReview?: boolean; uploads?: number; downloads?: number;
+  more?: boolean; lastSync?: number | null;
+}) {
+  if (paused) return { kind: 'paused', label: 'Sync is paused' } as const;
+  if (access === 'payment-required') return { kind: 'payment', label: 'Uploads paused until you update payment' } as const;
+  if (access === 'subscription-required' || issue.startsWith('Lode Sync needs an active subscription for uploads.')) {
+    return { kind: 'subscription', label: 'Saved on this device' } as const;
+  }
+  if (issue.startsWith('Offline') || issue.startsWith('Could not reach')) {
+    return { kind: 'offline', label: 'Saved on this device' } as const;
+  }
+  if (issue) return { kind: 'attention', label: 'Sync needs attention' } as const;
+  if (readOnly) return { kind: 'read-only', label: 'Saved on this device' } as const;
+  if (needsAttention) return { kind: 'attention', label: 'Sync needs attention' } as const;
+  if (needsReview) return { kind: 'review', label: 'Changes to review' } as const;
+  if (uploads) return { kind: 'working', label: `Uploading ${uploads} ${uploads === 1 ? 'file' : 'files'}` } as const;
+  if (downloads) return { kind: 'working', label: `Downloading ${downloads} ${downloads === 1 ? 'file' : 'files'}` } as const;
+  if (more) return { kind: 'working', label: 'Syncing changes…' } as const;
+  if (lastSync) return { kind: 'current', label: 'Up to date' } as const;
+  return { kind: 'local', label: 'Saved on this device' } as const;
+}
+
+export function syncActivityStatus(activity: SyncActivity | undefined, options: {
+  more?: boolean; issue?: string; paused?: boolean; readOnly?: boolean; access?: SyncAccess;
+} = {}) {
+  return syncStatus({
+    paused: activity?.paused, readOnly: activity?.downloadOnly, ...options,
+    needsAttention: !!(activity?.blocked.length || activity?.localOnly?.length || activity?.failedUploads?.length || activity?.failedDownloads?.length),
+    needsReview: !!(activity?.noteReviews.length || activity?.attachmentReviews || activity?.attachmentUploadReview || activity?.renamePaths?.length),
+    uploads: activity?.uploads.length, downloads: activity?.downloads.length, lastSync: activity?.lastSuccess,
+  });
 }

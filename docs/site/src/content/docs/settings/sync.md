@@ -20,12 +20,14 @@ For free scheduled backups of committed changes from your desktop to a Git remot
 ## Sync a project and link a second device
 
 1. On desktop, open a local project outside Git and other sync services such as OneDrive. Choose **Lode Sync** and sign in with an emailed code.
-2. Choose what to sync and set a Sync passphrase. Save the displayed recovery key, review your selection, and choose **Turn on Sync**. Edits in the selection sync automatically while the project is open.
-3. On the second desktop, sign in to the same account and unlock the cloud project with the passphrase or recovery key. Choose **Open project**, name the new folder, and pick where to create it. Lode opens the folder and syncs edits from that device automatically.
+2. Choose **Set up Sync → Sync this folder**. Choose what to sync and set a project passphrase. Choose **Copy recovery key**, save it outside the project, then verify it by pasting your saved copy. Review your selection and choose **Turn on Sync**. Edits in the selection sync automatically while the project is open.
+3. On the second desktop, sign in to the same account and choose **Set up Sync → Open my project on this device**. Unlock the project with the passphrase or recovery key, name the new folder, and pick where to create it.
+
+The emailed code signs you in to your account. The project passphrase and saved recovery key each unlock the encrypted project. If the project is still unlocked on another device, choose **Unlock with another device** here and **Approve a new device** there. Follow the steps to scan the QR codes or copy and paste the codes, and enter the short verification code shown on the other device at each step. If time runs out, choose **Restart device setup** on the new device.
 
 Open **Lode Sync** again to see whether the current project is up to date on this device and when it last synced successfully. Open **Sync activity** to see waiting files or changes that need attention. Lode retries automatically when it can. Choose **Sync now** to check immediately.
 
-To connect a folder that already has notes, open it and choose **Link the current folder for downloads first**. Lode uses one local file for identical notes at the same path. If the text differs, Lode keeps your local file and saves the cloud copy under a different name. Wait for the first download to finish before reviewing which local files to upload. Files at unresolved collision paths stay local.
+To use an existing folder, choose **Set up Sync → Connect a folder that already has notes**. Select the folder and the synced project, then choose **Preview connection**. The preview counts matching notes, notes to download, and notes to review. Matching notes share a file. If the text differs, Lode keeps your local file and saves the cloud copy under a different name. After connecting, wait for the first download to finish before reviewing which local files to upload. Files at unresolved collision paths stay local.
 
 When Lode saves a copy during a conflict, choose **Review saved copy** to compare it with the other version. Choose **Keep both** to clear the review and leave the files in the project.
 
@@ -55,15 +57,19 @@ Use **Quick capture to Inbox → Save to Inbox** for a quick note. Include `Inbo
 
 To upload on desktop, include attachments in the selection, then enable automatic uploads for new attachments or queue a file under **Project sync settings → Attachment uploads**. A separate option syncs replacements, moves within the selection, and Lode Trash actions for files already verified against the cloud. On mobile, choose **Attachments → Add attachment** to queue a file, or use **Manage** on a synced attachment to move, replace, or delete it. Open synced files from a link or the attachment list. Desktop downloads preserve existing local files.
 
-Open **Sync version history** from a synced note’s file or tab menu. You can also choose **Lode Sync → Version history** on desktop. Compare an older note version with the current cloud copy, or choose any two retained versions. On desktop, **Restore as new version** makes the selected version current while keeping the previous version in history. On mobile, **Restore note text** saves the earlier text into the note’s current name and folder and queues it for sync.
+On mobile, choose **Keep offline** in **Attachments** for any file you’ll need without a connection. **Available offline** files open even after you restart Lode. **Needs internet** means you’ll need a connection to open or save that version. **Remove offline copy** frees space on the phone and keeps the cloud copy. If an attachment is waiting to upload, **Sync activity** shows its name alongside queued notes.
+
+Open **Sync version history** from a synced note’s file or tab menu. You can also choose **Lode Sync → Version history** on desktop. Compare an older note version with the current cloud copy, or choose any two retained versions. Choose **Restore a file version** to review the version and where it will go. On desktop, the file’s historical contents and path become the new cloud version. On mobile, Lode restores earlier note text to the current path and queues it for sync. The review shows edits still waiting to sync.
 
 Each synced file keeps its current copy and up to 15 previous revisions after cleanup. Sync keeps the five most recent previous revisions and one additional revision per UTC day for today and the previous nine days, when those days contain older changes. Previous revisions expire 30 days after replacement at the latest. [Cloud retention policy](https://lodenotes.com/sync/retention/).
 
 ## Back up or recover a synced project
 
-In **Lode Sync**, open or unlock your cloud project. Choose **Download whole project as ZIP** to save the current cloud copy, including attachments you haven’t downloaded to this device. The ZIP contains the notes, folders, and attachments that finished syncing. Store the ZIP somewhere you control and protect it as you would any copy of your project files.
+In **Lode Sync**, open or unlock your cloud project. Choose **Download the current cloud copy** to save a ZIP of synced notes, folders, and attachments, including files you haven’t downloaded to this device. Review what’s included, then choose where to save the ZIP. Queued local edits stay in the original project.
 
-Choose **Recover project** to see available daily backups. Pick a date, review the counts of notes, attachments, and folders, and choose **Open recovered copy**. Lode creates a separate local project you can open and edit. On desktop you choose its location. On mobile it appears in **Projects**.
+On mobile, **Sign out on this device** first shows how many changes are only on this phone. Choose **Export local ZIP** for any project you want to keep accessible after signing out. This works offline and includes saved notes, folders, and attachments stored on the phone. Sign back in to the same account to see its offline projects again.
+
+Choose **Recover a project from a date** to see available daily backups. Pick a date and review the counts of notes, attachments, and folders. On desktop, choose the destination folder before confirming. On mobile, the separate local copy appears in **Projects**. The review lists queued edits so you can see which changes will stay in the original project.
 
 Lode creates one encrypted backup per UTC day after the project starts syncing, while the account has active Sync access. Lode holds backups for up to seven days. Revisions and attachments still held by backups count toward Sync storage. You can access existing backups during the read-only grace period until they expire. Deleting the cloud project removes access to its backups.
 
@@ -71,4 +77,7 @@ Lode creates one encrypted backup per UTC day after the project starts syncing, 
 
 Lode encrypts names, paths, and contents before upload. The service can see account information, opaque IDs, item types, sizes, and timing. Local notes stay readable on disk. Resetting sign-in doesn't recover encrypted copies.
 
-Pausing clears upload approval. After trial or paid access ends, uploads stop. In the pilot, cloud copies are read-only for 15 days after an unpaid trial ends or 60 days after paid access ends. Download anything you want to keep before the deadline. Expiration does not touch notes or attachments already on your device, and local editing and export still work. **Delete cloud project…** revokes cloud access and queues removal from live storage sooner. See the [cloud retention policy](https://lodenotes.com/sync/retention/).
+- **Pause Sync on this device** stops uploads and downloads for the selected project here. Your saved files, cloud access, and syncing on other devices continue. Review uploads again after resuming.
+- **Disconnect this project on this device** removes this folder's link to an unavailable cloud project. Your notes and attachments stay on this device. To sync that folder again, set up Sync and approve a fresh upload review.
+- **Delete cloud project…** immediately ends access to that project's cloud files, history, and backups on every device. Files already saved on each device stay there. Choose **Download the current cloud copy** beside deletion first. Setting up Sync again requires a fresh upload review.
+- **Manage or cancel subscription** opens the billing portal. Cancellation stops renewal for every device on your account. After the trial or paid period ends, cloud copies are read-only for 15 days after an unpaid trial or 60 days after paid access. Local files stay available. Find the exact **Cloud export deadline** in Lode Sync and watch for email reminders around seven days and one day before it. Resubscribing before expiry lets previously approved folders upload again. After expiry, set up Sync and review uploads again. [Cloud retention policy](https://lodenotes.com/sync/retention/)

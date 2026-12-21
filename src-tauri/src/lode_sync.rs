@@ -7,8 +7,10 @@ pub(crate) enum Action {
     SendCode { email: String },
     VerifyCode { email: String, code: String },
     Refresh,
+    BillingStatus,
     Checkout,
     Portal,
+    UpdatePaymentMethod,
     SignOut,
 }
 
@@ -18,6 +20,33 @@ pub(crate) struct Account {
     signed_in: bool,
     email: Option<String>,
     usage: Option<Usage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    billing: Option<BillingStatus>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct BillingStatus {
+    state: BillingState,
+    checkout: Option<CheckoutOffer>,
+    next_charge_at: Option<String>,
+    cancellation_at: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum BillingState {
+    None,
+    Active,
+    PaymentDue,
+    Canceling,
+    Canceled,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum CheckoutOffer {
+    Trial,
+    Paid,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -121,10 +150,15 @@ pub(crate) enum ProjectAction {
         secret: String,
         recovery: bool,
     },
+    PreviewLink {
+        root: String,
+        project_id: String,
+    },
     Link {
         root: String,
         project_id: String,
         exclusive: bool,
+        preview_id: uuid::Uuid,
     },
     OpenCloudProject {
         parent: String,

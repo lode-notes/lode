@@ -169,9 +169,19 @@ fn run_projects(app: &AppHandle, action: ProjectAction) -> Result<ProjectResult>
             Some(grant(app, &path)?)
         }
         ProjectAction::Export { name } => {
-            let path = existing(&root, &name)?;
+            project_path(&root, &name)?;
+            let app_data = root
+                .parent()
+                .ok_or("The local projects folder is unavailable.")?;
+            let app_data =
+                cap_std::fs::Dir::open_ambient_dir(app_data, cap_std::ambient_authority())
+                    .map_err(error)?;
+            let projects =
+                project_archive::open_directory(&app_data, Path::new("Projects")).map_err(error)?;
+            let project =
+                project_archive::open_directory(&projects, Path::new(&name)).map_err(error)?;
             let mut zip = tempfile::tempfile_in(&root).map_err(error)?;
-            project_archive::pack(&path, &mut zip, |_| Ok(true)).map_err(error)?;
+            project_archive::pack(project, &mut zip, |_| Ok(true)).map_err(error)?;
             if zip.metadata().map_err(error)?.len() > ZIP_LIMIT {
                 return Err("The ZIP exceeds 512 MiB.".into());
             }

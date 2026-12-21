@@ -13,24 +13,26 @@ export type DevicePairing =
   | { step: 'request' }
   | { step: 'approve' | 'accept'; code: string; fingerprint: string };
 
-export type DevicePairingReply = { code?: string; fingerprint?: string; name?: string | null };
+export type DevicePairingReply = { code?: string; fingerprint?: string; expiresAt?: number; name?: string | null };
 export type SyncedNoteChange = { path: string; previous: string; destination: string | null; markdown: string | null };
 export type SyncedBatch = { title: string; moves: [string, string][] };
 
 type MobileSyncAction =
   | { type: 'pair_device'; project: string; pairing: DevicePairing }
-  | { type: 'local_projects' | 'cloud_projects' | 'tick' }
+  | { type: 'local_projects' | 'local_changes' | 'cloud_projects' | 'tick' }
   | { type: 'unlock'; project: string; secret: string; recovery: boolean; name: string }
   | { type: 'name_project'; project: string; name: string }
-  | { type: 'notes' | 'folders' | 'attachments' | 'cancel_attachment'; project: string }
+  | { type: 'notes' | 'folders' | 'attachments' | 'cancel_attachment' | 'queued_edits'; project: string }
   | { type: 'change_folder'; project: string; from: string | null; to: string | null }
   | { type: 'batch_notes'; project: string; title: string; changes: (SyncedNoteChange & { item: string })[] }
   | { type: 'undo_batch'; project: string; redo: boolean }
   | { type: 'export_project'; project: string; name: string }
   | { type: 'list_project_backups'; project: string }
   | { type: 'open_project_backup'; project: string; backupId: string; name: string }
-  | { type: 'download_attachment'; project: string; item: string; revision: string }
+  | { type: 'download_attachment'; project: string; item: string; revision: string; keepOffline?: boolean; offline: boolean }
+  | { type: 'remove_offline_attachment'; project: string; item: string; revision: string }
   | { type: 'queue_attachment'; project: string; folder: string; name: string; base64: string; exactFolder?: boolean; replacement?: { item: string; revision: string } }
+  | { type: 'rename_attachment_draft'; project: string; path: string }
   | { type: 'edit_attachment'; project: string; item: string; revision: string; path: string | null }
   | { type: 'read'; project: string; item: string; conflict: boolean }
   | { type: 'note_history'; project: string; item: string; before: string | null }
@@ -48,11 +50,25 @@ export function mobileSync<T>(action: MobileSyncAction) {
 }
 
 export type MobileSyncProject = { id: string; name: string | null; lastSync?: number | null };
-export type MobileSyncProgress = { id: string; lastSync: number | null; more: boolean; issue: string | null };
+export type MobileLocalChanges = MobileSyncProject & { changes: number };
+export type MobileSyncProgress = { id: string; lastSync: number | null; more: boolean; issue: string | null; attachmentIssue?: string | null };
 export type MobileDeviceExport = { saved: string; unavailableAttachments: string[]; attachmentWarnings: string[] };
+export type MobileSyncAttachment = { item: string; path: string; bytes: number; revision: string; pending?: boolean; availableOffline: boolean };
+export type MobileAttachmentUpload = { path: string; renamePath: string | null };
+export type MobileAttachmentList = { files: MobileSyncAttachment[]; upload: MobileAttachmentUpload | null };
+
+export function setMobileAttachmentOffline(project: string, { item, revision }: MobileSyncAttachment, keep: boolean) {
+  return mobileSync(keep
+    ? { type: 'download_attachment', project, item, revision, keepOffline: true, offline: !navigator.onLine }
+    : { type: 'remove_offline_attachment', project, item, revision });
+}
 
 export function listMobileSyncProjects() {
   return mobileSync<MobileSyncProject[]>({ type: 'local_projects' });
+}
+
+export function mobileQueuedEdits(project: string) {
+  return mobileSync<string[]>({ type: 'queued_edits', project });
 }
 
 let lastNameRefresh = 0;

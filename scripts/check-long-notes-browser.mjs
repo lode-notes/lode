@@ -51,6 +51,12 @@ test('long vault notes are editable during indexing and before the split preview
               if (path === '02 Archive.md') archiveOpening = true;
               return { ...info, mtime: null, size: files.get(path)?.length ?? 0 };
             case 'plugin:fs|exists': return files.has(path);
+            case 'save_project_text': {
+              const current = files.get(path);
+              if (current !== args.previous) return current;
+              files.set(path, args.markdown);
+              return null;
+            }
             case 'plugin:fs|open':
               if (!args.options?.createNew || files.has(path)) throw new Error(`Unexpected open: ${path}`);
               files.set(path, '');

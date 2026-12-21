@@ -82,6 +82,12 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
             case 'plugin:fs|write':
               files.set(handles.get(rid), files.get(handles.get(rid)) + new TextDecoder('utf-8', { ignoreBOM: true }).decode(Uint8Array.from(args.data)));
               return args.data.length;
+            case 'save_project_text': {
+              const current = files.get(path);
+              if (current !== args.previous) return current;
+              files.set(path, args.markdown);
+              return null;
+            }
             case 'plugin:fs|rename': files.set(newPath, files.get(oldPath)); files.delete(oldPath); return;
             case 'plugin:fs|remove': files.delete(path); return;
             case 'plugin:resources|close': handles.delete(rid); return;

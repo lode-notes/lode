@@ -4,5 +4,7 @@
 <dict>
     <key>NSMicrophoneUsageDescription</key>
     <string>Lode uses the microphone when you choose Record audio to add a recording to your project.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Lode uses the camera when you choose to scan a Sync device setup code.</string>
 </dict>
 </plist>

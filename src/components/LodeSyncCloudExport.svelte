@@ -1,14 +1,17 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { onMount } from 'svelte';
+  import SettingsBackButton from './SettingsBackButton.svelte';
+  import SyncQueuedEdits from './SyncQueuedEdits.svelte';
+  import { downloadCloudCopy } from '../lib/sync-recovery';
 
-  let { projectId, name, mobile = false, label = 'Download whole project as ZIP', disabled, onbusy }: {
+  let { projectId, name, mobile = false, disabled, onbusy, queuedEdits }: {
     projectId: string;
     name: string;
     mobile?: boolean;
-    label?: string;
     disabled: boolean;
     onbusy: (busy: boolean) => void;
+    queuedEdits: () => Promise<string[] | null>;
   } = $props();
 
   type Progress = {
@@ -24,6 +27,7 @@
   let progress = $state.raw<Progress | null>();
   let busy = $state(false);
   let pausing = $state(false);
+  let reviewing = $state(false);
   let notice = $state('');
   let error = $state('');
   let mounted = true;
@@ -72,6 +76,7 @@
   async function save() {
     if (disabled || busy || progress?.running) return;
     busy = true;
+    reviewing = false;
     notice = error = '';
     onbusy(true);
     try {
@@ -108,13 +113,32 @@
 
 <div class="modal-form">
   <div class="actions">
-    <button class="secondary" disabled={disabled || busy || progress?.running} onclick={save}>
-      {progress?.resumable && !progress.running ? 'Resume ZIP download' : label}
-    </button>
+    {#if !reviewing}
+      <button class="secondary" disabled={disabled || busy || progress?.running} onclick={() => { reviewing = true; notice = error = ''; }}>
+        {progress?.resumable && !progress.running ? 'Resume ZIP download' : downloadCloudCopy}
+      </button>
+    {/if}
     {#if progress?.cancellable}
       <button class="secondary" disabled={pausing} onclick={pause}>Cancel download</button>
     {/if}
   </div>
+  {#if reviewing}
+    <section class="modal-form" aria-label={downloadCloudCopy}>
+      <p><strong>{name}</strong> · {progress?.resumable ? 'Resume the saved cloud snapshot.' : 'Download the latest files saved to Sync.'}</p>
+      <p>The ZIP contains synced notes, folders, and attachments, including files not stored on this device. Queued local edits stay in the original project and aren’t included.</p>
+      <p class="muted">Requires an internet connection. {mobile ? 'Choose where to save the ZIP when the download is ready.' : 'Choose the ZIP name and location in the save dialog.'}</p>
+      <SyncQueuedEdits load={queuedEdits}>
+        {#snippet children(checking)}
+          <div class="actions">
+            <button class="primary" disabled={disabled || busy || checking || progress?.running} onclick={save}>
+              {mobile ? progress?.resumable ? 'Resume download' : 'Download ZIP' : 'Choose where to save the ZIP'}
+            </button>
+            <SettingsBackButton label="Cancel download review" onclick={() => { reviewing = false; }} />
+          </div>
+        {/snippet}
+      </SyncQueuedEdits>
+    </section>
+  {/if}
   {#if progress?.running && progress.resumable}
     {#if progress.totalFiles > 0}
       <progress aria-label="Project files downloaded" max={progress.totalFiles} value={progress.files}></progress>

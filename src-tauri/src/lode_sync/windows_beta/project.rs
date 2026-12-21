@@ -18,6 +18,7 @@ use zeroize::Zeroizing;
 
 mod consent;
 mod exclusions;
+mod link_preview;
 #[cfg(target_os = "macos")]
 mod macos;
 mod repair;
@@ -45,6 +46,7 @@ static DRAFTS: async_runtime::Mutex<BTreeMap<PathBuf, Draft>> =
 pub(super) async fn clear_draft() {
     DRAFTS.lock().await.clear();
     consent::clear(None).await;
+    link_preview::clear().await;
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -443,24 +445,19 @@ fn file_kind(path: &str) -> Option<Kind> {
 }
 
 fn preview(entries: Vec<Entry>, selection: &Selection) -> Result<Vec<Entry>> {
-    let folders: HashSet<&str> = selection.folders.iter().map(String::as_str).collect();
-    let excluded: HashSet<&str> = selection
-        .excluded_notes
-        .iter()
-        .map(String::as_str)
-        .collect();
-    let candidates: HashSet<&str> = entries
-        .iter()
-        .filter(|e| e.kind == Kind::Folder)
-        .map(|e| e.path.as_str())
-        .collect();
-    if folders.is_empty()
-        || folders
-            .iter()
-            .any(|path| *path != "." && !candidates.contains(path))
-    {
+    let missing = consent::missing_choices(&entries, selection);
+    if selection.folders.is_empty() || missing.iter().any(|(_, kind)| *kind == Kind::Folder) {
         return Err("Select at least one folder from the current project preview.".into());
     }
+    if !missing.is_empty() {
+        return Err("An excluded note changed or moved. Refresh the project preview.".into());
+    }
+    Ok(scoped_entries(entries, selection))
+}
+
+fn scoped_entries(entries: Vec<Entry>, selection: &Selection) -> Vec<Entry> {
+    let folders: HashSet<_> = selection.folders.iter().map(String::as_str).collect();
+    let excluded: HashSet<_> = selection.excluded_notes.iter().map(String::as_str).collect();
     let selected = |path: &str| {
         folders.contains(".")
             || folders.contains(path)
@@ -468,14 +465,6 @@ fn preview(entries: Vec<Entry>, selection: &Selection) -> Result<Vec<Entry>> {
                 .match_indices('/')
                 .any(|(index, _)| folders.contains(&path[..index]))
     };
-    let notes: HashSet<_> = entries
-        .iter()
-        .filter(|e| e.kind == Kind::Note)
-        .map(|e| e.path.as_str())
-        .collect();
-    if !excluded.is_subset(&notes) {
-        return Err("An excluded note changed or moved. Refresh the project preview.".into());
-    }
     // Include the ancestors needed to reconstruct selected folders, but never their unrelated files.
     let parents: HashSet<String> = selection
         .folders
@@ -485,14 +474,14 @@ fn preview(entries: Vec<Entry>, selection: &Selection) -> Result<Vec<Entry>> {
                 .map(|(index, _)| path[..index].to_owned())
         })
         .collect();
-    Ok(entries
+    entries
         .into_iter()
         .filter(|entry| match entry.kind {
             Kind::Folder => selected(&entry.path) || parents.contains(&entry.path),
             Kind::Note => selected(&entry.path) && !excluded.contains(entry.path.as_str()),
             Kind::Attachment => selected(&entry.path) && selection.attachments,
         })
-        .collect())
+        .collect()
 }
 
 pub(super) async fn local<T: Send + 'static>(task: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
@@ -597,6 +586,34 @@ enum LinkMode {
     RecoveryCopy,
 }
 
+fn existing_folder_catalog(root: &Path, path: &Path) -> Result<Vec<Entry>> {
+    let profile = path.parent().expect("binding has a parent directory");
+    for ancestor in root.ancestors().skip(1) {
+        if load(&binding_path(profile, ancestor)?)?.is_some() {
+            return Err("Choose a folder outside an existing Lode Sync project.".into());
+        }
+    }
+    let entries = scan(root)?;
+    for entry in entries.iter().filter(|entry| entry.kind == Kind::Folder) {
+        if load(&binding_path(profile, &root.join(&entry.path))?)?.is_some() {
+            return Err("This folder contains a linked Lode Sync project. Choose a separate folder.".into());
+        }
+    }
+    Ok(entries)
+}
+
+fn upload_catalog_view(entries: Vec<Entry>, binding: &Binding) -> Value {
+    json!({
+        "entries": entries,
+        "selection": binding.selection,
+        "exclusionReviewNeeded": binding.consent.exclusion_review_needed(),
+    })
+}
+
+fn stale_enrollment(entries: Vec<Entry>, changes: consent::Changes) -> Value {
+    consent::stale_view(changes, json!({"state": "available", "entries": entries}))
+}
+
 // Runs under the same setup lock as enrollment and sign-out. This only writes
 // app-private binding data, never the destination or any cloud project data.
 fn link(
@@ -648,16 +665,7 @@ fn link(
     if mode != LinkMode::ExistingFolder {
         check_link_destination(root)?;
     } else {
-        for ancestor in root.ancestors().skip(1) {
-            if load(&binding_path(profile, ancestor)?)?.is_some() {
-                return Err("Choose a folder outside an existing Lode Sync project.".into());
-            }
-        }
-        for entry in scan(root)?.into_iter().filter(|entry| entry.kind == Kind::Folder) {
-            if load(&binding_path(profile, &root.join(entry.path))?)?.is_some() {
-                return Err("This folder contains a linked Lode Sync project. Choose a separate folder.".into());
-            }
-        }
+        existing_folder_catalog(root, path)?;
     }
     let mut binding = Binding {
         version: 1,
@@ -872,13 +880,22 @@ pub(in crate::lode_sync) async fn dispatch(
                 automatic_attachments: attachments && automatic_attachments,
                 follow_attachment_changes: attachments && follow_attachment_changes,
             };
-            let (selection, preview, project, key, envelope, recovery) = local(move || {
-                let preview = consent::reviewed_entries(&root, &selection)?;
+            let prepared = local(move || {
+                let entries = scan(&root)?;
+                let missing = consent::missing_changes(&entries, &selection);
+                if !missing.is_empty() {
+                    return Ok(Err(stale_enrollment(entries, missing)));
+                }
+                let preview = consent::preflight_entries(&root, preview(entries, &selection)?)?;
                 let project = Uuid::new_v4();
                 let (key, envelope, recovery) = crypto::new_project(project, &passphrase)?;
-                Ok((selection, preview, project, key, envelope, recovery))
+                Ok(Ok((selection, preview, project, key, envelope, recovery)))
             })
             .await?;
+            let (selection, preview, project, key, envelope, recovery) = match prepared {
+                Ok(prepared) => prepared,
+                Err(stale) => return Ok(stale),
+            };
             let id = Uuid::new_v4();
             let response = json!({"draftId": id, "entries": preview, "recoveryKey": recovery});
             let mut drafts = DRAFTS.lock().await;
@@ -928,34 +945,40 @@ pub(in crate::lode_sync) async fn dispatch(
             let mut drafts = DRAFTS.lock().await;
             let expected = Uuid::parse_str(&draft_id).ok();
             let now = Instant::now();
+            let draft = drafts
+                .get(&path)
+                .is_some_and(|draft| expected == Some(draft.id) && draft.binding.matches(api, session))
+                .then(|| drafts.remove(&path).expect("checked draft"));
             drafts.retain(|_, draft| draft.expires > now);
-            if !drafts.get(&path).is_some_and(|draft| {
-                expected == Some(draft.id) && draft.binding.matches(api, session)
-            }) {
-                return Err(
-                    "This preview expired or changed. Create a new preview and recovery key."
-                        .into(),
-                );
-            }
-            let draft = drafts.remove(&path).expect("checked draft");
             drop(drafts);
-            let (mut draft, fresh) = local(move || {
-                let mut draft = draft;
-                exclusions::remember(&root, &mut draft.binding)?;
-                let fresh = consent::reviewed_entries(&root, &draft.binding.selection)?;
+            let checked = local(move || {
+                let Some(mut draft) = draft else {
+                    return Ok(Err(stale_enrollment(scan(&root)?, Default::default())));
+                };
+                let remembered = exclusions::remember(&root, &mut draft.binding);
+                let entries = scan(&root)?;
+                let changes = consent::review_changes(
+                    &root,
+                    &entries,
+                    &draft.binding.selection,
+                    &draft.preview,
+                );
+                if draft.expires <= now || !changes.is_empty() {
+                    return Ok(Err(stale_enrollment(entries, changes)));
+                }
+                remembered?;
                 repair::identify(&root, &mut draft.binding)?;
-                Ok((draft, fresh))
+                Ok(Ok(draft))
             })
             .await?;
-            if fresh != draft.preview {
-                return Err(
-                    "Files in the preview changed. Review a new preview before enrolling.".into(),
-                );
-            }
-            draft.binding.consent = if fresh.is_empty() {
+            let mut draft = match checked {
+                Ok(draft) => draft,
+                Err(stale) => return Ok(stale),
+            };
+            draft.binding.consent = if draft.preview.is_empty() {
                 consent::Consent::allow_empty_link()
             } else {
-                consent::Consent::approve(&fresh)
+                consent::Consent::approve(&draft.preview)
             };
             stage(
                 &path,
@@ -1040,10 +1063,21 @@ pub(in crate::lode_sync) async fn dispatch(
             })
             .await
         }
+        ProjectAction::PreviewLink { root, project_id } => {
+            let (root, path) = project_paths(&window, &root)?;
+            if load(&path)?.is_some() {
+                return Err("This folder already has a Lode Sync enrollment.".into());
+            }
+            let project = Uuid::parse_str(&project_id).map_err(|_| "Invalid Lode Sync project ID.")?;
+            let key = credentials::read_project(&key_target(project))?
+                .ok_or("Unlock the cloud project before previewing the connection.")?;
+            link_preview::prepare(api, session, project, root, path, &key).await
+        }
         ProjectAction::Link {
             root,
             project_id,
             exclusive,
+            preview_id,
         } => {
             if !exclusive {
                 return Err("Confirm this local project is not synced by another service.".into());
@@ -1056,6 +1090,9 @@ pub(in crate::lode_sync) async fn dispatch(
                 .find(|project| project.project_id == id)
                 .ok_or("That project is not available in this account.")?;
             let target = key_target(id);
+            if load(&path)?.is_none() {
+                link_preview::confirm(api, session, id, &root, &path, preview_id).await?;
+            }
             // Keep STATE held until the local binding is saved, as in enrollment.
             link(&root, &path, api, session, remote, &target, LinkMode::ExistingFolder)
         }
@@ -1112,11 +1149,7 @@ pub(in crate::lode_sync) async fn dispatch(
                 exclusions::refresh(&root, &path, &entries, &mut binding)?;
                 Ok((entries, binding))
             }).await?;
-            Ok(json!({
-                "entries": entries,
-                "selection": binding.selection,
-                "exclusionReviewNeeded": binding.consent.exclusion_review_needed(),
-            }))
+            Ok(upload_catalog_view(entries, &binding))
         }
         ProjectAction::PreviewUpload {
             root,
@@ -1149,27 +1182,49 @@ pub(in crate::lode_sync) async fn dispatch(
                 automatic_attachments: attachments && automatic_attachments,
                 follow_attachment_changes: attachments && follow_attachment_changes,
             };
-            let draft = local(move || {
-                exclusions::refresh(&root, &path, &scan(&root)?, &mut binding)?;
+            let prepared = local(move || {
+                let entries = scan(&root)?;
+                exclusions::refresh(&root, &path, &entries, &mut binding)?;
+                let mut changes = consent::missing_changes(&entries, &selection);
                 if previous_exclusions != binding.selection.excluded_notes
                     || previous_exclusion_review_needed != binding.consent.exclusion_review_needed()
+                    || !changes.is_empty()
                 {
-                    return Err("Excluded notes changed. Reopen the upload selection to review them.".into());
+                    consent::record_exclusion_changes(&previous_exclusions, &binding, &mut changes);
+                    return Ok(Err(consent::stale_view(
+                        changes,
+                        upload_catalog_view(entries, &binding),
+                    )));
                 }
-                consent::prepare(&root, path, binding, selection)
-            }).await?;
-            Ok(consent::offer(draft).await)
+                Ok(Ok(consent::prepare_from_catalog(
+                    &root, path, binding, selection, entries,
+                )?))
+            })
+            .await?;
+            match prepared {
+                Ok(draft) => Ok(consent::offer(draft).await),
+                Err(stale) => Ok(stale),
+            }
         }
         ProjectAction::ConfirmUpload { root, draft_id } => {
             let (root, path) = project_paths(&window, &root)?;
             let mut binding = consent::load_bound(&path, api, session)?;
-            let (root, path, binding) = local(move || {
-                exclusions::refresh(&root, &path, &scan(&root)?, &mut binding)?;
-                Ok((root, path, binding))
-            }).await?;
-            let review = consent::take(&path, &binding, &draft_id).await?;
-            let binding = local(move || consent::confirm(&root, review)).await?;
-            Ok(binding.view(api, session))
+            let (root, path, entries, binding) = local(move || {
+                let entries = scan(&root)?;
+                exclusions::refresh(&root, &path, &entries, &mut binding)?;
+                Ok((root, path, entries, binding))
+            })
+            .await?;
+            let Ok(review) = consent::take(&path, &binding, &draft_id).await else {
+                return Ok(consent::stale_view(
+                    Default::default(),
+                    upload_catalog_view(entries, &binding),
+                ));
+            };
+            match local(move || review.confirm(&root, &binding)).await? {
+                Ok(binding) => Ok(binding.view(api, session)),
+                Err(stale) => Ok(stale),
+            }
         }
         ProjectAction::SetPaused { root, paused } => {
             let (_, path) = project_paths(&window, &root)?;

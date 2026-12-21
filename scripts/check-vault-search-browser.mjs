@@ -253,6 +253,13 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
               write(nameOf(file.path), bytes);
               return bytes.length;
             }
+            case 'save_project_text': {
+              const name = nameOf(path);
+              const current = new TextDecoder('utf-8', { ignoreBOM: true }).decode(files.get(name)?.bytes);
+              if (current !== args.previous) return current;
+              write(name, args.markdown);
+              return null;
+            }
             case 'plugin:fs|rename':
               files.set(nameOf(newPath), files.get(nameOf(oldPath)));
               files.delete(nameOf(oldPath));

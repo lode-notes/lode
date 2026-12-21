@@ -305,8 +305,23 @@ fn upload_review_is_separate_and_rechecks_selected_files_and_competing_services(
         .set_modified(modified)
         .unwrap();
     assert_eq!(fs::metadata(&note).unwrap().modified().unwrap(), modified);
-    assert!(consent::confirm(&vault, stale).is_err());
+    fs::write(vault.join("Archive/Selected/Added.md"), b"new note").unwrap();
+    let image = vault.join("Archive/Selected/image.png");
+    fs::remove_file(&image).unwrap();
+    fs::write(vault.join("Archive/Outside.md"), b"out of scope").unwrap();
+    let failure = stale.confirm(&vault, &binding).unwrap().err().unwrap();
+    assert_eq!(failure["state"], "review_stale");
+    assert_eq!(
+        failure["changes"],
+        json!({
+            "Archive/Selected/Added.md": "added",
+            "Archive/Selected/Read.md": "modified",
+            "Archive/Selected/image.png": "removed",
+        })
+    );
     assert!(!load(&path).unwrap().unwrap().consent.approved());
+    fs::remove_file(vault.join("Archive/Selected/Added.md")).unwrap();
+    fs::write(image, b"disposable data").unwrap();
 
     let current = review();
     fs::write(

@@ -17,6 +17,7 @@ mod mermaid_engine;
 mod mobile_print;
 #[cfg(mobile)]
 mod mobile_projects;
+mod note_save;
 mod pdf_engine;
 #[cfg(desktop)]
 mod pdf_ocr;
@@ -203,6 +204,7 @@ pub fn run() {
             #[cfg(desktop)]
             app_updates::app_update,
             sample_project::open_sample_project,
+            note_save::save_project_text,
             #[cfg(mobile)]
             mobile_projects::mobile_projects,
             #[cfg(mobile)]

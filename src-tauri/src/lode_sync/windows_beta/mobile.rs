@@ -35,6 +35,7 @@ pub(crate) enum Action {
         pairing: crate::lode_sync::PairingAction,
     },
     LocalProjects,
+    LocalChanges,
     CloudProjects,
     Unlock {
         project: Uuid,
@@ -48,6 +49,9 @@ pub(crate) enum Action {
         name: String,
     },
     Notes {
+        project: Uuid,
+    },
+    QueuedEdits {
         project: Uuid,
     },
     Folders {
@@ -106,7 +110,20 @@ pub(crate) enum Action {
     CancelAttachment {
         project: Uuid,
     },
+    RenameAttachmentDraft {
+        project: Uuid,
+        path: String,
+    },
     DownloadAttachment {
+        project: Uuid,
+        item: Uuid,
+        revision: String,
+        #[serde(default)]
+        keep_offline: bool,
+        #[serde(default)]
+        offline: bool,
+    },
+    RemoveOfflineAttachment {
         project: Uuid,
         item: Uuid,
         revision: String,
@@ -291,23 +308,48 @@ pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
             project,
             item,
             revision,
+            keep_offline,
+            offline,
         } => {
-            let mut state = STATE.lock().await;
-            if !state.restore(api, &target).await? {
+            let Some(user) = credentials::identity(&target)? else {
                 return Err("Sign in to open this attachment.".into());
-            }
-            let session = state.session.as_ref().expect("restored session");
+            };
             let key = target
-                .project_key(session.id, project)?
+                .project_key(user.id, project)?
                 .ok_or("Unlock this project first.")?;
-            let account = target.account_dir(session.id)?;
+            let account = target.account_dir(user.id)?;
+            let store = Store::new(&account, project, &key);
             let revision = note_revision(&json!(revision)).map_err(local_error)?;
             let (saved, metadata, blob) = {
                 let _lock = mobile_store::lock().map_err(local_error)?;
-                Store::new(&account, project, &key)
-                    .attachment(item, revision)
-                    .map_err(local_error)?
+                if credentials::identity(&target)?.is_none_or(|current| current.id != user.id) {
+                    return Err("The Lode Sync account changed. Reopen the project.".into());
+                }
+                let (saved, metadata, blob) = store.attachment(item, revision).map_err(local_error)?;
+                match store.read_offline_attachment(&blob) {
+                    Ok(Some(bytes)) => return Ok(if keep_offline { Value::Null }
+                        else { json!({"path": metadata.path, "base64": STANDARD.encode(bytes.as_slice())}) }),
+                    Ok(None) => {}
+                    Err(err) if err.kind() == io::ErrorKind::InvalidData => {
+                        store.remove_offline_attachment(item).map_err(local_error)?;
+                    }
+                    Err(err) => return Err(local_error(err)),
+                }
+                (saved, metadata, blob)
             };
+            if offline {
+                return Err("This attachment needs internet. Connect to download it.".into());
+            }
+            let mut state = STATE.lock().await;
+            if credentials::identity(&target)?.is_none_or(|current| current.id != user.id)
+                || !state.restore(api, &target).await?
+            {
+                return Err("Sign in to download this attachment.".into());
+            }
+            let session = state.session.as_ref().expect("restored session");
+            if session.id != user.id {
+                return Err("The Lode Sync account changed. Reopen the project.".into());
+            }
             let current: Vec<Value> = api
                 .post(
                     "rest/v1/rpc/lode_sync_history",
@@ -319,14 +361,22 @@ pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
             if current.first() != Some(&saved) {
                 return Err("This attachment changed. Refresh the project and try again.".into());
             }
-            let bytes = blob.download(api, session, &key).await?;
-            Ok(json!({"path": metadata.path, "base64": STANDARD.encode(bytes.as_slice())}))
+            if keep_offline {
+                let ciphertext = blob.download_encrypted(api, session, |_| {}).await?;
+                let _lock = mobile_store::lock().map_err(local_error)?;
+                store.attachment(item, revision).map_err(local_error)?;
+                store.keep_attachment_offline(&blob, &ciphertext).map_err(local_error)?;
+                Ok(Value::Null)
+            } else {
+                let bytes = blob.download(api, session, &key).await?;
+                Ok(json!({"path": metadata.path, "base64": STANDARD.encode(bytes.as_slice())}))
+            }
         }
-        action @ Action::CancelAttachment { .. } => {
-            // Hold the same lock as upload and sign-out while clearing the queue.
+        action @ (Action::CancelAttachment { .. } | Action::RenameAttachmentDraft { .. } | Action::RemoveOfflineAttachment { .. }) => {
+            // Hold the same lock as upload and sign-out while changing the queue.
             let _state = STATE.lock().await;
             async_runtime::spawn_blocking(move || local(&target, action))
-                .await.map_err(|_| "Could not clear the attachment queue.")?
+                .await.map_err(|_| "Could not update the attachment queue.")?
         }
         action => async_runtime::spawn_blocking(move || {
             #[cfg(target_os = "android")]
@@ -346,7 +396,7 @@ pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
 
 fn local(target: &credentials::Target, action: Action) -> Result<Value> {
     let Some(user) = credentials::identity(target)? else {
-        return if matches!(action, Action::LocalProjects) { Ok(json!([])) }
+        return if matches!(action, Action::LocalProjects | Action::LocalChanges) { Ok(json!([])) }
             else { Err("Sign in to use this device's synced projects.".into()) };
     };
     let account = target.account_dir(user.id)?;
@@ -362,7 +412,23 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
             }
             return Ok(json!(projects));
         }
+        Action::LocalChanges => {
+            let _lock = mobile_store::lock().map_err(local_error)?;
+            if credentials::identity(target)?.is_none_or(|current| current.id != user.id) {
+                return Err("The Lode Sync account changed. Reopen Sync.".into());
+            }
+            let projects = Store::projects(&account).map_err(local_error)?.into_iter().map(|id| {
+                let name = target.project_name(user.id, id)?;
+                let key = target.project_key(user.id, id)?.ok_or("Unlock each project before reviewing local changes.")?;
+                let store = Store::new(&account, id, &key);
+                store.resume_batch().map_err(local_error)?;
+                let changes = store.local_change_count().map_err(local_error)?;
+                Ok(json!({"id": id, "name": name.as_ref().map(|name| name.as_str()), "changes": changes}))
+            }).collect::<Result<Vec<_>>>()?;
+            return Ok(json!(projects));
+        }
         Action::Notes { project }
+        | Action::QueuedEdits { project }
         | Action::Folders { project }
         | Action::ChangeFolder { project, .. }
         | Action::BatchNotes { project, .. }
@@ -371,6 +437,8 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
         | Action::QueueAttachment { project, .. }
         | Action::EditAttachment { project, .. }
         | Action::CancelAttachment { project }
+        | Action::RenameAttachmentDraft { project, .. }
+        | Action::RemoveOfflineAttachment { project, .. }
         | Action::Read { project, .. }
         | Action::ConflictSource { project, .. }
         | Action::Save { project, .. }
@@ -395,6 +463,7 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
     store.resume_batch().map_err(local_error)?;
     match action {
         Action::Notes { .. } => Ok(json!(store.notes().map_err(local_error)?)),
+        Action::QueuedEdits { .. } => Ok(json!(store.queued_edit_paths().map_err(local_error)?)),
         Action::Folders { .. } => Ok(json!(store.folders().map_err(local_error)?)),
         Action::ChangeFolder { from, to, .. } => {
             store.change_folder(from, to).map_err(local_error)?;
@@ -402,10 +471,12 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
         }
         Action::BatchNotes { title, changes, .. } => Ok(json!(store.apply_batch(title, changes).map_err(local_error)?)),
         Action::UndoBatch { redo, .. } => Ok(json!(store.undo_batch(redo).map_err(local_error)?)),
-        Action::Attachments { .. } => Ok(json!({
-            "files": store.attachments().map_err(local_error)?,
-            "pending": store.attachment_pending().map_err(local_error)?,
-        })),
+        Action::Attachments { .. } => {
+            let upload = store.queued_attachment_path().map_err(local_error)?.map(|path| {
+                json!({"renamePath": super::record::recover_path(&path, true), "path": path})
+            });
+            Ok(json!({"files": store.attachments().map_err(local_error)?, "upload": upload}))
+        }
         Action::QueueAttachment { folder, name, base64, exact_folder, replacement, .. } => {
             let folder = if folder.is_empty() { "Attachments".into() }
                 else if exact_folder { folder } else { format!("{folder}/Attachments") };
@@ -422,6 +493,18 @@ fn local(target: &credentials::Target, action: Action) -> Result<Value> {
         Action::CancelAttachment { .. } => {
             store.clear_attachment_draft().map_err(local_error)?;
             store.clear_staged_attachment().map_err(local_error)?;
+            Ok(Value::Null)
+        }
+        Action::RenameAttachmentDraft { path, .. } => {
+            store.rename_attachment_draft(&path).map_err(local_error)?;
+            #[cfg(target_os = "android")]
+            target.schedule_sync();
+            Ok(Value::Null)
+        }
+        Action::RemoveOfflineAttachment { item, revision, .. } => {
+            let revision = note_revision(&json!(revision)).map_err(local_error)?;
+            store.attachment(item, revision).map_err(local_error)?;
+            store.remove_offline_attachment(item).map_err(local_error)?;
             Ok(Value::Null)
         }
         Action::Read { item, conflict, .. } => {
@@ -497,7 +580,13 @@ struct Tick {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ProjectSync { id: Uuid, last_sync: Option<u64>, more: bool, issue: Option<String> }
+struct ProjectSync {
+    id: Uuid,
+    last_sync: Option<u64>,
+    more: bool,
+    issue: Option<String>,
+    attachment_issue: Option<String>,
+}
 
 async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
     let mut result = Tick::default();
@@ -535,6 +624,7 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
             break;
         }
         let mut progress = Tick::default();
+        let mut attachment_issue = None;
         let mut last_sync = Store::last_sync(&account, project).ok().flatten();
         let round = async {
             let key = target
@@ -560,9 +650,12 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
                 Ok(()) => send_attachment_edit(api, session, target, &store, &key, &mut progress).await,
                 error => error,
             };
-            let send = match send {
-                Ok(()) => send_attachment(api, session, target, &store, &key, &mut progress).await,
-                error => error,
+            let send = if send.is_ok() {
+                let send = send_attachment(api, session, target, &store, &key, &mut progress).await;
+                attachment_issue = send.as_ref().err().cloned();
+                send
+            } else {
+                send
             };
             let pull = pull_notes(api, session, target, &store, &mut progress).await;
             send.and(pull).and(recovered.map(|_| ()))?;
@@ -579,7 +672,7 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
         result.changed |= progress.changed;
         result.more |= progress.more;
         result.recovered |= progress.recovered;
-        result.projects.push(ProjectSync { id: project, last_sync, more: progress.more, issue });
+        result.projects.push(ProjectSync { id: project, last_sync, more: progress.more, issue, attachment_issue });
     }
     Ok(result)
 }
@@ -725,6 +818,9 @@ async fn send_attachment(
         return Ok(());
     }
     let (metadata, blob) = upload.metadata(key)?;
+    if !super::record::relative_path_ok(&metadata.path) {
+        return Err(super::record::PORTABLE_NAME_ERROR.into());
+    }
     let ciphertext = STANDARD.decode(&upload.ciphertext).map_err(io::Error::other).map_err(local_error)?;
     let bytes = blob.verify(key, &ciphertext)?;
     match upload.submit(api, session, ciphertext).await? {

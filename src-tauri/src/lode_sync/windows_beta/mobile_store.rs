@@ -16,7 +16,7 @@ use super::attachment_upload::{AttachmentEdit, Upload};
 use std::{
     collections::BTreeSet,
     fs,
-    io::{self, BufReader, Write},
+    io::{self, BufReader, Read, Write},
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
@@ -105,6 +105,8 @@ pub(super) struct Capture {
     base: Option<Record>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     conflict_source: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    legacy_operation: Option<Uuid>,
     #[serde(default)]
     next: Option<Edit>,
 }
@@ -150,6 +152,7 @@ impl Capture {
             base_revision,
             base: None,
             conflict_source: None,
+            legacy_operation: None,
             next: None,
         }
     }
@@ -349,7 +352,7 @@ impl<'a> Store<'a> {
         text: String,
         original: Option<String>,
     ) -> io::Result<bool> {
-        if text.len() > MAX_NOTE || !super::record::path_ok(&path, FileKind::Note) {
+        if text.len() > MAX_NOTE || !super::record::legacy_record_path_ok(&path, FileKind::Note) {
             return Err(invalid(
                 "Enter a note of up to 360 KiB of Markdown with a valid path.",
             ));
@@ -375,7 +378,7 @@ impl<'a> Store<'a> {
     pub(super) fn create_note(&self, item: Uuid, path: String, text: String) -> io::Result<()> {
         if !super::record::path_ok(&path, FileKind::Note) || text.len() > MAX_NOTE {
             return Err(invalid(
-                "Choose a valid Markdown path and enter up to 360 KiB of text.",
+                "Choose a portable Markdown path with at most 255 UTF-8 bytes per name and enter up to 360 KiB of text.",
             ));
         }
         if self.queued(item)?.is_some()
@@ -434,7 +437,7 @@ impl<'a> Store<'a> {
 
     pub(super) fn rename_note(&self, item: Uuid, operation: Uuid, path: String) -> io::Result<()> {
         if !super::record::path_ok(&path, FileKind::Note) {
-            return Err(invalid("Choose a valid Markdown path."));
+            return Err(invalid(super::record::PORTABLE_NAME_ERROR));
         }
         if self
             .note(item, false)?
@@ -638,6 +641,11 @@ impl<'a> Store<'a> {
         if let Some(cached) = cached.filter(|cached| cached.revision > current.base_revision) {
             if let Some(note) = cached.note.filter(|_| !current.deleted()) {
                 let remote = note.open(self.project, item, self.key)?;
+                if current.legacy_operation == Some(note.operation) {
+                    let mut rebased = Capture::new(Uuid::new_v4(), current.latest().1.clone(), cached.revision);
+                    rebased.base = Some(remote);
+                    return self.save_capture(item, &rebased);
+                }
                 if let Some(merged) = current.base.as_ref()
                     .and_then(|base| super::merge::notes(base, current.latest().1, &remote))
                 {
@@ -681,7 +689,20 @@ impl<'a> Store<'a> {
     pub(super) fn next_capture(&self) -> io::Result<Option<(Uuid, Capture)>> {
         let dir = self.queue_dir();
         for item in ids(&dir, false)? {
-            if let Some(capture) = self.queued(item)?.filter(|c| !c.conflict) {
+            if let Some(mut capture) = self.queued(item)?.filter(|c| !c.conflict) {
+                if !capture.delete && !super::record::path_ok(&capture.record.path, FileKind::Note) {
+                    let Some(next) = capture.next.take().filter(|next| {
+                        next.delete || super::record::path_ok(&next.record.path, FileKind::Note)
+                    }) else {
+                        continue;
+                    };
+                    capture.legacy_operation = capture.ciphertext.as_ref().map(|_| capture.operation);
+                    capture.operation = next.operation;
+                    capture.record = next.record;
+                    capture.delete = next.delete;
+                    capture.ciphertext = None;
+                    self.save_capture(item, &capture)?;
+                }
                 return Ok(Some((item, capture)));
             }
         }
@@ -749,6 +770,38 @@ impl<'a> Store<'a> {
             || self.attachment_stage_dir().join(Uuid::nil().to_string()).try_exists()?)
     }
 
+    #[cfg(any(mobile, test))]
+    pub(super) fn local_change_count(&self) -> io::Result<usize> {
+        // Count items with local changes, including deletions and saved conflicts
+        // that don't appear in the normal file list.
+        Ok(ids(&self.queue_dir(), false)?.len()
+            + ids(&self.folder_queue(), false)?.len()
+            + ids(&self.attachment_edits(), false)?.len()
+            + usize::from(self.attachment_pending()?))
+    }
+
+    #[cfg(mobile)]
+    pub(super) fn queued_edit_paths(&self) -> io::Result<BTreeSet<String>> {
+        let mut paths = self.queued_folder_paths()?;
+        for item in ids(&self.queue_dir(), false)? {
+            if let Some(change) = self.queued(item)? {
+                paths.insert(change.latest().1.path.clone());
+            }
+        }
+        for item in ids(&self.attachment_edits(), false)? {
+            let Some(edit) = self.read_attachment_edit(item)? else { continue };
+            if let Some(path) = edit.path {
+                paths.insert(path);
+            } else if let Some(row) = read_json::<Value>(&self.attachments_dir(), item)? {
+                if let Some((metadata, _)) = Metadata::from_row(self.project, item, &row, self.key).map_err(io::Error::other)? {
+                    paths.insert(metadata.path);
+                }
+            }
+        }
+        paths.extend(self.queued_attachment_path()?);
+        Ok(paths)
+    }
+
     pub(super) fn queue_attachment(&self, folder: &str, name: &str, base64: &str, replacement: Option<(Uuid, u64)>) -> io::Result<String> {
         if name.contains('/') || !attachment::has_supported_extension(name) {
             return Err(invalid("Choose a supported image, PDF, audio, or video file."));
@@ -774,20 +827,24 @@ impl<'a> Store<'a> {
         if bytes.len() > PLAINTEXT_LIMIT {
             return Err(invalid("This file exceeds the 25 MiB encrypted attachment limit."));
         }
+        self.write_attachment_draft(item, revision, &path, &bytes)?;
+        Ok(path)
+    }
+
+    fn write_attachment_draft(&self, item: Uuid, revision: u64, path: &str, bytes: &[u8]) -> io::Result<()> {
         let mut data = Zeroizing::new(Vec::with_capacity(9 + path.len() + 1 + bytes.len()));
         data.push(0); // No legacy path can start with a NUL.
         data.extend_from_slice(&revision.to_be_bytes());
         data.extend_from_slice(path.as_bytes());
         data.push(0);
-        data.extend_from_slice(&bytes);
+        data.extend_from_slice(bytes);
         let sealed = mobile_queue::encode(self.key, self.project, item, &data).map_err(io::Error::other)?;
         let mut temporary = tempfile::NamedTempFile::new_in(&self.dir)?;
         temporary.write_all(item.as_bytes())?;
         temporary.write_all(&sealed)?;
         temporary.as_file().sync_all()?;
-        temporary.persist_noclobber(self.attachment_draft_path()).map_err(|err| err.error)?;
-        sync_dir(&self.dir)?;
-        Ok(path)
+        temporary.persist(self.attachment_draft_path()).map_err(|err| err.error)?;
+        sync_dir(&self.dir)
     }
 
     pub(super) fn attachment_draft(&self) -> io::Result<Option<(Uuid, u64, Metadata, Zeroizing<Vec<u8>>)>> {
@@ -808,14 +865,14 @@ impl<'a> Store<'a> {
         let split = data.iter().position(|byte| *byte == 0).ok_or_else(|| invalid("Invalid queued attachment path"))?;
         let path = std::str::from_utf8(&data[..split]).map_err(io::Error::other)?.to_owned();
         let bytes = Zeroizing::new(data[split + 1..].to_vec());
-        if !super::record::relative_path_ok(&path) || bytes.len() > PLAINTEXT_LIMIT {
+        if !super::record::legacy_path_ok(&path) || bytes.len() > PLAINTEXT_LIMIT {
             return Err(invalid("Invalid queued attachment"));
         }
         let metadata = Metadata { version: 1, path, plaintext_bytes: bytes.len() as u64, sha256: super::record::digest(&bytes) };
         Ok(Some((item, revision, metadata, bytes)))
     }
 
-    #[cfg(mobile)]
+    #[cfg(any(mobile, test))]
     fn attachment_edits(&self) -> PathBuf { self.dir.join("attachment-edits") }
 
     #[cfg(mobile)]
@@ -837,7 +894,9 @@ impl<'a> Store<'a> {
 
     #[cfg(mobile)]
     pub(super) fn queue_attachment_edit(&self, item: Uuid, base: u64, path: Option<String>) -> io::Result<()> {
-        if self.attachment_pending()? || self.read_attachment_edit(item)?.is_some() {
+        if self.attachment_pending()? || self.read_attachment_edit(item)?.is_some_and(|edit| {
+            edit.path.as_ref().is_none_or(|path| super::record::relative_path_ok(path))
+        }) {
             return Err(invalid("Wait for the queued attachment change to sync first."));
         }
         let (_, metadata, _) = self.attachment(item, base)?;
@@ -858,8 +917,14 @@ impl<'a> Store<'a> {
 
     #[cfg(mobile)]
     pub(super) fn next_attachment_edit(&self) -> io::Result<Option<QueuedAttachmentEdit>> {
-        let Some(item) = ids(&self.attachment_edits(), false)?.into_iter().next() else { return Ok(None); };
-        self.read_attachment_edit(item)
+        for item in ids(&self.attachment_edits(), false)? {
+            if let Some(edit) = self.read_attachment_edit(item)?.filter(|edit| {
+                edit.path.as_ref().is_none_or(|path| super::record::relative_path_ok(path))
+            }) {
+                return Ok(Some(edit));
+            }
+        }
+        Ok(None)
     }
 
     #[cfg(mobile)]
@@ -872,6 +937,51 @@ impl<'a> Store<'a> {
     #[cfg(mobile)]
     pub(super) fn staged_attachment(&self) -> io::Result<Option<Upload>> {
         read_json(&self.attachment_stage_dir(), Uuid::nil())
+    }
+
+    #[cfg(mobile)]
+    pub(super) fn queued_attachment_path(&self) -> io::Result<Option<String>> {
+        let path = if let Some(upload) = self.staged_attachment()? {
+            upload.metadata(self.key).map_err(io::Error::other)?.0.path
+        } else if let Some((_, _, metadata, _)) = self.attachment_draft()? {
+            metadata.path
+        } else {
+            return Ok(None);
+        };
+        Ok(Some(path))
+    }
+
+    #[cfg(mobile)]
+    pub(super) fn rename_attachment_draft(&self, path: &str) -> io::Result<()> {
+        if !super::record::relative_path_ok(path) || !attachment::has_supported_extension(path) {
+            return Err(invalid(super::record::PORTABLE_NAME_ERROR));
+        }
+        if self.queued_attachment_path()?.and_then(|path| super::record::recover_path(&path, true)).is_none() {
+            return Err(invalid("This attachment no longer needs a shorter name."));
+        }
+        let staged = self.staged_attachment()?;
+        let (item, base, old, bytes) = if let Some((item, base, metadata, bytes)) = self.attachment_draft()? {
+            (item, base, metadata.path, bytes)
+        } else {
+            let (item, old, bytes) = self.export_queued_attachment()?
+                .ok_or_else(|| invalid("The queued attachment is no longer available."))?;
+            (item, staged.as_ref().unwrap().base, old, bytes)
+        };
+        let extension = |value: &str| value.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase());
+        if extension(&old) != extension(path) {
+            return Err(invalid("Keep the current file extension when renaming an attachment."));
+        }
+        self.check_file_destination(item, path)?;
+        let base = if let Some(upload) = staged {
+            match read_json::<Value>(&self.attachments_dir(), item)? {
+                Some(row) if row["operation_id"] == json!(upload.operation) => note_revision(&row["revision"])?,
+                _ => base,
+            }
+        } else {
+            base
+        };
+        self.write_attachment_draft(item, base, path, &bytes)?;
+        self.clear_staged_attachment()
     }
 
     #[cfg(mobile)]
@@ -921,17 +1031,72 @@ impl<'a> Store<'a> {
         }
     }
 
+    fn offline_attachment_dir(&self) -> PathBuf {
+        self.dir.join("offline-attachments")
+    }
+
+    fn offline_attachment_file(&self, blob: &Blob) -> io::Result<Option<fs::File>> {
+        let mut file = match fs::File::open(self.offline_attachment_dir().join(blob.item.to_string())) {
+            Ok(file) => file,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(err),
+        };
+        let expected = blob.encrypted_len().map_err(invalid)?;
+        let mut attachment = [0; 16];
+        if file.metadata()?.len() != (attachment.len() + expected) as u64 {
+            return Ok(None);
+        }
+        file.read_exact(&mut attachment)?;
+        Ok((attachment == *blob.attachment.as_bytes()).then_some(file))
+    }
+
+    pub(super) fn read_offline_attachment(&self, blob: &Blob) -> io::Result<Option<Zeroizing<Vec<u8>>>> {
+        let Some(file) = self.offline_attachment_file(blob)? else { return Ok(None) };
+        let limit = blob.encrypted_len().map_err(invalid)?;
+        let mut ciphertext = Vec::with_capacity(limit);
+        file.take(limit as u64 + 1).read_to_end(&mut ciphertext)?;
+        blob.verify(self.key, &ciphertext).map(Some).map_err(invalid)
+    }
+
+    pub(super) fn keep_attachment_offline(&self, blob: &Blob, ciphertext: &[u8]) -> io::Result<()> {
+        blob.verify(self.key, ciphertext).map_err(invalid)?;
+        let dir = self.offline_attachment_dir();
+        fs::create_dir_all(&dir)?;
+        let mut temporary = tempfile::NamedTempFile::new_in(&dir)?;
+        temporary.write_all(blob.attachment.as_bytes())?;
+        temporary.write_all(ciphertext)?;
+        temporary.as_file().sync_all()?;
+        temporary.persist(dir.join(blob.item.to_string()))?;
+        sync_dir(&dir)?;
+        sync_dir(&self.dir)
+    }
+
+    pub(super) fn remove_offline_attachment(&self, item: Uuid) -> io::Result<()> {
+        let dir = self.offline_attachment_dir();
+        match fs::remove_file(dir.join(item.to_string())) {
+            Ok(()) => sync_dir(&dir),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(err),
+        }
+    }
+
     fn apply_attachment(&self, row: Value) -> io::Result<bool> {
         let item: Uuid = serde_json::from_value(row["item_id"].clone())?;
         let revision = note_revision(&row["revision"])?;
         let dir = self.attachments_dir();
-        if read_json::<Value>(&dir, item)?.is_some_and(|saved| {
+        let previous = read_json::<Value>(&dir, item)?;
+        if previous.as_ref().is_some_and(|saved| {
             note_revision(&saved["revision"]).is_ok_and(|previous| previous >= revision)
         }) {
             return Ok(false);
         }
         Metadata::from_row(self.project, item, &row, self.key).map_err(io::Error::other)?;
         write_json(&dir, item, &row)?;
+        // A move can reuse the same blob. A replacement or deletion must not
+        // show the previous bytes as available for the new revision.
+        if previous.is_some_and(|saved| saved["attachment_id"] != row["attachment_id"]) {
+            let _ = self.remove_offline_attachment(item);
+        }
         Ok(true)
     }
 
@@ -942,7 +1107,7 @@ impl<'a> Store<'a> {
             let Some(row) = read_json::<Value>(&dir, item)? else {
                 continue;
             };
-            if let Some((meta, _)) =
+            if let Some((meta, blob)) =
                 Metadata::from_row(self.project, item, &row, self.key).map_err(io::Error::other)?
             {
                 #[cfg(mobile)]
@@ -951,13 +1116,20 @@ impl<'a> Store<'a> {
                 });
                 #[cfg(mobile)]
                 let (path, pending) = match queued {
+                    Some(edit) if edit.path.as_ref().is_some_and(|path| !super::record::relative_path_ok(path)) => {
+                        (edit.path.unwrap(), false)
+                    }
                     Some(edit) => match edit.path { Some(path) => (path, true), None => continue },
                     None => (meta.path, false),
                 };
                 #[cfg(not(mobile))]
                 let (path, pending) = (meta.path, false);
-                if super::record::relative_path_ok(&path) {
-                    entries.push(json!({"item": item, "path": path, "bytes": meta.plaintext_bytes, "revision": row["revision"], "pending": pending}));
+                if super::record::legacy_path_ok(&path) {
+                    let available_offline = self.offline_attachment_file(&blob).is_ok_and(|file| file.is_some());
+                    entries.push(json!({
+                        "item": item, "path": path, "bytes": meta.plaintext_bytes,
+                        "revision": row["revision"], "pending": pending, "availableOffline": available_offline,
+                    }));
                 }
             }
         }
@@ -981,7 +1153,7 @@ impl<'a> Store<'a> {
             .ok_or_else(unavailable)?;
         let (meta, blob) = Metadata::from_row(self.project, item, &row, self.key)
             .map_err(io::Error::other)?
-            .filter(|(meta, _)| super::record::relative_path_ok(&meta.path))
+            .filter(|(meta, _)| super::record::legacy_path_ok(&meta.path))
             .ok_or_else(unavailable)?;
         Ok((row, meta, blob))
     }
@@ -1208,6 +1380,7 @@ mod tests {
         assert_eq!(metadata.sha256, super::super::record::digest(payload));
         reopened.clear_attachment_draft().unwrap();
         assert!(reopened.attachment_draft().unwrap().is_none());
+        assert_eq!(reopened.local_change_count().unwrap(), 0);
     }
 
     #[test]
@@ -1241,6 +1414,7 @@ mod tests {
             .unwrap();
         store.delete_note(deleted, operation).unwrap();
 
+        assert_eq!(store.local_change_count().unwrap(), 3);
         assert_eq!(
             store.export_notes().unwrap(),
             [
@@ -1560,6 +1734,36 @@ mod tests {
     }
 
     #[test]
+    fn legacy_queued_note_stays_available_and_a_rename_releases_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let key = Zeroizing::new([17; 32]);
+        let store = Store::new(folder.path(), Uuid::new_v4(), &key);
+        store.initialize().unwrap();
+        let item = Uuid::new_v4();
+        let operation = Uuid::new_v4();
+        let path = format!("{}.md", "🙂".repeat(64));
+        assert!(store.create_note(Uuid::new_v4(), path.clone(), "draft".into()).is_err());
+        let accepted = row(&store, item, operation, 1, &path, "draft");
+        let mut old = Capture::new(operation, Record { path, text: Some("draft".into()) }, 0);
+        old.ciphertext = accepted["ciphertext"].as_str().map(str::to_owned);
+        store.save_capture(item, &old).unwrap();
+        assert!(store.next_capture().unwrap().is_none());
+        assert_eq!(store.note(item, false).unwrap().unwrap().record.text.as_deref(), Some("draft"));
+        store.rename_note(item, operation, "Shorter.md".into()).unwrap();
+        let (queued_item, capture) = store.next_capture().unwrap().unwrap();
+        assert_eq!(queued_item, item);
+        assert_ne!(capture.operation, operation);
+        assert_eq!(capture.record.path, "Shorter.md");
+        assert_eq!(capture.record.text.as_deref(), Some("draft"));
+        store.apply(accepted).unwrap();
+        store.reconcile(item, capture.operation).unwrap();
+        let (queued_item, rebased) = store.next_capture().unwrap().unwrap();
+        assert_eq!(queued_item, item);
+        assert_eq!(rebased.base_revision, 1);
+        assert_eq!(rebased.record, capture.record);
+    }
+
+    #[test]
     fn recovery_keeps_latest_edit_and_resumes_between_copy_and_cleanup() {
         let account = tempfile::tempdir().unwrap();
         let key = Zeroizing::new([11; 32]);
@@ -1634,7 +1838,7 @@ mod tests {
             plaintext_bytes: 3,
             sha256: super::super::record::digest(b"abc"),
         };
-        let context = Content::Record {
+        let context = |operation| Content::Record {
             project: store.project,
             item,
             operation,
@@ -1642,7 +1846,7 @@ mod tests {
             kind: super::super::crypto::Kind::Attachment,
         };
         let ciphertext = STANDARD.encode(
-            context
+            context(operation)
                 .encrypt(&key, &serde_json::to_vec(&metadata).unwrap())
                 .unwrap(),
         );
@@ -1654,15 +1858,40 @@ mod tests {
         );
         assert_eq!(store.attachment(item, 5).unwrap().0, row);
         assert!(store.attachment(item, 4).is_err());
+        assert_eq!(store.attachments().unwrap()[0]["availableOffline"], false);
+        let (_, _, blob) = store.attachment(item, 5).unwrap();
+        let sealed = Content::Blob { project: store.project, item, attachment }
+            .encrypt(&key, b"abc").unwrap();
+        assert!(store.keep_attachment_offline(&blob, b"damaged").is_err());
+        store.keep_attachment_offline(&blob, &sealed).unwrap();
+        let reopened = Store::new(account.path(), store.project, &key);
+        assert_eq!(reopened.read_offline_attachment(&blob).unwrap().unwrap().as_slice(), b"abc");
+        assert_eq!(reopened.attachments().unwrap()[0]["availableOffline"], true);
+        assert_eq!(reopened.local_change_count().unwrap(), 0);
+        let mut renamed_metadata = metadata;
+        renamed_metadata.path = "Images/Renamed.png".into();
+        let rename = Uuid::new_v4();
+        let renamed_ciphertext = STANDARD.encode(context(rename).encrypt(&key, &serde_json::to_vec(&renamed_metadata).unwrap()).unwrap());
+        let mut renamed = row.clone();
+        renamed["revision"] = json!("6");
+        renamed["operation_id"] = json!(rename);
+        renamed["ciphertext"] = json!(renamed_ciphertext);
+        assert!(reopened.apply(renamed).unwrap());
+        assert_eq!(reopened.attachments().unwrap()[0]["availableOffline"], true);
+        reopened.remove_offline_attachment(item).unwrap();
+        assert_eq!(reopened.attachments().unwrap()[0]["availableOffline"], false);
+        reopened.keep_attachment_offline(&blob, &sealed).unwrap();
         let replacement = STANDARD.encode(b"replacement");
         assert!(store.queue_attachment("Images", "Replacement.png", &replacement, Some((item, 4))).is_err());
-        assert_eq!(store.queue_attachment("Images", "Replacement.png", &replacement, Some((item, 5))).unwrap(), metadata.path);
+        assert_eq!(store.queue_attachment("Images", "Replacement.png", &replacement, Some((item, 6))).unwrap(), renamed_metadata.path);
         let (queued, revision, metadata, bytes) = store.attachment_draft().unwrap().unwrap();
-        assert_eq!((queued, revision), (item, 5));
-        assert_eq!(metadata.path, "Images/Picture.png");
+        assert_eq!((queued, revision), (item, 6));
+        assert_eq!(metadata.path, "Images/Renamed.png");
         assert_eq!(bytes.as_slice(), b"replacement");
-        let deleted = json!({"kind":"attachment", "item_id":item, "revision":"6", "operation_id":Uuid::new_v4(), "attachment_id":null, "ciphertext":null});
+        assert_eq!(reopened.local_change_count().unwrap(), 1);
+        let deleted = json!({"kind":"attachment", "item_id":item, "revision":"7", "operation_id":Uuid::new_v4(), "attachment_id":null, "ciphertext":null});
         assert!(store.apply(deleted).unwrap());
+        assert!(store.read_offline_attachment(&blob).unwrap().is_none());
         assert!(!store.apply(row).unwrap());
         assert!(store.attachments().unwrap().is_empty());
         assert!(store.attachment(item, 5).is_err());

@@ -11,6 +11,7 @@
     "allow-mobile-projects",
     "allow-take-capture-request",
     "allow-open-sample-project",
+    "allow-save-project-text",
     "allow-mobile-export",
     "allow-mobile-print-document",
     "allow-prepare-pdf-engine",

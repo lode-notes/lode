@@ -97,7 +97,7 @@ pub(super) struct Blob {
 }
 
 impl Blob {
-    fn encrypted_len(&self) -> Result<usize, &'static str> {
+    pub(super) fn encrypted_len(&self) -> Result<usize, &'static str> {
         if self.plaintext_bytes > PLAINTEXT_LIMIT as u64 {
             return Err("This attachment exceeds the Lode Sync encrypted attachment limit.");
         }

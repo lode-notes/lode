@@ -5,20 +5,26 @@
 <script lang="ts">
   import SettingsBackButton from './SettingsBackButton.svelte';
   import LodeSyncCloudExport from './LodeSyncCloudExport.svelte';
+  import SyncQueuedEdits from './SyncQueuedEdits.svelte';
+  import { recoverProjectFromDate } from '../lib/sync-recovery';
 
-  let { projectId, name, mobile, disabled, list, recover, onbusy }: {
+  let { projectId, name, mobile, showExport = true, disabled, list, chooseParent, recover, onbusy, queuedEdits }: {
     projectId: string;
     name: string;
     mobile?: boolean;
+    showExport?: boolean;
     disabled: boolean;
     list: () => Promise<ProjectBackup[]>;
-    recover: (backupId: string, name: string) => Promise<void>;
+    chooseParent?: () => Promise<string | undefined>;
+    recover: (backupId: string, name: string, parent?: string) => Promise<void>;
     onbusy: (busy: boolean) => void;
+    queuedEdits: () => Promise<string[] | null>;
   } = $props();
 
   let backups = $state.raw<ProjectBackup[]>();
   let selected = $state('');
   let folder = $state('');
+  let parent = $state<string>();
   let working = $state('');
   let error = $state('');
   let backup = $derived(backups?.find(({ id }) => id === selected));
@@ -60,21 +66,27 @@
   }
 
   function open() {
-    if (!backup || !folder.trim()) return;
+    if (!backup || !folder.trim() || (!mobile && !parent)) return;
     const { id } = backup;
     const name = folder.trim();
-    return run('Recovering the project…', () => recover(id, name));
+    return run('Recovering the project…', () => recover(id, name, parent));
+  }
+
+  function chooseLocation() {
+    return run('Choosing the recovery location…', async () => {
+      const chosen = await chooseParent?.();
+      if (chosen) parent = chosen;
+    });
   }
 </script>
 
 <div class="modal-form">
-  <LodeSyncCloudExport {projectId} {name} {mobile} disabled={disabled || !!working} {onbusy} />
+  {#if showExport}<LodeSyncCloudExport {projectId} {name} {mobile} disabled={disabled || !!working} {onbusy} {queuedEdits} />{/if}
   <div class="actions">
-    <button class="secondary" disabled={disabled || !!working} onclick={refresh}>{backups ? 'Refresh backups' : 'Recover project'}</button>
+    <button class="secondary" disabled={disabled || !!working} onclick={refresh}>{backups ? 'Refresh backup dates' : recoverProjectFromDate}</button>
   </div>
-  <p class="muted">Copies include the notes, folders, and attachments saved to Lode Sync.</p>
   {#if backups && backup}
-    <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void open(); }}>
+    <form class="modal-form" aria-label={recoverProjectFromDate} onsubmit={(event) => { event.preventDefault(); void open(); }}>
       <label>Backup date
         <select value={selected} disabled={disabled || !!working} onchange={(event) => select(event.currentTarget.value)}>
           {#each backups as entry (entry.id)}
@@ -82,12 +94,22 @@
           {/each}
         </select>
       </label>
-      <p>{count(backup.notes, 'note')}, {count(backup.attachments, 'attachment')}, {count(backup.folders, 'folder')}. Lode opens a separate local copy.</p>
-      <label>Recovered folder name <input bind:value={folder} required disabled={disabled || !!working} /></label>
-      <div class="actions">
-        <button class="primary" type="submit" disabled={disabled || !!working || !folder.trim()}>Open recovered copy</button>
-        <SettingsBackButton label="Close project backups" disabled={disabled || !!working} onclick={() => { backups = undefined; select(''); }} />
-      </div>
+      <p>The copy contains {count(backup.notes, 'note')}, {count(backup.attachments, 'attachment')}, {count(backup.folders, 'folder')} as saved to Sync on this date. Queued local edits stay in the original project and aren’t included.</p>
+      <label>{mobile ? 'Recovered project name' : 'Recovered folder name'} <input bind:value={folder} required disabled={disabled || !!working} /></label>
+      {#if mobile}
+        <p class="muted">A separate local project will appear in <strong>Projects</strong> on this device.</p>
+      {:else}
+        <p class="muted">{#if parent}Lode will create <strong>{folder.trim()}</strong> in <strong>{parent}</strong>.{:else}Choose where to create the separate local project folder.{/if}</p>
+        <button class="secondary" type="button" disabled={disabled || !!working} onclick={chooseLocation}>{parent ? 'Change destination folder' : 'Choose destination folder'}</button>
+      {/if}
+      <SyncQueuedEdits load={queuedEdits}>
+        {#snippet children(checking)}
+          <div class="actions">
+            <button class="primary" type="submit" disabled={disabled || !!working || checking || !folder.trim() || (!mobile && !parent)}>{recoverProjectFromDate}</button>
+            <SettingsBackButton label="Close project backups" disabled={disabled || !!working} onclick={() => { backups = undefined; parent = undefined; select(''); }} />
+          </div>
+        {/snippet}
+      </SyncQueuedEdits>
     </form>
   {:else if backups}
     <p class="muted" role="status">No daily backups are available yet. You can download the current cloud copy.</p>

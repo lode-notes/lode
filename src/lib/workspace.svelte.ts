@@ -22,7 +22,7 @@ import { tagInBranch, tagKey, tagName } from './note-tags';
 import type { TagBranch } from './note-tags';
 import { collectTagSchemas } from './tag-schemas';
 import { canvasByteLimit, parseCanvas } from './json-canvas';
-import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, LinkResolver, newBasePath, newNotePath, noteTitle, parentPath, pathInFolder, portableFolder, projectLinkTarget, safeRelative } from './paths';
+import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, LinkResolver, newBasePath, newNotePath, noteTitle, parentPath, pathInFolder, portableFolder, portableProjectPath, projectLinkTarget, safeRelative } from './paths';
 import type { VaultLink } from './paths';
 import { resolveLinkedProjectNote } from './project-links';
 import { FileRecovery } from './recovery';
@@ -848,12 +848,20 @@ export class Workspace {
   }
 
   private async createRecoveredCopy(vault: DesktopVault, original: string, text: string, updateLinks = this.linkSettings.updateLinks) {
-    const { folder, entries } = (await vault.noteDirectory(original)) ?? (await vault.noteDirectory(fileName(original)))!;
+    const parent = parentPath(original);
+    const nearby = !parent || portableProjectPath(parent) ? await vault.noteDirectory(original) : undefined;
+    const { folder, entries } = nearby ?? (await vault.noteDirectory(fileName(original)))!;
     const nameKey = (name: string) => name.normalize('NFC').toLowerCase();
     const taken = new Set(entries.map(({ name }) => nameKey(name)));
-    const name = noteTitle(original).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 170).trim() || 'Note';
+    const name = noteTitle(original).replace(/[<>:"/\\|?*\p{Cc}\uD800-\uDFFF]/gu, '_').trim().replace(/^\.+/, '');
+    const encoder = new TextEncoder();
     for (let copy = 1; ; copy++) {
-      const path = newNotePath(`${name} (recovered${copy > 1 ? ` ${copy}` : ''})`, folder);
+      const suffix = ` (recovered${copy > 1 ? ` ${copy}` : ''})`;
+      const { read } = encoder.encodeInto(name, new Uint8Array(255 - suffix.length - '.md'.length));
+      const stem = name.slice(0, read).trimEnd();
+      const proposed = `${stem || 'Note'}${suffix}`;
+      const safeName = portableProjectPath(`${proposed}.md`) ? proposed : `Note${suffix}`;
+      const path = newNotePath(safeName, folder);
       if (!taken.has(nameKey(fileName(path)))) return this.createInVault(vault, path, text, updateLinks);
     }
   }
@@ -1071,7 +1079,13 @@ export class Workspace {
       const entries = this.withUnreadableEntries(listed.entries, listed.unreadableFolders);
       const paths = new Map(entries.map(({ path, kind }) => [path, kind]));
       if (!watch || watch.reconcile) void this.checkPluginDisk(vault, entries).catch(() => {});
-      if (previous.length === entries.length && previous.every(({ path, kind }) => paths.get(path) === kind)) return false;
+      if (previous.length === entries.length && previous.every(({ path, kind }) => paths.get(path) === kind)) {
+        if (!(vault instanceof MobileSyncVault)) return false;
+        const offlineByPath = new Map(entries.map(({ path, availableOffline }) => [path, availableOffline]));
+        if (previous.every(({ path, availableOffline }) => offlineByPath.get(path) === availableOffline)) return false;
+        this.entries = entries;
+        return true;
+      }
       this.entries = entries;
       const before = new Map(previous.map(({ path, kind }) => [path, kind]));
       for (const { path, kind } of entries) if (kind !== 'folder' && !before.has(path)) this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'created' });

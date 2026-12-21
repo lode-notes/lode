@@ -1,6 +1,6 @@
 import { normalizeAttachmentLocation } from './attachments';
 import type { AttachmentLocation } from './attachments';
-import { fileName, noteTitle, parentPath, pathInFolder, projectFileDestination, safeRelative } from './paths';
+import { fileName, noteTitle, parentPath, pathInFolder, projectFileDestination, requirePortableProjectPath, safeRelative } from './paths';
 import type { VaultEntry } from './vault';
 
 export interface VaultMove {
@@ -69,6 +69,7 @@ export function planRelocation(entries: readonly VaultEntry[], requested: Readon
     if (!entry) throw new Error(`“${from}” is no longer available.`);
     if (from === to) continue;
     const parent = parentPath(to);
+    requirePortableProjectPath(to);
     if (parent && byPath.get(parent)?.kind !== 'folder') throw new Error(`The destination folder “${parent}” is no longer available.`);
     if (entry.kind === 'folder' && folderContains(from, parent)) throw new Error('A folder cannot be moved into itself or one of its subfolders.');
     moves.push({ from, to, kind: entry.kind });

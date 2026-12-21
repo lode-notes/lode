@@ -62,11 +62,17 @@ if (platform === 'android') {
   cpSync(new URL('../src-tauri/mobile/res/', import.meta.url), new URL('app/src/main/res/', project), { recursive: true });
   const manifest = new URL('app/src/main/AndroidManifest.xml', project);
   const xml = readFileSync(manifest, 'utf8');
-  const manifestEntries = ['RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS', 'ACCESS_NETWORK_STATE', 'RECEIVE_BOOT_COMPLETED']
+  const manifestEntries = ['RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS', 'ACCESS_NETWORK_STATE', 'RECEIVE_BOOT_COMPLETED', 'CAMERA']
     .filter((name) => !xml.includes(`android.permission.${name}"`))
     .map((name) => `\n    <uses-permission android:name="android.permission.${name}" />`);
   if (!xml.includes('android.hardware.microphone"')) {
     manifestEntries.push('\n    <uses-feature android:name="android.hardware.microphone" android:required="false" />');
+  }
+  if (!xml.includes('android.hardware.camera"')) {
+    manifestEntries.push('\n    <uses-feature android:name="android.hardware.camera" android:required="false" />');
+  }
+  if (!xml.includes('android.hardware.camera.autofocus"')) {
+    manifestEntries.push('\n    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />');
   }
   let updated = xml.replace(/<manifest\b[^>]*>/, (tag) => tag + manifestEntries.join(''));
   if (!updated.includes('android:name=".SyncJob"')) {

@@ -152,6 +152,12 @@ for (const mobile of [false, true]) {
                 files.set(file.path, Uint8Array.from([...original, ...args.data]));
                 return args.data.length;
               }
+              case 'save_project_text': {
+                const current = new TextDecoder('utf-8', { ignoreBOM: true }).decode(files.get(path));
+                if (current !== args.previous) return current;
+                files.set(path, encoder.encode(args.markdown));
+                return null;
+              }
               case 'plugin:fs|rename':
                 if (args.newPath === workbookPath) updateWorkbook(files.get(args.oldPath));
                 else files.set(args.newPath, files.get(args.oldPath));

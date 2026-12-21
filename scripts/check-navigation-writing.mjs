@@ -31,7 +31,7 @@ const { countWords, sectionWordCounts, selectionCounts, writingMetrics } = await
 const { charactersChanged } = await server.ssrLoadModule('/src/lib/backup-settings.ts');
 const { normalizeLayout } = await server.ssrLoadModule('/src/lib/layout.ts');
 const { attachmentInput, attachmentName, transferAttachments } = await server.ssrLoadModule('/src/lib/attachments.ts');
-const { imageType } = await server.ssrLoadModule('/src/lib/vault.ts');
+const { DesktopVault, imageType } = await server.ssrLoadModule('/src/lib/vault.ts');
 const { indexFolderNotes } = await server.ssrLoadModule('/src/lib/vault-organization.ts');
 const { summarizeTableValues } = await server.ssrLoadModule('/src/lib/markdown-table-formulas.ts');
 const { LinkResolver, linkFragment, newNotePath } = await server.ssrLoadModule('/src/lib/paths.ts');
@@ -100,6 +100,51 @@ test('a UTF-8 BOM before a heading stays out of rendered Markdown and metadata',
   assert.match(renderMarkdownMarkup(source), /^<h1\b[^>]*>Heading<\/h1>/);
   assert.deepEqual(noteMetadata(source).headings, ['Heading']);
   assert.equal(analyzeNote(source).outline[0].from, 1);
+});
+
+test('bounded note reads close the handle and stop at the first byte over the limit', async () => {
+  const vault = new DesktopVault('/Projects/Fixture');
+  const source = '\ufeff# Café\r\n';
+  const bytes = new TextEncoder().encode(source);
+  const controller = new AbortController();
+  let limit = 4;
+  let offset = 0;
+  let closes = 0;
+  const priorWindow = globalThis.window;
+  globalThis.window = { __TAURI_INTERNALS__: {
+    invoke: async (command, args) => {
+      switch (command) {
+        case 'plugin:path|join': return args.paths.join('/');
+        case 'plugin:fs|open':
+          assert.equal(args.options.read, true);
+          offset = 0;
+          return 1;
+        case 'plugin:fs|fstat': return { isFile: true, size: 1 };
+        case 'plugin:fs|read': {
+          // The note grew after stat, and reads can return fewer bytes than requested.
+          assert.ok(offset + args.len <= limit + 1);
+          const chunk = bytes.subarray(offset, offset + Math.min(args.len, 2));
+          offset += chunk.length;
+          const response = new Uint8Array(chunk.length + 8);
+          response.set(chunk);
+          new DataView(response.buffer).setBigUint64(chunk.length, BigInt(chunk.length));
+          return response;
+        }
+        case 'plugin:resources|close': closes++; return;
+        default: assert.fail(`Unexpected command: ${command}`);
+      }
+    },
+  } };
+  try {
+    assert.equal(await vault.readNoteWithin('Note.md', limit, controller.signal), undefined);
+    assert.equal(offset, 5);
+    limit = bytes.length;
+    assert.equal(await vault.readNoteWithin('Note.md', limit, controller.signal), source);
+    assert.equal(closes, 2);
+  } finally {
+    if (priorWindow === undefined) delete globalThis.window;
+    else globalThis.window = priorWindow;
+  }
 });
 
 test('note analysis maps heading offsets back to CRLF and CR sources', () => {

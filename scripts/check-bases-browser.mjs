@@ -159,6 +159,12 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
             }
             case 'plugin:resources|close': opened.delete(rid); return;
             case 'plugin:fs|remove': data.delete(path); return;
+            case 'save_project_text': {
+              const current = new TextDecoder('utf-8', { ignoreBOM: true }).decode(data.get(path));
+              if (current !== args.previous) return current;
+              data.set(path, encoder.encode(args.markdown));
+              return null;
+            }
             case 'plugin:fs|rename':
               data.set(args.newPath, data.get(args.oldPath));
               data.delete(args.oldPath);

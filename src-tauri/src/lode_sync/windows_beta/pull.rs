@@ -139,22 +139,9 @@ impl Checkpoint {
             .parent()
             .expect("checkpoint has a parent directory");
         fs::create_dir_all(dir)?;
-        let mut scan = Snapshot::new(tempfile::tempfile_in(dir)?);
-        loop {
-            before_page()?;
-            let response = api
-                .post(
-                    "rest/v1/rpc/lode_sync_snapshot",
-                    Some(&session.access),
-                    scan.request(self.saved.project),
-                )
-                .await
-                .map_err(|err| io::Error::other(err.message()))?;
-            match scan.stage_page(response, self.cursor())? {
-                SnapshotProgress::More => continue,
-                SnapshotProgress::Expired => return Ok(Outcome::SnapshotRequired),
-                SnapshotProgress::Complete => return scan.commit(self, apply),
-            }
+        match Snapshot::fetch(api, session, self.saved.project, self.cursor(), tempfile::tempfile_in(dir)?, before_page).await? {
+            Some(scan) => scan.commit(self, apply),
+            None => Ok(Outcome::SnapshotRequired),
         }
     }
 
@@ -224,6 +211,29 @@ impl Snapshot {
         }
     }
 
+    async fn fetch(
+        api: &Api,
+        session: &Session,
+        project: Uuid,
+        cursor: u64,
+        rows: fs::File,
+        before_page: impl Fn() -> io::Result<()>,
+    ) -> io::Result<Option<Self>> {
+        let mut scan = Self::new(rows);
+        loop {
+            before_page()?;
+            let response = api
+                .post("rest/v1/rpc/lode_sync_snapshot", Some(&session.access), scan.request(project))
+                .await
+                .map_err(|err| io::Error::other(err.message()))?;
+            match scan.stage_page(response, cursor)? {
+                SnapshotProgress::More => continue,
+                SnapshotProgress::Expired => return Ok(None),
+                SnapshotProgress::Complete => return Ok(Some(scan)),
+            }
+        }
+    }
+
     fn request(&self, project: Uuid) -> Value {
         json!({
             "p_project_id": project,
@@ -279,23 +289,54 @@ impl Snapshot {
     }
 
     fn commit(
-        mut self,
+        self,
         checkpoint: &mut Checkpoint,
-        mut apply: impl FnMut(Value) -> io::Result<()>,
+        apply: impl FnMut(Value) -> io::Result<()>,
     ) -> io::Result<Outcome> {
         let watermark = self
             .watermark
             .filter(|&w| self.complete && w >= checkpoint.cursor())
             .ok_or_else(|| invalid("Incomplete or stale Lode Sync snapshot"))?;
-        self.rows.rewind()?;
-        for row in serde_json::Deserializer::from_reader(BufReader::new(self.rows)).into_iter() {
-            apply(row?)?;
-        }
+        self.visit(apply)?;
         checkpoint.save_cursor(watermark)?;
         // Always check pull once more. Rows committed during the live scan may
         // already be included; skip only revisions the durable index already
         // contains or supersedes for the same item.
         Ok(Outcome::Applied { has_more: true })
+    }
+
+    fn visit(mut self, mut visit: impl FnMut(Value) -> io::Result<()>) -> io::Result<()> {
+        self.rows.rewind()?;
+        for row in serde_json::Deserializer::from_reader(BufReader::new(self.rows)).into_iter() {
+            visit(row?)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(desktop)]
+pub(super) async fn read_snapshot(
+    api: &Api,
+    session: &Session,
+    project: Uuid,
+    visit: impl FnMut(Value) -> io::Result<()>,
+) -> io::Result<u64> {
+    let scan = Snapshot::fetch(api, session, project, 0, tempfile::tempfile()?, || Ok(())).await?
+        .ok_or_else(|| invalid("The cloud project changed during the preview. Try again."))?;
+    let watermark = scan.watermark.expect("a complete scan has a watermark");
+    scan.visit(visit)?;
+    Ok(watermark)
+}
+
+#[cfg(desktop)]
+pub(super) async fn snapshot_watermark(api: &Api, session: &Session, project: Uuid) -> io::Result<u64> {
+    let page = api
+        .post("rest/v1/rpc/lode_sync_snapshot", Some(&session.access), json!({"p_project_id": project, "p_limit": 1}))
+        .await
+        .map_err(|err| io::Error::other(err.message()))?;
+    match page {
+        SnapshotPage::Ok { watermark, .. } => counter(&watermark),
+        SnapshotPage::SnapshotRequired => Err(invalid("The cloud project changed during the preview. Try again.")),
     }
 }
 

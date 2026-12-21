@@ -55,8 +55,11 @@ fn parent<'a>(
     relative: &'a str,
     create: bool,
 ) -> io::Result<(fs::File, fs::File, &'a str)> {
-    if !relative_path_ok(relative) {
+    if !legacy_path_ok(relative) {
         return Err(invalid("Unsafe Lode Sync project path"));
+    }
+    if cfg!(target_os = "linux") && !relative_path_ok(relative) {
+        return Err(io::Error::from(ErrorKind::NotFound));
     }
     let root = unix::open_root(root)?;
     let device = root.metadata()?.dev();

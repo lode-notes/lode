@@ -393,6 +393,7 @@ impl State {
             signed_in,
             email: self.session.as_ref().map(|session| session.email.clone()),
             usage: self.usage.clone(),
+            billing: None,
         }
     }
 
@@ -512,7 +513,7 @@ pub(super) async fn account(app: AppHandle, action: Action) -> Result<Account, S
     #[cfg(mobile)]
     if matches!(action, Action::Account) {
         return Ok(match credentials::identity(&target)? {
-            Some(user) => Account { signed_in: true, email: Some(user.email), usage: None },
+            Some(user) => Account { signed_in: true, email: Some(user.email), ..Account::default() },
             None => Account::default(),
         });
     }
@@ -548,18 +549,29 @@ pub(super) async fn account(app: AppHandle, action: Action) -> Result<Account, S
             Ok(state.view(true))
         }
         #[cfg(mobile)]
-        Action::Checkout | Action::Portal => Err("Manage your Lode Sync subscription on desktop.".into()),
+        Action::BillingStatus | Action::Checkout | Action::Portal | Action::UpdatePaymentMethod => {
+            Err("Manage your Lode Sync subscription on desktop.".into())
+        }
         #[cfg(not(mobile))]
-        Action::Checkout | Action::Portal => {
+        Action::BillingStatus | Action::Checkout | Action::Portal | Action::UpdatePaymentMethod => {
             if !state.restore(api, &target).await? {
                 return Ok(Account::default());
             }
-            let action = if matches!(action, Action::Checkout) {
-                "checkout"
-            } else {
-                "portal"
+            let access = state.session.as_ref().expect("restored session").access.clone();
+            if matches!(action, Action::BillingStatus) {
+                let mut account = state.view(true);
+                drop(state);
+                account.billing = Some(api.post(
+                    "functions/v1/sync-billing", Some(&access), json!({"action": "status"}),
+                ).await.map_err(|error| error.message())?);
+                return Ok(account);
+            }
+            let action = match action {
+                Action::Checkout => "checkout",
+                Action::Portal => "portal",
+                Action::UpdatePaymentMethod => "update_payment_method",
+                _ => unreachable!(),
             };
-            let access = &state.session.as_ref().expect("restored session").access;
             #[derive(Deserialize)]
             struct Billing {
                 url: String,
@@ -567,7 +579,7 @@ pub(super) async fn account(app: AppHandle, action: Action) -> Result<Account, S
             let billing: Billing = api
                 .post(
                     "functions/v1/sync-billing",
-                    Some(access),
+                    Some(&access),
                     json!({"action": action}),
                 )
                 .await
@@ -620,6 +632,8 @@ mod tests {
         assert!(otp("12345").is_err());
         assert!(billing_url("https://checkout.stripe.com/c/pay/cs_test_1", "checkout").is_ok());
         assert!(billing_url("https://billing.stripe.com/p/session/test_1", "portal").is_ok());
+        assert!(billing_url("https://billing.stripe.com/p/session/test_1", "update_payment_method").is_ok());
+        assert!(billing_url("https://checkout.stripe.com/c/pay/cs_test_1", "update_payment_method").is_err());
         assert!(billing_url("https://checkout.stripe.com.evil.test/", "checkout").is_err());
         assert!(billing_url("https://billing.stripe.com/", "checkout").is_err());
     }

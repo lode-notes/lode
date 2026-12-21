@@ -88,8 +88,22 @@ impl Store<'_> {
         self.dir.join("folders")
     }
 
-    fn folder_queue(&self) -> PathBuf {
+    pub(super) fn folder_queue(&self) -> PathBuf {
         self.dir.join("folder-queue")
+    }
+
+    #[cfg(mobile)]
+    pub(super) fn queued_folder_paths(&self) -> io::Result<BTreeSet<String>> {
+        let mut paths = BTreeSet::new();
+        for item in ids(&self.folder_queue(), false)? {
+            let Some(edit) = self.folder_edit(item)? else { continue };
+            if let Some(path) = edit.next.map_or(edit.path, |next| next.path) {
+                paths.insert(path);
+            } else if let Some(row) = read_json::<Value>(&self.folder_dir(), item)? {
+                paths.extend(self.folder_row(&row, item)?);
+            }
+        }
+        Ok(paths)
     }
 
     fn folder_row(&self, row: &Value, item: Uuid) -> io::Result<Option<String>> {
@@ -185,10 +199,18 @@ impl Store<'_> {
     pub(in crate::lode_sync::windows_beta) fn next_folder_edit(
         &self,
     ) -> io::Result<Option<FolderEdit>> {
-        let Some(item) = ids(&self.folder_queue(), false)?.into_iter().next() else {
-            return Ok(None);
-        };
-        self.folder_edit(item)
+        for item in ids(&self.folder_queue(), false)? {
+            let Some(mut edit) = self.folder_edit(item)? else { continue };
+            if edit.path.as_ref().is_some_and(|path| !super::super::record::path_ok(path, FileKind::Folder)) {
+                let Some(next) = edit.next.take() else { continue };
+                edit.operation = next.operation;
+                edit.path = next.path;
+                edit.ciphertext = None;
+                self.save_folder_edit(&edit)?;
+            }
+            return Ok(Some(edit));
+        }
+        Ok(None)
     }
 
     pub(in crate::lode_sync::windows_beta) fn finish_folder_edit(
@@ -249,12 +271,10 @@ impl Store<'_> {
         to: Option<String>,
     ) -> io::Result<()> {
         if from.is_none() && to.is_none()
-            || from
-                .iter()
-                .chain(to.iter())
-                .any(|path| !super::super::record::path_ok(path, FileKind::Folder))
+            || from.as_ref().is_some_and(|path| !super::super::record::legacy_path_ok(path))
+            || to.as_ref().is_some_and(|path| !super::super::record::path_ok(path, FileKind::Folder))
         {
-            return Err(invalid("Choose a valid project folder path."));
+            return Err(invalid(super::super::record::PORTABLE_NAME_ERROR));
         }
         let folders = self.folder_entries()?;
         let files: Vec<String> = self

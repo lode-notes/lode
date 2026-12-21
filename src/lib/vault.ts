@@ -4,12 +4,12 @@ import { open as dialogOpen, save as dialogSave } from '@tauri-apps/plugin-dialo
 import { copyFile, exists, lstat, mkdir, open, readDir, readFile, remove, rename, SeekMode, stat } from '@tauri-apps/plugin-fs';
 import type { NoteInfo, PluginProjectFile } from '@lode/plugin-sdk';
 import { mediaKind } from './attachments';
-import { fileName, isBase, isCanvas, isMarkdown, noteTitle, parentPath, projectFileDestination, safeRelative } from './paths';
+import { fileName, isBase, isCanvas, isMarkdown, noteTitle, parentPath, projectFileDestination, requirePortableProjectPath, safeRelative } from './paths';
 import { fingerprintFile } from './file-fingerprint';
 import type { FolderArchiveEntry, VaultRelocation } from './vault-change';
 import { mobileApp, saveMobileExport } from './mobile';
 
-export type VaultEntry = { path: string; kind: 'folder' | 'note' | 'attachment'; modifiedAt?: number; createdAt?: number; syncItem?: string };
+export type VaultEntry = { path: string; kind: 'folder' | 'note' | 'attachment'; modifiedAt?: number; createdAt?: number; syncItem?: string; availableOffline?: boolean };
 export type TrashEntry = { stored: string; name: string; original?: string; folder?: boolean };
 export type StorageCapabilities = Readonly<{
   writeBases: boolean;
@@ -219,10 +219,27 @@ export class DesktopVault {
     if (!isMarkdown(path) || signal.aborted) return;
     const absolute = await this.absolute(path);
     if (signal.aborted) return;
-    const { size } = await stat(absolute);
-    if (size > maxBytes || signal.aborted) return;
-    const bytes = await readFile(absolute);
-    if (!signal.aborted && bytes.byteLength <= maxBytes) return markdownDecoder.decode(bytes);
+    const file = await open(absolute, { read: true });
+    try {
+      const { isFile, size } = await file.stat();
+      if (!isFile || size > maxBytes || signal.aborted) return;
+
+      // Allow one extra byte to distinguish EOF at the limit from a growing file.
+      let bytes = new Uint8Array(size + 1);
+      let length = 0;
+      while (!signal.aborted) {
+        const count = await file.read(bytes.subarray(length, length + 512 * 1024));
+        if (signal.aborted) return;
+        if (!count) return markdownDecoder.decode(bytes.subarray(0, length));
+        length += count;
+        if (length > maxBytes) return;
+        if (length === bytes.length) {
+          const expanded = new Uint8Array(maxBytes + 1);
+          expanded.set(bytes);
+          bytes = expanded;
+        }
+      }
+    } finally { await file.close(); }
   }
 
   checkPluginNotePath(path: string, allowMissing: boolean, active: () => boolean) {
@@ -447,6 +464,7 @@ export class DesktopVault {
 
   async create(path: string, markdown: string): Promise<NoteInfo> {
     if (!isMarkdown(path)) throw new Error('Notes need an .md extension.');
+    requirePortableProjectPath(path);
     const absolute = await this.absolute(path);
     const folder = parentPath(path);
     if (folder) {
@@ -460,6 +478,7 @@ export class DesktopVault {
   }
 
   async createFolder(path: string) {
+    requirePortableProjectPath(path);
     await mkdir(await this.absolute(path));
     this.wrote();
   }
@@ -477,6 +496,7 @@ export class DesktopVault {
   }
 
   private async createProjectAttachment(path: string, text: string) {
+    requirePortableProjectPath(path);
     const folder = await this.prepareProjectFolder(parentPath(path));
     const destination = (folder ? folder + '/' : '') + fileName(path);
     await this.writeNew(await this.absolute(destination), text);
@@ -518,6 +538,7 @@ export class DesktopVault {
     let candidate = name;
     for (let copy = 2; taken.has(candidate.normalize('NFC').toLowerCase()); copy++) candidate = `${stem} (${copy})${ext}`;
     const path = folder ? `${folder}/${candidate}` : candidate;
+    requirePortableProjectPath(path);
     const temporary = await this.absolute(`${folder ? `${folder}/` : ''}lode-save-${crypto.randomUUID()}.tmp`);
     await this.writeNew(temporary, contents);
     try {
@@ -533,19 +554,13 @@ export class DesktopVault {
 
   async save(path: string, previous: string, markdown: string, beforeCommit?: () => void) {
     const absolute = await this.absolute(path);
-    const folder = parentPath(path);
-    const temporary = await this.absolute(`${folder ? `${folder}/` : ''}lode-save-${crypto.randomUUID()}.tmp`);
-    await this.writeNew(temporary, markdown);
-    try {
-      const current = markdownDecoder.decode(await readFile(absolute));
-      if (current !== previous) throw new OutsideEdit(current);
-      beforeCommit?.();
-      await rename(temporary, absolute);
-      this.wrote();
-    } catch (error) {
-      await remove(temporary).catch(() => undefined);
-      throw error;
-    }
+    beforeCommit?.();
+    const outside = await invoke<string | null>('save_project_text', {
+      // Match UTF-8 encoding of lone surrogates without copying well-formed text.
+      root: this.root, path: absolute, previous, markdown: markdown.replace(/[\uD800-\uDFFF]/gu, '\uFFFD'),
+    });
+    if (outside !== null) throw new OutsideEdit(outside);
+    this.wrote();
   }
 
   private directory(path: string) {

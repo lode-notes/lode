@@ -14,7 +14,8 @@ pub(super) struct Activity {
     local_only: Vec<FileIssue>,
     failed_uploads: Vec<FileIssue>,
     failed_downloads: Vec<FileIssue>,
-    note_reviews: Vec<String>,
+    note_reviews: BTreeSet<String>,
+    rename_paths: Vec<RenameIssue>,
     attachment_reviews: usize,
     attachment_upload_review: Option<uploads::QueuedUpload>,
 }
@@ -23,6 +24,7 @@ impl Activity {
     pub(super) fn caught_up(&self) -> bool {
         self.uploads.is_empty() && self.downloads.is_empty() && self.blocked.is_empty()
             && self.local_only.is_empty() && self.failed_uploads.is_empty() && self.failed_downloads.is_empty()
+            && self.rename_paths.is_empty()
     }
 }
 
@@ -109,13 +111,29 @@ impl Worker {
                 .journal
                 .note_reviews
                 .keys()
+                .map(String::as_str)
+                .chain(self.journal.items.values().filter_map(|item| {
+                    // Earlier versions could dismiss a review without resolving its collision.
+                    item.unresolved_note_collision().map(|(copy, _)| copy)
+                }))
                 .filter(|path| self.root.join(path).is_file())
-                .cloned()
+                .map(str::to_owned)
                 .collect(),
             attachment_reviews: changes.review_count(),
             attachment_upload_review: None,
+            rename_paths: Vec::new(),
         };
+        let mut rename_paths: BTreeMap<_, _> = capture.into_iter()
+            .flat_map(|capture| &capture.rename_paths)
+            .map(|(path, &kind)| (path.clone(), RenameIssue { path: path.clone(), kind, original_path: None }))
+            .collect();
         for (id, item) in &self.journal.items {
+            if let Some(original) = item.collision_path.as_deref().filter(|original| {
+                item.collision_resolving && scope(binding, original, item.kind, false)
+                    && self.root.join(original).is_file()
+            }) {
+                activity.blocked.insert(original.to_owned());
+            }
             if self.journal.upload_failures.contains_key(id) || self.journal.download_failures.contains_key(id) {
                 continue;
             }
@@ -123,11 +141,28 @@ impl Worker {
                 .pending
                 .as_ref()
                 .or_else(|| item.claimed.as_ref().map(|claim| &claim.source));
+            if let Some(original) = self.journal.recovered_names.get(id) {
+                if let Some(base) = item.baseline.as_ref().filter(|base| self.root.join(&base.path).exists()) {
+                    let path = &base.path;
+                    let kind = if item.kind == FileKind::Note { Kind::Note } else { Kind::Folder };
+                    rename_paths.insert(path.clone(), RenameIssue {
+                        path: path.clone(),
+                        kind,
+                        original_path: Some(original.clone()),
+                    });
+                    if change.is_none_or(|change| change.path == *path && change.record.is_some()) {
+                        continue;
+                    }
+                }
+            }
+            if change.is_some_and(|change| overlong_component(&change.path).is_some()) {
+                continue;
+            }
             if let Some(change) =
                 change.filter(|change| scope(binding, &change.path, item.kind, false))
             {
                 if capture.is_some_and(|capture| capture.blocked.contains(id))
-                    || item.collision_path.is_some()
+                    || self.collision_blocks_upload(item, change, binding)
                 {
                     activity.blocked.insert(change.path.clone());
                 } else if binding.consent.approved() {
@@ -173,6 +208,7 @@ impl Worker {
             }
         }
         activity.blocked.retain(|path| !self.journal.local_only.contains_key(path));
+        activity.rename_paths = rename_paths.into_values().collect();
         activity
     }
 
@@ -209,15 +245,55 @@ pub(in crate::lode_sync::windows_beta::project) fn note_review(
 ) -> Result<Value> {
     let mut worker =
         Worker::open(root, &journal_dir(path, binding), binding.project).map_err(local_error)?;
-    let other = worker
-        .journal
-        .note_reviews
-        .get(note)
-        .ok_or("This copy is no longer waiting for review.")?;
+    if !worker.journal.note_reviews_indexed {
+        worker.index_saved_copies(&scan(&worker.root)?);
+    }
+    let collision = worker.journal.items.iter().find_map(|(&id, item)| {
+        let (copy, original) = item.unresolved_note_collision()?;
+        (copy == note).then_some((id, original))
+    });
+    let other_path = if let Some((_, original)) = collision {
+        Some(original)
+    } else {
+        worker.journal.note_reviews.get(note)
+            .ok_or("This copy is no longer waiting for review.")?.as_deref()
+    };
+    let resolution_blocked = collision.and_then(|(id, original)| {
+        if binding.consent.paused() {
+            Some("Resume sync to resolve this collision.")
+        } else if !binding.consent.approved()
+            || !scope(binding, note, FileKind::Note, false)
+            || !scope(binding, original, FileKind::Note, false)
+        {
+            Some("Approve an upload selection that includes both paths before resolving this collision.")
+        } else if worker.journal.pending_applies.contains_key(&id) || worker.journal.items[&id].claimed.is_some() {
+            Some("Sync must finish processing the saved copy before it can resolve this collision.")
+        } else {
+            None
+        }
+    });
     if keep_both {
+        let resolution = if let Some((id, original)) = collision {
+            if let Some(reason) = resolution_blocked {
+                return Err(reason.into());
+            }
+            let copy = vault::observe(&worker.root, note, FileKind::Note).map_err(local_error)?;
+            if binding.excluded_note_ids.values().any(|identity| *identity == copy.identity) {
+                return Err("The saved copy is excluded from uploads.".into());
+            }
+            let result = json!({"path": note, "otherPath": original});
+            let item = worker.journal.items.get_mut(&id).unwrap();
+            item.collision_resolving = true;
+            item.pending = Some(Change { path: note.to_owned(), record: Some(copy.record) });
+            item.due = 0;
+            worker.journal.upload_failures.remove(&id);
+            result
+        } else {
+            Value::Null
+        };
         worker.journal.note_reviews.remove(note);
         worker.save().map_err(local_error)?;
-        return Ok(Value::Null);
+        return Ok(resolution);
     }
     let read = |path: &str| match vault::observe(&worker.root, path, FileKind::Note) {
         Ok(note) => Ok(note.record.text),
@@ -225,6 +301,9 @@ pub(in crate::lode_sync::windows_beta::project) fn note_review(
         Err(error) => Err(local_error(error)),
     };
     let saved = read(note)?.ok_or("This saved copy has moved or was deleted.")?;
-    let current = other.as_deref().map(read).transpose()?.flatten();
-    Ok(json!({"path": note, "saved": saved, "otherPath": other, "other": current}))
+    let current = other_path.map(read).transpose()?.flatten();
+    Ok(json!({
+        "path": note, "saved": saved, "otherPath": other_path, "other": current,
+        "collision": collision.is_some(), "resolutionBlocked": resolution_blocked
+    }))
 }

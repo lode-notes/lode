@@ -227,6 +227,64 @@ fn row(project: Uuid, id: Uuid, revision: u64, key: &crypto::Key, record: Option
 }
 
 #[test]
+fn legacy_name_recovers_without_holding_the_cursor_and_can_be_renamed() {
+    let root = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let binding = binding(Uuid::new_v4());
+    let key = zeroize::Zeroizing::new([14; 32]);
+    let item = Uuid::new_v4();
+    let legacy = format!("{}/{}.md", "é".repeat(128), "🙂".repeat(64));
+    let recovery = recover_path(&legacy, true).unwrap();
+    let mut worker = open(root.path(), state.path(), &binding);
+    let mut checkpoint = Checkpoint::open(state.path(), binding.project).unwrap();
+    let changes = [
+        row(binding.project, item, 1, &key, Some(note(&legacy, "legacy bytes"))),
+        row(binding.project, Uuid::new_v4(), 2, &key, Some(note("Later.md", "later bytes"))),
+    ];
+    checkpoint.apply_page(0, json!({
+        "status": "ok", "changes": changes, "next_cursor": "2", "has_more": false
+    }), |_, row| worker.apply(row, &key, &binding, false)).unwrap();
+    assert_eq!(Checkpoint::open(state.path(), binding.project).unwrap().cursor(), 2);
+    assert_eq!(fs::read_to_string(root.path().join("Later.md")).unwrap(), "later bytes");
+    assert_eq!(fs::read_to_string(root.path().join(&recovery)).unwrap(), "legacy bytes");
+
+    let mut worker = open(root.path(), state.path(), &binding);
+    let activity = json!(worker.activity(&binding, None, None));
+    assert_eq!(activity["renamePaths"], json!([{
+        "path": recovery, "originalPath": legacy, "kind": "note"
+    }]));
+    fs::rename(root.path().join(&recovery), root.path().join("Renamed.md")).unwrap();
+    worker.capture(scan(root.path()).unwrap(), &binding).unwrap();
+    let queued = worker.journal.items[&item].pending.as_ref().unwrap();
+    assert_eq!(queued.record.as_ref(), Some(&note("Renamed.md", "legacy bytes")));
+}
+
+#[cfg(windows)]
+#[test]
+fn external_move_to_legacy_name_holds_the_cloud_item_until_renamed() {
+    let root = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let binding = binding(Uuid::new_v4());
+    let key = zeroize::Zeroizing::new([15; 32]);
+    let item = Uuid::new_v4();
+    let legacy = format!("{}.md", "é".repeat(127));
+    let mut worker = open(root.path(), state.path(), &binding);
+    worker.apply(row(binding.project, item, 1, &key, Some(note("Note.md", "original"))),
+        &key, &binding, false).unwrap();
+    fs::rename(root.path().join("Note.md"), root.path().join(&legacy)).unwrap();
+
+    let capture = worker.capture(scan(root.path()).unwrap(), &binding).unwrap();
+    assert!(capture.blocked.contains(&item));
+    assert!(worker.journal.items[&item].pending.is_none());
+    assert!(capture.rename_paths.contains_key(&legacy));
+
+    fs::rename(root.path().join(&legacy), root.path().join("Shorter.md")).unwrap();
+    worker.capture(scan(root.path()).unwrap(), &binding).unwrap();
+    assert_eq!(worker.journal.items[&item].pending.as_ref().unwrap().record.as_ref(),
+        Some(&note("Shorter.md", "original")));
+}
+
+#[test]
 fn repair_reconnects_a_moved_folder_and_rebuilds_without_changing_its_queue() {
     let fixture = tempfile::tempdir().unwrap();
     let base = dunce::canonicalize(fixture.path()).unwrap();
@@ -591,6 +649,77 @@ fn download_first_adopts_matching_notes_and_preserves_collisions() {
     assert_eq!(worker.journal.items.len(), 2);
     assert_eq!(fs::read_to_string(root.path().join(&renamed)).unwrap(), "cloud updated");
     assert_eq!(fs::read_to_string(root.path().join("Collision.md")).unwrap(), "local");
+}
+
+#[test]
+fn keep_both_resolves_a_dismissed_note_collision_at_separate_paths() {
+    let root = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let mut binding = binding(Uuid::new_v4());
+    binding.consent = consent::Consent::allow_empty_link();
+    let binding_path = state.path().join("binding.json");
+    let dir = journal_dir(&binding_path, &binding);
+    let key = Zeroizing::new([17; 32]);
+    let cloud_id = Uuid::new_v4();
+    let original = "Collision.md";
+    fs::write(root.path().join(original), "local").unwrap();
+    let mut worker = open(root.path(), &dir, &binding);
+    worker.capture(scan(&worker.root).unwrap(), &binding).unwrap();
+    let local_id = *worker.journal.items.keys().next().unwrap();
+    worker.apply(row(binding.project, cloud_id, 1, &key, Some(note(original, "cloud"))), &key, &binding, false).unwrap();
+    let copy = worker.journal.items[&cloud_id].baseline.as_ref().unwrap().path.clone();
+    assert_ne!(copy, original);
+    let local = &worker.journal.items[&local_id];
+    assert!(!worker.can_send(local_id, local, local.pending.as_ref().unwrap(), &binding, None));
+
+    // Reopen a review an older client dismissed while the path was still blocked.
+    worker.journal.note_reviews.clear();
+    worker.save().unwrap();
+    assert_eq!(json!(worker.activity(&binding, None, None))["noteReviews"], json!([copy]));
+    let review = note_review(worker.root.clone(), &binding_path, &binding, &copy, false).unwrap();
+    assert_eq!(review["collision"], true);
+    assert_eq!(review["otherPath"], original);
+    assert_eq!(review["other"], "local");
+    assert_eq!(review["saved"], "cloud");
+
+    let mut download_only = binding.clone();
+    download_only.consent = Default::default();
+    assert!(note_review(worker.root.clone(), &binding_path, &download_only, &copy, true).is_err());
+    assert_eq!(
+        note_review(worker.root.clone(), &binding_path, &binding, &copy, true).unwrap(),
+        json!({"path": copy, "otherPath": original})
+    );
+
+    let mut worker = open(root.path(), &dir, &binding);
+    let capture = worker.capture(scan(&worker.root).unwrap(), &binding).unwrap();
+    let activity = json!(worker.activity(&binding, Some(&capture), None));
+    assert_eq!(activity["noteReviews"], json!([]));
+    assert_eq!(activity["uploads"], json!([copy]));
+    assert_eq!(activity["blocked"], json!([original]));
+    assert!(capture.blocked.contains(&local_id));
+
+    // A newer revision still at the original cloud path updates the same
+    // saved copy and leaves its rename queued.
+    worker.apply(row(binding.project, cloud_id, 2, &key, Some(note(original, "cloud edit"))), &key, &binding, false).unwrap();
+    let cloud = &worker.journal.items[&cloud_id];
+    let rename = cloud.pending.clone().unwrap();
+    assert_eq!(rename.record.as_ref(), Some(&note(&copy, "cloud edit")));
+    assert!(worker.can_send(cloud_id, cloud, &rename, &binding, None));
+    assert_eq!(fs::read_to_string(root.path().join(&copy)).unwrap(), "cloud edit");
+    assert_eq!(fs::read_to_string(root.path().join(original)).unwrap(), "local");
+
+    worker.journal.items.get_mut(&cloud_id).unwrap().pending = None;
+    worker.acknowledge_upload(cloud_id, 3, &rename).unwrap();
+    worker.save().unwrap();
+    let mut worker = open(root.path(), &dir, &binding);
+    let capture = worker.capture(scan(&worker.root).unwrap(), &binding).unwrap();
+    let activity = json!(worker.activity(&binding, Some(&capture), None));
+    assert_eq!(activity["noteReviews"], json!([]));
+    assert_eq!(activity["blocked"], json!([]));
+    assert_eq!(activity["uploads"], json!([original]));
+    let local = &worker.journal.items[&local_id];
+    assert!(worker.can_send(local_id, local, local.pending.as_ref().unwrap(), &binding, None));
+    assert_eq!(worker.journal.items[&cloud_id].baseline, Some(note(&copy, "cloud edit").stamp()));
 }
 
 #[test]
@@ -966,6 +1095,7 @@ fn unsafe_windows_paths_are_rejected_and_journal_replays_after_retirement() {
         merge_base: None,
         collision_path: None,
         copied_from: None,
+        recovered_from: None,
     });
     worker.save().unwrap();
     vault::retire(&worker.root, &before.stamp(), FileKind::Note).unwrap();
@@ -1007,6 +1137,7 @@ fn folder_move_does_not_remove_unsynced_children() {
         merge_base: None,
         collision_path: None,
         copied_from: None,
+        recovered_from: None,
     });
     worker.save().unwrap();
     worker.resume_applies(&binding).unwrap();

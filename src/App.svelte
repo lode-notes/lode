@@ -238,10 +238,10 @@
   import { tagSchemaExample } from './lib/tag-schemas';
   import { firstSampleNote, hasSavedSampleNotes, loadSampleProject, loadSampleProjectRoot, sampleNoteStoragePrefix, sampleProjectRootKey, sampleProjectStorageKey } from './lib/sample';
   import { listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, printMobileDocument } from './lib/mobile';
-  import { listMobileSyncProjects, mobileSyncProjectName, refreshMobileSyncProjectNames, startMobileSync, syncedNoteLimit, type MobileDeviceExport, type MobileSyncProject, type MobileSyncProgress } from './lib/mobile-sync';
+  import { listMobileSyncProjects, mobileQueuedEdits, mobileSyncProjectName, refreshMobileSyncProjectNames, startMobileSync, syncedNoteLimit, type MobileDeviceExport, type MobileSyncProject, type MobileSyncProgress } from './lib/mobile-sync';
   import { MobileSyncVault } from './lib/mobile-sync-vault';
   import LodeSyncCloudExport from './components/LodeSyncCloudExport.svelte';
-  import { syncActivityLabel, syncSignInLabel, type SyncRound } from './lib/sync-activity';
+  import { syncActivityStatus, syncSignInLabel, type SyncAccess, type SyncRound } from './lib/sync-activity';
 
   const desktop = isTauri();
   const desktopWindow = desktop && !mobileApp;
@@ -256,14 +256,17 @@
   let syncBeta = $state<boolean>();
   let syncIssue = $state('');
   let desktopSyncRound = $state.raw<SyncRound>();
+  let desktopSyncAccess = $state<SyncAccess>();
   let syncHistoryPath = $state<string>();
-  const desktopSyncLabel = $derived(desktopSyncRound?.signInRequired ? syncSignInLabel : desktopSyncRound?.activity
-    ? syncActivityLabel(desktopSyncRound.activity, desktopSyncRound.more, syncIssue, desktopSyncRound.activity.paused, desktopSyncRound.activity.downloadOnly) : undefined);
+  const desktopSyncStatus = $derived(desktopSyncRound?.activity
+    ? syncActivityStatus(desktopSyncRound.activity, { more: desktopSyncRound.more, issue: syncIssue, access: desktopSyncAccess }) : undefined);
+  const desktopSyncLabel = $derived(desktopSyncRound?.signInRequired ? syncSignInLabel : desktopSyncStatus?.label);
   let mobileSyncIssue = $state('');
   let mobileSyncProgress = $state.raw<MobileSyncProgress[]>([]);
   let mobileSyncGeneration = $state(0);
   let mobileSyncRecovered = $state(0);
   let mobileSyncEditing = $state(false);
+  let mobileSyncWorking = $state(false);
   let mobileSyncedProjects = $state.raw<MobileSyncProject[]>([]);
   let wakeMobileSync = () => {};
   let wakeDesktopSync = () => {};
@@ -3198,6 +3201,16 @@
         ...(vault instanceof MobileSyncVault ? [{ label: 'Rename attachment', run: () => openRenameDialog('rename-attachment', path) }] : []),
         { label: 'Move file', run: () => openMoveDialog([path]) },
         { label: 'Delete attachment', run: () => confirmAttachmentTrash(vault, [path], false) });
+      if (kind === 'attachment' && vault instanceof MobileSyncVault) {
+        management.unshift({
+          label: entry.availableOffline ? 'Remove offline copy' : 'Keep offline',
+          run: async () => {
+            if (model.vault !== vault) return;
+            await vault.setAttachmentOffline(path, !entry.availableOffline);
+            if (model.vault === vault) await model.refreshTree();
+          },
+        });
+      }
       if (folder) management.push({ label: 'Rename folder', run: () => openRenameDialog('rename-folder', path) },
         { label: 'Move folder', run: () => openMoveDialog([path]) });
       if (folder && vault.synced && !model.entries.some((entry) => pathInFolder(entry.path, path) && entry.path !== path)) {
@@ -8128,9 +8141,8 @@
         {#if desktopSyncLabel}<span class="visually-hidden" id="project-sync-status">{desktopSyncLabel}</span>{/if}
         {#if desktopSyncRound?.signInRequired}
           <span aria-hidden="true" class="sync-dot attention"></span>
-        {:else if desktopSyncRound?.activity && !desktopSyncRound.activity.paused}
-          {@const activity = desktopSyncRound.activity}
-          <span aria-hidden="true" class="sync-dot" class:attention={syncIssue || activity.blocked.length || activity.localOnly?.length || activity.failedUploads?.length || activity.failedDownloads?.length || activity.noteReviews.length || activity.attachmentReviews} class:pending={desktopSyncRound.more || activity.uploads.length || activity.downloads.length}></span>
+        {:else if desktopSyncStatus && ['attention', 'offline', 'payment', 'subscription', 'review', 'working', 'current'].includes(desktopSyncStatus.kind)}
+          <span aria-hidden="true" class="sync-dot" class:attention={desktopSyncStatus.kind !== 'working' && desktopSyncStatus.kind !== 'current'} class:pending={desktopSyncStatus.kind === 'working'}></span>
         {/if}
       </button>
     {/if}
@@ -9222,8 +9234,9 @@
           onclick={() => exportProjectArchive()}>Export notes saved on this device</button>
         <p class="muted">Works offline and includes queued edits and saved conflict drafts.</p>
         {#key model.vault.project.id}
-          <LodeSyncCloudExport mobile projectId={model.vault.project.id} name={model.vault.name}
-            label="Download complete cloud ZIP" disabled={mobileProjectBusy || model.busy || exportBusy || !!recordingPhase}
+          {@const projectId = model.vault.project.id}
+          <LodeSyncCloudExport mobile {projectId} name={model.vault.name}
+            queuedEdits={() => mobileQueuedEdits(projectId)} disabled={mobileProjectBusy || model.busy || exportBusy || !!recordingPhase}
             onbusy={(busy) => {
               exportBusy = busy;
               if (busy) {
@@ -9232,7 +9245,6 @@
               }
             }} />
         {/key}
-        <p class="muted">Requires a connection. Includes the notes, folders, and attachments saved to Lode Sync.</p>
       {:else if model.vault}
         <button class="secondary" disabled={mobileProjectBusy || model.busy || exportBusy}
           onclick={() => exportProjectArchive()}>Export current project as ZIP</button>
@@ -9594,7 +9606,9 @@
     <AboutSettings />
   {:else if currentModal === 'lode-sync'}
     {#if syncBeta && mobileApp}
-      <LodeSyncSettings mobile editing={mobileSyncEditing} onbeforesignout={async () => {
+      <LodeSyncSettings mobile editing={mobileSyncEditing || mobileSyncWorking} onreviewsignout={async () => {
+        if (model.vault?.synced && !await model.flush()) throw 'Save or resolve your open note changes before signing out.';
+      }} onbeforesignout={async () => {
         if (!model.vault?.synced) return;
         await openSampleProject();
         if (model.vault?.synced) throw new Error('Save your changes and switch projects before signing out.');
@@ -9605,10 +9619,15 @@
             await switchVault(undefined, undefined, root);
             if (model.vault?.root !== root) throw model.error || 'Could not open the recovered project. Find it in the Projects picker.';
             closeModal();
-          }} onediting={(editing) => { mobileSyncEditing = editing; }} />
+          }} onediting={(editing) => { mobileSyncEditing = editing; }} onbusy={(busy) => { mobileSyncWorking = busy; }} onofflinechange={(project) => {
+            if (model.vault?.root === MobileSyncVault.rootFor(project)) void model.refreshTree();
+          }} />
       </LodeSyncSettings>
     {:else if syncBeta}
-      <LodeSyncSettings vault={model.vault} issue={syncIssue} round={desktopSyncRound} historyPath={syncHistoryPath} inspectProject onsync={() => wakeDesktopSync()} onopen={async (root) => {
+      <LodeSyncSettings vault={model.vault} issue={syncIssue} round={desktopSyncRound} historyPath={syncHistoryPath} inspectProject onsync={() => wakeDesktopSync()}
+        onaccess={(access) => { desktopSyncAccess = access; }}
+        onrename={(path, kind) => { void openRenameDialog(kind === 'folder' ? 'rename-folder' : kind === 'note' ? 'rename' : 'rename-attachment', path); }}
+        onopen={async (root) => {
         await switchVault(undefined, undefined, root);
         if (model.vault?.root !== root) throw model.error || 'Could not open the synced project. Try opening the folder again.';
         closeModal();
