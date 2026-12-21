@@ -27,7 +27,8 @@ use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 type Result<T> = std::result::Result<T, String>;
 const PAGE_SIZE: usize = 12;
 const MAX_BYTES: usize = 1024 * 1024 * 1024;
-const MAX_ENTRIES: usize = 20_000;
+#[cfg(mobile)]
+const MAX_DEVICE_ENTRIES: usize = 20_000;
 const INVALID: &str = "Lode Sync returned an incomplete or invalid project backup.";
 const EXPIRED: &str =
     "This project copy has expired. Start a new download or choose another backup date.";
@@ -115,7 +116,7 @@ impl Layout {
         }
         self.bytes = self.bytes.saturating_add(bytes);
         if self.bytes > MAX_BYTES {
-            return Err("The project backup exceeds 20,000 entries or 1 GiB.".into());
+            return Err("The project backup exceeds 1 GiB of file data.".into());
         }
         Ok(())
     }
@@ -146,9 +147,13 @@ impl Layout {
     }
 
     fn claim(&mut self, folder: &str, name: &str, item: Option<Uuid>) -> Result<String> {
+        #[cfg(mobile)]
+        if self.mobile_zip && self.occupied.len() >= MAX_DEVICE_ENTRIES {
+            return Err("The device ZIP exceeds 20,000 entries.".into());
+        }
         let path = join_path(folder, name);
         if self.path_ok(&path) && self.occupied.insert(path_key(&path)) {
-            return self.check_entries(path);
+            return Ok(path);
         }
         let (stem, extension) = if item.is_some() {
             name.rsplit_once('.')
@@ -159,7 +164,8 @@ impl Layout {
             (name, String::new())
         };
         let label = item.map(|id| id.to_string()[..8].to_owned());
-        for attempt in 1..=MAX_ENTRIES {
+        // Each valid suffix claims a distinct path, so only occupied paths can collide.
+        for attempt in 1..=self.occupied.len().saturating_add(1) {
             let suffix = match (&label, attempt) {
                 (Some(label), 1) => format!(" (sync conflict {label}){extension}"),
                 (Some(label), _) => format!(" (sync conflict {label}-{attempt}){extension}"),
@@ -180,17 +186,10 @@ impl Layout {
                 path = name;
             }
             if self.path_ok(&path) && self.occupied.insert(path_key(&path)) {
-                return self.check_entries(path);
+                return Ok(path);
             }
         }
         Err("Could not assign a unique path in the project copy.".into())
-    }
-
-    fn check_entries(&self, path: String) -> Result<String> {
-        if self.occupied.len() > MAX_ENTRIES {
-            return Err("The project backup exceeds 20,000 entries.".into());
-        }
-        Ok(path)
     }
 }
 
@@ -295,9 +294,6 @@ async fn materialize(
             return Err(INVALID.into());
         }
         let expected = manifest.get_or_insert(page.backup);
-        if expected.counts.len() > MAX_ENTRIES {
-            return Err("The project backup exceeds 20,000 entries.".into());
-        }
         for row in page.items {
             if let Some(export) = export.as_deref() {
                 export.check()?;
@@ -535,6 +531,57 @@ mod tests {
     };
     use zeroize::Zeroizing;
 
+    fn backup_service(
+        responses: impl IntoIterator<Item = (&'static str, &'static str, Vec<u8>)> + Send + 'static,
+    ) -> (Api, std::thread::JoinHandle<()>) {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            for (path, status, response) in responses {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket.set_nodelay(true).unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut request = BufReader::new(&mut socket);
+                let mut line = String::new();
+                request.read_line(&mut line).unwrap();
+                assert_eq!(line.trim_end(), format!("POST {path} HTTP/1.1"));
+                loop {
+                    line.clear();
+                    assert_ne!(request.read_line(&mut line).unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                write!(
+                    socket,
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    response.len()
+                )
+                .unwrap();
+                socket.write_all(&response).unwrap();
+            }
+        });
+        let api = Api {
+            url: url.parse().unwrap(),
+            key: "fixture".into(),
+            client: reqwest::Client::builder()
+                .timeout(Duration::from_secs(5))
+                .no_proxy()
+                .build()
+                .unwrap(),
+        };
+        (api, server)
+    }
+
+    fn backup_session() -> Session {
+        Session {
+            access: "fixture".into(),
+            id: Uuid::nil(),
+            email: String::new(),
+            expires_at: Instant::now() + Duration::from_secs(3600),
+        }
+    }
+
     #[test]
     fn project_copies_include_verified_cloud_only_attachments() {
         tauri::async_runtime::block_on(async {
@@ -666,49 +713,8 @@ mod tests {
                 (download, "200 OK", blob.to_vec()),
                 (download, "200 OK", second_blob.to_vec()),
             ];
-            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-            let url = format!("http://{}/", listener.local_addr().unwrap());
-            let server = std::thread::spawn(move || {
-                for (path, status, response) in responses {
-                    let (mut socket, _) = listener.accept().unwrap();
-                    socket
-                        .set_read_timeout(Some(Duration::from_secs(5)))
-                        .unwrap();
-                    let mut request = BufReader::new(&mut socket);
-                    let mut line = String::new();
-                    request.read_line(&mut line).unwrap();
-                    assert_eq!(line.trim_end(), format!("POST {path} HTTP/1.1"));
-                    loop {
-                        line.clear();
-                        assert_ne!(request.read_line(&mut line).unwrap(), 0);
-                        if line == "\r\n" {
-                            break;
-                        }
-                    }
-                    write!(
-                        socket,
-                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                        response.len()
-                    )
-                    .unwrap();
-                    socket.write_all(&response).unwrap();
-                }
-            });
-            let api = Api {
-                url: url.parse().unwrap(),
-                key: "fixture".into(),
-                client: reqwest::Client::builder()
-                    .timeout(Duration::from_secs(5))
-                    .no_proxy()
-                    .build()
-                    .unwrap(),
-            };
-            let session = Session {
-                access: "fixture".into(),
-                id: Uuid::nil(),
-                email: String::new(),
-                expires_at: Instant::now() + Duration::from_secs(3600),
-            };
+            let (api, server) = backup_service(responses);
+            let session = backup_session();
             let staging = tempfile::tempdir().unwrap();
             let dir = staging.path().join("checkpoint");
             let start = || {
@@ -777,6 +783,70 @@ mod tests {
                 copy
             );
             assert!(folder.path().join("Empty").is_dir());
+            server.join().unwrap();
+        });
+    }
+
+    #[test]
+    fn exports_and_recovers_a_snapshot_with_more_than_20_000_notes() {
+        tauri::async_runtime::block_on(async {
+            const NOTES: usize = 20_001;
+            let project = Uuid::new_v4();
+            let backup = Uuid::new_v4();
+            let key = Zeroizing::new([42; 32]);
+            let manifest = json!({"id": backup, "createdAt": "2026-12-20T12:00:00Z",
+                "notes": NOTES, "attachments": 0, "folders": 0});
+            let pages: Vec<_> = (1..=NOTES)
+                .step_by(PAGE_SIZE)
+                .map(|first| {
+                    let last = (first + PAGE_SIZE - 1).min(NOTES);
+                    let items: Vec<_> = (first..=last)
+                        .map(|number| {
+                            let item = Uuid::from_u128(number as u128);
+                            let operation = Uuid::new_v4();
+                            let record = Record {
+                                path: format!("Notes/Note {number}.md"),
+                                text: Some(format!("Note {number}")),
+                            };
+                            let sealed = crypto::Content::Record {
+                                project, item, operation, kind: crypto::Kind::Note, attachment: None,
+                            }.encrypt(&key, &record.encode().unwrap()).unwrap();
+                            json!({"item_id": item, "operation_id": operation, "kind": "note",
+                                "revision": number.to_string(), "attachment_id": null,
+                                "ciphertext": STANDARD.encode(sealed)})
+                        })
+                        .collect();
+                    let next = (last < NOTES).then(|| Uuid::from_u128(last as u128));
+                    let body = json!({"backup": manifest, "items": items, "nextItem": next});
+                    ("/rest/v1/rpc/lode_sync_read_project_backup", "200 OK", body.to_string().into_bytes())
+                })
+                .collect();
+            let mut responses = vec![("/rest/v1/rpc/lode_sync_begin_project_export", "200 OK",
+                manifest.to_string().into_bytes())];
+            responses.extend(pages.iter().cloned());
+            responses.push(("/rest/v1/rpc/lode_sync_end_project_export", "204 No Content", vec![]));
+            responses.extend(pages);
+            let (api, server) = backup_service(responses);
+            let session = backup_session();
+            let staging = tempfile::tempdir().unwrap();
+            let mut export = Export::open_in(
+                staging.path().join("checkpoint"), &api, "fixture", session.clone(),
+                export::Job::new(project).unwrap(),
+            ).await.unwrap();
+            let file = export.build_zip(&key, tempfile::tempfile().unwrap()).await.unwrap().unwrap();
+            export.complete().await;
+            let last_note = format!("Notes/Note {NOTES}.md");
+            let expected = format!("Note {NOTES}");
+            let mut archive = zip::ZipArchive::new(file).unwrap();
+            assert_eq!(archive.len(), NOTES);
+            let mut text = String::new();
+            archive.by_name(&last_note).unwrap().read_to_string(&mut text).unwrap();
+            assert_eq!(text, expected);
+
+            let folder = tempfile::tempdir().unwrap();
+            write_folder(&api, &session, &key, project, backup, folder.path()).await.unwrap();
+            assert_eq!(fs::read_dir(folder.path().join("Notes")).unwrap().count(), NOTES);
+            assert_eq!(fs::read_to_string(folder.path().join(last_note)).unwrap(), expected);
             server.join().unwrap();
         });
     }
