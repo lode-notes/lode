@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { fileName } from '../lib/paths';
   import type { SearchEmbedContext } from '../lib/search-embed';
-  import type { SearchPage } from '../lib/search-client';
+  import type { SearchPage, VaultSearchClient } from '../lib/search-client';
   import { searchMatchLabel } from '../lib/vault-search';
 
   let { context, origin, query, blocks, onresize }: {
@@ -10,31 +10,71 @@
   } = $props();
 
   const blockPageSize = 20;
-  let blockLimit = $state(blockPageSize);
+  let blockLimit = blockPageSize;
   let page = $state.raw<SearchPage>();
   let error = $state('');
+  let pending = $state(false);
+  let pagination: { client: VaultSearchClient; signal: AbortSignal; refresh: (limit: number) => Promise<SearchPage> } | undefined;
   const displayedBlocks = $derived(page?.results.reduce((count, result) => count + result.matches.length, 0) ?? 0);
   const totalBlocks = $derived(page?.totalBlocks ?? 0);
 
   $effect(() => {
+    pagination = undefined;
     if (!query) return;
     if (!blocks) context.indexAttachments();
+    const client = context.client;
     const documents = context.corpus();
-    const options = { query, matchCase: false, limit: blocks ? blockLimit : 12, offset: 0, sort: 'relevance' as const,
+    const options = { query, matchCase: false, offset: 0, sort: 'relevance' as const,
       mode: blocks ? 'blocks' as const : undefined, excludePath: blocks ? undefined : origin, excludedFolders: context.excludedFolders() };
     const controller = new AbortController();
+    const { signal } = controller;
+    const limit = blocks ? blockLimit : 12;
+    const refresh = (limit: number) => client.run(documents, { ...options, limit }, signal);
+    pending = true;
     const timer = setTimeout(async () => {
       try {
-        const next = await context.client.run(documents, options, controller.signal);
-        if (!controller.signal.aborted) { page = next; error = ''; }
+        const next = await refresh(limit);
+        if (!signal.aborted) {
+          page = next;
+          error = '';
+          pagination = { client, signal, refresh };
+        }
       } catch (cause) {
-        if (!controller.signal.aborted) error = cause instanceof Error ? cause.message : String(cause);
+        if (!signal.aborted) error = cause instanceof Error ? cause.message : String(cause);
       } finally {
-        if (!controller.signal.aborted) { await tick(); onresize?.(); }
+        if (!signal.aborted) { pending = false; await tick(); onresize?.(); }
       }
     }, 160);
     return () => { clearTimeout(timer); controller.abort(); };
   });
+
+  async function showMoreBlocks() {
+    const current = page;
+    const session = pagination;
+    if (!current || !session || pending || session.signal.aborted) return;
+    const offset = displayedBlocks;
+    const limit = offset + blockPageSize;
+    pending = true;
+    try {
+      const more = current.ranking === undefined ? undefined
+        : await session.client.nextPage(current.ranking, offset, blockPageSize, session.signal);
+      let next: SearchPage;
+      if (more) {
+        const last = current.results.at(-1);
+        const first = more[0];
+        // A page boundary may fall inside one note's matches.
+        const results = last && first?.path === last.path
+          ? [...current.results.slice(0, -1), { ...first, matches: [...last.matches, ...first.matches] }, ...more.slice(1)]
+          : [...current.results, ...more];
+        next = { ...current, results };
+      } else next = await session.refresh(limit);
+      if (!session.signal.aborted) { blockLimit = limit; page = next; error = ''; }
+    } catch (cause) {
+      if (!session.signal.aborted) error = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      if (!session.signal.aborted) { pending = false; await tick(); onresize?.(); }
+    }
+  }
 </script>
 
 <section class="note-query" aria-label={blocks ? 'Block query' : 'Embedded project search'}>
@@ -68,7 +108,7 @@
         {/each}
       </ul>
       {#if displayedBlocks < totalBlocks}
-        <button class="secondary" disabled={blockLimit > displayedBlocks} onclick={() => { blockLimit += blockPageSize; }}>Show more</button>
+        <button class="secondary" disabled={pending} onclick={showMoreBlocks}>Show more</button>
       {/if}
     {:else}
       <p class="muted" role="status">No matching blocks.</p>

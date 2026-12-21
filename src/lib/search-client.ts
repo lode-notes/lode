@@ -15,6 +15,7 @@ interface SearchOptions {
   excludedFolders: readonly string[];
   excludePath?: string;
   mode?: 'blocks';
+  dates?: readonly (readonly [string, number])[];
 }
 
 export interface SearchPage {
@@ -40,9 +41,12 @@ interface PendingSearch {
 export class VaultSearchClient {
   private worker?: Worker;
   private documents = new Map<string, SearchDocument>();
+  private publishedCorpus?: readonly SearchDocument[];
   private pending = new Map<number, PendingSearch>();
   private serial = 0;
   private semantic?: SemanticVaultSearch;
+
+  constructor(private readonly onWorkerStart?: () => void) {}
 
   private start() {
     const worker = new Worker(new URL('./search-worker.ts', import.meta.url), { type: 'module' });
@@ -63,6 +67,7 @@ export class VaultSearchClient {
       if (worker === this.worker) this.reset(new Error('The project search worker returned an unreadable response.'));
     });
     this.worker = worker;
+    this.onWorkerStart?.();
     return worker;
   }
 
@@ -79,6 +84,7 @@ export class VaultSearchClient {
 
   destroy() {
     this.reset(new DOMException('Search closed', 'AbortError'));
+    this.publishedCorpus = undefined;
     this.semantic = undefined;
   }
 
@@ -89,9 +95,16 @@ export class VaultSearchClient {
     return (this.semantic ??= new SemanticVaultSearch()).run(documents, model, query, Infinity, excludedFolders, signal, onprogress);
   }
 
-  async run(documents: Iterable<SearchDocument>, options: SearchOptions, signal: AbortSignal): Promise<SearchPage> {
-    signal.throwIfAborted();
-    const worker = this.worker ?? this.start();
+  updateCorpus(documents: readonly SearchDocument[]) {
+    if (documents === this.publishedCorpus) return;
+    this.publishedCorpus = documents;
+    if (!this.worker) return;
+    try {
+      this.sync(this.worker, documents);
+    } catch (error) { this.reset(error instanceof Error ? error : new Error(String(error))); }
+  }
+
+  private sync(worker: Worker, documents: Iterable<SearchDocument>) {
     const next = new Map<string, SearchDocument>();
     const upsert: SearchDocument[] = [];
     for (const document of documents) {
@@ -107,6 +120,14 @@ export class VaultSearchClient {
       worker.postMessage({ type: 'sync', remove, upsert } satisfies SearchRequest);
       this.documents = next;
     }
+  }
+
+  async run(documents: Iterable<SearchDocument>, options: SearchOptions, signal: AbortSignal): Promise<SearchPage> {
+    signal.throwIfAborted();
+    const current = this.worker;
+    const worker = current ?? this.start();
+    if (!current || documents !== this.publishedCorpus) this.sync(worker, documents);
+    if (documents !== this.publishedCorpus) this.publishedCorpus = undefined;
     return this.request(worker, { type: 'search', ...options }, signal);
   }
 

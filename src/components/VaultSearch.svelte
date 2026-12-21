@@ -112,8 +112,15 @@
           page = { ...ranked, results: ranked.results.slice(0, options.limit) };
           pagination = { signal, next: async (current) => ({ ...ranked, results: ranked.results.slice(0, current.results.length + pageSize) }) };
         } else {
-          const corpus = dateSearchSort(options.sort) ? await model.searchDatedCorpus(documents, signal) : documents;
-          const first = await client.run(corpus, options, signal);
+          const field = options.sort.startsWith('modified-') ? 'modifiedAt' : 'createdAt';
+          const dates = dateSearchSort(options.sort)
+            ? (await model.searchDatedCorpus(documents, signal)).flatMap((document) => {
+              const date = document[field];
+              return date === undefined ? [] : [[document.path, date] as const];
+            })
+            : undefined;
+          const request = { ...options, dates };
+          const first = await client.run(documents, request, signal);
           if (signal.aborted) return;
           page = first;
           pagination = { signal, next: async (current) => {
@@ -122,7 +129,7 @@
               const results = await client.nextPage(current.ranking, offset, pageSize, signal);
               if (results) return { ...current, results: [...current.results, ...results] };
             }
-            return client.run(corpus, { ...options, limit: offset + pageSize }, signal);
+            return client.run(documents, { ...request, limit: offset + pageSize }, signal);
           } };
         }
       } catch (error) {

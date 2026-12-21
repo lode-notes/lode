@@ -94,7 +94,7 @@ test('search matches nested Unicode tags when case folding expands the parent na
   assert.equal(search('tag:#i\u0307', [entry], true).length, 0);
   assert.equal(search('tag:"#i\u0307"', [entry]).length, 0);
   const blocks = new IndexedSearchDocument(entry);
-  assert.equal(blocks.blockResults(parseSearch('#i\u0307'), false, 0, 10).count, 1);
+  assert.equal(blocks.searchBlocks(parseSearch('#i\u0307'), false).length, 1);
 });
 
 test('transcript parsing distinguishes cue identifiers from format headers', () => {
@@ -139,7 +139,7 @@ test('scoped search keeps excerpts when another line matches only an exclusion',
   assert.deepEqual(result.matches.map(({ text, line }) => [text, line]), [['launch', 2]]);
 });
 
-test('the search client refreshes changed tags, aliases, and links for an unchanged source', async (t) => {
+test('the search client publishes corpus changes before another query and reuses the synced snapshot', async (t) => {
   const sent = [];
   class SearchWorker extends EventTarget {
     postMessage(request) {
@@ -162,15 +162,33 @@ test('the search client refreshes changed tags, aliases, and links for an unchan
   const tagUpdate = { ...initial, tags: ['new'] };
   const aliasUpdate = { ...tagUpdate, aliases: ['After'] };
   const linkUpdate = { ...aliasUpdate, links: [{ target: 'New', wiki: true }] };
+  const unchanged = { path: 'Unchanged.md', source: 'Elsewhere' };
+  const removed = { path: 'Removed.md', source: 'Old text' };
   const signal = new AbortController().signal;
-  for (const document of [initial, tagUpdate, aliasUpdate, linkUpdate, linkUpdate]) await client.run([document], options, signal);
-  assert.deepEqual(sent.filter(({ type }) => type === 'sync').flatMap(({ upsert }) => upsert), [initial, tagUpdate, aliasUpdate, linkUpdate]);
+  const snapshot = [linkUpdate, unchanged];
+  let scans = 0;
+  snapshot[Symbol.iterator] = function () {
+    scans++;
+    return Array.prototype[Symbol.iterator].call(this);
+  };
+  await client.run([initial, unchanged, removed], options, signal);
+  client.updateCorpus([tagUpdate, unchanged, removed]);
+  client.updateCorpus([aliasUpdate, unchanged, removed]);
+  client.updateCorpus(snapshot);
+  assert.deepEqual(sent.filter(({ type }) => type === 'sync').map(({ remove, upsert }) => [remove, upsert]), [
+    [[], [initial, unchanged, removed]], [[], [tagUpdate]], [[], [aliasUpdate]], [[removed.path], [linkUpdate]],
+  ]);
+  await client.run(snapshot, options, signal);
+  await client.run(snapshot, { ...options, query: 'other' }, signal);
+  assert.equal(scans, 1);
+  assert.deepEqual(sent.slice(-2).map(({ type }) => type), ['search', 'search']);
 });
 
 test('the search worker pages cached rankings and invalidates them when the index changes', async (t) => {
   let receive;
   let respond;
   t.mock.method(IndexedSearchDocument.prototype, 'search');
+  const searchBlocks = t.mock.method(IndexedSearchDocument.prototype, 'searchBlocks');
   const previousListener = Object.getOwnPropertyDescriptor(globalThis, 'addEventListener');
   const previousPost = Object.getOwnPropertyDescriptor(globalThis, 'postMessage');
   Object.defineProperty(globalThis, 'addEventListener', { configurable: true, value: (_, listener) => { receive = listener; } });
@@ -206,6 +224,25 @@ test('the search worker pages cached rankings and invalidates them when the inde
   assert.equal(IndexedSearchDocument.prototype.search.mock.callCount(), 6);
   const reversed = (await request({ ...query, id: 6, sort: 'name-desc' })).page;
   assert.deepEqual(reversed.paths, ['C.md', 'B.md']);
+
+  sync([{ path: 'A.md', source: 'needle one\n\nneedle two' }]);
+  const blockQuery = { ...query, mode: 'blocks' };
+  const blocks = (await request({ ...blockQuery, id: 7 })).page;
+  assert.equal(blocks.totalBlocks, 4);
+  assert.deepEqual(blocks.paths, ['A.md', 'B.md', 'C.md']);
+  assert.deepEqual(blocks.results.map(({ matches }) => matches[0].text), ['needle one']);
+  const more = (await request({ type: 'page', id: 8, ranking: blocks.ranking, offset: 1, limit: 2 })).page;
+  assert.equal(more.totalBlocks, 4);
+  assert.deepEqual(more.results.map(({ path, matches }) => [path, matches[0].text]), [['A.md', 'needle two'], ['B.md', 'needle']]);
+  const dated = { ...query, sort: 'created-new', dates: [['A.md', 1], ['C.md', 2]] };
+  assert.deepEqual((await request({ ...dated, id: 9 })).page.paths, ['C.md', 'A.md', 'B.md']);
+  assert.deepEqual((await request({ ...dated, id: 10, dates: [['A.md', 3], ['C.md', 2]] })).page.paths, ['A.md', 'C.md', 'B.md']);
+  assert.equal((await request({ ...blockQuery, id: 11, limit: 4 })).page.ranking, blocks.ranking);
+  assert.equal(searchBlocks.mock.callCount(), 3);
+
+  receive({ data: { type: 'sync', remove: ['A.md'], upsert: [] } });
+  assert.equal((await request({ type: 'page', id: 12, ranking: blocks.ranking, offset: 1, limit: 2 })).page.ranking, undefined);
+  assert.equal((await request({ ...blockQuery, id: 13 })).page.totalBlocks, 2);
 });
 
 test('project search rejects an unreadable worker response and starts a fresh worker', async (t) => {
@@ -309,7 +346,10 @@ test('returns distinct Markdown blocks with inline tags and source ranges', () =
     '```md', '#decision', '```',
   ].join('\n');
   const doc = new IndexedSearchDocument({ path: 'Meetings/Launch.md', source });
-  const run = (query, offset = 0, limit = 20) => doc.blockResults(parseSearch(query), false, offset, limit);
+  const run = (query, offset = 0, limit = 20) => {
+    const ranges = doc.searchBlocks(parseSearch(query), false);
+    return { count: ranges.length, matches: doc.result({ ranges: ranges.slice(offset, offset + limit), score: 0 }).matches };
+  };
   const { count, matches } = run('path:Meetings/ [status:Ready] #decision');
   assert.equal(count, 4);
   assert.deepEqual(matches.map(({ text }) => text), [
@@ -325,7 +365,7 @@ test('returns distinct Markdown blocks with inline tags and source ranges', () =
   const match = matches[1];
   assert.deepEqual(locateSearchMatch('Intro\n' + source, match), { from: match.from + 6, to: match.to + 6 });
   const attachment = new IndexedSearchDocument({ path: 'Manual.pdf', source });
-  assert.equal(attachment.blockResults(parseSearch('#decision'), false, 0, 20).count, 0);
+  assert.equal(attachment.searchBlocks(parseSearch('#decision'), false).length, 0);
 });
 
 test('plugin Markdown shares literal payloads and keeps search matches in source coordinates', () => {

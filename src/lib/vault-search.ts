@@ -422,16 +422,14 @@ export class IndexedSearchDocument {
     return this.evaluate(expression, { matchCase, links });
   }
 
-  blockResults(expression: SearchExpression, matchCase: boolean, offset: number, limit: number, links?: SearchLinks) {
-    const matches: SearchMatch[] = [];
-    let count = 0;
+  searchBlocks(expression: SearchExpression, matchCase: boolean, links?: SearchLinks) {
+    const matches: Range[] = [];
     if (isMarkdown(this.document.path) && !this.document.canvas && !this.passages) {
       for (const range of this.regions('result-block')) {
-        if (!this.evaluate(expression, { range, matchCase, links, blockQuery: true })) continue;
-        if (++count > offset && matches.length < limit) matches.push(this.snippet(range));
+        if (this.evaluate(expression, { range, matchCase, links, blockQuery: true })) matches.push(range);
       }
     }
-    return { count, matches };
+    return matches;
   }
 
   *semanticChunks() {

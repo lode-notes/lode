@@ -315,7 +315,11 @@
   const listPattern = $derived(orderedListPattern(orderedLists));
   const model = new Workspace();
   let sampleProjectRoot = $state(loadSampleProjectRoot());
-  const searchClient = new VaultSearchClient();
+  let searchWorkerStarted = $state(false);
+  const searchClient = new VaultSearchClient(() => { searchWorkerStarted = true; });
+  $effect(() => {
+    if (searchWorkerStarted) searchClient.updateCorpus(model.searchCorpus);
+  });
   let attachmentSearchProject = $state.raw<typeof model.vault>();
   const paneIndices = Array.from({ length: pluginPaneLimit }, (_, index) => index);
   const searchEmbeds: SearchEmbedContext[] = paneIndices.map((pane) => ({
@@ -3627,6 +3631,7 @@
       activeWorkspace = undefined;
       temporaryDetailsTab = undefined;
       searchClient.destroy();
+      searchWorkerStarted = false;
       vaultQuery = '';
       vaultSearchMatchCase = false;
       const path = model.documents.keys().next().value;
