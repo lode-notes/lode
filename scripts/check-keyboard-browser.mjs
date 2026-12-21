@@ -39,6 +39,7 @@ test('normal paste offers basic and advanced formats, remembers choices, and sup
       const clipboardData = new DataTransfer();
       for (const [type, text] of Object.entries(formats)) clipboardData.setData(type, text);
       element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+      return [...element.querySelectorAll('.cm-line')].map((line) => line.textContent).join('\n');
     }, formats);
     const reset = async (text) => {
       await editor.click();
@@ -76,8 +77,11 @@ test('normal paste offers basic and advanced formats, remembers choices, and sup
     assert.equal(await content(), `Before [example.com](${url})after`);
 
     await reset('Before ');
-    await paste({ 'text/html': '<p>Rich <strong>text</strong><br>Second line</p>' });
+    const rich = '<p>Rich <strong>text</strong><br>Second line</p>';
+    assert.match(await paste({ 'text/html': rich }), /Rich \*\*text\*\*/);
     await menu.waitFor();
+    await option('Paste as HTML').waitFor();
+    await option('Code block').waitFor();
     assert.equal(await advancedOption('HTML source').count(), 0);
     await advanced.click();
     await advancedOption('HTML source').waitFor();
@@ -87,10 +91,21 @@ test('normal paste offers basic and advanced formats, remembers choices, and sup
     assert.equal(await content(), 'Before Rich text\nSecond line');
 
     await reset('Before ');
-    await paste({ 'text/html': '<em>Rich version</em>', 'text/plain': 'Plain version' });
+    await paste({ 'text/html': '<em style="font-size: 50px">Rich version</em>', 'text/plain': 'Plain version' });
     await option('Markdown from HTML').waitFor();
+    await option('Paste as HTML').click();
+    assert.equal(await content(), 'Before <em>Rich version</em>');
+
+    await reset('Before ');
+    assert.equal(await paste({ 'text/plain': '<em>HTML source</em>' }), 'Before _HTML source_');
     await option('Plain text').click();
-    assert.equal(await content(), 'Before Plain version');
+    assert.equal(await content(), 'Before <em>HTML source</em>');
+
+    await reset('Before ');
+    await paste({ 'text/plain': '`name`' });
+    await advanced.click();
+    await advancedOption('Inline code').click();
+    assert.equal(await content(), 'Before `` `name` ``');
 
     await reset('Before ');
     await paste({ 'text/plain': 'Name,Count\nExample,4' });
@@ -147,6 +162,16 @@ test('normal paste offers basic and advanced formats, remembers choices, and sup
     }));
 
     await reset('Before ');
+    assert.equal(await paste({ 'text/html': '<strong>Markdown</strong>', 'text/plain': 'Markdown' }), 'Before **Markdown**');
+    assert.equal(await menu.count(), 0);
+    await editor.press('ControlOrMeta+Alt+6');
+    await option('Paste as HTML').click();
+    assert.equal(await content(), 'Before <strong>Markdown</strong>');
+    await editor.press('ControlOrMeta+Alt+6');
+    await option('Use normal format').click();
+    assert.equal(await content(), 'Before **Markdown**');
+
+    await reset('Before ');
     await editor.press('ControlOrMeta+Alt+7');
     await editor.locator('.cm-line').filter({ hasText: 'Before from clipboard' }).waitFor();
     assert.equal(await menu.count(), 0);
@@ -163,7 +188,7 @@ test('normal paste offers basic and advanced formats, remembers choices, and sup
     assert.equal(await menu.count(), 0);
 
     await reset('Before ');
-    await paste({ 'text/plain': '[{"Name":"Ada","Count":2}]' });
+    assert.match(await paste({ 'text/plain': '[{"Name":"Ada","Count":2}]' }), /```json\n\[\{"Name":"Ada","Count":2\}\]\n```/);
     await advanced.click();
     await advancedOption('JSON as Markdown table').click();
     assert.match(await content(), /\| Name \| Count \|[\s\S]*\| Ada \| 2 \|/);

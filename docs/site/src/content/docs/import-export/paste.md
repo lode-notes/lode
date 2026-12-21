@@ -7,7 +7,9 @@ sidebar:
 
 **Clean Paste** normalizes Unicode, line endings, and nonbreaking spaces in Markdown pasted into the editor. Clean Paste is on by default. Use **Enable Clean Paste** or **Disable Clean Paste** in the command palette to change the preference for this device. On mobile, use the system **Paste** action. Available formatting and files depend on what the system clipboard provides.
 
-Normal paste shows **Paste options** after inserting your content. The options depend on what you copied. Open **Advanced** for formats such as source citations, tracking-free links, HTML source, JSON tables, task lists, and cleanup for copied text. You can remember the next text format for that clipboard type and still choose a different format on a later paste.
+Normal paste converts supported clipboard content to Markdown immediately and then shows **Paste options**. Rich text and copied HTML markup become Markdown, tab-separated spreadsheet cells become a table, and JSON goes into a code block. Plain text and existing Markdown can be pasted directly.
+
+Use **Paste as HTML** to insert HTML markup when it’s available, or choose plain text, a quote, or a code block. Open **Advanced** for HTML source as a fenced code block, inline code, source citations, tracking-free links, JSON tables, task lists, and text cleanup. You can remember a format for that clipboard type and still choose a different format on a later paste.
 
 Choose **Keep current format** or press **Esc** to keep what was inserted. To disable the automatic popup, use **Turn off paste popup** at the bottom of **Advanced** or change **Settings → General → Editor → Show paste options**. Dedicated commands such as **Paste as plain text** skip the popup.
 

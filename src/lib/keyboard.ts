@@ -7,6 +7,7 @@ export const keyboardPlatform: Platform = /Mac|iPhone|iPad/.test(platformName) ?
 export const pasteShortcuts = [
   { id: 'paste-normal', title: 'Normal paste', group: 'Editor', mode: 'smart', keys: ['Mod+v'], keywords: 'standard smart clipboard paste' },
   { id: 'paste-plain', title: 'Paste as plain text', group: 'Editor', mode: 'plain', keys: ['Mod+Shift+v'], keywords: 'unformatted literal raw text' },
+  { id: 'paste-html', title: 'Paste as HTML', group: 'Editor', mode: 'html', keywords: 'keep clipboard markup format rich text' },
   { id: 'paste-table', title: 'Paste as table', group: 'Editor', mode: 'table', keywords: 'spreadsheet excel sheets grid tsv csv' },
   { id: 'paste-code-block', title: 'Paste as code block', group: 'Editor', mode: 'code-block', keywords: 'fenced snippet preserve indentation tabs spaces' },
   { id: 'paste-attachment', title: 'Paste as attachment', group: 'Editor', mode: 'attachment', keywords: 'save local file image screenshot pdf' },

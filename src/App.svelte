@@ -1369,8 +1369,8 @@
     communityDocks = docks;
     return () => community.stopWatching();
   });
-  const pasteTransform = $derived(cleanPasteEnabled || community.forProject(vaultKey).some((plugin) => plugin.manifest.pasteTransform)
-    ? applyPasteTransforms : undefined);
+  const hasCommunityPasteTransform = $derived(community.forProject(vaultKey).some((plugin) => plugin.manifest.pasteTransform));
+  const pasteTransform = $derived(cleanPasteEnabled || hasCommunityPasteTransform ? applyPasteTransforms : undefined);
   const templateFolder = $derived(templateFolderPath(model.entries));
   const attachmentTemplateFolder = $derived(`${templateFolder}/Attachments`);
   const availableTemplates = $derived(templatePaths(model.entries, templateFolder));
@@ -5752,12 +5752,11 @@
     return openSearchResult(path, match, target.pane);
   }
 
-  async function applyPasteTransforms(input: PasteContext) {
+  function applyPasteTransforms(input: PasteContext) {
     const project = vaultKey;
     const vault = model.vault;
-    const transform = cleanPasteEnabled ? (await cleanPaste.load()).default.paste : undefined;
-    const markdown = await transform?.(input) ?? input.markdown;
-    return project && vault === model.vault ? community.paste({ ...input, markdown }, project, () => vault === model.vault) : markdown;
+    const markdown = cleanPasteEnabled ? cleanPaste.paste(input) : input.markdown;
+    return project && hasCommunityPasteTransform ? community.paste({ ...input, markdown }, project, () => vault === model.vault) : markdown;
   }
 
   type CommunityWorkspace = Awaited<ReturnType<CommunityHostContext['workspace']['getContext']>>;

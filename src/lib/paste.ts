@@ -12,7 +12,7 @@ import { clipboardJson, clipboardLink, textPasteChoices, urlPasteChoices } from 
 import type { PasteKind } from './paste-formats';
 import type { MarkdownFormatOptions } from './markdown-format-options';
 
-export type PasteMode = 'smart' | 'plain' | 'table' | 'code-block' | 'attachment' | 'quote';
+export type PasteMode = 'smart' | 'plain' | 'html' | 'table' | 'code-block' | 'attachment' | 'quote';
 export interface ClipboardContent {
   html: string;
   text: string;
@@ -103,7 +103,7 @@ export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> 
     const [html, text, files] = await Promise.allSettled([
       mode === 'attachment' ? '' : readText('text/html'),
       mode === 'attachment' ? '' : readText('text/plain'),
-      mode === 'table' ? [] : readFiles(),
+      mode === 'smart' || mode === 'attachment' ? readFiles() : [],
     ]);
     const result = {
       html: html.status === 'fulfilled' ? html.value : '',
@@ -126,32 +126,41 @@ export async function readClipboard(mode: PasteMode): Promise<ClipboardContent> 
 
 export function preparePaste(mode: Exclude<PasteMode, 'attachment'>, { html, text }: ClipboardContent, selection: string): PreparedPaste | undefined {
   if (mode === 'plain') return { data: { source: 'text', markdown: text } };
+  if (mode === 'html') {
+    const choice = htmlPasteChoice(html || clipboardHtmlSource(text));
+    if (choice) return { data: { source: 'html', markdown: choice.markdown }, block: choice.block };
+    return;
+  }
   if (mode === 'code-block' || mode === 'quote') {
     if (!text) return;
     const markdown = (mode === 'code-block' ? fencedClipboardText : quotedClipboardText)(text);
     return { data: { source: 'text', markdown }, block: true };
   }
   if (mode === 'table') {
-    const table = convertClipboard(html, '', true);
+    const table = convertClipboard(html || clipboardHtmlSource(text), '', true);
     if (table.markdown) return { data: table, block: true };
     const markdown = readClipboardGrid(text) ? text.trim() : clipboardTextTable(text, true);
     if (markdown) return { data: { source: 'text', markdown }, block: true };
     return;
   }
 
-  const data = convertClipboard(html, text);
+  const data = convertClipboard(html || clipboardHtmlSource(text), text);
   const url = clipboardUrl(text);
   if (url && !/<table\b/i.test(html) && !(data.source === 'html' && isStandaloneImage(data.markdown))) {
     return { data: { source: 'text', markdown: selection.trim() ? pasteLink(url, selection) : text }, preferText: true };
   }
-  if (!html.trim() && data.source === 'text') {
+  if (data.source === 'text') {
     const markdown = clipboardTextTable(text);
     if (markdown) return { data: { source: 'text', markdown }, block: true, preferText: true };
+    if (clipboardJson(text)) {
+      return { data: { source: 'text', markdown: fencedClipboardText(text.trim(), 'json') }, block: true, preferText: true };
+    }
   }
   return { data };
 }
 
 export function clipboardTableGrid({ html, text }: ClipboardContent, explicit = false) {
+  html ||= clipboardHtmlSource(text);
   if (/<table\b/i.test(html)) {
     const grid = readClipboardGrid(convertClipboard(html, '', true).markdown);
     if (grid) return grid;
@@ -166,6 +175,24 @@ export function clipboardTableGrid({ html, text }: ClipboardContent, explicit = 
 export function isStandaloneImage(markdown: string) {
   const tokens = Lexer.lexInline(markdown.trim());
   return tokens.length === 1 && tokens[0].type === 'image';
+}
+
+function clipboardHtmlSource(text: string) {
+  const source = text.trim();
+  if (/^<!doctype\s+html\b[^>]*>/i.test(source) ||
+    /^<(?:hr|img)(?=[\s/>])[^>]*>$/i.test(source)) return source;
+  const pairedTag = /^<(a|article|aside|b|blockquote|code|del|div|em|h[1-6]|html|i|li|ol|p|pre|section|span|strong|table|ul)(?=[\s>])[^>]*>[\s\S]*<\/\1\s*>/i;
+  if (pairedTag.test(source) && /<\/[a-z][\w-]*\s*>$/i.test(source)) return source;
+  return '';
+}
+
+function htmlPasteChoice(html: string) {
+  if (!html.trim()) return;
+  const markdown = DOMPurify.sanitize(html, {
+    USE_PROFILES: { html: true }, FORBID_TAGS: ['style'], FORBID_ATTR: ['style', 'class', 'id', 'name'], ALLOW_DATA_ATTR: false,
+  }).trim();
+  if (!markdown) return;
+  return { id: 'html', label: 'Paste as HTML', markdown, block: Lexer.lex(markdown).some((token) => token.type === 'html') };
 }
 
 function sanitizedClipboardHtml(html: string) {
@@ -200,6 +227,7 @@ export function clipboardChoices(clipboard: ClipboardContent, selection: string,
   markdownOptions?: MarkdownFormatOptions, allowTemplates = false): ClipboardFormats {
   const { html, files } = clipboard;
   const text = clipboard.text || (html && plainClipboardHtml(html));
+  const markup = html || clipboardHtmlSource(text);
   const choices: ClipboardChoice[] = [];
   const plainUrl = clipboardUrl(text);
   const richLink = html.trim() ? clipboardLink(sanitizedClipboardHtml(html), plainUrl) : undefined;
@@ -213,9 +241,9 @@ export function clipboardChoices(clipboard: ClipboardContent, selection: string,
     if (wikiEmbed) choices.push({ id: 'wiki-embed', label: 'Embed project item', markdown: wikiEmbed });
     choices.push({ id: 'quote', label: 'Quote', markdown: quotedClipboardText(text), block: true });
   }
-  const htmlTable = /<table\b/i.test(html);
+  const htmlTable = /<table\b/i.test(markup);
   const table = !htmlTable && /[\r\n]/.test(text) && /[,\t|]/.test(text) ? clipboardTableGrid({ ...clipboard, text }, true) : undefined;
-  let kind: PasteKind = url ? 'URL' : json ? 'JSON' : html.trim() ? 'rich text' : 'text';
+  let kind: PasteKind = url ? 'URL' : json ? 'JSON' : markup.trim() ? 'rich text' : 'text';
   if (htmlTable || (table && table.length > 1 && table[0].length > 1)) {
     const result = preparePaste('table', { ...clipboard, text }, '');
     if (result?.data.markdown) {
@@ -223,13 +251,12 @@ export function clipboardChoices(clipboard: ClipboardContent, selection: string,
       choices.push({ id: 'table', label: 'Markdown table', markdown: result.data.markdown, block: true });
     }
   }
-  if (html.trim()) {
-    const converted = convertClipboard(html, '');
-    if (converted.markdown) choices.push({ id: 'rich-markdown', label: 'Markdown from HTML', markdown: converted.markdown, block: true });
-    choices.push({ id: 'html-source', label: 'HTML source', markdown: fencedClipboardText(html, 'html'), block: true, advanced: true });
-  } else if (/^\s*<(?:!doctype html\b|(?:html|div|section|p|table|span|a|pre)(?=[\s>]))/i.test(text)) {
-    const converted = convertClipboard(text, '');
-    if (converted.markdown) choices.push({ id: 'html-to-markdown', label: 'Convert HTML source to Markdown', markdown: converted.markdown, block: true, advanced: true });
+  if (markup.trim()) {
+    const converted = convertClipboard(markup, '');
+    if (converted.markdown) choices.push({ id: html ? 'rich-markdown' : 'html-to-markdown', label: 'Markdown from HTML', markdown: converted.markdown, block: true });
+    const choice = htmlPasteChoice(markup);
+    if (choice) choices.push(choice);
+    choices.push({ id: 'html-source', label: 'HTML source', markdown: fencedClipboardText(markup, 'html'), block: true, advanced: true });
   }
   if (text.trim() && !url) choices.push(...textPasteChoices(text, html, json, markdownOptions)
     .filter((choice) => allowTemplates || !('template' in choice)));

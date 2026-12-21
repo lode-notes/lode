@@ -4,7 +4,7 @@ import type { TooltipView } from '@codemirror/view';
 import type { ClipboardChoice, ClipboardFormats } from './paste';
 import { preferredPasteFormat, savePasteFormat } from './paste-formats';
 
-export type PasteOptions = ClipboardFormats & { from: number; to: number; anchor: number };
+export type PasteOptions = ClipboardFormats & { from: number; to: number; anchor: number; format: string };
 
 let menuNumber = 0;
 
@@ -87,7 +87,7 @@ export function pasteOptionsMenu(
 
     const primary = list('Paste options');
     primary.append(button('Keep current format', () => select(), true));
-    for (const choice of options.choices.filter((choice) => !choice.advanced)) {
+    for (const choice of options.choices.filter((choice) => !choice.advanced && (choice.id !== 'normal' || options.format !== 'normal'))) {
       primary.append(button(choice.label, () => select(choice), true));
     }
     const advanced = document.createElement('div');

@@ -621,6 +621,7 @@
       }
       case 'paste-normal':
       case 'paste-plain':
+      case 'paste-html':
       case 'paste-table':
       case 'paste-code-block':
       case 'paste-quote':
@@ -899,7 +900,7 @@
   }
 
   function insertPaste(view: EditorView, range: PasteRange, markdown: string, block: boolean,
-    userEvent = 'input.paste', formats?: ClipboardFormats) {
+    userEvent = 'input.paste', formats?: ClipboardFormats, format = 'normal') {
     if (!markdown || editor !== view || !view.dom.isConnected || readonly || !pending.has(range)) return false;
     const { from, to } = range;
     if (block) markdown = attachmentBlock(markdown, view.state.sliceDoc(Math.max(0, from - 2), from),
@@ -909,7 +910,7 @@
     view.dispatch({ changes: { from, to, insert }, selection: { anchor: end },
       annotations: userEvent === 'input.attach' ? isolateHistory.of('full') : undefined, scrollIntoView: true, userEvent });
     if (formats?.choices.length) lastPaste = { doc: view.state.doc, options: {
-      ...formats, from, to: end, anchor: from + insert.toString().trimEnd().length,
+      ...formats, format, from, to: end, anchor: from + insert.toString().trimEnd().length,
     } };
     return true;
   }
@@ -940,7 +941,7 @@
       if (embeds !== links.join('\n\n')) choices.push({ id: 'file-embeds', label: 'Embed attachments', markdown: embeds, block: true });
       const formats: ClipboardFormats = { kind: 'attachments', choices };
       const chosen = resolvePasteFormat(markdown, true, formats);
-      return insertPaste(view, range, chosen.markdown, chosen.block, 'input.paste', formats);
+      return insertPaste(view, range, chosen.markdown, chosen.block, 'input.paste', formats, chosen.id);
     });
     // The editor becomes inert during the file write. Return focus so undo works right away.
     if (restoreFocus && canPaste(view, range) && view.dom.ownerDocument.activeElement === view.dom.ownerDocument.body) view.focus();
@@ -962,19 +963,19 @@
         return;
       }
     } else if (choice.block || view.state.sliceDoc(range.from, range.to) !== choice.markdown) {
-      insertPaste(view, range, choice.markdown, choice.block ?? false, 'input.paste', target);
+      insertPaste(view, range, choice.markdown, choice.block ?? false, 'input.paste', target, choice.id);
     }
     pending.delete(range);
   }
 
   function resolvePasteFormat(markdown: string, block: boolean, formats: ClipboardFormats | undefined) {
+    if (formats?.choices.length) formats.choices.unshift({ id: 'normal', label: 'Use normal format', markdown, block });
     const preferred = formats && preferredPasteFormat(formats.kind);
     const choice = preferred ? formats?.choices.find((option) => option.id === preferred) : undefined;
-    if (formats && choice && 'markdown' in choice && (choice.markdown !== markdown || Boolean(choice.block) !== block)) {
-      formats.choices.unshift({ id: 'normal', label: 'Use normal format', markdown, block });
-      return { markdown: choice.markdown, block: Boolean(choice.block) };
+    if (choice && 'markdown' in choice && (choice.markdown !== markdown || Boolean(choice.block) !== block)) {
+      return { id: choice.id, markdown: choice.markdown, block: Boolean(choice.block) };
     }
-    return { markdown, block };
+    return { id: 'normal', markdown, block };
   }
 
   function clipboardWikiEmbed(text: string) {
@@ -1033,20 +1034,24 @@
       }
       if (!result?.data.markdown) {
         if (mode === 'table') throw new Error('No rectangular table on the clipboard.');
+        if (mode === 'html') throw new Error('No HTML on the clipboard.');
         return;
       }
       const { data } = result;
       let markdown = data.markdown;
       if (mode === 'smart' && transform && !result.preferText) {
-        try { markdown = await transform(data); }
+        try {
+          const output = transform(data);
+          markdown = typeof output === 'string' ? output : await output;
+        }
         catch { /* Keep the original Markdown if the transform fails. */ }
       }
       if (!canPaste(view, range)) return;
-      const block = result.block || (data.source === 'html' && /^(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s?|```|~~~|\|.+\|$|<table\b)/m.test(markdown));
+      const block = result.block ?? (data.source === 'html' && /^(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s?|```|~~~|\|.+\|$|<table\b)/m.test(markdown));
       const formats = mode === 'smart' && request === pasteRequest ? describePaste(clipboard, selection) : undefined;
       const chosen = resolvePasteFormat(markdown, block, formats);
-      if (insertPaste(view, range, chosen.markdown, chosen.block, 'input.paste', formats)) {
-        onpaste(data.source);
+      if (insertPaste(view, range, chosen.markdown, chosen.block, 'input.paste', formats, chosen.id)) {
+        if (mode !== 'html' && chosen.id !== 'html') onpaste(data.source);
         openAutomaticPasteOptions(view, request);
       }
     } finally {
@@ -1075,7 +1080,7 @@
       const formats = request === pasteRequest ? describePaste({ html: '', text, files: [attachment] }) : undefined;
       if (formats) formats.kind = 'PDFs';
       const chosen = resolvePasteFormat(text, true, formats);
-      if (insertPaste(view, range, chosen.markdown, chosen.block, 'input.paste', formats)) {
+      if (insertPaste(view, range, chosen.markdown, chosen.block, 'input.paste', formats, chosen.id)) {
         onpaste('pdf', details);
         openAutomaticPasteOptions(view, request);
       }

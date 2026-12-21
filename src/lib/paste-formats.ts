@@ -100,7 +100,12 @@ export function textPasteChoices(text: string, html: string, json: object | unde
     if (markdown && markdown !== text) choices.push({ id, label, markdown, block, advanced: true });
   };
   const language = codeLanguage(text, html, json);
-  add('code', language ? `Code block (${language})` : 'Code block', fencedClipboardText(text, language), true);
+  choices.push({ id: 'code', label: language ? `Code block (${language})` : 'Code block', markdown: fencedClipboardText(text, language), block: true });
+  if (!json && !/[\r\n]/.test(text)) {
+    const delimiter = '`'.repeat([...text.matchAll(/`+/g)].reduce((size, [run]) => Math.max(size, run.length + 1), 1));
+    const value = text.startsWith('`') || text.endsWith('`') || (text.startsWith(' ') && text.endsWith(' ')) ? ` ${text} ` : text;
+    add('inline-code', 'Inline code', `${delimiter}${value}${delimiter}`);
+  }
   if (json) {
     try { add('formatted-json', 'Formatted JSON', fencedClipboardText(JSON.stringify(json, null, 2), 'json'), true); }
     catch { /* Very deeply nested JSON can still be pasted as a code block. */ }
