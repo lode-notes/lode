@@ -630,7 +630,7 @@
     : currentModal === 'new-base' ? 'Create base'
     : currentModal === 'command-buttons' ? 'Custom buttons'
     : currentModal === 'terminal' ? 'Project Terminal'
-    : currentModal === 'lode-sync' ? 'Lode Sync (beta)'
+    : currentModal === 'lode-sync' ? 'Lode Sync'
     : currentModal === 'vault-properties' ? 'Project properties' : currentModal === 'keyboard' ? 'Keyboard shortcuts'
     : currentModal === 'transfer-note-selection' ? selectionTransfer?.mode === 'move' ? 'Move selection to another note' : 'Copy selection to another note'
     : currentModal === 'project-icon' ? 'Customize file icon'

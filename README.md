@@ -46,7 +46,7 @@ You can also browse the [Lode documentation](https://docs.lodenotes.com/) and re
 | macOS 13.3+ (preview) | Use the signed, notarized universal DMG when listed. Apple silicon and Intel development ZIPs may also be available. |
 | iPhone (preview) | Xcode Simulator build when listed. Contributors wanted for physical-device testing and distribution. |
 
-See [GitHub Releases](https://github.com/lode-notes/lode/releases) for checksums and the [platform compatibility guide](docs/platform-compatibility.md) for requirements. Windows and Linux support two-way [Lode Sync](docs/site/src/content/docs/settings/sync.md). Compatible mobile builds queue Markdown creation, edits, renames, and deletions offline and open synced attachments on demand.
+See [GitHub Releases](https://github.com/lode-notes/lode/releases) for checksums and the [platform compatibility guide](docs/platform-compatibility.md) for requirements. [Lode Sync](docs/site/src/content/docs/settings/sync.md) is in production on Windows, Linux, and Android. Android queues Markdown creation, edits, renames, and deletions offline and opens synced attachments on demand.
 
 ## Build from source
 

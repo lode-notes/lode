@@ -1,19 +1,19 @@
 ---
-title: Lode Sync beta
+title: Lode Sync
 description: Sync selected notes and attachments on desktop, edit synced notes offline on mobile, and manage cloud copies.
 sidebar:
-  label: Lode Sync beta
+  label: Lode Sync
 ---
 
-Lode Sync is an optional paid service. App settings and plugin data stay local. See the [billing and trial page](https://lodenotes.com/sync/) for current availability.
+Lode Sync is now in production on Windows, Linux, and Android as of Lode 1.4.3. It’s an optional paid service. App settings and plugin data stay local. Visit the [Lode Sync account page](https://lodenotes.com/sync/) to start a trial or manage your subscription.
 
 For free scheduled backups of committed changes from your desktop to a Git remote you choose, see [Project Git](../workflows/git.md#schedule-free-git-backups). Use one sync method per project.
 
 | Platform | Sync support |
 | --- | --- |
 | Windows | Upload and download selected notes and folders. Opt in to automatic uploads for new attachments and download attachments on demand. |
-| Linux (beta) | Supports the same desktop Sync features. Use a local project on Linux kernel 5.6 or later and an unlocked Secret Service keyring (such as GNOME Keyring). |
-| Android (beta) | Create, edit, rename, and delete synced Markdown notes offline. Queue attachments for upload and open them on demand. |
+| Linux | Supports the same desktop Sync features. Use a local project on Linux kernel 5.6 or later and an unlocked Secret Service keyring (such as GNOME Keyring). |
+| Android | Create, edit, rename, and delete synced Markdown notes offline. Queue attachments for upload and open them on demand. |
 | macOS | The public preview is for local projects. Sync requires a configured test build. |
 | iPhone | Sync is available in configured test builds. See [GitHub Releases](https://github.com/lode-notes/lode/releases) for distribution. |
 

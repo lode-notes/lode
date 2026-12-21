@@ -1,6 +1,6 @@
 # Lode Sync: roadmap, clients, and protocol
 
-Lode Sync is an optional paid hosted service. The client, encryption code, and protocol are public; the official server implementation is private. The default Lode build edits, saves, searches, and exports local files without a Sync account or any backend checkout.
+Lode Sync is an optional paid hosted service in production on Windows, Linux, and Android. The client, encryption code, and protocol are public; the official server implementation is private. The default Lode build edits, saves, searches, and exports local files without a Sync account or any backend checkout.
 
 ## Product scope
 
@@ -13,9 +13,9 @@ Use a single sync service per project. Hosted deployment, billing, and recovery 
 
 [Project Git](site/src/content/docs/workflows/git.md#schedule-free-git-backups) is a free desktop plugin for scheduled backups of commits to a remote you configure. Its schedule runs locally while the project is open. Use a separate project for Lode Sync.
 
-## Windows preview
+## Desktop Sync
 
-Configured Windows preview builds support six-digit email sign-in, subscription status and usage, Stripe Checkout and the billing portal, and opt-in encrypted project enrollment. **Turn on Sync** confirms recovery-key setup and the reviewed upload selection together. The client persists the approval and project envelope before contacting the service and activates the worker once enrollment is confirmed. Individual attachments can be queued for upload. **Pause Sync on this device** stops the project worker and clears upload approval for that folder on this device. Local notes and attachments stay in place. Cloud access and syncing on other devices continue. Uploads require a fresh review on resume.
+Sync-enabled desktop builds support six-digit email sign-in, subscription status and usage, Stripe Checkout and the billing portal, and opt-in encrypted project enrollment. **Turn on Sync** confirms recovery-key setup and the reviewed upload selection together. The client persists the approval and project envelope before contacting the service and activates the worker once enrollment is confirmed. Individual attachments can be queued for upload. **Pause Sync on this device** stops the project worker and clears upload approval for that folder on this device. Local notes and attachments stay in place. Cloud access and syncing on other devices continue. Uploads require a fresh review on resume.
 
 The upload review shows which files will sync and why others stay on this device. Notes can contain up to 360 KiB (368,640 UTF-8 bytes), and attachments can be up to 26,214,367 bytes before encryption. Files blocked by these limits appear in **Sync activity**.
 
@@ -57,11 +57,11 @@ On the new device, sign into the same Sync account, select the project, and open
 
 Under **Cloud projects**, unlock the project and choose **Download the current cloud copy** to save its current notes, folders, and attachments. **Delete cloud project…** immediately revokes access to that cloud project, its history, and its backups on every device. Confirm with the selected project ID. Files already saved on each device stay there while the server queues cloud cleanup. To remove the local link to a missing cloud project, refresh the cloud project list and choose **Disconnect this project on this device**. Disconnecting keeps local files, saved keys, and recovery journals. Set up Sync and approve a fresh upload review to sync the folder again.
 
-### Cancellation and cloud retention (Windows beta)
+### Cancellation and cloud retention
 
 If you cancel in the billing portal, renewal stops for the whole account. Sync stays writable on all devices until the end of your current trial or paid period. After that, cloud projects become read-only. You can still pull notes, browse retained history, and download attachments. Local editing, saving, and export continue.
 
-For the Windows pilot, cloud copies remain read-only for **15 days after a trial ends without payment** or **60 days after paid access ends**. The Sync account shows the exact export deadline. Lode emails reminders around seven days and one day before retained projects expire. At the deadline, cloud access ends on every device and Lode queues removal from live storage. Notes and attachments already saved on your devices stay there. Resubscribing before the deadline preserves the remaining cloud copies and lets previously approved folders upload again. After the deadline, set up Sync and review uploads again. Individual revisions continue to expire on their own schedule. [Cloud retention policy](https://lodenotes.com/sync/retention/)
+Cloud copies remain read-only for **15 days after a trial ends without payment** or **60 days after paid access ends**. The Sync account shows the exact export deadline. Lode emails reminders around seven days and one day before retained projects expire. At the deadline, cloud access ends on every device and Lode queues removal from live storage. Notes and attachments already saved on your devices stay there. Resubscribing before the deadline preserves the remaining cloud copies and lets previously approved folders upload again. After the deadline, set up Sync and review uploads again. Individual revisions continue to expire on their own schedule. [Cloud retention policy](https://lodenotes.com/sync/retention/)
 
 ### Build and test the client
 
@@ -102,11 +102,11 @@ Use two independent profiles and projects. Enroll with a narrow selection and li
 
 Same-host staging checks passed on Windows 11 with independent profiles. Use the distribution build for email sign-in, browser billing, and the final smoke check.
 
-### Paid beta measurements
+### Billing and quota checks
 
 Staging covered email codes, Stripe sandbox Checkout and the portal, first payment, payment failure, renewal, webhook redelivery, and period-end cancellation. At entitlement expiry, uploads stop while local saves, pulls, history, and attachment downloads continue.
 
-Check both attachment boundaries. A 26,214,367-byte file produces exactly 25 MiB of ciphertext. One extra byte exceeds the cap. An account without room for a full reservation must keep the attachment queued and continue saving locally. The quota smoke used a usage fixture. Measure actual storage, payment fees, and support time during the pilot.
+Check both attachment boundaries. A 26,214,367-byte file produces exactly 25 MiB of ciphertext. One extra byte exceeds the cap. An account without room for a full reservation must keep the attachment queued and continue saving locally. The quota smoke used a usage fixture. Track storage, payment fees, and support time in production.
 
 ## macOS preview validation
 
@@ -118,26 +118,26 @@ Keep the macOS beta closed until a manually dispatched workflow passes the nativ
 
 1. Install and launch the app on Apple silicon and Intel. Use a fresh local macOS profile and disposable vaults on APFS. Open a vault through the folder picker, quit, reopen from **Open project**, and reselect the folder if prompted.
 2. Request and redeem a real six-digit staging email. Open Stripe sandbox Checkout in the default browser, complete a sandbox payment, and switch back to Lode. Check that Lode refreshes automatically and **Continue setup** appears once write access is granted. Open the billing portal, schedule a cancellation, and check the cancellation date and cloud export deadline after returning. Quit and reopen, check that the saved session and unlocked project key still work, then confirm sign-out clears the session and offline editing still works.
-3. Use a Windows preview as the peer. Enroll and approve a selected folder on one device, then link a new vault on the other with the same account and the recovery key. Check both directions after each device has its own upload approval. Save and rename an accented note with spaces while offline, quit and reopen offline, then reconnect. Check exact bytes, no duplicate, no excluded note, and both versions under the original item ID. Repeat with a case-only rename. Check that competing edits produce a recovery copy.
+3. Use a Sync-enabled Windows build as the peer. Enroll and approve a selected folder on one device, then link a new vault on the other with the same account and the recovery key. Check both directions after each device has its own upload approval. Save and rename an accented note with spaces while offline, quit and reopen offline, then reconnect. Check exact bytes, no duplicate, no excluded note, and both versions under the original item ID. Repeat with a case-only rename. Check that competing edits produce a recovery copy.
 4. Queue an attachment, reconnect and download it on the peer, compare the original bytes, and confirm that a second download cannot overwrite an existing file. Pause and narrow scope; local files must remain intact. After staging entitlement expiry, verify that uploads are blocked while pulls, attachment downloads, history, and local saves still work.
 
 For a worker-only staging check on a macOS runner you control, set the staging build variables from [Build and test the client](#build-and-test-the-client) and supply `LODE_SYNC_STAGING_TEST_TOKEN` for a **fresh, disposable** paid staging smoke account. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml lode_sync_staging_macos_two_vaults -- --ignored`. This checks the real service with two native vaults on one host; it does not verify the bundle, folder picker, Keychain across launches, email delivery, or browser checkout.
 
-Production Auth uses a verified Lode sender. Six-digit signup and returning sign-in passed against the hosted Auth service with two external mail providers. Verify sign-in again from the Windows build intended for the pilot before distributing it.
+Production Auth uses a verified Lode sender. Six-digit signup and returning sign-in passed against the hosted Auth service with two external mail providers. Verify sign-in from the Windows distribution build before publishing it.
 
-## Linux beta preview
+## Linux Sync
 
 Build with the [Sync service variables](#build-and-test-the-client) and use a desktop session with an unlocked default Secret Service keyring, such as GNOME Keyring. Sync stores the refresh token and unlocked project keys there. If the keyring is missing or locked, set it up or unlock it and retry. Ordinary local editing still works.
 
 Use a local project on a current Linux kernel (5.6 or later), outside Git and other synced folders, with no nested mounts. Sync uses exact local folder names for upload selection. For projects shared across operating systems, avoid names that differ only by case or Unicode normalization. On Linux, Sync preserves files displaced by remote edits in the hidden `.lode-sync-recovery` folder inside the project. These copies don't sync and aren't pruned automatically.
 
-For a first staging check, open **Settings → Lode Sync (beta)**, sign in with an emailed code, and link a new empty vault to a Windows test project using its passphrase or recovery key. Approve a limited upload selection, save and rename a note offline, restart and reconnect, and verify exact bytes and history on Windows. Check an attachment download and restart once more to verify session and keyring access. The optional native keyring test uses an unlocked keyring and writes disposable entries:
+For a first staging check, open **Settings → Lode Sync**, sign in with an emailed code, and link a new empty vault to a Windows test project using its passphrase or recovery key. Approve a limited upload selection, save and rename a note offline, restart and reconnect, and verify exact bytes and history on Windows. Check an attachment download and restart once more to verify session and keyring access. The optional native keyring test uses an unlocked keyring and writes disposable entries:
 
 ```sh
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib lode_sync_linux_keyring_round_trip -- --ignored
 ```
 
-## Mobile Sync preview
+## Mobile Sync
 
 In a configured Android or iPhone build, tap **Lode Sync**, sign in, and unlock with another device, the Sync passphrase, or the recovery key. Open the project from the Projects picker or choose **Open in workspace** in Sync. The file tree supports creating, renaming, and deleting empty folders.
 
@@ -157,7 +157,7 @@ Use **Quick capture to Inbox → Save to Inbox** for a quick note. If devices ed
 
 Android Keystore and iPhone Keychain protect the refresh token and project keys. The phone stores downloaded ciphertext and newly saved drafts in app-private storage excluded from backups. If the refresh token expires, you can still save locally and then sign out and sign back in to resume uploading. Before you confirm sign-out, Lode shows how many items have changes that are still only on this phone and offers **Export local ZIP** for each project. Signing out hides that account’s offline data until you sign back in. Uninstalling or clearing app storage removes any saves that haven’t uploaded.
 
-Before distributing either mobile preview, build with the authorized [Sync service variables](#build-and-test-the-client) and check against a disposable desktop project:
+Before distributing a mobile Sync build, build with the authorized [Sync service variables](#build-and-test-the-client) and check against a disposable desktop project:
 
 1. Edit a downloaded note twice in airplane mode, then force-stop and reopen Lode. Verify the latest exact text is queued. Reconnect and check the existing desktop note and its history, then edit the note on desktop and check that it refreshes on mobile.
 2. Edit the same note on two offline devices, reconnect in both orders, and verify both texts remain available. Repeat when the peer renames or deletes the note. Save the mobile conflict as a new Inbox note and verify that the original stays intact.
@@ -186,7 +186,7 @@ Use a signed-in Supabase user's JWT with these PostgREST RPCs (`POST /rest/v1/rp
 
 - **Push/pull:** Reuse the exact operation ID and request on retry. Keep pending data until ACK; a conflict needs a deliberate revision or a new conflict-copy ID. Preserve both sides of edit/edit and edit/delete conflicts. Apply and persist each pull page before advancing its cursor. If the cursor has expired, resnapshot without discarding local edits or queued operations. The snapshot is a live scan: replay changes newer than its watermark, ignoring a change if a snapshot item already has that revision or a later one. Restart a snapshot if its watermark expires mid-scan.
 - **Attachments:** Encrypt first, reserve with the exact ciphertext byte count, `POST /storage/v1/object/lode-sync/<object_name>` with the user's token and `Content-Type: application/octet-stream`, then push the encrypted attachment metadata and reservation ID. No upsert. If the upload ACK was lost and retry reports the object exists, try the push; it verifies the uploaded byte count. Download linked blobs with the user's token via `POST /functions/v1/sync-download` with `{"attachment_id":"<attachment_uuid>"}`. Success streams raw ciphertext with `Cache-Control: private, no-store`; direct Storage reads and signed Storage URLs are unavailable to clients. Before writing a file, verify its authentication tag and compare its length and SHA-256 against the values in the decrypted attachment record. An expired reservation requires a fresh UUID. Live and historical versions of the **same** item may reuse the same immutable blob.
-- **Limits and retention:** The pilot limits are 250 MB (250,000,000 bytes) per account, 25 MiB per encrypted attachment, 512 KiB per encrypted record, and 4 KiB per project envelope. A pending upload temporarily reserves the full 25 MiB until linked or cleaned up; reserve immediately before upload and avoid long queues of simultaneous reservations. The account limit includes synced notes, retained history, and blobs. See [cancellation and cloud retention](#cancellation-and-cloud-retention-windows-beta) for the pilot policy. Post-pilot retention is not set.
+- **Limits and retention:** The account limits are 250 MB (250,000,000 bytes) per account, 25 MiB per encrypted attachment, 512 KiB per encrypted record, and 4 KiB per project envelope. A pending upload temporarily reserves the full 25 MiB until linked or cleaned up; reserve immediately before upload and avoid long queues of simultaneous reservations. The account limit includes synced notes, retained history, and blobs. See [cancellation and cloud retention](#cancellation-and-cloud-retention) for the retention policy.
 - **Billing:** `POST /functions/v1/sync-billing` with `{"action":"status"}` and the user's bearer token returns Stripe's subscription state, the available Checkout offer (`trial`, `paid`, or `null`), and `next_charge_at` and `cancellation_at` as ISO timestamps or `null`. Use it for billing controls and dates. `lode_sync_status` reports Sync access and the cloud export deadline in `retain_until`. Request a URL with `checkout`, `portal`, or `update_payment_method` and open it in the system browser. Refresh billing status if Checkout returns `manage_existing_subscription`. If `checkout_not_open` includes `retry_at`, wait until that time (Unix seconds) before starting a new session. Only the hosted service grants write access. Local saving must continue if a subscription, quota, or connection blocks upload.
 
 ### Version 1 encryption format
@@ -197,9 +197,9 @@ Use a signed-in Supabase user's JWT with these PostgREST RPCs (`POST /rest/v1/rp
 - **Project name:** Record framing with kind 4, the project UUID in both ID slots, no attachment ID, and an encrypted UTF-8 name. A name change uses one encryption grant. Project names use the existing project list and require no separate polling endpoint.
 - **Device approval:** Lode uses HPKE with X25519, HKDF-SHA256, and ChaCha20-Poly1305 to encrypt the project key to the new device’s temporary public key. The code binds the verified account, project, request ID, and expiry. The key transfer uses the two devices and their user-chosen method for exchanging codes.
 
-## Windows beta milestones
+## Release validation
 
 1. Run email sign-in, Checkout, portal, webhook, and entitlement checks on the distribution build.
 2. Verify scheduled production backup and an isolated restore, including owner decryption and account isolation. Keep the deployment and evidence in the private runbooks.
-3. Run the invitation-only Windows pilot and measure usage, fees, and support time through a paid billing cycle.
-4. Validate the distribution builds for [macOS](#macos-preview-validation), [Linux](#linux-beta-preview), and [mobile](#mobile-sync-preview) before expanding access.
+3. Monitor usage, fees, and support time through a paid billing cycle.
+4. Validate the distribution builds for [macOS](#macos-preview-validation), [Linux](#linux-sync), and [mobile](#mobile-sync) before distributing them.

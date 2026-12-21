@@ -1,11 +1,11 @@
 ---
-title: Lode changes since v1.4.2
-description: Review changes after Lode v1.4.2 to editing, search, Sync, downloads, and official plugins.
+title: What’s new in Lode v1.4.3
+description: See what changed in Lode v1.4.3, including the production launch of Lode Sync, editing and search, and Linux AppImage support.
 sidebar:
   label: What’s new
 ---
 
-These changes are in Lode’s development branch or in separately versioned official plugins. Check [GitHub Releases](https://github.com/lode-notes/lode/releases) for features in your installed app, and [refresh the official plugin catalog](../settings/plugins.md#downloadable-official-plugins) for compatible plugin updates. See the [commits since v1.4.2](https://github.com/lode-notes/lode/compare/v1.4.2...main) for the source history.
+See the [v1.4.3 release](https://github.com/lode-notes/lode/releases/tag/v1.4.3) for downloads and [changes since v1.4.2](https://github.com/lode-notes/lode/compare/v1.4.2...v1.4.3) for the source history. [Refresh the official plugin catalog](../settings/plugins.md#downloadable-official-plugins) to see compatible plugin updates.
 
 ## Editing and organizing
 
@@ -18,9 +18,9 @@ These changes are in Lode’s development branch or in separately versioned offi
 
 ## Downloads, updates, and Sync
 
-- Linux packaging adds an x86-64 AppImage and Flatpak store metadata. The macOS workflow produces a signed and notarized universal DMG for Apple silicon and Intel. Check the download page for available assets. [Install Lode](install.md)
+- Linux downloads include an x86-64 AppImage, a Debian package, and a Flatpak bundle. Check the download page for Apple builds and other packages. [Install Lode](install.md)
 - Updater-enabled Windows installers, Linux AppImages, and macOS apps can download and apply signed updates from **Settings → General → Updates**. [Update Lode](install.md#update-lode)
-- Turn on paid Sync from one desktop setup flow and open a cloud project in a new local folder on a second desktop. Compatible Android and iPhone builds queue Markdown creation, edits, renames, and deletions offline, open synced attachments on demand, and preserve overlapping edits as recovered copies. [Lode Sync](../settings/sync.md)
+- Lode Sync is in production on Windows, Linux, and Android. Set up Sync on desktop and open the project on a second device. Android queues offline edits and preserves overlapping edits as recovered copies. [Lode Sync](../settings/sync.md)
 
 ## Official plugins
 

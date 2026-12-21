@@ -39,4 +39,4 @@ After staging all resolutions in a merge, review the staged list and choose **Co
 
 Stage and commit the files you want to back up. Saved edits, staged edits, and untracked files stay on your device until you commit them. A run skips when there are uncommitted changes or an operation is in progress. Diverged branches pause the schedule for review, and changing the branch or remote requires a fresh confirmation. After resolving the issue in Git, select **Review and resume**.
 
-Use Git directly for linked worktrees, custom helpers, hooks, or signed commits. Don't enroll a Git project in [Lode Sync beta](../settings/sync.md).
+Use Git directly for linked worktrees, custom helpers, hooks, or signed commits. Don't enroll a Git project in [Lode Sync](../settings/sync.md).

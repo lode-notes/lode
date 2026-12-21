@@ -78,4 +78,4 @@ Prefix these paths with the public docs URL. Use the built page or heading ancho
 | Import PDF / Paste Lab OCR | How OCR works | `import-export/pdf-and-ocr/#recognize-text-with-ocr` |
 | Print and export | Export with Pandoc | `import-export/export/#export-to-word-and-other-formats-with-pandoc` |
 | Community plugins | Installing and enabling plugins | `settings/plugins/#install-and-enable-a-community-plugin` |
-| Lode Sync (beta) | Set up a second device | `settings/sync/#sync-a-project-and-link-a-second-device` |
+| Lode Sync | Set up a second device | `settings/sync/#sync-a-project-and-link-a-second-device` |

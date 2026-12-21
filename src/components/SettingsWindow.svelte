@@ -5,7 +5,7 @@
     layout: { title: 'Layout', guide: '/settings/appearance-and-layout/#arrange-the-editor-and-sidebars' },
     keyboard: { title: 'Keyboard shortcuts', guide: '/settings/keyboard-shortcuts/' },
     advanced: { title: 'Backups', guide: '/notes/file-recovery/' },
-    'lode-sync': { title: 'Lode Sync (beta)', guide: '/settings/sync/' },
+    'lode-sync': { title: 'Lode Sync', guide: '/settings/sync/' },
     plugins: { title: 'Official plugins', guide: '/settings/plugins/' },
     'community-plugins': { title: 'Community plugins', guide: '/settings/plugins/#install-and-enable-a-community-plugin' },
     about: { title: 'About', guide: null },
