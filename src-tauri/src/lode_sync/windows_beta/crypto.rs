@@ -1,4 +1,4 @@
-use super::{Api, Session};
+use super::{Api, ApiError, Session};
 use aes_gcm::{
     aead::{Aead, KeyInit, Payload},
     Aes256Gcm, Nonce,
@@ -258,19 +258,18 @@ impl EncryptionGrant {
         api: &Api,
         session: &Session,
         project: Uuid,
-    ) -> std::result::Result<Self, String> {
+    ) -> std::result::Result<Self, ApiError> {
         let reply: serde_json::Value = api
             .post(
                 "rest/v1/rpc/lode_sync_grant_file_encryption",
                 Some(&session.access),
                 serde_json::json!({"p_project_id": project}),
             )
-            .await
-            .map_err(|e| e.message())?;
+            .await?;
         match reply["status"].as_str() {
             Some("granted") if reply["project_id"].as_str().and_then(|id| id.parse().ok()) == Some(project) => Ok(Self(project)),
-            Some("exhausted") => Err("This project's encryption budget is exhausted. Local changes are safe; contact Lode support before uploading again.".into()),
-            _ => Err("Lode Sync did not grant a file encryption.".into()),
+            Some("exhausted") => Err(ApiError::GrantDenied("This project's encryption budget is exhausted. Local changes are safe; contact Lode support before uploading again.")),
+            _ => Err(ApiError::GrantDenied("Lode Sync did not grant a file encryption.")),
         }
     }
 

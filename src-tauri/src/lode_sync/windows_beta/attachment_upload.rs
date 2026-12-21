@@ -17,6 +17,7 @@ const CONFLICT: &str = "The cloud attachment changed. The upload is still queued
 #[derive(Debug)]
 pub(super) enum UploadError {
     Quota,
+    Retryable(String),
     Other(String),
 }
 
@@ -25,7 +26,7 @@ impl UploadError {
     pub(super) fn message(&self) -> &str {
         match self {
             Self::Quota => STORAGE_QUOTA_MESSAGE,
-            Self::Other(message) => message,
+            Self::Retryable(message) | Self::Other(message) => message,
         }
     }
 }
@@ -34,6 +35,8 @@ impl From<ApiError> for UploadError {
     fn from(error: ApiError) -> Self {
         if error.storage_quota_exceeded() {
             Self::Quota
+        } else if error.retryable() {
+            Self::Retryable(error.message())
         } else {
             Self::Other(error.message())
         }
@@ -56,7 +59,7 @@ impl From<UploadError> for String {
     fn from(error: UploadError) -> Self {
         match error {
             UploadError::Quota => STORAGE_QUOTA_MESSAGE.into(),
-            UploadError::Other(message) => message,
+            UploadError::Retryable(message) | UploadError::Other(message) => message,
         }
     }
 }
@@ -84,7 +87,7 @@ impl Upload {
         approved_under: Option<Uuid>,
         metadata: &Metadata,
         bytes: &[u8],
-    ) -> Result<Self> {
+    ) -> std::result::Result<Self, UploadError> {
         if !super::record::relative_path_ok(&metadata.path) {
             return Err(super::record::PORTABLE_NAME_ERROR.into());
         }
@@ -154,8 +157,14 @@ impl Upload {
         ).await
     }
 
-    pub(super) async fn upload_blob(&self, api: &Api, session: &Session, bytes: Vec<u8>) -> bool {
-        api.client
+    pub(super) async fn upload_blob(
+        &self,
+        api: &Api,
+        session: &Session,
+        bytes: Vec<u8>,
+    ) -> std::result::Result<(), ApiError> {
+        let response = api
+            .client
             .post(
                 api.url
                     .join(&format!("storage/v1/object/lode-sync/{}", self.attachment,))
@@ -167,7 +176,13 @@ impl Upload {
             .body(bytes)
             .send()
             .await
-            .is_ok_and(|r| r.status().is_success())
+            .map_err(|_| ApiError::Offline)?;
+        let status = response.status();
+        if status.is_success() {
+            Ok(())
+        } else {
+            Err(ApiError::Rejected(status, Default::default()))
+        }
     }
 
     pub(super) async fn submit(
@@ -176,17 +191,17 @@ impl Upload {
         session: &Session,
         bytes: Vec<u8>,
     ) -> std::result::Result<Submission, UploadError> {
-        let uploaded = match self.reserve(api, session, bytes.len()).await {
+        let upload = match self.reserve(api, session, bytes.len()).await {
             Ok(response) if response["object_name"] == self.attachment.to_string() => {
                 match response["state"].as_str() {
-                    Some("linked") => true,
+                    Some("linked") => Ok(()),
                     Some("reserved") => self.upload_blob(api, session, bytes).await,
                     _ => return Err("Unexpected Lode Sync attachment reservation state.".into()),
                 }
             }
             // Still try the exact push: a previously accepted operation can
             // be replayed without re-uploading the blob.
-            Err(e) if reservation_unavailable(&e) => false,
+            Err(e) if reservation_unavailable(&e) => Err(e),
             Err(e) => return Err(e.into()),
             Ok(_) => return Err("Unexpected Lode Sync attachment reservation.".into()),
         };
@@ -203,8 +218,13 @@ impl Upload {
             Err(e) if reservation_unavailable(&e) => Ok(Submission::Expired),
             // Includes a lost Storage ACK and a duplicate response. The push
             // above checks the stored size; only retry when it cannot link it.
-            Err(e) if !uploaded && e.postgres("P0001", "attachment upload missing or wrong size") => {
-                Err("Could not finish the Lode Sync attachment upload. It will retry automatically.".into())
+            Err(e) if upload.is_err() && e.postgres("P0001", "attachment upload missing or wrong size") => {
+                let message = "Could not finish the Lode Sync attachment upload. It will retry automatically.";
+                if upload.is_err_and(|error| error.retryable()) {
+                    Err(UploadError::Retryable(message.into()))
+                } else {
+                    Err(message.into())
+                }
             }
             Err(e) => Err(e.into()),
         }
@@ -248,9 +268,9 @@ impl AttachmentEdit {
         blob: &Blob,
         base: u64,
         metadata: &Metadata,
-    ) -> Result<Self> {
+    ) -> std::result::Result<Self, UploadError> {
         let grant = crypto::EncryptionGrant::request(api, session, blob.project).await?;
-        Self::seal_rename(grant, key, blob, base, metadata)
+        Ok(Self::seal_rename(grant, key, blob, base, metadata)?)
     }
 
     fn seal_rename(
@@ -319,6 +339,36 @@ impl AttachmentEdit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::ErrorBody;
+    use reqwest::StatusCode;
+
+    #[test]
+    fn upload_errors_preserve_retryability() {
+        for error in [
+            ApiError::Offline,
+            ApiError::Rejected(StatusCode::REQUEST_TIMEOUT, Default::default()),
+            ApiError::Rejected(StatusCode::TOO_MANY_REQUESTS, Default::default()),
+            ApiError::Rejected(StatusCode::SERVICE_UNAVAILABLE, Default::default()),
+        ] {
+            let message = error.message();
+            assert!(
+                matches!(UploadError::from(error), UploadError::Retryable(text) if text == message)
+            );
+        }
+        for error in [
+            ApiError::Invalid,
+            ApiError::Rejected(StatusCode::FORBIDDEN, Default::default()),
+            ApiError::GrantDenied("Encryption budget exhausted"),
+        ] {
+            assert!(matches!(UploadError::from(error), UploadError::Other(_)));
+        }
+        let quota = ApiError::Rejected(StatusCode::BAD_REQUEST, ErrorBody {
+            code: Some("P0001".into()),
+            message: Some("storage quota exceeded".into()),
+            ..ErrorBody::default()
+        });
+        assert!(matches!(UploadError::from(quota), UploadError::Quota));
+    }
 
     #[test]
     fn attachment_rename_reuses_its_blob_and_replays_the_same_request() {

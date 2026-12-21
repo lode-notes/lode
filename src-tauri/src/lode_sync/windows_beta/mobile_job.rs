@@ -37,6 +37,7 @@ async fn run(api: &Api, target: &credentials::Target) -> bool {
             }
         };
         match round {
+            Ok(round) if round.retry => return true,
             Ok(round) if round.issue.is_some() => return false, // Foreground shows errors that need review.
             Ok(round) if !round.changed && !round.more => break,
             Ok(_) => {}

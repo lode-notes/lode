@@ -508,7 +508,7 @@ pub(in crate::lode_sync::windows_beta::project) async fn verify_upload(
         .reserve(api, session, ciphertext.len())
         .await
         .map_err(|e| e.message())?;
-    if !upload.upload_blob(api, session, ciphertext.clone()).await {
+    if upload.upload_blob(api, session, ciphertext.clone()).await.is_err() {
         return Err("Could not stage the lost Storage acknowledgment fixture.".into());
     }
     if upload

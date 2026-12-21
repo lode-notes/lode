@@ -1257,7 +1257,9 @@ impl Worker {
                     "A Markdown note exceeds the sync record limit. It was saved locally.".into(),
                 );
             }
-            let grant = crypto::EncryptionGrant::request(api, session, project).await?;
+            let grant = crypto::EncryptionGrant::request(api, session, project)
+                .await
+                .map_err(String::from)?;
             let context = crypto::Content::Record {
                 project,
                 item: id,

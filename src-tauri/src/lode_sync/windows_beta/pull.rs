@@ -225,7 +225,7 @@ impl Snapshot {
             let response = api
                 .post("rest/v1/rpc/lode_sync_snapshot", Some(&session.access), scan.request(project))
                 .await
-                .map_err(|err| io::Error::other(err.message()))?;
+                .map_err(io::Error::other)?;
             match scan.stage_page(response, cursor)? {
                 SnapshotProgress::More => continue,
                 SnapshotProgress::Expired => return Ok(None),

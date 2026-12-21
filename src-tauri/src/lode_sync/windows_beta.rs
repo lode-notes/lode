@@ -246,7 +246,7 @@ impl RemoteProject {
     }
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct ErrorBody {
     error_code: Option<String>,
     error: Option<String>,
@@ -255,16 +255,24 @@ struct ErrorBody {
     message: Option<String>,
 }
 
+#[derive(Debug)]
 enum ApiError {
     Offline,
     Invalid,
     Rejected(StatusCode, ErrorBody),
+    GrantDenied(&'static str),
 }
 
 const STORAGE_QUOTA_MESSAGE: &str =
     "The Lode Sync account is at or near its cloud storage limit. This upload is queued and the local file is unchanged.";
 
 impl ApiError {
+    fn retryable(&self) -> bool {
+        matches!(self, Self::Offline)
+            || matches!(self, Self::Rejected(status, _) if status.is_server_error()
+                || matches!(*status, StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS))
+    }
+
     fn postgres(&self, code: &str, message: &str) -> bool {
         matches!(self, Self::Rejected(status, body) if status.is_client_error()
             && body.code.as_deref() == Some(code) && body.message.as_deref() == Some(message))
@@ -319,6 +327,7 @@ impl ApiError {
             return "This cloud project is no longer available. List cloud projects in Lode Sync settings to check its status.".into();
         }
         match self {
+            Self::GrantDenied(message) => (*message).into(),
             Self::Offline => {
                 "Could not reach Lode Sync. Check your connection and try again.".into()
             }
@@ -360,6 +369,20 @@ impl ApiError {
                 _ => "Lode Sync could not complete the request. Try again later.".into(),
             },
         }
+    }
+}
+
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message())
+    }
+}
+
+impl std::error::Error for ApiError {}
+
+impl From<ApiError> for String {
+    fn from(error: ApiError) -> Self {
+        error.message()
     }
 }
 

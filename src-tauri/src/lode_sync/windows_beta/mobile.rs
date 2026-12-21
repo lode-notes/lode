@@ -3,7 +3,7 @@ use super::{
     configured, credentials, crypto,
     mobile_store::{self, note_context, note_revision, quota_retry_at, upload_time, EncryptedNote, Store},
     pull::{Checkpoint, Outcome},
-    Api, Session, STATE, STORAGE_QUOTA_MESSAGE,
+    Api, ApiError, Session, STATE, STORAGE_QUOTA_MESSAGE,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -579,6 +579,8 @@ struct Tick {
     projects: Vec<ProjectSync>,
     #[serde(skip)]
     quota_blocked: bool,
+    #[serde(skip)]
+    retry: bool,
 }
 
 impl Tick {
@@ -597,6 +599,10 @@ impl Tick {
             Err(UploadError::Quota) => {
                 self.quota_blocked = true;
                 Ok(())
+            }
+            Err(UploadError::Retryable(message)) => {
+                self.retry = true;
+                Err(message)
             }
             other => other.map_err(String::from),
         }
@@ -692,6 +698,7 @@ async fn tick(api: &Api, target: &credentials::Target) -> Result<Tick> {
         result.changed |= progress.changed;
         result.more |= progress.more;
         result.recovered |= progress.recovered;
+        result.retry |= progress.retry;
         let issue = issue.or_else(|| progress.quota_blocked.then(|| STORAGE_QUOTA_MESSAGE.into()));
         result.projects.push(ProjectSync { id: project, last_sync, more: progress.more, issue, attachment_issue });
     }
@@ -999,7 +1006,10 @@ async fn pull_notes(
     } else {
         let reply = api.post("rest/v1/rpc/lode_sync_pull", Some(&session.access), json!({
             "p_project_id": store.project, "p_after": cursor.to_string(),
-        })).await.map_err(|error| error.message())?;
+        })).await.map_err(|error| {
+            result.retry |= error.retryable();
+            error.message()
+        })?;
         checkpoint.apply_page(cursor, reply, |_, row| apply(row)).map_err(local_error)?
     };
     if outcome == Outcome::SnapshotRequired {
@@ -1017,8 +1027,15 @@ async fn pull_notes(
                 apply,
             )
             .await
-            .map_err(local_error)?;
+            .map_err(|error| {
+                result.retry |= error
+                    .get_ref()
+                    .and_then(|source| source.downcast_ref::<ApiError>())
+                    .is_some_and(ApiError::retryable);
+                local_error(error)
+            })?;
         if outcome == Outcome::SnapshotRequired {
+            result.retry = true;
             return Err("The cloud snapshot expired during download. Lode will retry.".into());
         }
     }
