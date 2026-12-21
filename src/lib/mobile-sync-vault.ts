@@ -1,4 +1,4 @@
-import { attachmentBase64, mobileSync, mobileSyncProjectName, type MobileSyncProject, type SyncedBatch, type SyncedNoteChange } from './mobile-sync';
+import { attachmentBase64, mobileSync, mobileSyncProjectName, type MobileDeviceExport, type MobileSyncProject, type SyncedBatch, type SyncedNoteChange } from './mobile-sync';
 import { fileName, isMarkdown, isReservedFileName, noteTitle, parentPath, safeRelative } from './paths';
 import { DesktopVault, imageType, mediaMimeType, OutsideEdit, type StorageCapabilities, type VaultEntry } from './vault';
 
@@ -175,8 +175,12 @@ export class MobileSyncVault extends DesktopVault {
   override renameFolder(path: string, destination: string) { return this.changeFolder(path, destination); }
   override removeEmptyFolder(path: string) { return this.changeFolder(path, null); }
 
-  exportProject() {
-    return mobileSync<string | null>({ type: 'export_project', project: this.project.id, name: this.name });
+  exportDeviceNotes() {
+    return mobileSync<MobileDeviceExport | null>({ type: 'export_project', project: this.project.id, name: this.name });
+  }
+
+  exportCloudProject() {
+    return mobileSync<string | null>({ type: 'export_cloud_project', project: this.project.id, name: this.name });
   }
 
   async changeNotes(title: string, changes: SyncedNoteChange[]) {

@@ -875,6 +875,30 @@ impl<'a> Store<'a> {
     }
 
     #[cfg(mobile)]
+    pub(super) fn export_queued_attachment(
+        &self,
+    ) -> io::Result<Option<(Uuid, String, Zeroizing<Vec<u8>>)>> {
+        if let Some((item, _, metadata, bytes)) = self.attachment_draft()? {
+            return Ok(Some((item, metadata.path, bytes)));
+        }
+        // A restart during upload cleanup can leave just the staged request.
+        let Some(upload) = self.staged_attachment()? else {
+            return Ok(None);
+        };
+        if upload.project != self.project || upload.approved_under.is_some() {
+            return Err(invalid("Invalid mobile attachment queue binding."));
+        }
+        let (metadata, blob) = upload.metadata(self.key).map_err(io::Error::other)?;
+        let ciphertext = STANDARD
+            .decode(&upload.ciphertext)
+            .map_err(io::Error::other)?;
+        let bytes = blob
+            .verify(self.key, &ciphertext)
+            .map_err(io::Error::other)?;
+        Ok(Some((upload.item, metadata.path, bytes)))
+    }
+
+    #[cfg(mobile)]
     pub(super) fn stage_attachment(&self, upload: &Upload) -> io::Result<()> {
         write_json(&self.attachment_stage_dir(), Uuid::nil(), upload)
     }
@@ -1049,12 +1073,15 @@ impl<'a> Store<'a> {
         Ok(notes)
     }
 
-    #[cfg(mobile)]
+    #[cfg(any(mobile, test))]
     pub(super) fn export_notes(&self) -> io::Result<Vec<(Uuid, String, String)>> {
         let mut notes = Vec::new();
         let mut bytes = 0;
-        for note in self.notes()?.into_iter().filter(|note| note.state != "conflict") {
-            if let Some(current) = self.note(note.item, false)? {
+        let mut summaries = self.notes()?;
+        // If paths collide, keep the current note at its original ZIP path.
+        summaries.sort_by_key(|note| note.state == "conflict");
+        for note in summaries {
+            if let Some(current) = self.note(note.item, note.state == "conflict")? {
                 let text = current.record.text.unwrap_or_default();
                 bytes += text.len();
                 if bytes > 64 * 1024 * 1024 || notes.len() == 20_000 {
@@ -1181,6 +1208,48 @@ mod tests {
         assert_eq!(metadata.sha256, super::super::record::digest(payload));
         reopened.clear_attachment_draft().unwrap();
         assert!(reopened.attachment_draft().unwrap().is_none());
+    }
+
+    #[test]
+    fn device_export_preserves_queued_edits_and_both_versions_of_a_conflict() {
+        let account = tempfile::tempdir().unwrap();
+        let key = Zeroizing::new([7; 32]);
+        let store = Store::new(account.path(), Uuid::new_v4(), &key);
+        store.initialize().unwrap();
+        let (conflicted, edited, deleted, operation) = (
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        );
+        for (item, path) in [
+            (conflicted, "Plan.md"),
+            (edited, "Queue.md"),
+            (deleted, "Deleted.md"),
+        ] {
+            store
+                .apply(row(&store, item, operation, 1, path, "Cloud text"))
+                .unwrap();
+        }
+        store
+            .save_edit(conflicted, operation, "Plan.md".into(), "Draft\r\n".into())
+            .unwrap();
+        let draft = store.note(conflicted, false).unwrap().unwrap();
+        store.conflict(conflicted, draft.operation).unwrap();
+        store
+            .save_edit(edited, operation, "Queue.md".into(), "Queued edit".into())
+            .unwrap();
+        store.delete_note(deleted, operation).unwrap();
+
+        assert_eq!(
+            store.export_notes().unwrap(),
+            [
+                (conflicted, "Plan.md".into(), "Cloud text".into()),
+                (edited, "Queue.md".into(), "Queued edit".into()),
+                (conflicted, "Plan.md".into(), "Draft\r\n".into()),
+            ]
+        );
+        assert!(store.note(conflicted, true).unwrap().is_some());
     }
 
     #[test]

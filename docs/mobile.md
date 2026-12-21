@@ -25,7 +25,7 @@ Lode uses the open or most recently opened project when available. If there is n
 
 1. On desktop, ZIP the **contents** of a project folder, so its top-level notes and folders are at the root of the ZIP.
 2. On your phone, open **Projects on this device**, enter a new project name, and tap **Import ZIP**. Lode makes a copy. Edits don't modify the original ZIP or desktop folder.
-3. To move changes back or keep an independent backup, use **Export current project as ZIP**. On Android, choose a destination in the system save picker. On iPhone, open **Files → On My iPhone → Lode → Lode Exports** and move or share the ZIP.
+3. To move changes back or keep an independent backup, use **Export current project as ZIP** for a local project or **Export notes saved on this device** for a [synced project](lode-sync.md#mobile-sync-preview). On Android, choose a destination in the system save picker. On iPhone, open **Files → On My iPhone → Lode → Lode Exports** and move or share the ZIP.
 
 Export a copy outside the app before uninstalling or clearing app storage. The ZIP includes project files and attachments, not the local recovery database, app settings, or plugin installs. ZIPs are limited to 512 MiB compressed, 1 GiB unpacked, and 20,000 entries. Use UTF-8 paths that work on Windows, macOS, and Linux. Case-conflicting names and links to files outside the project are not supported in ZIPs; common system metadata and `.git` are skipped.
 

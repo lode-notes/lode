@@ -188,7 +188,7 @@ pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
         action @ (Action::NoteHistory { .. } | Action::CompareNoteHistory { .. } | Action::RestoreNoteText { .. }) => {
             history::run(api, &target, action).await
         }
-        Action::ExportProject { project, name } => archive::export(app, api, &target, project, &name).await,
+        Action::ExportProject { project, name } => archive::export_device(app, target, project, name).await,
         Action::ExportCloudProject { project, name } => archive::export_cloud(app, api, &target, project, &name).await,
         Action::ListProjectBackups { project } => {
             let mut state = STATE.lock().await;

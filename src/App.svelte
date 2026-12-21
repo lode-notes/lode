@@ -238,7 +238,7 @@
   import { tagSchemaExample } from './lib/tag-schemas';
   import { firstSampleNote, hasSavedSampleNotes, loadSampleProject, loadSampleProjectRoot, sampleNoteStoragePrefix, sampleProjectRootKey, sampleProjectStorageKey } from './lib/sample';
   import { listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, printMobileDocument } from './lib/mobile';
-  import { listMobileSyncProjects, mobileSyncProjectName, refreshMobileSyncProjectNames, startMobileSync, type MobileSyncProject, type MobileSyncProgress } from './lib/mobile-sync';
+  import { listMobileSyncProjects, mobileSyncProjectName, refreshMobileSyncProjectNames, startMobileSync, type MobileDeviceExport, type MobileSyncProject, type MobileSyncProgress } from './lib/mobile-sync';
   import { MobileSyncVault } from './lib/mobile-sync-vault';
   import { syncActivityLabel, type SyncRound } from './lib/sync-activity';
 
@@ -681,6 +681,7 @@
   let mobileProjectName = $state('');
   let mobileProjectBusy = $state(false);
   let mobileProjectStatus = $state('');
+  let mobileDeviceExport = $state.raw<MobileDeviceExport>();
   let treePreferences = $state.raw(loadTreePreferences(null));
   const attachmentCheckMinutes = $derived(treePreferences.attachmentCheckMinutes);
   let attachmentJob = $state.raw<AbortController>();
@@ -2357,6 +2358,7 @@
       if (kind === 'recent-vaults') {
         mobileProjectName = '';
         mobileProjectStatus = '';
+        mobileDeviceExport = undefined;
         mobileSyncedProjects = [];
       }
       void listMobileProjects().then((names) => { mobileProjects = names; }).catch((error) => {
@@ -3485,21 +3487,44 @@
     } finally { mobileProjectBusy = false; }
   }
 
-  async function exportProjectArchive() {
+  async function exportProjectArchive(source: 'device' | 'cloud' = 'device') {
     const vault = model.vault;
     if (!desktop || !vault || model.busy || mobileProjectBusy || exportBusy || recordingPhase) return;
     uiError = '';
     if (mobileApp && !(vault instanceof MobileSyncVault)) return manageMobileProject('export', vault.name);
+    const inProjects = currentModal === 'recent-vaults';
+    if (inProjects) modalError = mobileProjectStatus = '';
+    mobileDeviceExport = undefined;
     exportBusy = true;
     try {
-      if (!await model.prepareToLeave()) throw new Error('Save or resolve your note changes before continuing.');
-      if (model.vault !== vault) return;
       if (vault instanceof MobileSyncVault) {
-        const saved = await vault.exportProject();
-        if (saved) notify(saved);
-      } else if (await invoke<boolean>('export_project_archive', { root: vault.root })) notify('Project archive exported');
-    } catch (error) { uiError = message(error); }
-    finally { exportBusy = false; }
+        if (source === 'cloud') {
+          const saved = await vault.exportCloudProject();
+          if (saved) mobileProjectStatus = saved;
+        } else {
+          const allEditsSaved = await model.flush();
+          if (model.vault !== vault) return;
+          const result = await vault.exportDeviceNotes();
+          if (!result) return;
+          const unsaved = allEditsSaved ? '' : ' Some open editor changes could not be saved and may be missing.';
+          if (inProjects) {
+            mobileDeviceExport = result;
+            mobileProjectStatus = result.saved + unsaved;
+          } else {
+            const report = result.unavailableAttachments.length || result.attachmentWarnings.length
+              ? ' See the attachment report inside the ZIP.' : '';
+            notify(result.saved + unsaved + report);
+          }
+        }
+      } else {
+        if (!await model.prepareToLeave()) throw new Error('Save or resolve your note changes before continuing.');
+        if (model.vault !== vault) return;
+        if (await invoke<boolean>('export_project_archive', { root: vault.root })) notify('Project archive exported');
+      }
+    } catch (error) {
+      if (inProjects) modalError = message(error);
+      else uiError = message(error);
+    } finally { exportBusy = false; }
   }
 
   async function openMobileSyncWorkspace(project: MobileSyncProject) {
@@ -9182,10 +9207,29 @@
       {#if !sampleProjectRoot}
         <button class="secondary" disabled={model.busy || mobileProjectBusy} onclick={openSampleProject}><FolderOpen size={16} /> Open sample project</button>
       {/if}
-      {#if model.vault}
-        <button class="secondary" disabled={mobileProjectBusy || model.busy || exportBusy} onclick={exportProjectArchive}>Export current project as ZIP</button>
+      {#if model.vault instanceof MobileSyncVault}
+        <button class="secondary" disabled={mobileProjectBusy || model.busy || exportBusy}
+          onclick={() => exportProjectArchive()}>Export notes saved on this device</button>
+        <p class="muted">Works offline and includes queued edits and saved conflict drafts.</p>
+        <button class="secondary" disabled={mobileProjectBusy || model.busy || exportBusy}
+          onclick={() => exportProjectArchive('cloud')}>Download complete cloud ZIP</button>
+        <p class="muted">Requires a connection. Includes the notes, folders, and attachments saved to Lode Sync.</p>
+      {:else if model.vault}
+        <button class="secondary" disabled={mobileProjectBusy || model.busy || exportBusy}
+          onclick={() => exportProjectArchive()}>Export current project as ZIP</button>
       {/if}
-      {#if mobileProjectBusy || mobileProjectStatus}<p class="muted" role="status">{mobileProjectBusy ? 'Working…' : mobileProjectStatus}</p>{/if}
+      {#if mobileProjectBusy || exportBusy || mobileProjectStatus}<p class="muted" role="status">{mobileProjectBusy || exportBusy ? 'Working…' : mobileProjectStatus}</p>{/if}
+      {#if mobileDeviceExport}
+        {#each mobileDeviceExport.attachmentWarnings as warning}
+          <p class="muted">{warning}</p>
+        {/each}
+        {#if mobileDeviceExport.unavailableAttachments.length}
+          <p class="muted">Attachments not included in the device ZIP:</p>
+          <ul aria-label="Unavailable attachments">
+            {#each mobileDeviceExport.unavailableAttachments as path (path)}<li>{path}</li>{/each}
+          </ul>
+        {/if}
+      {/if}
     </div>
   {:else if currentModal === 'workspaces'}
     <div class="workspace-list">

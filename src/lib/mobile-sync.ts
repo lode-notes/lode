@@ -42,6 +42,7 @@ export function mobileSync<T>(action: MobileSyncAction) {
 
 export type MobileSyncProject = { id: string; name: string | null; lastSync?: number | null };
 export type MobileSyncProgress = { id: string; lastSync: number | null; more: boolean; issue: string | null };
+export type MobileDeviceExport = { saved: string; unavailableAttachments: string[]; attachmentWarnings: string[] };
 
 export function listMobileSyncProjects() {
   return mobileSync<MobileSyncProject[]>({ type: 'local_projects' });

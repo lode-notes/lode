@@ -129,9 +129,9 @@ In a configured Android or iPhone build, tap **Lode Sync**, sign in, and unlock 
 
 Project-wide Markdown changes, including note moves and link updates, use an encrypted local undo history. Use **Undo last project change** or **Redo project change** from the command palette. Lode checks the current notes before changing them again. Each change can include up to 1,000 notes or 4 MiB of text changes.
 
-Use **Export current project as ZIP** in the Projects picker or **Export project archive** from the command palette. The ZIP includes saved notes, folders, and verified attachment bytes. Connect to Sync to export a project with cloud attachments and let pending attachment uploads finish first.
+Use **Export notes saved on this device** in the Projects picker or **Export project archive** from the command palette. This works offline and includes saved notes, queued edits, conflict drafts, folders, and any attachment waiting to upload whose bytes are still on the device. The ZIP includes a report listing known attachments that could not be included.
 
-To work from the current cloud copy, open the unlocked project in **Lode Sync** and tap **Download whole project as ZIP**. Tap **Recover project** to open a daily cloud backup as a local project.
+For the current cloud copy, choose **Download complete cloud ZIP** in the Projects picker or **Download whole project as ZIP** in **Lode Sync**. This requires a connection and includes the attachments saved to Lode Sync. Tap **Recover project** in Lode Sync to open a daily cloud backup as a local project.
 
 On Android, saving Sync changes schedules a one-off job that can send them with the editor closed when Android grants runtime and network access. The job checks for local writes before contacting the service. On iPhone, an upload already in progress can briefly continue when you switch apps if iOS grants time. Opening Lode still wakes Sync promptly.
 

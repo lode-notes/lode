@@ -46,96 +46,109 @@ pub(super) async fn recover(
     crate::mobile_projects::finish_recovery(&app, name, staging).map(|root| json!(root))
 }
 
-pub(super) async fn export(
+pub(super) async fn export_device(
     app: AppHandle,
-    api: &Api,
-    target: &credentials::Target,
+    target: credentials::Target,
     project: Uuid,
-    name: &str,
+    name: String,
 ) -> Result<Value> {
-    use super::super::{attachment::Blob, project_backup::Layout};
-    let mut state = STATE.lock().await;
-    let user = credentials::identity(target)?.ok_or("Sign in to export this project.")?;
-    let key = target
-        .project_key(user.id, project)?
-        .ok_or("Unlock this project first.")?;
-    let account = target.account_dir(user.id)?;
-    let store = Store::new(&account, project, &key);
-    if !store.dir.is_dir() {
-        return Err("Open the project before exporting.".into());
-    }
-    let (notes, folders, attachments) = {
-        let _lock = mobile_store::lock().map_err(local_error)?;
-        store.resume_batch().map_err(local_error)?;
-        store.recover_conflicts().map_err(local_error)?;
-        if store.attachment_pending().map_err(local_error)? {
-            return Err("Let the queued attachment upload finish before exporting.".into());
+    use super::super::project_backup;
+    async_runtime::spawn_blocking(move || {
+        let user = credentials::identity(&target)?.ok_or("Sign in to export this project.")?;
+        let key = target
+            .project_key(user.id, project)?
+            .ok_or("Unlock this project first.")?;
+        let account = target.account_dir(user.id)?;
+        let store = Store::new(&account, project, &key);
+        let snapshot = {
+            let _lock = mobile_store::lock().map_err(local_error)?;
+            if credentials::identity(&target)?.is_none_or(|current| current.id != user.id) {
+                return Err("The Lode Sync account changed. Reopen the project.".into());
+            }
+            if !store.dir.is_dir() {
+                return Err("Open the project before exporting.".into());
+            }
+            store.resume_batch().map_err(local_error)?;
+            (
+                store.export_notes().map_err(local_error)?,
+                store.folders().map_err(local_error)?,
+                store.attachments(),
+                store.export_queued_attachment(),
+            )
+        };
+        let (notes, folders, attachments, queued) = snapshot;
+        let mut warnings = Vec::new();
+        let queued = queued.unwrap_or_else(|_| {
+            warnings.push("The queued attachment could not be read from this device.");
+            None
+        });
+        let attachments = attachments.unwrap_or_else(|_| {
+            warnings.push("The list of cloud attachments saved on this device could not be read.");
+            Vec::new()
+        });
+        let mut unavailable: Vec<_> = attachments
+            .iter()
+            .filter_map(|entry| {
+                let path = entry["path"].as_str()?;
+                let included = queued.as_ref().is_some_and(|(item, draft_path, _)| {
+                    entry["item"] == json!(item) && path == draft_path
+                });
+                (!included).then_some(path)
+            })
+            .collect();
+
+        let mut layout = project_backup::Layout::mobile_zip();
+        let file = tempfile::tempfile().map_err(local_error)?;
+        let mut zip = ZipWriter::new(file);
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        let zip_error = |err: zip::result::ZipError| err.to_string();
+        for folder in folders {
+            if let Some(folder) = layout.folder(&folder)? {
+                zip.add_directory(format!("{folder}/"), options)
+                    .map_err(zip_error)?;
+            }
         }
-        let mut blobs: Vec<(Uuid, String, Blob)> = Vec::new();
-        for entry in store.attachments().map_err(local_error)? {
-            let item =
-                serde_json::from_value(entry["item"].clone()).map_err(|err| err.to_string())?;
-            let rev = note_revision(&entry["revision"]).map_err(local_error)?;
-            let (_, meta, blob) = store.attachment(item, rev).map_err(local_error)?;
-            let path = entry["path"].as_str().unwrap_or(&meta.path).to_owned();
-            blobs.push((item, path, blob));
+        for (item, path, text) in notes {
+            let path = layout.file(item, &path, text.len())?;
+            zip.start_file(path, options).map_err(zip_error)?;
+            zip.write_all(text.as_bytes()).map_err(local_error)?;
         }
-        (
-            store.export_notes().map_err(local_error)?,
-            store.folders().map_err(local_error)?,
-            blobs,
-        )
-    };
-    if !attachments.is_empty() && !state.restore(api, target).await? {
-        return Err("Connect to Lode Sync to include cloud attachments in the ZIP.".into());
-    }
-    let mut layout = Layout::mobile_zip();
-    let mut file = tempfile::tempfile().map_err(local_error)?;
-    let mut zip = ZipWriter::new(&mut file);
-    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    let zip_error = |err: zip::result::ZipError| err.to_string();
-    for folder in folders {
-        if let Some(folder) = layout.folder(&folder)? {
-            zip.add_directory(format!("{folder}/"), options)
-                .map_err(zip_error)?;
+        if let Some((item, path, data)) = &queued {
+            if crate::export_archive::entry_path(path) {
+                let name = layout.file(*item, path, data.len())?;
+                zip.start_file(name, options).map_err(zip_error)?;
+                zip.write_all(data).map_err(local_error)?;
+            } else {
+                unavailable.push(path);
+            }
         }
-    }
-    let mut size = 0;
-    for (item, path, text) in notes {
-        size += text.len();
-        let path = layout.file(item, &path, text.len())?;
-        zip.start_file(path, options).map_err(zip_error)?;
-        zip.write_all(text.as_bytes()).map_err(local_error)?;
-    }
-    for (item, path, blob) in attachments {
-        let session = state
-            .session
-            .as_ref()
-            .filter(|session| session.id == user.id)
-            .ok_or("The Lode Sync account changed. Reopen the project.")?;
-        let data = blob
-            .download(api, session, &key)
-            .await
-            .map_err(|error| format!("Could not include “{path}” in the ZIP. {error}"))?;
-        size += data.len();
-        if size > 256 * 1024 * 1024 {
-            return Err("The project exceeds the 256 MiB ZIP export limit.".into());
+        unavailable.sort_unstable();
+        unavailable.dedup();
+        if !unavailable.is_empty() || !warnings.is_empty() {
+            let report = ["Attachments not included in this device export:", ""]
+                .into_iter()
+                .chain(unavailable.iter().copied())
+                .chain(warnings.iter().copied())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let path = layout.file(Uuid::nil(), "Unavailable attachments.txt", report.len())?;
+            zip.start_file(path, options).map_err(zip_error)?;
+            zip.write_all(report.as_bytes()).map_err(local_error)?;
         }
-        let path = layout.file(item, &path, data.len())?;
-        zip.start_file(path, options).map_err(zip_error)?;
-        zip.write_all(&data).map_err(local_error)?;
-    }
-    zip.finish().map_err(zip_error)?;
-    file.rewind().map_err(local_error)?;
-    drop(state);
-    let name = if crate::project_archive::portable_name(name) && name.len() <= 180 {
-        name
-    } else {
-        "Lode project"
-    };
-    let filename = format!("{name}.zip");
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::mobile_projects::save_copy(&app, &filename, file).map(|saved| json!(saved))
+        let mut file = zip.finish().map_err(zip_error)?;
+        file.rewind().map_err(local_error)?;
+        if credentials::identity(&target)?.is_none_or(|current| current.id != user.id) {
+            return Err("The Lode Sync account changed. Reopen the project.".into());
+        }
+        let filename = project_backup::zip_name(&name);
+        let Some(saved) = crate::mobile_projects::save_copy(&app, &filename, file)? else {
+            return Ok(Value::Null);
+        };
+        Ok(json!({
+            "saved": saved,
+            "unavailableAttachments": unavailable,
+            "attachmentWarnings": warnings,
+        }))
     })
     .await
     .map_err(|_| "Could not save the project ZIP.")?

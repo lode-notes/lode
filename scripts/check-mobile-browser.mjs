@@ -274,8 +274,12 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
                 return;
               case 'notes': return syncNotes().map(({ item, path, state }) => ({ item, path, state }));
               case 'folders': return ['Empty synced folder'];
+              case 'export_project':
+                sessionStorage.setItem('sync-device-export', JSON.stringify(action));
+                return { saved: 'Saved device notes.zip.', unavailableAttachments: ['Notes/Reference.txt'], attachmentWarnings: [] };
               case 'export_cloud_project':
                 sessionStorage.setItem('sync-project-download', JSON.stringify(action));
+                if (!navigator.onLine) throw new Error('Connect to Lode Sync to download the cloud copy.');
                 return 'Saved Field Notes.zip.';
               case 'list_project_backups': return [
                 { id: 'current-backup', createdAt: '2026-01-03T12:00:00Z', notes: 3, attachments: 0, folders: 2 },
@@ -729,6 +733,38 @@ test('synced mobile projects disable local storage commands and report unavailab
     const health = page.getByRole('dialog', { name: 'Project health check' });
     await health.getByRole('button', { name: 'Duplicate attachments', exact: true }).tap();
     await health.getByText('Checking for identical attachments requires a local project folder.').waitFor();
+  }, true));
+
+test('mobile Sync exports notes offline and offers a separate cloud ZIP', { timeout: 60_000 }, () =>
+  withMobile(async (page, tools) => {
+    await page.evaluate(() => {
+      sessionStorage.setItem('sync-email', 'fixture@example.com');
+      sessionStorage.setItem('sync-unlocked', 'true');
+      sessionStorage.setItem('sync-project-name', 'Field Notes');
+      sessionStorage.setItem('sync-offline', 'true');
+      sessionStorage.setItem('sync-attachment-draft', JSON.stringify({ name: 'Queued.pdf' }));
+    });
+    await page.reload();
+    const projects = page.getByRole('dialog', { name: 'Projects on this device' });
+    const openProjects = () => tools.getByRole('button', { name: 'Open project', exact: true }).tap();
+    await openProjects();
+    await projects.getByRole('button', { name: 'Field Notes', exact: true }).tap();
+    await page.locator('.cm-content').filter({ hasText: 'Cached on mobile.' }).waitFor();
+    await openProjects();
+
+    await projects.getByRole('button', { name: 'Export notes saved on this device' }).tap();
+    await projects.getByText('Saved device notes.zip.').waitFor();
+    await projects.getByRole('list', { name: 'Unavailable attachments' }).getByText('Notes/Reference.txt').waitFor();
+    assert.deepEqual(await page.evaluate(() => ({
+      device: JSON.parse(sessionStorage.getItem('sync-device-export')).name,
+      cloud: sessionStorage.getItem('sync-project-download'),
+    })), { device: 'Field Notes', cloud: null });
+
+    await projects.getByRole('button', { name: 'Download complete cloud ZIP' }).tap();
+    await projects.getByRole('alert').getByText('Connect to Lode Sync to download the cloud copy.').waitFor();
+    await page.evaluate(() => sessionStorage.removeItem('sync-offline'));
+    await projects.getByRole('button', { name: 'Download complete cloud ZIP' }).tap();
+    await projects.getByText('Saved Field Notes.zip.').waitFor();
   }, true));
 
 test('mobile workspace opens and renames individual copies with colliding synced paths', { timeout: 60_000 }, () =>
