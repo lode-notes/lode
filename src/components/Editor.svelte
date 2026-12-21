@@ -76,7 +76,8 @@
   import { markdownEditor, markdownWithPluginSyntax } from '../lib/markdown-syntax';
   import { emptyMarkdownSerializers, emptyMarkdownSyntax, withMarkdownSyntax } from '../lib/plugin-markdown';
   import type { MarkdownSerializer, MarkdownSyntaxRule } from '../lib/plugin-markdown';
-  import { liveHeadingColors, liveListPattern, livePluginMarkdown, livePreview, registerLiveMarkdownCleanup, renderedTablePosition, setEditorTask } from '../lib/live-editor';
+  import { editorFootnoteNotes, editorFootnotes, liveHeadingColors, liveListPattern, livePluginMarkdown, livePreview, registerLiveMarkdownCleanup, renderedTablePosition, setEditorTask } from '../lib/live-editor';
+  import type { NoteAnalysisClient } from '../lib/note-analysis-client';
   import { focusLiveTableCell } from '../lib/live-table';
   import { lintMarkdown } from '../lib/markdown-quality';
   import type { MarkdownFormatOptions } from '../lib/markdown-format-options';
@@ -108,7 +109,7 @@
     path, resolver, vault, readNote, saveBlockEmbed, heading, headingColors, caret, typography, keyboard, pdfOcr,
     markdownLint = false, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, allowAttachments = false, attachmentLink, ontoggleoverwrite,
-    oncommanderror, oncopy, oninserttemplate, oninsertemoji, oninsertfootnote, onfindreplace, transform,
+    oncommanderror, oncopy, oninserttemplate, oninsertemoji, oninsertfootnote, onfindreplace, transform, analyzeFootnotes,
   }: MarkdownPreviewOptions & {
     value: string;
     title?: string;
@@ -155,6 +156,7 @@
     oninserttemplate: (slash?: SlashQuery) => void | Promise<void>;
     oninsertemoji: () => void;
     oninsertfootnote: () => void | Promise<void>;
+    analyzeFootnotes?: NoteAnalysisClient['footnotes'];
     transform?: PluginModule['paste'];
   } = $props();
 
@@ -163,6 +165,7 @@
   let parent: HTMLDivElement;
   let editor = $state.raw<EditorView>();
   let tableState = $state.raw<EditorState>();
+  let footnotes = $state.raw<ReturnType<typeof editorFootnoteNotes>>([]);
   let lintResult = $state.raw<{ source: string; issues: (MarkdownIssue & { line: number })[] }>();
   let showWarnings = $state(false);
   let hasPluginFixes = $state(false);
@@ -469,6 +472,10 @@
     if (!editor || readonly || fileChangePending || editor.compositionStarted || editor.state.selection.ranges.length !== 1) return;
     const { from, to } = editor.state.selection.main;
     return { note: editor.state.doc.toString(), selection: { from, to }, inTable: Boolean(tableAt(editor.state, from)) };
+  }
+
+  export function footnoteNotes() {
+    return footnotes;
   }
 
   export function insertMarkdownBlock(markdown: string, source: string, position: number, bodyStart: number) {
@@ -1394,6 +1401,7 @@
          documentTitle.of([]),
          completion.of([]), pluginAnalysis.of([]), pluginKeys.of([]), trustedExtensions.of([]),
         EditorView.lineWrapping, pluginLanguage.of(markdownExtensions), warnings, drawSelection({ cursorBlinkRate: 1000 }), history(),
+        analyzeFootnotes ? editorFootnotes(analyzeFootnotes) : [],
         EditorState.transactionExtender.of((transaction) => transaction.docChanged && transaction.isUserEvent('input.paste')
           ? { annotations: isolateHistory.of('full') } : null),
         display.of([]), colors.of([]), numbers.of(showLineNumbers ? numbering : []), vim.of([]), writing.of([]), folding, typingInput, smartTypography,
@@ -1423,6 +1431,7 @@
           { tag: [tags.processingInstruction, tags.meta], color: 'var(--muted)' },
         ])),
         EditorView.updateListener.of((update) => {
+          footnotes = editorFootnoteNotes(update.state);
           if (update.docChanged || update.selectionSet || (update.focusChanged && update.view.hasFocus)) {
             tableState = update.state;
             const { selection } = update.state;

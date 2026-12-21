@@ -5,7 +5,8 @@ import type { DecorationSet, ViewUpdate } from '@codemirror/view';
 import { foldEffect, foldable, foldedRanges, syntaxTree, unfoldEffect } from '@codemirror/language';
 import { isolateHistory } from '@codemirror/commands';
 import { mediaKind } from './attachments';
-import { noteFootnotes, renderMarkdown, renderMarkdownInline, wikiSyntax } from './markdown';
+import { renderMarkdown, renderMarkdownInline, wikiSyntax } from './markdown';
+import type { NoteFootnote } from './markdown';
 import { displayMathAt } from './markdown-math';
 import { emptyMarkdownSerializers, emptyMarkdownSyntax, pluginInlineAt, withMarkdownSerializers, withMarkdownSyntax } from './plugin-markdown';
 import type { MarkdownSerializer, MarkdownSyntaxRule } from './plugin-markdown';
@@ -149,25 +150,77 @@ interface FootnoteOrigin {
   reference: number;
 }
 const footnoteJump = StateEffect.define<FootnoteOrigin>();
-function liveFootnotes(doc: EditorState['doc']) {
-  const source = doc.toString();
-  return source.includes('[^') ? noteFootnotes(source) : [];
-}
-const footnoteState = StateField.define<{ notes: ReturnType<typeof noteFootnotes>; origin?: FootnoteOrigin }>({
-  create: (state) => ({ notes: liveFootnotes(state.doc) }),
+const setFootnotes = StateEffect.define<readonly NoteFootnote[]>();
+const noFootnotes: readonly NoteFootnote[] = [];
+const footnoteRules = (state: EditorState) => state.facet(livePluginMarkdown).rules;
+const footnoteState = StateField.define<{ notes: readonly NoteFootnote[]; origin?: FootnoteOrigin }>({
+  create: () => ({ notes: noFootnotes }),
   update(previous, transaction) {
+    if (transaction.docChanged) {
+      // Parsed ranges belong to the old document. Only the chosen backlink tracks edits.
+      const last = previous.origin;
+      return {
+        notes: noFootnotes,
+        origin: last && {
+          definition: transaction.changes.mapPos(last.definition, 1),
+          reference: transaction.changes.mapPos(last.reference, 1),
+        },
+      };
+    }
+    const notes = footnoteRules(transaction.startState) !== footnoteRules(transaction.state) ? noFootnotes
+      : transaction.effects.find((effect) => effect.is(setFootnotes))?.value ?? previous.notes;
     const origin = transaction.effects.find((effect) => effect.is(footnoteJump))?.value;
-    if (!transaction.docChanged) return origin ? { ...previous, origin } : previous;
-    const last = previous.origin;
-    return {
-      notes: liveFootnotes(transaction.newDoc),
-      origin: last && {
-        definition: transaction.changes.mapPos(last.definition, 1),
-        reference: transaction.changes.mapPos(last.reference, 1),
-      },
-    };
+    return notes === previous.notes && !origin ? previous : { notes, origin: origin ?? previous.origin };
   },
 });
+
+export function editorFootnoteNotes(state: EditorState) {
+  return state.field(footnoteState, false)?.notes ?? noFootnotes;
+}
+
+export function editorFootnotes(analyze: (source: string, rules: readonly MarkdownSyntaxRule[]) => Promise<readonly NoteFootnote[]>) {
+  return [footnoteState, ViewPlugin.fromClass(class {
+    private timer?: ReturnType<typeof setTimeout>;
+    private running = false;
+    private destroyed = false;
+
+    constructor(readonly view: EditorView) { this.schedule(0); }
+
+    update({ docChanged, startState, state }: ViewUpdate) {
+      if (docChanged || footnoteRules(startState) !== footnoteRules(state)) this.schedule(150);
+    }
+
+    private schedule(delay: number) {
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => {
+        this.timer = undefined;
+        if (!this.running) void this.refresh();
+      }, delay);
+    }
+
+    private async refresh() {
+      const { doc } = this.view.state;
+      const rules = footnoteRules(this.view.state);
+      const changed = () => doc !== this.view.state.doc || rules !== footnoteRules(this.view.state);
+      this.running = true;
+      try {
+        const notes = await analyze(doc.toString(), rules);
+        if (!this.destroyed && !changed() && notes.length) this.view.dispatch({ effects: setFootnotes.of(notes) });
+      } catch {
+        // Leave the source syntax visible if analysis fails.
+      } finally {
+        this.running = false;
+        // Submit only the newest version if editing continued while the worker was busy.
+        if (!this.destroyed && changed() && this.timer === undefined) this.schedule(0);
+      }
+    }
+
+    destroy() {
+      this.destroyed = true;
+      clearTimeout(this.timer);
+    }
+  })];
+}
 
 class FootnoteJump extends WidgetType {
   constructor(readonly number: number, readonly definition: number, readonly reference: number, readonly returning = false) { super(); }
@@ -227,15 +280,16 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
   const add = (decor: Decoration, from: number, to = from) => {
     if (from < to || decor === quote || decor === code || decor === setextRule) ranges.push(decor.range(from, to));
   };
-  const { notes, origin } = state.field(footnoteState);
+  const { notes, origin } = state.field(footnoteState, false) ?? { notes: noFootnotes };
   let number = 0;
   for (const { definition, label, references } of notes) {
     if (!references.length || (label && !definition)) continue;
     number++;
     if (!definition) continue;
     for (const { from, to } of references) {
+      if (from < viewport.from || from > viewport.to) continue;
       const line = doc.lineAt(from);
-      if (from < viewport.from || from > viewport.to || (view.hasFocus && selectionTouches(state, line.from, line.to))) continue;
+      if (view.hasFocus && selectionTouches(state, line.from, line.to)) continue;
       add(Decoration.replace({ widget: new FootnoteJump(number, definition.from, from) }), from, to);
     }
     const end = doc.lineAt(definition.from).to;
@@ -548,6 +602,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
     constructor(view: EditorView) { this.decorations = inlineDecorations(view, setTask, hydrate, navigate); }
     update(update: ViewUpdate) {
       if (update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged ||
+        update.startState.field(footnoteState, false) !== update.state.field(footnoteState, false) ||
         syntaxTree(update.startState) !== syntaxTree(update.state) ||
         foldedRanges(update.startState) !== foldedRanges(update.state) || update.startState.readOnly !== update.state.readOnly ||
         update.startState.facet(livePluginMarkdown) !== update.state.facet(livePluginMarkdown) ||
@@ -655,7 +710,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
     if (view.state.readOnly || event.ctrlKey || event.metaKey) return link;
   }
 
-  return [focusState, frontmatterEnd, footnoteState, EditorView.focusChangeEffect.of((_, focus) => focusEffect.of(focus)), inline, blocks, EditorView.domEventHandlers({
+  return [focusState, frontmatterEnd, EditorView.focusChangeEffect.of((_, focus) => focusEffect.of(focus)), inline, blocks, EditorView.domEventHandlers({
     mousedown: (event, view) => Boolean(target(event, view)),
     click(event, view) {
       const link = target(event, view);

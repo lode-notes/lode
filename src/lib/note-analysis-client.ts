@@ -1,4 +1,5 @@
 import { markdownSyntax } from './plugin-markdown';
+import type { MarkdownSyntaxRule } from './plugin-markdown';
 import { sanitizeMarkdown } from './markdown';
 import { runNoteJob } from './note-analysis-jobs';
 import type { NoteJob, NoteJobRequest, NoteJobResponse, NoteJobResult } from './note-analysis-jobs';
@@ -47,6 +48,11 @@ export class NoteAnalysisClient {
 
   async analyze(source: string) {
     return (await this.run({ kind: 'analyze', source, syntax: markdownSyntax() })).analysis;
+  }
+
+  async footnotes(source: string, syntax: readonly MarkdownSyntaxRule[]) {
+    if (!source.includes('[^') && !source.includes('^[')) return [];
+    return (await this.run({ kind: 'footnotes', source, syntax })).notes;
   }
 
   async measure(source: string, detailed: boolean, signal: AbortSignal) {

@@ -215,7 +215,7 @@
   import type { InlinePropertyHost } from './plugins/inline-properties/render';
   import { RelationshipIndex } from './plugins/note-relationships/graph';
   import { projectGitAccess, type ProjectGitAccess } from './lib/plugin-project-git';
-  import { focusedMarkdownBlock, headingId, noteBlockAt, noteFootnotes, noteFragment, noteOutline, shiftSectionHeadingLevels } from './lib/markdown';
+  import { focusedMarkdownBlock, headingId, noteBlockAt, noteFragment, noteOutline, shiftSectionHeadingLevels } from './lib/markdown';
   import { taskMarkerChange } from './lib/markdown-tasks';
   import { contentsChange, dateFormatsKey, defaultDateFormats, footnoteDestination, loadDateFormats, namedFootnoteEdits, projectLinkMarkdown } from './lib/note-insertions';
   import { formatLocalDate } from './lib/local-date';
@@ -230,6 +230,7 @@
   import type { ThemeDefaults, ThemePreferences } from './lib/theme';
   import { StyleManager } from './lib/style-manager.svelte';
   import { backgroundNoteLength } from './lib/note-analysis-client';
+  import type { NoteAnalysisClient } from './lib/note-analysis-client';
   import { readingWordsPerMinute, selectionCounts, writingMetrics } from './lib/writing-metrics';
   import { tagKey, tagName } from './lib/note-tags';
   import type { TagScope } from './lib/note-tags';
@@ -389,6 +390,7 @@
   }
   const renderLargePreview = (source: string, interactiveTasks: boolean, signal: AbortSignal, pattern?: readonly OrderedListMarker[]) =>
     model.noteAnalysis.render(source, interactiveTasks, signal, pattern);
+  const analyzeFootnotes: NoteAnalysisClient['footnotes'] = (source, rules) => model.noteAnalysis.footnotes(source, rules);
   const loadMarkdownFormatting = () => import('./components/MarkdownFormatting.svelte');
   const loadBaseFile = () => import('./components/BaseFile.svelte');
   const loadNoteLinks = () => import('./components/NoteLinks.svelte');
@@ -6635,12 +6637,12 @@
     } catch (error) { modalError = message(error); }
   }
 
-  const activeFootnotes = $derived(note && !attachment ? noteFootnotes(draft.replace(/\r\n?/g, '\n')) : []);
+  const activeFootnoteDestination = $derived(footnoteDestination(activeEditor?.footnoteNotes() ?? [], currentUI.cursor));
 
   function jumpBetweenFootnotes() {
     const target = captureNoteInsertion();
     if (!target) return;
-    const destination = footnoteDestination(noteFootnotes(target.note), currentUI.cursor);
+    const destination = activeFootnoteDestination;
     if (destination) jumpToFootnote(destination);
   }
 
@@ -6924,7 +6926,7 @@
         keywords: 'live search collect matching markdown paragraphs list items tags', run: openBlockQuery },
       { id: 'jump-between-footnotes', title: 'Jump between footnote reference and definition', detail: 'Editor', icon: List, editorOnly: true,
         keywords: 'go to citation endnote backlink', run: jumpBetweenFootnotes,
-        unavailable: footnoteDestination(activeFootnotes, currentUI.cursor) ? undefined : 'Place the cursor on a linked footnote reference or definition.' },
+        unavailable: activeFootnoteDestination ? undefined : 'Place the cursor on a linked footnote reference or definition.' },
       { id: 'insert-project-link', title: 'Insert link from project', detail: 'Editor', icon: Link2, editorOnly: true,
         keywords: 'choose note heading block link picker markdown wiki embed alias display text', run: () => openProjectLinkPicker() },
       { id: 'insert-existing-attachment', title: 'Insert existing attachment', detail: 'Editor', icon: Paperclip, editorOnly: true,
@@ -8364,7 +8366,7 @@
                     {:then { default: Editor }}
                       {#key editorKey}
                           <Editor bind:this={ui.editor} value={document.draft} {title} {titleIcon} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
-                          quietFileChange={movingTreeEntry}
+                          quietFileChange={movingTreeEntry} {analyzeFootnotes}
                           showLineNumbers={layout.lineNumbers && !distractionFree} toolbar={singlePane ? 'hidden' : layout.formattingToolbar}
                           showInsert={panelButtonVisible('insert')} insertMenuOpen={menuRequest?.row === id && !!menuRequest.trigger}
                           toolbarMenuOpen={menuRequest?.surface === 'formatting' && menuRequest.row === id}

@@ -1,5 +1,6 @@
 import { frontmatter } from './frontmatter';
 import { headingLinkFragments, noteFootnotes, noteOutline, noteTocRange, tocMarkers } from './markdown';
+import type { NoteFootnote } from './markdown';
 import { encodePath, escapeMarkdownLabel, markdownFileLink, relativePath } from './markdown-file-link';
 import type { LinkResolver, WikiPathStyle } from './paths';
 
@@ -56,7 +57,7 @@ export function namedFootnoteEdits(source: string, at: number, label: string, bo
   return changes;
 }
 
-export function footnoteDestination(footnotes: ReturnType<typeof noteFootnotes>, cursor: number) {
+export function footnoteDestination(footnotes: readonly NoteFootnote[], cursor: number) {
   let adjacent: { from: number; to: number } | undefined;
   for (const { definition, references } of footnotes) {
     if (!definition || !references.length) continue;

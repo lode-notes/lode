@@ -243,6 +243,59 @@ test('footnote clicks jump to definitions and return to the chosen reference', {
   ].join('\n'));
 }));
 
+test('Live Preview skips superseded footnote analyses and shares the current result with navigation', { timeout: 60000 }, () => withApp(async (page) => {
+  const editor = page.getByRole('textbox', { name: 'Markdown editor' });
+  const reference = (number) => editor.getByRole('button', { name: `Footnote ${number}`, exact: true });
+  await page.waitForFunction(() => window.footnoteFixture.held === 1);
+
+  await editor.press('Control+Home');
+  await page.keyboard.insertText('New ');
+  await page.keyboard.insertText('[^new]. ');
+  await page.keyboard.insertText('And ');
+  await editor.evaluate((element) => element.blur());
+  assert.equal(await editor.locator('.cm-line').first().textContent(), 'New [^new]. And Original [^old].');
+
+  await page.evaluate(() => window.footnoteFixture.release());
+  await page.waitForFunction(() => window.footnoteFixture.held === 1);
+  assert.equal(await reference(1).count(), 0, 'The older worker reply must not decorate the edited document');
+  assert.deepEqual(await page.evaluate(() => window.footnoteFixture.requestStarts), [
+    'Original [^old].',
+    'New [^new]. And Original [^old].',
+  ]);
+  await page.evaluate(() => window.footnoteFixture.release());
+  await reference(2).waitFor();
+  await reference(1).click();
+  await runPaletteCommand(page, 'Jump between footnote reference and definition');
+  assert.equal(await page.evaluate(() => getSelection()?.toString()), '[^new]');
+  assert.equal(await page.evaluate(() => window.footnoteFixture.requestStarts.length), 2);
+}, () => {
+  const source = 'Original [^old].\n\n[^old]: Old definition.\n\n[^new]: New definition.\n\n' +
+    'Field notes with observations, **emphasis**, and `source text`.\n\n'.repeat(2300);
+  localStorage.setItem('lode.sample-notes.v1.Start here.md', source);
+  const requestStarts = [];
+  const replies = [];
+  window.Worker = class extends Worker {
+    constructor(url, options) {
+      super(url, options);
+      if (!String(url).includes('note-analysis-worker')) return;
+      this.addEventListener('message', (event) => {
+        if (!event.isTrusted || event.data.result?.kind !== 'footnotes') return;
+        event.stopImmediatePropagation();
+        replies.push(() => this.dispatchEvent(new MessageEvent('message', { data: event.data })));
+      });
+    }
+    postMessage(data, ...options) {
+      if (data.job?.kind === 'footnotes') requestStarts.push(data.job.source.split('\n', 1)[0]);
+      super.postMessage(data, ...options);
+    }
+  };
+  window.footnoteFixture = {
+    requestStarts,
+    get held() { return replies.length; },
+    release: () => replies.shift()(),
+  };
+}));
+
 test('inline titles rename files and retarget links without changing Markdown headings', { timeout: 60000 }, () => withApp(async (page) => {
   const titleButton = (name) => page.getByRole('button', { name: `Rename note: ${name}`, exact: true });
   const field = page.getByRole('textbox', { name: 'Note title', exact: true });
@@ -470,7 +523,7 @@ test('Ctrl+K inserts local dates, a refreshable TOC, footnotes, and Markdown blo
     const input = palette.getByRole('combobox', { name: 'Search the command palette' });
     await input.fill(`>${title}`);
     const option = palette.getByRole('option').filter({ has: page.locator('strong').and(page.getByText(title, { exact: true })) });
-    await option.waitFor();
+    await option.and(palette.locator(':not([aria-disabled="true"])')).waitFor();
     assert.equal(await option.getAttribute('aria-selected'), 'true', title);
     assert.notEqual(await option.getAttribute('aria-disabled'), 'true', title);
     await input.press('Enter');
