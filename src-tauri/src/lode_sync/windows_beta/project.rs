@@ -261,7 +261,7 @@ fn folder_service_check(root: &Path) -> Result<()> {
         match fs::symlink_metadata(ancestor.join(".git")) {
             Ok(_) => return Err(GIT_PROJECT.into()),
             Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(_) => return Err(PREVIEW_FAILED.into()),
+            Err(error) => return Err(scan_failure(ancestor, error)),
         }
     }
     let one_drive_roots = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"]
@@ -333,54 +333,65 @@ fn check_link_destination(root: &Path) -> Result<()> {
     Ok(())
 }
 
+fn scan_failure(folder: &Path, reason: impl std::fmt::Display) -> String {
+    format!("Could not scan folder “{}”. {reason}", folder.display())
+}
+
+fn check_scan_limit<'a>(root: &Path, mut selected: impl Iterator<Item = &'a Entry>) -> Result<()> {
+    if let Some(entry) = selected.nth(MAX_ENTRIES) {
+        let parent = Path::new(&entry.path)
+            .parent()
+            .expect("a catalog entry has a parent");
+        return Err(scan_failure(
+            &root.join(parent),
+            "The sync selection exceeds 20,000 entries. Select fewer folders.",
+        ));
+    }
+    Ok(())
+}
+
+// The catalog uses metadata across the project to offer folder choices and
+// find moves. Apply the entry limit to the selection before reading contents.
 fn scan(root: &Path) -> Result<Vec<Entry>> {
     folder_service_check(root)?;
-    let root_info = fs::symlink_metadata(root).map_err(|_| PREVIEW_FAILED)?;
+    let root_info = fs::symlink_metadata(root).map_err(|error| scan_failure(root, error))?;
     if !root_info.is_dir() || excluded_metadata(&root_info) {
-        return Err(PREVIEW_FAILED.into());
+        return Err(scan_failure(root, "Choose a regular project folder."));
     }
     #[cfg(target_os = "linux")]
-    let opened_root = unix::open_root(root).map_err(|_| PREVIEW_FAILED)?;
+    let opened_root = unix::open_root(root).map_err(|error| scan_failure(root, error))?;
     let mut entries = Vec::new();
     let mut pending = vec![String::new()];
-    let mut visited = 0;
     while let Some(relative) = pending.pop() {
+        let folder = || root.join(&relative);
         #[cfg(not(target_os = "linux"))]
-        let dir = if relative.is_empty() {
-            root.to_owned()
-        } else {
-            root.join(&relative)
-        };
+        let dir = folder();
         #[cfg(target_os = "linux")]
         let opened = unix::open_catalog_dir(&opened_root, &relative).map_err(|error| {
             if error.raw_os_error() == Some(rustix::io::Errno::XDEV.raw_os_error()) {
-                "Choose a project without nested mounts for Lode Sync."
+                scan_failure(
+                    &folder(),
+                    "Choose a project without nested mounts for Lode Sync.",
+                )
             } else {
-                PREVIEW_FAILED
+                scan_failure(&folder(), error)
             }
         })?;
         #[cfg(target_os = "linux")]
         let dir = unix::catalog_path(&opened);
-        for child in fs::read_dir(dir).map_err(|_| PREVIEW_FAILED)? {
-            visited += 1;
-            if visited > MAX_ENTRIES {
-                return Err(
-                    "The project is too large for this beta preview. Choose a smaller project."
-                        .into(),
-                );
-            }
-            let child = child.map_err(|_| PREVIEW_FAILED)?;
-            let name = child
-                .file_name()
-                .into_string()
-                .map_err(|_| "A project path cannot be represented as UTF-8.")?;
+        for child in fs::read_dir(dir).map_err(|error| scan_failure(&folder(), error))? {
+            let child = child.map_err(|error| scan_failure(&folder(), error))?;
+            let name = child.file_name().into_string().map_err(|_| {
+                scan_failure(&folder(), "A project path cannot be represented as UTF-8.")
+            })?;
             if name.eq_ignore_ascii_case(".git") {
-                return Err(GIT_PROJECT.into());
+                return Err(scan_failure(&folder(), GIT_PROJECT));
             }
             if name.starts_with('.') || name.eq_ignore_ascii_case("Lode Trash") {
                 continue;
             }
-            let info = fs::symlink_metadata(child.path()).map_err(|_| PREVIEW_FAILED)?;
+            let info = fs::symlink_metadata(child.path())
+                .map_err(|error| scan_failure(&folder(), error))?;
             if excluded_metadata(&info) {
                 continue;
             }

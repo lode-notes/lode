@@ -89,6 +89,15 @@ struct Item {
 }
 
 impl Item {
+    fn capture_path(&self) -> Option<&str> {
+        self.pending
+            .as_ref()
+            .map(|change| &change.path)
+            .or_else(|| self.baseline.as_ref().map(|stamp| &stamp.path))
+            .or_else(|| self.claimed_file_path())
+            .map(String::as_str)
+    }
+
     fn claimed_file_path(&self) -> Option<&String> {
         let source = &self.claimed.as_ref()?.source;
         source.record.as_ref().map(|_| &source.path)
@@ -287,6 +296,16 @@ fn folder_scope(binding: &Binding, path: &str, ancestors: bool, incoming: bool) 
     })
 }
 
+fn upload_entry_in_scope(binding: &Binding, entry: &Entry) -> bool {
+    match entry.kind {
+        Kind::Folder => scope(binding, &entry.path, FileKind::Folder, false),
+        Kind::Note => scope(binding, &entry.path, FileKind::Note, false),
+        Kind::Attachment => {
+            binding.selection.attachments && folder_scope(binding, &entry.path, false, false)
+        }
+    }
+}
+
 fn journal_dir(path: &Path, binding: &Binding) -> PathBuf {
     binding.local.journal_home(path).join(binding.project.to_string())
 }
@@ -378,6 +397,11 @@ impl Worker {
     }
 
     fn capture(&mut self, catalog: Vec<Entry>, binding: &Binding) -> io::Result<Capture> {
+        check_scan_limit(
+            &self.root,
+            catalog.iter().filter(|entry| upload_entry_in_scope(binding, entry)),
+        )
+        .map_err(io::Error::other)?;
         let mut dirty = self.index_saved_copies(&catalog);
         let mut paths: HashMap<String, (FileKind, Observation)> = HashMap::new();
         // An interrupted plan can have created copies or retired a path that
@@ -387,6 +411,7 @@ impl Worker {
             .map(folded)
             .collect();
         let mut identities = HashMap::<_, Option<String>>::new();
+        let mut move_candidates = Vec::new();
         let mut capture = Capture::default();
         let mut local_only = BTreeMap::new();
         if !binding.selection.excluded_notes.is_empty() {
@@ -399,24 +424,29 @@ impl Worker {
         }
         let protected_ids: HashSet<_> = binding.excluded_note_ids.values().copied().collect();
         for entry in catalog {
+            let in_scope = upload_entry_in_scope(binding, &entry);
             let kind = match entry.kind {
                 Kind::Folder => FileKind::Folder,
                 Kind::Note => FileKind::Note,
                 Kind::Attachment => {
-                    if binding.selection.attachments && folder_scope(binding, &entry.path, false, false) {
+                    if in_scope {
                         if let Some(reason) = entry.size_block() {
                             local_only.insert(entry.path.clone(), reason.to_owned());
                         }
                     }
-                    if binding.selection.automatic_attachments || binding.selection.follow_attachment_changes {
+                    if binding.selection.follow_attachment_changes
+                        || (in_scope && binding.selection.automatic_attachments)
+                    {
                         capture.attachments.push(entry);
                     }
                     continue;
                 }
             };
             let key = folded(&entry.path);
-            if !vault::path_ok(&entry.path, kind) {
-                uncertain.insert(key);
+            if !in_scope || !vault::path_ok(&entry.path, kind) {
+                // A collision or move to this path must hold the tracked item.
+                uncertain.insert(key.clone());
+                move_candidates.push((entry.path, kind, key));
                 continue;
             }
             match vault::observe(&self.root, &entry.path, kind) {
@@ -441,13 +471,29 @@ impl Worker {
                             identities.entry(identity).and_modify(|v| *v = None)
                                 .or_insert_with(|| Some(key.clone()));
                         }
-                        if scope(binding, &entry.path, kind, false)
-                            && identity.is_none_or(|id| !protected_ids.contains(&id))
-                        {
+                        if identity.is_none_or(|id| !protected_ids.contains(&id)) {
                             local_only.insert(entry.path, error.to_string());
                         }
                     }
                     uncertain.insert(key);
+                }
+            }
+        }
+        // A missing tracked path could be a move outside the selection or to
+        // a legacy name. Open those candidates for identity only when needed.
+        if self.journal.items.values().any(|item| {
+            item.identity.is_some()
+                && item.capture_path().is_some_and(|path| {
+                    let key = folded(path);
+                    !uncertain.contains(&key)
+                        && !paths.get(&key).is_some_and(|(kind, _)| *kind == item.kind)
+                })
+        }) {
+            for (path, kind, key) in move_candidates {
+                if let Ok(identity) =
+                    vault::entry_identity(&self.root, &path, kind == FileKind::Folder)
+                {
+                    identities.entry(identity).and_modify(|v| *v = None).or_insert(Some(key));
                 }
             }
         }
@@ -489,13 +535,7 @@ impl Worker {
                 // The first claim may already have consumed the pending change.
                 capture.blocked.insert(id);
             }
-            let Some(path) = item
-                .pending
-                .as_ref()
-                .map(|v| &v.path)
-                .or_else(|| item.baseline.as_ref().map(|v| &v.path))
-                .or_else(|| item.claimed_file_path())
-            else {
+            let Some(path) = item.capture_path() else {
                 continue;
             };
             let old_key = folded(path);
@@ -569,7 +609,7 @@ impl Worker {
                     .unwrap_or(item.baseline.is_some())
                 {
                     Some(Change {
-                        path: path.clone(),
+                        path: path.to_owned(),
                         record: None,
                     })
                 } else {
@@ -1349,7 +1389,6 @@ pub(super) async fn tick(window: WebviewWindow, requested: String, api: &Api) ->
     let dir = journal_dir(&path, &binding);
     let local_dir = dir.clone();
     let (mut worker, capture, binding) = local(move || {
-        folder_service_check(&root)?;
         let mut catalog = scan(&root)?;
         exclusions::refresh(&root, &path, &catalog, &mut binding)?;
         let mut worker = Worker::open(root, &local_dir, binding.project).map_err(local_error)?;

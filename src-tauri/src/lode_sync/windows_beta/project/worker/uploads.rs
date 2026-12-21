@@ -109,6 +109,7 @@ pub(in crate::lode_sync::windows_beta::project) fn attachment_upload_catalog(
         .into_iter()
         .filter(|entry| entry.kind == Kind::Attachment && permit(binding, &entry.path).is_ok())
         .collect();
+    check_scan_limit(&worker.root, entries.iter())?;
     Ok(json!({"entries": entries, "queued": queued}))
 }
 

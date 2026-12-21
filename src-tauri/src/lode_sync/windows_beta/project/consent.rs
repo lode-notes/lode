@@ -221,7 +221,9 @@ pub(super) fn recheck_first_upload(root: &Path, binding: &Binding) -> Result<Vec
 }
 
 pub(super) fn reviewed_entries(root: &Path, selection: &Selection) -> Result<Vec<ReviewedEntry>> {
-    Ok(preview(scan(root)?, selection)?
+    let entries = preview(scan(root)?, selection)?;
+    check_scan_limit(root, entries.iter())?;
+    Ok(entries
         .into_iter()
         .map(|entry| {
             let (sha256, blocked_reason) = match preflight(root, &entry) {

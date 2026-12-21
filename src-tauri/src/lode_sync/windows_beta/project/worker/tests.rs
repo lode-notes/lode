@@ -304,6 +304,54 @@ fn capture_keeps_identity_and_latest_offline_bytes_across_restart() {
 }
 
 #[test]
+fn narrow_selection_syncs_with_a_large_excluded_folder_and_holds_moves_into_it() {
+    let project = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(project.path()).unwrap();
+    let selected = root.join("Selected");
+    let archive = root.join("Archive");
+    fs::create_dir(&selected).unwrap();
+    fs::create_dir(&archive).unwrap();
+    for number in 0..MAX_ENTRIES {
+        fs::File::create(archive.join(format!("{number}.md"))).unwrap();
+    }
+
+    let mut binding = binding(Uuid::new_v4());
+    binding.selection.folders = vec!["Selected".into()];
+    let id = Uuid::new_v4();
+    let key = Zeroizing::new([17; 32]);
+    let mut worker = open(&root, state.path(), &binding);
+    worker.apply(row(binding.project, id, 1, &key, Some(note("Selected/Shared.md", "cloud"))),
+        &key, &binding, false).unwrap();
+    fs::write(selected.join("Shared.md"), "local edit").unwrap();
+    let reviewed = consent::reviewed_entries(&root, &binding.selection).unwrap();
+    assert!(reviewed.iter().any(|entry| entry.matches_source(
+        "Selected/Shared.md", Kind::Note, Some(b"local edit")
+    )));
+    worker.capture(scan(&root).unwrap(), &binding).unwrap();
+    assert_eq!(worker.journal.items[&id].pending.as_ref().unwrap().record,
+        Some(note("Selected/Shared.md", "local edit")));
+
+    fs::rename(selected.join("Shared.md"), archive.join("Moved.md")).unwrap();
+    let capture = worker.capture(scan(&root).unwrap(), &binding).unwrap();
+    assert!(capture.blocked.contains(&id));
+    assert!(worker.journal.items[&id].pending.as_ref().unwrap().record.is_some());
+
+    fs::rename(archive.join("Moved.md"), selected.join("Renamed.md")).unwrap();
+    let capture = worker.capture(scan(&root).unwrap(), &binding).unwrap();
+    assert!(!capture.blocked.contains(&id));
+    assert_eq!(worker.journal.items[&id].pending.as_ref().unwrap().record,
+        Some(note("Selected/Renamed.md", "local edit")));
+
+    binding.selection.folders = vec!["Archive".into()];
+    let issue = consent::reviewed_entries(&root, &binding.selection).err().unwrap();
+    assert!(issue.contains(&archive.display().to_string()));
+    assert!(issue.contains("20,000 entries"));
+    let issue = worker.capture(scan(&root).unwrap(), &binding).err().unwrap();
+    assert!(issue.to_string().contains(&archive.display().to_string()));
+}
+
+#[test]
 fn missing_exclusion_holds_a_first_upload_claim_across_restart() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path().join("vault");

@@ -54,7 +54,9 @@ fn preview_limits_scope_and_rejects_competing_git() {
     bad.folders.push("../Outside".into());
     assert!(preview(scan(vault.path()).unwrap(), &bad).is_err());
     fs::write(vault.path().join("Archive/.git"), "gitdir: somewhere").unwrap();
-    assert_eq!(scan(vault.path()).err().as_deref(), Some(GIT_PROJECT));
+    let issue = scan(vault.path()).err().unwrap();
+    assert!(issue.contains(&vault.path().join("Archive").display().to_string()));
+    assert!(issue.contains(GIT_PROJECT));
     assert_eq!(
         scan(&vault.path().join("Archive/Selected"))
             .err()
@@ -354,10 +356,9 @@ fn upload_review_is_separate_and_rechecks_selected_files_and_competing_services(
     fs::write(vault.join("Archive/Selected/Added.md"), b"not reviewed").unwrap();
     assert!(consent::recheck_first_upload(&vault, &approved).is_err());
     fs::write(vault.join("Archive/.git"), b"gitdir: elsewhere").unwrap();
-    assert_eq!(
-        consent::recheck_first_upload(&vault, &approved).err().as_deref(),
-        Some(GIT_PROJECT)
-    );
+    let issue = consent::recheck_first_upload(&vault, &approved).err().unwrap();
+    assert!(issue.contains(&vault.join("Archive").display().to_string()));
+    assert!(issue.contains(GIT_PROJECT));
 }
 
 #[cfg(windows)]
