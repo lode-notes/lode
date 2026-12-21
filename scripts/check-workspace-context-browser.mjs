@@ -47,6 +47,41 @@ async function runPaletteCommand(page, title) {
   await input.press('Enter');
 }
 
+test('workspace tools show action names and current shortcuts on hover and keyboard focus', { timeout: 60000 }, () => withApp(async (page) => {
+  const rail = page.getByRole('navigation', { name: 'Workspace tools' });
+  const palette = rail.getByRole('button', { name: 'Command palette', exact: true });
+  const settings = rail.getByRole('button', { name: 'Settings', exact: true });
+  const tooltip = page.getByRole('tooltip');
+  const defaultKey = process.platform === 'darwin' ? 'Cmd+K' : 'Ctrl+K';
+
+  await page.mouse.move(2, 100);
+  await palette.hover();
+  await tooltip.getByText(`Command palette (${defaultKey})`, { exact: true }).waitFor();
+  const railBounds = await rail.boundingBox();
+  assert.ok((await tooltip.boundingBox()).x >= railBounds.x + railBounds.width, 'Tooltip should appear beside the toolbar');
+  await page.keyboard.press('Escape');
+  await tooltip.waitFor({ state: 'hidden' });
+
+  await settings.hover();
+  await tooltip.getByText('Settings', { exact: true }).waitFor();
+  await page.mouse.move(2, 100);
+  await tooltip.waitFor({ state: 'hidden' });
+
+  await page.evaluate(() => {
+    const key = 'lode.keyboard.v1';
+    const newValue = JSON.stringify({ overrides: { palette: 'Alt+Shift+k' } });
+    localStorage.setItem(key, newValue);
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue }));
+  });
+  await rail.getByRole('button', { name: 'Workspaces', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await tooltip.getByText(`Command palette (${process.platform === 'darwin' ? 'Option' : 'Alt'}+Shift+K)`, { exact: true }).waitFor();
+  assert.equal(await palette.getAttribute('aria-describedby'), await tooltip.getAttribute('id'));
+  await page.keyboard.press('Enter');
+  await page.getByRole('dialog', { name: 'Command palette' }).waitFor();
+  await tooltip.waitFor({ state: 'hidden' });
+}, () => localStorage.setItem('lode.layout.v1', JSON.stringify({ toolRail: 'auto' }))));
+
 test('switching open note tabs keeps the pane populated', { timeout: 60000 }, () => withApp(async (page) => {
   const pane = page.getByRole('region', { name: 'Note pane 1' });
   const note = (path) => pane.locator(`[data-note-path="${path}"] .cm-content`);
@@ -1561,7 +1596,7 @@ function installDevicePairingFixture() {
 
 test('Paid Sync shows activity, reviews saved copies, compares versions, and offers repair', { timeout: 60000 }, () => withApp(async (page) => {
   const projectId = '28b01a73-9c3d-46fd-951c-c5dbba2876d4';
-  const sync = page.getByRole('dialog', { name: 'Lode Sync (beta)' });
+  const sync = page.getByRole('dialog', { name: 'Lode Sync', exact: true });
   const openSync = () => page.getByRole('button', { name: 'Lode Sync', exact: true }).click();
   const repair = async () => {
     await sync.getByText('Project sync settings', { exact: true }).click();
@@ -1590,7 +1625,8 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
     return ticks;
   });
   await page.waitForFunction((ticks) => window.expiredSyncTicks > ticks, expiredTicks);
-  assert.equal(await syncIndicator.getAttribute('title'), signInLabel);
+  await syncIndicator.hover();
+  await page.getByRole('tooltip').getByText(`Lode Sync · ${signInLabel}`, { exact: true }).waitFor();
   await reauthenticate.click();
   await sync.getByLabel('Email address').fill('reader@example.test');
   await sync.getByRole('button', { name: 'Email me a code' }).click();

@@ -77,6 +77,7 @@
   import NoteRelationships from './plugins/note-relationships/NoteRelationships.svelte';
   import ThemeSettings from './components/ThemeSettings.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
+  import ToolbarTooltip from './components/ToolbarTooltip.svelte';
   import CommandButtons from './components/CommandButtons.svelte';
   import ProjectLinkPicker from './components/ProjectLinkPicker.svelte';
   import ProjectPicker from './components/ProjectPicker.svelte';
@@ -1596,6 +1597,11 @@
   function updateCaret(next: Partial<CaretPreferences>) {
     caretPreferences = { ...caretPreferences, ...next };
     saveCaretPreferences(caretPreferences);
+  }
+
+  function toolbarTooltip(label: string, command: string) {
+    const key = shortcutLabel(keyboard, command);
+    return key ? `${label} (${key})` : label;
   }
 
   function updateKeyboard(next: KeyboardSettings) {
@@ -8140,7 +8146,7 @@
 {/snippet}
 
 {#snippet paletteControl()}
-  <button class="icon-button" title={shortcutLabel(keyboard, 'palette') ?? 'Command palette'} aria-label="Command palette" data-tour="commands"
+  <button class="icon-button" data-tooltip={toolbarTooltip('Command palette', 'palette')} aria-label="Command palette" data-tour="commands"
     bind:this={paletteButton} onclick={() => openPalette()}><Command size={18} /></button>
 {/snippet}
 
@@ -8150,8 +8156,9 @@
     {@const Icon = command?.icon ?? Command}
     {@const label = commandButtonLabel(button)}
     {@const unavailable = command ? command.unavailable : 'Command unavailable in this workspace.'}
+    {@const hint = command?.shortcut ? `${label} (${command.shortcut})` : label}
     <button type="button" class={location === 'status' ? 'plugin-status-button' : 'icon-button'} aria-label={label}
-      title={unavailable ? `${label} · ${unavailable}` : label} disabled={workspaceBusy || settingsTransferBusy || !!unavailable}
+      data-tooltip={unavailable ? `${hint} · ${unavailable}` : hint} disabled={workspaceBusy || settingsTransferBusy || !!unavailable}
       onclick={() => runPanelCommand(button.command.id)}>
       {#if location === 'status'}{label}{:else}<Icon size={17} />{/if}
     </button>
@@ -8191,7 +8198,8 @@
         <div class="section-tabs vault-tabs" role="tablist" aria-label="Project sidebar views">
           {#each explorerTabs as tab (tab)}
             {@const Icon = explorerIcons[tab]}
-            <button id={`tab-${tab}`} type="button" role="tab" aria-label={explorerLabels[tab]} title={explorerLabels[tab]}
+            <button id={`tab-${tab}`} type="button" role="tab" aria-label={explorerLabels[tab]}
+              data-tooltip={tab === 'search' ? toolbarTooltip('Search project', 'vault-search') : explorerLabels[tab]}
               aria-controls={explorer || autoExplorer ? `panel-${tab}` : undefined} aria-selected={explorer && layout.explorerTab === tab}
               tabindex={layout.explorerTab === tab ? 0 : -1} onclick={() => tab === 'search' ? showVaultSearch() : showExplorer(tab)}
               onkeydown={(event) => sidebarKeys(event, explorerTabs, layout.explorerTab, showExplorer)}><Icon size={17} /></button>
@@ -8201,7 +8209,7 @@
       {#if focusMode || !mobileApp && layout.toolRail === 'hidden'}
         {@render paletteControl()}
         {#if focusMode}
-          <button class="icon-button" title="Leave focus mode" aria-label="Leave focus mode" onclick={toggleFocusMode}><Maximize size={18} /></button>
+          <button class="icon-button" data-tooltip={toolbarTooltip('Leave focus mode', 'toggle-focus-mode')} aria-label="Leave focus mode" onclick={toggleFocusMode}><Maximize size={18} /></button>
         {:else}
           {@render projectPickerControl()}
         {/if}
@@ -8230,7 +8238,7 @@
               <TrustedPluginMount mount={widget.mount} path={activeItem} />
             {/each}
             {#each toolbarPlugins.filter(({ location }) => location === 'workspace') as { plugin, kind, contribution } (`${plugin.manifest.id}:${kind}:${contribution.id}`)}
-              <button class="icon-button" title={`${plugin.manifest.name}: ${contribution.title}`} aria-label={`${plugin.manifest.name}: ${contribution.title}`}
+              <button class="icon-button" data-tooltip={`${plugin.manifest.name}: ${contribution.title}`} aria-label={`${plugin.manifest.name}: ${contribution.title}`}
                 disabled={workspaceBusy || settingsTransferBusy}
                 onclick={() => kind === 'panel' ? openCommunityPanel(plugin, contribution)
                   : runCommunityCommand(plugin, contribution.id, undefined, true).catch((error) => uiError = message(error))}>
@@ -8239,22 +8247,22 @@
             {/each}
           </div>
         {/if}
-        <button id="toggle-note-sidebar" class="icon-button" title={linksPanel ? 'Hide note sidebar' : 'Show note sidebar'} aria-label="Toggle note sidebar"
+        <button id="toggle-note-sidebar" class="icon-button" data-tooltip={toolbarTooltip(linksPanel ? 'Hide note sidebar' : 'Show note sidebar', 'sidebar')} aria-label="Toggle note sidebar"
           aria-pressed={linksPanel} onclick={() => togglePanel('details')} oncontextmenu={(event) => sidebarContextMenu(event, 'details')}><PanelRight size={18} /></button>
         {#if note}
           {@const mode = views.find(({ id }) => id === view) ?? views[0]}
           {#if panelButtonVisible('find')}
-            <button id="find-in-note-button" class="icon-button" type="button" title="Find in note" aria-label="Find in note"
+            <button id="find-in-note-button" class="icon-button" type="button" data-tooltip={toolbarTooltip('Find in note', 'find')} aria-label="Find in note"
               disabled={workspaceBusy || view !== 'read' && !currentUI.blockFocus && !activeEditor} onclick={() => runPanelCommand('find')}><Search size={17} /></button>
           {/if}
           {#if panelButtonVisible('bookmark')}
-            <button class="icon-button" type="button" title={activeBookmarked ? 'Remove note bookmark' : 'Bookmark note'}
+            <button class="icon-button" type="button" data-tooltip={toolbarTooltip(activeBookmarked ? 'Remove note bookmark' : 'Bookmark note', 'bookmark-file')}
               aria-label="Bookmark note" aria-pressed={activeBookmarked} disabled={workspaceBusy}
               onclick={() => runPanelCommand('bookmark-file')}><BookmarkIcon size={17} fill={activeBookmarked ? 'currentColor' : 'none'} /></button>
           {/if}
           {#if panelButtonVisible('view')}
             {@const modeTitle = mode.id === 'split' ? 'Source and preview' : mode.title}
-            <button id="note-view-button" type="button" class="icon-button menu-button" title={`Note view: ${modeTitle}`} aria-label={`Note view: ${modeTitle}`}
+            <button id="note-view-button" type="button" class="icon-button menu-button" data-tooltip={`Note view: ${modeTitle}`} aria-label={`Note view: ${modeTitle}`}
               aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'note-view-button'} disabled={workspaceBusy}
               onclick={(event) => toggleNoteViewMenu(event.currentTarget)}><mode.icon size={17} /><ChevronDown size={11} /></button>
           {/if}
@@ -8262,20 +8270,19 @@
         {#if !mobileApp || panelButtonVisible('split')}
           <div class="workspace-layout-tools" role="group" aria-label="Pane and layout controls">
             {#if panelButtonVisible('split')}
-              {@const key = shortcutLabel(keyboard, 'choose-pane-layout')}
               <button id="pane-layout-button" class="icon-button menu-button" type="button"
-                title={key ? `Arrange note panes (${key})` : 'Arrange note panes'} aria-label="Panes"
+                data-tooltip={toolbarTooltip('Arrange note panes', 'choose-pane-layout')} aria-label="Panes"
                 aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'pane-layout-button'} disabled={workspaceBusy}
                 onclick={(event) => togglePaneLayoutMenu(event.currentTarget)}><PaneLayoutIcon size={17} /><span>Panes</span><ChevronDown size={11} /></button>
             {/if}
             {#if !mobileApp}
-              <button class="icon-button" type="button" title="Workspace layout settings" aria-label="Layout" aria-haspopup="dialog"
+              <button class="icon-button" type="button" data-tooltip={toolbarTooltip('Workspace layout settings', 'layout')} aria-label="Layout" aria-haspopup="dialog"
                 onclick={() => showModal('layout')}><PanelsTopLeft size={17} /><span>Layout</span></button>
             {/if}
           </div>
         {/if}
       </div>
-      <button id="toggle-project-sidebar" type="button" class="icon-button" title={explorer ? 'Hide project sidebar' : 'Show project sidebar'}
+      <button id="toggle-project-sidebar" type="button" class="icon-button" data-tooltip={toolbarTooltip(explorer ? 'Hide project sidebar' : 'Show project sidebar', 'explorer')}
         aria-label="Toggle project sidebar" aria-pressed={explorer} aria-controls={explorer || autoExplorer ? 'dock-explorer' : undefined}
         onclick={() => togglePanel('explorer')} oncontextmenu={(event) => sidebarContextMenu(event, 'explorer')}><PanelLeft size={17} /></button>
       {#if customWindowFrame}<WindowControls onerror={(error) => uiError = message(error)} />{/if}
@@ -8285,13 +8292,14 @@
   {#if !singlePane && (mobileApp || layout.toolRail !== 'hidden')}
   <nav class="rail" class:auto-hide={!mobileApp && layout.toolRail === 'auto'} class:revealed={guidedTourOpen || menuRequest?.surface === 'rail'}
     data-lode-part="tool-rail" aria-label="Workspace tools" oncontextmenu={(event) => panelButtonContextMenu(event, 'rail')}>
-    <button class="icon-button" title="Workspaces" aria-label="Workspaces" data-tour="workspaces" disabled={workspaceBusy} onclick={showWorkspaces}><Layers size={19} /></button>
+    <button class="icon-button" data-tooltip={toolbarTooltip('Workspaces', 'workspaces')} aria-label="Workspaces" data-tour="workspaces" disabled={workspaceBusy} onclick={showWorkspaces}><Layers size={19} /></button>
     {@render paletteControl()}
-    {#if desktop}<button class="icon-button" title="Quick capture" aria-label="Quick capture" data-tour="quick-capture" disabled={workspaceBusy} onclick={() => openCapture()}><Inbox size={18} /></button>{/if}
+    {#if desktop}<button class="icon-button" data-tooltip={toolbarTooltip('Quick capture', 'quick-capture')} aria-label="Quick capture" data-tour="quick-capture" disabled={workspaceBusy} onclick={() => openCapture()}><Inbox size={18} /></button>{/if}
     {@render customCommandButtons('rail')}
     <div class="rail-spacer"></div>
     {#if showSync}
-      <button class="icon-button sync-indicator" title={desktopSyncLabel ?? 'Lode Sync'} aria-label="Lode Sync" aria-describedby={desktopSyncLabel ? 'project-sync-status' : undefined} aria-haspopup="dialog" data-tour="sync"
+      <button class="icon-button sync-indicator" data-tooltip={desktopSyncLabel ? `Lode Sync · ${desktopSyncLabel}` : 'Lode Sync'}
+        aria-label="Lode Sync" aria-describedby={desktopSyncLabel ? 'project-sync-status' : undefined} aria-haspopup="dialog" data-tour="sync"
         onclick={() => showModal('lode-sync')}><Cloud size={18} />
         {#if desktopSyncLabel}<span class="visually-hidden" id="project-sync-status">{desktopSyncLabel}</span>{/if}
         {#if desktopSyncRound?.signInRequired}
@@ -8301,9 +8309,9 @@
         {/if}
       </button>
     {/if}
-    <button class="icon-button" title="Settings" aria-label="Settings" data-tour="settings" onclick={() => showModal('settings')}><Settings size={18} /></button>
+    <button class="icon-button" data-tooltip={toolbarTooltip('Settings', 'settings')} aria-label="Settings" data-tour="settings" onclick={() => showModal('settings')}><Settings size={18} /></button>
     {#if !mobileApp}
-      <button class="icon-button" title="Appearance" aria-label="Appearance" onclick={() => openAppearance()}><Palette size={18} /></button>
+      <button class="icon-button" data-tooltip={toolbarTooltip('Appearance', 'appearance')} aria-label="Appearance" onclick={() => openAppearance()}><Palette size={18} /></button>
     {/if}
     {@render projectPickerControl()}
   </nav>
@@ -8323,29 +8331,28 @@
       oncontextmenu={(event) => sidebarContextMenu(event, 'explorer')}>
       {@render dockHandle('explorer')}
       {#if !desktop || model.vault}
-        {@const noteShortcut = shortcutLabel(keyboard, 'search-notes')}
         <div class="file-tree-options" role="group" aria-label="Project sidebar actions">
           <button type="button" class="icon-button small" aria-label="Go to note" aria-haspopup="dialog"
-            title={noteShortcut ? `Go to note (${noteShortcut})` : 'Go to note'} onclick={() => openPalette('notes')}><Search size={16} /></button>
+            data-tooltip={toolbarTooltip('Go to note', 'search-notes')} onclick={() => openPalette('notes')}><Search size={16} /></button>
           {#if layout.explorerTab === 'files'}
             {#if model.vault}
-              <button type="button" class="icon-button small" aria-label="New note" title="New note" disabled={workspaceBusy} onclick={() => openNewNoteDialog()}><FilePlus size={16} /></button>
-              <button type="button" class="icon-button small" aria-label="New folder" title="New folder" disabled={workspaceBusy} onclick={() => openNewFolderDialog()}><FolderPlus size={16} /></button>
+              <button type="button" class="icon-button small" aria-label="New note" data-tooltip={toolbarTooltip('New note', 'new')} disabled={workspaceBusy} onclick={() => openNewNoteDialog()}><FilePlus size={16} /></button>
+              <button type="button" class="icon-button small" aria-label="New folder" data-tooltip={toolbarTooltip('New folder', 'new-folder')} disabled={workspaceBusy} onclick={() => openNewFolderDialog()}><FolderPlus size={16} /></button>
             {/if}
             <button id="file-sort-button" type="button" class="icon-button small" aria-label="Sort files and folders"
-              title={`Sort files and folders (${treeSortLabels[treePreferences.sort]})`}
+              data-tooltip={`Sort files and folders (${treeSortLabels[treePreferences.sort]})`}
               aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'file-sort-button'}
               onclick={(event) => toggleTreeSortMenu(event.currentTarget)}><ArrowDownWideNarrow size={16} /></button>
             {#if model.vault}
-              <button type="button" class="icon-button small" aria-label="Select files" title="Select files" aria-pressed={!!selectedFiles}
+              <button type="button" class="icon-button small" aria-label="Select files" data-tooltip="Select files" aria-pressed={!!selectedFiles}
                 disabled={workspaceBusy} onclick={() => selectedFiles = selectedFiles ? undefined : new Set()}><ListChecks size={16} /></button>
             {/if}
             {#if hiddenFolders.size}
-              <button type="button" class="icon-button small" title={showHiddenFolders ? 'Hide hidden folders' : 'Show hidden folders'} aria-label="Show hidden folders"
+              <button type="button" class="icon-button small" data-tooltip={showHiddenFolders ? 'Hide hidden folders' : 'Show hidden folders'} aria-label="Show hidden folders"
                 aria-pressed={showHiddenFolders} onclick={toggleShowHidden}><EyeOff size={16} /></button>
             {/if}
             {#if model.vault}
-              <button type="button" class="icon-button small" aria-label="Refresh project" title="Refresh project" disabled={workspaceBusy} onclick={refresh}><RefreshCw size={16} /></button>
+              <button type="button" class="icon-button small" aria-label="Refresh project" data-tooltip={toolbarTooltip('Refresh project', 'refresh')} disabled={workspaceBusy} onclick={refresh}><RefreshCw size={16} /></button>
             {/if}
           {/if}
         </div>
@@ -8934,6 +8941,10 @@
   {/if}
 </div>
 
+{#if !currentModal && !guidedTourOpen && !menuRequest && !presentation && !distractionFree}
+  <ToolbarTooltip />
+{/if}
+
 {#if guidedTourOpen}
   <GuidedTour platform={mobileApp ? 'mobile' : desktop ? 'desktop' : 'browser'} capturePath={quickCapturePath}
     paletteShortcut={mobileApp ? undefined : shortcutLabel(keyboard, 'palette')} fromSettings={!!guidedTourReturn}
@@ -8988,7 +8999,7 @@
 
 <input type="file" hidden multiple bind:this={attachmentPicker} onchange={attachPickedFiles} oncancel={() => attachmentPickerTarget = undefined} />
 {#snippet projectPickerControl()}
-  <button class="icon-button" title="Open project" aria-label="Open project" aria-haspopup="dialog" data-tour="open-project" disabled={workspaceBusy}
+  <button class="icon-button" data-tooltip={toolbarTooltip('Open project', 'open-folder')} aria-label="Open project" aria-haspopup="dialog" data-tour="open-project" disabled={workspaceBusy}
     onclick={openFolder}><FolderOpen size={19} /></button>
 {/snippet}
 
