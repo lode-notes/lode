@@ -852,6 +852,12 @@
       <summary>Sync activity</summary>
       {#if issue && !catalog.paused}<p>{issue}</p>{/if}
       {#if activity}
+        {#each [{ label: 'Downloads waiting to retry', files: activity.failedDownloads }, { label: 'Uploads waiting to retry', files: activity.failedUploads }] as group (group.label)}
+          {#if group.files?.length}
+            <h4>{group.label} ({group.files.length})</h4>
+            <ul class="preview">{#each group.files as file}<li><strong>{file.path}</strong> <span>{file.reason}</span></li>{/each}</ul>
+          {/if}
+        {/each}
         {#each [{ label: 'Waiting to upload', paths: activity.uploads }, { label: 'Waiting to download', paths: activity.downloads }, { label: 'Needs attention', paths: activity.blocked }] as group (group.label)}
           {#if group.paths.length}
             <h4>{group.label} ({group.paths.length})</h4>
@@ -867,7 +873,7 @@
               <li><button class="secondary" disabled={blocked} onclick={() => reviewNote(path)}>{path}</button></li>
             {/each}
           </ul>
-        {:else if !activity.uploads.length && !activity.downloads.length && !activity.blocked.length && !activity.attachmentReviews && !issue}
+        {:else if !activity.uploads.length && !activity.downloads.length && !activity.blocked.length && !activity.failedUploads?.length && !activity.failedDownloads?.length && !activity.attachmentReviews && !issue}
           <p class="muted">No files are waiting or need review.</p>
         {/if}
       {:else}<p class="muted">Activity will appear after Lode checks this project.</p>{/if}

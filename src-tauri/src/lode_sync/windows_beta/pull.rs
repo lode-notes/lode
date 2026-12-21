@@ -1,8 +1,9 @@
 //! A single-writer pull checkpoint in the app-private binding directory.
 //!
-//! The worker must durably apply both content and revision tracking before
-//! returning success from the callback. A crash can replay already-saved rows,
-//! so application (including conflict-copy creation) must be idempotent.
+//! Before returning success from the callback, the worker must durably apply
+//! the row and record its revision or save the row or write plan for retry.
+//! A crash can replay already-saved rows, so application (including
+//! conflict-copy creation) must be idempotent.
 
 use super::{Api, Session};
 use serde::{Deserialize, Serialize};

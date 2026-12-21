@@ -593,6 +593,171 @@ fn pull_replay_and_both_directions_of_delete_conflict_preserve_local_data() {
 }
 
 #[test]
+fn oversized_note_does_not_hold_pull_cursor_and_retries_after_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let binding = binding(Uuid::new_v4());
+    let key = Zeroizing::new([17; 32]);
+    let item = Uuid::new_v4();
+    let next = Uuid::new_v4();
+    let mut worker = open(root.path(), state.path(), &binding);
+    let mut checkpoint = Checkpoint::open(state.path(), binding.project).unwrap();
+    let original = row(binding.project, item, 1, &key, Some(note("Large.md", "original")));
+    checkpoint.apply_page(0, json!({
+        "status": "ok", "changes": [original], "next_cursor": "1", "has_more": false
+    }), |_, row| worker.apply(row, &key, &binding, false)).unwrap();
+
+    let oversized = vec![b'x'; super::super::super::record::MAX_NOTE + 1];
+    fs::write(root.path().join("Large.md"), &oversized).unwrap();
+    let incoming = row(binding.project, item, 2, &key, Some(note("Large.md", "cloud edit")));
+    let later = row(binding.project, next, 3, &key, Some(note("Later.md", "later change")));
+    checkpoint.apply_page(1, json!({
+        "status": "ok", "changes": [incoming, later], "next_cursor": "3", "has_more": false
+    }), |_, row| worker.apply(row, &key, &binding, false)).unwrap();
+
+    let mut worker = open(root.path(), state.path(), &binding);
+    assert_eq!(Checkpoint::open(state.path(), binding.project).unwrap().cursor(), 3);
+    assert_eq!(fs::read(root.path().join("Large.md")).unwrap(), oversized);
+    assert_eq!(fs::read_to_string(root.path().join("Later.md")).unwrap(), "later change");
+    assert_eq!(worker.journal.items[&item].revision, 1);
+    assert_eq!(worker.journal.deferred[&item], incoming);
+    let activity = json!(worker.activity(&binding, None, None));
+    assert_eq!(activity["failedDownloads"], json!([{
+        "path": "Large.md", "reason": "Note exceeds the sync size limit"
+    }]));
+    assert!(!worker.retry_downloads(&key, &binding).unwrap());
+
+    fs::write(root.path().join("Large.md"), "local edit").unwrap();
+    assert!(worker.retry_downloads(&key, &binding).unwrap());
+    let worker = open(root.path(), state.path(), &binding);
+    assert_eq!(fs::read_to_string(root.path().join("Large.md")).unwrap(), "cloud edit");
+    let copy = conflict_copy(note("Large.md", "local edit"), item, 2, "local");
+    assert_eq!(fs::read_to_string(root.path().join(copy.path)).unwrap(), "local edit");
+    assert!(worker.journal.deferred.is_empty());
+    assert!(worker.journal.download_failures.is_empty());
+}
+
+#[test]
+fn failed_conflict_copy_keeps_its_write_plan_and_allows_another_download() {
+    let root = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let binding = binding(Uuid::new_v4());
+    let key = Zeroizing::new([17; 32]);
+    let item = Uuid::new_v4();
+    let mut worker = open(root.path(), state.path(), &binding);
+    worker.apply(row(binding.project, item, 1, &key, Some(note("Edit.md", "base"))), &key, &binding, false).unwrap();
+    let local = note("Edit.md", "local edit");
+    fs::write(root.path().join(&local.path), "local edit").unwrap();
+    let copy = conflict_copy(local, item, 2, "local");
+    fs::write(root.path().join(&copy.path), "occupied").unwrap();
+
+    worker.apply(row(binding.project, item, 2, &key, Some(note("Edit.md", "cloud edit"))), &key, &binding, false).unwrap();
+    worker.apply(row(binding.project, Uuid::new_v4(), 3, &key, Some(note("Other.md", "other"))), &key, &binding, false).unwrap();
+    let mut worker = open(root.path(), state.path(), &binding);
+    assert_eq!(fs::read_to_string(root.path().join("Edit.md")).unwrap(), "local edit");
+    assert_eq!(fs::read_to_string(root.path().join("Other.md")).unwrap(), "other");
+    assert_eq!(worker.journal.download_failures[&item].path, copy.path);
+    assert_eq!(worker.journal.pending_applies[&item].revision, 2);
+    worker.capture(scan(root.path()).unwrap(), &binding).unwrap();
+    assert_eq!(worker.journal.items.len(), 2);
+    fs::rename(root.path().join(&copy.path), root.path().join("Moved.md")).unwrap();
+    worker.resume_applies(&binding).unwrap();
+    assert_eq!(fs::read_to_string(root.path().join("Edit.md")).unwrap(), "cloud edit");
+    assert_eq!(fs::read_to_string(root.path().join(&copy.path)).unwrap(), "local edit");
+    assert_eq!(fs::read_to_string(root.path().join("Moved.md")).unwrap(), "occupied");
+    assert!(worker.journal.pending_applies.is_empty());
+    assert!(worker.journal.download_failures.is_empty());
+}
+
+#[test]
+fn failed_upload_retry_still_pulls_and_reuses_the_saved_request() {
+    use std::io::{BufRead, Read};
+    use std::net::TcpListener;
+
+    async_runtime::block_on(async {
+        let root = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let mut binding = binding(Uuid::new_v4());
+        binding.consent = consent::Consent::allow_empty_link();
+        let key = Zeroizing::new([17; 32]);
+        let mut worker = open(root.path(), state.path(), &binding);
+        fs::write(root.path().join("Local.md"), "queued edit").unwrap();
+        let capture = worker.capture(scan(root.path()).unwrap(), &binding).unwrap();
+        let (&item, queued) = worker.journal.items.iter_mut().next().unwrap();
+        let encoded = row(binding.project, item, 1, &key, Some(note("Local.md", "queued edit")));
+        let claim = Claimed {
+            operation: serde_json::from_value(encoded["operation_id"].clone()).unwrap(),
+            base: 0,
+            source: queued.pending.take().unwrap(),
+            ciphertext: Some(encoded["ciphertext"].as_str().unwrap().into()),
+        };
+        queued.claimed = Some(claim.clone());
+        worker.save().unwrap();
+
+        let push = claim.body(binding.project, item, FileKind::Note);
+        let pull = json!({"p_project_id": binding.project, "p_after": "0"});
+        let later = row(binding.project, Uuid::new_v4(), 1, &key, Some(note("Later.md", "downloaded")));
+        let replies = [
+            ("push", push.clone(), "422 Unprocessable Content", json!({})),
+            ("pull", pull, "200 OK", json!({
+                "status": "ok", "changes": [later], "next_cursor": "1", "has_more": false
+            })),
+            ("push", push, "200 OK", json!({"status": "accepted", "revision": "2"})),
+        ];
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            for (rpc, request, status, response) in replies {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut reader = io::BufReader::new(&mut socket);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                assert!(line.starts_with(&format!("POST /rest/v1/rpc/lode_sync_{rpc} ")));
+                let mut length = None;
+                loop {
+                    line.clear();
+                    assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                    if line == "\r\n" { break; }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = Some(value.trim().parse().unwrap());
+                    }
+                }
+                let mut body = vec![0; length.unwrap()];
+                reader.read_exact(&mut body).unwrap();
+                assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), request);
+                let response = response.to_string();
+                write!(socket, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).unwrap();
+            }
+        });
+        let api = Api {
+            url: Url::parse(&format!("http://{address}/")).unwrap(),
+            key: "fixture".into(),
+            client: Client::builder().timeout(Duration::from_secs(5)).no_proxy().build().unwrap(),
+        };
+        let session = Session {
+            access: "fixture".into(),
+            id: Uuid::nil(),
+            email: String::new(),
+            expires_at: Instant::now(),
+        };
+        let reply = round(&mut worker, state.path(), &api, &session, &key, &binding, &capture).await.unwrap();
+        assert_eq!(reply["changed"], true);
+        let mut worker = open(root.path(), state.path(), &binding);
+        assert_eq!(Checkpoint::open(state.path(), binding.project).unwrap().cursor(), 1);
+        assert_eq!(fs::read_to_string(root.path().join("Local.md")).unwrap(), "queued edit");
+        assert_eq!(fs::read_to_string(root.path().join("Later.md")).unwrap(), "downloaded");
+        let activity = json!(worker.activity(&binding, None, None));
+        assert_eq!(activity["failedUploads"][0]["path"], "Local.md");
+        assert!(activity["failedUploads"][0]["reason"].as_str().unwrap().contains("HTTP 422"));
+        round(&mut worker, state.path(), &api, &session, &key, &binding, &capture).await.unwrap();
+        assert!(worker.journal.items[&item].claimed.is_none());
+        assert!(worker.journal.upload_failures.is_empty());
+        server.join().unwrap();
+    });
+}
+
+#[test]
 fn unsafe_windows_paths_are_rejected_and_journal_replays_after_retirement() {
     for path in [
         "../note.md",
@@ -630,7 +795,7 @@ fn unsafe_windows_paths_are_rejected_and_journal_replays_after_retirement() {
     worker.save().unwrap();
     vault::retire(&worker.root, &before.stamp(), FileKind::Note).unwrap();
     let mut worker = open(root.path(), state.path(), &binding);
-    worker.finish_apply().unwrap();
+    worker.resume_applies(&binding).unwrap();
     assert_eq!(
         fs::read_to_string(root.path().join(after.path)).unwrap(),
         "new"
@@ -654,8 +819,9 @@ fn folder_move_does_not_remove_unsynced_children() {
     };
     vault::create(&worker.root, &previous).unwrap();
     fs::write(root.path().join("old/local.pdf"), "not synced").unwrap();
-    worker.journal.applying = Some(Apply {
-        item: Uuid::new_v4(),
+    let item = Uuid::new_v4();
+    worker.journal.pending_applies.insert(item, Apply {
+        item,
         revision: 1,
         kind: FileKind::Folder,
         retire: Some(previous.stamp()),
@@ -668,7 +834,7 @@ fn folder_move_does_not_remove_unsynced_children() {
         copied_from: None,
     });
     worker.save().unwrap();
-    worker.finish_apply().unwrap();
+    worker.resume_applies(&binding).unwrap();
     worker.clean_retired_folders(&binding).unwrap();
     assert!(root.path().join("new").is_dir());
     assert_eq!(
@@ -692,7 +858,7 @@ async fn sweep(
     if binding.consent.paused() {
         return Ok(());
     }
-    worker.finish_apply().map_err(local_error)?;
+    worker.resume_applies(binding).map_err(local_error)?;
     let capture = worker.capture(scan(root)?, binding).map_err(local_error)?;
     // No fake clocks for the debounce unit test. Here, make queued work due
     // immediately so the test can use the actual PostgREST worker round.
@@ -851,7 +1017,10 @@ pub(in crate::lode_sync::windows_beta::project) async fn verify_two_vaults(
             .ok_or("Missing queued edit on A")?;
         let kind = queued.kind;
         let source = queued.pending.clone().unwrap();
-        let claim = writer.claim(api, session, &key, item, source).await?;
+        let claim = writer.claim(api, session, &key, item, source).await.map_err(|error| match error {
+            SendError::Failed(message) | SendError::WriteBlocked(message) => message,
+            SendError::Journal(error) => local_error(error),
+        })?;
         let committed: Value = api
             .post(
                 "rest/v1/rpc/lode_sync_push",

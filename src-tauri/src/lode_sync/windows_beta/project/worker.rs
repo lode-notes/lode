@@ -112,6 +112,36 @@ struct Apply {
     copied_from: Option<String>,
 }
 
+impl Apply {
+    fn paths(&self) -> impl Iterator<Item = &str> {
+        self.policy_paths
+            .iter()
+            .map(String::as_str)
+            .chain(self.preserve.iter().map(|record| record.path.as_str()))
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct FileIssue {
+    path: String,
+    reason: String,
+}
+
+impl FileIssue {
+    fn new(path: &str, reason: impl ToString) -> Self {
+        Self {
+            path: path.into(),
+            reason: reason.to_string(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct UploadFailure {
+    issue: FileIssue,
+    last_attempt: u64,
+}
+
 #[derive(Serialize, Deserialize)]
 struct Journal {
     version: u8,
@@ -132,13 +162,22 @@ struct Journal {
     note_reviews: BTreeMap<String, Option<String>>,
     #[serde(default)]
     note_reviews_indexed: bool,
+    // Older journals recorded one interrupted application here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     applying: Option<Apply>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pending_applies: BTreeMap<Uuid, Apply>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    download_failures: BTreeMap<Uuid, FileIssue>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    upload_failures: BTreeMap<Uuid, UploadFailure>,
 }
 
 struct Worker {
     root: PathBuf,
     path: PathBuf,
     journal: Journal,
+    failed_uploads_this_round: HashSet<Uuid>,
 }
 
 #[derive(Default)]
@@ -151,6 +190,7 @@ struct Capture {
 enum SendError {
     Failed(String),
     WriteBlocked(String),
+    Journal(io::Error),
 }
 
 impl From<String> for SendError {
@@ -168,11 +208,22 @@ impl From<&str> for SendError {
 fn allow_pull(sent: std::result::Result<bool, SendError>, blocked: &mut Option<String>) -> Result<bool> {
     match sent {
         Ok(sent) => Ok(sent),
-        Err(SendError::Failed(message)) => Err(message),
-        Err(SendError::WriteBlocked(message)) => {
+        Err(SendError::Journal(error)) => Err(local_error(error)),
+        Err(SendError::Failed(message) | SendError::WriteBlocked(message)) => {
             *blocked = Some(message);
             Ok(false)
         }
+    }
+}
+
+enum ApplyError {
+    File(FileIssue),
+    Journal(io::Error),
+}
+
+impl From<io::Error> for ApplyError {
+    fn from(error: io::Error) -> Self {
+        Self::Journal(error)
     }
 }
 
@@ -256,7 +307,7 @@ impl Worker {
     fn open(root: PathBuf, dir: &Path, project: Uuid) -> io::Result<Self> {
         fs::create_dir_all(dir)?;
         let path = dir.join("worker.json");
-        let journal = match fs::File::open(&path) {
+        let mut journal = match fs::File::open(&path) {
             Ok(file) => serde_json::from_reader(io::BufReader::new(file))?,
             Err(e) if e.kind() == ErrorKind::NotFound => Journal {
                 version: 1,
@@ -271,16 +322,23 @@ impl Worker {
                 note_reviews: BTreeMap::new(),
                 note_reviews_indexed: true,
                 applying: None,
+                pending_applies: BTreeMap::new(),
+                download_failures: BTreeMap::new(),
+                upload_failures: BTreeMap::new(),
             },
             Err(e) => return Err(e),
         };
         if journal.version != 1 || journal.project != project {
             return Err(invalid("Invalid sync journal binding"));
         }
+        if let Some(plan) = journal.applying.take() {
+            journal.pending_applies.entry(plan.item).or_insert(plan);
+        }
         Ok(Self {
             root,
             path,
             journal,
+            failed_uploads_this_round: HashSet::new(),
         })
     }
 
@@ -317,7 +375,12 @@ impl Worker {
     fn capture(&mut self, catalog: Vec<Entry>, binding: &Binding) -> io::Result<Capture> {
         let mut dirty = self.index_saved_copies(&catalog);
         let mut paths: HashMap<String, (FileKind, Observation)> = HashMap::new();
-        let mut uncertain = HashSet::new();
+        // An interrupted plan can have created copies or retired a path that
+        // it will replace. Keep those partial writes out of local capture.
+        let mut uncertain: HashSet<_> = self.journal.pending_applies.values()
+            .flat_map(Apply::paths)
+            .map(folded)
+            .collect();
         let mut identities = HashMap::<_, Option<String>>::new();
         let mut capture = Capture::default();
         if !binding.selection.excluded_notes.is_empty() {
@@ -382,6 +445,10 @@ impl Worker {
             .filter_map(|item| item.collision_path.as_ref().map(|path| folded(path))).collect();
         let due = now_ms() + 2_500;
         for (&id, item) in &mut self.journal.items {
+            if self.journal.pending_applies.contains_key(&id) {
+                capture.blocked.insert(id);
+                continue;
+            }
             if item.kind == FileKind::Note
                 && item.identity.is_some_and(|identity| protected_ids.contains(&identity))
             {
@@ -486,6 +553,9 @@ impl Worker {
                 }
             };
             if item.pending != next {
+                if item.claimed.is_none() {
+                    self.journal.upload_failures.remove(&id);
+                }
                 item.pending = next;
                 item.due = due;
                 dirty = true;
@@ -527,6 +597,41 @@ impl Worker {
         Ok(capture)
     }
 
+    fn defer_download(
+        &mut self,
+        item: Uuid,
+        rev: u64,
+        raw: &Value,
+        issue: Option<FileIssue>,
+    ) -> io::Result<()> {
+        let saved = self.journal.deferred.get(&item)
+            .and_then(|row| revision(&row["revision"]).ok());
+        let mut changed = saved.is_none_or(|saved| saved < rev);
+        if changed {
+            self.journal.deferred.insert(item, raw.clone());
+        }
+        if let Some(issue) = issue {
+            if self.journal.download_failures.get(&item) != Some(&issue) {
+                self.journal.download_failures.insert(item, issue);
+                changed = true;
+            }
+        }
+        if changed {
+            self.save()?;
+        }
+        Ok(())
+    }
+
+    fn clear_deferred(&mut self, item: Uuid, applied: u64) {
+        if self.journal.deferred.get(&item)
+            .and_then(|row| revision(&row["revision"]).ok())
+            .is_some_and(|rev| rev <= applied)
+        {
+            self.journal.deferred.remove(&item);
+            self.journal.download_failures.remove(&item);
+        }
+    }
+
     fn apply(
         &mut self,
         raw: Value,
@@ -541,27 +646,21 @@ impl Worker {
         if existing.is_some_and(|v| v.revision >= rev) {
             return Ok(());
         }
-        let mut defer = || {
-            if self
-                .journal
-                .deferred
-                .get(&item)
-                .and_then(|saved| revision(&saved["revision"]).ok())
-                .is_none_or(|r| r < rev)
-            {
-                self.journal.deferred.insert(item, raw.clone());
-                self.save()?;
-            }
-            Ok(())
-        };
         if raw["kind"] == "attachment" {
-            return defer();
+            return self.defer_download(item, rev, &raw, None);
         }
         let kind: FileKind = serde_json::from_value(raw["kind"].clone())?;
         if existing.is_some_and(|v| v.kind != kind) {
             return Err(invalid("Sync item kind changed"));
         }
         let mut incoming = Record::from_row(binding.project, item, kind, &raw, key)?;
+        if let Some(plan) = self.journal.pending_applies.get(&item) {
+            return if rev > plan.revision {
+                self.defer_download(item, rev, &raw, None)
+            } else {
+                Ok(())
+            };
+        }
         let baseline = existing.and_then(|v| v.baseline.as_ref());
         let pending = existing.and_then(|v| {
             v.pending
@@ -574,10 +673,10 @@ impl Worker {
             || baseline.is_some_and(|v| !scope(binding, &v.path, kind, true))
             || pending.is_some_and(|v| !scope(binding, &v.path, kind, true))
         {
-            return defer();
+            return self.defer_download(item, rev, &raw, None);
         }
         if existing.is_some_and(|v| v.claimed.is_some()) && !force_conflict {
-            return defer();
+            return self.defer_download(item, rev, &raw, None);
         }
         let mut preserve = vec![];
         let mut retire = None;
@@ -620,7 +719,10 @@ impl Worker {
                 Err(e) if e.kind() == ErrorKind::NotFound => {
                     conflict = baseline.is_some();
                 }
-                Err(e) => return Err(e),
+                Err(error) => {
+                    let issue = FileIssue::new(path, error);
+                    return self.defer_download(item, rev, &raw, Some(issue));
+                }
             }
         }
         if let Some(local) = pending
@@ -683,7 +785,7 @@ impl Worker {
         let last_path = incoming.as_ref().map(|r| r.path.clone()).or_else(|| {
             baseline.map(|s| s.path.clone()).or_else(|| existing.and_then(|item| item.last_path.clone()))
         });
-        self.journal.applying = Some(Apply {
+        self.journal.pending_applies.insert(item, Apply {
             item,
             revision: rev,
             kind,
@@ -697,33 +799,83 @@ impl Worker {
             copied_from,
         });
         self.save()?;
-        self.finish_apply()
+        self.finish_apply(item)
     }
 
-    fn finish_apply(&mut self) -> io::Result<()> {
-        let Some(mut plan) = self.journal.applying.clone() else {
-            return Ok(());
-        };
+    fn record_download_issue(&mut self, item: Uuid, issue: FileIssue) -> io::Result<()> {
+        if self.journal.download_failures.get(&item) != Some(&issue) {
+            self.journal.download_failures.insert(item, issue);
+            self.save()?;
+        }
+        Ok(())
+    }
+
+    fn resume_applies(&mut self, binding: &Binding) -> io::Result<()> {
+        let items: Vec<_> = self.journal.pending_applies.keys().copied().collect();
+        for item in items {
+            let plan = &self.journal.pending_applies[&item];
+            if let Some(path) = plan.policy_paths.iter().find(|path| !scope(binding, path, plan.kind, true)) {
+                let issue = FileIssue::new(path, "The recovery write is outside the current sync selection.");
+                self.record_download_issue(item, issue)?;
+            } else {
+                self.finish_apply(item)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn retry_downloads(&mut self, key: &crypto::Key, binding: &Binding) -> io::Result<bool> {
+        let deferred: Vec<_> = self.journal.deferred.iter()
+            .filter(|(_, row)| row["kind"] != "attachment")
+            .map(|(&item, row)| (item, row.clone()))
+            .collect();
+        let mut changed = false;
+        for (item, row) in deferred {
+            self.apply(row, key, binding, false)?;
+            changed |= !self.journal.deferred.contains_key(&item);
+        }
+        Ok(changed)
+    }
+
+    fn finish_apply(&mut self, item: Uuid) -> io::Result<()> {
+        match self.materialize(self.journal.pending_applies[&item].clone()) {
+            Ok(()) => Ok(()),
+            Err(ApplyError::File(issue)) => self.record_download_issue(item, issue),
+            Err(ApplyError::Journal(error)) => Err(error),
+        }
+    }
+
+    fn materialize(&mut self, mut plan: Apply) -> std::result::Result<(), ApplyError> {
         for record in &plan.preserve {
-            vault::create(&self.root, record)?;
+            vault::create(&self.root, record)
+                .map_err(|error| ApplyError::File(FileIssue::new(&record.path, error)))?;
         }
         if let Some(old) = plan.retire.take() {
+            let file_error = |error| ApplyError::File(FileIssue::new(&old.path, error));
             let removed = match vault::retire(&self.root, &old, plan.kind) {
                 Err(e) if e.kind() == ErrorKind::WouldBlock && plan.kind == FileKind::Note => {
                     // A writer changed the note between planning and retiring
                     // it. Recover that additional edit before retrying the plan.
-                    let late = vault::observe(&self.root, &old.path, plan.kind)?.record;
+                    let late = vault::observe(&self.root, &old.path, plan.kind).map_err(file_error)?.record;
                     let stamp = late.stamp();
                     let tag = stamp.hash[..6]
                         .iter()
                         .map(|b| format!("{b:02x}"))
                         .collect::<String>();
                     let copy = conflict_copy(late, plan.item, plan.revision, &format!("local-{tag}"));
-                    vault::create(&self.root, &copy)?;
-                    plan.preserve.push(copy);
-                    vault::retire(&self.root, &stamp, plan.kind)?
+                    vault::create(&self.root, &copy)
+                        .map_err(|error| ApplyError::File(FileIssue::new(&copy.path, error)))?;
+                    if !plan.preserve.contains(&copy) {
+                        plan.preserve.push(copy);
+                    }
+                    plan.retire = Some(stamp.clone());
+                    self.journal.pending_applies.insert(plan.item, plan.clone());
+                    self.save()?;
+                    let removed = vault::retire(&self.root, &stamp, plan.kind).map_err(file_error)?;
+                    plan.retire = None;
+                    removed
                 }
-                other => other?,
+                other => other.map_err(file_error)?,
             };
             if !removed
                 && plan.kind == FileKind::Folder
@@ -739,11 +891,12 @@ impl Worker {
             }
             // Fence the removal before creating a replacement at the same
             // path. A restart must not retire that newly written replacement.
-            self.journal.applying = Some(plan.clone());
+            self.journal.pending_applies.insert(plan.item, plan.clone());
             self.save()?;
         }
         let identity = if let Some(record) = &plan.write {
-            vault::create(&self.root, record)?;
+            let file_error = |error| ApplyError::File(FileIssue::new(&record.path, error));
+            vault::create(&self.root, record).map_err(file_error)?;
             if plan.kind == FileKind::Folder {
                 self.journal.retired_folders.remove(&folded(&record.path));
             }
@@ -752,7 +905,7 @@ impl Worker {
                     .implicit_folders
                     .insert(folded(&record.path[..i]));
             }
-            Some(vault::observe(&self.root, &record.path, plan.kind)?.identity)
+            Some(vault::observe(&self.root, &record.path, plan.kind).map_err(file_error)?.identity)
         } else {
             None
         };
@@ -784,17 +937,12 @@ impl Worker {
                 collision_path: plan.collision_path,
             },
         );
-        if self
-            .journal
-            .deferred
-            .get(&plan.item)
-            .and_then(|r| revision(&r["revision"]).ok())
-            .is_some_and(|r| r <= plan.revision)
-        {
-            self.journal.deferred.remove(&plan.item);
-        }
-        self.journal.applying = None;
-        self.save()
+        self.clear_deferred(plan.item, plan.revision);
+        self.journal.pending_applies.remove(&plan.item);
+        self.journal.download_failures.remove(&plan.item);
+        self.journal.upload_failures.remove(&plan.item);
+        self.save()?;
+        Ok(())
     }
 
     fn clean_retired_folders(&mut self, binding: &Binding) -> io::Result<()> {
@@ -865,7 +1013,7 @@ impl Worker {
         key: &crypto::Key,
         id: Uuid,
         source: Change,
-    ) -> Result<Claimed> {
+    ) -> std::result::Result<Claimed, SendError> {
         let item = &self.journal.items[&id];
         let project = self.journal.project;
         let operation = Uuid::new_v4();
@@ -897,7 +1045,7 @@ impl Worker {
         let staged = self.journal.items.get_mut(&id).unwrap();
         staged.claimed = Some(claim.clone());
         staged.pending = None;
-        self.save().map_err(local_error)?;
+        self.save().map_err(SendError::Journal)?;
         Ok(claim)
     }
 
@@ -913,16 +1061,22 @@ impl Worker {
         if !binding.consent.approved() {
             return Ok(false);
         }
-        let approval = binding.consent.approval_id();
         let first = binding.consent.needs_first_review(self.journal.first_sent);
-        let candidates = self.journal.items.iter().filter(|(id, item)| {
+        let mut candidates: Vec<_> = self.journal.items.iter().filter(|(id, item)| {
             !capture.blocked.contains(id)
+                && !self.failed_uploads_this_round.contains(id)
+                && !self.journal.pending_applies.contains_key(id)
+                && (item.claimed.is_some() || !self.journal.download_failures.contains_key(id))
                 && item
                     .pending
                     .as_ref()
                     .is_none_or(|c| scope(binding, &c.path, item.kind, false))
                 && (item.claimed.is_some()
                     || (!retries_only && item.pending.is_some() && item.due <= now_ms()))
+        }).collect();
+        // Give fresh uploads a chance and rotate through previously failed items.
+        candidates.sort_by_key(|(id, _)| {
+            self.journal.upload_failures.get(id).map(|failure| failure.last_attempt)
         });
         let mut selected = None;
         let mut review = None;
@@ -961,6 +1115,35 @@ impl Worker {
         let Some((id, item, source, replay)) = selected else {
             return Ok(false);
         };
+        let path = source.path.clone();
+        let sent = self.send_item(api, session, key, binding, id, item, source, replay).await;
+        match sent {
+            Err(SendError::Failed(reason)) => {
+                self.failed_uploads_this_round.insert(id);
+                self.journal.upload_failures.insert(id, UploadFailure {
+                    issue: FileIssue::new(&path, reason),
+                    last_attempt: now_ms(),
+                });
+                self.save().map_err(SendError::Journal)?;
+                Ok(false)
+            }
+            other => other,
+        }
+    }
+
+    async fn send_item(
+        &mut self,
+        api: &Api,
+        session: &Session,
+        key: &crypto::Key,
+        binding: &Binding,
+        id: Uuid,
+        item: Item,
+        source: Change,
+        replay: bool,
+    ) -> std::result::Result<bool, SendError> {
+        let approval = binding.consent.approval_id();
+        let first = binding.consent.needs_first_review(self.journal.first_sent);
         let claim = match (replay, item.claimed) {
             (true, Some(claim)) => claim,
             _ => self.claim(api, session, key, id, source).await?,
@@ -1005,7 +1188,17 @@ impl Worker {
                 claim.body(binding.project, id, item.kind),
             )
             .await
-            .map_err(|e| if e.write_blocked() { SendError::WriteBlocked(e.message()) } else { SendError::Failed(e.message()) })?;
+            .map_err(|error| {
+                let message = error.message();
+                match error {
+                    error if error.write_blocked() => SendError::WriteBlocked(message),
+                    super::super::ApiError::Rejected(status, _) => {
+                        SendError::Failed(format!("{message} (HTTP {})", status.as_u16()))
+                    }
+                    super::super::ApiError::Invalid => SendError::Failed("Lode Sync returned an invalid upload response.".into()),
+                    _ => SendError::Failed(message),
+                }
+            })?;
         match reply["status"].as_str() {
             Some("accepted") => {
                 let revision = revision(&reply["revision"]).map_err(local_error)?;
@@ -1013,13 +1206,14 @@ impl Worker {
                     return Err("Unexpected Lode Sync acknowledgment.".into());
                 }
                 if item.kind == FileKind::Note {
-                    self.save_merge_base(id, claim.source.record.as_ref()).map_err(local_error)?;
+                    self.save_merge_base(id, claim.source.record.as_ref()).map_err(SendError::Journal)?;
                 }
                 let item = self.journal.items.get_mut(&id).unwrap();
                 item.revision = revision;
                 item.last_path = Some(claim.source.path.clone());
                 item.baseline = claim.source.record.as_ref().map(Record::stamp);
                 item.claimed = None;
+                self.clear_deferred(id, revision);
             }
             Some("conflict") => {
                 let current = &reply["current"];
@@ -1044,8 +1238,11 @@ impl Worker {
                         return Err("Unexpected Lode Sync conflict acknowledgment.".into());
                     }
                     self.apply(current.clone(), key, binding, true)
-                        .map_err(local_error)?;
+                        .map_err(SendError::Journal)?;
                     if self.journal.items[&id].claimed.is_some() {
+                        if let Some(issue) = self.journal.download_failures.get(&id) {
+                            return Err(issue.reason.clone().into());
+                        }
                         return Err("A queued upload conflicts with a cloud version outside the current selection.".into());
                     }
                 }
@@ -1053,7 +1250,8 @@ impl Worker {
             _ => return Err("Unexpected Lode Sync upload response.".into()),
         }
         self.journal.first_sent = approval;
-        self.save().map_err(local_error)?;
+        self.journal.upload_failures.remove(&id);
+        self.save().map_err(SendError::Journal)?;
         Ok(true)
     }
 }
@@ -1111,11 +1309,8 @@ pub(super) async fn tick(window: WebviewWindow, requested: String, api: &Api) ->
         let mut catalog = scan(&root)?;
         exclusions::refresh(&root, &path, &catalog, &mut binding)?;
         let mut worker = Worker::open(root, &local_dir, binding.project).map_err(local_error)?;
-        if let Some(plan) = &worker.journal.applying {
-            if plan.policy_paths.iter().any(|path| !scope(&binding, path, plan.kind, true)) {
-                return Err("A pending recovery write is outside the current selection. No files were written.".into());
-            }
-            worker.finish_apply().map_err(local_error)?;
+        if !worker.journal.pending_applies.is_empty() {
+            worker.resume_applies(&binding).map_err(local_error)?;
             catalog = scan(&worker.root)?;
             exclusions::refresh(&worker.root, &path, &catalog, &mut binding)?;
         }
@@ -1205,7 +1400,9 @@ async fn round(
         }
         return Ok(json!({"active": true, "changed": true, "more": true}));
     }
-    // Resolve lost acknowledgments before applying a competing remote revision.
+    // Try lost acknowledgments first. Pull holds competing rows for claims
+    // that still need a reply while continuing with other items.
+    worker.failed_uploads_this_round.clear();
     let mut blocked = None;
     if allow_pull(worker.send(api, session, key, binding, capture, true).await, &mut blocked)? {
         return Ok(json!({"active": true, "changed": true, "more": true}));
@@ -1231,7 +1428,7 @@ async fn round(
     folder_service_check(&worker.root)?;
     let outcome = checkpoint
         .apply_page(cursor, response, |_, row| {
-            worker.apply(row, &key, &binding, false)
+            worker.apply(row, key, binding, false)
         })
         .map_err(local_error)?;
     let mut changed = checkpoint.cursor() != cursor || outcome == Outcome::SnapshotRequired;
@@ -1239,26 +1436,12 @@ async fn round(
         checkpoint
             .recover_snapshot(api, session, || Ok(()), |row| {
                 folder_service_check(&worker.root).map_err(io::Error::other)?;
-                worker.apply(row, &key, &binding, false)
+                worker.apply(row, key, binding, false)
             })
             .await
             .map_err(local_error)?;
     } else if outcome == (Outcome::Applied { has_more: false }) {
-        let deferred: Vec<_> = worker
-            .journal
-            .deferred
-            .values()
-            .filter(|r| r["kind"] != "attachment")
-            .cloned()
-            .collect();
-        for row in deferred {
-            let item: Uuid = serde_json::from_value(row["item_id"].clone())
-                .map_err(io::Error::other).map_err(local_error)?;
-            worker
-                .apply(row, &key, &binding, false)
-                .map_err(local_error)?;
-            changed |= !worker.journal.deferred.contains_key(&item);
-        }
+        changed |= worker.retry_downloads(key, binding).map_err(local_error)?;
         if !worker.journal.initial_pull_finished {
             worker.journal.initial_pull_finished = true;
             worker.save().map_err(local_error)?;
@@ -1290,9 +1473,11 @@ async fn round(
         }
     }
     let more = changed || worker.journal.items.iter().any(|(id, item)| {
-        !capture.blocked.contains(id) && item.pending.as_ref().is_some_and(|change| {
-            worker.can_send(item, change, binding, None)
-        })
+        !capture.blocked.contains(id)
+            && !worker.journal.upload_failures.contains_key(id)
+            && !worker.journal.download_failures.contains_key(id)
+            && !worker.journal.pending_applies.contains_key(id)
+            && item.pending.as_ref().is_some_and(|change| worker.can_send(item, change, binding, None))
     });
     let issue = (capture.missing_exclusion && outcome == (Outcome::Applied { has_more: false }))
         .then_some("An excluded note could not be located. Review upload selection before syncing unverified notes.");

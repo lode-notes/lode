@@ -8107,7 +8107,7 @@
         {#if desktopSyncLabel}<span class="visually-hidden" id="project-sync-status">{desktopSyncLabel}</span>{/if}
         {#if desktopSyncRound?.activity && !desktopSyncRound.activity.paused}
           {@const activity = desktopSyncRound.activity}
-          <span aria-hidden="true" class="sync-dot" class:attention={syncIssue || activity.blocked.length || activity.noteReviews.length || activity.attachmentReviews} class:pending={desktopSyncRound.more || activity.uploads.length || activity.downloads.length}></span>
+          <span aria-hidden="true" class="sync-dot" class:attention={syncIssue || activity.blocked.length || activity.failedUploads?.length || activity.failedDownloads?.length || activity.noteReviews.length || activity.attachmentReviews} class:pending={desktopSyncRound.more || activity.uploads.length || activity.downloads.length}></span>
         {/if}
       </button>
     {/if}

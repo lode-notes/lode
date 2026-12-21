@@ -11,6 +11,8 @@ pub(super) struct Activity {
     uploads: BTreeSet<String>,
     downloads: BTreeSet<String>,
     blocked: BTreeSet<String>,
+    failed_uploads: Vec<FileIssue>,
+    failed_downloads: Vec<FileIssue>,
     note_reviews: Vec<String>,
     attachment_reviews: usize,
 }
@@ -18,6 +20,7 @@ pub(super) struct Activity {
 impl Activity {
     pub(super) fn caught_up(&self) -> bool {
         self.uploads.is_empty() && self.downloads.is_empty() && self.blocked.is_empty()
+            && self.failed_uploads.is_empty() && self.failed_downloads.is_empty()
     }
 }
 
@@ -92,6 +95,12 @@ impl Worker {
             uploads: BTreeSet::new(),
             downloads: BTreeSet::new(),
             blocked: BTreeSet::new(),
+            failed_uploads: self.journal.upload_failures.iter()
+                .filter(|(id, failure)| self.journal.download_failures.get(id)
+                    .is_none_or(|download| download.reason != failure.issue.reason))
+                .map(|(_, failure)| failure.issue.clone())
+                .collect(),
+            failed_downloads: self.journal.download_failures.values().cloned().collect(),
             note_reviews: self
                 .journal
                 .note_reviews
@@ -102,6 +111,9 @@ impl Worker {
             attachment_reviews: changes.review_count(),
         };
         for (id, item) in &self.journal.items {
+            if self.journal.upload_failures.contains_key(id) || self.journal.download_failures.contains_key(id) {
+                continue;
+            }
             let change = item
                 .pending
                 .as_ref()
@@ -132,7 +144,9 @@ impl Worker {
                 }
             }
         }
-        if let Some(plan) = &self.journal.applying {
+        for plan in self.journal.pending_applies.values().filter(|plan| {
+            !self.journal.download_failures.contains_key(&plan.item)
+        }) {
             if let Some(path) = plan
                 .write
                 .as_ref()
