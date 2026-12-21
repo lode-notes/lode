@@ -1068,8 +1068,6 @@ export class Workspace {
         if (this.vault !== vault || this.busy) return;
         const stamp = await vault.noteStamp(path).catch(() => undefined);
         if (!stamp || this.vault !== vault || this.busy || this.documents.has(path)) continue;
-        const previousStamp = this.pluginDiskStamps.get(path);
-        if (previousStamp === stamp.key) continue;
         if (kind === 'note') {
           const previous = this.index.get(path)?.source;
           if (previous === undefined) continue;
@@ -1078,8 +1076,11 @@ export class Workspace {
             || this.index.get(path)?.source !== previous || previous === editorText(current)) continue;
           this.indexNote(path, current);
           this.reportPluginOutsideEdit(vault, path, previous, current);
-        } else if (previousStamp !== undefined) {
-          this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'modified' });
+        } else {
+          const previousStamp = this.pluginDiskStamps.get(path);
+          if (previousStamp === stamp.key) continue;
+          this.pluginDiskStamps.set(path, stamp.key);
+          if (previousStamp !== undefined) this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'modified' });
         }
       }
     } finally { this.checkingPluginDisk = false; }

@@ -214,6 +214,33 @@ test('project polling reconciles changes when the native watcher cannot start', 
   await tree.locator('[data-tree-path="Recovered by fallback.md"]').waitFor();
 }, installWatchFixture));
 
+test('plugin disk scans report each external attachment edit once', { timeout: 60000 }, () => withApp(async (page) => {
+  const observations = await page.evaluate(async () => {
+    const { Workspace } = await import('/src/lib/workspace.svelte.ts');
+    const { DesktopVault } = await import('/src/lib/vault.ts');
+    const model = new Workspace();
+    const { root, add } = window.watchFixture;
+    const vault = new DesktopVault(root);
+    const path = 'Notes/Photo.png';
+    model.vault = vault;
+    model.observesPluginEvent = (type) => type === 'external-edit';
+    const events = [];
+    model.onPluginEvent = (_vault, event) => events.push(event);
+
+    const observations = [];
+    for (const [content, time] of [['first', 1000], ['first', 1000], ['other', 2000], ['other', 2000],
+      ['third', null], ['third', 3000], ['third', 3000]]) {
+      add(path, content, time);
+      const { entries } = await vault.list();
+      await model.checkPluginDisk(vault, entries);
+      observations.push(events.splice(0));
+    }
+    return observations;
+  });
+  const modified = { type: 'external-edit', path: 'Notes/Photo.png', change: 'modified' };
+  assert.deepEqual(observations, [[], [], [modified], [], [], [modified], []]);
+}, installWatchFixture));
+
 function installWatchFixture() {
   const root = 'C:/Projects/Native watch';
   const entries = new Map([
@@ -228,11 +255,12 @@ function installWatchFixture() {
     ['Unchanged/Deep/Keep.md', '# Keep'],
   ]);
   const reads = new Map();
+  const modifiedAt = new Map();
   let watcher;
   let failWatch = false;
   let attempted = false;
   const info = (path) => ({ isFile: typeof entries.get(path) === 'string', isDirectory: entries.get(path) === null, isSymlink: false,
-    mtime: null, size: entries.get(path)?.length ?? 0 });
+    mtime: modifiedAt.get(path) ?? null, size: entries.get(path)?.length ?? 0 });
   window.isTauri = true;
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
@@ -268,7 +296,8 @@ function installWatchFixture() {
     },
   };
   window.watchFixture = {
-    add: (path, content) => entries.set(path, content),
+    root,
+    add: (path, content, time = null) => { entries.set(path, content); modifiedAt.set(path, time); },
     remove: (path) => entries.delete(path),
     failWatch: () => { failWatch = true; },
     attempted: () => attempted,
