@@ -238,7 +238,7 @@
   import { tagSchemaExample } from './lib/tag-schemas';
   import { firstSampleNote, hasSavedSampleNotes, loadSampleProject, loadSampleProjectRoot, sampleNoteStoragePrefix, sampleProjectRootKey, sampleProjectStorageKey } from './lib/sample';
   import { listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, printMobileDocument } from './lib/mobile';
-  import { listMobileSyncProjects, mobileSyncProjectName, refreshMobileSyncProjectNames, startMobileSync, type MobileDeviceExport, type MobileSyncProject, type MobileSyncProgress } from './lib/mobile-sync';
+  import { listMobileSyncProjects, mobileSyncProjectName, refreshMobileSyncProjectNames, startMobileSync, syncedNoteLimit, type MobileDeviceExport, type MobileSyncProject, type MobileSyncProgress } from './lib/mobile-sync';
   import { MobileSyncVault } from './lib/mobile-sync-vault';
   import { syncActivityLabel, type SyncRound } from './lib/sync-activity';
 
@@ -1424,7 +1424,7 @@
   const selectionSize = $derived((view === 'read' || view === 'split' ? currentUI.previewSelection : undefined)
     ?? (view !== 'read' && activeEditor ? currentUI.editorSelection : undefined));
   const statusWords = $derived(selectionSize?.words ?? metrics?.words);
-  const saveStatus = $derived(note?.outsideVersion !== undefined ? 'Review changes' : note?.saveError ? 'Save failed'
+  const saveStatus = $derived(note?.outsideVersion !== undefined ? 'Review changes' : note?.exceedsSyncLimit ? 'Note over sync limit' : note?.saveError ? 'Save failed'
     : note?.saving ? 'Saving…' : note?.dirty ? 'Unsaved changes' : 'Saved');
   const projectName = $derived(model.vault?.name ?? (desktop ? 'No project open' : 'Sample project'));
   const vaultStatus = $derived(model.indexing ? 'Indexing project…' : model.indexMisses ? `${model.indexMisses} items could not be indexed` : projectName);
@@ -8132,7 +8132,7 @@
         {#if desktopSyncLabel}<span class="visually-hidden" id="project-sync-status">{desktopSyncLabel}</span>{/if}
         {#if desktopSyncRound?.activity && !desktopSyncRound.activity.paused}
           {@const activity = desktopSyncRound.activity}
-          <span aria-hidden="true" class="sync-dot" class:attention={syncIssue || activity.blocked.length || activity.failedUploads?.length || activity.failedDownloads?.length || activity.noteReviews.length || activity.attachmentReviews} class:pending={desktopSyncRound.more || activity.uploads.length || activity.downloads.length}></span>
+          <span aria-hidden="true" class="sync-dot" class:attention={syncIssue || activity.blocked.length || activity.localOnly?.length || activity.failedUploads?.length || activity.failedDownloads?.length || activity.noteReviews.length || activity.attachmentReviews} class:pending={desktopSyncRound.more || activity.uploads.length || activity.downloads.length}></span>
         {/if}
       </button>
     {/if}
@@ -8357,6 +8357,12 @@
                   <span>An unsaved draft is available.</span>
                   <button onclick={() => { focusedPane = index; void openRecovery(document.active); }}>File Recovery</button>
                   <button class="icon-button small" aria-label="Dismiss draft message" onclick={() => document.recoveredDraft = false}><X size={16} /></button>
+                </div>
+              {/if}
+              {#if document.exceedsSyncLimit}
+                <div class="notice" role="status">
+                  <span>{syncedNoteLimit} Shorten this draft before saving.</span>
+                  <button onclick={() => copy(document.draft)}>Copy draft</button>
                 </div>
               {/if}
               {#if document.saveError || (document.recoveryError && currentModal !== 'compare')}
@@ -8750,7 +8756,7 @@
               </time>
             {/if}
           {/if}
-          <span class="status-save" class:status-warning={Boolean(note.saveError) || note.outsideVersion !== undefined}>
+          <span class="status-save" class:status-warning={note.exceedsSyncLimit || Boolean(note.saveError) || note.outsideVersion !== undefined}>
             {saveStatus}
           </span>
         </div>

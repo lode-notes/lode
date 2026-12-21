@@ -29,6 +29,41 @@ fn open(root: &Path, dir: &Path, binding: &Binding) -> Worker {
 }
 
 #[test]
+fn oversized_new_files_stay_in_activity_until_they_fit_or_are_removed() {
+    let project = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(project.path()).unwrap();
+    let mut binding = binding(Uuid::new_v4());
+    binding.selection.attachments = true;
+    binding.selection.automatic_attachments = true;
+    binding.consent = consent::Consent::allow_empty_link();
+    let long_note = "é".repeat(record::MAX_NOTE / 2 + 1);
+    fs::write(root.join("Long.md"), &long_note).unwrap();
+    fs::File::create(root.join("Large.pdf"))
+        .unwrap()
+        .set_len(attachment::PLAINTEXT_LIMIT as u64 + 1)
+        .unwrap();
+    let mut worker = open(&root, state.path(), &binding);
+    worker.capture(scan(&root).unwrap(), &binding).unwrap();
+    assert!(worker.journal.items.is_empty());
+
+    let mut worker = open(&root, state.path(), &binding);
+    let activity = json!(worker.activity(&binding, None, None));
+    assert_eq!(activity["localOnly"], json!([
+        {"path": "Large.pdf", "reason": attachment::SIZE_LIMIT},
+        {"path": "Long.md", "reason": record::NOTE_SIZE_LIMIT}
+    ]));
+    assert!(activity["uploads"].as_array().unwrap().is_empty());
+
+    fs::remove_file(root.join("Large.pdf")).unwrap();
+    fs::write(root.join("Long.md"), &long_note[..record::MAX_NOTE]).unwrap();
+    let capture = worker.capture(scan(&root).unwrap(), &binding).unwrap();
+    let activity = json!(worker.activity(&binding, Some(&capture), None));
+    assert_eq!(activity["localOnly"], json!([]));
+    assert_eq!(activity["uploads"], json!(["Long.md"]));
+}
+
+#[test]
 fn exclusion_follows_external_note_and_folder_moves_after_reopening() {
     let project = tempfile::tempdir().unwrap();
     let state = tempfile::tempdir().unwrap();
@@ -623,7 +658,7 @@ fn oversized_note_does_not_hold_pull_cursor_and_retries_after_restart() {
     assert_eq!(worker.journal.deferred[&item], incoming);
     let activity = json!(worker.activity(&binding, None, None));
     assert_eq!(activity["failedDownloads"], json!([{
-        "path": "Large.md", "reason": "Note exceeds the sync size limit"
+        "path": "Large.md", "reason": super::super::super::record::NOTE_SIZE_LIMIT
     }]));
     assert!(!worker.retry_downloads(&key, &binding).unwrap());
 

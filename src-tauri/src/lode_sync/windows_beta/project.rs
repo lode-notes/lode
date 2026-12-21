@@ -1,4 +1,4 @@
-use super::{configured, credentials, crypto, project_backup as backup, Api, RemoteProject, Session, STATE};
+use super::{attachment, configured, credentials, crypto, project_backup as backup, record, Api, RemoteProject, Session, STATE};
 use crate::lode_sync::ProjectAction;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -59,6 +59,18 @@ struct Entry {
     modified: u64,
     #[serde(skip)]
     created: u64,
+}
+
+impl Entry {
+    fn size_block(&self) -> Option<&'static str> {
+        match self.kind {
+            Kind::Note if self.bytes > record::MAX_NOTE as u64 => Some(record::NOTE_SIZE_LIMIT),
+            Kind::Attachment if self.bytes > attachment::PLAINTEXT_LIMIT as u64 => {
+                Some(attachment::SIZE_LIMIT)
+            }
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
@@ -850,8 +862,7 @@ pub(in crate::lode_sync) async fn dispatch(
             })
             .await?;
             let id = Uuid::new_v4();
-            let entries: Vec<_> = preview.iter().map(|entry| &entry.entry).collect();
-            let response = json!({"draftId": id, "entries": entries, "recoveryKey": recovery});
+            let response = json!({"draftId": id, "entries": preview, "recoveryKey": recovery});
             let mut drafts = DRAFTS.lock().await;
             let now = Instant::now();
             drafts.retain(|_, draft| draft.expires > now);

@@ -6,6 +6,7 @@ export type SyncActivity = {
   uploads: string[];
   downloads: string[];
   blocked: string[];
+  localOnly?: { path: string; reason: string }[];
   failedUploads?: { path: string; reason: string }[];
   failedDownloads?: { path: string; reason: string }[];
   noteReviews: string[];
@@ -19,7 +20,7 @@ export function syncActivityLabel(activity: SyncActivity | undefined, more: bool
   if (issue) return issue.startsWith('Could not reach Lode Sync')
     ? 'Waiting for a connection · changes stay on this device' : 'Sync needs attention';
   if (!activity) return 'Checking sync status…';
-  if (activity.blocked.length || activity.failedUploads?.length || activity.failedDownloads?.length) return 'Some files need attention';
+  if (activity.blocked.length || activity.localOnly?.length || activity.failedUploads?.length || activity.failedDownloads?.length) return 'Some files need attention';
   if (activity.noteReviews.length || activity.attachmentReviews) return 'Changes to review';
   const waiting = activity.uploads.length + activity.downloads.length;
   if (waiting) return `${waiting} ${waiting === 1 ? 'file' : 'files'} waiting to sync`;

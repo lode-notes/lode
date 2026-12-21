@@ -237,7 +237,7 @@ pub(super) async fn queue_new(
         }
     }
     for entry in entries {
-        if entry.bytes > PLAINTEXT_LIMIT as u64 || paths.contains(&folded(&entry.path))
+        if entry.size_block().is_some() || paths.contains(&folded(&entry.path))
             || worker.journal.attachment_changes.holds_path(&entry.path) || permit(binding, &entry.path).is_err() {
             continue;
         }

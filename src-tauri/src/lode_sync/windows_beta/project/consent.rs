@@ -77,10 +77,14 @@ pub(super) struct Review {
     entries: Vec<ReviewedEntry>,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct ReviewedEntry {
+    #[serde(flatten)]
     pub(super) entry: Entry,
+    #[serde(skip)]
     sha256: Option<[u8; 32]>,
+    blocked_reason: Option<String>,
 }
 
 impl ReviewedEntry {
@@ -88,7 +92,8 @@ impl ReviewedEntry {
     // use an empty slice; a tombstone has no source and must never match.
     pub(super) fn matches_source(&self, path: &str, kind: Kind, source: Option<&[u8]>) -> bool {
         let Some(bytes) = source else { return false };
-        self.entry.path == path
+        self.blocked_reason.is_none()
+            && self.entry.path == path
             && self.entry.kind == kind
             && self.entry.bytes == bytes.len() as u64
             && self
@@ -134,12 +139,7 @@ pub(super) fn prepare(
 }
 
 pub(super) async fn offer(review: Review) -> Value {
-    let entries: Vec<_> = review
-        .entries
-        .iter()
-        .map(|reviewed| &reviewed.entry)
-        .collect();
-    let view = json!({"draftId": review.id, "entries": entries});
+    let view = json!({"draftId": review.id, "entries": review.entries});
     let mut drafts = DRAFTS.lock().await;
     let now = Instant::now();
     drafts.retain(|_, review| review.expires > now);
@@ -221,37 +221,62 @@ pub(super) fn recheck_first_upload(root: &Path, binding: &Binding) -> Result<Vec
 }
 
 pub(super) fn reviewed_entries(root: &Path, selection: &Selection) -> Result<Vec<ReviewedEntry>> {
-    preview(scan(root)?, selection)?
+    Ok(preview(scan(root)?, selection)?
         .into_iter()
         .map(|entry| {
-            let sha256 = if entry.kind == Kind::Folder {
-                None
-            } else {
-                Some(hash_file(root, &entry).map_err(|_| REVIEW_CHANGED)?)
+            let (sha256, blocked_reason) = match preflight(root, &entry) {
+                Ok(hash) => (hash, None),
+                Err(reason) => (None, Some(reason.to_owned())),
             };
-            Ok(ReviewedEntry { entry, sha256 })
+            ReviewedEntry {
+                entry,
+                sha256,
+                blocked_reason,
+            }
         })
-        .collect()
+        .collect())
 }
 
-fn hash_file(root: &Path, entry: &Entry) -> io::Result<[u8; 32]> {
-    let (mut file, _pins) = vault::open_entry(root, &entry.path, false)?;
-    let info = file.metadata()?;
+fn preflight(root: &Path, entry: &Entry) -> std::result::Result<Option<[u8; 32]>, &'static str> {
+    if let Some(reason) = entry.size_block() {
+        return Err(reason);
+    }
+    if !record::relative_path_ok(&entry.path) {
+        return Err("This path contains a name that Lode Sync cannot use");
+    }
+    const UNREADABLE: &str = "Lode could not read this path for the upload review";
+    let folder = entry.kind == Kind::Folder;
+    let (mut file, _pins) = vault::open_entry(root, &entry.path, folder).map_err(|_| UNREADABLE)?;
+    if folder {
+        return Ok(None);
+    }
+    let info = file.metadata().map_err(|_| UNREADABLE)?;
     if info.len() != entry.bytes || file_times(&info) != (entry.modified, entry.created) {
-        return Err(io::Error::other(REVIEW_CHANGED));
+        return Err("The file changed during review. Preview again to include the new version");
     }
     let mut digest = Sha256::new();
-    let read = io::copy(&mut (&mut file).take(entry.bytes), &mut digest)?;
-    if read != entry.bytes || vault::changed(&info, &file.metadata()?) {
-        return Err(io::Error::other(REVIEW_CHANGED));
+    let mut source = (&mut file).take(entry.bytes);
+    let read = if entry.kind == Kind::Note {
+        let mut bytes = Vec::new();
+        let read = source.read_to_end(&mut bytes).map_err(|_| UNREADABLE)?;
+        std::str::from_utf8(&bytes).map_err(|_| record::NOTE_ENCODING)?;
+        digest.update(&bytes);
+        read as u64
+    } else {
+        io::copy(&mut source, &mut digest).map_err(|_| UNREADABLE)?
+    };
+    if read != entry.bytes || vault::changed(&info, &file.metadata().map_err(|_| UNREADABLE)?) {
+        return Err("The file changed during review. Preview again to include the new version");
     }
-    Ok(digest.finalize().into())
+    Ok(Some(digest.finalize().into()))
 }
 
 fn fingerprint(entries: &[ReviewedEntry]) -> [u8; 32] {
     let mut digest = Sha256::new();
     digest.update(b"lode-sync-upload-preview-v2\0");
-    for ReviewedEntry { entry, sha256 } in entries {
+    for ReviewedEntry { entry, sha256, .. } in
+        entries.iter().filter(|entry| entry.blocked_reason.is_none())
+    {
         digest.update((entry.path.len() as u64).to_le_bytes());
         digest.update(entry.path.as_bytes());
         digest.update([match entry.kind {

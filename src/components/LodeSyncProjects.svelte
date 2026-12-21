@@ -17,11 +17,12 @@
   } = $props();
 
   type Entry = { path: string; kind: 'note' | 'folder' | 'attachment'; bytes: number };
+  type ReviewedEntry = Entry & { blockedReason: string | null };
   type Selection = { folders: string[]; excludedNotes: string[]; attachments: boolean; automaticAttachments: boolean; followAttachmentChanges: boolean };
   type Catalog = { state: 'available'; entries: Entry[] }
     | { state: 'pending' | 'enrolled' | 'linked'; projectId: string; paused: boolean; uploadApproved: boolean; recoveryCopy?: boolean }
     | { state: 'other_account' };
-  type Draft = { draftId: string; entries: Entry[]; recoveryKey: string };
+  type Draft = { draftId: string; entries: ReviewedEntry[]; recoveryKey: string };
   type UploadDraft = Omit<Draft, 'recoveryKey'>;
   type UploadCatalog = { entries: Entry[]; selection: Selection; exclusionReviewNeeded: boolean };
   type CloudProject = { projectId: string; unlocked: boolean; name?: string | null; repairable?: boolean };
@@ -722,18 +723,28 @@
   </details>
 {/snippet}
 
+{#snippet uploadReview(entries: ReviewedEntry[])}
+  <ul class="preview" aria-label="Upload review">
+    {#each entries as entry (entry.path)}
+      {@const reason = entry.blockedReason ?? (entry.kind === 'attachment' && !automaticAttachments
+        ? 'Queue it in Attachment uploads to sync it.' : null)}
+      <li>
+        {entry.path}{entry.kind === 'folder' ? '/' : ` · ${size(entry.bytes)}`}
+        <strong> · {reason ? 'Stays on this device' : 'Will sync'}</strong>
+        {#if reason}<span> — {reason}</span>{/if}
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
 <section class="modal-form project-setup" aria-label="Encrypted project setup" aria-busy={busy}>
   <h3>Encrypted project setup</h3>
   <p class="muted">Your sync passphrase is separate from sign-in. Local files aren’t encrypted by Sync. The service sees opaque IDs, item types, sizes, and sync timing. To recover cloud copies, you need an unlocked device, your sync passphrase, or your recovery key.</p>
 
   {#if draft}
     <h4>Enrollment preview: {vault?.name}</h4>
-    <p class="muted">Lode will encrypt and sync {draft.entries.length} selected items. New files in this selection will sync automatically.</p>
-    <details><summary>Review selected files</summary><ul class="preview" aria-label="Files and folders selected for sync">
-      {#each draft.entries as entry (entry.path)}
-        <li>{entry.path}{entry.kind === 'folder' ? '/' : ` · ${size(entry.bytes)}`}</li>
-      {/each}
-    </ul></details>
+    <p class="muted">Review what will sync from this selection before turning on Sync.</p>
+    {@render uploadReview(draft.entries)}
     <label>Recovery key (shown once)
       <input readonly value={draft.recoveryKey} spellcheck="false" autocomplete="off" />
     </label>
@@ -746,12 +757,8 @@
     </div>
   {:else if uploadDraft}
     <h4>First-upload preview: {vault?.name}</h4>
-    <p class="muted">Approve {uploadDraft.entries.length} items for the first upload. Approval stays on this device.</p>
-    <ul class="preview" aria-label="Files and folders selected for first upload">
-      {#each uploadDraft.entries as entry (entry.path)}
-        <li>{entry.path}{entry.kind === 'folder' ? '/' : ` · ${size(entry.bytes)}`}</li>
-      {/each}
-    </ul>
+    <p class="muted">Review what will sync from this selection. Approval stays on this device.</p>
+    {@render uploadReview(uploadDraft.entries)}
     <div class="actions">
       <button class="primary" disabled={blocked} onclick={confirmUpload}>Approve this upload selection</button>
       <SettingsBackButton label="Back to selection" disabled={blocked} onclick={() => {
@@ -852,7 +859,7 @@
       <summary>Sync activity</summary>
       {#if issue && !catalog.paused}<p>{issue}</p>{/if}
       {#if activity}
-        {#each [{ label: 'Downloads waiting to retry', files: activity.failedDownloads }, { label: 'Uploads waiting to retry', files: activity.failedUploads }] as group (group.label)}
+        {#each [{ label: 'Stays on this device', files: activity.localOnly }, { label: 'Downloads waiting to retry', files: activity.failedDownloads }, { label: 'Uploads waiting to retry', files: activity.failedUploads }] as group (group.label)}
           {#if group.files?.length}
             <h4>{group.label} ({group.files.length})</h4>
             <ul class="preview">{#each group.files as file}<li><strong>{file.path}</strong> <span>{file.reason}</span></li>{/each}</ul>
@@ -873,7 +880,7 @@
               <li><button class="secondary" disabled={blocked} onclick={() => reviewNote(path)}>{path}</button></li>
             {/each}
           </ul>
-        {:else if !activity.uploads.length && !activity.downloads.length && !activity.blocked.length && !activity.failedUploads?.length && !activity.failedDownloads?.length && !activity.attachmentReviews && !issue}
+        {:else if !activity.uploads.length && !activity.downloads.length && !activity.blocked.length && !activity.localOnly?.length && !activity.failedUploads?.length && !activity.failedDownloads?.length && !activity.attachmentReviews && !issue}
           <p class="muted">No files are waiting or need review.</p>
         {/if}
       {:else}<p class="muted">Activity will appear after Lode checks this project.</p>{/if}

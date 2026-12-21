@@ -11,6 +11,7 @@ pub(super) struct Activity {
     uploads: BTreeSet<String>,
     downloads: BTreeSet<String>,
     blocked: BTreeSet<String>,
+    local_only: Vec<FileIssue>,
     failed_uploads: Vec<FileIssue>,
     failed_downloads: Vec<FileIssue>,
     note_reviews: Vec<String>,
@@ -20,7 +21,7 @@ pub(super) struct Activity {
 impl Activity {
     pub(super) fn caught_up(&self) -> bool {
         self.uploads.is_empty() && self.downloads.is_empty() && self.blocked.is_empty()
-            && self.failed_uploads.is_empty() && self.failed_downloads.is_empty()
+            && self.local_only.is_empty() && self.failed_uploads.is_empty() && self.failed_downloads.is_empty()
     }
 }
 
@@ -95,9 +96,11 @@ impl Worker {
             uploads: BTreeSet::new(),
             downloads: BTreeSet::new(),
             blocked: BTreeSet::new(),
+            local_only: self.journal.local_only.iter().map(|(path, reason)| FileIssue::new(path, reason)).collect(),
             failed_uploads: self.journal.upload_failures.iter()
-                .filter(|(id, failure)| self.journal.download_failures.get(id)
-                    .is_none_or(|download| download.reason != failure.issue.reason))
+                .filter(|(id, failure)| !self.journal.local_only.contains_key(&failure.issue.path)
+                    && self.journal.download_failures.get(id)
+                        .is_none_or(|download| download.reason != failure.issue.reason))
                 .map(|(_, failure)| failure.issue.clone())
                 .collect(),
             failed_downloads: self.journal.download_failures.values().cloned().collect(),
@@ -164,6 +167,7 @@ impl Worker {
         {
             activity.uploads.insert(path);
         }
+        activity.blocked.retain(|path| !self.journal.local_only.contains_key(path));
         activity
     }
 

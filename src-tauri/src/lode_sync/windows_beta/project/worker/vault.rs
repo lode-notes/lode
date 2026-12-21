@@ -1,6 +1,9 @@
 use super::*;
-use crate::lode_sync::windows_beta::record::relative_path_ok;
-pub(super) use crate::lode_sync::windows_beta::record::{path_ok, MAX_NOTE};
+use crate::lode_sync::windows_beta::{
+    attachment,
+    record::{relative_path_ok, MAX_NOTE, NOTE_ENCODING, NOTE_SIZE_LIMIT},
+};
+pub(super) use crate::lode_sync::windows_beta::record::path_ok;
 use std::io::{self, Read};
 #[cfg(windows)]
 use std::{
@@ -86,9 +89,7 @@ fn read_attachment_handle(file: &fs::File, limit: usize) -> io::Result<Zeroizing
     let before = file.metadata()?;
     let size = before.len();
     if size > limit as u64 {
-        return Err(invalid(
-            "Attachment exceeds the 25 MiB encrypted sync limit",
-        ));
+        return Err(invalid(attachment::SIZE_LIMIT));
     }
     let mut bytes = Zeroizing::new(Vec::with_capacity(size as usize));
     file.take(size + 1).read_to_end(&mut bytes)?;
@@ -274,15 +275,18 @@ pub(in crate::lode_sync) fn root_identity(root: &Path) -> io::Result<Identity> {
 
 fn read(handle: &fs::File) -> io::Result<String> {
     let before = handle.metadata()?;
+    if before.len() > MAX_NOTE as u64 {
+        return Err(invalid(NOTE_SIZE_LIMIT));
+    }
     let mut bytes = Vec::new();
     handle.take(MAX_NOTE as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.len() > MAX_NOTE {
-        return Err(io::Error::other("Note exceeds the sync size limit"));
+        return Err(invalid(NOTE_SIZE_LIMIT));
     }
     if changed(&before, &handle.metadata()?) {
         return Err(io::Error::new(ErrorKind::WouldBlock, "Note changed while being read"));
     }
-    String::from_utf8(bytes).map_err(io::Error::other)
+    String::from_utf8(bytes).map_err(|_| invalid(NOTE_ENCODING))
 }
 
 pub(super) fn observe(root: &Path, relative: &str, kind: FileKind) -> io::Result<Observation> {

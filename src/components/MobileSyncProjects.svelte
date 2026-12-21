@@ -4,7 +4,7 @@
   import LodeSyncProjectBackups, { type ProjectBackup } from './LodeSyncProjectBackups.svelte';
   import SyncNoteDiff from './SyncNoteDiff.svelte';
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { attachmentBase64, listMobileSyncProjects, mobileSync, mobileSyncProjectName, restoreSyncedNoteLineEndings, type MobileSyncProject, type MobileSyncProgress, type DevicePairingReply } from '../lib/mobile-sync';
+  import { attachmentBase64, listMobileSyncProjects, mobileSync, mobileSyncProjectName, restoreSyncedNoteLineEndings, syncedNoteLimit, syncedNoteTooLarge, type MobileSyncProject, type MobileSyncProgress, type DevicePairingReply } from '../lib/mobile-sync';
   import { renderMarkdown } from '../lib/markdown';
   import type { OrderedListMarker } from '../lib/ordered-list-style';
   import { normalizeLineEndings } from '../lib/text-cleanup';
@@ -67,6 +67,10 @@
   let attachmentDestination = $state('');
   let captureOpen = $state(false);
   let draft = $state('');
+  let captureTooLarge = $derived(syncedNoteTooLarge(draft));
+  let editText = $derived(edit === undefined ? undefined
+    : !newItem && openNote ? restoreSyncedNoteLineEndings(openNote.text, edit) : edit);
+  let editTooLarge = $derived(editText !== undefined && syncedNoteTooLarge(editText));
   let captureInput = $state<HTMLTextAreaElement>();
   let localGeneration = $state(0);
   let busy = $state(false);
@@ -259,6 +263,7 @@
   }
 
   function saveCapture() {
+    if (captureTooLarge) return;
     return run(async () => {
       await mobileSync<string>({ type: 'capture', project, text: draft });
       draft = '';
@@ -341,10 +346,10 @@
   }
 
   function saveEdit(note: OpenNote) {
+    const text = editText;
+    if (text === undefined || editTooLarge) return;
     return run(async () => {
-      if (edit === undefined) return;
       const { item, operation, path } = note;
-      const text = restoreSyncedNoteLineEndings(note.text, edit);
       const conflict = await mobileSync<boolean>({ type: 'save', project, item, operation, path, text, original: note.text });
       finishEdit();
       openNote = undefined;
@@ -360,7 +365,7 @@
   }
 
   function createNote() {
-    if (!newItem || !noteName.trim() || edit === undefined) return;
+    if (!newItem || !noteName.trim() || edit === undefined || editTooLarge) return;
     const item = newItem;
     const text = edit;
     return run(async () => {
@@ -524,6 +529,10 @@
   {/await}
 {/snippet}
 
+{#snippet noteLimit(tooLarge: boolean)}
+  <p class="muted" role="status">{syncedNoteLimit}{#if tooLarge} Shorten this draft before saving.{/if}</p>
+{/snippet}
+
 <section class="modal-form mobile-sync" aria-label="Synced projects" aria-busy={busy}>
   {#if project}
     <div class="sync-actions">
@@ -547,10 +556,11 @@
     {:else if captureOpen}
       <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void saveCapture(); }}>
         <label>New Inbox capture
-          <textarea bind:this={captureInput} bind:value={draft} rows="6" maxlength={360 * 1024} disabled={busy} required></textarea>
+          <textarea bind:this={captureInput} bind:value={draft} rows="6" disabled={busy} required></textarea>
         </label>
+        {@render noteLimit(captureTooLarge)}
         <div class="sync-actions">
-          <button class="primary" type="submit" disabled={busy || !draft.trim()}>Save to Inbox</button>
+          <button class="primary" type="submit" disabled={busy || !draft.trim() || captureTooLarge}>Save to Inbox</button>
           <SettingsBackButton label={draft ? 'Discard draft and go back' : 'Back to synced notes'} disabled={busy}
             onclick={() => { draft = ''; captureOpen = false; }} />
         </div>
@@ -559,8 +569,9 @@
       <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void createNote(); }}>
         <label>Note name <input bind:value={noteName} required disabled={busy} /></label>
         {@render noteEditor(noteName.trim() ? markdownPath(noteName) : 'Untitled.md')}
+        {@render noteLimit(editTooLarge)}
         <div class="sync-actions">
-          <button class="primary" type="submit" disabled={busy || !noteName.trim()}>Create note</button>
+          <button class="primary" type="submit" disabled={busy || !noteName.trim() || editTooLarge}>Create note</button>
           <SettingsBackButton label="Discard new note" disabled={busy} onclick={finishEdit} />
         </div>
       </form>
@@ -570,8 +581,9 @@
       {#if edit !== undefined}
         <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void saveEdit(note); }}>
           {@render noteEditor(note.path)}
+          {@render noteLimit(editTooLarge)}
           <div class="sync-actions">
-            <button class="primary" type="submit" disabled={busy || edit === normalizeLineEndings(note.text)}>Save note</button>
+            <button class="primary" type="submit" disabled={busy || editTooLarge || edit === normalizeLineEndings(note.text)}>Save note</button>
             <SettingsBackButton label={edit === normalizeLineEndings(note.text) ? 'Back to note' : 'Discard changes and go back'}
               disabled={busy} onclick={finishEdit} />
           </div>

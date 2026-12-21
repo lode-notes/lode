@@ -11,6 +11,7 @@ use zeroize::Zeroizing;
 const ENCRYPTED_LIMIT: usize = 25 * 1024 * 1024;
 const FRAME_BYTES: usize = 5 + 12 + 16; // LDSC header, nonce, and GCM tag
 pub(super) const PLAINTEXT_LIMIT: usize = ENCRYPTED_LIMIT - FRAME_BYTES;
+pub(super) const SIZE_LIMIT: &str = "Attachments must be 26,214,367 bytes or smaller (25 MiB including encryption)";
 const INVALID_SIZE: &str = "The encrypted Lode Sync attachment has an unexpected size.";
 
 pub(super) fn has_supported_extension(path: &str) -> bool {

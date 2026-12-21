@@ -171,6 +171,8 @@ struct Journal {
     download_failures: BTreeMap<Uuid, FileIssue>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     upload_failures: BTreeMap<Uuid, UploadFailure>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    local_only: BTreeMap<String, String>,
 }
 
 struct Worker {
@@ -325,6 +327,7 @@ impl Worker {
                 pending_applies: BTreeMap::new(),
                 download_failures: BTreeMap::new(),
                 upload_failures: BTreeMap::new(),
+                local_only: BTreeMap::new(),
             },
             Err(e) => return Err(e),
         };
@@ -383,6 +386,7 @@ impl Worker {
             .collect();
         let mut identities = HashMap::<_, Option<String>>::new();
         let mut capture = Capture::default();
+        let mut local_only = BTreeMap::new();
         if !binding.selection.excluded_notes.is_empty() {
             let names: HashSet<_> = catalog.iter().filter(|entry| entry.kind == Kind::Note)
                 .map(|entry| entry.path.as_str()).collect();
@@ -397,6 +401,11 @@ impl Worker {
                 Kind::Folder => FileKind::Folder,
                 Kind::Note => FileKind::Note,
                 Kind::Attachment => {
+                    if binding.selection.attachments && folder_scope(binding, &entry.path, false, false) {
+                        if let Some(reason) = entry.size_block() {
+                            local_only.insert(entry.path.clone(), reason.to_owned());
+                        }
+                    }
                     if binding.selection.automatic_attachments || binding.selection.follow_attachment_changes {
                         capture.attachments.push(entry);
                     }
@@ -422,7 +431,20 @@ impl Worker {
                         uncertain.insert(key);
                     }
                 }
-                Err(_) => {
+                Err(error) => {
+                    if kind == FileKind::Note && error.kind() == ErrorKind::InvalidData {
+                        let identity = vault::note_identity(&self.root, &entry.path).ok();
+                        if let Some(identity) = identity {
+                            // An unreadable rename still holds the original cloud item.
+                            identities.entry(identity).and_modify(|v| *v = None)
+                                .or_insert_with(|| Some(key.clone()));
+                        }
+                        if scope(binding, &entry.path, kind, false)
+                            && identity.is_none_or(|id| !protected_ids.contains(&id))
+                        {
+                            local_only.insert(entry.path, error.to_string());
+                        }
+                    }
                     uncertain.insert(key);
                 }
             }
@@ -589,6 +611,10 @@ impl Worker {
                     collision_path: None,
                 },
             );
+            dirty = true;
+        }
+        if self.journal.local_only != local_only {
+            self.journal.local_only = local_only;
             dirty = true;
         }
         if dirty {

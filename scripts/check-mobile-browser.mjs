@@ -869,8 +869,16 @@ test('mobile Sync opens directly and preserves both versions of an offline edit 
     const savedText = await page.evaluate(() => JSON.parse(sessionStorage.getItem('sync-edit')).text);
     assert.equal(savedText, '# Read offline\r\n\nOffline phone edit.\r\n\r\nKeep this paragraph.\n');
     await sync.getByRole('button', { name: 'Quick capture to Inbox' }).tap();
-    await sync.getByLabel('New Inbox capture').fill('# An offline idea\n\nRead this after restarting.');
-    await sync.getByRole('button', { name: 'Save to Inbox' }).tap();
+    const capture = sync.getByLabel('New Inbox capture');
+    const saveCapture = sync.getByRole('button', { name: 'Save to Inbox' });
+    const atLimit = 'é'.repeat(360 * 1024 / 2);
+    await capture.fill(atLimit);
+    assert.equal(await saveCapture.isEnabled(), true);
+    await capture.fill(`${atLimit}é`);
+    await sync.getByText(/368,640 UTF-8 bytes.*Shorten this draft/).waitFor();
+    assert.equal(await saveCapture.isDisabled(), true);
+    await capture.fill('# An offline idea\n\nRead this after restarting.');
+    await saveCapture.tap();
     await sync.getByRole('button', { name: 'Inbox/capture-1.md · Queued' }).waitFor();
     await sync.getByRole('button', { name: 'Attachments', exact: true }).tap();
     await sync.locator('input[type="file"]').setInputFiles({ name: 'Sketch.pdf', mimeType: 'application/pdf', buffer: Buffer.from('fixture PDF') });

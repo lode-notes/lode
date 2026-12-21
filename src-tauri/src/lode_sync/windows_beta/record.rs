@@ -7,6 +7,8 @@ use std::{io, path::Path};
 use uuid::Uuid;
 
 pub(super) const MAX_NOTE: usize = 360 * 1024;
+pub(super) const NOTE_SIZE_LIMIT: &str = "Notes must be 360 KiB (368,640 UTF-8 bytes) or smaller to sync";
+pub(super) const NOTE_ENCODING: &str = "Notes must contain valid UTF-8 text to sync";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

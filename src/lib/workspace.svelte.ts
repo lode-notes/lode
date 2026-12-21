@@ -11,7 +11,7 @@ import { writeNoteComposition } from './note-composition-write';
 import { analyzeNote, noteAttachmentReferences, noteMetadata, replaceEmbeddedBlock } from './markdown';
 import { taskMarkerChange } from './markdown-tasks';
 import { backgroundNoteLength, NoteAnalysisClient } from './note-analysis-client';
-import { restoreSyncedNoteLineEndings, type SyncedNoteChange } from './mobile-sync';
+import { restoreSyncedNoteLineEndings, syncedNoteTooLarge, type SyncedNoteChange } from './mobile-sync';
 import { MobileSyncVault } from './mobile-sync-vault';
 import { frontmatter, frontmatterMetadata, migrateNoteProperties, noteProperties, readStructuredFrontmatter, removeNoteProperty, setNoteProperty, updateStructuredFrontmatter } from './frontmatter';
 import type { PropertyChangeRequest, PropertyValue } from './frontmatter';
@@ -122,6 +122,7 @@ export class NoteDocument {
   draft = $state('');
   saving = $state(false);
   dirty = $state(false);
+  readonly exceedsSyncLimit = $derived(this.dirty && !!this.vault?.synced && syncedNoteTooLarge(this.syncedText(this.draft)));
   lastSavedAt = $state<number>();
   documentRevision = $state(0);
   saveError = $state('');
@@ -144,7 +145,7 @@ export class NoteDocument {
   readonly outlineUpdating = $derived.by(() => this.outline === undefined && (this.dirty || this.workspace.indexing));
   private analysisTimer?: ReturnType<typeof setTimeout>;
   private draftAnalysis?: { source: string; syntax: readonly MarkdownSyntaxRule[]; result: Promise<NoteAnalysis>; running: boolean };
-  private raw = '';
+  private raw = $state('');
   private saved = '';
   private timer?: ReturnType<typeof setTimeout>;
   private pendingSave?: Promise<void>;
@@ -162,6 +163,11 @@ export class NoteDocument {
   }
 
   private get vault() { return this.workspace.vault; }
+
+  private syncedText(text: string) {
+    const bom = this.raw.startsWith('\ufeff') ? '\ufeff' : '';
+    return bom + restoreSyncedNoteLineEndings(this.raw.slice(bom.length), text);
+  }
 
   matchesDisk(raw: string) { return this.raw === raw; }
 
@@ -345,7 +351,9 @@ export class NoteDocument {
     if (!this.dirty && !this.saving) this.backupChanges = 0;
     if (!this.vault && !this.dirty) this.saveError = '';
     clearTimeout(this.timer);
-    if (this.dirty && !this.saveError && this.outsideVersion === undefined) this.timer = setTimeout(() => void this.flush(), 550);
+    if (this.dirty && !this.saveError && !this.exceedsSyncLimit && this.outsideVersion === undefined) {
+      this.timer = setTimeout(() => void this.flush(), 550);
+    }
     this.scheduleCheckpoint();
   }
 
@@ -416,6 +424,7 @@ export class NoteDocument {
     }
     if (this.outsideVersion !== undefined) return false;
     if (!this.pendingSave && this.draft !== this.saved) {
+      if (this.exceedsSyncLimit) return false;
       const vault = this.vault;
       const path = this.active;
       this.saving = true;
@@ -426,8 +435,8 @@ export class NoteDocument {
             const value = this.draft;
             const changes = this.backupChanges || charactersChanged(this.saved, value);
             const previous = this.raw;
-            const raw = vault.synced ? (previous.startsWith('\ufeff') ? '\ufeff' : '')
-              + restoreSyncedNoteLineEndings(previous.replace(/^\ufeff/, ''), value) : diskText(value, previous);
+            const raw = vault.synced ? this.syncedText(value) : diskText(value, previous);
+            if (vault.synced && syncedNoteTooLarge(raw)) return;
             await vault.save(path, previous, raw);
             this.lastSavedAt = Date.now();
             this.backupChanges = Math.max(0, this.backupChanges - changes);
@@ -455,7 +464,7 @@ export class NoteDocument {
           this.dirty = this.draft !== this.saved;
           this.saving = false;
           this.pendingSave = undefined;
-          if (this.dirty && !this.saveError && this.outsideVersion === undefined) {
+          if (this.dirty && !this.saveError && !this.exceedsSyncLimit && this.outsideVersion === undefined) {
             clearTimeout(this.timer);
             this.timer = setTimeout(() => void this.flush(), 550);
           }

@@ -240,6 +240,43 @@ fn enrolled_binding() -> Binding {
 }
 
 #[test]
+fn upload_review_preflights_selected_file_contents_and_limits() {
+    let vault = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(vault.path()).unwrap();
+    fixture(&root).unwrap();
+    let folder = root.join("Archive/Selected");
+    let at_limit = "é".repeat(record::MAX_NOTE / 2);
+    fs::write(folder.join("Read.md"), &at_limit).unwrap();
+    fs::write(folder.join("Large.md"), format!("{at_limit}x")).unwrap();
+    fs::write(folder.join("Invalid.md"), [0xff]).unwrap();
+    fs::File::create(folder.join("image.png"))
+        .unwrap()
+        .set_len(attachment::PLAINTEXT_LIMIT as u64 + 1)
+        .unwrap();
+
+    let entries = consent::reviewed_entries(&root, &selection()).unwrap();
+    let view = json!(entries);
+    let find = |name| {
+        view.as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["path"] == format!("Archive/Selected/{name}"))
+            .unwrap()
+    };
+    assert!(find("Read.md")["blockedReason"].is_null());
+    assert_eq!(find("Large.md")["blockedReason"], record::NOTE_SIZE_LIMIT);
+    assert_eq!(find("image.png")["blockedReason"], attachment::SIZE_LIMIT);
+    assert_eq!(find("Invalid.md")["blockedReason"], record::NOTE_ENCODING);
+    assert!(find("Read.md").get("sha256").is_none());
+    assert!(entries.iter().any(|entry| entry.matches_source(
+        "Archive/Selected/Read.md", Kind::Note, Some(at_limit.as_bytes())
+    )));
+    assert!(!entries.iter().any(|entry| entry.matches_source(
+        "Archive/Selected/Invalid.md", Kind::Note, Some(&[0xff])
+    )));
+}
+
+#[test]
 fn upload_review_is_separate_and_rechecks_selected_files_and_competing_services() {
     let vault_dir = tempfile::tempdir().unwrap();
     // Match project_paths; Windows TEMP can use a short path or different casing.

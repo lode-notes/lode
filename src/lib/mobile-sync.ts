@@ -1,6 +1,14 @@
 import { invoke } from '@tauri-apps/api/core';
 import { diffArrays } from 'diff';
 
+const syncedNoteMaxBytes = 360 * 1024;
+export const syncedNoteLimit = 'Synced notes can contain up to 360 KiB (368,640 UTF-8 bytes).';
+
+export function syncedNoteTooLarge(text: string) {
+  if (text.length > syncedNoteMaxBytes) return true;
+  return text.length * 3 > syncedNoteMaxBytes && new TextEncoder().encode(text).byteLength > syncedNoteMaxBytes;
+}
+
 export type DevicePairing =
   | { step: 'request' }
   | { step: 'approve' | 'accept'; code: string; fingerprint: string };
