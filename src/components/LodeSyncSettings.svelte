@@ -40,6 +40,7 @@
     };
   };
   type BillingStatus = {
+    access_rechecked?: boolean;
     state: 'none' | 'active' | 'payment_due' | 'canceling' | 'canceled';
     checkout: 'trial' | 'paid' | null;
     next_charge_at?: string | null;
@@ -252,6 +253,10 @@
         notice = 'Session ended. Sign in again.';
       }
       subscription = result.billing ?? null;
+      if (subscription?.access_rechecked && !account?.usage?.can_write) {
+        account = await request({ type: 'refresh' });
+        if (!account.signedIn) notice = 'Session ended. Sign in again.';
+      }
     } catch (failure) {
       supportErrors.add(syncErrorCategory(typeof failure === 'string' ? failure : '', 'Billing status'));
       subscription = null;
