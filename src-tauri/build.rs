@@ -45,6 +45,7 @@ fn main() {
                 "set_tray_preferences",
                 "open_sample_project",
                 "save_project_text",
+                "move_project_file",
                 "take_capture_request",
                 "take_plugin_launches",
                 "graphics_settings",

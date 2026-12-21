@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-move-project-file"
+description = "Enables the move_project_file command without any pre-configured scope."
+commands.allow = ["move_project_file"]
+
+[[permission]]
+identifier = "deny-move-project-file"
+description = "Denies the move_project_file command without any pre-configured scope."
+commands.deny = ["move_project_file"]

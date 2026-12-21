@@ -195,7 +195,7 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
           this.callbacks.set(++serial, callback);
           return serial;
         },
-        invoke: async (command, { path, paths, rid, len, data, options, buttons, id, oldPath, newPath, invocation, entries, requests, call, ok, value, source, session, token, onEvent, action, project, revoke, previous, markdown, event, handler } = {}) => {
+        invoke: async (command, { path, paths, rid, len, data, options, buttons, id, oldPath, newPath, invocation, entries, requests, call, ok, value, source, destination, session, token, onEvent, action, project, revoke, previous, markdown, event, handler } = {}) => {
           switch (command) {
             case 'open_sample_project': {
               const sample = root + '/Sample project';
@@ -370,6 +370,13 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
               persist();
               return null;
             }
+            case 'move_project_file':
+              await window.fixtureBeforeRename?.(source, destination);
+              if (!files.has(source)) throw new Error('Fixture file is missing');
+              if (files.has(destination) || directories.has(destination)) throw new Error('A file or folder with that name already exists.');
+              files.set(destination, files.get(source));
+              files.delete(source);
+              persist(); return;
             case 'plugin:fs|rename':
               await window.fixtureBeforeRename?.(oldPath, newPath);
               if (directories.has(oldPath)) {
@@ -2358,6 +2365,23 @@ test('creates notes and folders from the file tree and drags them between folder
     await page.getByRole('alert').filter({ hasText: 'already exists in Archive' }).waitFor();
     assert.equal(await read('Archive/Copy.md'), original);
     assert.equal(await read('Copy.md'), '# Copy\n\n');
+  }));
+
+test('preserves a destination created just before moving a note', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const original = await read('Copy.md');
+    await page.evaluate(() => {
+      window.fixtureBeforeRename = (_source, destination) => {
+        if (!destination.endsWith('/images/Copy.md')) return;
+        window.previousDestination = window.fixture.read('images/Copy.md');
+        window.fixture.write('images/Copy.md', '# Outside edit');
+      };
+    });
+    await page.locator('[data-tree-path="Copy.md"]').dragTo(page.locator('[data-tree-path="images"]'));
+    await page.getByText(/A file or folder with that name already exists\./u).first().waitFor();
+    assert.equal(await page.evaluate(() => window.previousDestination), null);
+    assert.equal(await read('Copy.md'), original);
+    assert.equal(await read('images/Copy.md'), '# Outside edit');
   }));
 
 test('keeps the editor and workspace steady while dragging notes between folders', { timeout: 60_000 }, () =>

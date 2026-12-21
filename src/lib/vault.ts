@@ -343,7 +343,7 @@ export class DesktopVault {
         await close();
         await check();
         if (expectedVersion !== null) await rename(temporary, destination);
-        else await this.renameToNewPath(temporary, destination, undefined, async () => {
+        else await this.renameToNewPath(temporary, destination, () => {
           if (!active()) throw new Error('Project access is no longer active.');
         });
         this.wrote();
@@ -390,7 +390,7 @@ export class DesktopVault {
         const from = await checkedStage();
         const to = await this.absolute(path);
         if (!active()) throw new Error('Project access is no longer active.');
-        if (expected === null) await this.renameToNewPath(from, to, undefined, async () => {
+        if (expected === null) await this.renameToNewPath(from, to, () => {
           if (!active()) throw new Error('Project access is no longer active.');
         });
         else await rename(from, to);
@@ -429,7 +429,7 @@ export class DesktopVault {
       await this.checkPluginPath(path, kind, replacing ? 'exists' : 'new', active);
       if (!active()) throw new Error('Mount access is no longer active.');
       if (replacing) await rename(temporary, destination);
-      else await this.renameToNewPath(temporary, destination, undefined, async () => {
+      else await this.renameToNewPath(temporary, destination, () => {
         if (!active()) throw new Error('Mount access is no longer active.');
       });
     } finally { await remove(temporary).catch(() => undefined); }
@@ -592,24 +592,9 @@ export class DesktopVault {
     if (markdownDecoder.decode(await readFile(path)) !== previous) throw new Error('This note changed on disk. Refresh the project and try again.');
   }
 
-  private async renameToNewPath(source: string, destination: string, previous?: string, verify?: () => Promise<void>) {
-    const reservation = `Lode file move ${crypto.randomUUID()}\n`;
-    const ownsDestination = async () => markdownDecoder.decode(await readFile(destination)) === reservation;
-    try {
-      await this.writeNew(destination, reservation);
-    } catch (error) {
-      if (await exists(destination)) throw new Error('A file or folder with that name already exists.');
-      throw error;
-    }
-    try {
-      if (previous !== undefined) await this.checkNoteContents(source, previous);
-      await verify?.();
-      if (!(await ownsDestination())) throw new Error('The destination file changed on disk.');
-      await rename(source, destination);
-    } catch (error) {
-      if (await ownsDestination().catch(() => false)) await remove(destination).catch(() => undefined);
-      throw error;
-    }
+  private async renameToNewPath(source: string, destination: string, verify?: () => void | Promise<void>) {
+    await verify?.();
+    await invoke<void>('move_project_file', { root: this.root, source, destination });
   }
 
   async moveNote(path: string, destination: string, previous: string) {
@@ -624,17 +609,7 @@ export class DesktopVault {
         action: { type: 'track_note_move', root: this.root, from: path, to: destination },
       }).catch(() => undefined);
     }
-    if (parentPath(path) === parentPath(destination) && path.toLowerCase() === destination.toLowerCase() && await exists(target)) {
-      const siblings = await readDir(await this.directory(parentPath(path)));
-      const aliases = siblings.filter(({ name }) => name.toLowerCase() === fileName(destination).toLowerCase());
-      if (aliases.length === 1 && aliases[0].name === fileName(path)) {
-        await this.checkNoteContents(source, previous);
-        await rename(source, target);
-        this.wrote();
-        return;
-      }
-    }
-    await this.renameToNewPath(source, target, previous);
+    await this.renameToNewPath(source, target, () => this.checkNoteContents(source, previous));
     this.wrote();
   }
 
@@ -714,19 +689,18 @@ export class DesktopVault {
       throw new Error('This item is no longer in Lode Trash.');
     }
     if (await this.changeFileExists(destination)) throw new Error(`“${destination}” is already in use.`);
-    await this.findFreeRestoreName(destination);
-    await this.renameToNewPath(await this.absolute(stored), await this.absolute(destination), undefined, async () => {
-      await this.findFreeRestoreName(destination, true);
+    await this.renameToNewPath(await this.absolute(stored), await this.absolute(destination), async () => {
       if (!await this.changeFileExists(stored)) throw new Error('This item is no longer in Lode Trash.');
+      await this.findFreeRestoreName(destination);
     });
     this.wrote();
   }
 
-  private async findFreeRestoreName(destination: string, reserved = false) {
+  private async findFreeRestoreName(destination: string) {
     const name = fileName(destination);
     const key = name.normalize('NFC').toLowerCase();
     const siblings = await readDir(await this.directory(parentPath(destination)));
-    if (siblings.some((entry) => (!reserved || entry.name !== name) && entry.name.normalize('NFC').toLowerCase() === key)) {
+    if (siblings.some((entry) => entry.name.normalize('NFC').toLowerCase() === key)) {
       throw new Error(`“${destination}” is already in use.`);
     }
   }
@@ -814,7 +788,7 @@ export class DesktopVault {
         if (move.fingerprint !== await this.attachmentIdentity(from)) throw new Error('The attachment changed on disk.');
         check();
       };
-      await this.renameToNewPath(await this.checkedEntry(from, 'file'), await this.absolute(to), undefined, verify);
+      await this.renameToNewPath(await this.checkedEntry(from, 'file'), await this.absolute(to), verify);
       this.wrote();
     } else {
       const expected = new Set(move.paths.filter((path) => path !== move.from).map((path) => from + path.slice(move.from.length)));
@@ -858,7 +832,7 @@ export class DesktopVault {
       await verify();
       await this.renameFolder(from, to);
     } else {
-      await this.renameToNewPath(await this.absolute(from), await this.absolute(to), undefined, verify);
+      await this.renameToNewPath(await this.absolute(from), await this.absolute(to), verify);
       if (!restore && !isMarkdown(path) && !mobileApp) {
         syncAvailable ??= invoke<boolean>('lode_sync_beta_available').catch(() => false);
         if (await syncAvailable) await invoke('lode_sync_project', {

@@ -165,6 +165,14 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
               data.set(path, encoder.encode(args.markdown));
               return null;
             }
+            case 'move_project_file': {
+              const { source, destination } = args;
+              metadata(source);
+              if (data.has(destination) || destination === root + '/Templates') throw new Error('A file or folder with that name already exists.');
+              data.set(destination, data.get(source));
+              data.delete(source);
+              return;
+            }
             case 'plugin:fs|rename':
               data.set(args.newPath, data.get(args.oldPath));
               data.delete(args.oldPath);

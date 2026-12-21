@@ -22,6 +22,7 @@ mod pdf_engine;
 #[cfg(desktop)]
 mod pdf_ocr;
 mod project_archive;
+mod project_move;
 #[cfg(desktop)]
 mod project_file_manager;
 #[cfg(desktop)]
@@ -207,6 +208,7 @@ pub fn run() {
             app_updates::app_update,
             sample_project::open_sample_project,
             note_save::save_project_text,
+            project_move::move_project_file,
             #[cfg(mobile)]
             mobile_projects::mobile_projects,
             #[cfg(mobile)]

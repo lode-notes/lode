@@ -116,7 +116,7 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
         callbacks.set(id, callback);
         return id;
       }, invoke: async (command, args = {}) => {
-        const { action, path, paths, rid, data, oldPath, newPath, source, options, len } = args;
+        const { action, path, paths, rid, data, oldPath, newPath, source, destination, options, len } = args;
         switch (command) {
           case 'plugin:event|listen':
             if (args.event === 'quick-capture-requested') captureListener = args.handler;
@@ -262,6 +262,12 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
             save();
             return null;
           }
+          case 'move_project_file':
+            if (!files.has(source)) throw new Error('Fixture file is missing');
+            if (files.has(destination)) throw new Error('A file or folder with that name already exists.');
+            files.set(destination, files.get(source));
+            files.delete(source);
+            save(); return;
           case 'plugin:fs|rename': files.set(newPath, files.get(oldPath)); files.delete(oldPath); save(); return;
           case 'plugin:fs|remove': files.delete(path); save(); return;
           case 'plugin:resources|close': handles.delete(rid); return;
