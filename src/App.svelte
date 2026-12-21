@@ -7,6 +7,8 @@
   import { confirm } from './lib/confirm-dialog';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
+  import ArrowDownLeft from '@lucide/svelte/icons/arrow-down-left';
+  import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
   import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
   import ArrowDownWideNarrow from '@lucide/svelte/icons/arrow-down-wide-narrow';
   import BookOpen from '@lucide/svelte/icons/book-open';
@@ -473,8 +475,13 @@
   const modalTitles = { new: 'New note', 'linked-note': 'Create linked note', rename: 'Rename note', 'rename-attachment': 'Rename attachment', move: 'Move files', 'format-markdown': 'Format Markdown', 'new-folder': 'New folder', 'rename-folder': 'Rename folder', duplicate: 'Duplicate note', 'recent-vaults': 'Open project', paste: 'Paste Lab', 'import-pdf': 'Import PDF', appearance: 'Appearance', 'heading-color': 'Heading color', layout: 'Layout', settings: 'Settings', advanced: 'Advanced settings', recovery: 'File Recovery', compare: 'Compare versions', workspaces: 'Workspaces', export: 'Print and export', properties: 'Note properties', 'add-alias': 'Add alias', 'add-tag': 'Add tag', 'rename-tag': 'Rename tag', 'insert-template': 'Insert template', 'new-template': 'Create template', 'note-from-template': 'New note from template', 'daily-template': 'Create today’s note', 'extract-note': 'Extract to a new note', 'merge-notes': 'Merge notes' };
   const explorerLabels: Record<Layout['explorerTab'], string> = { files: 'Files', search: 'Search', bookmarks: 'Bookmarks', tags: 'Tags' };
   const explorerIcons = { files: FolderOpen, search: Search, bookmarks: BookmarkIcon, tags: Tag };
-  const detailsLabels: Record<Layout['detailsTab'], string> = {
-    outline: 'Outline', backlinks: 'Backlinks', outgoing: 'Outgoing', relationships: 'Relations', attachments: 'Attachments', lookup: 'Lookup',
+  const detailsViews = {
+    outline: { label: 'Outline', icon: ListTree, command: 'outline' },
+    backlinks: { label: 'Backlinks', icon: ArrowDownLeft, command: 'backlinks' },
+    outgoing: { label: 'Outgoing', icon: ArrowUpRight, command: 'outgoing-links' },
+    relationships: { label: 'Relations', icon: Network, command: 'note-relationships' },
+    attachments: { label: 'Attachments', icon: Paperclip, command: 'note-attachments' },
+    lookup: { label: 'Lookup', icon: BookOpen, command: 'word-lookup' },
   };
   const projectModalTitles = { 'find-replace': 'Find and Replace', 'insert-block-query': 'Insert block query', 'compare-notes': 'Compare notes', 'compare-recovery': 'Compare with recovery snapshot',
     'project-trash': 'Lode Trash', 'rename-pattern': 'Rename files by pattern', 'archive-files': 'Archive files', 'project-health': 'Project health check',
@@ -2853,7 +2860,7 @@
 
   function sidebarViewActions(): ContextAction[] {
     return availableDetailsTabs.map((tab) => ({
-      label: detailsLabels[tab], checkbox: true, checked: !layout.hiddenDetailsTabs.includes(tab),
+      label: detailsViews[tab].label, checkbox: true, checked: !layout.hiddenDetailsTabs.includes(tab),
       run: () => toggleSidebarView(tab),
     }));
   }
@@ -8789,11 +8796,13 @@
           {:else}<p class="panel-empty">Open a note to see its direct links.</p>{/if}
         </div>
       {:else if sidebarTabs.length}
-        <div class="section-tabs sidebar-tabs" style:--sidebar-tab-count={sidebarTabs.length} role="tablist" aria-label="Note sidebar views">
+        <div class="section-tabs sidebar-tabs" role="tablist" aria-label="Note sidebar views">
           {#each sidebarTabs as tab (tab)}
-            <button id={`tab-${tab}`} role="tab" aria-controls={`panel-${tab}`} aria-selected={sidebarTab === tab}
+            {@const { label, icon: Icon, command } = detailsViews[tab]}
+            <button id={`tab-${tab}`} type="button" role="tab" aria-label={label} data-tooltip={toolbarTooltip(label, command)}
+              aria-controls={`panel-${tab}`} aria-selected={sidebarTab === tab}
               tabindex={sidebarTab === tab ? 0 : -1} onclick={() => showSidebar(tab)}
-              onkeydown={(event) => sidebarKeys(event, sidebarTabs, tab, showSidebar)}>{detailsLabels[tab]}</button>
+              onkeydown={(event) => sidebarKeys(event, sidebarTabs, tab, showSidebar)}><Icon size={17} aria-hidden="true" /></button>
           {/each}
         </div>
         {#each sidebarTabs as tab (tab)}

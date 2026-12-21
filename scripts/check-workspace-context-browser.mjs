@@ -2578,6 +2578,7 @@ test('Ctrl+K manages workspace tabs and layout', { timeout: 60000 }, () => withA
 test('note sidebar checkboxes save separate tab choices for each workspace', { timeout: 60000 }, () => withApp(async (page) => {
   const sidebar = page.getByLabel('Note sidebar', { exact: true });
   const tabs = sidebar.getByRole('tab');
+  const tabNames = () => tabs.evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')));
   const toggle = page.getByRole('button', { name: 'Toggle note sidebar' });
   const checkbox = (name, checked) => page.getByRole('menuitemcheckbox', { name, checked, exact: true });
   const allTabs = ['Outline', 'Backlinks', 'Outgoing', 'Relations', 'Lookup'];
@@ -2587,7 +2588,15 @@ test('note sidebar checkboxes save separate tab choices for each workspace', { t
     await dialog.getByRole('textbox', { name: 'Workspace name' }).fill(name);
     await dialog.getByRole('button', { name: 'Save workspace' }).click();
   }
-  assert.deepEqual(await tabs.allTextContents(), allTabs);
+  assert.deepEqual(await tabNames(), allTabs);
+  assert.ok((await tabs.allTextContents()).every((text) => !text.trim()));
+  const iconRows = await tabs.locator('svg').evaluateAll((icons) => icons.map((icon) => icon.getBoundingClientRect().top));
+  assert.equal(iconRows.length, allTabs.length);
+  assert.equal(new Set(iconRows).size, 1);
+  for (const name of allTabs) {
+    await sidebar.getByRole('tab', { name, exact: true }).hover();
+    await page.getByRole('tooltip').getByText(name, { exact: true }).waitFor();
+  }
 
   const outline = sidebar.getByRole('tab', { name: 'Outline' });
   await outline.focus();
@@ -2599,9 +2608,10 @@ test('note sidebar checkboxes save separate tab choices for each workspace', { t
     await toggle.click({ button: 'right' });
     await checkbox(name, true).click();
   }
-  assert.deepEqual(await tabs.allTextContents(), ['Backlinks', 'Relations']);
+  assert.deepEqual(await tabNames(), ['Backlinks', 'Relations']);
   await backlinks.press('ArrowRight');
   await sidebar.getByRole('tab', { name: 'Relations', selected: true }).and(page.locator(':focus')).waitFor();
+  await page.getByRole('tooltip').getByText('Relations', { exact: true }).waitFor();
 
   for (const name of ['Relations', 'Backlinks']) {
     await toggle.click({ button: 'right' });
@@ -2621,17 +2631,17 @@ test('note sidebar checkboxes save separate tab choices for each workspace', { t
 
   await runPaletteCommand(page, 'Load workspace: Review');
   await outline.waitFor();
-  assert.deepEqual(await tabs.allTextContents(), allTabs);
+  assert.deepEqual(await tabNames(), allTabs);
   await runPaletteCommand(page, 'Load workspace: Drafting');
   await outline.waitFor({ state: 'detached' });
-  assert.deepEqual(await tabs.allTextContents(), ['Backlinks']);
+  assert.deepEqual(await tabNames(), ['Backlinks']);
 
   await page.reload();
   await backlinks.waitFor();
-  assert.deepEqual(await tabs.allTextContents(), ['Backlinks']);
+  assert.deepEqual(await tabNames(), ['Backlinks']);
   await runPaletteCommand(page, 'Load workspace: Review');
   await outline.waitFor();
-  assert.deepEqual(await tabs.allTextContents(), allTabs);
+  assert.deepEqual(await tabNames(), allTabs);
 }, () => {
   localStorage.setItem('lode.plugin.word-lookup.v1', JSON.stringify({ installed: true, panel: true }));
 }));
