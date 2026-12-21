@@ -753,6 +753,48 @@ fn failed_conflict_copy_keeps_its_write_plan_and_allows_another_download() {
 }
 
 #[test]
+fn expired_snapshot_reports_retry_and_preserves_the_pull_cursor() {
+    async_runtime::block_on(async {
+        let root = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let binding = binding(Uuid::new_v4());
+        let key = Zeroizing::new([17; 32]);
+        let mut worker = open(root.path(), state.path(), &binding);
+        let item = Uuid::new_v4();
+        let partial = row(binding.project, item, 2, &key, Some(note("Cloud.md", "partial")));
+        let latest = row(binding.project, item, 3, &key, Some(note("Cloud.md", "latest")));
+        let pull = json!({"p_project_id": binding.project, "p_after": "0"});
+        let snapshot = json!({"p_project_id": binding.project, "p_watermark": null, "p_after_item": null});
+        let required = json!({"status": "snapshot_required"});
+        let (api, session, server) = serve_sync_requests(vec![
+            ("pull", pull.clone(), "200 OK", required.clone()),
+            ("snapshot", snapshot.clone(), "200 OK", json!({
+                "status": "ok", "items": [partial], "watermark": "2", "next_item": item, "has_more": true
+            })),
+            ("snapshot", json!({"p_project_id": binding.project, "p_watermark": "2", "p_after_item": item}),
+                "200 OK", required.clone()),
+            ("pull", pull, "200 OK", required),
+            ("snapshot", snapshot, "200 OK", json!({
+                "status": "ok", "items": [latest], "watermark": "3", "next_item": null, "has_more": false
+            })),
+        ]);
+        let capture = Capture::default();
+        let result = round(&mut worker, state.path(), &api, &session, &key, &binding, &capture).await;
+        assert_eq!(result.unwrap_err(), "The cloud snapshot expired during download. Lode will retry.");
+        assert_eq!(Checkpoint::open(state.path(), binding.project).unwrap().cursor(), 0);
+        assert!(!root.path().join("Cloud.md").exists());
+
+        let reply = round(&mut worker, state.path(), &api, &session, &key, &binding, &capture).await.unwrap();
+        assert_eq!(reply["changed"], true);
+        assert_eq!(reply["more"], true);
+        assert!(reply["issue"].is_null());
+        assert_eq!(Checkpoint::open(state.path(), binding.project).unwrap().cursor(), 3);
+        assert_eq!(fs::read_to_string(root.path().join("Cloud.md")).unwrap(), "latest");
+        server.join().unwrap();
+    });
+}
+
+#[test]
 fn failed_upload_retry_still_pulls_and_reuses_the_saved_request() {
     check_upload_retry(false);
 }
@@ -763,9 +805,6 @@ fn quota_blocked_upload_retry_allows_pull_and_a_queued_deletion() {
 }
 
 fn check_upload_retry(quota_blocked: bool) {
-    use std::io::{BufRead, Read};
-    use std::net::TcpListener;
-
     async_runtime::block_on(async {
         let root = tempfile::tempdir().unwrap();
         let state = tempfile::tempdir().unwrap();
@@ -820,48 +859,7 @@ fn check_upload_retry(quota_blocked: bool) {
         }
         let uploaded_revision = if quota_blocked { "4" } else { "2" };
         replies.push(("push", push, "200 OK", json!({"status": "accepted", "revision": uploaded_revision})));
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = std::thread::spawn(move || {
-            for (rpc, request, status, response) in replies {
-                let (mut socket, _) = listener.accept().unwrap();
-                socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-                let mut reader = io::BufReader::new(&mut socket);
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                assert!(line.starts_with(&format!("POST /rest/v1/rpc/lode_sync_{rpc} ")));
-                let mut length = None;
-                loop {
-                    line.clear();
-                    assert_ne!(reader.read_line(&mut line).unwrap(), 0);
-                    if line == "\r\n" { break; }
-                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                        length = Some(value.trim().parse().unwrap());
-                    }
-                }
-                let mut body = vec![0; length.unwrap()];
-                reader.read_exact(&mut body).unwrap();
-                let mut actual: Value = serde_json::from_slice(&body).unwrap();
-                if rpc == "push" && request.get("p_operation_id").is_none() {
-                    let operation = actual.as_object_mut().unwrap().remove("p_operation_id").unwrap();
-                    assert!(!serde_json::from_value::<Uuid>(operation).unwrap().is_nil());
-                }
-                assert_eq!(actual, request);
-                let response = response.to_string();
-                write!(socket, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).unwrap();
-            }
-        });
-        let api = Api {
-            url: Url::parse(&format!("http://{address}/")).unwrap(),
-            key: "fixture".into(),
-            client: Client::builder().timeout(Duration::from_secs(5)).no_proxy().build().unwrap(),
-        };
-        let session = Session {
-            access: "fixture".into(),
-            id: Uuid::nil(),
-            email: String::new(),
-            expires_at: Instant::now(),
-        };
+        let (api, session, server) = serve_sync_requests(replies);
         let reply = round(&mut worker, state.path(), &api, &session, &key, &binding, &capture).await.unwrap();
         assert_eq!(reply["changed"], true);
         let mut worker = open(root.path(), state.path(), &binding);
@@ -881,6 +879,57 @@ fn check_upload_retry(quota_blocked: bool) {
         assert!(worker.journal.upload_failures.is_empty());
         server.join().unwrap();
     });
+}
+
+fn serve_sync_requests(
+    replies: Vec<(&'static str, Value, &'static str, Value)>,
+) -> (Api, Session, std::thread::JoinHandle<()>) {
+    use std::io::{BufRead, Read};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        for (rpc, request, status, response) in replies {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut reader = io::BufReader::new(&mut socket);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert!(line.starts_with(&format!("POST /rest/v1/rpc/lode_sync_{rpc} ")));
+            let mut length = None;
+            loop {
+                line.clear();
+                assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                if line == "\r\n" { break; }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = Some(value.trim().parse().unwrap());
+                }
+            }
+            let mut body = vec![0; length.unwrap()];
+            reader.read_exact(&mut body).unwrap();
+            let mut actual: Value = serde_json::from_slice(&body).unwrap();
+            if rpc == "push" && request.get("p_operation_id").is_none() {
+                let operation = actual.as_object_mut().unwrap().remove("p_operation_id").unwrap();
+                assert!(!serde_json::from_value::<Uuid>(operation).unwrap().is_nil());
+            }
+            assert_eq!(actual, request);
+            let response = response.to_string();
+            write!(socket, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).unwrap();
+        }
+    });
+    let api = Api {
+        url: Url::parse(&format!("http://{address}/")).unwrap(),
+        key: "fixture".into(),
+        client: Client::builder().timeout(Duration::from_secs(5)).no_proxy().build().unwrap(),
+    };
+    let session = Session {
+        access: "fixture".into(),
+        id: Uuid::nil(),
+        email: String::new(),
+        expires_at: Instant::now(),
+    };
+    (api, session, server)
 }
 
 #[test]

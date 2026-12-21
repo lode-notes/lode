@@ -1509,15 +1509,19 @@ async fn round(
             worker.apply(row, key, binding, false)
         })
         .map_err(local_error)?;
-    let mut changed = checkpoint.cursor() != cursor || outcome == Outcome::SnapshotRequired;
+    let mut changed = checkpoint.cursor() != cursor;
     if outcome == Outcome::SnapshotRequired {
-        checkpoint
+        let snapshot = checkpoint
             .recover_snapshot(api, session, || Ok(()), |row| {
                 folder_service_check(&worker.root).map_err(io::Error::other)?;
                 worker.apply(row, key, binding, false)
             })
             .await
             .map_err(local_error)?;
+        if snapshot == Outcome::SnapshotRequired {
+            return Err("The cloud snapshot expired during download. Lode will retry.".into());
+        }
+        changed = true;
     } else if outcome == (Outcome::Applied { has_more: false }) {
         changed |= worker.retry_downloads(key, binding).map_err(local_error)?;
         if !worker.journal.initial_pull_finished {
