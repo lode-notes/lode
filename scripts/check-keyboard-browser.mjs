@@ -1046,6 +1046,7 @@ test('keyboard navigation switches tabs and panes and scrolls the focused note',
     await choose('Notes', 'Paste to Markdown');
     await choose('Notes', 'Daily notes');
     await activeTab('Daily notes');
+    assert.equal(await notePanes.first().evaluate((pane) => getComputedStyle(pane).borderTopWidth), '0px');
     await press('Control+Tab');
     await activeTab('Paste to Markdown');
     await press('Control+Tab');
@@ -1083,6 +1084,8 @@ test('keyboard navigation switches tabs and panes and scrolls the focused note',
     await windowTitle('Daily notes');
     await press('Alt+ArrowRight');
     await activePane(1);
+    const [inactiveBorder, activeBorder] = await notePanes.evaluateAll((panes) => panes.map((pane) => getComputedStyle(pane).borderTopColor));
+    assert.notEqual(activeBorder, inactiveBorder);
     await press('Alt+ArrowRight');
     await press('Alt+8');
     await windowTitle('Note pane 2');
@@ -1128,6 +1131,7 @@ test('keyboard navigation switches tabs and panes and scrolls the focused note',
     await page.getByRole('menu', { name: 'Pane layout' }).getByRole('menuitemradio', { name: '1 pane' }).click();
     await activeTab('Wiki links');
     assert.equal(await tabGroups.count(), 1);
+    assert.equal(await notePanes.first().evaluate((pane) => getComputedStyle(pane).borderTopWidth), '0px');
 
     const paneMenu = page.getByRole('menu', { name: 'Pane layout' });
     await notePanes.first().locator('.cm-content').focus();

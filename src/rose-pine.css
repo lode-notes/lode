@@ -164,7 +164,7 @@
   box-shadow: 0 9px var(--style-workspace-shadow-blur, 22px) -7px var(--rose-shadow);
 }
 
-[data-lode-family='rose-pine'] .workspace:not(.distraction-free) [data-lode-part='note-pane'][data-active] > .pane-content > .note-panes {
+[data-lode-family='rose-pine'] .workspace:not(.focus-mode) .document-panes.multiple > .document-pane[data-active] > .pane-content > .note-panes {
   border-color: var(--rose-lit-border);
   box-shadow: 0 0 12px var(--rose-halo), 0 9px var(--style-workspace-shadow-blur, 22px) -7px var(--rose-shadow);
 }
