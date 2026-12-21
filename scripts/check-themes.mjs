@@ -116,10 +116,13 @@ test('theme layout suggestions preserve writing controls and select a suitable w
   }
   const defaults = normalizeLayout(null);
   assert.equal(defaults.lineNumbers, false);
-  const current = { ...defaults, lineNumbers: true, statusBar: 'detailed' };
+  assert.equal(defaults.foldArrows, false);
+  const current = normalizeLayout({ lineNumbers: true, foldArrows: true, statusBar: 'detailed' });
   for (const preset of layouts.values()) {
     assert.equal(layoutWithPreset(defaults, preset).lineNumbers, false, preset.name);
     assert.equal(layoutWithPreset(current, preset).lineNumbers, true, preset.name);
+    assert.equal(layoutWithPreset(defaults, preset).foldArrows, false, preset.name);
+    assert.equal(layoutWithPreset(current, preset).foldArrows, true, preset.name);
   }
   const folio = layoutWithPreset(current, layouts.get(themeFamilyLayouts.folio));
   assert.equal(folio.panels.explorer.visible, true);

@@ -225,7 +225,7 @@ test('wiki suggestions follow the latest query and insert a heading with Tab', {
   } finally { await browser?.close(); await server.close(); }
 });
 
-test('Live Preview heading fold arrows appear on hover only while the heading is rendered', { timeout: 90000 }, async () => {
+test('fold arrows are optional and heading arrows appear on hover in Live Preview', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;
   try {
@@ -254,7 +254,28 @@ test('Live Preview heading fold arrows appear on hover only while the heading is
     const headings = editor.locator('.cm-live-heading');
     const heading = headings.filter({ hasText: 'Section' });
     const arrow = heading.locator('.cm-heading-fold');
+    const body = editor.getByText('Section body', { exact: true });
+    const gutter = page.locator('.cm-foldGutter');
     const opacity = () => arrow.evaluate((button) => getComputedStyle(button).opacity);
+
+    await heading.hover();
+    assert.equal(await arrow.count(), 0);
+    assert.equal(await gutter.count(), 0);
+    await heading.click();
+    const foldShortcut = process.platform === 'darwin' ? 'Meta+Alt' : 'Control+Shift';
+    await page.keyboard.press(`${foldShortcut}+BracketLeft`);
+    await body.waitFor({ state: 'detached' });
+    await page.keyboard.press(`${foldShortcut}+BracketRight`);
+    await body.waitFor();
+
+    await page.getByRole('button', { name: 'Layout', exact: true }).click();
+    const showArrows = page.getByRole('checkbox', { name: 'Fold arrows', exact: true });
+    assert.equal(await showArrows.isChecked(), false);
+    await page.getByRole('checkbox', { name: 'Line numbers', exact: true }).check();
+    await showArrows.check();
+    await gutter.waitFor();
+    await page.reload();
+
     await intro.click();
     assert.equal(await opacity(), '0');
     await heading.hover();
@@ -268,7 +289,6 @@ test('Live Preview heading fold arrows appear on hover only while the heading is
     await arrow.waitFor({ state: 'detached' });
     await intro.click();
     await arrow.click();
-    const body = editor.getByText('Section body', { exact: true });
     await body.waitFor({ state: 'detached' });
     assert.equal(await arrow.getAttribute('aria-expanded'), 'false');
     await intro.hover();
@@ -290,7 +310,20 @@ test('Live Preview heading fold arrows appear on hover only while the heading is
 
     await switchMode('Switch to Source');
     await editor.getByText('## Section', { exact: true }).waitFor();
-    await page.locator('.cm-foldGutter [title="Fold line"]').first().waitFor();
+    await gutter.locator('[title="Fold line"]').first().click();
+    await body.waitFor({ state: 'detached' });
+
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+    await page.getByRole('tab', { name: 'Typography', exact: true }).click();
+    const typographyArrows = page.getByRole('checkbox', { name: 'Show fold arrows', exact: true });
+    assert.equal(await typographyArrows.isChecked(), true);
+    await typographyArrows.uncheck();
+    await gutter.waitFor({ state: 'detached' });
+    await page.locator('.cm-lineNumbers').waitFor();
+    assert.equal(await body.count(), 0);
+    await page.keyboard.press('Escape');
+    await editor.locator('.cm-foldPlaceholder').click();
+    await body.waitFor();
   } finally {
     await browser?.close();
     await server.close();

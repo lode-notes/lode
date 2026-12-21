@@ -137,6 +137,8 @@
       </select></label>
       <label class="check-label"><input type="checkbox" class="settings-switch" checked={layout.lineNumbers}
         onchange={(event) => onchange({ ...layout, lineNumbers: event.currentTarget.checked })} /> Line numbers</label>
+      <label class="check-label"><input type="checkbox" class="settings-switch" checked={layout.foldArrows}
+        onchange={(event) => onchange({ ...layout, foldArrows: event.currentTarget.checked })} /> Fold arrows</label>
       <label class="check-label"><input type="checkbox" class="settings-switch" checked={layout.typewriter}
         onchange={(event) => onchange({ ...layout, typewriter: event.currentTarget.checked })} /> Typewriter mode</label>
     </div>

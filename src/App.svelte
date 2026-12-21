@@ -8631,7 +8631,8 @@
                       {#key editorKey}
                           <Editor bind:this={ui.editor} value={document.draft} {title} {titleIcon} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
                           quietFileChange={movingTreeEntry} {analyzeFootnotes}
-                          showLineNumbers={layout.lineNumbers && !distractionFree} toolbar={singlePane ? 'hidden' : layout.formattingToolbar}
+                          showLineNumbers={layout.lineNumbers && !distractionFree} showFoldArrows={layout.foldArrows && !distractionFree}
+                          toolbar={singlePane ? 'hidden' : layout.formattingToolbar}
                           showInsert={panelButtonVisible('insert')} insertMenuOpen={menuRequest?.row === id && !!menuRequest.trigger}
                           toolbarMenuOpen={menuRequest?.surface === 'formatting' && menuRequest.row === id}
                           oninsertmenu={(trigger) => toggleInsertMenu(trigger, index)}
@@ -9349,6 +9350,7 @@
   {:else if currentModal === 'appearance'}
     <ThemeSettings {theme} {styleManager} {activeStyle} {configurableStyles} defaults={themeDefaults} section={appearanceSection} onsection={(section) => appearanceSection = section} onchange={updateTheme}
       lineNumbers={layout.lineNumbers} onlinenumbers={(lineNumbers) => applyLayout({ ...layout, lineNumbers })}
+      foldArrows={layout.foldArrows} onfoldarrows={(foldArrows) => applyLayout({ ...layout, foldArrows })}
       onlayout={(name) => { const preset = layoutPresets.find((item) => item.name === name); if (preset) applyPreset(preset); }}>
       {@render settingsTransfer('theme')}
     </ThemeSettings>

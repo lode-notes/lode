@@ -41,6 +41,7 @@ export interface Layout {
   statusWritingStats: WritingStat[];
   outlineWordCounts: boolean;
   lineNumbers: boolean;
+  foldArrows: boolean;
   typewriter: boolean;
   writingContext: WritingContext;
   toolRail: Visibility;
@@ -60,7 +61,7 @@ const base: Layout = {
   panels: { explorer: { visible: true, autoHide: false, side: 'left', width: 235 }, details: { visible: true, autoHide: false, side: 'right', width: 260 } },
   view: 'live', splitDirection: 'columns', noteSplitDirection: 'auto', splitShare: 50, readingWidth: 'standard', editorWidth: 'default',
   statusBar: 'simple', statusBarAutoHide: false, statusWritingStats: writingStats, outlineWordCounts: false,
-  lineNumbers: false, typewriter: false, writingContext: { linesAbove: 3, linesBelow: 3 },
+  lineNumbers: false, foldArrows: false, typewriter: false, writingContext: { linesAbove: 3, linesBelow: 3 },
   toolRail: 'shown', formattingToolbar: 'shown', explorerTab: 'files', detailsTab: 'outline',
   hiddenDetailsTabs: [],
   panelButtons: { hidden: [], custom: [] },
@@ -110,7 +111,7 @@ export type LayoutPresetName = LayoutPreset['name'];
 export function layoutWithPreset(current: Layout, { layout: preset, overrides }: LayoutPreset): Layout {
   return { ...preset, noteSplitDirection: current.noteSplitDirection, editorWidth: current.editorWidth,
     statusBar: current.statusBar, statusBarAutoHide: current.statusBarAutoHide, statusWritingStats: current.statusWritingStats,
-    outlineWordCounts: current.outlineWordCounts, lineNumbers: current.lineNumbers, typewriter: current.typewriter,
+    outlineWordCounts: current.outlineWordCounts, lineNumbers: current.lineNumbers, foldArrows: current.foldArrows, typewriter: current.typewriter,
     writingContext: current.writingContext, toolRail: current.toolRail, formattingToolbar: current.formattingToolbar,
     panelButtons: current.panelButtons, hiddenDetailsTabs: current.hiddenDetailsTabs, ...overrides };
 }
@@ -181,6 +182,7 @@ export function normalizeLayout(value: unknown): Layout {
     statusWritingStats: Array.isArray(stats) ? writingStats.filter((stat) => stats.includes(stat)) : base.statusWritingStats,
     outlineWordCounts: saved?.outlineWordCounts === true,
     lineNumbers: typeof saved?.lineNumbers === 'boolean' ? saved.lineNumbers : base.lineNumbers,
+    foldArrows: saved?.foldArrows === true,
     typewriter: saved?.typewriter === true,
     writingContext: {
       linesAbove: bounded(saved?.writingContext?.linesAbove, writingContextLimits.min, writingContextLimits.max, base.writingContext.linesAbove),

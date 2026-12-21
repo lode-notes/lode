@@ -20,11 +20,12 @@
   import { fontFields, primaryFont, sizeFields, systemUiFont, typingOptions } from '../lib/theme';
   import type { ThemeDefaults, Typography, TypingPreferences } from '../lib/theme';
 
-  let { typography, typing = typography, editorSideDividers, lineNumbers, defaults, disabled,
-    onchange, ontyping, oneditorsidedividers, onlinenumbers, onreset }: {
+  let { typography, typing = typography, editorSideDividers, lineNumbers, foldArrows, defaults, disabled,
+    onchange, ontyping, oneditorsidedividers, onlinenumbers, onfoldarrows, onreset }: {
     typography: Typography; typing?: TypingPreferences; defaults?: ThemeDefaults; disabled?: boolean;
     editorSideDividers: boolean; oneditorsidedividers: (value: boolean) => void;
     lineNumbers: boolean; onlinenumbers: (value: boolean) => void;
+    foldArrows: boolean; onfoldarrows: (value: boolean) => void;
     onchange: (value: Typography) => void; ontyping: (key: keyof TypingPreferences, value: boolean) => void; onreset: () => void;
   } = $props();
   type FontKey = (typeof fontFields)[number][0];
@@ -57,6 +58,10 @@
   <label class="check-label">
     <input type="checkbox" class="settings-switch" checked={lineNumbers}
       onchange={(event) => onlinenumbers(event.currentTarget.checked)} /> Show line numbers
+  </label>
+  <label class="check-label">
+    <input type="checkbox" class="settings-switch" checked={foldArrows}
+      onchange={(event) => onfoldarrows(event.currentTarget.checked)} /> Show fold arrows
   </label>
   <label class="check-label">
     <input type="checkbox" class="settings-switch" checked={editorSideDividers}

@@ -15,7 +15,7 @@
   import { defaultKeymap, deleteLine, history, historyKeymap, isolateHistory, redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
   import { gotoLine, openSearchPanel, searchKeymap } from '@codemirror/search';
   import { lintKeymap, openLintPanel, setDiagnostics } from '@codemirror/lint';
-  import { foldAll, foldCode, foldGutter, foldKeymap, foldedRanges, HighlightStyle, syntaxHighlighting, syntaxTree, unfoldAll, unfoldCode, unfoldEffect } from '@codemirror/language';
+  import { codeFolding, foldAll, foldCode, foldGutter, foldKeymap, foldedRanges, HighlightStyle, syntaxHighlighting, syntaxTree, unfoldAll, unfoldCode, unfoldEffect } from '@codemirror/language';
   import { tags } from '@lezer/highlight';
   import Asterisk from '@lucide/svelte/icons/asterisk';
   import ClipboardPaste from '@lucide/svelte/icons/clipboard-paste';
@@ -79,7 +79,7 @@
   import { markdownEditor, markdownWithPluginSyntax } from '../lib/markdown-syntax';
   import { emptyMarkdownSerializers, emptyMarkdownSyntax, withMarkdownSyntax } from '../lib/plugin-markdown';
   import type { MarkdownSerializer, MarkdownSyntaxRule } from '../lib/plugin-markdown';
-  import { editorFootnoteNotes, editorFootnotes, liveHeadingColors, liveListPattern, livePluginMarkdown, livePreview, registerLiveMarkdownCleanup, renderedTablePosition, setEditorTask } from '../lib/live-editor';
+  import { editorFootnoteNotes, editorFootnotes, liveFoldArrows, liveHeadingColors, liveListPattern, livePluginMarkdown, livePreview, registerLiveMarkdownCleanup, renderedTablePosition, setEditorTask } from '../lib/live-editor';
   import type { NoteAnalysisClient } from '../lib/note-analysis-client';
   import { focusLiveTableCell } from '../lib/live-table';
   import { lintMarkdown } from '../lib/markdown-quality';
@@ -108,7 +108,7 @@
   import type { VimMode } from '../lib/vim-keys';
 
   let {
-    value, title, titleIcon, readonly = false, fileChangePending, quietFileChange = false, live, showLineNumbers, toolbar, typewriter, writingContext,
+    value, title, titleIcon, readonly = false, fileChangePending, quietFileChange = false, live, showLineNumbers, showFoldArrows = false, toolbar, typewriter, writingContext,
     showInsert, insertMenuOpen, toolbarMenuOpen, oninsertmenu, ontoolbarmenu,
     path, resolver, vault, readNote, noteSource, saveBlockEmbed, heading, headingColors, caret, typography, keyboard, pdfOcr,
     markdownLint = false, showPasteOptions = true, onpasteoptionschange, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
@@ -124,6 +124,7 @@
     quietFileChange?: boolean;
     live: boolean;
     showLineNumbers: boolean;
+    showFoldArrows?: boolean;
     toolbar: Visibility;
     showInsert?: boolean;
     insertMenuOpen?: boolean;
@@ -216,7 +217,7 @@
   const vim = new Compartment();
   const vimEnabled = $derived(keyboard.vim && !readonly);
   let vimMode = $state<VimMode>();
-  const numbers = new Compartment();
+  const gutters = new Compartment();
   const writing = new Compartment();
   const numbering = lineNumbers();
   const folding = foldGutter({
@@ -230,6 +231,8 @@
       click: (_view, _line, event) => event.target instanceof Element && Boolean(event.target.closest('.cm-heading-gutter')),
     },
   });
+  const foldArrows = [folding, liveFoldArrows.of(true)];
+  const gutterExtensions = $derived([showLineNumbers ? numbering : [], showFoldArrows ? foldArrows : []]);
   const editorShortcuts = { find: openSearchPanel, undo, redo, fold: foldCode, unfold: unfoldCode, 'fold-all': foldAll, 'unfold-all': unfoldAll, 'delete-line': deleteLine };
   const remappedCommands = new Set(Object.values(editorShortcuts));
   const standardKeys = [...defaultKeymap, ...historyKeymap, ...searchKeymap, ...foldKeymap]
@@ -312,8 +315,8 @@
   });
 
   $effect(() => {
-    const extension = showLineNumbers ? numbering : [];
-    editor?.dispatch({ effects: numbers.reconfigure(extension) });
+    const extensions = gutterExtensions;
+    editor?.dispatch({ effects: gutters.reconfigure(extensions) });
   });
 
   $effect(() => {
@@ -1532,7 +1535,7 @@
         analyzeFootnotes ? editorFootnotes(analyzeFootnotes) : [],
         EditorState.transactionExtender.of((transaction) => transaction.docChanged && transaction.isUserEvent('input.paste')
           ? { annotations: isolateHistory.of('full') } : null),
-        display.of([]), colors.of([]), numbers.of(showLineNumbers ? numbering : []), vim.of([]), writing.of([]), folding, typingInput, smartTypography,
+        display.of([]), colors.of([]), gutters.of(gutterExtensions), vim.of([]), writing.of([]), codeFolding(), typingInput, smartTypography,
         pasteMenu.extension, editorMenu(editorCommands, linkSuggestions, (error) => oncommanderror(error)),
         Prec.highest(keymap.of([
           { key: 'Tab', run: (view) => tableNavigation('next')(view) || editListSubtree(view, 'indent'),

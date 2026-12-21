@@ -32,6 +32,7 @@ export { markdownEditor } from './markdown-syntax';
 
 export const liveHeadingColors = Facet.define<ReadonlyMap<number, string>>();
 export const liveListPattern = Facet.define<readonly OrderedListMarker[]>();
+export const liveFoldArrows = Facet.define<boolean, boolean>({ combine: (values) => values.includes(true) });
 interface PluginMarkdownRendering {
   rules: readonly MarkdownSyntaxRule[];
   serializers: readonly MarkdownSerializer[];
@@ -275,6 +276,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
   const headerEnd = state.field(frontmatterEnd);
   const colors = state.facet(liveHeadingColors)[0];
   const pattern = state.facet(liveListPattern)[0];
+  const showFoldArrows = state.facet(liveFoldArrows);
   const ordinals = new Map<number, number>();
   const ranges: Range<Decoration>[] = [];
   const add = (decor: Decoration, from: number, to = from) => {
@@ -315,7 +317,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
       const style = Decoration.line({ class: `cm-live-heading heading-${heading[2]}`, attributes });
       const lastLine = heading[1] === 'Setext' ? last.number - 1 : last.number;
       for (let n = first.number; n <= lastLine; n++) ranges.push(style.range(doc.line(n).from));
-      if (!active) {
+      if (showFoldArrows && !active) {
         let folded: { from: number; to: number } | undefined;
         foldedRanges(state).between(first.to, last.to, (from, to) => {
           if (from >= first.to) { folded = { from, to }; return false; }
@@ -608,6 +610,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
         foldedRanges(update.startState) !== foldedRanges(update.state) || update.startState.readOnly !== update.state.readOnly ||
         update.startState.facet(livePluginMarkdown) !== update.state.facet(livePluginMarkdown) ||
         update.startState.facet(liveListPattern) !== update.state.facet(liveListPattern) ||
+        update.startState.facet(liveFoldArrows) !== update.state.facet(liveFoldArrows) ||
         update.startState.facet(liveHeadingColors) !== update.state.facet(liveHeadingColors)) {
         this.decorations = inlineDecorations(update.view, setTask, hydrate, navigate);
       }
