@@ -751,16 +751,13 @@ async fn send_folder(
             })).map_err(local_error)?;
         }
         Some("conflict") => {
-            let current = &reply["current"];
-            if !current.is_null() {
-                if current["item_id"] != json!(edit.item) || current["kind"] != "folder" {
-                    return Err("Unexpected Lode Sync folder conflict acknowledgment.".into());
-                }
-                store.apply(current.clone()).map_err(local_error)?;
-            }
-            store.finish_folder_edit(edit.item).map_err(local_error)?;
+            let current = reply.get("current").ok_or("Unexpected Lode Sync folder conflict acknowledgment.")?;
+            let reconciled = store.reconcile_folder_conflict(edit.item, edit.operation, current)
+                .map_err(local_error)?;
             result.changed = true;
-            return Err("An empty folder changed on another device. Review the folder and try again.".into());
+            if !reconciled {
+                return Err("An empty folder changed on another device. Review the folder and try again.".into());
+            }
         }
         _ => return Err("Unexpected Lode Sync acknowledgment. The folder change is still queued.".into()),
     }
