@@ -8201,6 +8201,9 @@
   <div class="workspace-bar" data-lode-part="workspace-bar" role="banner" aria-label="Workspace layout" hidden={distractionFree}
     oncontextmenu={(event) => panelButtonContextMenu(event, 'header')}>
     <div class="workspace-tools">
+      <button id="toggle-project-sidebar" type="button" class="icon-button" data-tooltip={toolbarTooltip(explorer ? 'Hide project sidebar' : 'Show project sidebar', 'explorer')}
+        aria-label="Toggle project sidebar" aria-pressed={explorer} aria-controls={explorer || autoExplorer ? 'dock-explorer' : undefined}
+        onclick={() => togglePanel('explorer')} oncontextmenu={(event) => sidebarContextMenu(event, 'explorer')}><PanelLeft size={17} /></button>
       {#if !singlePane && (!desktop || model.vault)}
         <div class="section-tabs vault-tabs" role="tablist" aria-label="Project sidebar views">
           {#each explorerTabs as tab (tab)}
@@ -8289,9 +8292,6 @@
           </div>
         {/if}
       </div>
-      <button id="toggle-project-sidebar" type="button" class="icon-button" data-tooltip={toolbarTooltip(explorer ? 'Hide project sidebar' : 'Show project sidebar', 'explorer')}
-        aria-label="Toggle project sidebar" aria-pressed={explorer} aria-controls={explorer || autoExplorer ? 'dock-explorer' : undefined}
-        onclick={() => togglePanel('explorer')} oncontextmenu={(event) => sidebarContextMenu(event, 'explorer')}><PanelLeft size={17} /></button>
       {#if customWindowFrame}<WindowControls onerror={(error) => uiError = message(error)} />{/if}
     </div>
   </div>
