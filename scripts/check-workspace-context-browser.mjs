@@ -47,6 +47,41 @@ async function runPaletteCommand(page, title) {
   await input.press('Enter');
 }
 
+test('switching open note tabs keeps the pane populated', { timeout: 60000 }, () => withApp(async (page) => {
+  const pane = page.getByRole('region', { name: 'Note pane 1' });
+  const note = (path) => pane.locator(`[data-note-path="${path}"] .cm-content`);
+  const tab = (name) => page.getByRole('tab', { name, exact: true });
+  const home = 'Start here.md';
+  const wiki = 'Writing/Wiki links.md';
+  await note(home).waitFor();
+  await page.locator(`[data-tree-path="${wiki}"]`).click();
+  await note(wiki).waitFor();
+  const observed = await pane.evaluateHandle((element) => {
+    const placeholders = new Set();
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (!(node instanceof Element)) continue;
+          if (node.matches('.empty-state, .pane-placeholder') || node.querySelector('.empty-state, .pane-placeholder')) {
+            placeholders.add(node.textContent.trim());
+          }
+        }
+      }
+    });
+    observer.observe(element, { childList: true, subtree: true });
+    return { observer, placeholders };
+  });
+  for (const [name, path] of [['Start here', home], ['Wiki links', wiki]]) {
+    await tab(name).click();
+    await note(path).waitFor();
+    assert.equal(await tab(name).getAttribute('aria-selected'), 'true');
+  }
+  assert.deepEqual(await observed.evaluate(({ observer, placeholders }) => {
+    observer.disconnect();
+    return [...placeholders];
+  }), []);
+}));
+
 test('project search appends ranked pages and replaces them when the corpus changes', { timeout: 60000 }, () => withApp(async (page) => {
   await page.evaluate(() => {
     for (let number = 1; number <= 81; number++) {

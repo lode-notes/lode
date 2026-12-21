@@ -3794,16 +3794,18 @@
     const visible = next.map(({ active }) => active).filter((path) => path && isMarkdown(path));
     const leaving = [...model.documents.values()].filter((document) => !visible.includes(document.active));
     if (next.some(({ active, view }) => isMarkdown(active) && (view ?? layout.view) !== 'read')) void loadEditor().catch(() => {});
-    if (!(await model.showNotes(visible))) return false;
-    if (leaving.some((document) => document.outsideVersion === null)) {
-      const available = availableTabs();
-      next = next.map((pane) => pruneTabs(pane, available));
-    }
-    nextUI.forEach((ui, index) => { if (previous[previousUI.indexOf(ui)]?.active !== next[index]?.active) ui.reset(); });
-    paneUI = nextUI;
-    panes = next.map(discardClosedPluginViews);
-    focusedPane = focus;
-    trustedLayout = tree ?? undefined;
+    const shown = await model.showNotes(visible, () => {
+      if (leaving.some((document) => document.outsideVersion === null)) {
+        const available = availableTabs();
+        next = next.map((pane) => pruneTabs(pane, available));
+      }
+      nextUI.forEach((ui, index) => { if (previous[previousUI.indexOf(ui)]?.active !== next[index]?.active) ui.reset(); });
+      paneUI = nextUI;
+      panes = next.map(discardClosedPluginViews);
+      focusedPane = focus;
+      trustedLayout = tree ?? undefined;
+    });
+    if (!shown) return false;
     await Promise.all(next.map(async ({ active }, index) => {
       const pending = next[index].tabs.find((tab) => tab.path === active)?.pendingLocation;
       if (!pending) return;

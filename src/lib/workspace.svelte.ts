@@ -980,7 +980,7 @@ export class Workspace {
     return this.attachmentIndexVault === this.vault ? this.attachmentIndex.get(path)?.passages : undefined;
   }
 
-  async showNotes(paths: string[]) {
+  async showNotes(paths: string[], onShown?: () => void) {
     if (this.busy) return false;
     const visible = new Set(paths);
     const leaving = [...this.documents.values()].filter((document) => !visible.has(document.active));
@@ -996,7 +996,6 @@ export class Workspace {
       }
       for (const document of leaving) this.removeDocument(document.active);
       for (const document of opened) this.documents.set(document.active, document);
-      return true;
     } catch (error) {
       for (const document of opened) document.dispose();
       this.error = message(error);
@@ -1006,6 +1005,9 @@ export class Workspace {
       this.noteNavigation = undefined;
       finishNavigation();
     }
+    // Let the selected panes update in the same render batch as the documents.
+    onShown?.();
+    return true;
   }
 
   private removeDocument(path: string) {
