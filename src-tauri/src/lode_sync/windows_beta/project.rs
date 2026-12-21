@@ -799,6 +799,7 @@ pub(in crate::lode_sync) async fn dispatch(
             | ProjectAction::AttachmentUploadCatalog { .. }
             | ProjectAction::AttachmentReviews { .. }
             | ProjectAction::ResolveAttachmentReview { .. }
+            | ProjectAction::ResumeAttachmentUpload { .. }
             | ProjectAction::CancelAttachmentUpload { .. }
             | ProjectAction::HistoryItems { .. }
             | ProjectAction::Activity { .. }
@@ -1208,6 +1209,15 @@ pub(in crate::lode_sync) async fn dispatch(
             let key = credentials::read_project(&key_target(binding.project))?
                 .ok_or("Unlock this project's Lode Sync key on this device.")?;
             worker::queue_attachment(root, &path, &binding, &key, api, session, relative).await
+        }
+        ProjectAction::ResumeAttachmentUpload { root, operation_id, approval_id } => {
+            let (root, path) = project_paths(&window, &root)?;
+            let binding = consent::load_bound(&path, api, session)?;
+            let key = credentials::read_project(&key_target(binding.project))?
+                .ok_or("Unlock this project's Lode Sync key on this device.")?;
+            local(move || {
+                worker::resume_attachment_upload(root, &path, &binding, &key, operation_id, approval_id)
+            }).await
         }
         ProjectAction::CancelAttachmentUpload { root, operation_id } => {
             let (root, path) = project_paths(&window, &root)?;

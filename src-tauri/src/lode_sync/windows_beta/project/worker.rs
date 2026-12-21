@@ -20,7 +20,9 @@ mod activity;
 pub(super) use activity::{activity, note_review};
 pub(super) use attachment_changes::track_trash as track_attachment_trash;
 pub(super) use attachment_changes::{resolve as resolve_attachment_review, reviews as attachment_reviews};
-pub(super) use uploads::{attachment_upload_catalog, cancel_attachment_upload, queue_attachment};
+pub(super) use uploads::{
+    attachment_upload_catalog, cancel_attachment_upload, queue_attachment, resume_attachment_upload,
+};
 pub(super) use history::{compare_history, history_items, history_page, restore_revision};
 pub(super) use downloads::{download_attachment, list_attachments};
 pub(super) use note_moves::track_note_move;

@@ -201,6 +201,11 @@ pub(crate) enum ProjectAction {
         root: String,
         path: String,
     },
+    ResumeAttachmentUpload {
+        root: String,
+        operation_id: uuid::Uuid,
+        approval_id: uuid::Uuid,
+    },
     CancelAttachmentUpload {
         root: String,
         operation_id: String,

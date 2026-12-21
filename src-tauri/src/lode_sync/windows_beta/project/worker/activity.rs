@@ -16,6 +16,7 @@ pub(super) struct Activity {
     failed_downloads: Vec<FileIssue>,
     note_reviews: Vec<String>,
     attachment_reviews: usize,
+    attachment_upload_review: Option<uploads::QueuedUpload>,
 }
 
 impl Activity {
@@ -112,6 +113,7 @@ impl Worker {
                 .cloned()
                 .collect(),
             attachment_reviews: changes.review_count(),
+            attachment_upload_review: None,
         };
         for (id, item) in &self.journal.items {
             if self.journal.upload_failures.contains_key(id) || self.journal.download_failures.contains_key(id) {
@@ -162,10 +164,13 @@ impl Worker {
         if let Some(path) = changes.pending_path() {
             activity.uploads.insert(path.to_owned());
         }
-        if let Some(path) =
-            key.and_then(|key| uploads::queued_path(self, binding, key).ok().flatten())
+        if let Some(queued) =
+            key.and_then(|key| uploads::queued_upload(self, binding, key).ok().flatten())
         {
-            activity.uploads.insert(path);
+            activity.uploads.insert(queued.path.clone());
+            if queued.resume_approval_id.is_some() {
+                activity.attachment_upload_review = Some(queued);
+            }
         }
         activity.blocked.retain(|path| !self.journal.local_only.contains_key(path));
         activity

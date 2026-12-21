@@ -6,7 +6,7 @@
   import LodeDevicePairing from './LodeDevicePairing.svelte';
   import LodeSyncProjectBackups, { type ProjectBackup } from './LodeSyncProjectBackups.svelte';
   import type { DevicePairing, DevicePairingReply } from '../lib/mobile-sync';
-  import { syncActivityLabel, type SyncActivity, type SyncRound } from '../lib/sync-activity';
+  import { syncActivityLabel, type QueuedAttachment, type SyncActivity, type SyncRound } from '../lib/sync-activity';
   import SyncNoteDiff from './SyncNoteDiff.svelte';
 
   let { vault, canEnroll, subscriptionKnown, disabled, inspectProject, onopen, onsync, round, issue, historyPath }: {
@@ -27,7 +27,6 @@
   type UploadCatalog = { entries: Entry[]; selection: Selection; exclusionReviewNeeded: boolean };
   type CloudProject = { projectId: string; unlocked: boolean; name?: string | null; repairable?: boolean };
   type CloudAttachment = { itemId: string; revision: string; path: string; bytes: number };
-  type QueuedAttachment = { operationId: string; path: string };
   type AttachmentUploads = { entries: Entry[]; queued: QueuedAttachment | null };
   const reviewReasons = {
     externalRemoval: 'This file is missing from the local project.',
@@ -50,6 +49,7 @@
     | { type: 'note_review'; root: string; path: string; keepBoth: boolean }
     | { type: 'download_attachment'; root: string; itemId: string; revision: string }
     | { type: 'queue_attachment'; root: string; path: string }
+    | { type: 'resume_attachment_upload'; root: string; operationId: string; approvalId: string }
     | { type: 'cancel_attachment_upload'; root: string; operationId: string }
     | { type: 'attachment_reviews'; root: string }
     | { type: 'resolve_attachment_review'; root: string; itemId: string; revision: string; deleteCloud: boolean }
@@ -86,6 +86,7 @@
   let sharedName = $state('');
   let cloudAttachments = $state.raw<CloudAttachment[]>();
   let attachmentUploads = $state.raw<AttachmentUploads>();
+  let attachmentUploadReview = $state.raw<QueuedAttachment>();
   let attachmentReviews = $state.raw<AttachmentReview[]>();
   let attachmentPath = $state('');
   let historyItems = $state.raw<HistoryItem[]>();
@@ -150,7 +151,7 @@
     const result = await invoke<T>('lode_sync_project', { action });
     switch (action.type) {
       case 'confirm': case 'retry': case 'confirm_upload': case 'link': case 'set_paused':
-      case 'queue_attachment': case 'cancel_attachment_upload': case 'restore_revision':
+      case 'queue_attachment': case 'resume_attachment_upload': case 'cancel_attachment_upload': case 'restore_revision':
       case 'resolve_attachment_review': case 'rebuild_sync':
         onsync?.();
     }
@@ -187,6 +188,7 @@
       resetDraft();
       cloudAttachments = undefined;
       attachmentUploads = undefined;
+      attachmentUploadReview = undefined;
       attachmentReviews = undefined;
       historyItems = historyPage = undefined;
       inspectionFailed = false;
@@ -491,6 +493,7 @@
         attachmentUploads = undefined;
         historyItems = historyPage = undefined;
         uploadCatalog = undefined;
+        await readActivity(root);
       } finally {
         uploadDraft = undefined;
         void discard(draftId);
@@ -578,6 +581,21 @@
       const queued = await request<QueuedAttachment>({ type: 'queue_attachment', root, path });
       attachmentUploads = { entries, queued };
       notice = 'Attachment queued. Interrupted uploads retry automatically.';
+    });
+  }
+
+  function resumeAttachmentUpload() {
+    if (!vault || !attachmentUploadReview?.resumeApprovalId) return;
+    const { root } = vault;
+    const { operationId, resumeApprovalId: approvalId } = attachmentUploadReview;
+    return run(async () => {
+      const queued = await request<QueuedAttachment>({ type: 'resume_attachment_upload', root, operationId, approvalId });
+      if (attachmentUploads?.queued?.operationId === operationId) {
+        attachmentUploads = { ...attachmentUploads, queued };
+      }
+      attachmentUploadReview = undefined;
+      await readActivity(root);
+      notice = 'The queued attachment is ready to upload.';
     });
   }
 
@@ -766,6 +784,14 @@
         uploadDraft = undefined;
       }} />
     </div>
+  {:else if attachmentUploadReview}
+    <h4>Review queued attachment</h4>
+    <p><strong>{attachmentUploadReview.path}</strong> · {size(attachmentUploadReview.bytes)}</p>
+    <p>Lode checks that the local file still matches the queued version before resuming the upload.</p>
+    <div class="actions">
+      <button class="primary" disabled={blocked} onclick={resumeAttachmentUpload}>Resume this upload</button>
+      <SettingsBackButton label="Back to project sync" disabled={blocked} onclick={() => { attachmentUploadReview = undefined; error = ''; }} />
+    </div>
   {:else if uploadCatalog || catalog?.state === 'available'}
     <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void (uploadCatalog ? previewUpload() : prepare()); }}>
       <h4>Sync selection: {vault?.name}</h4>
@@ -842,6 +868,10 @@
           <button class="secondary" disabled={blocked} onclick={() => onsync?.()}>Sync now</button>
           {#if !catalog.uploadApproved && !catalog.recoveryCopy && canEnroll}
             <button class="secondary" disabled={blocked} onclick={editUploadSelection}>Review upload selection</button>
+          {/if}
+          {#if catalog.uploadApproved && activity?.attachmentUploadReview && !attachmentUploads?.queued?.resumeApprovalId}
+            {@const queued = activity.attachmentUploadReview}
+            <button class="secondary" disabled={blocked} onclick={() => { attachmentUploadReview = queued; }}>Review and resume this upload</button>
           {/if}
           {#if catalog.state === 'linked' || catalog.uploadApproved}
             <button class="secondary" disabled={blocked} onclick={listHistoryItems}>Version history</button>
@@ -959,7 +989,15 @@
       {#if attachmentUploads.queued}
         {@const queued = attachmentUploads.queued}
         <p class="muted">Queued: {queued.path}. Clearing the queue keeps local files and uploads the server already accepted.</p>
-        <button class="secondary" disabled={blocked} onclick={() => cancelAttachmentUpload(queued.operationId)}>Clear queued upload</button>
+        {#if queued.needsReview && !queued.resumeApprovalId && !catalog.paused}
+          <p class="muted">Approve an upload selection that includes this attachment to resume it.</p>
+        {/if}
+        <div class="actions">
+          {#if queued.resumeApprovalId && catalog.uploadApproved && !catalog.paused}
+            <button class="secondary" disabled={blocked} onclick={() => { attachmentUploadReview = queued; }}>Review and resume this upload</button>
+          {/if}
+          <button class="secondary" disabled={blocked} onclick={() => cancelAttachmentUpload(queued.operationId)}>Clear queued upload</button>
+        </div>
       {:else if attachmentUploads.entries.length}
         <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void queueAttachment(); }}>
           <label>Local attachment

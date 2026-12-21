@@ -8,6 +8,35 @@ use crate::lode_sync::windows_beta::{
 
 const QUEUE: &str = "attachment-upload.json";
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct QueuedUpload {
+    operation_id: Uuid,
+    pub(super) path: String,
+    bytes: u64,
+    needs_review: bool,
+    pub(super) resume_approval_id: Option<Uuid>,
+}
+
+impl QueuedUpload {
+    fn new(binding: &Binding, upload: &Upload, metadata: Metadata) -> Self {
+        let approval = binding.consent.approval_id();
+        let needs_review = !binding.consent.approved() || upload.approved_under != approval;
+        let resume_approval_id = if needs_review && permit(binding, &metadata.path).is_ok() {
+            approval
+        } else {
+            None
+        };
+        Self {
+            operation_id: upload.operation,
+            path: metadata.path,
+            bytes: metadata.plaintext_bytes,
+            needs_review,
+            resume_approval_id,
+        }
+    }
+}
+
 fn read_upload(dir: &Path) -> Result<Option<Upload>> {
     match fs::File::open(dir.join(QUEUE)) {
         Ok(file) => serde_json::from_reader(io::BufReader::new(file))
@@ -18,13 +47,24 @@ fn read_upload(dir: &Path) -> Result<Option<Upload>> {
     }
 }
 
-pub(super) fn queued_path(worker: &Worker, binding: &Binding, key: &crypto::Key) -> Result<Option<String>> {
-    let Some(upload) = read_upload(worker.path.parent().unwrap())? else { return Ok(None) };
-    if upload.project != binding.project {
+fn read_bound_upload(worker: &Worker, binding: &Binding) -> Result<Option<Upload>> {
+    let upload = read_upload(worker.path.parent().unwrap())?;
+    if upload.as_ref().is_some_and(|upload| upload.project != binding.project) {
         return Err("Invalid Lode Sync attachment queue binding.".into());
     }
+    Ok(upload)
+}
+
+pub(super) fn queued_upload(
+    worker: &Worker,
+    binding: &Binding,
+    key: &crypto::Key,
+) -> Result<Option<QueuedUpload>> {
+    let Some(upload) = read_bound_upload(worker, binding)? else {
+        return Ok(None);
+    };
     let (metadata, _) = upload.metadata(key)?;
-    Ok(Some(metadata.path))
+    Ok(Some(QueuedUpload::new(binding, &upload, metadata)))
 }
 
 pub(super) fn permit(binding: &Binding, path: &str) -> Result<()> {
@@ -64,21 +104,49 @@ pub(in crate::lode_sync::windows_beta::project) fn attachment_upload_catalog(
     key: &crypto::Key,
 ) -> Result<Value> {
     let worker = open_worker(root, path, binding)?;
-    let dir = worker.path.parent().unwrap();
-    let queued = if let Some(upload) = read_upload(dir)? {
-        if upload.project != binding.project {
-            return Err("Invalid Lode Sync attachment queue binding.".into());
-        }
-        let (metadata, _) = upload.metadata(key)?;
-        Some(json!({"operationId": upload.operation, "path": metadata.path}))
-    } else {
-        None
-    };
+    let queued = queued_upload(&worker, binding, key)?;
     let entries: Vec<_> = scan(&worker.root)?
         .into_iter()
         .filter(|entry| entry.kind == Kind::Attachment && permit(binding, &entry.path).is_ok())
         .collect();
     Ok(json!({"entries": entries, "queued": queued}))
+}
+
+pub(in crate::lode_sync::windows_beta::project) fn resume_attachment_upload(
+    root: PathBuf,
+    binding_path: &Path,
+    binding: &Binding,
+    key: &crypto::Key,
+    operation_id: Uuid,
+    approval_id: Uuid,
+) -> Result<Value> {
+    if !binding.consent.approved() || binding.consent.approval_id() != Some(approval_id) {
+        return Err("The upload approval changed. Refresh the queue to review it again.".into());
+    }
+    let worker = open_worker(root, binding_path, binding)?;
+    let mut upload = read_bound_upload(&worker, binding)?
+        .filter(|upload| upload.operation == operation_id)
+        .ok_or("The queued upload changed. Refresh the queue to review it again.")?;
+    let (metadata, blob) = upload.metadata(key)?;
+    permit(binding, &metadata.path)?;
+    if upload.approved_under != Some(approval_id) {
+        let ciphertext = STANDARD
+            .decode(&upload.ciphertext)
+            .map_err(io::Error::other)
+            .map_err(local_error)?;
+        let bytes = blob.verify(key, &ciphertext)?;
+        let local_bytes = vault::read_attachment(&worker.root, &metadata.path, PLAINTEXT_LIMIT)
+            .map_err(|_| "The local attachment could not be read. The upload is still queued.")?;
+        if local_bytes.as_slice() != bytes.as_slice() {
+            return Err("The local attachment differs from the queued version. The upload is still queued.".into());
+        }
+        verify_review(&worker, binding, &metadata.path, &bytes)?;
+        // Retain the exact request so an upload with a lost acknowledgment can
+        // still be replayed, including its original operation and blob IDs.
+        upload.approved_under = Some(approval_id);
+        write_upload(&worker, &upload)?;
+    }
+    Ok(json!(QueuedUpload::new(binding, &upload, metadata)))
 }
 
 pub(in crate::lode_sync::windows_beta::project) fn cancel_attachment_upload(
@@ -146,7 +214,7 @@ pub(in crate::lode_sync::windows_beta::project) async fn queue_attachment(
         &bytes,
     )
     .await?;
-    let view = json!({"operationId": upload.operation, "path": metadata.path});
+    let view = json!(QueuedUpload::new(binding, &upload, metadata));
     local(move || save_json(&dir.join(QUEUE), &upload).map_err(local_error)).await?;
     Ok(view)
 }
@@ -161,18 +229,14 @@ pub(super) async fn send(
     if !binding.consent.approved() || !binding.selection.attachments {
         return Ok(false);
     }
-    let dir = worker.path.parent().unwrap().to_owned();
-    let Some(upload) = read_upload(&dir)? else {
+    let Some(upload) = read_bound_upload(worker, binding)? else {
         return Ok(false);
     };
-    if upload.project != binding.project {
-        return Err("Invalid Lode Sync attachment queue binding.".into());
-    }
-    if upload.approved_under != binding.consent.approval_id() {
-        return Err("The upload selection changed. Clear the queued attachment and queue it again under the new approval.".into());
-    }
     let (metadata, blob) = upload.metadata(key)?;
     permit(binding, &metadata.path)?;
+    if upload.approved_under != binding.consent.approval_id() {
+        return Err("Review and resume the queued attachment under the current upload approval.".into());
+    }
     let ciphertext = STANDARD
         .decode(&upload.ciphertext)
         .map_err(io::Error::other)
@@ -180,7 +244,7 @@ pub(super) async fn send(
     let bytes = blob.verify(key, &ciphertext)?;
     verify_review(worker, binding, &metadata.path, &bytes)?;
     folder_service_check(&worker.root)?;
-    let queue = dir.join(QUEUE);
+    let queue = worker.path.with_file_name(QUEUE);
     match upload.submit(api, session, ciphertext).await? {
         Submission::Accepted(revision) => {
             worker.journal.first_sent = binding.consent.approval_id();
@@ -260,6 +324,100 @@ pub(super) async fn queue_new(
         return Ok(true);
     }
     Ok(false)
+}
+
+#[cfg(test)]
+#[test]
+fn paused_attachment_upload_resumes_with_the_same_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    let binding_path = root.join("state/binding.json");
+    let root = root.join("vault");
+    fs::create_dir_all(&root).unwrap();
+    let path = "queued.png";
+    let file = root.join(path);
+    let bytes = b"queued attachment bytes";
+    fs::write(&file, bytes).unwrap();
+
+    let project = Uuid::new_v4();
+    let item = Uuid::new_v4();
+    let attachment = Uuid::new_v4();
+    let operation = Uuid::new_v4();
+    let key = Zeroizing::new([42; 32]);
+    let mut binding = super::tests::binding(project);
+    binding.selection.attachments = true;
+    let approve = |binding: Binding| {
+        let review = consent::prepare(
+            &root,
+            binding_path.clone(),
+            binding.clone(),
+            binding.selection,
+        )
+        .unwrap();
+        consent::confirm(&root, review).unwrap()
+    };
+    binding = approve(binding);
+    let old_approval = binding.consent.approval_id().unwrap();
+    let metadata = Metadata {
+        version: 1,
+        path: path.into(),
+        plaintext_bytes: bytes.len() as u64,
+        sha256: digest(bytes),
+    };
+    let record = crypto::Content::Record {
+        project,
+        item,
+        operation,
+        kind: crypto::Kind::Attachment,
+        attachment: Some(attachment),
+    };
+    let blob = crypto::Content::Blob { project, item, attachment };
+    let mut staged = json!({
+        "project": project,
+        "item": item,
+        "attachment": attachment,
+        "operation": operation,
+        "approved_under": old_approval,
+        "base": 12,
+        "record": STANDARD.encode(record.encrypt(&key, &serde_json::to_vec(&metadata).unwrap()).unwrap()),
+        "ciphertext": STANDARD.encode(blob.encrypt(&key, bytes).unwrap()),
+    });
+    let worker = open_worker(root.clone(), &binding_path, &binding).unwrap();
+    let queue = worker.path.with_file_name(QUEUE);
+    write_upload(&worker, &serde_json::from_value(staged.clone()).unwrap()).unwrap();
+    let original_queue = fs::read(&queue).unwrap();
+    let resume = |binding: &Binding, operation, approval| {
+        resume_attachment_upload(root.clone(), &binding_path, binding, &key, operation, approval)
+    };
+
+    consent::set_paused(&binding_path, &mut binding, true).unwrap();
+    assert!(resume(&binding, operation, old_approval).is_err());
+    consent::set_paused(&binding_path, &mut binding, false).unwrap();
+    assert!(resume(&binding, operation, old_approval).is_err());
+
+    binding = approve(binding);
+    let approval = binding.consent.approval_id().unwrap();
+    let activity = json!(worker.activity(&binding, None, Some(&key)));
+    assert_eq!(activity["attachmentUploadReview"]["resumeApprovalId"], json!(approval));
+    assert!(resume(&binding, operation, old_approval).is_err());
+    assert!(resume(&binding, Uuid::new_v4(), approval).is_err());
+    let mut excluded = binding.clone();
+    excluded.selection.attachments = false;
+    assert!(resume(&excluded, operation, approval).is_err());
+    fs::write(&file, b"different attachment bytes").unwrap();
+    assert!(resume(&binding, operation, approval).is_err_and(|error| error.contains("differs")));
+    assert_eq!(fs::read(&queue).unwrap(), original_queue);
+
+    fs::write(&file, bytes).unwrap();
+    binding = approve(binding);
+    let approval = binding.consent.approval_id().unwrap();
+    let resumed = resume(&binding, operation, approval).unwrap();
+    assert_eq!(resumed["operationId"], json!(operation));
+    assert_eq!(resumed["needsReview"], false);
+    staged["approved_under"] = json!(approval);
+    assert_eq!(serde_json::from_slice::<Value>(&fs::read(&queue).unwrap()).unwrap(), staged);
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+    assert!(json!(worker.activity(&binding, None, Some(&key)))["attachmentUploadReview"].is_null());
 }
 
 #[cfg(test)]
@@ -371,6 +529,11 @@ pub(in crate::lode_sync::windows_beta::project) async fn verify_upload(
             "Retry after losing the Storage acknowledgment did not link the attachment.".into(),
         );
     }
+    consent::set_paused(&binding_path, &mut binding, true)?;
+    consent::set_paused(&binding_path, &mut binding, false)?;
+    binding = approve(binding)?;
+    let approval = binding.consent.approval_id().expect("approved binding");
+    resume_attachment_upload(root.clone(), &binding_path, &binding, key, upload.operation, approval)?;
     let mut reopened = open_worker(root.clone(), &binding_path, &binding)?;
     send(&mut reopened, api, session, key, &binding).await?;
     let history: Vec<Value> = api
