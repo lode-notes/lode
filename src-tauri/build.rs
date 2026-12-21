@@ -40,6 +40,7 @@ fn main() {
                 "mobile_print_document",
                 "open_detached_note",
                 "open_project_window",
+                "select_project_folder",
                 "hide_to_tray",
                 "set_tray_preferences",
                 "open_sample_project",

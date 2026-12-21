@@ -17,6 +17,7 @@
     "allow-app-update",
     "allow-open-detached-note",
     "allow-open-project-window",
+    "allow-select-project-folder",
     "allow-hide-to-tray",
     "allow-set-tray-preferences",
     "allow-open-sample-project",

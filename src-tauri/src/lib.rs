@@ -24,6 +24,8 @@ mod pdf_ocr;
 mod project_archive;
 #[cfg(desktop)]
 mod project_file_manager;
+#[cfg(desktop)]
+mod project_folders;
 mod sample_project;
 mod search_embeddings;
 #[cfg(any(mobile, test))]
@@ -215,6 +217,8 @@ pub fn run() {
             open_detached_note,
             #[cfg(desktop)]
             open_project_window,
+            #[cfg(desktop)]
+            project_folders::select_project_folder,
             #[cfg(desktop)]
             tray::hide_to_tray,
             #[cfg(desktop)]

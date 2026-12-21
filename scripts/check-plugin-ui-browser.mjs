@@ -124,7 +124,7 @@ for (const mobile of [false, true]) {
             const { path, rid } = args;
             switch (command) {
               case 'mobile_projects': return args.action.type === 'list' ? ['Review fixture'] : root;
-              case 'plugin:dialog|open': return root;
+              case 'select_project_folder': return root;
               case 'plugin:path|join': return args.paths.join('/').replace(/\\/g, '/');
               case 'plugin:event|listen': return 1;
               case 'plugin:fs|exists': return directories.has(path) || files.has(path);

@@ -121,7 +121,7 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
         invoke: async (command, args = {}) => {
           const { path, rid } = args;
           switch (command) {
-            case 'plugin:dialog|open': return root;
+            case 'select_project_folder': return root;
             case 'plugin:path|join': return args.paths.join('/').replace(/\\/g, '/');
             case 'plugin:event|listen': return 1;
             case 'plugin:fs|exists': return path === root || path === root + '/Templates' || data.has(path);

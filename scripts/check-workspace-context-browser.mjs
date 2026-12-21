@@ -256,6 +256,7 @@ function installWatchFixture() {
   ]);
   const reads = new Map();
   const modifiedAt = new Map();
+  const projectFolderRequests = [];
   let watcher;
   let failWatch = false;
   let attempted = false;
@@ -268,7 +269,8 @@ function installWatchFixture() {
     invoke: async (command, args = {}) => {
       const path = args.path?.slice(root.length + 1);
       switch (command) {
-        case 'plugin:dialog|open': return root;
+        case 'select_project_folder': projectFolderRequests.push(args.recent ?? null); return root;
+        case 'plugin:dialog|open': throw new Error('Project selection should use select_project_folder.');
         case 'plugin:path|join': return args.paths.join('/');
         case 'plugin:fs|watch':
           attempted = true;
@@ -297,6 +299,7 @@ function installWatchFixture() {
   };
   window.watchFixture = {
     root,
+    projectFolderRequests,
     add: (path, content, time = null) => { entries.set(path, content); modifiedAt.set(path, time); },
     remove: (path) => entries.delete(path),
     failWatch: () => { failWatch = true; },
@@ -1012,7 +1015,7 @@ test('Ctrl+K switches to named projects and cross-project workspaces', { timeout
       transformCallback: () => 1,
       invoke: async (command, args = {}) => {
         switch (command) {
-          case 'plugin:dialog|open': requested.push(args.options.defaultPath); return args.options.defaultPath;
+          case 'select_project_folder': requested.push(args.recent); return args.recent;
           case 'plugin:path|join': return args.paths.join('/');
           case 'plugin:fs|read_dir': return files[args.path].map((name) => ({ name, isFile: true, isDirectory: false, isSymlink: false }));
           case 'plugin:fs|read_file': return [...new TextEncoder().encode(`# ${args.path.split('/').at(-1).slice(0, -3)}\n`)];
@@ -1080,7 +1083,7 @@ test('cross-project wiki links open the requested note in a separate project win
       metadata: { currentWindow: { label }, currentWebview: { label } }, transformCallback: () => 1,
       invoke: async (command, args = {}) => {
         switch (command) {
-          case 'plugin:dialog|open': return args.options.defaultPath ?? window.projectFolder;
+          case 'select_project_folder': return args.recent ?? window.projectFolder;
           case 'plugin:path|join': return args.paths.join('/');
           case 'plugin:fs|read_dir': return Object.keys(contents).filter((path) => path.startsWith(`${args.path}/`))
             .map((path) => ({ name: path.slice(args.path.length + 1), isFile: true, isDirectory: false, isSymlink: false }));
@@ -1195,7 +1198,7 @@ test('Sync billing offers payment recovery instead of Checkout when payment fail
     transformCallback: () => 1,
     invoke: async (command, args = {}) => {
       switch (command) {
-        case 'plugin:dialog|open': return '/Projects/Studio';
+        case 'select_project_folder': return '/Projects/Studio';
         case 'plugin:path|join': return args.paths.join('/');
         case 'plugin:fs|read_dir': return [{ name: 'Studio.md', isFile: true, isDirectory: false, isSymlink: false }];
         case 'plugin:fs|read_file': return [...new TextEncoder().encode('# Notes\n')];
@@ -1286,6 +1289,7 @@ test('Desktop Sync offers setup choices and previews a folder before connecting 
     transformCallback: () => 1,
     invoke: async (command, args = {}) => {
       switch (command) {
+        case 'select_project_folder': return '/Projects/Studio';
         case 'plugin:dialog|open': return args.options.title === 'Choose the folder that already has notes' ? '/Projects/Local Notes' : '/Projects/Studio';
         case 'plugin:path|join': return args.paths.join('/');
         case 'plugin:fs|read_dir': return [{ name: `${args.path.split('/').at(-1)}.md`, isFile: true, isDirectory: false, isSymlink: false }];
@@ -1382,7 +1386,7 @@ test('Desktop Sync keeps searchable upload choices when a review goes stale', { 
     transformCallback: () => 1,
     invoke: async (command, args = {}) => {
       switch (command) {
-        case 'plugin:dialog|open': return '/Projects/Studio';
+        case 'select_project_folder': return '/Projects/Studio';
         case 'plugin:path|join': return args.paths.join('/');
         case 'plugin:fs|read_dir': return [{ name: 'Studio.md', isFile: true, isDirectory: false, isSymlink: false }];
         case 'plugin:fs|read_file': return [...new TextEncoder().encode('# Notes\n')];
@@ -1485,7 +1489,7 @@ function installDevicePairingFixture() {
     invoke: async (command, args = {}) => {
       const unlocked = new URL(location.href).searchParams.has('unlocked');
       switch (command) {
-        case 'plugin:dialog|open': return '/Projects/Studio';
+        case 'select_project_folder': return '/Projects/Studio';
         case 'plugin:path|join': return args.paths.join('/');
         case 'plugin:fs|read_dir': return [{ name: 'Studio.md', isFile: true, isDirectory: false, isSymlink: false }];
         case 'plugin:fs|read_file': return [...new TextEncoder().encode('# Notes\n')];
@@ -1692,6 +1696,7 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
     transformCallback: () => 1,
     invoke: async (command, args = {}) => {
       switch (command) {
+        case 'select_project_folder': return '/Projects/Studio';
         case 'plugin:dialog|open':
           if (args.options.title === 'Choose the folder you moved') return '/Projects/Moved';
           if (args.options.title === 'Choose where to create the recovery folder') return '/Projects';
@@ -1767,6 +1772,23 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
   };
 }));
 
+test('selecting a recent project after reloading opens it directly', { timeout: 60000 }, () => withApp(async (page) => {
+  const openProject = page.getByRole('button', { name: 'Open project', exact: true });
+  const picker = page.getByRole('dialog', { name: 'Open project' });
+  const home = page.getByRole('tab', { name: '00 Home', exact: true, selected: true });
+  await openProject.click();
+  await picker.getByRole('button', { name: 'Open folder…' }).click();
+  await home.waitFor();
+
+  await page.reload();
+  await openProject.click();
+  await picker.getByRole('button', { name: 'Recent projects', exact: true }).click();
+  await picker.getByRole('list', { name: 'Recent projects' }).getByRole('button', { name: /^Native watch C:/ }).click();
+  await home.waitFor();
+  await picker.waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => window.watchFixture.projectFolderRequests), ['C:/Projects/Native watch']);
+}, installWatchFixture));
+
 test('project picker keeps favorites and opens a second workspace with Sync sign-in', { timeout: 60000 }, () => withApp(async (page) => {
   await page.context().addInitScript(() => {
     const projects = { '/Projects/Studio': 'Manuscript.md', '/Projects/Fieldnotes': 'Journal.md' };
@@ -1784,7 +1806,7 @@ test('project picker keeps favorites and opens a second workspace with Sync sign
       transformCallback: () => 1,
       invoke: async (command, args = {}) => {
         switch (command) {
-          case 'plugin:dialog|open': return args.options.defaultPath ?? nextFolder;
+          case 'select_project_folder': return args.recent ?? nextFolder;
           case 'plugin:path|join': return args.paths.join('/');
           case 'plugin:fs|read_dir': return [{ name: projects[args.path], isFile: true, isDirectory: false, isSymlink: false }];
           case 'plugin:fs|read_file': return [...new TextEncoder().encode(`# ${args.path.split('/').at(-1).slice(0, -3)}\n`)];

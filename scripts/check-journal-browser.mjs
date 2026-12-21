@@ -58,7 +58,8 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
           const { path, rid, oldPath, newPath } = args;
           switch (command) {
             case 'export_project_archive': window.archivedProject = args.root; return true;
-            case 'plugin:dialog|open': return args.options.directory ? root : settingsPath;
+            case 'select_project_folder': return root;
+            case 'plugin:dialog|open': return settingsPath;
             case 'plugin:dialog|save': return settingsPath;
             case 'plugin:path|join': return args.paths.join('/');
             case 'plugin:event|listen': return 1;

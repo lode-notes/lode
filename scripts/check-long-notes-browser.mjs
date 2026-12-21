@@ -40,7 +40,7 @@ test('long vault notes are editable during indexing and before the split preview
         invoke: async (command, args = {}) => {
           const path = args.path && pathOf(args.path);
           switch (command) {
-            case 'plugin:dialog|open': return root;
+            case 'select_project_folder': return root;
             case 'plugin:path|join': return args.paths.join('/');
             case 'plugin:fs|read_dir': return [...files.keys()].map((name) => ({ name, ...info }));
             case 'plugin:fs|read_file':

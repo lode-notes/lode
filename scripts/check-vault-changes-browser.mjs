@@ -320,6 +320,7 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
                 return reply.value;
               }) ?? null;
             case 'community_reply': replies.set(call, { ok, value }); return;
+            case 'select_project_folder': return root;
             case 'plugin:dialog|open':
               if (options?.title === 'Choose an external folder for this plugin') return 'C:/Trusted mount fixture';
               return options?.filters?.[0]?.extensions?.includes('lode-plugin') ? localPackage : root;

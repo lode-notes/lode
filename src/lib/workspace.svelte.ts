@@ -1,4 +1,4 @@
-import { isTauri } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { CommandContext, CommunityNoteOperations, NoteInfo, NoteOperations, PluginAttachmentOperations, PluginEvent, PluginFileChange, PluginFrontmatter, PluginPermission, PluginSearchOptions, PluginSearchPage } from '@lode/plugin-sdk';
 import { SvelteMap } from 'svelte/reactivity';
 import { backupDue, backupTier, charactersChanged, loadBackupSettings, saveBackupSettings } from './backup-settings';
@@ -895,7 +895,9 @@ export class Workspace {
   }
 
   async selectProjectFolder(recent?: string, title?: string) {
-    return recent && this.grantedRoots.has(recent) ? new DesktopVault(recent) : DesktopVault.pick(recent, title);
+    if (recent && this.grantedRoots.has(recent)) return new DesktopVault(recent);
+    const root = await invoke<string | null>('select_project_folder', { recent, title });
+    return root ? new DesktopVault(root) : null;
   }
 
   async openFolder(recent?: string, requested?: string | { projectNote: string }, grantedRoot?: string | DesktopVault, preferredNote?: string) {

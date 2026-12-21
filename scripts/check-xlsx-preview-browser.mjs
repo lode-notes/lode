@@ -46,7 +46,7 @@ test('XLSX attachments render a bounded grid with access to every row and column
         invoke: async (command, args = {}) => {
           const { path, rid } = args;
           switch (command) {
-            case 'plugin:dialog|open': return root;
+            case 'select_project_folder': return root;
             case 'plugin:event|listen': return 1;
             case 'plugin:path|join': return args.paths.join('/').replace(/\\/g, '/');
             case 'plugin:fs|read_dir': return path === root ? [...files.keys()].map((file) => ({ ...stat(file), name: file.slice(root.length + 1) })) : [];

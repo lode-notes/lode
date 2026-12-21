@@ -9,7 +9,7 @@ A project is a local folder. Lode stores notes as `.md` files and keeps attachme
 
 ## Open or switch projects
 
-In Lode Desktop, choose **Open project** on the left. Reopen a recent project or choose **Open folder…** to select an existing notes folder or an empty one. Star any project to keep it in **Favorites**. After a restart, Lode may ask you to confirm folder access.
+In Lode Desktop, choose **Open project** on the left. Select a recent project to reopen it directly, or choose **Open folder…** to select an existing notes folder or an empty one. Star any project to keep it in **Favorites**. Lode may ask once for access to a folder it hasn’t remembered on this device.
 
 Choose **Open in new window…** to select another folder while you keep working in your current project. Recent and favorite projects also have an **Open in new window** button beside their names.
 

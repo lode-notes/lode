@@ -231,7 +231,7 @@ test('PDF highlight links round-trip alongside original PDF, OCR, and transcript
         invoke: async (command, args = {}, options) => {
           const { path, paths, rid, len, inputs, oldPath, newPath } = args;
           switch (command) {
-            case 'plugin:dialog|open': return root;
+            case 'select_project_folder': return root;
             case 'plugin:path|join': return paths.join('/').replace(/\\/gu, '/');
             case 'plugin:event|listen': return 1;
             case 'plugin:fs|read_dir': return [...files.keys()].map((name) => ({ name, ...stat(root + '/' + name) }));
