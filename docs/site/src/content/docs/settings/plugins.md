@@ -7,6 +7,8 @@ sidebar:
 
 Lode’s built-in commands are available from the command palette. Daily, weekly, monthly, and yearly note commands are grouped under **Journal**. To assign keys, open [Keyboard shortcuts](keyboard-shortcuts.md#change-a-binding).
 
+[Browse the plugin catalog](../plugins.mdx) for current releases, descriptions, and publisher links.
+
 ## Built-in settings
 
 Open **Settings → Official plugins** and select a built-in tool’s card to open its settings. The Daily Notes and Note Relationships preferences apply to the open project in this Lode installation. You can use the tools directly from the command palette.

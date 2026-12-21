@@ -1,0 +1,152 @@
+---
+import { catalogSources } from '../lib/plugin-catalog';
+
+const base = import.meta.env.BASE_URL;
+const builtIn = [
+  { name: 'Daily Notes', description: 'Create daily, weekly, monthly, and yearly notes with custom folders, filenames, and templates.', guide: 'notes/templates-and-journal/' },
+  { name: 'Dictionary & Thesaurus', description: 'Look up definitions and synonyms offline and preview Wikipedia articles in Reading view.', guide: 'settings/plugins/#look-up-definitions-and-synonyms' },
+  { name: 'Note Relationships', description: 'Connect notes with parent, child, previous, next, and peer relationships.', guide: 'notes/links/#navigate-note-relationships' },
+];
+---
+
+<div class="plugin-directory" data-plugin-directory>
+  <div class="plugin-search" data-search hidden>
+    <label for="plugin-search">Search plugins</label>
+    <input id="plugin-search" type="search" placeholder="Name, author, or feature" />
+  </div>
+
+  <section data-group aria-labelledby="built-in-plugins">
+    <h2 id="built-in-plugins">Built-in plugins</h2>
+    <ul class="plugin-cards" role="list">
+      {builtIn.map(({ name, description, guide }) => (
+        <li class="plugin-card" data-plugin>
+          <h3><a href={`${base}${guide}`}>{name}</a></h3>
+          <p>{description}</p>
+        </li>
+      ))}
+    </ul>
+    <p data-no-match role="status" hidden>No plugins match your search.</p>
+  </section>
+
+  {catalogSources.map(({ id, name, repo }) => (
+    <section data-group data-catalog={repo} aria-labelledby={`${id}-plugins`}>
+      <h2 id={`${id}-plugins`}>{name} plugins</h2>
+      <p class="catalog-source">
+        <a href={`https://github.com/${repo}`}>{name} plugins on GitHub</a>
+        {id === 'community' && <> · <a href={`https://github.com/${repo}#submit-a-plugin`}>Submit a plugin</a></>}
+      </p>
+      <p data-status role="status" hidden></p>
+      <ul class="plugin-cards" role="list" hidden></ul>
+      <p data-no-match role="status" hidden>No plugins match your search.</p>
+    </section>
+  ))}
+
+  <noscript><p>Enable JavaScript to load the current releases here, or browse the GitHub catalogs linked above.</p></noscript>
+
+  <template data-plugin-card>
+    <li class="plugin-card" data-plugin>
+      <h3><a data-name></a></h3>
+      <p class="plugin-meta" data-meta></p>
+      <p data-description></p>
+    </li>
+  </template>
+</div>
+
+<script>
+  import { latestPlugins } from '../lib/plugin-catalog';
+
+  const directory = document.querySelector<HTMLElement>('[data-plugin-directory]')!;
+  const search = directory.querySelector<HTMLElement>('[data-search]')!;
+  const field = search.querySelector('input')!;
+  const template = directory.querySelector<HTMLTemplateElement>('[data-plugin-card]')!;
+  const groups = [...directory.querySelectorAll<HTMLElement>('[data-group]')];
+
+  function filterGroup(group: HTMLElement) {
+    const terms = field.value.trim().toLowerCase().split(/\s+/);
+    const cards = [...group.querySelectorAll<HTMLElement>('[data-plugin]')];
+    for (const card of cards) {
+      const text = card.textContent?.toLowerCase() ?? '';
+      card.hidden = !terms.every((term) => text.includes(term));
+    }
+    group.querySelector<HTMLElement>('[data-no-match]')!.hidden = !cards.length || cards.some((card) => !card.hidden);
+  }
+
+  async function loadCatalog(group: HTMLElement) {
+    const status = group.querySelector<HTMLElement>('[data-status]')!;
+    const list = group.querySelector('ul')!;
+    status.hidden = false;
+    status.textContent = 'Loading releases…';
+
+    try {
+      const url = `https://raw.githubusercontent.com/${group.dataset.catalog}/refs/heads/main/catalog.json`;
+      const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      if (!response.ok) throw new Error('Could not load catalog');
+      const plugins = latestPlugins(await response.json());
+      if (!plugins.length) {
+        status.textContent = 'No plugins are currently listed.';
+        return;
+      }
+
+      for (const plugin of plugins) {
+        const card = template.content.cloneNode(true) as DocumentFragment;
+        const name = card.querySelector<HTMLAnchorElement>('[data-name]')!;
+        name.textContent = plugin.name;
+        name.href = plugin.release;
+        card.querySelector('[data-meta]')!.textContent = `${plugin.author} · v${plugin.version} · API ${plugin.apiVersion}`;
+        card.querySelector('[data-description]')!.textContent = plugin.description;
+        list.append(card);
+      }
+      list.hidden = false;
+      status.hidden = true;
+      filterGroup(group);
+    } catch {
+      status.textContent = 'Could not load this catalog. Open the GitHub repository above to browse it.';
+    }
+  }
+
+  search.hidden = false;
+  field.addEventListener('input', () => groups.forEach(filterGroup));
+  for (const group of groups) {
+    if (group.dataset.catalog) void loadCatalog(group);
+  }
+</script>
+
+<style>
+  .plugin-directory [hidden] { display: none; }
+  .plugin-directory section + section { margin-top: 2rem; }
+  .plugin-search { max-width: 30rem; }
+  .plugin-search label { display: block; font-weight: 600; }
+  .plugin-search input {
+    width: 100%;
+    min-height: 2.75rem;
+    margin-top: .4rem;
+    padding: .45rem .7rem;
+    border: 1px solid var(--sl-color-gray-4);
+    border-radius: .45rem;
+    background: var(--sl-color-bg-nav);
+    color: var(--sl-color-white);
+    font: inherit;
+  }
+  .plugin-search input:focus-visible { outline: 2px solid var(--sl-color-accent-high); }
+  .catalog-source { font-size: .9rem; }
+  .plugin-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: .7rem;
+    margin: .85rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .plugin-cards .plugin-card {
+    min-width: 0;
+    margin: 0;
+    padding: .9rem 1rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: .55rem;
+    background: var(--sl-color-bg-nav);
+    overflow-wrap: anywhere;
+  }
+  .plugin-card h3 { margin: 0; font-size: 1rem; }
+  .plugin-card p { margin: .4rem 0 0; font-size: .9rem; }
+  .plugin-card .plugin-meta { margin-top: .25rem; font-size: .8rem; color: var(--sl-color-gray-3); }
+</style>

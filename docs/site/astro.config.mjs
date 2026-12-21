@@ -66,7 +66,7 @@ export default defineConfig({
           'workflows/import-inbox', 'workflows/reading-highlights', 'workflows/charts', 'workflows/git',
         ] },
         { label: 'Settings and help', collapsed: true, items: [
-          'settings/general', 'settings/appearance-and-layout', 'settings/keyboard-shortcuts', 'settings/plugins', 'settings/build-a-plugin',
+          'settings/general', 'settings/appearance-and-layout', 'settings/keyboard-shortcuts', 'settings/plugins', 'plugins', 'settings/build-a-plugin',
           'settings/plugin-compatibility', 'settings/migrate-obsidian-plugin', 'settings/sync',
         ] },
       ],
