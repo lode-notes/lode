@@ -61,6 +61,11 @@ function tableCell(text: string) {
     .replace(/[|`*_~[\]=$%]/g, '\\$&').replace(/\n/g, '<br>');
 }
 
+export function markdownClipboardRows([header, ...body]: string[][]) {
+  const line = (cells: string[]) => `| ${cells.join(' | ')} |`;
+  return [line(header.map(tableCell)), line(header.map(() => '---')), ...body.map((row) => line(row.map(tableCell)))].join('\n');
+}
+
 function tableWidth(rows: string[][] | undefined) {
   const width = rows?.[0]?.length ?? 0;
   return rows?.every((row) => row.length === width) ? width : 0;
@@ -83,7 +88,5 @@ export function clipboardTextTable(input: string, explicit = false) {
     else if (!rows && !text.includes('\t')) rows = text.replace(/\n$/, '').split('\n').map((line) => [line]);
   }
   if (!rows || !tableWidth(rows)) return;
-  const [header, ...body] = rows;
-  const line = (cells: string[]) => `| ${cells.join(' | ')} |`;
-  return [line(header.map(tableCell)), line(header.map(() => '---')), ...body.map((row) => line(row.map(tableCell)))].join('\n');
+  return markdownClipboardRows(rows);
 }

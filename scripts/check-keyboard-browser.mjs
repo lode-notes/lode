@@ -6,7 +6,7 @@ import { createServer, preview } from 'vite';
 const serverOptions = { port: 0, strictPort: false };
 const testServer = () => process.env.LODE_TEST_PRODUCTION ? preview({ preview: serverOptions }) : createServer({ server: serverOptions });
 
-test('paste options are opt-in, match the clipboard, and replace only the last paste', { timeout: 90000 }, async () => {
+test('normal paste offers basic and advanced formats, remembers choices, and supports shortcuts', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;
   try {
@@ -31,6 +31,9 @@ test('paste options are opt-in, match the clipboard, and replace only the last p
     const editor = page.getByRole('textbox', { name: 'Markdown editor', exact: true });
     const menu = page.getByRole('listbox', { name: 'Paste options' });
     const option = (name) => menu.getByRole('option', { name, exact: true });
+    const popup = page.locator('.paste-options-menu');
+    const advanced = popup.getByRole('button', { name: 'Advanced', exact: true });
+    const advancedOption = (name) => popup.getByRole('listbox', { name: 'Advanced paste formats' }).getByRole('option', { name, exact: true });
     const content = async () => (await editor.locator('.cm-line').allTextContents()).join('\n');
     const paste = (formats) => editor.evaluate((element, formats) => {
       const clipboardData = new DataTransfer();
@@ -51,20 +54,13 @@ test('paste options are opt-in, match the clipboard, and replace only the last p
     const setting = general.getByRole('switch', { name: 'Show paste options' });
     const toggleSettings = general.getByRole('button', { name: 'Close dialog', exact: true });
     await openSettings.click();
-    assert.equal(await setting.isChecked(), false);
+    assert.equal(await setting.isChecked(), true);
     await toggleSettings.click();
     await reset('Outside ');
     await paste({ 'text/plain': 'text' });
-    await editor.locator('.cm-line').filter({ hasText: 'Outside text' }).waitFor();
-    assert.equal(await menu.count(), 0);
-
-    await openSettings.click();
-    await setting.check();
-    await toggleSettings.click();
-    await page.reload();
-    await openSettings.click();
-    assert.equal(await setting.isChecked(), true);
-    await toggleSettings.click();
+    await menu.waitFor();
+    assert.equal(await content(), 'Outside text');
+    await editor.press('Escape');
     await reset('Before after');
     await editor.press('Home');
     for (let index = 0; index < 'Before '.length; index++) await editor.press('ArrowRight');
@@ -81,7 +77,10 @@ test('paste options are opt-in, match the clipboard, and replace only the last p
 
     await reset('Before ');
     await paste({ 'text/html': '<p>Rich <strong>text</strong><br>Second line</p>' });
-    await option('HTML source').waitFor();
+    await menu.waitFor();
+    assert.equal(await advancedOption('HTML source').count(), 0);
+    await advanced.click();
+    await advancedOption('HTML source').waitFor();
     assert.match(await content(), /Rich \*\*text\*\*/);
     await option('Plain text').click();
     await menu.waitFor({ state: 'hidden' });
@@ -89,7 +88,7 @@ test('paste options are opt-in, match the clipboard, and replace only the last p
 
     await reset('Before ');
     await paste({ 'text/html': '<em>Rich version</em>', 'text/plain': 'Plain version' });
-    await option('HTML source').waitFor();
+    await option('Markdown from HTML').waitFor();
     await option('Plain text').click();
     assert.equal(await content(), 'Before Plain version');
 
@@ -111,6 +110,75 @@ test('paste options are opt-in, match the clipboard, and replace only the last p
     await paste({ 'text/plain': wiki });
     await option('Embed project item').click();
     assert.equal(await content(), `Before !${wiki}`);
+
+    await reset('Before ');
+    await paste({ 'text/plain': `${url}?utm_source=example&view=full` });
+    await advanced.click();
+    await advancedOption('Remove tracking parameters').waitFor();
+    await popup.getByRole('button', { name: 'Remember next format for URL' }).click();
+    await advancedOption('Remove tracking parameters').click();
+    assert.equal(await content(), `Before ${url}?view=full`);
+    await reset('Before ');
+    await paste({ 'text/plain': `${url}?utm_source=again&view=plain` });
+    await option('Use normal format').waitFor();
+    assert.equal(await content(), `Before ${url}?view=plain`);
+    await advanced.click();
+    await popup.getByRole('button', { name: 'Turn off paste popup' }).click();
+    await menu.waitFor({ state: 'hidden' });
+    await page.reload();
+    await openSettings.click();
+    assert.equal(await setting.isChecked(), false);
+    await toggleSettings.click();
+
+    await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+    await palette.getByRole('button', { name: 'Commands', exact: true }).click();
+    await palette.getByRole('combobox', { name: 'Search the command palette' }).fill('Open keyboard shortcuts');
+    await palette.getByRole('option').filter({ hasText: 'Open keyboard shortcuts' }).click();
+    const search = page.getByRole('searchbox', { name: 'Search keyboard shortcuts' });
+    for (const [command, key] of [['Show paste options', '6'], ['Normal paste', '7']]) {
+      await search.fill(command);
+      await page.getByRole('button', { name: `Change shortcut for ${command}`, exact: true }).click();
+      await page.keyboard.press(`ControlOrMeta+Alt+${key}`);
+      await page.getByRole('button', { name: `Reset shortcut for ${command}`, exact: true }).waitFor();
+    }
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+      configurable: true, value: { readText: async () => 'from clipboard' },
+    }));
+
+    await reset('Before ');
+    await editor.press('ControlOrMeta+Alt+7');
+    await editor.locator('.cm-line').filter({ hasText: 'Before from clipboard' }).waitFor();
+    assert.equal(await menu.count(), 0);
+    await editor.press('ControlOrMeta+Alt+6');
+    await menu.waitFor();
+    await advanced.click();
+    await popup.getByRole('button', { name: 'Turn on paste popup' }).click();
+
+    await reset('Before ');
+    await editor.press('ControlOrMeta+Shift+v');
+    await editor.locator('.cm-line').filter({ hasText: 'Before from clipboard' }).waitFor();
+    assert.equal(await menu.count(), 0);
+    await editor.press('ControlOrMeta+Alt+6');
+    assert.equal(await menu.count(), 0);
+
+    await reset('Before ');
+    await paste({ 'text/plain': '[{"Name":"Ada","Count":2}]' });
+    await advanced.click();
+    await advancedOption('JSON as Markdown table').click();
+    assert.match(await content(), /\| Name \| Count \|[\s\S]*\| Ada \| 2 \|/);
+
+    await reset('Before ');
+    await paste({ 'text/plain': 'Reference title', 'text/html': `<a href="${url}">Reference title</a>` });
+    await advanced.click();
+    await advancedOption('Source citation').click();
+    assert.match(await content(), /Source: \[Reference title\]\(https:\/\/example\.com\/topic\)/);
+
+    await reset('Before ');
+    await paste({ 'text/plain': 'Review draft\nSend notes' });
+    await advanced.click();
+    await advancedOption('Task list').click();
+    assert.match(await content(), /- \[ \] Review draft\n- \[ \] Send notes/);
   } finally { await browser?.close(); await server.close(); }
 });
 

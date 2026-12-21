@@ -130,7 +130,7 @@ export function decodeSettings(text: string): SettingsSnapshot {
   return {
     closeToTray: payload.closeToTray === true,
     minimizeToTray: payload.minimizeToTray === true,
-    showPasteOptions: payload.showPasteOptions === true,
+    showPasteOptions: payload.showPasteOptions !== false,
     appearance: normalizeTheme(appearance), layout: normalizeLayout(layout), caret: normalizeCaretPreferences(caret),
     keyboard: normalizeKeyboard(keyboard), links: normalizeLinkSettings(payload.links),
     orderedLists: normalizeOrderedListSettings(payload.orderedLists), contextMenu, ...normalizePerformanceSettings(payload),

@@ -413,9 +413,15 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .source-editor .cm-searchMatch { background: var(--selection); color: var(--text); }
 .cm-tooltip:is(.slash-menu, .wiki-menu, .paste-options-menu) { z-index: 4; width: min(225px, calc(100vw - 20px)); max-height: min(245px, 40vh); overflow: auto; padding: 4px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--lode-panel-radius); box-shadow: var(--lode-menu-shadow); }
 .cm-tooltip.wiki-menu { width: min(285px, calc(100vw - 20px)); }
-.cm-tooltip.paste-options-menu { width: min(190px, calc(100vw - 20px)); }
+.cm-tooltip.paste-options-menu { width: min(245px, calc(100vw - 20px)); max-height: min(340px, 55vh); }
 :is(.slash-menu, .wiki-menu, .paste-options-menu) button { display: block; width: 100%; padding: 5px 8px; border-radius: var(--lode-control-radius); text-align: start; }
 :is(.slash-menu, .wiki-menu, .paste-options-menu) button:is(:hover, [aria-selected='true']) { color: var(--accent); background: var(--highlight); }
+.paste-options-menu button:is([data-paste-selected], [aria-pressed='true']) { color: var(--accent); background: var(--highlight); }
+.paste-options-menu .paste-options-disclosure { border-top: 1px solid var(--line); margin-top: 3px; }
+.paste-options-disclosure > span { display: inline-block; width: 14px; }
+.paste-options-disclosure[aria-expanded='true'] > span { transform: rotate(90deg); transform-origin: 4px center; }
+.paste-options-footer { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
+.paste-options-footer p { margin: 5px 8px 1px; color: var(--muted); font-size: .8rem; }
 :is(.slash-menu, .wiki-menu) p { margin: 5px 8px; color: var(--muted); font-size: .85rem; }
 .wiki-menu button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wiki-menu small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: .78rem; }

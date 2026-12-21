@@ -5,6 +5,7 @@ const platformName = typeof navigator === 'undefined' ? '' : navigator.platform;
 export const keyboardPlatform: Platform = /Mac|iPhone|iPad/.test(platformName) ? 'mac' : /Linux/.test(platformName) ? 'linux' : 'windows';
 
 export const pasteShortcuts = [
+  { id: 'paste-normal', title: 'Normal paste', group: 'Editor', mode: 'smart', keys: ['Mod+v'], keywords: 'standard smart clipboard paste' },
   { id: 'paste-plain', title: 'Paste as plain text', group: 'Editor', mode: 'plain', keys: ['Mod+Shift+v'], keywords: 'unformatted literal raw text' },
   { id: 'paste-table', title: 'Paste as table', group: 'Editor', mode: 'table', keywords: 'spreadsheet excel sheets grid tsv csv' },
   { id: 'paste-code-block', title: 'Paste as code block', group: 'Editor', mode: 'code-block', keywords: 'fenced snippet preserve indentation tabs spaces' },
@@ -72,6 +73,7 @@ export const shortcutCatalog = [
   footnoteShortcut,
   { id: 'insert-named-footnote', title: 'Insert named footnote', group: 'Editor' },
   ...pasteShortcuts,
+  { id: 'show-paste-options', title: 'Show paste options', group: 'Editor' },
   { id: 'overwrite', title: 'Toggle overwrite', group: 'Editor', keys: ['Insert'] },
   { id: 'insert-bold', title: 'Bold', group: 'Editor' },
   { id: 'insert-italic', title: 'Italic', group: 'Editor' },
@@ -104,7 +106,7 @@ export const contextualShortcuts: readonly ContextualShortcut[] = [
   { title: 'Search note symbols', group: 'Command palette', keys: ['Alt+ArrowRight'] },
   { title: 'Return from note symbols', group: 'Command palette', keys: ['Alt+ArrowLeft'] },
   { title: 'Select or insert an emoji', group: 'Emoji picker', keys: ['ArrowUp', 'ArrowDown', 'Enter'] },
-  { title: 'Cut, copy, paste, or select all', group: 'Text editing', keys: ['Mod+x', 'Mod+c', 'Mod+v', 'Mod+a'] },
+  { title: 'Cut, copy, or select all', group: 'Text editing', keys: ['Mod+x', 'Mod+c', 'Mod+a'] },
   { title: 'Indent or outdent a list branch', group: 'Markdown lists', keys: ['Tab', 'Shift+Tab'] },
   { title: 'Continue a list item or its child', group: 'Markdown lists', keys: ['Enter', 'Shift+Enter'] },
   { title: 'Select item text, then the list', group: 'Markdown lists', keys: ['Mod+a'] },

@@ -3,6 +3,10 @@ import { stripMarkdownFormatting } from './markdown';
 
 const lineOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
+export function normalizePunctuation(text: string) {
+  return text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/–/g, '--').replace(/—/g, '---').replace(/…/g, '...');
+}
+
 function titleCase(text: string) {
   return text.toLocaleLowerCase().replace(/\p{L}[\p{L}\p{M}\p{N}]*(?:['’][\p{L}\p{M}\p{N}]+)*/gu,
     (word) => word.replace(/^\p{L}/u, (letter) => letter.toLocaleUpperCase()));
@@ -16,7 +20,7 @@ const selectionTransforms = [
     transform: (text: string) => text.normalize('NFC').toLocaleLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '') },
   { id: 'selection-strip-markdown', title: 'Strip Markdown formatting', keywords: 'transform selection remove syntax plain text', transform: stripMarkdownFormatting },
   { id: 'selection-normalize-punctuation', title: 'Normalize punctuation', keywords: 'transform selection straighten ascii quotes apostrophes dashes ellipses',
-    transform: (text: string) => text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/–/g, '--').replace(/—/g, '---').replace(/…/g, '...') },
+    transform: normalizePunctuation },
 ];
 
 const lineTransforms = [

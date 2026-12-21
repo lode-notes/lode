@@ -739,7 +739,7 @@
   let ocrSetupBusy = $state(false);
   let ocrSetupStatus = $state('');
   let cleanPasteEnabled = $state(loadEnabledPreference(cleanPasteKey, true));
-  let showPasteOptions = $state(loadEnabledPreference(pasteOptionsStorageKey));
+  let showPasteOptions = $state(loadEnabledPreference(pasteOptionsStorageKey, true));
   let modalError = $state('');
   let uiError = $state('');
   let importingAttachments = $state(false);
@@ -3300,6 +3300,8 @@
     if (!key) return;
     const shortcut = shortcutsByKey.get(key);
     const previous = defaultShortcuts.get(key);
+    // Keep the system clipboard event for the physical paste shortcut, including rich data and files.
+    if (key === 'Mod+v' && (!shortcut || shortcut.id === 'paste-normal')) return;
     const paneShortcut = shortcut ?? previous;
     if (paneShortcut && ('direction' in paneShortcut || 'paneIndex' in paneShortcut) && menuRequest) return;
     if (paneShortcut && 'direction' in paneShortcut && (panes.length === 1 ||
@@ -5581,6 +5583,11 @@
     cleanPasteEnabled = !cleanPasteEnabled;
     saveEnabledPreference(cleanPasteKey, cleanPasteEnabled);
     notify(cleanPasteEnabled ? 'Clean Paste enabled' : 'Clean Paste disabled');
+  }
+
+  function setShowPasteOptions(enabled: boolean) {
+    showPasteOptions = enabled;
+    saveEnabledPreference(pasteOptionsStorageKey, enabled);
   }
 
   function loadEnabledPreference(key: string, fallback = false) {
@@ -7996,7 +8003,7 @@
       checkDailyAppUpdate();
     }
     if (event.key === cleanPasteKey || event.key === null) cleanPasteEnabled = loadEnabledPreference(cleanPasteKey, true);
-    if (event.key === pasteOptionsStorageKey || event.key === null) showPasteOptions = loadEnabledPreference(pasteOptionsStorageKey);
+    if (event.key === pasteOptionsStorageKey || event.key === null) showPasteOptions = loadEnabledPreference(pasteOptionsStorageKey, true);
     if (event.key === null || event.key.startsWith(builtInSettingsPrefix)) builtInSettingsRevision++;
     if (event.key === sampleProjectStorageKey || event.key?.startsWith(sampleNoteStoragePrefix)) retargetVaultPaths(model.syncSamples());
   }}
@@ -8487,6 +8494,7 @@
                           typewriter={layout.typewriter} writingContext={distractionFree && index === focusedPane ? layout.writingContext : undefined}
                              {...previewOptions} readNote={readLivePreviewNote} noteSource={livePreviewNoteSource}
                              pluginEditor={communityEditor} heading={ui.heading} {markdownLint} {markdownFormatOptions} {showPasteOptions} taskEdit={trustedPlugins.editTask}
+                             onpasteoptionschange={setShowPasteOptions}
                            headingColors={colors && new Map(coloredSections.flatMap((section) => colors[section.id] ? [[section.from, colors[section.id]]] : []))}
                            caret={caretPreferences} typography={theme.typography} {keyboard} {pdfOcr} ontoggleoverwrite={() => updateCaret({ overwrite: !caretPreferences.overwrite })}
                           oncommanderror={(error) => uiError = message(error)}
@@ -9402,10 +9410,7 @@
             <p id="paste-options-description" class="muted setting-description">Offer alternate formats next to what you just pasted.</p>
           </div>
           <input id="paste-options-setting" type="checkbox" class="settings-switch" role="switch" checked={showPasteOptions}
-            aria-describedby="paste-options-description" onchange={(event) => {
-              showPasteOptions = event.currentTarget.checked;
-              saveEnabledPreference(pasteOptionsStorageKey, showPasteOptions);
-            }} />
+            aria-describedby="paste-options-description" onchange={(event) => setShowPasteOptions(event.currentTarget.checked)} />
         </div>
         <OrderedListSettings settings={orderedLists} onchange={(settings) => {
           orderedLists = settings;
@@ -9629,6 +9634,7 @@
       }}>
         <MobileSyncProjects initialProject={model.vault instanceof MobileSyncVault ? model.vault.project.id : undefined} initialHistoryPath={syncHistoryPath} initialHistoryItem={model.entries.find(({ path }) => path === syncHistoryPath)?.syncItem} generation={mobileSyncGeneration} recovered={mobileSyncRecovered} issue={mobileSyncIssue} progress={mobileSyncProgress}
           {listPattern} {loadEditor} caret={caretPreferences} typography={theme.typography} {keyboard} oncopy={copy} onsync={() => wakeMobileSync()}
+          {showPasteOptions} onpasteoptionschange={setShowPasteOptions}
           onopen={openMobileSyncWorkspace} onopenlocal={async (root) => {
             await switchVault(undefined, undefined, root);
             if (model.vault?.root !== root) throw model.error || 'Could not open the recovered project. Find it in the Projects picker.';

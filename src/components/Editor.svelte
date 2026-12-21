@@ -51,13 +51,15 @@
   import NoteTitle from './NoteTitle.svelte';
   import type { ProjectIcon } from '../lib/project-icons';
   import PdfProgressIndicator from './PdfProgress.svelte';
-  import { attachmentBlock, attachmentDragType } from '../lib/attachments';
+  import { attachmentBlock, attachmentDragType, mediaKind } from '../lib/attachments';
   import type { AttachmentInput } from '../lib/attachments';
   import { characterCount } from '../lib/backup-settings';
   import type { PaletteEntry } from '../lib/commands';
   import { clipboardChoices, clipboardTableGrid, isStandaloneImage, preparePaste, readClipboard, transferClipboard } from '../lib/paste';
-  import type { ClipboardChoice, ClipboardContent, PasteMode } from '../lib/paste';
+  import type { ClipboardChoice, ClipboardContent, ClipboardFormats, PasteMode } from '../lib/paste';
+  import { preferredPasteFormat } from '../lib/paste-formats';
   import { pasteOptionsMenu } from '../lib/paste-options';
+  import type { PasteOptions } from '../lib/paste-options';
   import { importPdfFile, isPdfFile, noPdfText } from '../lib/pdf-file';
   import type { PdfImportDetails, PdfProgress } from '../lib/pdf-file';
   import type { PdfOcrOptions } from '../lib/ocr-settings';
@@ -109,7 +111,7 @@
     value, title, titleIcon, readonly = false, fileChangePending, quietFileChange = false, live, showLineNumbers, toolbar, typewriter, writingContext,
     showInsert, insertMenuOpen, toolbarMenuOpen, oninsertmenu, ontoolbarmenu,
     path, resolver, vault, readNote, noteSource, saveBlockEmbed, heading, headingColors, caret, typography, keyboard, pdfOcr,
-    markdownLint = false, showPasteOptions = false, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
+    markdownLint = false, showPasteOptions = true, onpasteoptionschange, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, allowAttachments = false, attachmentLink, ontoggleoverwrite,
     oncommanderror, oncopy, oninserttemplate, oninsertemoji, oninsertfootnote, onfindreplace, transform, analyzeFootnotes,
   }: MarkdownPreviewOptions & {
@@ -138,6 +140,7 @@
     pdfOcr?: PdfOcrOptions;
     markdownLint?: boolean;
     showPasteOptions?: boolean;
+    onpasteoptionschange: (enabled: boolean) => void;
     markdownFormatOptions?: MarkdownFormatOptions;
     pluginEditor?: PluginEditorHooks;
     pluginSyntax?: readonly MarkdownSyntaxRule[];
@@ -189,10 +192,11 @@
   let syncing = false;
   type PasteRange = { from: number; to: number };
   const pending = new Set<PasteRange>();
-  const pasteMenu = pasteOptionsMenu(applyPasteChoice);
+  const pasteMenu = pasteOptionsMenu(applyPasteChoice, () => showPasteOptions, (enabled) => onpasteoptionschange(enabled));
   let pasteRequest = 0;
+  let lastPaste: { doc: EditorState['doc']; options: PasteOptions } | undefined;
   $effect(() => {
-    if (editor && (!showPasteOptions || readonly || fileChangePending)) pasteMenu.dismiss(editor);
+    if (editor && (readonly || fileChangePending)) pasteMenu.dismiss(editor);
   });
   let tablePasteDialog: HTMLDialogElement;
   let tablePaste = $state.raw<{ view: EditorView; doc: EditorState['doc']; path: string; plan: ReturnType<typeof planTablePaste> }>();
@@ -612,6 +616,7 @@
         if (item) useToolbar(item);
         break;
       }
+      case 'paste-normal':
       case 'paste-plain':
       case 'paste-table':
       case 'paste-code-block':
@@ -621,6 +626,9 @@
         if (!repeat && action) void paste(view, action.mode).catch(oncommanderror);
         break;
       }
+      case 'show-paste-options':
+        if (!repeat) reopenPasteOptions(view);
+        break;
       case 'set-heading-1':
       case 'set-heading-2':
       case 'set-heading-3':
@@ -748,12 +756,16 @@
   export function pasteCommands(): PaletteEntry[] {
     const view = editor;
     if (!view || readonly || fileChangePending) return [];
-    return pasteShortcuts.filter(({ mode }) => mode !== 'attachment' || canAttach).map(({ mode, id, title, keywords }) => ({
-      id, title, keywords, detail: 'Clipboard', icon: ClipboardPaste, run: () => {
-        view.focus();
-        return paste(view, mode);
-      },
-    }));
+    return [
+      ...pasteShortcuts.filter(({ mode }) => mode !== 'attachment' || canAttach).map(({ mode, id, title, keywords }) => ({
+        id, title, keywords, detail: 'Clipboard', icon: ClipboardPaste, run: () => {
+          view.focus();
+          return paste(view, mode);
+        },
+      })),
+      { id: 'show-paste-options', title: 'Show paste options', detail: 'Clipboard', icon: ClipboardPaste,
+        keywords: 'last paste format choose popup', run: () => { view.focus(); reopenPasteOptions(view); } },
+    ];
   }
 
   function editorCommands(state: EditorState): EditorPaletteEntry[] {
@@ -884,31 +896,61 @@
   }
 
   function insertPaste(view: EditorView, range: PasteRange, markdown: string, block: boolean,
-    userEvent = 'input.paste', choices?: ClipboardChoice[]) {
+    userEvent = 'input.paste', formats?: ClipboardFormats) {
     if (!markdown || editor !== view || !view.dom.isConnected || readonly || !pending.has(range)) return false;
     const { from, to } = range;
     if (block) markdown = attachmentBlock(markdown, view.state.sliceDoc(Math.max(0, from - 2), from),
       view.state.sliceDoc(to, Math.min(view.state.doc.length, to + 2)));
     const insert = view.state.toText(markdown);
     const end = from + insert.length;
-    const effects = choices?.length ? [
-      pasteMenu.setOptions.of({ from, to: end, anchor: from + insert.toString().trimEnd().length, choices }),
-      EditorView.announce.of('Paste options available. Use the arrow keys to choose a format, or Escape to dismiss.'),
-    ] : undefined;
-    view.dispatch({ changes: { from, to, insert }, selection: { anchor: end }, effects,
+    view.dispatch({ changes: { from, to, insert }, selection: { anchor: end },
       annotations: userEvent === 'input.attach' ? isolateHistory.of('full') : undefined, scrollIntoView: true, userEvent });
+    if (formats?.choices.length) lastPaste = { doc: view.state.doc, options: {
+      ...formats, from, to: end, anchor: from + insert.toString().trimEnd().length,
+    } };
     return true;
   }
 
-  async function pasteAttachments(view: EditorView, range: PasteRange, files: AttachmentInput[]) {
-    const restoreFocus = view.hasFocus;
-    await onattach(files, (markdown) => insertPaste(view, range, markdown, true));
-    // The editor becomes inert during the file write. Return focus so undo works right away.
-    if (restoreFocus && canPaste(view, range) && view.dom.ownerDocument.activeElement === view.dom.ownerDocument.body) view.focus();
+  function reopenPasteOptions(view: EditorView) {
+    if (!canPaste(view) || lastPaste?.doc !== view.state.doc || view.state.selection.main.head !== lastPaste.options.to) return;
+    if (!pasteMenu.isOpen(view)) view.dispatch({ effects: [
+      pasteMenu.setOptions.of(lastPaste.options),
+      EditorView.announce.of('Paste options available. Use the arrow keys and Enter to choose, or Escape to dismiss.'),
+    ] });
   }
 
-  function applyPasteChoice(view: EditorView, target: PasteRange, choice: ClipboardChoice) {
-    if (!showPasteOptions || !canPaste(view)) return;
+  function openAutomaticPasteOptions(view: EditorView, request: number) {
+    if (showPasteOptions && request === pasteRequest && view.hasFocus) reopenPasteOptions(view);
+  }
+
+  async function pasteAttachments(view: EditorView, range: PasteRange, files: AttachmentInput[], request?: number) {
+    const restoreFocus = view.hasFocus;
+    await onattach(files, (markdown) => {
+      if (request === undefined || request !== pasteRequest) return insertPaste(view, range, markdown, true);
+      const parts = markdown.split('\n\n');
+      const links = parts.map((part) => part.replace(/^!(?=\[)/, ''));
+      const embeds = parts.map((part, index) => part.startsWith('[') && files[index] && mediaKind(files[index].name) ? `!${part}` : part).join('\n\n');
+      const choices: ClipboardChoice[] = [
+        { id: 'file-links', label: 'Attachment links', markdown: links.join('\n\n'), block: true },
+        { id: 'file-list', label: 'List attachment links', markdown: links.map((link) => `- ${link}`).join('\n'), block: true, advanced: true },
+      ];
+      if (embeds !== links.join('\n\n')) choices.push({ id: 'file-embeds', label: 'Embed attachments', markdown: embeds, block: true });
+      const formats: ClipboardFormats = { kind: 'attachments', choices };
+      const chosen = resolvePasteFormat(markdown, true, formats);
+      return insertPaste(view, range, chosen.markdown, chosen.block, 'input.paste', formats);
+    });
+    // The editor becomes inert during the file write. Return focus so undo works right away.
+    if (restoreFocus && canPaste(view, range) && view.dom.ownerDocument.activeElement === view.dom.ownerDocument.body) view.focus();
+    if (request !== undefined) openAutomaticPasteOptions(view, request);
+  }
+
+  function applyPasteChoice(view: EditorView, target: PasteOptions, choice: ClipboardChoice) {
+    if (!canPaste(view)) return;
+    if ('template' in choice) {
+      view.dispatch({ selection: { anchor: target.from, head: target.to } });
+      void oninserttemplate();
+      return;
+    }
     const range = { from: target.from, to: target.to };
     pending.add(range);
     if ('files' in choice) {
@@ -917,9 +959,19 @@
         return;
       }
     } else if (choice.block || view.state.sliceDoc(range.from, range.to) !== choice.markdown) {
-      insertPaste(view, range, choice.markdown, choice.block ?? false);
+      insertPaste(view, range, choice.markdown, choice.block ?? false, 'input.paste', target);
     }
     pending.delete(range);
+  }
+
+  function resolvePasteFormat(markdown: string, block: boolean, formats: ClipboardFormats | undefined) {
+    const preferred = formats && preferredPasteFormat(formats.kind);
+    const choice = preferred ? formats?.choices.find((option) => option.id === preferred) : undefined;
+    if (formats && choice && 'markdown' in choice && (choice.markdown !== markdown || Boolean(choice.block) !== block)) {
+      formats.choices.unshift({ id: 'normal', label: 'Use normal format', markdown, block });
+      return { markdown: choice.markdown, block: Boolean(choice.block) };
+    }
+    return { markdown, block };
   }
 
   function clipboardWikiEmbed(text: string) {
@@ -928,9 +980,16 @@
     if (match?.[0] === source && !match[1] && resolver.resolve(path, { target: match[2].trim(), wiki: true })) return `!${source}`;
   }
 
+  function describePaste(clipboard: ClipboardContent, selection = '') {
+    try {
+      return clipboardChoices(clipboard, selection, canAttach, clipboardWikiEmbed(clipboard.text), markdownFormatOptions, Boolean(vault));
+    } catch { /* Keep normal paste available if alternate formats can't be prepared. */ }
+  }
+
   async function paste(view: EditorView, mode: PasteMode, input?: ClipboardContent) {
     if (!canPaste(view)) return;
     const request = ++pasteRequest;
+    lastPaste = undefined;
     pasteMenu.dismiss(view);
     const { from, to } = view.state.selection.main;
     const doc = view.state.doc;
@@ -964,7 +1023,7 @@
           const [{ file }] = clipboard.files;
           if (clipboard.files.length === 1 && isPdfFile(file)) return await pastePdf(view, clipboard.files[0], range, request);
           if (canAttach) {
-            await pasteAttachments(view, range, clipboard.files);
+            await pasteAttachments(view, range, clipboard.files, request);
             return;
           }
         }
@@ -981,9 +1040,12 @@
       }
       if (!canPaste(view, range)) return;
       const block = result.block || (data.source === 'html' && /^(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s?|```|~~~|\|.+\|$|<table\b)/m.test(markdown));
-      const choices = mode === 'smart' && showPasteOptions && view.hasFocus && request === pasteRequest
-        ? clipboardChoices(clipboard, selection, canAttach, clipboardWikiEmbed(clipboard.text)) : undefined;
-      if (insertPaste(view, range, markdown, block, 'input.paste', choices)) onpaste(data.source);
+      const formats = mode === 'smart' && request === pasteRequest ? describePaste(clipboard, selection) : undefined;
+      const chosen = resolvePasteFormat(markdown, block, formats);
+      if (insertPaste(view, range, chosen.markdown, chosen.block, 'input.paste', formats)) {
+        onpaste(data.source);
+        openAutomaticPasteOptions(view, request);
+      }
     } finally {
       pending.delete(range);
     }
@@ -1007,9 +1069,13 @@
       }, { ocr });
       if (pdfJob !== job || !canPaste(view, range)) return;
       if (!text) throw new Error(noPdfText(ocr));
-      const choices = showPasteOptions && canAttach && view.hasFocus && request === pasteRequest
-        ? [{ label: 'Save PDF as attachment', files: [attachment] }] : undefined;
-      if (insertPaste(view, range, text, true, 'input.paste', choices)) onpaste('pdf', details);
+      const formats = request === pasteRequest ? describePaste({ html: '', text, files: [attachment] }) : undefined;
+      if (formats) formats.kind = 'PDFs';
+      const chosen = resolvePasteFormat(text, true, formats);
+      if (insertPaste(view, range, chosen.markdown, chosen.block, 'input.paste', formats)) {
+        onpaste('pdf', details);
+        openAutomaticPasteOptions(view, request);
+      }
     } catch (error) {
       if (pdfJob === job) oncommanderror(error);
     } finally {
@@ -1344,7 +1410,7 @@
         { label: 'Select all', shortcut: `${modKey}A`, disabled: !doc.length, run: () => selectAll(view) },
       ],
       textStyles,
-      pasteShortcuts.map(({ id, title, mode }) => ({ label: title, shortcut: shortcutLabel(keyboard, id),
+      pasteShortcuts.filter(({ mode }) => mode !== 'smart').map(({ id, title, mode }) => ({ label: title, shortcut: shortcutLabel(keyboard, id),
         disabled: readonly || fileChangePending || (mode === 'attachment' && !canAttach), run: () => paste(view, mode) })),
     ];
     if (mode === 'advanced') groups.push([
@@ -1501,6 +1567,7 @@
             onselection(selection.main.head, selectionCounts(selected));
           }
           if (!update.docChanged) return;
+          lastPaste = undefined;
           for (const range of pending) {
             const collapsed = range.from === range.to;
             range.from = update.changes.mapPos(range.from, 1);
