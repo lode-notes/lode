@@ -1,8 +1,8 @@
 # Lode
 
-Lode is an offline-first Markdown editor for Windows, Linux, macOS, and mobile. A project is a folder of plain Markdown files and attachments. Editing, linking, and search work offline without an account.
+Lode is an offline-first Markdown editor for Windows, Linux, macOS, Android, and iPhone. It uses Tauri 2 and Rust for native integration, with Svelte 5, TypeScript, and CodeMirror 6 for the interface and editor. A project is a folder of UTF-8 Markdown files and attachments. Editing, linking, and search work offline without an account.
 
-**[Download Lode](https://lodenotes.com/download/)** · [Install guide](https://docs.lodenotes.com/start/install/) · [Documentation](https://docs.lodenotes.com/) · [Get help](#get-help)
+**[Download Lode](https://lodenotes.com/download/)** · [Documentation](https://docs.lodenotes.com/) · [Plugins](#plugins) · [Features](#features) · [Get help](#get-help)
 
 ![Lode's editor with a project file tree, a Markdown note with an embedded map, and a heading outline](docs/readme/workspace.webp)
 
@@ -20,40 +20,98 @@ For common questions about using Lode, try Copilot Chat from this repository on 
 
 > How do I open an existing Obsidian vault in Lode? Use the guides in `docs/site/src/content/docs/` and link to the pages that support your answer.
 
-You can also browse the [Lode documentation](https://docs.lodenotes.com/) and read [what changed since v1.4.2](docs/site/src/content/docs/start/whats-new.md).
+You can also browse the [Lode documentation](https://docs.lodenotes.com/) and read [what’s new in v1.4.3](docs/site/src/content/docs/start/whats-new.md).
+
+## Plugins
+
+- [Official plugins repository](https://github.com/lode-notes/official-plugins) contains the source and release catalog for Lode-maintained packages. Install them from **Settings → Official plugins**.
+- [Community plugins repository](https://github.com/lode-notes/community-plugins) indexes third-party releases published in their authors’ repositories. Use **Settings → Community plugins** to browse the catalog or install a `.lode-plugin` file directly.
+- [Build a plugin](https://docs.lodenotes.com/settings/build-a-plugin/) walks through creating, testing, packaging, and publishing a plugin with the [TypeScript starter](templates/github-plugin/README.md) and [Plugin SDK](packages/plugin-sdk/README.md). See the [API compatibility matrix](docs/site/src/content/docs/settings/plugin-compatibility.md) for supported hooks and platform requirements or the [Obsidian plugin migration guide](docs/site/src/content/docs/settings/migrate-obsidian-plugin.md) for source ports.
+
+Current packages declare Plugin API v15 and list their capabilities in `manifest.json`. Enable plugins per project and approve the grants they use. The SDK supports sandboxed QuickJS hooks and trusted WebView extensions. Mobile packages must explicitly opt in to mobile support.
 
 ## Features
 
-- Edit in [Live Preview, Source, or Split view](docs/site/src/content/docs/notes/editing.md). Compare notes in [separate panes](docs/site/src/content/docs/settings/appearance-and-layout.md#arrange-the-editor-and-sidebars) and save the layout as a workspace.
-- Use wiki links and [backlinks](docs/site/src/content/docs/notes/links.md) to navigate notes. [Project Search](docs/site/src/content/docs/notes/search.md) filters by folder, links, tags, and properties.
-- Explore note graphs and create, edit, or embed JSON Canvas files with [Visual Workspace](docs/site/src/content/docs/workflows/visual-workspace.md).
-- [Preview Excel workbooks](docs/site/src/content/docs/notes/attachments.md#preview-a-spreadsheet) offline and edit spreadsheets with the optional IronCalc Spreadsheets plugin.
-- [Import PDFs](docs/site/src/content/docs/import-export/pdf-and-ocr.md), paste rich text as Markdown, and [export to PDF or HTML](docs/site/src/content/docs/import-export/export.md).
-- Clip web pages with [Lode Web Clipper](https://github.com/lode-notes/lode-web-clipper) and add tools from the [official](https://github.com/lode-notes/official-plugins) or [community](https://github.com/lode-notes/community-plugins) plugin catalogs.
-- Back up committed changes for free with [Project Git](docs/site/src/content/docs/workflows/git.md#schedule-free-git-backups). The schedule runs on your desktop while the project is open and sends commits to a Git remote you choose.
+### Markdown editing and capture
 
-| Markdown and preview | Search and backlinks |
+- **Editor views.** Switch between CodeMirror Source, Live Preview, side-by-side or stacked Split, and Reading view. Editing views autosave to the same `.md` file. Use typewriter scrolling, desktop distraction-free mode, or adjustable reading width. [Editing guide](docs/site/src/content/docs/notes/editing.md)
+- **Formatting and structure.** Use a formatting toolbar, slash commands, emoji insertion, collapsible callouts, fenced code blocks, inline and named footnotes, and a refreshable table of contents. Reorder heading sections from the outline and move, nest, or fold list branches with their children. [Markdown syntax and commands](docs/site/src/content/docs/notes/editing.md)
+- **Tables, math, and diagrams.** Edit Markdown table cells in Live Preview, preview spreadsheet pastes, sort or transpose tables, repair malformed rows, and recalculate saved `TBLFM` formulas. Render TeX math offline and Mermaid diagrams after a one-time renderer download. [Editing tables](docs/site/src/content/docs/notes/editing.md#reorder-headings-and-edit-tables) · [On-demand engines](docs/on-demand-features.md)
+- **Templates and journaling.** Set per-folder Markdown templates with fields, reuse supported Templater commands, and configure daily, weekly, monthly, and yearly notes. Quick Capture can append to a note or journal. Android also offers a home-screen widget. [Templates and Quick Capture](docs/site/src/content/docs/notes/templates-and-journal.md) · [Mobile shortcuts](docs/mobile.md#quick-capture-shortcuts)
+- **Writing tools.** Lint and format Markdown with a review step for project-wide changes. Use text transforms, line sorting and deduplication, configurable timestamps, writing statistics, and the offline WordNet dictionary and thesaurus. [Editor commands](docs/site/src/content/docs/notes/editing.md#edit-text-headings-and-tasks-from-the-palette) · [Word lookup](docs/site/src/content/docs/settings/plugins.md#look-up-definitions-and-synonyms)
+
+### Projects, navigation, and search
+
+- **Local projects and Obsidian vaults.** Open an existing folder of notes and attachments directly. Pin projects, use folder notes, and open projects or detach notes in separate desktop windows. Move, rename by pattern, or archive selected files after reviewing the changes. [Project files](docs/site/src/content/docs/start/projects.md) · [Obsidian compatibility](docs/site/src/content/docs/start/obsidian.md)
+- **Links and references.** Use wikilinks, aliases, Markdown links, and transclusion of notes, headings, and blocks. Focus on a single linked block, inspect backlinks and outgoing links, or use Note Relationships to navigate parent, child, sibling, previous, and next notes. Cross-project links open the target in its own desktop window. [Links and relationships](docs/site/src/content/docs/notes/links.md)
+- **Project Search.** Search Markdown, Canvas cards, PDF text, and `.srt` or `.vtt` transcripts locally. Optional OCR adds text from images and scanned PDFs. Combine phrases, regular expressions, exclusions, `OR`, line/block/section scopes, and filters such as `folder:`, `linksfrom:`, `tag:`, and `[status:Active]`. [Search syntax and indexing](docs/site/src/content/docs/notes/search.md)
+- **Saved and embedded queries.** Bookmark notes or searches, find files and commands from the palette, and embed live results with `query` and `query-blocks` fences. Optional desktop semantic search ranks passages using a local Ollama embedding model. [Query embeds](docs/site/src/content/docs/notes/search.md#collect-matching-blocks-in-a-note) · [Semantic search](docs/site/src/content/docs/notes/search.md#search-by-meaning-with-a-local-model)
+- **Reviewed project edits.** Preview folder- or project-wide find-and-replace, split or merge notes, and move selected Markdown between notes. Repair broken references, audit orphan notes, and review duplicate attachment consolidation. Supported project-wide changes can be undone or redone. [Project workflow](docs/user-guide.md#project-wide-changes) · [Attachment inspection](docs/site/src/content/docs/notes/attachments.md#find-missing-or-duplicate-attachments)
+
+| Markdown Split view | Project Search and backlinks |
 | --- | --- |
 | [![Markdown source and rendered preview side by side](docs/readme/split-view.webp)](docs/readme/split-view.webp) | [![Project Search results and the Backlinks panel around a note](docs/readme/project-search.webp)](docs/readme/project-search.webp) |
+
+### Properties and data views
+
+- **YAML and tags.** Edit frontmatter and aliases, assign typed property schemas to tags, and rename or merge nested tags across the project. Preview batched property renames and type conversions. Inline controls in a rendered note can write values back to YAML. [Properties and tag schemas](docs/site/src/content/docs/notes/properties-and-bases.md)
+- **Bases.** Open or embed `.base` files. Filter, sort, and group notes into editable tables, lists, galleries, and boards. Calculate derived columns and summaries, paste tab-separated values into editable cells, or drag cards to update properties. [Bases guide](docs/site/src/content/docs/notes/properties-and-bases.md#build-a-base)
+- **Dataview.** Render `TABLE`, `LIST`, `TASK`, and `CALENDAR` queries against YAML and inline `field:: value` fields, with clauses such as `WHERE`, `GROUP BY`, and `SORT`. [Supported Dataview syntax](docs/site/src/content/docs/notes/properties-and-bases.md#read-a-dataview-query)
+
+| Bases | JSON Canvas via Visual Workspace |
+| --- | --- |
+| [![A Bases table grouped by survey status with numeric column summaries](docs/readme/bases.webp)](docs/readme/bases.webp) | [![A JSON Canvas with linked cards for survey sites and measurements](docs/readme/canvas.webp)](docs/readme/canvas.webp) |
+
+### Attachments, import, and export
+
+- **Files and media.** Drop or paste files into the project, embed images and supported audio or video, and record audio where the WebView supports it. Browse a note’s linked attachments and create files from `Templates/Attachments`. Preview saved values in Excel `.xlsx` worksheets offline. [Attachment handling](docs/site/src/content/docs/notes/attachments.md)
+- **PDF and OCR.** Read PDFs with bundled PDF.js, link to pages or highlighted text and regions, and convert PDFs to Markdown. Scanned documents can use downloadable Tesseract.js language packs or an installed Tesseract executable on desktop. [PDF import and OCR](docs/site/src/content/docs/import-export/pdf-and-ocr.md)
+- **Clipboard and browser capture.** Clean Paste converts rich text and spreadsheet cells to Markdown, with a preview in Paste Lab. The Firefox and Chrome extension clips articles, selections, links, and highlights into Markdown with configurable templates and optional images. [Paste guide](docs/site/src/content/docs/import-export/paste.md) · [Lode Web Clipper](https://github.com/lode-notes/lode-web-clipper)
+- **Native export.** Export rendered HTML, print or save to PDF where supported, or present a note as slides. Export the project as a ZIP and transfer app preferences separately as JSON. [Print and export](docs/site/src/content/docs/import-export/export.md) · [Project and settings backups](docs/site/src/content/docs/start/projects.md#back-up-notes-and-preferences-separately)
+
+### Workspace, recovery, and sync
+
+- **Workspaces.** Save open tabs, editor modes, pane layout, and per-pane Files and Outline sidebars. Customize themes, CSS snippets, typography, project icons, toolbars, keyboard shortcuts, and Vim-style editing. Bind named commands to saved searches, templates, workspaces, and plugin actions. [Appearance and layout](docs/site/src/content/docs/settings/appearance-and-layout.md) · [Keyboard shortcuts](docs/site/src/content/docs/settings/keyboard-shortcuts.md)
+- **Local recovery.** Restore drafts, deleted files, and scheduled note snapshots. Compare notes and revisions side by side, review conflicts from external edits, and recover files from Lode Trash. [File Recovery](docs/site/src/content/docs/notes/file-recovery.md)
+- **Lode Sync.** The optional paid service encrypts names, paths, and contents before upload. Windows and Linux sync selected notes and attachments two ways. Android queues offline Markdown creates, edits, renames, and deletions, preserves overlapping edits as recovered copies, and fetches attachments on demand. Version history, cloud ZIP export, and daily recovery copies are available. [Lode Sync guide](docs/site/src/content/docs/settings/sync.md)
+
+### Downloadable official features
+
+Install these packages in **Settings → Official plugins**. See the [plugin guide](docs/site/src/content/docs/settings/plugins.md#downloadable-official-plugins) for platform and integration requirements.
+
+- **Tasks and Planning** turns Markdown checkboxes into an agenda, calendar, and Kanban with dates, priorities, recurrence, dependencies, and live task dashboards. It also edits existing Markdown Kanban boards. [Tasks and Planning](docs/site/src/content/docs/workflows/tasks.md)
+- **Flashcard Review** schedules offline spaced repetition from Markdown cards, with tag filters, daily limits, and schedule presets. [Flashcards](docs/site/src/content/docs/workflows/flashcards.md)
+- **Visual Workspace** creates, edits, and embeds JSON Canvas `.canvas` files and offers project and local note graphs with query-based color groups, saved views, and YAML property boards. [Visual Workspace](docs/site/src/content/docs/workflows/visual-workspace.md)
+- **Offline Charts** renders bar, line, and scatter charts from Markdown tables and project CSV or TSV files. **Bases Map** plots notes using coordinate properties on an offline world map. [Offline Charts](docs/site/src/content/docs/workflows/charts.md) · [Bases Map](docs/site/src/content/docs/notes/properties-and-bases.md#plot-places-on-a-map)
+- **Project Importer** previews Evernote, Google Keep, Markdown, HTML, and spreadsheet imports. **Import Inbox** watches a project folder and queues conversions for review. **Reading Highlight Sync** merges KOReader JSON highlights, comments, and locations into Markdown. [Import Inbox](docs/site/src/content/docs/workflows/import-inbox.md) · [Reading Highlight Sync](docs/site/src/content/docs/workflows/reading-highlights.md)
+- **Project Publish** exports a searchable static site with backlinks, reusable profiles, and frontmatter-based exclusions. Compatible desktop builds support live browser previews. **Pandoc Export** uses an installed desktop Pandoc to assemble notes and export Word, EPUB, PowerPoint, and other formats. [Project Publish](docs/site/src/content/docs/import-export/publish.md) · [Pandoc Export](docs/site/src/content/docs/import-export/export.md#export-to-word-and-other-formats-with-pandoc)
+- **Project Git** reviews diffs and history, stages and commits offline, and resolves Markdown conflicts on compatible desktop builds with Git installed. Free scheduled backups push committed changes to a remote you choose while the project is open. [Project Git](docs/site/src/content/docs/workflows/git.md)
+- **IronCalc Spreadsheets** edits XLSX, CSV, and TSV offline on desktop. **Excalidraw** creates and embeds drawings, opens Obsidian drawing notes, and exports PNGs. [IronCalc Spreadsheets](https://github.com/lode-notes/official-plugins/tree/main/lode-ironcalc-spreadsheets) · [Excalidraw](https://github.com/lode-notes/official-plugins/tree/main/lode-excalidraw)
+- **Lode AI** previews note context, drafts Markdown, and lets you review proposed edits using a local Ollama or LM Studio server or a hosted provider. **Zotero Citations** autocompletes citation keys and exports Markdown or CSL JSON bibliographies. [Lode AI](docs/site/src/content/docs/settings/plugins.md#use-lode-ai) · [Zotero Citations](https://github.com/lode-notes/official-plugins/tree/main/lode-zotero)
+- **Linked Glossaries** renders definitions from linked Markdown notes. **Spell Check** uses offline dictionaries and a personal word list. **Auto-scroll Reading** adjusts scroll speed and mirrors text for teleprompter use. **Recipe Cards** renders recipes and scales ingredient quantities. [Official plugin catalog](https://github.com/lode-notes/official-plugins#readme)
+
+| Tasks and Planning | Flashcard Review |
+| --- | --- |
+| [![Markdown tasks grouped by status in the Kanban view](docs/readme/tasks.webp)](docs/readme/tasks.webp) | [![A flashcard with its answer revealed and recall rating buttons](docs/readme/flashcards.webp)](docs/readme/flashcards.webp) |
 
 ## Downloads
 
 | Platform | Availability |
 | --- | --- |
 | Windows x64 | Installer and portable executable. Both require Edge WebView2. |
-| Linux x86-64 (beta) | Debian/Ubuntu `.deb` and Flatpak. Choose an AppImage when it appears in the release assets. |
+| Linux x86-64 (beta) | AppImage, Debian/Ubuntu `.deb`, and Flatpak. |
 | Android 8.0+ (beta) | Signed APK for ARM64 and x86-64. |
 | macOS 13.3+ (preview) | Use the signed, notarized universal DMG when listed. Apple silicon and Intel development ZIPs may also be available. |
 | iPhone (preview) | Xcode Simulator build when listed. Contributors wanted for physical-device testing and distribution. |
 
-See [GitHub Releases](https://github.com/lode-notes/lode/releases) for checksums and the [platform compatibility guide](docs/platform-compatibility.md) for requirements. [Lode Sync](docs/site/src/content/docs/settings/sync.md) is in production on Windows, Linux, and Android. Android queues Markdown creation, edits, renames, and deletions offline and opens synced attachments on demand.
+See the [install guide](https://docs.lodenotes.com/start/install/) for setup and updates, [GitHub Releases](https://github.com/lode-notes/lode/releases) for checksums, and the [platform compatibility guide](docs/platform-compatibility.md) for requirements.
 
 ## Build from source
 
 Install Node.js 22.13+, Rust 1.93+, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
 
 ```sh
-git clone --branch v1.4.2 https://github.com/lode-notes/lode.git
+git clone --branch v1.4.3 https://github.com/lode-notes/lode.git
 cd lode
 npm ci
 npm run tauri -- dev
@@ -72,7 +130,6 @@ See [mobile setup and builds](docs/mobile.md) for prerequisites, device workflow
 ## Contributing
 
 - [Contributing guide](CONTRIBUTING.md) and [Windows smoke check](docs/user-guide.md#windows-smoke-check)
-- [Plugin starter](templates/github-plugin/README.md), [Plugin SDK](packages/plugin-sdk/README.md), and [API compatibility matrix](docs/site/src/content/docs/settings/plugin-compatibility.md)
 - [Theme authoring](docs/theme-authoring.md) and [documentation site](docs/site/README.md)
 
 ## License
