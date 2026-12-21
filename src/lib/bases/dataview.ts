@@ -1,6 +1,8 @@
 import { parser, TaskList } from '@lezer/markdown';
 import type { SyntaxNode } from '@lezer/common';
 import { frontmatter } from '../frontmatter';
+import { noteRevision } from '../vault-search';
+import type { SearchDocument } from '../vault-search';
 import type { BaseDefinition, BaseValue, RawConfig } from './model';
 
 const markdown = parser.configure([TaskList]);
@@ -61,10 +63,23 @@ export function dataviewFields(source: string, includeTasks = true) {
 }
 
 export interface DataviewTask {
-  offset: number;
-  text: string;
-  completed: boolean;
-  fields: Map<string, BaseValue>;
+  readonly offset: number;
+  readonly text: string;
+  readonly completed: boolean;
+  readonly fields: ReadonlyMap<string, BaseValue>;
+}
+
+const tasksByRevision = new WeakMap<object, { source: string; tasks: readonly DataviewTask[] }>();
+
+export function dataviewTasksForDocument(document: SearchDocument): readonly DataviewTask[] {
+  const source = document.source ?? '';
+  const revision = document[noteRevision];
+  const key = revision?.source === source ? revision : document;
+  const cached = tasksByRevision.get(key);
+  if (cached?.source === source) return cached.tasks;
+  const tasks = dataviewTasks(source);
+  tasksByRevision.set(key, { source, tasks });
+  return tasks;
 }
 
 export function dataviewTasks(source: string): DataviewTask[] {

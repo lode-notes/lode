@@ -4,7 +4,7 @@ import { asDate, baseText, compareBase, compileExpression, evaluate, isEmpty, sc
 import type { BaseFunctions, BaseLookup, Namespace, Value } from './expression';
 import { baseLayouts, baseRow, propertyName, record } from './model';
 import type { BaseDefinition, BaseRow, BaseValue, BaseView } from './model';
-import { dataviewTasks } from './dataview';
+import { dataviewTasksForDocument } from './dataview';
 import type { DataviewTask } from './dataview';
 
 type Predicate = (lookup: BaseLookup) => boolean;
@@ -290,7 +290,7 @@ export function evaluateBase(rows: Iterable<BaseRow>, base: BaseDefinition, view
     const file = fileFor(row);
     const page = rowValues(row, formulas, env, file, origin, resolveFile);
     if (!global(page.lookup)) continue;
-    const entries = tasks ? dataviewTasks(row.document.source ?? '').map((task) =>
+    const entries = tasks ? dataviewTasksForDocument(row.document).map((task) =>
       rowValues(row, formulas, env, file, origin, resolveFile, task)) : [page];
     for (const { lookup, item } of entries) {
       if (!local(lookup)) continue;

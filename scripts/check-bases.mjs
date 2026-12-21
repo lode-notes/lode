@@ -12,6 +12,7 @@ const { baseRows, parseBase, propertyInventory, updateBaseView } = await server.
 const { compileExpression, evaluate, scalar } = await server.ssrLoadModule('/src/lib/bases/expression.ts');
 const { evaluateBase } = await server.ssrLoadModule('/src/lib/bases/evaluate.ts');
 const { dataviewFields, parseDataview } = await server.ssrLoadModule('/src/lib/bases/dataview.ts');
+const { noteRevision } = await server.ssrLoadModule('/src/lib/vault-search.ts');
 const { addNoteMetadata, copyNoteProperties, noteProperties, readTagSchema, renameFrontmatterTags, renameNoteProperty } = await server.ssrLoadModule('/src/lib/frontmatter.ts');
 const { resolveTagFields } = await server.ssrLoadModule('/src/lib/tag-schemas.ts');
 
@@ -145,6 +146,34 @@ test('Dataview TASK filters individual Markdown tasks and keeps task metadata sc
   const datedTasks = baseRows([{ path: 'Today.md', source: `- [ ] Check date(today) [due:: ${today}]\n- [ ] No due date` }], undefined, 'task');
   const due = parseDataview('TASK WHERE due = date(today) AND contains(text, "date(today)")');
   assert.equal(evaluateBase(datedTasks.values(), due, due.views[0]).count, 1);
+});
+
+test('Dataview TASK reuses unchanged revisions across searches and views and refreshes edited tasks', () => {
+  const note = { path: 'Atlas.md', source: '- [ ] Draft [priority:: 1]\n- [ ] Review' };
+  note[noteRevision] = { source: note.source };
+  const other = { path: 'Cedar.md', source: '- [ ] Draft' };
+  const query = parseDataview('TASK');
+  const view = { ...query.views[0], order: ['text'] };
+  const searchTasks = (rows, view, search) => evaluateBase(rows.values(), query, view, { search }).groups
+    .flatMap(({ rows }) => rows.map(({ task }) => task));
+
+  const rows = baseRows([note, other], undefined, 'task');
+  const [draft, otherDraft] = searchTasks(rows, view, 'draft');
+  const [review] = searchTasks(rows, view, 'review');
+  const datedRows = baseRows([{ ...note, modifiedAt: 100 }, other], undefined, 'task');
+  const datedView = { ...view, name: 'Dated tasks', order: ['text', 'file.mtime'] };
+  assert.equal(searchTasks(datedRows, datedView, 'draft')[0], draft);
+  assert.equal(searchTasks(datedRows, datedView, 'review')[0], review);
+
+  const source = '# Plan\n\n- [x] Draft [priority:: 2]';
+  const editedRows = baseRows([{ ...note, source, [noteRevision]: { source } }, other], rows, 'task');
+  const [editedDraft, unchangedDraft] = searchTasks(editedRows, view, 'draft');
+  assert.notEqual(editedDraft, draft);
+  assert.equal(editedDraft.completed, true);
+  assert.equal(editedDraft.offset, source.indexOf('[x]') + 1);
+  assert.equal(editedDraft.fields.get('priority'), 2);
+  assert.equal(unchangedDraft, otherDraft);
+  assert.deepEqual(searchTasks(editedRows, view, 'review'), []);
 });
 
 test('Dataview CALENDAR maps note expressions and file dates to valid calendar days', () => {

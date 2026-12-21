@@ -11,9 +11,13 @@ import { pluginMarkdownConfig } from './plugin-markdown';
 import type { MarkdownSyntaxRule } from './plugin-markdown';
 import { trimSplitSurrogates } from './text-cleanup';
 
+// Keep revision identity through local document copies without sending it to the search worker.
+export const noteRevision = Symbol('noteRevision');
+
 export interface SearchDocument {
   path: string;
   source?: string;
+  [noteRevision]?: { readonly source: string };
   passages?: readonly SearchPassage[];
   tags?: string[];
   aliases?: string[];

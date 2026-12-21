@@ -40,6 +40,7 @@ import { SearchAttachmentCache } from './search-attachment-cache';
 import type { CachedAttachment } from './search-attachment-cache';
 import { emptyMarkdownSyntax, withMarkdownSyntax } from './plugin-markdown';
 import type { MarkdownSyntaxRule } from './plugin-markdown';
+import { noteRevision } from './vault-search';
 import type { SearchDocument } from './vault-search';
 import { VaultSearchClient } from './search-client';
 import { replaceProjectText, textMatchContext, textMatches } from './find-replace';
@@ -621,6 +622,7 @@ export class Workspace {
     for (const document of this.documents.values()) document.scheduleDraftAnalysis();
   }
 
+  private searchRevisions = new Map<string, { readonly source: string }>();
   readonly searchCorpus = $derived.by(() => [...this.searchDocuments()]);
   readonly baseRevisions = new SvelteMap<string, number>();
   blockEmbedRevision = $state(0);
@@ -1365,6 +1367,7 @@ export class Workspace {
   }
 
   private *searchDocuments(): Iterable<SearchDocument> {
+    const revisions = new Map<string, { readonly source: string }>();
     for (const { path, kind } of this.entries) {
       if (kind === 'folder') continue;
       const canvas = kind === 'attachment' && isCanvas(path);
@@ -1375,9 +1378,16 @@ export class Workspace {
       // Keep live text available without pairing a pending draft with older metadata.
       const metadata = document ? document.analysis : indexed?.outline ? indexed : undefined;
       const passages = kind === 'attachment' ? this.indexedAttachmentPassages(path) : undefined;
+      let revision;
+      if (kind === 'note' && source !== undefined) {
+        const previous = this.searchRevisions.get(path);
+        revision = previous?.source === source ? previous : { source };
+        revisions.set(path, revision);
+      }
       yield { path, source, passages, markdownSyntax: kind === 'note' ? this.pluginMarkdownSyntax : undefined, tags: indexedCanvas?.tags ?? metadata?.tags, aliases: canvas ? undefined : metadata?.aliases, canvas,
-        links: kind === 'note' ? metadata?.links : undefined, modifiedAt: this.vault ? document?.lastSavedAt : undefined };
+        links: kind === 'note' ? metadata?.links : undefined, modifiedAt: this.vault ? document?.lastSavedAt : undefined, [noteRevision]: revision };
     }
+    this.searchRevisions = revisions;
   }
 
   async searchDatedCorpus(corpus: readonly SearchDocument[], signal: AbortSignal, useCache = true) {
