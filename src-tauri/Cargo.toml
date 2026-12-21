@@ -54,10 +54,10 @@ aes-gcm = { version = "0.10", features = ["zeroize"] }
 argon2 = { version = "0.5", features = ["zeroize"] }
 getrandom = "0.3"
 hkdf = "0.12"
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 lode-plugin-folders-ios = { path = "mobile/ios-folders" }
-icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]

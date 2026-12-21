@@ -313,6 +313,11 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
               case 'save': {
                 const previous = syncNotes().find(note => note.item === action.item && note.operation === action.operation);
                 if (!previous || previous.path !== action.path) throw new Error('The editor did not send the opened version.');
+                if (captures.includes(previous)) {
+                  Object.assign(previous, { operation: 'edit', state: 'queued', text: action.text });
+                  sessionStorage.setItem('sync-captures', JSON.stringify(captures));
+                  return false;
+                }
                 edit = { ...previous, operation: 'edit', state: 'queued', text: action.text };
                 sessionStorage.setItem('sync-edit', JSON.stringify(edit));
                 return false;
@@ -320,23 +325,11 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
               case 'create_note':
                 captures.push({ item: action.item, path: action.path, text: action.text, operation: action.item, state: 'queued' });
                 sessionStorage.setItem('sync-captures', JSON.stringify(captures));
-                if (captures.includes(previous)) {
-                  Object.assign(previous, { operation: 'edit', state: 'queued', text: action.text });
-                  sessionStorage.setItem('sync-captures', JSON.stringify(captures));
-                  return false;
-                }
                 return;
               case 'rename_note':
                 captures.find(({ item }) => item === action.item).path = action.path;
                 sessionStorage.setItem('sync-captures', JSON.stringify(captures));
                 return;
-              case 'delete_note':
-                captures.splice(captures.findIndex(({ item }) => item === action.item), 1);
-                sessionStorage.setItem('sync-captures', JSON.stringify(captures));
-                return;
-              case 'recover':
-              case 'capture': {
-                const item = `capture-${captures.length + 1}`;
               case 'batch_notes': {
                 const moves = [];
                 for (const change of action.changes) {
@@ -738,13 +731,6 @@ test('synced mobile projects disable local storage commands and report unavailab
     await health.getByText('Checking for identical attachments requires a local project folder.').waitFor();
   }, true));
 
-test('mobile Sync opens directly and preserves both versions of an offline edit automatically', { timeout: 60_000 }, () =>
-  withMobile(async (page, tools) => {
-    const sync = page.getByRole('dialog', { name: 'Lode Sync (beta)' });
-    const openSync = () => tools.getByRole('button', { name: 'Lode Sync', exact: true }).tap();
-    await openSync();
-    await sync.getByLabel('Email address').fill('fixture@example.com');
-    await sync.getByRole('button', { name: 'Email me a code' }).tap();
 test('mobile workspace opens and renames individual copies with colliding synced paths', { timeout: 60_000 }, () =>
   withMobile(async (page, tools) => {
     await page.evaluate(() => {
