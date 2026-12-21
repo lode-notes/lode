@@ -54,7 +54,7 @@ export const workspaceStyle: StyleSettingsSource = {
       color('caret', 'Caret color', '--editor-caret'),
     ]),
     group('Workspace and tabs', [
-      font('ui', 'Interface font'), number('ui-size', 'Interface text size', 11, 22, 'px', '--ui-size'),
+      font('ui', 'Interface font'), number('ui-size', 'Interface size', 11, 22, 'px', '--ui-size'),
       number('toolbar-height', 'Toolbar height', 30, 56, 'px', '--lode-toolbar-height'),
       number('status-height', 'Status bar height', 20, 40, 'px', '--lode-status-height'),
       number('control-radius', 'Control corner radius', 0, 24, 'px', '--lode-control-radius'),

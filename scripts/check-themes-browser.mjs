@@ -3,6 +3,46 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer, preview } from 'vite';
 
+test('interface size scales toolbar icons and controls independently of note text', { timeout: 90000 }, async () => {
+  const server = process.env.LODE_TEST_PRODUCTION
+    ? await preview({ preview: { port: 0, strictPort: false } })
+    : await createServer({ server: { port: 0, strictPort: false } });
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.addInitScript(() => localStorage.setItem('lode.guided-tour.v1', 'seen'));
+    await page.goto(server.resolvedUrls.local[0]);
+    const toggle = page.locator('#toggle-project-sidebar');
+    const editor = page.locator('.live-editor .cm-scroller').first();
+    const dimensions = async () => ({
+      toolbarHeight: (await page.locator('.workspace-bar').boundingBox()).height,
+      railWidth: (await page.getByRole('navigation', { name: 'Workspace tools' }).boundingBox()).width,
+      buttonWidth: (await toggle.boundingBox()).width,
+      iconWidth: (await toggle.locator('svg').boundingBox()).width,
+      noteText: await editor.evaluate((el) => getComputedStyle(el).fontSize),
+    });
+
+    await editor.waitFor();
+    const baseline = await dimensions();
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+    await page.getByRole('tab', { name: 'Typography' }).click();
+    await page.getByRole('slider', { name: 'Interface size', exact: true }).fill('20');
+    const larger = await dimensions();
+    for (const key of ['toolbarHeight', 'railWidth', 'buttonWidth', 'iconWidth']) {
+      assert.ok(Math.abs(larger[key] - baseline[key] * 20 / 14) < 1, key);
+    }
+    assert.equal(larger.noteText, baseline.noteText);
+
+    await page.getByRole('slider', { name: 'Note text size', exact: true }).fill('22');
+    assert.deepEqual(await dimensions(), { ...larger, noteText: '22px' });
+    await page.reload();
+    await editor.waitFor();
+    assert.deepEqual(await dimensions(), { ...larger, noteText: '22px' });
+  } finally { await browser?.close(); await server.close(); }
+});
+
 test('theme install, app/editor cascade, personal reset, upgrade, and keyboard recovery', { timeout: 90000 }, async () => {
   const server = process.env.LODE_TEST_PRODUCTION
     ? await preview({ preview: { port: 0, strictPort: false } })

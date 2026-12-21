@@ -796,14 +796,16 @@
   const snippetSheets = $derived(styleManager.snippets().map((snippet) => styleSettingsSource('snippet', snippet)));
   const configurableStyles = $derived((themeSheet ? [themeSheet, ...snippetSheets] : snippetSheets).filter(({ groups, invalid }) => groups.length || invalid));
   let themeDefaults = $state.raw<ThemeDefaults>();
+  let interfaceScale = $state(1);
   $effect(() => {
     if (!styleManager.ready) return;
     const next = migrateBundledThemes(theme, (id, mode) => Boolean(styleManager.selectedTheme(id, mode)));
     if (next !== theme) updateTheme(next);
   });
   $effect(() => {
-    const next = theme;
-    themeDefaults = applyTheme(next, themeSheet, snippetSheets, themeSheet ? viewportWidth : undefined);
+    const applied = applyTheme(theme, themeSheet, snippetSheets, themeSheet || snippetSheets.length ? viewportWidth : undefined);
+    themeDefaults = applied.defaults;
+    interfaceScale = applied.interfaceScale;
     untrack(() => { for (const ui of paneUI) ui.editor?.remeasure(); });
   });
   let recoveryItems = $state.raw<RecoveryItem[]>([]);
@@ -856,7 +858,7 @@
   const order = $derived(compact || singlePane ? ['document'] as const : dockOrder(docks));
   const documentDockIndex = $derived(order.indexOf('document'));
   const editorEdgeDocks = $derived([order[documentDockIndex - 1], order[documentDockIndex + 1]]);
-  const railWidth = $derived(compact ? 46 : 48);
+  const railWidth = $derived(Math.round((compact ? 46 : 48) * interfaceScale));
   const railSpace = $derived(!singlePane && layout.toolRail === 'shown' && !mobileApp ? railWidth : 0);
   const statusBar = $derived(singlePane ? 'off' : layout.statusBar);
   const widths = $derived(dockWidths(docks, viewportWidth, railSpace));

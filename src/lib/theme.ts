@@ -48,6 +48,7 @@ type PaletteColors = Partial<Record<ColorKey, string>>;
 
 export const systemUiFont = 'System UI';
 export const primaryFont = 'Calibri';
+const defaultInterfaceSize = 14;
 
 export const fontFields = [
   ['interfaceFont', 'Interface font', '--font-ui', primaryFont],
@@ -57,11 +58,11 @@ export const fontFields = [
 ] as const;
 
 export const sizeFields = [
-  ['interfaceSize', 'Interface size', '--ui-size', 12, 20, 1, 14, 'px'],
+  ['interfaceSize', 'Interface size', '--ui-size', 12, 20, 1, defaultInterfaceSize, 'px'],
   ['bodySize', 'Note text size', '--reading-size', 12, 28, 1, 16, 'px'],
+  ['sourceSize', 'Code and source size', '--source-size', 11, 24, 1, 13, 'px'],
   ['titleScale', 'Title size', '--title-scale', 110, 170, 5, 130, '%'],
   ['headingScale', 'Heading size', '--heading-scale', 75, 150, 5, 100, '%'],
-  ['sourceSize', 'Code and source size', '--source-size', 11, 24, 1, 13, 'px'],
   ['lineHeight', 'Note line height', '--note-leading', 1.35, 2.1, .05, 1.7, ''],
 ] as const;
 
@@ -374,7 +375,7 @@ function readDefaults(theme: ThemePreferences): ThemeDefaults {
   return result;
 }
 
-export function applyTheme(theme: ThemePreferences, active?: StyleSettingsSource, snippets: readonly StyleSettingsSource[] = [], viewport?: number): ThemeDefaults | undefined {
+export function applyTheme(theme: ThemePreferences, active?: StyleSettingsSource, snippets: readonly StyleSettingsSource[] = [], viewport?: number) {
   slots ??= Object.fromEntries(slotNames.map((key) => {
     const style = document.createElement('style');
     style.dataset.lodeStylesheet = key;
@@ -453,9 +454,12 @@ export function applyTheme(theme: ThemePreferences, active?: StyleSettingsSource
   if (flags.size) root.dataset.lodeStyle = [...flags].join(' ');
   else delete root.dataset.lodeStyle;
   const result = key && cached?.key === key ? cached.value : undefined;
+  const interfaceSize = Number.parseFloat(getComputedStyle(root).fontSize) || defaultInterfaceSize;
+  const interfaceScale = interfaceSize / defaultInterfaceSize;
+  root.style.setProperty('--lode-interface-scale', String(interfaceScale));
   const paper = theme.workspaceStyle.paper;
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', isHexColor(paper) ? paper : colorValue(effective, 'paper', theme.mode, result));
-  return result;
+  return { defaults: result, interfaceScale };
 }
 
 export function saveTheme(theme: ThemePreferences) {

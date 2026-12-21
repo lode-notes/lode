@@ -29,6 +29,7 @@
     onchange: (value: Typography) => void; ontyping: (key: keyof TypingPreferences, value: boolean) => void; onreset: () => void;
   } = $props();
   type FontKey = (typeof fontFields)[number][0];
+  const [interfaceSize, ...noteSizes] = sizeFields;
   const id = $props.id();
   const pinnedFonts = [systemUiFont, primaryFont];
   let availableFonts = $state<string[]>([]);
@@ -52,6 +53,33 @@
     } else setFont(key, value);
   }
 </script>
+
+{#snippet sizeControl([key, label, , min, max, step, fallback, unit]: (typeof sizeFields)[number])}
+  {@const value = typography[key] ?? defaults?.typography[key] ?? fallback}
+  {@const display = typography[key] === undefined && defaults?.typography[key] === undefined && defaults?.rawSizes[key]
+    ? defaults.rawSizes[key] : `${Math.round(value * 100) / 100}${unit}`}
+  <label for={`typography-${key}`}><span>{label}<output aria-hidden="true">{display}</output></span>
+    <input id={`typography-${key}`} type="range" {min} {max} {step} {value} aria-valuetext={display}
+      oninput={(event) => onchange({ ...typography, [key]: event.currentTarget.valueAsNumber })} />
+  </label>
+{/snippet}
+
+<fieldset class="palette-group" {disabled}>
+  <legend>Interface</legend>
+  <div class="typography-fields typography-ranges">
+    {@render sizeControl(interfaceSize)}
+  </div>
+</fieldset>
+
+<fieldset class="palette-group" {disabled}>
+  <legend>Note size and spacing</legend>
+  <div class="typography-fields typography-ranges">
+    {#each noteSizes as field (field[0])}
+      {@render sizeControl(field)}
+    {/each}
+  </div>
+  <p class="typography-hint muted">Note text size applies to Live Preview and Read. Code and source size controls Source view. Title size is relative to Heading 1.</p>
+</fieldset>
 
 <fieldset class="palette-group">
   <legend>Editor</legend>
@@ -111,20 +139,6 @@
       </div>
     {/each}
   </div>
-</fieldset>
-
-<fieldset class="palette-group" {disabled}>
-  <legend>Size and spacing</legend>
-  <div class="typography-fields typography-ranges">
-    {#each sizeFields as [key, label, , min, max, step, fallback, unit] (key)}
-      {@const value = typography[key] ?? defaults?.typography[key] ?? fallback}
-      <label for={`typography-${key}`}><span>{label}<output>{typography[key] === undefined && defaults?.typography[key] === undefined && defaults?.rawSizes[key] ? defaults.rawSizes[key] : `${Math.round(value * 100) / 100}${unit}`}</output></span>
-        <input id={`typography-${key}`} type="range" {min} {max} {step} {value}
-          oninput={(event) => onchange({ ...typography, [key]: event.currentTarget.valueAsNumber })} />
-      </label>
-    {/each}
-  </div>
-  <p class="typography-hint muted">Title size is relative to Heading 1.</p>
 </fieldset>
 
 <button class="secondary" disabled={disabled || ![...fontFields, ...sizeFields].some(([key]) => typography[key] !== undefined)} onclick={() => {

@@ -14,14 +14,14 @@ dialog.plugin-browser-dialog {
 }
 .plugin-browser-dialog .settings-page { max-width: 1036px; }
 
-.settings-window { display: grid; height: 100%; grid-template: auto minmax(0, 1fr) / 184px minmax(0, 1fr); }
+.settings-window { display: grid; height: 100%; grid-template: auto minmax(0, 1fr) / calc(184 * var(--lode-ui-unit)) minmax(0, 1fr); }
 .settings-titlebar {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 48px;
+  min-height: calc(48 * var(--lode-ui-unit));
   padding: 4px 12px 4px 16px;
   border-bottom: 1px solid var(--line);
   background: var(--sidebar);
@@ -37,7 +37,7 @@ dialog.plugin-browser-dialog {
   font-weight: 600;
 }
 .settings-nav-item {
-  min-height: 32px;
+  min-height: calc(32 * var(--lode-ui-unit));
   padding: 4px 8px;
   border-inline-start: 2px solid transparent;
   border-radius: var(--lode-control-radius);
@@ -74,7 +74,7 @@ dialog.plugin-browser-dialog {
 .settings-page :is(.layout-controls, .typography-fields) { gap: 12px 16px; }
 .settings-page :is(.layout-controls, .typography-fields, .shortcut-settings) :is(select, input:not([type='checkbox'], [type='range'])),
 .settings-page .performance-options select {
-  min-height: 34px;
+  min-height: calc(34 * var(--lode-ui-unit));
   padding: 6px 9px;
   border-radius: var(--lode-control-radius);
 }
@@ -112,8 +112,8 @@ dialog.plugin-browser-dialog {
   display: inline-flex;
   align-items: center;
   flex: none;
-  width: 34px;
-  height: 20px;
+  width: calc(34 * var(--lode-ui-unit));
+  height: calc(20 * var(--lode-ui-unit));
   margin: 0;
   padding: 2px;
   border: 1px solid var(--muted);
@@ -121,7 +121,7 @@ dialog.plugin-browser-dialog {
   background: var(--field);
   cursor: pointer;
 }
-.settings-page .settings-switch::before { content: ''; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
+.settings-page .settings-switch::before { content: ''; width: calc(12 * var(--lode-ui-unit)); height: calc(12 * var(--lode-ui-unit)); border-radius: 50%; background: var(--muted); }
 .settings-page .settings-switch:is(:checked, [aria-checked='true']) { justify-content: end; border-color: var(--accent); background: var(--accent); }
 .settings-page .settings-switch:is(:checked, [aria-checked='true'])::before { background: var(--accent-contrast, white); }
 .settings-page .settings-switch:disabled { opacity: .55; cursor: default; }
@@ -158,12 +158,12 @@ dialog.plugin-browser-dialog {
 @media (max-width: 690px) {
   dialog.settings-dialog { width: calc(100vw - 18px); height: calc(100dvh - 18px); }
   .settings-window { grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); }
-  .settings-titlebar { min-height: 44px; padding-block: 4px; }
+  .settings-titlebar { min-height: max(44px, calc(44 * var(--lode-ui-unit))); padding-block: 4px; }
   .settings-nav { display: flex; flex-wrap: wrap; gap: 4px 8px; padding: 8px; border-inline-end: 0; border-bottom: 1px solid var(--line); max-height: 26dvh; }
   .settings-nav-group { display: flex; flex-wrap: wrap; }
   .settings-nav-group + .settings-nav-group { margin-top: 0; }
   .settings-nav-label { display: none; }
-  .settings-nav-item { min-height: 36px; font-size: .85rem; }
+  .settings-nav-item { min-height: max(36px, calc(36 * var(--lode-ui-unit))); font-size: .85rem; }
   .settings-page { padding-top: 16px; }
 }
 @media (max-width: 440px) {
