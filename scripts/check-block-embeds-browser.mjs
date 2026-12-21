@@ -86,3 +86,79 @@ test('block embeds edit the original note offline in Reading view and Live Previ
     await server.close();
   }
 });
+
+test('Live Preview preserves shifted widgets and refreshes only changed embed content', { timeout: 90000 }, async () => {
+  const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false } });
+  await server.listen();
+  let browser;
+  try {
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+    const hostKey = 'lode.sample-notes.v1.Start here.md';
+    await page.addInitScript((hostKey) => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem(hostKey, [
+        '# Status', '', 'Intro line', '',
+        '> [!note] Preview', '> ![[#Details|Current details]]', '>', '> - [ ] Verify position', '',
+        '```query', 'agenda', '```', '',
+        '## Details', '', 'Draft detail', '',
+        '![[Writing/Wiki links#^agenda|Nested agenda]]', '',
+        '![[Writing/Wiki links#^other|Nested sibling]]', '',
+      ].join('\n'));
+      localStorage.setItem('lode.sample-notes.v1.Writing/Wiki links.md', '# Agenda\n\nPlanning notes ^agenda\n\nOther notes ^other\n');
+    }, hostKey);
+    await page.goto(server.resolvedUrls.local[0]);
+
+    const callout = page.locator('.cm-live-block').filter({ has: page.getByRole('link', { name: 'Current details', exact: true }) });
+    const details = callout.locator('.note-embed-content').first();
+    const agenda = details.locator('.note-embed').filter({ has: page.getByRole('link', { name: 'Nested agenda', exact: true }) });
+    const sibling = details.locator('.note-embed').filter({ has: page.getByRole('link', { name: 'Nested sibling', exact: true }) });
+    const query = page.getByRole('region', { name: 'Embedded project search' });
+    await agenda.getByText('Planning notes').waitFor();
+    await sibling.getByText('Other notes').waitFor();
+    await query.getByRole('button', { name: 'Open in Search' }).waitFor();
+    const calloutNode = await callout.elementHandle();
+    const queryNode = await query.elementHandle();
+    const originalDetails = await details.elementHandle();
+    const originalAgenda = await agenda.locator('.note-embed-content').elementHandle();
+
+    const appendToLine = async (line, text) => {
+      await page.locator('.cm-editor').evaluate(async (element, line) => {
+        const { pluginCodeMirror } = await import('/src/components/Editor.svelte');
+        const view = pluginCodeMirror.view.EditorView.findFromDOM(element);
+        const from = view.state.doc.toString().indexOf(line);
+        if (from < 0) throw new Error(`Missing editor line: ${line}`);
+        view.dispatch({ selection: { anchor: from + line.length } });
+        view.focus();
+      }, line);
+      await page.keyboard.type(text);
+    };
+    await appendToLine('Intro line', ' extended');
+    await page.waitForFunction((key) => localStorage.getItem(key)?.includes('Intro line extended'), hostKey);
+    for (const handle of [calloutNode, queryNode, originalDetails, originalAgenda]) {
+      assert.equal(await handle.evaluate((node) => node.isConnected), true);
+    }
+
+    await appendToLine('Draft detail', ' updated');
+    await details.getByText('Draft detail updated').waitFor();
+    assert.equal(await originalDetails.evaluate((node) => node.isConnected), false);
+    assert.equal(await calloutNode.evaluate((node) => node.isConnected), true);
+    assert.equal(await queryNode.evaluate((node) => node.isConnected), true);
+
+    const updatedDetails = await details.elementHandle();
+    const siblingContent = await sibling.locator('.note-embed-content').elementHandle();
+    await agenda.getByRole('button', { name: 'Edit block' }).click();
+    await agenda.getByRole('textbox', { name: 'Embedded block Markdown' }).fill('Updated plans ^agenda');
+    await agenda.getByRole('button', { name: 'Save block' }).click();
+    await agenda.getByText('Updated plans').waitFor();
+    for (const handle of [updatedDetails, siblingContent, queryNode]) {
+      assert.equal(await handle.evaluate((node) => node.isConnected), true);
+    }
+
+    await callout.getByRole('checkbox').click();
+    await page.waitForFunction((key) => localStorage.getItem(key)?.includes('> - [x] Verify position'), hostKey);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});

@@ -649,11 +649,19 @@ export class Workspace {
   private attachmentIndex = new SvelteMap<string, CachedAttachment>();
   private attachmentCache = new SearchAttachmentCache();
   private searchDates = new Map<string, NonNullable<Awaited<ReturnType<DesktopVault['noteStamp']>>>>();
+  private cachedWikiCatalog?: { paths: string[]; aliases: Map<string, readonly string[]>; resolver: LinkResolver };
   private readonly wikiCatalog = $derived.by(() => {
     const aliases = new Map<string, readonly string[]>();
     for (const [path, entry] of this.index) if (entry.aliases.length) aliases.set(path, entry.aliases);
     const paths = this.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path);
-    return { aliases, resolver: new LinkResolver(paths, aliases) };
+    const cached = this.cachedWikiCatalog;
+    // A saved text change need not invalidate link resolution or remount previews.
+    if (cached && paths.length === cached.paths.length && paths.every((path, index) => path === cached.paths[index]) &&
+      aliases.size === cached.aliases.size && [...aliases].every(([path, names]) => {
+        const previous = cached.aliases.get(path);
+        return previous?.length === names.length && names.every((name, index) => name === previous[index]);
+      })) return cached;
+    return this.cachedWikiCatalog = { paths, aliases, resolver: new LinkResolver(paths, aliases) };
   });
   readonly resolver = $derived(this.wikiCatalog.resolver);
   // Keep unsaved text out of the project-wide snapshot so typing only invalidates the draft links.

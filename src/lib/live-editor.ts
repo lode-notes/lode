@@ -352,7 +352,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
       if (token) {
         const custom = token.markdown || rendering.serializers.some(({ kind, name }) => kind === 'inline' && name === token.name);
         if (custom && (!view.hasFocus || !selectionTouches(state, from, to))) {
-          add(Decoration.replace({ widget: new RenderedInline(source, from, 'directive', hydrate, rendering, navigate) }), from, to);
+          add(Decoration.replace({ widget: new RenderedInline(source, 'directive', hydrate, rendering, navigate) }), from, to);
         } else {
           const content = from + token.start;
           add(Decoration.mark({ tagName: token.style === 'highlight' ? 'mark' : token.style === 'underline' ? 'u' : 'small',
@@ -381,7 +381,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
       const standaloneImage = name !== 'InlineMath' && parent?.name === 'Paragraph' && parent.parent?.name === 'Document' &&
         parent.from === from && parent.to === to;
       if (!standaloneImage && (!view.hasFocus || !selectionTouches(state, from, to))) {
-        add(Decoration.replace({ widget: new RenderedInline(doc.sliceString(from, to), from, name === 'InlineMath' ? 'math' : 'asset', hydrate) }), from, to);
+        add(Decoration.replace({ widget: new RenderedInline(doc.sliceString(from, to), name === 'InlineMath' ? 'math' : 'asset', hydrate) }), from, to);
       }
       return false;
     } else if (name === 'WikiLink') {
@@ -464,10 +464,10 @@ function destroyLiveMarkdown(element: HTMLElement) {
 }
 
 class RenderedInline extends WidgetType {
-  constructor(readonly markdown: string, readonly from: number, readonly kind: 'asset' | 'math' | 'directive',
+  constructor(readonly markdown: string, readonly kind: 'asset' | 'math' | 'directive',
     readonly hydrate: Hydrate, readonly rendering = defaultPluginRendering, readonly navigate?: (link: VaultLink) => void) { super(); }
   eq(other: RenderedInline) {
-    return this.markdown === other.markdown && this.from === other.from && this.kind === other.kind && this.rendering === other.rendering;
+    return this.markdown === other.markdown && this.kind === other.kind && this.rendering === other.rendering;
   }
   toDOM(view: EditorView) {
     const span = document.createElement('span');
@@ -495,7 +495,7 @@ class RenderedInline extends WidgetType {
         if (link) event.preventDefault();
       }
       if (view.state.readOnly || (event.target instanceof Element && event.target.closest('.lode-base-embed, .lode-canvas-embed'))) return;
-      view.dispatch({ selection: { anchor: this.from } });
+      view.dispatch({ selection: { anchor: view.posAtDOM(span) } });
       view.focus();
     });
     return span;
@@ -506,9 +506,10 @@ class RenderedInline extends WidgetType {
 
 export function renderedTablePosition(view: EditorView, target: EventTarget | null) {
   const element = target instanceof Element ? target : null;
-  const block = element?.closest<HTMLElement>('[data-table-from]');
+  const block = element?.closest<HTMLElement>('[data-table-from], [data-table-offset]');
   if (!block) return;
-  const from = Number(block.dataset.tableFrom);
+  const from = block.dataset.tableOffset === undefined ? Number(block.dataset.tableFrom)
+    : view.posAtDOM(block) + Number(block.dataset.tableOffset);
   const cell = element?.closest('td, th');
   if (cell instanceof HTMLTableCellElement && cell.parentElement instanceof HTMLTableRowElement) {
     return tableCellPosition(view.state, from, cell.parentElement.rowIndex, cell.cellIndex);
@@ -517,13 +518,13 @@ export function renderedTablePosition(view: EditorView, target: EventTarget | nu
 }
 
 class RenderedBlock extends WidgetType {
-  constructor(readonly markdown: string, readonly from: number,
+  constructor(readonly markdown: string,
     readonly rendering: PluginMarkdownRendering, readonly tasks: boolean, readonly listPattern: readonly OrderedListMarker[] | undefined,
     readonly hydrate: Hydrate, readonly navigate: (link: VaultLink) => void, readonly setTask: SetTask,
-    readonly tableStarts: readonly number[]) { super(); }
+    readonly tableOffsets: readonly number[]) { super(); }
   eq(other: RenderedBlock) {
-    return this.rendering === other.rendering && this.tasks === other.tasks && this.markdown === other.markdown && this.listPattern === other.listPattern
-      && this.from === other.from;
+    return this.rendering === other.rendering && this.tasks === other.tasks && this.markdown === other.markdown && this.listPattern === other.listPattern &&
+      this.tableOffsets.length === other.tableOffsets.length && this.tableOffsets.every((offset, index) => offset === other.tableOffsets[index]);
   }
 
   toDOM(view: EditorView) {
@@ -531,16 +532,16 @@ class RenderedBlock extends WidgetType {
     container.className = 'markdown-body cm-live-block';
     container.innerHTML = withMarkdownSyntax(this.rendering.rules, () => withMarkdownSerializers(this.rendering.serializers,
       () => renderMarkdown(this.markdown, { interactiveTasks: this.tasks, listPattern: this.listPattern })));
-    if (this.tableStarts.length) {
+    if (this.tableOffsets.length) {
       const tables = container.querySelectorAll('table');
-      if (tables.length === this.tableStarts.length) tables.forEach((table, index) => { table.dataset.tableFrom = String(this.tableStarts[index]); });
+      if (tables.length === this.tableOffsets.length) tables.forEach((table, index) => { table.dataset.tableOffset = String(this.tableOffsets[index]); });
     }
     if (!view.state.readOnly) {
       container.tabIndex = 0;
       container.setAttribute('aria-label', 'Formatted block. Press Enter to edit Markdown.');
       const edit = (target?: EventTarget | null) => {
         const cell = renderedTablePosition(view, target ?? null);
-        view.dispatch({ selection: { anchor: cell ?? this.from } });
+        view.dispatch({ selection: { anchor: cell ?? view.posAtDOM(container) } });
         view.focus();
         if (cell !== undefined) focusLiveTableCell(view);
       };
@@ -573,7 +574,7 @@ class RenderedBlock extends WidgetType {
       const input = event.target;
       const offset = taskCheckboxOffset(input);
       if (offset === undefined || !(input instanceof HTMLInputElement)) return;
-      if (!this.setTask(view, this.from + offset, input.checked)) input.checked = input.defaultChecked;
+      if (!this.setTask(view, view.posAtDOM(container) + offset, input.checked)) input.checked = input.defaultChecked;
     });
     container.addEventListener('toggle', () => view.requestMeasure(), true);
     queueMicrotask(() => this.hydrate(container));
@@ -679,12 +680,12 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
       const plugin = name === 'PluginBlock';
       if (name !== 'FencedCode' && name !== 'CodeBlock' && name !== 'HorizontalRule' && !image && !media && !callout && !math && !plugin) continue;
       if (editingBlock(start, to)) continue;
-      const tableStarts: number[] = [];
+      const tableOffsets: number[] = [];
       if (callout) node.cursor().iterate((child) => {
-        if (child.name === 'Table') { tableStarts.push(child.from); return false; }
+        if (child.name === 'Table') { tableOffsets.push(child.from - start); return false; }
       });
-      const widget = new RenderedBlock(state.doc.sliceString(start, to), start,
-        rendering, !state.readOnly && (callout || plugin), listPattern, hydrate, navigate, setTask, tableStarts);
+      const widget = new RenderedBlock(state.doc.sliceString(start, to),
+        rendering, !state.readOnly && (callout || plugin), listPattern, hydrate, navigate, setTask, tableOffsets);
       decorations.push(Decoration.replace({ block: true, widget }).range(start, to));
     }
     return { decorations: RangeSet.of(decorations, true), tables: RangeSet.of(tables, true), headings: RangeSet.of(headings, true) };

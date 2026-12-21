@@ -6,7 +6,7 @@ import { destroyBaseEmbeds, hydrateBaseEmbeds } from './base-embed';
 import type { BaseEmbedContext } from './base-embed';
 import type { MarkdownAttachments } from './markdown-attachments';
 import { MarkdownEmbeds } from './markdown-embeds';
-import type { ReadMarkdownNote } from './markdown-embeds';
+import type { ReadMarkdownNote, WatchMarkdownNote } from './markdown-embeds';
 import { hydrateMermaid } from './mermaid';
 import type { LinkResolver } from './paths';
 import { destroySearchEmbeds, hydrateSearchEmbeds } from './search-embed';
@@ -34,9 +34,9 @@ export interface MarkdownPreviewOptions {
 
 export function createMarkdownHydrator(attachments: MarkdownAttachments, {
   path, resolver, vault, readNote, saveBlockEmbed, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, postprocess,
-  trustedMarkdown, pluginSyntax, pluginSerializers, listPattern, draft, signal, onLayout,
+  trustedMarkdown, pluginSyntax, pluginSerializers, listPattern, watchNote, signal, onLayout,
 }: MarkdownPreviewOptions & { pluginSyntax: readonly MarkdownSyntaxRule[]; pluginSerializers: readonly MarkdownSerializer[];
-  draft?: string; signal: AbortSignal; onLayout?: () => void }) {
+  watchNote?: WatchMarkdownNote; signal: AbortSignal; onLayout?: () => void }) {
   const loadNote = readNote ?? vault?.readNote.bind(vault);
   const plugins = pluginMarkdownHydrator(pluginRenderer, onLayout);
   let embeds: MarkdownEmbeds | undefined;
@@ -75,8 +75,7 @@ export function createMarkdownHydrator(attachments: MarkdownAttachments, {
     trustedMarkdown?.scoped?.(root, { surface, path, hostPath: path, scope: surface === 'reading' ? 'note' : 'widget',
       depth: 0, fragment: '', signal: mounted.signal });
     const expand = () => {
-      embeds ??= new MarkdownEmbeds(path, resolver, (target) =>
-        target === path && draft !== undefined ? draft : loadNote?.(target), signal, postprocess, pluginSyntax, pluginSerializers, listPattern);
+      embeds ??= new MarkdownEmbeds(path, resolver, loadNote, signal, postprocess, pluginSyntax, pluginSerializers, listPattern, watchNote);
       void embeds.expand(root, (content, _source, location, title, blockSource) => {
         const child = new AbortController();
         if (saveBlockEmbed && blockSource !== undefined) {

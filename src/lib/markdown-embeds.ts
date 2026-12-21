@@ -7,9 +7,11 @@ import type { OrderedListMarker } from './ordered-list-style';
 
 export type ReadMarkdownNote = (path: string) => string | undefined | Promise<string | undefined>;
 type Cleanup = () => void;
+export type WatchMarkdownNote = (path: string, update: (source: string | undefined) => void) => Cleanup;
 export type MarkdownEmbedLocation = { path: string; fragment: string; depth: number };
 type EmbedContent = (root: HTMLElement, source: string, location: MarkdownEmbedLocation,
   title: HTMLAnchorElement, blockSource?: string) => void | Cleanup;
+type PreparedNote = { source: string; note: ReturnType<typeof prepareMarkdownNote> };
 
 const maxDepth = 3;
 const maxEmbeds = 24;
@@ -17,7 +19,7 @@ const maxSourceLength = 200_000;
 const maxMarkupLength = 600_000;
 
 export class MarkdownEmbeds {
-  private readonly notes = new Map<string, Promise<{ source: string; note: ReturnType<typeof prepareMarkdownNote> } | 'large' | undefined>>();
+  private readonly notes = new Map<string, { source?: string; pending: Promise<PreparedNote | 'large' | undefined> }>();
   private readonly roots = new WeakMap<HTMLElement, Promise<void>>();
   private expanded = 0;
   private markupLength = 0;
@@ -31,6 +33,7 @@ export class MarkdownEmbeds {
     private readonly syntax: readonly MarkdownSyntaxRule[] = markdownSyntax(),
     private readonly serializers: readonly MarkdownSerializer[] = markdownSerializers(),
     private readonly listPattern?: readonly OrderedListMarker[],
+    private readonly watchNote?: WatchMarkdownNote,
   ) {}
 
   expand(root: HTMLElement, onContent?: EmbedContent, lifetime?: AbortSignal) {
@@ -53,17 +56,26 @@ export class MarkdownEmbeds {
     return pending;
   }
 
-  private note(path: string) {
-    let pending = this.notes.get(path);
-    if (!pending) {
-      pending = Promise.resolve().then(() => this.readNote?.(path)).then((source) => {
+  private note(path: string, source?: string) {
+    let cached = this.notes.get(path);
+    if (!cached || cached.source !== source) {
+      const pending = Promise.resolve().then(() => {
+        if (!this.signal?.aborted) return source ?? this.readNote?.(path);
+      }).then((source) => {
         if (source === undefined || this.signal?.aborted) return;
         if (source.length > maxSourceLength) return 'large' as const;
         return { source, note: withMarkdownSyntax(this.syntax, () => prepareMarkdownNote(source, this.listPattern)) };
       }).catch(() => undefined);
-      this.notes.set(path, pending);
+      cached = { source, pending };
     }
-    return pending;
+    // Live Preview can scroll through many targets over one editor session.
+    this.notes.delete(path);
+    this.notes.set(path, cached);
+    if (this.notes.size > maxEmbeds) {
+      const oldest = this.notes.keys().next();
+      if (!oldest.done) this.notes.delete(oldest.value);
+    }
+    return cached.pending;
   }
 
   private async expandLevel(root: HTMLElement, from: string, trail: readonly string[], onContent?: EmbedContent,
@@ -118,39 +130,72 @@ export class MarkdownEmbeds {
       }
       this.expanded++;
       undo?.(() => { this.expanded--; });
-      const note = await this.note(path);
-      if (signal?.aborted) return;
-      if (!root.contains(element)) continue;
-      if (!note || note === 'large') {
-        status(note === 'large' ? 'Note exceeds the embed preview size limit' : 'Note unavailable');
-        continue;
+      let revision = 0;
+      let output: { markup?: string; blockSource?: string; message?: string } | undefined;
+      let disposeContent: Cleanup | undefined;
+      const render = async (source?: string) => {
+        const attempt = ++revision;
+        const current = () => attempt === revision && !signal?.aborted && root.contains(element);
+        const note = await this.note(path, source);
+        if (!current()) return;
+        let markup = note && note !== 'large'
+          ? withMarkdownSerializers(this.serializers, () => note.note.render(fragment)) : undefined;
+        const blockSource = note && note !== 'large' && fragment.startsWith('^')
+          ? note.note.blockSource(fragment.slice(1)) : undefined;
+        if (markup !== undefined && this.postprocess && signal) {
+          markup = await this.postprocess(path, markup, signal);
+          if (!current()) return;
+        }
+        // A note edit can leave this fragment unchanged. Keep its nested widgets and form state.
+        if (markup !== undefined && output?.markup === markup && output.blockSource === blockSource) return;
+        let message: string | undefined;
+        if (note === 'large') message = 'Note exceeds the embed preview size limit';
+        else if (!note) message = 'Note unavailable';
+        else if (markup === undefined) message = fragment.startsWith('^') ? 'Block unavailable' : 'Section unavailable';
+        if (message && output?.message === message) return;
+
+        disposeContent?.();
+        disposeContent = undefined;
+        element.replaceChildren(link);
+        if (markup !== undefined && this.markupLength + markup.length > maxMarkupLength) {
+          message = 'Embed preview limit reached';
+          markup = undefined;
+        }
+        output = { markup, blockSource, message };
+        if (markup === undefined || !note || note === 'large') {
+          if (message) status(message);
+          return;
+        }
+
+        const length = markup.length;
+        this.markupLength += length;
+        const content = document.createElement('div');
+        content.className = 'note-embed-content';
+        content.dataset.embedPath = path;
+        content.innerHTML = markup;
+        element.append(content);
+        const child = undo ? new AbortController() : undefined;
+        const cleanups: Cleanup[] = [];
+        const cleanup = onContent?.(content, note.source, { path, fragment, depth: trail.length }, link, blockSource);
+        disposeContent = () => {
+          child?.abort();
+          for (const cleanup of cleanups.reverse()) cleanup();
+          cleanup?.();
+          this.markupLength -= length;
+        };
+        if (!current()) { disposeContent(); disposeContent = undefined; return; }
+        if (root.contains(content)) await this.expandLevel(content, path, [...trail, key], onContent, child?.signal ?? signal,
+          child ? (cleanup) => cleanups.push(cleanup) : undefined);
+      };
+      if (this.watchNote && undo) {
+        let pending: Promise<void> | undefined;
+        const stop = this.watchNote(path, (source) => { pending = render(source); });
+        undo(() => { stop(); disposeContent?.(); });
+        await pending;
+      } else {
+        undo?.(() => disposeContent?.());
+        await render();
       }
-      let markup = withMarkdownSerializers(this.serializers, () => note.note.render(fragment));
-      if (markup === undefined) {
-        status(fragment.startsWith('^') ? 'Block unavailable' : 'Section unavailable');
-        continue;
-      }
-      if (this.postprocess && signal) {
-        markup = await this.postprocess(path, markup, signal);
-        if (signal.aborted) return;
-        if (!root.contains(element)) continue;
-      }
-      if (this.markupLength + markup.length > maxMarkupLength) {
-        status('Embed preview limit reached');
-        continue;
-      }
-      const length = markup.length;
-      this.markupLength += length;
-      undo?.(() => { this.markupLength -= length; });
-      const content = document.createElement('div');
-      content.className = 'note-embed-content';
-      content.dataset.embedPath = path;
-      content.innerHTML = markup;
-      element.append(content);
-      const cleanup = onContent?.(content, note.source, { path, fragment, depth: trail.length }, link,
-        fragment.startsWith('^') ? note.note.blockSource(fragment.slice(1)) : undefined);
-      if (cleanup) undo?.(cleanup);
-      if (root.contains(content)) await this.expandLevel(content, path, [...trail, key], onContent, signal, undo);
     }
   }
 }

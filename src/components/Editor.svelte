@@ -9,7 +9,7 @@
 </script>
 
 <script lang="ts">
-  import { flushSync, mount, onMount, unmount } from 'svelte';
+  import { flushSync, mount, onMount, unmount, untrack } from 'svelte';
   import { Compartment, EditorState, Prec, StateEffect, StateField, Transaction, findClusterBreak } from '@codemirror/state';
   import { Decoration, EditorView, WidgetType, drawSelection, keymap, lineNumbers } from '@codemirror/view';
   import { defaultKeymap, deleteLine, history, historyKeymap, isolateHistory, redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
@@ -87,6 +87,7 @@
   import type { Table, TableCommand } from '../lib/markdown-tables';
   import { wikiSyntax } from '../lib/markdown';
   import { MarkdownAttachments } from '../lib/markdown-attachments';
+  import type { WatchMarkdownNote } from '../lib/markdown-embeds';
   import { createMarkdownHydrator } from '../lib/markdown-hydration';
   import type { MarkdownPreviewOptions } from '../lib/markdown-hydration';
   import type { PluginTaskEdit } from '@lode/plugin-sdk';
@@ -106,12 +107,13 @@
   let {
     value, title, titleIcon, readonly = false, fileChangePending, quietFileChange = false, live, showLineNumbers, toolbar, typewriter, writingContext,
     showInsert, insertMenuOpen, toolbarMenuOpen, oninsertmenu, ontoolbarmenu,
-    path, resolver, vault, readNote, saveBlockEmbed, heading, headingColors, caret, typography, keyboard, pdfOcr,
+    path, resolver, vault, readNote, noteSource, saveBlockEmbed, heading, headingColors, caret, typography, keyboard, pdfOcr,
     markdownLint = false, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, allowAttachments = false, attachmentLink, ontoggleoverwrite,
     oncommanderror, oncopy, oninserttemplate, oninsertemoji, oninsertfootnote, onfindreplace, transform, analyzeFootnotes,
   }: MarkdownPreviewOptions & {
     value: string;
+    noteSource?: (path: string) => string | undefined;
     title?: string;
     titleIcon?: ProjectIcon;
     readonly?: boolean;
@@ -316,6 +318,20 @@
     view.dispatch({ effects });
   });
 
+  const watchNote: WatchMarkdownNote = (target, update) => {
+    const snapshot = () => target === path ? value : noteSource?.(target);
+    let source = untrack(snapshot);
+    update(source);
+    return $effect.root(() => {
+      $effect(() => {
+        const next = snapshot();
+        if (next === source) return;
+        source = next;
+        untrack(() => update(next));
+      });
+    });
+  };
+
   $effect(() => {
     const view = editor;
     if (!live || !view) return;
@@ -323,7 +339,7 @@
     const mount = createMarkdownHydrator(attachments, {
       path, resolver, vault, readNote, saveBlockEmbed: readonly ? undefined : saveBlockEmbed,
       searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer,
-      trustedMarkdown, pluginSyntax, pluginSerializers, listPattern, draft: value, signal: controller.signal, onLayout: () => view.requestMeasure(),
+      trustedMarkdown, pluginSyntax, pluginSerializers, listPattern, watchNote, signal: controller.signal, onLayout: () => view.requestMeasure(),
     });
     const hydrated = new WeakSet<HTMLElement>();
     hydrateLive = (root) => {
@@ -334,7 +350,9 @@
         return () => { hydrated.delete(root); cleanup(); };
       });
     };
-    for (const block of view.dom.querySelectorAll<HTMLElement>('.cm-live-block, .cm-live-asset, .cm-live-math, .cm-live-directive, .cm-live-table-value:has(*)')) hydrateLive(block);
+    untrack(() => {
+      for (const block of view.contentDOM.querySelectorAll<HTMLElement>('.cm-live-block, .cm-live-asset, .cm-live-math, .cm-live-directive, .cm-live-table-value:has(*)')) hydrateLive?.(block);
+    });
     return () => { controller.abort(); hydrateLive = undefined; };
   });
 

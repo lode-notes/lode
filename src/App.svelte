@@ -328,6 +328,8 @@
     return confirm(`Allow ${plugin.manifest.name} to handle the ${source} “${request.action}” in this project?`,
       { title: 'Run plugin hook', kind: 'warning', okLabel: 'Run hook', cancelLabel: 'Cancel' });
   });
+  const canvasViewer = $derived(trustedPlugins.canvasViewers[0]);
+  const canvasEmbeds = $derived(canvasViewer && canvasNavigation.map((navigation) => ({ ...navigation, mount: canvasViewer.mount })));
   const trustedMarkdown = $derived.by((): import('./lib/markdown-hydration').MarkdownPreviewOptions['trustedMarkdown'] => {
     const legacy = trustedPlugins.markdown.length > 0;
     const scoped = trustedPlugins.markdownHooks.length > 0;
@@ -378,6 +380,11 @@
     const drafts = new Map([...model.documents].map(([path, document]) => [path, document.draft]));
     return (path: string) => drafts.get(path) ?? model.previewNote(path, vault);
   });
+  const readLivePreviewNote = $derived.by(() => {
+    const vault = model.vault;
+    return (path: string) => model.previewNote(path, vault);
+  });
+  const livePreviewNoteSource = (path: string) => model.currentNoteSource(path);
   const saveBlockEmbed = $derived.by((): import('./lib/block-embed-editor').SaveBlockEmbed => {
     const vault = model.vault;
     return (path, id, expected, markdown) => model.saveBlockEmbed(vault, path, id, expected, markdown);
@@ -8248,7 +8255,6 @@
         {@const document = model.documents.get(current.active)}
         {@const pluginTab = communityTabs.get(current.active)}
         {@const trustedView = trustedPlugins.views.find(({ path }) => path === current.active)}
-        {@const canvasViewer = trustedPlugins.canvasViewers[0]}
         {@const viewer = model.vault && !current.active.startsWith(pluginTabPrefix) ? trustedPlugins.fileViewers.find(({ extension }) =>
           current.active.toLowerCase().endsWith('.' + extension)) : undefined}
         {@const fileView = !trustedView && !viewer ? attachmentPluginPanel(current.active) : undefined}
@@ -8346,9 +8352,9 @@
                {@const blockFocus = ui.blockFocus?.document === document ? ui.blockFocus : undefined}
                {@const onrename = (title: string) => renameInlineTitle(document, title)}
                {@const previewOptions = {
-                 path: document.active, vault: model.vault, resolver: model.resolver, readNote: readPreviewNote, saveBlockEmbed, pluginSyntax, pluginSerializers,
+                  path: document.active, vault: model.vault, resolver: model.resolver, saveBlockEmbed, pluginSyntax, pluginSerializers,
                  searchEmbeds: searchEmbeds[index], baseEmbeds: baseEmbeds[index],
-                 canvasEmbeds: canvasViewer && { ...canvasNavigation[index], mount: canvasViewer.mount }, pluginRenderer: communityRenderer, postprocess: postprocessMarkdown,
+                  canvasEmbeds: canvasEmbeds?.[index], pluginRenderer: communityRenderer, postprocess: postprocessMarkdown,
                  trustedMarkdown, listPattern,
                }}
                {#if !singlePane && (toolbarPlugins.some(({ location }) => location === 'note') || trustedPlugins.widgets.some(({ location }) => location === 'note'))}
@@ -8383,7 +8389,7 @@
                      {/if}
                    </div>
                    {#if block}
-                     <Preview {...previewOptions} source={document.draft} sanitizedMarkup={withMarkdownSerializers(pluginSerializers, block.render)}
+                      <Preview {...previewOptions} readNote={readPreviewNote} source={document.draft} sanitizedMarkup={withMarkdownSerializers(pluginSerializers, block.render)}
                        onclosefind={readingFind?.ui === ui && readingFind.path === document.active ? () => closeReadingFind(index) : undefined}
                        onnavigate={(link) => navigate(link, index)} oncontextmenu={(event, target) => previewContextMenu(event, index, target)}>
                        <section class="block-backlinks" aria-label="Block backlinks">
@@ -8428,7 +8434,8 @@
                           oninsertmenu={(trigger) => toggleInsertMenu(trigger, index)}
                           ontoolbarmenu={(event) => panelButtonContextMenu(event, 'formatting', id)}
                           typewriter={layout.typewriter} writingContext={distractionFree && index === focusedPane ? layout.writingContext : undefined}
-                            {...previewOptions} pluginEditor={communityEditor} heading={ui.heading} {markdownLint} {markdownFormatOptions} taskEdit={trustedPlugins.editTask}
+                             {...previewOptions} readNote={readLivePreviewNote} noteSource={livePreviewNoteSource}
+                             pluginEditor={communityEditor} heading={ui.heading} {markdownLint} {markdownFormatOptions} taskEdit={trustedPlugins.editTask}
                            headingColors={colors && new Map(coloredSections.flatMap((section) => colors[section.id] ? [[section.from, colors[section.id]]] : []))}
                            caret={caretPreferences} typography={theme.typography} {keyboard} {pdfOcr} ontoggleoverwrite={() => updateCaret({ overwrite: !caretPreferences.overwrite })}
                           oncommanderror={(error) => uiError = message(error)}
@@ -8458,7 +8465,7 @@
                 {/if}
                 {#if mode === 'read' || mode === 'split'}
                   {#key document}
-                      <Preview {...previewOptions} source={document.draft} title={mode === 'read' ? title : undefined} {titleIcon} {onrename} heading={ui.heading}
+                       <Preview {...previewOptions} readNote={readPreviewNote} source={document.draft} title={mode === 'read' ? title : undefined} {titleIcon} {onrename} heading={ui.heading}
                       renderInBackground={renderLargePreview} afterEditor={mode === 'split' && document.draft.length >= backgroundNoteLength ? loadEditor() : undefined}
                       tasksDisabled={workspaceBusy} ontoggletask={(source, offset, checked) => togglePreviewTask(document, index, source, offset, checked)}
                       onclosefind={!blockFocus && mode === 'read' && readingFind?.ui === ui && readingFind.path === document.active
