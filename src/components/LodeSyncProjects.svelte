@@ -70,7 +70,6 @@
     | { type: 'unlock'; projectId: string; secret: string; recovery: boolean }
     | { type: 'link'; root: string; projectId: string; exclusive: boolean }
     | { type: 'open_cloud_project'; parent: string; name: string; projectId: string; recoveryCopy?: boolean }
-    | { type: 'export_cloud_project'; projectId: string; name: string }
     | { type: 'list_project_backups'; projectId: string }
     | { type: 'open_project_backup'; projectId: string; backupId: string; parent: string; name: string }
     | { type: 'locate_moved_project'; root: string; projectId: string }
@@ -1174,12 +1173,8 @@
 
 {#snippet projectBackups(projectId: string, name: string)}
   {#key projectId}
-    <LodeSyncProjectBackups disabled={blocked} onbusy={(working) => { backupBusy = working; }}
+    <LodeSyncProjectBackups {projectId} {name} disabled={blocked} onbusy={(working) => { backupBusy = working; }}
       list={() => request<ProjectBackup[]>({ type: 'list_project_backups', projectId })}
-      download={async () => {
-        const saved = await request<string | null>({ type: 'export_cloud_project', projectId, name });
-        return saved ? 'Project ZIP saved.' : null;
-      }}
       recover={(backupId, name) => recoverBackup(projectId, backupId, name)} />
   {/key}
 {/snippet}

@@ -1,14 +1,17 @@
 <script lang="ts" module>
-  export type ProjectBackup = { id: string; createdAt: string; notes: number; attachments: number; folders: number };
+  export type ProjectBackup = { id: string; createdAt: string; expiresAt?: string; notes: number; attachments: number; folders: number };
 </script>
 
 <script lang="ts">
   import SettingsBackButton from './SettingsBackButton.svelte';
+  import LodeSyncCloudExport from './LodeSyncCloudExport.svelte';
 
-  let { disabled, list, download, recover, onbusy }: {
+  let { projectId, name, mobile, disabled, list, recover, onbusy }: {
+    projectId: string;
+    name: string;
+    mobile?: boolean;
     disabled: boolean;
     list: () => Promise<ProjectBackup[]>;
-    download: () => Promise<string | null>;
     recover: (backupId: string, name: string) => Promise<void>;
     onbusy: (busy: boolean) => void;
   } = $props();
@@ -18,7 +21,6 @@
   let folder = $state('');
   let working = $state('');
   let error = $state('');
-  let notice = $state('');
   let backup = $derived(backups?.find(({ id }) => id === selected));
 
   const date = (value: string) => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -27,7 +29,7 @@
   async function run(status: string, task: () => Promise<void>) {
     if (disabled || working) return;
     working = status;
-    error = notice = '';
+    error = '';
     onbusy(true);
     try { await task(); }
     catch (failure) { error = typeof failure === 'string' ? failure : 'Lode Sync could not complete this action.'; }
@@ -57,12 +59,6 @@
     });
   }
 
-  function save() {
-    return run('Preparing the project ZIP…', async () => {
-      notice = (await download()) ?? '';
-    });
-  }
-
   function open() {
     if (!backup || !folder.trim()) return;
     const { id } = backup;
@@ -72,8 +68,8 @@
 </script>
 
 <div class="modal-form">
+  <LodeSyncCloudExport {projectId} {name} {mobile} disabled={disabled || !!working} {onbusy} />
   <div class="actions">
-    <button class="secondary" disabled={disabled || !!working} onclick={save}>Download whole project as ZIP</button>
     <button class="secondary" disabled={disabled || !!working} onclick={refresh}>{backups ? 'Refresh backups' : 'Recover project'}</button>
   </div>
   <p class="muted">Copies include the notes, folders, and attachments saved to Lode Sync.</p>
@@ -82,7 +78,7 @@
       <label>Backup date
         <select value={selected} disabled={disabled || !!working} onchange={(event) => select(event.currentTarget.value)}>
           {#each backups as entry (entry.id)}
-            <option value={entry.id}>{date(entry.createdAt)}</option>
+            <option value={entry.id}>{date(entry.createdAt)}{entry.expiresAt ? ` · Expires ${date(entry.expiresAt)}` : ''}</option>
           {/each}
         </select>
       </label>
@@ -96,6 +92,6 @@
   {:else if backups}
     <p class="muted" role="status">No daily backups are available yet. You can download the current cloud copy.</p>
   {/if}
-  {#if working || notice}<p role="status">{working || notice}</p>{/if}
+  {#if working}<p role="status">{working}</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
 </div>

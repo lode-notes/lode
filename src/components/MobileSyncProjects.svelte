@@ -711,11 +711,10 @@
         <button class="secondary" disabled={busy} onclick={listAttachments}>{attachments ? 'Refresh attachments' : 'Attachments'}</button>
       </div>
       {#key project}
-        <LodeSyncProjectBackups disabled={busy} onbusy={(working) => { busy = working; }}
+        <LodeSyncProjectBackups mobile projectId={project}
+          name={mobileSyncProjectName(project, localProjects.find(({ id }) => id === project)?.name)}
+          disabled={busy} onbusy={(working) => { busy = working; }}
           list={() => mobileSync<ProjectBackup[]>({ type: 'list_project_backups', project })}
-          download={() => mobileSync<string | null>({
-            type: 'export_cloud_project', project, name: mobileSyncProjectName(project, localProjects.find(({ id }) => id === project)?.name),
-          })}
           recover={async (backupId, name) => {
             const root = await mobileSync<string>({ type: 'open_project_backup', project, backupId, name });
             if (mounted) await onopenlocal(root);

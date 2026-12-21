@@ -66,6 +66,8 @@ pub(crate) enum Action {
         project: Uuid,
         name: String,
     },
+    CloudExportStatus { project: Uuid },
+    CancelCloudExport { project: Uuid },
     ListProjectBackups {
         project: Uuid,
     },
@@ -190,6 +192,8 @@ pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
         }
         Action::ExportProject { project, name } => archive::export_device(app, target, project, name).await,
         Action::ExportCloudProject { project, name } => archive::export_cloud(app, api, &target, project, &name).await,
+        Action::CloudExportStatus { project } => super::project_backup::status(&app, api, project).await,
+        Action::CancelCloudExport { project } => Ok(super::project_backup::cancel(project)),
         Action::ListProjectBackups { project } => {
             let mut state = STATE.lock().await;
             if !state.restore(api, &target).await? {

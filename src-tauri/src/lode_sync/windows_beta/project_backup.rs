@@ -1,17 +1,13 @@
+#[cfg(desktop)]
+use super::project::{local, recovery_parent};
 use super::{
     attachment::Metadata,
-    crypto,
+    credentials, crypto,
     pull::counter,
     record::{path_key, relative_path_ok, FileKind, Record},
-    Api, ApiError, Session,
+    Api, ApiError, Session, STATE,
 };
-#[cfg(desktop)]
-use super::{
-    credentials,
-    project::{local, recovery_parent},
-    STATE,
-};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 #[cfg(desktop)]
 use std::io::{self, ErrorKind};
@@ -22,7 +18,7 @@ use std::{
     path::Path,
 };
 #[cfg(desktop)]
-use tauri::{Manager, WebviewWindow};
+use tauri::WebviewWindow;
 #[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
@@ -33,8 +29,15 @@ const PAGE_SIZE: usize = 12;
 const MAX_BYTES: usize = 1024 * 1024 * 1024;
 const MAX_ENTRIES: usize = 20_000;
 const INVALID: &str = "Lode Sync returned an incomplete or invalid project backup.";
+const EXPIRED: &str =
+    "This project copy has expired. Start a new download or choose another backup date.";
 
-#[derive(Deserialize, PartialEq, Eq)]
+mod export;
+pub(super) use export::{cancel, status, Export};
+#[cfg(mobile)]
+pub(super) use export::{session, Job};
+
+#[derive(Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct Manifest {
     id: Uuid,
@@ -43,7 +46,7 @@ struct Manifest {
     counts: Counts,
 }
 
-#[derive(Default, Deserialize, PartialEq, Eq)]
+#[derive(Default, Deserialize, Serialize, PartialEq, Eq)]
 struct Counts {
     notes: usize,
     attachments: usize,
@@ -58,7 +61,7 @@ impl Counts {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Page {
     backup: Manifest,
@@ -241,7 +244,7 @@ fn file_error(error: impl std::fmt::Display) -> String {
 
 fn request_error(error: ApiError) -> String {
     if error.postgres("P0002", "project backup expired or unavailable") {
-        return "This project copy has expired. Start the download again or choose another backup date.".into();
+        return EXPIRED.into();
     }
     if error.postgres("P0001", "too many project exports in progress") {
         return "Several copies of this project are being prepared. Wait for an export to finish and try again.".into();
@@ -266,19 +269,22 @@ async fn materialize(
     project: Uuid,
     backup_id: Uuid,
     destination: &mut Destination<'_>,
+    mut export: Option<&mut Export<'_>>,
 ) -> Result<()> {
     let mut after = None;
     let mut manifest: Option<Manifest> = None;
     let mut layout = Layout::default();
     let mut copied = Counts::default();
     loop {
-        let page: Page = api.post(
-            "rest/v1/rpc/lode_sync_read_project_backup",
-            Some(&session.access),
-            json!({ "p_project_id": project, "p_backup_id": backup_id, "p_after_item": after, "p_limit": PAGE_SIZE }),
-        ).await.map_err(request_error)?;
+        let page = match export.as_deref_mut() {
+            Some(export) => export.page(after).await?,
+            None => read_page(api, session, project, backup_id, after).await?,
+        };
         if page.backup.id != backup_id
             || manifest.as_ref().is_some_and(|saved| saved != &page.backup)
+            || export
+                .as_deref()
+                .is_some_and(|export| !export.matches(&page.backup))
             || page.items.len() > PAGE_SIZE
             || (page.next_item.is_some() && page.items.len() != PAGE_SIZE)
         {
@@ -289,6 +295,9 @@ async fn materialize(
             return Err("The project backup exceeds 20,000 entries.".into());
         }
         for row in page.items {
+            if let Some(export) = export.as_deref() {
+                export.check()?;
+            }
             let item: Uuid = serde_json::from_value(row["item_id"].clone()).map_err(|_| INVALID)?;
             if after.is_some_and(|previous| previous >= item)
                 || counter(row["revision"].as_str().ok_or(INVALID)?).map_err(|_| INVALID)? == 0
@@ -301,10 +310,16 @@ async fn materialize(
                 let (metadata, blob) =
                     Metadata::from_row(project, item, &row, key)?.ok_or(INVALID)?;
                 let path = layout.file(item, &metadata.path, metadata.plaintext_bytes as usize)?;
-                let data = blob
-                    .download(api, session, key)
-                    .await
-                    .map_err(|error| format!("Could not include “{}”. {error}", metadata.path))?;
+                let data = match export.as_deref_mut() {
+                    Some(export) => {
+                        export
+                            .attachment(item, &metadata, &blob, key, layout.bytes)
+                            .await?
+                    }
+                    None => blob.download(api, session, key).await.map_err(|error| {
+                        format!("Could not include “{}”. {error}", metadata.path)
+                    })?,
+                };
                 destination.write(&path, Some(&data))?;
                 copied.attachments += 1;
             } else {
@@ -327,6 +342,9 @@ async fn materialize(
                     }
                 }
             }
+            if let Some(export) = export.as_deref() {
+                export.progress(&copied, layout.bytes);
+            }
         }
         match page.next_item {
             Some(next) if Some(next) == after && copied.len() < expected.counts.len() => continue,
@@ -334,6 +352,20 @@ async fn materialize(
             _ => return Err(INVALID.into()),
         }
     }
+}
+
+async fn read_page(
+    api: &Api,
+    session: &Session,
+    project: Uuid,
+    backup: Uuid,
+    after: Option<Uuid>,
+) -> Result<Page> {
+    api.post(
+        "rest/v1/rpc/lode_sync_read_project_backup",
+        Some(&session.access),
+        json!({ "p_project_id": project, "p_backup_id": backup, "p_after_item": after, "p_limit": PAGE_SIZE }),
+    ).await.map_err(request_error)
 }
 
 pub(super) fn zip_name(name: &str) -> String {
@@ -345,38 +377,6 @@ pub(super) fn zip_name(name: &str) -> String {
     format!("{name}.zip")
 }
 
-pub(super) async fn build_zip(
-    api: &Api,
-    session: &Session,
-    key: &crypto::Key,
-    project: Uuid,
-    file: fs::File,
-) -> Result<fs::File> {
-    let mut zip = Destination::Zip(ZipWriter::new(file));
-    let manifest: Manifest = api
-        .post(
-            "rest/v1/rpc/lode_sync_begin_project_export",
-            Some(&session.access),
-            json!({ "p_project_id": project }),
-        )
-        .await
-        .map_err(request_error)?;
-    let result = materialize(api, session, key, project, manifest.id, &mut zip).await;
-    // Maintenance also releases a lease if the app quits or the network drops.
-    let _ = api
-        .post::<Value>(
-            "rest/v1/rpc/lode_sync_end_project_export",
-            Some(&session.access),
-            json!({ "p_project_id": project, "p_backup_id": manifest.id }),
-        )
-        .await;
-    result?;
-    let Destination::Zip(zip) = zip else {
-        unreachable!()
-    };
-    zip.finish().map_err(file_error)
-}
-
 pub(super) async fn write_folder(
     api: &Api,
     session: &Session,
@@ -386,7 +386,16 @@ pub(super) async fn write_folder(
     staging: &Path,
 ) -> Result<()> {
     let mut destination = Destination::Folder(staging);
-    materialize(api, session, key, project, backup_id, &mut destination).await
+    materialize(
+        api,
+        session,
+        key,
+        project,
+        backup_id,
+        &mut destination,
+        None,
+    )
+    .await
 }
 
 #[cfg(desktop)]
@@ -396,7 +405,9 @@ pub(super) async fn export(
     project: Uuid,
     name: String,
 ) -> Result<Value> {
-    let app_id = &window.config().identifier;
+    use tauri::Manager;
+
+    let job = export::Job::new(project)?;
     let dialog_window = window.clone();
     let Some(destination) = local(move || {
         dialog_window
@@ -432,27 +443,20 @@ pub(super) async fn export(
         .tempfile_in(parent)
         .map_err(file_error)?;
 
-    let mut state = STATE.lock().await;
-    if !state
-        .restore(api, &credentials::target(app_id, &api.url))
-        .await?
-    {
-        return Err("Sign in to Lode Sync to download this project.".into());
-    }
-    let session = state.session.as_ref().expect("restored session");
+    let app_id = &window.config().identifier;
+    let target = credentials::target(app_id, &api.url);
+    let session = export::session(api, &target).await?;
     let key = credentials::read_project(&credentials::project_target(
         app_id, &api.url, session.id, project,
     ))?
     .ok_or("Unlock the cloud project before downloading it.")?;
-    let archive = build_zip(
-        api,
-        session,
-        &key,
-        project,
-        file.reopen().map_err(file_error)?,
-    )
-    .await?;
-    drop(state);
+    let mut export = Export::open(window.app_handle(), api, &target, session, job).await?;
+    let Some(archive) = export
+        .build_zip(&key, file.reopen().map_err(file_error)?)
+        .await?
+    else {
+        return Ok(Value::Null);
+    };
     archive.sync_all().map_err(file_error)?;
     drop(archive);
     if replace {
@@ -460,6 +464,7 @@ pub(super) async fn export(
     } else {
         file.persist_noclobber(&destination).map_err(file_error)?;
     }
+    export.complete().await;
     Ok(json!(destination))
 }
 
@@ -534,6 +539,8 @@ mod tests {
             let attachment = Uuid::new_v4();
             let key = Zeroizing::new([42; 32]);
             let attachment_item = Uuid::from_u128(2);
+            let second_item = Uuid::from_u128(5);
+            let second_attachment = Uuid::new_v4();
             let record = |item, revision, kind, label, attachment, plain: Vec<u8>| {
                 let operation = Uuid::new_v4();
                 let sealed = crypto::Content::Record {
@@ -608,28 +615,57 @@ mod tests {
                 .encode()
                 .unwrap(),
             );
-            let manifest = json!({"id":backup,"createdAt":"2026-12-20T12:00:00Z","notes":2,"attachments":1,"folders":1});
-            let page = json!({ "backup": manifest, "items": [note, attachment_row, empty, duplicate], "nextItem": null });
+            let second_row = record(
+                second_item,
+                "5",
+                crypto::Kind::Attachment,
+                "attachment",
+                Some(second_attachment),
+                serde_json::to_vec(&Metadata {
+                    path: "Second.pdf".into(),
+                    ..metadata
+                })
+                .unwrap(),
+            );
+            let second_blob = crypto::Content::Blob {
+                project,
+                item: second_item,
+                attachment: second_attachment,
+            }
+            .encrypt(&key, b"%PDF\0")
+            .unwrap();
+            let manifest = json!({"id":backup,"createdAt":"2026-12-20T12:00:00Z","notes":2,"attachments":2,"folders":1});
+            let page = json!({ "backup": manifest, "items": [note, attachment_row, empty, duplicate, second_row], "nextItem": null });
             let read = "/rest/v1/rpc/lode_sync_read_project_backup";
             let download = "/functions/v1/sync-download";
             let responses = [
                 (
                     "/rest/v1/rpc/lode_sync_begin_project_export",
+                    "200 OK",
                     manifest.to_string().into_bytes(),
                 ),
-                (read, page.to_string().into_bytes()),
-                (download, blob.to_vec()),
+                (read, "200 OK", page.to_string().into_bytes()),
+                (download, "200 OK", blob.to_vec()),
+                (download, "503 Service Unavailable", vec![]),
+                (
+                    "/rest/v1/rpc/lode_sync_renew_project_export",
+                    "204 No Content",
+                    vec![],
+                ),
+                (download, "200 OK", second_blob.to_vec()),
                 (
                     "/rest/v1/rpc/lode_sync_end_project_export",
+                    "200 OK",
                     b"null".to_vec(),
                 ),
-                (read, page.to_string().into_bytes()),
-                (download, blob.to_vec()),
+                (read, "200 OK", page.to_string().into_bytes()),
+                (download, "200 OK", blob.to_vec()),
+                (download, "200 OK", second_blob.to_vec()),
             ];
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
             let url = format!("http://{}/", listener.local_addr().unwrap());
             let server = std::thread::spawn(move || {
-                for (path, response) in responses {
+                for (path, status, response) in responses {
                     let (mut socket, _) = listener.accept().unwrap();
                     socket
                         .set_read_timeout(Some(Duration::from_secs(5)))
@@ -647,7 +683,7 @@ mod tests {
                     }
                     write!(
                         socket,
-                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                         response.len()
                     )
                     .unwrap();
@@ -667,11 +703,36 @@ mod tests {
                 access: "fixture".into(),
                 id: Uuid::nil(),
                 email: String::new(),
-                expires_at: Instant::now(),
+                expires_at: Instant::now() + Duration::from_secs(3600),
             };
-            let file = build_zip(&api, &session, &key, project, tempfile::tempfile().unwrap())
+            let staging = tempfile::tempdir().unwrap();
+            let dir = staging.path().join("checkpoint");
+            let start = || {
+                Export::open_in(
+                    dir.clone(),
+                    &api,
+                    "fixture",
+                    session.clone(),
+                    export::Job::new(project).unwrap(),
+                )
+            };
+            let mut export = start().await.unwrap();
+            assert!(export
+                .build_zip(&key, tempfile::tempfile().unwrap())
                 .await
+                .is_err());
+            drop(export);
+
+            // A fresh run uses the same snapshot, cached page, and completed
+            // attachment. It requests only the attachment that was interrupted.
+            let mut export = start().await.unwrap();
+            let file = export
+                .build_zip(&key, tempfile::tempfile().unwrap())
+                .await
+                .unwrap()
                 .unwrap();
+            export.complete().await;
+            assert!(!dir.exists());
             let mut zip = zip::ZipArchive::new(file).unwrap();
             let mut bytes = vec![];
             zip.by_name("Notes/Map.pdf")
@@ -679,6 +740,7 @@ mod tests {
                 .read_to_end(&mut bytes)
                 .unwrap();
             assert_eq!(bytes, b"%PDF\0");
+            assert_eq!(zip.by_name("Second.pdf").unwrap().size(), 5);
             let mut text = String::new();
             zip.by_name("Notes/Café.md")
                 .unwrap()

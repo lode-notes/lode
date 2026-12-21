@@ -179,10 +179,6 @@ export class MobileSyncVault extends DesktopVault {
     return mobileSync<MobileDeviceExport | null>({ type: 'export_project', project: this.project.id, name: this.name });
   }
 
-  exportCloudProject() {
-    return mobileSync<string | null>({ type: 'export_cloud_project', project: this.project.id, name: this.name });
-  }
-
   async changeNotes(title: string, changes: SyncedNoteChange[]) {
     const inputs = changes.map((change) => {
       const note = this.notes.get(change.path);

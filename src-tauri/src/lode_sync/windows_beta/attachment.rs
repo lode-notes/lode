@@ -131,6 +131,16 @@ impl Blob {
         session: &Session,
         key: &crypto::Key,
     ) -> Result<Zeroizing<Vec<u8>>, &'static str> {
+        let ciphertext = self.download_encrypted(api, session, |_| {}).await?;
+        self.verify(key, &ciphertext)
+    }
+
+    pub(super) async fn download_encrypted(
+        &self,
+        api: &Api,
+        session: &Session,
+        progress: impl Fn(usize),
+    ) -> Result<Vec<u8>, &'static str> {
         let expected = self.encrypted_len()?;
         let mut response = api
             .client
@@ -165,8 +175,12 @@ impl Blob {
                 return Err(INVALID_SIZE);
             }
             ciphertext.extend_from_slice(&chunk);
+            progress(self.plaintext_bytes.min(ciphertext.len().saturating_sub(FRAME_BYTES) as u64) as usize);
         }
-        self.verify(key, &ciphertext)
+        if ciphertext.len() != expected {
+            return Err(INVALID_SIZE);
+        }
+        Ok(ciphertext)
     }
 }
 

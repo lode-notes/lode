@@ -137,6 +137,12 @@ pub(crate) enum ProjectAction {
         project_id: uuid::Uuid,
         name: String,
     },
+    CloudExportStatus {
+        project_id: uuid::Uuid,
+    },
+    CancelCloudExport {
+        project_id: uuid::Uuid,
+    },
     ListProjectBackups {
         project_id: uuid::Uuid,
     },

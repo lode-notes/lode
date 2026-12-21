@@ -1231,8 +1231,13 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
     { type: 'open_cloud_project', parent: '/Projects', name: 'Recovery', projectId, recoveryCopy: true },
   ]);
   await sync.getByRole('button', { name: 'Download whole project as ZIP' }).click();
+  await sync.getByText('1 of 2 files · 512 bytes downloaded').waitFor();
+  await sync.getByRole('button', { name: 'Cancel download' }).click();
+  await sync.getByText('Download paused. Resume to continue from the saved files.').waitFor();
+  await sync.getByRole('button', { name: 'Resume ZIP download' }).click();
   await sync.getByText('Project ZIP saved.').waitFor();
   await sync.getByRole('button', { name: 'Recover project' }).click();
+  assert.equal(await sync.getByRole('option', { name: /Expires/ }).count(), 2);
   await sync.getByLabel('Backup date').selectOption('older-backup');
   await sync.getByText(/1 note, 1 attachment, 0 folders/).waitFor();
   await sync.getByLabel('Recovered folder name').fill('Dated recovery');
@@ -1240,6 +1245,8 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
   await sync.waitFor({ state: 'hidden' });
   await page.getByRole('tab', { name: 'Dated recovery', exact: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.syncBackups), [
+    { type: 'export_cloud_project', projectId, name: 'Recovery' },
+    { type: 'cancel_cloud_export', projectId },
     { type: 'export_cloud_project', projectId, name: 'Recovery' },
     { type: 'open_project_backup', parent: '/Projects', name: 'Dated recovery', projectId, backupId: 'older-backup' },
   ]);
@@ -1250,6 +1257,8 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
   window.syncBackups = [];
   window.expiredSyncTicks = 0;
   let reviewed = false;
+  let pauseDownload;
+  let exportPaused = false;
   const activity = () => ({ projectId, paused: false, downloadOnly: false, lastSuccess: Date.parse('2026-01-01T12:00:00Z'),
     uploads: ['Pending.md'], downloads: [], blocked: [], noteReviews: reviewed ? [] : ['Saved copy.md'], attachmentReviews: 0 });
   const versions = ['3', '2', '1'].map((revision) => ({ revision, recordedAt: `2026-01-0${revision}T12:00:00Z`,
@@ -1298,10 +1307,24 @@ test('Paid Sync shows activity, reviews saved copies, compares versions, and off
             case 'rebuild_sync': window.syncRepairs.push(action); return null;
             case 'locate_moved_project': window.syncRepairs.push(action); return { root: action.root };
             case 'open_cloud_project': window.syncRepairs.push(action); return { root: `${action.parent}/${action.name}` };
-            case 'export_cloud_project': window.syncBackups.push(action); return '/Projects/Recovery.zip';
+            case 'export_cloud_project':
+              window.syncBackups.push(action);
+              if (!exportPaused) return new Promise((resolve) => { pauseDownload = resolve; });
+              exportPaused = false;
+              return '/Projects/Recovery.zip';
+            case 'cloud_export_status': return {
+              running: !!pauseDownload, resumable: !!pauseDownload || exportPaused, cancellable: !!pauseDownload,
+              saving: false, files: 1, totalFiles: 2, bytes: 512,
+            };
+            case 'cancel_cloud_export':
+              window.syncBackups.push(action);
+              exportPaused = true;
+              pauseDownload(null);
+              pauseDownload = undefined;
+              return true;
             case 'list_project_backups': return [
-              { id: 'current-backup', createdAt: '2026-01-03T12:00:00Z', notes: 2, attachments: 0, folders: 1 },
-              { id: 'older-backup', createdAt: '2026-01-02T12:00:00Z', notes: 1, attachments: 1, folders: 0 },
+              { id: 'current-backup', createdAt: '2026-01-03T12:00:00Z', expiresAt: '2026-01-10T00:00:00Z', notes: 2, attachments: 0, folders: 1 },
+              { id: 'older-backup', createdAt: '2026-01-02T12:00:00Z', expiresAt: '2026-01-09T00:00:00Z', notes: 1, attachments: 1, folders: 0 },
             ];
             case 'open_project_backup': window.syncBackups.push(action); return { root: `${action.parent}/${action.name}` };
             default: return null;

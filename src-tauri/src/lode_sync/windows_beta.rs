@@ -95,16 +95,19 @@ impl Api {
         {
             return None;
         }
-        let client = crate::http::client_builder()
-            .timeout(Duration::from_secs(15))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .ok()?;
+        let client = Self::client(Duration::from_secs(15)).ok()?;
         Some(Self {
             url,
             key: key.into(),
             client,
         })
+    }
+
+    fn client(timeout: Duration) -> reqwest::Result<Client> {
+        crate::http::client_builder()
+            .timeout(timeout)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
     }
 
     async fn post<T: DeserializeOwned>(
@@ -371,6 +374,7 @@ struct User {
     email: String,
 }
 
+#[derive(Clone)]
 struct Session {
     access: String,
     id: Uuid,

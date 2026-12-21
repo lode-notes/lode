@@ -240,6 +240,7 @@
   import { listMobileProjects, mobileApp, mobilePrintAvailable, mobileProject, printMobileDocument } from './lib/mobile';
   import { listMobileSyncProjects, mobileSyncProjectName, refreshMobileSyncProjectNames, startMobileSync, syncedNoteLimit, type MobileDeviceExport, type MobileSyncProject, type MobileSyncProgress } from './lib/mobile-sync';
   import { MobileSyncVault } from './lib/mobile-sync-vault';
+  import LodeSyncCloudExport from './components/LodeSyncCloudExport.svelte';
   import { syncActivityLabel, syncSignInLabel, type SyncRound } from './lib/sync-activity';
 
   const desktop = isTauri();
@@ -3487,7 +3488,7 @@
     } finally { mobileProjectBusy = false; }
   }
 
-  async function exportProjectArchive(source: 'device' | 'cloud' = 'device') {
+  async function exportProjectArchive() {
     const vault = model.vault;
     if (!desktop || !vault || model.busy || mobileProjectBusy || exportBusy || recordingPhase) return;
     uiError = '';
@@ -3498,23 +3499,18 @@
     exportBusy = true;
     try {
       if (vault instanceof MobileSyncVault) {
-        if (source === 'cloud') {
-          const saved = await vault.exportCloudProject();
-          if (saved) mobileProjectStatus = saved;
+        const allEditsSaved = await model.flush();
+        if (model.vault !== vault) return;
+        const result = await vault.exportDeviceNotes();
+        if (!result) return;
+        const unsaved = allEditsSaved ? '' : ' Some open editor changes could not be saved and may be missing.';
+        if (inProjects) {
+          mobileDeviceExport = result;
+          mobileProjectStatus = result.saved + unsaved;
         } else {
-          const allEditsSaved = await model.flush();
-          if (model.vault !== vault) return;
-          const result = await vault.exportDeviceNotes();
-          if (!result) return;
-          const unsaved = allEditsSaved ? '' : ' Some open editor changes could not be saved and may be missing.';
-          if (inProjects) {
-            mobileDeviceExport = result;
-            mobileProjectStatus = result.saved + unsaved;
-          } else {
-            const report = result.unavailableAttachments.length || result.attachmentWarnings.length
-              ? ' See the attachment report inside the ZIP.' : '';
-            notify(result.saved + unsaved + report);
-          }
+          const report = result.unavailableAttachments.length || result.attachmentWarnings.length
+            ? ' See the attachment report inside the ZIP.' : '';
+          notify(result.saved + unsaved + report);
         }
       } else {
         if (!await model.prepareToLeave()) throw new Error('Save or resolve your note changes before continuing.');
@@ -9225,8 +9221,17 @@
         <button class="secondary" disabled={mobileProjectBusy || model.busy || exportBusy}
           onclick={() => exportProjectArchive()}>Export notes saved on this device</button>
         <p class="muted">Works offline and includes queued edits and saved conflict drafts.</p>
-        <button class="secondary" disabled={mobileProjectBusy || model.busy || exportBusy}
-          onclick={() => exportProjectArchive('cloud')}>Download complete cloud ZIP</button>
+        {#key model.vault.project.id}
+          <LodeSyncCloudExport mobile projectId={model.vault.project.id} name={model.vault.name}
+            label="Download complete cloud ZIP" disabled={mobileProjectBusy || model.busy || exportBusy || !!recordingPhase}
+            onbusy={(busy) => {
+              exportBusy = busy;
+              if (busy) {
+                modalError = mobileProjectStatus = '';
+                mobileDeviceExport = undefined;
+              }
+            }} />
+        {/key}
         <p class="muted">Requires a connection. Includes the notes, folders, and attachments saved to Lode Sync.</p>
       {:else if model.vault}
         <button class="secondary" disabled={mobileProjectBusy || model.busy || exportBusy}

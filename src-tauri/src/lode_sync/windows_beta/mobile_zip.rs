@@ -10,20 +10,23 @@ pub(super) async fn export_cloud(
     name: &str,
 ) -> Result<Value> {
     use super::super::project_backup;
-    let mut state = STATE.lock().await;
-    if !state.restore(api, target).await? {
-        return Err("Sign in to Lode Sync to download this project.".into());
-    }
-    let session = state.session.as_ref().expect("restored session");
+    let job = project_backup::Job::new(project)?;
+    let session = project_backup::session(api, target).await?;
     let key = target.project_key(session.id, project)?.ok_or("Unlock this project first.")?;
     let file = tempfile::tempfile().map_err(local_error)?;
-    let mut zip = project_backup::build_zip(api, session, &key, project, file).await?;
-    drop(state);
+    let mut export = project_backup::Export::open(&app, api, target, session, job).await?;
+    let Some(mut zip) = export.build_zip(&key, file).await? else {
+        return Ok(Value::Null);
+    };
     zip.rewind().map_err(local_error)?;
     let filename = project_backup::zip_name(name);
-    async_runtime::spawn_blocking(move || {
-        crate::mobile_projects::save_copy(&app, &filename, zip).map(|saved| json!(saved))
-    }).await.map_err(|_| "Could not save the project ZIP.")?
+    let saved = async_runtime::spawn_blocking(move || {
+        crate::mobile_projects::save_copy(&app, &filename, zip)
+    }).await.map_err(|_| "Could not save the project ZIP.")??;
+    if saved.is_some() {
+        export.complete().await;
+    }
+    Ok(json!(saved))
 }
 
 pub(super) async fn recover(

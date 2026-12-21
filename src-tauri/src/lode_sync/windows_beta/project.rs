@@ -796,6 +796,12 @@ pub(in crate::lode_sync) async fn dispatch(
     if let ProjectAction::ExportCloudProject { project_id, name } = action {
         return backup::export(&window, api, project_id, name).await;
     }
+    if let ProjectAction::CloudExportStatus { project_id } = action {
+        return backup::status(window.app_handle(), api, project_id).await;
+    }
+    if let ProjectAction::CancelCloudExport { project_id } = action {
+        return Ok(backup::cancel(project_id));
+    }
     let account = credentials::target(app_id, &api.url);
     // Serialize setup with sign-out and account changes so keys are saved only to the intended account.
     let mut state = STATE.lock().await;
@@ -1306,6 +1312,8 @@ pub(in crate::lode_sync) async fn dispatch(
             worker::compare_history(root, &path, &binding, &key, api, session, &item_id, &before, &after).await
         }
         ProjectAction::ExportCloudProject { .. }
+        | ProjectAction::CloudExportStatus { .. }
+        | ProjectAction::CancelCloudExport { .. }
         | ProjectAction::Discard { .. }
         | ProjectAction::Tick { .. }
         | ProjectAction::TrackNoteMove { .. }
