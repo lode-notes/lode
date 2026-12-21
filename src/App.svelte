@@ -8,6 +8,7 @@
   import { openUrl } from '@tauri-apps/plugin-opener';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
+  import ArrowDownWideNarrow from '@lucide/svelte/icons/arrow-down-wide-narrow';
   import BookOpen from '@lucide/svelte/icons/book-open';
   import Mic from '@lucide/svelte/icons/mic';
   import BookmarkIcon from '@lucide/svelte/icons/bookmark';
@@ -22,6 +23,7 @@
   import Command from '@lucide/svelte/icons/command';
   import Compass from '@lucide/svelte/icons/compass';
   import Paperclip from '@lucide/svelte/icons/paperclip';
+  import FilePlus from '@lucide/svelte/icons/file-plus';
   import FileText from '@lucide/svelte/icons/file-text';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import FolderPlus from '@lucide/svelte/icons/folder-plus';
@@ -3181,6 +3183,15 @@
       document.change(next);
       return true;
     } catch (error) { uiError = message(error); return false; }
+  }
+
+  function toggleTreeSortMenu(trigger: HTMLButtonElement) {
+    toggleButtonMenu(trigger, 'Sort files and folders', [(Object.keys(treeSortLabels) as TreeSort[]).map((sort) => ({
+      label: treeSortLabels[sort],
+      checked: sort === treePreferences.sort,
+      disabled: !model.vault && sort.startsWith('created-'),
+      run: () => setTreePreferences({ ...treePreferences, sort }),
+    }))], 'explorer');
   }
 
   function treeCreationActions(parent: string): ContextAction[] {
@@ -8300,14 +8311,8 @@
       style:--dock-width={`${compact ? 290 : layout.panels.explorer.width}px`} aria-label="Project sidebar"
       oncontextmenu={(event) => sidebarContextMenu(event, 'explorer')}>
       {@render dockHandle('explorer')}
-      <header class="vault-heading">
-        <h2 class="vault-name" title={model.vault?.root ?? projectName}>{projectName}</h2>
-      </header>
       {#if !desktop || model.vault}
         {@const noteShortcut = shortcutLabel(keyboard, 'search-notes')}
-        <button class="side-search" onclick={() => openPalette('notes')}><Search size={15} aria-hidden="true" /><span>Go to note</span>
-          {#if noteShortcut}<kbd>{noteShortcut}</kbd>{/if}
-        </button>
         <div class="section-tabs vault-tabs" role="tablist" aria-label="Project sidebar views">
           {#each explorerTabs as tab (tab)}
             <button id={`tab-${tab}`} role="tab" aria-controls={`panel-${tab}`} aria-selected={layout.explorerTab === tab} tabindex={layout.explorerTab === tab ? 0 : -1}
@@ -8316,30 +8321,32 @@
             </button>
           {/each}
         </div>
+        <div class="file-tree-options" role="group" aria-label="Project sidebar actions">
+          <button type="button" class="icon-button small" aria-label="Go to note" aria-haspopup="dialog"
+            title={noteShortcut ? `Go to note (${noteShortcut})` : 'Go to note'} onclick={() => openPalette('notes')}><Search size={16} /></button>
+          {#if layout.explorerTab === 'files'}
+            {#if model.vault}
+              <button type="button" class="icon-button small" aria-label="New note" title="New note" disabled={workspaceBusy} onclick={() => openNewNoteDialog()}><FilePlus size={16} /></button>
+              <button type="button" class="icon-button small" aria-label="New folder" title="New folder" disabled={workspaceBusy} onclick={() => openNewFolderDialog()}><FolderPlus size={16} /></button>
+            {/if}
+            <button id="file-sort-button" type="button" class="icon-button small" aria-label="Sort files and folders"
+              title={`Sort files and folders (${treeSortLabels[treePreferences.sort]})`}
+              aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'file-sort-button'}
+              onclick={(event) => toggleTreeSortMenu(event.currentTarget)}><ArrowDownWideNarrow size={16} /></button>
+            {#if model.vault}
+              <button type="button" class="icon-button small" aria-label="Select files" title="Select files" aria-pressed={!!selectedFiles}
+                disabled={workspaceBusy} onclick={() => selectedFiles = selectedFiles ? undefined : new Set()}><ListChecks size={16} /></button>
+            {/if}
+            {#if hiddenFolders.size}
+              <button type="button" class="icon-button small" title={showHiddenFolders ? 'Hide hidden folders' : 'Show hidden folders'} aria-label="Show hidden folders"
+                aria-pressed={showHiddenFolders} onclick={toggleShowHidden}><EyeOff size={16} /></button>
+            {/if}
+            {#if model.vault}
+              <button type="button" class="icon-button small" aria-label="Refresh project" title="Refresh project" disabled={workspaceBusy} onclick={refresh}><RefreshCw size={16} /></button>
+            {/if}
+          {/if}
+        </div>
         <div id="panel-files" class="sidebar-content files-panel" role="tabpanel" aria-labelledby="tab-files" hidden={layout.explorerTab !== 'files'}>
-          <div class="file-tree-options">
-            <select aria-label="Sort files and folders" value={treePreferences.sort}
-              onchange={(event) => setTreePreferences({ ...treePreferences, sort: event.currentTarget.value as TreeSort })}>
-              {#each Object.entries(treeSortLabels) as [value, label] (value)}
-                <option {value} disabled={!model.vault && value.startsWith('created-')}>{label}</option>
-              {/each}
-            </select>
-            <div class="section-actions">
-              {#if model.vault}
-                <button class="icon-button small" aria-label="New note" title="New note" disabled={workspaceBusy} onclick={() => openNewNoteDialog()}><Plus size={17} /></button>
-                <button class="icon-button small" aria-label="New folder" title="New folder" disabled={workspaceBusy} onclick={() => openNewFolderDialog()}><FolderPlus size={15} /></button>
-                <button class="icon-button small" aria-label="Select files" title="Select files" aria-pressed={!!selectedFiles}
-                  disabled={workspaceBusy} onclick={() => selectedFiles = selectedFiles ? undefined : new Set()}><ListChecks size={15} /></button>
-              {/if}
-              {#if hiddenFolders.size}
-                <button class="icon-button small" title={showHiddenFolders ? 'Hide hidden folders' : 'Show hidden folders'} aria-label="Show hidden folders"
-                  aria-pressed={showHiddenFolders} onclick={toggleShowHidden}><EyeOff size={15} /></button>
-              {/if}
-              {#if model.vault}
-                <button class="icon-button small" aria-label="Refresh project" title="Refresh project" disabled={workspaceBusy} onclick={refresh}><RefreshCw size={15} /></button>
-              {/if}
-            </div>
-          </div>
           {#if selectedFiles}
             <div class="file-selection">
               <button class="secondary" disabled={!selectedFiles.size || workspaceBusy} onclick={() => openMoveDialog([...selectedFiles ?? []])}>Move selected ({selectedFiles.size})</button>
@@ -8379,6 +8386,11 @@
             {/key}
           {/if}
         </div>
+        <footer class="vault-heading project-label">
+          <h2 class="vault-name" title={model.vault?.root ?? projectName}>{projectName}</h2>
+        </footer>
+      {:else}
+        <header class="vault-heading"><h2 class="vault-name">{projectName}</h2></header>
       {/if}
     </aside>
   {/if}

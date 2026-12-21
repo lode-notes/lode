@@ -2424,7 +2424,12 @@ test('keeps the editor and workspace steady while dragging notes between folders
 
 test('sorts project files by last edit, creation date, and file type', { timeout: 60_000 }, () =>
   withProject(async ({ page }) => {
-    const sort = page.getByRole('combobox', { name: 'Sort files and folders' });
+    const sort = page.getByRole('button', { name: 'Sort files and folders' });
+    const sortMenu = page.getByRole('menu', { name: 'Sort files and folders' });
+    const chooseSort = async (name) => {
+      await sort.click();
+      await sortMenu.getByRole('menuitemradio', { name, exact: true }).click();
+    };
     const tree = page.getByRole('navigation', { name: 'Project files' });
     const rows = tree.locator(':scope > [data-tree-path]');
     const files = tree.locator(':scope > [data-file-kind]');
@@ -2432,22 +2437,51 @@ test('sorts project files by last edit, creation date, and file type', { timeout
       await files.first().and(page.locator(`[data-tree-path="${path}"]`)).waitFor();
       assert.equal(await rows.first().getAttribute('data-tree-path'), 'images');
     };
-    await sort.selectOption('modified-desc');
+    await sort.press('Enter');
+    const activeSort = sortMenu.getByRole('menuitemradio', { name: 'Name A–Z', checked: true });
+    await activeSort.waitFor();
+    assert.equal(await activeSort.evaluate((item) => item === document.activeElement), true);
+    await sortMenu.getByRole('menuitemradio', { name: 'Last edited (newest)', exact: true }).click();
+    assert.equal(await sort.evaluate((button) => button === document.activeElement), true);
     await firstFile('Kept.md');
-    await sort.selectOption('modified-asc');
+    await chooseSort('Last edited (oldest)');
     await firstFile('00 Home.md');
-    await sort.selectOption('created-asc');
+    await chooseSort('Date created (oldest)');
     await firstFile('Copy.md');
-    await sort.selectOption('type');
+    await chooseSort('File type');
     await firstFile('Board.canvas');
+
+    await rows.first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Hide folder', exact: true }).click();
+    const resize = page.getByRole('separator', { name: 'Resize project sidebar' });
+    await resize.press('Home');
+    const tabs = page.getByRole('tablist', { name: 'Project sidebar views' });
+    const actions = page.getByRole('group', { name: 'Project sidebar actions' });
+    const buttons = await actions.getByRole('button').evaluateAll((items) => items.map((item) => ({
+      top: item.getBoundingClientRect().top,
+      right: item.getBoundingClientRect().right,
+      text: item.textContent.trim(),
+      tooltip: item.title,
+    })));
+    assert.equal(buttons.length, 7);
+    const tabsBounds = await tabs.boundingBox();
+    const actionsBounds = await actions.boundingBox();
+    assert.ok(buttons[0].top >= tabsBounds.y + tabsBounds.height);
+    assert.ok(buttons.every(({ top, right, text, tooltip }) =>
+      top === buttons[0].top && right <= actionsBounds.x + actionsBounds.width && !text && tooltip));
+
+    await actions.getByRole('button', { name: 'Go to note', exact: true }).click();
+    await page.getByPlaceholder('Search notes…', { exact: true }).waitFor();
   }));
 
 test('opens the legacy sample as a local folder with its edits and settings', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {
     const tree = page.getByRole('navigation', { name: 'Project files' });
     const row = (path) => tree.locator(`[data-tree-path="${path}"]`);
-    const sort = page.getByRole('combobox', { name: 'Sort files and folders' });
-    await sort.selectOption('type');
+    const sort = page.getByRole('button', { name: 'Sort files and folders' });
+    const sortMenu = page.getByRole('menu', { name: 'Sort files and folders' });
+    await sort.click();
+    await sortMenu.getByRole('menuitemradio', { name: 'File type', exact: true }).click();
     await row('Start here.md').dragTo(row('Archive'));
     await row('Archive/Start here.md').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Bookmark file' }).click();
@@ -2460,7 +2494,9 @@ test('opens the legacy sample as a local folder with its edits and settings', { 
     await page.evaluate(() => sessionStorage.setItem('fixture.installed', 'true'));
     await page.reload();
     await page.getByRole('tab', { name: 'Start here', exact: true, selected: true }).waitFor();
-    assert.equal(await sort.inputValue(), 'type');
+    await sort.click();
+    await sortMenu.getByRole('menuitemradio', { name: 'File type', exact: true, checked: true }).waitFor();
+    await page.keyboard.press('Escape');
     assert.equal(await row('Archive/Start here.md').getAttribute('aria-current'), 'page');
     assert.match(await read('Sample project/Archive/Start here.md'), /## Try the workspace/u);
     assert.match(await read('Sample project/Writing/Paste to Markdown.md'), /\[\[Start here\]\]/u);

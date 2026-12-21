@@ -75,7 +75,6 @@
   border-block-end: 1px solid var(--mocha-edge);
 }
 
-[data-lode-preset='catppuccin-mocha'] .side-search { min-height: 34px; }
 [data-lode-preset='catppuccin-mocha'] .tree-row[data-kind='folder'] > svg { color: var(--accent); }
 
 [data-lode-preset='catppuccin-mocha'] .workspace:not(.distraction-free) .note-panes:is([data-note-view='live'], [data-note-view='read']) > :is(.editor-pane, .reading-pane) {
