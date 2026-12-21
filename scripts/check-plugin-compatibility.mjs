@@ -27,6 +27,10 @@ function checkPorts() {
   const ports = join(starter, 'src', 'examples', 'ports');
   const tempRoot = realpathSync(tmpdir());
   const temp = mkdtempSync(join(tempRoot, 'lode-plugin-ports-'));
+  const fixtureEnv = { ...process.env };
+  // The app's release tag does not version the example plugin packages.
+  delete fixtureEnv.GITHUB_REF_TYPE;
+  delete fixtureEnv.GITHUB_REF_NAME;
   try {
     const source = join(temp, 'src');
     mkdirSync(source);
@@ -36,7 +40,7 @@ function checkPorts() {
       copyFileSync(manifest, join(temp, 'manifest.json'));
       const entry = join(port, 'index.ts').replaceAll('\\', '/');
       writeFileSync(join(source, 'index.ts'), `export { default } from ${JSON.stringify(entry)};\n`);
-      run(process.execPath, [join(starter, 'scripts', 'build.mjs')], temp);
+      run(process.execPath, [join(starter, 'scripts', 'build.mjs')], temp, fixtureEnv);
       const { id, version } = JSON.parse(readFileSync(manifest, 'utf8'));
       checkPackage(join(temp, 'dist', `${id}-${version}.lode-plugin`), join(port, 'invocations.json'));
     }
