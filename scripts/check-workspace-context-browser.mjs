@@ -2754,20 +2754,22 @@ test('deleting a saved workspace requires confirmation and persists', { timeout:
   assert.equal(await remove.count(), 0);
 }));
 
-test('panel buttons find, bookmark, insert and arrange the open note', { timeout: 90000 }, () => withApp(async (page) => {
+test('workspace controls find, insert and arrange the open note, with bookmarks in its context menu', { timeout: 90000 }, () => withApp(async (page) => {
   const header = page.getByRole('banner', { name: 'Workspace layout' });
   const findButton = header.getByRole('button', { name: 'Find in note' });
   await findButton.click();
   await page.locator('.cm-search input[name="search"]:focus').waitFor();
   await page.keyboard.press('Escape');
 
-  const bookmark = header.getByRole('button', { name: 'Bookmark note', pressed: true });
-  await header.getByRole('button', { name: 'Bookmark note' }).click();
-  await bookmark.waitFor();
-  assert.equal(await bookmark.locator('svg').getAttribute('fill'), 'currentColor');
+  assert.equal(await header.getByRole('button', { name: 'Bookmark note', exact: true }).count(), 0);
+  const editor = page.locator('.cm-content');
+  await editor.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Bookmark file', exact: true }).click();
   await page.getByRole('tab', { name: 'Bookmarks' }).click();
-  await page.getByRole('tabpanel', { name: 'Bookmarks' }).getByText('Start here', { exact: true }).waitFor();
-  await bookmark.click();
+  const bookmark = page.getByRole('tabpanel', { name: 'Bookmarks' }).getByText('Start here', { exact: true });
+  await bookmark.waitFor();
+  await editor.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Remove bookmark', exact: true }).click();
   await bookmark.waitFor({ state: 'detached' });
 
   const view = header.getByRole('button', { name: /^Note view:/ });
@@ -2803,10 +2805,14 @@ test('panel buttons find, bookmark, insert and arrange the open note', { timeout
   await page.getByRole('menuitemcheckbox', { name: 'Find in note', checked: true }).click();
   await findButton.waitFor({ state: 'detached' });
 
-  const controls = header.getByRole('group', { name: 'Pane and layout controls' });
-  const layout = controls.getByRole('button', { name: 'Panes', exact: true });
-  const layoutSettings = controls.getByRole('button', { name: 'Layout', exact: true });
-  assert.equal(await page.getByRole('button', { name: 'Layout', exact: true }).count(), 1);
+  const layout = header.getByRole('button', { name: 'Panes', exact: true });
+  const rail = page.getByRole('navigation', { name: 'Workspace tools' });
+  const layoutSettings = rail.getByRole('button', { name: 'Layout', exact: true });
+  const appearanceBounds = await rail.getByRole('button', { name: 'Appearance', exact: true }).boundingBox();
+  const layoutBounds = await layoutSettings.boundingBox();
+  assert.equal(layoutBounds.x, appearanceBounds.x);
+  assert.ok(layoutBounds.y >= appearanceBounds.y + appearanceBounds.height);
+  assert.equal(await header.getByRole('button', { name: 'Layout', exact: true }).count(), 0);
   const chooseLayout = async (name) => {
     await layout.click();
     await page.getByRole('menu', { name: 'Pane layout' }).getByRole('menuitemradio', { name, exact: true }).click();

@@ -3068,12 +3068,13 @@
   }
 
   function noteContextActions(): ContextAction[] {
-    if (contextMenuMode === 'simple') return [];
     const path = activePath;
+    const bookmark = fileBookmarkAction(path);
+    if (contextMenuMode === 'simple') return [bookmark];
     return [
       { label: 'Save note', shortcut: shortcutLabel(keyboard, 'save'), run: () => note?.flush() },
       { label: 'Copy note link', run: () => copyNoteLink(path) },
-      fileBookmarkAction(path),
+      bookmark,
       { label: 'Show backlinks', run: () => showSidebar('backlinks') },
     ];
   }
@@ -8317,18 +8318,11 @@
             {/each}
           </div>
         {/if}
-        <button id="toggle-note-sidebar" class="icon-button" data-tooltip={toolbarTooltip(linksPanel ? 'Hide note sidebar' : 'Show note sidebar', 'sidebar')} aria-label="Toggle note sidebar"
-          aria-pressed={linksPanel} onclick={() => togglePanel('details')} oncontextmenu={(event) => sidebarContextMenu(event, 'details')}><PanelRight size={18} /></button>
         {#if note}
           {@const mode = views.find(({ id }) => id === view) ?? views[0]}
           {#if panelButtonVisible('find')}
             <button id="find-in-note-button" class="icon-button" type="button" data-tooltip={toolbarTooltip('Find in note', 'find')} aria-label="Find in note"
               disabled={workspaceBusy || view !== 'read' && !currentUI.blockFocus && !activeEditor} onclick={() => runPanelCommand('find')}><Search size={17} /></button>
-          {/if}
-          {#if panelButtonVisible('bookmark')}
-            <button class="icon-button" type="button" data-tooltip={toolbarTooltip(activeBookmarked ? 'Remove note bookmark' : 'Bookmark note', 'bookmark-file')}
-              aria-label="Bookmark note" aria-pressed={activeBookmarked} disabled={workspaceBusy}
-              onclick={() => runPanelCommand('bookmark-file')}><BookmarkIcon size={17} fill={activeBookmarked ? 'currentColor' : 'none'} /></button>
           {/if}
           {#if panelButtonVisible('view')}
             {@const modeTitle = mode.id === 'split' ? 'Source and preview' : mode.title}
@@ -8337,21 +8331,17 @@
               onclick={(event) => toggleNoteViewMenu(event.currentTarget)}><mode.icon size={17} /><ChevronDown size={11} /></button>
           {/if}
         {/if}
-        {#if !mobileApp || panelButtonVisible('split')}
-          <div class="workspace-layout-tools" role="group" aria-label="Pane and layout controls">
-            {#if panelButtonVisible('split')}
-              <button id="pane-layout-button" class="icon-button menu-button" type="button"
-                data-tooltip={toolbarTooltip('Arrange note panes', 'choose-pane-layout')} aria-label="Panes"
-                aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'pane-layout-button'} disabled={workspaceBusy}
-                onclick={(event) => togglePaneLayoutMenu(event.currentTarget)}><PaneLayoutIcon size={17} /><span>Panes</span><ChevronDown size={11} /></button>
-            {/if}
-            {#if !mobileApp}
-              <button class="icon-button" type="button" data-tooltip={toolbarTooltip('Workspace layout settings', 'layout')} aria-label="Layout" aria-haspopup="dialog"
-                onclick={() => showModal('layout')}><PanelsTopLeft size={17} /><span>Layout</span></button>
-            {/if}
+        {#if panelButtonVisible('split')}
+          <div class="workspace-layout-tools">
+            <button id="pane-layout-button" class="icon-button menu-button" type="button"
+              data-tooltip={toolbarTooltip('Arrange note panes', 'choose-pane-layout')} aria-label="Panes"
+              aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'pane-layout-button'} disabled={workspaceBusy}
+              onclick={(event) => togglePaneLayoutMenu(event.currentTarget)}><PaneLayoutIcon size={17} /><span>Panes</span><ChevronDown size={11} /></button>
           </div>
         {/if}
       </div>
+      <button id="toggle-note-sidebar" type="button" class="icon-button" data-tooltip={toolbarTooltip(linksPanel ? 'Hide note sidebar' : 'Show note sidebar', 'sidebar')} aria-label="Toggle note sidebar"
+        aria-pressed={linksPanel} onclick={() => togglePanel('details')} oncontextmenu={(event) => sidebarContextMenu(event, 'details')}><PanelRight size={18} /></button>
       {#if customWindowFrame}<WindowControls onerror={(error) => uiError = message(error)} />{/if}
     </div>
   </div>
@@ -8377,10 +8367,12 @@
       </button>
     {/if}
     <button class="icon-button" data-tooltip={toolbarTooltip('Settings', 'settings')} aria-label="Settings" data-tour="settings" onclick={() => showModal('settings')}><Settings size={18} /></button>
+    {@render projectPickerControl()}
     {#if !mobileApp}
       <button class="icon-button" data-tooltip={toolbarTooltip('Appearance', 'appearance')} aria-label="Appearance" onclick={() => openAppearance()}><Palette size={18} /></button>
+      <button class="icon-button" type="button" data-tooltip={toolbarTooltip('Workspace layout settings', 'layout')} aria-label="Layout" aria-haspopup="dialog"
+        onclick={() => showModal('layout')}><PanelsTopLeft size={18} /></button>
     {/if}
-    {@render projectPickerControl()}
   </nav>
   {/if}
 

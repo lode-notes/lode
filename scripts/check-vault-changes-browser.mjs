@@ -2509,6 +2509,12 @@ test('sorts project files by last edit, creation date, and file type', { timeout
     const header = page.getByRole('banner', { name: 'Workspace layout' });
     const tabs = header.getByRole('tablist', { name: 'Project sidebar views' });
     const toggle = header.getByRole('button', { name: 'Toggle project sidebar' });
+    if (await page.evaluate(() => /Win/.test(navigator.platform))) {
+      await header.getByRole('button', { name: 'Minimize window' }).waitFor();
+      const noteToggle = header.getByRole('button', { name: 'Toggle note sidebar' });
+      assert.equal(await noteToggle.evaluate((button) =>
+        button.nextElementSibling?.querySelector('button')?.getAttribute('aria-label')), 'Minimize window');
+    }
     const actions = page.getByRole('group', { name: 'Project sidebar actions' });
     const buttons = await actions.getByRole('button').evaluateAll((items) => items.map((item) => ({
       top: item.getBoundingClientRect().top,
