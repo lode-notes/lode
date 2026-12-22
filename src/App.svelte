@@ -9633,7 +9633,7 @@
         <div class="settings-row">
           <div>
             <label for="markdown-lint">Markdown linting</label>
-            <p id="markdown-lint-description" class="muted setting-description">Show diagnostics for heading levels, list markers, and whitespace.</p>
+            <p id="markdown-lint-description" class="muted setting-description">Off by default. Flags skipped heading levels, mixed bullet markers, and trailing whitespace as you write.</p>
           </div>
           <input id="markdown-lint" type="checkbox" class="settings-switch" role="switch" checked={markdownLint}
             aria-describedby="markdown-lint-description" onchange={toggleMarkdownLint} />
