@@ -59,7 +59,11 @@ interface IndexedNote extends Omit<NoteAnalysis, 'outline'> {
   text: string;
   source: string;
   outline?: NoteAnalysis['outline'];
+  version?: string;
 }
+
+type IndexedCanvas = Pick<IndexedNote, 'source' | 'tags' | 'aliases' | 'version'>;
+type FileMetadata = Awaited<ReturnType<DesktopVault['noteStamp']>>;
 
 interface IndexedTag { name: string; paths: string[] }
 export type NoteAudit = 'orphans' | 'no-outgoing' | 'duplicate-titles';
@@ -626,6 +630,7 @@ export class Workspace {
     if (JSON.stringify(this.pluginMarkdownSyntax) === JSON.stringify(rules)) return;
     this.pluginMarkdownSyntax = rules;
     this.clearNoteIndex();
+    this.canvasIndex.clear();
     if (this.vault) this.startIndex(this.vault, this.indexMisses);
     else this.indexSamples();
     for (const document of this.documents.values()) document.scheduleDraftAnalysis();
@@ -653,12 +658,13 @@ export class Workspace {
   readonly noteAnalysis = new NoteAnalysisClient();
   private readonly noteReads = new WeakMap<DesktopVault, Map<string, Promise<string>>>();
   private noteNavigation?: Promise<void>;
-  private canvasIndex = new SvelteMap<string, Pick<IndexedNote, 'source' | 'tags' | 'aliases'>>();
+  private canvasIndex = new SvelteMap<string, IndexedCanvas>();
   canvasChange = $state(0);
   private attachmentIndexVault = $state.raw<DesktopVault>();
   private attachmentIndex = new SvelteMap<string, CachedAttachment>();
   private attachmentCache = new SearchAttachmentCache();
-  private searchDates = new Map<string, NonNullable<Awaited<ReturnType<DesktopVault['noteStamp']>>>>();
+  private readonly fileMetadata = new Map<string, Promise<FileMetadata>>();
+  fileMetadataRevision = $state(0);
   private cachedWikiFiles?: { paths: ReadonlySet<string>; resolver: LinkResolver };
   private readonly wikiFiles = $derived.by(() => {
     const paths = new Set<string>();
@@ -736,6 +742,7 @@ export class Workspace {
   });
   readonly tagSchemas = $derived(collectTagSchemas(this.tagBranches, (path) => this.currentNoteSource(path)));
   private indexRun = 0;
+  private recheckingIndex = false;
   private readonly grantedRoots = new Set<string>();
   private scanningTree = false;
   readonly editorSession = crypto.randomUUID();
@@ -929,7 +936,8 @@ export class Workspace {
       this.savedLinkBuild = undefined;
       this.clearNoteIndex();
       this.canvasIndex.clear();
-      this.searchDates.clear();
+      this.fileMetadata.clear();
+      this.recheckingIndex = false;
       this.baseRevisions.clear();
       const document = requestedPath ? (isMarkdown(requestedPath) ? await this.readDocument(requestedPath) : undefined) : await this.openFirstNote(preferredNote);
       if (document) this.documents.set(document.active, document);
@@ -960,7 +968,7 @@ export class Workspace {
     const vault = this.vault;
     const [raw, stamp] = await Promise.all([
       vault?.synced ? vault.readEditableNote(path) : vault ? this.readNoteForWorkspace(vault, path) : this.sampleText(path),
-      vault && !vault.synced ? vault.noteStamp(path).catch(() => undefined) : undefined,
+      vault && !vault.synced ? this.readFileMetadata(vault, path, true) : undefined,
     ]);
     if (raw === undefined) throw new Error('This note could not be found.');
     const document = new NoteDocument(this, path, raw, stamp?.modifiedAt);
@@ -1021,7 +1029,7 @@ export class Workspace {
         if (vault) this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'deleted' });
       }
       this.removeIndexedNote(path);
-      this.searchDates.delete(path);
+      this.forgetFileMetadata(path);
     }
   }
 
@@ -1058,12 +1066,10 @@ export class Workspace {
     const moved = vault instanceof MobileSyncVault ? await this.retargetSyncedDocuments(vault, previous, entries) : new Map<string, string>();
     this.entries = this.withUnreadableEntries(entries, unreadableFolders);
     await this.refreshDocuments(vault);
-    this.clearNoteIndex();
-    this.canvasIndex.clear();
+    this.pruneFileCaches(new Map(this.entries.map(({ path, kind }) => [path, kind])));
     this.canvasChange++;
-    this.searchDates.clear();
     for (const { path } of entries) if (isBase(path)) this.bumpBase(path);
-    this.startIndex(vault, skippedFolders);
+    this.startIndex(vault, skippedFolders, true);
     return moved;
   }
 
@@ -1094,9 +1100,7 @@ export class Workspace {
       const before = new Map(previous.map(({ path, kind }) => [path, kind]));
       for (const { path, kind } of entries) if (kind !== 'folder' && !before.has(path)) this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'created' });
       for (const { path, kind } of previous) if (kind !== 'folder' && !paths.has(path)) this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'deleted' });
-      for (const path of this.index.keys()) if (paths.get(path) !== 'note') this.removeIndexedNote(path);
-      for (const path of this.canvasIndex.keys()) if (!paths.has(path)) this.canvasIndex.delete(path);
-      for (const path of this.searchDates.keys()) if (!paths.has(path)) this.searchDates.delete(path);
+      this.pruneFileCaches(paths);
       for (const document of this.documents.values()) {
         if (paths.get(document.active) !== 'note' && !document.dirty && !document.saving) this.removeDocument(document.active);
       }
@@ -1110,22 +1114,31 @@ export class Workspace {
     }
   }
 
-  async refreshWatchedNotes(paths: ReadonlySet<string>, signal: AbortSignal) {
+  async refreshWatchedFiles(paths: ReadonlySet<string>, signal: AbortSignal) {
     const vault = this.vault;
     if (!vault) return false;
     const listed = this.entries;
-    const notes = new Set(this.notes.map(({ path }) => path));
+    const files = listed.filter(({ path, kind }) => kind !== 'folder' && paths.has(path));
     const current = () => !signal.aborted && this.vault === vault && !this.busy && this.entries === listed;
-    for (const path of paths) {
+    for (let offset = 0; offset < files.length; offset += 6) {
       if (!current()) return false;
-      if (!notes.has(path) || this.documents.has(path)) continue;
-      const previous = this.index.get(path)?.source;
-      const text = await vault.readNote(path).catch(() => undefined);
+      const updated = await Promise.all(files.slice(offset, offset + 6).map(async ({ path, kind }) => {
+        const metadata = await this.readFileMetadata(vault, path, true);
+        if (!current() || kind !== 'note' || this.documents.has(path)) return true;
+        const previous = this.index.get(path)?.source;
+        const text = await vault.readNote(path).catch(() => undefined);
+        if (!current()) return false;
+        if (text === undefined || this.documents.has(path)) return true;
+        const source = editorText(text);
+        const indexed = this.index.get(path);
+        if (source !== indexed?.source && indexed?.source !== previous) return false;
+        this.indexSource(path, source, undefined, metadata?.key);
+        if (previous !== undefined && source !== previous) this.reportPluginOutsideEdit(vault, path, previous, text);
+        return true;
+      }));
       if (!current()) return false;
-      if (text === undefined || this.documents.has(path) || editorText(text) === this.index.get(path)?.source) continue;
-      if (this.index.get(path)?.source !== previous) return false;
-      this.indexNote(path, text);
-      if (previous !== undefined) this.reportPluginOutsideEdit(vault, path, previous, text);
+      this.fileMetadataRevision++;
+      if (updated.includes(false)) return false;
     }
     return true;
   }
@@ -1167,6 +1180,7 @@ export class Workspace {
   }
 
   reportPluginNoteChange(vault: DesktopVault, path: string, previous: string, current: string) {
+    this.forgetFileMetadata(path);
     this.onPluginEvent?.(vault, { type: 'note-save', path });
     this.reportPluginMetadata(vault, path, previous, current, 'lode');
   }
@@ -1260,20 +1274,32 @@ export class Workspace {
     return paths;
   }
 
-  private startIndex(vault: DesktopVault, skippedFolders: number) {
+  private pruneFileCaches(kinds: ReadonlyMap<string, VaultEntry['kind']>) {
+    for (const path of this.index.keys()) if (kinds.get(path) !== 'note') this.removeIndexedNote(path);
+    for (const path of this.canvasIndex.keys()) if (kinds.get(path) !== 'attachment') this.canvasIndex.delete(path);
+    for (const path of this.fileMetadata.keys()) if (!kinds.has(path) || kinds.get(path) === 'folder') this.fileMetadata.delete(path);
+  }
+
+  private startIndex(vault: DesktopVault, skippedFolders: number, recheck = false) {
+    recheck ||= this.recheckingIndex;
+    this.recheckingIndex = recheck;
     const run = ++this.indexRun;
     const current = () => run === this.indexRun && this.vault === vault;
     let listed = this.entries;
-    let paths: Set<string> | undefined;
-    const stillListed = (path: string) => {
+    let kinds: Map<string, VaultEntry['kind']> | undefined;
+    const stillListed = ({ path, kind }: VaultEntry) => {
       if (listed !== this.entries) {
         listed = this.entries;
-        paths = new Set(listed.map((entry) => entry.path));
+        kinds = new Map(listed.map(({ path, kind }) => [path, kind]));
       }
-      return !paths || paths.has(path);
+      return !kinds || kinds.get(path) === kind;
     };
-    const files = listed.filter(({ path, kind }) => kind === 'note' ? !this.index.has(path)
-      : kind === 'attachment' && isCanvas(path) && !this.canvasIndex.has(path));
+    const files = listed.filter(({ path, kind }) => {
+      if (kind === 'note') return recheck || !this.index.has(path);
+      if (kind === 'folder') return false;
+      return (isCanvas(path) && (recheck || !this.canvasIndex.has(path))) || (recheck && this.fileMetadata.has(path));
+    });
+    const waitForNavigation = async () => { while (this.noteNavigation) await this.noteNavigation; };
     this.scanningIndex = true;
     this.indexMisses = skippedFolders;
     this.canvasIndexMisses = 0;
@@ -1281,47 +1307,70 @@ export class Workspace {
       // Let the workspace mount the editor before starting background file reads.
       await new Promise((resolve) => setTimeout(resolve, 0));
       for (let offset = 0; offset < files.length; offset += 6) {
-        const notes: [string, IndexedNote][] = [];
-        const canvases: [string, Pick<IndexedNote, 'source' | 'tags' | 'aliases'>][] = [];
-        let noteMisses = 0;
-        let canvasMisses = 0;
-        for (const { path, kind } of files.slice(offset, offset + 6)) {
-          // Leave disk and worker capacity available for navigation, and never queue a
-          // vault's worth of reads behind a note the user is trying to open.
-          while (this.noteNavigation) await this.noteNavigation;
-          if (!current()) return;
-          if (!stillListed(path) || (kind === 'note' ? this.index.has(path) : this.canvasIndex.has(path))) continue;
-          try {
-            let text: string;
-            if (kind === 'note') text = await this.readNoteForWorkspace(vault, path);
-            else {
-              const bytes = await vault.readAttachmentWithin(path, canvasByteLimit);
-              if (!current()) return;
-              const { nodes, edges } = parseCanvas(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-              text = [...nodes, ...edges].map((item) => 'text' in item ? item.text : item.label).filter(Boolean).join('\n\n');
-            }
-            while (this.noteNavigation) await this.noteNavigation;
-            if (!current()) return;
-            if (kind === 'note' && this.index.has(path)) continue;
-            const source = editorText(text);
-            const analysis = await this.noteAnalysis.analyze(source, this.pluginMarkdownSyntax);
-            if (!current()) return;
-            if (kind === 'note') notes.push([path, { source, text: source.toLowerCase(), ...analysis }]);
-            else canvases.push([path, { source, tags: analysis.tags, aliases: [] }]);
-          } catch {
-            if (!current()) return;
-            if (kind === 'note') noteMisses++;
-            else canvasMisses++;
+        // Limit queued reads and worker jobs while leaving room for navigation.
+        await waitForNavigation();
+        if (!current()) return;
+        await Promise.all(files.slice(offset, offset + 6).map(async (file) => {
+          const { path, kind } = file;
+          const note = kind === 'note';
+          const indexed = () => note ? this.index.get(path) : this.canvasIndex.get(path);
+          const previous = indexed();
+          const previousVersion = previous?.version;
+          const currentFile = () => {
+            const latest = indexed();
+            return current() && stillListed(file) && latest?.source === previous?.source && latest?.version === previousVersion;
+          };
+          if (!stillListed(file) || (!recheck && previous)) return;
+          // Synced note stamps already read the entire note. Reuse its analysis by source instead.
+          const metadata = vault.synced ? undefined : await this.readFileMetadata(vault, path, recheck);
+          await waitForNavigation();
+          if (!currentFile()) return;
+          if (recheck && metadata) {
+            const document = this.documents.get(path);
+            if (document && !document.saving) document.lastSavedAt = metadata.modifiedAt;
           }
-        }
-        for (const [path, entry] of notes) if (stillListed(path) && !this.index.has(path)) this.setIndexedNote(path, entry);
-        for (const [path, entry] of canvases) if (stillListed(path) && !this.canvasIndex.has(path)) this.canvasIndex.set(path, entry);
-        this.indexMisses += noteMisses;
-        this.canvasIndexMisses += canvasMisses;
+          if ((!note && !isCanvas(path)) || (metadata && previousVersion === metadata.key)) return;
+          // A shared read may have started before the metadata lookup.
+          const version = this.noteReads.get(vault)?.has(path) ? undefined : metadata?.key;
+          try {
+            const text = note ? await this.readNoteForWorkspace(vault, path) : await this.readCanvasText(vault, path);
+            const source = editorText(text);
+            await waitForNavigation();
+            if (!currentFile()) return;
+            const latest = indexed();
+            if (latest?.source === source) {
+              latest.version = version;
+              return;
+            }
+            const analysis = await this.noteAnalysis.analyze(source, this.pluginMarkdownSyntax);
+            if (!currentFile()) return;
+            if (note) this.setIndexedNote(path, { source, text: source.toLowerCase(), version, ...analysis });
+            else this.canvasIndex.set(path, { source, tags: analysis.tags, aliases: [], version });
+          } catch {
+            if (!currentFile()) return;
+            if (note) {
+              this.removeIndexedNote(path);
+              this.indexMisses++;
+            } else {
+              this.canvasIndex.delete(path);
+              this.canvasIndexMisses++;
+            }
+          }
+        }));
+        if (!current()) return;
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
-      if (run === this.indexRun) this.scanningIndex = false;
-    })();
+    })().finally(() => {
+      if (run !== this.indexRun) return;
+      this.scanningIndex = this.recheckingIndex = false;
+      if (recheck) this.fileMetadataRevision++;
+    });
+  }
+
+  private async readCanvasText(vault: DesktopVault, path: string) {
+    const bytes = await vault.readAttachmentWithin(path, canvasByteLimit);
+    const { nodes, edges } = parseCanvas(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    return [...nodes, ...edges].map((item) => 'text' in item ? item.text : item.label).filter(Boolean).join('\n\n');
   }
 
   indexNote(path: string, text: string, analysis?: NoteAnalysis | Promise<NoteAnalysis>) {
@@ -1352,11 +1401,14 @@ export class Workspace {
     this.indexedAliases.clear();
   }
 
-  private indexSource(path: string, source: string, analysis?: NoteAnalysis | Promise<NoteAnalysis>) {
+  private indexSource(path: string, source: string, analysis?: NoteAnalysis | Promise<NoteAnalysis>, version?: string) {
     const previous = this.index.get(path);
-    if (previous?.source === source) return;
-    if (previous) this.searchDates.delete(path);
-    const entry = { source, text: source.toLowerCase() };
+    if (previous?.source === source) {
+      if (version !== undefined) previous.version = version;
+      return;
+    }
+    if (previous && version === undefined) this.forgetFileMetadata(path);
+    const entry = { source, text: source.toLowerCase(), version };
     const syntax = this.pluginMarkdownSyntax;
     if (!analysis && source.length < backgroundNoteLength) analysis = withMarkdownSyntax(syntax, () => analyzeNote(source));
     if (analysis && !(analysis instanceof Promise)) {
@@ -1368,7 +1420,7 @@ export class Workspace {
     this.setIndexedNote(path, pending);
     this.pendingNoteAnalysis++;
     void (analysis ?? this.noteAnalysis.analyze(source, syntax)).then((analysis) => {
-      if (this.index.get(path) === pending) this.setIndexedNote(path, { ...entry, ...analysis });
+      if (this.index.get(path) === pending) this.setIndexedNote(path, { ...entry, ...analysis, version: pending.version });
     }).catch(() => {
       if (this.index.get(path) !== pending) return;
       this.removeIndexedNote(path);
@@ -1456,6 +1508,21 @@ export class Workspace {
     this.searchRevisions = revisions;
   }
 
+  private readFileMetadata(vault: DesktopVault, path: string, refresh = false) {
+    const cached = this.fileMetadata.get(path);
+    if (!refresh && cached) return cached;
+    const read = vault.noteStamp(path).catch(() => {
+      if (this.fileMetadata.get(path) === read) this.fileMetadata.delete(path);
+      return undefined;
+    });
+    this.fileMetadata.set(path, read);
+    return read;
+  }
+
+  private forgetFileMetadata(path: string) {
+    if (this.fileMetadata.delete(path)) this.fileMetadataRevision++;
+  }
+
   async searchDatedCorpus(corpus: readonly SearchDocument[], signal: AbortSignal, useCache = true) {
     const vault = this.vault;
     if (!vault) return corpus;
@@ -1464,10 +1531,7 @@ export class Workspace {
       signal.throwIfAborted();
       if (vault !== this.vault) return corpus;
       const batch = await Promise.all(corpus.slice(offset, offset + 16).map(async (document) => {
-        const { path } = document;
-        const cached = useCache ? this.searchDates.get(path) : undefined;
-        const dates = cached ?? await vault.noteStamp(path).catch(() => undefined);
-        if (dates && !signal.aborted && vault === this.vault && !cached) this.searchDates.set(path, dates);
+        const dates = await this.readFileMetadata(vault, document.path, !useCache);
         return { ...document, modifiedAt: document.modifiedAt ?? dates?.modifiedAt, createdAt: dates?.createdAt, size: dates?.size };
       }));
       documents.push(...batch);
@@ -1903,6 +1967,7 @@ export class Workspace {
       if (new TextEncoder().encode(source).byteLength > 512 * 1024) throw new Error('Bases can be up to 512 KiB.');
       if (await vault.readBase(path) !== previous) throw new Error('This base changed on disk. Reload it before saving.');
       await vault.save(path, previous, source);
+      this.forgetFileMetadata(path);
       this.bumpBase(path);
     });
   }
@@ -2379,6 +2444,8 @@ export class Workspace {
       const targetText = new Map(change.updates.map((item) => [undo ? original?.get(item.path) ?? item.path : item.path, undo ? item.previous : item.markdown]));
       this.entries = this.entries.map((entry) => moved.has(entry.path) ? { ...entry, path: moved.get(entry.path)! } : entry);
       for (const [path, destination] of moved) {
+        this.forgetFileMetadata(path);
+        this.forgetFileMetadata(destination);
         const kind = kinds.get(path) ?? kinds.get(destination);
         if (this.documents.has(path)) {
           const raw = targetText.get(destination) ?? await vault.readNote(destination).catch(() => undefined);
@@ -2406,14 +2473,14 @@ export class Workspace {
     for (const { path, kind } of archiveEntries) {
       if (!restoring) this.removeDocument(path);
       this.removeIndexedNote(path);
-      this.searchDates.delete(path);
+      this.forgetFileMetadata(path);
       if (!restoring && kind === 'note') this.onPluginEvent?.(vault, { type: 'note-trash', path });
       else if (!restoring) this.onPluginFileChange?.(vault, { operation: 'trash', path, kind });
       if (restoring) this.onPluginEvent?.(vault, { type: 'file-restore', path, kind });
     }
     for (const { path: storedPath, previous, markdown } of change.updates) {
       const path = original?.get(storedPath) ?? storedPath;
-      if (!isMarkdown(path)) { this.canvasIndex.delete(path); continue; }
+      if (!isMarkdown(path)) { this.canvasIndex.delete(path); this.forgetFileMetadata(path); continue; }
       const raw = undo ? previous : markdown;
       this.documents.get(path)?.applyFileChange(path, raw);
       this.indexNote(path, raw);
@@ -2475,6 +2542,7 @@ export class Workspace {
       await stream.finish();
       this.addImportedFile(stream.path, vault);
       if (stream.replacing) {
+        this.forgetFileMetadata(stream.path);
         this.onPluginFileChange?.(vault, { operation: 'modify', path: stream.path, kind: 'attachment' });
         this.attachmentIndex.delete(stream.path);
         this.pluginDiskStamps.delete(stream.path);
@@ -2946,6 +3014,10 @@ export class Workspace {
         this.error = 'Could not move automatic backup history. ' + message(error);
       });
       this.entries = entries.map((entry) => paths.has(entry.path) ? { ...entry, path: paths.get(entry.path)! } : entry);
+      for (const [path, destination] of paths) {
+        this.forgetFileMetadata(path);
+        this.forgetFileMetadata(destination);
+      }
       const updatedText = new Map(updates.map(({ path, markdown }) => [path, markdown]));
       for (const [path, raw] of movedRaw) {
         const destination = paths.get(path)!;
@@ -3002,6 +3074,7 @@ export class Workspace {
     return this.manageNote(path, async (vault) => {
       await vault.trashNote(path, await vault.readNote(path));
       this.entries = this.entries.filter((entry) => entry.path !== path);
+      this.forgetFileMetadata(path);
       this.removeIndexedNote(path);
       this.removeDocument(path);
       if (this.indexing) this.startIndex(vault, this.indexMisses);

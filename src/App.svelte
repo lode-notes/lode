@@ -1389,7 +1389,6 @@
   const hiddenFolders = $derived(new Set(treePreferences.hidden));
   const visibleTree = $derived(showHiddenFolders || !hiddenFolders.size ? model.entries : model.entries.filter(({ path }) => !hiddenInTree(path)));
   const sortTreeByDate = $derived(treePreferences.sort.startsWith('modified-') || treePreferences.sort.startsWith('created-'));
-  let treeDateRefresh = $state(0);
   let treeDates = $state.raw<{ vault: NonNullable<typeof model.vault>; byPath: Map<string, SearchDocument> }>();
   const treeEntries = $derived.by(() => {
     if (!model.vault || !sortTreeByDate) return visibleTree;
@@ -1402,10 +1401,10 @@
   $effect(() => {
     const vault = model.vault;
     if (!vault || !sortTreeByDate) { treeDates = undefined; return; }
-    void treeDateRefresh;
+    void model.fileMetadataRevision;
     const files = model.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => ({ path }));
     const request = new AbortController();
-    void model.searchDatedCorpus(files, request.signal, false).then((dated) => {
+    void model.searchDatedCorpus(files, request.signal).then((dated) => {
       if (!request.signal.aborted) treeDates = { vault, byPath: new Map(dated.map((entry) => [entry.path, entry])) };
     }).catch((error) => { if (!request.signal.aborted) uiError = message(error); });
     return () => request.abort();
@@ -5250,7 +5249,7 @@
     if (reconcile) void pluginTransfers.prune().catch(() => {});
     if (changed) await reconcileTabs();
     if (!signal.aborted && paths.size) {
-      const [, updated] = await Promise.all([checkEditorFile(true, paths), model.refreshWatchedNotes(paths, signal)]);
+      const [, updated] = await Promise.all([checkEditorFile(true, paths), model.refreshWatchedFiles(paths, signal)]);
       return updated;
     }
     return true;
@@ -8145,7 +8144,7 @@
     if (event.key === null || event.key.startsWith(builtInSettingsPrefix)) builtInSettingsRevision++;
     if (event.key === sampleProjectStorageKey || event.key?.startsWith(sampleNoteStoragePrefix)) retargetVaultPaths(model.syncSamples());
   }}
-  onfocus={() => { if (sortTreeByDate) treeDateRefresh++; void checkEditorFile(true); void model.runScheduledBackups(); checkDailyAppUpdate(); }}
+  onfocus={() => { void checkEditorFile(true); void model.runScheduledBackups(); checkDailyAppUpdate(); }}
   onpagehide={() => { if (!desktopWindow) void model.flush(); }} />
 
 {#snippet dockHandle(panel: Panel)}

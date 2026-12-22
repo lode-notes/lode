@@ -284,6 +284,58 @@ test('project polling reconciles changes when the native watcher cannot start', 
   await tree.locator('[data-tree-path="Recovered by fallback.md"]').waitFor();
 }, installWatchFixture));
 
+test('date sorting reuses metadata and refresh reads only changed closed notes', { timeout: 60000 }, () => withApp(async (page) => {
+  await page.evaluate(() => {
+    const { add } = window.watchFixture;
+    add('00 Home.md', '# Home', 100);
+    add('Notes/First.md', '# First', 100);
+    add('Old folder/Nested/Moved.md', '# Moved', 100);
+    add('Unchanged/Deep/Keep.md', '# Keep', 100);
+    add('Alpha.md', '# Alpha', 2000);
+    add('Beta.md', '# Beta', 3000);
+    add('Photo.png', 'image', 1000);
+  });
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
+  await page.getByRole('navigation', { name: 'Project files' }).locator('[data-tree-path="00 Home.md"]').waitFor();
+  await page.waitForFunction(() => window.watchFixture.reads('Unchanged/Deep') === 2);
+  await page.getByText('Indexing project…', { exact: true }).waitFor({ state: 'hidden' });
+  await page.evaluate(() => window.watchFixture.clearFileReads());
+
+  const waitForOrder = (paths) => page.waitForFunction((expected) => {
+    const actual = [...document.querySelectorAll('nav[aria-label="Project files"] [data-tree-path]')]
+      .map((row) => row.dataset.treePath).filter((path) => expected.includes(path));
+    return actual.join('|') === expected.join('|');
+  }, paths);
+
+  await page.getByRole('button', { name: 'Sort files and folders', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Last edited (newest)', exact: true }).click();
+  await waitForOrder(['Beta.md', 'Alpha.md', 'Photo.png']);
+  assert.deepEqual(await page.evaluate(() => window.watchFixture.statReads()), [['Photo.png', 1]]);
+
+  await page.evaluate(() => {
+    const { add, emit, clearFileReads } = window.watchFixture;
+    clearFileReads();
+    add('Photo.png', 'image', 4000);
+    emit({ modify: { kind: 'metadata', mode: 'write-time' } }, ['Photo.png']);
+  });
+  await waitForOrder(['Photo.png', 'Beta.md', 'Alpha.md']);
+  assert.deepEqual(await page.evaluate(() => window.watchFixture.statReads()), [['Photo.png', 1]]);
+
+  await page.evaluate(() => {
+    window.watchFixture.clearFileReads();
+    window.watchFixture.add('Alpha.md', '# Alpha\n\nrefreshneedle', 5000);
+  });
+  await page.getByRole('button', { name: 'Refresh project', exact: true }).click();
+  await waitForOrder(['Alpha.md', 'Photo.png', 'Beta.md']);
+  const reads = new Map(await page.evaluate(() => window.watchFixture.noteReads()));
+  assert.equal(reads.get('Alpha.md'), 1);
+  assert.equal(reads.has('Beta.md'), false);
+  await page.getByRole('tab', { name: 'Search', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Search project', exact: true }).fill('refreshneedle');
+  await page.getByRole('list', { name: 'Search results', exact: true }).getByRole('button', { name: /Alpha\.md/u }).waitFor();
+}, installWatchFixture));
+
 test('plugin disk scans report each external attachment edit once', { timeout: 60000 }, () => withApp(async (page) => {
   const observations = await page.evaluate(async () => {
     const { Workspace } = await import('/src/lib/workspace.svelte.ts');
@@ -325,13 +377,15 @@ function installWatchFixture() {
     ['Unchanged/Deep/Keep.md', '# Keep'],
   ]);
   const reads = new Map();
+  const fileReads = new Map();
+  const metadataReads = new Map();
   const modifiedAt = new Map();
   const projectFolderRequests = [];
   let watcher;
   let failWatch = false;
   let attempted = false;
   const info = (path) => ({ isFile: typeof entries.get(path) === 'string', isDirectory: entries.get(path) === null, isSymlink: false,
-    mtime: modifiedAt.get(path) ?? null, size: entries.get(path)?.length ?? 0 });
+    mtime: modifiedAt.get(path) ?? null, birthtime: null, size: entries.get(path)?.length ?? 0 });
   window.isTauri = true;
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
@@ -353,9 +407,12 @@ function installWatchFixture() {
           return [...entries.keys()].filter((entry) => (entry.includes('/') ? entry.slice(0, entry.lastIndexOf('/')) : '') === path)
             .map((entry) => ({ name: entry.split('/').at(-1), ...info(entry) }));
         case 'plugin:fs|stat':
+          metadataReads.set(path, (metadataReads.get(path) ?? 0) + 1);
+          return info(path);
         case 'plugin:fs|lstat': return info(path);
         case 'plugin:fs|read_file':
           if (!entries.has(path)) throw new Error('File does not exist');
+          fileReads.set(path, (fileReads.get(path) ?? 0) + 1);
           return new TextEncoder().encode(entries.get(path));
         case 'save_project_text': {
           const current = entries.get(path);
@@ -377,6 +434,9 @@ function installWatchFixture() {
     reads: (path) => reads.get(path) ?? 0,
     clearReads: () => reads.clear(),
     directoryReads: () => [...reads],
+    clearFileReads: () => { fileReads.clear(); metadataReads.clear(); },
+    noteReads: () => [...fileReads],
+    statReads: () => [...metadataReads],
     emit: (type, paths, attrs = {}) => watcher.onmessage({ type, attrs,
       paths: paths.map((path) => '\\\\?\\' + `${root}/${path}`.replaceAll('/', '\\')) }),
   };
