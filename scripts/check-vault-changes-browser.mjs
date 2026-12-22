@@ -565,21 +565,27 @@ test('creates, opens, hides, and reveals folder notes in Files', { timeout: 60_0
     assert.equal(await read(nestedPath), '# Planning.md\n\nOwner: Pat\n');
 
     await row('images/Planning.md').getByRole('button', { name: 'Expand Planning.md' }).click();
-    await row(nestedPath).waitFor();
+    await row('images/Planning.md/Child.md').waitFor();
+    assert.equal(await row(nestedPath).count(), 0);
+    assert.equal(await row('images/images.md').count(), 0);
     await row('images/Planning.md/Child.md').click();
     await run('Open containing folder note');
     await page.getByRole('tab', { name: 'Planning.md', exact: true, selected: true }).waitFor();
     await run('Open containing folder note');
     await page.getByRole('tab', { name: 'images', exact: true, selected: true }).waitFor();
 
-    await run('Open settings');
-    const settings = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'General', exact: true }) });
-    await settings.getByRole('switch', { name: 'Hide duplicate folder note rows' }).check();
-    await settings.getByRole('button', { name: 'Close dialog' }).click();
-    await row(nestedPath).waitFor({ state: 'hidden' });
-    const folderLabel = row('images/Planning.md').getByRole('button', { name: 'Planning.md', exact: true });
+    const folderRow = row('images/Planning.md');
+    const folderLabel = folderRow.getByRole('button', { name: 'Planning.md', exact: true });
+    const selectedTab = (name) => page.getByRole('tab', { name, exact: true, selected: true });
+    await folderRow.getByRole('button', { name: 'Collapse Planning.md', exact: true }).click();
+    await selectedTab('images').waitFor();
     await folderLabel.click();
+    await selectedTab('Planning.md').waitFor();
+    assert.equal(await row('images/Planning.md/Child.md').count(), 0);
+    await folderRow.getByRole('button', { name: 'Expand Planning.md', exact: true }).click();
     await row('images/Planning.md/Child.md').waitFor();
+    await selectedTab('Planning.md').waitFor();
+    assert.equal(await row(nestedPath).count(), 0);
     assert.equal(await folderLabel.getAttribute('aria-current'), 'page');
 
     await page.getByRole('button', { name: 'Select files', exact: true }).click();

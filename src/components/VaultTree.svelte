@@ -17,7 +17,7 @@
   import ProjectIcon from './ProjectIcon.svelte';
   import type { ProjectIcon as Icon } from '../lib/project-icons';
 
-  let { entries, active, rootName = 'Project root', rootPath, contextPath, disabled, touch = false, selectedFiles, sort, hiddenFolders, folderNotes, hideFolderNoteFiles, reveal = { path: '' },
+  let { entries, active, rootName = 'Project root', rootPath, contextPath, disabled, touch = false, selectedFiles, sort, hiddenFolders, folderNotes, reveal = { path: '' },
     badges, iconFor, pluginDropTarget, ontoggleselection, onselect, oncontextmenu, onrootmenu, onmove }: {
     entries: readonly VaultEntry[];
     active: string;
@@ -30,7 +30,6 @@
     sort: TreeSort;
     hiddenFolders: ReadonlySet<string>;
     folderNotes?: ReadonlyMap<string, VaultEntry>;
-    hideFolderNoteFiles: boolean;
     reveal?: { path: string; target?: string };
     badges?: ReadonlyMap<string, readonly PluginFileTreeBadge[]>;
     iconFor?: (path: string, kind: VaultEntry['kind']) => Icon | undefined;
@@ -102,7 +101,7 @@
   }
 
   function hideNoteRow(entry: VaultEntry) {
-    return hideFolderNoteFiles && entry.kind === 'note' && reveal.target !== entry.path
+    return entry.kind === 'note' && reveal.target !== entry.path
       && folderNote(parentPath(entry.path))?.path === entry.path;
   }
 

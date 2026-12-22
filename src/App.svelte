@@ -8428,7 +8428,7 @@
           {#key vaultKey}
             <VaultTree entries={treeEntries} active={activeItem} rootName={projectName} rootPath={model.vault?.root}
               contextPath={menuRequest?.surface === 'explorer' ? menuRequest.row : undefined} disabled={workspaceBusy} {selectedFiles} sort={treePreferences.sort}
-              {hiddenFolders} {folderNotes} hideFolderNoteFiles={treePreferences.hideFolderNoteFiles} reveal={revealFolder} touch={mobileApp} ontoggleselection={toggleFileSelection}
+              {hiddenFolders} {folderNotes} reveal={revealFolder} touch={mobileApp} ontoggleselection={toggleFileSelection}
               badges={trustedPlugins.fileTreeBadges} iconFor={projectIconFor} pluginDropTarget={(path, source) => trustedPlugins.findDropTarget(path, source)}
               onselect={selectFromTree} oncontextmenu={treeContextMenu} onrootmenu={treeRootContextMenu} onmove={moveTreeEntry} />
           {/key}
@@ -8557,7 +8557,7 @@
                  {#if !desktop || model.vault}
                    {#key vaultKey}
                      <VaultTree entries={treeEntries} active={current.active} disabled={workspaceBusy} sort={treePreferences.sort}
-                       {hiddenFolders} {folderNotes} hideFolderNoteFiles={treePreferences.hideFolderNoteFiles}
+                       {hiddenFolders} {folderNotes}
                        iconFor={projectIconFor} onselect={(entry) => openFileTab(entry.path, index, panes, 'pane')} />
                    {/key}
                  {:else}
@@ -9722,18 +9722,10 @@
         <legend>File tree in {projectName}</legend>
         <div class="settings-row settings-group-row">
           <div><label for="folder-notes">Folder notes</label>
-            <p id="folder-notes-description" class="muted setting-description">Click a folder to open its matching note, e.g. Contacts/Contacts.md.</p>
+            <p id="folder-notes-description" class="muted setting-description">Click a folder name to open its matching note. Use the arrow to expand or collapse the folder.</p>
           </div>
           <input id="folder-notes" type="checkbox" class="settings-switch" role="switch" checked={treePreferences.folderNotes} aria-describedby="folder-notes-description"
             onchange={(event) => setTreePreferences({ ...treePreferences, folderNotes: event.currentTarget.checked })} />
-        </div>
-        <div class="settings-row settings-group-row">
-          <div><label for="hide-folder-note-files">Hide duplicate folder note rows</label>
-            <p id="hide-folder-note-files-description" class="muted setting-description">Show folder notes on their folder rows in Files. Use Reveal folder note file from the folder menu to show the Markdown file.</p>
-          </div>
-          <input id="hide-folder-note-files" type="checkbox" class="settings-switch" role="switch" checked={treePreferences.hideFolderNoteFiles}
-            disabled={!treePreferences.folderNotes} aria-describedby="hide-folder-note-files-description"
-            onchange={(event) => setTreePreferences({ ...treePreferences, hideFolderNoteFiles: event.currentTarget.checked })} />
         </div>
       </fieldset>
       {#if model.vault}

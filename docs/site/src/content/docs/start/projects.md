@@ -27,7 +27,7 @@ In **Files**, open a folder’s menu and choose **Create folder note**. The note
 
 Run **Open containing folder note** from the command palette to open the folder note for the current file. From a folder note, the same command opens the parent folder’s note when one exists.
 
-Under **Settings → General → File tree**, turn on **Hide duplicate folder note rows** to show folder notes on their folder rows. To work with the file itself in the tree, use **Reveal folder note file** from the folder menu or switch on **Select files**.
+Folder notes appear on their folder rows in **Files**. To work with the Markdown file directly, use **Reveal folder note file** from the folder menu or switch on **Select files**.
 
 ## Move, rename, or archive selected files
 

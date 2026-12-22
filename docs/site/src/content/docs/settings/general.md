@@ -24,7 +24,7 @@ In **Desktop**, **Close to tray** and **Minimize to tray** are both off by defau
 ## Links and project files
 
 - **Links → New wiki link paths** sets how the link picker and suggestions write new wiki links. Choose **Shortest unique path** or **Full project path**. **Update links after file changes** preserves existing targets when you move a file, rename it, or create a conflicting name. [Wiki links and backlinks](../notes/links.md)
-- Under **File tree**, **Folder notes** opens a matching Markdown note when you click a folder. **Hide duplicate folder note rows** keeps that file under the folder row until you reveal it. [Folder notes](../start/projects.md#folder-notes)
+- Under **File tree**, **Folder notes** opens a matching Markdown note when you click the folder name. Use the arrow to expand or collapse the folder. [Folder notes](../start/projects.md#folder-notes)
 - With a local project open, use **Attachments** to save new files beside the note, in an Attachments subfolder, or in a shared project folder. This section also opens **Attachment inspector**. [Attachments and inspection](../notes/attachments.md)
 
 ## Performance and preferences

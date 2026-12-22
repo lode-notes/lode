@@ -134,7 +134,6 @@ export interface TreePreferences {
   attachments: AttachmentLocation;
   attachmentCheckMinutes: AttachmentCheckInterval;
   folderNotes: boolean;
-  hideFolderNoteFiles: boolean;
 }
 
 const treeKeyPrefix = 'lode.file-tree.v1.';
@@ -163,7 +162,6 @@ export function normalizeTreePreferences(value: unknown): TreePreferences {
     attachments: normalizeAttachmentLocation(saved?.attachments),
     attachmentCheckMinutes: attachmentCheckIntervals.find((minutes) => minutes === saved?.attachmentCheckMinutes) ?? 0,
     folderNotes: saved?.folderNotes !== false,
-    hideFolderNoteFiles: saved?.hideFolderNoteFiles === true,
   };
 }
 
