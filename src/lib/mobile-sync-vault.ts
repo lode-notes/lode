@@ -114,7 +114,9 @@ export class MobileSyncVault extends DesktopVault {
     this.wrote();
   }
 
-  override async create(path: string, text: string) {
+  override async create(path: string, text: string, { createParents = true } = {}) {
+    const parent = parentPath(path);
+    if (!createParents && parent && !this.folders.has(parent)) throw new Error('The destination folder is no longer available.');
     const item = crypto.randomUUID();
     await mobileSync({ type: 'create_note', project: this.project.id, item, path, text });
     this.notes.set(path, { item, path, state: 'queued' });

@@ -34,6 +34,17 @@ export function folderNoteFilePath(folder: string) {
   return `${folder}/${fileName(folder)}.md`;
 }
 
+export function missingFolderNotePaths(entries: readonly VaultEntry[], unreadableFolders: readonly string[] = []) {
+  const noteKey = (path: string) => `${parentPath(path)}/${pathKey(fileName(path))}`;
+  const notes = new Set(entries.filter(({ kind }) => kind === 'note').map(({ path }) => noteKey(path)));
+  const unreadable = new Set(unreadableFolders);
+  return entries.flatMap(({ path, kind }) => {
+    if (kind !== 'folder' || !path || unreadable.has(path)) return [];
+    const note = folderNoteFilePath(path);
+    return notes.has(noteKey(note)) ? [] : [note];
+  });
+}
+
 export function indexFolderNotes(entries: readonly VaultEntry[]) {
   const notes = new Map<string, VaultEntry>();
   const variants = new Map<string, VaultEntry | null>();

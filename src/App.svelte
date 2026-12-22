@@ -4871,6 +4871,16 @@
     if (view === 'read') setView('live');
   }
 
+  async function createMissingFolderNotes() {
+    uiError = '';
+    const { created, skipped } = await model.createMissingFolderNotes();
+    if (created) notify(`Created ${created} blank folder ${created === 1 ? 'note' : 'notes'}.`);
+    else if (!skipped.length) notify('No missing folder notes.');
+    if (skipped.length) {
+      uiError = skipped.length === 1 ? skipped[0] : `Skipped ${skipped.length} folders. ${skipped[0]}`;
+    }
+  }
+
   async function createNamedNote(title: string, folder: string, content: (path: string) => string | RenderedTemplate, fixedPath?: string) {
     if (model.busy) return;
     const vault = model.vault;
@@ -7464,6 +7474,8 @@
         run: () => showModal('attachment-inspector'), keywords: 'scan check broken embeds duplicate images unused orphan files' },
       { id: 'timestamped-note', title: 'New timestamped note', detail: 'Project', icon: Plus, run: createTimestampedNote, keywords: 'create markdown timestamp scratch note' },
       { id: 'new-folder', title: 'New folder', detail: 'Project', icon: FolderPlus, run: () => openNewFolderDialog() },
+      { id: 'create-missing-folder-notes', title: 'Create missing folder notes', detail: 'Project', icon: FolderPlus,
+        run: createMissingFolderNotes, keywords: 'create folder note blank markdown all folders nested project wide' },
       { id: 'new-template', title: 'Create template', detail: 'Templates', icon: Plus, run: () => showModal('new-template') },
       { id: 'note-from-template', title: 'New note from template', detail: 'Templates', icon: FileText, run: () => openNoteFromTemplate() },
       { id: 'refresh', title: 'Refresh project', detail: 'Project', icon: RefreshCw, run: refresh, keywords: 'rescan reload files' },

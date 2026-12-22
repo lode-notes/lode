@@ -463,14 +463,23 @@ export class DesktopVault {
     }
   }
 
-  async create(path: string, markdown: string): Promise<NoteInfo> {
+  async create(path: string, markdown: string, { createParents = true } = {}): Promise<NoteInfo> {
     if (!isMarkdown(path)) throw new Error('Notes need an .md extension.');
     requirePortableProjectPath(path);
     const absolute = await this.absolute(path);
     const folder = parentPath(path);
     if (folder) {
-      const directory = await this.absolute(folder);
-      if (!(await exists(directory))) await mkdir(directory, { recursive: true });
+      if (createParents) {
+        const directory = await this.absolute(folder);
+        if (!(await exists(directory))) await mkdir(directory, { recursive: true });
+      } else {
+        const directory = await this.noteDirectory(path);
+        if (!directory) throw new Error('The destination folder is no longer available.');
+        const name = fileName(path).normalize('NFC').toLowerCase();
+        if (directory.entries.some((entry) => entry.name.normalize('NFC').toLowerCase() === name)) {
+          throw new Error('A file or folder with this name already exists.');
+        }
+      }
     }
     if (await exists(absolute)) throw new Error('A note with this name already exists.');
     await this.writeNew(absolute, markdown);

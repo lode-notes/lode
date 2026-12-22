@@ -32,7 +32,7 @@ import type { DraftContent, RecoveryItem, RecoveryVersion } from './recovery';
 import { firstSampleNote, loadSampleNotes, loadSampleProject, saveSampleNote, saveSampleProject } from './sample';
 import { DesktopVault, imageType, OutsideEdit, trashFolder } from './vault';
 import type { VaultEntry } from './vault';
-import { planRelocation, projectArchiveFolder, RelocationError } from './vault-organization';
+import { missingFolderNotePaths, planRelocation, projectArchiveFolder, RelocationError } from './vault-organization';
 import type { VaultMove } from './vault-organization';
 import { missingWikiNote, wikiSuggestions } from './wiki-completion';
 import { linkSettingsKey, loadLinkSettings } from './link-settings';
@@ -906,7 +906,7 @@ export class Workspace {
       const proposed = `${stem || 'Note'}${suffix}`;
       const safeName = portableProjectPath(`${proposed}.md`) ? proposed : `Note${suffix}`;
       const path = newNotePath(safeName, folder);
-      if (!taken.has(nameKey(fileName(path)))) return this.createInVault(vault, path, text, updateLinks);
+      if (!taken.has(nameKey(fileName(path)))) return this.createInVault(vault, path, text, { updateLinks });
     }
   }
 
@@ -1813,7 +1813,22 @@ export class Workspace {
   }
 
   async createNote(path: string, markdown: string, updateLinks = this.linkSettings.updateLinks) {
-    return this.manageVaultChange((vault) => this.createInVault(vault, path, markdown, updateLinks));
+    return this.manageVaultChange((vault) => this.createInVault(vault, path, markdown, { updateLinks }));
+  }
+
+  async createMissingFolderNotes() {
+    return this.manageVaultChange(async (vault) => {
+      const { entries, unreadableFolders } = await vault.list();
+      const skipped = unreadableFolders.map((folder) => `“${folder}” could not be read.`);
+      let created = 0;
+      for (const path of missingFolderNotePaths(entries, unreadableFolders)) {
+        try {
+          await this.createInVault(vault, path, '', { updateLinks: false, createParents: false });
+          created++;
+        } catch (error) { skipped.push(`“${path}” could not be created. ${message(error)}`); }
+      }
+      return { created, skipped };
+    });
   }
 
   async appendToNote(expected: DesktopVault, path: string, content: string, options: { initial?: string; heading?: { index: number; source: string } } = {}) {
@@ -1921,7 +1936,8 @@ export class Workspace {
     });
   }
 
-  private async createInVault(vault: DesktopVault, path: string, markdown: string, updateLinks = this.linkSettings.updateLinks) {
+  private async createInVault(vault: DesktopVault, path: string, markdown: string,
+    { updateLinks = this.linkSettings.updateLinks, createParents = true } = {}) {
     const destination = { path, markdown };
     const updates = updateLinks ? await this.linksAffectedByNewNote(vault, destination) : [];
     if (updates.length) {
@@ -1933,7 +1949,7 @@ export class Workspace {
         await this.reconcileVaultChange(vault);
         throw error;
       }
-    } else await vault.create(path, markdown);
+    } else await vault.create(path, markdown, { createParents });
 
     const folders: VaultEntry[] = [];
     for (let folder = parentPath(path); folder; folder = parentPath(folder)) {
@@ -3319,7 +3335,7 @@ export class Workspace {
           check('vault:write');
           await vault.checkPluginNotePath(path, true, scope.active);
           check('vault:write');
-          return this.createInVault(vault, path, markdown, false);
+          return this.createInVault(vault, path, markdown, { updateLinks: false });
         });
         return this.createNote(path, markdown);
       },

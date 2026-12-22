@@ -592,6 +592,34 @@ test('creates, opens, hides, and reveals folder notes in Files', { timeout: 60_0
     assert.equal(await row(nestedPath).getAttribute('aria-current'), 'page');
   }));
 
+test('creates blank folder notes throughout a project and skips existing notes on repeat', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    await page.evaluate(() => {
+      window.fixture.mkdir('images/Nested');
+      window.fixture.mkdir('Existing');
+      window.fixture.write('Existing/existing.MD', '# Keep this note\n');
+      window.fixture.write('images/Nested/Unrelated.md', '# Some content\n');
+    });
+    const run = async () => {
+      await page.keyboard.press('Control+k');
+      const palette = page.getByRole('dialog', { name: 'Command palette' });
+      await palette.getByRole('combobox').fill('>Create missing folder notes');
+      await page.keyboard.press('Enter');
+    };
+    await run();
+    await page.getByText('Created 2 blank folder notes.', { exact: true }).waitFor();
+    assert.equal(await read('images/images.md'), '');
+    assert.equal(await read('images/Nested/Nested.md'), '');
+    assert.equal(await read('Existing/existing.MD'), '# Keep this note\n');
+    assert.equal(await read('Existing/Existing.md'), null);
+    assert.equal(await read('Vault changes fixture.md'), null);
+
+    await page.evaluate(() => window.fixture.write('images/images.md', '# Edited afterwards\n'));
+    await run();
+    await page.getByText('No missing folder notes.', { exact: true }).waitFor();
+    assert.equal(await read('images/images.md'), '# Edited afterwards\n');
+  }));
+
 test('opens wiki path suffixes and keeps links intact when creating a same-name note', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {
     const tree = page.getByRole('navigation', { name: 'Project files' });

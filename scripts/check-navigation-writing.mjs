@@ -32,7 +32,7 @@ const { charactersChanged } = await server.ssrLoadModule('/src/lib/backup-settin
 const { normalizeLayout } = await server.ssrLoadModule('/src/lib/layout.ts');
 const { attachmentInput, attachmentName, transferAttachments } = await server.ssrLoadModule('/src/lib/attachments.ts');
 const { DesktopVault, imageType } = await server.ssrLoadModule('/src/lib/vault.ts');
-const { indexFolderNotes } = await server.ssrLoadModule('/src/lib/vault-organization.ts');
+const { indexFolderNotes, missingFolderNotePaths } = await server.ssrLoadModule('/src/lib/vault-organization.ts');
 const { summarizeTableValues } = await server.ssrLoadModule('/src/lib/markdown-table-formulas.ts');
 const { LinkResolver, linkFragment, newNotePath } = await server.ssrLoadModule('/src/lib/paths.ts');
 const { missingWikiNote, wikiSuggestions } = await server.ssrLoadModule('/src/lib/wiki-completion.ts');
@@ -191,6 +191,20 @@ test('folder notes accept a unique case or Unicode variant and prefer an exact n
   assert.equal(indexFolderNotes([alternate]).get('Café'), alternate);
   assert.equal(indexFolderNotes([alternate, another]).has('Café'), false);
   assert.equal(indexFolderNotes([alternate, exact, another]).get('Café'), exact);
+});
+
+test('missing folder notes use each folder’s name and skip existing Markdown variants', () => {
+  const folders = ['', 'Café', 'Café/Nested', 'CAFE', 'Café/Nested/Plan.md', 'Projects', 'projects', 'Unreadable'];
+  const entries = [
+    ...folders.map((path) => ({ path, kind: 'folder' })),
+    { path: 'Café/CAFE\u0301.MD', kind: 'note' },
+    { path: 'Projects/Projects.md', kind: 'note' },
+    { path: 'Café/Nested/Other.md', kind: 'note' },
+    { path: 'Café/Nested.md', kind: 'note' },
+  ];
+  assert.deepEqual(missingFolderNotePaths(entries, ['Unreadable']), [
+    'Café/Nested/Nested.md', 'CAFE/CAFE.md', 'Café/Nested/Plan.md/Plan.md.md', 'projects/projects.md',
+  ]);
 });
 
 test('tab eviction accounts for recent visits through back and forward navigation', () => {
