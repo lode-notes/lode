@@ -1,6 +1,8 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { CommandContext, CommunityNoteOperations, NoteInfo, NoteOperations, PluginAttachmentOperations, PluginEvent, PluginFileChange, PluginFrontmatter, PluginPermission, PluginSearchOptions, PluginSearchPage } from '@lode/plugin-sdk';
 import { SvelteMap } from 'svelte/reactivity';
+import { Text } from '@codemirror/state';
+import { markdownSnapshot, markdownText } from './editor-text';
 import { backupDue, backupTier, charactersChanged, loadBackupSettings, saveBackupSettings } from './backup-settings';
 import type { BackupSettings } from './backup-settings';
 import { attachmentBlock } from './attachments';
@@ -123,10 +125,14 @@ export function diskText(text: string, original: string) {
 
 export class NoteDocument {
   active = $state('');
-  draft = $state('');
+  draftDocument = $state.raw(Text.empty);
+  readonly draft = $derived(markdownSnapshot(this.draftDocument));
+  private displayedDraft = $state.raw(Text.empty);
+  readonly draftSnapshot = $derived(markdownSnapshot(this.displayedDraft));
+  get hasPendingSnapshot() { return this.displayedDraft !== this.draftDocument; }
   saving = $state(false);
   dirty = $state(false);
-  readonly exceedsSyncLimit = $derived(this.dirty && !!this.vault?.synced && syncedNoteTooLarge(this.syncedText(this.draft)));
+  readonly exceedsSyncLimit = $derived(this.dirty && !!this.vault?.synced && syncedNoteTooLarge(this.syncedText(this.draftSnapshot)));
   lastSavedAt = $state<number>();
   documentRevision = $state(0);
   saveError = $state('');
@@ -137,21 +143,24 @@ export class NoteDocument {
   private completedDraftAnalysis = $state.raw<{ source: string; syntax: readonly MarkdownSyntaxRule[]; analysis: NoteAnalysis }>();
   private smallDraftAnalysis?: { source: string; syntax: readonly MarkdownSyntaxRule[]; analysis: NoteAnalysis };
   // The draft text is the content revision. documentRevision only tracks editor resets.
-  readonly analysis = $derived.by(() => {
-    const source = this.draft;
+  private analyzeDraft(source: string) {
     const indexed = this.workspace.indexedAnalysis(this.active, source);
     if (indexed) return indexed;
     if (source.length < backgroundNoteLength) return this.analyzeSmallDraft(source);
     const completed = this.completedDraftAnalysis;
     if (completed?.source === source && completed.syntax === this.workspace.pluginMarkdownSyntax) return completed.analysis;
-  });
-  readonly outline = $derived(this.analysis?.outline);
+  }
+  readonly analysis = $derived(this.analyzeDraft(this.draft));
+  readonly draftSnapshotAnalysis = $derived(this.analyzeDraft(this.draftSnapshot));
+  readonly outline = $derived(this.draftSnapshotAnalysis?.outline);
   readonly outlineUpdating = $derived.by(() => this.outline === undefined && (this.dirty || this.workspace.indexing));
   private analysisTimer?: ReturnType<typeof setTimeout>;
   private draftAnalysis?: { source: string; syntax: readonly MarkdownSyntaxRule[]; result: Promise<NoteAnalysis>; running: boolean };
   private raw = $state('');
-  private saved = '';
+  private savedDocument = Text.empty;
+  private get saved() { return markdownSnapshot(this.savedDocument); }
   private timer?: ReturnType<typeof setTimeout>;
+  private snapshotTimer?: ReturnType<typeof setTimeout>;
   private pendingSave?: Promise<void>;
   private pendingCheck?: Promise<void>;
   private diskStamp?: string;
@@ -184,6 +193,7 @@ export class NoteDocument {
   dispose() {
     this.disposed = true;
     clearTimeout(this.timer);
+    clearTimeout(this.snapshotTimer);
     clearTimeout(this.analysisTimer);
     clearTimeout(this.checkpointTimer);
   }
@@ -191,8 +201,8 @@ export class NoteDocument {
   private setActive(path: string, raw: string) {
     this.active = path;
     this.raw = raw;
-    this.saved = editorText(raw);
-    this.draft = this.saved;
+    this.draftDocument = this.savedDocument = markdownText(editorText(raw));
+    this.publishDraftSnapshot();
     this.completedDraftAnalysis = this.draftAnalysis = undefined;
     clearTimeout(this.analysisTimer);
     this.dirty = false;
@@ -268,8 +278,9 @@ export class NoteDocument {
         await this.workspace.saveRecovery(vault, path, [], null);
       } else if (savedDraft.base !== raw && this.draft !== editorText(savedDraft.base)) {
         this.raw = savedDraft.base;
-        this.saved = editorText(savedDraft.base);
-        this.draft = savedDraft.text;
+        this.savedDocument = markdownText(editorText(savedDraft.base));
+        this.draftDocument = markdownText(savedDraft.text);
+        this.publishDraftSnapshot();
         this.dirty = true;
         this.scheduleDraftAnalysis();
         await this.receiveOutsideEdit(vault, path, raw);
@@ -347,15 +358,32 @@ export class NoteDocument {
   }
 
   change(value: string, changes = charactersChanged(this.draft, value)) {
+    this.changeDraft(markdownText(value), changes, false);
+  }
+
+  changeFromEditor(doc: Text, changes: number) {
+    this.changeDraft(doc, changes, true);
+  }
+
+  private publishDraftSnapshot() {
+    clearTimeout(this.snapshotTimer);
+    this.snapshotTimer = undefined;
+    this.displayedDraft = this.draftDocument;
+  }
+
+  private changeDraft(doc: Text, changes: number, fromEditor: boolean) {
     if (this.disposed) return;
     this.backupChanges += changes;
-    this.draft = value;
-    this.dirty = value !== this.saved;
+    this.draftDocument = doc;
+    this.dirty = !doc.eq(this.savedDocument);
+    // Keep edits available immediately for save, recovery and commands. Coalesce updates to displays that need a string.
+    if (!fromEditor || !this.dirty) this.publishDraftSnapshot();
+    else this.snapshotTimer ??= setTimeout(() => this.publishDraftSnapshot(), 200);
     this.scheduleDraftAnalysis();
     if (!this.dirty && !this.saving) this.backupChanges = 0;
     if (!this.vault && !this.dirty) this.saveError = '';
     clearTimeout(this.timer);
-    if (this.dirty && !this.saveError && !this.exceedsSyncLimit && this.outsideVersion === undefined) {
+    if (this.dirty && !this.saveError && this.outsideVersion === undefined) {
       this.timer = setTimeout(() => void this.flush(), 550);
     }
     this.scheduleCheckpoint();
@@ -363,24 +391,25 @@ export class NoteDocument {
 
   scheduleDraftAnalysis() {
     clearTimeout(this.analysisTimer);
-    const source = this.draft;
+    const doc = this.draftDocument;
     const syntax = this.workspace.pluginMarkdownSyntax;
-    if (this.disposed || source === this.saved || source.length < backgroundNoteLength || this.draftAnalysis?.running ||
-      (this.completedDraftAnalysis?.source === source && this.completedDraftAnalysis.syntax === syntax)) return;
+    if (this.disposed || !this.dirty || doc.length < backgroundNoteLength || this.draftAnalysis?.running) return;
     this.analysisTimer = setTimeout(async () => {
-      if (source === this.saved) return;
+      if (!this.dirty || this.draftDocument !== doc) return;
+      const source = markdownSnapshot(doc);
+      if (this.completedDraftAnalysis?.source === source && this.completedDraftAnalysis.syntax === syntax) return;
       const job = { source, syntax, result: this.workspace.noteAnalysis.analyze(source, syntax), running: true };
       this.draftAnalysis = job;
       try {
         const analysis = await job.result;
-        if (!this.disposed && this.draftAnalysis === job && this.draft === source && this.workspace.pluginMarkdownSyntax === syntax) {
+        if (!this.disposed && this.draftAnalysis === job && this.draftDocument === doc && this.workspace.pluginMarkdownSyntax === syntax) {
           this.completedDraftAnalysis = { source, syntax, analysis };
         }
       } catch {
         if (this.draftAnalysis === job) this.draftAnalysis = undefined;
       } finally {
         job.running = false;
-        if ((!this.draftAnalysis || this.draftAnalysis === job) && (this.draft !== source || this.workspace.pluginMarkdownSyntax !== syntax)) {
+        if ((!this.draftAnalysis || this.draftAnalysis === job) && (this.draftDocument !== doc || this.workspace.pluginMarkdownSyntax !== syntax)) {
           this.scheduleDraftAnalysis();
         }
       }
@@ -408,6 +437,7 @@ export class NoteDocument {
     clearTimeout(this.timer);
     if (this.pendingCheck) await this.pendingCheck;
     if (!this.active) return true;
+    this.publishDraftSnapshot();
     if (!this.vault) {
       if (this.draft === this.saved) return true;
       try {
@@ -417,7 +447,7 @@ export class NoteDocument {
         }
         const modifiedAt = saveSampleNote(this.active, this.draft);
         this.workspace.sampleSaved(this.active, this.draft, modifiedAt, this.analysisForSave(this.draft));
-        this.saved = this.draft;
+        this.savedDocument = this.draftDocument;
         this.dirty = false;
         this.saveError = '';
         this.lastSavedAt = modifiedAt;
@@ -436,7 +466,8 @@ export class NoteDocument {
       this.pendingSave = (async () => {
         try {
           while (this.draft !== this.saved) {
-            const value = this.draft;
+            const doc = this.draftDocument;
+            const value = markdownSnapshot(doc);
             const changes = this.backupChanges || charactersChanged(this.saved, value);
             const previous = this.raw;
             const raw = vault.synced ? this.syncedText(value) : diskText(value, previous);
@@ -445,7 +476,7 @@ export class NoteDocument {
             this.lastSavedAt = Date.now();
             this.backupChanges = Math.max(0, this.backupChanges - changes);
             this.raw = raw;
-            this.saved = value;
+            this.savedDocument = doc;
             this.workspace.indexNote(path, value, this.analysisForSave(value));
             this.workspace.reportPluginNoteChange(vault, path, previous, raw);
             await this.workspace.trackBackupEdit(this, vault, path, raw, changes);
@@ -637,7 +668,9 @@ export class Workspace {
   }
 
   private searchRevisions = new Map<string, { readonly source: string }>();
+  private searchSnapshotRevisions = new Map<string, { readonly source: string }>();
   readonly searchCorpus = $derived.by(() => [...this.searchDocuments()]);
+  readonly searchCorpusSnapshot = $derived.by(() => [...this.searchDocuments(true)]);
   readonly baseRevisions = new SvelteMap<string, number>();
   blockEmbedRevision = $state(0);
 
@@ -654,6 +687,10 @@ export class Workspace {
 
   currentNoteSource(path: string) {
     return this.documents.get(path)?.draft ?? this.index.get(path)?.source;
+  }
+
+  noteSourceSnapshot(path: string) {
+    return this.documents.get(path)?.draftSnapshot ?? this.index.get(path)?.source;
   }
   readonly noteAnalysis = new NoteAnalysisClient();
   private readonly noteReads = new WeakMap<DesktopVault, Map<string, Promise<string>>>();
@@ -740,7 +777,7 @@ export class Workspace {
     }
     return tags;
   });
-  readonly tagSchemas = $derived(collectTagSchemas(this.tagBranches, (path) => this.currentNoteSource(path)));
+  readonly tagSchemas = $derived(collectTagSchemas(this.tagBranches, (path) => this.noteSourceSnapshot(path)));
   private indexRun = 0;
   private recheckingIndex = false;
   private readonly grantedRoots = new Set<string>();
@@ -1484,7 +1521,8 @@ export class Workspace {
     }
   }
 
-  private *searchDocuments(): Iterable<SearchDocument> {
+  private *searchDocuments(snapshot = false): Iterable<SearchDocument> {
+    const previousRevisions = snapshot ? this.searchSnapshotRevisions : this.searchRevisions;
     const revisions = new Map<string, { readonly source: string }>();
     for (const { path, kind } of this.entries) {
       if (kind === 'folder') continue;
@@ -1492,20 +1530,21 @@ export class Workspace {
       const document = kind === 'note' ? this.documents.get(path) : undefined;
       const indexed = kind === 'note' && !document ? this.index.get(path) : undefined;
       const indexedCanvas = canvas ? this.canvasIndex.get(path) : undefined;
-      const source = document?.draft ?? indexed?.source ?? indexedCanvas?.source;
+      const source = (snapshot ? document?.draftSnapshot : document?.draft) ?? indexed?.source ?? indexedCanvas?.source;
       // Keep live text available without pairing a pending draft with older metadata.
-      const metadata = document ? document.analysis : indexed?.outline ? indexed : undefined;
+      const metadata = document ? (snapshot ? document.draftSnapshotAnalysis : document.analysis) : indexed?.outline ? indexed : undefined;
       const passages = kind === 'attachment' ? this.indexedAttachmentPassages(path) : undefined;
       let revision;
       if (kind === 'note' && source !== undefined) {
-        const previous = this.searchRevisions.get(path);
+        const previous = previousRevisions.get(path);
         revision = previous?.source === source ? previous : { source };
         revisions.set(path, revision);
       }
       yield { path, source, passages, markdownSyntax: kind === 'note' ? this.pluginMarkdownSyntax : undefined, tags: indexedCanvas?.tags ?? metadata?.tags, aliases: canvas ? undefined : metadata?.aliases, canvas,
         links: kind === 'note' ? metadata?.links : undefined, modifiedAt: this.vault ? document?.lastSavedAt : undefined, [noteRevision]: revision };
     }
-    this.searchRevisions = revisions;
+    if (snapshot) this.searchSnapshotRevisions = revisions;
+    else this.searchRevisions = revisions;
   }
 
   private readFileMetadata(vault: DesktopVault, path: string, refresh = false) {

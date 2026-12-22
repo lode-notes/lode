@@ -11,7 +11,10 @@
 <script lang="ts">
   import { flushSync, mount, onMount, unmount, untrack } from 'svelte';
   import { Compartment, EditorState, Prec, StateEffect, StateField, Transaction, findClusterBreak } from '@codemirror/state';
+  import type { Text } from '@codemirror/state';
   import { Decoration, EditorView, WidgetType, drawSelection, keymap, lineNumbers } from '@codemirror/view';
+  import type { ViewUpdate } from '@codemirror/view';
+  import { markdownSnapshot } from '../lib/editor-text';
   import { defaultKeymap, deleteLine, history, historyKeymap, isolateHistory, redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
   import { gotoLine, openSearchPanel, searchKeymap } from '@codemirror/search';
   import { lintKeymap, openLintPanel, setDiagnostics } from '@codemirror/lint';
@@ -115,7 +118,7 @@
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, allowAttachments = false, attachmentLink, ontoggleoverwrite,
     oncommanderror, oncopy, oninserttemplate, oninsertemoji, oninsertfootnote, onfindreplace, transform, analyzeFootnotes,
   }: MarkdownPreviewOptions & {
-    value: string;
+    value: string | Text;
     noteSource?: (path: string) => string | undefined;
     title?: string;
     titleIcon?: ProjectIcon;
@@ -147,7 +150,7 @@
     pluginSyntax?: readonly MarkdownSyntaxRule[];
     pluginSerializers?: readonly MarkdownSerializer[];
     taskEdit?: PluginTaskEdit;
-    onchange: (text: string, changedCharacters: number) => void;
+    onchange: (update: ViewUpdate, changedCharacters: number) => void;
     onrename?: (title: string) => Promise<void>;
     onselection: (position: number, counts: ReturnType<typeof selectionCounts>) => void;
     onnavigate: (link: VaultLink) => void;
@@ -173,8 +176,9 @@
   let parent: HTMLDivElement;
   let editor = $state.raw<EditorView>();
   let tableState = $state.raw<EditorState>();
+  const editorDoc = $derived(tableState?.doc);
   let footnotes = $state.raw<ReturnType<typeof editorFootnoteNotes>>([]);
-  let lintResult = $state.raw<{ source: string; issues: (MarkdownIssue & { line: number })[] }>();
+  let lintResult = $state.raw<{ doc: Text; issues: (MarkdownIssue & { line: number })[] }>();
   let showWarnings = $state(false);
   let hasPluginFixes = $state(false);
   const updateWarnings = StateEffect.define<readonly MarkdownIssue[]>();
@@ -189,7 +193,6 @@
     },
     provide: (field) => EditorView.decorations.from(field),
   });
-  let displayedText = '';
   let syncing = false;
   type PasteRange = { from: number; to: number };
   const pending = new Set<PasteRange>();
@@ -333,7 +336,11 @@
   });
 
   const watchNote: WatchMarkdownNote = (target, update) => {
-    const snapshot = () => target === path ? value : noteSource?.(target);
+    const snapshot = () => {
+      const source = noteSource?.(target);
+      if (source !== undefined || target !== path) return source;
+      return typeof value === 'string' ? value : markdownSnapshot(value);
+    };
     let source = untrack(snapshot);
     update(source);
     return $effect.root(() => {
@@ -381,8 +388,11 @@
 
   $effect(() => {
     const view = editor;
-    const next = value;
-    if (!view || displayedText === next) return;
+    const target = value;
+    if (!view || view.state.doc === target) return;
+    const displayedText = markdownSnapshot(view.state.doc);
+    const next = typeof target === 'string' ? target : markdownSnapshot(target);
+    if (displayedText === next) return;
     let from = 0;
     let to = displayedText.length;
     let end = next.length;
@@ -391,7 +401,6 @@
     syncing = true;
     try {
       view.dispatch({ changes: { from, to, insert: next.slice(from, end) }, annotations: Transaction.addToHistory.of(false) });
-      displayedText = next;
     } finally { syncing = false; }
   });
 
@@ -409,14 +418,16 @@
       view.dispatch({ effects: updateWarnings.of([]) });
       return;
     }
-    const source = value;
+    const doc = editorDoc;
+    if (!doc) return;
     const syntax = pluginSyntax;
     const rules = markdownFormatOptions;
     const timer = setTimeout(() => {
-      if (displayedText !== source) return;
+      if (view.state.doc !== doc) return;
+      const source = markdownSnapshot(doc);
       const issues = withMarkdownSyntax(syntax, () => lintMarkdown(source, rules))
         .map((issue) => ({ ...issue, line: view.state.doc.lineAt(issue.from).number }));
-      lintResult = { source, issues };
+      lintResult = { doc, issues };
       view.dispatch({ effects: updateWarnings.of(issues) });
     }, 300);
     return () => clearTimeout(timer);
@@ -450,15 +461,17 @@
   $effect(() => {
     const view = editor;
     const analyze = pluginEditor?.analyze;
-    const source = value;
+    const doc = editorDoc;
     const note = path;
     const pending = fileChangePending;
-    if (!view || !analyze || pending || source.length > 256 * 1024) return;
+    if (!view || !analyze || pending || !doc || doc.length > 256 * 1024) return;
     const controller = new AbortController();
     let applied = false;
     const timer = setTimeout(() => {
+      if (view.state.doc !== doc) return;
+      const source = markdownSnapshot(doc);
       void analyze({ path: note, markdown: source }, controller.signal).then((results) => {
-        if (controller.signal.aborted || view.state.doc.toString() !== source) return;
+        if (controller.signal.aborted || view.state.doc !== doc) return;
         const { diagnostics, decorations } = editorPluginResults(source, results, (view) =>
           editor === view && view.dom.isConnected && !readonly && !fileChangePending && !view.state.readOnly && !view.compositionStarted);
         view.dispatch(setDiagnostics(view.state, diagnostics));
@@ -489,7 +502,7 @@
   }
 
   function openWarning(issue: MarkdownIssue) {
-    if (!editor || fileChangePending || lintResult?.source !== displayedText) return;
+    if (!editor || fileChangePending || lintResult?.doc !== editor.state.doc) return;
     // Reveal Live Preview syntax before selecting the exact warning range.
     editor.focus();
     revealRange(editor, issue.from, issue.to);
@@ -503,7 +516,7 @@
   export function sourceSelection() {
     if (!editor || readonly || fileChangePending || editor.compositionStarted || editor.state.selection.ranges.length !== 1) return;
     const { from, to } = editor.state.selection.main;
-    return { note: editor.state.doc.toString(), selection: { from, to }, inTable: Boolean(tableAt(editor.state, from)) };
+    return { note: markdownSnapshot(editor.state.doc), selection: { from, to }, inTable: Boolean(tableAt(editor.state, from)) };
   }
 
   export function footnoteNotes() {
@@ -513,7 +526,7 @@
   export function insertMarkdownBlock(markdown: string, source: string, position: number, bodyStart: number) {
     if (!editor) return false;
     const { state } = editor;
-    if (state.doc.toString() !== source) return false;
+    if (markdownSnapshot(state.doc) !== source) return false;
     const tree = syntaxTree(state);
     const at = Math.max(bodyStart, position);
     let node = tree.resolve(at, 1);
@@ -566,7 +579,7 @@
   }
 
   export function applySourceEdits(changes: { from: number; to?: number; insert: string }[], source: string, anchor?: number) {
-    if (!editor?.dom.isConnected || readonly || fileChangePending || editor.compositionStarted || editor.state.doc.toString() !== source) return false;
+    if (!editor?.dom.isConnected || readonly || fileChangePending || editor.compositionStarted || markdownSnapshot(editor.state.doc) !== source) return false;
     editor.dispatch({ changes, selection: anchor === undefined ? undefined : { anchor },
       annotations: isolateHistory.of('full'), scrollIntoView: anchor !== undefined });
     return true;
@@ -683,7 +696,7 @@
 
   export function setTask(source: string, offset: number, checked: boolean) {
     const view = editor;
-    return Boolean(view && view.state.doc.toString() === source && applyCheckbox(view, offset, checked));
+    return Boolean(view && markdownSnapshot(view.state.doc) === source && applyCheckbox(view, offset, checked));
   }
 
   function applyCheckbox(view: EditorView, offset: number, checked: boolean) {
@@ -708,7 +721,7 @@
       let changes;
       if (action === 'convert') changes = [{ from: content, insert: `${target.hasListSpacing ? '' : ' '}[ ] ` }];
       else {
-        const source = state.doc.toString();
+        const source = markdownSnapshot(state.doc);
         const planned = taskEdit?.(source, content + 1, next);
         changes = planned ?? editBasicTaskStatus(state, target, next);
       }
@@ -803,7 +816,7 @@
 
   export function insertTemplate({ markdown, cursor }: RenderedTemplate, target: NonNullable<ReturnType<typeof sourceSelection>>, slash?: SlashQuery) {
     const view = editor;
-    if (!view?.dom.isConnected || readonly || fileChangePending || view.compositionStarted || view.state.doc.toString() !== target.note ||
+    if (!view?.dom.isConnected || readonly || fileChangePending || view.compositionStarted || markdownSnapshot(view.state.doc) !== target.note ||
       (slash && !matchesSlashQuery(view.state, slash))) return false;
     if (!markdown && !slash && cursor === undefined) return true;
     const { from, to } = slash ?? target.selection;
@@ -1527,7 +1540,6 @@
   });
 
   onMount(() => {
-    displayedText = value;
     const view = new EditorView({
       parent,
       state: EditorState.create({ doc: value, extensions: [
@@ -1586,8 +1598,7 @@
           update.changes.iterChanges((from, to, _fromNew, _toNew, inserted) => {
             changedCharacters += characterCount(update.startState.sliceDoc(from, to)) + characterCount(inserted.toString());
           });
-          displayedText = update.state.doc.toString();
-          onchange(displayedText, changedCharacters);
+          onchange(update, changedCharacters);
         }),
         EditorView.domEventHandlers({
           click: openSourceTagPage,
@@ -1822,7 +1833,7 @@
     {#if showWarnings && lintResult?.issues.length}
       <ul aria-label="Markdown issues">
         {#each lintResult.issues as issue}
-          <li><button type="button" disabled={controlsDisabled || lintResult.source !== value} onclick={() => openWarning(issue)}>
+          <li><button type="button" disabled={controlsDisabled || lintResult.doc !== editorDoc} onclick={() => openWarning(issue)}>
             <span>Line {issue.line}</span> {issue.message}
           </button></li>
         {/each}

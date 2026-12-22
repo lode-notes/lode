@@ -169,6 +169,9 @@
   import { enterTemporaryFullscreen } from './lib/temporary-fullscreen';
   import type { AudioRecording } from './lib/audio-recording';
   import type { NoteDocument } from './lib/workspace.svelte';
+  import type { Text } from '@codemirror/state';
+  import type { ViewUpdate } from '@codemirror/view';
+  import { markdownSnapshot } from './lib/editor-text';
   import type { MergePlacement, MergePreview, NoteRange } from './lib/note-composition';
   import type { RecoveryItem } from './lib/recovery';
   import { externalUrl, fileName, isBase, isCanvas, isMarkdown, linkFragment, LinkResolver, newFolderPath, newNotePath, noteTitle, parentPath, pathInFolder, projectFileDestination, projectLinkTarget, renameAttachmentPath, safeRelative, validProjectLinkName } from './lib/paths';
@@ -318,13 +321,13 @@
   let searchWorkerStarted = $state(false);
   const searchClient = new VaultSearchClient(() => { searchWorkerStarted = true; });
   $effect(() => {
-    if (searchWorkerStarted) searchClient.updateCorpus(model.searchCorpus);
+    if (searchWorkerStarted) searchClient.updateCorpus(model.searchCorpusSnapshot);
   });
   let attachmentSearchProject = $state.raw<typeof model.vault>();
   const paneIndices = Array.from({ length: pluginPaneLimit }, (_, index) => index);
   const searchEmbeds: SearchEmbedContext[] = paneIndices.map((pane) => ({
     client: searchClient,
-    corpus: () => model.searchCorpus,
+    corpus: () => model.searchCorpusSnapshot,
     indexAttachments: () => { attachmentSearchProject = model.vault; },
     excludedFolders: () => treePreferences.hidden,
     open: (path, match) => openSearchResult(path, match, pane),
@@ -365,7 +368,7 @@
     snapshot: (path) => ({ source: model.currentNoteSource(path), disabled: model.busy || model.documents.get(path)?.outsideVersion !== undefined }),
     observe: (path, update) => $effect.root(() => {
       $effect(() => {
-        const snapshot = inlinePropertyHost.snapshot(path);
+        const snapshot = { source: model.noteSourceSnapshot(path), disabled: model.busy || model.documents.get(path)?.outsideVersion !== undefined };
         untrack(() => update(snapshot));
       });
     }),
@@ -406,14 +409,14 @@
   const readPreviewNote = $derived.by(() => {
     model.blockEmbedRevision;
     const vault = model.vault;
-    const drafts = new Map([...model.documents].map(([path, document]) => [path, document.draft]));
+    const drafts = new Map([...model.documents].map(([path, document]) => [path, document.draftSnapshot]));
     return (path: string) => drafts.get(path) ?? model.previewNote(path, vault);
   });
   const readLivePreviewNote = $derived.by(() => {
     const vault = model.vault;
     return (path: string) => model.previewNote(path, vault);
   });
-  const livePreviewNoteSource = (path: string) => model.currentNoteSource(path);
+  const livePreviewNoteSource = (path: string) => model.noteSourceSnapshot(path);
   const saveBlockEmbed = $derived.by((): import('./lib/block-embed-editor').SaveBlockEmbed => {
     const vault = model.vault;
     return (path, id, expected, markdown) => model.saveBlockEmbed(vault, path, id, expected, markdown);
@@ -775,7 +778,8 @@
   let uiError = $state('');
   let importingAttachments = $state(false);
   let attachmentWrite: ReturnType<typeof model.importAttachments> | undefined;
-  const attachmentLinkEdits = new Map<NoteDocument, { path: string; source: string; revision: number }>();
+  const attachmentLinkEdits = new Map<NoteDocument, { path: string; source: Text; revision: number }>();
+  const draftsWithoutLinkMarkers = new WeakSet<Text>();
   let attachmentLinkTimer: ReturnType<typeof setTimeout>;
   let attachmentLinkCheck: AbortController | undefined;
   $effect(() => {
@@ -845,7 +849,7 @@
   const sidebarTab = $derived(temporaryDetailsTab && sidebarTabs.includes(temporaryDetailsTab) ? temporaryDetailsTab
     : sidebarTabs.includes(layout.detailsTab) ? layout.detailsTab : sidebarTabs.at(0));
   const relationshipGraph = $derived(!model.indexing
-    ? relationshipIndex.update(model.notes, (path) => model.currentNoteSource(path), model.resolver, builtInSettings.relationships) : undefined);
+    ? relationshipIndex.update(model.notes, (path) => model.noteSourceSnapshot(path), model.resolver, builtInSettings.relationships) : undefined);
   const stacked = $derived(layout.splitDirection === 'rows' || viewportWidth < 620);
   const notePanesStacked = $derived(layout.noteSplitDirection === 'rows' || layout.noteSplitDirection === 'auto' && viewportWidth < 750);
   const paneLayout = $derived.by((): PaneLayout | undefined => {
@@ -892,6 +896,7 @@
   const currentJournalKind = $derived(journalKinds.find((kind) => journalDates.get(kind)));
   const activeTitle = $derived(activePath ? noteTitle(activePath) : '');
   const draft = $derived(note?.draft ?? '');
+  const draftSnapshot = $derived(note?.draftSnapshot ?? '');
   const attachment = $derived.by(() => activeItem && !activeItem.startsWith(pluginTabPrefix) && !isMarkdown(activeItem) ? activeItem : '');
   const vaultKey = $derived(model.vault?.root ?? null);
   const linkableProjects = $derived([...recentVaults, ...favoriteVaults, ...(vaultKey ? [vaultKey] : [])]);
@@ -910,7 +915,7 @@
   function projectIconFor(path: string, kind?: VaultEntry['kind']) {
     if (path.startsWith(pluginTabPrefix)) return;
     const property = (kind === undefined ? isMarkdown(path) : kind === 'note') && !projectIcons.has(path)
-      ? frontmatterIcon(model.currentNoteSource(path)) : undefined;
+      ? frontmatterIcon(model.noteSourceSnapshot(path)) : undefined;
     return resolveProjectIcon(projectIcons, path, property);
   }
 
@@ -1152,7 +1157,7 @@
     if (queries.length !== registered.size) untrack(() => { pluginQueries = new Map(queries); });
     if (!vault || !queries.length || model.busy) return;
     // Depend on the committed index, including extraction results and indexing progress.
-    model.searchCorpus;
+    model.searchCorpusSnapshot;
     model.indexing;
     model.indexMisses;
     model.searchAttachmentsPending;
@@ -1449,12 +1454,12 @@
   const activeBookmarked = $derived(Boolean(activeItem) && bookmarkIds.has(bookmarkId({ kind: 'file', path: activeItem })));
   let measuredNote = $state.raw<{ document: NoteDocument; metrics: ReturnType<typeof writingMetrics> }>();
   const detailedWritingStats = $derived(statusBar === 'detailed' && layout.statusWritingStats.some((stat) => stat !== 'readingTime'));
-  const metrics = $derived(!note || statusBar === 'off' ? undefined : draft.length < backgroundNoteLength
-    ? writingMetrics(draft, detailedWritingStats)
+  const metrics = $derived(!note || statusBar === 'off' ? undefined : draftSnapshot.length < backgroundNoteLength
+    ? writingMetrics(draftSnapshot, detailedWritingStats)
     : measuredNote?.document === note ? measuredNote?.metrics : undefined);
   $effect(() => {
     const document = note;
-    const source = draft;
+    const source = draftSnapshot;
     const mode = statusBar;
     const detailed = detailedWritingStats;
     untrack(() => { if (measuredNote?.document !== document) measuredNote = undefined; });
@@ -1481,6 +1486,10 @@
   function headingAtCursor(sections: readonly Section[], cursor: number) {
     const next = sections.findIndex((section) => section.from > cursor);
     return (next === -1 ? sections.length : next) - 1;
+  }
+  function currentOutline(document = note) {
+    if (!document) return [];
+    return document.hasPendingSnapshot ? document.analysis?.outline ?? noteOutline(document.draft) : document.outline ?? [];
   }
   const themeNoteKey = $derived(JSON.stringify([theme.mode, vaultKey, activePath]));
   const noteColors = $derived(theme.headings[themeNoteKey]);
@@ -2951,13 +2960,16 @@
   function outlineContextMenu(event: MouseEvent, section: Section, index: number) {
     const path = activePath;
     const markdown = draft;
-    const fragment = sectionFragment(markdown, sections, section);
+    const outline = currentOutline();
+    const current = outline.find(({ id }) => id === section.id);
+    if (!current) return;
+    const fragment = sectionFragment(markdown, outline, current);
     const target = headingBookmark(section);
     sidebarContextMenu(event, 'details', [[
       { label: 'Jump to heading', run: () => jumpFromOutline(section, index) },
       { label: 'Copy heading link', disabled: !fragment,
         run: () => copyNoteLink(path, fragment, section.title) },
-      { label: 'Copy section Markdown', run: () => copy(markdown.slice(section.from, section.to).trimEnd()) },
+      { label: 'Copy section Markdown', run: () => copy(markdown.slice(current.from, current.to).trimEnd()) },
       { label: bookmarkIds.has(bookmarkId(target)) ? 'Remove heading bookmark' : 'Bookmark heading', run: () => toggleBookmark(target) },
     ]], section.id);
   }
@@ -4452,8 +4464,17 @@
     paneUI[index].cursor = jump.from;
   }
 
+  function jumpFromDocumentOutline(section: Section, index: number, document = note, ui = currentUI) {
+    if (document?.hasPendingSnapshot) {
+      const outline = currentOutline(document);
+      const currentIndex = outline.findIndex(({ id }) => id === section.id);
+      if (currentIndex < 0) return;
+      jumpTo(outline[currentIndex], currentIndex, ui);
+    } else jumpTo(section, index, ui);
+  }
+
   function jumpFromOutline(section: Section, index: number) {
-    jumpTo(section, index);
+    jumpFromDocumentOutline(section, index);
     if (compact) drawer = undefined;
   }
 
@@ -4512,11 +4533,15 @@
 
   function reorderSection(source: Section, target: Section, side: 'before' | 'after') {
     if (model.busy || attachment) return;
-    const change = moveSection(draft, sections, source, target, side);
+    const outline = currentOutline();
+    const from = outline.find(({ id }) => id === source.id);
+    const to = outline.find(({ id }) => id === target.id);
+    if (!from || !to) return;
+    const change = moveSection(draft, outline, from, to, side);
     if (!change) return;
     const reordered = noteOutline(draft.slice(0, change.from) + change.insert + draft.slice(change.to));
     const index = reordered.findIndex((section) => section.from === change.anchor);
-    if (reordered.length !== sections.length || reordered[index]?.title !== source.title) {
+    if (reordered.length !== outline.length || reordered[index]?.title !== from.title) {
       notify('That move would change the note’s heading structure');
       return;
     }
@@ -4541,7 +4566,9 @@
           : shift === 1 && deepest ? 'This section contains a level 6 heading.' : undefined),
         run: () => {
           if (!section || model.busy || view === 'read') return;
-          const change = shiftSectionHeadingLevels(draft, section, shift);
+          const current = currentOutline().find(({ id }) => id === section.id);
+          if (!current) return;
+          const change = shiftSectionHeadingLevels(draft, current, shift);
           if (!change) { notify('Could not change the heading levels without altering the heading text.'); return; }
           if (activeEditor?.applySourceChange(change, draft)) activeEditor.focus();
         },
@@ -4662,7 +4689,7 @@
   }
 
   function extractSection(section?: Section) {
-    const current = section && sections.find(({ id }) => id === section.id);
+    const current = section && currentOutline().find(({ id }) => id === section.id);
     if (current) return openExtraction(current, current.title);
   }
 
@@ -5195,16 +5222,31 @@
     notify(vault.synced ? 'Attachment deletion queued' : `${single ? 'Attachment' : `${paths.length} attachments`} moved to ${trashFolder}`);
   }
 
-  function changeEditorNote(note: NoteDocument, value: string, changes: number) {
+  function hasLinkMarker(doc: Text) {
+    const lines = doc.iterLines();
+    while (!lines.next().done) if (lines.value.includes('[')) return true;
+    return false;
+  }
+
+  function changeEditorNote(note: NoteDocument, update: ViewUpdate, changes: number) {
     const vault = model.vault;
-    if (vault && !vault.synced && note.draft !== value) {
+    const before = note.draftDocument;
+    const after = update.state.doc;
+    if (vault && !vault.synced && !before.eq(after)) {
       const previous = attachmentLinkEdits.get(note);
-      if (note.draft.includes('[') && (previous?.path !== note.active || previous.revision !== note.documentRevision)) {
-        attachmentLinkEdits.set(note, { path: note.active, source: note.draft, revision: note.documentRevision });
+      if (previous?.path !== note.active || previous.revision !== note.documentRevision) {
+        if (!draftsWithoutLinkMarkers.has(before) && hasLinkMarker(before)) {
+          attachmentLinkEdits.set(note, { path: note.active, source: before, revision: note.documentRevision });
+        } else if (before === update.startState.doc) {
+          // If the old draft has no link markers, only inserted text can add one.
+          let insertedMarker = false;
+          update.changes.iterChanges((_from, _to, _fromNew, _toNew, inserted) => { insertedMarker ||= hasLinkMarker(inserted); });
+          if (!insertedMarker) draftsWithoutLinkMarkers.add(after);
+        }
       }
       if (attachmentLinkEdits.size) scheduleAttachmentLinkCheck(vault);
     }
-    note.change(value, changes);
+    note.changeFromEditor(after, changes);
   }
 
   function scheduleAttachmentLinkCheck(vault: DesktopVault) {
@@ -5223,7 +5265,7 @@
       const candidates = new Set<string>();
       for (const [note, { path, source, revision }] of attachmentLinkEdits) {
         if (note.active !== path || note.documentRevision !== revision || model.documents.get(path) !== note) continue;
-        for (const attachment of model.removedAttachmentLinks(path, source, note.draft)) candidates.add(attachment);
+        for (const attachment of model.removedAttachmentLinks(path, markdownSnapshot(source), note.draft)) candidates.add(attachment);
       }
       if (candidates.size) unused = await model.unusedAttachments(vault, [...candidates], signal);
     } catch { /* Preserve files when the project links could not be checked. */ }
@@ -8641,7 +8683,7 @@
                       <p class="pane-placeholder">Opening editor…</p>
                     {:then { default: Editor }}
                       {#key editorKey}
-                          <Editor bind:this={ui.editor} value={document.draft} {title} {titleIcon} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
+                          <Editor bind:this={ui.editor} value={document.draftDocument} {title} {titleIcon} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
                           quietFileChange={movingTreeEntry} {analyzeFootnotes}
                           showLineNumbers={layout.lineNumbers && !distractionFree} showFoldArrows={layout.foldArrows && !distractionFree}
                           toolbar={singlePane ? 'hidden' : layout.formattingToolbar}
@@ -8662,7 +8704,7 @@
                           oncopy={copy} oninserttemplate={(slash) => { focusedPane = index; return openInsertTemplate(slash); }}
                           oninsertemoji={() => openEmojiPicker(index)}
                           oninsertfootnote={() => { focusedPane = index; return openNamedFootnote(); }}
-                          onchange={(value, changes) => { ui.heading = undefined; changeEditorNote(document, value, changes); }}
+                          onchange={(update, changes) => { ui.heading = undefined; changeEditorNote(document, update, changes); }}
                           onselection={(position, counts) => { ui.cursor = position; ui.editorSelection = counts; }}
                           onnavigate={(link) => navigate(link, index)}
                           onwikisuggestions={(query, signal) => model.wikiSuggestions(document.active, query, signal,
@@ -8682,8 +8724,8 @@
                 {/if}
                 {#if mode === 'read' || mode === 'split'}
                   {#key document}
-                       <Preview {...previewOptions} readNote={readPreviewNote} source={document.draft} title={mode === 'read' ? title : undefined} {titleIcon} {onrename} heading={ui.heading}
-                      renderInBackground={renderLargePreview} afterEditor={mode === 'split' && document.draft.length >= backgroundNoteLength ? loadEditor() : undefined}
+                       <Preview {...previewOptions} readNote={readPreviewNote} source={document.draftSnapshot} title={mode === 'read' ? title : undefined} {titleIcon} {onrename} heading={ui.heading}
+                      renderInBackground={renderLargePreview} afterEditor={mode === 'split' && document.draftSnapshot.length >= backgroundNoteLength ? loadEditor() : undefined}
                       tasksDisabled={workspaceBusy} ontoggletask={(source, offset, checked) => togglePreviewTask(document, index, source, offset, checked)}
                       onclosefind={!blockFocus && mode === 'read' && readingFind?.ui === ui && readingFind.path === document.active
                         ? () => closeReadingFind(index) : undefined}
@@ -8746,9 +8788,9 @@
                 <div class="sidebar-content">
                   {#if document}
                     {@const paneSections = document.outline ?? []}
-                    <Outline sections={paneSections} source={layout.outlineWordCounts ? document.draft : undefined} readonly
+                    <Outline sections={paneSections} source={layout.outlineWordCounts ? document.draftSnapshot : undefined} readonly
                       updating={document.outlineUpdating} selected={headingAtCursor(paneSections, ui.cursor)}
-                      onjump={(section, headingIndex) => { if (!model.busy) jumpTo(section, headingIndex, ui); }} />
+                      onjump={(section, headingIndex) => { if (!model.busy) jumpFromDocumentOutline(section, headingIndex, document, ui); }} />
                   {:else}
                     <p class="panel-empty">Open a note to see its outline.</p>
                   {/if}
@@ -8817,7 +8859,7 @@
               {#if tab === 'outline'}
                 {#if activePath && !attachment}
                   {#key activePath}
-                    <Outline {sections} source={layout.outlineWordCounts ? draft : undefined} colors={previewColors} readonly={workspaceBusy}
+                    <Outline {sections} source={layout.outlineWordCounts ? draftSnapshot : undefined} colors={previewColors} readonly={workspaceBusy}
                       updating={note?.outlineUpdating} selected={currentHeading} bookmarked={bookmarkedSections}
                       contextRow={menuRequest?.surface === 'details' ? menuRequest.row : undefined}
                       onjump={jumpFromOutline} onmove={reorderSection} oncontextmenu={outlineContextMenu}

@@ -22,11 +22,12 @@ import type { TableRendering } from './live-table';
 import { taskCheckboxOffset, taskMarkerChange, taskPlanningComment } from './markdown-tasks';
 import { externalUrl } from './paths';
 import type { VaultLink } from './paths';
-import { frontmatter } from './frontmatter';
+import { frontmatter, frontmatterOpening, frontmatterClosing } from './frontmatter';
 import { listGuideOffsets, orderedItemLabel } from './list-subtree';
 import { isOrderedListDirective } from './ordered-list-style';
 import type { OrderedListMarker } from './ordered-list-style';
 import type { PluginTaskEdit } from '@lode/plugin-sdk';
+import { markdownSnapshot } from './editor-text';
 
 export { markdownEditor } from './markdown-syntax';
 
@@ -48,13 +49,31 @@ const focusState = StateField.define({
   update: (previous, transaction) => transaction.effects.find((effect) => effect.is(focusEffect))?.value ?? previous,
 });
 
-function getFrontmatterEnd(state: EditorState) {
-  return /^\uFEFF?---[ \t]*$/.test(state.doc.line(1).text) ? frontmatter(state.doc.toString())?.end ?? 0 : 0;
+function scanFrontmatter({ doc }: EditorState) {
+  const first = doc.line(1);
+  if (doc.lines === 1 || !frontmatterOpening.test(first.text + '\n')) {
+    return { end: 0, through: first.to };
+  }
+  let from = first.to + 1;
+  const lines = doc.iterLines(2);
+  while (!lines.next().done) {
+    const line = lines.value;
+    const close = frontmatterClosing.exec(from + line.length < doc.length ? line + '\n' : line);
+    if (close) {
+      const end = from + close.index + close[0].length;
+      // A close matched at end of line without consuming a newline depends on the next character or EOF.
+      const through = close[0].endsWith('\n') ? end - 1 : end;
+      return { end: frontmatter(doc.sliceString(0, through + 1))?.end ?? 0, through };
+    }
+    from += line.length + 1;
+  }
+  return { end: 0, through: doc.length };
 }
 
-const frontmatterEnd = StateField.define({
-  create: getFrontmatterEnd,
-  update: (previous, transaction) => transaction.docChanged ? getFrontmatterEnd(transaction.state) : previous,
+const frontmatterBoundary = StateField.define({
+  create: scanFrontmatter,
+  update: (previous, transaction) => transaction.docChanged && transaction.changes.touchesRange(0, previous.through)
+    ? scanFrontmatter(transaction.state) : previous,
 });
 
 const hide = Decoration.replace({});
@@ -205,7 +224,7 @@ export function editorFootnotes(analyze: (source: string, rules: readonly Markdo
       const changed = () => doc !== this.view.state.doc || rules !== footnoteRules(this.view.state);
       this.running = true;
       try {
-        const notes = await analyze(doc.toString(), rules);
+        const notes = await analyze(markdownSnapshot(doc), rules);
         if (!this.destroyed && !changed() && notes.length) this.view.dispatch({ effects: setFootnotes.of(notes) });
       } catch {
         // Leave the source syntax visible if analysis fails.
@@ -273,7 +292,7 @@ function textAttributeMark(attributes: TextAttributes, link?: Record<string, str
 function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate, navigate: (link: VaultLink) => void): DecorationSet {
   const { state, viewport } = view;
   const doc = state.doc;
-  const headerEnd = state.field(frontmatterEnd);
+  const { end: headerEnd } = state.field(frontmatterBoundary);
   const colors = state.facet(liveHeadingColors)[0];
   const pattern = state.facet(liveListPattern)[0];
   const showFoldArrows = state.facet(liveFoldArrows);
@@ -621,7 +640,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
     const decorations: Range<Decoration>[] = [];
     const tables: Range<Decoration>[] = [];
     const headings: Range<GutterMarker>[] = [];
-    const headerEnd = state.field(frontmatterEnd);
+    const { end: headerEnd } = state.field(frontmatterBoundary);
     const rendering = state.facet(livePluginMarkdown);
     const listPattern = state.facet(liveListPattern)[0];
     const tree = syntaxTree(state);
@@ -714,7 +733,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
     if (view.state.readOnly || event.ctrlKey || event.metaKey) return link;
   }
 
-  return [focusState, frontmatterEnd, EditorView.focusChangeEffect.of((_, focus) => focusEffect.of(focus)), inline, blocks, EditorView.domEventHandlers({
+  return [focusState, frontmatterBoundary, EditorView.focusChangeEffect.of((_, focus) => focusEffect.of(focus)), inline, blocks, EditorView.domEventHandlers({
     mousedown: (event, view) => Boolean(target(event, view)),
     click(event, view) {
       const link = target(event, view);

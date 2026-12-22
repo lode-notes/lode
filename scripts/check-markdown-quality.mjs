@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { createServer } from 'vite';
+import { EditorState, Text } from '@codemirror/state';
+import { gutterLineClass } from '@codemirror/view';
 
 const server = await createServer({
   configFile: false,
@@ -11,8 +13,27 @@ after(() => server.close());
 const { formatMarkdown, lintMarkdown } = await server.ssrLoadModule('/src/lib/markdown-quality.ts');
 const { noteMetadata, renderMarkdownMarkup, stripMarkdownFormatting } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { markdownWithPluginSyntax } = await server.ssrLoadModule('/src/lib/markdown-syntax.ts');
+const { livePreview, markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts');
 const { withMarkdownSerializers, withMarkdownSyntax } = await server.ssrLoadModule('/src/lib/plugin-markdown.ts');
 const { mentionOccurrences, mentionPattern, noteLinkRanges } = await server.ssrLoadModule('/src/lib/note-links.ts');
+
+test('Live Preview reuses a frontmatter boundary for body edits and rechecks changed delimiters', (t) => {
+  const snapshots = t.mock.method(Text.prototype, 'toString');
+  const noop = () => {};
+  const header = '\ufeff---\nkey: value\n# YAML comment\n...\n';
+  let state = EditorState.create({ doc: header + '# Body\nText', extensions: [markdownEditor, livePreview(noop, noop, noop, noop, noop)] });
+  const firstHeading = () => state.doc.lineAt(state.facet(gutterLineClass)[0].iter().from).text;
+  assert.equal(firstHeading(), '# Body');
+
+  state = state.update({ changes: { from: header.length, insert: 'Paragraph\n\n' } }).state;
+  assert.equal(firstHeading(), '# Body');
+  assert.equal(snapshots.mock.callCount(), 0);
+
+  state = state.update({ changes: { from: header.length - 4, to: header.length } }).state;
+  assert.equal(firstHeading(), '# YAML comment');
+  state = state.update({ changes: { from: header.length - 4, insert: '---\n' } }).state;
+  assert.equal(firstHeading(), '# Body');
+});
 
 test('lint reports skipped headings, mixed bullets, and removable whitespace by source position', () => {
   const source = '# First\n\n### Skipped \n\n> # Quoted\n\nSecond\n======\n\n## Here\n\n+ first\n  * nested\n\n- last\n';

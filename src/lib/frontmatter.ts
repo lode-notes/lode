@@ -3,11 +3,14 @@ import type { Node } from 'yaml';
 import type { PluginFrontmatter, PluginFrontmatterValue } from '@lode/plugin-sdk';
 import { tagAlias, tagKey, tagName } from './note-tags';
 
+export const frontmatterOpening = /^\uFEFF?---[ \t]*\r?\n/;
+export const frontmatterClosing = /^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/m;
+
 export function frontmatter(source: string) {
-  const open = /^\uFEFF?---[ \t]*\r?\n/.exec(source);
+  const open = frontmatterOpening.exec(source);
   if (!open) return;
   const start = open[0].length;
-  const close = /^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/m.exec(source.slice(start));
+  const close = frontmatterClosing.exec(source.slice(start));
   if (!close) return;
   const text = source.slice(start, start + close.index);
   // A slide deck can also start with a horizontal rule.

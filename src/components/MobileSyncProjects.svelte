@@ -12,6 +12,7 @@
   import { renderMarkdown } from '../lib/markdown';
   import type { OrderedListMarker } from '../lib/ordered-list-style';
   import { normalizeLineEndings } from '../lib/text-cleanup';
+  import { markdownSnapshot } from '../lib/editor-text';
   import { fileName, LinkResolver, parentPath, portableProjectPath, requirePortableProjectPath, type VaultLink } from '../lib/paths';
   import { attachmentInput, type AttachmentInput } from '../lib/attachments';
   import { markdownFileLink } from '../lib/markdown-file-link';
@@ -564,7 +565,7 @@
       <Editor value={edit ?? ''} {path} {resolver} vault={null} {listPattern} {caret} {typography} {keyboard}
         {showPasteOptions} {onpasteoptionschange}
         fileChangePending={busy} live={false} showLineNumbers={false} toolbar="hidden" typewriter={false}
-        onchange={(value) => { edit = value; }} onselection={() => {}} onnavigate={navigate}
+        onchange={({ state }) => { edit = markdownSnapshot(state.doc); }} onselection={() => {}} onnavigate={navigate}
         onwikisuggestions={async () => []} oncreatelink={async () => {}} onpaste={() => {}} {oncopy}
         allowAttachments onattach={async (files, insert) => { await addAttachment(files, path, insert); }} ontoggleoverwrite={() => {}}
         oncommanderror={(failure) => { error = message(failure); }} onfindreplace={() => {}}

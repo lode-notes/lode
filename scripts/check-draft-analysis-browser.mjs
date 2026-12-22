@@ -48,6 +48,17 @@ test('the live corpus reuses draft metadata and ignores obsolete worker results'
         setSyntax: () => workspace.setPluginMarkdownSyntax([{ name: 'fixture/literal', body: 'literal' }]),
         save: () => document.flush(),
         outline: () => document.outline?.map(({ title }) => title),
+        async saveDuringTyping() {
+          document.outsideVersion = undefined;
+          document.change('# Draft\n');
+          const initial = document.draftDocument;
+          const append = (doc, text) => doc.append(doc.constructor.of([text]));
+          document.changeFromEditor(append(initial, 'First'), 5);
+          document.changeFromEditor(append(document.draftDocument, ' second'), 7);
+          const beforeSave = { display: document.draftSnapshot, latest: document.draft, dirty: document.dirty };
+          const saved = await document.flush();
+          return { beforeSave, saved, display: document.draftSnapshot, stored: workspace.sampleText(path) };
+        },
       };
 
       document.change('# Short draft\n\n#short [[Target]]');
@@ -83,6 +94,10 @@ test('the live corpus reuses draft metadata and ignores obsolete worker results'
       const { tags, aliases, links } = window.draftFixture.current();
       return { tags, aliases, links, outline: window.draftFixture.outline(), requests: window.draftFixture.requests() };
     }), { tags: ['current'], aliases: ['current'], links: [{ target: 'current', wiki: true }], outline: ['current'], requests: 3 });
+    assert.deepEqual(await page.evaluate(() => window.draftFixture.saveDuringTyping()), {
+      beforeSave: { display: '# Draft\n', latest: '# Draft\nFirst second', dirty: true },
+      saved: true, display: '# Draft\nFirst second', stored: '# Draft\nFirst second',
+    });
   } finally {
     await browser?.close();
     await server.close();
