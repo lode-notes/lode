@@ -30,7 +30,7 @@ For a manual installation, download the ZIP for your browser from [GitHub Releas
 1. Open a local project in Lode Desktop. If you need to find it on disk, run **Open project folder** from the command palette.
 2. Open a web page and click **Lode Web Clipper** in your browser. Choose **Article**, **Selection** (select text on the page first), or **Link only**. Use **Highlights only** for quotes you previously highlighted with the extension.
 3. Review the filename and Markdown in the popup. Click **Save to Lode Notes…** and choose the same project folder in the browser’s save dialog. If the draft specifies a **Project subfolder**, select that subfolder in the dialog.
-4. Return to Lode and open the new note in **Files**. If it doesn't appear, run **Refresh project** and check where your browser saved the `.md` file.
+4. Return to Lode and open the new note when it appears in **Files**. If it is missing, check where your browser saved the `.md` file.
 
 If the browser downloads the note without opening a save dialog, as on Safari or Firefox for Android, move the `.md` file into the project folder yourself. **Download .md** also lets you keep a standalone copy.
 

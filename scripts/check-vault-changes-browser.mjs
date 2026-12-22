@@ -551,7 +551,7 @@ test('creates, opens, hides, and reveals folder notes in Files', { timeout: 60_0
       window.fixture.write('images/Planning.md/Child.md', '# Child\n');
       window.fixture.write('Templates/_defaults/images/Default.md', '# {{title}}\n\nOwner: {{prompt: Owner}}\n');
     });
-    await page.getByRole('button', { name: 'Refresh project', exact: true }).click();
+    await run('>Refresh project');
     await row('images').getByRole('button', { name: 'Expand images' }).click();
     const nested = await createFromFolder('images/Planning.md');
     await nested.getByRole('button', { name: 'Create note', exact: true }).click();
@@ -2151,7 +2151,7 @@ test('browses and inserts note attachments and creates a new copy from a templat
       window.fixture.write('Workbook.xlsx', 'Existing workbook');
       window.fixture.write('images/Diagram.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12"/></svg>');
     });
-    await page.getByRole('button', { name: 'Refresh project', exact: true }).click();
+    await run('Refresh project');
     await run('Switch to Source');
     await run('Show note attachments');
 

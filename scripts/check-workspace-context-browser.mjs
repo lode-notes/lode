@@ -214,6 +214,7 @@ test('native project changes refresh affected folders in batches and reconcile m
   const tree = page.getByRole('navigation', { name: 'Project files' });
   const row = (path) => tree.locator(`[data-tree-path="${path}"]`);
   await row('00 Home.md').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Refresh project', exact: true }).count(), 0);
   await page.waitForFunction(() => window.watchFixture.reads('Unchanged/Deep') === 2);
   await page.evaluate(() => window.watchFixture.clearReads());
   await page.clock.fastForward(5500);
@@ -280,7 +281,9 @@ test('project polling reconciles changes when the native watcher cannot start', 
   await tree.locator('[data-tree-path="00 Home.md"]').waitFor();
   await page.waitForFunction(() => window.watchFixture.attempted());
   await page.evaluate(() => window.watchFixture.add('Recovered by fallback.md', '# Fallback'));
-  await page.clock.fastForward(5500);
+  await page.clock.runFor(5500);
+  assert.equal(await tree.locator('[data-tree-path="Recovered by fallback.md"]').count(), 0);
+  await page.clock.fastForward(25_000);
   await tree.locator('[data-tree-path="Recovered by fallback.md"]').waitFor();
 }, installWatchFixture));
 
@@ -326,7 +329,9 @@ test('date sorting reuses metadata and refresh reads only changed closed notes',
     window.watchFixture.clearFileReads();
     window.watchFixture.add('Alpha.md', '# Alpha\n\nrefreshneedle', 5000);
   });
-  await page.getByRole('button', { name: 'Refresh project', exact: true }).click();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox', { name: 'Search the command palette' }).fill('>Refresh project');
+  await page.getByRole('option', { name: /^Refresh project\b/u }).click();
   await waitForOrder(['Alpha.md', 'Photo.png', 'Beta.md']);
   const reads = new Map(await page.evaluate(() => window.watchFixture.noteReads()));
   assert.equal(reads.get('Alpha.md'), 1);

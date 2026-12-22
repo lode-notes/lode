@@ -1,7 +1,7 @@
 import { watch } from '@tauri-apps/plugin-fs';
 import { visibleVaultPath } from './vault';
 
-const pollInterval = 5_000;
+const pollInterval = 30_000;
 const reconciliationInterval = 60_000;
 const batchDelay = 150;
 const maxBatchPaths = 256;

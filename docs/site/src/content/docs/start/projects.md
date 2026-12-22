@@ -15,7 +15,7 @@ Choose **Open in new window…** to select another folder while you keep working
 
 Press **Ctrl+K** (**⌘K** on macOS) and type the name of a recent desktop project, a project stored on your phone, or a saved workspace. Choose the **Projects** filter to narrow the results. Choosing a workspace opens its project and restores its saved tabs, panes, note views, and sidebar settings. Use **Save current workspace** to name a layout.
 
-Rename or move notes from the **Files** context menu to update links. After changes outside Lode, run **Refresh project**. To fix links left behind, use [Repair broken links](../notes/links.md#repair-broken-links).
+Lode updates **Files** automatically when files and folders change on disk. You can run **Refresh project** from the command palette to rescan immediately. Rename or move notes from the **Files** context menu to update links. To fix links left behind, use [Repair broken links](../notes/links.md#repair-broken-links).
 
 Run **Reveal active file in project tree** in the [command palette](../settings/keyboard-shortcuts.md) to locate the focused pane’s file in **Files**. **Go to parent folder** takes you to its containing folder or the project root. In Lode Desktop, **Reveal active file in system file manager** finds the file outside Lode, and **Open project folder** opens the project root.
 

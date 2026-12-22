@@ -8410,9 +8410,6 @@
               <button type="button" class="icon-button small" data-tooltip={showHiddenFolders ? 'Hide hidden folders' : 'Show hidden folders'} aria-label="Show hidden folders"
                 aria-pressed={showHiddenFolders} onclick={toggleShowHidden}><EyeOff size={16} /></button>
             {/if}
-            {#if model.vault}
-              <button type="button" class="icon-button small" aria-label="Refresh project" data-tooltip={toolbarTooltip('Refresh project', 'refresh')} disabled={workspaceBusy} onclick={refresh}><RefreshCw size={16} /></button>
-            {/if}
           {/if}
         </div>
         <div id="panel-files" class="sidebar-content files-panel" role="tabpanel"
