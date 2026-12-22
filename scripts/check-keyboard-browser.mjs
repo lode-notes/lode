@@ -250,6 +250,68 @@ test('wiki suggestions follow the latest query and insert a heading with Tab', {
   } finally { await browser?.close(); await server.close(); }
 });
 
+test('Live Preview places the caret in the heading the pointer hits', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const url = new URL(server.resolvedUrls.local[0]);
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md',
+        'Plain paragraph\n\n# A heading that wraps across multiple rows of text as the available editor width changes, ending here\n\n\n\nUnderlined heading\n==================\n\n\n\nLast paragraph');
+    });
+    await page.goto(url.href);
+    await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    await palette.getByRole('button', { name: 'Commands', exact: true }).click();
+    await palette.getByRole('combobox', { name: 'Search the command palette' }).fill('Switch to Live Preview');
+    const livePreview = palette.getByRole('option').filter({ hasText: 'Switch to Live Preview' });
+    if (await livePreview.isEnabled()) await livePreview.click();
+    else await page.keyboard.press('Escape');
+
+    const editor = page.getByRole('textbox', { name: 'Markdown editor', exact: true });
+    const heading = editor.locator('.cm-live-heading').filter({ hasText: 'ending here' });
+    await heading.waitFor();
+    // Move the rendered headings while leaving their positions in CodeMirror's height map.
+    await page.addStyleTag({ content: '.live-editor .cm-content { max-width: 480px; } .cm-live-heading { top: 40px; }' });
+    const clickWord = async (line, word) => {
+      const point = await line.evaluate((element, word) => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const offset = node.data.indexOf(word);
+          if (offset < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, offset);
+          range.setEnd(node, offset + 1);
+          const rect = range.getBoundingClientRect();
+          return { x: rect.left + rect.width / 4, y: rect.top + rect.height / 2 };
+        }
+        throw new Error(`Missing text: ${word}`);
+      }, word);
+      await page.mouse.click(point.x, point.y);
+      await page.keyboard.insertText('!');
+    };
+
+    const paragraph = editor.locator('.cm-line').filter({ hasText: 'Plain paragraph' });
+    await clickWord(paragraph, 'paragraph');
+    assert.equal(await editor.getByText('Plain !paragraph', { exact: true }).count(), 1);
+
+    await clickWord(heading, 'here');
+    assert.match(await editor.locator('.cm-live-heading').first().textContent(), /ending !here$/u);
+
+    const setext = editor.locator('.cm-live-heading').filter({ hasText: 'Underlined heading' });
+    await clickWord(setext, 'heading');
+    assert.equal(await editor.locator('.cm-live-heading').last().textContent(), 'Underlined !heading');
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test('fold arrows are optional and heading arrows appear on hover in Live Preview', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;

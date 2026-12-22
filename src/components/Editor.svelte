@@ -10,9 +10,9 @@
 
 <script lang="ts">
   import { flushSync, mount, onMount, unmount, untrack } from 'svelte';
-  import { Compartment, EditorState, Prec, StateEffect, StateField, Transaction, findClusterBreak } from '@codemirror/state';
+  import { Compartment, EditorSelection, EditorState, Prec, StateEffect, StateField, Transaction, findClusterBreak } from '@codemirror/state';
   import type { Text } from '@codemirror/state';
-  import { Decoration, EditorView, WidgetType, drawSelection, keymap, lineNumbers } from '@codemirror/view';
+  import { Decoration, Direction, EditorView, WidgetType, drawSelection, keymap, lineNumbers } from '@codemirror/view';
   import type { ViewUpdate } from '@codemirror/view';
   import { markdownSnapshot } from '../lib/editor-text';
   import { defaultKeymap, deleteLine, history, historyKeymap, isolateHistory, redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
@@ -307,7 +307,7 @@
 
   $effect(() => {
     const view = editor;
-    const extension = live ? [preview, listPattern ? liveListPattern.of(listPattern) : []] : [];
+    const extension = live ? [preview, headingMouseSelection, listPattern ? liveListPattern.of(listPattern) : []] : [];
     view?.dispatch({ effects: display.reconfigure(extension) });
   });
 
@@ -1375,7 +1375,7 @@
       !!listItemOnLine(state, state.doc.lineAt(state.selection.main.head).from) && command(view);
   }
 
-  function textPositionAtPointer(view: EditorView, event: MouseEvent) {
+  function textPositionAtPointer(view: EditorView, event: MouseEvent, insideText = true) {
     const line = event.target instanceof Element ? event.target.closest('.cm-line') : null;
     if (!line || !view.contentDOM.contains(line)) return;
     const { clientX: x, clientY: y } = event;
@@ -1385,12 +1385,91 @@
     const legacyDocument: { caretRangeFromPoint?(x: number, y: number): Range | null } = doc;
     const fallback = caret ? null : legacyDocument.caretRangeFromPoint?.(x, y);
     const node = caret?.offsetNode ?? fallback?.startContainer;
-    if (node?.nodeType !== Node.TEXT_NODE || !line.contains(node) || node.parentElement?.closest('[contenteditable="false"]')) return;
-    const range = doc.createRange();
-    range.selectNodeContents(node);
-    if (![...range.getClientRects()].some((rect) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom)) return;
+    if (!node || !line.contains(node)) return;
+    const element = node instanceof Element ? node : node.parentElement;
+    if (element?.closest('[contenteditable="false"]')) return;
+    if (insideText) {
+      if (node.nodeType !== Node.TEXT_NODE) return;
+      const range = doc.createRange();
+      range.selectNodeContents(node);
+      if (![...range.getClientRects()].some((rect) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom)) return;
+    }
     return view.posAtDOM(node, caret?.offset ?? fallback?.startOffset);
   }
+
+  function headingPositionAtPointer(view: EditorView, event: MouseEvent, position: { pos: number; assoc: number }) {
+    const heading = event.target instanceof Element ? event.target.closest('.cm-line.cm-live-heading') : null;
+    if (!heading || !view.contentDOM.contains(heading)) return position;
+    const line = view.state.doc.lineAt(view.posAtDOM(heading));
+    if (position.pos >= line.from && position.pos <= line.to) return position;
+
+    // The rendered line can be ahead of CodeMirror's height estimate.
+    const text = textPositionAtPointer(view, event, false);
+    if (text !== undefined) return { pos: text, assoc: text === line.to ? -1 : 1 };
+    const start = view.coordsAtPos(line.from, 1);
+    const beforeText = start &&
+      (view.textDirectionAt(line.from) === Direction.LTR ? event.clientX <= start.left : event.clientX >= start.right);
+    return beforeText ? { pos: line.from, assoc: 1 } : { pos: line.to, assoc: -1 };
+  }
+
+  const headingMouseSelection = EditorView.mouseSelectionStyle.of((view, event) => {
+    if (event.button !== 0 || !(event.target instanceof Element) || !event.target.closest('.cm-live-heading')) return null;
+    const estimate = view.posAndSideAtCoords({ x: event.clientX, y: event.clientY }, false);
+    let start = headingPositionAtPointer(view, event, estimate);
+    if (start === estimate) return null;
+    let selection = view.state.selection;
+    const clickCount = event.detail;
+    const rangeAt = ({ pos, assoc }: { pos: number; assoc: number }) => {
+      if (clickCount < 2) return EditorSelection.cursor(pos, assoc);
+      const line = view.state.doc.lineAt(pos);
+      if (clickCount > 2) return EditorSelection.undirectionalRange(line.from, Math.min(line.to + 1, view.state.doc.length));
+      if (!line.length) return EditorSelection.cursor(pos, assoc);
+      // Match CodeMirror's double click grouping for spaces and punctuation as well as words.
+      const offset = pos - line.from;
+      const before = offset > 0 && (assoc < 0 || offset === line.length);
+      let from = before ? findClusterBreak(line.text, offset, false) : offset;
+      let to = before ? offset : findClusterBreak(line.text, offset);
+      const categorize = view.state.charCategorizer(pos);
+      const category = categorize(line.text.slice(from, to));
+      while (from > 0) {
+        const previous = findClusterBreak(line.text, from, false);
+        if (categorize(line.text.slice(previous, from)) !== category) break;
+        from = previous;
+      }
+      while (to < line.length) {
+        const next = findClusterBreak(line.text, to);
+        if (categorize(line.text.slice(to, next)) !== category) break;
+        to = next;
+      }
+      return EditorSelection.undirectionalRange(line.from + from, line.from + to);
+    };
+    return {
+      update(update) {
+        if (update.docChanged) {
+          start = { pos: update.changes.mapPos(start.pos), assoc: start.assoc };
+          selection = selection.map(update.changes);
+        }
+      },
+      get(current, extend, multiple) {
+        const end = current === event ? start : headingPositionAtPointer(view, current,
+          view.posAndSideAtCoords({ x: current.clientX, y: current.clientY }, false));
+        let range = rangeAt(end);
+        if (extend) return selection.replaceRange(selection.main.extend(range.from, range.to, range.assoc));
+        if (start.pos !== end.pos) {
+          const initial = rangeAt(start);
+          const from = Math.min(initial.from, range.from);
+          const to = Math.max(initial.to, range.to);
+          range = from < range.from ? EditorSelection.range(from, to, range.assoc) : EditorSelection.range(to, from, range.assoc);
+        }
+        if (!multiple) return EditorSelection.create([range]);
+        if (clickCount < 2 && selection.ranges.length > 1) {
+          const index = selection.ranges.findIndex(({ from, to }) => from <= end.pos && end.pos <= to);
+          if (index !== -1) return EditorSelection.create(selection.ranges.filter((_, i) => i !== index));
+        }
+        return selection.addRange(range);
+      },
+    };
+  });
 
   export function contextActions(event: MouseEvent, modKey: string, mode: ContextMenuMode, lookupEnabled = false) {
     const view = editor;
