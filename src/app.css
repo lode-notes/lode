@@ -428,8 +428,8 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
   padding-bottom: max(0px, calc(100cqh - 1lh));
 }
 .source-editor.typewriter .cm-content { padding-top: max(0px, calc(50cqh - .5lh)); }
-.distraction-free .source-editor .cm-scroller {
-  scrollbar-width: none;
+.distraction-free .source-editor .cm-scroller { scrollbar-width: none; }
+.source-editor.writing-context .cm-scroller {
   mask-image: linear-gradient(to bottom, transparent var(--writing-context-start, 0px), black var(--writing-context-start, 0px),
     black var(--writing-context-end, 100%), transparent var(--writing-context-end, 100%));
 }

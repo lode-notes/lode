@@ -1220,7 +1220,7 @@ test('keyboard navigation switches tabs and panes and scrolls the focused note',
   } finally { await browser?.close(); await server.close(); }
 });
 
-test('writing modes support scrolling past the end, typewriter centering, and a clean fullscreen editor', { timeout: 90000 }, async () => {
+test('distraction-free mode shows all lines by default and follows scrolling with typewriter mode', { timeout: 90000 }, async () => {
   const server = await testServer();
   if ('listen' in server) await server.listen();
   let browser;
@@ -1251,9 +1251,23 @@ test('writing modes support scrolling past the end, typewriter centering, and a 
       return line && Math.abs(line.getBoundingClientRect().top - scroller.getBoundingClientRect().top) < 5;
     });
 
+    const workspace = page.locator('.workspace.distraction-free');
+    const scroller = page.locator('.cm-scroller');
+    await page.keyboard.press('Control+Shift+d');
+    await workspace.waitFor();
+    assert.equal(await scroller.evaluate((element) => getComputedStyle(element).maskImage), 'none');
+    await page.keyboard.press('Alt+Home');
+    await page.waitForFunction(() => document.querySelector('.cm-scroller').scrollTop === 0);
+    assert.equal(await scroller.evaluate((element) => getComputedStyle(element).maskImage), 'none');
+    await page.keyboard.press('Escape');
+    await workspace.waitFor({ state: 'hidden' });
+
     await page.getByRole('button', { name: 'Layout', exact: true }).click();
-    await page.getByRole('checkbox', { name: 'Typewriter mode' }).check();
-    for (const [name, value] of [['Lines above the cursor', '2'], ['Lines below the cursor', '0']]) {
+    const typewriter = page.getByRole('checkbox', { name: 'Typewriter mode' });
+    assert.equal(await typewriter.isChecked(), false);
+    assert.ok(await page.getByRole('spinbutton', { name: 'Lines above center' }).isDisabled());
+    await typewriter.check();
+    for (const [name, value] of [['Lines above center', '2'], ['Lines below center', '1']]) {
       const field = page.getByRole('spinbutton', { name });
       await field.fill(value);
       await field.press('Tab');
@@ -1275,21 +1289,43 @@ test('writing modes support scrolling past the end, typewriter centering, and a 
 
     await choose('Commands', 'Toggle distraction-free mode');
     await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
-    await page.waitForFunction(cursorCentered);
     await page.locator('.workspace-bar').waitFor({ state: 'hidden' });
     await page.locator('.reading-pane').waitFor({ state: 'hidden' });
     assert.equal(await page.locator('.workspace button:visible').count(), 0);
-    await page.waitForFunction(() => {
+    const contextMatches = (centerLine) => page.waitForFunction((number) => {
       const scroller = document.querySelector('.cm-scroller');
-      const top = scroller.getBoundingClientRect().top;
+      const { top, height } = scroller.getBoundingClientRect();
       const start = parseFloat(scroller.style.getPropertyValue('--writing-context-start'));
       const end = parseFloat(scroller.style.getPropertyValue('--writing-context-end'));
       const lines = [...scroller.querySelectorAll('.cm-line')];
-      const first = lines.find((line) => line.textContent === 'Writing line 57.')?.getBoundingClientRect();
-      const last = lines.find((line) => line.textContent === 'Writing line 59.')?.getBoundingClientRect();
-      return first && last && getComputedStyle(scroller).maskImage !== 'none' &&
-        Math.abs(first.top - top - start) < 2 && Math.abs(last.bottom - top - end) < 2;
-    });
+      const bounds = (number) => lines.find((line) => line.textContent === `Writing line ${number}.`)?.getBoundingClientRect();
+      const first = bounds(Math.max(1, number - 2));
+      const last = bounds(Math.min(60, number + 1));
+      const center = bounds(number);
+      const middle = top + height / 2;
+      return first && last && center && getComputedStyle(scroller).maskImage !== 'none' &&
+        (number === 1 || middle >= center.top) && (number === 60 || middle < center.bottom) &&
+        Math.abs(Math.max(0, first.top - top) - start) < 2 && Math.abs(last.bottom - top - end) < 2;
+    }, centerLine);
+    const centerLine59 = async () => {
+      await page.keyboard.press('Control+End');
+      await page.keyboard.press('ArrowUp');
+      await page.waitForFunction(cursorCentered);
+      await contextMatches(59);
+    };
+    await centerLine59();
+
+    const { x, y, width, height } = await scroller.boundingBox();
+    const lineHeight = await scroller.getByText('Writing line 59.', { exact: true }).evaluate((line) => line.getBoundingClientRect().height);
+    await page.mouse.move(x + width / 2, y + height / 2);
+    await page.mouse.wheel(0, -Math.round(20 * lineHeight));
+    await contextMatches(39);
+    const scrollTop = await scroller.evaluate((element) => element.scrollTop);
+    await scroller.getByText('Writing line 37.', { exact: true }).click();
+    await contextMatches(39);
+    assert.equal(await scroller.evaluate((element) => element.scrollTop), scrollTop);
+
+    await centerLine59();
     await page.keyboard.press('End');
     await page.keyboard.insertText(' Still editing.');
     await page.locator('.cm-line').filter({ hasText: /^Writing line 59\. Still editing\.$/ }).waitFor();
@@ -1298,28 +1334,25 @@ test('writing modes support scrolling past the end, typewriter centering, and a 
     await page.locator('.cm-line').filter({ hasText: /^Writing line 59\.$/ }).waitFor();
 
     await page.keyboard.press('Alt+Home');
-    await page.waitForFunction(() => {
-      const scroller = document.querySelector('.cm-scroller');
-      return scroller.scrollTop === 0 && scroller.style.getPropertyValue('--writing-context-end') === '100%';
-    });
-    await page.keyboard.press('Control+End');
-    await page.keyboard.press('ArrowUp');
-    await page.waitForFunction(cursorCentered);
-    await page.waitForFunction(() => document.querySelector('.cm-scroller').style.getPropertyValue('--writing-context-end').endsWith('px'));
+    await contextMatches(1);
+    await page.keyboard.press('Alt+End');
+    await contextMatches(60);
 
     await page.keyboard.press('Escape');
     await page.locator('.workspace-bar').waitFor();
     await page.locator('.reading-pane').waitFor();
     await page.waitForFunction(() => !document.fullscreenElement);
     await page.keyboard.press('Control+Shift+d');
-    await page.locator('.workspace.distraction-free').waitFor();
+    await workspace.waitFor();
+    await centerLine59();
     await page.getByText('Writing line 59.', { exact: true }).first().click({ button: 'right' });
     await page.getByRole('menuitem', { name: /Leave distraction-free mode/ }).click();
     await page.locator('.workspace-bar').waitFor();
     await page.waitForFunction(() => !document.fullscreenElement);
 
     await page.keyboard.press('Control+Shift+d');
-    await page.locator('.workspace.distraction-free').waitFor();
+    await workspace.waitFor();
+    await centerLine59();
     await page.getByText('Writing line 59.', { exact: true }).first().click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Focus block', exact: true }).click();
     await page.getByRole('region', { name: 'Focused block' }).waitFor();
@@ -1328,8 +1361,8 @@ test('writing modes support scrolling past the end, typewriter centering, and a 
 
     await page.reload();
     await page.getByRole('button', { name: 'Layout', exact: true }).click();
-    assert.ok(await page.getByRole('checkbox', { name: 'Typewriter mode' }).isChecked());
-    assert.equal(await page.getByRole('spinbutton', { name: 'Lines above the cursor' }).inputValue(), '2');
-    assert.equal(await page.getByRole('spinbutton', { name: 'Lines below the cursor' }).inputValue(), '0');
+    assert.ok(await typewriter.isChecked());
+    assert.equal(await page.getByRole('spinbutton', { name: 'Lines above center' }).inputValue(), '2');
+    assert.equal(await page.getByRole('spinbutton', { name: 'Lines below center' }).inputValue(), '1');
   } finally { await browser?.close(); await server.close(); }
 });

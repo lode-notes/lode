@@ -143,18 +143,18 @@
         onchange={(event) => onchange({ ...layout, typewriter: event.currentTarget.checked })} /> Typewriter mode</label>
     </div>
     <p id="editor-width-description" class="muted setting-description">Default follows Reading width in Live Preview and fills the pane in Source.</p>
-    <p class="muted setting-description">Typewriter mode keeps the cursor near the middle of the editor as you write.</p>
+    <p class="muted setting-description">Typewriter mode keeps the cursor near the middle as you write. In distraction-free mode, it limits visible lines around the middle as you scroll.</p>
   </fieldset>
 
   <fieldset class="palette-group">
     <legend>Distraction-free mode</legend>
     <div class="layout-controls">
-      <label>Lines above the cursor<input type="number" {...writingContextLimits} value={layout.writingContext.linesAbove}
+      <label>Lines above center<input type="number" {...writingContextLimits} value={layout.writingContext.linesAbove} disabled={!layout.typewriter}
         onchange={(event) => changeContext('linesAbove', event.currentTarget)} /></label>
-      <label>Lines below the cursor<input type="number" {...writingContextLimits} value={layout.writingContext.linesBelow}
+      <label>Lines below center<input type="number" {...writingContextLimits} value={layout.writingContext.linesBelow} disabled={!layout.typewriter}
         onchange={(event) => changeContext('linesBelow', event.currentTarget)} /></label>
     </div>
-    <p class="muted setting-description">Run Toggle distraction-free mode from the command palette. Set both values to 0 to see only the current line.</p>
+    <p class="muted setting-description">All lines are visible by default. Enable Typewriter mode to use these limits. Set both to 0 to show one line at a time.</p>
   </fieldset>
 
   <fieldset class="palette-group">

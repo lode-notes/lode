@@ -111,7 +111,7 @@
   import type { VimMode } from '../lib/vim-keys';
 
   let {
-    value, title, titleIcon, readonly = false, fileChangePending, quietFileChange = false, live, showLineNumbers, showFoldArrows = false, toolbar, typewriter, writingContext,
+    value, title, titleIcon, readonly = false, fileChangePending, quietFileChange = false, live, showLineNumbers, showFoldArrows = false, toolbar, typewriter, distractionFree = false, writingContext,
     showInsert, insertMenuOpen, toolbarMenuOpen, oninsertmenu, ontoolbarmenu,
     path, resolver, vault, readNote, noteSource, saveBlockEmbed, heading, headingColors, caret, typography, keyboard, pdfOcr,
     markdownLint = false, showPasteOptions = true, onpasteoptionschange, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
@@ -135,6 +135,7 @@
     oninsertmenu?: (trigger: HTMLButtonElement) => void;
     ontoolbarmenu?: (event: MouseEvent) => void;
     typewriter: boolean;
+    distractionFree?: boolean;
     writingContext?: WritingContext;
     heading?: HeadingJump;
     headingColors?: ReadonlyMap<number, string>;
@@ -290,6 +291,7 @@
   let colorContext: CanvasRenderingContext2D | null | undefined;
   const controlsDisabled = $derived(fileChangePending && !quietFileChange);
   const toolbarDisabled = $derived(controlsDisabled || !tableState || tableState.selection.ranges.length !== 1);
+  const scrollContext = $derived(distractionFree && typewriter ? writingContext : undefined);
   const styleSelection = $derived(tableState && toolbar !== 'hidden' ? textStyleSelection(tableState) : undefined);
   const activeAttributes = $derived(styleSelection?.attributes);
   const activeHeading = $derived(tableState && toolbar !== 'hidden' ? headingStyle(tableState) : undefined);
@@ -326,11 +328,11 @@
     const view = editor;
     if (!view) return;
     const effects = [writing.reconfigure([
-      typewriter ? typewriterScrolling : [],
-      writingContext ? limitWritingContext(writingContext) : [],
+      typewriter ? typewriterScrolling(!distractionFree) : [],
+      scrollContext ? limitWritingContext(scrollContext) : [],
     ])];
-    if (typewriter || writingContext) {
-      effects.push(EditorView.scrollIntoView(view.state.selection.main.head, { y: typewriter ? 'center' : 'nearest' }));
+    if (typewriter && !distractionFree) {
+      effects.push(EditorView.scrollIntoView(view.state.selection.main.head, { y: 'center' }));
     }
     view.dispatch({ effects });
   });
@@ -1820,14 +1822,14 @@
   </div>
 {/if}
 <div class="source-editor" data-lode-part={live ? 'live-editor' : 'source-editor'} class:live-editor={live} class:steady-caret={!caret.blink}
-  class:typewriter
+  class:typewriter class:writing-context={!!scrollContext}
   data-caret-shape={vimMode === 'Normal' || caret.overwrite ? 'block' : caret.shape} bind:this={parent}></div>
-{#if hasPluginFixes && !readonly && !writingContext}
+{#if hasPluginFixes && !readonly && !distractionFree}
   <div class="markdown-lint">
     <button type="button" disabled={controlsDisabled} onclick={() => { if (editor) openLintPanel(editor); }}>Plugin quick fixes</button>
   </div>
 {/if}
-{#if markdownLint && !readonly && !writingContext}
+{#if markdownLint && !readonly && !distractionFree}
   <details class="markdown-lint" bind:open={showWarnings}>
     <summary>Markdown lint · {lintResult ? `${lintResult.issues.length} ${lintResult.issues.length === 1 ? 'issue' : 'issues'}` : 'Checking…'}</summary>
     {#if showWarnings && lintResult?.issues.length}
