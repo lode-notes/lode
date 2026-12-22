@@ -1671,7 +1671,8 @@
     if (distractionFree || event.key !== 'Escape' || !drawer || currentModal || guidedTourOpen) return;
     const panel = drawer;
     if (!compact && !layout.panels[panel].autoHide) return;
-    if (document.activeElement?.closest(`#dock-${panel}`)) {
+    const sidebar = panel === 'explorer' ? '#dock-explorer, .vault-tabs' : '#dock-details';
+    if (document.activeElement?.closest(sidebar)) {
       document.getElementById(panel === 'explorer' ? 'toggle-project-sidebar' : 'toggle-note-sidebar')?.focus();
     }
     drawer = undefined;
@@ -8263,13 +8264,13 @@
       <button id="toggle-project-sidebar" type="button" class="icon-button" data-tooltip={toolbarTooltip(explorer ? 'Hide project sidebar' : 'Show project sidebar', 'explorer')}
         aria-label="Toggle project sidebar" aria-pressed={explorer} aria-controls={explorer || autoExplorer ? 'dock-explorer' : undefined}
         onclick={() => togglePanel('explorer')} oncontextmenu={(event) => sidebarContextMenu(event, 'explorer')}><PanelLeft size={17} /></button>
-      {#if !singlePane && (!desktop || model.vault)}
+      {#if explorer && (!desktop || model.vault)}
         <div class="section-tabs vault-tabs" role="tablist" aria-label="Project sidebar views">
           {#each explorerTabs as tab (tab)}
             {@const Icon = explorerIcons[tab]}
             <button id={`tab-${tab}`} type="button" role="tab" aria-label={explorerLabels[tab]}
               data-tooltip={tab === 'search' ? toolbarTooltip('Search project', 'vault-search') : explorerLabels[tab]}
-              aria-controls={explorer || autoExplorer ? `panel-${tab}` : undefined} aria-selected={explorer && layout.explorerTab === tab}
+              aria-controls={`panel-${tab}`} aria-selected={layout.explorerTab === tab}
               tabindex={layout.explorerTab === tab ? 0 : -1} onclick={() => tab === 'search' ? showVaultSearch() : showExplorer(tab)}
               onkeydown={(event) => sidebarKeys(event, explorerTabs, layout.explorerTab, showExplorer)}><Icon size={17} /></button>
           {/each}
@@ -8422,7 +8423,8 @@
             {/if}
           {/if}
         </div>
-        <div id="panel-files" class="sidebar-content files-panel" role="tabpanel" aria-labelledby="tab-files" hidden={layout.explorerTab !== 'files'}>
+        <div id="panel-files" class="sidebar-content files-panel" role="tabpanel"
+          aria-labelledby={explorer ? 'tab-files' : undefined} aria-label={explorer ? undefined : explorerLabels.files} hidden={layout.explorerTab !== 'files'}>
           {#if selectedFiles}
             <div class="file-selection">
               <button class="secondary" disabled={!selectedFiles.size || workspaceBusy} onclick={() => openMoveDialog([...selectedFiles ?? []])}>Move selected ({selectedFiles.size})</button>
@@ -8439,21 +8441,24 @@
               onselect={selectFromTree} oncontextmenu={treeContextMenu} onrootmenu={treeRootContextMenu} onmove={moveTreeEntry} />
           {/key}
         </div>
-        <div id="panel-search" class="sidebar-content" role="tabpanel" aria-labelledby="tab-search" hidden={layout.explorerTab !== 'search'}>
+        <div id="panel-search" class="sidebar-content" role="tabpanel"
+          aria-labelledby={explorer ? 'tab-search' : undefined} aria-label={explorer ? undefined : explorerLabels.search} hidden={layout.explorerTab !== 'search'}>
           {#if layout.explorerTab === 'search'}
             <VaultSearch bind:this={vaultSearch} {model} client={searchClient} {vaultKey} hiddenFolders={treePreferences.hidden} {bookmarkIds}
               bind:query={vaultQuery} bind:matchCase={vaultSearchMatchCase}
               onopen={openSearchResult} oncontextmenu={searchResultContextMenu} onbookmark={toggleBookmark} oncopy={copy} onrefresh={refresh} onocrsetup={() => showModal('paste')} />
           {/if}
         </div>
-        <div id="panel-bookmarks" class="sidebar-content" role="tabpanel" aria-labelledby="tab-bookmarks" hidden={layout.explorerTab !== 'bookmarks'}>
+        <div id="panel-bookmarks" class="sidebar-content" role="tabpanel"
+          aria-labelledby={explorer ? 'tab-bookmarks' : undefined} aria-label={explorer ? undefined : explorerLabels.bookmarks} hidden={layout.explorerTab !== 'bookmarks'}>
           {#if layout.explorerTab === 'bookmarks'}
             <BookmarksPanel bookmarks={currentBookmarks} groups={bookmarkGroups} disabled={workspaceBusy} onopen={openBookmark}
               onremove={toggleBookmark} ongroup={updateBookmarkGroup} onremovegroup={removeBookmarkGroup} onmove={moveBookmark}
               oncontextmenu={bookmarkContextMenu} />
           {/if}
         </div>
-        <div id="panel-tags" class="sidebar-content" role="tabpanel" aria-labelledby="tab-tags" hidden={layout.explorerTab !== 'tags'}>
+        <div id="panel-tags" class="sidebar-content" role="tabpanel"
+          aria-labelledby={explorer ? 'tab-tags' : undefined} aria-label={explorer ? undefined : explorerLabels.tags} hidden={layout.explorerTab !== 'tags'}>
           {#if layout.explorerTab === 'tags'}
             {#key vaultKey}
               <TagBrowser projectTags={model.tagBranches} {activePath} bind:scope={tagScope} selected={selectedTag}

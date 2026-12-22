@@ -2523,15 +2523,16 @@ test('sorts project files by last edit, creation date, and file type', { timeout
     assert.ok(buttons.every(({ top, right, text, tooltip }) =>
       top === buttons[0].top && right <= actionsBounds.x + actionsBounds.width && !text && tooltip));
 
-    const headerBounds = await header.boundingBox();
     const toggleBounds = await toggle.boundingBox();
-    const windowControls = header.getByRole('group', { name: 'Window controls' });
-    const buttonGroupEnd = await windowControls.count() ? (await windowControls.boundingBox()).x : headerBounds.x + headerBounds.width;
-    assert.ok(tabsBounds.x - headerBounds.x < 12);
-    assert.ok(Math.abs(buttonGroupEnd - toggleBounds.x - toggleBounds.width) < 12);
+    assert.ok(tabsBounds.x >= toggleBounds.x + toggleBounds.width);
+    assert.ok(tabsBounds.x - toggleBounds.x - toggleBounds.width < 12);
     await toggle.click();
     const sidebar = page.getByRole('complementary', { name: 'Project sidebar' });
     await sidebar.waitFor({ state: 'detached' });
+    await tabs.waitFor({ state: 'detached' });
+    await header.getByRole('tablist', { name: 'Open files', exact: true }).waitFor();
+    await toggle.click();
+    await tabs.getByRole('tab', { name: 'Files', selected: true }).waitFor();
     const searchTab = tabs.getByRole('tab', { name: 'Search', exact: true });
     await searchTab.click();
     await sidebar.getByRole('textbox', { name: 'Search project', exact: true }).and(page.locator(':focus')).waitFor();

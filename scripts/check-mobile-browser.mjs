@@ -556,9 +556,16 @@ function checkPhoneWorkspace(publishBundle = null) {
     await projects.getByLabel('New project name').fill('Fieldnotes');
     await projects.getByRole('button', { name: 'Create project' }).tap();
     await projects.waitFor({ state: 'hidden' });
-    const toggleProject = () => page.getByRole('button', { name: 'Toggle project sidebar' }).tap();
+    const projectToggle = page.getByRole('button', { name: 'Toggle project sidebar' });
+    const toggleProject = () => projectToggle.tap();
     const header = page.getByRole('banner', { name: 'Workspace layout' });
-    await header.getByRole('tab', { name: 'Files', exact: true }).tap();
+    const projectTabs = header.getByRole('tablist', { name: 'Project sidebar views' });
+    await projectTabs.waitFor({ state: 'detached' });
+    await toggleProject();
+    await projectTabs.getByRole('tab', { name: 'Files', selected: true }).press('Escape');
+    await projectTabs.waitFor({ state: 'detached' });
+    await projectToggle.and(page.locator(':focus')).waitFor();
+    await toggleProject();
     await page.getByRole('navigation', { name: 'Project files' }).getByRole('button', { name: 'Fieldnotes', exact: true }).waitFor();
     await page.getByRole('complementary', { name: 'Project sidebar' }).getByRole('button', { name: 'New note', exact: true }).tap();
     await page.getByLabel('File name').fill('Day one');
