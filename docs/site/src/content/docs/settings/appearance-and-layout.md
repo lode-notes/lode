@@ -37,7 +37,7 @@ Use **Panes** in the top right to show one pane, two side by side, two top and b
 
 In the command palette, highlight a note, heading, or file bookmark and use **Open in → Other pane** to compare it with the current note. Choose **Open in → Background tab** to keep reading while you queue up another file, or **Open in → New window** to open the result separately on desktop. **Split right**, **Split down**, and **Duplicate tab into split** can also create a second pane.
 
-The focused pane has an accent-colored outline. Press **Alt** and an arrow key (**Option** on macOS) to focus a pane in that direction, or **Alt+1** through **Alt+8** to jump to an existing pane by number. A pane with stacked tabs shows its active file in the header.
+The focused pane has an accent-colored outline. Press **Alt** and an arrow key (**Option** on macOS) to focus a pane in that direction, or **Alt+1** through **Alt+8** to jump to an existing pane by number.
 
 Open a pane’s tab menu with the down chevron. Under **Pane sidebars**, set **Left sidebar (Files)** and **Right sidebar (Outline)** to **Show**, **Auto-hide**, or **Hide**. The left sidebar can open a file directly in that pane. The right sidebar follows that pane’s note. Save the workspace to reuse these settings.
 

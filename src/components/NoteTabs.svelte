@@ -7,7 +7,6 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import History from '@lucide/svelte/icons/history';
-  import Layers from '@lucide/svelte/icons/layers';
   import Pin from '@lucide/svelte/icons/pin';
   import X from '@lucide/svelte/icons/x';
   import { visibilityLabels, type Side, type Visibility } from '../lib/layout';
@@ -16,7 +15,7 @@
   import ProjectIcon from './ProjectIcon.svelte';
   import type { ProjectIcon as Icon } from '../lib/project-icons';
 
-  let { pane, id, label, paneNumber, emptyLabel, focused, disabled, customTitle, iconFor, onopen, onclose, onpin, onstep, onreopen, onstack, ondetach, oncontextmenu, onsidebar, onmovetab, onclosepane }: {
+  let { pane, id, label, paneNumber, emptyLabel, focused, disabled, customTitle, iconFor, onopen, onclose, onpin, onstep, onreopen, ondetach, oncontextmenu, onsidebar, onmovetab, onclosepane }: {
     pane: NotePane;
     id: string;
     label: string;
@@ -31,7 +30,6 @@
     onpin: (path: string) => void;
     onstep: (direction: -1 | 1) => void;
     onreopen: () => void;
-    onstack: () => void;
     ondetach?: (path: string) => void;
     oncontextmenu: (event: MouseEvent, tab: NoteTab) => void;
     onsidebar: (side: Side, mode: Visibility) => void;
@@ -124,11 +122,6 @@
   {#if paneNumber}
     <span class="note-pane-number" title={`Pane ${paneNumber}`} aria-hidden="true">{paneNumber}</span>
   {/if}
-  {#if pane.stacked && pane.active}
-    <span class="note-tabs-empty note-stack-name" title={pane.active}>{@render tabIcon(pane.active)} {titleFor(pane.active)}</span>
-    <button class="icon-button small note-tab-close" type="button" aria-label={`Close tab: ${titleFor(pane.active)}`} title="Close tab" {disabled}
-      onclick={(event) => closeFromTab(pane.active, event.currentTarget)}><X size={13} /></button>
-  {:else}
   <div class="note-tab-strip" role={pane.tabs.length ? 'tablist' : undefined} aria-label={pane.tabs.length ? label : undefined} bind:this={strip}>
     {#each pane.tabs as tab, index (tab.path)}
       {@const title = titleFor(tab.path)}
@@ -146,7 +139,6 @@
       <span class="note-tabs-empty" title={emptyLabel}>{emptyLabel}</span>
     {/each}
   </div>
-  {/if}
   <button class="icon-button small note-tabs-trigger" aria-label="Open files and tab actions" title="Open files, tab actions, and pane sidebars"
     aria-expanded={menuOpen} aria-controls={`${id}-tabs-menu`} bind:this={trigger} onclick={toggleMenu}
     {disabled}>
@@ -178,9 +170,6 @@
       {#if pane.active}
         <button {disabled} onclick={() => closeMenu(() => onmovetab(trigger, pane.active))}><ArrowLeftRight size={15} /> Move current tab</button>
       {/if}
-      <button disabled={disabled || !pane.tabs.length} aria-pressed={Boolean(pane.stacked)} onclick={() => closeMenu(onstack)}>
-        <Layers size={15} /> {pane.stacked ? 'Unstack tabs' : 'Stack tabs'}
-      </button>
       <button disabled={disabled || pane.position <= 0} onclick={() => closeMenu(() => onstep(-1))}><ArrowLeft size={15} /> Previous file</button>
       <button disabled={disabled || pane.position >= pane.history.length - 1} onclick={() => closeMenu(() => onstep(1))}><ArrowRight size={15} /> Next file</button>
       <button disabled={disabled || !pane.closed.length} onclick={() => closeMenu(onreopen)}><History size={15} /> Reopen closed file</button>

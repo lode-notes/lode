@@ -15,15 +15,14 @@ export interface NotePane {
   position: number;
   closed: NoteTab[];
   view?: NoteView;
-  stacked?: boolean;
   sidebars?: PaneSidebars;
 }
 
 const historyLimit = 50;
 export const openTabLimit = 6;
 
-export function notePane(tabs: NoteTab[] = [], active = tabs[0]?.path ?? '', view?: NoteView, stacked?: boolean): NotePane {
-  return { tabs, active, recent: active ? [active] : [], history: active ? [active] : [], position: active ? 0 : -1, closed: [], view, stacked };
+export function notePane(tabs: NoteTab[] = [], active = tabs[0]?.path ?? '', view?: NoteView): NotePane {
+  return { tabs, active, recent: active ? [active] : [], history: active ? [active] : [], position: active ? 0 : -1, closed: [], view };
 }
 
 function visit(recent: string[], path: string) {
@@ -176,7 +175,7 @@ export function closeTab(pane: NotePane, path: string): NotePane {
   const history = uniqueNeighbors([...before, ...after]);
   const position = Math.max(0, previous.length - 1);
   if (history.length) return { ...pane, tabs, active: history[position], recent: visit(recent, history[position]), closed, history, position };
-  return { ...notePane(tabs, tabs[index]?.path ?? tabs[index - 1]?.path, pane.view, pane.stacked), closed, sidebars: pane.sidebars };
+  return { ...notePane(tabs, tabs[index]?.path ?? tabs[index - 1]?.path, pane.view), closed, sidebars: pane.sidebars };
 }
 
 export function pruneTabs(pane: NotePane, available: ReadonlySet<string>): NotePane {

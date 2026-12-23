@@ -95,7 +95,6 @@
 [data-lode-family='tokyo'] .tree-row[data-kind='folder'] { font-weight: 650; }
 [data-lode-family='tokyo'] .tree-row[data-active] { box-shadow: inset 0 0 0 1px var(--tokyo-rim); }
 [data-lode-family='tokyo'] .tree-row[data-active]::before { inset-inline-start: 4px; }
-[data-lode-family='tokyo'] .stacked-note-tab[aria-selected='true'] { background: var(--highlight); }
 
 [data-lode-family='tokyo'] .workspace:not(.distraction-free) :is(.document, .document-panes.multiple),
 [data-lode-family='tokyo'] .workspace:not(.distraction-free) .document-pane:has(> .pane-content > .note-panes:not([hidden])) {

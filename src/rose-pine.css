@@ -140,7 +140,6 @@
   pointer-events: none;
 }
 
-[data-lode-family='rose-pine'] .stacked-note-tab[aria-selected='true'] { background-color: var(--highlight); }
 
 [data-lode-family='rose-pine'] .workspace:not(.distraction-free) :is(.document, .document-panes.multiple),
 [data-lode-family='rose-pine'] .workspace:not(.distraction-free) .document-pane:has(> .pane-content > .note-panes:not([hidden])) {

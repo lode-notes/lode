@@ -3998,7 +3998,7 @@
     else if (paneUI[index].editor) paneUI[index].editor?.focus();
     else {
       const tabs = document.getElementById(paneUI[index].id + '-tabs');
-      (preview ?? (panes[index].stacked ? element : tabs)?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+      (preview ?? tabs?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
         ?? element?.querySelector<HTMLElement>('.empty-state button:not(:disabled)') ?? element)?.focus({ preventScroll: true });
     }
   }
@@ -4249,9 +4249,9 @@
     }
     const workspace: SavedWorkspace = {
       name, vault: vaultKey, focused: focusedPane, paneTree: trustedLayout,
-      panes: panes.map(({ tabs, active, view, stacked, sidebars }) => ({
+      panes: panes.map(({ tabs, active, view, sidebars }) => ({
         tabs: tabs.filter(({ path }) => !path.startsWith(pluginTabPrefix) || communityTabs.get(path)?.persistent),
-        active: active.startsWith(pluginTabPrefix) && !communityTabs.get(active)?.persistent ? '' : active, view: view ?? layout.view, stacked, sidebars,
+        active: active.startsWith(pluginTabPrefix) && !communityTabs.get(active)?.persistent ? '' : active, view: view ?? layout.view, sidebars,
       })),
       layout: {
         ...layout,
@@ -6785,15 +6785,6 @@
     void tick().then(() => document.getElementById(`tab-${tab}`)?.focus());
   }
 
-  function stackedTabKeys(event: KeyboardEvent, paneIndex: number, tabIndex: number) {
-    const count = panes[paneIndex].tabs.length;
-    const positions: Record<string, number> = { ArrowLeft: (tabIndex + count - 1) % count, ArrowRight: (tabIndex + 1) % count, Home: 0, End: count - 1 };
-    const next = positions[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    document.getElementById(`${paneUI[paneIndex].id}-tab-${next}`)?.focus();
-  }
-
   const tablePaletteCommands = $derived(activePath && !attachment && view !== 'read' && !model.busy
     ? activeEditor?.tableActions() ?? [] : []);
 
@@ -8321,7 +8312,7 @@
     onclose={(path) => activateTabs(closeTab(current, path), index)} onpin={(path) => setPane(index, pinTab(current, path))}
     oncontextmenu={(event, tab) => tabContextMenu(event, index, tab)}
     onsidebar={(side, mode) => setPane(index, { ...current, sidebars: { ...current.sidebars, [side]: mode } })}
-    onstack={() => setPane(index, { ...current, stacked: !current.stacked })} ondetach={mobileApp ? undefined : (path) => detachNoteTab(path, index)}
+    ondetach={mobileApp ? undefined : (path) => detachNoteTab(path, index)}
     onstep={(direction) => activateTabs(stepTab(current, direction), index)} onreopen={() => reopenTab(index)}
     onmovetab={(trigger, path) => moveTabFromMenu(trigger, path, index)}
     onclosepane={showPaneTabBars ? () => closeNotePane(index) : undefined} />
@@ -8590,34 +8581,19 @@
         {@const colors = theme.headings[JSON.stringify([theme.mode, vaultKey, current.active])]}
         {@const coloredSections = colors && document ? document.outline ?? [] : []}
         {@const activeTab = current.tabs.findIndex((tab) => tab.path === current.active)}
-        {@const stackTabs = current.stacked && activeTab >= 0 && !distractionFree}
         {@const leftSidebar = current.sidebars?.left}
         {@const rightSidebar = current.sidebars?.right}
         <section class="document-pane" data-lode-part="note-pane" data-active={index === focusedPane ? '' : undefined} aria-label={`Note pane ${index + 1}`} tabindex="-1"
           style:grid-area={singlePane ? undefined : trustedGrid?.areas[index]}
-          class:stacked-tabs={stackTabs} style:grid-template-columns={stackTabs ? current.tabs.map((_, tab) => tab === activeTab ? 'minmax(0, 1fr)' : 'var(--stacked-tab-size)').join(' ') : undefined}
           onfocusin={(event) => trackNotePaneFocus(event, index)}
           onpointerdown={(event) => trackNotePaneFocus(event, index)}>
           {#if showPaneTabBars}
             {@render noteTabBar(current, index)}
           {/if}
-          {#if stackTabs}
-            <div class="stacked-tab-list" role="tablist" aria-label="Stacked note tabs">
-              {#each current.tabs as tab, tabIndex (tab.path)}
-                <button id={`${id}-tab-${tabIndex}`} class="stacked-note-tab" data-lode-part="note-tab" data-pinned={tab.pinned ? '' : undefined}
-                  role="tab" aria-selected={tabIndex === activeTab} aria-controls={`${id}-content`} tabindex={tabIndex === activeTab ? 0 : -1}
-                  style:grid-column={tabIndex + 1} title={tab.path} disabled={workspaceBusy} onclick={() => openFileTab(tab.path, index)}
-                  onkeydown={(event) => stackedTabKeys(event, index, tabIndex)} oncontextmenu={(event) => tabContextMenu(event, index, tab)}>
-                   <span>{pluginViewTitle(tab.path) ?? (isMarkdown(tab.path) ? noteTitle(tab.path) : fileName(tab.path))}</span>
-                </button>
-              {/each}
-            </div>
-          {/if}
           <div class="pane-content" id={id + '-content'} data-trusted-plugin-view={trustedView?.scope ?? trustedView?.path}
             role={current.active ? (distractionFree ? 'region' : 'tabpanel') : undefined}
             class:has-left-sidebar={!singlePane && leftSidebar === 'shown'}
             class:has-right-sidebar={!singlePane && rightSidebar === 'shown'}
-            style:grid-column={stackTabs ? activeTab + 1 : undefined}
             aria-label={distractionFree && document ? noteTitle(document.active) : undefined}
             aria-labelledby={current.active && !distractionFree ? id + '-tab-' + activeTab : undefined}
             oncontextmenu={(event) => customViewContextMenu(event, current.active, index)}>

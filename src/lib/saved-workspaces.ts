@@ -5,7 +5,7 @@ import type { NotePane, NoteTab } from './note-tabs';
 import type { PluginWorkspaceTree } from '@lode/plugin-sdk';
 import { pluginLayoutGrid, pluginPaneLimit } from './plugin-layout';
 
-type SavedPane = Pick<NotePane, 'tabs' | 'active' | 'view' | 'stacked' | 'sidebars'>;
+type SavedPane = Pick<NotePane, 'tabs' | 'active' | 'view' | 'sidebars'>;
 
 export interface SavedWorkspace {
   name: string;
@@ -36,7 +36,6 @@ function workspaceFromStorage(value: unknown): SavedWorkspace | undefined {
       tabs: [...tabs.values()],
       active: pane?.active === '' || tabs.has(pane?.active) ? pane.active : tabs.keys().next().value ?? '',
       view: pane?.view && noteViews.includes(pane.view) ? pane.view : undefined,
-      stacked: pane?.stacked === true || undefined,
       sidebars: normalizePaneSidebars(pane?.sidebars),
     };
   });
@@ -63,10 +62,10 @@ export function writeSavedWorkspaces(workspaces: SavedWorkspace[]) {
 
 export function restoreWorkspace(workspace: SavedWorkspace, available: ReadonlySet<string>) {
   let missing = 0;
-  const panes = workspace.panes.map(({ tabs, active, view, stacked, sidebars }) => {
+  const panes = workspace.panes.map(({ tabs, active, view, sidebars }) => {
     const present = tabs.filter((tab) => available.has(tab.path));
     missing += tabs.length - present.length;
-    return { ...notePane(present, active === '' || available.has(active) ? active : undefined, view, stacked), sidebars };
+    return { ...notePane(present, active === '' || available.has(active) ? active : undefined, view), sidebars };
   });
   return { panes: limitRestoredTabs(panes, workspace.focused), missing };
 }

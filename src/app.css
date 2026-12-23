@@ -277,31 +277,12 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .document-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--paper); }
 .workspace:not(.focus-mode) .document-panes.multiple > .document-pane { border: 2px solid transparent; }
 .workspace:not(.focus-mode) .document-panes.multiple > .document-pane[data-active] { border-color: var(--accent); }
-.document-pane.stacked-tabs {
-  --stacked-tab-size: clamp(18px, 2.4vw, 30px);
-  --stacked-title-row: 1;
-  --stacked-content-row: 2;
-  display: grid; grid-template-rows: auto minmax(0, 1fr);
-}
-.document-pane.stacked-tabs:has(> .note-tabs) {
-  --stacked-title-row: 2;
-  --stacked-content-row: 3;
-  grid-template-rows: auto auto minmax(0, 1fr);
-}
-.stacked-tab-list { display: contents; }
-.stacked-tabs > .pane-content { grid-row: var(--stacked-content-row); }
-.stacked-note-tab { grid-row: var(--stacked-title-row) / span 2; display: flex; align-items: center; justify-content: start; min-width: 0; min-height: 0; padding: 10px 2px; overflow: hidden; border-inline-end: 1px solid var(--line); border-radius: 0; background: var(--surface); color: var(--muted); font: 500 .8rem var(--lode-meta-font); writing-mode: vertical-rl; }
-.stacked-note-tab > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stacked-note-tab[aria-selected='true'] { grid-row: var(--stacked-title-row); writing-mode: horizontal-tb; padding: 5px 12px; border: 0; border-bottom: 1px solid var(--line); color: var(--text); }
-.stacked-note-tab:hover:enabled { background: var(--highlight); }
-.stacked-note-tab:focus-visible { outline-offset: -2px; }
 .note-tabs { display: flex; align-items: center; gap: 4px; padding: var(--lode-tabs-padding, 0 5px); background: var(--lode-tabs-surface, transparent); min-width: 0; }
 .workspace-tabs > .note-tabs { flex: 1; }
 .document-pane > .note-tabs {
   grid-area: 1 / 1 / 2 / -1; min-height: 34px; flex: none; border-block-end: 1px solid var(--line);
   background: var(--lode-tabs-surface, var(--chrome));
 }
-.note-stack-name { flex: 1; }
 .note-pane-number { flex: none; padding-inline: 3px; color: var(--muted); font: 600 .72rem var(--lode-meta-font); }
 .note-tab-strip { display: flex; flex: 1; gap: var(--lode-tab-gap, 3px); min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .workspace-tabs .note-tab-strip { flex: 0 1 auto; }

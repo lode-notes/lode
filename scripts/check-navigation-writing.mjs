@@ -1194,12 +1194,14 @@ test('list selection expands from item text to its containing list', () => {
   assert.equal(listSelection(state), undefined);
 });
 
-test('a saved tab group restores its stack setting and retains it after the last tab closes', () => {
+test('a saved workspace restores tabs from a legacy stacked pane', () => {
   const tab = { path: 'Draft.md', pinned: true };
-  const pane = notePane([tab], tab.path, 'source', true);
+  const pane = { ...notePane([tab], tab.path, 'source'), stacked: true };
   const [saved] = normalizeSavedWorkspaces([{ name: 'Drafting', vault: null, panes: [pane], focused: 0 }]);
   const [restored] = restoreWorkspace(saved, new Set([tab.path])).panes;
-  assert.equal(restored.stacked, true);
+  assert.equal(restored.active, tab.path);
+  assert.equal(restored.view, 'source');
+  assert.equal(Object.hasOwn(saved.panes[0], 'stacked'), false);
+  assert.equal(Object.hasOwn(restored, 'stacked'), false);
   assert.deepEqual(restored.tabs, [tab]);
-  assert.equal(closeTab(restored, tab.path).stacked, true);
 });
