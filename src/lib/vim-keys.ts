@@ -2,6 +2,9 @@ import { Prec } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
 import { getCM, Vim, vim } from '@replit/codemirror-vim';
 import { parseVimMappings } from './vim-mappings';
+import { registerVimCodeNavigation } from './vim-code-navigation';
+
+registerVimCodeNavigation();
 
 export type VimMode = 'Normal' | 'Insert' | 'Replace' | 'Visual' | 'Visual Line' | 'Visual Block';
 

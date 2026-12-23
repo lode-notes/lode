@@ -25,6 +25,7 @@ import type { GitRequest, ProjectGitAccess } from '../lib/plugin-project-git';
 import type { CanvasMount, VisualWorkspaceAccess } from '../lib/plugin-visual-workspace';
 import { ManagedPluginView, type PluginViewPosition } from '../lib/plugin-view-lifecycle';
 import type { EditorSuggestionProvider } from '../lib/plugin-editor';
+import { vimCodeNavigation } from '../lib/vim-code-navigation';
 
 type Host = Pick<TrustedPluginDesktop, 'transfers' | 'notes' | 'journal' | 'projectFiles' | 'conversion'> & {
   files: Omit<TrustedPluginDesktop['files'], 'mounts'>;
@@ -246,6 +247,17 @@ export class TrustedPlugins {
         codeMirror: {
           ...modules,
           register: (extension) => add('editors', [extension]),
+          registerCodeNavigation: (resolve) => {
+            check();
+            if (!grants.includes('editor:extensions') || typeof resolve !== 'function') {
+              throw new Error('Code navigation requires editor:extensions and a resolver.');
+            }
+            return add('editors', vimCodeNavigation.of((request) => {
+              if (!untrack(active)) return;
+              try { return untrack(() => resolve(request)); }
+              catch (error) { this.report(owner, message(error)); }
+            }));
+          },
         },
       };
       const serializeHtml = <Input>(serialize: (input: Input) => string | null) => (input: Input) => {

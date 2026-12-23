@@ -2,6 +2,15 @@
 
 export type VaultPermission = 'vault:read' | 'vault:write';
 
+/** The cursor and results use UTF-16 offsets relative to the fence body. */
+export type PluginCodeNavigation = (request: {
+  language: string;
+  source: string;
+  cursor: number;
+  kind: 'next-function' | 'previous-function' | 'inner-function' | 'around-function';
+  count: number;
+}) => number | PluginSourceRange | undefined;
+
 export type PluginPermission = VaultPermission | 'ai:ask' | 'terminal:open'
   | 'vault:modify' | 'editor:read' | 'editor:write' | 'storage:project'
   | 'vault:background-write' | 'folders:write'
@@ -1013,6 +1022,8 @@ interface TrustedPluginWindow {
     readonly view: typeof import('@codemirror/view');
     readonly language: typeof import('@codemirror/language');
     register(extension: import('@codemirror/state').Extension): PluginCleanup;
+    /** Resolve Vim function motions and text objects within a fenced code block. Requires editor:extensions. */
+    registerCodeNavigation?(resolve: PluginCodeNavigation): PluginCleanup;
   };
   readonly markdown: PluginMarkdownExtensions;
   readonly bases: PluginBasesExtensions;

@@ -667,6 +667,8 @@ Use `api.markdown.registerInlineSerializer(id, callback)` to customize an owned 
 
 `api.markdown.registerTaskEdit?.((source, marker, status) => changes)` extends a checkbox or status edit after a user action. Request `editor:extensions` and `editor:write`. Return ordered UTF-16 edits, or return `undefined` to let the host apply its basic checkbox behavior. Check for these optional methods when targeting earlier API 15 builds.
 
+`api.codeMirror.registerCodeNavigation?.(resolve)` supplies Vim function motions inside fenced code. Request `app:trusted` and `editor:extensions`. The synchronous resolver receives the language label, fence body, cursor offset, motion kind, and count. Return a UTF-16 offset for jumps, a half-open range for text objects, or `undefined` when the request has no target. Offsets are relative to the fence body. Lode applies the motion or edit through its Vim engine and removes the registration when the trusted plugin session ends.
+
 `api.markdown.registerRenderHook(surface, callback)` mounts on `reading`, `live-preview`, or `export`. The callback receives a DOM root and a context with `surface`, `scope`, `path`, `hostPath`, `fragment`, `depth`, and `signal`.
 
 | Scope | When it mounts |
