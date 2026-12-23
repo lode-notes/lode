@@ -16,6 +16,10 @@
 
   let drag = $state.raw<{ pointer: number; start: number; value: number; scale: number }>();
   const coordinate = (event: PointerEvent) => orientation === 'vertical' ? event.clientX : event.clientY;
+  function resizeDirection(handle: HTMLElement) {
+    const rtl = orientation === 'vertical' && getComputedStyle(handle).direction === 'rtl';
+    return reverse === rtl ? 1 : -1;
+  }
 
   function start(event: PointerEvent) {
     if (event.button !== 0 || drag) return;
@@ -24,13 +28,13 @@
     const size = orientation === 'vertical' ? rect.width - handle.offsetWidth : rect.height - handle.offsetHeight;
     handle.focus({ preventScroll: true });
     handle.setPointerCapture(event.pointerId);
-    drag = { pointer: event.pointerId, start: coordinate(event), value, scale: proportional ? 100 / Math.max(1, size) : 1 };
+    drag = { pointer: event.pointerId, start: coordinate(event), value, scale: resizeDirection(handle) * (proportional ? 100 / Math.max(1, size) : 1) };
     event.preventDefault();
   }
 
   function move(event: PointerEvent) {
     if (drag?.pointer !== event.pointerId) return;
-    const delta = (coordinate(event) - drag.start) * drag.scale * (reverse ? -1 : 1);
+    const delta = (coordinate(event) - drag.start) * drag.scale;
     if (delta || value !== drag.value) onresize(clamp(drag.value + delta, min, max));
   }
 
@@ -46,7 +50,7 @@
     const forward = orientation === 'vertical' ? 'ArrowRight' : 'ArrowDown';
     if (![backward, forward, 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    const step = (event.key === forward ? 1 : -1) * (reverse ? -1 : 1) * (proportional ? 5 : 16);
+    const step = (event.key === forward ? 1 : -1) * resizeDirection(event.currentTarget as HTMLElement) * (proportional ? 5 : 16);
     const next = event.key === 'Home' ? min : event.key === 'End' ? max : value + step;
     onresize(clamp(next, min, max));
     oncommit();

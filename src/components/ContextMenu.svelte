@@ -3,6 +3,7 @@
   import Check from '@lucide/svelte/icons/check';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import type { ContextAction, ContextMenuRequest, ContextSubmenu } from '../lib/context-menu';
+  import { language, t } from '../lib/i18n.svelte';
 
   let { request, onclose, onchoose }: {
     request: ContextMenuRequest;
@@ -29,7 +30,7 @@
       const start = anchor + size + inset > available && anchor - size >= inset ? anchor - size : anchor;
       return Math.max(inset, Math.min(start, available - size - inset));
     };
-    left = fit(x, width, window.innerWidth);
+    left = language.rtl ? window.innerWidth - fit(window.innerWidth - x, width, window.innerWidth) - width : fit(x, width, window.innerWidth);
     top = fit(y, height, window.innerHeight);
   }
 
@@ -70,14 +71,14 @@
         return;
       }
     }
-    if (submenu && (event.key === 'ArrowLeft' || event.key === 'Escape')) {
+    if (submenu && (event.key === (language.rtl ? 'ArrowRight' : 'ArrowLeft') || event.key === 'Escape')) {
       event.preventDefault();
       event.stopPropagation();
       void changeSubmenu();
       return;
     }
     const focused = document.activeElement;
-    if (event.key === 'ArrowRight' && focused instanceof HTMLButtonElement && focused.getAttribute('aria-haspopup') === 'menu') {
+    if (event.key === (language.rtl ? 'ArrowLeft' : 'ArrowRight') && focused instanceof HTMLButtonElement && focused.getAttribute('aria-haspopup') === 'menu') {
       event.preventDefault();
       event.stopPropagation();
       focused.click();
@@ -104,10 +105,10 @@
 
 <svelte:window onpointerdowncapture={pointerdown} onscrollcapture={scroll} onblur={onclose} onresize={onclose} />
 
-<div class="context-menu" data-lode-part="context-menu" role="menu" aria-label={submenu?.label ?? request.label ?? 'Context menu'} tabindex="-1" bind:this={menu}
+<div class="context-menu" data-lode-part="context-menu" role="menu" aria-label={submenu?.label ?? request.label ?? t('Context menu')} tabindex="-1" bind:this={menu}
   style:left={`${left}px`} style:top={`${top}px`} onkeydown={keydown} oncontextmenu={(event) => event.preventDefault()}>
   {#if submenu}
-    <button role="menuitem" tabindex="-1" onclick={() => changeSubmenu()}>Back</button>
+    <button role="menuitem" tabindex="-1" onclick={() => changeSubmenu()}>{t('Back')}</button>
     <div class="context-separator" role="separator"></div>
   {/if}
   {#each groups as group, index (index)}
@@ -121,7 +122,7 @@
           tabindex="-1" disabled={action.disabled} aria-haspopup={'actions' in action ? 'menu' : undefined}
           onclick={(event) => 'actions' in action ? changeSubmenu(action, event.currentTarget) : onchoose(action)}>
           <span class:menu-label={Icon}>{#if Icon}<Icon size={16} aria-hidden="true" />{/if}{action.label}</span>
-          {#if 'actions' in action}<ChevronRight size={14} aria-hidden="true" />
+          {#if 'actions' in action}<ChevronRight size={14} class="mirror-in-rtl" aria-hidden="true" />
           {:else if action.key}
             <span class="menu-key" aria-hidden="true"><kbd>{action.key}</kbd>
               {#if checked}<Check size={14} />{:else}<span class="menu-check-space"></span>{/if}

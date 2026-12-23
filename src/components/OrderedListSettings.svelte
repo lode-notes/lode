@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { orderedListPattern, parseOrderedListPattern } from '../lib/ordered-list-style';
   import type { OrderedListSettings } from '../lib/ordered-list-style';
 
@@ -11,9 +12,9 @@
 
 <div class="settings-row">
   <div>
-    <label for="ordered-list-style">Numbered list style</label>
+    <label for="ordered-list-style">{t('Numbered list style')}</label>
     <p class="muted setting-description" id="ordered-list-style-description">
-      The pattern repeats at deeper levels in Live Preview and Reading view. Lists started by typing a marker in Live Preview keep that style.
+      {t('The pattern repeats at deeper levels in Live Preview and Reading view. Lists started by typing a marker in Live Preview keep that style.')}
     </p>
   </div>
   <select id="ordered-list-style" value={settings.mode} aria-describedby="ordered-list-style-description"
@@ -22,17 +23,17 @@
       const mode = event.currentTarget.value as OrderedListSettings['mode'];
       onchange({ ...settings, mode });
     }}>
-    <option value="outline">Outline (I. → A. → 1. → a. → i.)</option>
-    <option value="classic">Classic Markdown (1. → 1. → 1.)</option>
-    <option value="custom">Custom outline</option>
+    <option value="outline">{t('Outline (I. → A. → 1. → a. → i.)')}</option>
+    <option value="classic">{t('Classic Markdown (1. → 1. → 1.)')}</option>
+    <option value="custom">{t('Custom outline')}</option>
   </select>
 </div>
 {#if settings.mode === 'custom'}
   <div class="settings-row">
     <div>
-      <label for="ordered-list-pattern">Custom level order</label>
+      <label for="ordered-list-pattern">{t('Custom level order')}</label>
       <p class="muted setting-description" id="ordered-list-pattern-description">
-        Enter one marker per level, separated by commas. Choose from I, A, 1, a, and i.
+        {t('Enter one marker per level, separated by commas. Choose from I, A, 1, a, and i.')}
       </p>
     </div>
     <input id="ordered-list-pattern" value={markers} aria-describedby="ordered-list-pattern-description ordered-list-pattern-example"
@@ -42,7 +43,7 @@
         if (custom) onchange({ ...settings, custom });
       }} />
     <p id="ordered-list-pattern-example" class="muted pattern-example" aria-live="polite">
-      {#if invalid}Enter a valid level order.
+      {#if invalid}{t('Enter a valid level order.')}
       {:else}{pattern.map((marker) => `${marker}.`).join(' → ')}{/if}
     </p>
   </div>

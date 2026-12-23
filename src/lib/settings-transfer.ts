@@ -10,6 +10,8 @@ import { contextMenuStorageKey } from './context-menu';
 import type { ContextMenuMode } from './context-menu';
 import { caretStorageKey, normalizeCaretPreferences } from './editor-caret';
 import type { CaretPreferences } from './editor-caret';
+import { isLanguagePreference, languagePreferenceKey } from './i18n.svelte';
+import type { LanguagePreference } from './i18n.svelte';
 import { layoutStorageKey, normalizeLayout } from './layout';
 import type { Layout } from './layout';
 import { keyboardStorageKey, normalizeKeyboard } from './keyboard';
@@ -31,6 +33,7 @@ import { normalizeRecentVaults, normalizeTreePreferences, recentVaultsStorageKey
 import type { TreePreferences } from './vault-organization';
 
 export interface SettingsSnapshot extends PerformanceSettings {
+  interfaceLanguage?: LanguagePreference;
   closeToTray: boolean;
   minimizeToTray: boolean;
   showPasteOptions: boolean;
@@ -131,6 +134,7 @@ export function decodeSettings(text: string): SettingsSnapshot {
     trees.set(tree.vault, normalizeTreePreferences(tree.preferences));
   }
   return {
+    interfaceLanguage: isLanguagePreference(payload.interfaceLanguage) ? payload.interfaceLanguage : undefined,
     closeToTray: payload.closeToTray === true,
     minimizeToTray: payload.minimizeToTray === true,
     showPasteOptions: payload.showPasteOptions !== false,
@@ -158,6 +162,7 @@ export function storeSettings(settings: SettingsSnapshot) {
   writes.set(closeToTrayStorageKey, String(settings.closeToTray));
   writes.set(minimizeToTrayStorageKey, String(settings.minimizeToTray));
   writes.set(pasteOptionsStorageKey, String(settings.showPasteOptions));
+  if (settings.interfaceLanguage !== undefined) writes.set(languagePreferenceKey, settings.interfaceLanguage);
   for (const setting of Object.keys(performanceStorageKeys) as PerformanceSetting[]) {
     writes.set(performanceStorageKeys[setting], String(settings[setting]));
   }

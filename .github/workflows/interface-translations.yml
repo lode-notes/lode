@@ -1,0 +1,65 @@
+name: Interface translations
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**/*.svelte'
+      - 'src/**/*.ts'
+      - 'src/lib/locales/**'
+      - 'scripts/update-translations.mjs'
+      - '.github/workflows/interface-translations.yml'
+
+concurrency:
+  group: interface-translations
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run i18n:check
+      - name: Update catalogs with Google Cloud Translation
+        id: translate
+        shell: bash
+        env:
+          GOOGLE_CLOUD_TRANSLATE_API_KEY: ${{ secrets.GOOGLE_CLOUD_TRANSLATE_API_KEY }}
+        run: |
+          if [[ -z "$GOOGLE_CLOUD_TRANSLATE_API_KEY" ]]; then
+            echo "::notice::Configure GOOGLE_CLOUD_TRANSLATE_API_KEY to enable automatic catalog updates."
+            exit 0
+          fi
+          branch=refs/heads/automation/interface-translations
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            git fetch --no-tags origin "$branch"
+            export LODE_TRANSLATION_CACHE_REF=FETCH_HEAD
+          fi
+          result=0
+          npm run i18n:update || result=$?
+          if [[ "$result" == 2 ]]; then
+            echo "::warning::Some translated strings need manual review. See the update log."
+          elif [[ "$result" != 0 ]]; then
+            exit "$result"
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        if: steps.translate.outputs.ready == 'true'
+        with:
+          branch: automation/interface-translations
+          add-paths: src/lib/locales/*.json
+          title: Update interface translations
+          commit-message: Update interface translations
+          body: Review the updated interface strings before merging. Lode displays English for missing messages.

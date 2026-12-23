@@ -123,6 +123,7 @@
   import type { PerformanceSetting, PerformanceSettings } from './lib/performance-settings';
   import type { ContextAction, ContextMenuItem, ContextMenuMode, ContextMenuRequest } from './lib/context-menu';
   import type { ExportLayout, ExportSource } from './lib/document-export';
+  import { interfaceLanguages, language, languagePreferenceKey, loadInterfaceLanguage, setInterfaceLanguage, t } from './lib/i18n.svelte';
   import PrintOptions from './components/PrintOptions.svelte';
   import { defaultPrintSettings, printPageStyle, printSettingsError } from './lib/print-settings';
   import { loadCaretPreferences, saveCaretPreferences } from './lib/editor-caret';
@@ -462,22 +463,22 @@
   let paneUI = $state.raw(paneIndices.map((index) => new PaneUI(`note-pane-${index}`)));
   let readingFind = $state.raw<{ ui: PaneUI; path: string }>();
   const loadPaste = () => import('./lib/paste');
-  const views = [
-    { id: 'live', title: 'Live Preview', icon: PenLine },
-    { id: 'source', title: 'Source', icon: CodeXml },
-    { id: 'split', title: 'Split', icon: SquareSplitHorizontal },
-    { id: 'read', title: 'Read', icon: BookOpen },
-  ] as const;
-  const performanceOptions = [
-    ['popupBlur', 'Blur behind dialogs', 'Blur the workspace behind dialogs and sidebar drawers.'],
-    ['hoverPreviews', 'Hover previews', 'Preview linked notes on hover.'],
-    ['smoothScrolling', 'Smooth navigation scrolling', 'Animate jumps in Reading view and sidebars.'],
-    ['graphAcceleration', 'Accelerate graph rendering', 'On by default. Use WebGL for graph lines and distant nodes when supported, with a Canvas 2D fallback.'],
-    ['canvasAcceleration', 'Accelerate Canvas pan and zoom', 'On by default. Let the webview composite Canvas cards and connections as one layer while panning and zooming.'],
-  ] as const;
+  const views = $derived([
+    { id: 'live', title: t('Live Preview'), icon: PenLine },
+    { id: 'source', title: t('Source'), icon: CodeXml },
+    { id: 'split', title: t('Split'), icon: SquareSplitHorizontal },
+    { id: 'read', title: t('Read'), icon: BookOpen },
+  ] as const);
+  const performanceOptions = $derived([
+    ['popupBlur', t('Blur behind dialogs'), t('Blur the workspace behind dialogs and sidebar drawers.')],
+    ['hoverPreviews', t('Hover previews'), t('Preview linked notes on hover.')],
+    ['smoothScrolling', t('Smooth navigation scrolling'), t('Animate jumps in Reading view and sidebars.')],
+    ['graphAcceleration', t('Accelerate graph rendering'), t('On by default. Use WebGL for graph lines and distant nodes when supported, with a Canvas 2D fallback.')],
+    ['canvasAcceleration', t('Accelerate Canvas pan and zoom'), t('On by default. Let the webview composite Canvas cards and connections as one layer while panning and zooming.')],
+  ] as const);
 
   const modalTitles = { new: 'New note', 'linked-note': 'Create linked note', rename: 'Rename note', 'rename-attachment': 'Rename attachment', move: 'Move files', 'format-markdown': 'Format Markdown', 'new-folder': 'New folder', 'rename-folder': 'Rename folder', duplicate: 'Duplicate note', 'recent-vaults': 'Open project', paste: 'Paste Lab', 'import-pdf': 'Import PDF', appearance: 'Appearance', 'heading-color': 'Heading color', layout: 'Layout', settings: 'Settings', advanced: 'Advanced settings', recovery: 'File Recovery', compare: 'Compare versions', workspaces: 'Workspaces', export: 'Print and export', properties: 'Note properties', 'add-alias': 'Add alias', 'add-tag': 'Add tag', 'rename-tag': 'Rename tag', 'insert-template': 'Insert template', 'new-template': 'Create template', 'note-from-template': 'New note from template', 'daily-template': 'Create today’s note', 'extract-note': 'Extract to a new note', 'merge-notes': 'Merge notes' };
-  const explorerLabels: Record<Layout['explorerTab'], string> = { files: 'Files', search: 'Search', bookmarks: 'Bookmarks', tags: 'Tags' };
+  const explorerLabels = $derived({ files: t('Files'), search: t('Search'), bookmarks: t('Bookmarks'), tags: t('Tags') });
   const explorerIcons = { files: FolderOpen, search: Search, bookmarks: BookmarkIcon, tags: Tag };
   const detailsViews = {
     outline: { label: 'Outline', icon: ListTree, command: 'outline' },
@@ -1670,12 +1671,12 @@
 
   function toggleNoteViewMenu(trigger: HTMLButtonElement) {
     const formattingShown = layout.formattingToolbar === 'shown';
-    toggleButtonMenu(trigger, 'Note view', [views.map(({ id, title }) => ({
-      label: id === 'split' ? 'Source and preview' : title,
+    toggleButtonMenu(trigger, t('Note view'), [views.map(({ id, title }) => ({
+      label: id === 'split' ? t('Source and preview') : title,
       checked: view === id,
       run: () => { if (!model.busy && note && view !== id) setView(id); },
     })), !mobileApp && !singlePane && view !== 'read' ? [{
-      label: 'Keep formatting toolbar visible', checked: formattingShown, checkbox: true,
+      label: t('Keep formatting toolbar visible'), checked: formattingShown, checkbox: true,
       run: () => applyLayout({ ...layout, formattingToolbar: formattingShown ? 'auto' : 'shown' }),
     }] : []]);
   }
@@ -1687,8 +1688,9 @@
       return;
     }
     const { left, right, bottom } = trigger.getBoundingClientRect();
+    const [start, end] = language.rtl ? [right, left] : [left, right];
     menuRequest = {
-      x: surface === 'formatting' ? left : right,
+      x: surface === 'formatting' ? start : end,
       y: bottom,
       label,
       trigger,
@@ -1924,6 +1926,7 @@
   function settingsSnapshot(): SettingsSnapshot {
     const vaults = new Set([...storedTreeVaults(), vaultKey]);
     return {
+      interfaceLanguage: language.preference,
       appearance: theme, layout, caret: caretPreferences, keyboard, links: model.linkSettings, orderedLists, contextMenu: contextMenuMode,
       ...performanceSettings, closeToTray, minimizeToTray, showPasteOptions, backups: model.backupSettings,
       newNoteFrontmatter: model.newNoteFrontmatter,
@@ -1934,6 +1937,7 @@
 
   function applyImportedSettings(settings: SettingsSnapshot) {
     storeSettings(settings);
+    if (settings.interfaceLanguage !== undefined) loadInterfaceLanguage();
     displayTheme(settings.appearance);
     drawer = undefined;
     layout = settings.layout;
@@ -6899,7 +6903,7 @@
   function sidebarKeys<T extends string>(event: KeyboardEvent, tabs: readonly T[], active: T, selectTab: (tab: T) => void) {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    const offset = event.key === 'ArrowLeft' ? -1 : 1;
+    const offset = (event.key === 'ArrowLeft') === language.rtl ? 1 : -1;
     const tab = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1]
       : tabs[(tabs.indexOf(active) + offset + tabs.length) % tabs.length];
     selectTab(tab);
@@ -7547,8 +7551,8 @@
       { id: 'present-slides', title: 'Present slides', detail: 'Note', icon: Presentation, run: presentSlides,
         keywords: 'presentation fullscreen slideshow markdown' },
       { id: 'save', title: 'Save note', detail: 'Note', icon: Save, run: async () => { await note?.flush(); } },
-      ...views.map((mode) => ({ id: mode.id, title: `Switch to ${mode.title}`, detail: 'Note view', icon: mode.icon,
-        unavailable: view === mode.id ? `The active pane already uses ${mode.title}.` : undefined, run: () => setView(mode.id) })),
+      ...views.map((mode) => ({ id: mode.id, title: t('Switch to {mode}', { mode: mode.title }), detail: t('Note view'), icon: mode.icon,
+        unavailable: view === mode.id ? t('The active pane already uses {mode}.', { mode: mode.title }) : undefined, run: () => setView(mode.id) })),
     );
     add(markdown ?? project ?? (vault?.storageCapabilities.recordAudio === false ? 'Recording audio requires a local project folder.'
       : !audioRecordingAvailable ? 'Audio recording is unavailable on this device.' : recordingPhase ? 'Finish recording first.' : undefined),
@@ -8354,11 +8358,13 @@
   }
 }} />
 <svelte:window bind:innerWidth={viewportWidth} onkeydowncapture={shortcuts}
+  onlanguagechange={loadInterfaceLanguage}
   oncontextmenucapture={(event) => event.preventDefault()} oncontextmenu={formContextMenu}
   ondragover={preventFileNavigation} ondrop={preventFileNavigation}
   onkeydown={dismissDrawer} onpointerdowncapture={dismissAutoSidebar}
   onafterprint={() => { if (!savingPrintPdf) releasePrintSurface(); }}
   onstorage={(event) => {
+    if (event.key === languagePreferenceKey || event.key === null) loadInterfaceLanguage();
     community.syncGrantStorage(event.key);
     if (event.key === projectIconKey(vaultKey) || event.key === null) iconStorageRevision++;
     if (event.key === themeStorageKey) displayTheme(loadTheme());
@@ -8392,7 +8398,7 @@
 {#snippet dockHandle(panel: Panel)}
   {#if !compact}
     <div class="dock-splitter" class:dock-splitter-start={layout.panels[panel].side === 'right'}>
-      <ResizeHandle label={panel === 'explorer' ? 'Resize project sidebar' : 'Resize note sidebar'} controls={`dock-${panel}`}
+      <ResizeHandle label={panel === 'explorer' ? t('Resize project sidebar') : t('Resize note sidebar')} controls={`dock-${panel}`}
         value={layout.panels[panel].autoHide ? layout.panels[panel].width : widths[panel]} {...sideLimits} reverse={layout.panels[panel].side === 'right'}
         onresize={(width) => resizePanel(panel, width)} oncommit={() => saveLayout(layout)} />
     </div>
@@ -8400,7 +8406,7 @@
 {/snippet}
 
 {#snippet paletteControl()}
-  <button class="icon-button" data-tooltip={toolbarTooltip('Command palette', 'palette')} aria-label="Command palette" data-tour="commands"
+  <button class="icon-button" data-tooltip={toolbarTooltip(t('Command palette'), 'palette')} aria-label={t('Command palette')} data-tour="commands"
     bind:this={paletteButton} onclick={() => openPalette()}><Command size={18} /></button>
 {/snippet}
 
@@ -8446,18 +8452,18 @@
   style:--rail-width={`${railWidth}px`} style:--rail-space={`${railSpace}px`} style:--document-start={`${documentStart}px`}
   style:--sidebar-edge={`${!focusMode && layout.toolRail === 'auto' ? 5 : railSpace}px`}
   style:--workspace-reading-width={readingWidths[layout.readingWidth]} style:--workspace-editor-width={editorWidths[layout.editorWidth]}>
-  <div class="workspace-bar" data-lode-part="workspace-bar" role="banner" aria-label="Workspace layout" hidden={distractionFree}
+  <div class="workspace-bar" data-lode-part="workspace-bar" role="banner" aria-label={t('Workspace layout')} hidden={distractionFree}
     oncontextmenu={(event) => panelButtonContextMenu(event, 'header')}>
     <div class="workspace-tools">
-      <button id="toggle-project-sidebar" type="button" class="icon-button" data-tooltip={toolbarTooltip(explorer ? 'Hide project sidebar' : 'Show project sidebar', 'explorer')}
-        aria-label="Toggle project sidebar" aria-pressed={explorer} aria-controls={explorer || autoExplorer ? 'dock-explorer' : undefined}
-        onclick={() => togglePanel('explorer')} oncontextmenu={(event) => sidebarContextMenu(event, 'explorer')}><PanelLeft size={17} /></button>
+      <button id="toggle-project-sidebar" type="button" class="icon-button" data-tooltip={toolbarTooltip(explorer ? t('Hide project sidebar') : t('Show project sidebar'), 'explorer')}
+        aria-label={t('Toggle project sidebar')} aria-pressed={explorer} aria-controls={explorer || autoExplorer ? 'dock-explorer' : undefined}
+        onclick={() => togglePanel('explorer')} oncontextmenu={(event) => sidebarContextMenu(event, 'explorer')}><PanelLeft size={17} class="mirror-in-rtl" /></button>
       {#if explorer && (!desktop || model.vault)}
-        <div class="section-tabs vault-tabs" role="tablist" aria-label="Project sidebar views">
+        <div class="section-tabs vault-tabs" role="tablist" aria-label={t('Project sidebar views')}>
           {#each explorerTabs as tab (tab)}
             {@const Icon = explorerIcons[tab]}
             <button id={`tab-${tab}`} type="button" role="tab" aria-label={explorerLabels[tab]}
-              data-tooltip={tab === 'search' ? toolbarTooltip('Search project', 'vault-search') : explorerLabels[tab]}
+              data-tooltip={tab === 'search' ? toolbarTooltip(t('Search project'), 'vault-search') : explorerLabels[tab]}
               aria-controls={`panel-${tab}`} aria-selected={layout.explorerTab === tab}
               tabindex={layout.explorerTab === tab ? 0 : -1} onclick={() => tab === 'search' ? showVaultSearch() : showExplorer(tab)}
               onkeydown={(event) => sidebarKeys(event, explorerTabs, layout.explorerTab, showExplorer)}><Icon size={17} /></button>
@@ -8467,7 +8473,7 @@
       {#if focusMode || !mobileApp && layout.toolRail === 'hidden'}
         {@render paletteControl()}
         {#if focusMode}
-          <button class="icon-button" data-tooltip={toolbarTooltip('Leave focus mode', 'toggle-focus-mode')} aria-label="Leave focus mode" onclick={toggleFocusMode}><Maximize size={18} /></button>
+          <button class="icon-button" data-tooltip={toolbarTooltip(t('Leave focus mode'), 'toggle-focus-mode')} aria-label={t('Leave focus mode')} onclick={toggleFocusMode}><Maximize size={18} /></button>
         {:else}
           {@render projectPickerControl()}
         {/if}
@@ -8482,7 +8488,7 @@
         </div>
       {/if}
       {#if !focusMode && layout.panelButtons.custom.some((button) => button.location === 'header' && button.visible)}
-        <div class="workspace-plugin-actions" role="group" aria-label="Top bar custom buttons">
+        <div class="workspace-plugin-actions" role="group" aria-label={t('Top bar custom buttons')}>
           {@render customCommandButtons('header')}
         </div>
       {/if}
@@ -8491,7 +8497,7 @@
     <div class="workspace-tools">
       <div class="workspace-note-tools">
         {#if (toolbarPlugins.some(({ location }) => location === 'workspace') || trustedPlugins.widgets.some(({ location }) => location === 'workspace')) && !focusMode}
-          <div class="workspace-plugin-actions" role="group" aria-label="Plugin actions">
+          <div class="workspace-plugin-actions" role="group" aria-label={t('Plugin actions')}>
             {#each trustedPlugins.widgets.filter(({ location }) => location === 'workspace') as widget (widget.key)}
               <TrustedPluginMount mount={widget.mount} path={activeItem} />
             {/each}
@@ -8508,12 +8514,12 @@
         {#if note}
           {@const mode = views.find(({ id }) => id === view) ?? views[0]}
           {#if panelButtonVisible('find')}
-            <button id="find-in-note-button" class="icon-button" type="button" data-tooltip={toolbarTooltip('Find in note', 'find')} aria-label="Find in note"
+            <button id="find-in-note-button" class="icon-button" type="button" data-tooltip={toolbarTooltip(t('Find in note'), 'find')} aria-label={t('Find in note')}
               disabled={workspaceBusy || view !== 'read' && !currentUI.blockFocus && !activeEditor} onclick={() => runPanelCommand('find')}><Search size={17} /></button>
           {/if}
           {#if panelButtonVisible('view')}
-            {@const modeTitle = mode.id === 'split' ? 'Source and preview' : mode.title}
-            <button id="note-view-button" type="button" class="icon-button menu-button" data-tooltip={`Note view: ${modeTitle}`} aria-label={`Note view: ${modeTitle}`}
+            {@const modeTitle = mode.id === 'split' ? t('Source and preview') : mode.title}
+            <button id="note-view-button" type="button" class="icon-button menu-button" data-tooltip={t('Note view: {mode}', { mode: modeTitle })} aria-label={t('Note view: {mode}', { mode: modeTitle })}
               aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'note-view-button'} disabled={workspaceBusy}
               onclick={(event) => toggleNoteViewMenu(event.currentTarget)}><mode.icon size={17} /><ChevronDown size={11} /></button>
           {/if}
@@ -8521,24 +8527,24 @@
         {#if panelButtonVisible('split')}
           <div class="workspace-layout-tools">
             <button id="pane-layout-button" class="icon-button menu-button" type="button"
-              data-tooltip={toolbarTooltip('Arrange note panes', 'choose-pane-layout')} aria-label="Panes"
+              data-tooltip={toolbarTooltip(t('Arrange note panes'), 'choose-pane-layout')} aria-label={t('Panes')}
               aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'pane-layout-button'} disabled={workspaceBusy}
-              onclick={(event) => togglePaneLayoutMenu(event.currentTarget)}><PaneLayoutIcon size={17} /><span>Panes</span><ChevronDown size={11} /></button>
+              onclick={(event) => togglePaneLayoutMenu(event.currentTarget)}><PaneLayoutIcon size={17} /><span>{t('Panes')}</span><ChevronDown size={11} /></button>
           </div>
         {/if}
       </div>
-      <button id="toggle-note-sidebar" type="button" class="icon-button" data-tooltip={toolbarTooltip(linksPanel ? 'Hide note sidebar' : 'Show note sidebar', 'sidebar')} aria-label="Toggle note sidebar"
-        aria-pressed={linksPanel} onclick={() => togglePanel('details')} oncontextmenu={(event) => sidebarContextMenu(event, 'details')}><PanelRight size={18} /></button>
+      <button id="toggle-note-sidebar" type="button" class="icon-button" data-tooltip={toolbarTooltip(linksPanel ? t('Hide note sidebar') : t('Show note sidebar'), 'sidebar')} aria-label={t('Toggle note sidebar')}
+        aria-pressed={linksPanel} onclick={() => togglePanel('details')} oncontextmenu={(event) => sidebarContextMenu(event, 'details')}><PanelRight size={18} class="mirror-in-rtl" /></button>
       {#if customWindowFrame}<WindowControls onerror={(error) => uiError = message(error)} />{/if}
     </div>
   </div>
 
   {#if !singlePane && (mobileApp || layout.toolRail !== 'hidden')}
   <nav class="rail" class:auto-hide={!mobileApp && layout.toolRail === 'auto'} class:revealed={guidedTourOpen || menuRequest?.surface === 'rail'}
-    data-lode-part="tool-rail" aria-label="Workspace tools" oncontextmenu={(event) => panelButtonContextMenu(event, 'rail')}>
-    <button class="icon-button" data-tooltip={toolbarTooltip('Workspaces', 'workspaces')} aria-label="Workspaces" data-tour="workspaces" disabled={workspaceBusy} onclick={showWorkspaces}><Layers size={19} /></button>
+    data-lode-part="tool-rail" aria-label={t('Workspace tools')} oncontextmenu={(event) => panelButtonContextMenu(event, 'rail')}>
+    <button class="icon-button" data-tooltip={toolbarTooltip(t('Workspaces'), 'workspaces')} aria-label={t('Workspaces')} data-tour="workspaces" disabled={workspaceBusy} onclick={showWorkspaces}><Layers size={19} /></button>
     {@render paletteControl()}
-    {#if desktop}<button class="icon-button" data-tooltip={toolbarTooltip('Quick capture', 'quick-capture')} aria-label="Quick capture" data-tour="quick-capture" disabled={workspaceBusy} onclick={() => openCapture()}><Inbox size={18} /></button>{/if}
+    {#if desktop}<button class="icon-button" data-tooltip={toolbarTooltip(t('Quick capture'), 'quick-capture')} aria-label={t('Quick capture')} data-tour="quick-capture" disabled={workspaceBusy} onclick={() => openCapture()}><Inbox size={18} /></button>{/if}
     {@render customCommandButtons('rail')}
     <div class="rail-spacer"></div>
     {#if showSync}
@@ -8553,11 +8559,11 @@
         {/if}
       </button>
     {/if}
-    <button class="icon-button" data-tooltip={toolbarTooltip('Settings', 'settings')} aria-label="Settings" data-tour="settings" onclick={() => showModal('settings')}><Settings size={18} /></button>
+    <button class="icon-button" data-tooltip={toolbarTooltip(t('Settings'), 'settings')} aria-label={t('Settings')} data-tour="settings" onclick={() => showModal('settings')}><Settings size={18} /></button>
     {@render projectPickerControl()}
     {#if !mobileApp}
-      <button class="icon-button" data-tooltip={toolbarTooltip('Appearance', 'appearance')} aria-label="Appearance" onclick={() => openAppearance()}><Palette size={18} /></button>
-      <button class="icon-button" type="button" data-tooltip={toolbarTooltip('Workspace layout settings', 'layout')} aria-label="Layout" aria-haspopup="dialog"
+      <button class="icon-button" data-tooltip={toolbarTooltip(t('Appearance'), 'appearance')} aria-label={t('Appearance')} onclick={() => openAppearance()}><Palette size={18} /></button>
+      <button class="icon-button" type="button" data-tooltip={toolbarTooltip(t('Workspace layout settings'), 'layout')} aria-label={t('Layout')} aria-haspopup="dialog"
         onclick={() => showModal('layout')}><PanelsTopLeft size={18} /></button>
     {/if}
   </nav>
@@ -8573,7 +8579,7 @@
       class:editor-edge={editorEdgeDocks.includes('explorer')}
       class:hide-editor-side-divider={!theme.editorSideDividers && editorEdgeDocks.includes('explorer')}
       class:revealed={explorer || menuRequest?.surface === 'explorer'} class:edge-top={sharedAutoEdge}
-      style:--dock-width={`${compact ? 290 : layout.panels.explorer.width}px`} aria-label="Project sidebar"
+      style:--dock-width={`${compact ? 290 : layout.panels.explorer.width}px`} aria-label={t('Project sidebar')}
       oncontextmenu={(event) => sidebarContextMenu(event, 'explorer')}>
       {@render dockHandle('explorer')}
       {#if !desktop || model.vault}
@@ -8999,7 +9005,7 @@
       class:editor-edge={editorEdgeDocks.includes('details')}
       class:hide-editor-side-divider={!theme.editorSideDividers && editorEdgeDocks.includes('details')}
       class:revealed={linksPanel || menuRequest?.surface === 'details'} class:edge-bottom={sharedAutoEdge}
-      style:--dock-width={`${compact ? 290 : layout.panels.details.width}px`} aria-label="Note sidebar"
+      style:--dock-width={`${compact ? 290 : layout.panels.details.width}px`} aria-label={t('Note sidebar')}
       oncontextmenu={(event) => sidebarContextMenu(event, 'details')}>
       {@render dockHandle('details')}
       {#if localGraphOpen}
@@ -9234,13 +9240,13 @@
 
 {#snippet settingsTransfer(kind: SettingsFileKind)}
   <fieldset class="palette-group settings-transfer" aria-busy={settingsTransferBusy}>
-    <legend>{kind === 'theme' ? 'Theme sharing' : 'Settings backup'}</legend>
+    <legend>{kind === 'theme' ? t('Theme sharing') : t('Settings backup')}</legend>
     <p class="muted setting-description">{kind === 'theme'
-      ? 'Use JSON for colors and fonts. Use .lode-theme for CSS and assets.'
-      : 'Includes app preferences and project details like paths and bookmarks. Excludes installed CSS themes and snippets.'}</p>
+      ? t('Use JSON for colors and fonts. Use .lode-theme for CSS and assets.')
+      : t('Includes app preferences and project details like paths and bookmarks. Excludes installed CSS themes and snippets.')}</p>
     <div class="recovery-actions">
-      <button class="secondary" disabled={settingsTransferBusy} onclick={() => transferSettings(kind, 'export')}>Export {kind === 'theme' ? 'palette' : kind}</button>
-      <button class="secondary" disabled={settingsTransferBusy} onclick={() => transferSettings(kind, 'import')}>Import {kind === 'theme' ? 'palette' : kind}</button>
+      <button class="secondary" disabled={settingsTransferBusy} onclick={() => transferSettings(kind, 'export')}>{kind === 'theme' ? t('Export palette') : t('Export settings')}</button>
+      <button class="secondary" disabled={settingsTransferBusy} onclick={() => transferSettings(kind, 'import')}>{kind === 'theme' ? t('Import palette') : t('Import settings')}</button>
     </div>
     {#if settingsTransferStatus}<p class="setting-description" role="status">{settingsTransferStatus}</p>{/if}
   </fieldset>
@@ -9248,7 +9254,7 @@
 
 <input type="file" hidden multiple bind:this={attachmentPicker} onchange={attachPickedFiles} oncancel={() => attachmentPickerTarget = undefined} />
 {#snippet projectPickerControl()}
-  <button class="icon-button" data-tooltip={toolbarTooltip('Open project', 'open-folder')} aria-label="Open project" aria-haspopup="dialog" data-tour="open-project" disabled={workspaceBusy}
+  <button class="icon-button" data-tooltip={toolbarTooltip(t('Open project'), 'open-folder')} aria-label={t('Open project')} aria-haspopup="dialog" data-tour="open-project" disabled={workspaceBusy}
     onclick={openFolder}><FolderOpen size={19} /></button>
 {/snippet}
 
@@ -9723,39 +9729,48 @@
       commandTitles={new Map(paletteCommands.map(({ id, title }) => [id, title]))} onchange={updateKeyboard} />
   {:else if currentModal === 'settings'}
     <div class="layout-settings">
+      <div class="settings-row settings-group-row">
+        <label for="interface-language">{t('Interface language')}</label>
+        <select id="interface-language" value={language.preference} onchange={(event) => setInterfaceLanguage(event.currentTarget.value)}>
+          <option value="system">{t('System')}</option>
+          {#each interfaceLanguages as { code, name, direction } (code)}
+            <option value={code} lang={code} dir={direction}>{name}</option>
+          {/each}
+        </select>
+      </div>
       {#if desktopWindow}
         <fieldset class="palette-group">
-          <legend>Updates</legend>
+          <legend>{t('Updates')}</legend>
           <div class="settings-row settings-group-row">
             <div>
-              <strong>Lode updates</strong>
+              <strong>{t('Lode updates')}</strong>
               <p class="muted setting-description" role="status">
-                {#if downloadingAppUpdate}Downloading or installing the update…
-                {:else if checkingAppUpdates}Checking for updates…
+                {#if downloadingAppUpdate}{t('Downloading or installing the update…')}
+                {:else if checkingAppUpdates}{t('Checking for updates…')}
                 {:else if appUpdateError}{appUpdateError}
-                {:else if !appUpdateResult}Check for a new Lode release.
-                {:else if appUpdateResult.downloaded}Lode {appUpdateResult.tag} is ready to install.
-                {:else if appUpdateResult.tag}Lode {appUpdateResult.tag} is available.
+                {:else if !appUpdateResult}{t('Check for a new Lode release.')}
+                {:else if appUpdateResult.downloaded && appUpdateResult.tag}{t('Lode {version} is ready to install.', { version: appUpdateResult.tag })}
+                {:else if appUpdateResult.tag}{t('Lode {version} is available.', { version: appUpdateResult.tag })}
                 {:else}Lode is up to date.{/if}
               </p>
             </div>
-            <button class="secondary" disabled={checkingAppUpdates || downloadingAppUpdate} onclick={() => checkForAppUpdates()}>Check for updates</button>
+            <button class="secondary" disabled={checkingAppUpdates || downloadingAppUpdate} onclick={() => checkForAppUpdates()}>{t('Check for updates')}</button>
           </div>
           {#if !checkingAppUpdates && appUpdateResult?.tag}
             {@const tag = appUpdateResult.tag}
             {#if appUpdaterAvailable}
               <button class="primary" disabled={downloadingAppUpdate} onclick={() => downloadAppUpdate(true)}>
-                {appUpdateResult.downloaded ? 'Restart and update' : 'Download and update'}
+                {appUpdateResult.downloaded ? t('Restart and update') : t('Download and update')}
               </button>
             {:else}
-              <button class="secondary" onclick={() => openAppRelease(tag)}>View release on GitHub</button>
+              <button class="secondary" onclick={() => openAppRelease(tag)}>{t('View release on GitHub')}</button>
             {/if}
           {/if}
           {#if appUpdaterAvailable}
             <div class="settings-row">
               <div>
-                <label for="auto-install-app-updates">Automatically install updates</label>
-                <p id="auto-install-app-updates-description" class="muted setting-description">Check daily, download in the background, and install when you quit Lode.</p>
+                <label for="auto-install-app-updates">{t('Automatically install updates')}</label>
+                <p id="auto-install-app-updates-description" class="muted setting-description">{t('Check daily, download in the background, and install when you quit Lode.')}</p>
               </div>
               <input id="auto-install-app-updates" type="checkbox" class="settings-switch" role="switch" checked={autoInstallAppUpdates}
                 aria-describedby="auto-install-app-updates-description" onchange={(event) => {
@@ -9767,8 +9782,8 @@
           {/if}
           <div class="settings-row">
             <div>
-              <label for="auto-check-app-updates">Automatically check for updates</label>
-              <p id="auto-check-app-updates-description" class="muted setting-description">Check once a day while Lode is running.</p>
+              <label for="auto-check-app-updates">{t('Automatically check for updates')}</label>
+              <p id="auto-check-app-updates-description" class="muted setting-description">{t('Check once a day while Lode is running.')}</p>
             </div>
             <input id="auto-check-app-updates" type="checkbox" class="settings-switch" role="switch" checked={autoCheckAppUpdates || (appUpdaterAvailable && autoInstallAppUpdates)}
               disabled={appUpdaterAvailable && autoInstallAppUpdates} aria-describedby="auto-check-app-updates-description" onchange={(event) => {
@@ -9779,11 +9794,11 @@
           </div>
         </fieldset>
         <fieldset class="palette-group">
-          <legend>Desktop</legend>
+          <legend>{t('Desktop')}</legend>
           <div class="settings-row">
             <div>
-              <label for="close-to-tray">Close to tray</label>
-              <p id="close-to-tray-description" class="muted setting-description">Show the tray icon while Lode is running and hide the last window when you close it. Choose Quit Lode from the tray to exit.</p>
+              <label for="close-to-tray">{t('Close to tray')}</label>
+              <p id="close-to-tray-description" class="muted setting-description">{t('Show the tray icon while Lode is running and hide the last window when you close it. Choose Quit Lode from the tray to exit.')}</p>
             </div>
             <input id="close-to-tray" type="checkbox" class="settings-switch" role="switch" checked={closeToTray}
               aria-describedby="close-to-tray-description" onchange={(event) => {
@@ -9793,8 +9808,8 @@
           </div>
           <div class="settings-row">
             <div>
-              <label for="minimize-to-tray">Minimize to tray</label>
-              <p id="minimize-to-tray-description" class="muted setting-description">Hide minimized windows in the system tray. Choose Open Lode from the tray to restore them.</p>
+              <label for="minimize-to-tray">{t('Minimize to tray')}</label>
+              <p id="minimize-to-tray-description" class="muted setting-description">{t('Hide minimized windows in the system tray. Choose Open Lode from the tray to restore them.')}</p>
             </div>
             <input id="minimize-to-tray" type="checkbox" class="settings-switch" role="switch" checked={minimizeToTray}
               aria-describedby="minimize-to-tray-description" onchange={(event) => {
@@ -9805,11 +9820,11 @@
         </fieldset>
       {/if}
       <fieldset class="palette-group">
-        <legend>Editor</legend>
+        <legend>{t('Editor')}</legend>
         <div class="settings-row">
           <div>
-            <label for="paste-options-setting">Show paste options</label>
-            <p id="paste-options-description" class="muted setting-description">Offer alternate formats next to what you just pasted.</p>
+            <label for="paste-options-setting">{t('Show paste options')}</label>
+            <p id="paste-options-description" class="muted setting-description">{t('Offer alternate formats next to what you just pasted.')}</p>
           </div>
           <input id="paste-options-setting" type="checkbox" class="settings-switch" role="switch" checked={showPasteOptions}
             aria-describedby="paste-options-description" onchange={(event) => setShowPasteOptions(event.currentTarget.checked)} />
@@ -9820,27 +9835,27 @@
         }} />
         <div class="settings-row">
           <div>
-            <label for="markdown-lint">Markdown linting</label>
-            <p id="markdown-lint-description" class="muted setting-description">Off by default. Flags skipped heading levels, mixed bullet markers, and trailing whitespace as you write.</p>
+            <label for="markdown-lint">{t('Markdown linting')}</label>
+            <p id="markdown-lint-description" class="muted setting-description">{t('Off by default. Flags skipped heading levels, mixed bullet markers, and trailing whitespace as you write.')}</p>
           </div>
           <input id="markdown-lint" type="checkbox" class="settings-switch" role="switch" checked={markdownLint}
             aria-describedby="markdown-lint-description" onchange={toggleMarkdownLint} />
         </div>
         <div class="settings-row settings-group-row">
-          <div><strong>Date and time formats</strong><p class="muted setting-description">Set the formats used by the editor’s date and time insertion commands.</p></div>
+          <div><strong>{t('Date and time formats')}</strong><p class="muted setting-description">{t('Set the formats used by the editor’s date and time insertion commands.')}</p></div>
           <button id="configure-date-formats" class="secondary"
-            onclick={(event) => openDateFormats(event.currentTarget)}>Configure date and time formats</button>
+            onclick={(event) => openDateFormats(event.currentTarget)}>{t('Configure date and time formats')}</button>
         </div>
       </fieldset>
       <fieldset class="palette-group">
-        <legend>Performance</legend>
+        <legend>{t('Performance')}</legend>
         <div class="performance-options">
           {#if windowsDesktop}
             <div class="settings-row">
               <div>
-                <label for="setting-hardware-acceleration">Hardware acceleration</label>
+                <label for="setting-hardware-acceleration">{t('Hardware acceleration')}</label>
                 <p id="performance-hardware-acceleration" class="muted setting-description">
-                  Let Windows use the GPU for the app interface and scrolling when available. Changes take effect after restarting Lode.
+                  {t('Let Windows use the GPU for the app interface and scrolling when available. Changes take effect after restarting Lode.')}
                 </p>
               </div>
               <input id="setting-hardware-acceleration" type="checkbox" class="settings-switch" role="switch"
@@ -9849,14 +9864,14 @@
             </div>
             {#if graphicsError}<p class="settings-error" role="alert">{graphicsError}</p>
             {:else if graphics && graphics.enabled !== graphics.enabledAtLaunch}
-              <p class="muted setting-description" role="status">Restart Lode to apply hardware acceleration changes.</p>
+              <p class="muted setting-description" role="status">{t('Restart Lode to apply hardware acceleration changes.')}</p>
             {/if}
           {/if}
           <div class="settings-row">
             <div>
-              <label for="setting-animations">Interface animations</label>
+              <label for="setting-animations">{t('Interface animations')}</label>
               <p id="performance-animations" class="muted setting-description">
-                Animate sidebars and allow the editor caret to blink. System follows your device’s reduced-motion preference.
+                {t('Animate sidebars and allow the editor caret to blink. System follows your device’s reduced-motion preference.')}
               </p>
             </div>
             <select id="setting-animations" value={String(performanceSettings.animations)} aria-describedby="performance-animations"
@@ -9864,9 +9879,9 @@
                 const { value } = event.currentTarget;
                 updatePerformance('animations', value === 'system' ? 'system' : value === 'true');
               }}>
-              <option value="system">System</option>
-              <option value="true">On</option>
-              <option value="false">Off</option>
+              <option value="system">{t('System')}</option>
+              <option value="true">{t('On')}</option>
+              <option value="false">{t('Off')}</option>
             </select>
           </div>
           {#each performanceOptions as [setting, label, description]}
@@ -9883,11 +9898,11 @@
       </fieldset>
       {@render settingsTransfer('settings')}
       <fieldset class="palette-group">
-        <legend>New notes</legend>
+        <legend>{t('New notes')}</legend>
         <div class="settings-row settings-group-row">
           <div>
-            <label for="new-note-frontmatter">Add YAML frontmatter</label>
-            <p id="new-note-frontmatter-description" class="muted setting-description">Add the creation date and blank fields to new Markdown notes. Templates override these defaults.</p>
+            <label for="new-note-frontmatter">{t('Add YAML frontmatter')}</label>
+            <p id="new-note-frontmatter-description" class="muted setting-description">{t('Add the creation date and blank fields to new Markdown notes. Templates override these defaults.')}</p>
           </div>
           <input id="new-note-frontmatter" type="checkbox" class="settings-switch" role="switch"
             checked={model.newNoteFrontmatter.enabled} aria-describedby="new-note-frontmatter-description"
@@ -9895,30 +9910,30 @@
         </div>
         {#if model.newNoteFrontmatter.enabled}
           <div class="layout-controls">
-            <label for="new-note-fields">Frontmatter fields
+            <label for="new-note-fields">{t('Frontmatter fields')}
               <textarea id="new-note-fields" rows="3" value={model.newNoteFrontmatter.fields.join('\n')}
                 aria-describedby="new-note-fields-description" spellcheck="false"
                 onchange={(event) => model.updateNewNoteFrontmatter({ ...model.newNoteFrontmatter, fields: parseNewNoteFields(event.currentTarget.value) })}></textarea>
             </label>
           </div>
-          <p id="new-note-fields-description" class="muted setting-description">Enter one field name per line. The <code>created</code> field is included automatically.</p>
+          <p id="new-note-fields-description" class="muted setting-description">{t('Enter one field name per line.')} {t('The {field} field is included automatically.', { field: 'created' })}</p>
         {/if}
       </fieldset>
       <fieldset class="palette-group">
-        <legend>Links</legend>
+        <legend>{t('Links')}</legend>
         <div class="layout-controls">
-          <label>New wiki link paths<select value={model.linkSettings.wikiPathStyle} aria-describedby="wiki-path-description"
+          <label>{t('New wiki link paths')}<select value={model.linkSettings.wikiPathStyle} aria-describedby="wiki-path-description"
             onchange={(event) => model.updateLinkSettings({ ...model.linkSettings,
               wikiPathStyle: event.currentTarget.value === 'project' ? 'project' : 'shortest' })}>
-            <option value="shortest">Shortest unique path</option>
-            <option value="project">Full project path</option>
+            <option value="shortest">{t('Shortest unique path')}</option>
+            <option value="project">{t('Full project path')}</option>
           </select></label>
         </div>
-        <p id="wiki-path-description" class="muted setting-description">Applies to wiki link suggestions and the project link picker.</p>
+        <p id="wiki-path-description" class="muted setting-description">{t('Applies to wiki link suggestions and the project link picker.')}</p>
         <div class="settings-row settings-group-row">
           <div>
-            <label for="update-file-links">Update links after file changes</label>
-            <p id="update-file-links-description" class="muted setting-description">Keep links in notes pointing to the same files when you move or rename a file, or create a note with a matching name.</p>
+            <label for="update-file-links">{t('Update links after file changes')}</label>
+            <p id="update-file-links-description" class="muted setting-description">{t('Keep links in notes pointing to the same files when you move or rename a file, or create a note with a matching name.')}</p>
           </div>
           <input id="update-file-links" type="checkbox" class="settings-switch" role="switch"
             checked={model.linkSettings.updateLinks} aria-describedby="update-file-links-description"
@@ -9926,17 +9941,17 @@
         </div>
       </fieldset>
       <fieldset class="palette-group">
-        <legend>File tree in {projectName}</legend>
+        <legend>{t('File tree in {project}', { project: projectName })}</legend>
         <div class="settings-row settings-group-row">
-          <div><label for="folder-notes">Folder notes</label>
-            <p id="folder-notes-description" class="muted setting-description">Click a folder name to open its matching note. Use the arrow or double-click the name to expand or collapse the folder.</p>
+          <div><label for="folder-notes">{t('Folder notes')}</label>
+            <p id="folder-notes-description" class="muted setting-description">{t('Click a folder name to open its matching note. Use the arrow or double-click the name to expand or collapse the folder.')}</p>
           </div>
           <input id="folder-notes" type="checkbox" class="settings-switch" role="switch" checked={treePreferences.folderNotes} aria-describedby="folder-notes-description"
             onchange={(event) => setTreePreferences({ ...treePreferences, folderNotes: event.currentTarget.checked })} />
         </div>
         <div class="settings-row settings-group-row">
-          <div><label for="create-folder-notes">Automatically create folder notes</label>
-            <p id="create-folder-notes-description" class="muted setting-description">Add a blank Markdown note with the same name when you create a folder.</p>
+          <div><label for="create-folder-notes">{t('Automatically create folder notes')}</label>
+            <p id="create-folder-notes-description" class="muted setting-description">{t('Add a blank Markdown note with the same name when you create a folder.')}</p>
           </div>
           <input id="create-folder-notes" type="checkbox" class="settings-switch" role="switch" checked={treePreferences.createFolderNotes} aria-describedby="create-folder-notes-description"
             onchange={(event) => setTreePreferences({ ...treePreferences, createFolderNotes: event.currentTarget.checked })} />
@@ -9945,73 +9960,73 @@
       {#if model.vault}
         {@const location = treePreferences.attachments}
         <fieldset class="palette-group">
-          <legend>Attachments in {model.vault.name}</legend>
+          <legend>{t('Attachments in {project}', { project: model.vault.name })}</legend>
           <div class="layout-controls">
-            <label for="attachment-location">Save new attachments<select id="attachment-location" value={location.mode} onchange={(event) => {
+            <label for="attachment-location">{t('Save new attachments')}<select id="attachment-location" value={location.mode} onchange={(event) => {
               const mode = event.currentTarget.value;
               if (mode === 'shared') setAttachmentLocation({ mode, folder: defaultSharedFolder });
               else if (mode === 'note' || mode === 'subfolder') setAttachmentLocation({ mode });
             }}>
-              <option value="note">Beside the note</option>
-              <option value="subfolder">In an Attachments subfolder beside the note</option>
-              <option value="shared">In one shared project folder</option>
+              <option value="note">{t('Beside the note')}</option>
+              <option value="subfolder">{t('In an Attachments subfolder beside the note')}</option>
+              <option value="shared">{t('In one shared project folder')}</option>
             </select></label>
             {#if location.mode === 'shared'}
-              <label>Shared folder<select value={location.folder} onchange={(event) => setAttachmentLocation({ mode: 'shared', folder: event.currentTarget.value })}>
+              <label>{t('Shared folder')}<select value={location.folder} onchange={(event) => setAttachmentLocation({ mode: 'shared', folder: event.currentTarget.value })}>
                 {#each attachmentFolders as folder (folder)}<option value={folder}>{folder}</option>{/each}
               </select></label>
             {/if}
           </div>
-          {#if activePath}<p class="muted setting-description">Save new attachments to <strong>{attachmentFolder(activePath, location) || 'the project root'}</strong>.</p>{/if}
+          {#if activePath}<p class="muted setting-description">{t('Save new attachments')} to <strong>{attachmentFolder(activePath, location) || 'the project root'}</strong>.</p>{/if}
           <button id="open-attachment-inspector" class="secondary" disabled={model.busy}
             onclick={(event) => showModal('attachment-inspector', event.currentTarget)}><Paperclip size={15} /> Attachment inspector</button>
         </fieldset>
       {/if}
       <fieldset class="palette-group">
-        <legend>Editor caret</legend>
+        <legend>{t('Editor')} caret</legend>
         <div class="layout-controls">
-          <label>Insert caret<select value={caretPreferences.shape}
+          <label>{t('Insert caret')}<select value={caretPreferences.shape}
             onchange={(event) => updateCaret({ shape: event.currentTarget.value as CaretPreferences['shape'] })}>
-            <option value="bar">Bar</option>
-            <option value="block">Block</option>
-            <option value="underline">Underline</option>
+            <option value="bar">{t('Bar')}</option>
+            <option value="block">{t('Block')}</option>
+            <option value="underline">{t('Underline')}</option>
           </select></label>
-          <label>Typing mode<select value={caretPreferences.overwrite ? 'overwrite' : 'insert'}
+          <label>{t('Typing mode')}<select value={caretPreferences.overwrite ? 'overwrite' : 'insert'}
             onchange={(event) => updateCaret({ overwrite: event.currentTarget.value === 'overwrite' })}>
-            <option value="insert">Insert</option>
-            <option value="overwrite">Overwrite</option>
+            <option value="insert">{t('Insert')}</option>
+            <option value="overwrite">{t('Overwrite')}</option>
           </select></label>
           <label class="check-label"><input type="checkbox" class="settings-switch" checked={caretPreferences.blink}
             onchange={(event) => updateCaret({ blink: event.currentTarget.checked })} /> Blink caret</label>
         </div>
-        <p class="muted setting-description">Overwrite uses a block caret. Blinking also requires Interface animations to be active.</p>
+        <p class="muted setting-description">{t('Overwrite')} uses a block caret. Blinking also requires Interface animations to be active.</p>
       </fieldset>
       <fieldset class="palette-group">
-        <legend>Menus</legend>
+        <legend>{t('Menus')}</legend>
         <div class="layout-controls">
-          <label>Right-click menu<select value={contextMenuMode} onchange={(event) => {
+          <label>{t('Right-click menu')}<select value={contextMenuMode} onchange={(event) => {
             const mode: ContextMenuMode = event.currentTarget.value === 'advanced' ? 'advanced' : 'simple';
             contextMenuMode = mode;
             saveContextMenuMode(mode);
           }}>
-            <option value="simple">Simple</option>
-            <option value="advanced">Advanced</option>
+            <option value="simple">{t('Simple')}</option>
+            <option value="advanced">{t('Advanced')}</option>
           </select></label>
         </div>
-        <p class="muted setting-description">Advanced adds formatting, note search, and link and file actions.</p>
+        <p class="muted setting-description">{t('Advanced')} adds formatting, note search, and link and file actions.</p>
       </fieldset>
       <div class="settings-row">
-         <div><strong>Guided tour</strong><p class="muted setting-description">Open a project, write in Markdown, and get to know the workspace. See also the <DocsLink path="/start/quick-start/">quick start guide</DocsLink>.</p></div>
+         <div><strong>{t('Guided tour')}</strong><p class="muted setting-description">{t('Open a project, write in Markdown, and get to know the workspace.')} <DocsLink path="/start/quick-start/">{t('Quick start guide')}</DocsLink></p></div>
          <button id="start-settings-tour" class="secondary" disabled={model.managingFiles || settingsTransferBusy}
-           onclick={(event) => openGuidedTour(event.currentTarget)}>Start tour</button>
+           onclick={(event) => openGuidedTour(event.currentTarget)}>{t('Start tour')}</button>
       </div>
       {#if desktopWindow}
         <div class="settings-row">
           <div>
-            <strong>Lode Web Clipper</strong>
-            <p class="muted setting-description">Save articles, selections, links, and highlights from your browser as project notes.</p>
+            <strong>{t('Lode Web Clipper')}</strong>
+            <p class="muted setting-description">{t('Save articles, selections, links, and highlights from your browser as project notes.')}</p>
           </div>
-          <DocsLink path={webClipperGuide}>Install and use Lode Web Clipper</DocsLink>
+          <DocsLink path={webClipperGuide}>{t('Install and use Lode Web Clipper')}</DocsLink>
         </div>
       {/if}
     </div>

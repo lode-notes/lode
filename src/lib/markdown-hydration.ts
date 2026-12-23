@@ -42,6 +42,13 @@ export function createMarkdownHydrator(attachments: MarkdownAttachments, {
   let embeds: MarkdownEmbeds | undefined;
 
   function hydrate(root: HTMLElement, origin: string, lifetime: AbortSignal) {
+    if (!root.hasAttribute('dir')) root.dir = 'ltr';
+    for (const block of root.querySelectorAll<HTMLElement>('p, h1, h2, h3, h4, h5, h6, li, dt, dd, th, td, figcaption, summary, pre')) {
+      if (!block.hasAttribute('dir')) {
+        if (block.matches('pre')) block.dir = 'ltr';
+        else if (!block.closest('pre')) block.dir = 'auto';
+      }
+    }
     attachments.hydrate(root, origin, resolver, vault, onLayout);
     hydrateMermaid(root, onLayout);
     hydrateSearchEmbeds(root, origin, searchEmbeds, signal, onLayout);

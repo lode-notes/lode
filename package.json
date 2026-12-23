@@ -20,6 +20,8 @@
     "dev:ios": "node scripts/mobile.mjs ios dev",
     "build:portable": "tauri build --no-bundle -- --locked && node scripts/package-portable.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json",
+    "i18n:check": "node scripts/update-translations.mjs --check",
+    "i18n:update": "node scripts/update-translations.mjs",
     "check:markdown-quality": "node --test scripts/check-markdown-quality.mjs",
     "check:plugin": "node scripts/check-plugin-compatibility.mjs",
     "check:plugin:ports": "node scripts/check-plugin-compatibility.mjs --ports",

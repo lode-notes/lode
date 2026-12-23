@@ -1,7 +1,8 @@
 <script lang="ts">
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+  import { t } from '../lib/i18n.svelte';
 
-  let { onclick, label = 'Back to settings', disabled = false }: {
+  let { onclick, label, disabled = false }: {
     onclick: () => void;
     label?: string;
     disabled?: boolean;
@@ -9,7 +10,7 @@
 </script>
 
 <button class="secondary" type="button" data-settings-back {disabled} {onclick}>
-  <ChevronLeft size={15} aria-hidden="true" /> {label}
+  <ChevronLeft size={15} class="mirror-in-rtl" aria-hidden="true" /> {label ?? t('Back to settings')}
 </button>
 
 <style>

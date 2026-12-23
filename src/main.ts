@@ -10,10 +10,12 @@ import './lib/document-export.css';
 import './lib/markdown-math.css';
 import mathStylesheet from 'temml/dist/Temml-Local.css?inline';
 import { applyTheme, initThemeLayers, loadTheme } from './lib/theme';
+import { loadInterfaceLanguage } from './lib/i18n.svelte';
 
 initThemeLayers();
 const mathStyle = document.createElement('style');
 mathStyle.textContent = mathStylesheet;
 document.head.append(mathStyle);
 applyTheme(loadTheme());
+loadInterfaceLanguage();
 mount(App, { target: document.getElementById('app')! });

@@ -12,7 +12,7 @@
   import { flushSync, mount, onMount, unmount, untrack } from 'svelte';
   import { Compartment, EditorSelection, EditorState, Prec, StateEffect, StateField, Transaction, findClusterBreak } from '@codemirror/state';
   import type { Text } from '@codemirror/state';
-  import { Decoration, Direction, EditorView, WidgetType, drawSelection, keymap, lineNumbers } from '@codemirror/view';
+  import { Decoration, Direction, EditorView, ViewPlugin, WidgetType, drawSelection, keymap, lineNumbers } from '@codemirror/view';
   import type { ViewUpdate } from '@codemirror/view';
   import { markdownSnapshot } from '../lib/editor-text';
   import { defaultKeymap, deleteLine, history, historyKeymap, isolateHistory, redo, redoDepth, selectAll, undo, undoDepth } from '@codemirror/commands';
@@ -1629,13 +1629,43 @@
     editor?.dispatch({ effects: documentTitle.reconfigure(EditorView.decorations.of(decorations)) });
   });
 
+  const autoDirection = Decoration.line({ attributes: { dir: 'auto' } });
+  const codeDirection = Decoration.line({ attributes: { dir: 'ltr' } });
+  function directionDecorations(view: EditorView) {
+    const { doc } = view.state;
+    const tree = syntaxTree(view.state);
+    const ranges = [];
+    let lastLine = 0;
+    for (const { from, to } of view.visibleRanges) {
+      const endLine = doc.lineAt(to).number;
+      for (let number = Math.max(lastLine + 1, doc.lineAt(from).number); number <= endLine; number++) {
+        const line = doc.line(number);
+        let node = tree.resolveInner(line.from + (line.text.match(/^\s*/)?.[0].length ?? 0), 1);
+        while (node.parent && node.name !== 'FencedCode' && node.name !== 'CodeBlock') node = node.parent;
+        const direction = node.name === 'FencedCode' || node.name === 'CodeBlock' ? codeDirection : autoDirection;
+        ranges.push(direction.range(line.from));
+        lastLine = number;
+      }
+    }
+    return Decoration.set(ranges);
+  }
+  const noteLineDirection = ViewPlugin.fromClass(class {
+    decorations;
+    constructor(view: EditorView) { this.decorations = directionDecorations(view); }
+    update({ view, startState, state, viewportChanged, docChanged }: ViewUpdate) {
+      if (docChanged || viewportChanged || syntaxTree(startState) !== syntaxTree(state)) this.decorations = directionDecorations(view);
+    }
+  }, { decorations: (plugin) => plugin.decorations });
+
   onMount(() => {
     const view = new EditorView({
       parent,
       state: EditorState.create({ doc: value, extensions: [
         EditorState.allowMultipleSelections.of(true),
         EditorState.readOnly.of(readonly), EditorView.editable.of(!readonly),
+        EditorView.editorAttributes.of({ dir: 'ltr' }),
         EditorView.contentAttributes.of({ 'aria-label': 'Markdown editor', 'spellcheck': 'true' }),
+        EditorView.perLineTextDirection.of(true), noteLineDirection,
          documentTitle.of([]),
          completion.of([]), pluginAnalysis.of([]), pluginKeys.of([]), trustedExtensions.of([]),
         EditorView.lineWrapping, pluginLanguage.of(markdownExtensions), warnings, drawSelection({ cursorBlinkRate: 1000 }), history(),

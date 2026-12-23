@@ -1,0 +1,129 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse } from 'svelte/compiler';
+import ts from 'typescript';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const sourceDir = join(root, 'src');
+const catalogDir = join(sourceDir, 'lib', 'locales');
+
+function extractMessages() {
+  const messages = new Set();
+  for (const entry of readdirSync(sourceDir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !/\.(svelte|ts)$/.test(entry.name)) continue;
+    const file = join(entry.parentPath, entry.name);
+    const source = readFileSync(file, 'utf8');
+    if (!source.includes('/i18n.svelte')) continue;
+
+    function add(message, position) {
+      if (message?.trim()) messages.add(message);
+      else throw new Error(`${relative(root, file)}:${source.slice(0, position).split('\n').length} Use an English string literal as the first argument to t().`);
+    }
+
+    if (entry.name.endsWith('.svelte')) {
+      function visit(node) {
+        if (!node || typeof node !== 'object') return;
+        if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 't') {
+          const message = node.arguments[0];
+          add(message?.type === 'Literal' && typeof message.value === 'string' ? message.value : undefined, node.start);
+        }
+        for (const [key, child] of Object.entries(node)) {
+          if (!['parent', 'metadata', 'loc'].includes(key)) visit(child);
+        }
+      }
+      visit(parse(source, { filename: file, modern: true }));
+    } else {
+      const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+      function visit(node) {
+        if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 't') {
+          const message = node.arguments[0];
+          add(message && ts.isStringLiteral(message) ? message.text : undefined, node.getStart(ast));
+        }
+        ts.forEachChild(node, visit);
+      }
+      visit(ast);
+    }
+  }
+  return [...messages].sort();
+}
+
+function placeholders(message) {
+  return (message.match(/\{[a-zA-Z]\w*\}/g) ?? []).sort().join(' ');
+}
+
+function validTranslation(source, translation) {
+  return typeof translation === 'string' && Boolean(translation.trim()) && placeholders(source) === placeholders(translation);
+}
+
+async function translate(messages, locale, key) {
+  const response = await fetch('https://translation.googleapis.com/language/translate/v2', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key },
+    body: JSON.stringify({ q: messages, source: 'en', target: locale, format: 'text' }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error(`Google Cloud Translation returned HTTP ${response.status} for ${locale}.`);
+  const { data } = await response.json();
+  if (data?.translations?.length !== messages.length) throw new Error(`Incomplete translation response for ${locale}.`);
+  return data.translations.map(({ translatedText }) => translatedText);
+}
+
+const check = process.argv.includes('--check');
+const cacheRef = process.env.LODE_TRANSLATION_CACHE_REF;
+const cachedFiles = !check && cacheRef ? new Set(execFileSync('git', [
+  'ls-tree', '-r', '--name-only', cacheRef, '--', 'src/lib/locales/',
+], { cwd: root, encoding: 'utf8' }).trim().split('\n')) : new Set();
+const messages = extractMessages();
+if (!messages.length) throw new Error('No interface messages were extracted.');
+let failed = false;
+
+for (const file of readdirSync(catalogDir).filter((name) => name.endsWith('.json'))) {
+  const locale = file.slice(0, -5);
+  const path = join(catalogDir, file);
+  const original = readFileSync(path, 'utf8');
+  const catalog = JSON.parse(original);
+  for (const [source, translation] of Object.entries(catalog)) {
+    if (!validTranslation(source, translation)) throw new Error(`${locale} has an invalid translation for "${source}".`);
+  }
+  const catalogFile = `src/lib/locales/${file}`;
+  const cached = cachedFiles.has(catalogFile) ? JSON.parse(execFileSync('git', [
+    'show', `${cacheRef}:${catalogFile}`,
+  ], { cwd: root, encoding: 'utf8' })) : {};
+  const missing = messages.filter((source) => !Object.hasOwn(catalog, source));
+  console.log(`${locale}: ${missing.length} missing of ${messages.length} interface strings.`);
+  if (check) continue;
+
+  const accepted = new Map();
+  for (const source of missing) {
+    if (Object.hasOwn(cached, source) && validTranslation(source, cached[source])) accepted.set(source, cached[source]);
+  }
+  const pending = missing.filter((source) => !accepted.has(source));
+  const key = process.env.GOOGLE_CLOUD_TRANSLATE_API_KEY;
+  if (pending.length && !key) throw new Error('Set GOOGLE_CLOUD_TRANSLATE_API_KEY to update translations.');
+  for (let start = 0; start < pending.length; start += 32) {
+    const batch = pending.slice(start, start + 32);
+    const translated = await translate(batch, locale, key);
+    for (const [index, source] of batch.entries()) {
+      const translation = translated[index];
+      if (validTranslation(source, translation)) accepted.set(source, translation);
+      else {
+        failed = true;
+        console.error(`${locale}: translation needs review for "${source}" (missing or altered placeholders).`);
+      }
+    }
+  }
+  const updated = Object.fromEntries(messages.flatMap((source) => {
+    const translation = Object.hasOwn(catalog, source) ? catalog[source] : accepted.get(source);
+    return translation === undefined ? [] : [[source, translation]];
+  }));
+  const contents = JSON.stringify(updated, null, 2) + '\n';
+  if (contents !== original) {
+    writeFileSync(`${path}.tmp`, contents);
+    renameSync(`${path}.tmp`, path);
+  }
+}
+
+// Publish valid strings even if a provider response needs manual review.
+if (failed) process.exitCode = 2;
