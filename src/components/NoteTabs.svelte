@@ -8,6 +8,7 @@
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import History from '@lucide/svelte/icons/history';
   import Pin from '@lucide/svelte/icons/pin';
+  import Plus from '@lucide/svelte/icons/plus';
   import X from '@lucide/svelte/icons/x';
   import { visibilityLabels, type Side, type Visibility } from '../lib/layout';
   import { isMarkdown, fileName, noteTitle } from '../lib/paths';
@@ -15,7 +16,7 @@
   import ProjectIcon from './ProjectIcon.svelte';
   import type { ProjectIcon as Icon } from '../lib/project-icons';
 
-  let { pane, id, label, paneNumber, emptyLabel, focused, disabled, customTitle, iconFor, onopen, onclose, onpin, onstep, onreopen, ondetach, oncontextmenu, onsidebar, onmovetab, onclosepane }: {
+  let { pane, id, label, paneNumber, emptyLabel, focused, disabled, customTitle, iconFor, onnew, onopen, onclose, onpin, onstep, onreopen, ondetach, oncontextmenu, onsidebar, onmovetab, onclosepane }: {
     pane: NotePane;
     id: string;
     label: string;
@@ -25,6 +26,7 @@
     disabled: boolean;
     customTitle?: (path: string) => string | undefined;
     iconFor?: (path: string) => Icon | undefined;
+    onnew?: () => void;
     onopen: (path: string) => void;
     onclose: (path: string) => Promise<boolean>;
     onpin: (path: string) => void;
@@ -139,6 +141,10 @@
       <span class="note-tabs-empty" title={emptyLabel}>{emptyLabel}</span>
     {/each}
   </div>
+  {#if onnew}
+    <button class="icon-button small note-tab-add" type="button" aria-label="New tab" title="New tab"
+      {disabled} onclick={onnew}><Plus size={18} /></button>
+  {/if}
   <button class="icon-button small note-tabs-trigger" aria-label="Open files and tab actions" title="Open files, tab actions, and pane sidebars"
     aria-expanded={menuOpen} aria-controls={`${id}-tabs-menu`} bind:this={trigger} onclick={toggleMenu}
     {disabled}>

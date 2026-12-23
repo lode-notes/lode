@@ -29,6 +29,8 @@
 }
 
 :root[data-lode-preset='graphite'] {
+  --lode-tab-height: 36px;
+  --lode-tab-indicator: inset 0 -2px var(--accent);
   --accent-contrast: var(--accent-ink);
   --popup-scrim: #14141470;
 }

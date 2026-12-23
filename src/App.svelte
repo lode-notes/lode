@@ -8309,6 +8309,7 @@
     paneNumber={showPaneTabBars ? index + 1 : undefined}
     emptyLabel={showPaneTabBars ? 'No open tabs' : model.vault?.name ?? 'Workspace'}
     focused={showPaneTabBars && index === focusedPane}
+    onnew={!desktop || model.vault ? () => { focusedPane = index; void openPalette('new-tab'); } : undefined}
     onopen={(path) => openFileTab(path, index)}
     onclose={(path) => activateTabs(closeTab(current, path), index)} onpin={(path) => setPane(index, pinTab(current, path))}
     oncontextmenu={(event, tab) => tabContextMenu(event, index, tab)}
@@ -8825,7 +8826,7 @@
                 {/if}
               {/key}
             {:else}
-              <div class="empty-state full">
+              <div class="empty-state full" class:empty-note-pane={!current.active && (!desktop || !!model.vault)}>
                 {#if desktop && !model.vault}
                   <h1>Open a project</h1>
                   <p>A project is a folder of Markdown notes and attachments.</p>
@@ -8833,13 +8834,17 @@
                     <button class="primary" disabled={workspaceBusy || mobileProjectBusy} onclick={openFolder}>Choose project</button>
                     <button class="secondary" disabled={workspaceBusy || mobileProjectBusy} onclick={openSampleProject}>Open sample project</button>
                   </div>
-                {:else if model.vault && !model.notes.length}
-                  <h1>No notes in this project</h1>
-                  <button class="primary" disabled={workspaceBusy} onclick={() => { focusedPane = index; void openNewNoteDialog(); }}>New note</button>
+                {:else if !current.active}
+                  <h1>{model.vault && !model.notes.length ? 'No notes in this project' : 'Open a note'}</h1>
+                  <div class="empty-state-actions">
+                    {#if model.vault}
+                      <button class="primary" disabled={workspaceBusy} onclick={() => { focusedPane = index; void openNewNoteDialog(); }}>New note</button>
+                    {/if}
+                    <button class={model.vault ? 'secondary' : 'primary'} disabled={workspaceBusy} onclick={() => { focusedPane = index; void openPalette('notes'); }}>Find a note</button>
+                  </div>
                 {:else}
-                  <h1>{current.active ? 'Note unavailable' : 'Open a note'}</h1>
-                  {#if current.active}<p>Try another tab or open a note from Files.</p>
-                  {:else if !showPaneTabBars}<p>Choose a note from Files or jump to one by name.</p>{/if}
+                  <h1>Note unavailable</h1>
+                  <p>Try another tab or open a note from Files.</p>
                   <button class="primary" disabled={workspaceBusy} onclick={() => { focusedPane = index; void openPalette('notes'); }}>Find a note</button>
                 {/if}
               </div>

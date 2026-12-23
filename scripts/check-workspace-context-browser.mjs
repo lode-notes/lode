@@ -117,6 +117,46 @@ test('switching open note tabs keeps the pane populated', { timeout: 60000 }, ()
   }), []);
 }));
 
+test('tab bar and empty pane actions open notes in their own pane', { timeout: 60000 }, () => withApp(async (page) => {
+  const header = page.locator('.workspace-tabs');
+  const first = page.getByRole('region', { name: 'Note pane 1' });
+  const second = page.getByRole('region', { name: 'Note pane 2' });
+  const input = page.getByRole('combobox', { name: 'Search the command palette' });
+  const tab = (container, name) => container.getByRole('tab', { name, exact: true, selected: true });
+  const choose = async (title) => {
+    await input.fill(title);
+    await page.getByRole('option').filter({ hasText: title }).first().click();
+  };
+
+  await tab(header, 'Start here').waitFor();
+  const initialTab = await tab(header, 'Start here').boundingBox();
+  assert.ok(initialTab.width >= 140 && initialTab.height >= 36, JSON.stringify(initialTab));
+  await header.getByRole('button', { name: 'New tab', exact: true }).click();
+  await choose('Wiki links');
+  await tab(header, 'Wiki links').waitFor();
+
+  await runPaletteCommand(page, 'Split right');
+  const actions = second.locator('.empty-state-actions');
+  const find = actions.getByRole('button', { name: 'Find a note', exact: true });
+  await find.waitFor();
+  const centered = await actions.evaluate((element) => {
+    const group = element.getBoundingClientRect();
+    const pane = element.parentElement.getBoundingClientRect();
+    return Math.abs(group.x + group.width / 2 - pane.x - pane.width / 2) < 2
+      && Math.abs(group.y + group.height / 2 - pane.y - pane.height / 2) < 30;
+  });
+  assert.ok(centered);
+
+  await find.click();
+  await choose('Daily notes');
+  await tab(second, 'Daily notes').waitFor();
+
+  await first.getByRole('button', { name: 'New tab', exact: true }).click();
+  await choose('Paste to Markdown');
+  await tab(first, 'Paste to Markdown').waitFor();
+  await tab(second, 'Daily notes').waitFor();
+}));
+
 test('opening a note keeps workspace controls at their normal opacity', { timeout: 60000 }, () => withApp(async (page) => {
   const home = '00 Home.md';
   const next = 'Notes/First.md';
