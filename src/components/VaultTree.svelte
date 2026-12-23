@@ -7,7 +7,7 @@
   import Folder from '@lucide/svelte/icons/folder';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Paperclip from '@lucide/svelte/icons/paperclip';
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { fileName, noteTitle, parentPath } from '../lib/paths';
   import type { VaultEntry } from '../lib/vault';
@@ -48,6 +48,7 @@
   let dragPoint = $state.raw({ x: 0, y: 0 });
   let dropFolder = $state<string>();
   let dropPlugin = $state.raw<PluginFileTreeDropTarget>();
+  let folderNoteClick: ReturnType<typeof setTimeout> | undefined;
   const expanded = new SvelteSet(['Writing']);
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
   const byParent = $derived.by(() => {
@@ -108,6 +109,20 @@
   function toggleFolder(path: string) {
     if (expanded.has(path)) expanded.delete(path);
     else expanded.add(path);
+  }
+
+  onDestroy(() => clearTimeout(folderNoteClick));
+
+  function clickFolderNote(event: MouseEvent, path: string, note: VaultEntry) {
+    clearTimeout(folderNoteClick);
+    if (event.detail === 0) onselect(note);
+    else if (event.detail === 1) {
+      // Give a second click time to toggle the folder without opening the note.
+      folderNoteClick = setTimeout(() => {
+        const current = folderNote(path);
+        if (!disabled && current?.path === note.path) onselect(current);
+      }, 500);
+    }
   }
 
   function startDrag(event: PointerEvent, entry: VaultEntry) {
@@ -231,7 +246,8 @@
             {#if open}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
           </button>
           <button class="tree-folder-label" aria-current={current ? 'page' : undefined} title={note.path}
-            {disabled} onpointerdown={(event) => startDrag(event, entry)} onclick={() => onselect(note)} oncontextmenu={menu}>
+            {disabled} onpointerdown={(event) => startDrag(event, entry)} onclick={(event) => clickFolderNote(event, entry.path, note)}
+            ondblclick={toggle} oncontextmenu={menu}>
             {@render folderLabel(entry.path, open, note.path)}
           </button>
         </div>

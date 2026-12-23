@@ -32,7 +32,7 @@ import type { DraftContent, RecoveryItem, RecoveryVersion } from './recovery';
 import { firstSampleNote, loadSampleNotes, loadSampleProject, saveSampleNote, saveSampleProject } from './sample';
 import { DesktopVault, imageType, OutsideEdit, trashFolder } from './vault';
 import type { VaultEntry } from './vault';
-import { missingFolderNotePaths, planRelocation, projectArchiveFolder, RelocationError } from './vault-organization';
+import { folderNoteFilePath, missingFolderNotePaths, planRelocation, projectArchiveFolder, RelocationError } from './vault-organization';
 import type { VaultMove } from './vault-organization';
 import { missingWikiNote, wikiSuggestions } from './wiki-completion';
 import { linkSettingsKey, loadLinkSettings } from './link-settings';
@@ -1943,7 +1943,7 @@ export class Workspace {
     if (updates.length) {
       const originals = new Map(updates.map(({ path, previous }) => [path, previous]));
       try {
-        await writeNoteComposition(vault, { destination, create: true, updates, originals }, (path, previous) =>
+        await writeNoteComposition(vault, { destination, create: true, createParents, updates, originals }, (path, previous) =>
           this.saveRecovery(vault, path, [{ kind: 'previous', text: previous }]));
       } catch (error) {
         await this.reconcileVaultChange(vault);
@@ -2572,13 +2572,18 @@ export class Workspace {
     }
   }
 
-  async createFolder(path: string, active?: () => boolean) {
-    return this.manageFiles(async (vault) => {
+  async createFolder(path: string, { active, createNote = false }: { active?: () => boolean; createNote?: boolean } = {}) {
+    const create = async (vault: DesktopVault) => {
       if (active) await vault.checkPluginPath(path, 'folder', 'new', active);
       await vault.createFolder(path);
       this.entries = [...this.entries, { path, kind: 'folder' }];
       this.onPluginEvent?.(vault, { type: 'file-create', path, kind: 'folder' });
-    });
+      if (createNote) {
+        try { await this.createInVault(vault, folderNoteFilePath(path), '', { createParents: false }); }
+        catch (error) { return `Could not add a folder note to “${path}”. ${message(error)}`; }
+      }
+    };
+    return createNote ? this.manageVaultChange(create) : this.manageFiles(create);
   }
 
   private addImportedFile(path: string, createdIn?: DesktopVault) {

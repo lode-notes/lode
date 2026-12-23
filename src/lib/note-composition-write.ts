@@ -2,7 +2,7 @@ interface NoteUpdate { path: string; previous: string; markdown: string }
 interface NoteContent { path: string; markdown: string }
 
 interface CompositionWriter {
-  create: (path: string, markdown: string) => Promise<unknown>;
+  create: (path: string, markdown: string, options?: { createParents: boolean }) => Promise<unknown>;
   readNote: (path: string) => Promise<string>;
   save: (path: string, previous: string, markdown: string) => Promise<void>;
   trashNote: (path: string, previous: string) => Promise<void>;
@@ -13,6 +13,7 @@ interface CompositionChanges {
   originals: ReadonlyMap<string, string>;
   destination: NoteContent;
   create?: boolean;
+  createParents?: boolean;
 }
 
 export async function writeNoteComposition(vault: CompositionWriter, changes: CompositionChanges,
@@ -22,7 +23,7 @@ export async function writeNoteComposition(vault: CompositionWriter, changes: Co
   let created: NoteContent | undefined;
   try {
     if (changes.create) {
-      await vault.create(changes.destination.path, changes.destination.markdown);
+      await vault.create(changes.destination.path, changes.destination.markdown, { createParents: changes.createParents ?? true });
       created = changes.destination;
     }
     for (const update of changes.updates) {

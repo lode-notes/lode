@@ -5062,10 +5062,11 @@
     try {
       if (currentModal === 'new-folder') {
         const path = newFolderPath(newTitle, managedPath);
-        await model.createFolder(path);
+        const noteError = await model.createFolder(path, { createNote: treePreferences.createFolderNotes });
         revealFolder = { path };
         closeModal();
-        notify('Folder created');
+        if (noteError) uiError = noteError;
+        else notify('Folder created');
       } else {
         const path = newNotePath(newTitle, parentPath(managedPath));
         await model.duplicateNote(managedPath, path);
@@ -6151,7 +6152,7 @@
           check('vault:read');
           return model.entries.filter(({ kind }) => kind === 'folder').slice(offset, offset + size).map(({ path }) => ({ path }));
         },
-        create: async (path) => { check('folders:write'); await model.createFolder(path, () => allowed('folders:write')); },
+        create: async (path) => { check('folders:write'); await model.createFolder(path, { active: () => allowed('folders:write') }); },
         move: (path, to) => relocate('folder', path, to),
       },
       files: {
@@ -9719,10 +9720,17 @@
         <legend>File tree in {projectName}</legend>
         <div class="settings-row settings-group-row">
           <div><label for="folder-notes">Folder notes</label>
-            <p id="folder-notes-description" class="muted setting-description">Click a folder name to open its matching note. Use the arrow to expand or collapse the folder.</p>
+            <p id="folder-notes-description" class="muted setting-description">Click a folder name to open its matching note. Use the arrow or double-click the name to expand or collapse the folder.</p>
           </div>
           <input id="folder-notes" type="checkbox" class="settings-switch" role="switch" checked={treePreferences.folderNotes} aria-describedby="folder-notes-description"
             onchange={(event) => setTreePreferences({ ...treePreferences, folderNotes: event.currentTarget.checked })} />
+        </div>
+        <div class="settings-row settings-group-row">
+          <div><label for="create-folder-notes">Automatically create folder notes</label>
+            <p id="create-folder-notes-description" class="muted setting-description">Add a blank Markdown note with the same name when you create a folder.</p>
+          </div>
+          <input id="create-folder-notes" type="checkbox" class="settings-switch" role="switch" checked={treePreferences.createFolderNotes} aria-describedby="create-folder-notes-description"
+            onchange={(event) => setTreePreferences({ ...treePreferences, createFolderNotes: event.currentTarget.checked })} />
         </div>
       </fieldset>
       {#if model.vault}

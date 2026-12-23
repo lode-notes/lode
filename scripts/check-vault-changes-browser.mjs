@@ -569,6 +569,7 @@ test('creates, opens, hides, and reveals folder notes in Files', { timeout: 60_0
     assert.equal(await row(nestedPath).count(), 0);
     assert.equal(await row('images/images.md').count(), 0);
     await row('images/Planning.md/Child.md').click();
+    await row('images/Planning.md/Child.md').and(tree.locator('[aria-current="page"]:enabled')).waitFor();
     await run('Open containing folder note');
     await page.getByRole('tab', { name: 'Planning.md', exact: true, selected: true }).waitFor();
     await run('Open containing folder note');
@@ -598,6 +599,57 @@ test('creates, opens, hides, and reveals folder notes in Files', { timeout: 60_0
     assert.equal(await row(nestedPath).getAttribute('aria-current'), 'page');
   }));
 
+test('automatically creates blank folder notes and respects the project setting', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const tree = page.getByRole('navigation', { name: 'Project files' });
+    const row = (path) => tree.locator(`[data-tree-path="${path}"]`);
+    const create = async (name) => {
+      await page.getByRole('button', { name: 'New folder', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'New folder', exact: true });
+      await dialog.getByLabel('Folder name').fill(name);
+      await dialog.getByRole('button', { name: 'Create folder', exact: true }).click();
+      await dialog.waitFor({ state: 'hidden' });
+    };
+
+    await create('Projects');
+    assert.equal(await read('Projects/Projects.md'), '');
+    assert.equal(await read('images/images.md'), null);
+    const projects = row('Projects');
+    const label = projects.getByRole('button', { name: 'Projects', exact: true });
+    const expand = projects.getByRole('button', { name: 'Expand Projects', exact: true });
+    const collapse = projects.getByRole('button', { name: 'Collapse Projects', exact: true });
+    await collapse.waitFor();
+    assert.equal(await row('Projects/Projects.md').count(), 0);
+    await label.dblclick();
+    await expand.waitFor();
+    await expand.click();
+    await collapse.waitFor();
+    assert.equal(await page.getByRole('tab', { name: 'Projects', exact: true }).count(), 0);
+    await label.click();
+    await page.getByRole('tab', { name: 'Projects', exact: true, selected: true }).waitFor();
+    await collapse.waitFor();
+    assert.equal(await row('Projects/Projects.md').count(), 0);
+
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Open settings');
+    await page.keyboard.press('Enter');
+    const setting = page.getByRole('switch', { name: 'Automatically create folder notes' });
+    assert.equal(await setting.isChecked(), true);
+    await setting.uncheck();
+    await page.getByRole('button', { name: 'Close dialog' }).click();
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('lode.file-tree.v1."C:/Vault changes fixture"')).createFolderNotes), false);
+
+    await create('Scratch');
+    assert.equal(await read('Scratch/Scratch.md'), null);
+    const scratch = row('Scratch');
+    assert.equal(await scratch.getAttribute('aria-expanded'), 'true');
+    await scratch.getByText('Scratch', { exact: true }).click();
+    assert.equal(await scratch.getAttribute('aria-expanded'), 'false');
+    await scratch.getByText('Scratch', { exact: true }).click();
+    assert.equal(await scratch.getAttribute('aria-expanded'), 'true');
+    assert.equal(await projects.getByRole('button', { name: 'Projects', exact: true }).getAttribute('aria-current'), 'page');
+  }));
+
 test('creates blank folder notes throughout a project and skips existing notes on repeat', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {
     await page.evaluate(() => {
@@ -610,10 +662,11 @@ test('creates blank folder notes throughout a project and skips existing notes o
       await page.keyboard.press('Control+k');
       const palette = page.getByRole('dialog', { name: 'Command palette' });
       await palette.getByRole('combobox').fill('>Create missing folder notes');
-      await page.keyboard.press('Enter');
+      await palette.getByRole('option', { name: /^Create missing folder notes /u }).click();
+      await palette.waitFor({ state: 'hidden' });
     };
     await run();
-    await page.getByText('Created 2 blank folder notes.', { exact: true }).waitFor();
+    await page.waitForFunction(() => window.fixture.read('images/Nested/Nested.md') === '');
     assert.equal(await read('images/images.md'), '');
     assert.equal(await read('images/Nested/Nested.md'), '');
     assert.equal(await read('Existing/existing.MD'), '# Keep this note\n');
@@ -629,7 +682,7 @@ test('creates blank folder notes throughout a project and skips existing notes o
 test('opens wiki path suffixes and keeps links intact when creating a same-name note', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {
     const tree = page.getByRole('navigation', { name: 'Project files' });
-    const row = (path) => tree.getByRole('button').and(tree.locator(`[title="${path}"]`));
+    const row = (path) => tree.locator(`[data-tree-path="${path}"]`);
     const create = async (folder, name) => {
       const target = folder ? row(folder) : tree.getByRole('button', { name: 'Vault changes fixture', exact: true });
       await target.click({ button: 'right' });
@@ -2322,7 +2375,8 @@ test('creates notes and folders from the file tree and drags them between folder
   withProject(async ({ page, read }) => {
     const tree = page.getByRole('navigation', { name: 'Project files' });
     const root = tree.getByRole('button', { name: 'Vault changes fixture', exact: true });
-    const row = (path) => tree.getByRole('button').and(tree.locator(`[title="${path}"]`));
+    const row = (path) => tree.locator(`[data-tree-path="${path}"]`);
+    const folderLabel = (path) => row(path).locator('.tree-folder-label');
     const dragOver = async (source, target) => {
       const from = await source.boundingBox();
       const to = await target.boundingBox();
@@ -2352,13 +2406,13 @@ test('creates notes and folders from the file tree and drags them between folder
     await row('Projects/Plan.md').waitFor();
     assert.equal(await read('Projects/Plan.md'), '# Plan\n\n');
 
-    await row('Projects').dragTo(row('Projects/Archive'));
+    await folderLabel('Projects').dragTo(row('Projects/Archive'));
     await row('Projects/Archive').waitFor();
     assert.equal(await read('Projects/Plan.md'), '# Plan\n\n');
     assert.equal(await page.getByRole('alert').count(), 0);
 
-    await row('Projects/Archive').click();
-    assert.equal(await row('Projects/Archive').getAttribute('aria-expanded'), 'false');
+    await row('Projects/Archive').getByRole('button', { name: 'Collapse Archive', exact: true }).click();
+    await row('Projects/Archive').getByRole('button', { name: 'Expand Archive', exact: true }).waitFor();
     await row('Copy.md').click();
     await row('Copy.md').dragTo(row('Projects/Archive'));
     const copy = row('Projects/Archive/Copy.md');
@@ -2381,12 +2435,12 @@ test('creates notes and folders from the file tree and drags them between folder
     await row('Copy.md').dragTo(row('Projects/Archive'));
     await copy.waitFor();
 
-    await row('Projects/Archive').dragTo(root);
+    await folderLabel('Projects/Archive').dragTo(root);
     await row('Archive').waitFor();
     assert.equal(await read('Projects/Archive/Copy.md'), null);
     assert.match(await read('00 Home.md'), /\(Archive\/Copy\.md\)/u);
 
-    await row('Projects').dragTo(row('Archive'));
+    await folderLabel('Projects').dragTo(row('Archive'));
     await row('Archive/Projects').waitFor();
     assert.equal(await read('Archive/Projects/Plan.md'), '# Plan\n\n');
     assert.equal(await read('Projects/Plan.md'), null);

@@ -23,7 +23,11 @@ Use [Lode Web Clipper](../import-export/web-clipper.md) to save a page or select
 
 ## Folder notes
 
-In **Files**, open a folder’s menu and choose **Create folder note**. The note uses the folder’s name, for example `Projects/Projects.md`. You can start with the folder’s default template or choose a different template. Click the folder name to open its note and use the chevron to expand or collapse the folder.
+When you use **New folder**, Lode adds a blank Markdown note with the same name, such as `Projects/Projects.md`. Turn off **Automatically create folder notes** in **Settings → General** to skip this step for new folders.
+
+Click a folder name to open its note. Click the arrow or double-click the name to expand or collapse the folder. If the folder has no note, a single click on the name expands or collapses it.
+
+For an existing folder without a note, choose **Create folder note** from its menu. You can start with the folder’s default template or choose a different template. Run **Create missing folder notes** from the command palette to add blank notes across the project.
 
 Run **Open containing folder note** from the command palette to open the folder note for the current file. From a folder note, the same command opens the parent folder’s note when one exists.
 
