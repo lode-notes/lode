@@ -107,7 +107,7 @@
   import type { selectionEditCommands } from '../lib/selection-transforms';
   import { applySmartReplacement, smartReplacement, smartTypography } from '../lib/smart-typography';
   import type { TypingPreferences } from '../lib/theme';
-  import { vimKeys } from '../lib/vim-keys';
+  import { vimClaimsShortcut, vimKeys } from '../lib/vim-keys';
   import type { VimMode } from '../lib/vim-keys';
 
   let {
@@ -221,6 +221,11 @@
   const vim = new Compartment();
   const vimEnabled = $derived(keyboard.vim && !readonly);
   let vimMode = $state<VimMode>();
+  const vimBlocksTyping = $derived(vimMode !== undefined && vimMode !== 'Insert');
+
+  export function claimsVimShortcut(event: KeyboardEvent) {
+    return !!editor && vimClaimsShortcut(editor, event, keyboard.vimMappings);
+  }
   const gutters = new Compartment();
   const writing = new Compartment();
   const numbering = lineNumbers();
@@ -1330,7 +1335,7 @@
   }
 
   function editListSubtree(view: EditorView, action: ListSubtreeAction) {
-    if (readonly || fileChangePending || view.compositionStarted || vimMode === 'Normal') return false;
+    if (readonly || fileChangePending || view.compositionStarted || vimBlocksTyping) return false;
     const change = listSubtreeEdit(view.state, language.language.parser, action);
     if (!change) return false;
     view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.list' });
@@ -1346,7 +1351,7 @@
   }
 
   function detachListItem(view: EditorView, forward = false) {
-    if (readonly || fileChangePending || view.compositionStarted || vimMode === 'Normal') return false;
+    if (readonly || fileChangePending || view.compositionStarted || vimBlocksTyping) return false;
     const change = detachOrderedListItem(view.state, live ? listPattern : undefined, forward);
     if (!change) return false;
     view.dispatch({ ...change, annotations: isolateHistory.of('full') });
@@ -1541,7 +1546,7 @@
     const { main, ranges } = state.selection;
     if (state.readOnly || fileChangePending || view.compositionStarted || ranges.length !== 1 || !text || /[\r\n]/.test(text)) return false;
 
-    if (live && !caret.overwrite && from === main.from && to === main.to) {
+    if (live && (vimEnabled || !caret.overwrite) && from === main.from && to === main.to) {
       const list = startTypedOrderedList(state, language.language.parser, from, to, text);
       if (list && insert().isUserEvent('input.type')) {
         view.dispatch(list);
@@ -1550,7 +1555,7 @@
     }
 
     let end = to;
-    if (caret.overwrite && from === to && main.empty && from === main.head) {
+    if (!vimEnabled && caret.overwrite && from === to && main.empty && from === main.head) {
       const line = state.doc.lineAt(from);
       let offset = from - line.from;
       for (let start = 0; start < text.length && offset < line.length; start = findClusterBreak(text, start)) {
@@ -1902,7 +1907,7 @@
 {/if}
 <div class="source-editor" data-lode-part={live ? 'live-editor' : 'source-editor'} class:live-editor={live} class:steady-caret={!caret.blink}
   class:typewriter class:writing-context={!!scrollContext}
-  data-caret-shape={vimMode === 'Normal' || caret.overwrite ? 'block' : caret.shape} bind:this={parent}></div>
+  data-caret-shape={!vimEnabled && caret.overwrite ? 'block' : caret.shape} bind:this={parent}></div>
 {#if hasPluginFixes && !readonly && !distractionFree}
   <div class="markdown-lint">
     <button type="button" disabled={controlsDisabled} onclick={() => { if (editor) openLintPanel(editor); }}>Plugin quick fixes</button>

@@ -97,4 +97,17 @@ Trusted desktop plugins can register contextual shortcuts for the workspace, edi
 
 ## Enable Vim-style editing
 
-Turn on **Vim-style editing** in **Keyboard shortcuts**. Normal mode supports `hjkl`, `w`, `b`, `gg`, `G`, `dd`, `u`, and other basic Vim commands. Press `i` or `a` for Insert mode and **Esc** to return.
+Turn on **Vim-style editing** in **Keyboard shortcuts** to use Vim in Source and Live Preview. The editor supports counts and operators such as `3dw`, text objects such as `ciw`, character searches such as `f` and `t`, marks, registers, macros, and repeat with `.`. Press `i` for Insert, `R` for Replace, `v` for Visual, `V` for Visual Line, or `Ctrl+v` for Visual Block. Press **Esc** to return to Normal mode.
+
+In Normal and Visual mode, `Ctrl+f`, `Ctrl+p`, and `Ctrl+y` use Vim's bindings. Use `/` to search the note in Normal mode, or `Ctrl+Shift+p` to open Lode's command palette on Windows and Linux.
+
+Add one mapping per line under **Custom Vim bindings**, then select **Save Vim mappings**.
+
+```vim
+inoremap jk <Esc>
+nnoremap <C-j> 5j
+vnoremap H ^
+onoremap Q iw
+```
+
+Use `<Nop>` as the destination to disable a binding in that mode. Delete a line and save to restore its default. Custom bindings apply in the Markdown editor and are saved with your keyboard preferences.

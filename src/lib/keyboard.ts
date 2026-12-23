@@ -1,4 +1,5 @@
 import { pluginPaneLimit } from './plugin-layout';
+import { parseVimMappings } from './vim-mappings';
 
 type Platform = 'mac' | 'linux' | 'windows';
 const platformName = typeof navigator === 'undefined' ? '' : navigator.platform;
@@ -131,6 +132,7 @@ export const contextualShortcuts: readonly ContextualShortcut[] = [
 export interface KeyboardSettings {
   overrides: Partial<Record<string, string | null>>;
   vim: boolean;
+  vimMappings?: string;
   tabSwitch: 'recent' | 'cycle';
 }
 
@@ -231,6 +233,8 @@ export function shortcutLabel(settings: KeyboardSettings, id: string) {
 export function normalizeKeyboard(value: unknown, platform = keyboardPlatform): KeyboardSettings {
   const candidate = value as Partial<KeyboardSettings> | undefined;
   const settings: KeyboardSettings = { vim: candidate?.vim === true, tabSwitch: candidate?.tabSwitch === 'cycle' ? 'cycle' : 'recent', overrides: {} };
+  const { text } = parseVimMappings(candidate?.vimMappings);
+  if (text) settings.vimMappings = text;
   for (const [id, value] of Object.entries(candidate?.overrides ?? {})) {
     if (!canBindCommand(id)) continue;
     if (value === null) settings.overrides[id] = null;

@@ -1,113 +1,53 @@
-import { Prec, findClusterBreak } from '@codemirror/state';
-import {
-  cursorCharBackward, cursorDocStart, cursorGroupBackward, cursorGroupForwardWin,
-  cursorLineDown, cursorLineUp, deleteCharForward, deleteLine, redo, undo,
-} from '@codemirror/commands';
-import { EditorView } from '@codemirror/view';
+import { Prec } from '@codemirror/state';
+import { EditorView, ViewPlugin } from '@codemirror/view';
+import { getCM, Vim, vim } from '@replit/codemirror-vim';
+import { parseVimMappings } from './vim-mappings';
 
-export type VimMode = 'Normal' | 'Insert';
+export type VimMode = 'Normal' | 'Insert' | 'Replace' | 'Visual' | 'Visual Line' | 'Visual Block';
+
+export function installVimMappings(text?: string) {
+  const { mappings = [] } = parseVimMappings(text);
+  // The engine shares one mapping table across all editor panes.
+  for (const { mode, from, to } of mappings) Vim.noremap(from, to, mode);
+  return () => {
+    for (const { mode, from } of mappings) Vim.unmap(from, mode);
+  };
+}
+
+export function vimClaimsShortcut(view: EditorView, event: KeyboardEvent, mappings?: string) {
+  const cm = getCM(view);
+  const state = cm?.state.vim;
+  if (!state || event.isComposing || view.compositionStarted || event.getModifierState('AltGraph')) return false;
+  if (event.target !== view.contentDOM) {
+    return event.key === 'Escape' && event.target instanceof Element && view.dom.contains(event.target) &&
+      !!event.target.closest('.cm-vim-panel');
+  }
+  const key = Vim.vimKeyFromEvent(event, state);
+  if (!key) return false;
+  const { inputState, insertMode, visualMode } = state;
+  if (key === '<Esc>') return insertMode || visualMode || !!inputState.operator || inputState.keyBuffer.length > 0;
+  if (key === '<Ins>' || (!insertMode && /^<C-[fpy]>$/.test(key))) return true;
+  if (!mappings || key.length === 1) return false;
+  const mode = inputState.operator ? 'operatorPending' : insertMode ? 'insert' : visualMode ? 'visual' : 'normal';
+  const sequence = inputState.keyBuffer.join('').replace(/^[1-9]\d*/, '') + key;
+  return parseVimMappings(mappings).mappings?.some((entry) => entry.mode === mode && entry.from.startsWith(sequence)) ?? false;
+}
 
 export function vimKeys(onMode: (mode: VimMode) => void) {
-  let mode: VimMode = 'Normal';
-  let pending: 'g' | 'd' | undefined;
-
-  function setMode(next: VimMode) {
-    if (mode === next) return;
-    mode = next;
-    onMode(next);
-  }
-
-  function place(view: EditorView, anchor: number) {
-    view.dispatch({ selection: { anchor }, scrollIntoView: true });
-  }
-
-  return Prec.high([
-    EditorView.inputHandler.of(() => mode === 'Normal'),
-    EditorView.domEventHandlers({
-      blur() { pending = undefined; },
-      keydown(event, view) {
-        if (event.isComposing || view.compositionStarted || view.state.readOnly ||
-            !(event.target instanceof Element) || event.target !== view.contentDOM) return false;
-        const { key } = event;
-        const { state } = view;
-        const { head } = state.selection.main;
-        const line = state.doc.lineAt(head);
-        const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
-        if (mode === 'Insert') {
-          if (!plain || key !== 'Escape') return false;
-          setMode('Normal');
-          const offset = head - line.from;
-          place(view, offset ? line.from + findClusterBreak(line.text, offset, false) : head);
-          return true;
+  return Prec.highest([
+    vim(),
+    EditorView.inputHandler.of((view) => getCM(view)?.state.vim?.insertMode === false),
+    ViewPlugin.define((view) => {
+      const cm = getCM(view);
+      function modeChanged({ mode, subMode }: { mode: string; subMode?: string }) {
+        if (mode === 'visual') {
+          onMode(subMode === 'linewise' ? 'Visual Line' : subMode === 'blockwise' ? 'Visual Block' : 'Visual');
+        } else {
+          onMode(mode === 'insert' ? 'Insert' : mode === 'replace' ? 'Replace' : 'Normal');
         }
-        if (!plain) {
-          pending = undefined;
-          if (key === 'r' && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
-            redo(view);
-            return true;
-          }
-          return false;
-        }
-
-        const previous = pending;
-        pending = undefined;
-        switch (key) {
-          case 'g':
-            if (previous === 'g') cursorDocStart(view);
-            else pending = 'g';
-            return true;
-          case 'G':
-            place(view, state.doc.line(state.doc.lines).from);
-            return true;
-          case 'd':
-            if (previous === 'd') deleteLine(view);
-            else pending = 'd';
-            return true;
-          case 'h':
-          case 'Backspace':
-            if (head > line.from) cursorCharBackward(view);
-            return true;
-          case 'l': {
-            const next = line.from + findClusterBreak(line.text, head - line.from);
-            if (next < line.to) place(view, next);
-            return true;
-          }
-          case 'j':
-          case 'Enter': cursorLineDown(view); return true;
-          case 'k': cursorLineUp(view); return true;
-          case 'w': cursorGroupForwardWin(view); return true;
-          case 'b': cursorGroupBackward(view); return true;
-          case '0': place(view, line.from); return true;
-          case '^': place(view, line.from + Math.max(0, line.text.search(/\S/))); return true;
-          case '$': place(view, line.from + findClusterBreak(line.text, line.length, false)); return true;
-          case 'x':
-          case 'Delete':
-            if (!state.selection.main.empty || head < line.to) deleteCharForward(view);
-            return true;
-          case 'u': undo(view); return true;
-          case 'i':
-          case 'a':
-          case 'I':
-          case 'A': {
-            const next = key === 'a' ? line.from + findClusterBreak(line.text, head - line.from)
-              : key === 'A' ? line.to : key === 'I' ? line.from + (/^[ \t]*/.exec(line.text)?.[0].length ?? 0) : head;
-            place(view, next);
-            setMode('Insert');
-            return true;
-          }
-          case 'o':
-          case 'O': {
-            const indent = /^[ \t]*/.exec(line.text)![0];
-            const from = key === 'o' ? line.to : line.from;
-            const insert = key === 'o' ? '\n' + indent : indent + '\n';
-            view.dispatch({ changes: { from, insert }, selection: { anchor: from + indent.length + (key === 'o' ? 1 : 0) },
-              scrollIntoView: true, userEvent: 'input' });
-            setMode('Insert');
-            return true;
-          }
-          default: return key === 'Escape' || Array.from(key).length === 1;
-        }
-      },
+      }
+      cm?.on('vim-mode-change', modeChanged);
+      return { destroy: () => cm?.off('vim-mode-change', modeChanged) };
     }),
   ]);
 }

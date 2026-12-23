@@ -6,6 +6,119 @@ import { createServer, preview } from 'vite';
 const serverOptions = { port: 0, strictPort: false };
 const testServer = () => process.env.LODE_TEST_PRODUCTION ? preview({ preview: serverOptions }) : createServer({ server: serverOptions });
 
+test('Vim mode is opt-in and supports motions, visual selections, and saved mappings', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.setDefaultTimeout(8000);
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      const note = 'lode.sample-notes.v1.Start here.md';
+      if (localStorage.getItem(note) === null) localStorage.setItem(note, 'one two three four\nfive six');
+    });
+    await page.goto(server.resolvedUrls.local[0]);
+    async function choose(command) {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+      const palette = page.getByRole('dialog', { name: 'Command palette' });
+      await palette.getByRole('button', { name: 'Commands', exact: true }).click();
+      await palette.getByRole('combobox', { name: 'Search the command palette' }).fill(command);
+      await palette.getByRole('option', { name: new RegExp(`^${command}\\b`) }).click();
+    }
+    const editor = page.getByRole('textbox', { name: 'Markdown editor', exact: true });
+    const indicator = page.locator('output[aria-label="Vim editing mode"]');
+    const mappingEditor = page.getByRole('textbox', { name: 'Custom Vim bindings' });
+    const firstLine = editor.locator('.cm-line').first();
+    const expectMode = (mode) => indicator.filter({ hasText: new RegExp(`^${mode}$`) }).waitFor();
+    const expectLine = async (line) => assert.equal(await firstLine.textContent(), line);
+    const press = (key) => page.keyboard.press(key);
+    const keys = (sequence) => page.keyboard.type(sequence);
+    await editor.click();
+    await press('Control+Home');
+    await keys('i');
+    await expectLine('ione two three four');
+    await press('Backspace');
+    assert.equal(await indicator.count(), 0);
+
+    await choose('Open keyboard shortcuts');
+    const toggle = page.getByRole('checkbox', { name: 'Vim-style editing' });
+    await toggle.check();
+    await mappingEditor.fill('invalid');
+    const save = page.getByRole('button', { name: 'Save Vim mappings' });
+    await save.click();
+    await page.getByText('Line 1 needs a mapping', { exact: false }).waitFor();
+    const mappings = 'inoremap jk <Esc>\nnnoremap <C-k> gg\nonoremap Q iw\nvnoremap Q <Nop>';
+    await mappingEditor.fill(mappings);
+    await save.click();
+    await page.getByText('Vim mappings saved.', { exact: true }).waitFor();
+    await press('Escape');
+
+    await editor.click();
+    await expectMode('Normal');
+    await keys('gg2dw');
+    await expectLine('three four');
+    await keys('dQ');
+    await expectLine(' four');
+    await keys('uu');
+    await expectLine('one two three four');
+    await keys('gg0vQ');
+    await expectMode('Visual');
+    await press('Escape');
+    await press('Control+v');
+    await expectMode('Visual Block');
+    await press('Escape');
+    await keys('V');
+    await expectMode('Visual Line');
+    await press('Escape');
+    await keys('G');
+    await press('Control+k');
+    await keys('0iXjk');
+    await expectMode('Normal');
+    await expectLine('Xone two three four');
+    await keys('u');
+    await expectLine('one two three four');
+    await keys('/six');
+    await press('Enter');
+    await keys('ciwSIXjk');
+    await expectMode('Normal');
+    assert.equal(await editor.locator('.cm-line').last().textContent(), 'five SIX');
+
+    await choose('Switch to Source');
+    await editor.click();
+    await expectMode('Normal');
+    await keys('gg0RZjk');
+    await expectMode('Normal');
+    await expectLine('Zne two three four');
+    await page.reload();
+    await editor.click();
+    await expectMode('Normal');
+    await keys('ggiYjk');
+    await expectMode('Normal');
+    await expectLine('YZne two three four');
+
+    await choose('Open keyboard shortcuts');
+    assert.equal(await mappingEditor.inputValue(), mappings);
+    await mappingEditor.fill('');
+    await save.click();
+    await page.getByText('Vim mappings saved.', { exact: true }).waitFor();
+    await press('Escape');
+    await editor.click();
+    await keys('gg0ijk');
+    await expectMode('Insert');
+    await expectLine('jkYZne two three four');
+    await press('Escape');
+    await choose('Open keyboard shortcuts');
+    await toggle.uncheck();
+    await press('Escape');
+    await indicator.waitFor({ state: 'detached' });
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test('normal paste offers basic and advanced formats, remembers choices, and supports shortcuts', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;

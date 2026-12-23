@@ -134,6 +134,7 @@
   import type { Layout, LayoutPreset, NoteView, Panel, ReadingWidth } from './lib/layout';
   import { builtInPanelButtons, commandButtonLabel, type BuiltInPanelButton, type CommandButton, type PanelButtonLocation } from './lib/panel-buttons';
   import { canBindCommand, changeShortcut, eventChord, keyboardPlatform, keyboardStorageKey, loadKeyboard, paneArrowShortcuts, paneNumberShortcuts, saveKeyboard, shortcutCatalog, shortcutLabel, shortcutMap } from './lib/keyboard';
+  import { installVimMappings } from './lib/vim-keys';
   import { markdownActions } from './lib/editor-commands';
   import { loadOrderedListSettings, orderedListPattern, orderedListStorageKey, saveOrderedListSettings } from './lib/ordered-list-style';
   import type { OrderedListMarker } from './lib/ordered-list-style';
@@ -1631,6 +1632,8 @@
     keyboard = next;
     saveKeyboard(next);
   }
+
+  $effect(() => keyboard.vim ? installVimMappings(keyboard.vimMappings) : undefined);
 
   function togglePanel(id: Panel) {
     if (focusMode) {
@@ -3364,6 +3367,7 @@
       return;
     }
     if (event.defaultPrevented || guidedTourOpen || presentation || exportBusy || settingsTransferBusy || currentModal === 'keyboard') return;
+    if (!currentModal && !menuRequest && activeEditor?.claimsVimShortcut(event)) return;
     if (event.key === 'Escape' && !event.isComposing && currentModal === 'recent-vaults' && !mobileApp
         && !menuRequest && !model.managingFiles && projectPicker?.dismissRecent()) {
       event.preventDefault();
