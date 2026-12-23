@@ -84,7 +84,7 @@ function preset<Name extends string>(name: Name, description: string,
 }
 
 export const layoutPresets = [
-  preset('Balanced', 'Files left, outline right', {}, { toolRail: base.toolRail }),
+  preset('Balanced', 'Files left, outline right', {}, { editorWidth: base.editorWidth, toolRail: base.toolRail }),
   preset('Focus', 'Just the editor', { explorer: { visible: false }, details: { visible: false }, readingWidth: 'narrow' }),
   preset('Browse', 'Wide project sidebar', { explorer: { width: 310 }, details: { visible: false } }),
   preset('Read', 'Reading view with outline', { view: 'read', explorer: { visible: false }, readingWidth: 'narrow' }),

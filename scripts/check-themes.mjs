@@ -156,6 +156,18 @@ test('theme layout suggestions preserve writing controls and select a suitable w
   assert.equal(nocturne.panels.details.visible, false);
 });
 
+test('Balanced restores the standard writing width after Workbench', () => {
+  const workbench = layoutPresets.find((preset) => preset.name === 'Workbench');
+  const balanced = layoutPresets.find((preset) => preset.name === 'Balanced');
+  const fullWidth = layoutWithPreset(normalizeLayout(null), workbench);
+  assert.equal(fullWidth.editorWidth, 'full');
+
+  const restored = layoutWithPreset(fullWidth, balanced);
+  assert.equal(restored.view, 'live');
+  assert.equal(restored.readingWidth, 'standard');
+  assert.equal(restored.editorWidth, 'default');
+});
+
 test('Blueprint and Newsprint styling controls round-trip valid overrides', () => {
   const values = { 'blueprint-grid-size': 0, 'newsprint-lead-size': 1.25 };
   const theme = normalizeTheme({ workspaceStyle: values, workspaceStylePresets: [{ id: 'print', name: 'Print', values }] });
