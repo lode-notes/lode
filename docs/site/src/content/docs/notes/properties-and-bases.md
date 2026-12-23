@@ -21,6 +21,8 @@ Notes from the July budget review.
 
 ## Add or copy properties
 
+Select **Add YAML** at the top of a blank note, or run **Add YAML** from **Ctrl+K** (**⌘K** on macOS) at any time. Fill in the fields you need, such as title, tags, status, or dates, and select **Insert YAML**. This fills missing or empty fields and keeps existing values. Enter tags and aliases one per line.
+
 Run **Add property**, **Add alias**, or **Add tag** from **Ctrl+K** (**⌘K** on macOS) to edit the active note’s YAML frontmatter. Use **Copy properties from another note** to choose a source and add its missing fields to the active note. Existing fields keep their values. Use **Source** view if a field refers to a YAML anchor outside the copied fields.
 
 ## Edit properties in a note

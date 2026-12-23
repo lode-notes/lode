@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
+import { parse } from 'yaml';
 
 test('built-in inline properties edit YAML and refresh dependent controls offline', { timeout: 90000 }, async () => {
   const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false } });
@@ -120,5 +121,70 @@ Owner :lode.properties/value[owner]
     assert.match(exported, /<span>Sam<\/span>/u);
     assert.doesNotMatch(exported, /<[^>]+data-lode-property(?:-source)?=/u);
     assert.deepEqual(errors, []);
+  } finally { await browser?.close(); await server.close(); }
+});
+
+test('Add YAML works from a blank note and the command palette', { timeout: 60_000 }, async () => {
+  const server = await createServer({ server: { host: '127.0.0.1', port: 0 } });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage();
+    page.setDefaultTimeout(15_000);
+    const key = 'lode.sample-notes.v1.Start here.md';
+    await page.addInitScript((key) => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, '');
+    }, key);
+    await page.goto(server.resolvedUrls.local[0]);
+    const mac = await page.evaluate(() => /Mac/.test(navigator.platform));
+    const mod = mac ? 'Meta' : 'Control';
+    const editor = page.getByRole('textbox', { name: 'Markdown editor' });
+    async function run(command) {
+      await page.keyboard.press(`${mod}+k`);
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(`>${command}`);
+      await page.getByRole('option').filter({ has: page.getByText(command, { exact: true }) }).click();
+    }
+
+    await run('Switch to Source');
+    const prompt = page.getByRole('button', { name: 'Add YAML', exact: true });
+    await prompt.click();
+    const form = page.getByRole('dialog', { name: 'Add YAML', exact: true });
+    await form.getByLabel('Title', { exact: true }).fill('Project: review');
+    await form.getByLabel('Tags').fill('work\nreview');
+    await form.getByLabel('Created', { exact: true }).fill('2026-02-18');
+    await form.getByRole('button', { name: 'Insert YAML' }).click();
+    await form.waitFor({ state: 'hidden' });
+    await prompt.waitFor({ state: 'hidden' });
+    await page.waitForFunction((key) => localStorage.getItem(key)?.includes('Project: review'), key);
+    let source = await page.evaluate((key) => localStorage.getItem(key), key);
+    assert.deepEqual(parse(source.split('---\n')[1]), { title: 'Project: review', tags: ['work', 'review'], created: '2026-02-18' });
+
+    await editor.press(`${mod}+z`);
+    await prompt.waitFor();
+    await run('Switch to Read');
+    await prompt.click();
+    await form.getByRole('button', { name: 'Close dialog' }).click();
+    await run('Switch to Source');
+    await editor.locator('.cm-line').first().click();
+    await page.keyboard.type('B');
+    await editor.getByText('B', { exact: true }).waitFor();
+    await prompt.waitFor({ state: 'hidden' });
+    await editor.press(`${mod}+a`);
+    await page.keyboard.insertText('---\nstatus: # keep this comment\nauthor: Sam\n---\n\nBody text');
+    await run('Add YAML');
+    const author = form.getByLabel('Author', { exact: true });
+    assert.equal(await author.inputValue(), 'Sam');
+    assert.equal(await author.isEditable(), false);
+    await form.getByLabel('Status', { exact: true }).fill('Draft');
+    await form.getByLabel('Aliases').fill('Review');
+    await form.getByRole('button', { name: 'Insert YAML' }).click();
+    await form.waitFor({ state: 'hidden' });
+    await page.waitForFunction((key) => localStorage.getItem(key)?.includes('Draft'), key);
+    source = await page.evaluate((key) => localStorage.getItem(key), key);
+    assert.deepEqual(parse(source.split('---\n')[1]), { status: 'Draft', author: 'Sam', aliases: ['Review'] });
+    assert.match(source, /status: "Draft" # keep this comment/u);
+    assert.ok(source.endsWith('\n\nBody text'));
   } finally { await browser?.close(); await server.close(); }
 });

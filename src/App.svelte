@@ -103,6 +103,7 @@
   import CommunityPluginsPanel from './components/CommunityPlugins.svelte';
   import CommunityPanel from './components/CommunityPanel.svelte';
   import TemplateForm from './components/TemplateForm.svelte';
+  import AddYamlForm from './components/AddYamlForm.svelte';
   import JournalCalendar from './components/JournalCalendar.svelte';
   import NoteTabs from './components/NoteTabs.svelte';
   import WindowControls from './components/WindowControls.svelte';
@@ -382,13 +383,7 @@
       if (current !== expected || !compatible(field, current)) throw new Error('The property changed. Try again with the current value.');
       const nextData = setFieldValue(data, field.target.keys, value);
       if (!document) return model.editStoredFrontmatter(path, source, nextData);
-      const next = updateStructuredFrontmatter(source, nextData);
-      const editor = paneUI.find((ui, index) => ui.editor && panes[index]?.active === path)?.editor;
-      if (editor) {
-        const to = frontmatter(source)?.end ?? 0;
-        const insert = next.slice(0, next.length - source.length + to);
-        if (!editor.applySourceEdits([{ from: 0, to, insert }], source)) throw new Error('Finish editing the note and try again.');
-      } else document.change(next);
+      applyNoteFrontmatter(document, source, updateStructuredFrontmatter(source, nextData));
     },
   };
   let trustedLayout = $state.raw<PluginWorkspaceTree>();
@@ -497,7 +492,7 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'attachment-inspector' | 'new-base' | 'vault-properties' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'attachment-inspector' | 'new-base' | 'add-yaml' | 'vault-properties' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
   type SettingsLocation = { page: SettingsPage; triggerId?: string; scrollTop: number };
   let layout = $state.raw(loadLayout());
   let temporaryDetailsTab = $state<Layout['detailsTab']>();
@@ -658,9 +653,11 @@
   let templateDraft = $state('');
   let creatingTemplateFromPicker = $state(false);
   let defaultTemplateRequest = $state.raw<object>();
+  let yamlTarget = $state.raw<{ document: NoteDocument; path: string; source: string }>();
   type TemplateAnswers = ReadonlyMap<string, string>;
   let journalTemplate = $state.raw<{ kind: JournalKind; markdown: string; resolve: (answers?: TemplateAnswers) => void }>();
-  const currentModalTitle = $derived(currentModal === 'insertion-date-formats' ? 'Configure date and time formats'
+  const currentModalTitle = $derived(currentModal === 'add-yaml' ? 'Add YAML'
+    : currentModal === 'insertion-date-formats' ? 'Configure date and time formats'
     : currentModal === 'insert-footnote' ? 'Insert named footnote'
     : currentModal === 'insert-project-link' ? 'Insert link from project'
     : currentModal === 'insert-attachment' ? 'Insert existing attachment'
@@ -2400,6 +2397,7 @@
     syncHistoryPath = historyPath;
     closeLookup(false);
     defaultTemplateRequest = undefined;
+    if (kind !== 'add-yaml') yamlTarget = undefined;
     if (kind !== 'plugin-suggestion') pluginSuggestion?.finish(null);
     pluginModal?.finish();
     if (kind !== 'terminal') terminalTarget = undefined;
@@ -2459,6 +2457,7 @@
     else if (kind === 'insert-template' || kind === 'named-template' || kind === 'note-from-template' || kind === 'daily-template') dialog.querySelector<HTMLElement>('[data-template-focus]')?.focus();
     else if (kind === 'transfer-note-selection') dialog.querySelector<HTMLElement>('[data-selection-transfer-focus]')?.focus();
     else if (kind === 'properties') dialog.querySelector<HTMLInputElement>('[data-property-name]')?.focus();
+    else if (kind === 'add-yaml') dialog.querySelector<HTMLElement>('input:not([readonly]), textarea:not([readonly])')?.focus();
     else if (kind === 'move' || kind === 'merge-notes') dialog.querySelector('select')?.focus();
     else {
       (field ?? dialog.querySelector<HTMLButtonElement>('[data-settings-back]'))?.focus();
@@ -2537,6 +2536,7 @@
     templateTarget = undefined;
     defaultTemplateRequest = undefined;
     templateNoteSource = undefined;
+    yamlTarget = undefined;
     namedTemplate = undefined;
     selectionTemplate = undefined;
     extraction = undefined;
@@ -2712,6 +2712,7 @@
     templateTarget = undefined;
     defaultTemplateRequest = undefined;
     templateNoteSource = undefined;
+    yamlTarget = undefined;
     extraction = undefined;
     mergePreview = undefined;
     selectionTransfer = undefined;
@@ -4650,6 +4651,34 @@
       if (result.count) target.change(result.source);
       notify(result.count ? `Copied ${result.count} ${result.count === 1 ? 'property' : 'properties'} from ${path}` : 'No missing properties to copy.');
     }, origin);
+  }
+
+  function applyNoteFrontmatter(document: NoteDocument, source: string, next: string, anchor?: number) {
+    const editor = paneUI.find((ui, index) => ui.editor && panes[index]?.active === document.active)?.editor;
+    if (!editor) return document.change(next);
+    const to = frontmatter(source)?.end ?? 0;
+    const insert = next.slice(0, next.length - source.length + to);
+    if (!editor.applySourceEdits([{ from: 0, to, insert }], source, anchor)) throw new Error('Finish editing the note and try again.');
+  }
+
+  function openAddYaml(index = focusedPane) {
+    const path = panes[index]?.active;
+    const document = path && model.documents.get(path);
+    if (!document || model.busy || document.outsideVersion !== undefined) return;
+    focusedPane = index;
+    yamlTarget = { document, path, source: document.draft };
+    return showModal('add-yaml');
+  }
+
+  function insertNoteYaml(next: string) {
+    const target = yamlTarget;
+    if (!target || model.busy || note !== target.document || activePath !== target.path ||
+      target.document.outsideVersion !== undefined || target.document.draft !== target.source) {
+      throw new Error('The note changed. Reopen Add YAML to use the current draft.');
+    }
+    applyNoteFrontmatter(target.document, target.source, next, target.source ? undefined : next.length);
+    closeModal();
+    void tick().then(() => { if (!currentModal && note === target.document) activeEditor?.focus(); });
   }
 
   function submitNoteMetadata(event: SubmitEvent, kind: 'alias' | 'tag') {
@@ -7394,6 +7423,9 @@
         run: () => showModal('properties'), keywords: 'yaml frontmatter metadata aliases tags footnote placement' },
       { id: 'add-note-property', title: 'Add property', detail: 'Note properties', icon: List,
         run: () => showModal('properties'), keywords: 'new yaml frontmatter metadata field' },
+      { id: 'add-yaml', title: 'Add YAML', detail: 'Note properties', icon: List,
+        unavailable: note?.outsideVersion !== undefined ? 'Resolve the external note change first.' : undefined,
+        run: () => openAddYaml(), keywords: 'insert frontmatter common metadata fields' },
       { id: 'add-note-alias', title: 'Add alias', detail: 'Note properties', icon: List,
         run: () => showModal('add-alias'), keywords: 'alternate note title yaml frontmatter aliases' },
       { id: 'add-note-tag', title: 'Add tag', detail: 'Note properties', icon: Tag,
@@ -8721,6 +8753,12 @@
                    {/if}
                  </section>
                {/if}
+               {#if !blockFocus && document.draftDocument.length === 0}
+                 <div class="add-yaml-prompt">
+                   <button class="secondary" type="button" disabled={workspaceBusy || document.outsideVersion !== undefined}
+                     onclick={() => openAddYaml(index)}><Plus size={15} /> Add YAML</button>
+                 </div>
+               {/if}
                <div class="note-panes" role="presentation" data-lode-part="note" data-note-view={mode} data-note-path={document.active} hidden={!!blockFocus} class:split={mode === 'split'} class:stacked={stacked || (panes.length > 1 && viewportWidth < 1200)}
                 ondragover={dragAttachmentOver} ondrop={(event) => dropAttachments(event, document, index)}
                 style:--source-share={layout.splitShare + 'fr'} style:--preview-share={100 - layout.splitShare + 'fr'}>
@@ -9375,6 +9413,8 @@
       <NoteProperties source={note.draft} schemas={model.tagSchemas} disabled={model.busy} onchange={(next) => note?.change(next)}
         ontag={(tag) => { closeModal(); showTag(tag); }} />
     {/key}
+  {:else if currentModal === 'add-yaml' && yamlTarget}
+    <AddYamlForm source={yamlTarget.source} disabled={model.busy} apply={insertNoteYaml} />
   {:else if currentModal === 'add-alias' || currentModal === 'add-tag'}
     {@const kind = currentModal === 'add-alias' ? 'alias' : 'tag'}
     <form class="modal-form" onsubmit={(event) => submitNoteMetadata(event, kind)}>
