@@ -1,8 +1,19 @@
 node_modules/
 dist/
 target/
-src-tauri/gen/
+
+# Generated build output. Leave Tauri schemas and permission contracts visible.
+/.flatpak-builder/
+/src-tauri/gen/android/
+/src-tauri/gen/apple/
+/src-tauri/gen/mobile-icons/
+/src-tauri/gen/mobile-icons-*/
+
+# Disposable smoke-test and scratch output at the checkout root.
+/smoke-test-output/
+/scratch-output/
 .local/
+
 *.tgz
 *.tsbuildinfo
 /supabase/

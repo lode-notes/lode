@@ -6,6 +6,7 @@ Lode is an offline-first desktop editor. A project is a local folder of UTF-8 Ma
 
 ## Find the smallest relevant scope
 
+- Consult the [feature map](docs/feature-map.md) and update it in the same change when a new feature, function, or source file changes where it should point.
 - Start with the row that matches the behavior being changed. Search for the feature name, UI label, or symbol in those files and follow the relevant imports or callers. Search within large files such as `src/App.svelte` before reading surrounding code. Widen the search when a caller, failing check, or shared contract points to another area.
 - For ordinary editor, workspace, or UI work, start in `src/components/` and `src/lib/`. Skip `plugins/`, `packages/plugin-sdk/`, `templates/`, and unrelated `src/plugins/` features unless the change affects their behavior or API. Importing an SDK type in core code does not by itself make the task plugin work.
 - For a frontend-only change, leave `src-tauri/` out of the initial search. Follow the native boundary when the behavior depends on an `invoke` call, desktop file access, or permissions.
