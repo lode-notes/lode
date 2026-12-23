@@ -10,8 +10,9 @@
   import type { NoteOccurrence, OccurrenceScan, OutgoingOccurrence } from '../lib/note-links';
   import type { ContextAction } from '../lib/context-menu';
 
-  let { model, path, mode, block, mentionsRequested = false, onmentionsrequesthandled, contextRow, onjump, onnavigate, onlocalgraph, oncontextmenu }: {
+  let { model, disabled, path, mode, block, mentionsRequested = false, onmentionsrequesthandled, contextRow, onjump, onnavigate, onlocalgraph, oncontextmenu }: {
     model: Workspace;
+    disabled: boolean;
     path: string;
     mode: 'backlinks' | 'outgoing';
     block?: string;
@@ -39,8 +40,8 @@
   let converting = $state(false);
   let mentionRun: AbortController | undefined;
   const mentionsLabel = $derived(searching ? 'Cancel mention search' : mentionResult ? 'Find mentions again' : 'Find unlinked mentions');
-  const mentionsDisabled = $derived(converting || !searching && (model.busy || model.indexing));
-  const refreshDisabled = $derived(model.busy || loading);
+  const mentionsDisabled = $derived(converting || !searching && (disabled || model.indexing));
+  const refreshDisabled = $derived(disabled || loading);
 
   $effect(() => {
     refresh;
@@ -134,7 +135,7 @@
       {@const target = 'external' in entry ? entry : undefined}
       {@const title = target ? target.link.target : noteTitle(entry.path)}
       <div class="link-result" data-context-target={contextRow === JSON.stringify([entry.path, entry.from]) ? '' : undefined}>
-        <button class="backlink link-occurrence" disabled={model.busy} title={`Jump to occurrence in ${entry.path}`} onclick={() => onjump(entry)}
+        <button class="backlink link-occurrence" {disabled} title={`Jump to occurrence in ${entry.path}`} onclick={() => onjump(entry)}
           oncontextmenu={(event) => openContextMenu(event, entry)}>
           <span>
             <strong>{title}</strong>
@@ -146,10 +147,10 @@
           </span>
         </button>
         {#if group === 'mentions'}
-          <button class="icon-button small" disabled={model.busy || converting || searching} aria-label={`Link mention in ${entry.path}`}
+          <button class="icon-button small" disabled={disabled || converting || searching} aria-label={`Link mention in ${entry.path}`}
             title="Link mention" onclick={() => convert(entry)}><Link size={15} /></button>
         {:else if target && (target.destination || target.external || target.project)}
-          <button class="icon-button small" disabled={model.busy} aria-label={`Open ${target.destination ? fileName(target.destination) : title}`}
+          <button class="icon-button small" {disabled} aria-label={`Open ${target.destination ? fileName(target.destination) : title}`}
             title="Open link target" onclick={() => onnavigate({ ...target.link, from: entry.path })}
             oncontextmenu={(event) => openContextMenu(event, entry)}><ArrowRight size={15} /></button>
         {/if}

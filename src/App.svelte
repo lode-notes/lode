@@ -709,8 +709,9 @@
   let maintenanceSelection = $state<string>();
   let movePaths = $state.raw<string[]>([]);
   let movingTreeEntry = $state(false);
-  // The workspace is inert during a drop, so its controls can retain their normal appearance.
-  const workspaceBusy = $derived(model.busy && !movingTreeEntry);
+  // Keep controls visually steady while the workspace is inert.
+  const quietWorkspaceChange = $derived(movingTreeEntry || model.navigatingNotes);
+  const workspaceBusy = $derived(model.busy && !quietWorkspaceChange);
   let selectedFiles = $state.raw<ReadonlySet<string>>();
   const selectedMarkdownPaths = $derived([...selectedFiles ?? []].filter(isMarkdown));
   let formatTarget = $state.raw<{ vault: NonNullable<typeof model.vault>; paths: string[] }>();
@@ -8318,7 +8319,7 @@
     onclosepane={showPaneTabBars ? () => closeNotePane(index) : undefined} />
 {/snippet}
 
-<div class="workspace" inert={movingTreeEntry} class:mobile-workspace={mobileApp} class:focus-mode={singlePane} class:distraction-free={distractionFree} data-lode-part="workspace" data-status-bar={statusBar} class:status-hidden={statusBar === 'off' || layout.statusBarAutoHide} style:--workspace-columns={columns}
+<div class="workspace" inert={quietWorkspaceChange} class:mobile-workspace={mobileApp} class:focus-mode={singlePane} class:distraction-free={distractionFree} data-lode-part="workspace" data-status-bar={statusBar} class:status-hidden={statusBar === 'off' || layout.statusBarAutoHide} style:--workspace-columns={columns}
   class:default-writing-width={layout.editorWidth === 'default' && layout.readingWidth === 'standard'}
   style:--workspace-areas={`"topbar ${order.map(() => 'topbar').join(' ')}" "rail ${order.join(' ')}"`}
   style:--rail-width={`${railWidth}px`} style:--rail-space={`${railSpace}px`} style:--document-start={`${documentStart}px`}
@@ -8714,7 +8715,7 @@
                              <p class="panel-empty" role="status">Loading links…</p>
                            {:then { default: NoteLinks }}
                              {#key block.id}
-                               <NoteLinks {model} path={document.active} mode="backlinks" block={block.id} onjump={(entry) => {
+                               <NoteLinks {model} disabled={workspaceBusy} path={document.active} mode="backlinks" block={block.id} onjump={(entry) => {
                                  focusedPane = index;
                                  return jumpToOccurrence(entry);
                                }} onnavigate={(link) => navigate(link, index)}
@@ -8746,7 +8747,7 @@
                     {:then { default: Editor }}
                       {#key editorKey}
                           <Editor bind:this={ui.editor} value={document.draftDocument} {title} {titleIcon} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
-                          quietFileChange={movingTreeEntry} {analyzeFootnotes}
+                          quietFileChange={quietWorkspaceChange} {analyzeFootnotes}
                           showLineNumbers={layout.lineNumbers && !distractionFree} showFoldArrows={layout.foldArrows && !distractionFree}
                           toolbar={singlePane ? 'hidden' : layout.formattingToolbar}
                           showInsert={panelButtonVisible('insert')} insertMenuOpen={menuRequest?.row === id && !!menuRequest.trigger}
@@ -8953,8 +8954,8 @@
                   {:then { default: NoteAttachments }}
                     {#key note}
                       <NoteAttachments path={activePath} source={draft} vault={model.vault} resolver={model.resolver}
-                        entries={model.entries} templateFolder={attachmentTemplateFolder} disabled={model.busy}
-                        editable={view !== 'read' && !!activeEditor && !model.busy}
+                        entries={model.entries} templateFolder={attachmentTemplateFolder} disabled={workspaceBusy}
+                        editable={view !== 'read' && !!activeEditor && !workspaceBusy}
                         onopen={(path) => openFileTab(path)} oninsert={insertNoteAttachment} oncreate={createAttachmentFromTemplate} />
                     {/key}
                   {:catch error}<p class="panel-empty" role="alert">{message(error)}</p>{/await}
@@ -8964,7 +8965,7 @@
                   <p class="panel-empty" role="status">Loading links…</p>
                 {:then { default: NoteLinks }}
                   {#key JSON.stringify([vaultKey, activePath])}
-                    <NoteLinks {model} path={activePath} mode={tab} onjump={jumpToOccurrence} onnavigate={navigate} onlocalgraph={showLocalGraph}
+                    <NoteLinks {model} disabled={workspaceBusy} path={activePath} mode={tab} onjump={jumpToOccurrence} onnavigate={navigate} onlocalgraph={showLocalGraph}
                       mentionsRequested={mentionSearch?.project === vaultKey && mentionSearch?.path === activePath}
                       onmentionsrequesthandled={() => mentionSearch = undefined}
                       contextRow={menuRequest?.surface === 'details' ? menuRequest.row : undefined} oncontextmenu={noteLinksContextMenu} />

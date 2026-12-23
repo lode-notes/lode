@@ -117,6 +117,37 @@ test('switching open note tabs keeps the pane populated', { timeout: 60000 }, ()
   }), []);
 }));
 
+test('opening a note keeps workspace controls at their normal opacity', { timeout: 60000 }, () => withApp(async (page) => {
+  const home = '00 Home.md';
+  const next = 'Notes/First.md';
+  const editor = (path) => page.locator(`[data-note-path="${path}"] .cm-content`);
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
+  await editor(home).waitFor();
+  await page.getByRole('tab', { name: 'Backlinks', exact: true }).click();
+  await page.locator('.note-links-toolbar button:enabled').first().waitFor();
+  await page.locator('[data-tree-path="Notes"]').click();
+
+  const workspace = page.locator('.workspace');
+  const controls = () => workspace.evaluate((element) => [
+    '.workspace-tabs [role="tab"][aria-selected="true"]',
+    '[data-tree-path="00 Home.md"]',
+    '.note-links-toolbar button',
+  ].map((selector) => getComputedStyle(element.querySelector(selector)).opacity));
+  assert.deepEqual(await controls(), ['1', '1', '1']);
+
+  await page.evaluate((path) => window.watchFixture.holdNoteRead(path), next);
+  await page.locator(`[data-tree-path="${next}"]`).click();
+  await page.waitForFunction(() => window.watchFixture.noteReadHeld());
+  assert.deepEqual(await controls(), ['1', '1', '1']);
+  assert.equal(await workspace.evaluate((element) => element.inert), true);
+  assert.equal(await editor(home).count(), 1);
+
+  await page.evaluate(() => window.watchFixture.releaseNoteRead());
+  await editor(next).waitFor();
+  assert.equal(await workspace.evaluate((element) => element.inert), false);
+}, installWatchFixture));
+
 test('project search appends ranked pages and replaces them when the corpus changes', { timeout: 60000 }, () => withApp(async (page) => {
   await page.evaluate(() => {
     for (let number = 1; number <= 81; number++) {
@@ -389,6 +420,8 @@ function installWatchFixture() {
   let watcher;
   let failWatch = false;
   let attempted = false;
+  let heldNotePath;
+  let releaseNoteRead;
   const info = (path) => ({ isFile: typeof entries.get(path) === 'string', isDirectory: entries.get(path) === null, isSymlink: false,
     mtime: modifiedAt.get(path) ?? null, birthtime: null, size: entries.get(path)?.length ?? 0 });
   window.isTauri = true;
@@ -418,6 +451,7 @@ function installWatchFixture() {
         case 'plugin:fs|read_file':
           if (!entries.has(path)) throw new Error('File does not exist');
           fileReads.set(path, (fileReads.get(path) ?? 0) + 1);
+          if (path === heldNotePath) await new Promise((resolve) => { releaseNoteRead = resolve; });
           return new TextEncoder().encode(entries.get(path));
         case 'save_project_text': {
           const current = entries.get(path);
@@ -436,6 +470,9 @@ function installWatchFixture() {
     remove: (path) => entries.delete(path),
     failWatch: () => { failWatch = true; },
     attempted: () => attempted,
+    holdNoteRead: (path) => { heldNotePath = path; },
+    noteReadHeld: () => Boolean(releaseNoteRead),
+    releaseNoteRead: () => { heldNotePath = undefined; releaseNoteRead?.(); releaseNoteRead = undefined; },
     reads: (path) => reads.get(path) ?? 0,
     clearReads: () => reads.clear(),
     directoryReads: () => [...reads],

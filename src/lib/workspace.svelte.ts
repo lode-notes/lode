@@ -696,7 +696,8 @@ export class Workspace {
   }
   readonly noteAnalysis = new NoteAnalysisClient();
   private readonly noteReads = new WeakMap<DesktopVault, Map<string, Promise<string>>>();
-  private noteNavigation?: Promise<void>;
+  private noteNavigation = $state.raw<Promise<void>>();
+  get navigatingNotes() { return this.noteNavigation !== undefined; }
   private canvasIndex = new SvelteMap<string, IndexedCanvas>();
   canvasChange = $state(0);
   private attachmentIndexVault = $state.raw<DesktopVault>();
