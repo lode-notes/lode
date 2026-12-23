@@ -1,35 +1,63 @@
 #[cfg(not(windows))]
 use crate::project_archive::open_project_dir;
+use super::index::Index;
 use crate::project_archive::{open_directory, portable_name, validate_entry};
 use cap_fs_ext::{FollowSymlinks, MetadataExt, OpenOptionsFollowExt, OpenOptionsSyncExt};
-use cap_std::fs::{Dir, OpenOptions, ReadDir};
+use cap_std::fs::{Dir, DirEntry, File, OpenOptions, ReadDir};
 use serde::Serialize;
-use std::{io::Read, path::Path};
+use sha2::{Digest, Sha256};
+use std::{io::Read, path::Path, time::SystemTime};
 
-const NOTE_BYTES: usize = 512 * 1024;
-const SEARCH_BYTES: usize = 32 * 1024 * 1024;
+pub(super) const NOTE_BYTES: usize = 512 * 1024;
 const SEARCH_ENTRIES: usize = 10_000;
-const SEARCH_MATCHES: usize = 25;
+pub(super) const SEARCH_MATCHES: usize = 25;
+pub(super) const LIST_DEFAULT: usize = 50;
+pub(super) const LIST_MAX: usize = 100;
+const LIST_DIRECTORY_ENTRIES: usize = 100_000;
 const UNAVAILABLE: &str = "That Markdown note is unavailable in the shared folder.";
 const INVALID_PATH: &str = "Use a visible path relative to the project.";
 const PROJECT_UNAVAILABLE: &str = "The project folder is unavailable.";
+pub(super) const PDF_BYTES: usize = 32 * 1024 * 1024;
 
 pub(super) struct Vault {
     root: Dir,
     pub folder: String,
+    pub navigation: Option<uuid::Uuid>,
+    pub index: Index,
+    pub allow_attachments: bool,
+}
+
+#[derive(Clone, Eq, PartialEq)]
+pub(super) struct Stamp {
+    pub size: u64,
+    pub modified: Option<SystemTime>,
+    identity: (u64, u64),
+}
+
+fn stamp(info: &cap_std::fs::Metadata) -> Stamp {
+    Stamp {
+        size: info.len(),
+        modified: info.modified().ok().map(|time| time.into_std()),
+        identity: (info.dev(), info.ino()),
+    }
 }
 
 #[derive(Serialize)]
-pub(super) struct Match {
-    path: String,
-    line: Option<usize>,
-    preview: Option<String>,
+#[serde(rename_all = "camelCase")]
+pub(super) struct NotePage {
+    notes: Vec<String>,
+    next_cursor: Option<String>,
 }
 
-#[derive(Serialize)]
-pub(super) struct Search {
-    matches: Vec<Match>,
-    truncated: bool,
+struct ListScan {
+    notes: Vec<String>,
+    limit: usize,
+    remaining: usize,
+    last: Option<String>,
+}
+
+pub(super) fn note_revision(markdown: &str) -> String {
+    format!("{:x}", Sha256::digest(markdown.as_bytes()))
 }
 
 fn visible(name: &str) -> bool {
@@ -50,6 +78,10 @@ fn parts(path: &str) -> Result<Vec<&str>, &'static str> {
 fn markdown(name: &str) -> bool {
     name.rsplit_once('.')
         .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("md"))
+}
+
+pub(super) fn pdf(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("pdf"))
 }
 
 #[cfg(windows)]
@@ -134,7 +166,12 @@ fn descend(mut parent: Dir, names: &[&str]) -> Result<Dir, &'static str> {
     Ok(parent)
 }
 
-fn read(parent: &Dir, name: &str, budget: &mut usize) -> Result<String, &'static str> {
+fn open_note(parent: &Dir, name: &str) -> Result<(File, u64), &'static str> {
+    let (file, stamp) = open_stamped(parent, name)?;
+    Ok((file, stamp.size))
+}
+
+fn open_stamped(parent: &Dir, name: &str) -> Result<(File, Stamp), &'static str> {
     let mut options = OpenOptions::new();
     options.read(true).follow(FollowSymlinks::No).nonblock(true);
     let file = parent.open_with(name, &options).map_err(|_| UNAVAILABLE)?;
@@ -145,8 +182,13 @@ fn read(parent: &Dir, name: &str, budget: &mut usize) -> Result<String, &'static
     if info.nlink() != 1 {
         return Err(UNAVAILABLE);
     }
+    Ok((file, stamp(&info)))
+}
+
+fn read(parent: &Dir, name: &str, budget: &mut usize) -> Result<String, &'static str> {
+    let (file, size) = open_note(parent, name)?;
     let limit = NOTE_BYTES.min(*budget);
-    if info.len() > limit as u64 {
+    if size > limit as u64 {
         return Err("The note exceeds the read limit.");
     }
     let mut bytes = Vec::new();
@@ -161,11 +203,16 @@ fn read(parent: &Dir, name: &str, budget: &mut usize) -> Result<String, &'static
 
 impl Vault {
     pub fn open(path: &Path, folder: String) -> Result<Self, &'static str> {
+        let root = open_project_dir(path).map_err(|_| PROJECT_UNAVAILABLE)?;
+        descend(root.try_clone().map_err(|_| UNAVAILABLE)?,
+            &if folder.is_empty() { Vec::new() } else { parts(&folder)? })?;
         let vault = Self {
-            root: open_project_dir(path).map_err(|_| PROJECT_UNAVAILABLE)?,
+            root,
+            index: Index::new(&path.join(&folder)),
             folder,
+            navigation: None,
+            allow_attachments: false,
         };
-        vault.scope()?;
         Ok(vault)
     }
 
@@ -178,90 +225,259 @@ impl Vault {
         }
     }
 
-    pub fn read_note(&self, path: &str) -> Result<String, &'static str> {
-        let names = parts(path)?;
-        let relative = if self.folder.is_empty() {
-            names.as_slice()
-        } else {
-            names
-                .strip_prefix(parts(&self.folder)?.as_slice())
-                .ok_or(UNAVAILABLE)?
-        };
-        let (name, folders) = relative.split_last().ok_or(UNAVAILABLE)?;
-        if !markdown(name) {
+    fn scoped_parts<'a>(&self, path: &'a str) -> Result<Vec<&'a str>, &'static str> {
+        let mut names = parts(path)?;
+        if !self.folder.is_empty() {
+            let shared = parts(&self.folder)?;
+            if !names.starts_with(&shared) {
+                return Err(UNAVAILABLE);
+            }
+            names.drain(..shared.len());
+        }
+        Ok(names)
+    }
+
+    fn note_parent<'a>(&self, path: &'a str) -> Result<(Dir, &'a str), &'static str> {
+        self.file_parent(path, markdown)
+    }
+
+    fn file_parent<'a>(&self, path: &'a str, extension: fn(&str) -> bool) -> Result<(Dir, &'a str), &'static str> {
+        let names = self.scoped_parts(path)?;
+        let (name, folders) = names.split_last().ok_or(UNAVAILABLE)?;
+        if !extension(name) {
             return Err(UNAVAILABLE);
         }
-        let parent = descend(self.scope()?, folders)?;
+        Ok((descend(self.scope()?, folders)?, name))
+    }
+
+    pub fn read_note(&self, path: &str) -> Result<String, &'static str> {
+        let (parent, name) = self.note_parent(path)?;
         let mut budget = NOTE_BYTES;
         read(&parent, name, &mut budget)
     }
 
-    pub fn search(&self, query: &str) -> Result<Search, &'static str> {
-        let query = query.trim().to_lowercase();
-        if query.is_empty() || query.len() > 512 {
-            return Err("Enter a search query of up to 512 UTF-8 bytes.");
+    #[cfg(desktop)]
+    pub fn check_note(&self, path: &str) -> Result<(), &'static str> {
+        let (parent, name) = self.note_parent(path)?;
+        open_note(&parent, name).map(|_| ())
+    }
+
+    pub fn check_draft_destination(&self, path: &str) -> Result<(), &'static str> {
+        let (parent, name) = self.note_parent(path)
+            .map_err(|_| "Choose a new Markdown path in an existing folder within the share.")?;
+        match parent.symlink_metadata(name) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Ok(_) => Err("An entry already exists at that path."),
+            Err(_) => Err("The draft destination is unavailable."),
         }
+    }
+
+    pub fn check_daily_path(&self, path: &str) -> Result<(), &'static str> {
+        let names = self.scoped_parts(path)
+            .map_err(|_| "The configured daily note is outside the shared folder.")?;
+        let (name, folders) = names.split_last().filter(|(name, _)| markdown(name)).ok_or(UNAVAILABLE)?;
+        let mut parent = self.scope()?;
+        for folder in folders {
+            match parent.symlink_metadata(folder) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                _ => parent = open_folder(&parent, folder)?,
+            }
+        }
+        match parent.symlink_metadata(name) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            _ => open_note(&parent, name).map(|_| ()),
+        }
+    }
+
+    fn scan_root<'a>(&'a self, folder: Option<&'a str>) -> Result<(Dir, &'a str), &'static str> {
         let root = self.scope()?;
-        let mut stack = vec![scan(root, self.folder.clone())?];
-        let mut matches = Vec::new();
-        let mut remaining = SEARCH_BYTES;
-        let mut visited = 0;
+        let Some(folder) = folder else { return Ok((root, &self.folder)) };
+        let unavailable = "Choose an existing folder within the shared folder.";
+        let names = self.scoped_parts(folder).map_err(|_| unavailable)?;
+        Ok((descend(root, &names).map_err(|_| unavailable)?, folder))
+    }
+
+    pub fn validate_folder(&self, folder: Option<&str>) -> Result<(), &'static str> {
+        self.scan_root(folder).map(|_| ())
+    }
+
+    pub fn read_indexed_note(&self, path: &str, expected: &Stamp) -> Result<String, &'static str> {
+        let (parent, name) = self.note_parent(path)?;
+        let bytes = read_stamped(&parent, name, expected, NOTE_BYTES)?;
+        String::from_utf8(bytes).map_err(|_| "The note is not UTF-8.")
+    }
+
+    pub fn current_note(&self, path: &str) -> Result<(String, Stamp), &'static str> {
+        let (parent, name) = self.note_parent(path)?;
+        let (_, stamp) = open_stamped(&parent, name)?;
+        Ok((self.read_indexed_note(path, &stamp)?, stamp))
+    }
+
+    pub fn note_is_current(&self, path: &str, expected: &Stamp) -> bool {
+        self.note_parent(path).and_then(|(parent, name)| open_stamped(&parent, name))
+            .is_ok_and(|(_, current)| &current == expected)
+    }
+
+    fn pdf_parent<'a>(&self, path: &'a str) -> Result<(Dir, &'a str), &'static str> {
+        if !self.allow_attachments { return Err("PDF attachments are off for this share."); }
+        self.file_parent(path, pdf)
+    }
+
+    pub fn read_indexed_pdf(&self, path: &str, expected: &Stamp) -> Result<Vec<u8>, &'static str> {
+        let (parent, name) = self.pdf_parent(path)?;
+        read_stamped(&parent, name, expected, PDF_BYTES)
+    }
+
+    pub fn pdf_is_current(&self, path: &str, expected: &Stamp) -> bool {
+        self.pdf_parent(path).and_then(|(parent, name)| open_stamped(&parent, name))
+            .is_ok_and(|(_, current)| &current == expected)
+    }
+
+    #[cfg(desktop)]
+    pub fn check_pdf(&self, path: &str) -> Result<(), &'static str> {
+        let (parent, name) = self.pdf_parent(path)?;
+        open_stamped(&parent, name).map(|_| ())
+    }
+
+    pub fn visit_index_files(
+        &self,
+        mut visit: impl FnMut(String, Stamp),
+    ) -> Result<bool, &'static str> {
+        let mut stack = vec![scan(self.scope()?, self.folder.clone())?];
+        let mut remaining = 100_000;
+        let mut incomplete = false;
         while let Some((entries, parent, folder)) = stack.last_mut() {
             let Some(entry) = entries.next() else {
                 stack.pop();
                 continue;
             };
-            if visited == SEARCH_ENTRIES || remaining == 0 || matches.len() == SEARCH_MATCHES {
-                return Ok(Search {
-                    matches,
-                    truncated: true,
-                });
-            }
-            visited += 1;
-            let Ok(entry) = entry else { continue };
-            let Ok(name) = entry.file_name().into_string() else {
-                continue;
-            };
-            if !visible(&name) {
-                continue;
-            }
-            let path = if folder.is_empty() {
-                name.clone()
-            } else {
-                format!("{folder}/{name}")
-            };
-            if parts(&path).is_err() {
-                continue;
-            }
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
+            if remaining == 0 { return Ok(true); }
+            remaining -= 1;
+            let Ok(entry) = entry else { incomplete = true; continue };
+            let Ok(name) = entry.file_name().into_string() else { continue };
+            if !visible(&name) { continue; }
+            let path = if folder.is_empty() { name.clone() } else { format!("{folder}/{name}") };
+            if parts(&path).is_err() { continue; }
+            let Ok(kind) = entry.file_type() else { incomplete = true; continue };
             if kind.is_dir() {
-                if let Ok(next) = open_folder(parent, &name).and_then(|dir| scan(dir, path)) {
-                    stack.push(next);
+                match open_folder(parent, &name).and_then(|dir| scan(dir, path)) {
+                    Ok(next) => stack.push(next),
+                    Err(_) => incomplete = true,
                 }
-            } else if kind.is_file() && markdown(&name) {
-                let Ok(text) = read(parent, &name, &mut remaining) else {
-                    continue;
-                };
-                let line = text
-                    .lines()
-                    .enumerate()
-                    .find(|(_, line)| line.to_lowercase().contains(&query));
-                if path.to_lowercase().contains(&query) || line.is_some() {
-                    matches.push(Match {
-                        path,
-                        line: line.map(|(index, _)| index + 1),
-                        preview: line.map(|(_, line)| line.trim().chars().take(240).collect()),
-                    });
+            } else if kind.is_file() && (markdown(&name) || self.allow_attachments && pdf(&name)) {
+                if let Ok((_, stamp)) = open_stamped(parent, &name) {
+                    visit(path, stamp);
                 }
             }
         }
-        Ok(Search {
-            matches,
-            truncated: false,
+        Ok(incomplete)
+    }
+
+    pub fn list(
+        &self,
+        folder: Option<&str>,
+        cursor: Option<&str>,
+        limit: usize,
+    ) -> Result<NotePage, &'static str> {
+        if !(1..=LIST_MAX).contains(&limit) {
+            return Err("Set the page limit between 1 and 100.");
+        }
+        let (root, folder) = self.scan_root(folder)?;
+        let after = if let Some(cursor) = cursor {
+            let invalid = "Use the returned cursor with the same folder.";
+            let prefix = if folder.is_empty() { String::new() } else { format!("{folder}/") };
+            let names = cursor.strip_prefix(&prefix).ok_or(invalid)?;
+            parts(cursor).map_err(|_| invalid)?;
+            names.split('/').collect()
+        } else {
+            Vec::new()
+        };
+        let mut scan = ListScan {
+            notes: Vec::new(),
+            limit,
+            remaining: SEARCH_ENTRIES,
+            last: None,
+        };
+        let entries = root.entries().map_err(|_| UNAVAILABLE)?;
+        let more = scan.walk(&root, entries, folder, &after)?;
+        Ok(NotePage {
+            notes: scan.notes,
+            next_cursor: if more { scan.last } else { None },
         })
     }
+
+}
+
+fn read_stamped(parent: &Dir, name: &str, expected: &Stamp, limit: usize) -> Result<Vec<u8>, &'static str> {
+    let (mut file, before) = open_stamped(parent, name)?;
+    if &before != expected || before.size > limit as u64 { return Err(UNAVAILABLE); }
+    let mut bytes = Vec::new();
+    (&mut file).take(before.size + 1).read_to_end(&mut bytes).map_err(|_| UNAVAILABLE)?;
+    let info = file.metadata().map_err(|_| UNAVAILABLE)?;
+    if bytes.len() as u64 != before.size || info.nlink() != 1 || stamp(&info) != before {
+        return Err(UNAVAILABLE);
+    }
+    Ok(bytes)
+}
+
+impl ListScan {
+    fn walk(&mut self, parent: &Dir, entries: ReadDir, folder: &str, after: &[&str]) -> Result<bool, &'static str> {
+        let entries = sorted_entries(entries)?;
+        let start = after.first().map_or(0, |name| {
+            entries.partition_point(|(entry, _)| entry.as_str() < *name)
+        });
+        for (name, entry) in entries.into_iter().skip(start) {
+            let path = if folder.is_empty() { name.clone() } else { format!("{folder}/{name}") };
+            if parts(&path).is_err() {
+                continue;
+            }
+            let seeking = after.first().is_some_and(|part| *part == name);
+            let Ok(kind) = entry.file_type() else { continue };
+            if !seeking && self.remaining == 0 {
+                return Ok(true);
+            }
+            if kind.is_dir() {
+                if !seeking {
+                    self.remaining -= 1;
+                    self.last = Some(path.clone());
+                }
+                if let Ok((entries, dir, path)) = open_folder(parent, &name).and_then(|dir| scan(dir, path)) {
+                    let tail = if seeking { &after[1..] } else { &[] };
+                    if self.walk(&dir, entries, &path, tail)? {
+                        return Ok(true);
+                    }
+                }
+            } else if !seeking {
+                if kind.is_file() && markdown(&name)
+                    && open_note(parent, &name).is_ok_and(|(_, size)| size <= NOTE_BYTES as u64)
+                {
+                    if self.notes.len() == self.limit {
+                        return Ok(true);
+                    }
+                    self.notes.push(path.clone());
+                }
+                self.remaining -= 1;
+                self.last = Some(path);
+            }
+        }
+        Ok(false)
+    }
+}
+
+fn sorted_entries(read: ReadDir) -> Result<Vec<(String, DirEntry)>, &'static str> {
+    let mut entries = Vec::new();
+    for (index, entry) in read.enumerate() {
+        if index == LIST_DIRECTORY_ENTRIES {
+            return Err("A folder has too many entries to list. Choose a narrower folder.");
+        }
+        let Ok(entry) = entry else { continue };
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        if visible(&name) {
+            entries.push((name, entry));
+        }
+    }
+    entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    Ok(entries)
 }
 
 fn scan(dir: Dir, path: String) -> Result<(ReadDir, Dir, String), &'static str> {
@@ -271,6 +487,11 @@ fn scan(dir: Dir, path: String) -> Result<(ReadDir, Dir, String), &'static str> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn search(vault: &Vault, query: &str, folder: Option<&str>, limit: usize) -> Result<serde_json::Value, &'static str> {
+        super::super::retrieval::search(vault, query, folder, limit, None)
+            .map(|result| serde_json::from_str(&result).unwrap())
+    }
     use std::fs;
 
     #[test]
@@ -303,10 +524,21 @@ mod tests {
         )
         .unwrap();
         let vault = Vault::open(&root, "Shared".into()).unwrap();
-        let result = vault.search("needle").unwrap();
-        assert_eq!(result.matches.len(), 1);
-        assert_eq!(result.matches[0].path, "Shared/sub/Note.MD");
-        assert_eq!(result.matches[0].line, Some(2));
+        let result = search(&vault, "needle", None, SEARCH_MATCHES).unwrap();
+        assert_eq!(result["matches"].as_array().unwrap().len(), 1);
+        assert_eq!(result["matches"][0]["path"], "Shared/sub/Note.MD");
+        assert_eq!(result["matches"][0]["line"], 2);
+        let result = search(&vault, "needle", Some("Shared/sub"), 1).unwrap();
+        assert_eq!(result["matches"][0]["path"], "Shared/sub/Note.MD");
+        assert!(result["truncated"] == false);
+        fs::write(root.join("Shared/sub/Another.md"), "Needle").unwrap();
+        vault.index.invalidate();
+        let result = search(&vault, "needle", Some("Shared/sub"), 1).unwrap();
+        assert_eq!(result["matches"].as_array().unwrap().len(), 1);
+        assert_eq!(result["truncated"], true);
+        assert!(search(&vault, "needle", Some("Shared elsewhere"), 1).is_err());
+        assert!(search(&vault, "needle", Some("Shared/.private"), 1).is_err());
+        assert!(search(&vault, "needle", None, 0).is_err());
         assert!(vault
             .read_note("Shared/sub/Note.MD")
             .unwrap()
@@ -325,6 +557,39 @@ mod tests {
         assert!(whole.read_note("Lode Trash/Deleted.md").is_err());
     }
 
+    #[test]
+    fn local_mcp_list_paginates_in_path_segment_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        fs::create_dir_all(root.join("Shared/A")).unwrap();
+        for path in ["Private.md", "Shared/z.md", "Shared/A.md", "Shared/A/Note.MD",
+                     "Shared/.Hidden.md", "Shared/A/Attachment.txt"] {
+            fs::write(root.join(path), "Text").unwrap();
+        }
+        fs::hard_link(root.join("Private.md"), root.join("Shared/Link.md")).unwrap();
+        let vault = Vault::open(&root, "Shared".into()).unwrap();
+        let mut cursor = None;
+        for path in ["Shared/A/Note.MD", "Shared/A.md", "Shared/z.md"] {
+            let page = vault.list(None, cursor.as_deref(), 1).unwrap();
+            assert_eq!(page.notes, [path]);
+            cursor = page.next_cursor;
+        }
+        assert!(cursor.is_none());
+        let page = vault.list(Some("Shared/A"), None, LIST_MAX).unwrap();
+        assert_eq!(page.notes, ["Shared/A/Note.MD"]);
+        assert!(page.next_cursor.is_none());
+        assert!(vault.list(Some("Shared/A"), Some("Shared/z.md"), 1).is_err());
+        assert!(vault.list(Some("Private.md"), None, 1).is_err());
+        assert!(vault.list(None, None, LIST_MAX + 1).is_err());
+
+        let shared = vault.scope().unwrap();
+        let mut scan = ListScan { limit: 1, remaining: 1, notes: Vec::new(), last: None };
+        assert!(scan.walk(&shared, shared.entries().unwrap(), "Shared", &[]).unwrap());
+        assert!(scan.notes.is_empty());
+        let resumed = vault.list(None, scan.last.as_deref(), 1).unwrap();
+        assert_eq!(resumed.notes, ["Shared/A/Note.MD"]);
+    }
+
     #[cfg(unix)]
     #[test]
     fn local_mcp_vault_never_follows_links() {
@@ -336,7 +601,9 @@ mod tests {
         symlink(root.join("Private.md"), root.join("shared/Link.md")).unwrap();
         symlink(&root, root.join("shared/link")).unwrap();
         let vault = Vault::open(&root, "shared".into()).unwrap();
-        assert!(vault.search("private").unwrap().matches.is_empty());
+        assert!(search(&vault, "private", None, SEARCH_MATCHES).unwrap()["matches"].as_array().unwrap().is_empty());
+        assert!(search(&vault, "private", Some("shared/link"), 1).is_err());
+        assert!(vault.list(None, None, LIST_DEFAULT).unwrap().notes.is_empty());
         assert!(vault.read_note("shared/Link.md").is_err());
         assert!(vault.read_note("shared/link/Private.md").is_err());
         assert!(Vault::open(&root, "shared/link".into()).is_err());

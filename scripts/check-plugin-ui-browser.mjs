@@ -42,7 +42,11 @@ for (const mobile of [false, true]) {
         const files = new Map([`${root}/Home.md`, `${root}/Today.md`].map((path) => [path, encoder.encode('# Note\n')]));
         const directories = new Set([root]);
         if (aiPackage && !mobile) {
-          for (const folder of ['Research', 'Research/Interviews', 'Research archive']) directories.add(`${root}/${folder}`);
+          for (const folder of ['Research', 'Research/Interviews', 'Research archive', 'Templates']) directories.add(`${root}/${folder}`);
+          localStorage.setItem('lode.built-in-settings.v1.' + JSON.stringify([root, 'journal']), JSON.stringify({
+            daily: { folder: 'Journal/Work', pattern: 'Work {year}-{month}-{day}', template: 'Templates/Workday.md' },
+          }));
+          files.set(`${root}/Templates/Workday.md`, encoder.encode('# Journal {{date}}\n\n## Plan\n{{prompt: Focus}}\n'));
           files.set(`${root}/Research/Overview.md`, encoder.encode('# Research overview\n'));
           files.set(`${root}/Research/Interviews/Notes.md`, encoder.encode('The next milestone is a field interview.\n'));
           for (let i = 0; i < 31; i++) files.set(`${root}/Research archive/milestone ${i}.md`, encoder.encode('Outside this folder.'));
@@ -110,7 +114,16 @@ for (const mobile of [false, true]) {
         }))]));
         const fixture = window.fixture = { paneStates: [], activations: 0, cleanups: 0, questions: [], models: ['local-model:latest'], updateChartFile,
           updateWorkbook: () => updateWorkbook(workbookBytes), readWorkbook: () => [...files.get(workbookPath)],
-          readProjectNote: (path) => new TextDecoder().decode(files.get(`${root}/${path}`)) };
+          readProjectNote: (path) => new TextDecoder().decode(files.get(`${root}/${path}`)),
+          hasProjectNote: (path) => files.has(`${root}/${path}`), mcpProject: null };
+        if (aiPackage && !mobile) {
+          Object.defineProperty(navigator, 'clipboard', {
+            value: { writeText: async (text) => { fixture.copiedText = text; } },
+          });
+        }
+        let mcpSharing = null;
+        const rememberedClients = [];
+        fixture.queueMcpProposals = (...drafts) => mcpSharing.drafts.push(...drafts);
         let imported;
         let catalogInstall;
         const replies = new Map();
@@ -125,11 +138,71 @@ for (const mobile of [false, true]) {
             switch (command) {
               case 'mobile_projects': return args.action.type === 'list' ? ['Review fixture'] : root;
               case 'select_project_folder': return root;
+              case 'mcp_workspace':
+                if (args.project && (args.project !== root || args.owner !== ai?.sha256)) throw new Error('Expected the project and its active Lode AI release');
+                if (fixture.mcpProject !== args.project) mcpSharing = null;
+                fixture.mcpProject = args.project;
+                return;
+              case 'mcp_settings': {
+                if (!fixture.mcpProject || args.project !== fixture.mcpProject) throw new Error('MCP project access ended');
+                const { action, folder, allowDrafts, allowEdits, allowAttachments, id } = args.request;
+                const status = () => ({ sharing: structuredClone(mcpSharing), activity: [],
+                  attachmentSearchAvailable: true, rememberedClients: structuredClone(rememberedClients) });
+                if (action === 'start') {
+                  if (aiPackage.webview.includes('Copy remembered configuration')) {
+                    if (args.request.workflows?.length !== 5 || args.request.workflows[0]?.name !== 'summarize_folder') {
+                      throw new Error('Expected Lode AI to provide its five MCP workflows');
+                    }
+                  }
+                  mcpSharing = { url: 'http://127.0.0.1:1234/mcp', token: 'test', folder,
+                    clients: [{ id: 'active', name: 'Fixture client', ready: true }], allowDrafts, allowEdits, allowAttachments, drafts: [] };
+                  if (allowDrafts) mcpSharing.drafts = [
+                    { id: 'save', client: 'Fixture', path: `${folder}/Proposed.md`, markdown: '# Draft\n\n<b>raw Markdown</b>' },
+                    { id: 'dismiss', client: 'Fixture', path: `${folder}/Dismissed.md`, markdown: '# Dismiss me' },
+                  ];
+                  if (allowEdits) {
+                    mcpSharing.drafts.push(
+                      { id: 'edit', kind: 'edit', client: 'Fixture', path: 'Research/Overview.md',
+                        oldText: 'Research overview', newText: 'Research summary', line: 1, column: 3 },
+                      { id: 'stale', kind: 'edit', client: 'Fixture', path: 'Research/Interviews/Notes.md',
+                        oldText: 'field interview', newText: 'video call', line: 1, column: 25 },
+                    );
+                  }
+                } else if (action === 'stop') mcpSharing = null;
+                else if (action === 'finishDraft') mcpSharing.drafts = mcpSharing.drafts.filter((draft) => draft.id !== id);
+                else if (action === 'prepareEdit') {
+                  const draft = mcpSharing.drafts.find((draft) => draft.id === id && draft.kind === 'edit');
+                  if (!draft) throw new Error('This edit is no longer available.');
+                  const previous = fixture.readProjectNote(draft.path);
+                  if (id === 'stale') fixture.staleMcpSave = draft.path;
+                  return { ...status(),
+                    preparedEdit: { path: draft.path, previous, markdown: previous.replace(draft.oldText, draft.newText) } };
+                } else if (action === 'testConnection') {
+                  return { ...status(), connectionTest: 'Local MCP endpoint replied.' };
+                } else if (action === 'rememberClient') {
+                  rememberedClients.push({ id: 'remembered', name: 'Fixture client', folder: mcpSharing.folder,
+                    allowDrafts: true, allowEdits: true, allowAttachments: mcpSharing.allowAttachments });
+                  return { ...status(), clientToken: 'remembered-test' };
+                } else if (action === 'revokeClient') {
+                  rememberedClients.splice(0);
+                } else if (action === 'prepareBatch') {
+                  const draft = mcpSharing.drafts.find((draft) => draft.id === id && draft.kind === 'batch');
+                  return { ...status(), preparedBatch: args.request.selected.map((index) => {
+                    const edit = draft.edits[index];
+                    const previous = fixture.readProjectNote(edit.path);
+                    return { path: edit.path, previous, markdown: previous.replace(edit.oldText, edit.newText) };
+                  }) };
+                } else if (action === 'checkDaily' && mcpSharing.folder && !args.request.path.startsWith(mcpSharing.folder + '/')) {
+                  throw new Error('The configured daily note is outside the shared folder.');
+                }
+                return status();
+              }
               case 'plugin:path|join': return args.paths.join('/').replace(/\\/g, '/');
               case 'plugin:event|listen': return 1;
               case 'plugin:fs|exists': return directories.has(path) || files.has(path);
               case 'plugin:fs|read_dir': return [...directories, ...files.keys()].filter((file) => file.startsWith(path + '/') && !file.slice(path.length + 1).includes('/'))
                 .map((file) => ({ name: file.slice(path.length + 1), ...metadata(file) }));
+              case 'plugin:fs|mkdir': directories.add(path); return;
               case 'plugin:fs|stat': case 'plugin:fs|lstat': return metadata(path);
               case 'plugin:fs|read_file': return [...(files.get(path) ?? [])];
               case 'plugin:fs|open':
@@ -153,6 +226,10 @@ for (const mobile of [false, true]) {
                 return args.data.length;
               }
               case 'save_project_text': {
+                if (path === `${root}/${fixture.staleMcpSave}`) {
+                  files.set(path, encoder.encode('An outside edit won.\n'));
+                  fixture.staleMcpSave = undefined;
+                }
                 const current = new TextDecoder('utf-8', { ignoreBOM: true }).decode(files.get(path));
                 if (current !== args.previous) return current;
                 files.set(path, encoder.encode(args.markdown));
@@ -594,6 +671,130 @@ for (const mobile of [false, true]) {
         await folderChat.getByRole('button', { name: 'Save response as note' }).click();
         await folderChat.waitFor({ state: 'hidden' });
         assert.equal(await page.evaluate(() => window.fixture.readProjectNote('Research/Milestone summary.md')), `Answer ${earlierRequests + 1}`);
+
+        if (aiPackage.webview.includes('mountMcp(')) {
+          await (await findCommand('Manage plugins')).click();
+          const official = page.getByRole('dialog', { name: 'Official plugins' });
+          await official.getByRole('button', { name: /^Installed/ }).click();
+          await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Lode AI/ }).click();
+          await official.getByRole('button', { name: 'Settings for Lode AI' }).click();
+          await official.getByRole('button', { name: 'Local MCP sharing' }).click();
+          const mcp = page.getByRole('dialog', { name: 'Local MCP' });
+          await mcp.getByLabel('Folder to share').selectOption('Research');
+          const allowDrafts = mcp.getByRole('checkbox', { name: 'Allow draft proposals' });
+          assert.equal(await allowDrafts.isChecked(), false);
+          await allowDrafts.check();
+          const includesPdfs = aiPackage.webview.includes('Include PDF attachments');
+          const allowAttachments = mcp.getByRole('checkbox', { name: 'Include PDF attachments' });
+          if (includesPdfs) {
+            assert.equal(await allowAttachments.isChecked(), false);
+            await allowAttachments.check();
+          }
+          if (aiPackage.webview.includes('Copy remembered configuration')) {
+            const allowEdits = mcp.getByRole('checkbox', { name: 'Allow edits to existing notes' });
+            await allowEdits.check();
+          }
+          await mcp.getByRole('button', { name: 'Start sharing' }).click();
+          const pdfSharing = mcp.getByText('Approved clients can search PDF text in this folder.');
+          if (includesPdfs) await pdfSharing.waitFor();
+          await mcp.getByText('Research/Proposed.md', { exact: true }).click();
+          assert.equal(await mcp.locator('details[open] pre').textContent(), '# Draft\n\n<b>raw Markdown</b>');
+          assert.equal(await page.evaluate(() => window.fixture.hasProjectNote('Research/Proposed.md')), false);
+          await mcp.getByRole('button', { name: 'Save new note' }).click();
+          await mcp.getByText('Research/Proposed.md', { exact: true }).waitFor({ state: 'hidden' });
+          assert.equal(await page.evaluate(() => window.fixture.readProjectNote('Research/Proposed.md')), '# Draft\n\n<b>raw Markdown</b>');
+          await mcp.getByText('Research/Dismissed.md', { exact: true }).click();
+          await mcp.getByRole('button', { name: 'Dismiss draft' }).click();
+          if (aiPackage.webview.includes('Copy client configuration')) {
+            await mcp.getByLabel('Configuration format').selectOption('vscode');
+            await mcp.getByRole('button', { name: 'Copy client configuration' }).click();
+            assert.deepEqual(JSON.parse(await page.evaluate(() => window.fixture.copiedText)), {
+              servers: { lode: { type: 'http', url: 'http://127.0.0.1:1234/mcp', headers: { Authorization: 'Bearer test' } } },
+            });
+            await mcp.getByText('Research/Overview.md', { exact: true }).click();
+            const diff = mcp.locator('details[open]').getByLabel('Proposed text diff');
+            assert.equal(await diff.textContent(), '− Research overview+ Research summary');
+            assert.equal(await page.evaluate(() => window.fixture.readProjectNote('Research/Overview.md')), '# Research overview\n');
+            await mcp.getByRole('button', { name: 'Apply edit' }).click();
+            await mcp.getByText('Research/Overview.md', { exact: true }).waitFor({ state: 'hidden' });
+            assert.equal(await page.evaluate(() => window.fixture.readProjectNote('Research/Overview.md')), '# Research summary\n');
+            await mcp.getByText('Research/Interviews/Notes.md', { exact: true }).click();
+            await mcp.getByRole('button', { name: 'Apply edit' }).click();
+            await mcp.getByRole('alert').filter({ hasText: 'The note changed.' }).waitFor();
+            assert.equal(await page.evaluate(() => window.fixture.readProjectNote('Research/Interviews/Notes.md')), 'An outside edit won.\n');
+            await mcp.getByRole('button', { name: 'Dismiss draft' }).click();
+          }
+          await mcp.getByText('No drafts are awaiting review.').waitFor();
+          assert.equal(await page.evaluate(() => window.fixture.hasProjectNote('Research/Dismissed.md')), false);
+          if (aiPackage.webview.includes('Copy remembered configuration')) {
+            await mcp.getByRole('button', { name: 'Test connection' }).click();
+            await mcp.getByText('Local MCP endpoint replied.').waitFor();
+            await mcp.getByRole('button', { name: 'Remember', exact: true }).click();
+            if (includesPdfs) await mcp.getByRole('group', { name: 'Remembered clients' }).getByText(/PDF attachments/).first().waitFor();
+            await mcp.getByRole('button', { name: 'Copy remembered configuration' }).click();
+            assert.equal(JSON.parse(await page.evaluate(() => window.fixture.copiedText)).servers.lode.headers.Authorization, 'Bearer remembered-test');
+            await mcp.getByRole('button', { name: 'Revoke access' }).click();
+            await mcp.getByRole('group', { name: 'Remembered clients' }).waitFor({ state: 'hidden' });
+            await page.evaluate(() => window.fixture.queueMcpProposals(
+              { id: 'batch-smoke', kind: 'batch', client: 'Fixture', path: '2 notes', edits: [
+                { path: 'Research/Overview.md', oldText: 'Research summary', newText: 'Batch summary', line: 1, column: 3 },
+                { path: 'Research/Interviews/Notes.md', oldText: 'An outside edit won.', newText: 'Skipped', line: 1, column: 1 },
+              ] },
+              { id: 'daily-smoke', kind: 'daily', client: 'Fixture', path: '2026-12-23', date: '2026-12-23' },
+            ));
+            const batch = mcp.locator('details').filter({ hasText: 'Batch · 2 notes' });
+            await batch.locator('summary').click();
+            assert.equal(await batch.getByRole('button', { name: 'Apply selected edits' }).isEnabled(), false);
+            await batch.getByRole('checkbox', { name: 'Research/Overview.md' }).check();
+            await batch.getByRole('button', { name: 'Apply selected edits' }).click();
+            await batch.waitFor({ state: 'hidden' });
+            assert.equal(await page.evaluate(() => window.fixture.readProjectNote('Research/Overview.md')), '# Batch summary\n');
+            assert.equal(await page.evaluate(() => window.fixture.readProjectNote('Research/Interviews/Notes.md')), 'An outside edit won.\n');
+            await mcp.getByRole('button', { name: 'Undo latest MCP batch' }).click();
+            await mcp.getByRole('button', { name: 'Undo latest MCP batch' }).waitFor({ state: 'hidden' });
+            assert.equal(await page.evaluate(() => window.fixture.readProjectNote('Research/Overview.md')), '# Research summary\n');
+            const daily = mcp.locator('details').filter({ hasText: 'Daily note for 2026-12-23' });
+            await daily.locator('summary').click();
+            await daily.getByRole('button', { name: 'Create or open daily note' }).click();
+            await mcp.getByRole('alert').filter({ hasText: 'outside the shared folder' }).waitFor();
+            await daily.getByRole('button', { name: 'Dismiss draft' }).click();
+          }
+          await mcp.getByRole('button', { name: 'Stop sharing' }).click();
+          await mcp.getByRole('button', { name: 'Start sharing' }).waitFor();
+          await allowDrafts.uncheck();
+          if (includesPdfs) await allowAttachments.uncheck();
+          await mcp.getByRole('button', { name: 'Start sharing' }).click();
+          await mcp.getByText('Read-only access.', { exact: false }).waitFor();
+          assert.equal(await pdfSharing.count(), 0);
+          if (aiPackage.webview.includes('Copy remembered configuration')) {
+            await mcp.getByRole('button', { name: 'Stop sharing' }).click();
+            await mcp.getByLabel('Folder to share').selectOption('');
+            await allowDrafts.check();
+            await mcp.getByRole('button', { name: 'Start sharing' }).click();
+            await mcp.getByText('New note and edit proposals are allowed.', { exact: false }).waitFor();
+            await page.evaluate(() => window.fixture.queueMcpProposals(
+              { id: 'daily-create', kind: 'daily', client: 'Fixture', path: '2026-12-23', date: '2026-12-23' },
+            ));
+            const daily = mcp.locator('details').filter({ hasText: 'Daily note for 2026-12-23' });
+            await daily.locator('summary').click();
+            await daily.getByRole('button', { name: 'Create or open daily note' }).click();
+            const template = page.getByRole('dialog', { name: 'Create daily note' });
+            await template.getByLabel('Focus').fill('Ship MCP updates');
+            await template.getByRole('button', { name: 'Create note', exact: true }).click();
+            await mcp.getByText('New note and edit proposals are allowed.', { exact: false }).waitFor();
+            await daily.waitFor({ state: 'hidden' });
+            assert.equal(await page.evaluate(() => window.fixture.readProjectNote('Journal/Work/Work 2026-12-23.md')), '# Journal 2026-12-23\n\n## Plan\nShip MCP updates\n');
+          }
+          await mcp.getByRole('button', { name: 'Close dialog' }).click();
+          await page.getByRole('button', { name: 'MCP sharing', exact: true }).waitFor();
+          await (await findCommand('Manage plugins')).click();
+          await official.getByRole('button', { name: /^Installed/ }).click();
+          await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Lode AI/ }).click();
+          await official.getByRole('switch', { name: 'Enable Lode AI for this project' }).click();
+          await page.waitForFunction(() => window.fixture.mcpProject === null);
+          await official.getByRole('button', { name: 'Close dialog' }).click();
+          await page.getByRole('button', { name: 'MCP sharing', exact: true }).waitFor({ state: 'hidden' });
+        }
       }
 
       await (await findCommand('Open community plugins')).click();

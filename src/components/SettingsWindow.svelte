@@ -6,7 +6,6 @@
     keyboard: { title: 'Keyboard shortcuts', guide: '/settings/keyboard-shortcuts/' },
     advanced: { title: 'Backups', guide: '/notes/file-recovery/' },
     'lode-sync': { title: 'Lode Sync', guide: '/settings/sync/' },
-    'local-mcp': { title: 'Local MCP', guide: null },
     plugins: { title: 'Official plugins', guide: '/settings/plugins/' },
     'community-plugins': { title: 'Community plugins', guide: '/settings/plugins/#install-and-enable-a-community-plugin' },
     about: { title: 'About', guide: null },
@@ -25,11 +24,10 @@
   import DocsLink from './DocsLink.svelte';
   import SettingsBackButton from './SettingsBackButton.svelte';
 
-  let { page, showCommunity, showSync, showMcp, disabled, children, onpage, onclose }: {
+  let { page, showCommunity, showSync, disabled, children, onpage, onclose }: {
     page: SettingsPage;
     showCommunity: boolean;
     showSync: boolean;
-    showMcp: boolean;
     disabled: boolean;
     children: Snippet;
     onpage: (page: SettingsPage) => void;
@@ -61,7 +59,6 @@
       <span class="settings-nav-label" aria-hidden="true">Preferences</span>
       {#each workspace as id (id)}{@render navItem(id)}{/each}
       {#if showSync}{@render navItem('lode-sync')}{/if}
-      {#if showMcp}{@render navItem('local-mcp')}{/if}
     </div>
     <div class="settings-nav-group" role="group" aria-label="Extensions">
       <span class="settings-nav-label" aria-hidden="true">Extensions</span>

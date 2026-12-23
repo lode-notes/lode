@@ -27,8 +27,8 @@ struct Embeddings {
 
 #[derive(Serialize)]
 pub struct SearchEmbeddings {
-    digest: String,
-    embeddings: Vec<Vec<f32>>,
+    pub(crate) digest: String,
+    pub(crate) embeddings: Vec<Vec<f32>>,
 }
 
 fn local_model_name(model: &str) -> Option<String> {
@@ -96,21 +96,8 @@ async fn read_response<T: DeserializeOwned>(request: RequestBuilder) -> Result<T
     serde_json::from_slice(&data).map_err(|_| "Ollama returned an unreadable response.".into())
 }
 
-#[tauri::command]
-pub async fn search_embeddings(
-    model: String,
-    inputs: Vec<String>,
-) -> Result<SearchEmbeddings, String> {
-    let model =
-        local_model_name(&model).ok_or("Enter the name of an installed local Ollama model.")?;
-    if inputs.is_empty()
-        || inputs.len() > MAX_INPUTS
-        || inputs
-            .iter()
-            .any(|text| text.trim().is_empty() || text.len() > 8_000)
-    {
-        return Err("The embedding input was empty or exceeded the size limit.".into());
-    }
+async fn embedding_model(name: &str) -> Result<(&'static Client, Model), String> {
+    let name = local_model_name(name).ok_or("Enter the name of an installed local Ollama model.")?;
     static CLIENT: OnceLock<Result<Client, reqwest::Error>> = OnceLock::new();
     let client = CLIENT
         .get_or_init(|| {
@@ -124,8 +111,27 @@ pub async fn search_embeddings(
         .as_ref()
         .map_err(|_| "Could not initialize the local Ollama connection.")?;
     let models = read_response(client.get(format!("{OLLAMA}/api/tags"))).await?;
-    let model = installed_local_model(models, &model)
+    let model = installed_local_model(models, &name)
         .ok_or("Install a local embedding model in Ollama, then enter its exact name.")?;
+    Ok((client, model))
+}
+
+pub(crate) async fn search_embedding_digest(model: &str) -> Result<String, String> {
+    embedding_model(model).await.map(|(_, model)| model.digest)
+}
+
+#[tauri::command]
+pub async fn search_embeddings(
+    model: String,
+    inputs: Vec<String>,
+) -> Result<SearchEmbeddings, String> {
+    if inputs.is_empty()
+        || inputs.len() > MAX_INPUTS
+        || inputs.iter().any(|text| text.trim().is_empty() || text.len() > 8_000)
+    {
+        return Err("The embedding input was empty or exceeded the size limit.".into());
+    }
+    let (client, model) = embedding_model(&model).await?;
     let body = serde_json::json!({ "model": model.name, "input": inputs });
     let result: Embeddings = read_response(
         client

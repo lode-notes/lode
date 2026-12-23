@@ -70,7 +70,7 @@
   import type { AiScope, CommunityHostContext, CommunityPluginManifestV15, PasteContext, PluginEvent, PluginFileChange, PluginLayoutAction, PluginMenuSurface, PluginPermission, PluginSearchOptions, PluginVaultChange, PluginWorkspaceTree } from '@lode/plugin-sdk';
   import { PluginTransfers } from './lib/plugin-transfers';
   import { utf8Size } from './lib/text-cleanup';
-  import { aiConnectionHost, hasLodeAiUi, loadLodeAiUi } from './lib/plugin-ai';
+  import { aiConnectionHost, hasLodeAiUi, loadLodeAiUi, mountLodeMcp, type McpRequest, type McpStatus } from './lib/plugin-ai';
   import Preview from './components/Preview.svelte';
   import SlidePresentation from './components/SlidePresentation.svelte';
   import GuidedTour from './components/GuidedTour.svelte';
@@ -91,7 +91,6 @@
   import AboutSettings from './components/AboutSettings.svelte';
   import BackupSettings from './components/BackupSettings.svelte';
   import LodeSyncSettings from './components/LodeSyncSettings.svelte';
-  import LocalMcpSettings from './components/LocalMcpSettings.svelte';
   import MobileSyncProjects from './components/MobileSyncProjects.svelte';
   import LayoutSettings from './components/LayoutSettings.svelte';
   import KeyboardSettingsPanel from './components/KeyboardSettings.svelte';
@@ -321,16 +320,6 @@
   let orderedLists = $state.raw(loadOrderedListSettings());
   const listPattern = $derived(orderedListPattern(orderedLists));
   const model = new Workspace();
-  const mcpProject = $derived(desktopWindow && !model.vault?.synced ? model.vault?.root : undefined);
-  let mcpWorkspaceReady = Promise.resolve();
-  let mcpSharingProject = $state<string>();
-  $effect.pre(() => {
-    if (desktopWindow) {
-      mcpSharingProject = undefined;
-      mcpWorkspaceReady = invoke<void>('mcp_workspace', { project: mcpProject ?? null });
-      void mcpWorkspaceReady.catch(() => undefined);
-    }
-  });
   let sampleProjectRoot = $state(loadSampleProjectRoot());
   let searchWorkerStarted = $state(false);
   const searchClient = new VaultSearchClient(() => { searchWorkerStarted = true; });
@@ -504,7 +493,7 @@
     'journal-date': 'Open journal note by date', 'append-note': 'Append to a note', 'new-folder-note': 'Create folder note',
     'named-template': 'Insert template', 'selection-template': 'Save selection as template', 'name-command': 'Name palette command' };
   type BatchFileModal = 'move' | 'rename-pattern' | 'archive-files';
-  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'attachment-inspector' | 'new-base' | 'add-yaml' | 'vault-properties' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
+  type Modal = 'palette' | 'command-buttons' | 'capture' | 'journal-calendar' | 'community-panel' | 'attachment-inspector' | 'new-base' | 'add-yaml' | 'vault-properties' | 'terminal' | 'repair-vault-links' | 'consolidate-attachments' | 'insertion-date-formats' | 'insert-footnote' | 'insert-project-link' | 'insert-attachment' | 'insert-emoji' | 'transfer-note-selection' | 'project-icon' | 'local-mcp' | SettingsPage | keyof typeof modalTitles | keyof typeof projectModalTitles;
   type SettingsLocation = { page: SettingsPage; triggerId?: string; scrollTop: number };
   let layout = $state.raw(loadLayout());
   let temporaryDetailsTab = $state<Layout['detailsTab']>();
@@ -954,6 +943,91 @@
     catch (error) { modalError = message(error); }
   }
   const activeCommunity = $derived(model.vault?.synced ? [] : community.forProject(vaultKey));
+  const mcpPlugin = $derived(desktopWindow && vaultKey ? activeCommunity.find((plugin) =>
+    hasLodeAiUi(plugin) && community.hasPermission(plugin, vaultKey, 'app:trusted')) : undefined);
+  const mcpProject = $derived(mcpPlugin ? model.vault : undefined);
+  let mcpWorkspaceReady = Promise.resolve();
+  let mcpSharingProject = $state<DesktopVault>();
+  $effect.pre(() => {
+    if (desktopWindow) {
+      mcpSharingProject = undefined;
+      mcpWorkspaceReady = invoke<void>('mcp_workspace', { project: mcpProject?.root ?? null, owner: mcpPlugin?.sha256 ?? null });
+      void mcpWorkspaceReady.catch(() => undefined);
+    }
+  });
+
+  function mcpView(vault: DesktopVault, plugin: InstalledPlugin) {
+    const active = () => mcpProject === vault && mcpPlugin?.sha256 === plugin.sha256;
+    async function send(request: McpRequest | { action: 'prepareEdit'; id: string }
+      | { action: 'prepareBatch'; id: string; selected: number[] } | { action: 'checkDaily'; id: string; path: string }) {
+      await mcpWorkspaceReady;
+      if (!active()) throw new Error('MCP project access ended.');
+      const status = await invoke<McpStatus>('mcp_settings', { project: vault.root, request });
+      if (!active()) throw new Error('MCP project access ended.');
+      mcpSharingProject = status.sharing ? vault : undefined;
+      if (request.action === 'status' || request.action === 'finishDraft') status.undoBatchId = await model.latestMcpBatch(vault);
+      return status;
+    }
+    return { plugin, active, view: {
+      name: vault.name,
+      folders: () => model.entries.filter(({ kind }) => kind === 'folder').map(({ path }) => path),
+      send: (request: McpRequest) => send(request),
+      copy: (text: string) => copy(text, false),
+      async saveDraft(id: string) {
+        const note = await model.createMcpDraft(vault, async () => {
+          const status = await send({ action: 'status' });
+          const draft = status.sharing?.drafts.find((candidate) => candidate.id === id);
+          if (!draft || (draft.kind !== undefined && draft.kind !== 'new')) throw new Error('This new note proposal is no longer available.');
+          return draft;
+        }, active);
+        notify(`Saved ${note.path}`);
+        return active() ? send({ action: 'finishDraft', id, saved: true }) : { sharing: null, activity: [] };
+      },
+      async applyEdit(id: string) {
+        const path = await model.applyMcpEdit(vault, async () => {
+          const { preparedEdit } = await send({ action: 'prepareEdit', id });
+          if (!preparedEdit) throw new Error('This edit is no longer available.');
+          return preparedEdit;
+        }, active);
+        notify(`Saved ${path}`);
+        return active() ? send({ action: 'finishDraft', id, saved: true }) : { sharing: null, activity: [] };
+      },
+      async applyBatch(id: string, selected: number[]) {
+        await model.applyMcpBatch(vault, id, async () => {
+          const { preparedBatch } = await send({ action: 'prepareBatch', id, selected });
+          if (!preparedBatch) throw new Error('This batch is no longer available.');
+          return preparedBatch;
+        }, () => active() && mcpSharingProject === vault);
+        notify(`Applied ${selected.length} MCP edits`);
+        return active() ? send({ action: 'finishDraft', id, saved: true }) : { sharing: null, activity: [] };
+      },
+      async undoBatch(id: string) {
+        await model.undoMcpBatch(vault, id, active);
+        notify('Undid MCP batch');
+        return send({ action: 'status' });
+      },
+      async saveDaily(id: string) {
+        const status = await send({ action: 'status' });
+        const draft = status.sharing?.drafts.find((candidate) => candidate.id === id);
+        const day = draft?.kind === 'daily' && parseJournalDate(draft.date, 'daily');
+        if (!day) throw new Error('This daily note proposal is no longer available.');
+        let choseFields = false;
+        try {
+          const path = await performJournalAction('daily', day, undefined, {
+            active: () => active() && mcpSharingProject === vault,
+            check: async (path) => { await send({ action: 'checkDaily', id, path }); },
+            onFields: () => { choseFields = true; },
+          });
+          return path && active() ? await send({ action: 'finishDraft', id, saved: true }) : await send({ action: 'status' });
+        } catch (error) {
+          if (choseFields) uiError = message(error);
+          throw error;
+        } finally {
+          if (choseFields && active() && !currentModal) void showModal('local-mcp');
+        }
+      },
+    } };
+  }
   const pluginBaseViews = $derived.by(() => {
     const views = trustedPlugins.baseViews.map(({ type, title, options }) => ({ type, title, options }));
     const types = new Set(views.map(({ type }) => type));
@@ -2177,8 +2251,17 @@
     if (desktopWindow || mobileApp) void community.initialize().then(checkPluginUpdates).catch(() => { /* The Plugins dialog can retry and show the error. */ });
     let unlistenPluginLinks: (() => void) | undefined;
     let unlistenPluginLaunches: (() => void) | undefined;
+    let unlistenMcpCitations: (() => void) | undefined;
     let pluginLaunchStartup: Promise<void> | undefined;
     if (desktopWindow && !detachedToken) {
+      void getCurrentWindow().listen<{ project: string; path: string; heading: string }>('mcp-open-citation', ({ payload }) => {
+        if (disposed || mcpProject?.root !== payload.project || model.busy) return;
+        if (!model.entries.some(({ path, kind }) => path === payload.path && (kind === 'note' || kind === 'attachment' && isPdf(path)))) return;
+        void openFileAtFragment(payload.path, payload.heading).catch((error) => { if (!disposed) uiError = message(error); });
+      }).then((stop) => {
+        if (disposed) stop();
+        else unlistenMcpCitations = stop;
+      }).catch(() => undefined);
       const routeExternalPlugin = (request: PluginExternalRequest) => {
         if (!model.vault) notify('Open a project that has this plugin enabled to run the hook.');
         void trustedPlugins.dispatchExternal(request);
@@ -2274,6 +2357,7 @@
       trustedPlugins.stop();
       unlistenPluginLinks?.();
       unlistenPluginLaunches?.();
+      unlistenMcpCitations?.();
       disposed = true;
       unlisten?.();
       unlistenCapture?.();
@@ -5686,14 +5770,17 @@
     catch (error) { uiError = message(error); }
   }
 
-  async function performJournalAction(kind: JournalKind, day: Date, append?: string) {
+  async function performJournalAction(kind: JournalKind, day: Date, append?: string,
+    mcp?: { active: () => boolean; check: (path: string) => Promise<void>; onFields: () => void }) {
     const vault = model.vault;
     const index = focusedPane;
     const ui = paneUI[index];
     if (!vault || model.busy || journalRunning) return;
+    const ready = () => model.vault === vault && !model.busy && !model.managingFiles && !settingsTransferBusy
+      && (!currentModal || Boolean(mcp && currentModal === 'local-mcp'));
     journalRunning = true;
     try {
-      if (lastGrant !== vault) {
+      if (!mcp && lastGrant !== vault) {
         const accepted = await confirm(`Let Daily Notes open, create, and append to journal notes in “${vault.name}” until you switch projects or quit?`, {
           title: 'Grant project access', kind: 'info', okLabel: 'Allow', cancelLabel: 'Deny',
         });
@@ -5701,8 +5788,14 @@
         lastGrant = vault;
       }
       const { prepareJournalNote } = await dailyNote.load();
-      if (model.vault !== vault || model.busy || currentModal || settingsTransferBusy) return;
+      if (!ready()) return;
       const location = builtInSettings.journal[kind];
+      if (mcp) {
+        const expected = journalNote(kind, day, location).path;
+        const existing = model.entries.find(({ path, kind }) => kind === 'note' && path === expected)
+          ?? model.entries.find(({ path, kind }) => kind === 'note' && path.toLowerCase() === expected.toLowerCase());
+        await mcp.check(existing?.path ?? expected);
+      }
       const expected = `${templateFolder}/${journalLabels[kind]}.md`;
       const path = location.template || (availableTemplates.includes(expected) ? expected : availableTemplates.find((path) => path.toLowerCase() === expected.toLowerCase()));
       const { notes } = model.pluginContext(dailyNote.manifest.permissions, async (path) => {
@@ -5716,8 +5809,9 @@
       const target = await prepareJournalNote(notes, kind, day,
         path ? async (read, _, date) => {
           const markdown = await expandTemplate(path, read, availableTemplates, templateFolder);
-          if (model.vault !== vault || model.busy || currentModal || settingsTransferBusy) return;
+          if (!ready()) return;
           const answers = templateFields(markdown).length ? await new Promise<TemplateAnswers | undefined>((resolve) => {
+            mcp?.onFields();
             journalTemplate = { kind, markdown, resolve };
             void showModal('daily-template');
           }) : new Map<string, string>();
@@ -5728,11 +5822,21 @@
           }
         } : undefined, location,
       );
-      if (!target || model.vault !== vault || model.busy || currentModal || settingsTransferBusy) return;
-      const initial = target.markdown !== undefined && !path ? model.newNoteMarkdown(target.markdown) : target.markdown;
+      if (!target || !ready()) return;
+      const initial = target.markdown !== undefined && !path ? model.newNoteMarkdown(target.markdown, mcp ? day : undefined) : target.markdown;
+      if (mcp) {
+        await mcp.check(target.path);
+        if (!mcp.active()) throw new Error('MCP project access ended.');
+      }
       if (append !== undefined) await model.appendToNote(vault, target.path, append, { initial });
       else {
-        if (initial !== undefined) await notes.create(target.path, initial);
+        if (initial !== undefined) {
+          if (mcp) await model.createMcpDraft(vault, async () => {
+            await mcp.check(target.path);
+            return { path: target.path, markdown: initial };
+          }, mcp.active, true);
+          else await notes.create(target.path, initial);
+        }
         await notes.open(target.path);
         if (target.markdown !== undefined && cursor !== undefined && paneUI[index] === ui && focusedPane === index) {
           await placeNoteCursor(target.path, cursor, vault);
@@ -9164,7 +9268,7 @@
   }}
   onpaste={convertPaste} ondragover={dragPdfOver} ondrop={dropPdf} aria-labelledby="modal-title">
   {#if isSettingsPage(currentModal)}
-    <SettingsWindow page={currentModal} showCommunity={desktopWindow || mobileApp} {showSync} showMcp={desktopWindow} disabled={model.managingFiles || exportBusy || settingsTransferBusy || mobileSyncEditing} onpage={showModal} onclose={closeModal}>
+    <SettingsWindow page={currentModal} showCommunity={desktopWindow || mobileApp} {showSync} disabled={model.managingFiles || exportBusy || settingsTransferBusy || mobileSyncEditing} onpage={showModal} onclose={closeModal}>
       {@render dialogContent()}
     </SettingsWindow>
   {:else}
@@ -9934,6 +10038,7 @@
     {/snippet}
     <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} official showDownloads={desktopWindow || mobileApp}
       bundledPlugins={bundledPluginList} {bundledDetails} settingsPages={pluginSettingsPages} {trustedSettingsPages}
+      onopenmcp={desktopWindow ? () => void showModal('local-mcp') : undefined}
       hasTrustedSettings={(id) => trustedPlugins.settingsPages.some(({ owner }) => owner === id)} />
    {:else if currentModal === 'community-plugins' && (desktopWindow || mobileApp)}
     <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} settingsPages={pluginSettingsPages}
@@ -9943,15 +10048,12 @@
   {:else if currentModal === 'about'}
     <AboutSettings />
   {:else if currentModal === 'local-mcp' && desktopWindow}
-    {#if mcpProject && model.vault}
-      {#key mcpProject}
-        <LocalMcpSettings project={mcpProject} name={model.vault.name} entries={model.entries}
-          ready={() => mcpWorkspaceReady} onsharing={(project, active) => {
-            if (mcpProject === project) mcpSharingProject = active ? project : undefined;
-          }} oncopy={(text) => copy(text, false)} />
+    {#if mcpProject && mcpPlugin}
+      {#key mcpProject.root + ':' + mcpPlugin.sha256}
+        <div use:mountLodeMcp={mcpView(mcpProject, mcpPlugin)}></div>
       {/key}
     {:else}
-      <p class="muted">Open a local project to share its notes with MCP clients.</p>
+      <p class="muted">Open a local project and enable Lode AI with trusted app access to share its notes.</p>
     {/if}
   {:else if currentModal === 'lode-sync'}
     {#if syncBeta && mobileApp}

@@ -52,7 +52,7 @@ import type { FindOptions, ProjectFindScope } from './find-replace';
 import { applyPluginProperties, pluginBatchEdits, pluginLinkDestination, pluginMetadataPositions, pluginNoteMetadata, pluginSearchOptions } from './plugin-vault';
 import type { PdfOcrOptions } from './ocr-settings';
 import { relocationPaths, sameVaultChange, VaultChangeError, writeVaultChange } from './vault-change';
-import type { RecordedVaultChange, VaultArchive, VaultChange } from './vault-change';
+import type { RecordedVaultChange, VaultArchive, VaultChange, VaultTextChange } from './vault-change';
 import type { ProjectText, RepairTarget } from './vault-change-links';
 
 export const quickCapturePath = 'Quick Capture.md';
@@ -1829,6 +1829,70 @@ export class Workspace {
     return this.manageVaultChange((vault) => this.createInVault(vault, path, markdown, { updateLinks }));
   }
 
+  async createMcpDraft(expected: DesktopVault, load: () => Promise<{ path: string; markdown: string }>, active: () => boolean, createParents = false) {
+    return this.manageVaultChange(async (vault) => {
+      if (vault !== expected || !active()) throw new Error('MCP project access ended.');
+      const { path, markdown } = await load();
+      await vault.checkPluginPath(path, 'note', createParents ? 'parents' : 'new', active);
+      if (!active()) throw new Error('MCP project access ended.');
+      return this.createInVault(vault, path, markdown, { createParents, updateLinks: false });
+    });
+  }
+
+  async applyMcpEdit(expected: DesktopVault, load: () => Promise<{ path: string; previous: string; markdown: string }>, active: () => boolean) {
+    return this.manageVaultChange(async (vault) => {
+      const available = () => vault === expected && this.vault === expected && active();
+      if (!available()) throw new Error('MCP project access ended.');
+      const { path, previous, markdown } = await load();
+      await vault.checkPluginPath(path, 'note', 'exists', available);
+      const changed = 'The note changed. Read it again and submit a new edit.';
+      const check = () => {
+        if (!available()) throw new Error('MCP project access ended.');
+        const document = this.documents.get(path);
+        if (document?.dirty || document?.saving) throw new Error(changed);
+      };
+      check();
+      try {
+        await this.commitStoredNote(vault, path, previous, markdown, check);
+      } catch (error) {
+        if (error instanceof OutsideEdit) throw new Error(changed);
+        throw error;
+      }
+      return path;
+    });
+  }
+
+  async applyMcpBatch(expected: DesktopVault, id: string, load: () => Promise<VaultTextChange[]>, active: () => boolean) {
+    return this.manageVaultChange(async (vault) => {
+      const available = () => vault === expected && this.vault === expected && active();
+      if (!available()) throw new Error('MCP project access ended.');
+      const updates = await load();
+      const check = () => {
+        if (!available()) throw new Error('MCP project access ended.');
+        for (const { path } of updates) {
+          const document = this.documents.get(path);
+          if (document?.dirty || document?.saving) throw new Error(`Save or discard local changes to “${path}” before applying the batch.`);
+        }
+      };
+      for (const { path } of updates) await vault.checkPluginPath(path, 'note', 'exists', available);
+      check();
+      await this.commitVaultChange(vault, { title: 'MCP batch proposal', mcpBatchId: id, updates }, check);
+    });
+  }
+
+  async latestMcpBatch(vault: DesktopVault) {
+    if (vault !== this.vault) return;
+    const history = await this.recovery.vaultChanges(vault.root);
+    if (history.pendingUndo) return;
+    return (history.pending ?? (history.undo ?? (history.last ? [history.last] : [])).at(-1))?.mcpBatchId;
+  }
+
+  undoMcpBatch(vault: DesktopVault, id: string, active: () => boolean) {
+    return this.undoVaultChange(false, () => {
+      if (vault !== this.vault || !active()) throw new Error('MCP project access ended.');
+    }, undefined, undefined, undefined, id);
+  }
+
   async createMissingFolderNotes() {
     return this.manageVaultChange(async (vault) => {
       const { entries, unreadableFolders } = await vault.list();
@@ -2387,7 +2451,7 @@ export class Workspace {
 
   private async commitVaultChange(vault: DesktopVault, change: VaultChange, check?: () => void, restoreFrom?: string) {
     const archives = (change.archives ?? []).map((item) => ({ ...item, stored: restoreFrom ?? `${trashFolder}/${crypto.randomUUID()}/${fileName(item.path)}` }));
-    const recorded: RecordedVaultChange = { title: change.title, updates: change.updates, archives, relocation: change.relocation,
+    const recorded: RecordedVaultChange = { title: change.title, mcpBatchId: change.mcpBatchId, updates: change.updates, archives, relocation: change.relocation,
       restoreArchives: restoreFrom ? true : undefined };
     if (vault instanceof MobileSyncVault) {
       if (restoreFrom || archives.some((entry) => !('text' in entry)) || change.relocation?.kind && change.relocation.kind !== 'note'
@@ -2427,7 +2491,7 @@ export class Workspace {
   }
 
   async undoVaultChange(redo = false, check?: () => void, checkAttachment?: () => void,
-    checkFolder?: () => void, moved?: (paths: ReadonlyMap<string, string>) => void) {
+    checkFolder?: () => void, moved?: (paths: ReadonlyMap<string, string>) => void, mcpBatchId?: string) {
     return this.manageVaultChange(async (vault) => {
       if (vault instanceof MobileSyncVault) {
         check?.();
@@ -2442,6 +2506,20 @@ export class Workspace {
       const redoStack = history.redo ?? [];
       if (redo && history.pending) throw new Error('Undo the interrupted operation before redoing a change.');
       const recorded = history.pending ?? (redo ? redoStack : undoStack).at(-1);
+      if (mcpBatchId) {
+        if (history.pendingUndo || recorded?.mcpBatchId !== mcpBatchId) {
+          throw new Error('This MCP batch is no longer available to undo here.');
+        }
+        const checkProject = check;
+        check = () => {
+          checkProject?.();
+          for (const { path } of recorded.updates) {
+            const document = this.documents.get(path);
+            if (document?.dirty || document?.saving) throw new Error(`Save or discard local changes to “${path}” before undoing the batch.`);
+          }
+        };
+        check();
+      }
       if (!recorded) return;
       if (recorded.archives.some((archive) => 'fingerprint' in archive) || recorded.updates.some(({ path }) => !isMarkdown(path))
         || recorded.relocation?.kind === 'attachment') checkAttachment?.();

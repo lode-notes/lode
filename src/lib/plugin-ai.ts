@@ -68,8 +68,58 @@ type ChatContext = {
 };
 type AiUi = {
   mountChat(root: HTMLElement, view: ChatContext & { host: ConnectionHost }): PluginCleanup;
-  mountSettings(root: HTMLElement, host: ConnectionHost): PluginCleanup;
+  mountSettings(root: HTMLElement, host: ConnectionHost & { openMcp?: () => void }): PluginCleanup;
+  mountMcp?(root: HTMLElement, view: McpView): PluginCleanup;
 };
+
+export type McpRequest = { action: 'status' | 'stop' | 'testConnection' }
+  | { action: 'start'; folder: string; allowDrafts: boolean; allowEdits?: boolean; allowAttachments?: boolean; semanticModel?: string;
+    workflows?: readonly { name: string; title: string; argument: string; instructions: string }[] }
+  | { action: 'disconnect'; id: string }
+  | { action: 'rememberClient' | 'revokeClient'; id: string }
+  | { action: 'finishDraft'; id: string; saved: boolean };
+
+type McpEdit = { oldText: string; newText: string; line: number; column: number };
+type McpProposal = { id: string; client: string; path: string } & (
+  { kind?: 'new'; markdown: string } |
+  ({ kind: 'edit' } & McpEdit) |
+  { kind: 'batch'; edits: (McpEdit & { path: string })[] } |
+  { kind: 'daily'; date: string }
+);
+
+export interface McpStatus {
+  sharing: {
+    url: string;
+    token: string;
+    folder: string;
+    clients: { id: string; name: string; ready?: boolean; remembered?: boolean }[];
+    allowDrafts: boolean;
+    allowEdits?: boolean;
+    allowAttachments?: boolean;
+    semanticModel?: string;
+    drafts: McpProposal[];
+  } | null;
+  activity: { time: number; client: string; action: string; outcome: string; path: string | null }[];
+  rememberedClients?: { id: string; name: string; folder: string; allowDrafts: boolean; allowEdits: boolean; allowAttachments?: boolean }[];
+  attachmentSearchAvailable?: boolean;
+  connectionTest?: string;
+  clientToken?: string;
+  undoBatchId?: string;
+  preparedEdit?: { path: string; previous: string; markdown: string };
+  preparedBatch?: { path: string; previous: string; markdown: string }[];
+}
+
+export interface McpView {
+  name: string;
+  folders(): readonly string[];
+  send(request: McpRequest): Promise<McpStatus>;
+  saveDraft(id: string): Promise<McpStatus>;
+  applyEdit(id: string): Promise<McpStatus>;
+  copy(text: string): Promise<void>;
+  applyBatch?(id: string, selected: number[]): Promise<McpStatus>;
+  undoBatch?(id: string): Promise<McpStatus>;
+  saveDaily?(id: string): Promise<McpStatus>;
+}
 
 export async function loadLodeAiUi(plugin: InstalledPlugin, signal: AbortSignal): Promise<AiUi> {
   if (!hasLodeAiUi(plugin)) throw new Error('Update Lode AI from Official plugins to use its chat and model settings.');
@@ -103,19 +153,36 @@ export async function loadLodeAiUi(plugin: InstalledPlugin, signal: AbortSignal)
   });
 }
 
-export function mountLodeAiSettings(root: HTMLElement, { plugin, active }: { plugin: InstalledPlugin; active: () => boolean }) {
+export function mountLodeAiSettings(root: HTMLElement, { plugin, active, openMcp }: {
+  plugin: InstalledPlugin; active: () => boolean; openMcp?: () => void;
+}) {
+  return mountLodeAiView(root, plugin, active, 'Loading model settings…',
+    (ui, signal) => ui.mountSettings(root, { ...aiConnectionHost(plugin, active, signal), openMcp }));
+}
+
+export function mountLodeMcp(root: HTMLElement, { plugin, active, view }: {
+  plugin: InstalledPlugin; active: () => boolean; view: McpView;
+}) {
+  return mountLodeAiView(root, plugin, active, 'Loading MCP sharing…', (ui) => {
+    if (!ui.mountMcp) throw new Error('Update Lode AI from Official plugins to use local MCP sharing.');
+    return ui.mountMcp(root, view);
+  });
+}
+
+function mountLodeAiView(root: HTMLElement, plugin: InstalledPlugin, active: () => boolean, loading: string,
+  mount: (ui: AiUi, signal: AbortSignal) => PluginCleanup) {
   const controller = new AbortController();
   const { signal } = controller;
   let unmount: PluginCleanup | undefined;
   const status = document.createElement('p');
   status.className = 'muted';
   status.setAttribute('role', 'status');
-  status.textContent = 'Loading model settings…';
+  status.textContent = loading;
   root.append(status);
   void loadLodeAiUi(plugin, signal).then((ui) => {
     if (signal.aborted || !active()) return;
     status.remove();
-    unmount = ui.mountSettings(root, aiConnectionHost(plugin, active, signal));
+    unmount = mount(ui, signal);
   }).catch((problem) => {
     if (signal.aborted) return;
     status.className = 'modal-error';

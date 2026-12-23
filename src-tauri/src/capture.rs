@@ -169,6 +169,12 @@ pub fn forward_launch(app: &tauri::AppHandle, args: Vec<String>, _cwd: String) {
     use tauri::{Emitter, Manager};
 
     let launch_args = args.get(1..).unwrap_or_default();
+    if launch_args.iter().filter(|arg| arg.starts_with("lode://mcp-note/"))
+        .filter_map(|arg| reqwest::Url::parse(arg).ok())
+        .any(|url| crate::local_mcp::open_citation(app, &url))
+    {
+        return;
+    }
     let request = CaptureRequest::parse(launch_args, cfg!(windows));
     let capture = request.is_some();
     let launch = PluginLaunch::parse(launch_args);
@@ -227,6 +233,9 @@ pub fn register_global_links(app: &tauri::AppHandle) {
     let push = move |urls: Vec<reqwest::Url>| {
         let mut queued = false;
         for url in urls {
+            if crate::local_mcp::open_citation(&handle, &url) {
+                continue;
+            }
             if url.scheme() == "lode"
                 && url.host_str() == Some("plugin-global")
                 && url.as_str().len() <= 8192

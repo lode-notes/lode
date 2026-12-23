@@ -66,6 +66,20 @@ Use **Copy**, **Insert at cursor**, **Save response as note**, or **Save convers
 
 With a compatible Lode AI package and desktop build, right-click a folder in **Files** and choose **Ask AI about this folder…**. Use **Find notes** to narrow the context, then **Review notes** to preview excerpts from up to five notes in that folder and its subfolders. **Save response as note** puts the response in that folder.
 
+### Connect external MCP tools
+
+With an updated desktop build and Lode AI package, open a local project and enable Lode AI with trusted app access. Go to **Settings → Official plugins → Installed → Lode AI → Settings → Local MCP sharing**. Choose a folder and start sharing. Use **Test connection** to check the local endpoint, then **Copy client configuration** to add Lode to your client's private settings. Start the connection in your client and approve it in Lode. Sharing works without a model provider.
+
+To keep a client configured across sharing sessions, click **Remember** next to the connected client. Copy the remembered configuration and replace that client's Lode entry. Start sharing the approved folder with matching proposal and PDF permissions when you want to reconnect. Use **Revoke access** in **Remembered clients** to invalidate its configuration.
+
+Clients can browse saved notes, follow indexed backlinks, and find excerpts with heading citations. Enable **Include local semantic search** and select an installed Ollama embedding model to combine keyword and semantic results. Lode builds embeddings in the background and updates the index as saved notes change.
+
+Use `query_properties` and `query_tasks` to filter by owner, project, status, or an inclusive date range. Use `what_changed` to review updated notes with citations to decision and commitment sections and checkbox tasks. Follow `nextCursor` with the same filters. After the final page of a complete change review, save its `checkpoint` for the next run.
+
+`search_attachments` finds imported highlights with Markdown citations and page labels. Enable **Include PDF attachments** to search the text layer of scoped PDFs and open citations at the matching page.
+
+Enable **Allow draft proposals** to receive new notes and template-aware daily note requests. Also enable **Allow edits to existing notes** to review task completion changes and batches of up to eight notes. Each note in a batch can have one replacement. Select the edits you want and apply them together. **Undo latest MCP batch** uses the project's undo history and checks the saved text before restoring it. Pending proposals expire when their client disconnects or sharing ends.
+
 ## Project Terminal
 
 Project Terminal is in development for Windows, Linux, and macOS. It opens a shell in your project folder.

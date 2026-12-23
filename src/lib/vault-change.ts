@@ -21,6 +21,7 @@ export interface VaultRelocation {
 
 export interface VaultChange {
   title: string;
+  mcpBatchId?: string;
   updates: VaultTextChange[];
   archives?: VaultArchive[];
   relocation?: VaultRelocation;
