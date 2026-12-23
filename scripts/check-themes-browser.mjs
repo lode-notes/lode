@@ -3,6 +3,71 @@ import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { createServer, preview } from 'vite';
 
+test('community theme browser installs palettes and asks before downloading advanced releases', { timeout: 90000 }, async () => {
+  const server = await createServer({ server: { port: 0, strictPort: false } });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.addInitScript(() => localStorage.setItem('lode.guided-tour.v1', 'seen'));
+    await page.goto(server.resolvedUrls.local[0]);
+    await page.getByRole('textbox', { name: 'Markdown editor' }).waitFor();
+    await page.evaluate(() => {
+      const repository = 'lode-notes/community-themes';
+      const palette = { id: 'test.palette', name: 'Test Palette', author: 'Test', description: 'A blue palette.', version: '1.0.0', tier: 'sanitized', repository, sha256: 'a'.repeat(64) };
+      const advanced = { ...palette, id: 'test.interface', name: 'Test Interface', description: 'A full stylesheet.', tier: 'advanced', sha256: 'b'.repeat(64) };
+      window.isTauri = true;
+      window.themeRequests = [];
+      window.__TAURI_INTERNALS__ = {
+        async invoke(command, args) {
+          if (command === 'style_catalog') return { themes: [palette, advanced], stale: false, repository };
+          if (command === 'plugin:dialog|message') {
+            window.themeRequests.push(['confirm', args.message]);
+            return window.approveTheme ? 'Allow and download' : 'Cancel';
+          }
+          if (command !== 'style_download') return undefined;
+          window.themeRequests.push(['download', args]);
+          const { id, name, author, description, version } = args.tier === 'sanitized' ? palette : advanced;
+          const css = args.tier === 'sanitized' ? ':root { --accent: #88bbcc; }' : 'button { border-radius: 0; }';
+          return new TextEncoder().encode(JSON.stringify({ format: 1, manifest: { id, name, author, description, version, modes: ['dark', 'light'] }, css })).buffer;
+        },
+      };
+    });
+
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+    await page.getByRole('tab', { name: 'Themes', exact: true }).click();
+    await page.getByRole('button', { name: 'Browse community themes' }).click();
+    const store = page.getByRole('region', { name: 'Community themes' });
+    await store.getByRole('heading', { name: 'Test Palette' }).waitFor();
+    await store.getByRole('searchbox').fill('missing');
+    await store.getByText('No themes match your search.').waitFor();
+    await store.getByRole('searchbox').clear();
+    await store.getByRole('button', { name: 'Download theme' }).click();
+    await store.getByRole('button', { name: 'Installed', exact: true }).waitFor();
+    await store.getByRole('button', { name: 'Advanced' }).click();
+    const download = store.getByRole('button', { name: 'Download theme' });
+    await download.click();
+    await page.waitForFunction(() => window.themeRequests.length === 2);
+    assert.deepEqual(await page.evaluate(() => window.themeRequests.map(([type]) => type)), ['download', 'confirm']);
+    await page.evaluate(() => { window.approveTheme = true; });
+    await download.click();
+    await store.getByRole('button', { name: 'Installed', exact: true }).waitFor();
+    const requests = await page.evaluate(() => window.themeRequests);
+    assert.match(requests[1][1], /test\.interface 1\.0\.0/);
+    assert.equal(requests[3][1].tier, 'advanced');
+    assert.equal(requests[3][1].sha256, 'b'.repeat(64));
+
+    await store.getByRole('button', { name: 'Back to themes' }).click();
+    const paletteCard = page.getByText('A blue palette.', { exact: false }).locator('..');
+    await paletteCard.getByRole('button', { name: 'Use theme' }).click();
+    await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#88bbcc');
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test('interface size scales toolbar icons and controls independently of note text', { timeout: 90000 }, async () => {
   const server = process.env.LODE_TEST_PRODUCTION
     ? await preview({ preview: { port: 0, strictPort: false } })

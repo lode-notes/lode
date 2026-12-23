@@ -1,14 +1,15 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { open } from '@tauri-apps/plugin-dialog';
+import { confirm, open } from '@tauri-apps/plugin-dialog';
 import { readFile, stat } from '@tauri-apps/plugin-fs';
 import { styleTokens } from './theme';
-import { parseManifest, styleLabel, styleRecord, type StyleManifest } from './theme-manifest';
+import { styleLabel, type StyleManifest } from './theme-manifest';
 import { maxSnippetBytes, maxThemeBytes, validateThemeCss } from './theme-css';
 import { mobileApp } from './mobile';
+import { decodeStylePackage, type StylePackage, type ThemeTier } from './theme-package';
 
-export type StylePackage = StyleManifest & { css: string; image?: string };
-export type CatalogEntry = Omit<StyleManifest, 'modes' | 'layout'> & { repository: string; tag: string; asset: string; sha256: string };
-export type StyleOrigin = { repository: string; source: string; sha256: string };
+export { compareStyleVersions, decodeStylePackage, type StylePackage, type ThemeTier } from './theme-package';
+export type CatalogEntry = Omit<StyleManifest, 'modes' | 'layout'> & { repository: string; sha256: string; tier: ThemeTier };
+export type StyleOrigin = { repository: string; source: string; sha256: string; tier?: ThemeTier };
 export type StyleRelease = { theme: StylePackage; origin?: StyleOrigin };
 export type InstalledStyle = { current: StyleRelease; previous?: StyleRelease };
 export type CssSnippet = { id: string; name: string; css: string; enabled: boolean };
@@ -16,16 +17,6 @@ export type StyleLibrary = { installed: InstalledStyle[]; snippets: CssSnippet[]
 export const emptyLibrary: StyleLibrary = { installed: [], snippets: [] };
 export const libraryLimit = 64;
 const utf8 = new TextDecoder('utf-8', { fatal: true });
-
-export function decodeStylePackage(text: string): StylePackage {
-  if (new TextEncoder().encode(text).length > maxThemeBytes) throw new Error('Theme packages are limited to 4 MB.');
-  const { format, manifest, css, image } = styleRecord(JSON.parse(text));
-  if (format !== 1) throw new Error('This theme package requires a different Lode theme API.');
-  if (image !== undefined && (typeof image !== 'string' || image.length > 1024 * 1024 || !/^data:image\/(?:png|jpeg|webp);base64,[a-z\d+/]+={0,2}$/i.test(image))) {
-    throw new Error('The screenshot must be a bundled PNG, JPEG, or WebP image under 1 MB encoded.');
-  }
-  return { ...parseManifest(manifest), css: validateThemeCss(css, maxThemeBytes, styleTokens), image };
-}
 
 export function decodeLocalStyle(filename: string, text: string): StylePackage {
   if (!filename.toLowerCase().endsWith('.css')) return decodeStylePackage(text);
@@ -40,11 +31,6 @@ export function decodeLocalStyle(filename: string, text: string): StylePackage {
 
 export function makeSnippet(name: string, css: string, existing?: CssSnippet): CssSnippet {
   return { id: existing?.id ?? crypto.randomUUID(), name: styleLabel(name.trim().slice(0, 80), 80), enabled: existing?.enabled ?? false, css: validateThemeCss(css, maxSnippetBytes) };
-}
-
-export function compareStyleVersions(a: string, b: string) {
-  const av = a.split('.').map(Number), bv = b.split('.').map(Number);
-  return av[0] - bv[0] || av[1] - bv[1] || av[2] - bv[2];
 }
 
 export function installStyle(library: StyleLibrary, release: StyleRelease): StyleLibrary {
@@ -131,9 +117,20 @@ export async function pickStyleFile(kind: 'theme' | 'snippet' | 'watch') {
 export type CatalogView = { themes: CatalogEntry[]; stale: boolean; repository: string };
 export const browseStyleCatalog = (repositoryName: string) => invoke<CatalogView>('style_catalog', { repositoryName });
 
-export async function downloadStyle(repository: string, entry: CatalogEntry): Promise<StyleRelease> {
-  const bytes = await invoke<ArrayBuffer>('style_download', { repositoryName: repository, id: entry.id, sha256: entry.sha256 });
-  const theme = decodeStylePackage(utf8.decode(bytes));
+export async function downloadStyle(repository: string, entry: CatalogEntry): Promise<StyleRelease | undefined> {
+  if (entry.tier === 'advanced') {
+    const allowed = await confirm(
+      `${entry.id} ${entry.version} from ${entry.repository} can restyle the entire Lode interface and may hide or rearrange controls. Allow full-interface styling for this release?`,
+      { title: 'Allow advanced theme?', kind: 'warning', okLabel: 'Allow and download', cancelLabel: 'Cancel' },
+    );
+    if (!allowed) return;
+  } else if (entry.tier !== 'sanitized') {
+    throw new Error('This theme has an unsupported permission level.');
+  }
+  const bytes = await invoke<ArrayBuffer>('style_download', {
+    repositoryName: repository, sourceRepository: entry.repository, id: entry.id, sha256: entry.sha256, tier: entry.tier,
+  });
+  const theme = decodeStylePackage(utf8.decode(bytes), entry.tier);
   if (theme.id !== entry.id || theme.version !== entry.version) throw new Error('The theme ID or version differs from the catalog listing.');
-  return { theme, origin: { repository, source: entry.repository, sha256: entry.sha256 } };
+  return { theme, origin: { repository, source: entry.repository, sha256: entry.sha256, tier: entry.tier } };
 }

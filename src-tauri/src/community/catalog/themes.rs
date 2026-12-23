@@ -1,6 +1,23 @@
 use super::*;
 
 const MAX_THEME: usize = 4 * 1024 * 1024;
+const COMMUNITY_THEMES: &str = "lode-notes/community-themes";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeTier {
+    Sanitized,
+    Advanced,
+}
+
+impl ThemeTier {
+    fn folder(self) -> &'static str {
+        match self {
+            Self::Sanitized => "sanitized",
+            Self::Advanced => "advanced",
+        }
+    }
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -10,10 +27,28 @@ struct ThemeEntry {
     author: String,
     description: String,
     version: String,
-    repository: String,
-    tag: String,
-    asset: String,
+    repository: Option<String>,
+    tag: Option<String>,
+    asset: Option<String>,
     sha256: String,
+    tier: Option<ThemeTier>,
+}
+
+impl ThemeEntry {
+    fn download_url(&self) -> Result<String> {
+        match (&self.repository, &self.tag, &self.asset, self.tier) {
+            (Some(repo), Some(tag), Some(asset), Some(ThemeTier::Advanced)) => Ok(format!(
+                "https://github.com/{repo}/releases/download/{tag}/{asset}"
+            )),
+            (Some(repo), None, None, Some(tier)) => Ok(format!(
+                "https://raw.githubusercontent.com/{repo}/refs/heads/main/{}/{}/{}.lode-theme",
+                tier.folder(),
+                self.id,
+                self.version
+            )),
+            _ => Err("Invalid theme download source.".into()),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -24,9 +59,9 @@ struct ThemeCatalog {
 }
 
 impl ThemeCatalog {
-    fn parse(bytes: &[u8]) -> Result<Self> {
+    fn parse(bytes: &[u8], catalog_repo: &str) -> Result<Self> {
         let mut catalog: Self = serde_json::from_slice(bytes).map_err(error)?;
-        if catalog.format != 1 || catalog.themes.len() > 1000 {
+        if !matches!(catalog.format, 1 | 2) || catalog.themes.len() > 1000 {
             return Err("Unsupported or invalid Lode theme catalog.".into());
         }
         let mut ids = HashSet::new();
@@ -37,14 +72,31 @@ impl ThemeCatalog {
                 || !text(&entry.name, 80)
                 || !text(&entry.author, 80)
                 || !text(&entry.description, 360)
-                || !token(&entry.tag, 96)
-                || !token(&entry.asset, 160)
-                || !entry.asset.ends_with(".lode-theme")
                 || !checksum(&entry.sha256)
             {
                 return Err(format!("Invalid or duplicate theme listing: {}", entry.id));
             }
-            entry.repository = repository(&entry.repository)?;
+            match (
+                catalog.format,
+                &entry.repository,
+                &entry.tag,
+                &entry.asset,
+                entry.tier,
+            ) {
+                (1, Some(repo), Some(tag), Some(asset), None)
+                    if token(tag, 96) && token(asset, 160) && asset.ends_with(".lode-theme") =>
+                {
+                    entry.repository = Some(repository(repo)?);
+                    entry.tier = Some(ThemeTier::Advanced);
+                }
+                (2, None, None, None, Some(_)) => entry.repository = Some(catalog_repo.into()),
+                _ => {
+                    return Err(format!(
+                        "Invalid download source or theme tier: {}",
+                        entry.id
+                    ))
+                }
+            }
         }
         Ok(catalog)
     }
@@ -85,11 +137,11 @@ fn catalog_path(app: &AppHandle, name: &str) -> Result<PathBuf> {
         .join(format!("{}.json", digest(name.as_bytes()))))
 }
 
-fn read_cache(path: &Path) -> Result<ThemeCatalog> {
-    ThemeCatalog::parse(&read_limited(
-        File::open(path).map_err(error)?,
-        MAX_CATALOG,
-    )?)
+fn read_cache(path: &Path, repo: &str) -> Result<ThemeCatalog> {
+    ThemeCatalog::parse(
+        &read_limited(File::open(path).map_err(error)?, MAX_CATALOG)?,
+        repo,
+    )
 }
 
 #[derive(Serialize)]
@@ -102,8 +154,7 @@ pub struct ThemeView {
 #[tauri::command]
 pub async fn style_catalog(app: AppHandle, repository_name: String) -> Result<ThemeView> {
     let name = if repository_name.trim().is_empty() {
-        option_env!("LODE_THEME_CATALOG_REPO")
-            .ok_or("Enter a public GitHub theme catalog as owner/repo.")?
+        option_env!("LODE_THEME_CATALOG_REPO").unwrap_or(COMMUNITY_THEMES)
     } else {
         &repository_name
     };
@@ -120,14 +171,15 @@ pub async fn style_catalog(app: AppHandle, repository_name: String) -> Result<Th
             .error_for_status()
             .map_err(error)?;
         let bytes = body(response, MAX_CATALOG).await?;
-        let catalog = ThemeCatalog::parse(&bytes)?;
+        let catalog = ThemeCatalog::parse(&bytes, &repository)?;
         atomic_write(&path, &bytes)?;
         Ok::<_, String>(catalog)
     };
     let (catalog, stale) = match fetch.await {
         Ok(catalog) => (catalog, false),
         Err(reason) => (
-            read_cache(&path).map_err(|_| format!("Could not load the theme catalog: {reason}"))?,
+            read_cache(&path, &repository)
+                .map_err(|_| format!("Could not load the theme catalog: {reason}"))?,
             true,
         ),
     };
@@ -142,21 +194,25 @@ pub async fn style_catalog(app: AppHandle, repository_name: String) -> Result<Th
 pub async fn style_download(
     app: AppHandle,
     repository_name: String,
+    source_repository: String,
     id: String,
     sha256: String,
+    tier: ThemeTier,
 ) -> Result<tauri::ipc::Response> {
     let name = repository(&repository_name)?;
     let path = catalog_path(&app, &name)?;
-    let item = read_cache(&path)?
+    let item = read_cache(&path, &name)?
         .themes
         .into_iter()
-        .find(|entry| entry.id == id && entry.sha256 == sha256)
+        .find(|entry| {
+            entry.id == id
+                && entry.sha256 == sha256
+                && entry.tier == Some(tier)
+                && entry.repository.as_deref() == Some(source_repository.as_str())
+        })
         .ok_or("This listing changed. Refresh the theme catalog.")?;
     let response = client()?
-        .get(format!(
-            "https://github.com/{}/releases/download/{}/{}",
-            item.repository, item.tag, item.asset
-        ))
+        .get(item.download_url()?)
         .send()
         .await
         .map_err(error)?
@@ -181,17 +237,50 @@ mod tests {
             "version": "1.0.2", "repository": "Example/Theme", "tag": "v1.0.2", "asset": "example.theme.lode-theme",
             "sha256": digest(b"release bytes"),
         }] });
-        let parse =
-            |value: &serde_json::Value| ThemeCatalog::parse(&serde_json::to_vec(value).unwrap());
+        let parse = |value: &serde_json::Value| {
+            ThemeCatalog::parse(&serde_json::to_vec(value).unwrap(), COMMUNITY_THEMES)
+        };
         assert_eq!(
-            parse(&catalog).unwrap().themes[0].repository,
-            "example/theme"
+            parse(&catalog).unwrap().themes[0].repository.as_deref(),
+            Some("example/theme")
+        );
+        assert_eq!(
+            parse(&catalog).unwrap().themes[0].tier,
+            Some(ThemeTier::Advanced)
         );
         let entry = catalog["themes"][0].clone();
         catalog["themes"].as_array_mut().unwrap().push(entry);
         assert!(parse(&catalog).is_err());
         catalog["themes"].as_array_mut().unwrap().pop();
         catalog["themes"][0]["asset"] = json!("../untrusted.lode-theme");
+        assert!(parse(&catalog).is_err());
+    }
+
+    #[test]
+    fn theme_catalog_binds_community_packages_to_their_tier_folder() {
+        let mut catalog = json!({ "format": 2, "themes": [{
+            "id": "example.palette", "name": "Palette", "author": "Example", "description": "An example palette.",
+            "version": "1.0.0", "tier": "sanitized", "sha256": digest(b"package bytes"),
+        }] });
+        let parse = |value: &serde_json::Value| {
+            ThemeCatalog::parse(&serde_json::to_vec(value).unwrap(), COMMUNITY_THEMES)
+        };
+        assert_eq!(
+            parse(&catalog).unwrap().themes[0].download_url().unwrap(),
+            "https://raw.githubusercontent.com/lode-notes/community-themes/refs/heads/main/sanitized/example.palette/1.0.0.lode-theme"
+        );
+        catalog["themes"][0]["tier"] = json!("advanced");
+        assert!(parse(&catalog).unwrap().themes[0]
+            .download_url()
+            .unwrap()
+            .contains("/advanced/"));
+        catalog["themes"][0]["repository"] = json!("another/source");
+        assert!(parse(&catalog).is_err());
+        catalog["themes"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("repository");
+        catalog["themes"][0].as_object_mut().unwrap().remove("tier");
         assert!(parse(&catalog).is_err());
     }
 }

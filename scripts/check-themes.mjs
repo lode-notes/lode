@@ -16,6 +16,24 @@ const { layoutPresets, layoutWithPreset, normalizeLayout } = await server.ssrLoa
 const { normalizeWorkspaceStyle, workspaceStyleRules } = await server.ssrLoadModule('/src/lib/workspace-style.ts');
 const { styleSettingsSource, styleOptionRules, encodeStylePreset, decodeStylePreset } = await server.ssrLoadModule('/src/lib/style-settings.ts');
 
+test('sanitized packages rebuild palette CSS and reject broader styling', () => {
+  const manifest = { id: 'test.palette', name: 'Palette', author: 'Test', description: 'A palette theme.', version: '1.0.0', modes: ['dark', 'light'] };
+  const pack = (css, extra = {}) => JSON.stringify({ format: 1, manifest, css, ...extra });
+  const theme = decodeStylePackage(pack("/* palette */ :root { --paper: #AABBCC; } :root[data-theme='dark'] { --paper: #123456; }"), 'sanitized');
+  assert.equal(theme.css, ':root { --paper: #aabbcc; }\n:root[data-theme="dark"] { --paper: #123456; }');
+  for (const css of [
+    'button { --paper: #123456; }',
+    ':root { display: none; }',
+    ':root { --unlisted: #123456; }',
+    ':root { --paper: var(--accent); }',
+    ':root { --paper: #123456 !important; }',
+    '@media (prefers-color-scheme: dark) { :root { --paper: #123456; } }',
+    '/* palette only */',
+  ]) assert.throws(() => decodeStylePackage(pack(css), 'sanitized'));
+  assert.throws(() => decodeStylePackage(pack(theme.css, { image: 'data:image/png;base64,YQ==' }), 'sanitized'));
+  assert.throws(() => decodeStylePackage(pack(theme.css, { manifest: { ...manifest, layout: 'Focus' } }), 'sanitized'));
+  assert.equal(decodeStylePackage(pack('button { border-radius: 0; }'), 'advanced').css, 'button { border-radius: 0; }');
+});
 test('reference themes pack and validate with both modes', async () => {
   for (const name of ['folio', 'switchyard']) {
     const built = await buildTheme(`templates/themes/${name}`);

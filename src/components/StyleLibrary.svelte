@@ -1,22 +1,20 @@
 <script lang="ts">
   import { isTauri } from '@tauri-apps/api/core';
+  import { tick } from 'svelte';
   import { mobileApp } from '../lib/mobile';
-  import { browseStyleCatalog, compareStyleVersions, decodeLocalStyle, downloadStyle, libraryLimit, makeSnippet, pickStyleFile } from '../lib/style-library';
-  import type { CatalogView, CssSnippet, InstalledStyle, StylePackage } from '../lib/style-library';
+  import { decodeLocalStyle, libraryLimit, makeSnippet, pickStyleFile } from '../lib/style-library';
+  import type { CssSnippet, InstalledStyle, StylePackage } from '../lib/style-library';
   import type { StyleManager } from '../lib/style-manager.svelte';
   import type { ThemeMode } from '../lib/theme';
+  import CommunityThemes from './CommunityThemes.svelte';
   import SettingsBackButton from './SettingsBackButton.svelte';
 
   let { manager, mode, selected, onselect }: {
     manager: StyleManager; mode: ThemeMode; selected?: string; onselect: (theme: StylePackage) => void;
   } = $props();
   const desktop = isTauri();
-  const repoKey = 'lode.theme-catalog';
-  function savedRepo() { try { return localStorage.getItem(repoKey) ?? ''; } catch { return ''; } }
-  let repository = $state(savedRepo());
-  let catalog = $state.raw<CatalogView>();
-  let search = $state('');
-  const matches = $derived(catalog?.themes.filter((entry) => `${entry.name} ${entry.author} ${entry.description}`.toLowerCase().includes(search.trim().toLowerCase())) ?? []);
+  let browsing = $state(false);
+  let browseButton = $state<HTMLButtonElement>();
   let snippet = $state.raw<CssSnippet>();
   let editing = $state(false);
   let snippetName = $state('');
@@ -64,11 +62,10 @@
     await updateSnippets([...manager.library.snippets, makeSnippet(file.name, file.text)]);
   }
 
-  async function refresh() {
-    const next = await browseStyleCatalog(repository);
-    catalog = next;
-    repository = next.repository;
-    try { localStorage.setItem(repoKey, repository); } catch { /* Catalog is still available in this session. */ }
+  async function backToThemes() {
+    browsing = false;
+    await tick();
+    browseButton?.focus();
   }
 
   async function rollback(item: InstalledStyle) {
@@ -88,9 +85,15 @@
 {#if manager.error}<p class="modal-error" role="alert">{manager.error}</p>{/if}
 {#if manager.status}<p class="muted" role="status">{manager.status}</p>{/if}
 
+{#if browsing}
+  <CommunityThemes {manager} onback={backToThemes} />
+{:else}
 <fieldset class="palette-group">
   <legend>Installed CSS themes</legend>
   <div class="style-actions">
+    {#if desktop}
+      <button class="secondary" bind:this={browseButton} onclick={() => browsing = true}>Browse community themes</button>
+    {/if}
     <button class="secondary" disabled={!manager.ready || manager.busy} onclick={() => manager.action(importTheme)}>Install from file</button>
     <button class="secondary" disabled={manager.safe || manager.suspended} onclick={() => manager.reset()}>Pause custom styles</button>
   </div>
@@ -99,7 +102,7 @@
     {@const active = selected === theme.id && theme.modes.includes(mode) && !manager.suspended && !manager.watch && !manager.safe}
     <div class="style-entry">
       <strong>{theme.name} <small class="muted">{theme.version} · {theme.author}</small></strong>
-      <p class="muted">{theme.description} · {theme.modes.join(' / ')}</p>
+      <p class="muted">{theme.description} · {theme.modes.join(' / ')}{item.current.origin ? item.current.origin.tier === 'sanitized' ? ' · Sanitized' : ' · Advanced' : ''}</p>
       {#if theme.image}<img class="style-screenshot" src={theme.image} alt={`${theme.name} screenshot`} loading="lazy" />{/if}
       <div class="style-actions">
         <button class="secondary" disabled={manager.safe || manager.busy || active}
@@ -116,34 +119,6 @@
     <p class="muted">Install a <code>.css</code> or <code>.lode-theme</code> file.</p>
   {/each}
 </fieldset>
-
-{#if desktop}
-<fieldset class="palette-group">
-  <legend>Browse themes</legend>
-    <form class="style-catalog" onsubmit={(event) => { event.preventDefault(); void manager.action(refresh); }}>
-      <label>GitHub theme catalog<input bind:value={repository} maxlength="140" placeholder="owner/repository" /></label>
-      <button class="secondary" disabled={!manager.ready || manager.busy}>Refresh / check for updates</button>
-    </form>
-    {#if catalog}
-      <label class="style-catalog-search">Search {catalog.repository}<input type="search" bind:value={search} /></label>
-      {#if catalog.stale}<p class="muted" role="status">Showing the saved catalog. Refresh when GitHub is available.</p>{/if}
-      {#each matches as entry (entry.id)}
-        {@const installed = manager.library.installed.find(({ current }) => current.theme.id === entry.id)?.current}
-        {@const review = !!installed && compareStyleVersions(entry.version, installed.theme.version) === 0 && installed.origin?.sha256 !== entry.sha256}
-        {@const newer = !!installed && compareStyleVersions(entry.version, installed.theme.version) > 0}
-        {@const sameSource = !!installed && installed.origin?.repository === catalog.repository && installed.origin?.source === entry.repository}
-        <div class="style-entry">
-          <strong>{entry.name} <small class="muted">{entry.version} · {entry.author}</small></strong>
-          <p class="muted">{entry.description}</p>
-          <button class="secondary" disabled={manager.busy || (!!installed && (!sameSource || (!review && !newer)))}
-            onclick={() => manager.action(async () => manager.install(await downloadStyle(catalog!.repository, entry)))}>
-            {installed ? !sameSource ? 'Installed from another source' : newer ? `Update to ${entry.version}` : review ? `Reinstall ${entry.version}` : 'Installed' : 'Download theme'}
-          </button>
-        </div>
-      {:else}<p class="muted">No matching themes.</p>{/each}
-    {/if}
-</fieldset>
-{/if}
 
 <fieldset class="palette-group">
   <legend>CSS snippets</legend>
@@ -194,17 +169,15 @@
     {#if manager.watchError}<p class="modal-error" role="alert">{manager.watchError}</p>{/if}
   {:else}<p class="muted">Live updates need the desktop app. Here, reimport the saved file.</p>{/if}
 </fieldset>
+{/if}
 
 <style>
   .style-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
   .style-entry { display: grid; gap: .35rem; border-block-start: 1px solid var(--line); padding-block: .65rem; }
   .style-entry p { margin: 0; }
-  .style-entry > button { justify-self: start; }
   .style-entry small { font-weight: 400; margin-inline-start: .3em; }
   .style-screenshot { max-width: 100%; max-height: 15rem; object-fit: contain; object-position: left; }
-  .style-catalog, .style-catalog-search, .style-editor { display: grid; gap: .5rem; padding-block: .55rem; }
-  .style-catalog label, .style-editor label { display: grid; gap: .25rem; }
-  .style-catalog button { justify-self: start; }
-  .style-catalog-search { display: grid; }
+  .style-editor { display: grid; gap: .5rem; padding-block: .55rem; }
+  .style-editor label { display: grid; gap: .25rem; }
   .style-editor textarea { resize: vertical; font-family: var(--mono); }
 </style>

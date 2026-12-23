@@ -143,7 +143,13 @@ npm run pack:theme -- path/to/notebook notebook-1.0.0.lode-theme screenshot.webp
 
 The screenshot path is relative to the theme folder. Omit it if you don't have one. The packer prints the package's SHA-256 checksum. You can watch the built `.lode-theme` in Lode and rebuild it during development. Share the package as a download or publish it as a GitHub Release asset.
 
-## Publish to a GitHub catalog
+## Submit to the community catalog
+
+Open a pull request in [Lode Community Themes](https://github.com/lode-notes/community-themes). Put a versioned package at `sanitized/<id>/<version>.lode-theme` or `advanced/<id>/<version>.lode-theme` and regenerate the catalog index using the repository’s instructions.
+
+Sanitized themes set Lode’s six-digit hex color tokens on `:root`, `:root[data-theme="dark"]`, or `:root[data-theme="light"]`. Lode parses the stylesheet and rebuilds it from those values. Use the advanced tier for layout CSS, screenshots, embedded fonts and images, or Style settings. Advanced releases request permission to restyle the full interface on each download. Both tiers use CSS packages.
+
+## Publish to a custom GitHub catalog
 
 Add the following `themes.json` to the root of a public catalog repository's `main` branch. `repository` identifies the theme's release repository, which can differ from the catalog. Use the actual tag, asset filename, and lowercase SHA-256 printed by the packer.
 
@@ -166,4 +172,4 @@ Add the following `themes.json` to the root of a public catalog repository's `ma
 }
 ```
 
-Users enter the catalog's `owner/repository` under **Appearance → Themes → Browse themes** and click **Refresh / check for updates**. Desktop builds can preconfigure one via `LODE_THEME_CATALOG_REPO`. A download is verified before installing, and Lode stores the previous installed release for rollback. Installed styles work offline without enabling community plugins.
+Users enter the catalog's `owner/repository` under **Appearance → Themes → Browse community themes → Catalog source**. Format 1 catalogs appear under **Advanced**. Desktop builds can override the default catalog via `LODE_THEME_CATALOG_REPO`. Lode verifies each download before installing and stores the previous installed release for rollback. Installed styles work offline.

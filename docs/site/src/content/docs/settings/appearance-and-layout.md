@@ -7,6 +7,8 @@ sidebar:
 
 Choose a theme in **Appearance → Themes**. Use **Colors** for per-theme adjustments or the palette button beside a heading for a local override per color mode. **Typography** controls interface, note, heading, and source fonts and line spacing.
 
+Open **Browse community themes** to search the catalog. **Sanitized** themes change Lode’s colors. **Advanced** themes can restyle the full interface and ask for approval for each release you download. Choose **Use theme** under **Installed CSS themes** to apply a downloaded theme. Return to the catalog to check for updates. Installed themes work offline.
+
 In **Appearance → Typography**, use **Interface size** to scale interface labels, icons, and controls. Use **Note text size** for Live Preview and Read, and **Code and source size** for Source view.
 
 Turn on **Show line numbers** in **Typography → Editor**. Line numbers are off by default. Set smart punctuation in **Typography → As you type**. Press **Backspace** immediately after a substitution to keep the original characters. Use **Export palette** and **Import palette** to transfer color and typography presets.
