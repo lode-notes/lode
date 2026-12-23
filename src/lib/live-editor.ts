@@ -360,12 +360,13 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
     } else if (name === 'TextAttributes') {
       const suffix = node.getChild('TextAttributeSuffix')!;
       const label = node.getChild('TextAttributeLabel');
+      const attributesActive = label ? active : view.hasFocus && selectionTouches(state, from, to);
       if (label) {
         const attributes = textAttributeSuffixAt(doc.sliceString(suffix.from, suffix.to), 0)?.attributes;
         if (attributes) add(textAttributeMark(attributes), label.from, label.to);
         add(active ? deactivate : hide, from, label.from);
       }
-      add(active ? deactivate : hide, label?.to ?? suffix.from, to);
+      add(attributesActive ? deactivate : hide, label?.to ?? suffix.from, to);
     } else if (name === 'PluginInline') {
       const rendering = state.facet(livePluginMarkdown);
       const source = doc.sliceString(from, to);
@@ -408,9 +409,10 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
     } else if (name === 'WikiLink') {
       const match = wikiSyntax.exec(doc.sliceString(from, to));
       if (match) {
+        const linkActive = view.hasFocus && selectionTouches(state, from, to);
         const label = match[3] === undefined ? from + 2 : to - 2 - match[3].length;
-        add(linkMark(match[2].trim(), true), active ? from : label, active ? to : to - 2);
-        if (!active) { add(hide, from, label); add(hide, to - 2, to); }
+        add(linkMark(match[2].trim(), true), linkActive ? from : label, linkActive ? to : to - 2);
+        if (!linkActive) { add(hide, from, label); add(hide, to - 2, to); }
       }
       return false;
     } else if (name === 'Link' || name === 'Autolink') {
@@ -418,10 +420,11 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
       const marks = node.getChildren('LinkMark');
       if (first.number !== last.number) return;
       const suffix = node.parent?.name === 'TextAttributes' ? node.parent.getChild('TextAttributeSuffix') : null;
+      const linkActive = view.hasFocus && selectionTouches(state, from, suffix?.to ?? to);
       const attributes = suffix ? textAttributeSuffixAt(doc.sliceString(suffix.from, suffix.to), 0)?.attributes : undefined;
       if (attributes && marks.length >= 2) {
         const target = url ? doc.sliceString(url.from, url.to).replace(/^<|>$/g, '') : undefined;
-        const edge = active ? deactivate : hide;
+        const edge = linkActive ? deactivate : hide;
         add(edge, from, marks[0].to);
         add(target ? linkMark(target, false, attributes) : textAttributeMark(attributes), marks[0].to, marks[1].from);
         add(edge, marks[1].from, to);
@@ -429,7 +432,7 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
       }
       if (!url) return;
       const link = linkMark(doc.sliceString(url.from, url.to).replace(/^<|>$/g, ''));
-      if (active || marks.length < 2) add(link, from, to);
+      if (linkActive || marks.length < 2) add(link, from, to);
       else {
         add(hide, from, marks[0].to);
         add(link, marks[0].to, marks[1].from);

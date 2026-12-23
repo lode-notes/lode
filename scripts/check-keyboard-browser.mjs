@@ -312,6 +312,47 @@ test('Live Preview places the caret in the heading the pointer hits', { timeout:
   }
 });
 
+test('Live Preview reveals links only at the caret', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md',
+        '[[Daily notes|Plan]] between [Read](https://example.com) [Styled](https://example.org){bold} <https://example.net>');
+    });
+    await page.goto(server.resolvedUrls.local[0]);
+    const line = page.locator('.live-editor .cm-line').filter({ hasText: 'between' });
+    const point = await line.evaluate((element) => {
+      const text = [...element.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.includes('between'));
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const rect = range.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    });
+    await page.mouse.click(point.x, point.y);
+    assert.equal(await line.textContent(), 'Plan between Read Styled https://example.net');
+
+    await line.locator('.cm-live-link').getByText('Read', { exact: true }).click();
+    assert.equal(await line.textContent(), 'Plan between [Read](https://example.com) Styled https://example.net');
+
+    await line.locator('.cm-live-link').getByText('Styled', { exact: true }).click();
+    assert.equal(await line.textContent(), 'Plan between Read [Styled](https://example.org){bold} https://example.net');
+
+    await page.keyboard.press('Home');
+    assert.equal(await line.textContent(), '[[Daily notes|Plan]] between Read Styled https://example.net');
+
+    await page.keyboard.press('End');
+    assert.equal(await line.textContent(), 'Plan between Read Styled <https://example.net>');
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test('fold arrows are optional and heading arrows appear on hover in Live Preview', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;
