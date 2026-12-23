@@ -514,7 +514,7 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .live-editor .cm-line.cm-live-quote { border-inline-start: var(--style-workspace-quote-border, 3px) solid var(--accent); padding-inline-start: 12px; background: var(--quote); }
 .live-editor .cm-line.cm-live-code-line { padding-inline: 10px; background: var(--quote); color: var(--code); font: var(--source-size, 13px)/1.75 var(--mono); }
 .live-editor .cm-live-glyph { color: var(--accent); font-weight: 700; }
-.live-editor .cm-live-list-guide { box-shadow: inset 1px 0 var(--lode-edge); }
+.live-editor .cm-live-list-guide { padding-inline-end: var(--style-workspace-list-indent, .75em); box-shadow: inset 1px 0 var(--lode-edge); }
 :is(.live-editor .cm-live-task, .markdown-body input[type='checkbox']) { accent-color: var(--accent); inline-size: .95em; block-size: .95em; margin: 0 .3em 0 0; vertical-align: -.03em; }
 :is(.live-editor .cm-live-task, .markdown-body input[data-task-offset]):enabled { cursor: pointer; }
 .markdown-body li:has(> input[type='checkbox'], > p > input[type='checkbox']) { list-style: none; }
@@ -533,8 +533,10 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .markdown-body p { margin: 0 0 var(--style-workspace-paragraph-spacing, 1.15em); }
 .markdown-body strong { color: var(--text); }
 .markdown-body [data-lode-text-style] strong { color: inherit; }
-.markdown-body :is(ul,ol) { padding-left: 1.35em; }
+.markdown-body :is(ul,ol) { padding-inline-start: 1.35em; }
 .markdown-body ol[type] { padding-inline-start: 2.4em; }
+.markdown-body li > :is(ul,ol) { padding-inline-start: calc(1.35em + var(--style-workspace-list-indent, .75em)); }
+.markdown-body li > ol[type] { padding-inline-start: calc(2.4em + var(--style-workspace-list-indent, .75em)); }
 .markdown-body li { padding-inline-start: .18em; margin-bottom: var(--style-workspace-list-spacing, .38em); }
 .markdown-body ul li::marker { color: var(--accent); }
 .markdown-body a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 3px; }

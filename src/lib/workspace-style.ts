@@ -29,6 +29,8 @@ export const workspaceStyle: StyleSettingsSource = {
       number('title-scale', 'Title scale', 1, 2, '', '--title-scale', .05),
       number('title-weight', 'Title weight', 400, 800, '', '--lode-title-weight', 50),
       number('list-spacing', 'List item spacing', 0, 18),
+      { ...number('list-indent', 'Nested list indentation', 0, 2, 'em', '--style-workspace-list-indent', .05),
+        description: 'Extra horizontal space per level in Live Preview and Reading view. The default adds 0.75 em.' },
       number('paragraph-spacing', 'Paragraph spacing in Reading view', 0, 40),
       { ...number('newsprint-lead-size', 'Newsprint lead paragraph scale', 1, 1.4, '', '--style-workspace-newsprint-lead-size', .05),
         description: 'Applies to the opening paragraph in Newsprint’s Reading view.' },
