@@ -7,6 +7,8 @@ sidebar:
 
 **Create template** makes a Markdown file in `Templates/`. **Insert template** adds it to the current note. **New note from template** creates a separate note. The picker includes subfolders.
 
+In **New note → Use template**, choose an existing template or select **Create template**. Enter a file name and edit the template Markdown. When you save, the picker selects your new template and keeps the note's original name and folder.
+
 Search Ctrl+K for a template name or subfolder and choose **Insert template · Name**. Lode inserts it at the cursor or replaces selected Markdown after collecting any template fields. To reuse Markdown from the active editor, select it, run **Save selection as template**, and enter a file name. Lode saves it in `Templates/` and keeps your note open.
 
 Choose **New note from template · Name** to start a new note with a specific template. Use **Create named command** on either palette result to give it a shorter name, then **Assign shortcut** to bind a key.

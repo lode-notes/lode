@@ -355,6 +355,29 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
     await page.getByText('1 unsupported or unresolved template command was left as text.', { exact: true }).first().waitFor();
     await page.keyboard.insertText(' here ');
     await noteOpen('Start here End');
+
+    await run('New note');
+    await newNote.getByLabel('File name').fill('Note from new template');
+    await newNote.getByRole('button', { name: 'Use template', exact: true }).click();
+    assert.ok(await newFromTemplate.getByLabel('Template', { exact: true }).locator('option[value="Templates/Weekly.md"]').count());
+    const createTemplate = newFromTemplate.getByRole('button', { name: 'Create template', exact: true });
+    const templateDraft = page.getByRole('dialog', { name: 'Create template', exact: true });
+    await createTemplate.click();
+    await templateDraft.getByRole('button', { name: 'Back to templates' }).click();
+    assert.equal(await newFromTemplate.getByLabel('File name').inputValue(), 'Note from new template');
+    await createTemplate.click();
+    await templateDraft.getByLabel('File name').fill('Project review');
+    const source = '---\nstatus: draft\n---\n\n# {{title}}\n\n{{prompt: Summary}}';
+    await templateDraft.getByLabel('Template Markdown').fill(source);
+    await templateDraft.getByRole('button', { name: 'Create template', exact: true }).click();
+    await newFromTemplate.getByLabel('Summary').fill('Review the draft');
+    assert.equal(await newFromTemplate.getByLabel('Template', { exact: true }).inputValue(), 'Templates/Project review.md');
+    assert.equal(await newFromTemplate.getByLabel('File name').inputValue(), 'Note from new template');
+    assert.equal(await page.evaluate(() => window.readFixture('Templates/Project review.md')), source);
+    await newFromTemplate.getByRole('button', { name: 'Create note', exact: true }).click();
+    await noteOpen('Review the draft');
+    assert.equal(await page.evaluate(() => window.readFixture('Yearly/Note from new template.md')),
+      '---\nstatus: draft\n---\n\n# Note from new template\n\nReview the draft');
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

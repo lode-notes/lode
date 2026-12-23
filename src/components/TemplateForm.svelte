@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { templateFields, templatesFolder } from '../lib/templates';
   import { message } from '../lib/workspace.svelte';
 
-  let { paths = [], read, busy, folder, name = '', fixedName = false, fixedSource, submitLabel = folder === undefined ? 'Insert template' : 'Create note', apply }: {
+  let { paths = [], read, busy, folder, name = $bindable(''), fixedName = false, fixedSource, initialPath, oncreate,
+    submitLabel = folder === undefined ? 'Insert template' : 'Create note', apply }: {
     paths?: readonly string[];
     read?: (path: string) => Promise<string>;
     busy: boolean;
@@ -10,6 +12,8 @@
     name?: string;
     fixedName?: boolean;
     fixedSource?: string;
+    initialPath?: string;
+    oncreate?: () => void;
     submitLabel?: string;
     apply: (markdown: string, answers: ReadonlyMap<string, string>, name: string) => void | Promise<void>;
   } = $props();
@@ -21,6 +25,10 @@
   let request = 0;
   const markdown = $derived(fixedSource ?? source);
   const fields = $derived(templateFields(markdown ?? ''));
+
+  onMount(() => {
+    if (initialPath && paths.includes(initialPath)) void choose(initialPath);
+  });
 
   async function choose(path: string) {
     const id = ++request;
@@ -48,20 +56,27 @@
   }
 </script>
 
-{#if paths.length || fixedSource !== undefined}
+{#if paths.length || fixedSource !== undefined || oncreate}
   <form class="modal-form" onsubmit={submit}>
     {#if fixedSource === undefined}
-      <label for="template-path">Template</label>
-      <select id="template-path" data-template-focus value={selected} onchange={(event) => choose(event.currentTarget.value)} disabled={busy} required>
-        <option value="">Choose a template</option>
-        {#each paths as path (path)}
-          <option value={path}>{path.slice(templatesFolder.length + 1)}</option>
-        {/each}
-      </select>
+      {#if paths.length}
+        <label for="template-path">Template</label>
+        <select id="template-path" data-template-focus value={selected} onchange={(event) => choose(event.currentTarget.value)} disabled={busy} required>
+          <option value="">Choose a template</option>
+          {#each paths as path (path)}
+            <option value={path}>{path.slice(templatesFolder.length + 1)}</option>
+          {/each}
+        </select>
+      {:else}
+        <p class="muted">No templates yet.</p>
+      {/if}
+      {#if oncreate}
+        <button class="secondary" type="button" disabled={busy} data-template-focus={!paths.length ? '' : undefined} onclick={oncreate}>Create template</button>
+      {/if}
     {/if}
     {#if folder !== undefined}
       <label for="template-note-name">File name</label>
-      <input id="template-note-name" name="name" value={name} placeholder="Untitled" autocomplete="off" required readonly={fixedName} disabled={busy}
+      <input id="template-note-name" name="name" bind:value={name} placeholder="Untitled" autocomplete="off" required readonly={fixedName} disabled={busy}
         data-template-focus={fixedSource !== undefined && (!name || !fields.length) ? '' : undefined} />
       <p class="muted">Create in {folder || 'the project root'}.</p>
     {/if}

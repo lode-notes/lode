@@ -654,6 +654,9 @@
   let templateNoteName = $state('');
   let templateFolderNotePath = $state<string>();
   let templateNoteSource = $state<string>();
+  let initialTemplatePath = $state<string>();
+  let templateDraft = $state('');
+  let creatingTemplateFromPicker = $state(false);
   let defaultTemplateRequest = $state.raw<object>();
   type TemplateAnswers = ReadonlyMap<string, string>;
   let journalTemplate = $state.raw<{ kind: JournalKind; markdown: string; resolve: (answers?: TemplateAnswers) => void }>();
@@ -2408,6 +2411,8 @@
     if (kind !== 'insert-template') templateTarget = undefined;
     if (kind !== 'named-template') namedTemplate = undefined;
     if (kind !== 'note-from-template') templateNoteSource = undefined;
+    creatingTemplateFromPicker = false;
+    if (kind === 'new-template') templateDraft = '# {{title}}\n\n';
     if (kind !== 'selection-template') selectionTemplate = undefined;
     if (kind !== 'extract-note') extraction = undefined;
     if (kind !== 'merge-notes') mergePreview = undefined;
@@ -4815,7 +4820,7 @@
   async function createNote(event: SubmitEvent) {
     event.preventDefault();
     if (defaultTemplateRequest || model.busy) return;
-    if (currentModal === 'new-template') return createNamedNote(newTitle, templateFolder, () => '# {{title}}\n\n');
+    if (currentModal === 'new-template') return createTemplate();
     const title = newTitle;
     const folder = newNoteFolder;
     const modal = currentModal;
@@ -5036,7 +5041,30 @@
     templateNoteName = creatingNote ? newTitle : '';
     templateFolderNotePath = currentModal === 'new-folder-note' ? folderNoteFilePath(newNoteFolder) : undefined;
     templateNoteSource = markdown;
+    initialTemplatePath = undefined;
     return showModal('note-from-template');
+  }
+
+  function openTemplateFromPicker() {
+    if (model.busy) return;
+    const shown = showModal('new-template');
+    if (currentModal === 'new-template') creatingTemplateFromPicker = true;
+    return shown;
+  }
+
+  async function createTemplate() {
+    if (!creatingTemplateFromPicker) return createNamedNote(newTitle, templateFolder, () => templateDraft);
+    const vault = model.vault;
+    modalError = '';
+    try {
+      const path = newNotePath(newTitle, templateFolder);
+      await model.createNote(path, templateDraft);
+      if (model.vault !== vault || currentModal !== 'new-template') return;
+      initialTemplatePath = path;
+      return showModal('note-from-template');
+    } catch (error) {
+      if (model.vault === vault && currentModal === 'new-template') modalError = message(error);
+    }
   }
 
   async function openNamedNoteFromTemplate(path: string) {
@@ -10081,8 +10109,9 @@
       <button class="primary" disabled={model.busy} type="submit">Save template</button>
     </form>
   {:else if currentModal === 'note-from-template'}
-    <TemplateForm paths={availableTemplates} read={readTemplate} busy={model.busy} folder={templateNoteFolder} name={templateNoteName}
-      fixedName={!!templateFolderNotePath} fixedSource={templateNoteSource} apply={createNoteFromTemplate} />
+    <TemplateForm paths={availableTemplates} read={readTemplate} busy={model.busy} folder={templateNoteFolder} bind:name={templateNoteName}
+      fixedName={!!templateFolderNotePath} fixedSource={templateNoteSource} initialPath={initialTemplatePath}
+      oncreate={templateNoteSource === undefined ? openTemplateFromPicker : undefined} apply={createNoteFromTemplate} />
   {:else if currentModal === 'daily-template' && journalTemplate}
     <TemplateForm fixedSource={journalTemplate.markdown} submitLabel="Create note" busy={model.busy} apply={(_, answers) => { finishJournalTemplate(answers); closeModal(); }} />
   {:else if currentModal === 'journal-calendar'}
@@ -10132,7 +10161,14 @@
       <input id="new-title" bind:this={field} bind:value={newTitle} required readonly={currentModal === 'new-folder-note'}
         autocomplete="off" placeholder="Untitled" disabled={!!defaultTemplateRequest} />
       <p class="muted">Create in {(currentModal === 'new-template' ? templateFolder : newNoteFolder) || 'the project root'}.</p>
+      {#if currentModal === 'new-template'}
+        <label for="template-markdown">Template Markdown</label>
+        <textarea id="template-markdown" bind:value={templateDraft} rows="8" spellcheck="false" disabled={model.busy}></textarea>
+      {/if}
       <button class="primary" disabled={model.busy || !!defaultTemplateRequest} type="submit"><Plus size={16} /> {currentModal === 'new-template' ? 'Create template' : 'Create note'}</button>
+      {#if currentModal === 'new-template' && creatingTemplateFromPicker}
+        <button class="secondary" type="button" disabled={model.busy} onclick={() => showModal('note-from-template')}>Back to templates</button>
+      {/if}
       {#if creatingNote}
         {#if newNoteDefaultTemplate}
           <p class="muted">Default template · {newNoteDefaultTemplate}</p>
