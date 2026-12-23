@@ -4818,7 +4818,7 @@
     const modal = currentModal;
     const fixedPath = modal === 'new-folder-note' ? folderNoteFilePath(folder) : undefined;
     const template = event.submitter?.getAttribute('value') === 'plain' ? undefined : newNoteDefaultTemplate;
-    if (!template) return createNamedNote(title, folder, (path) => `# ${noteTitle(path)}\n\n`, fixedPath);
+    if (!template) return createNamedNote(title, folder, () => '', fixedPath);
 
     const request = {};
     defaultTemplateRequest = request;
@@ -4923,7 +4923,7 @@
 
   async function createLinkedNote(path: string, index: number) {
     if (model.busy || !model.vault) return;
-    try { await model.createNote(path, `# ${noteTitle(path)}\n\n`); }
+    try { await model.createNote(path, ''); }
     catch (error) {
       if (currentModal === 'linked-note') modalError = message(error);
       else uiError = message(error);

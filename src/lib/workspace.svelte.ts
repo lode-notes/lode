@@ -1931,7 +1931,7 @@ export class Workspace {
       const taken = new Set(this.entries.map(({ path }) => path.toLowerCase()));
       let path = newNotePath(stem, folder);
       for (let copy = 2; taken.has(path.toLowerCase()); copy++) path = newNotePath(`${stem} (${copy})`, folder);
-      const markdown = content || `# ${noteTitle(path)}\n\n`;
+      const markdown = content;
       return this.createInVault(vault, path, markdown);
     });
   }
