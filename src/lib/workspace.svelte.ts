@@ -36,6 +36,8 @@ import { folderNoteFilePath, missingFolderNotePaths, planRelocation, projectArch
 import type { VaultMove } from './vault-organization';
 import { missingWikiNote, wikiSuggestions } from './wiki-completion';
 import { linkSettingsKey, loadLinkSettings } from './link-settings';
+import { addNewNoteFrontmatter, loadNewNoteFrontmatter, newNoteFrontmatterKey } from './new-note-frontmatter';
+import type { NewNoteFrontmatter } from './new-note-frontmatter';
 import type { LinkSettings } from './link-settings';
 import { attachmentSearchKey, extractSearchAttachment, searchableAttachment } from './search-attachments';
 import { SearchAttachmentCache } from './search-attachment-cache';
@@ -734,6 +736,16 @@ export class Workspace {
     return links;
   });
   linkSettings = $state.raw(loadLinkSettings());
+  newNoteFrontmatter = $state.raw(loadNewNoteFrontmatter());
+
+  updateNewNoteFrontmatter(settings: NewNoteFrontmatter, persist = true) {
+    if (persist) localStorage.setItem(newNoteFrontmatterKey, JSON.stringify(settings));
+    this.newNoteFrontmatter = settings;
+  }
+
+  newNoteMarkdown(markdown = '', now = new Date()) {
+    return addNewNoteFrontmatter(markdown, this.newNoteFrontmatter, now);
+  }
 
   updateLinkSettings(settings: LinkSettings, persist = true) {
     if (persist) localStorage.setItem(linkSettingsKey, JSON.stringify(settings));
@@ -1823,7 +1835,7 @@ export class Workspace {
       let created = 0;
       for (const path of missingFolderNotePaths(entries, unreadableFolders)) {
         try {
-          await this.createInVault(vault, path, '', { updateLinks: false, createParents: false });
+          await this.createInVault(vault, path, this.newNoteMarkdown(), { updateLinks: false, createParents: false });
           created++;
         } catch (error) { skipped.push(`“${path}” could not be created. ${message(error)}`); }
       }
@@ -1911,7 +1923,8 @@ export class Workspace {
       const directory = await vault.prepareProjectFolder(folder);
       const existing = await vault.findFolderNote(name, directory);
       if (!existing) {
-        const created = await this.createInVault(vault, directory ? `${directory}/${name}` : name, `# ${noteTitle(name)}\n\n${entry}`);
+        const markdown = this.newNoteMarkdown(`# ${noteTitle(name)}\n\n${entry}`, now);
+        const created = await this.createInVault(vault, directory ? `${directory}/${name}` : name, markdown);
         return created.path;
       }
 
@@ -1931,8 +1944,9 @@ export class Workspace {
       const taken = new Set(this.entries.map(({ path }) => path.toLowerCase()));
       let path = newNotePath(stem, folder);
       for (let copy = 2; taken.has(path.toLowerCase()); copy++) path = newNotePath(`${stem} (${copy})`, folder);
-      const markdown = content;
-      return this.createInVault(vault, path, markdown);
+      const markdown = this.newNoteMarkdown(content, now);
+      const note = await this.createInVault(vault, path, markdown);
+      return { ...note, cursor: content ? undefined : markdown.length };
     });
   }
 
@@ -2579,7 +2593,7 @@ export class Workspace {
       this.entries = [...this.entries, { path, kind: 'folder' }];
       this.onPluginEvent?.(vault, { type: 'file-create', path, kind: 'folder' });
       if (createNote) {
-        try { await this.createInVault(vault, folderNoteFilePath(path), '', { createParents: false }); }
+        try { await this.createInVault(vault, folderNoteFilePath(path), this.newNoteMarkdown(), { createParents: false }); }
         catch (error) { return `Could not add a folder note to “${path}”. ${message(error)}`; }
       }
     };
@@ -2701,7 +2715,7 @@ export class Workspace {
       const { planExtraction } = await import('./note-composition');
       const files = entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path);
       const plan = planExtraction(files, origin, expected, range, destination);
-      const create = { path: destination, markdown: diskText(plan.markdown, raw) };
+      const create = { path: destination, markdown: diskText(this.newNoteMarkdown(plan.markdown), raw) };
       await this.commitExtraction(vault, entries, plan, new Map([[origin, raw]]), create);
     });
   }
@@ -3235,7 +3249,11 @@ export class Workspace {
       const taken = new Set(entries.map(({ path }) => path.toLowerCase()));
       let path = newNotePath(stem);
       for (let copy = 2; taken.has(path.toLowerCase()); copy++) path = newNotePath(`${stem} (${copy})`);
-      await this.createInVault(vault, path, `---\naliases:\n  - ${JSON.stringify(`#${name}`)}\n---\n\n`);
+      const markdown = this.newNoteMarkdown();
+      const tagged = markdown
+        ? setNoteProperty(markdown, 'aliases', { type: 'list', input: `#${name}` }, this.newNoteFrontmatter.fields.includes('aliases'))
+        : `---\naliases:\n  - ${JSON.stringify(`#${name}`)}\n---\n\n`;
+      await this.createInVault(vault, path, tagged);
       return path;
     });
   }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fileName, isMarkdown, newNotePath, parentPath } from '../lib/paths';
-  import { propertyTypes, setNoteProperty } from '../lib/frontmatter';
+  import { noteProperties, propertyTypes, setNoteProperty } from '../lib/frontmatter';
   import type { PropertyType, PropertyValue } from '../lib/frontmatter';
   import { baseRows, columnTitle, propertyName, record } from '../lib/bases/model';
   import type { BaseDefinition, BaseRow, BaseValue, BaseView } from '../lib/bases/model';
@@ -146,7 +146,10 @@
       const { group, fromGroup } = creating;
       const folder = fromGroup && groupColumn === 'file.folder' && typeof group === 'string' ? group : parentPath(embedPath ?? path ?? '');
       const value = fromGroup && groupProperty ? groupValue(group) : undefined;
-      const source = value && groupProperty ? setNoteProperty('\n', groupProperty, value) : '';
+      const markdown = model.newNoteMarkdown();
+      const source = value && groupProperty
+        ? setNoteProperty(markdown || '\n', groupProperty, value, noteProperties(markdown).fields.some(({ name }) => name === groupProperty))
+        : markdown;
       const note = await model.createNote(newNotePath(noteName, folder), source);
       creating = undefined;
       onopen(note.path);

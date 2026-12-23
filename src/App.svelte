@@ -145,6 +145,7 @@
   import type { SavedWorkspace } from './lib/saved-workspaces';
   import { closeToTrayStorageKey, decodeSettings, decodeTheme, encodeSettings, encodeTheme, exportSettingsFile, importSettingsFile, minimizeToTrayStorageKey, pasteOptionsStorageKey, storeImportedTheme, storeSettings } from './lib/settings-transfer';
   import type { SettingsFileKind, SettingsSnapshot } from './lib/settings-transfer';
+  import { parseNewNoteFields } from './lib/new-note-frontmatter';
   import VaultTree from './components/VaultTree.svelte';
   import ProjectIconPicker from './components/ProjectIconPicker.svelte';
   import EmojiPicker from './components/EmojiPicker.svelte';
@@ -1835,6 +1836,7 @@
     return {
       appearance: theme, layout, caret: caretPreferences, keyboard, links: model.linkSettings, orderedLists, contextMenu: contextMenuMode,
       ...performanceSettings, closeToTray, minimizeToTray, showPasteOptions, backups: model.backupSettings,
+      newNoteFrontmatter: model.newNoteFrontmatter,
       fileTrees: [...vaults].map((vault) => ({ vault, preferences: vault === vaultKey ? treePreferences : loadTreePreferences(vault) })),
       bookmarks, workspaces: savedWorkspaces, recentVaults,
     };
@@ -1858,6 +1860,7 @@
     showPasteOptions = settings.showPasteOptions;
     model.updateBackupSettings(settings.backups, false);
     model.updateLinkSettings(settings.links, false);
+    model.updateNewNoteFrontmatter(settings.newNoteFrontmatter, false);
     bookmarks = settings.bookmarks;
     savedWorkspaces = settings.workspaces;
     recentVaults = settings.recentVaults;
@@ -4818,7 +4821,7 @@
     const modal = currentModal;
     const fixedPath = modal === 'new-folder-note' ? folderNoteFilePath(folder) : undefined;
     const template = event.submitter?.getAttribute('value') === 'plain' ? undefined : newNoteDefaultTemplate;
-    if (!template) return createNamedNote(title, folder, () => '', fixedPath);
+    if (!template) return createNamedNote(title, folder, undefined, fixedPath);
 
     const request = {};
     defaultTemplateRequest = request;
@@ -4867,10 +4870,12 @@
   }
 
   async function createTimestampedNote() {
-    if (!model.vault || model.busy) return;
+    const vault = model.vault;
+    if (!vault || model.busy) return;
     const created = await model.createTimestampedNote(parentPath(activePath), new Date());
     await select({ path: created.path, kind: 'note' });
     if (view === 'read') setView('live');
+    if (created.cursor) await placeNoteCursor(created.path, created.cursor, vault);
   }
 
   async function createMissingFolderNotes() {
@@ -4883,7 +4888,7 @@
     }
   }
 
-  async function createNamedNote(title: string, folder: string, content: (path: string) => string | RenderedTemplate, fixedPath?: string) {
+  async function createNamedNote(title: string, folder: string, content?: (path: string) => string | RenderedTemplate, fixedPath?: string) {
     if (model.busy) return;
     const vault = model.vault;
     let path: string;
@@ -4895,9 +4900,11 @@
         throw new Error('The folder is no longer available.');
       }
       path = fixedPath ? projectFileDestination(fixedPath, fileName(fixedPath), folder) : newNotePath(title, folder);
-      const result = content(path);
-      if (typeof result !== 'string') ({ cursor, preservedCommands } = result);
-      await model.createNote(path, typeof result === 'string' ? result : result.markdown);
+      const result = content?.(path);
+      const markdown = typeof result === 'string' ? result : result?.markdown ?? model.newNoteMarkdown();
+      if (result && typeof result !== 'string') ({ cursor, preservedCommands } = result);
+      else if (result === undefined && markdown) cursor = markdown.length;
+      await model.createNote(path, markdown);
     } catch (error) {
       modalError = message(error);
       return;
@@ -4906,7 +4913,7 @@
     if (mobileApp && compact) drawer = undefined;
     await select({ path, kind: 'note' });
     if (view === 'read') setView('live');
-    if (cursor !== undefined) await placeTemplateCursor(path, cursor, vault);
+    if (cursor !== undefined) await placeNoteCursor(path, cursor, vault);
     notifyTemplateWarning(preservedCommands);
   }
 
@@ -4916,21 +4923,26 @@
     return true;
   }
 
-  async function placeTemplateCursor(path: string, cursor: number, vault: typeof model.vault) {
+  async function placeNoteCursor(path: string, cursor: number, vault: typeof model.vault) {
     await tick();
-    if (!currentModal && model.vault === vault && activePath === path) activeEditor?.placeTemplateCursor(cursor);
+    if (!currentModal && model.vault === vault && activePath === path) activeEditor?.placeNoteCursor(cursor);
   }
 
   async function createLinkedNote(path: string, index: number) {
-    if (model.busy || !model.vault) return;
-    try { await model.createNote(path, ''); }
+    const vault = model.vault;
+    if (model.busy || !vault) return;
+    const markdown = model.newNoteMarkdown();
+    try { await model.createNote(path, markdown); }
     catch (error) {
       if (currentModal === 'linked-note') modalError = message(error);
       else uiError = message(error);
       return;
     }
     if (currentModal === 'linked-note') closeModal();
-    if (await openFileTab(path, index) && view === 'read') setView('live');
+    if (await openFileTab(path, index)) {
+      if (view === 'read') setView('live');
+      if (markdown && index === focusedPane) await placeNoteCursor(path, markdown.length, vault);
+    }
   }
 
   function openInsertTemplate(slash?: SlashQuery) {
@@ -5470,7 +5482,7 @@
 
   async function saveImportedPdf(path: string, markdown: string, details: PdfImportDetails) {
     if (currentModal !== 'import-pdf' || !dialog.open) return;
-    await model.createNote(path, markdown);
+    await model.createNote(path, model.newNoteMarkdown(markdown));
     closeModal();
     await select({ path, kind: 'note' });
     if (view === 'read') setView('live');
@@ -5643,12 +5655,13 @@
         } : undefined, location,
       );
       if (!target || model.vault !== vault || model.busy || currentModal || settingsTransferBusy) return;
-      if (append !== undefined) await model.appendToNote(vault, target.path, append, { initial: target.markdown });
+      const initial = target.markdown !== undefined && !path ? model.newNoteMarkdown(target.markdown) : target.markdown;
+      if (append !== undefined) await model.appendToNote(vault, target.path, append, { initial });
       else {
-        if (target.markdown !== undefined) await notes.create(target.path, target.markdown);
+        if (initial !== undefined) await notes.create(target.path, initial);
         await notes.open(target.path);
         if (target.markdown !== undefined && cursor !== undefined && paneUI[index] === ui && focusedPane === index) {
-          await placeTemplateCursor(target.path, cursor, vault);
+          await placeNoteCursor(target.path, cursor, vault);
         }
       }
       if (!notifyTemplateWarning(preservedCommands) && append !== undefined) notify(`Appended to ${target.path}`);
@@ -6340,7 +6353,7 @@
             if (folder) await vault.checkPluginPath(folder, 'folder', 'exists', () => uiActive() && !dialogSignal.aborted);
             check();
             const destination = newNotePath(title, folder ?? parentPath(path));
-            await model.createNote(destination, text, folder ? false : undefined);
+            await model.createNote(destination, model.newNoteMarkdown(text), folder ? false : undefined);
             if (!uiActive()) return false;
             close();
             await select({ path: destination, kind: 'note' });
@@ -9695,6 +9708,28 @@
         </div>
       </fieldset>
       {@render settingsTransfer('settings')}
+      <fieldset class="palette-group">
+        <legend>New notes</legend>
+        <div class="settings-row settings-group-row">
+          <div>
+            <label for="new-note-frontmatter">Add YAML frontmatter</label>
+            <p id="new-note-frontmatter-description" class="muted setting-description">Add the creation date and blank fields to new Markdown notes. Templates override these defaults.</p>
+          </div>
+          <input id="new-note-frontmatter" type="checkbox" class="settings-switch" role="switch"
+            checked={model.newNoteFrontmatter.enabled} aria-describedby="new-note-frontmatter-description"
+            onchange={(event) => model.updateNewNoteFrontmatter({ ...model.newNoteFrontmatter, enabled: event.currentTarget.checked })} />
+        </div>
+        {#if model.newNoteFrontmatter.enabled}
+          <div class="layout-controls">
+            <label for="new-note-fields">Frontmatter fields
+              <textarea id="new-note-fields" rows="3" value={model.newNoteFrontmatter.fields.join('\n')}
+                aria-describedby="new-note-fields-description" spellcheck="false"
+                onchange={(event) => model.updateNewNoteFrontmatter({ ...model.newNoteFrontmatter, fields: parseNewNoteFields(event.currentTarget.value) })}></textarea>
+            </label>
+          </div>
+          <p id="new-note-fields-description" class="muted setting-description">Enter one field name per line. The <code>created</code> field is included automatically.</p>
+        {/if}
+      </fieldset>
       <fieldset class="palette-group">
         <legend>Links</legend>
         <div class="layout-controls">

@@ -830,7 +830,7 @@
     return true;
   }
 
-  export function placeTemplateCursor(cursor: number) {
+  export function placeNoteCursor(cursor: number) {
     if (!editor?.dom.isConnected || readonly || fileChangePending || cursor > editor.state.doc.length) return;
     revealRange(editor, cursor);
     editor.focus();

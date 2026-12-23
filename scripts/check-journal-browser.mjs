@@ -116,6 +116,21 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
     const general = page.getByRole('dialog', { name: 'General', exact: true });
     await general.getByRole('button', { name: 'Import settings', exact: true }).click();
     await page.getByRole('dialog', { name: 'Import settings' }).getByRole('button', { name: 'Back to settings' }).click();
+    const frontmatterSwitch = general.getByRole('switch', { name: 'Add YAML frontmatter' });
+    assert.equal(await frontmatterSwitch.isChecked(), false);
+    await frontmatterSwitch.check();
+    await general.getByLabel('Frontmatter fields', { exact: true }).fill('status\nowner');
+    await general.getByRole('button', { name: 'Close dialog' }).click();
+    await run('Export settings');
+    await page.waitForFunction(() => JSON.parse(window.exportedSettings).settings.newNoteFrontmatter?.enabled);
+    assert.deepEqual(await page.evaluate(() => JSON.parse(window.exportedSettings).settings.newNoteFrontmatter),
+      { enabled: true, fields: ['status', 'owner'] });
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await frontmatterSwitch.uncheck();
+    await general.getByRole('button', { name: 'Import settings', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Import settings' }).getByRole('button', { name: 'Import', exact: true }).click();
+    await general.getByLabel('Frontmatter fields', { exact: true }).waitFor();
+    assert.equal(await general.getByLabel('Frontmatter fields', { exact: true }).inputValue(), 'status\nowner');
     await general.getByRole('button', { name: 'Close dialog' }).click();
     await run('Open journal calendar');
     const standalone = page.getByRole('dialog', { name: 'Journal calendar', exact: true });
@@ -237,9 +252,13 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
     await run('New note');
     await newNote.getByLabel('File name').fill('Plain note');
     await newNote.getByRole('button', { name: 'Create without template', exact: true }).click();
-    await noteOpen('Plain note');
-    assert.equal(await page.evaluate(() => window.readFixture('Daily/Plain note.md')), '# Plain note\n\n');
+    await page.locator('[data-note-path="Daily/Plain note.md"] .cm-content').waitFor();
+    assert.equal(await page.evaluate(() => window.readFixture('Daily/Plain note.md')), '---\ncreated: 2026-02-18\nstatus:\nowner:\n---\n\n');
+    await page.keyboard.insertText('Start writing');
+    await noteOpen('Start writing');
+    assert.equal(await page.evaluate(() => document.querySelector('[data-note-path="Daily/Plain note.md"] .cm-line:last-child')?.textContent), 'Start writing');
     await editor.press('Control+End');
+    await editor.press('Enter');
     await page.keyboard.insertText('/');
     const slashMenu = page.getByRole('listbox', { name: 'Slash commands' });
     await slashMenu.waitFor();

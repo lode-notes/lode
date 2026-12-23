@@ -72,7 +72,7 @@ dialog.plugin-browser-dialog {
   font-size: 1rem;
 }
 .settings-page :is(.layout-controls, .typography-fields) { gap: 12px 16px; }
-.settings-page :is(.layout-controls, .typography-fields, .shortcut-settings) :is(select, input:not([type='checkbox'], [type='range'])),
+.settings-page :is(.layout-controls, .typography-fields, .shortcut-settings) :is(select, textarea, input:not([type='checkbox'], [type='range'])),
 .settings-page .performance-options select {
   min-height: calc(34 * var(--lode-ui-unit));
   padding: 6px 9px;
@@ -104,6 +104,7 @@ dialog.plugin-browser-dialog {
 .settings-group-row:first-of-type { padding-top: 0; }
 .settings-group-row:last-child { padding-bottom: 0; }
 .settings-page :is(.performance-options, .settings-group-row) label { font-weight: 600; }
+.settings-page .layout-controls textarea { width: 100%; resize: vertical; border: 1px solid var(--line); background: var(--field); }
 .settings-page .performance-options { gap: 0; }
 .settings-page .performance-options .settings-row:first-child { padding-top: 0; }
 .settings-page .performance-options .settings-row:last-child { padding-bottom: 0; }

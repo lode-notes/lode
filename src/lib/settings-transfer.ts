@@ -16,6 +16,8 @@ import { keyboardStorageKey, normalizeKeyboard } from './keyboard';
 import type { KeyboardSettings } from './keyboard';
 import { linkSettingsKey, normalizeLinkSettings } from './link-settings';
 import type { LinkSettings } from './link-settings';
+import { newNoteFrontmatterKey, normalizeNewNoteFrontmatter } from './new-note-frontmatter';
+import type { NewNoteFrontmatter } from './new-note-frontmatter';
 import { normalizeOrderedListSettings, orderedListStorageKey } from './ordered-list-style';
 import type { OrderedListSettings } from './ordered-list-style';
 import { readStyleFile } from './style-library';
@@ -37,6 +39,7 @@ export interface SettingsSnapshot extends PerformanceSettings {
   caret: CaretPreferences;
   keyboard: KeyboardSettings;
   links: LinkSettings;
+  newNoteFrontmatter: NewNoteFrontmatter;
   orderedLists: OrderedListSettings;
   contextMenu: ContextMenuMode;
   backups: BackupSettings;
@@ -133,6 +136,7 @@ export function decodeSettings(text: string): SettingsSnapshot {
     showPasteOptions: payload.showPasteOptions !== false,
     appearance: normalizeTheme(appearance), layout: normalizeLayout(layout), caret: normalizeCaretPreferences(caret),
     keyboard: normalizeKeyboard(keyboard), links: normalizeLinkSettings(payload.links),
+    newNoteFrontmatter: normalizeNewNoteFrontmatter(payload.newNoteFrontmatter),
     orderedLists: normalizeOrderedListSettings(payload.orderedLists), contextMenu, ...normalizePerformanceSettings(payload),
     backups: normalizeBackupSettings(backups), fileTrees: [...trees].map(([vault, preferences]) => ({ vault, preferences })),
     bookmarks: normalizeBookmarks(bookmarks), workspaces: normalizeSavedWorkspaces(workspaces), recentVaults: normalizeRecentVaults(recentVaults),
@@ -148,6 +152,7 @@ export function storeSettings(settings: SettingsSnapshot) {
   writes.set(caretStorageKey, JSON.stringify(settings.caret));
   writes.set(keyboardStorageKey, JSON.stringify(settings.keyboard));
   writes.set(linkSettingsKey, JSON.stringify(settings.links));
+  writes.set(newNoteFrontmatterKey, JSON.stringify(settings.newNoteFrontmatter));
   writes.set(orderedListStorageKey, JSON.stringify(settings.orderedLists));
   writes.set(contextMenuStorageKey, settings.contextMenu);
   writes.set(closeToTrayStorageKey, String(settings.closeToTray));

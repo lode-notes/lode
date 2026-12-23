@@ -27,6 +27,8 @@ const { listNewline, listSelection, listSubtreeEdit } = await server.ssrLoadModu
 const { closeTab, cycleTab, notePane, openTab, openTabInPanes, pinTab, stepTab, toggleRecentTab, transferTab } = await server.ssrLoadModule('/src/lib/note-tabs.ts');
 const { normalizeSavedWorkspaces, restoreWorkspace } = await server.ssrLoadModule('/src/lib/saved-workspaces.ts');
 const { expandTemplate, folderTemplatePath, renderTemplate, templateFields } = await server.ssrLoadModule('/src/lib/templates.ts');
+const { addNewNoteFrontmatter, normalizeNewNoteFrontmatter } = await server.ssrLoadModule('/src/lib/new-note-frontmatter.ts');
+const { noteProperties, setNoteProperty } = await server.ssrLoadModule('/src/lib/frontmatter.ts');
 const { countWords, sectionWordCounts, selectionCounts, writingMetrics } = await server.ssrLoadModule('/src/lib/writing-metrics.ts');
 const { charactersChanged } = await server.ssrLoadModule('/src/lib/backup-settings.ts');
 const { normalizeLayout } = await server.ssrLoadModule('/src/lib/layout.ts');
@@ -724,6 +726,20 @@ test('renames nested tags and tag page aliases while preserving unrelated Markdo
   assert.equal(caseOnly.update('#work/child\n').markdown, '#Work/child\n');
   assert.deepEqual(caseOnly.collisions(), []);
   assert.throws(() => tagRename('Projects', 'projects/active'), /outside this tag branch/);
+});
+
+test('new note frontmatter fills only the local date and preserves supplied frontmatter', () => {
+  const now = new Date(2026, 0, 2, 23, 45);
+  assert.equal(addNewNoteFrontmatter('', normalizeNewNoteFrontmatter(null), now), '');
+  const settings = normalizeNewNoteFrontmatter({ enabled: true, fields: [' status ', 'owner: team', 'created', 12, 'status', 'true'] });
+  const markdown = addNewNoteFrontmatter('\uFEFFHeading\r\nBody', settings, now);
+  assert.equal(markdown, '\uFEFF---\r\ncreated: 2026-01-02\r\nstatus:\r\n"owner: team":\r\n"true":\r\n---\r\n\r\nHeading\r\nBody');
+  assert.deepEqual(noteProperties(markdown).fields.map(({ name, data, value }) => [name, data, value?.type]), [
+    ['created', '2026-01-02', 'date'], ['status', null, 'text'], ['owner: team', null, 'text'], ['true', null, 'text'],
+  ]);
+  assert.equal(noteProperties(setNoteProperty(markdown, 'status', { type: 'text', input: 'Draft' }, true)).fields[1].data, 'Draft');
+  const template = '---\nowner: Team\n---\n\nTemplate body';
+  assert.equal(addNewNoteFrontmatter(template, settings, now), template);
 });
 
 test('templates expand nested includes and preserve literal answers and editor offsets', async () => {
