@@ -26,6 +26,7 @@ import type { CanvasMount, VisualWorkspaceAccess } from '../lib/plugin-visual-wo
 import { ManagedPluginView, type PluginViewPosition } from '../lib/plugin-view-lifecycle';
 import type { EditorSuggestionProvider } from '../lib/plugin-editor';
 import { vimCodeNavigation } from '../lib/vim-code-navigation';
+import { codeFences } from '../lib/code-fences';
 
 type Host = Pick<TrustedPluginDesktop, 'transfers' | 'notes' | 'journal' | 'projectFiles' | 'conversion'> & {
   files: Omit<TrustedPluginDesktop['files'], 'mounts'>;
@@ -246,16 +247,21 @@ export class TrustedPlugins {
         },
         codeMirror: {
           ...modules,
+          codeFences,
           register: (extension) => add('editors', [extension]),
-          registerCodeNavigation: (resolve) => {
+          registerCodeNavigation: (resolve, options) => {
             check();
             if (!grants.includes('editor:extensions') || typeof resolve !== 'function') {
               throw new Error('Code navigation requires editor:extensions and a resolver.');
             }
-            return add('editors', vimCodeNavigation.of((request) => {
-              if (!untrack(active)) return;
-              try { return untrack(() => resolve(request)); }
-              catch (error) { this.report(owner, message(error)); }
+            return add('editors', vimCodeNavigation.of({
+              extendedMotions: options?.extendedMotions === true,
+              get markdownMotions() { return options?.markdownMotions === true && untrack(active); },
+              resolve: (request) => {
+                if (!untrack(active)) return;
+                try { return untrack(() => resolve(request)); }
+                catch (error) { this.report(owner, message(error)); }
+              },
             }));
           },
         },
@@ -476,6 +482,17 @@ export class TrustedPlugins {
         (action, handler) => register('protocol', action, (request) => { if (request.type === 'protocol') return handler(request.url); }));
       const settingsListeners = new Set<(values: PluginSettings) => void>();
       const values = () => ({ ...untrack(() => session.plugin.settings) });
+      const onSettingsChange = (callback: (settings: PluginSettings) => void, lifetime = signal) => {
+        if (!active() || lifetime.aborted) return pass;
+        const listener = (settings: PluginSettings) => callback(settings);
+        settingsListeners.add(listener);
+        const stop = () => {
+          settingsListeners.delete(listener);
+          lifetime.removeEventListener('abort', stop);
+        };
+        lifetime.addEventListener('abort', stop, { once: true });
+        return stop;
+      };
       const invalidate = () => { if (active()) this.commandRevision = untrack(() => this.commandRevision) + 1; };
       session.settingsChanged = () => {
         invalidate();
@@ -596,17 +613,7 @@ export class TrustedPlugins {
                 check();
                 await host.saveSettings({ ...patch });
               },
-              onChange: (callback) => {
-                if (pageSignal.aborted) return pass;
-                const listener = (settings: PluginSettings) => callback(settings);
-                settingsListeners.add(listener);
-                const stop = () => {
-                  settingsListeners.delete(listener);
-                  pageSignal.removeEventListener('abort', stop);
-                };
-                pageSignal.addEventListener('abort', stop, { once: true });
-                return stop;
-              },
+              onChange: (callback) => onSettingsChange(callback, pageSignal),
             }));
             return add('settingsPages', { id: key, title: page.title, owner,
               mount,
@@ -703,6 +710,7 @@ export class TrustedPlugins {
         openDialog: openWideDialog,
       } : undefined;
       const shared = { ...common, ...platformApi, ...ui, markdown, bases, graph,
+        onSettingsChange: (callback: (settings: PluginSettings) => void) => onSettingsChange(callback),
         notes: host.notes, journal: host.journal, projectFiles: host.projectFiles, conversion: host.conversion, projectPublish, documentExport, visualWorkspace, projectGit };
       const api: TrustedPluginContextV15 = desktop
         ? { ...shared, ...desktop, platform: 'desktop', workspace: { ...desktop.workspace, ...workspace } }

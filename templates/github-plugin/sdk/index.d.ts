@@ -2,12 +2,25 @@
 
 export type VaultPermission = 'vault:read' | 'vault:write';
 
+export type PluginCodeObject = 'function' | 'argument' | 'comment' | 'class' | 'block';
+
+export interface PluginCodeFence extends PluginSourceRange {
+  readonly language: string;
+  /** Fence content with Markdown container prefixes removed. */
+  readonly source: string;
+  /** Convert a document position in the code to a UTF-16 offset in source. Pass -1 for exclusive range ends. */
+  sourceOffset(position: number, side?: -1 | 1): number | undefined;
+  /** Convert an in-bounds source offset to a document position. Pass -1 for exclusive range ends. */
+  documentOffset(position: number, side?: -1 | 1): number;
+}
+
 /** The cursor and results use UTF-16 offsets relative to the fence body. */
 export type PluginCodeNavigation = (request: {
   language: string;
   source: string;
   cursor: number;
-  kind: 'next-function' | 'previous-function' | 'inner-function' | 'around-function';
+  kind: 'next-function' | 'previous-function' | 'next-function-end' | 'previous-function-end'
+    | `${'inner' | 'around'}-${PluginCodeObject}`;
   count: number;
 }) => number | PluginSourceRange | undefined;
 
@@ -999,6 +1012,8 @@ interface TrustedPluginWindow {
   readonly signal: AbortSignal;
   readonly project: string;
   readonly settings: PluginSettings;
+  /** Subscribe to settings updates for the current plugin session. */
+  onSettingsChange?(listener: (settings: PluginSettings) => void): PluginCleanup;
   /** Project notes. Read, create, and update operations use the corresponding vault grants. */
   readonly notes?: Pick<CommunityNoteOperations, 'read' | 'create' | 'update'> & {
     watchIndex(listener: (index: PluginNoteIndex) => void): PluginCleanup;
@@ -1022,8 +1037,10 @@ interface TrustedPluginWindow {
     readonly view: typeof import('@codemirror/view');
     readonly language: typeof import('@codemirror/language');
     register(extension: import('@codemirror/state').Extension): PluginCleanup;
-    /** Resolve Vim function motions and text objects within a fenced code block. Requires editor:extensions. */
-    registerCodeNavigation?(resolve: PluginCodeNavigation): PluginCleanup;
+    /** Resolve Vim motions and text objects within a fenced code block. Requires editor:extensions. */
+    registerCodeNavigation?(resolve: PluginCodeNavigation, options?: { extendedMotions?: boolean; markdownMotions?: boolean }): PluginCleanup;
+    /** Enumerate supported-size closed Markdown fences intersecting the given document range. */
+    codeFences?(state: import('@codemirror/state').EditorState, from?: number, to?: number, timeout?: number): readonly PluginCodeFence[];
   };
   readonly markdown: PluginMarkdownExtensions;
   readonly bases: PluginBasesExtensions;

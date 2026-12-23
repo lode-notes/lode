@@ -2,7 +2,7 @@ import { Prec } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
 import { getCM, Vim, vim } from '@replit/codemirror-vim';
 import { parseVimMappings } from './vim-mappings';
-import { registerVimCodeNavigation } from './vim-code-navigation';
+import { mapVimNavigation, registerVimCodeNavigation } from './vim-code-navigation';
 
 registerVimCodeNavigation();
 
@@ -11,7 +11,9 @@ export type VimMode = 'Normal' | 'Insert' | 'Replace' | 'Visual' | 'Visual Line'
 export function installVimMappings(text?: string) {
   const { mappings = [] } = parseVimMappings(text);
   // The engine shares one mapping table across all editor panes.
-  for (const { mode, from, to } of mappings) Vim.noremap(from, to, mode);
+  for (const { mode, from, to } of mappings) {
+    if (!mapVimNavigation(from, to, mode)) Vim.noremap(from, to, mode);
+  }
   return () => {
     for (const { mode, from } of mappings) Vim.unmap(from, mode);
   };
@@ -50,7 +52,16 @@ export function vimKeys(onMode: (mode: VimMode) => void) {
         }
       }
       cm?.on('vim-mode-change', modeChanged);
-      return { destroy: () => cm?.off('vim-mode-change', modeChanged) };
+      return {
+        update(update) {
+          const state = cm?.state.vim;
+          // The Vim engine retains block mode for the multiple cursors produced by block edits.
+          if (state?.wasInVisualBlock && !state.visualBlock && update.selectionSet && update.state.selection.ranges.length === 1) {
+            state.wasInVisualBlock = false;
+          }
+        },
+        destroy: () => cm?.off('vim-mode-change', modeChanged),
+      };
     }),
   ]);
 }

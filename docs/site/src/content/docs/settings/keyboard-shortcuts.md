@@ -111,3 +111,7 @@ onoremap Q iw
 ```
 
 Use `<Nop>` as the destination to disable a binding in that mode. Delete a line and save to restore its default. Custom bindings apply in the Markdown editor and are saved with your keyboard preferences.
+
+With the official Code Block Navigation plugin enabled, you can use a plugin motion or text object as the mapping destination. For example, `nnoremap Q ]F` jumps to the next function end and `onoremap Q if` lets you use `dQ` to delete the enclosing function body.
+
+Outside fenced code, `[m` and `]m` keep their built-in Vim behavior of jumping between opening braces.

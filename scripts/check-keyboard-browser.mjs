@@ -49,7 +49,7 @@ test('Vim mode is opt-in and supports motions, visual selections, and saved mapp
     const save = page.getByRole('button', { name: 'Save Vim mappings' });
     await save.click();
     await page.getByText('Line 1 needs a mapping', { exact: false }).waitFor();
-    const mappings = 'inoremap jk <Esc>\nnnoremap <C-k> gg\nonoremap Q iw\nvnoremap Q <Nop>';
+    const mappings = 'inoremap jk <C-[>\nnnoremap <C-k> gg\nnnoremap <S-C-k> G\nonoremap Q iw\nvnoremap Q <Nop>';
     await mappingEditor.fill(mappings);
     await save.click();
     await page.getByText('Vim mappings saved.', { exact: true }).waitFor();
@@ -57,6 +57,13 @@ test('Vim mode is opt-in and supports motions, visual selections, and saved mapp
 
     await editor.click();
     await expectMode('Normal');
+    await keys('gg');
+    await press('Control+Shift+KeyK');
+    await keys('0iXjk');
+    await expectLine('one two three four');
+    assert.equal(await editor.locator('.cm-line').last().textContent(), 'Xfive six');
+    await keys('u');
+    await expectLine('one two three four');
     await keys('gg2dw');
     await expectLine('three four');
     await keys('dQ');
