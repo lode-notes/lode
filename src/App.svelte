@@ -91,6 +91,7 @@
   import AboutSettings from './components/AboutSettings.svelte';
   import BackupSettings from './components/BackupSettings.svelte';
   import LodeSyncSettings from './components/LodeSyncSettings.svelte';
+  import LocalMcpSettings from './components/LocalMcpSettings.svelte';
   import MobileSyncProjects from './components/MobileSyncProjects.svelte';
   import LayoutSettings from './components/LayoutSettings.svelte';
   import KeyboardSettingsPanel from './components/KeyboardSettings.svelte';
@@ -320,6 +321,16 @@
   let orderedLists = $state.raw(loadOrderedListSettings());
   const listPattern = $derived(orderedListPattern(orderedLists));
   const model = new Workspace();
+  const mcpProject = $derived(desktopWindow && !model.vault?.synced ? model.vault?.root : undefined);
+  let mcpWorkspaceReady = Promise.resolve();
+  let mcpSharingProject = $state<string>();
+  $effect.pre(() => {
+    if (desktopWindow) {
+      mcpSharingProject = undefined;
+      mcpWorkspaceReady = invoke<void>('mcp_workspace', { project: mcpProject ?? null });
+      void mcpWorkspaceReady.catch(() => undefined);
+    }
+  });
   let sampleProjectRoot = $state(loadSampleProjectRoot());
   let searchWorkerStarted = $state(false);
   const searchClient = new VaultSearchClient(() => { searchWorkerStarted = true; });
@@ -667,6 +678,7 @@
     : currentModal === 'command-buttons' ? 'Custom buttons'
     : currentModal === 'terminal' ? 'Project Terminal'
     : currentModal === 'lode-sync' ? 'Lode Sync'
+    : currentModal === 'local-mcp' ? 'Local MCP'
     : currentModal === 'vault-properties' ? 'Project properties' : currentModal === 'keyboard' ? 'Keyboard shortcuts'
     : currentModal === 'transfer-note-selection' ? selectionTransfer?.mode === 'move' ? 'Move selection to another note' : 'Copy selection to another note'
     : currentModal === 'project-icon' ? 'Customize file icon'
@@ -9001,6 +9013,10 @@
         <span class="status-feedback" role={layout.statusBarAutoHide ? undefined : 'status'} title={feedback || undefined}>{feedback}</span>
         {#if !feedback && (!explorer || layout.explorerTab !== 'files' || vaultStatus !== projectName)}<span title={vaultStatus}>{vaultStatus}</span>{/if}
       </div>
+      {#if mcpProject && mcpSharingProject === mcpProject}
+        <button type="button" class="plugin-status-button" aria-haspopup="dialog"
+          onclick={() => showModal('local-mcp')}>MCP sharing</button>
+      {/if}
       {#if layout.panelButtons.custom.some((button) => button.location === 'status' && button.visible)}
         <div class="workspace-plugin-actions" role="group" aria-label="Status bar custom buttons">
           {@render customCommandButtons('status')}
@@ -9148,7 +9164,7 @@
   }}
   onpaste={convertPaste} ondragover={dragPdfOver} ondrop={dropPdf} aria-labelledby="modal-title">
   {#if isSettingsPage(currentModal)}
-    <SettingsWindow page={currentModal} showCommunity={desktopWindow || mobileApp} {showSync} disabled={model.managingFiles || exportBusy || settingsTransferBusy || mobileSyncEditing} onpage={showModal} onclose={closeModal}>
+    <SettingsWindow page={currentModal} showCommunity={desktopWindow || mobileApp} {showSync} showMcp={desktopWindow} disabled={model.managingFiles || exportBusy || settingsTransferBusy || mobileSyncEditing} onpage={showModal} onclose={closeModal}>
       {@render dialogContent()}
     </SettingsWindow>
   {:else}
@@ -9926,6 +9942,17 @@
     <BackupSettings settings={model.backupSettings} onchange={(settings) => model.updateBackupSettings(settings)} />
   {:else if currentModal === 'about'}
     <AboutSettings />
+  {:else if currentModal === 'local-mcp' && desktopWindow}
+    {#if mcpProject && model.vault}
+      {#key mcpProject}
+        <LocalMcpSettings project={mcpProject} name={model.vault.name} entries={model.entries}
+          ready={() => mcpWorkspaceReady} onsharing={(project, active) => {
+            if (mcpProject === project) mcpSharingProject = active ? project : undefined;
+          }} oncopy={(text) => copy(text, false)} />
+      {/key}
+    {:else}
+      <p class="muted">Open a local project to share its notes with MCP clients.</p>
+    {/if}
   {:else if currentModal === 'lode-sync'}
     {#if syncBeta && mobileApp}
       <LodeSyncSettings mobile editing={mobileSyncEditing || mobileSyncWorking} onreviewsignout={async () => {

@@ -11,6 +11,8 @@ mod fonts;
 mod graphics;
 mod http;
 mod lode_sync;
+#[cfg(desktop)]
+mod local_mcp;
 mod media;
 mod mermaid_engine;
 #[cfg(target_os = "android")]
@@ -134,6 +136,7 @@ pub fn run() {
                 window.state::<community::Community>().close_window(window.label());
                 #[cfg(desktop)]
                 {
+                    window.state::<local_mcp::LocalMcp>().close_window(window.label());
                     window.state::<terminal::Terminals>().close_window(window.label());
                     tray::forget_window(window.app_handle(), window.label());
                 }
@@ -141,6 +144,7 @@ pub fn run() {
         });
     #[cfg(desktop)]
     let builder = builder.manage(terminal::Terminals::default())
+        .manage(local_mcp::LocalMcp::default())
         .manage(app_updates::AppUpdates::default())
         .manage(capture::PluginLaunches::from_arguments())
         .manage(tray::Tray::default())
@@ -250,6 +254,10 @@ pub fn run() {
             search_embeddings::search_embeddings,
             #[cfg(desktop)]
             terminal::terminal_session,
+            #[cfg(desktop)]
+            local_mcp::mcp_workspace,
+            #[cfg(desktop)]
+            local_mcp::mcp_settings,
             lode_sync::lode_sync_beta_available,
             lode_sync::lode_sync_account,
             lode_sync::lode_sync_project,

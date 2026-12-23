@@ -65,6 +65,8 @@
     "allow-community-ai-model",
     "allow-community-ai-list-models",
     "allow-community-ai-cancel",
+    "allow-mcp-workspace",
+    "allow-mcp-settings",
     "dialog:allow-open",
     "dialog:allow-save",
     "dialog:allow-confirm",

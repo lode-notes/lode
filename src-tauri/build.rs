@@ -61,6 +61,8 @@ fn main() {
                 "recognize_pdf_page",
                 "search_embeddings",
                 "terminal_session",
+                "mcp_workspace",
+                "mcp_settings",
                 "lode_sync_beta_available",
                 "lode_sync_account",
                 "lode_sync_project",

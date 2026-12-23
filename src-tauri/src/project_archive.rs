@@ -117,7 +117,7 @@ pub fn unpack(source: impl Read + Seek, destination: &Path) -> Result<()> {
     Ok(())
 }
 
-fn validate_entry(metadata: &Metadata, directory: bool) -> Result<()> {
+pub(crate) fn validate_entry(metadata: &Metadata, directory: bool) -> Result<()> {
     // Windows has reparse points (including junctions) beyond regular symlinks.
     #[cfg(windows)]
     {
@@ -142,7 +142,7 @@ pub(crate) fn open_directory(parent: &Dir, name: &Path) -> Result<Dir> {
 }
 
 #[cfg(any(desktop, test))]
-fn open_project_dir(path: &Path) -> Result<Dir> {
+pub(crate) fn open_project_dir(path: &Path) -> Result<Dir> {
     if !path.is_absolute() {
         return Err("The project folder is unavailable.".into());
     }

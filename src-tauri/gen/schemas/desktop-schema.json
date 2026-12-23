@@ -2367,6 +2367,18 @@
           "markdownDescription": "Enables the lode_sync_project command without any pre-configured scope."
         },
         {
+          "description": "Enables the mcp_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-mcp-settings",
+          "markdownDescription": "Enables the mcp_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the mcp_workspace command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-mcp-workspace",
+          "markdownDescription": "Enables the mcp_workspace command without any pre-configured scope."
+        },
+        {
           "description": "Enables the mobile_export command without any pre-configured scope.",
           "type": "string",
           "const": "allow-mobile-export",
@@ -2713,6 +2725,18 @@
           "type": "string",
           "const": "deny-lode-sync-project",
           "markdownDescription": "Denies the lode_sync_project command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the mcp_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-mcp-settings",
+          "markdownDescription": "Denies the mcp_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the mcp_workspace command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-mcp-workspace",
+          "markdownDescription": "Denies the mcp_workspace command without any pre-configured scope."
         },
         {
           "description": "Denies the mobile_export command without any pre-configured scope.",
