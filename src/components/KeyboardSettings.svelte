@@ -86,6 +86,19 @@
       <input id="shortcut-vim" type="checkbox" class="settings-switch" checked={settings.vim}
         onchange={(event) => onchange({ ...settings, vim: event.currentTarget.checked })} />
     </div>
+    {#if settings.vim}
+      <div class="settings-row settings-group-row">
+        <div>
+          <label for="shortcut-vim-clipboard">Use system clipboard for Vim</label>
+          <p id="shortcut-vim-clipboard-help" class="muted setting-description">
+            Yank with <kbd>y</kbd> and paste with <kbd>p</kbd> across apps. Use <kbd>""p</kbd> to put text from Vim's unnamed register.
+          </p>
+        </div>
+        <input id="shortcut-vim-clipboard" type="checkbox" class="settings-switch" checked={settings.vimSystemClipboard ?? false}
+          aria-describedby="shortcut-vim-clipboard-help"
+          onchange={(event) => onchange({ ...settings, vimSystemClipboard: event.currentTarget.checked })} />
+      </div>
+    {/if}
   </fieldset>
   {#if settings.vim}
     <fieldset class="palette-group shortcut-options vim-mappings">

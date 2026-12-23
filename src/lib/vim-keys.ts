@@ -1,6 +1,7 @@
 import { Prec } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
 import { getCM, Vim, vim } from '@replit/codemirror-vim';
+import { vimClipboard } from './vim-clipboard';
 import { parseVimMappings } from './vim-mappings';
 import { mapVimNavigation, registerVimCodeNavigation } from './vim-code-navigation';
 
@@ -38,9 +39,10 @@ export function vimClaimsShortcut(view: EditorView, event: KeyboardEvent, mappin
   return parseVimMappings(mappings).mappings?.some((entry) => entry.mode === mode && entry.from.startsWith(sequence)) ?? false;
 }
 
-export function vimKeys(onMode: (mode: VimMode) => void) {
+export function vimKeys(onMode: (mode: VimMode) => void, clipboardEnabled: () => boolean, onError: (error: unknown) => void) {
   return Prec.highest([
     vim(),
+    vimClipboard(clipboardEnabled, onError),
     EditorView.inputHandler.of((view) => getCM(view)?.state.vim?.insertMode === false),
     ViewPlugin.define((view) => {
       const cm = getCM(view);

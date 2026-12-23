@@ -132,6 +132,7 @@ export const contextualShortcuts: readonly ContextualShortcut[] = [
 export interface KeyboardSettings {
   overrides: Partial<Record<string, string | null>>;
   vim: boolean;
+  vimSystemClipboard?: boolean;
   vimMappings?: string;
   tabSwitch: 'recent' | 'cycle';
 }
@@ -233,6 +234,7 @@ export function shortcutLabel(settings: KeyboardSettings, id: string) {
 export function normalizeKeyboard(value: unknown, platform = keyboardPlatform): KeyboardSettings {
   const candidate = value as Partial<KeyboardSettings> | undefined;
   const settings: KeyboardSettings = { vim: candidate?.vim === true, tabSwitch: candidate?.tabSwitch === 'cycle' ? 'cycle' : 'recent', overrides: {} };
+  if (candidate?.vimSystemClipboard === true) settings.vimSystemClipboard = true;
   const { text } = parseVimMappings(candidate?.vimMappings);
   if (text) settings.vimMappings = text;
   for (const [id, value] of Object.entries(candidate?.overrides ?? {})) {

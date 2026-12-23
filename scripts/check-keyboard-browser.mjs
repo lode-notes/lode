@@ -126,6 +126,100 @@ test('Vim mode is opt-in and supports motions, visual selections, and saved mapp
   }
 });
 
+test('Vim system clipboard is opt-in and uses Vim yank and put commands', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      const note = 'lode.sample-notes.v1.Start here.md';
+      if (localStorage.getItem(note) === null) localStorage.setItem(note, 'one two\nthree four');
+      let text = 'external';
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          readText: async () => text,
+          writeText: async (value) => { text = value; },
+        },
+      });
+    });
+    await page.goto(server.resolvedUrls.local[0]);
+    const editor = page.getByRole('textbox', { name: 'Markdown editor', exact: true });
+    const lines = editor.locator('.cm-line');
+    const clipboard = page.getByRole('checkbox', { name: 'Use system clipboard for Vim' });
+    const keys = (sequence) => page.keyboard.type(sequence);
+    const readClipboard = () => page.evaluate(() => navigator.clipboard.readText());
+    const writeClipboard = (text) => page.evaluate((value) => navigator.clipboard.writeText(value), text);
+    const expectLines = (expected) => lines.filter({ hasText: expected }).first().waitFor();
+
+    async function openShortcuts() {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+      const palette = page.getByRole('dialog', { name: 'Command palette' });
+      await palette.getByRole('button', { name: 'Commands', exact: true }).click();
+      await palette.getByRole('combobox', { name: 'Search the command palette' }).fill('Open keyboard shortcuts');
+      await palette.getByRole('option', { name: /^Open keyboard shortcuts\b/ }).click();
+    }
+
+    await openShortcuts();
+    await page.getByRole('checkbox', { name: 'Vim-style editing' }).check();
+    assert.equal(await clipboard.isChecked(), false);
+    await page.keyboard.press('Escape');
+    await editor.click();
+    await keys('gg0yyp');
+    await lines.nth(2).waitFor();
+    assert.deepEqual(await lines.allTextContents(), ['one two', 'one two', 'three four']);
+    assert.equal(await readClipboard(), 'external');
+    await keys('u');
+
+    await openShortcuts();
+    await clipboard.check();
+    await page.keyboard.press('Escape');
+    await editor.click();
+    await keys('gg0yy');
+    assert.equal(await readClipboard(), 'one two\n');
+    await keys('p');
+    await lines.nth(2).waitFor();
+    assert.deepEqual(await lines.allTextContents(), ['one two', 'one two', 'three four']);
+    await keys('ugg0vely');
+    assert.equal(await readClipboard(), 'one ');
+
+    await writeClipboard('X');
+    await keys('gg0p');
+    await expectLines('oXne two');
+    await keys('ugg0"ayydd""P');
+    assert.equal(await readClipboard(), 'X');
+    assert.deepEqual(await lines.allTextContents(), ['one two', 'three four']);
+    await keys('gg0ve');
+    await writeClipboard('XYZ');
+    await keys('p');
+    await expectLines('XYZ two');
+    await keys('gg0iy');
+    await page.keyboard.press('Escape');
+    await expectLines('yXYZ two');
+
+    await page.evaluate(() => {
+      navigator.clipboard.readText = () => new Promise((resolve) => { window.finishClipboardRead = resolve; });
+    });
+    await keys('gg0pj');
+    await page.evaluate(() => window.finishClipboardRead('late paste'));
+    assert.deepEqual(await lines.allTextContents(), ['yXYZ two', 'three four']);
+
+    await page.reload();
+    await openShortcuts();
+    assert.equal(await clipboard.isChecked(), true);
+    await clipboard.uncheck();
+    await page.keyboard.press('Escape');
+    await editor.click();
+    await keys('gg0yy');
+    assert.equal(await readClipboard(), 'external');
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test('normal paste offers basic and advanced formats, remembers choices, and supports shortcuts', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;

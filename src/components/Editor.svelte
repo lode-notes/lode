@@ -321,7 +321,11 @@
     if (!view) return;
     const enabled = vimEnabled;
     vimMode = enabled ? 'Normal' : undefined;
-    view.dispatch({ effects: vim.reconfigure(enabled ? vimKeys((mode) => vimMode = mode) : []) });
+    view.dispatch({ effects: vim.reconfigure(enabled ? vimKeys(
+      (mode) => vimMode = mode,
+      () => keyboard.vimSystemClipboard === true && !readonly && !fileChangePending,
+      (error) => oncommanderror(error),
+    ) : []) });
   });
 
   $effect(() => {

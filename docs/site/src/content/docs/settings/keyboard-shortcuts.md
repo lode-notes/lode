@@ -101,6 +101,8 @@ Turn on **Vim-style editing** in **Keyboard shortcuts** to use Vim in Source and
 
 In Normal and Visual mode, `Ctrl+f`, `Ctrl+p`, and `Ctrl+y` use Vim's bindings. Use `/` to search the note in Normal mode, or `Ctrl+Shift+p` to open Lode's command palette on Windows and Linux.
 
+Turn on **Use system clipboard for Vim** to copy text to other apps with yanks such as `yy`, `yiw`, or Visual-mode `y`. Use `p` or `P` to put text copied from another app. Deletes still go to Vim's unnamed register. Use `""p` to put text from that register after a command such as `dd`.
+
 Add one mapping per line under **Custom Vim bindings**, then select **Save Vim mappings**.
 
 ```vim
