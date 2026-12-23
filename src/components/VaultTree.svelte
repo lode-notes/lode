@@ -261,7 +261,11 @@
       {/if}
       {/snippet}
       {@render rowActions(entry.path, menu, folderRow)}
-      {#if open}{@render level(entry.path, depth + 1)}{/if}
+      {#if open}
+        <div class="tree-branch vault-tree-branch" style:--branch-depth={depth}>
+          {@render level(entry.path, depth + 1)}
+        </div>
+      {/if}
     {:else if !hideNoteRow(entry)}
       {@const icon = iconFor?.(entry.path, entry.kind)}
       {#if selectedFiles}

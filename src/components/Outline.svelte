@@ -28,6 +28,15 @@
   let target = $state<{ from: number; indicator: number; side: 'before' | 'after' }>();
   const numberFormat = new Intl.NumberFormat();
   const counts = $derived(source !== undefined ? sectionWordCounts(source, sections) : undefined);
+  const children = $derived.by(() => {
+    const byParent = new Map<number | null, { section: Section; index: number }[]>();
+    sections.forEach((section, index) => {
+      const group = byParent.get(section.parent);
+      if (group) group.push({ section, index });
+      else byParent.set(section.parent, [{ section, index }]);
+    });
+    return byParent;
+  });
   const siblings = $derived.by(() => {
     const counts = new Map<string, number>();
     for (const { parent, level } of sections) {
@@ -101,13 +110,14 @@
   }
 </script>
 
-<nav class="outline" data-lode-part="outline" aria-label="Table of contents">
-  {#if sections.length}
-    <ul class="outline-list" aria-label="Document headings">
-      {#each sections as section, index (section.id)}
-        {@const words = counts?.get(section.from)}
-        {@const reorderable = Boolean(onmove) && !readonly && (siblings.get(`${section.parent}:${section.level}`) ?? 0) > 1}
-        <li class="outline-row" class:drop-before={target?.indicator === section.from && target.side === 'before'}
+{#snippet headings(parent: number | null, depth: number)}
+  <ul class:outline-list={parent === null} class:tree-branch={parent !== null} class:outline-branch={parent !== null}
+    aria-label={parent === null ? 'Document headings' : undefined} style:--branch-depth={depth - 1}>
+    {#each children.get(parent) ?? [] as { section, index } (section.id)}
+      {@const words = counts?.get(section.from)}
+      {@const reorderable = Boolean(onmove) && !readonly && (siblings.get(`${section.parent}:${section.level}`) ?? 0) > 1}
+      <li>
+        <div class="outline-row" role="group" class:drop-before={target?.indicator === section.from && target.side === 'before'}
           class:drop-after={target?.indicator === section.from && target.side === 'after'}
           class:dragging={moved && dragging?.section.from === section.from}
           data-outline-line={index} data-context-target={contextRow === section.id ? '' : undefined}
@@ -142,9 +152,18 @@
               <Scissors size={13} />
             </button>
           {/if}
-        </li>
-      {/each}
-    </ul>
+        </div>
+        {#if children.has(section.from)}
+          {@render headings(section.from, depth + 1)}
+        {/if}
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
+<nav class="outline" data-lode-part="outline" aria-label="Table of contents">
+  {#if sections.length}
+    {@render headings(null, 0)}
   {:else}
     <p class="panel-empty">{updating ? 'Updating outline…' : 'No headings.'}</p>
   {/if}
