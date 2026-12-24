@@ -1,22 +1,27 @@
 ---
-title: What’s new in Lode v1.4.4
-description: See what changed in Lode v1.4.4, including workspace controls, paste formats, folder notes, and faster project refreshes.
+title: What’s new in Lode v1.5.0
+description: See what changed in Lode v1.5.0, including new interface languages, note creation, Vim editing, and Offline Mode.
 sidebar:
   label: What’s new
 ---
 
-See the [v1.4.4 release](https://github.com/lode-notes/lode/releases/tag/v1.4.4) for downloads and [changes since v1.4.3](https://github.com/lode-notes/lode/compare/v1.4.3...v1.4.4) for the source history.
+See the [v1.5.0 release](https://github.com/lode-notes/lode/releases/tag/v1.5.0) for downloads and [changes since v1.4.4](https://github.com/lode-notes/lode/compare/v1.4.4...v1.5.0) for the source history.
 
 ## Workspace and editing
 
-- Use the workspace toolbar to switch projects and change pane layouts. Reopen recent projects directly, see current shortcuts in tooltips, and scale interface controls independently of note text. [Arrange the editor and sidebars](../settings/appearance-and-layout.md#arrange-the-editor-and-sidebars)
-- Choose a paste format after pasting. The available options depend on the clipboard content and include Markdown and HTML formats. [Paste and clean up](../import-export/paste.md)
-- Distraction-free typewriter context follows scrolling. Live Preview places the caret more reliably on headings, and editor fold arrows can be hidden. [Write without distractions](../notes/editing.md#write-without-distractions)
+- New notes use folder notes by default and open without an automatic H1. Set default frontmatter, add YAML properties to blank notes, or create a template from the new-note picker. [Folder notes](projects.md#folder-notes)
+- Note tabs use a single row. Workspace controls stay steady when switching notes, empty panes are simpler, and sidebar trees have subtle indentation guides. Balanced layout restores the default editor width.
+- Live Preview reveals link syntax only at the caret. Nested lists have more room, and Vim gains more motions and mappings, plugin-provided code navigation, and optional system clipboard access.
+- Dialog blur, hover previews, and smooth scrolling are enabled by default. [Appearance and layout](../settings/appearance-and-layout.md)
 
-## Project files and search
+## Language, privacy, and themes
 
-- Create missing folder notes from the command palette and see each folder note once in **Files**. [Folder notes](projects.md#folder-notes)
-- Project refresh reuses existing note analysis and updates the search index incrementally. [Search notes](../notes/search.md)
-- Lode checks for concurrent edits when moving notes and preserves Unix file permissions when saving them.
+- The interface adds Arabic and 18 more languages. Windows setup offers a language choice.
+- Offline Mode is available in app windows, and remote media has separate controls. Local MCP sharing now has a read-only mode.
+- Browse community themes and review their permission tier before installing.
 
-[Installation and updates](install.md) · [Lode v1.4.3 release notes](https://github.com/lode-notes/lode/releases/tag/v1.4.3)
+## Linux downloads
+
+- Linux packages now cover x64 and ARM64 with Debian packages, AppImages, Fedora RPMs, and Flatpak bundles. The release also includes a Nix flake and a download guide.
+
+[Installation and updates](install.md) · [Lode v1.4.4 release notes](https://github.com/lode-notes/lode/releases/tag/v1.4.4)
