@@ -20,7 +20,7 @@ For common questions about using Lode, try Copilot Chat from this repository on 
 
 > How do I open an existing Obsidian vault in Lode? Use the guides in `docs/site/src/content/docs/` and link to the pages that support your answer.
 
-You can also browse the [Lode documentation](https://docs.lodenotes.com/) and read [what’s new in v1.5.0](docs/site/src/content/docs/start/whats-new.md).
+You can also browse the [Lode documentation](https://docs.lodenotes.com/) and read [what’s new in v1.4.4](docs/site/src/content/docs/start/whats-new.md).
 
 ## Plugins
 
@@ -112,7 +112,7 @@ See the [install guide](https://docs.lodenotes.com/start/install/) for setup and
 Install Node.js 22.13+, Rust 1.93+, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
 
 ```sh
-git clone --branch v1.5.0 https://github.com/lode-notes/lode.git
+git clone --branch v1.4.4 https://github.com/lode-notes/lode.git
 cd lode
 npm ci
 npm run tauri -- dev
