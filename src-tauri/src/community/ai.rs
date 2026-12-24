@@ -612,7 +612,8 @@ where
         if jobs.pending.is_some() {
             return Err("Another model request is running.".into());
         }
-        let job = tauri::async_runtime::spawn(start(state)?);
+        let operation = start(state)?;
+        let job = tauri::async_runtime::spawn(async move { crate::offline::online(operation).await? });
         let abort = job.inner().abort_handle();
         jobs.pending = Some(Pending {
             plugin: id,

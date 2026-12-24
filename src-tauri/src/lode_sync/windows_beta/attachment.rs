@@ -141,6 +141,15 @@ impl Blob {
         session: &Session,
         progress: impl Fn(usize),
     ) -> Result<Vec<u8>, &'static str> {
+        crate::offline::online(self.fetch_encrypted(api, session, progress)).await?
+    }
+
+    async fn fetch_encrypted(
+        &self,
+        api: &Api,
+        session: &Session,
+        progress: impl Fn(usize),
+    ) -> Result<Vec<u8>, &'static str> {
         let expected = self.encrypted_len()?;
         let mut response = api
             .client

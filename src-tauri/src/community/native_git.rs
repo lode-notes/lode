@@ -57,6 +57,11 @@ pub async fn community_native_git(
                 Err(message.into())
             };
         }
+        if matches!(action.get("kind").and_then(Value::as_str), Some("sync" | "scheduledSync"))
+            && crate::offline::enabled()
+        {
+            return Err(crate::offline::PAUSED.into());
+        }
         run(
             window.app_handle(),
             &identity,

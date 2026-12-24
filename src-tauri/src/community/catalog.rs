@@ -220,7 +220,11 @@ pub async fn community_catalog(app: AppHandle, repository_name: String) -> Resul
     let root = root(&app)?;
     let repo = repository(&repository_name)?;
     let previous = cached(&root, &repo);
-    let (cache, stale) = match refresh(&root, &repo, previous.as_ref()).await {
+    let (cache, stale) = match crate::offline::online(refresh(&root, &repo, previous.as_ref()))
+        .await
+        .map_err(str::to_owned)
+        .and_then(|result| result)
+    {
         Ok(Some(entry)) => (entry, false),
         Ok(None) => (previous.ok_or("The catalog cache is missing.")?, false),
         Err(err) => (
@@ -297,17 +301,20 @@ pub async fn community_plugin_image(
     let repo = repository(&repository_name)?;
     let item = listing(&root(&app)?, &repo, &id, &sha256)?;
     let filename = item.image.ok_or("No image is listed for this plugin.")?;
-    let response = client()?
-        .get(format!(
-            "https://raw.githubusercontent.com/{}/refs/tags/{}/{}",
-            item.repository, item.tag, filename
-        ))
-        .send()
-        .await
-        .map_err(error)?
-        .error_for_status()
-        .map_err(error)?;
-    Ok(tauri::ipc::Response::new(body(response, MAX_IMAGE).await?))
+    crate::offline::online(async {
+        let response = client()?
+            .get(format!(
+                "https://raw.githubusercontent.com/{}/refs/tags/{}/{}",
+                item.repository, item.tag, filename
+            ))
+            .send()
+            .await
+            .map_err(error)?
+            .error_for_status()
+            .map_err(error)?;
+        Ok(tauri::ipc::Response::new(body(response, MAX_IMAGE).await?))
+    })
+    .await?
 }
 
 pub(super) fn blocked(root: &Path, release: &Release) -> bool {
@@ -319,6 +326,10 @@ pub(super) fn blocked(root: &Path, release: &Release) -> bool {
 }
 
 pub(super) async fn download(item: &Entry) -> Result<Vec<u8>> {
+    crate::offline::online(download_package(item)).await?
+}
+
+async fn download_package(item: &Entry) -> Result<Vec<u8>> {
     let url = format!(
         "https://github.com/{}/releases/download/{}/{}",
         item.repository, item.tag, item.asset

@@ -338,6 +338,9 @@ pub(crate) async fn dispatch(app: AppHandle, action: Action) -> Result<Value> {
                 }
                 (saved, metadata, blob)
             };
+            if crate::offline::enabled() {
+                return Err(crate::offline::PAUSED.into());
+            }
             if offline {
                 return Err("This attachment needs internet. Connect to download it.".into());
             }

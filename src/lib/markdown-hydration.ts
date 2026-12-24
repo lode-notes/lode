@@ -5,6 +5,7 @@ import type { SaveBlockEmbed } from './block-embed-editor';
 import { destroyBaseEmbeds, hydrateBaseEmbeds } from './base-embed';
 import type { BaseEmbedContext } from './base-embed';
 import type { MarkdownAttachments } from './markdown-attachments';
+import { hydrateRemoteMedia } from './remote-media';
 import { MarkdownEmbeds } from './markdown-embeds';
 import type { ReadMarkdownNote, WatchMarkdownNote } from './markdown-embeds';
 import { hydrateMermaid } from './mermaid';
@@ -50,6 +51,7 @@ export function createMarkdownHydrator(attachments: MarkdownAttachments, {
       }
     }
     attachments.hydrate(root, origin, resolver, vault, onLayout);
+    hydrateRemoteMedia(root, lifetime, onLayout);
     hydrateMermaid(root, onLayout);
     hydrateSearchEmbeds(root, origin, searchEmbeds, signal, onLayout);
     hydrateBaseEmbeds(root, origin, resolver, baseEmbeds, signal, onLayout);

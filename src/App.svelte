@@ -89,6 +89,8 @@
   import VaultChangeReview from './components/VaultChangeReview.svelte';
   import type { VaultChange } from './lib/vault-change';
   import AboutSettings from './components/AboutSettings.svelte';
+  import NetworkSettings from './components/NetworkSettings.svelte';
+  import { networkSettings } from './lib/network-settings.svelte';
   import BackupSettings from './components/BackupSettings.svelte';
   import LodeSyncSettings from './components/LodeSyncSettings.svelte';
   import MobileSyncProjects from './components/MobileSyncProjects.svelte';
@@ -2263,7 +2265,7 @@
     if (desktop) {
       void removeLegacyFastOcr().catch(() => {});
     }
-    const checkPluginUpdates = () => { if (!document.hidden && !detachedToken && !projectToken) void community.checkUpdates(); };
+    const checkPluginUpdates = () => { if (!networkSettings.offline && !document.hidden && !detachedToken && !projectToken) void community.checkUpdates(); };
     const pluginUpdates = setInterval(checkPluginUpdates, 60_000);
     if (desktopWindow || mobileApp) void community.initialize().then(checkPluginUpdates).catch(() => { /* The Plugins dialog can retry and show the error. */ });
     let unlistenPluginLinks: (() => void) | undefined;
@@ -2441,7 +2443,7 @@
 
   function checkDailyAppUpdate() {
     const enabled = () => autoCheckAppUpdates || (appUpdaterAvailable && autoInstallAppUpdates);
-    if (!desktopWindow || !enabled()) return;
+    if (!desktopWindow || networkSettings.offline || !enabled()) return;
     if (!navigator.locks) {
       void checkForAppUpdates(true);
       return;
@@ -2454,7 +2456,7 @@
   }
 
   async function checkForAppUpdates(automatic = false) {
-    if (checkingAppUpdates || downloadingAppUpdate) return;
+    if (networkSettings.offline || checkingAppUpdates || downloadingAppUpdate) return;
     const now = Date.now();
     try { lastAppUpdateCheck = Math.max(lastAppUpdateCheck, Number(localStorage.getItem(lastAppUpdateCheckKey)) || 0); }
     catch { /* Keep the last check time for this session. */ }
@@ -9747,6 +9749,7 @@
   {:else if currentModal === 'settings'}
     {@const systemOption = systemLanguageOption()}
     <div class="layout-settings">
+      <NetworkSettings />
       <div class="settings-row settings-group-row">
         <label for="interface-language">
           {t('Interface language')}
@@ -9775,12 +9778,12 @@
                 {:else}{t("Lode is up to date.")}{/if}
               </p>
             </div>
-            <button class="secondary" disabled={checkingAppUpdates || downloadingAppUpdate} onclick={() => checkForAppUpdates()}>{t('Check for updates')}</button>
+            <button class="secondary" disabled={networkSettings.offline || checkingAppUpdates || downloadingAppUpdate} onclick={() => checkForAppUpdates()}>{t('Check for updates')}</button>
           </div>
           {#if !checkingAppUpdates && appUpdateResult?.tag}
             {@const tag = appUpdateResult.tag}
             {#if appUpdaterAvailable}
-              <button class="primary" disabled={downloadingAppUpdate} onclick={() => downloadAppUpdate(true)}>
+              <button class="primary" disabled={downloadingAppUpdate || (networkSettings.offline && !appUpdateResult.downloaded)} onclick={() => downloadAppUpdate(true)}>
                 {appUpdateResult.downloaded ? t('Restart and update') : t('Download and update')}
               </button>
             {:else}

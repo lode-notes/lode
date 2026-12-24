@@ -2,6 +2,7 @@ import { mount, unmount } from 'svelte';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import App from './App.svelte';
+import { initializeNetworkSettings } from './lib/network-settings.svelte';
 import FirstLaunchLanguage from './components/FirstLaunchLanguage.svelte';
 import './app.css';
 import './settings.css';
@@ -23,6 +24,7 @@ applyTheme(loadTheme());
 loadInterfaceLanguage();
 
 async function start() {
+  await initializeNetworkSettings().catch(console.error);
   const target = document.getElementById('app')!;
   if (!savedInterfaceLanguage() && isTauri() && /Win/.test(navigator.platform) && getCurrentWindow().label === 'main') {
     const initial = await invoke<string | null>('first_launch_language').catch(() => null);

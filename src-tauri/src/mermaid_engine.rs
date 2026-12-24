@@ -63,6 +63,17 @@ pub async fn prepare_mermaid_engine(app: AppHandle, download: bool) -> Result<bo
         return Ok(false);
     }
 
+    let data = crate::offline::online(download_engine()).await??;
+    let cache_error = |error: std::io::Error| format!("Could not cache Mermaid: {error}");
+    let dir = path.parent().expect("Mermaid cache directory");
+    std::fs::create_dir_all(dir).map_err(cache_error)?;
+    let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(cache_error)?;
+    temp.write_all(&data).map_err(cache_error)?;
+    temp.persist(path).map_err(|error| cache_error(error.error))?;
+    Ok(true)
+}
+
+async fn download_engine() -> Result<Vec<u8>, String> {
     let download_error = |error: reqwest::Error| {
         format!("Could not download Mermaid. Check your connection and try again. {error}")
     };
@@ -93,14 +104,7 @@ pub async fn prepare_mermaid_engine(app: AppHandle, download: bool) -> Result<bo
         return Err(invalid());
     }
 
-    let cache_error = |error: std::io::Error| format!("Could not cache Mermaid: {error}");
-    let dir = path.parent().expect("Mermaid cache directory");
-    std::fs::create_dir_all(dir).map_err(cache_error)?;
-    let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(cache_error)?;
-    temp.write_all(&data).map_err(cache_error)?;
-    temp.persist(path)
-        .map_err(|error| cache_error(error.error))?;
-    Ok(true)
+    Ok(data)
 }
 
 pub fn serve(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u8>> {

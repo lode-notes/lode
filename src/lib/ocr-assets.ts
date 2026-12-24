@@ -1,4 +1,5 @@
 import type { ManagedOcr, OcrLanguage } from './ocr-settings';
+import { onlineSignal } from './network-settings.svelte';
 
 type Asset = { url: string; bytes: number; sha256: string };
 const cacheName = 'lode-pdf-ocr';
@@ -43,9 +44,12 @@ export async function installOcr(language: OcrLanguage, signal?: AbortSignal) {
     signal?.throwIfAborted();
     if (await readCached(cache, asset)) continue;
     signal?.throwIfAborted();
+    const network = onlineSignal();
     const download = new AbortController();
     const abort = () => download.abort(signal?.reason);
+    const pause = () => download.abort(network.reason);
     signal?.addEventListener('abort', abort, { once: true });
+    network.addEventListener('abort', pause, { once: true });
     const timer = setTimeout(() => download.abort(new Error('The OCR download timed out.')), 90_000);
     try {
       const response = await fetch(asset.url, {
@@ -60,6 +64,7 @@ export async function installOcr(language: OcrLanguage, signal?: AbortSignal) {
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
+      network.removeEventListener('abort', pause);
     }
   }
 }

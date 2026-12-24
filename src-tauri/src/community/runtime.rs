@@ -880,6 +880,10 @@ pub fn community_stop_session(
 }
 
 async fn plugin_request(args: Vec<Value>, remaining: Duration) -> Result<Value> {
+    crate::offline::online(send_plugin_request(args, remaining)).await?
+}
+
+async fn send_plugin_request(args: Vec<Value>, remaining: Duration) -> Result<Value> {
     use reqwest::{header::CONTENT_TYPE, redirect::Policy, Method};
     let url = parse_plugin_url(args[0].as_str().unwrap())?;
     let options = &args[1];

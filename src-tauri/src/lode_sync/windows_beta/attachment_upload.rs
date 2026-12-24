@@ -163,7 +163,7 @@ impl Upload {
         session: &Session,
         bytes: Vec<u8>,
     ) -> std::result::Result<(), ApiError> {
-        let response = api
+        let request = api
             .client
             .post(
                 api.url
@@ -173,9 +173,10 @@ impl Upload {
             .header("apikey", &api.key)
             .bearer_auth(&session.access)
             .header("Content-Type", "application/octet-stream")
-            .body(bytes)
-            .send()
+            .body(bytes);
+        let response = crate::offline::online(request.send())
             .await
+            .map_err(|_| ApiError::Offline)?
             .map_err(|_| ApiError::Offline)?;
         let status = response.status();
         if status.is_success() {

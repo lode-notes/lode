@@ -175,7 +175,11 @@ pub async fn style_catalog(app: AppHandle, repository_name: String) -> Result<Th
         atomic_write(&path, &bytes)?;
         Ok::<_, String>(catalog)
     };
-    let (catalog, stale) = match fetch.await {
+    let (catalog, stale) = match crate::offline::online(fetch)
+        .await
+        .map_err(str::to_owned)
+        .and_then(|result| result)
+    {
         Ok(catalog) => (catalog, false),
         Err(reason) => (
             read_cache(&path, &repository)
@@ -211,14 +215,17 @@ pub async fn style_download(
                 && entry.repository.as_deref() == Some(source_repository.as_str())
         })
         .ok_or("This listing changed. Refresh the theme catalog.")?;
-    let response = client()?
-        .get(item.download_url()?)
-        .send()
-        .await
-        .map_err(error)?
-        .error_for_status()
-        .map_err(error)?;
-    let bytes = body(response, MAX_THEME).await?;
+    let bytes = crate::offline::online(async {
+        let response = client()?
+            .get(item.download_url()?)
+            .send()
+            .await
+            .map_err(error)?
+            .error_for_status()
+            .map_err(error)?;
+        body(response, MAX_THEME).await
+    })
+    .await??;
     if digest(&bytes) != item.sha256 {
         return Err("The theme download does not match the catalog checksum.".into());
     }

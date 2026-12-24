@@ -125,9 +125,14 @@ impl Api {
         if let Some(access) = access {
             request = request.bearer_auth(access);
         }
-        let response = request.send().await.map_err(|_| ApiError::Offline)?;
-        let status = response.status();
-        let body = response.bytes().await.map_err(|_| ApiError::Offline)?;
+        let (status, body) = crate::offline::online(async {
+            let response = request.send().await?;
+            let status = response.status();
+            response.bytes().await.map(|body| (status, body))
+        })
+        .await
+        .map_err(|_| ApiError::Offline)?
+        .map_err(|_| ApiError::Offline)?;
         if !status.is_success() {
             let body = serde_json::from_slice::<ErrorBody>(&body).unwrap_or_default();
             return Err(ApiError::Rejected(status, body));

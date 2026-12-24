@@ -132,13 +132,13 @@ pub async fn app_update(
 
     let mut pending = state.0.lock().await;
     if matches!(action, UpdateAction::Check) || pending.is_none() {
-        let update = app
+        let updater = app
             .updater_builder()
             .timeout(Duration::from_secs(15))
             .build()
-            .map_err(|error| error.to_string())?
-            .check()
-            .await
+            .map_err(|error| error.to_string())?;
+        let update = crate::offline::online(updater.check())
+            .await?
             .map_err(|error| format!("Could not check for updates. {error}"))?;
         let same_download = pending
             .as_ref()
@@ -161,10 +161,11 @@ pub async fn app_update(
         if matches!(action, UpdateAction::Download) && pending.bytes.is_none() {
             let mut update = pending.update.clone();
             update.timeout = Some(Duration::from_secs(300));
-            pending.bytes =
-                Some(update.download(|_, _| {}, || {}).await.map_err(|error| {
-                    format!("Could not download and verify the update. {error}")
-                })?);
+            pending.bytes = Some(
+                crate::offline::online(update.download(|_, _| {}, || {}))
+                    .await?
+                    .map_err(|error| format!("Could not download and verify the update. {error}"))?,
+            );
         }
         status.downloaded = pending.bytes.is_some();
     }
@@ -196,6 +197,10 @@ fn newer_release(releases: Vec<Release>, installed: &tauri::PackageInfo) -> Opti
 
 #[tauri::command]
 pub async fn check_app_update(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    crate::offline::online(release_check(&app)).await?
+}
+
+async fn release_check(app: &tauri::AppHandle) -> Result<Option<String>, String> {
     let client = crate::http::client_builder()
         .timeout(Duration::from_secs(15))
         .user_agent("Lode-Update-Check")

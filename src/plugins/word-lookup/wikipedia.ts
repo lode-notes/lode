@@ -1,3 +1,5 @@
+import { onlineSignal } from '../../lib/network-settings.svelte';
+
 interface WikipediaPage {
   pageid: number;
   index?: number;
@@ -7,6 +9,22 @@ interface WikipediaPage {
 }
 
 export async function searchWikipedia(term: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const network = onlineSignal();
+  const request = new AbortController();
+  const cancel = () => request.abort(signal.reason);
+  const pause = () => request.abort(network.reason);
+  signal.addEventListener('abort', cancel, { once: true });
+  network.addEventListener('abort', pause, { once: true });
+  try {
+    return await lookup(term, request.signal);
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    network.removeEventListener('abort', pause);
+  }
+}
+
+async function lookup(term: string, signal: AbortSignal) {
   const limit = '5';
   const params = new URLSearchParams({
     action: 'query', format: 'json', formatversion: '2', origin: '*',
@@ -21,7 +39,7 @@ export async function searchWikipedia(term: string, signal: AbortSignal) {
       headers: { 'Api-User-Agent': 'Lode-WikipediaLookup/1.0 (https://github.com/lode-notes/lode)' },
     });
   } catch (error) {
-    if (signal.aborted) throw signal.reason;
+    signal.throwIfAborted();
     throw new Error('Could not reach Wikipedia. Check your connection and try again.', { cause: error });
   }
   if (!response.ok) throw new Error('Wikipedia is unavailable right now. Try again in a moment.');

@@ -20,6 +20,7 @@ mod mobile_print;
 #[cfg(mobile)]
 mod mobile_projects;
 mod note_save;
+mod offline;
 mod pdf_engine;
 #[cfg(desktop)]
 mod pdf_ocr;
@@ -177,10 +178,13 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder.manage(graphics);
 
-    #[cfg(desktop)]
     let builder = builder.setup(|app| {
-        capture::register_global_links(app.handle());
-        tray::watch_minimized_windows(app.handle());
+        offline::initialize(app.handle());
+        #[cfg(desktop)]
+        {
+            capture::register_global_links(app.handle());
+            tray::watch_minimized_windows(app.handle());
+        }
         #[cfg(windows)]
         {
             use tauri::Manager;
@@ -220,6 +224,7 @@ pub fn run() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
+            offline::offline_mode,
             #[cfg(windows)]
             first_launch_language,
             #[cfg(desktop)]
