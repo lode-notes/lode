@@ -50,6 +50,7 @@ fn main() {
                 "take_capture_request",
                 "take_plugin_launches",
                 "graphics_settings",
+                "offline_mode",
                 "save_capture_shortcut",
                 "system_font_families",
                 "open_pdf_attachment",

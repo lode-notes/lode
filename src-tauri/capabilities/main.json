@@ -36,6 +36,7 @@
     "allow-take-capture-request",
     "allow-take-plugin-launches",
     "allow-graphics-settings",
+    "allow-offline-mode",
     "allow-save-capture-shortcut",
     "allow-community-settings",
     "allow-community-opt-in",

@@ -2385,6 +2385,12 @@
           "markdownDescription": "Enables the mobile_projects command without any pre-configured scope."
         },
         {
+          "description": "Enables the offline_mode command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-offline-mode",
+          "markdownDescription": "Enables the offline_mode command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_detached_note command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-detached-note",
@@ -2719,6 +2725,12 @@
           "type": "string",
           "const": "deny-mobile-projects",
           "markdownDescription": "Denies the mobile_projects command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the offline_mode command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-offline-mode",
+          "markdownDescription": "Denies the offline_mode command without any pre-configured scope."
         },
         {
           "description": "Denies the open_detached_note command without any pre-configured scope.",

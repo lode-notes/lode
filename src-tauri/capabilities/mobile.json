@@ -9,6 +9,7 @@
     "core:path:allow-join",
     "core:resources:allow-close",
     "allow-mobile-projects",
+    "allow-offline-mode",
     "allow-take-capture-request",
     "allow-open-sample-project",
     "allow-save-project-text",
