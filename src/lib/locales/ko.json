@@ -1,1 +1,12 @@
-{}
+{
+  "Appearance": "모양",
+  "Cancel": "취소",
+  "Close": "닫기",
+  "General": "일반",
+  "Interface language": "인터페이스 언어",
+  "New note": "새 노트",
+  "Open project": "프로젝트 열기",
+  "Save": "저장",
+  "Settings": "설정",
+  "System": "시스템"
+}

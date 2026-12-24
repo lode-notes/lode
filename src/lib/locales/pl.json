@@ -1,1 +1,12 @@
-{}
+{
+  "Appearance": "Wygląd",
+  "Cancel": "Anuluj",
+  "Close": "Zamknij",
+  "General": "Ogólne",
+  "Interface language": "Język interfejsu",
+  "New note": "Nowa notatka",
+  "Open project": "Otwórz projekt",
+  "Save": "Zapisz",
+  "Settings": "Ustawienia",
+  "System": "System"
+}

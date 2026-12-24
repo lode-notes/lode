@@ -1,1 +1,12 @@
-{}
+{
+  "Appearance": "Внешний вид",
+  "Cancel": "Отмена",
+  "Close": "Закрыть",
+  "General": "Общие",
+  "Interface language": "Язык интерфейса",
+  "New note": "Новая заметка",
+  "Open project": "Открыть проект",
+  "Save": "Сохранить",
+  "Settings": "Настройки",
+  "System": "Система"
+}

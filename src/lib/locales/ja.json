@@ -1,1 +1,12 @@
-{}
+{
+  "Appearance": "外観",
+  "Cancel": "キャンセル",
+  "Close": "閉じる",
+  "General": "一般",
+  "Interface language": "表示言語",
+  "New note": "新規ノート",
+  "Open project": "プロジェクトを開く",
+  "Save": "保存",
+  "Settings": "設定",
+  "System": "システム"
+}
