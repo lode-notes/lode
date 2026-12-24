@@ -39,8 +39,10 @@ row('ubuntu', 'Debian / Ubuntu', [
   pick('ARM64 (.deb)', /_(?:arm64|aarch64)\.deb$/i),
 ], 'Also suitable for compatible Ubuntu-based distributions, such as Linux Mint and Pop!_OS.');
 
-row('fedora', 'Fedora', [pick('x64 (.rpm)', /[._-]x86_64\.rpm$/i)],
-  'Install with `sudo dnf install ./<filename>.rpm`.');
+row('fedora', 'Fedora', [
+  pick('x64 (.rpm)', /[._-]x86_64\.rpm$/i),
+  pick('ARM64 (.rpm)', /[._-]aarch64\.rpm$/i),
+], 'Install with `sudo dnf install ./<filename>.rpm`.');
 
 row('linux', 'Linux AppImage', [
   pick('x64 (.AppImage)', /_amd64\.AppImage$/i),
@@ -48,9 +50,10 @@ row('linux', 'Linux AppImage', [
 ], 'For other Linux desktops, including Arch and openSUSE. Make the file executable before opening it.');
 
 row('linux', 'Flatpak', [
-  pick('Update feed (.flatpakref)', /^lode\.flatpakref$/i),
+  pick('x64 update feed (.flatpakref)', /^lode\.flatpakref$/i),
   pick('x64 bundle (.flatpak)', /[._-](?:x86_64|amd64)\.flatpak$/i),
-], 'Choose the update feed when available, or install the bundle with Flatpak.');
+  pick('ARM64 bundle (.flatpak)', /[._-]aarch64\.flatpak$/i),
+], 'On x64, choose the update feed when available. On ARM64, download the bundle from each release.');
 
 row('nixos', 'Nix / NixOS', [pick('Flake (.tar.gz)', /^lode-nix-flake\.tar\.gz$/i)],
   'For x64 and ARM64. Pass the download URL, prefixed with `tarball+`, to `nix profile add`.');

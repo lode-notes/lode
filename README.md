@@ -100,7 +100,7 @@ Install these packages in **Settings → Official plugins**. See the [plugin gui
 | --- | --- |
 | Windows x64 | Installer and portable executable. Both require Edge WebView2. |
 | Linux x86-64 (beta) | AppImage, Debian/Ubuntu `.deb`, Fedora `.rpm`, Flatpak, and Nix flake. |
-| Linux ARM64 (beta) | AppImage, Debian/Ubuntu `.deb`, and Nix flake. |
+| Linux ARM64 (beta) | AppImage, Debian/Ubuntu `.deb`, Fedora `.rpm`, standalone Flatpak, and Nix flake. |
 | Android 8.0+ (beta) | Signed APK for ARM64 and x86-64. |
 | macOS 13.3+ (preview) | Use the signed, notarized universal DMG when listed. Apple silicon and Intel development ZIPs may also be available. |
 | iPhone (preview) | Xcode Simulator build when listed. Contributors wanted for physical-device testing and distribution. |

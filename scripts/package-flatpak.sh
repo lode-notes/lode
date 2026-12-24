@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# != 2 ]]; then
-  echo "Usage: bash scripts/package-flatpak.sh <amd64.deb> <output-directory>" >&2
+  echo "Usage: bash scripts/package-flatpak.sh <Lode amd64 or arm64 .deb> <output-directory>" >&2
   exit 2
 fi
 
@@ -12,10 +12,18 @@ app_id=app.lode.desktop
 runtime_branch=51
 runtime_repo=https://dl.flathub.org/repo/flathub.flatpakrepo
 
-if [[ $(dpkg-deb --field "$deb" Package) != lode || $(dpkg-deb --field "$deb" Architecture) != amd64 ]]; then
-  echo "Expected an amd64 Lode Debian package: $deb" >&2
+if [[ $(dpkg-deb --field "$deb" Package) != lode ]]; then
+  echo "Expected a Lode Debian package: $deb" >&2
   exit 1
 fi
+case $(dpkg-deb --field "$deb" Architecture) in
+  amd64) arch=x86_64 ;;
+  arm64) arch=aarch64 ;;
+  *)
+    echo "Expected an amd64 or arm64 Debian package: $deb" >&2
+    exit 1
+    ;;
+esac
 version=$(dpkg-deb --field "$deb" Version)
 
 repo_url=${FLATPAK_REPO_URL:-}
@@ -59,8 +67,8 @@ sed -e "s/@VERSION@/$version/" -e "s/@RELEASE_DATE@/$(date -u +%F)/" \
 cat > "$build_dir/metadata" <<EOF
 [Application]
 name=$app_id
-runtime=org.gnome.Platform/x86_64/$runtime_branch
-sdk=org.gnome.Sdk/x86_64/$runtime_branch
+runtime=org.gnome.Platform/$arch/$runtime_branch
+sdk=org.gnome.Sdk/$arch/$runtime_branch
 EOF
 
 # Keep access to local vaults and the Secret Service used by Lode Sync.
@@ -73,8 +81,8 @@ if [[ -n "$signing_key" ]]; then
   public_key="$work_dir/lode.gpg"
   gpg --batch --export "$signing_key" > "$public_key"
   test -s "$public_key"
-  flatpak build-export --arch=x86_64 --no-update-summary "$repo_dir" "$build_dir" stable
-  flatpak build-sign --arch=x86_64 --gpg-sign="$signing_key" "$repo_dir" "$app_id" stable
+  flatpak build-export --arch="$arch" --no-update-summary "$repo_dir" "$build_dir" stable
+  flatpak build-sign --arch="$arch" --gpg-sign="$signing_key" "$repo_dir" "$app_id" stable
   flatpak build-update-repo --title=Lode --default-branch=stable --gpg-sign="$signing_key" \
     --generate-static-deltas "$repo_dir"
   bundle_options=(--repo-url="$repo_url" --gpg-keys="$public_key")
@@ -90,13 +98,13 @@ IsRuntime=false
 GPGKey=$(base64 -w0 "$public_key")
 EOF
 else
-  flatpak build-export --arch=x86_64 "$repo_dir" "$build_dir" stable
+  flatpak build-export --arch="$arch" "$repo_dir" "$build_dir" stable
 fi
-flatpak build-bundle --arch=x86_64 --runtime-repo="$runtime_repo" \
+flatpak build-bundle --arch="$arch" --runtime-repo="$runtime_repo" \
   "${bundle_options[@]}" "$repo_dir" "$work_dir/lode.flatpak" "$app_id" stable
 
 mkdir -p "$output_dir"
-mv "$work_dir/lode.flatpak" "$output_dir/Lode_${version}_x86_64.flatpak"
+mv "$work_dir/lode.flatpak" "$output_dir/Lode_${version}_${arch}.flatpak"
 if [[ -n "$signing_key" ]]; then
   printf '%s\n' "$version" > "$repo_dir/lode-version"
   mv "$work_dir/lode.flatpakref" "$output_dir/lode.flatpakref"

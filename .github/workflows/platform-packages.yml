@@ -24,11 +24,9 @@ jobs:
         include:
           - runner: ubuntu-22.04
             arch: amd64
-            bundles: deb,appimage,rpm
             checksums: SHA256SUMS-linux.txt
           - runner: ubuntu-22.04-arm
             arch: arm64
-            bundles: deb,appimage
             checksums: SHA256SUMS-linux-arm64.txt
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -38,7 +36,6 @@ jobs:
       FLATPAK_REPO_URL: ${{ matrix.arch == 'amd64' && github.event_name == 'release' && !github.event.release.prerelease && vars.LODE_FLATPAK_REPO_URL || '' }}
       BUILD_UPDATER: ${{ matrix.arch == 'amd64' && github.repository == 'lode-notes/lode' && github.event_name == 'release' && !github.event.release.prerelease && vars.LODE_UPDATER_PUBLIC_KEY != '' }}
       PACKAGE_ARCH: ${{ matrix.arch }}
-      LINUX_BUNDLES: ${{ matrix.bundles }}
       LINUX_CHECKSUMS: ${{ matrix.checksums }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -62,10 +59,7 @@ jobs:
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-            xvfb xdotool dbus
-          if [[ "$PACKAGE_ARCH" == amd64 ]]; then
-            sudo apt-get install -y flatpak ostree desktop-file-utils
-          fi
+            flatpak ostree desktop-file-utils xvfb xdotool dbus
       - run: rustup update stable --no-self-update
       - run: npm ci
       - name: Build the Linux packages
@@ -79,7 +73,7 @@ jobs:
             node scripts/updater-config.mjs "$RUNNER_TEMP/lode-updater.json"
             updater_config=(--config "$RUNNER_TEMP/lode-updater.json")
           fi
-          npm run tauri -- build "${updater_config[@]}" --bundles "$LINUX_BUNDLES" -- --locked
+          npm run tauri -- build "${updater_config[@]}" --bundles deb,appimage,rpm -- --locked
       - name: Launch the AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
@@ -119,15 +113,14 @@ jobs:
           xvfb-run -a timeout 10s lode || status=$?
           test "$status" = 124
       - name: Verify the RPM on Fedora
-        if: matrix.arch == 'amd64'
         run: |
           shopt -s nullglob
           rpm=(src-tauri/target/release/bundle/rpm/*.rpm)
           test "${#rpm[@]}" = 1
           version=$(node -p 'require("./package.json").version')
           docker run --rm -i -v "$PWD/${rpm[0]}:/tmp/lode.rpm:ro" fedora:latest \
-            bash -eu -o pipefail -s -- "$version" <<'RPM_CHECK'
-          test "$(rpm -qp --queryformat '%{VERSION} %{ARCH}' /tmp/lode.rpm)" = "$1 x86_64"
+            bash -eu -o pipefail -s -- "$version" "$(uname -m)" <<'RPM_CHECK'
+          test "$(rpm -qp --queryformat '%{VERSION} %{ARCH}' /tmp/lode.rpm)" = "$1 $2"
           dnf install -y /tmp/lode.rpm
           test -f /usr/share/applications/Lode.desktop
           ldd /usr/bin/lode | tee /tmp/lode-libraries.txt
@@ -158,7 +151,7 @@ jobs:
           unset FLATPAK_GPG_PRIVATE_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
           bash scripts/package-flatpak.sh src-tauri/target/release/bundle/deb/*.deb "$RUNNER_TEMP/lode-linux-packages"
       - name: Build the standalone Flatpak
-        if: matrix.arch == 'amd64' && env.FLATPAK_REPO_URL == ''
+        if: env.FLATPAK_REPO_URL == ''
         run: bash scripts/package-flatpak.sh src-tauri/target/release/bundle/deb/*.deb "$RUNNER_TEMP/lode-linux-packages"
       - name: Checksum the Linux packages
         run: |
@@ -166,9 +159,7 @@ jobs:
           mkdir -p "$packages"
           cp src-tauri/target/release/bundle/deb/*.deb "$packages/"
           cp src-tauri/target/release/bundle/appimage/*.AppImage "$packages/"
-          if [[ "$PACKAGE_ARCH" == amd64 ]]; then
-            cp src-tauri/target/release/bundle/rpm/*.rpm "$packages/"
-          fi
+          cp src-tauri/target/release/bundle/rpm/*.rpm "$packages/"
           if [[ "$BUILD_UPDATER" == true ]]; then
             cp src-tauri/target/release/bundle/appimage/*.AppImage.sig "$packages/"
           fi
@@ -176,7 +167,6 @@ jobs:
           shopt -s nullglob
           sha256sum *.deb *.AppImage *.AppImage.sig *.rpm *.flatpak *.flatpakref > "$LINUX_CHECKSUMS"
       - name: Install and launch the Flatpak
-        if: matrix.arch == 'amd64'
         run: |
           sudo systemctl start dbus.service
           XDG_RUNTIME_DIR=$(mktemp -d)
