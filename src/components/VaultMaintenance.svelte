@@ -89,7 +89,7 @@
         <label>{t('Broken link')} <select bind:value={sourceKey} onchange={invalidate} disabled={loading || model.busy} required>
           <option value="">{t('Choose a broken link')}</option>
           {#each links.targets as link (repairTargetKey(link))}
-            <option value={repairTargetKey(link)}>{link.wiki ? `[[${link.target}]]` : link.target} ({link.count + ' ' + link.count === 1 ? t('file') : t('files')})</option>
+            <option value={repairTargetKey(link)}>{link.wiki ? `[[${link.target}]]` : link.target} ({link.count} {link.count === 1 ? t('file') : t('files')})</option>
           {/each}
         </select></label>
         <label>{t('Replacement file')} <select bind:value={destination} onchange={invalidate} disabled={loading || model.busy} required>

@@ -1,4 +1,5 @@
-<script lang="ts">import { t } from '../lib/i18n.svelte';
+<script lang="ts">
+  import { t } from '../lib/i18n.svelte';
 
   import { onDestroy, untrack } from 'svelte';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';

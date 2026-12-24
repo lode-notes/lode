@@ -1,4 +1,5 @@
-<script lang="ts">import { t } from '../lib/i18n.svelte';
+<script lang="ts">
+  import { t } from '../lib/i18n.svelte';
 
   import SettingsBackButton from './SettingsBackButton.svelte';
   import { invoke, isTauri } from '@tauri-apps/api/core';

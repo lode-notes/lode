@@ -16,7 +16,7 @@ See the [v1.5.0 release](https://github.com/lode-notes/lode/releases/tag/v1.5.0)
 
 ## Language, privacy, and themes
 
-- The interface adds Arabic and 18 more languages. Windows setup offers a language choice.
+- The interface adds Arabic and early support for 18 more languages. Missing translations appear in English. Windows setup offers a language choice.
 - Offline Mode is available in app windows, and remote media has separate controls. Local MCP sharing now has a read-only mode.
 - Browse community themes and review their permission tier before installing.
 

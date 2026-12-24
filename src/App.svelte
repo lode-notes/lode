@@ -9178,8 +9178,9 @@
               disabled={workspaceBusy} onclick={() => activeEditor?.goToLine()}>{t("Line")} {cursorLine}</button>
           {/if}
           {#if view !== 'read' && (detailed || caretPreferences.overwrite)}
+            {@const overwriteShortcut = shortcutLabel(keyboard, 'overwrite')}
             <span class="status-typing" class:status-warning={caretPreferences.overwrite}
-              title={shortcutLabel(keyboard, 'overwrite') ? t('Toggle overwrite ({shortcut})', { shortcut: shortcutLabel(keyboard, 'overwrite') }) : t('Typing mode')}>{caretPreferences.overwrite ? 'Overwrite' : 'Insert'}</span>
+              title={overwriteShortcut ? t('Toggle overwrite ({shortcut})', { shortcut: overwriteShortcut }) : t('Typing mode')}>{caretPreferences.overwrite ? 'Overwrite' : 'Insert'}</span>
           {/if}
           {#if statusWords !== undefined}
             <button type="button" class="status-word-count" class:status-selection={selectionSize !== undefined}
