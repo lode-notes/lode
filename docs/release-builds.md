@@ -7,7 +7,8 @@ Install Node.js 22.13+ and Rust 1.93+ and run `npm ci` on each build host. See t
 | Platform | Build from the repo root | Distribution |
 | --- | --- | --- |
 | Windows x64 | `npm run build:windows` | NSIS installer from `src-tauri/target/release/bundle/nsis/` and `src-tauri/target/release/Lode-portable.exe`. |
-| Linux x64 | `npm run tauri -- build --bundles deb,appimage -- --locked` | `.deb` and `.AppImage` under `src-tauri/target/release/bundle/`. The Flatpak bundle uses the `.deb` from the same build. |
+| Linux x64 | `npm run tauri -- build --bundles deb,appimage,rpm -- --locked` | `.deb`, `.AppImage`, and `.rpm` under `src-tauri/target/release/bundle/`. The Flatpak bundle uses the `.deb` from the same build. |
+| Linux ARM64 | `npm run tauri -- build --bundles deb,appimage -- --locked` on an ARM64 Linux host | `.deb` and `.AppImage` under `src-tauri/target/release/bundle/`. |
 | macOS (Apple silicon and Intel) | Run the [macOS release workflow](#macos-release) for the release tag. | Developer ID-signed and notarized universal `.dmg` from the `lode-macos-universal` Actions artifact. |
 | Android | `npm run build:android -- --apk --aab --target aarch64 x86_64 --ci` | Use the release-signed APK for GitHub and the signed AAB for Play Console. Keep the release key outside the repo. With the default Tauri version-code calculation, `1.0.0` produces `1000000`; check it against any previously uploaded builds. |
 | iPhone | On a Mac with Xcode: `npm run build:ios -- --target aarch64 --ci` | Archive with the App Store Connect signing team and upload through Xcode for TestFlight or App Store distribution. Advance the build number for repeated uploads of the same version. |
@@ -49,10 +50,14 @@ Before sharing the download, test opening the app from a browser-downloaded disk
 
 ## Linux packages
 
-The [Linux and Android packages workflow](../.github/workflows/platform-packages.yml) builds and smoke-tests the `.deb`, `.AppImage`, and `.flatpak`, then saves them in the `lode-linux-amd64` Actions artifact. Publishing a GitHub release builds those packages from the tag and attaches them with `SHA256SUMS-linux.txt`. For stable releases with a signed desktop or Flatpak update feed configured, leave the Linux assets off the draft. When publishing prebuilt Linux packages manually, include the complete set of verified packages, including the AppImage, before attaching `SHA256SUMS-linux.txt`. A pre-existing `SHA256SUMS-linux.txt` skips the release build when desktop update signing is disabled.
+The [Linux and Android packages workflow](../.github/workflows/platform-packages.yml) builds the packages on standard x64 and ARM64 Ubuntu runners. It smoke-tests both architectures’ `.deb` and AppImage builds, verifies that the x64 RPM installs and resolves its libraries on Fedora, and smoke-tests the x64 Flatpak. The workflow uploads `lode-linux-amd64` and `lode-linux-arm64` Actions artifacts. Publishing a GitHub release attaches the packages with `SHA256SUMS-linux.txt` for x64 and `SHA256SUMS-linux-arm64.txt` for ARM64.
 
-- **Debian and Ubuntu (x86-64):** `sudo apt install ./Lode_VERSION_amd64.deb`.
-- To run the **x86-64 AppImage**, use `chmod +x Lode_VERSION_amd64.AppImage`, then `./Lode_VERSION_amd64.AppImage`. If FUSE is unavailable, run `./Lode_VERSION_amd64.AppImage --appimage-extract-and-run`.
+Leave the Linux assets off the draft for automated builds. To use prebuilt packages when desktop update signing is disabled, attach both complete, verified artifact sets and their checksum files before publishing the draft. After the AppImages are available, the workflow locks Nixpkgs, checks both Nix package definitions, builds the x64 package, and attaches `lode-nix-flake.tar.gz` to the same release.
+
+- **Debian and Ubuntu** use `sudo apt install ./Lode_VERSION_amd64.deb` on x64. On ARM64, choose the ARM64 `.deb` from the same release.
+- **AppImage** runs on x64 and ARM64. Download the file ending in `_amd64.AppImage` or `_aarch64.AppImage` for your system, then make it executable with `chmod +x`. If FUSE is unavailable, pass `--appimage-extract-and-run` when launching it. Get ARM64 updates from GitHub Releases.
+- **Fedora (x64)** uses `sudo dnf install ./Lode-VERSION-1.x86_64.rpm`. Download the new RPM to upgrade.
+- **Nix (x64 and ARM64)** uses `nix profile add tarball+https://github.com/lode-notes/lode/releases/download/vVERSION/lode-nix-flake.tar.gz`. For a one-time launch, use `nix run` with the same URL.
 - **Flatpak (x86-64):** `flatpak install --user ./lode.flatpakref`, then `flatpak run app.lode.desktop`. The signed `.flatpak` bundle also sets up the update remote for new installs. Lode uses the GNOME runtime from Flathub and can access project folders in your home directory.
 
 Replace `VERSION` with the version you're installing or packaging. To create the Flatpak locally after building the `.deb`, install `flatpak` and `desktop-file-utils`, then run:

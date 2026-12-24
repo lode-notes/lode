@@ -17,14 +17,29 @@ env:
 jobs:
   linux:
     # A release can ship the verified packages from a manual run of this workflow.
-    if: github.event_name != 'release' || !contains(github.event.release.assets.*.name, 'SHA256SUMS-linux.txt') || (github.repository == 'lode-notes/lode' && !github.event.release.prerelease && vars.LODE_UPDATER_PUBLIC_KEY != '')
-    runs-on: ubuntu-22.04
+    if: github.event_name != 'release' || !contains(github.event.release.assets.*.name, 'SHA256SUMS-linux.txt') || !contains(github.event.release.assets.*.name, 'SHA256SUMS-linux-arm64.txt') || (github.repository == 'lode-notes/lode' && !github.event.release.prerelease && vars.LODE_UPDATER_PUBLIC_KEY != '')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: amd64
+            bundles: deb,appimage,rpm
+            checksums: SHA256SUMS-linux.txt
+          - runner: ubuntu-22.04-arm
+            arch: arm64
+            bundles: deb,appimage
+            checksums: SHA256SUMS-linux-arm64.txt
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     concurrency:
-      group: ${{ github.event_name == 'release' && !github.event.release.prerelease && 'lode-flatpak-stable' || format('linux-{0}', github.run_id) }}
+      group: ${{ matrix.arch == 'amd64' && github.event_name == 'release' && !github.event.release.prerelease && 'lode-flatpak-stable' || format('linux-{0}-{1}', github.run_id, matrix.arch) }}
     env:
-      FLATPAK_REPO_URL: ${{ github.event_name == 'release' && !github.event.release.prerelease && vars.LODE_FLATPAK_REPO_URL || '' }}
-      BUILD_UPDATER: ${{ github.repository == 'lode-notes/lode' && github.event_name == 'release' && !github.event.release.prerelease && vars.LODE_UPDATER_PUBLIC_KEY != '' }}
+      FLATPAK_REPO_URL: ${{ matrix.arch == 'amd64' && github.event_name == 'release' && !github.event.release.prerelease && vars.LODE_FLATPAK_REPO_URL || '' }}
+      BUILD_UPDATER: ${{ matrix.arch == 'amd64' && github.repository == 'lode-notes/lode' && github.event_name == 'release' && !github.event.release.prerelease && vars.LODE_UPDATER_PUBLIC_KEY != '' }}
+      PACKAGE_ARCH: ${{ matrix.arch }}
+      LINUX_BUNDLES: ${{ matrix.bundles }}
+      LINUX_CHECKSUMS: ${{ matrix.checksums }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -47,7 +62,10 @@ jobs:
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-            flatpak ostree desktop-file-utils xvfb xdotool dbus
+            xvfb xdotool dbus
+          if [[ "$PACKAGE_ARCH" == amd64 ]]; then
+            sudo apt-get install -y flatpak ostree desktop-file-utils
+          fi
       - run: rustup update stable --no-self-update
       - run: npm ci
       - name: Build the Linux packages
@@ -61,15 +79,16 @@ jobs:
             node scripts/updater-config.mjs "$RUNNER_TEMP/lode-updater.json"
             updater_config=(--config "$RUNNER_TEMP/lode-updater.json")
           fi
-          npm run tauri -- build "${updater_config[@]}" --bundles deb,appimage -- --locked
+          npm run tauri -- build "${updater_config[@]}" --bundles "$LINUX_BUNDLES" -- --locked
       - name: Launch the AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
         run: |
-          version=$(node -p 'require("./package.json").version')
-          appimage="$PWD/src-tauri/target/release/bundle/appimage/Lode_${version}_amd64.AppImage"
-          test -x "$appimage"
-          xvfb-run -a dbus-run-session -- bash -eu -s -- "$appimage" <<'SMOKE'
+          shopt -s nullglob
+          appimage=(src-tauri/target/release/bundle/appimage/*.AppImage)
+          test "${#appimage[@]}" = 1
+          test -x "${appimage[0]}"
+          xvfb-run -a dbus-run-session -- bash -eu -s -- "${appimage[0]}" <<'SMOKE'
             "$1" &
             pid=$!
             trap 'kill "$pid" 2>/dev/null || true' EXIT
@@ -93,12 +112,27 @@ jobs:
           shopt -s nullglob
           deb=(src-tauri/target/release/bundle/deb/*.deb)
           test "${#deb[@]}" = 1
-          test "$(dpkg-deb -f "${deb[0]}" Architecture)" = amd64
+          test "$(dpkg-deb -f "${deb[0]}" Architecture)" = "$PACKAGE_ARCH"
           test "$(dpkg-deb -f "${deb[0]}" Version)" = "$(node -p 'require("./package.json").version')"
           sudo apt-get install -y "./${deb[0]}"
           status=0
           xvfb-run -a timeout 10s lode || status=$?
           test "$status" = 124
+      - name: Verify the RPM on Fedora
+        if: matrix.arch == 'amd64'
+        run: |
+          shopt -s nullglob
+          rpm=(src-tauri/target/release/bundle/rpm/*.rpm)
+          test "${#rpm[@]}" = 1
+          version=$(node -p 'require("./package.json").version')
+          docker run --rm -i -v "$PWD/${rpm[0]}:/tmp/lode.rpm:ro" fedora:latest \
+            bash -eu -o pipefail -s -- "$version" <<'RPM_CHECK'
+          test "$(rpm -qp --queryformat '%{VERSION} %{ARCH}' /tmp/lode.rpm)" = "$1 x86_64"
+          dnf install -y /tmp/lode.rpm
+          test -f /usr/share/applications/Lode.desktop
+          ldd /usr/bin/lode | tee /tmp/lode-libraries.txt
+          if grep -F 'not found' /tmp/lode-libraries.txt; then exit 1; fi
+          RPM_CHECK
       - name: Build the signed Flatpak
         if: env.FLATPAK_REPO_URL != ''
         env:
@@ -124,20 +158,25 @@ jobs:
           unset FLATPAK_GPG_PRIVATE_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
           bash scripts/package-flatpak.sh src-tauri/target/release/bundle/deb/*.deb "$RUNNER_TEMP/lode-linux-packages"
       - name: Build the standalone Flatpak
-        if: env.FLATPAK_REPO_URL == ''
+        if: matrix.arch == 'amd64' && env.FLATPAK_REPO_URL == ''
         run: bash scripts/package-flatpak.sh src-tauri/target/release/bundle/deb/*.deb "$RUNNER_TEMP/lode-linux-packages"
       - name: Checksum the Linux packages
         run: |
           packages="$RUNNER_TEMP/lode-linux-packages"
+          mkdir -p "$packages"
           cp src-tauri/target/release/bundle/deb/*.deb "$packages/"
           cp src-tauri/target/release/bundle/appimage/*.AppImage "$packages/"
+          if [[ "$PACKAGE_ARCH" == amd64 ]]; then
+            cp src-tauri/target/release/bundle/rpm/*.rpm "$packages/"
+          fi
           if [[ "$BUILD_UPDATER" == true ]]; then
             cp src-tauri/target/release/bundle/appimage/*.AppImage.sig "$packages/"
           fi
           cd "$packages"
           shopt -s nullglob
-          sha256sum *.deb *.AppImage *.AppImage.sig *.flatpak *.flatpakref > SHA256SUMS-linux.txt
+          sha256sum *.deb *.AppImage *.AppImage.sig *.rpm *.flatpak *.flatpakref > "$LINUX_CHECKSUMS"
       - name: Install and launch the Flatpak
+        if: matrix.arch == 'amd64'
         run: |
           sudo systemctl start dbus.service
           XDG_RUNTIME_DIR=$(mktemp -d)
@@ -196,9 +235,10 @@ jobs:
           curl --fail --silent --show-error "${FLATPAK_REPO_URL%/}/lode.flatpakref" | cmp - "$packages/lode.flatpakref"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: lode-linux-amd64
+          name: lode-linux-${{ matrix.arch }}
           path: ${{ runner.temp }}/lode-linux-packages/
           if-no-files-found: error
+          retention-days: 7
 
   publish-linux:
     if: github.event_name == 'release'
@@ -212,23 +252,25 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: lode-linux-amd64
+          pattern: lode-linux-*
+          merge-multiple: true
       - name: Attach Linux packages to the release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           sha256sum --check --strict SHA256SUMS-linux.txt
+          sha256sum --check --strict SHA256SUMS-linux-arm64.txt
           release=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets)
           pending=()
-          publish_checksums=false
+          checksums=()
           shopt -s nullglob
-          for asset in *.deb *.AppImage *.AppImage.sig *.flatpak *.flatpakref SHA256SUMS-linux.txt; do
+          for asset in *.deb *.AppImage *.AppImage.sig *.rpm *.flatpak *.flatpakref SHA256SUMS-linux*.txt; do
             published=$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | (.digest // "unknown")' <<< "$release")
             digest=$(sha256sum "$asset" | cut -d ' ' -f1)
             if [[ -z "$published" ]]; then
-              if [[ "$asset" == SHA256SUMS-linux.txt ]]; then
-                publish_checksums=true
+              if [[ "$asset" == SHA256SUMS-linux*.txt ]]; then
+                checksums+=("$asset")
               else
                 pending+=("$asset")
               fi
@@ -240,9 +282,67 @@ jobs:
           if (( ${#pending[@]} )); then
             gh release upload "$RELEASE_TAG" "${pending[@]}" --repo "$GITHUB_REPOSITORY"
           fi
-          if [[ "$publish_checksums" == true ]]; then
-            gh release upload "$RELEASE_TAG" SHA256SUMS-linux.txt --repo "$GITHUB_REPOSITORY"
+          if (( ${#checksums[@]} )); then
+            gh release upload "$RELEASE_TAG" "${checksums[@]}" --repo "$GITHUB_REPOSITORY"
           fi
+
+  publish-linux-nix:
+    if: ${{ !cancelled() && github.event_name == 'release' && (needs.publish-linux.result == 'success' || needs.linux.result == 'skipped') }}
+    needs: [linux, publish-linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    concurrency:
+      group: linux-nix-release-${{ github.event.release.id }}
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Prepare the release flake
+        id: flake
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -er '.version' package.json)
+          test "$RELEASE_TAG" = "v$version"
+          assets=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets)
+          if jq -e 'any(.assets[]; .name == "lode-nix-flake.tar.gz")' <<< "$assets" >/dev/null; then
+            exit 0
+          fi
+          mkdir "$RUNNER_TEMP/lode-nix"
+          cp scripts/nix/flake.nix "$RUNNER_TEMP/lode-nix/"
+          jq -e --arg version "$version" --arg repo "$GITHUB_REPOSITORY" '
+            def appimage($arch):
+              "Lode_\($version)_\($arch).AppImage" as $name
+              | .assets[] | select(.name == $name)
+              | {name, sha256: (.digest | capture("^sha256:(?<hex>[0-9a-f]{64})$").hex)};
+            {version: $version, repository: $repo, appimages: {
+              "x86_64-linux": appimage("amd64"),
+              "aarch64-linux": appimage("aarch64")
+            }}
+          ' <<< "$assets" > "$RUNNER_TEMP/lode-nix/release.json"
+          echo 'build=true' >> "$GITHUB_OUTPUT"
+      - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
+        if: steps.flake.outputs.build == 'true'
+      - name: Build and verify the release flake
+        if: steps.flake.outputs.build == 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          nix flake lock ./lode-nix
+          tar -czf lode-nix-flake.tar.gz lode-nix
+          flake="tarball+file://$PWD/lode-nix-flake.tar.gz"
+          nix flake check --all-systems --no-build --no-update-lock-file "$flake"
+          nix build --no-update-lock-file --out-link lode-nix-result "$flake"
+          test -x lode-nix-result/bin/lode
+          test -f lode-nix-result/share/applications/Lode.desktop
+      - name: Attach the Nix flake to the release
+        if: steps.flake.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/lode-nix-flake.tar.gz" --repo "$GITHUB_REPOSITORY"
 
   updater-windows:
     if: github.repository == 'lode-notes/lode' && github.event_name == 'release' && !github.event.release.prerelease && vars.LODE_UPDATER_PUBLIC_KEY != ''
