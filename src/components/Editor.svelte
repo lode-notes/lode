@@ -84,7 +84,8 @@
   import { markdownEditor, markdownWithPluginSyntax } from '../lib/markdown-syntax';
   import { emptyMarkdownSerializers, emptyMarkdownSyntax, withMarkdownSyntax } from '../lib/plugin-markdown';
   import type { MarkdownSerializer, MarkdownSyntaxRule } from '../lib/plugin-markdown';
-  import { editorFootnoteNotes, editorFootnotes, liveFoldArrows, liveHeadingColors, liveListPattern, livePluginMarkdown, livePreview, registerLiveMarkdownCleanup, renderedTablePosition, setEditorTask } from '../lib/live-editor';
+  import { automaticFootnotes, editorFootnoteNotes, editorFootnotes, footnoteEditPrompt, liveFoldArrows, liveHeadingColors, liveListPattern, livePluginMarkdown, livePreview, registerLiveMarkdownCleanup, renderedTablePosition, setEditorTask } from '../lib/live-editor';
+  import type { FootnotePlacement } from '../lib/footnote-placement';
   import type { NoteAnalysisClient } from '../lib/note-analysis-client';
   import { focusLiveTableCell } from '../lib/live-table';
   import { lintMarkdown } from '../lib/markdown-quality';
@@ -119,6 +120,7 @@
     markdownLint = false, showPasteOptions = true, onpasteoptionschange, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, allowAttachments = false, attachmentLink, ontoggleoverwrite,
     oncommanderror, oncopy, oninserttemplate, oninsertemoji, oninsertfootnote, onfindreplace, transform, analyzeFootnotes,
+    newFootnotePlacement = 'document', showFootnotePrompt = true,
   }: MarkdownPreviewOptions & {
     value: string | Text;
     noteSource?: (path: string) => string | undefined;
@@ -171,6 +173,8 @@
     oninsertemoji: () => void;
     oninsertfootnote: () => void | Promise<void>;
     analyzeFootnotes?: NoteAnalysisClient['footnotes'];
+    newFootnotePlacement?: FootnotePlacement;
+    showFootnotePrompt?: boolean;
     transform?: PluginModule['paste'];
   } = $props();
 
@@ -310,11 +314,15 @@
     applyCheckbox,
     () => !readonly && !fileChangePending,
     pasteLiveTable,
+    (number, returning) => returning ? t('Back to text for footnote {number}', { number }) : t('Footnote {number}', { number }),
   );
+  const autoFootnotes = automaticFootnotes(() => newFootnotePlacement, () => !readonly && !fileChangePending, () => showFootnotePrompt);
+  const footnotePrompt = footnoteEditPrompt(() => t('Edit footnote'));
 
   $effect(() => {
     const view = editor;
-    const extension = live ? [preview, headingMouseSelection, listPattern ? liveListPattern.of(listPattern) : []] : [];
+    const extension = live ? [preview, autoFootnotes, headingMouseSelection, showFootnotePrompt ? footnotePrompt : [],
+      listPattern ? liveListPattern.of(listPattern) : []] : [];
     view?.dispatch({ effects: display.reconfigure(extension) });
   });
 

@@ -720,6 +720,54 @@ test('footnote clicks jump to definitions and return to the chosen reference', {
   ].join('\n'));
 }));
 
+test('Live Preview creates, edits, and removes a typed footnote as part of the note', { timeout: 60000 }, () => withApp(async (page) => {
+  await runPaletteCommand(page, 'Open settings');
+  const settings = page.getByRole('dialog', { name: 'General', exact: true });
+  const placement = settings.getByLabel('New footnote placement');
+  assert.equal(await placement.inputValue(), 'document');
+  assert.deepEqual(await placement.locator('option').evaluateAll((options) => options.map(({ value }) => value)), ['document', 'h1', 'heading']);
+  await placement.selectOption('h1');
+  await settings.getByRole('button', { name: 'Close dialog' }).click();
+
+  const editor = page.getByRole('textbox', { name: 'Markdown editor' });
+  const lines = editor.locator('.cm-line');
+  const inline = editor.getByRole('button', { name: 'Footnote 1', exact: true });
+  assert.equal(await inline.evaluate((element) => getComputedStyle(element).verticalAlign), 'super');
+  await inline.click();
+  await lines.filter({ hasText: '^[Inline citation]' }).waitFor();
+
+  await lines.filter({ hasText: 'Lead sentence.' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('[^source');
+  await page.keyboard.insertText(']');
+  const prompt = page.getByRole('button', { name: 'Edit footnote', exact: true });
+  await prompt.click();
+  await prompt.waitFor({ state: 'hidden' });
+  await page.keyboard.insertText('Citation text');
+  const definition = lines.filter({ hasText: '[^source]: Citation text' });
+  await definition.waitFor();
+  const documentLines = await lines.allTextContents();
+  assert.ok(documentLines.findIndex((line) => line.includes('Citation text')) < documentLines.indexOf('Next heading'));
+  await editor.getByRole('button', { name: 'Back to text for footnote 2' }).click();
+  await lines.filter({ hasText: 'Lead sentence.[^source]' }).waitFor();
+
+  await page.keyboard.press('End');
+  for (const _ of '[^source]') await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Backspace');
+  await definition.waitFor({ state: 'detached' });
+  await page.keyboard.press('Control+z');
+  await definition.waitFor();
+
+  await lines.filter({ hasText: 'Last sentence.' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('[^other]');
+  await prompt.waitFor();
+  await page.keyboard.press('ArrowLeft');
+  await prompt.waitFor({ state: 'hidden' });
+}, () => {
+  localStorage.setItem('lode.sample-notes.v1.Start here.md', '# First heading\n\nIntro.^[Inline citation]\n\nLead sentence.\n\n## Details\n\nDetails.\n\n# Next heading\n\nLast sentence.');
+}));
+
 test('Live Preview skips superseded footnote analyses and shares the current result with navigation', { timeout: 60000 }, () => withApp(async (page) => {
   const editor = page.getByRole('textbox', { name: 'Markdown editor' });
   const reference = (number) => editor.getByRole('button', { name: `Footnote ${number}`, exact: true });

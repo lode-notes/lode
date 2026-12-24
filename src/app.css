@@ -504,6 +504,9 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .live-editor .cm-footnote-ref { font-size: .78em; vertical-align: super; }
 .live-editor .cm-footnote-back { margin-inline-start: .35em; }
 .live-editor :is(.cm-footnote-ref, .cm-footnote-back):hover { text-decoration: underline; }
+.live-editor .cm-footnote-prompt { background: var(--surface); border: 1px solid var(--line); border-radius: var(--lode-control-radius); }
+.live-editor .cm-footnote-prompt button { padding: 4px 8px; color: var(--link); font-size: .85rem; }
+.live-editor .cm-footnote-prompt button:hover { text-decoration: underline; }
 .live-editor .editor-inline-code { background: var(--quote); border-radius: 3px; font-size: .88em; }
 .live-editor .cm-line.cm-live-quote { border-inline-start: var(--style-workspace-quote-border, 3px) solid var(--accent); padding-inline-start: 12px; background: var(--quote); }
 .live-editor .cm-line.cm-live-code-line { padding-inline: 10px; background: var(--quote); color: var(--code); font: var(--source-size, 13px)/1.75 var(--mono); }

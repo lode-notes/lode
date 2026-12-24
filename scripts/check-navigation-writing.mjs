@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { createServer } from 'vite';
-import { compile } from 'svelte/compiler';
+import { createServer, transformWithEsbuild } from 'vite';
+import { compile, compileModule } from 'svelte/compiler';
 import { EditorState } from '@codemirror/state';
 
 const server = await createServer({
   configFile: false,
-  plugins: [{ name: 'compile-svelte-for-ssr', transform(source, filename) {
+  plugins: [{ name: 'compile-svelte-for-ssr', async transform(source, filename) {
     if (filename.endsWith('.svelte')) return compile(source, { filename, generate: 'server' }).js;
+    if (filename.endsWith('.svelte.ts')) {
+      const { code } = await transformWithEsbuild(source, filename);
+      return compileModule(code, { filename, generate: 'server' }).js;
+    }
   } }],
   optimizeDeps: { noDiscovery: true, include: [] },
   server: { middlewareMode: true, ws: false, watch: null },
@@ -18,7 +22,7 @@ const { bookmarkId, normalizeBookmarks } = await server.ssrLoadModule('/src/lib/
 const { analyzeNote, findHeading, focusedMarkdownBlock, noteBlockAt, noteFootnotes, noteFragment, noteOutline, prepareMarkdownNote, renderMarkdownMarkup, replaceEmbeddedBlock, wikiSyntax } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { outlinePattern, orderedListLabel, parseOrderedListPattern } = await server.ssrLoadModule('/src/lib/ordered-list-style.ts');
 const { linkMention, mentionOccurrences, mentionPattern } = await server.ssrLoadModule('/src/lib/note-links.ts');
-const { markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts');
+const { automaticFootnotes, markdownEditor } = await server.ssrLoadModule('/src/lib/live-editor.ts');
 const { tagRename } = await server.ssrLoadModule('/src/lib/note-tag-rename.ts');
 const { noteMetadata } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { insertTable, navigateTable, planTablePaste, readClipboardGrid, resizeTable, runTableCommand, tableAt } = await server.ssrLoadModule('/src/lib/markdown-tables.ts');
@@ -78,6 +82,49 @@ test('footnote navigation prefers the reference under a shared cursor boundary',
   assert.equal(first.references[0].to, second.references[0].from);
   assert.deepEqual(footnoteDestination([first, second], second.references[0].from), second.definition);
   assert.deepEqual(footnoteDestination([first, second], second.references[0].to), second.definition);
+});
+
+test('typing a footnote creates one definition and deleting the last reference removes it', () => {
+  let state = EditorState.create({ doc: 'Text [^Survey', extensions: automaticFootnotes(() => 'document', () => true) });
+  const type = (from, insert) => {
+    state = state.update({ changes: { from, insert }, selection: { anchor: from + insert.length }, userEvent: 'input.type' }).state;
+  };
+  const remove = ({ from, to }) => {
+    state = state.update({ changes: { from, to }, userEvent: 'delete.selection' }).state;
+  };
+  type(state.doc.length, ']');
+  assert.equal(state.doc.toString(), 'Text [^Survey]\n\n[^Survey]: \n');
+  assert.equal(state.selection.main.head, 'Text [^Survey]'.length);
+  type(state.doc.line(3).to, 'A source');
+  type(state.doc.line(1).to, ' and [^survey]');
+  let [note] = noteFootnotes(state.doc.toString());
+  assert.equal(note.references.length, 2);
+  remove(note.references[0]);
+  [note] = noteFootnotes(state.doc.toString());
+  assert.equal(note.text, 'A source');
+  remove(note.references[0]);
+  assert.deepEqual(noteFootnotes(state.doc.toString()), []);
+});
+
+test('new footnotes respect section boundaries and ignore code and escaped references', () => {
+  const text = '# First\n\n## Detail\n\nText\n\n## Another\n\n# Last\n';
+  for (const [placement, following] of [['document', ''], ['h1', '# Last\n'], ['heading', '## Another\n\n# Last\n']]) {
+    const state = EditorState.create({ doc: text, extensions: automaticFootnotes(() => placement, () => true) });
+    const next = state.update({ changes: { from: text.indexOf('Text') + 4, insert: '[^1]' }, userEvent: 'input.type' }).newDoc.toString();
+    assert.ok(next.endsWith(`[^1]: \n${following ? '\n' + following : ''}`), placement);
+  }
+  for (const source of ['`[^code]`', '\\[^escaped]', '```md\n[^code]\n```']) {
+    const state = EditorState.create({ extensions: automaticFootnotes(() => 'document', () => true) });
+    assert.equal(state.update({ changes: { from: 0, insert: source }, userEvent: 'input.type' }).newDoc.toString(), source);
+  }
+});
+
+test('a typed definition replaces the unused footnote placeholder', () => {
+  const state = EditorState.create({ doc: '[^Source', extensions: automaticFootnotes(() => 'document', () => true) });
+  const completed = state.update({ changes: { from: state.doc.length, insert: ']' }, userEvent: 'input.type' }).state;
+  const defined = completed.update({ changes: { from: '[^Source]'.length, insert: ': The citation' }, userEvent: 'input.type' }).newDoc.toString();
+  assert.equal(defined.match(/\[\^Source\]:/g)?.length, 1);
+  assert.equal(noteFootnotes(defined)[0]?.text, 'The citation');
 });
 
 test('the formatting toolbar defaults to shown and preserves saved visibility choices', () => {

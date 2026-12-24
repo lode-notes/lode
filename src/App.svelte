@@ -238,6 +238,7 @@
   import { focusedMarkdownBlock, headingId, noteBlockAt, noteFragment, noteOutline, shiftSectionHeadingLevels } from './lib/markdown';
   import { taskMarkerChange } from './lib/markdown-tasks';
   import { contentsChange, dateFormatsKey, defaultDateFormats, footnoteDestination, loadDateFormats, namedFootnoteEdits, projectLinkMarkdown } from './lib/note-insertions';
+  import { footnotePromptKey, loadNewFootnotePlacement, newFootnotePlacementKey, newFootnotePlacements, normalizeNewFootnotePlacement } from './lib/footnote-placement';
   import { formatLocalDate } from './lib/local-date';
   import type { DateInsertion, ProjectLinkChoice } from './lib/note-insertions';
   import { moveSection } from './lib/outline';
@@ -794,6 +795,8 @@
   let ocrSetupStatus = $state('');
   let cleanPasteEnabled = $state(loadEnabledPreference(cleanPasteKey, true));
   let showPasteOptions = $state(loadEnabledPreference(pasteOptionsStorageKey, true));
+  let newFootnotePlacement = $state(loadNewFootnotePlacement());
+  let showFootnotePrompt = $state(loadEnabledPreference(footnotePromptKey, true));
   let modalError = $state('');
   let uiError = $state('');
   let importingAttachments = $state(false);
@@ -1943,7 +1946,7 @@
     return {
       interfaceLanguage: language.preference,
       appearance: theme, layout, caret: caretPreferences, keyboard, links: model.linkSettings, orderedLists, contextMenu: contextMenuMode,
-      ...performanceSettings, closeToTray, minimizeToTray, showPasteOptions, backups: model.backupSettings,
+      ...performanceSettings, closeToTray, minimizeToTray, showPasteOptions, newFootnotePlacement, showFootnotePrompt, backups: model.backupSettings,
       newNoteFrontmatter: model.newNoteFrontmatter,
       fileTrees: [...vaults].map((vault) => ({ vault, preferences: vault === vaultKey ? treePreferences : loadTreePreferences(vault) })),
       bookmarks, workspaces: savedWorkspaces, recentVaults,
@@ -1967,6 +1970,8 @@
     closeToTray = settings.closeToTray;
     minimizeToTray = settings.minimizeToTray;
     showPasteOptions = settings.showPasteOptions;
+    newFootnotePlacement = settings.newFootnotePlacement;
+    showFootnotePrompt = settings.showFootnotePrompt;
     model.updateBackupSettings(settings.backups, false);
     model.updateLinkSettings(settings.links, false);
     model.updateNewNoteFrontmatter(settings.newNoteFrontmatter, false);
@@ -7080,7 +7085,7 @@
       if (!target || !canApplyNoteInsertion(target)) throw new Error('The active note changed. Reopen the command to insert here.');
       const at = target.selection.to;
       const label = footnoteName.trim();
-      const changes = namedFootnoteEdits(target.note, at, label, footnoteBody.trim());
+      const changes = namedFootnoteEdits(target.note, at, label, footnoteBody.trim(), newFootnotePlacement);
       if (!target.editor.applySourceEdits(changes, target.note, at + label.length + 3)) {
         throw new Error('The active note changed. Reopen the command to insert here.');
       }
@@ -8408,6 +8413,8 @@
     }
     if (event.key === cleanPasteKey || event.key === null) cleanPasteEnabled = loadEnabledPreference(cleanPasteKey, true);
     if (event.key === pasteOptionsStorageKey || event.key === null) showPasteOptions = loadEnabledPreference(pasteOptionsStorageKey, true);
+    if (event.key === newFootnotePlacementKey || event.key === null) newFootnotePlacement = loadNewFootnotePlacement();
+    if (event.key === footnotePromptKey || event.key === null) showFootnotePrompt = loadEnabledPreference(footnotePromptKey, true);
     if (event.key === null || event.key.startsWith(builtInSettingsPrefix)) builtInSettingsRevision++;
     if (event.key === sampleProjectStorageKey || event.key?.startsWith(sampleNoteStoragePrefix)) retargetVaultPaths(model.syncSamples());
   }}
@@ -8893,7 +8900,7 @@
                     {:then { default: Editor }}
                       {#key editorKey}
                           <Editor bind:this={ui.editor} value={document.draftDocument} {title} {titleIcon} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
-                          quietFileChange={quietWorkspaceChange} {analyzeFootnotes}
+                          quietFileChange={quietWorkspaceChange} {analyzeFootnotes} {newFootnotePlacement} {showFootnotePrompt}
                           showLineNumbers={layout.lineNumbers && !distractionFree} showFoldArrows={layout.foldArrows && !distractionFree}
                           toolbar={singlePane ? 'hidden' : layout.formattingToolbar}
                           showInsert={panelButtonVisible('insert')} insertMenuOpen={menuRequest?.row === id && !!menuRequest.trigger}
@@ -9857,6 +9864,31 @@
           orderedLists = settings;
           saveOrderedListSettings(settings);
         }} />
+        <div class="settings-row">
+          <div>
+            <label for="new-footnote-placement">{t('New footnote placement')}</label>
+            <p id="new-footnote-placement-description" class="muted setting-description">{t('Where to put new definitions when the note has no footnote placement of its own.')}</p>
+          </div>
+          <select id="new-footnote-placement" value={newFootnotePlacement} aria-describedby="new-footnote-placement-description" onchange={(event) => {
+            newFootnotePlacement = normalizeNewFootnotePlacement(event.currentTarget.value);
+            try { localStorage.setItem(newFootnotePlacementKey, newFootnotePlacement); } catch { /* Storage unavailable */ }
+          }}>
+            {#each newFootnotePlacements as placement (placement)}
+              <option value={placement}>{placement === 'document' ? t('End of note') : placement === 'h1' ? t('End of Heading 1 section') : t('End of current heading section')}</option>
+            {/each}
+          </select>
+        </div>
+        <div class="settings-row">
+          <div>
+            <label for="footnote-prompt">{t('Show footnote editing prompt')}</label>
+            <p id="footnote-prompt-description" class="muted setting-description">{t('Offer to jump to the definition after typing a new footnote reference in Live Preview.')}</p>
+          </div>
+          <input id="footnote-prompt" type="checkbox" class="settings-switch" role="switch" checked={showFootnotePrompt}
+            aria-describedby="footnote-prompt-description" onchange={(event) => {
+              showFootnotePrompt = event.currentTarget.checked;
+              saveEnabledPreference(footnotePromptKey, showFootnotePrompt);
+            }} />
+        </div>
         <div class="settings-row">
           <div>
             <label for="markdown-lint">{t('Markdown linting')}</label>

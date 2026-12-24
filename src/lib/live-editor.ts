@@ -1,11 +1,11 @@
-import { Facet, RangeSet, StateEffect, StateField } from '@codemirror/state';
-import type { EditorState, Range } from '@codemirror/state';
-import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, gutterLineClass } from '@codemirror/view';
-import type { DecorationSet, ViewUpdate } from '@codemirror/view';
+import { ChangeSet, EditorState, Facet, RangeSet, StateEffect, StateField } from '@codemirror/state';
+import type { ChangeSpec, Range, Text } from '@codemirror/state';
+import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, gutterLineClass, keymap, showTooltip } from '@codemirror/view';
+import type { DecorationSet, Tooltip, ViewUpdate } from '@codemirror/view';
 import { foldEffect, foldable, foldedRanges, syntaxTree, unfoldEffect } from '@codemirror/language';
 import { isolateHistory } from '@codemirror/commands';
 import { mediaKind } from './attachments';
-import { renderMarkdown, renderMarkdownInline, wikiSyntax } from './markdown';
+import { noteFootnotes, renderMarkdown, renderMarkdownInline, wikiSyntax } from './markdown';
 import type { NoteFootnote } from './markdown';
 import { displayMathAt } from './markdown-math';
 import { emptyMarkdownSerializers, emptyMarkdownSyntax, pluginInlineAt, withMarkdownSerializers, withMarkdownSyntax } from './plugin-markdown';
@@ -28,6 +28,8 @@ import { isOrderedListDirective } from './ordered-list-style';
 import type { OrderedListMarker } from './ordered-list-style';
 import type { PluginTaskEdit } from '@lode/plugin-sdk';
 import { markdownSnapshot } from './editor-text';
+import { footnoteDefinitionChange } from './note-insertions';
+import type { FootnotePlacement } from './footnote-placement';
 
 export { markdownEditor } from './markdown-syntax';
 
@@ -170,6 +172,7 @@ interface FootnoteOrigin {
   reference: number;
 }
 const footnoteJump = StateEffect.define<FootnoteOrigin>();
+const offerFootnoteEdit = StateEffect.define<(FootnoteOrigin & { pos: number }) | undefined>();
 const setFootnotes = StateEffect.define<readonly NoteFootnote[]>();
 const noFootnotes: readonly NoteFootnote[] = [];
 const footnoteRules = (state: EditorState) => state.facet(livePluginMarkdown).rules;
@@ -196,6 +199,85 @@ const footnoteState = StateField.define<{ notes: readonly NoteFootnote[]; origin
 
 export function editorFootnoteNotes(state: EditorState) {
   return state.field(footnoteState, false)?.notes ?? noFootnotes;
+}
+
+function namedFootnoteMarkers(doc: Text, from: number, to: number) {
+  const start = doc.lineAt(from).from;
+  const lines = doc.sliceString(start, doc.lineAt(to).to);
+  return Array.from(lines.matchAll(/\[\^[^\]\s]+\]/g), (match) => ({ from: start + match.index, to: start + match.index + match[0].length }));
+}
+
+export function automaticFootnotes(placement: () => FootnotePlacement, canEdit: () => boolean, showPrompt = () => false) {
+  return EditorState.transactionFilter.of((transaction) => {
+    const typing = transaction.isUserEvent('input.type');
+    if (!transaction.docChanged || !canEdit() || transaction.startState.readOnly ||
+      !(typing || transaction.isUserEvent('delete') || transaction.isUserEvent('input.paste') || transaction.isUserEvent('input.drop'))) return transaction;
+
+    const { startState, newDoc, changes } = transaction;
+    const before = startState.doc;
+    const closingBrackets = new Set<number>();
+    let touchesReference = false;
+    changes.iterChanges((from, to, newFrom, newTo, insert) => {
+      const text = insert.toString();
+      if (typing && text.includes(']')) {
+        for (const marker of namedFootnoteMarkers(newDoc, newFrom, newTo)) {
+          if (newFrom < marker.to && marker.to <= newTo) closingBrackets.add(marker.to);
+        }
+      }
+      if (!touchesReference) {
+        touchesReference = namedFootnoteMarkers(before, from, to).some((marker) =>
+          (marker.from < to && from < marker.to) || (from === marker.to && text.startsWith(':')));
+      }
+    });
+    if (!touchesReference && !closingBrackets.size) return transaction;
+
+    return withMarkdownSyntax(footnoteRules(startState), () => {
+      const source = markdownSnapshot(newDoc);
+      const after = new Map(noteFootnotes(source).map((note) => [note.id, note]));
+      const removed: ChangeSpec[] = [];
+      if (touchesReference) {
+        for (const note of noteFootnotes(markdownSnapshot(before))) {
+          if (!note.definition || !note.references.length || after.get(note.id)?.references.length) continue;
+          const from = changes.mapPos(note.definition.from, 1);
+          const to = changes.mapPos(note.definition.to, -1);
+          if (to <= from || before.sliceString(note.definition.from, note.definition.to) !== newDoc.sliceString(from, to)) continue;
+          const current = after.get(note.id)?.definition;
+          // A colon can turn a standalone reference into a hand-written definition.
+          if (!current || (current.from !== from && note.text?.trim())) continue;
+          const line = newDoc.lineAt(from);
+          if (!/^ {0,3}$/.test(newDoc.sliceString(line.from, from))) continue;
+          removed.push({ from: line.from, to: source[to] === '\n' ? to + 1 : to });
+        }
+      }
+
+      const additions = [];
+      for (const { id, label, definition, references } of after.values()) {
+        if (!label || definition) continue;
+        const reference = references.find(({ to }) => closingBrackets.has(to));
+        if (!reference) continue;
+        const name = newDoc.sliceString(reference.from + 2, reference.to - 1);
+        additions.push({ id, reference, change: footnoteDefinitionChange(source, reference.from, name, '', placement()) });
+      }
+
+      if (!additions.length && !removed.length) return transaction;
+      const planned = ChangeSet.of([...removed, ...additions.map(({ change }) => change)], newDoc.length);
+      if (!additions.length) return [transaction, { changes: planned, sequential: true }];
+      const parsed = noteFootnotes(markdownSnapshot(planned.apply(newDoc)));
+      const definitions = new Map(parsed.map(({ id, definition }) => [id, definition]));
+      // An unfinished code fence can swallow a definition inserted at the end.
+      const valid = additions.filter(({ id }) => definitions.get(id));
+      const extra = valid.length === additions.length ? planned : ChangeSet.of([...removed, ...valid.map(({ change }) => change)], newDoc.length);
+      if (extra.empty) return transaction;
+      const selection = transaction.newSelection;
+      const offer = selection.ranges.length === 1 && selection.main.empty && showPrompt()
+        ? valid.find(({ reference }) => reference.to === selection.main.head) : undefined;
+      const definition = offer && (extra === planned ? definitions.get(offer.id) :
+        noteFootnotes(markdownSnapshot(extra.apply(newDoc))).find(({ id }) => id === offer.id)?.definition);
+      const effects = offer && definition ? offerFootnoteEdit.of({ definition: definition.from,
+        reference: extra.mapPos(offer.reference.from, 1), pos: extra.mapPos(offer.reference.to, -1) }) : undefined;
+      return [transaction, { changes: extra, effects, sequential: true }];
+    });
+  });
 }
 
 export function editorFootnotes(analyze: (source: string, rules: readonly MarkdownSyntaxRule[]) => Promise<readonly NoteFootnote[]>) {
@@ -242,30 +324,90 @@ export function editorFootnotes(analyze: (source: string, rules: readonly Markdo
   })];
 }
 
+function jumpLiveFootnote(view: EditorView, anchor: number, origin?: FootnoteOrigin) {
+  const effects: StateEffect<unknown>[] = [EditorView.scrollIntoView(anchor, { y: 'nearest' })];
+  foldedRanges(view.state).between(anchor, anchor, (from, to) => {
+    if (from < anchor && anchor <= to) effects.push(unfoldEffect.of({ from, to }));
+  });
+  if (origin) effects.push(footnoteJump.of(origin));
+  view.dispatch({ selection: { anchor }, effects });
+  view.focus();
+}
+
+function editLiveFootnote(view: EditorView, origin: FootnoteOrigin) {
+  const line = view.state.doc.lineAt(origin.definition);
+  const prefix = /^ {0,3}\[\^[^\]\s]+\]:[ \t]*/.exec(line.text)?.[0];
+  jumpLiveFootnote(view, prefix ? line.from + prefix.length : origin.definition, origin);
+}
+
+export function footnoteEditPrompt(label: () => string) {
+  const prompt = StateField.define<Tooltip | null>({
+    create: () => null,
+    update(previous, transaction) {
+      const offer = transaction.effects.find((effect) => effect.is(offerFootnoteEdit));
+      if (offer?.value) {
+        const origin = offer.value;
+        return { pos: origin.pos, above: true, create(view) {
+          const dom = document.createElement('div');
+          dom.className = 'cm-footnote-prompt';
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = label();
+          button.setAttribute('aria-keyshortcuts', 'Alt+Enter');
+          button.addEventListener('mousedown', (event) => event.preventDefault());
+          button.addEventListener('click', () => editLiveFootnote(view, origin));
+          dom.append(button);
+          return { dom };
+        } };
+      }
+      return offer || transaction.docChanged || transaction.selection ? null : previous;
+    },
+    provide: (field) => showTooltip.from(field),
+  });
+  const dismiss = (view: EditorView) => {
+    if (!view.state.field(prompt)) return false;
+    view.dispatch({ effects: offerFootnoteEdit.of(undefined) });
+    return true;
+  };
+  return [prompt, keymap.of([
+    { key: 'Escape', run: dismiss },
+    { key: 'Alt-Enter', run(view) {
+      const button = view.dom.querySelector<HTMLButtonElement>('.cm-footnote-prompt > button');
+      if (!button) return false;
+      button.click();
+      return true;
+    } },
+  ]), EditorView.domEventHandlers({
+    blur: (_event, view) => { dismiss(view); },
+    mousedown(event, view) {
+      if (!(event.target instanceof Element && event.target.closest('.cm-footnote-prompt'))) dismiss(view);
+    },
+  })];
+}
+
 class FootnoteJump extends WidgetType {
-  constructor(readonly number: number, readonly definition: number, readonly reference: number, readonly returning = false) { super(); }
+  constructor(readonly number: number, readonly label: string, readonly definition: number | undefined, readonly reference: number,
+    readonly returning = false, readonly text?: string) { super(); }
   eq(other: FootnoteJump) {
-    return this.number === other.number && this.definition === other.definition &&
-      this.reference === other.reference && this.returning === other.returning;
+    return this.number === other.number && this.label === other.label && this.definition === other.definition &&
+      this.reference === other.reference && this.returning === other.returning && this.text === other.text;
   }
   toDOM(view: EditorView) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = this.returning ? 'cm-footnote-back' : 'cm-footnote-ref';
-    button.textContent = this.returning ? '↩' : String(this.number);
-    const label = this.returning ? `Back to text for footnote ${this.number}` : `Footnote ${this.number}`;
-    button.setAttribute('aria-label', label);
-    button.title = label;
-    button.addEventListener('click', () => {
-      const anchor = this.returning ? this.reference : this.definition;
-      const effects = [EditorView.scrollIntoView(anchor, { y: 'nearest' })];
-      view.dispatch({
-        selection: { anchor },
-        effects: this.returning ? effects : [...effects, footnoteJump.of({ definition: this.definition, reference: this.reference })],
+    const { definition, reference } = this;
+    const marker = definition === undefined && view.state.readOnly ? document.createElement('span') : document.createElement('button');
+    marker.className = this.returning ? 'cm-footnote-back' : 'cm-footnote-ref';
+    marker.textContent = this.returning ? '↩' : String(this.number);
+    marker.setAttribute('aria-label', this.label);
+    marker.title = this.text?.trim() || this.label;
+    if (marker instanceof HTMLButtonElement) {
+      marker.type = 'button';
+      marker.addEventListener('click', () => {
+        if (this.returning) jumpLiveFootnote(view, reference);
+        else if (definition === undefined) jumpLiveFootnote(view, reference + 2);
+        else editLiveFootnote(view, { definition, reference });
       });
-      view.focus();
-    });
-    return button;
+    }
+    return marker;
   }
   ignoreEvent() { return true; }
 }
@@ -289,7 +431,8 @@ function textAttributeMark(attributes: TextAttributes, link?: Record<string, str
   return Decoration.mark({ tagName: attributes.script, class: className, attributes: { ...link, style: css.filter(Boolean).join('; ') } });
 }
 
-function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate, navigate: (link: VaultLink) => void): DecorationSet {
+function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate, navigate: (link: VaultLink) => void,
+  footnoteLabel: FootnoteLabel): DecorationSet {
   const { state, viewport } = view;
   const doc = state.doc;
   const { end: headerEnd } = state.field(frontmatterBoundary);
@@ -303,20 +446,27 @@ function inlineDecorations(view: EditorView, setTask: SetTask, hydrate: Hydrate,
   };
   const { notes, origin } = state.field(footnoteState, false) ?? { notes: noFootnotes };
   let number = 0;
-  for (const { definition, label, references } of notes) {
+  for (const { definition, label, references, text } of notes) {
     if (!references.length || (label && !definition)) continue;
     number++;
-    if (!definition) continue;
     for (const { from, to } of references) {
-      if (from < viewport.from || from > viewport.to) continue;
-      const line = doc.lineAt(from);
-      if (view.hasFocus && selectionTouches(state, line.from, line.to)) continue;
-      add(Decoration.replace({ widget: new FootnoteJump(number, definition.from, from) }), from, to);
+      if (to < viewport.from || from > viewport.to || (view.hasFocus && selectionTouches(state, from, to))) continue;
+      const first = doc.lineAt(from);
+      const widget = new FootnoteJump(number, footnoteLabel(number), definition?.from, from, false, text);
+      add(Decoration.replace({ widget }), from, Math.min(to, first.to));
+      // View decorations can only replace text within a single line.
+      const last = doc.lineAt(to);
+      for (let number = Math.max(first.number + 1, doc.lineAt(viewport.from).number); number <= last.number; number++) {
+        const line = doc.line(number);
+        if (line.from > viewport.to) break;
+        add(hide, line.from, Math.min(to, line.to));
+      }
     }
+    if (!definition) continue;
     const end = doc.lineAt(definition.from).to;
     if (end >= viewport.from && end <= viewport.to) {
       const clicked = origin?.definition === definition.from && references.find(({ from }) => from === origin.reference);
-      const widget = new FootnoteJump(number, definition.from, (clicked || references[0]).from, true);
+      const widget = new FootnoteJump(number, footnoteLabel(number, true), definition.from, (clicked || references[0]).from, true);
       ranges.push(Decoration.widget({ widget, side: 1 }).range(end));
     }
   }
@@ -609,8 +759,10 @@ class RenderedBlock extends WidgetType {
   ignoreEvent() { return true; }
 }
 
+type FootnoteLabel = (number: number, returning?: boolean) => string;
+
 export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => void, setTask: SetTask, canEdit: () => boolean,
-  pasteCells: TableRendering['pasteCells']) {
+  pasteCells: TableRendering['pasteCells'], footnoteLabel: FootnoteLabel) {
   const tableRenderings = new WeakMap<PluginMarkdownRendering, TableRendering>();
   const tableRendering = (rendering: PluginMarkdownRendering) => {
     let options = tableRenderings.get(rendering);
@@ -624,7 +776,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
   };
   const inline = ViewPlugin.fromClass(class {
     decorations: DecorationSet;
-    constructor(view: EditorView) { this.decorations = inlineDecorations(view, setTask, hydrate, navigate); }
+    constructor(view: EditorView) { this.decorations = inlineDecorations(view, setTask, hydrate, navigate, footnoteLabel); }
     update(update: ViewUpdate) {
       if (update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged ||
         update.startState.field(footnoteState, false) !== update.state.field(footnoteState, false) ||
@@ -634,7 +786,7 @@ export function livePreview(hydrate: Hydrate, navigate: (link: VaultLink) => voi
         update.startState.facet(liveListPattern) !== update.state.facet(liveListPattern) ||
         update.startState.facet(liveFoldArrows) !== update.state.facet(liveFoldArrows) ||
         update.startState.facet(liveHeadingColors) !== update.state.facet(liveHeadingColors)) {
-        this.decorations = inlineDecorations(update.view, setTask, hydrate, navigate);
+        this.decorations = inlineDecorations(update.view, setTask, hydrate, navigate, footnoteLabel);
       }
     }
   }, { decorations: (plugin) => plugin.decorations });

@@ -1,5 +1,7 @@
-import { frontmatter } from './frontmatter';
-import { headingLinkFragments, noteFootnotes, noteOutline, noteTocRange, tocMarkers } from './markdown';
+import { frontmatter, noteProperties } from './frontmatter';
+import { footnotePlacement } from './footnote-placement';
+import type { FootnotePlacement } from './footnote-placement';
+import { headingLinkFragments, noteFootnotes, noteHeadings, noteOutline, noteTocRange, tocMarkers } from './markdown';
 import type { NoteFootnote } from './markdown';
 import { encodePath, escapeMarkdownLabel, markdownFileLink, relativePath } from './markdown-file-link';
 import type { LinkResolver, WikiPathStyle } from './paths';
@@ -37,7 +39,25 @@ export function contentsChange(source: string) {
   return { from, to: from, insert, anchor: from };
 }
 
-export function namedFootnoteEdits(source: string, at: number, label: string, body: string) {
+export function footnoteDefinitionChange(source: string, at: number, label: string, body: string, fallback: FootnotePlacement) {
+  const placement = footnotePlacement(noteProperties(source).fields, fallback);
+  let from = source.length;
+  if (placement !== 'document') {
+    const level = placement === 'heading' ? 6 : Number(placement[1]);
+    const headings = noteHeadings(source).filter((heading) => heading.level <= level);
+    const next = headings.findIndex((heading) => heading.from > at);
+    if (next > 0 && (placement === 'heading' || headings[next - 1].level === level)) {
+      from = headings[next].from;
+    }
+  }
+  const newline = source.match(/\r\n?|\n/)?.[0] ?? '\n';
+  const before = source.slice(0, from);
+  const prefix = before.endsWith(newline + newline) ? '' : before.endsWith(newline) ? newline : newline + newline;
+  const suffix = from === source.length ? newline : newline + newline;
+  return { from, insert: `${prefix}[^${label}]: ${body.replace(/\r\n?|\n/g, newline + '    ')}${suffix}` };
+}
+
+export function namedFootnoteEdits(source: string, at: number, label: string, body: string, placement: FootnotePlacement = 'document') {
   if (!label || /[\s\[\]\\]/.test(label)) throw new Error('Use a footnote name without spaces, brackets, or backslashes.');
   const existing = noteFootnotes(source).find((entry) => entry.label === label.toLowerCase());
   if (existing?.definition && body) throw new Error('That footnote already has a definition. Leave the definition field empty to reuse it.');
@@ -45,15 +65,18 @@ export function namedFootnoteEdits(source: string, at: number, label: string, bo
 
   const reference = `[^${label}]`;
   const inline = source.slice(0, at) + reference + source.slice(at);
-  const prefix = inline.endsWith('\n\n') ? '' : inline.endsWith('\n') ? '\n' : '\n\n';
-  const definition = existing?.definition ? '' : `${prefix}[^${label}]: ${body.replace(/\r\n?|\n/g, '\n    ')}\n`;
-  const updated = noteFootnotes(inline + definition).find((entry) => entry.label === label.toLowerCase());
+  const definition = existing?.definition ? undefined : footnoteDefinitionChange(inline, at, label, body, placement);
+  const next = definition ? inline.slice(0, definition.from) + definition.insert + inline.slice(definition.from) : inline;
+  const updated = noteFootnotes(next).find((entry) => entry.label === label.toLowerCase());
   if (!updated?.definition || !updated.references.some(({ from }) => from === at)) {
     throw new Error('Place the reference in Markdown text and close any open code fences before inserting a footnote.');
   }
   const changes = [{ from: at, to: at, insert: reference }];
-  if (at === source.length) changes[0].insert += definition;
-  else if (definition) changes.push({ from: source.length, to: source.length, insert: definition });
+  if (definition) {
+    const from = definition.from - reference.length;
+    if (from === at) changes[0].insert += definition.insert;
+    else changes.push({ from, to: from, insert: definition.insert });
+  }
   return changes;
 }
 

@@ -10,6 +10,8 @@ import { contextMenuStorageKey } from './context-menu';
 import type { ContextMenuMode } from './context-menu';
 import { caretStorageKey, normalizeCaretPreferences } from './editor-caret';
 import type { CaretPreferences } from './editor-caret';
+import { footnotePromptKey, newFootnotePlacementKey, normalizeNewFootnotePlacement } from './footnote-placement';
+import type { NewFootnotePlacement } from './footnote-placement';
 import { isLanguagePreference, languagePreferenceKey } from './i18n.svelte';
 import type { LanguagePreference } from './i18n.svelte';
 import { layoutStorageKey, normalizeLayout } from './layout';
@@ -37,6 +39,8 @@ export interface SettingsSnapshot extends PerformanceSettings {
   closeToTray: boolean;
   minimizeToTray: boolean;
   showPasteOptions: boolean;
+  newFootnotePlacement: NewFootnotePlacement;
+  showFootnotePrompt: boolean;
   appearance: ThemePreferences;
   layout: Layout;
   caret: CaretPreferences;
@@ -138,6 +142,8 @@ export function decodeSettings(text: string): SettingsSnapshot {
     closeToTray: payload.closeToTray === true,
     minimizeToTray: payload.minimizeToTray === true,
     showPasteOptions: payload.showPasteOptions !== false,
+    newFootnotePlacement: normalizeNewFootnotePlacement(payload.newFootnotePlacement),
+    showFootnotePrompt: payload.showFootnotePrompt !== false,
     appearance: normalizeTheme(appearance), layout: normalizeLayout(layout), caret: normalizeCaretPreferences(caret),
     keyboard: normalizeKeyboard(keyboard), links: normalizeLinkSettings(payload.links),
     newNoteFrontmatter: normalizeNewNoteFrontmatter(payload.newNoteFrontmatter),
@@ -162,6 +168,8 @@ export function storeSettings(settings: SettingsSnapshot) {
   writes.set(closeToTrayStorageKey, String(settings.closeToTray));
   writes.set(minimizeToTrayStorageKey, String(settings.minimizeToTray));
   writes.set(pasteOptionsStorageKey, String(settings.showPasteOptions));
+  writes.set(newFootnotePlacementKey, settings.newFootnotePlacement);
+  writes.set(footnotePromptKey, String(settings.showFootnotePrompt));
   if (settings.interfaceLanguage !== undefined) writes.set(languagePreferenceKey, settings.interfaceLanguage);
   for (const setting of Object.keys(performanceStorageKeys) as PerformanceSetting[]) {
     writes.set(performanceStorageKeys[setting], String(settings[setting]));
