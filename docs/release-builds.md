@@ -17,6 +17,8 @@ In PowerShell, use `npm.cmd` and quote the argument separator as `'--'` for npm 
 
 Before publishing, check versions, architectures, signatures where applicable, and installation on the target OS or device. Attach the Android APK to the matching GitHub Release with SHA-256 checksums. The configured desktop updater workflow attaches the Windows, macOS, and Linux packages for stable releases. Otherwise, attach Windows and macOS packages manually and let the Linux workflow attach its assets. Update the website and the install guide to point to those assets and the available mobile distribution links.
 
+Write release highlights and any upgrade instructions in the release description. After the Linux, Nix, and desktop updater jobs finish, the workflow adds a download table with platform logos, architecture labels, installation guidance, and direct links to the assets on that release. For an older release or a manual upload after the table was generated, open **Actions → Release download guide → Run workflow** and enter the published tag. The workflow replaces its existing table and preserves the surrounding release notes.
+
 ### Signed desktop updates
 
 For stable GitHub releases, the Linux and Android packages workflow can build the Windows x64 NSIS installer, Linux x64 AppImage, and universal macOS app with Tauri's updater enabled. It publishes `latest.json` after verifying the version and signature of each update bundle. Both Apple silicon and Intel Macs use the same update archive.

@@ -62,5 +62,6 @@ For bundled features, look up the feature’s `check:<name>` in [`package.json`]
 
 ## Production releases
 
+- GitHub release descriptions should tell users which file to download. The [Release download guide workflow](.github/workflows/release-download-guide.yml) adds platform logos and direct links for assets actually attached to the release. Run it with the published tag to refresh an older release or include a later upload. Keep release highlights and upgrade notes outside the generated download block.
 - Before building any new production release for GitHub or the website, check the last published app version and bump it. Use one app version across Windows, Linux, macOS, Android, and iPhone: patch for fixes (e.g. `v1.0.1`), minor for backward-compatible features (e.g. `v1.1.0`), and major for breaking changes. Do not replace previously published binaries with a different build under the same version.
 - Keep the app version in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json` in sync. Use the matching `v<version>` Git tag and verify the packaged versions and increasing store build numbers before publishing. Local test builds and website-only edits do not require an app version bump. See [release builds](docs/release-builds.md).

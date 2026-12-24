@@ -397,6 +397,15 @@ jobs:
     with:
       tag: ${{ github.event.release.tag_name }}
 
+  release-download-guide:
+    if: ${{ !cancelled() && github.event_name == 'release' }}
+    needs: [publish-linux, publish-linux-nix, publish-desktop-updates]
+    uses: ./.github/workflows/release-download-guide.yml
+    permissions:
+      contents: write
+    with:
+      tag: ${{ github.event.release.tag_name }}
+
   android:
     if: github.event_name != 'release'
     runs-on: ubuntu-24.04
