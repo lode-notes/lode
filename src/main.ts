@@ -1,5 +1,8 @@
-import { mount } from 'svelte';
+import { mount, unmount } from 'svelte';
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import App from './App.svelte';
+import FirstLaunchLanguage from './components/FirstLaunchLanguage.svelte';
 import './app.css';
 import './settings.css';
 import './preset-profiles.css';
@@ -10,7 +13,7 @@ import './lib/document-export.css';
 import './lib/markdown-math.css';
 import mathStylesheet from 'temml/dist/Temml-Local.css?inline';
 import { applyTheme, initThemeLayers, loadTheme } from './lib/theme';
-import { loadInterfaceLanguage } from './lib/i18n.svelte';
+import { isLanguagePreference, loadInterfaceLanguage, savedInterfaceLanguage, setInterfaceLanguage, type LanguagePreference } from './lib/i18n.svelte';
 
 initThemeLayers();
 const mathStyle = document.createElement('style');
@@ -18,4 +21,28 @@ mathStyle.textContent = mathStylesheet;
 document.head.append(mathStyle);
 applyTheme(loadTheme());
 loadInterfaceLanguage();
-mount(App, { target: document.getElementById('app')! });
+
+async function start() {
+  const target = document.getElementById('app')!;
+  if (!savedInterfaceLanguage() && isTauri() && /Win/.test(navigator.platform) && getCurrentWindow().label === 'main') {
+    const initial = await invoke<string | null>('first_launch_language').catch(() => null);
+    if (initial === 'portable') {
+      const prompt = mount(FirstLaunchLanguage, {
+        target,
+        props: {
+          onchoose: async (preference: LanguagePreference) => {
+            setInterfaceLanguage(preference);
+            await unmount(prompt);
+            mount(App, { target });
+          },
+        },
+      });
+      return;
+    } else if (isLanguagePreference(initial)) {
+      setInterfaceLanguage(initial);
+    }
+  }
+  mount(App, { target });
+}
+
+void start();

@@ -19,11 +19,15 @@ export const language = $state<{ preference: LanguagePreference; current: Interf
   preference: 'system', current: 'en', rtl: false,
 });
 
-export function loadInterfaceLanguage() {
-  let preference = 'system';
-  try { preference = localStorage.getItem(languagePreferenceKey) ?? preference; }
+export function savedInterfaceLanguage(): LanguagePreference | undefined {
+  let preference: string | null = null;
+  try { preference = localStorage.getItem(languagePreferenceKey); }
   catch { /* System language is available without storage. */ }
-  applyLanguage(preference);
+  return isLanguagePreference(preference) ? preference : undefined;
+}
+
+export function loadInterfaceLanguage() {
+  applyLanguage(savedInterfaceLanguage() ?? 'system');
 }
 
 export function setInterfaceLanguage(preference: string) {

@@ -105,6 +105,20 @@ fn open_workspace_window(
     Ok(())
 }
 
+#[cfg(windows)]
+#[tauri::command]
+fn first_launch_language() -> Option<&'static str> {
+    if capture::portable_profile().is_some() {
+        return Some("portable");
+    }
+    let marker = std::env::current_exe().ok()?.with_file_name("installer-language");
+    match std::fs::read(marker).ok()?.as_slice() {
+        b"1025" => Some("ar"),
+        b"1033" => Some("en"),
+        _ => None,
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let context = tauri::generate_context!();
@@ -206,6 +220,8 @@ pub fn run() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
+            #[cfg(windows)]
+            first_launch_language,
             #[cfg(desktop)]
             app_updates::check_app_update,
             #[cfg(desktop)]

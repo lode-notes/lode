@@ -2325,6 +2325,12 @@
           "markdownDescription": "Enables the export_project_archive command without any pre-configured scope."
         },
         {
+          "description": "Enables the first_launch_language command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-first-launch-language",
+          "markdownDescription": "Enables the first_launch_language command without any pre-configured scope."
+        },
+        {
           "description": "Enables the graphics_settings command without any pre-configured scope.",
           "type": "string",
           "const": "allow-graphics-settings",
@@ -2683,6 +2689,12 @@
           "type": "string",
           "const": "deny-export-project-archive",
           "markdownDescription": "Denies the export_project_archive command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the first_launch_language command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-first-launch-language",
+          "markdownDescription": "Denies the first_launch_language command without any pre-configured scope."
         },
         {
           "description": "Denies the graphics_settings command without any pre-configured scope.",

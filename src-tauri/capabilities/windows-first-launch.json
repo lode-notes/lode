@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "windows-first-launch",
+  "platforms": ["windows"],
+  "description": "The main window can read the initial language choice for this Windows build.",
+  "windows": ["main"],
+  "permissions": ["allow-first-launch-language"]
+}
