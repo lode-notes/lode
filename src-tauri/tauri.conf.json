@@ -42,7 +42,11 @@
     },
     "windows": {
       "nsis": {
-        "languages": ["English", "Arabic"],
+        "languages": [
+          "English", "Arabic", "German", "Spanish", "French", "Hindi", "Indonesian",
+          "Italian", "Japanese", "Korean", "Dutch", "Polish", "Portuguese", "PortugueseBR",
+          "Russian", "Thai", "Ukrainian", "Vietnamese", "SimpChinese", "TradChinese"
+        ],
         "displayLanguageSelector": true,
         "installerHooks": "windows/installer-hooks.nsh"
       }

@@ -115,7 +115,24 @@ fn first_launch_language() -> Option<&'static str> {
     let marker = std::env::current_exe().ok()?.with_file_name("installer-language");
     match std::fs::read(marker).ok()?.as_slice() {
         b"1025" => Some("ar"),
+        b"1028" => Some("zh-TW"),
+        b"1031" => Some("de"),
         b"1033" => Some("en"),
+        b"1034" => Some("es"),
+        b"1036" => Some("fr"),
+        b"1040" => Some("it"),
+        b"1041" => Some("ja"),
+        b"1042" => Some("ko"),
+        b"1043" => Some("nl"),
+        b"1045" => Some("pl"),
+        b"1046" | b"2070" => Some("pt"),
+        b"1049" => Some("ru"),
+        b"1054" => Some("th"),
+        b"1057" => Some("id"),
+        b"1058" => Some("uk"),
+        b"1066" => Some("vi"),
+        b"1081" => Some("hi"),
+        b"2052" => Some("zh-CN"),
         _ => None,
     }
 }

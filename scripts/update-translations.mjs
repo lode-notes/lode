@@ -82,7 +82,13 @@ async function translate(messages, locale, key) {
     body: JSON.stringify({ q: messages, source: 'en', target: locale, format: 'text' }),
     signal: AbortSignal.timeout(30_000),
   });
-  if (!response.ok) throw new Error(`Google Cloud Translation returned HTTP ${response.status} for ${locale}.`);
+  if (!response.ok) {
+    const { error } = await response.json().catch(() => ({}));
+    const reason = error?.details?.find((detail) => detail['@type'] === 'type.googleapis.com/google.rpc.ErrorInfo')?.reason
+      ?? error?.errors?.[0]?.reason;
+    const diagnostic = typeof reason === 'string' && /^[a-z][a-z0-9_]{0,79}$/i.test(reason) ? ` (${reason})` : '';
+    throw new Error(`Google Cloud Translation returned HTTP ${response.status} for ${locale}${diagnostic}.`);
+  }
   const { data } = await response.json();
   if (data?.translations?.length !== messages.length) throw new Error(`Incomplete translation response for ${locale}.`);
   return data.translations.map(({ translatedText }) => translatedText);
