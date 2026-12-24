@@ -46,11 +46,14 @@
         "headerImage": "windows/installer-header.bmp",
         "sidebarImage": "windows/installer-sidebar.bmp",
         "languages": [
-          "English", "Arabic", "German", "Spanish", "French", "Hindi", "Indonesian",
+          "English", "Arabic", "Bengali", "German", "Spanish", "French", "Hindi", "Indonesian",
           "Italian", "Japanese", "Korean", "Dutch", "Polish", "Portuguese", "PortugueseBR",
           "Russian", "Thai", "Ukrainian", "Vietnamese", "SimpChinese", "TradChinese"
         ],
         "displayLanguageSelector": true,
+        "customLanguageFiles": {
+          "Bengali": "windows/languages/TauriBengali.nsh"
+        },
         "installerHooks": "windows/installer-hooks.nsh"
       }
     },

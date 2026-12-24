@@ -132,6 +132,7 @@ fn first_launch_language() -> Option<&'static str> {
         b"1058" => Some("uk"),
         b"1066" => Some("vi"),
         b"1081" => Some("hi"),
+        b"1093" => Some("bn"),
         b"2052" => Some("zh-CN"),
         _ => None,
     }
