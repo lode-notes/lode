@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { invoke } from '@tauri-apps/api/core';
   import type { PluginSavedMountInfo } from '@lode/plugin-sdk';
 
@@ -23,17 +24,17 @@
 </script>
 
 <details ontoggle={(event) => { open = event.currentTarget.open; if (open) void load(); }}>
-  <summary>Saved external folders</summary>
-  {#if busy}<p class="muted" role="status">Loading folders…</p>{/if}
+  <summary>{t('Saved external folders')}</summary>
+  {#if busy}<p class="muted" role="status">{t('Loading folders…')}</p>{/if}
   {#if error}<p class="notice warning" role="alert">{error}</p>{/if}
   {#if entries.length}
     <ul>
       {#each entries as entry (entry.mount.id)}
         <li>
-          <span>{entry.path} · {entry.mount.access === 'read-write' ? 'Read and write' : 'Read only'}{entry.sha256 !== sha256 ? ' · Previous release' : ''}</span>
-          <button class="secondary" disabled={busy} onclick={() => load(entry.mount.id)}>Revoke {entry.mount.name}</button>
+          <span>{entry.path} · {entry.mount.access === 'read-write' ? t('Read and write') : t('Read only')}{entry.sha256 !== sha256 ? ` · ${t('Previous release')}` : ''}</span>
+          <button class="secondary" disabled={busy} onclick={() => load(entry.mount.id)}>{t('Revoke {name}', { name: entry.mount.name })}</button>
         </li>
       {/each}
     </ul>
-  {:else if open && !busy && !error}<p class="muted">No saved folders for this project.</p>{/if}
+  {:else if open && !busy && !error}<p class="muted">{t('No saved folders for this project.')}</p>{/if}
 </details>

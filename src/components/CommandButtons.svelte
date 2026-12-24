@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { untrack } from 'svelte';
   import { rankEntries, type PaletteEntry } from '../lib/commands';
   import { commandButtonLabel, panelButtonLocations, type CommandButton, type PanelButtonLocation } from '../lib/panel-buttons';
@@ -54,9 +55,9 @@
 <div class="modal-form">
   {#if buttons.length}
     <label>
-      Saved button
+      {t("Saved button")}
       <select value={editing ?? ''} onchange={(event) => edit(buttons.find(({ id }) => id === event.currentTarget.value))}>
-        <option value="">New button</option>
+        <option value="">{t('New button')}</option>
         {#each buttons as button (button.id)}
           <option value={button.id}>{commandButtonLabel(button)} · {panelButtonLocations[button.location]}</option>
         {/each}
@@ -64,10 +65,10 @@
     </label>
   {/if}
   <form class="button-fields" onsubmit={submit}>
-    <label>Search commands<input type="search" bind:value={query} data-command-button-search autocomplete="off" /></label>
+    <label>{t("Search commands")}<input type="search" bind:value={query} data-command-button-search autocomplete="off" /></label>
     <label>
-      Command
-      <select size="6" aria-label="Command" bind:value={commandId} required>
+      {t("Command")}
+      <select size="6" aria-label={t('Command')} bind:value={commandId} required>
         <option value="" disabled>{matching.length ? 'Choose a command' : 'No matching commands'}</option>
         {#if selected && !matching.some(({ id }) => id === selected.id)}
           <option value={selected.id}>{selected.title}</option>
@@ -77,9 +78,9 @@
         {/each}
       </select>
     </label>
-    <label>Button label (optional)<input bind:value={label} placeholder={selected?.title ?? ''} maxlength="80" /></label>
+    <label>{t("Button label (optional)")}<input bind:value={label} placeholder={selected?.title ?? ''} maxlength="80" /></label>
     <label>
-      Location
+      {t("Location")}
       <select bind:value={location}>
         {#each Object.entries(panelButtonLocations) as [id, title] (id)}
           <option value={id}>{title}</option>
@@ -88,7 +89,7 @@
     </label>
     <div class="button-actions">
       {#if existing}
-        <button class="secondary" type="button" onclick={() => remove(existing)}>Remove button</button>
+        <button class="secondary" type="button" onclick={() => remove(existing)}>{t('Remove button')}</button>
       {/if}
       <button class="primary" type="submit" disabled={!selected}>{existing ? 'Save changes' : 'Add button'}</button>
     </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { untrack } from 'svelte';
   import { parseDocument, stringify } from 'yaml';
   import { baseLayouts, baseRows, propertyInventory, record } from '../lib/bases/model';
@@ -138,28 +139,28 @@
 
 <form class="view-settings" onsubmit={submit}>
   <div class="settings-grid">
-    <label>View name <input required bind:value={name} /></label>
-    <label>Layout <select bind:value={type}>
-      <option value="table">Table</option><option value="list">List</option><option value="cards">Gallery</option><option value="kanban">Board</option>
+    <label>{t("View name")} <input required bind:value={name} /></label>
+    <label>{t("Layout")} <select bind:value={type}>
+      <option value="table">{t('Table')}</option><option value="list">{t('List')}</option><option value="cards">{t('Gallery')}</option><option value="kanban">{t('Board')}</option>
       {#each pluginViews as view (view.type)}<option value={view.type}>{view.title}</option>{/each}
       {#if view && !baseLayouts.some((type) => type === view?.type) && !pluginViews.some(({ type }) => type === view?.type)}
         <option value={view.type}>{view.type}</option>
       {/if}
     </select></label>
-    <label>Group by <input list={id} bind:value={groupBy} /></label>
-    <label>Group order <select bind:value={groupDirection}><option value="ASC">Ascending</option><option value="DESC">Descending</option></select></label>
-    <label>Maximum results <input type="number" min="0" step="1" bind:value={limit} /></label>
-    {#if type === 'table'}<label>Row height (px) <input type="number" min="0" max="400" bind:value={rowHeight} /></label>{/if}
+    <label>{t("Group by")} <input list={id} bind:value={groupBy} /></label>
+    <label>{t("Group order")} <select bind:value={groupDirection}><option value="ASC">{t('Ascending')}</option><option value="DESC">{t('Descending')}</option></select></label>
+    <label>{t("Maximum results")} <input type="number" min="0" step="1" bind:value={limit} /></label>
+    {#if type === 'table'}<label>{t("Row height (px)")} <input type="number" min="0" max="400" bind:value={rowHeight} /></label>{/if}
     {#if type === 'cards' || type === 'kanban'}
-      <label>Cover image property <input list={id} bind:value={image} /></label>
-      <label>Image fit <select bind:value={imageFit}><option value="cover">Fill</option><option value="contain">Fit</option></select></label>
-      <label>Image aspect ratio <input type="number" min="0.1" max="10" step="any" bind:value={imageAspectRatio} /></label>
-      {#if type === 'cards'}<label>Card width (px) <input type="number" min="100" max="800" bind:value={cardSize} /></label>
-      {:else}<label>Column width (px) <input type="number" min="120" max="800" bind:value={columnWidth} /></label>{/if}
+      <label>{t("Cover image property")} <input list={id} bind:value={image} /></label>
+      <label>{t("Image fit")} <select bind:value={imageFit}><option value="cover">{t('Fill')}</option><option value="contain">{t('Fit')}</option></select></label>
+      <label>{t("Image aspect ratio")} <input type="number" min="0.1" max="10" step="any" bind:value={imageAspectRatio} /></label>
+      {#if type === 'cards'}<label>{t("Card width (px)")} <input type="number" min="100" max="800" bind:value={cardSize} /></label>
+      {:else}<label>{t("Column width (px)")} <input type="number" min="120" max="800" bind:value={columnWidth} /></label>{/if}
     {:else if type === 'list'}
-      <label>List style <select bind:value={markers}><option value="">Details</option><option value="bullets">Bullets</option><option value="numbers">Numbers</option><option value="none">No markers</option></select></label>
-      {#if markers}<label>Indent properties <input type="checkbox" bind:checked={indentProperties} /></label>{/if}
-      {#if markers && !indentProperties}<label>Property separator <input bind:value={separator} /></label>{/if}
+      <label>{t("List style")} <select bind:value={markers}><option value="">{t('Details')}</option><option value="bullets">{t('Bullets')}</option><option value="numbers">{t('Numbers')}</option><option value="none">{t('No markers')}</option></select></label>
+      {#if markers}<label>{t("Indent properties")} <input type="checkbox" bind:checked={indentProperties} /></label>{/if}
+      {#if markers && !indentProperties}<label>{t("Property separator")} <input bind:value={separator} /></label>{/if}
     {/if}
     {#each options as option (option.id)}
       {#if option.type === 'checkbox'}
@@ -172,59 +173,59 @@
     {/each}
   </div>
   <details open={Boolean(initialFilterText || initialGlobalText)}>
-    <summary>Filters</summary>
+    <summary>{t('Filters')}</summary>
     <div class="settings-grid">
-      <BaseFilterEditor label="All views" placeholder={'file.ext == "md"'} bind:text={globalFilter} {choices} read={readFilter} />
-      <BaseFilterEditor label="View filter" placeholder={'status == "Active"'} bind:text={filter} {choices} read={readFilter} />
+      <BaseFilterEditor label={t("All views")} placeholder={'file.ext == "md"'} bind:text={globalFilter} {choices} read={readFilter} />
+      <BaseFilterEditor label={t("View filter")} placeholder={'status == "Active"'} bind:text={filter} {choices} read={readFilter} />
     </div>
   </details>
   <details open={sorts.length > 0}>
-    <summary>Sort rules</summary>
+    <summary>{t('Sort rules')}</summary>
     {#each sorts as rule, index}
       <div class="settings-row">
-        <label>Sort by <input list={id} bind:value={rule.property} /></label>
-        <label>Sort order <select bind:value={rule.direction}><option value="ASC">Ascending</option><option value="DESC">Descending</option></select></label>
-        <button class="secondary" type="button" disabled={index === 0} aria-label={'Move sort ' + (index + 1) + ' up'} onclick={() => shiftSort(index, -1)}>↑</button>
-        <button class="secondary" type="button" disabled={index === sorts.length - 1} aria-label={'Move sort ' + (index + 1) + ' down'} onclick={() => shiftSort(index, 1)}>↓</button>
-        <button class="secondary" type="button" onclick={() => sorts = sorts.filter((_, item) => item !== index)}>Remove sort</button>
+        <label>{t("Sort by")} <input list={id} bind:value={rule.property} /></label>
+        <label>{t("Sort order")} <select bind:value={rule.direction}><option value="ASC">{t('Ascending')}</option><option value="DESC">{t('Descending')}</option></select></label>
+        <button class="secondary" type="button" disabled={index === 0} aria-label={t('Move sort {sort} up', { sort: index + 1 })} onclick={() => shiftSort(index, -1)}>↑</button>
+        <button class="secondary" type="button" disabled={index === sorts.length - 1} aria-label={t('Move sort {sort} down', { sort: index + 1 })} onclick={() => shiftSort(index, 1)}>↓</button>
+        <button class="secondary" type="button" onclick={() => sorts = sorts.filter((_, item) => item !== index)}>{t('Remove sort')}</button>
       </div>
     {/each}
-    <button class="secondary" type="button" onclick={() => sorts.push({ property: '', direction: 'ASC' })}>Add sort</button>
+    <button class="secondary" type="button" onclick={() => sorts.push({ property: '', direction: 'ASC' })}>{t('Add sort')}</button>
   </details>
   <details open={summaries.length > 0}>
-    <summary>Column summaries</summary>
+    <summary>{t('Column summaries')}</summary>
     {#each summaries as entry, index}
       <div class="settings-row">
-        <label>Summary property <input list={id} bind:value={entry.column} /></label>
-        <label>Calculation <select bind:value={entry.name}>
+        <label>{t("Summary property")} <input list={id} bind:value={entry.column} /></label>
+        <label>{t("Calculation")} <select bind:value={entry.name}>
           {#each [...new Set([...summaryNames, ...Object.keys(record(base.config.summaries)), customName.trim(), entry.name].filter(Boolean))] as item (item)}<option value={item}>{item}</option>{/each}
         </select></label>
-        <button class="secondary" type="button" onclick={() => summaries = summaries.filter((_, item) => item !== index)}>Remove summary</button>
+        <button class="secondary" type="button" onclick={() => summaries = summaries.filter((_, item) => item !== index)}>{t('Remove summary')}</button>
       </div>
     {/each}
-    <button class="secondary" type="button" onclick={() => summaries.push({ column: '', name: 'Count' })}>Add summary</button>
+    <button class="secondary" type="button" onclick={() => summaries.push({ column: '', name: 'Count' })}>{t('Add summary')}</button>
     <div class="settings-grid">
-      <label>Custom summary name <input bind:value={customName} /></label>
-      <label>Custom summary expression <input placeholder="values.mean().round(2)" bind:value={customSource} /></label>
+      <label>{t("Custom summary name")} <input bind:value={customName} /></label>
+      <label>{t("Custom summary expression")} <input placeholder={t('values.mean().round(2)')} bind:value={customSource} /></label>
     </div>
   </details>
-  <label>Columns (one property per line, in display order) <textarea rows="4" bind:value={order} spellcheck="false"></textarea></label>
-  <label>Add a column <select onchange={(event) => { addColumn(event.currentTarget.value); event.currentTarget.value = ''; }}>
-    <option value="">Choose a property</option>
+  <label>{t("Columns (one property per line, in display order)")} <textarea rows="4" bind:value={order} spellcheck="false"></textarea></label>
+  <label>{t("Add a column")} <select onchange={(event) => { addColumn(event.currentTarget.value); event.currentTarget.value = ''; }}>
+    <option value="">{t('Choose a property')}</option>
     {#each choices as column (column)}<option value={column}>{column}</option>{/each}
   </select></label>
   <datalist {id}>{#each choices as column (column)}<option value={column}></option>{/each}</datalist>
   <details>
-    <summary>Add or update a formula</summary>
+    <summary>{t('Add or update a formula')}</summary>
     <div class="settings-grid">
-      <label>Formula name <input bind:value={formulaName} /></label>
-      <label>Expression <input placeholder="price * quantity" bind:value={formulaSource} /></label>
+      <label>{t("Formula name")} <input bind:value={formulaName} /></label>
+      <label>{t("Expression")} <input placeholder={t('price * quantity')} bind:value={formulaSource} /></label>
     </div>
   </details>
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
   <div class="settings-buttons">
-    <button class="primary" type="submit" disabled={busy}>Save view</button>
-    <button class="secondary" type="button" disabled={busy} onclick={oncancel}>Cancel</button>
+    <button class="primary" type="submit" disabled={busy}>{t('Save view')}</button>
+    <button class="secondary" type="button" disabled={busy} onclick={oncancel}>{t('Cancel')}</button>
   </div>
 </form>
 

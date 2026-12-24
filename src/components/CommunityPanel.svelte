@@ -3,6 +3,7 @@
   import DOMPurify from 'dompurify';
   import type { PluginPanelValue, PluginPanelValues, PluginPanelView } from '@lode/plugin-sdk';
   import { message } from '../lib/workspace.svelte';
+  import { t } from '../lib/i18n.svelte';
 
   let { run }: {
     run: (action: string | null, state: string | null, values: PluginPanelValues, request: AbortController) => Promise<PluginPanelView | null>;
@@ -35,7 +36,7 @@
     const submitted = action === null ? {} : values;
     const encoder = new TextEncoder();
     if (Object.values(submitted).some((value) => typeof value === 'string' && encoder.encode(value).byteLength > 1024)) {
-      error = 'Shorten the text in the panel before submitting (1 KiB per field).';
+      error = t('Shorten the text in the panel before submitting (1 KiB per field).');
       return;
     }
     const request = new AbortController();
@@ -44,7 +45,7 @@
     try {
       const next = await run(action, view?.state ?? null, submitted, request);
       if (pending !== request) return;
-      if (!next) throw new Error('The panel stopped or timed out.');
+      if (!next) throw new Error(t('The panel stopped or timed out.'));
       view = next;
       const initial = new Map<string, PluginPanelValue>();
       for (const block of next.blocks) {
@@ -71,15 +72,15 @@
 
 <div class="modal-form community-panel" bind:this={content} tabindex="-1">
   {#if pending}
-    <p class="muted" role="status">{view ? 'Updating panel…' : 'Opening panel…'}</p>
+    <p class="muted" role="status">{view ? t('Updating panel…') : t('Opening panel…')}</p>
   {/if}
   {#if error}
     <p class="panel-error" role="alert">{error}</p>
-    {#if !view}<button type="button" class="secondary" onclick={() => activate(null)}>Retry</button>{/if}
+    {#if !view}<button type="button" class="secondary" onclick={() => activate(null)}>{t('Retry')}</button>{/if}
   {/if}
   {#if view}
     {#if frameDocument !== undefined}
-      <iframe title="Plugin view" sandbox="" srcdoc={frameDocument}></iframe>
+      <iframe title={t('Plugin view')} sandbox="" srcdoc={frameDocument}></iframe>
     {/if}
     {#each view.blocks as block}
       {#if block.type === 'heading'}
@@ -112,7 +113,7 @@
         </label>
       {/if}
     {:else}
-      {#if frameDocument === undefined}<p class="muted">Empty panel.</p>{/if}
+      {#if frameDocument === undefined}<p class="muted">{t('Empty panel.')}</p>{/if}
     {/each}
   {/if}
 </div>

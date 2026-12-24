@@ -2,6 +2,7 @@
   import { isTauri } from '@tauri-apps/api/core';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import type { Snippet } from 'svelte';
+  import { t } from '../lib/i18n.svelte';
 
   let { path, children }: { path: `/${string}`; children: Snippet } = $props();
   const desktop = isTauri();
@@ -11,7 +12,7 @@
     if (!desktop || (event.type === 'auxclick' && event.button !== 1)) return;
     event.preventDefault();
     try { await openUrl(href); }
-    catch (error) { console.error('Could not open the Lode documentation.', error); }
+    catch (error) { console.error(t('Could not open the Lode documentation.'), error); }
   }
 </script>
 

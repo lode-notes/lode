@@ -9,6 +9,7 @@
   import X from '@lucide/svelte/icons/x';
   import { bookmarkId, bookmarkLabel } from '../lib/bookmarks';
   import type { Bookmark, BookmarkGroup } from '../lib/bookmarks';
+  import { t } from '../lib/i18n.svelte';
 
   let { bookmarks, groups, disabled, onopen, onremove, ongroup, onremovegroup, onmove, oncontextmenu }: {
     bookmarks: Bookmark[];
@@ -50,13 +51,13 @@
           <Icon size={16} /><span><strong>{label.title}</strong><small>{label.detail}</small></span>
         </button>
         {#if groups.length}
-          <select class="bookmark-group-select" aria-label={`Group for ${label.title}`} title="Move bookmark to group" {disabled}
+          <select class="bookmark-group-select" aria-label={t('Group for {title}', { title: label.title })} title={t('Move bookmark to group')} {disabled}
             value={bookmark.group ?? ''} onchange={(event) => onmove(bookmark, event.currentTarget.value || undefined)}>
-            <option value="">Ungrouped</option>
+            <option value="">{t('Ungrouped')}</option>
             {#each groups as group (group.id)}<option value={group.id}>{group.title}</option>{/each}
           </select>
         {/if}
-        <button class="icon-button small bookmark-remove" aria-label={`Remove bookmark for ${label.title}`} title="Remove bookmark" {disabled}
+        <button class="icon-button small bookmark-remove" aria-label={t('Remove bookmark for {title}', { title: label.title })} title={t('Remove bookmark')} {disabled}
           onclick={() => onremove(bookmark)}><X size={15} /></button>
       </li>
     {/each}
@@ -64,13 +65,13 @@
 {/snippet}
 
 <div class="bookmark-toolbar">
-  <button class="secondary" {disabled} onclick={() => edit()}><FolderPlus size={15} /> New group</button>
+  <button class="secondary" {disabled} onclick={() => edit()}><FolderPlus size={15} /> {t('New group')}</button>
 </div>
 {#if editing}
   <form class="bookmark-toolbar" onsubmit={save}>
-    <input aria-label="Bookmark group name" placeholder="Group name" maxlength="100" bind:value={title} required />
-    <button class="secondary" {disabled}>Save</button>
-    <button type="button" class="icon-button small" aria-label="Cancel group edit" onclick={() => editing = undefined}><X size={15} /></button>
+    <input aria-label={t('Bookmark group name')} placeholder={t('Group name')} maxlength="100" bind:value={title} required />
+    <button class="secondary" {disabled}>{t('Save')}</button>
+    <button type="button" class="icon-button small" aria-label={t('Cancel group edit')} onclick={() => editing = undefined}><X size={15} /></button>
   </form>
 {/if}
 {#if groups.length || bookmarks.length}
@@ -79,18 +80,18 @@
     <details class="bookmark-group" open>
       <summary>{group.title}</summary>
       <div class="bookmark-toolbar">
-        <button class="icon-button small" aria-label={`Rename ${group.title}`} title="Rename group" {disabled} onclick={() => edit(group)}><Pencil size={14} /></button>
-        <button class="icon-button small" aria-label={`Remove ${group.title} group`} title="Remove group and move bookmarks to Ungrouped" {disabled}
+        <button class="icon-button small" aria-label={t('Rename {title}', { title: group.title })} title={t('Rename group')} {disabled} onclick={() => edit(group)}><Pencil size={14} /></button>
+        <button class="icon-button small" aria-label={t('Remove {title} group', { title: group.title })} title={t('Remove group and move bookmarks to Ungrouped')} {disabled}
           onclick={() => { if (editing === group) editing = undefined; onremovegroup(group); }}><X size={15} /></button>
       </div>
-      {#if entries.length}{@render rows(entries, group.title)}{:else}<p class="panel-empty">No bookmarks in this group.</p>{/if}
+      {#if entries.length}{@render rows(entries, group.title)}{:else}<p class="panel-empty">{t('No bookmarks in this group.')}</p>{/if}
     </details>
   {/each}
   {#if bookmarks.some((bookmark) => !bookmark.group)}
-    {@render rows(bookmarks.filter((bookmark) => !bookmark.group), 'Project bookmarks')}
+    {@render rows(bookmarks.filter((bookmark) => !bookmark.group), t('Project bookmarks'))}
   {/if}
 {:else}
-  <div class="bookmark-empty muted"><BookmarkIcon size={20} /><p>Save notes, headings, blocks, or searches here.</p></div>
+  <div class="bookmark-empty muted"><BookmarkIcon size={20} /><p>{t('Save notes, headings, blocks, or searches here.')}</p></div>
 {/if}
 
 <style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { tick } from 'svelte';
   import { noteProperties, propertyTypes, removeNoteProperty, setNoteProperty } from '../lib/frontmatter';
   import type { PropertyType, PropertyValue } from '../lib/frontmatter';
@@ -82,7 +83,7 @@
   <p class="modal-error" role="alert">{properties.error}</p>
 {:else}
   <div class="modal-form">
-    <label>Footnote placement
+    <label>{t("Footnote placement")}
       <select value={placement} {disabled} onchange={(event) => changeFootnotePlacement(event.currentTarget)}>
         {#each footnotePlacements as option (option)}
           <option value={option}>{option === 'document' ? 'End of note' : option === 'heading' ? 'After each heading section' : `After Heading ${option[1]} sections`}</option>
@@ -91,7 +92,7 @@
     </label>
     {#if placementError}<p class="property-error" role="alert">{placementError}</p>{/if}
     {#if properties.tags.length}
-      <div class="property-tags" role="group" aria-label="Note tags">
+      <div class="property-tags" role="group" aria-label={t('Note tags')}>
         {#each new Set(properties.tags) as tag (tag)}
           <button class="secondary note-tag" type="button" {disabled} onclick={() => ontag(tag)}>#{tag}</button>
         {/each}
@@ -108,34 +109,34 @@
                 <strong>{field.name}</strong><span class="muted">{value.input.replace(/\n/g, ', ') || labels[value.type]}</span>
               </button>
             {:else}
-              <strong>{field.name}</strong><span class="muted">Edit in source</span>
+              <strong>{field.name}</strong><span class="muted">{t('Edit in source')}</span>
             {/if}
           </li>
         {/each}
         {#each suggestions as [name, field] (name)}
           <li><button class="secondary" type="button" {disabled} onclick={() => edit(name)}>
-            <strong>{name}</strong><span class="muted">Add {field.choices ? 'choice' : labels[field.type].toLowerCase()}</span>
+            <strong>{name}</strong><span class="muted">{t("Add")} {field.choices ? 'choice' : labels[field.type].toLowerCase()}</span>
           </button></li>
         {/each}
       </ul>
     {/if}
     <form class="property-form" onsubmit={(event) => { event.preventDefault(); apply(); }}>
       <div class="property-fields">
-        <label>Name<input bind:this={nameField} bind:value={name} required readonly={!!editing} {disabled} data-property-name /></label>
-        <label>Type<select value={fieldType} disabled={disabled || !!defined} onchange={(event) => type = event.currentTarget.value as PropertyType}>
+        <label>{t('Name')}<input bind:this={nameField} bind:value={name} required readonly={!!editing} {disabled} data-property-name /></label>
+        <label>{t('Type')}<select value={fieldType} disabled={disabled || !!defined} onchange={(event) => type = event.currentTarget.value as PropertyType}>
           {#each propertyTypes as kind (kind)}<option value={kind}>{kind === 'text' && defined?.choices ? 'Choice' : labels[kind]}</option>{/each}
         </select></label>
       </div>
       {#if defined?.choices}
-        <label>Value<select bind:this={valueField} bind:value={input} {disabled} required>
+        <label>{t('Value')}<select bind:this={valueField} bind:value={input} {disabled} required>
           {#if !defined.choices.includes(input)}<option value={input} disabled>{input || 'Choose a value'}</option>{/if}
           {#each defined.choices as choice (choice)}<option value={choice}>{choice}</option>{/each}
         </select></label>
       {:else if fieldType === 'checkbox'}
         <label class="check-label"><input type="checkbox" bind:this={valueField} checked={input === 'true'} {disabled}
-          onchange={(event) => input = String(event.currentTarget.checked)} /> Value</label>
+          onchange={(event) => input = String(event.currentTarget.checked)} /> {t("Value")}</label>
       {:else if fieldType === 'number' || fieldType === 'date'}
-        <label>Value<input type={fieldType === 'number' ? 'text' : 'date'} inputmode={fieldType === 'number' ? 'decimal' : undefined}
+        <label>{t('Value')}<input type={fieldType === 'number' ? 'text' : 'date'} inputmode={fieldType === 'number' ? 'decimal' : undefined}
           bind:this={valueField} bind:value={input} {disabled} required /></label>
       {:else}
         <label>{fieldType === 'list' ? 'Values (one per line)' : 'Value'}<textarea rows={fieldType === 'list' ? 4 : 2} bind:this={valueField} bind:value={input} {disabled}></textarea></label>
@@ -144,8 +145,8 @@
       <div class="recovery-actions">
         <button class="primary" type="submit" disabled={disabled || !name.trim()}>{editing ? 'Save property' : 'Add property'}</button>
         {#if editing}
-          <button class="secondary" type="button" {disabled} onclick={() => apply(true)}>Remove property</button>
-          <button class="secondary" type="button" onclick={clear}>Cancel edit</button>
+          <button class="secondary" type="button" {disabled} onclick={() => apply(true)}>{t('Remove property')}</button>
+          <button class="secondary" type="button" onclick={clear}>{t('Cancel edit')}</button>
         {/if}
       </div>
     </form>

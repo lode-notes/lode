@@ -1,4 +1,5 @@
-<script lang="ts">
+<script lang="ts">import { t } from '../lib/i18n.svelte';
+
   import { invoke } from '@tauri-apps/api/core';
   import { onMount } from 'svelte';
   import SettingsBackButton from './SettingsBackButton.svelte';
@@ -119,21 +120,21 @@
       </button>
     {/if}
     {#if progress?.cancellable}
-      <button class="secondary" disabled={pausing} onclick={pause}>Cancel download</button>
+      <button class="secondary" disabled={pausing} onclick={pause}>{t("Cancel download")}</button>
     {/if}
   </div>
   {#if reviewing}
     <section class="modal-form" aria-label={downloadCloudCopy}>
       <p><strong>{name}</strong> · {progress?.resumable ? 'Resume the saved cloud snapshot.' : 'Download the latest files saved to Sync.'}</p>
-      <p>The ZIP contains synced notes, folders, and attachments, including files not stored on this device. Queued local edits stay in the original project and aren’t included.</p>
-      <p class="muted">Requires an internet connection. {mobile ? 'Choose where to save the ZIP when the download is ready.' : 'Choose the ZIP name and location in the save dialog.'}</p>
+      <p>{t('The ZIP contains synced notes, folders, and attachments, including files not stored on this device. Queued local edits stay in the original project and aren’t included.')}</p>
+      <p class="muted">{t("Requires an internet connection.")} {mobile ? 'Choose where to save the ZIP when the download is ready.' : 'Choose the ZIP name and location in the save dialog.'}</p>
       <SyncQueuedEdits load={queuedEdits}>
         {#snippet children(checking)}
           <div class="actions">
             <button class="primary" disabled={disabled || busy || checking || progress?.running} onclick={save}>
               {mobile ? progress?.resumable ? 'Resume download' : 'Download ZIP' : 'Choose where to save the ZIP'}
             </button>
-            <SettingsBackButton label="Cancel download review" onclick={() => { reviewing = false; }} />
+            <SettingsBackButton label={t("Cancel download review")} onclick={() => { reviewing = false; }} />
           </div>
         {/snippet}
       </SyncQueuedEdits>
@@ -141,9 +142,9 @@
   {/if}
   {#if progress?.running && progress.resumable}
     {#if progress.totalFiles > 0}
-      <progress aria-label="Project files downloaded" max={progress.totalFiles} value={progress.files}></progress>
+      <progress aria-label={t('Project files downloaded')} max={progress.totalFiles} value={progress.files}></progress>
     {/if}
-    <p class="muted">{progress.files} of {progress.totalFiles} files · {size(progress.bytes)} downloaded</p>
+    <p class="muted">{progress.files} {t("of")} {progress.totalFiles} {t("files ·")} {size(progress.bytes)} {t("downloaded")}</p>
   {/if}
   {#if busy || progress?.running || notice}
     <p role="status">{notice || (progress?.saving ? 'Saving the project ZIP…'

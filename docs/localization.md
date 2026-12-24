@@ -9,3 +9,5 @@ Translations are keyed by the exact English source text. The updater keeps trans
 `npm run i18n:check` works without credentials. It validates saved translations and reports missing entries. `npm run i18n:update` uses the same API key from the environment. Review provider output in the catalog diff before merging. The updater retries a rejected translation with its placeholders protected. If validation still fails, the string displays in English and the updater reports it for review.
 
 To add a language, add its JSON catalog under `src/lib/locales/` and register its native name, catalog, and direction in [the locale list](../src/lib/i18n.svelte.ts). Interface language and note text direction are independent.
+
+New catalogs start as `{}`. Once the configuration lands on `main`, the translation workflow fills the catalogs in its usual pull request. A language becomes selectable in General settings and at first launch when its catalog contains translations. With the System language setting, Lode follows the browser or OS language order and uses the script of Chinese locale tags to choose Simplified or Traditional Chinese.

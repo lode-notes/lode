@@ -1,4 +1,5 @@
-<script lang="ts">
+<script lang="ts">import { t } from '../lib/i18n.svelte';
+
   import FileIcon from '@lucide/svelte/icons/file-text';
   import Link2 from '@lucide/svelte/icons/link-2';
   import { attachmentDragType } from '../lib/attachments';
@@ -74,7 +75,7 @@
 </script>
 
 {#if linked.length}
-  <ul aria-label="Linked attachments">
+  <ul aria-label={t('Linked attachments')}>
     {#each linked as attachment (attachment)}
       <li>
         <button type="button" class="file" title={attachment} {disabled} draggable={!disabled}
@@ -92,19 +93,19 @@
             {#if parentPath(attachment)}<small>{parentPath(attachment)}</small>{/if}
           </span>
         </button>
-        <button type="button" class="icon-button small" disabled={!editable} title="Insert into note"
+        <button type="button" class="icon-button small" disabled={!editable} title={t('Insert into note')}
           aria-label={`Insert ${fileName(attachment)}`} onclick={() => oninsert(attachment)}><Link2 size={16} /></button>
       </li>
     {/each}
   </ul>
 {:else}
-  <p class="panel-empty">This note has no linked attachments.</p>
+  <p class="panel-empty">{t('This note has no linked attachments.')}</p>
 {/if}
 
 {#if templates.length}
   <form onsubmit={create}>
-    <select aria-label="Attachment template" bind:value={template} disabled={!editable || creating}>
-      <option value="">Choose an attachment template</option>
+    <select aria-label={t('Attachment template')} bind:value={template} disabled={!editable || creating}>
+      <option value="">{t('Choose an attachment template')}</option>
       {#each templates as file (file)}
         <option value={file}>{fileName(file)}</option>
       {/each}
@@ -114,7 +115,7 @@
     </button>
   </form>
 {:else}
-  <p class="panel-empty">Add files to <strong>{templateFolder}</strong> to use them as attachment templates.</p>
+  <p class="panel-empty">{t("Add files to")} <strong>{templateFolder}</strong> {t("to use them as attachment templates.")}</p>
 {/if}
 
 <style>

@@ -3,6 +3,7 @@
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { tick } from 'svelte';
+  import { t } from '../lib/i18n.svelte';
   import { preparePdfEngine, withPdfDocument } from '../lib/pdf-engine';
   import { pdfByteLimit } from '../lib/pdf-file';
   import { pdfHighlightLimit, pdfHighlightMarkdown, pdfRectangle } from '../lib/pdf-highlight';
@@ -121,7 +122,7 @@
       text = new active.TextLayer({ container: layer, viewport, textContentSource: page.streamTextContent() });
       const [, textAvailable] = await Promise.all([render.promise, text.render().then(() => true, () => false)]);
       if (!cancelled) {
-        if (!textAvailable) status = 'Could not load selectable text. You can still select a region.';
+        if (!textAvailable) status = t('Could not load selectable text. You can still select a region.');
         readyPage = pageNumber;
       }
     })().catch((failure) => { if (!cancelled) pageError = message(failure); });
@@ -176,7 +177,7 @@
         }
         if (rectangles.length > pdfHighlightLimit) {
           selected = undefined;
-          status = 'Select a shorter passage to copy a highlight.';
+      status = t('Select a shorter passage to copy a highlight.');
           return;
         }
       }
@@ -217,7 +218,7 @@
     if (selection?.anchorNode && textLayer?.contains(selection.anchorNode)) selection.removeAllRanges();
     regionMode = !regionMode;
     drag = selected = undefined;
-    status = regionMode ? 'Drag on the page to select a region.' : '';
+    status = regionMode ? t('Drag on the page to select a region.') : '';
   }
 
   async function copyHighlight() {
@@ -228,10 +229,10 @@
       await oncopy(pdfHighlightMarkdown(path, page, highlight.rectangles, highlight.quote));
       if (number === page && selected === highlight) {
         copied = highlight;
-        status = 'Highlight copied';
+        status = t('Highlight copied');
       }
     } catch (failure) {
-      if (number === page && selected === highlight) status = `Could not copy highlight. ${message(failure)}`;
+      if (number === page && selected === highlight) status = t('Could not copy highlight. {error}', { error: message(failure) });
     }
   }
 
@@ -252,27 +253,27 @@
 <div class="pdf-viewer">
   <div class="pdf-toolbar">
     <form class="pdf-controls" onsubmit={submitPage}>
-      <button class="secondary" type="button" aria-label="Previous page" disabled={!pageCount || number <= 1}
+      <button class="secondary" type="button" aria-label={t('Previous page')} disabled={!pageCount || number <= 1}
         onclick={() => goToPage(Math.min(number - 1, pageCount))}><ChevronLeft size={16} /></button>
-      <label>Page <input type="number" min="1" max={pageCount || undefined} bind:value={pageInput} disabled={!pageCount}
+      <label>{t('Page')} <input type="number" min="1" max={pageCount || undefined} bind:value={pageInput} disabled={!pageCount}
         onchange={openPageInput} /></label>
-      {#if pageCount}<span>of {pageCount}</span>{/if}
-      <button class="secondary" type="button" aria-label="Next page" disabled={!pageCount || number >= pageCount}
+      {#if pageCount}<span>{t('of {count}', { count: pageCount })}</span>{/if}
+      <button class="secondary" type="button" aria-label={t('Next page')} disabled={!pageCount || number >= pageCount}
         onclick={() => goToPage(number + 1)}><ChevronRight size={16} /></button>
     </form>
     <div class="pdf-controls">
-      <button class="secondary" type="button" aria-pressed={regionMode} disabled={!pageReady} onclick={toggleRegion}>Select region</button>
-      <button class="primary" type="button" disabled={!pageReady || !selected} onclick={copyHighlight}>Copy highlight</button>
+      <button class="secondary" type="button" aria-pressed={regionMode} disabled={!pageReady} onclick={toggleRegion}>{t('Select region')}</button>
+      <button class="primary" type="button" disabled={!pageReady || !selected} onclick={copyHighlight}>{t('Copy highlight')}</button>
     </div>
     {#if status}<span class="pdf-status" role="status">{status}</span>{/if}
   </div>
   {#if documentError || pageError}<p role="alert">{documentError || pageError}</p>
-  {:else if unavailablePage}<p role="alert">Page {number} is unavailable in this PDF.</p>
-  {:else if !pageReady}<p role="status">Opening page {number}…</p>{/if}
+  {:else if unavailablePage}<p role="alert">{t('Page {page} is unavailable in this PDF.', { page: number })}</p>
+  {:else if !pageReady}<p role="status">{t('Opening page {page}…', { page: number })}</p>{/if}
   {#key number}
     <div class="pdf-page" bind:this={surface} hidden={!pageReady}
       style:--page-width={size ? size.width + 'px' : undefined} style:--page-ratio={size ? size.width / size.height : undefined}>
-      <canvas bind:this={canvas} aria-label={`PDF page ${number}`}></canvas>
+      <canvas bind:this={canvas} aria-label={t('PDF page {page}', { page: number })}></canvas>
       {#each rectangles as [left, top, right, bottom]}
         <span class="pdf-highlight" aria-hidden="true"
           style:left={left / 100 + '%'} style:top={top / 100 + '%'}

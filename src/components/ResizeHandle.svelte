@@ -1,5 +1,6 @@
 <script lang="ts">
   import { clamp } from '../lib/layout';
+  import { t } from '../lib/i18n.svelte';
 
   let { label, controls, value, min, max, orientation = 'vertical', reverse = false, proportional = false, onresize, oncommit }: {
     label: string;
@@ -59,7 +60,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (A focusable separator is an ARIA window splitter.) -->
 <div class="resize-handle" class:resizing={Boolean(drag)} role="separator" tabindex="0"
-  title={`${label}. Drag or use arrow keys.`} aria-label={label} aria-controls={controls} aria-orientation={orientation} aria-valuenow={value}
-  aria-valuemin={min} aria-valuemax={max} aria-valuetext={`${value}${proportional ? '%' : ' pixels'}`}
+  title={t('{label}. Drag or use arrow keys.', { label })} aria-label={label} aria-controls={controls} aria-orientation={orientation} aria-valuenow={value}
+  aria-valuemin={min} aria-valuemax={max} aria-valuetext={proportional ? t('{value}%', { value }) : t('{value} pixels', { value })}
   onpointerdown={start} onpointermove={move} onpointerup={finish} onpointercancel={finish}
   onlostpointercapture={finish} onkeydown={keyboard}></div>

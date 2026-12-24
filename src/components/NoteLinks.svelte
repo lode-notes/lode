@@ -1,4 +1,5 @@
-<script lang="ts">
+<script lang="ts">import { t } from '../lib/i18n.svelte';
+
   import { onDestroy, untrack } from 'svelte';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import Link from '@lucide/svelte/icons/link';
@@ -39,7 +40,7 @@
   let mentionError = $state('');
   let converting = $state(false);
   let mentionRun: AbortController | undefined;
-  const mentionsLabel = $derived(searching ? 'Cancel mention search' : mentionResult ? 'Find mentions again' : 'Find unlinked mentions');
+  const mentionsLabel = $derived(searching ? t('Cancel mention search') : mentionResult ? t('Find mentions again') : t('Find unlinked mentions'));
   const mentionsDisabled = $derived(converting || !searching && (disabled || model.indexing));
   const refreshDisabled = $derived(disabled || loading);
 
@@ -120,8 +121,8 @@
   }
 
   function openContextMenu(event: MouseEvent, entry?: NoteOccurrence | OutgoingOccurrence) {
-    const actions: ContextAction[] = [{ label: 'Refresh links', disabled: refreshDisabled, run: refreshLinks }];
-    if (onlocalgraph) actions.push({ label: 'Open local graph', disabled: model.busy, run: onlocalgraph });
+    const actions: ContextAction[] = [{ label: t('Refresh links'), disabled: refreshDisabled, run: refreshLinks }];
+    if (onlocalgraph) actions.push({ label: t('Open local graph'), disabled: model.busy, run: onlocalgraph });
     if (mode === 'backlinks' && block === undefined) actions.unshift({ label: mentionsLabel, disabled: mentionsDisabled, run: toggleMentions });
     oncontextmenu(event, actions, entry);
   }
@@ -140,60 +141,60 @@
           <span>
             <strong>{title}</strong>
             {#if !target}<small>{parentPath(entry.path) || 'Project root'}</small>
-            {:else if target.external}<small>External link</small>
-            {:else if target.project}<small>Project · {target.project}</small>
+            {:else if target.external}<small>{t("External link")}</small>
+            {:else if target.project}<small>{t("Project ·")} {target.project}</small>
             {:else if target.destination}<small>{target.destination}</small>{/if}
             <span class="occurrence-excerpt">{entry.before}<mark>{entry.match}</mark>{entry.after}</span>
           </span>
         </button>
         {#if group === 'mentions'}
           <button class="icon-button small" disabled={disabled || converting || searching} aria-label={`Link mention in ${entry.path}`}
-            title="Link mention" onclick={() => convert(entry)}><Link size={15} /></button>
+            title={t('Link mention')} onclick={() => convert(entry)}><Link size={15} /></button>
         {:else if target && (target.destination || target.external || target.project)}
           <button class="icon-button small" {disabled} aria-label={`Open ${target.destination ? fileName(target.destination) : title}`}
-            title="Open link target" onclick={() => onnavigate({ ...target.link, from: entry.path })}
+            title={t('Open link target')} onclick={() => onnavigate({ ...target.link, from: entry.path })}
             oncontextmenu={(event) => openContextMenu(event, entry)}><ArrowRight size={15} /></button>
         {/if}
       </div>
     {/each}
     {#if entries.length > limits[group]}
-      <button class="secondary link-more" onclick={() => limits[group] += pageSize}>Show more ({entries.length - limits[group]})</button>
+      <button class="secondary link-more" onclick={() => limits[group] += pageSize}>{t("Show more (")}{entries.length - limits[group]})</button>
     {/if}
   </div>
 {/snippet}
 
-<div class="note-links-toolbar" role="group" aria-label="Link actions" oncontextmenu={(event) => openContextMenu(event)}>
+<div class="note-links-toolbar" role="group" aria-label={t('Link actions')} oncontextmenu={(event) => openContextMenu(event)}>
   {#if mode === 'backlinks' && block === undefined}
     <button class="secondary" disabled={mentionsDisabled} onclick={toggleMentions}>
       {mentionsLabel}
     </button>
   {:else if onlocalgraph}
-    <button class="secondary" onclick={onlocalgraph}>Local graph</button>
+    <button class="secondary" onclick={onlocalgraph}>{t("Local graph")}</button>
   {/if}
-  <button class="icon-button small" aria-label="Refresh links" title="Refresh links" disabled={refreshDisabled} onclick={refreshLinks}><RefreshCw size={15} /></button>
+  <button class="icon-button small" aria-label={t('Refresh links')} title={t('Refresh links')} disabled={refreshDisabled} onclick={refreshLinks}><RefreshCw size={15} /></button>
 </div>
-{#if searching}<p class="panel-empty" role="status">Looking for mentions…</p>{/if}
+{#if searching}<p class="panel-empty" role="status">{t("Looking for mentions…")}</p>{/if}
 {#if mentionError}<p class="panel-empty" role="alert">{mentionError}</p>{/if}
 {#if mentionResult}
-  <h3 class="link-group-title">Unlinked mentions</h3>
+  <h3 class="link-group-title">{t('Unlinked mentions')}</h3>
   {#if mentionResult.results.length}{@render rows(mentionResult.results, 'mentions')}
-  {:else}<p class="panel-empty">No unlinked mentions.</p>{/if}
-  {#if mentionResult.skipped}<p class="panel-empty">Some project items could not be searched.</p>{/if}
+  {:else}<p class="panel-empty">{t("No unlinked mentions.")}</p>{/if}
+  {#if mentionResult.skipped}<p class="panel-empty">{t("Some project items could not be searched.")}</p>{/if}
 {/if}
 {#if loading}
   <p class="panel-empty" role="status">{model.indexing ? 'Indexing project…' : 'Loading links…'}</p>
 {:else if error}
   <p class="panel-empty" role="alert">{error}</p>
 {:else if mode === 'backlinks'}
-  {#if mentionResult}<h3 class="link-group-title">Backlinks</h3>{/if}
+  {#if mentionResult}<h3 class="link-group-title">{t("Backlinks")}</h3>{/if}
   {#if incoming.results.length}{@render rows(incoming.results, 'incoming')}
-  {:else}<p class="panel-empty">No backlinks.</p>{/if}
-  {#if incoming.skipped}<p class="panel-empty">Some project items could not be checked.</p>{/if}
+  {:else}<p class="panel-empty">{t("No backlinks.")}</p>{/if}
+  {#if incoming.skipped}<p class="panel-empty">{t("Some project items could not be checked.")}</p>{/if}
 {:else}
-  <h3 class="link-group-title">Outgoing links</h3>
+  <h3 class="link-group-title">{t('Outgoing links')}</h3>
   {#if resolved.length}{@render rows(resolved, 'outgoing')}
-  {:else}<p class="panel-empty">No resolved links.</p>{/if}
-  <h3 class="link-group-title">Unresolved links</h3>
+  {:else}<p class="panel-empty">{t("No resolved links.")}</p>{/if}
+  <h3 class="link-group-title">{t('Unresolved links')}</h3>
   {#if unresolved.length}{@render rows(unresolved, 'unresolved')}
-  {:else}<p class="panel-empty">No unresolved links.</p>{/if}
+  {:else}<p class="panel-empty">{t("No unresolved links.")}</p>{/if}
 {/if}

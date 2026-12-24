@@ -2,6 +2,7 @@
   import BookmarkIcon from '@lucide/svelte/icons/bookmark';
   import Palette from '@lucide/svelte/icons/palette';
   import Scissors from '@lucide/svelte/icons/scissors';
+  import { t } from '../lib/i18n.svelte';
   import type { Section } from '../lib/outline';
   import { sectionWordCounts } from '../lib/writing-metrics';
 
@@ -112,7 +113,7 @@
 
 {#snippet headings(parent: number | null, depth: number)}
   <ul class:outline-list={parent === null} class:tree-branch={parent !== null} class:outline-branch={parent !== null}
-    aria-label={parent === null ? 'Document headings' : undefined} style:--branch-depth={depth - 1}>
+            aria-label={parent === null ? t('Document headings') : undefined} style:--branch-depth={depth - 1}>
     {#each children.get(parent) ?? [] as { section, index } (section.id)}
       {@const words = counts?.get(section.from)}
       {@const reorderable = Boolean(onmove) && !readonly && (siblings.get(`${section.parent}:${section.level}`) ?? 0) > 1}
@@ -127,28 +128,28 @@
             title={section.title} onclick={(event) => jump(event, section, index)} onkeydown={(event) => keyboardMove(event, section)}
             onpointerdown={(event) => begin(event, section, reorderable)} onpointermove={position} onpointerup={drop}
             onpointercancel={resetDrag} onlostpointercapture={resetDrag}>
-            <span class="outline-level heading-{section.level}" aria-label="Heading level {section.level}">H{section.level}</span>
+            <span class="outline-level heading-{section.level}" aria-label={t('Heading level {level}', { level: section.level })}>{t("H")}{section.level}</span>
             <span class="outline-title">{section.title}</span>
             {#if words !== undefined}
-              {@const label = `${numberFormat.format(words)} ${words === 1 ? 'word' : 'words'}`}
+              {@const label = words === 1 ? t('{count} word', { count: numberFormat.format(words) }) : t('{count} words', { count: numberFormat.format(words) })}
               <span class="outline-word-count" title={label} aria-hidden="true">{numberFormat.format(words)}</span>
               <span class="visually-hidden">{label}</span>
             {/if}
           </button>
           {#if onbookmark}
             {@const saved = bookmarked?.has(section.id) ?? false}
-            <button class="outline-color outline-bookmark" aria-label={`Bookmark ${section.title}`} aria-pressed={saved}
-              title={saved ? 'Remove heading bookmark' : 'Bookmark heading'} onclick={() => onbookmark?.(section)}>
+            <button class="outline-color outline-bookmark" aria-label={t('Bookmark {heading}', { heading: section.title })} aria-pressed={saved}
+              title={saved ? t('Remove heading bookmark') : t('Bookmark heading')} onclick={() => onbookmark?.(section)}>
               <BookmarkIcon size={13} fill={saved ? 'currentColor' : 'none'} />
             </button>
           {/if}
           {#if oncolor}
-            <button class="outline-color" aria-label={`Change color for ${section.title}`} title="Heading color" onclick={() => oncolor?.(section)}>
+            <button class="outline-color" aria-label={t('Change color for {heading}', { heading: section.title })} title={t('Heading color')} onclick={() => oncolor?.(section)}>
               <Palette size={13} />
             </button>
           {/if}
           {#if onextract}
-            <button class="outline-color" aria-label={`Extract ${section.title}`} title="Extract section to a new note" disabled={readonly} onclick={() => onextract?.(section)}>
+            <button class="outline-color" aria-label={t('Extract {heading}', { heading: section.title })} title={t('Extract section to a new note')} disabled={readonly} onclick={() => onextract?.(section)}>
               <Scissors size={13} />
             </button>
           {/if}
@@ -161,10 +162,10 @@
   </ul>
 {/snippet}
 
-<nav class="outline" data-lode-part="outline" aria-label="Table of contents">
+<nav class="outline" data-lode-part="outline" aria-label={t('Table of contents')}>
   {#if sections.length}
     {@render headings(null, 0)}
   {:else}
-    <p class="panel-empty">{updating ? 'Updating outline…' : 'No headings.'}</p>
+    <p class="panel-empty">{updating ? t('Updating outline…') : t('No headings.')}</p>
   {/if}
 </nav>

@@ -2,7 +2,8 @@
   export type ProjectBackup = { id: string; createdAt: string; expiresAt?: string; notes: number; attachments: number; folders: number };
 </script>
 
-<script lang="ts">
+<script lang="ts">import { t } from '../lib/i18n.svelte';
+
   import SettingsBackButton from './SettingsBackButton.svelte';
   import LodeSyncCloudExport from './LodeSyncCloudExport.svelte';
   import SyncQueuedEdits from './SyncQueuedEdits.svelte';
@@ -87,32 +88,32 @@
   </div>
   {#if backups && backup}
     <form class="modal-form" aria-label={recoverProjectFromDate} onsubmit={(event) => { event.preventDefault(); void open(); }}>
-      <label>Backup date
+      <label>{t("Backup date")}
         <select value={selected} disabled={disabled || !!working} onchange={(event) => select(event.currentTarget.value)}>
           {#each backups as entry (entry.id)}
             <option value={entry.id}>{date(entry.createdAt)}{entry.expiresAt ? ` · Expires ${date(entry.expiresAt)}` : ''}</option>
           {/each}
         </select>
       </label>
-      <p>The copy contains {count(backup.notes, 'note')}, {count(backup.attachments, 'attachment')}, {count(backup.folders, 'folder')} as saved to Sync on this date. Queued local edits stay in the original project and aren’t included.</p>
+      <p>{t("The copy contains")} {count(backup.notes, 'note')}, {count(backup.attachments, 'attachment')}, {count(backup.folders, 'folder')} {t("as saved to Sync on this date. Queued local edits stay in the original project and aren’t included.")}</p>
       <label>{mobile ? 'Recovered project name' : 'Recovered folder name'} <input bind:value={folder} required disabled={disabled || !!working} /></label>
       {#if mobile}
-        <p class="muted">A separate local project will appear in <strong>Projects</strong> on this device.</p>
+        <p class="muted">{t('A separate local project will appear in')} <strong>{t('Projects')}</strong> {t('on this device.')}</p>
       {:else}
-        <p class="muted">{#if parent}Lode will create <strong>{folder.trim()}</strong> in <strong>{parent}</strong>.{:else}Choose where to create the separate local project folder.{/if}</p>
+        <p class="muted">{#if parent}{t("Lode will create")} <strong>{folder.trim()}</strong> {t("in")} <strong>{parent}</strong>.{:else}{t("Choose where to create the separate local project folder.")}{/if}</p>
         <button class="secondary" type="button" disabled={disabled || !!working} onclick={chooseLocation}>{parent ? 'Change destination folder' : 'Choose destination folder'}</button>
       {/if}
       <SyncQueuedEdits load={queuedEdits}>
         {#snippet children(checking)}
           <div class="actions">
             <button class="primary" type="submit" disabled={disabled || !!working || checking || !folder.trim() || (!mobile && !parent)}>{recoverProjectFromDate}</button>
-            <SettingsBackButton label="Close project backups" disabled={disabled || !!working} onclick={() => { backups = undefined; parent = undefined; select(''); }} />
+            <SettingsBackButton label={t("Close project backups")} disabled={disabled || !!working} onclick={() => { backups = undefined; parent = undefined; select(''); }} />
           </div>
         {/snippet}
       </SyncQueuedEdits>
     </form>
   {:else if backups}
-    <p class="muted" role="status">No daily backups are available yet. You can download the current cloud copy.</p>
+    <p class="muted" role="status">{t('No daily backups are available yet. You can download the current cloud copy.')}</p>
   {/if}
   {#if working}<p role="status">{working}</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}

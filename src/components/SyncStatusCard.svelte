@@ -1,18 +1,19 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { t } from '../lib/i18n.svelte';
 
   let { label, project, detail, lastSync, children }: {
     label: string; project?: string; detail?: string; lastSync?: number | null; children?: Snippet;
   } = $props();
 </script>
 
-<section class="sync-status-card" aria-label="Sync status">
+<section class="sync-status-card" aria-label={t('Sync status')}>
   <div class="status-text">
     <p class="status-label" role="status">{label}</p>
     {#if project}<h3>{project}</h3>{/if}
     {#if detail}<p class="muted">{detail}</p>{/if}
     {#if lastSync}
-      <p class="muted">Last successful sync on this device <time datetime={new Date(lastSync).toISOString()}>{new Date(lastSync).toLocaleString()}</time></p>
+      <p class="muted">{t('Last successful sync on this device')} <time datetime={new Date(lastSync).toISOString()}>{new Date(lastSync).toLocaleString()}</time></p>
     {/if}
   </div>
   {#if children}<div class="status-action">{@render children()}</div>{/if}

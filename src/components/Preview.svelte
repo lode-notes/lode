@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { onDestroy, untrack } from 'svelte';
   import type { Snippet } from 'svelte';
   import NoteTitle from './NoteTitle.svelte';
@@ -219,14 +220,14 @@
   {#if onclosefind}<ReadingFind article={node} rendered={html} onclose={onclosefind} />{/if}
   <div class="reading-content">
     {#if title}<NoteTitle {title} {titleIcon} {onrename} disabled={tasksDisabled} />{/if}
-    <article class="markdown-body" data-lode-part="markdown" aria-label="Markdown preview" bind:this={node} onchange={taskChanged}>
+    <article class="markdown-body" data-lode-part="markdown" aria-label={t('Markdown preview')} bind:this={node} onchange={taskChanged}>
       {#if html !== undefined}
         {@html html}
-        {#if !(sanitizedMarkup ?? source).trim()}<p class="muted">Empty note.</p>{/if}
+        {#if !(sanitizedMarkup ?? source).trim()}<p class="muted">{t('Empty note.')}</p>{/if}
       {:else if !renderFailed}
-        <p class="muted" role="status">Rendering preview…</p>
+        <p class="muted" role="status">{t('Rendering preview…')}</p>
       {/if}
-      {#if renderFailed}<p class="muted" role="alert">Could not render this note.</p>{/if}
+      {#if renderFailed}<p class="muted" role="alert">{t('Could not render this note.')}</p>{/if}
     </article>
     {@render children?.()}
   </div>

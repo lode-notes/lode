@@ -9,6 +9,8 @@
 </script>
 
 <script lang="ts">
+  import { commandLabel } from '../lib/command-labels.svelte';
+  import { t } from '../lib/i18n.svelte';
   import { flushSync, mount, onMount, unmount, untrack } from 'svelte';
   import { Compartment, EditorSelection, EditorState, Prec, StateEffect, StateField, Transaction, findClusterBreak } from '@codemirror/state';
   import type { Text } from '@codemirror/state';
@@ -279,12 +281,12 @@
   ] as const;
   const stylePalettes = {
     color: [
-      { label: 'Colors', swatches: [...textColors, ...colorShades] },
-      { label: 'Grayscale', swatches: grayscaleColors.map(([name, hex, keyword]) => [name, keyword ?? hex] as const) },
+      { label: t("Colors"), swatches: [...textColors, ...colorShades] },
+      { label: t("Grayscale"), swatches: grayscaleColors.map(([name, hex, keyword]) => [name, keyword ?? hex] as const) },
     ],
     backgroundColor: [
-      { label: 'Colors', swatches: [...highlightColors, ['Teal', '#14b8a666'] as const, ...colorShades.map(([name, hex]) => [name, `${hex}66`] as const)] },
-      { label: 'Grayscale', swatches: grayscaleColors.map(([name, hex]) => [name, `${hex}66`] as const) },
+      { label: t("Colors"), swatches: [...highlightColors, ['Teal', '#14b8a666'] as const, ...colorShades.map(([name, hex]) => [name, `${hex}66`] as const)] },
+      { label: t("Grayscale"), swatches: grayscaleColors.map(([name, hex]) => [name, `${hex}66`] as const) },
     ],
   };
   const styleLabels = { color: 'Text color', backgroundColor: 'Highlight color', fontSize: 'Font size' };
@@ -799,7 +801,7 @@
   function editorCommands(state: EditorState): EditorPaletteEntry[] {
     if (readonly || fileChangePending || state.selection.ranges.length !== 1) return [];
     const entries = markdownActions.map((action): EditorPaletteEntry => ({
-      id: action.id, title: action.title, detail: action.detail, keywords: action.keywords, icon: actionIcons[action.detail],
+      id: action.id, title: commandLabel(action.title), detail: commandLabel(action.detail), keywords: action.keywords, icon: actionIcons[action.detail],
       run: (slash) => insertAction(action, slash),
     }));
     const table = tableEntries(state).find(({ id }) => id === 'table-insert');
@@ -959,10 +961,10 @@
       const links = parts.map((part) => part.replace(/^!(?=\[)/, ''));
       const embeds = parts.map((part, index) => part.startsWith('[') && files[index] && mediaKind(files[index].name) ? `!${part}` : part).join('\n\n');
       const choices: ClipboardChoice[] = [
-        { id: 'file-links', label: 'Attachment links', markdown: links.join('\n\n'), block: true },
-        { id: 'file-list', label: 'List attachment links', markdown: links.map((link) => `- ${link}`).join('\n'), block: true, advanced: true },
+        { id: 'file-links', label: t("Attachment links"), markdown: links.join('\n\n'), block: true },
+        { id: 'file-list', label: t("List attachment links"), markdown: links.map((link) => `- ${link}`).join('\n'), block: true, advanced: true },
       ];
-      if (embeds !== links.join('\n\n')) choices.push({ id: 'file-embeds', label: 'Embed attachments', markdown: embeds, block: true });
+      if (embeds !== links.join('\n\n')) choices.push({ id: 'file-embeds', label: t("Embed attachments"), markdown: embeds, block: true });
       const formats: ClipboardFormats = { kind: 'attachments', choices };
       const chosen = resolvePasteFormat(markdown, true, formats);
       return insertPaste(view, range, chosen.markdown, chosen.block, 'input.paste', formats, chosen.id);
@@ -993,7 +995,7 @@
   }
 
   function resolvePasteFormat(markdown: string, block: boolean, formats: ClipboardFormats | undefined) {
-    if (formats?.choices.length) formats.choices.unshift({ id: 'normal', label: 'Use normal format', markdown, block });
+    if (formats?.choices.length) formats.choices.unshift({ id: 'normal', label: t("Use normal format"), markdown, block });
     const preferred = formats && preferredPasteFormat(formats.kind);
     const choice = preferred ? formats?.choices.find((option) => option.id === preferred) : undefined;
     if (choice && 'markdown' in choice && (choice.markdown !== markdown || Boolean(choice.block) !== block)) {
@@ -1334,8 +1336,8 @@
         view.compositionStarted || currentColor === backgroundColor) return;
       applyTextAttributes(view, target, { ...target.attributes, backgroundColor });
     };
-    const actions = [...highlightColors, ['Gray', '#94a3b866'] as const].map(([label, swatch]) => ({ label, swatch, run: () => apply(swatch) }));
-    return { label: 'Highlight color', actions: [...actions, ...(currentColor ? [{ label: 'Remove highlight', run: () => apply() }] : [])] };
+    const actions = [...highlightColors, ['Gray', '#94a3b866'] as const].map(([label, swatch]) => ({ label: commandLabel(label), swatch, run: () => apply(swatch) }));
+    return { label: t("Highlight color"), actions: [...actions, ...(currentColor ? [{ label: t("Remove highlight"), run: () => apply() }] : [])] };
   }
 
   function editListSubtree(view: EditorView, action: ListSubtreeAction) {
@@ -1499,38 +1501,38 @@
     const highlight = highlightMenu(view);
     const textStyles: ContextMenuItem[] = highlight ? [highlight] : [];
     if (editableView() && textStyleSelection(view.state)) {
-      textStyles.push({ label: 'Font size…', run: () => openTextStyle('fontSize') });
+      textStyles.push({ label: t("Font size…"), run: () => openTextStyle('fontSize') });
     }
     const groups: ContextMenuItem[][] = [
       [
-        { label: 'Undo', shortcut: shortcutLabel(keyboard, 'undo'), disabled: readonly || !undoDepth(view.state), run: () => undo(view) },
-        { label: 'Redo', shortcut: shortcutLabel(keyboard, 'redo'), disabled: readonly || !redoDepth(view.state), run: () => redo(view) },
+        { label: t("Undo"), shortcut: shortcutLabel(keyboard, 'undo'), disabled: readonly || !undoDepth(view.state), run: () => undo(view) },
+        { label: t("Redo"), shortcut: shortcutLabel(keyboard, 'redo'), disabled: readonly || !redoDepth(view.state), run: () => redo(view) },
       ],
       [
-        { label: 'Cut', shortcut: `${modKey}X`, disabled: readonly || from === to, run: async () => {
+        { label: t("Cut"), shortcut: `${modKey}X`, disabled: readonly || from === to, run: async () => {
           await navigator.clipboard.writeText(selection);
           if (editor === view && view.dom.isConnected && !readonly && !fileChangePending && view.state.doc === doc) {
             view.dispatch({ changes: { from, to }, selection: { anchor: from }, userEvent: 'delete.cut' });
           }
         } },
-        { label: 'Copy', shortcut: `${modKey}C`, disabled: from === to, run: () => navigator.clipboard.writeText(selection) },
-        { label: 'Paste', shortcut: `${modKey}V`, disabled: readonly || fileChangePending, run: () => {
+        { label: t("Copy"), shortcut: `${modKey}C`, disabled: from === to, run: () => navigator.clipboard.writeText(selection) },
+        { label: t("Paste"), shortcut: `${modKey}V`, disabled: readonly || fileChangePending, run: () => {
           view.focus();
           return paste(view, 'smart');
         } },
-        { label: 'Select all', shortcut: `${modKey}A`, disabled: !doc.length, run: () => selectAll(view) },
+        { label: t("Select all"), shortcut: `${modKey}A`, disabled: !doc.length, run: () => selectAll(view) },
       ],
       textStyles,
-      pasteShortcuts.filter(({ mode }) => mode !== 'smart').map(({ id, title, mode }) => ({ label: title, shortcut: shortcutLabel(keyboard, id),
+      pasteShortcuts.filter(({ mode }) => mode !== 'smart').map(({ id, title, mode }) => ({ label: commandLabel(title), shortcut: shortcutLabel(keyboard, id),
         disabled: readonly || fileChangePending || (mode === 'attachment' && !canAttach), run: () => paste(view, mode) })),
     ];
     if (mode === 'advanced') groups.push([
-      { label: 'Bold', shortcut: shortcutLabel(keyboard, 'insert-bold'), disabled: readonly, run: () => formatSelection(view, '**', 'bold') },
-      { label: 'Italic', shortcut: shortcutLabel(keyboard, 'insert-italic'), disabled: readonly, run: () => formatSelection(view, '*', 'italic') },
-      { label: 'Inline code', disabled: readonly || selection.includes('\n'), run: () => formatSelection(view, '`', 'code') },
-      { label: 'Find in note', shortcut: shortcutLabel(keyboard, 'find'), run: () => openSearchPanel(view) },
+      { label: t("Bold"), shortcut: shortcutLabel(keyboard, 'insert-bold'), disabled: readonly, run: () => formatSelection(view, '**', 'bold') },
+      { label: t("Italic"), shortcut: shortcutLabel(keyboard, 'insert-italic'), disabled: readonly, run: () => formatSelection(view, '*', 'italic') },
+      { label: t("Inline code"), disabled: readonly || selection.includes('\n'), run: () => formatSelection(view, '`', 'code') },
+      { label: t("Find in note"), shortcut: shortcutLabel(keyboard, 'find'), run: () => openSearchPanel(view) },
     ]);
-    const subtree = listSubtreeActions.map(([action, label]) => ({ label,
+    const subtree = listSubtreeActions.map(([action, label]) => ({ label: commandLabel(label),
       disabled: !listSubtreeEdit(view.state, language.language.parser, action),
       run: () => editListSubtree(view, action),
     }));
@@ -1774,33 +1776,33 @@
 
 {#if toolbar !== 'hidden' && !readonly}
   <div class="format-toolbar" class:auto-hide={toolbar === 'auto'} class:revealed={toolbarMenuOpen}
-    data-lode-part="format-toolbar" role="group" aria-label="Markdown formatting" oncontextmenu={ontoolbarmenu}>
+    data-lode-part="format-toolbar" role="group" aria-label={t('Markdown formatting')} oncontextmenu={ontoolbarmenu}>
     <div class="format-tools">
-      <div class="format-group" role="group" aria-label="History">
-        <button class="icon-button small" type="button" title="Undo" aria-label="Undo"
+      <div class="format-group" role="group" aria-label={t('History')}>
+        <button class="icon-button small" type="button" title={t('Undo')} aria-label={t('Undo')}
           disabled={controlsDisabled || !tableState || !undoDepth(tableState)} onclick={() => { if (editor) { undo(editor); editor.focus(); } }}>
           <Undo2 size={17} />
         </button>
-        <button class="icon-button small" type="button" title="Redo" aria-label="Redo"
+        <button class="icon-button small" type="button" title={t('Redo')} aria-label={t('Redo')}
           disabled={controlsDisabled || !tableState || !redoDepth(tableState)} onclick={() => { if (editor) { redo(editor); editor.focus(); } }}>
           <Redo2 size={17} />
         </button>
       </div>
 
-      <div class="format-group" role="group" aria-label="Font">
+      <div class="format-group" role="group" aria-label={t('Font')}>
         {@render formatButton(boldTool)}
         {@render formatButton(italicTool)}
-        <button class="icon-button small" type="button" title="Underline" aria-label="Underline" aria-pressed={!!activeAttributes?.underline}
+        <button class="icon-button small" type="button" title={t('Underline')} aria-label={t('Underline')} aria-pressed={!!activeAttributes?.underline}
           disabled={toolbarDisabled || !styleSelection} onclick={() => toggleTextAttribute('underline', true)}><Underline size={16} /></button>
         {@render formatButton(strikeTool)}
-        <button class="icon-button small" type="button" title="Subscript" aria-label="Subscript" aria-pressed={activeAttributes?.script === 'sub'}
+        <button class="icon-button small" type="button" title={t('Subscript')} aria-label={t('Subscript')} aria-pressed={activeAttributes?.script === 'sub'}
           disabled={toolbarDisabled || !styleSelection} onclick={() => toggleTextAttribute('script', 'sub')}><Subscript size={16} /></button>
-        <button class="icon-button small" type="button" title="Superscript" aria-label="Superscript" aria-pressed={activeAttributes?.script === 'sup'}
+        <button class="icon-button small" type="button" title={t('Superscript')} aria-label={t('Superscript')} aria-pressed={activeAttributes?.script === 'sup'}
           disabled={toolbarDisabled || !styleSelection} onclick={() => toggleTextAttribute('script', 'sup')}><Superscript size={16} /></button>
-        <button class="icon-button small" type="button" title="Small caps" aria-label="Small caps" aria-pressed={!!activeAttributes?.smallCaps}
+        <button class="icon-button small" type="button" title={t('Small caps')} aria-label={t('Small caps')} aria-pressed={!!activeAttributes?.smallCaps}
           disabled={toolbarDisabled || !styleSelection} onclick={() => toggleTextAttribute('smallCaps', true)}><CaseUpper size={17} /></button>
-        <button class="format-value" type="button" title={activeAttributes?.color ? `Text color (${activeAttributes.color})` : 'Text color'}
-          aria-label="Text color" aria-haspopup="dialog"
+        <button class="format-value" type="button" title={activeAttributes?.color ? t('Text color ({color})', { color: activeAttributes.color }) : t('Text color') }
+          aria-label={t('Text color')} aria-haspopup="dialog"
           class:format-active={!!activeAttributes?.color} disabled={toolbarDisabled || !styleSelection} onclick={() => openTextStyle('color')}>
           <span class="format-color" style:--format-swatch={activeAttributes?.color ?? 'var(--accent)'}><Type size={16} /></span>
           <ChevronDown size={12} />
@@ -1808,8 +1810,8 @@
         <div class="format-split">
           {@render formatButton(highlightTool)}
           <button class="icon-button small format-arrow" type="button"
-            title={activeAttributes?.backgroundColor ? `Highlight color (${activeAttributes.backgroundColor})` : 'Highlight color'}
-            aria-label="Highlight color" aria-haspopup="dialog"
+            title={activeAttributes?.backgroundColor ? t('Highlight color ({color})', { color: activeAttributes.backgroundColor }) : t('Highlight color') }
+            aria-label={t('Highlight color')} aria-haspopup="dialog"
             class:format-active={!!activeAttributes?.backgroundColor}
             style:--format-swatch={activeAttributes?.backgroundColor} disabled={toolbarDisabled || !styleSelection}
             onclick={() => openTextStyle('backgroundColor')}><ChevronDown size={12} /></button>
@@ -1819,58 +1821,58 @@
     </div>
 
     <div class="format-tools">
-      <div class="format-group" role="group" aria-label="Paragraph">
+      <div class="format-group" role="group" aria-label={t('Paragraph')}>
         {#each listTools as item (item.id)}{@render formatButton(item)}{/each}
-        <button class="icon-button small" type="button" title="Decrease level (outdent or raise heading)" aria-label="Decrease level"
+        <button class="icon-button small" type="button" title={t('Decrease level (outdent or raise heading)')} aria-label={t('Decrease level')}
           disabled={toolbarDisabled || !decreaseLevel} onclick={() => applyLevel('outdent')}><IndentDecrease size={17} /></button>
-        <button class="icon-button small" type="button" title="Increase level (indent or deepen heading)" aria-label="Increase level"
+        <button class="icon-button small" type="button" title={t('Increase level (indent or deepen heading)')} aria-label={t('Increase level')}
           disabled={toolbarDisabled || !increaseLevel} onclick={() => applyLevel('indent')}><IndentIncrease size={17} /></button>
         {@render formatButton(quoteTool)}
       </div>
 
-      <div class="format-group" role="group" aria-label="Styles">
-        <select class="format-style" title="Paragraph style" aria-label="Paragraph style" value={activeHeading ?? ''}
+      <div class="format-group" role="group" aria-label={t('Styles')}>
+        <select class="format-style" title={t('Paragraph style')} aria-label={t('Paragraph style')} value={activeHeading ?? ''}
           disabled={toolbarDisabled} onchange={applyHeading}>
-          <option value="" disabled>Mixed styles</option>
-          <option value={0}>Normal</option>
+          <option value="" disabled>{t('Mixed styles')}</option>
+          <option value={0}>{t('Normal')}</option>
           {#each headingShortcuts as { level } (level)}
-            <option value={level}>Heading {level}</option>
+            <option value={level}>{t("Heading")} {level}</option>
           {/each}
         </select>
       </div>
 
-      <div class="format-group" role="group" aria-label="Insert">
+      <div class="format-group" role="group" aria-label={t('Insert')}>
         {#if showInsert}
           <button class="format-value" type="button" aria-haspopup="menu" aria-expanded={insertMenuOpen}
-            disabled={toolbarDisabled} onclick={(event) => oninsertmenu?.(event.currentTarget)}>Insert <ChevronDown size={12} /></button>
+            disabled={toolbarDisabled} onclick={(event) => oninsertmenu?.(event.currentTarget)}>{t('Insert')} <ChevronDown size={12} /></button>
         {/if}
-        <button class="icon-button small" type="button" title={emojiShortcut ? `Insert emoji (${emojiShortcut})` : 'Insert emoji'}
-          aria-label="Insert emoji" aria-haspopup="dialog" disabled={toolbarDisabled} onclick={oninsertemoji}><Smile size={16} /></button>
-        <button class="icon-button small" type="button" title={footnoteShortcut ? `Add footnote (${footnoteShortcut})` : 'Add footnote'}
-          aria-label="Add footnote" disabled={toolbarDisabled} onclick={() => insertAction(inlineFootnoteAction)}><Asterisk size={16} /></button>
+        <button class="icon-button small" type="button" title={emojiShortcut ? t('Insert emoji ({shortcut})', { shortcut: emojiShortcut }) : t('Insert emoji') }
+          aria-label={t('Insert emoji')} aria-haspopup="dialog" disabled={toolbarDisabled} onclick={oninsertemoji}><Smile size={16} /></button>
+        <button class="icon-button small" type="button" title={footnoteShortcut ? t('Add footnote ({shortcut})', { shortcut: footnoteShortcut }) : t('Add footnote') }
+          aria-label={t('Add footnote')} disabled={toolbarDisabled} onclick={() => insertAction(inlineFootnoteAction)}><Asterisk size={16} /></button>
       </div>
 
-      <div class="format-group format-editing" role="group" aria-label="Editing">
+      <div class="format-group format-editing" role="group" aria-label={t('Editing')}>
         <button class="format-value" type="button" aria-haspopup="dialog" disabled={controlsDisabled} onclick={onfindreplace}>
-          <Search size={16} /> Find and Replace
+          <Search size={16} /> {t('Find and Replace')}
         </button>
       </div>
     </div>
   </div>
 {/if}
-<dialog class="table-paste-dialog" bind:this={tablePasteDialog} aria-label="Paste into table" onclose={closeTablePaste}>
+<dialog class="table-paste-dialog" bind:this={tablePasteDialog} aria-label={t("Paste into table")} onclose={closeTablePaste}>
   {#if tablePaste}
     {@const { cells, overwritten, addedRows, addedColumns } = tablePaste.plan}
-    <header class="modal-heading"><h2>Paste into table</h2></header>
+    <header class="modal-heading"><h2>{t("Paste into table")}</h2></header>
     <div class="modal-form">
-      <p>{overwritten} {overwritten === 1 ? 'cell' : 'cells'} to overwrite · {addedRows} new {addedRows === 1 ? 'row' : 'rows'} · {addedColumns} new {addedColumns === 1 ? 'column' : 'columns'}</p>
+      <p>{overwritten} {overwritten === 1 ? 'cell' : 'cells'} {t("to overwrite ·")} {addedRows} {t("new")} {addedRows === 1 ? 'row' : 'rows'} · {addedColumns} {t("new")} {addedColumns === 1 ? 'column' : 'columns'}</p>
       <div class="table-paste-scroll">
         <table>
-          <thead><tr><th scope="col">Cell</th><th scope="col">Current</th><th scope="col">After paste</th></tr></thead>
+          <thead><tr><th scope="col">{t("Cell")}</th><th scope="col">{t("Current")}</th><th scope="col">{t("After paste")}</th></tr></thead>
           <tbody>
             {#each cells.slice(0, tablePasteLimit) as { row, column, before, after }}
               <tr>
-                <th scope="row">{row ? `Row ${row}` : 'Header'}, column {column + 1}</th>
+                <th scope="row">{row ? `Row ${row}` : 'Header'}{t(", column")} {column + 1}</th>
                 <td>{before === undefined ? 'New cell' : before || 'Empty'}</td>
                 <td>{after || 'Empty'}</td>
               </tr>
@@ -1879,11 +1881,11 @@
         </table>
       </div>
       {#if cells.length > tablePasteLimit}
-        <button type="button" class="secondary" onclick={() => tablePasteLimit += 40}>Show more cells ({cells.length - tablePasteLimit} remaining)</button>
+        <button type="button" class="secondary" onclick={() => tablePasteLimit += 40}>{t("Show more cells (")}{cells.length - tablePasteLimit} {t("remaining)")}</button>
       {/if}
       <form method="dialog" class="modal-actions">
-        <button value="cancel" class="secondary">Cancel</button>
-        <button type="button" class="primary" onclick={applyTablePaste}>Apply paste</button>
+        <button value="cancel" class="secondary">{t("Cancel")}</button>
+        <button type="button" class="primary" onclick={applyTablePaste}>{t("Apply paste")}</button>
       </form>
     </div>
   {/if}
@@ -1897,7 +1899,7 @@
       <form class="modal-form" onsubmit={(event) => { event.preventDefault(); applyStyleValue(styleValue); }}>
         {#if field === 'fontSize'}
           <label>
-            Font size (px)
+            {t("Font size (px)")}
             <input type="text" inputmode="numeric" bind:value={styleValue} placeholder="18" spellcheck="false" />
           </label>
         {:else}
@@ -1914,20 +1916,20 @@
           {/each}
           <div class="format-custom-color">
             <label>
-              Custom color
-              <input type="text" bind:value={styleValue} placeholder="green or #FF5733" spellcheck="false"
+              {t("Custom color")}
+              <input type="text" bind:value={styleValue} placeholder={t("green or #FF5733")} spellcheck="false"
                 oninput={() => { styleError = ''; }} />
             </label>
-            <input class="format-color-picker" type="color" aria-label="Color picker" title="Open color picker"
+            <input class="format-color-picker" type="color" aria-label={t("Color picker")} title={t("Open color picker")}
               value={pickerColor(styleValue, field === 'color' ? '#000000' : '#ffff00')}
               oninput={(event) => { styleValue = event.currentTarget.value; styleError = ''; }} />
           </div>
         {/if}
         {#if styleError}<p class="modal-error" role="alert">{styleError}</p>{/if}
         <footer class="format-style-actions">
-          <button class="secondary" type="button" onclick={() => styleDialog?.close()}>Cancel</button>
-          <button class="secondary" type="button" disabled={styleTarget.selection.attributes?.[field] === undefined} onclick={() => applyStyleValue('')}>Reset</button>
-          <button class="primary" type="submit">Apply</button>
+          <button class="secondary" type="button" onclick={() => styleDialog?.close()}>{t("Cancel")}</button>
+          <button class="secondary" type="button" disabled={styleTarget.selection.attributes?.[field] === undefined} onclick={() => applyStyleValue('')}>{t("Reset")}</button>
+          <button class="primary" type="submit">{t("Apply")}</button>
         </footer>
       </form>
     {/if}
@@ -1936,7 +1938,7 @@
 {#if pdfProgress}
   <div class="editor-pdf-progress">
     <PdfProgressIndicator progress={pdfProgress} />
-    <button type="button" class="secondary" onclick={() => { cancelPdf(); editor?.focus(); }}>Cancel import</button>
+    <button type="button" class="secondary" onclick={() => { cancelPdf(); editor?.focus(); }}>{t("Cancel import")}</button>
   </div>
 {/if}
 <div class="source-editor" data-lode-part={live ? 'live-editor' : 'source-editor'} class:live-editor={live} class:steady-caret={!caret.blink}
@@ -1944,26 +1946,26 @@
   data-caret-shape={!vimEnabled && caret.overwrite ? 'block' : caret.shape} bind:this={parent}></div>
 {#if hasPluginFixes && !readonly && !distractionFree}
   <div class="markdown-lint">
-    <button type="button" disabled={controlsDisabled} onclick={() => { if (editor) openLintPanel(editor); }}>Plugin quick fixes</button>
+    <button type="button" disabled={controlsDisabled} onclick={() => { if (editor) openLintPanel(editor); }}>{t("Plugin quick fixes")}</button>
   </div>
 {/if}
 {#if markdownLint && !readonly && !distractionFree}
   <details class="markdown-lint" bind:open={showWarnings}>
-    <summary>Markdown lint · {lintResult ? `${lintResult.issues.length} ${lintResult.issues.length === 1 ? 'issue' : 'issues'}` : 'Checking…'}</summary>
+    <summary>{t("Markdown lint ·")} {lintResult ? `${lintResult.issues.length} ${lintResult.issues.length === 1 ? 'issue' : 'issues'}` : 'Checking…'}</summary>
     {#if showWarnings && lintResult?.issues.length}
-      <ul aria-label="Markdown issues">
+      <ul aria-label={t("Markdown issues")}>
         {#each lintResult.issues as issue}
           <li><button type="button" disabled={controlsDisabled || lintResult.doc !== editorDoc} onclick={() => openWarning(issue)}>
-            <span>Line {issue.line}</span> {issue.message}
+            <span>{t("Line")} {issue.line}</span> {issue.message}
           </button></li>
         {/each}
       </ul>
     {:else if showWarnings && lintResult}
-      <p class="muted">No Markdown issues.</p>
+      <p class="muted">{t("No Markdown issues.")}</p>
     {/if}
   </details>
 {/if}
-{#if vimMode}<output class="vim-mode" aria-label="Vim editing mode">{vimMode}</output>{/if}
+{#if vimMode}<output class="vim-mode" aria-label={t("Vim editing mode")}>{vimMode}</output>{/if}
 
 <style>
   .format-style-dialog { width: min(390px, calc(100vw - 36px)); }

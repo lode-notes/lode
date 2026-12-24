@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ResultFile, ResultPreview } from '../lib/commands';
   import { fileName } from '../lib/paths';
+  import { t } from '../lib/i18n.svelte';
 
   let { file, query, previewFor }: {
     file: ResultFile;
@@ -38,21 +39,21 @@
   });
 </script>
 
-<aside class="palette-preview" aria-label="Result preview" aria-busy={loading}>
+<aside class="palette-preview" aria-label={t('Result preview')} aria-busy={loading}>
   <p class="palette-preview-path">{file.path}</p>
-  {#if loading}<p>Loading preview…</p>
+  {#if loading}<p>{t('Loading preview…')}</p>
   {:else if error}<p>{error}</p>
   {:else if preview?.kind === 'text'}<p class="palette-excerpt">{preview.text}</p>
   {:else if preview?.kind === 'image'}
-    <img alt={fileName(file.path)} src={preview.url} onerror={() => error = 'Could not display the image.'} />
+    <img alt={fileName(file.path)} src={preview.url} onerror={() => error = t('Could not display the image.')} />
   {:else if preview?.kind === 'audio'}
     <audio controls preload="metadata" aria-label={fileName(file.path)} src={preview.url}
-      onerror={() => error = 'Could not play the audio.'}></audio>
+      onerror={() => error = t('Could not play the audio.')}></audio>
   {:else if preview?.kind === 'video'}
     <!-- svelte-ignore a11y_media_has_caption (Project videos may provide their own embedded captions.) -->
     <video controls playsinline preload="metadata" aria-label={fileName(file.path)} src={preview.url}
-      onerror={() => error = 'Could not play the video.'}></video>
-  {:else}<p>No preview available.</p>{/if}
+      onerror={() => error = t('Could not play the video.')}></video>
+  {:else}<p>{t('No preview available.')}</p>{/if}
 </aside>
 
 <style>

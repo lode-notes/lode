@@ -123,7 +123,9 @@
   import type { PerformanceSetting, PerformanceSettings } from './lib/performance-settings';
   import type { ContextAction, ContextMenuItem, ContextMenuMode, ContextMenuRequest } from './lib/context-menu';
   import type { ExportLayout, ExportSource } from './lib/document-export';
-  import { interfaceLanguages, language, languagePreferenceKey, loadInterfaceLanguage, setInterfaceLanguage, t } from './lib/i18n.svelte';
+  import { commandLabel } from './lib/command-labels.svelte';
+  import { localizePluginLabel } from './lib/plugin-labels.svelte';
+  import { interfaceLanguages, language, languagePreferenceKey, loadInterfaceLanguage, setInterfaceLanguage, systemLanguageOption, t } from './lib/i18n.svelte';
   import PrintOptions from './components/PrintOptions.svelte';
   import { defaultPrintSettings, printPageStyle, printSettingsError } from './lib/print-settings';
   import { loadCaretPreferences, saveCaretPreferences } from './lib/editor-caret';
@@ -192,7 +194,7 @@
   import { DesktopVault, imageType, isPdf, trashFolder } from './lib/vault';
   import { watchProject } from './lib/project-watch';
   import { addNoteMetadata, copyNoteProperties, frontmatter, readStructuredFrontmatter, updateStructuredFrontmatter } from './lib/frontmatter';
-  import { favoriteVaultsStorageKey, folderContains, folderNoteFilePath, indexFolderNotes, loadFavoriteVaults, loadRecentVaults, loadTreePreferences, planPatternRename, planRelocation, projectArchiveFolder, recentVaultsStorageKey, RelocationError, rememberVault, storedTreeVaults, toggleFavoriteVault, treeSortLabels, writeTreePreferences } from './lib/vault-organization';
+  import { favoriteVaultsStorageKey, folderContains, folderNoteFilePath, indexFolderNotes, loadFavoriteVaults, loadRecentVaults, loadTreePreferences, planPatternRename, planRelocation, projectArchiveFolder, recentVaultsStorageKey, RelocationError, rememberVault, storedTreeVaults, toggleFavoriteVault, writeTreePreferences } from './lib/vault-organization';
   import type { AttachmentCheckInterval, TreePreferences, TreeSort } from './lib/vault-organization';
   import { frontmatterIcon, loadProjectIcons, projectIconKey, resolveProjectIcon, saveProjectIcons } from './lib/project-icons';
   import type { IconAssignment } from './lib/project-icons';
@@ -396,12 +398,12 @@
     second: { direction: 'horizontal', first: { pane: 2 }, second: { pane: 3 } },
   };
   const fourPaneGrid = pluginLayoutGrid(fourPaneTree);
-  const paneLayouts = [
-    { id: 'single', label: '1 pane', icon: Square },
-    { id: 'columns', label: '2 panes side by side', icon: Columns2 },
-    { id: 'rows', label: '2 panes top and bottom', icon: Rows2 },
-    { id: 'grid', label: '4 panes', icon: Grid2X2 },
-  ] as const;
+  const paneLayouts = $derived([
+    { id: 'single', label: t('1 pane'), icon: Square },
+    { id: 'columns', label: t('2 panes side by side'), icon: Columns2 },
+    { id: 'rows', label: t('2 panes top and bottom'), icon: Rows2 },
+    { id: 'grid', label: t('4 panes'), icon: Grid2X2 },
+  ] as const);
   type PaneLayout = typeof paneLayouts[number]['id'];
   const pluginTransfers = new PluginTransfers();
   const readPreviewNote = $derived.by(() => {
@@ -480,14 +482,24 @@
   const modalTitles = { new: 'New note', 'linked-note': 'Create linked note', rename: 'Rename note', 'rename-attachment': 'Rename attachment', move: 'Move files', 'format-markdown': 'Format Markdown', 'new-folder': 'New folder', 'rename-folder': 'Rename folder', duplicate: 'Duplicate note', 'recent-vaults': 'Open project', paste: 'Paste Lab', 'import-pdf': 'Import PDF', appearance: 'Appearance', 'heading-color': 'Heading color', layout: 'Layout', settings: 'Settings', advanced: 'Advanced settings', recovery: 'File Recovery', compare: 'Compare versions', workspaces: 'Workspaces', export: 'Print and export', properties: 'Note properties', 'add-alias': 'Add alias', 'add-tag': 'Add tag', 'rename-tag': 'Rename tag', 'insert-template': 'Insert template', 'new-template': 'Create template', 'note-from-template': 'New note from template', 'daily-template': 'Create today’s note', 'extract-note': 'Extract to a new note', 'merge-notes': 'Merge notes' };
   const explorerLabels = $derived({ files: t('Files'), search: t('Search'), bookmarks: t('Bookmarks'), tags: t('Tags') });
   const explorerIcons = { files: FolderOpen, search: Search, bookmarks: BookmarkIcon, tags: Tag };
-  const detailsViews = {
-    outline: { label: 'Outline', icon: ListTree, command: 'outline' },
-    backlinks: { label: 'Backlinks', icon: ArrowDownLeft, command: 'backlinks' },
-    outgoing: { label: 'Outgoing', icon: ArrowUpRight, command: 'outgoing-links' },
-    relationships: { label: 'Relations', icon: Network, command: 'note-relationships' },
-    attachments: { label: 'Attachments', icon: Paperclip, command: 'note-attachments' },
-    lookup: { label: 'Lookup', icon: BookOpen, command: 'word-lookup' },
-  };
+  const treeSortLabels = $derived({
+  'name-asc': t("Name A–Z"),
+  'name-desc': t("Name Z–A"),
+  'folders-first': t("Folders first"),
+  'modified-desc': t("Last edited (newest)"),
+  'modified-asc': t("Last edited (oldest)"),
+  'created-desc': t("Date created (newest)"),
+  'created-asc': t("Date created (oldest)"),
+  type: t("File type"),
+} satisfies Record<TreeSort, string>);
+  const detailsViews = $derived({
+    outline: { label: t("Outline"), icon: ListTree, command: 'outline' },
+    backlinks: { label: t("Backlinks"), icon: ArrowDownLeft, command: 'backlinks' },
+    outgoing: { label: t("Outgoing"), icon: ArrowUpRight, command: 'outgoing-links' },
+    relationships: { label: t("Relations"), icon: Network, command: 'note-relationships' },
+    attachments: { label: t("Attachments"), icon: Paperclip, command: 'note-attachments' },
+    lookup: { label: t("Lookup"), icon: BookOpen, command: 'word-lookup' },
+  });
   const projectModalTitles = { 'find-replace': 'Find and Replace', 'insert-block-query': 'Insert block query', 'compare-notes': 'Compare notes', 'compare-recovery': 'Compare with recovery snapshot',
     'project-trash': 'Lode Trash', 'rename-pattern': 'Rename files by pattern', 'archive-files': 'Archive files', 'project-health': 'Project health check',
     'project-writing-stats': 'Project writing statistics', 'project-link-alias': 'Set project link alias',
@@ -685,7 +697,7 @@
     : currentModal === 'named-template' && namedTemplate ? `Insert template · ${noteTitle(namedTemplate.path)}`
     : currentModal === 'recent-vaults' && mobileApp ? 'Projects on this device'
     : currentModal === 'export' && mobileApp ? 'Export note'
-    : currentModal === 'about' ? 'About'
+    : currentModal === 'about' ? t('About')
     : currentModal && currentModal !== 'palette' ? { ...modalTitles, ...projectModalTitles }[currentModal] : '');
   let journalRunning = $state(false);
   let journalMonth = $state.raw(new Date());
@@ -693,9 +705,10 @@
   const journalDateExamples: Record<JournalKind, string> = {
     daily: '2026-01-31', weekly: '2026-01-31', monthly: '2026-01', yearly: '2026',
   };
-  const currentJournalLabels: Record<JournalKind, string> = {
-    daily: 'today’s note', weekly: 'this week’s note', monthly: 'this month’s note', yearly: 'this year’s note',
-  };
+  const currentJournalLabels = $derived({
+    daily: t('today’s note'), weekly: t('this week’s note'), monthly: t('this month’s note'), yearly: t('this year’s note'),
+  } satisfies Record<JournalKind, string>);
+  const journalKindLabels = $derived({ daily: t('daily'), weekly: t('weekly'), monthly: t('monthly'), yearly: t('yearly') });
   type AppendDestination = JournalKind | { path: string };
   type AppendOrigin = { vault: NonNullable<typeof model.vault>; pane: number; path: string };
   let appendTarget = $state.raw<{ origin: AppendOrigin; destination: AppendDestination }>();
@@ -882,7 +895,7 @@
   const windowTitle = $derived.by(() => {
     const name = activeItem.startsWith(pluginTabPrefix) ? pluginViewTitle(activeItem) ?? 'Plugin view'
       : isMarkdown(activeItem) ? noteTitle(activeItem) : fileName(activeItem);
-    const label = name || (panes.length > 1 ? `Note pane ${focusedPane + 1}` : model.vault?.name);
+    const label = name || (panes.length > 1 ? t('Note pane {number}', { number: focusedPane + 1 }) : model.vault?.name);
     return label ? `${label} — Lode` : 'Lode';
   });
   $effect(() => {
@@ -2971,18 +2984,18 @@
 
   function panelButtonContextMenu(event: MouseEvent, panel: 'header' | 'rail' | 'formatting', row?: string) {
     const items = panelButtonItems(panel);
-    const manage: ContextAction[] = panel === 'formatting' ? [] : [{ label: 'Custom buttons…', run: () => openCommandButtons(panel) }];
-    openContextMenu(event, [items, manage], { label: 'Panel buttons', surface: panel === 'header' ? undefined : panel, row });
+    const manage: ContextAction[] = panel === 'formatting' ? [] : [{ label: t('Custom buttons…'), run: () => openCommandButtons(panel) }];
+    openContextMenu(event, [items, manage], { label: t('Panel buttons'), surface: panel === 'header' ? undefined : panel, row });
   }
 
   function statusContextMenu(event: MouseEvent) {
     openContextMenu(event, [[
-      { label: layout.statusBar === 'detailed' ? 'Show simple status' : 'Show detailed status',
+      { label: layout.statusBar === 'detailed' ? t("Show simple status") : t("Show detailed status"),
         run: () => applyLayout({ ...layout, statusBar: layout.statusBar === 'detailed' ? 'simple' : 'detailed' }) },
-      { label: layout.statusBarAutoHide ? 'Pin status bar' : 'Auto-hide status bar',
+      { label: layout.statusBarAutoHide ? t("Pin status bar") : t("Auto-hide status bar"),
         run: () => applyLayout({ ...layout, statusBarAutoHide: !layout.statusBarAutoHide }) },
-      { label: 'Hide status bar', run: () => applyLayout({ ...layout, statusBar: 'off' }) },
-    ], panelButtonItems('status'), [{ label: 'Custom buttons…', run: () => openCommandButtons('status') }],
+      { label: t('Hide status bar'), run: () => applyLayout({ ...layout, statusBar: 'off' }) },
+    ], panelButtonItems('status'), [{ label: t('Custom buttons…'), run: () => openCommandButtons('status') }],
     trustedMenuActions('status', activeItem)], { surface: 'status' });
   }
 
@@ -3023,12 +3036,12 @@
     const autoHide = dock.visible && dock.autoHide;
     const oppositeSide = dock.side === 'left' ? 'right' : 'left';
     const visibility: ContextAction[] = visible ? [
-      { label: 'Hide sidebar', run: () => updateDock(panel, { visible: false, autoHide: false }) },
-    ] : [{ label: 'Show sidebar', run: () => updateDock(panel, { visible: true, autoHide: false }) }];
+      { label: t('Hide sidebar'), run: () => updateDock(panel, { visible: false, autoHide: false }) },
+    ] : [{ label: t('Show sidebar'), run: () => updateDock(panel, { visible: true, autoHide: false }) }];
     openContextMenu(event, [...groups, panel === 'details' ? sidebarViewActions() : [], [
-      { label: autoHide ? 'Pin sidebar' : 'Auto-hide sidebar', run: () => updateDock(panel, { visible: true, autoHide: !autoHide }) },
+      { label: autoHide ? t("Pin sidebar") : t("Auto-hide sidebar"), run: () => updateDock(panel, { visible: true, autoHide: !autoHide }) },
       ...visibility,
-      { label: `Dock sidebar on the ${oppositeSide}`, run: () => updateDock(panel, { side: oppositeSide }) },
+      { label: oppositeSide === 'left' ? t('Dock sidebar on the left') : t('Dock sidebar on the right'), run: () => updateDock(panel, { side: oppositeSide }) },
     ]], { surface: panel, row });
   }
 
@@ -3036,8 +3049,8 @@
     if (!link) return [];
     if (link.tag) return tagActions(link.target).flat();
     const missing = link.wiki && model.missingWikiNote(link.from ?? activeItem, link.target);
-    const actions: ContextAction[] = [{ label: missing ? 'Create linked note…' : 'Open link', run: () => navigate(link) }];
-    if (contextMenuMode === 'advanced') actions.push({ label: 'Copy link target', run: () => copy(link.target) });
+    const actions: ContextAction[] = [{ label: missing ? t("Create linked note…") : t("Open link"), run: () => navigate(link) }];
+    if (contextMenuMode === 'advanced') actions.push({ label: t('Copy link target'), run: () => copy(link.target) });
     return actions;
   }
 
@@ -3080,31 +3093,31 @@
     const fragment = sectionFragment(markdown, outline, current);
     const target = headingBookmark(section);
     sidebarContextMenu(event, 'details', [[
-      { label: 'Jump to heading', run: () => jumpFromOutline(section, index) },
-      { label: 'Copy heading link', disabled: !fragment,
+      { label: t('Jump to heading'), run: () => jumpFromOutline(section, index) },
+      { label: t('Copy heading link'), disabled: !fragment,
         run: () => copyNoteLink(path, fragment, section.title) },
-      { label: 'Copy section Markdown', run: () => copy(markdown.slice(current.from, current.to).trimEnd()) },
-      { label: bookmarkIds.has(bookmarkId(target)) ? 'Remove heading bookmark' : 'Bookmark heading', run: () => toggleBookmark(target) },
+      { label: t('Copy section Markdown'), run: () => copy(markdown.slice(current.from, current.to).trimEnd()) },
+      { label: bookmarkIds.has(bookmarkId(target)) ? t("Remove heading bookmark") : t("Bookmark heading"), run: () => toggleBookmark(target) },
     ]], section.id);
   }
 
   function noteLinksContextMenu(event: MouseEvent, panelActions: ContextAction[], entry?: NoteOccurrence | OutgoingOccurrence) {
     const actions: ContextAction[] = [];
     if (entry) {
-      actions.push({ label: 'Jump to occurrence', disabled: model.busy, run: () => jumpToOccurrence(entry) });
+      actions.push({ label: t('Jump to occurrence'), disabled: model.busy, run: () => jumpToOccurrence(entry) });
       if ('external' in entry) {
         const link = { ...entry.link, from: entry.path };
         const canCreate = link.wiki && model.missingWikiNote(entry.path, link.target);
         if (entry.destination || entry.external || entry.project || canCreate) {
-          actions.push({ label: entry.destination || entry.project ? 'Open link target' : entry.external ? 'Open in browser' : 'Create linked note…',
+          actions.push({ label: entry.destination || entry.project ? t('Open link target') : entry.external ? t("Open in browser") : t("Create linked note…"),
             disabled: model.busy, run: () => navigate(link) });
         }
-        actions.push({ label: 'Copy link target', run: () => copy(link.target) });
+        actions.push({ label: t('Copy link target'), run: () => copy(link.target) });
       } else {
-        actions.push({ label: 'Open source in other pane', disabled: model.busy, run: () => openInOtherPane(entry.path) },
-          { label: 'Copy source note link', run: () => copyNoteLink(entry.path) });
+        actions.push({ label: t('Open source in other pane'), disabled: model.busy, run: () => openInOtherPane(entry.path) },
+          { label: t('Copy source note link'), run: () => copyNoteLink(entry.path) });
       }
-      actions.push({ label: 'Copy excerpt', run: () => copy(`${entry.before}${entry.match}${entry.after}`.trim()) });
+      actions.push({ label: t('Copy excerpt'), run: () => copy(`${entry.before}${entry.match}${entry.after}`.trim()) });
     }
     sidebarContextMenu(event, 'details', [actions, panelActions], entry && JSON.stringify([entry.path, entry.from]));
   }
@@ -3112,7 +3125,7 @@
   function fileBookmarkAction(path: string): ContextAction {
     const target: BookmarkTarget = { kind: 'file', path };
     return {
-      label: bookmarkIds.has(bookmarkId(target)) ? 'Remove bookmark' : 'Bookmark file',
+      label: bookmarkIds.has(bookmarkId(target)) ? t("Remove bookmark") : t("Bookmark file"),
       run: () => toggleBookmark(target),
     };
   }
@@ -3121,26 +3134,26 @@
     if (model.busy) return;
     focusedPane = index;
     openContextMenu(event, [[
-      { label: tab.pinned ? 'Unpin tab' : 'Pin tab', run: () => setPane(index, pinTab(panes[index], tab.path)) },
+      { label: tab.pinned ? t("Unpin tab") : t("Pin tab"), run: () => setPane(index, pinTab(panes[index], tab.path)) },
       panes.length > 2
-        ? { label: 'Open in pane', actions: paneDestinations(index, (target) => openFileTab(tab.path, target, panes, 'pane')) }
-        : { label: 'Open in other pane', run: () => openInOtherPane(tab.path, index) },
+        ? { label: t('Open in pane'), actions: paneDestinations(index, (target) => openFileTab(tab.path, target, panes, 'pane')) }
+        : { label: t('Open in other pane'), run: () => openInOtherPane(tab.path, index) },
       panes.length > 2
-        ? { label: 'Move tab to pane', actions: paneDestinations(index, (target) => moveNoteTab(tab.path, index, target)) }
-        : { label: 'Move tab to other pane', run: () => moveNoteTab(tab.path, index) },
-      ...((desktopSyncRound?.active || model.vault?.synced) && isMarkdown(tab.path) ? [{ label: 'Sync version history', run: () => showModal('lode-sync', undefined, tab.path) }] : []),
-      ...(!mobileApp && !tab.path.startsWith(pluginTabPrefix) ? [{ label: 'Move tab to new window', run: () => detachNoteTab(tab.path, index) }] : []),
-    ], !tab.path.startsWith(pluginTabPrefix) ? [{ label: 'Customize icon', run: () => openProjectIcon(tab.path) }] : [], [
-      { label: 'Close tab', run: () => activateTabs(closeTab(panes[index], tab.path), index) },
+        ? { label: t('Move tab to pane'), actions: paneDestinations(index, (target) => moveNoteTab(tab.path, index, target)) }
+        : { label: t('Move tab to other pane'), run: () => moveNoteTab(tab.path, index) },
+      ...((desktopSyncRound?.active || model.vault?.synced) && isMarkdown(tab.path) ? [{ label: t('Sync version history'), run: () => showModal('lode-sync', undefined, tab.path) }] : []),
+      ...(!mobileApp && !tab.path.startsWith(pluginTabPrefix) ? [{ label: t('Move tab to new window'), run: () => detachNoteTab(tab.path, index) }] : []),
+    ], !tab.path.startsWith(pluginTabPrefix) ? [{ label: t('Customize icon'), run: () => openProjectIcon(tab.path) }] : [], [
+      { label: t('Close tab'), run: () => activateTabs(closeTab(panes[index], tab.path), index) },
     ], trustedMenuActions('tab', tab.path, index)]);
   }
 
   function searchResultContextMenu(event: MouseEvent, path: string, openResult: () => void, match?: SearchMatch) {
     if (model.busy) return;
     sidebarContextMenu(event, 'explorer', [[
-      { label: match ? 'Open match' : 'Open file', run: openResult },
-      { label: 'Copy project path', run: () => copy(path) },
-      ...(match ? [{ label: 'Copy excerpt', run: () => copy(`${match.before}${match.text}${match.after}`.trim()) }] : []),
+      { label: match ? t("Open match") : t("Open file"), run: openResult },
+      { label: t('Copy project path'), run: () => copy(path) },
+      ...(match ? [{ label: t('Copy excerpt'), run: () => copy(`${match.before}${match.text}${match.after}`.trim()) }] : []),
       fileBookmarkAction(path),
     ]]);
   }
@@ -3148,8 +3161,8 @@
   function bookmarkContextMenu(event: MouseEvent, bookmark: Bookmark) {
     if (model.busy) return;
     sidebarContextMenu(event, 'explorer', [[
-      { label: 'Open bookmark', run: () => openBookmark(bookmark) },
-      { label: 'Remove bookmark', run: () => toggleBookmark(bookmark) },
+      { label: t('Open bookmark'), run: () => openBookmark(bookmark) },
+      { label: t('Remove bookmark'), run: () => toggleBookmark(bookmark) },
     ]]);
   }
 
@@ -3170,13 +3183,13 @@
 
   function fileCommands(path: string): PaletteEntry[] {
     return [
-      ...(desktopSyncRound?.active || model.vault?.synced ? [{ id: 'sync-note-history', title: 'Sync version history', detail: 'Lode Sync', icon: History,
+      ...(desktopSyncRound?.active || model.vault?.synced ? [{ id: 'sync-note-history', title: t("Sync version history"), detail: t("Lode Sync"), icon: History,
         run: () => showModal('lode-sync', undefined, path) }] : []),
-      { id: 'rename-note', title: 'Rename note', detail: 'Project', icon: Pencil, run: () => openRenameDialog('rename', path) },
-      { id: 'move-note', title: 'Move note', detail: 'Project', icon: FolderOpen, run: () => openMoveDialog([path]) },
-      { id: 'duplicate-note', title: 'Duplicate note', detail: 'Project', icon: Copy, run: () => openDuplicateDialog(path) },
-      { id: 'merge-note', title: 'Merge note into another note', detail: 'Note composer', icon: Merge, keywords: 'combine append prepend', run: () => openMerge(path) },
-      { id: 'delete-note', title: 'Delete note', detail: 'Project', icon: Trash2, run: () => deleteNote(path) },
+      { id: 'rename-note', title: t("Rename note"), detail: t("Project"), icon: Pencil, run: () => openRenameDialog('rename', path) },
+      { id: 'move-note', title: t("Move note"), detail: t("Project"), icon: FolderOpen, run: () => openMoveDialog([path]) },
+      { id: 'duplicate-note', title: t("Duplicate note"), detail: t("Project"), icon: Copy, run: () => openDuplicateDialog(path) },
+      { id: 'merge-note', title: t("Merge note into another note"), detail: t("Note composer"), icon: Merge, keywords: 'combine append prepend', run: () => openMerge(path) },
+      { id: 'delete-note', title: t("Delete note"), detail: t("Project"), icon: Trash2, run: () => deleteNote(path) },
     ];
   }
 
@@ -3185,10 +3198,10 @@
     const bookmark = fileBookmarkAction(path);
     if (contextMenuMode === 'simple') return [bookmark];
     return [
-      { label: 'Save note', shortcut: shortcutLabel(keyboard, 'save'), run: () => note?.flush() },
-      { label: 'Copy note link', run: () => copyNoteLink(path) },
+      { label: t('Save note'), shortcut: shortcutLabel(keyboard, 'save'), run: () => note?.flush() },
+      { label: t('Copy note link'), run: () => copyNoteLink(path) },
       bookmark,
-      { label: 'Show backlinks', run: () => showSidebar('backlinks') },
+      { label: t('Show backlinks'), run: () => showSidebar('backlinks') },
     ];
   }
 
@@ -3197,7 +3210,7 @@
     const declared = community.forProject(vaultKey).flatMap((plugin) => (plugin.manifest.commands ?? [])
       .filter((command) => (command.noteMenu && ['note', 'editor', 'preview'].includes(surface))
         || plugin.manifest.menus?.some((entry) => entry.command === command.id && entry.surface === surface))
-      .map(({ id, title }) => ({ label: title, run: () => runCommunityCommand(plugin, id, { path, useSelection: surface === 'editor', menu: surface }) })));
+      .map(({ id, title }) => ({ label: localizePluginLabel(title, !!plugin.official), run: () => runCommunityCommand(plugin, id, { path, useSelection: surface === 'editor', menu: surface }) })));
     return [...declared, ...trustedMenuActions(surface, path)];
   }
 
@@ -3264,12 +3277,12 @@
     };
     const actions: ContextAction[] = [];
     if (word) actions.push(
-      { label: 'Define', run: () => lookup({ word, mode: 'dictionary' }) },
-      { label: 'Find synonyms', run: () => lookup({ word, mode: 'thesaurus' }) },
+      { label: t('Define'), run: () => lookup({ word, mode: 'dictionary' }) },
+      { label: t('Find synonyms'), run: () => lookup({ word, mode: 'thesaurus' }) },
     );
     if (term) {
       const wikipedia = { term, pane: focusedPane, path: activePath, project: vaultKey };
-      actions.push({ label: 'Look up on Wikipedia', run: () => { lookupAnchor = { ...anchor, wikipedia }; } });
+      actions.push({ label: t('Look up on Wikipedia'), run: () => { lookupAnchor = { ...anchor, wikipedia }; } });
     }
     return actions;
   }
@@ -3279,16 +3292,16 @@
     focusedPane = index;
     const context = activeEditor?.contextActions(event, modKey, contextMenuMode, wordLookup.installed);
     if (!context) return;
-    const table: ContextAction[] = context.table ? [{ label: 'Table actions…', run: () => openPalette('commands', 'table') }] : [];
+    const table: ContextAction[] = context.table ? [{ label: t('Table actions…'), run: () => openPalette('commands', 'table') }] : [];
     const selection = activeEditor?.selectedRange();
     const moveSelection: ContextAction[] = selection && draft.slice(selection.from, selection.to).trim()
-      ? [{ label: 'Move selection to another note', run: () => openSelectionTransfer('move') }] : [];
-    const extract: ContextAction[] = model.vault && selection ? [{ label: 'Extract selection to a new note', run: () => openExtraction(selection) }] : [];
+      ? [{ label: t('Move selection to another note'), run: () => openSelectionTransfer('move') }] : [];
+    const extract: ContextAction[] = model.vault && selection ? [{ label: t('Extract selection to a new note'), run: () => openExtraction(selection) }] : [];
     openContextMenu(event, [linkContextActions(context.link), wordLookupActions(context.lookupText, event, context), table, ...context.groups, [
-      { label: 'Focus block', run: () => focusMarkdownBlock(context.position, index) },
-      { label: 'Bookmark block', run: () => bookmarkCurrentBlock(context.position) }, ...moveSelection, ...extract,
+      { label: t('Focus block'), run: () => focusMarkdownBlock(context.position, index) },
+      { label: t('Bookmark block'), run: () => bookmarkCurrentBlock(context.position) }, ...moveSelection, ...extract,
     ], pluginNoteActions(activePath, 'editor'), noteContextActions(), mobileApp ? [] : [{
-      label: `${distractionFree ? 'Leave' : 'Enter'} distraction-free mode`,
+      label: distractionFree ? t('Leave distraction-free mode') : t('Enter distraction-free mode'),
       shortcut: shortcutLabel(keyboard, 'toggle-distraction-free'), run: toggleDistractionFree,
     }]], context);
   }
@@ -3300,9 +3313,9 @@
     const selection = window.getSelection();
     const text = selection && pane.contains(selection.anchorNode) && pane.contains(selection.focusNode) ? selection.toString() : '';
     openContextMenu(event, [linkContextActions(contextLink(event.target)), [
-      ...(block === undefined ? [] : [{ label: 'Focus block', run: () => focusMarkdownBlock(block, index) }]),
-      { label: 'Copy', shortcut: `${modKey}C`, disabled: !text, run: () => copy(text) },
-      { label: view === 'read' || currentUI.blockFocus ? 'Edit note' : 'Focus editor', run: async () => {
+      ...(block === undefined ? [] : [{ label: t('Focus block'), run: () => focusMarkdownBlock(block, index) }]),
+      { label: t('Copy'), shortcut: `${modKey}C`, disabled: !text, run: () => copy(text) },
+      { label: view === 'read' || currentUI.blockFocus ? t("Edit note") : t("Focus editor"), run: async () => {
         if (currentUI.blockFocus) return leaveBlockFocus(index, true);
         if (view === 'read') setView('live');
         await tick();
@@ -3332,7 +3345,7 @@
   }
 
   function toggleTreeSortMenu(trigger: HTMLButtonElement) {
-    toggleButtonMenu(trigger, 'Sort files and folders', [(Object.keys(treeSortLabels) as TreeSort[]).map((sort) => ({
+    toggleButtonMenu(trigger, t('Sort files and folders'), [(Object.keys(treeSortLabels) as TreeSort[]).map((sort) => ({
       label: treeSortLabels[sort],
       checked: sort === treePreferences.sort,
       disabled: !model.vault && sort.startsWith('created-'),
@@ -3342,8 +3355,8 @@
 
   function treeCreationActions(parent: string): ContextAction[] {
     return model.vault && !model.busy ? [
-      { label: 'New note', run: () => openNewNoteDialog(parent) },
-      { label: 'New folder', run: () => openNewFolderDialog(parent) },
+      { label: t('New note'), run: () => openNewNoteDialog(parent) },
+      { label: t('New folder'), run: () => openNewFolderDialog(parent) },
     ] : [];
   }
 
@@ -3354,30 +3367,30 @@
   function treeContextMenu(event: MouseEvent, entry: VaultEntry, folder?: { open: boolean; toggle: () => void }) {
     if (model.busy) return;
     const { path, kind } = entry;
-    const primary = folder ? [{ label: folder.open ? 'Collapse folder' : 'Expand folder', run: folder.toggle }]
-      : [{ label: 'Open', run: () => selectFromTree(entry) },
-        { label: 'Open in other pane', run: () => openInOtherPane(path) }, fileBookmarkAction(path)];
+    const primary = folder ? [{ label: folder.open ? t("Collapse folder") : t("Expand folder"), run: folder.toggle }]
+      : [{ label: t('Open'), run: () => selectFromTree(entry) },
+        { label: t('Open in other pane'), run: () => openInOtherPane(path) }, fileBookmarkAction(path)];
     if (folder && folderNotes && !selectedFiles) {
       const note = folderNotes.get(path);
-      if (note) primary.push({ label: 'Open folder note', run: () => selectFromTree(note) },
-        { label: 'Reveal folder note file', run: async () => {
+      if (note) primary.push({ label: t('Open folder note'), run: () => selectFromTree(note) },
+        { label: t('Reveal folder note file'), run: async () => {
           revealInFiles(note.path, 'note');
           await focusFiles(note.path);
         } });
-      else if (model.vault) primary.push({ label: 'Create folder note', run: () => openNewFolderNoteDialog(path) });
+      else if (model.vault) primary.push({ label: t('Create folder note'), run: () => openNewFolderNoteDialog(path) });
     }
     const project = vaultKey;
     const folderAi = folder && project && activeCommunity.find((plugin) => hasLodeAiUi(plugin)
       && plugin.manifest.commands?.some(({ id }) => id === 'ask-project')
       && community.hasPermission(plugin, project, 'ai:ask') && community.hasPermission(plugin, project, 'app:trusted'));
-    if (folderAi) primary.push({ label: 'Ask AI about this folder…', run: () =>
+    if (folderAi) primary.push({ label: t('Ask AI about this folder…'), run: () =>
       runCommunityCommand(folderAi, 'ask-project', { path, useSelection: false, menu: 'folder' }) });
     const extra: ContextAction[] = [];
     if (contextMenuMode === 'advanced') {
-      if (kind === 'note') extra.push({ label: 'Copy note link', run: () => copyNoteLink(path) });
-      extra.push({ label: 'Copy project path', run: () => copy(path) });
+      if (kind === 'note') extra.push({ label: t('Copy note link'), run: () => copyNoteLink(path) });
+      extra.push({ label: t('Copy project path'), run: () => copy(path) });
       const vault = model.vault;
-      if (kind === 'attachment' && vault) extra.push({ label: 'Save a copy', run: () => saveAttachmentCopy(vault, path) });
+      if (kind === 'attachment' && vault) extra.push({ label: t('Save a copy'), run: () => saveAttachmentCopy(vault, path) });
     }
     const management: ContextAction[] = [];
     if (model.vault) {
@@ -3385,16 +3398,16 @@
       if (kind === 'note') management.push(...fileCommands(path).map(({ title, run }) => ({ label: title, run })));
       if (desktopWindow && folder) {
         const paths = model.entries.filter((entry) => entry.kind === 'note' && pathInFolder(entry.path, path)).map((entry) => entry.path);
-        if (paths.length) management.push({ label: 'Export folder as PDF', run: () => openGroupExport(paths, fileName(path)) });
+        if (paths.length) management.push({ label: t('Export folder as PDF'), run: () => openGroupExport(paths, fileName(path)) });
       }
-      if (!mobileApp && kind === 'attachment' && isPdf(path)) management.push({ label: 'Open in system viewer', run: () => vault.openPdfAttachment(path) });
+      if (!mobileApp && kind === 'attachment' && isPdf(path)) management.push({ label: t('Open in system viewer'), run: () => vault.openPdfAttachment(path) });
       if (kind === 'attachment') management.push(
-        ...(vault instanceof MobileSyncVault ? [{ label: 'Rename attachment', run: () => openRenameDialog('rename-attachment', path) }] : []),
-        { label: 'Move file', run: () => openMoveDialog([path]) },
-        { label: 'Delete attachment', run: () => confirmAttachmentTrash(vault, [path], false) });
+        ...(vault instanceof MobileSyncVault ? [{ label: t('Rename attachment'), run: () => openRenameDialog('rename-attachment', path) }] : []),
+        { label: t('Move file'), run: () => openMoveDialog([path]) },
+        { label: t('Delete attachment'), run: () => confirmAttachmentTrash(vault, [path], false) });
       if (kind === 'attachment' && vault instanceof MobileSyncVault) {
         management.unshift({
-          label: entry.availableOffline ? 'Remove offline copy' : 'Keep offline',
+          label: entry.availableOffline ? t("Remove offline copy") : t("Keep offline"),
           run: async () => {
             if (model.vault !== vault) return;
             await vault.setAttachmentOffline(path, !entry.availableOffline);
@@ -3402,10 +3415,10 @@
           },
         });
       }
-      if (folder) management.push({ label: 'Rename folder', run: () => openRenameDialog('rename-folder', path) },
-        { label: 'Move folder', run: () => openMoveDialog([path]) });
+      if (folder) management.push({ label: t('Rename folder'), run: () => openRenameDialog('rename-folder', path) },
+        { label: t('Move folder'), run: () => openMoveDialog([path]) });
       if (folder && vault.synced && !model.entries.some((entry) => pathInFolder(entry.path, path) && entry.path !== path)) {
-        management.push({ label: 'Delete empty folder', run: async () => {
+        management.push({ label: t('Delete empty folder'), run: async () => {
           if (!await confirm(`Delete the empty folder “${fileName(path)}” from Sync?`, {
             title: 'Delete empty folder', kind: 'warning', okLabel: 'Delete from Sync', cancelLabel: 'Cancel',
           }) || model.vault !== vault) return;
@@ -3414,9 +3427,9 @@
         } });
       }
     }
-    if (folder) management.push({ label: hiddenFolders.has(path) ? 'Unhide folder' : 'Hide folder', run: () => toggleHiddenFolder(path) });
+    if (folder) management.push({ label: hiddenFolders.has(path) ? t("Unhide folder") : t("Hide folder"), run: () => toggleHiddenFolder(path) });
     sidebarContextMenu(event, 'explorer', [treeCreationActions(folder ? path : parentPath(path)), primary,
-      [{ label: 'Customize icon', run: () => openProjectIcon(path, kind === 'folder') }],
+      [{ label: t('Customize icon'), run: () => openProjectIcon(path, kind === 'folder') }],
       pluginNoteActions(path, kind), pluginNoteActions(path, 'file-tree'), extra, management], path);
   }
 
@@ -4320,14 +4333,14 @@
   function paneDestinations(from: number, run: (target: number) => Promise<boolean | void>): ContextAction[] {
     return panes.flatMap(({ active }, target) => {
       if (target === from) return [];
-      const title = active ? pluginViewTitle(active) ?? (isMarkdown(active) ? noteTitle(active) : fileName(active)) : 'Empty';
-      return [{ label: `Pane ${target + 1} · ${title}`, run: () => run(target) }];
+      const title = active ? pluginViewTitle(active) ?? (isMarkdown(active) ? noteTitle(active) : fileName(active)) : t('Empty');
+      return [{ label: t('Pane {number} · {title}', { number: target + 1, title }), run: () => run(target) }];
     });
   }
 
   function moveTabFromMenu(trigger: HTMLButtonElement, path: string, from: number) {
     if (panes.length < 3) return moveNoteTab(path, from);
-    toggleButtonMenu(trigger, 'Move tab to pane', [paneDestinations(from, (target) => moveNoteTab(path, from, target))]);
+    toggleButtonMenu(trigger, t('Move tab to pane'), [paneDestinations(from, (target) => moveNoteTab(path, from, target))]);
   }
 
   function swapNotePanes() {
@@ -4401,8 +4414,8 @@
   function workspaceContextMenu(event: MouseEvent, workspace: SavedWorkspace) {
     if (model.busy) return;
     openContextMenu(event, [[
-      { label: 'Open workspace', run: () => loadWorkspace(workspace) },
-      { label: 'Delete workspace…', run: () => requestWorkspaceDeletion(workspace) },
+      { label: t('Open workspace'), run: () => loadWorkspace(workspace) },
+      { label: t('Delete workspace…'), run: () => requestWorkspaceDeletion(workspace) },
     ]]);
   }
 
@@ -6587,7 +6600,7 @@
     const persistent = panel.persistent && community.hasPermission(plugin, project, 'storage:project');
     const key = `lode.plugin-view-state:${JSON.stringify([project, plugin.manifest.id, plugin.sha256, panel.id])}`;
     const session: CommunityPanelSession = {
-      title: panel.title,
+      title: localizePluginLabel(panel.title, !!plugin.official),
       persistent: !!persistent,
       active: () => model.vault === vault && community.canRun(plugin, project),
       run: async (action, state, values, request) => {
@@ -6838,19 +6851,19 @@
     const query = pathPattern ? `match-case:path:/^${pathPattern}${scope === 'note' ? '$' : ''}/ ${filter}` : filter;
     const addFilter = (term: string) => showVaultSearch(vaultQuery.trim() ? `(${vaultQuery.trim()}) ${term}` : term);
     const page: ContextAction = tag?.pages.length
-      ? { label: tag.pages.length === 1 ? 'Open tag page' : 'Show tag pages', run: () => openTagPage(name) }
-      : { label: 'Create tag page', disabled: model.indexing, run: async () => {
+      ? { label: tag.pages.length === 1 ? t("Open tag page") : t("Show tag pages"), run: () => openTagPage(name) }
+      : { label: t('Create tag page'), disabled: model.indexing, run: async () => {
         try {
           const path = await model.createTagPage(name);
           await selectFromTree({ kind: 'note', path });
         } catch (error) { uiError = message(error); }
       } };
     return [[
-      { label: 'Browse tag', run: () => showTag(name) },
-      { label: 'Search for tag', run: () => { vaultSearchMatchCase = false; return showVaultSearch(query); } },
-      { label: 'Require tag in search', run: () => addFilter(filter) },
-      { label: 'Exclude tag from search', run: () => addFilter(`-${filter}`) },
-      { label: 'Open a random tagged note', disabled: !tag?.paths.size, run: () => {
+      { label: t('Browse tag'), run: () => showTag(name) },
+      { label: t('Search for tag'), run: () => { vaultSearchMatchCase = false; return showVaultSearch(query); } },
+      { label: t('Require tag in search'), run: () => addFilter(filter) },
+      { label: t('Exclude tag from search'), run: () => addFilter(`-${filter}`) },
+      { label: t('Open a random tagged note'), disabled: !tag?.paths.size, run: () => {
         const paths = [...(tag?.paths ?? [])];
         const choices = paths.length > 1 ? paths.filter((path) => path !== activePath) : paths;
         const path = choices[Math.floor(Math.random() * choices.length)];
@@ -6859,9 +6872,9 @@
     ], [
       ...(model.vault || tag?.pages.length ? [page] : []),
       ...(tag?.pages.length === 1 || model.vault && !tag?.pages.length
-        ? [{ label: 'Edit tag schema', disabled: model.busy || model.indexing, run: () => editTagSchema(name) }] : []),
-      ...(model.vault ? [{ label: 'Rename tag…', run: () => openTagRename(name) }] : []),
-      { label: 'Copy tag', run: () => copy(`#${name}`) },
+        ? [{ label: t('Edit tag schema'), disabled: model.busy || model.indexing, run: () => editTagSchema(name) }] : []),
+      ...(model.vault ? [{ label: t('Rename tag…'), run: () => openTagRename(name) }] : []),
+      { label: t('Copy tag'), run: () => copy(`#${name}`) },
     ]];
   }
 
@@ -7191,7 +7204,9 @@
       }
     }
     return available.map((entry) => ({
-      ...entry, editorOnly: true, category: ['Markdown table', 'Templates', 'Clipboard'].includes(entry.detail) ? entry.detail : 'Editor',
+      ...entry, title: commandLabel(entry.title), detail: commandLabel(entry.detail), aliases: [...entry.aliases ?? [], entry.title],
+      unavailable: entry.unavailable ? commandLabel(entry.unavailable) : undefined,
+      editorOnly: true, category: ['Markdown table', 'Templates', 'Clipboard'].includes(entry.detail) ? commandLabel(entry.detail) : t('Editor'),
     }));
   }
 
@@ -7241,231 +7256,231 @@
       add(unavailable, ...commands.map((entry): PaletteEntry => ({ nameable: 'profile', ...entry })));
     }
     add(undefined,
-      { id: 'palette', title: 'Open command palette', detail: 'Command palette', icon: Command, run: () => openPalette() },
-      { id: 'commands', title: 'Search commands', detail: 'Command palette', icon: Command, run: () => openPalette('commands') },
-      { id: 'search-notes', title: 'Search notes', detail: 'Command palette', icon: Search, run: () => openPalette('notes') },
-      { id: 'search-project-headings', title: 'Search project headings', detail: 'Command palette', icon: ListTree,
+      { id: 'palette', title: t("Open command palette"), detail: t("Command palette"), icon: Command, run: () => openPalette() },
+      { id: 'commands', title: t("Search commands"), detail: t("Command palette"), icon: Command, run: () => openPalette('commands') },
+      { id: 'search-notes', title: t("Search notes"), detail: t("Command palette"), icon: Search, run: () => openPalette('notes') },
+      { id: 'search-project-headings', title: t("Search project headings"), detail: t("Command palette"), icon: ListTree,
         run: () => openPalette('project-headings'), keywords: 'outline sections jump go to heading' },
-      { id: 'open-folder', title: 'Open project', detail: 'Project', icon: FolderOpen, run: openFolder, keywords: 'switch choose folder vault',
+      { id: 'open-folder', title: t("Open project"), detail: t("Project"), icon: FolderOpen, run: openFolder, keywords: 'switch choose folder vault',
         unavailable: !desktop ? 'Available in the installed app.' : busy ?? (recordingPhase ? 'Finish recording first.' : undefined) },
-      { id: 'open-sample-project', title: 'Open sample project', detail: 'Project', icon: FolderOpen,
+      { id: 'open-sample-project', title: t("Open sample project"), detail: t("Project"), icon: FolderOpen,
         unavailable: !desktop ? 'Available in the installed app.' : busy ?? (recordingPhase ? 'Finish recording first.' : undefined),
         run: openSampleProject, keywords: 'example starter local folder' },
-      { id: 'recent-vaults', title: 'Recent projects', detail: 'Project', icon: History,
+      { id: 'recent-vaults', title: t("Recent projects"), detail: t("Project"), icon: History,
         unavailable: mobileApp ? 'Choose Open project on mobile.' : undefined, run: openRecentProjects, keywords: 'switch vaults' },
-      { id: 'project-link-alias', title: 'Set project link alias', detail: 'Project', icon: Link2,
+      { id: 'project-link-alias', title: t("Set project link alias"), detail: t("Project"), icon: Link2,
         unavailable: desktopOnly ?? project, run: () => showModal('project-link-alias'), keywords: 'cross-project link name nickname' },
-      { id: 'copy-project-note-link', title: 'Copy cross-project note link', detail: 'Note', icon: Link2,
+      { id: 'copy-project-note-link', title: t("Copy cross-project note link"), detail: t("Note"), icon: Link2,
         unavailable: desktopOnly ?? project ?? markdown, run: copyProjectNoteLink, keywords: 'cross-project wiki clipboard' },
-      { id: 'search-projects', title: 'Search projects and workspaces', detail: 'Command palette', icon: Search,
+      { id: 'search-projects', title: t("Search projects and workspaces"), detail: t("Command palette"), icon: Search,
         run: () => openPalette('projects'), keywords: 'switch open load project vault saved workspace' },
-      { id: 'paste-lab', title: 'Open Paste Lab', detail: 'Paste / Import PDF', icon: ClipboardPaste, run: () => showModal('paste'), keywords: 'convert HTML rich text clipboard extract PDF import file' },
-      { id: 'typography', title: 'Open typography settings', detail: 'Appearance', icon: Type, run: () => openAppearance('typography'), keywords: 'fonts text size heading scale line height line numbers editor side dividers smart curly quotes apostrophes dashes ellipses arrows' },
-      { id: 'appearance', title: 'Open appearance settings', detail: 'Appearance', icon: Palette, run: () => openAppearance(), keywords: 'theme presets nord colors palettes preferences' },
-      { id: 'community-themes', title: 'Browse themes and CSS snippets', detail: 'Appearance', icon: Palette, run: () => openAppearance('themes'), keywords: 'install catalog custom stylesheet author live reload' },
-      { id: 'theme', title: `Switch to ${theme.mode === 'dark' ? 'light' : 'dark'} mode`, detail: 'Appearance', icon: Palette, run: () => updateTheme(switchThemeMode(theme, theme.mode === 'dark' ? 'light' : 'dark', activeStyle)), keywords: 'toggle theme' },
-      { id: 'layout', title: 'Customize layout', detail: 'Workspace', icon: PanelsTopLeft, run: () => showModal('layout'), keywords: 'preset dock resize workspace status bar left tool bar toolbar tool rail sidebar auto hide editor width line numbers' },
-      { id: 'choose-pane-layout', title: 'Choose pane layout', detail: 'Workspace', icon: Columns2,
+      { id: 'paste-lab', title: t("Open Paste Lab"), detail: t("Paste / Import PDF"), icon: ClipboardPaste, run: () => showModal('paste'), keywords: 'convert HTML rich text clipboard extract PDF import file' },
+      { id: 'typography', title: t("Open typography settings"), detail: t("Appearance"), icon: Type, run: () => openAppearance('typography'), keywords: 'fonts text size heading scale line height line numbers editor side dividers smart curly quotes apostrophes dashes ellipses arrows' },
+      { id: 'appearance', title: t("Open appearance settings"), detail: t("Appearance"), icon: Palette, run: () => openAppearance(), keywords: 'theme presets nord colors palettes preferences' },
+      { id: 'community-themes', title: t("Browse themes and CSS snippets"), detail: t("Appearance"), icon: Palette, run: () => openAppearance('themes'), keywords: 'install catalog custom stylesheet author live reload' },
+      { id: 'theme', title: theme.mode === 'dark' ? t('Switch to light mode') : t('Switch to dark mode'), detail: t("Appearance"), icon: Palette, run: () => updateTheme(switchThemeMode(theme, theme.mode === 'dark' ? 'light' : 'dark', activeStyle)), keywords: 'toggle theme' },
+      { id: 'layout', title: t("Customize layout"), detail: t("Workspace"), icon: PanelsTopLeft, run: () => showModal('layout'), keywords: 'preset dock resize workspace status bar left tool bar toolbar tool rail sidebar auto hide editor width line numbers' },
+      { id: 'choose-pane-layout', title: t("Choose pane layout"), detail: t("Workspace"), icon: Columns2,
         run: () => togglePaneLayoutMenu(), unavailable: panesUnavailable,
         keywords: 'split compare one two four notes grid' },
-      { id: 'command-buttons', title: 'Manage custom buttons', detail: 'Workspace', icon: Command, run: () => openCommandButtons(), keywords: 'toolbar tool rail top bar status bar command shortcuts' },
-      { id: 'project-writing-stats', title: 'Project writing statistics', detail: 'Project', icon: Type,
+      { id: 'command-buttons', title: t("Manage custom buttons"), detail: t("Workspace"), icon: Command, run: () => openCommandButtons(), keywords: 'toolbar tool rail top bar status bar command shortcuts' },
+      { id: 'project-writing-stats', title: t("Project writing statistics"), detail: t("Project"), icon: Type,
         run: () => showModal('project-writing-stats'), unavailable: desktop && !model.vault ? 'Open a project first.' : undefined,
         keywords: 'word count character sentence totals' },
-      { id: 'fullscreen', title: 'Toggle fullscreen', detail: 'Workspace', icon: Maximize, run: toggleFullscreen,
+      { id: 'fullscreen', title: t("Toggle fullscreen"), detail: t("Workspace"), icon: Maximize, run: toggleFullscreen,
         unavailable: mobileApp ? 'Available on desktop or in a browser.' : undefined, keywords: 'full screen window' },
-      { id: 'workspaces', title: 'Open Workspaces', detail: 'Workspace', icon: Layers, run: showWorkspaces, keywords: 'save load open tabs sidebar' },
-      { id: 'split-notes', title: panes.length > 1 ? 'Join note panes' : 'Split notes', detail: 'Workspace', icon: Columns2,
+      { id: 'workspaces', title: t("Open Workspaces"), detail: t("Workspace"), icon: Layers, run: showWorkspaces, keywords: 'save load open tabs sidebar' },
+      { id: 'split-notes', title: panes.length > 1 ? t('Join note panes') : t('Split notes'), detail: t("Workspace"), icon: Columns2,
         run: toggleNoteSplit, unavailable: panesUnavailable, keywords: 'compare notes side by side' },
-      { id: 'settings', title: 'Open settings', detail: 'Workspace', icon: Settings, run: () => showModal('settings'), keywords: 'performance animations motion blur hover previews file tree folder notes right click context menu simple advanced complex editor caret cursor blink insert overwrite replace' },
-      { id: 'keyboard', title: 'Open keyboard shortcuts', detail: 'Workspace', icon: Command, run: () => showModal('keyboard'), keywords: 'remap hotkeys keybindings vim' },
-      { id: 'backup-settings', title: 'Automatic backup settings', detail: 'Advanced settings', icon: History, run: () => showModal('advanced'), keywords: 'file recovery copies snapshots retention interval threshold' },
-      { id: 'explorer', title: `${explorer ? 'Hide' : 'Show'} project sidebar`, detail: 'Workspace', icon: PanelLeft, run: () => togglePanel('explorer'), keywords: 'file explorer panel' },
-      { id: 'sidebar', title: `${linksPanel ? 'Hide' : 'Show'} note sidebar`, detail: 'Workspace', icon: PanelRight, run: () => togglePanel('details'), keywords: 'outline backlinks panel' },
-      { id: 'files', title: 'Show files', detail: 'Project sidebar', icon: FolderOpen, run: () => showExplorer('files'), keywords: 'file tree explorer' },
-      { id: 'vault-search', title: 'Search project', detail: 'Project sidebar', icon: Search, run: () => showVaultSearch(), keywords: 'vault full text search' },
-      { id: 'project-replace', title: 'Find and Replace', detail: 'Markdown text', icon: Search, run: () => openFindReplace(),
+      { id: 'settings', title: t("Open settings"), detail: t("Workspace"), icon: Settings, run: () => showModal('settings'), keywords: 'performance animations motion blur hover previews file tree folder notes right click context menu simple advanced complex editor caret cursor blink insert overwrite replace' },
+      { id: 'keyboard', title: t("Open keyboard shortcuts"), detail: t("Workspace"), icon: Command, run: () => showModal('keyboard'), keywords: 'remap hotkeys keybindings vim' },
+      { id: 'backup-settings', title: t("Automatic backup settings"), detail: t("Advanced settings"), icon: History, run: () => showModal('advanced'), keywords: 'file recovery copies snapshots retention interval threshold' },
+      { id: 'explorer', title: explorer ? t('Hide project sidebar') : t('Show project sidebar'), detail: t("Workspace"), icon: PanelLeft, run: () => togglePanel('explorer'), keywords: 'file explorer panel' },
+      { id: 'sidebar', title: linksPanel ? t('Hide note sidebar') : t('Show note sidebar'), detail: t("Workspace"), icon: PanelRight, run: () => togglePanel('details'), keywords: 'outline backlinks panel' },
+      { id: 'files', title: t("Show files"), detail: t("Project sidebar"), icon: FolderOpen, run: () => showExplorer('files'), keywords: 'file tree explorer' },
+      { id: 'vault-search', title: t("Search project"), detail: t("Project sidebar"), icon: Search, run: () => showVaultSearch(), keywords: 'vault full text search' },
+      { id: 'project-replace', title: t("Find and Replace"), detail: t("Markdown text"), icon: Search, run: () => openFindReplace(),
         unavailable: busy ?? (!model.notes.length ? 'Open a project with Markdown notes.' : undefined),
         keywords: 'find search replace across project current note folder text all notes bulk preview' },
-      { id: 'vault-properties', title: 'Browse project properties', detail: 'Properties', icon: List, run: () => showModal('vault-properties'), keywords: 'vault all YAML frontmatter metadata bulk normalize rename convert types fields' },
-      { id: 'bookmarks', title: 'Show bookmarks', detail: 'Project sidebar', icon: BookmarkIcon, run: () => showExplorer('bookmarks'), keywords: 'saved favorites' },
-      { id: 'tags', title: 'Browse tags', detail: 'Project sidebar', icon: Tag, run: () => showTag(''), keywords: 'frontmatter hashtag labels' },
-      { id: 'outline', title: 'Show outline', detail: 'Note sidebar', icon: ListTree, run: () => showSidebar('outline'), keywords: 'table of contents headings toc' },
-      { id: 'backlinks', title: 'Show backlinks', detail: 'Note sidebar', icon: Link2, run: () => showSidebar('backlinks'), keywords: 'linked mentions incoming links' },
-      { id: 'outgoing-links', title: 'Show outgoing links', detail: 'Note sidebar', icon: Link2, run: () => showSidebar('outgoing'), keywords: 'outgoing unresolved missing links' },
-      { id: 'clean-paste', title: `${cleanPasteEnabled ? 'Disable' : 'Enable'} Clean Paste`, detail: 'Paste transform', icon: ClipboardPaste, run: toggleCleanPaste, keywords: 'normalize clipboard whitespace' },
-      { id: 'markdown-lint', title: `${markdownLint ? 'Disable' : 'Enable'} Markdown linting`, detail: 'Editor', icon: ListChecks, run: toggleMarkdownLint, keywords: 'heading levels list markers trailing whitespace diagnostics' },
-      { id: 'guided-tour', title: 'Take the guided tour', detail: 'Help', icon: Compass, run: openGuidedTour, keywords: 'welcome onboarding tutorial field guide quick start' },
-      { id: 'web-clipper-guide', title: 'Set up Lode Web Clipper', detail: 'Help', icon: Globe,
+      { id: 'vault-properties', title: t("Browse project properties"), detail: t("Properties"), icon: List, run: () => showModal('vault-properties'), keywords: 'vault all YAML frontmatter metadata bulk normalize rename convert types fields' },
+      { id: 'bookmarks', title: t("Show bookmarks"), detail: t("Project sidebar"), icon: BookmarkIcon, run: () => showExplorer('bookmarks'), keywords: 'saved favorites' },
+      { id: 'tags', title: t("Browse tags"), detail: t("Project sidebar"), icon: Tag, run: () => showTag(''), keywords: 'frontmatter hashtag labels' },
+      { id: 'outline', title: t("Show outline"), detail: t("Note sidebar"), icon: ListTree, run: () => showSidebar('outline'), keywords: 'table of contents headings toc' },
+      { id: 'backlinks', title: t("Show backlinks"), detail: t("Note sidebar"), icon: Link2, run: () => showSidebar('backlinks'), keywords: 'linked mentions incoming links' },
+      { id: 'outgoing-links', title: t("Show outgoing links"), detail: t("Note sidebar"), icon: Link2, run: () => showSidebar('outgoing'), keywords: 'outgoing unresolved missing links' },
+      { id: 'clean-paste', title: cleanPasteEnabled ? t('Disable Clean Paste') : t('Enable Clean Paste'), detail: t("Paste transform"), icon: ClipboardPaste, run: toggleCleanPaste, keywords: 'clean paste normalize clipboard whitespace' },
+      { id: 'markdown-lint', title: markdownLint ? t('Disable Markdown linting') : t('Enable Markdown linting'), detail: t("Editor"), icon: ListChecks, run: toggleMarkdownLint, keywords: 'heading levels list markers trailing whitespace diagnostics' },
+      { id: 'guided-tour', title: t("Take the guided tour"), detail: t("Help"), icon: Compass, run: openGuidedTour, keywords: 'welcome onboarding tutorial field guide quick start' },
+      { id: 'web-clipper-guide', title: t("Set up Lode Web Clipper"), detail: t("Help"), icon: Globe,
         unavailable: desktopOnly, run: () => openUrl(`https://docs.lodenotes.com${webClipperGuide}`),
         keywords: 'install browser extension clip capture web page article highlights markdown' },
     );
     add(settingsTransferBusy ? 'Wait for the current settings transfer to finish.' : undefined,
-      { id: 'export-settings', title: 'Export settings', detail: 'Settings', icon: Settings,
+      { id: 'export-settings', title: t("Export settings"), detail: t("Settings"), icon: Settings,
         run: () => transferSettings('settings', 'export'), keywords: 'preferences backup JSON save transfer' },
-      { id: 'import-settings', title: 'Import settings', detail: 'Settings', icon: Settings,
+      { id: 'import-settings', title: t("Import settings"), detail: t("Settings"), icon: Settings,
         run: () => transferSettings('settings', 'import'), keywords: 'preferences restore JSON load transfer' },
     );
     add(!desktop ? 'Available in the installed app.' : project ??
       (mobileProjectBusy || exportBusy || recordingPhase ? 'Finish the current project operation or recording first.' : undefined),
-      { id: 'export-project-archive', title: 'Export project archive', detail: 'Project', icon: FolderOpen,
+      { id: 'export-project-archive', title: t("Export project archive"), detail: t("Project"), icon: FolderOpen,
         run: exportProjectArchive, keywords: 'export project vault ZIP backup' });
-    add(busy, { id: 'find-duplicate-titles', title: 'Find duplicate titles', detail: 'Project search', icon: Search,
+    add(busy, { id: 'find-duplicate-titles', title: t("Find duplicate titles"), detail: t("Project search"), icon: Search,
       keywords: 'same note names duplicates filenames across folders', run: () => openNoteAudit('duplicate-titles', 'Duplicate titles', 'No duplicate note titles.') });
     add(busy ?? (model.indexing ? 'Wait for the project search index to finish.' : undefined),
-      { id: 'find-orphan-notes', title: 'Find orphan notes', detail: 'Project search', icon: Search,
+      { id: 'find-orphan-notes', title: t("Find orphan notes"), detail: t("Project search"), icon: Search,
         keywords: 'isolated unlinked notes incoming outgoing backlinks', run: () => openNoteAudit('orphans', 'Orphan notes', 'No orphan notes.') },
-      { id: 'find-no-outgoing-links', title: 'Find notes with no outgoing links', detail: 'Project search', icon: Search,
+      { id: 'find-no-outgoing-links', title: t("Find notes with no outgoing links"), detail: t("Project search"), icon: Search,
         keywords: 'outbound unlinked notes dangling', run: () => openNoteAudit('no-outgoing', 'Notes with no outgoing links', 'All indexed notes link to another note.') });
     add(busy ?? (searchSelection ? undefined : 'Select text in the active note.'),
-      { id: 'search-selection', title: 'Search selection', detail: 'Project Search', icon: Search,
+      { id: 'search-selection', title: t("Search selection"), detail: t("Project Search"), icon: Search,
         keywords: 'selected text phrase across project', run: () => searchSelection ? startVaultSearch(searchSelection) : undefined });
-    add(file, { id: 'search-current-folder', title: 'Search current folder', detail: 'Project Search', icon: Search,
+    add(file, { id: 'search-current-folder', title: t("Search current folder"), detail: t("Project Search"), icon: Search,
       keywords: 'path directory active file project', run: () => searchActiveFolder(searchSelection) });
     add(markdown,
-      { id: 'search-backlinks', title: 'Search backlinks', detail: 'Project Search', icon: Search,
+      { id: 'search-backlinks', title: t("Search backlinks"), detail: t("Project Search"), icon: Search,
         keywords: 'incoming links linked mentions active note', run: () => searchActiveLinks('linksto', searchSelection) },
-      { id: 'search-outgoing-links', title: 'Search outgoing links', detail: 'Project Search', icon: Search,
+      { id: 'search-outgoing-links', title: t("Search outgoing links"), detail: t("Project Search"), icon: Search,
         keywords: 'outbound linked files active note', run: () => searchActiveLinks('linksfrom', searchSelection) });
     add(busy, ...([
-      ['titles', 'ext:md file:"title"', 'title', 'note name filename'],
-      ['aliases', 'alias:"alias"', 'alias', 'alternate note name'],
-      ['tasks', 'task:"task"', 'task', 'checkbox todo done'],
-      ['properties', '[property]', 'property', 'yaml frontmatter metadata field'],
-      ['attachments', 'ext:pdf', 'pdf', 'file type extension images audio PDFs'],
-    ] as const).map(([kind, query, example, keywords]) => ({
-      id: `search-${kind}`, title: `Search ${kind}`, detail: 'Project Search', icon: Search, keywords,
+      ['titles', t('Search titles'), 'ext:md file:"title"', 'title', 'note name filename'],
+      ['aliases', t('Search aliases'), 'alias:"alias"', 'alias', 'alternate note name'],
+      ['tasks', t('Search tasks'), 'task:"task"', 'task', 'checkbox todo done'],
+      ['properties', t('Search properties'), '[property]', 'property', 'yaml frontmatter metadata field'],
+      ['attachments', t('Search attachments'), 'ext:pdf', 'pdf', 'file type extension images audio PDFs'],
+    ] as const).map(([kind, title, query, example, keywords]) => ({
+      id: `search-${kind}`, title, detail: t("Project Search"), icon: Search, keywords,
       run: () => startVaultSearch(query, example),
     })));
     add(panesUnavailable,
-      { id: 'split-right', title: 'Split right', detail: 'Workspace', icon: Columns2, keywords: 'note panes horizontal side by side', run: () => splitNotePanes('columns') },
-      { id: 'split-down', title: 'Split down', detail: 'Workspace', icon: Rows2, keywords: 'note panes vertical stacked below', run: () => splitNotePanes('rows') },
-      { id: 'one-note-pane', title: 'Use one note pane', detail: 'Workspace', icon: Square, keywords: 'merge join tabs',
+      { id: 'split-right', title: t("Split right"), detail: t("Workspace"), icon: Columns2, keywords: 'note panes horizontal side by side', run: () => splitNotePanes('columns') },
+      { id: 'split-down', title: t("Split down"), detail: t("Workspace"), icon: Rows2, keywords: 'note panes vertical stacked below', run: () => splitNotePanes('rows') },
+      { id: 'one-note-pane', title: t("Use one note pane"), detail: t("Workspace"), icon: Square, keywords: 'merge join tabs',
         run: () => setNotePaneLayout('single') },
-      { id: 'four-note-panes', title: 'Use four note panes', detail: 'Workspace', icon: Grid2X2, keywords: 'split grid 2×2',
+      { id: 'four-note-panes', title: t("Use four note panes"), detail: t("Workspace"), icon: Grid2X2, keywords: 'split grid 2×2',
         run: () => setNotePaneLayout('grid') },
     );
     add(busy,
-      { id: 'toggle-focus-mode', title: 'Toggle focus mode', detail: 'Workspace', icon: Maximize,
+      { id: 'toggle-focus-mode', title: t("Toggle focus mode"), detail: t("Workspace"), icon: Maximize,
         keywords: 'hide sidebars restore previous layout', run: toggleFocusMode },
-      { id: 'toggle-reading-width', title: 'Toggle reading width', detail: 'Workspace', icon: BookOpen,
+      { id: 'toggle-reading-width', title: t("Toggle reading width"), detail: t("Workspace"), icon: BookOpen,
         keywords: 'cycle narrow standard wide text line length', run: cycleReadingWidth },
-      { id: 'focus-project-tree', title: 'Focus project tree', detail: 'Workspace', icon: ListTree,
+      { id: 'focus-project-tree', title: t("Focus project tree"), detail: t("Workspace"), icon: ListTree,
         keywords: 'keyboard focus files explorer sidebar', run: async () => { showExplorer('files'); await focusFiles(); } },
-      { id: 'focus-note-sidebar', title: 'Focus note sidebar', detail: 'Workspace', icon: PanelRight,
+      { id: 'focus-note-sidebar', title: t("Focus note sidebar"), detail: t("Workspace"), icon: PanelRight,
         keywords: 'keyboard focus outline backlinks outgoing', run: focusNoteSidebar },
-      { id: 'save-workspace', title: 'Save current workspace', detail: 'Workspace', icon: Save, run: showWorkspaces, keywords: 'save workspace tabs panes layout' },
-      ...vaultWorkspaces.map((workspace) => ({ id: `load-workspace:${JSON.stringify([vaultKey, workspace.name])}`, title: `Load workspace: ${workspace.name}`,
-        detail: 'Saved workspace', icon: Layers, run: () => loadWorkspace(workspace), keywords: 'open restore layout', nameable: 'project' as const })),
+      { id: 'save-workspace', title: t("Save current workspace"), detail: t("Workspace"), icon: Save, run: showWorkspaces, keywords: 'save workspace tabs panes layout' },
+      ...vaultWorkspaces.map((workspace) => ({ id: `load-workspace:${JSON.stringify([vaultKey, workspace.name])}`, title: t('Load workspace: {name}', { name: workspace.name }),
+        detail: t("Saved workspace"), icon: Layers, run: () => loadWorkspace(workspace), keywords: 'open restore layout', nameable: 'project' as const })),
     );
     add(busy ?? (singlePane || panes.length < 2 ? 'Show at least two note panes first.' : undefined),
-      { id: 'close-note-pane', title: 'Close focused pane', detail: 'Workspace', icon: X, keywords: 'merge keep tabs open',
+      { id: 'close-note-pane', title: t("Close focused pane"), detail: t("Workspace"), icon: X, keywords: 'merge keep tabs open',
         run: () => closeNotePane(focusedPane) });
     add(distractionFree ? undefined : mobileApp ? desktopOnly : editor, {
-      id: 'toggle-distraction-free', title: 'Toggle distraction-free mode', detail: 'Editor', icon: Maximize,
+      id: 'toggle-distraction-free', title: t("Toggle distraction-free mode"), detail: t("Editor"), icon: Maximize,
       keywords: 'full screen writing focus hide buttons', run: toggleDistractionFree,
     });
-    add(editor, { id: 'focus-editor', title: 'Focus editor', detail: 'Workspace', icon: PenLine,
+    add(editor, { id: 'focus-editor', title: t("Focus editor"), detail: t("Workspace"), icon: PenLine,
       keywords: 'keyboard focus note writing source editor', run: focusEditor });
-    add(undefined, { id: 'configure-date-formats', title: 'Configure date and time formats', detail: 'Editor', icon: CalendarDays,
+    add(undefined, { id: 'configure-date-formats', title: t("Configure date and time formats"), detail: t("Editor"), icon: CalendarDays,
       keywords: 'settings local timestamp format pattern', run: openDateFormats });
     add(editor,
-      ...dateInsertions.map((kind) => ({ id: `insert-local-${kind}`, title: `Insert local ${kind}`, detail: 'Editor', icon: CalendarDays,
+      ...dateInsertions.map((kind) => ({ id: `insert-local-${kind}`, title: kind === 'date' ? t('Insert local date') : kind === 'time' ? t('Insert local time') : t('Insert local timestamp'), detail: t('Editor'), icon: CalendarDays,
         editorOnly: true, keywords: 'current now date time timestamp', run: () => insertLocalDate(kind) })),
-      { id: 'insert-table-of-contents', title: 'Insert or refresh table of contents', detail: 'Editor', icon: ListTree, editorOnly: true,
+      { id: 'insert-table-of-contents', title: t("Insert or refresh table of contents"), detail: t("Editor"), icon: ListTree, editorOnly: true,
         keywords: 'insert update regenerate linked toc outline headings', run: insertContents },
-      { id: 'insert-block-query', title: 'Insert block query', detail: 'Editor', icon: Search, editorOnly: true,
+      { id: 'insert-block-query', title: t("Insert block query"), detail: t("Editor"), icon: Search, editorOnly: true,
         keywords: 'live search collect matching markdown paragraphs list items tags', run: openBlockQuery },
-      { id: 'jump-between-footnotes', title: 'Jump between footnote reference and definition', detail: 'Editor', icon: List, editorOnly: true,
+      { id: 'jump-between-footnotes', title: t("Jump between footnote reference and definition"), detail: t("Editor"), icon: List, editorOnly: true,
         keywords: 'go to citation endnote backlink', run: jumpBetweenFootnotes,
         unavailable: activeFootnoteDestination ? undefined : 'Place the cursor on a linked footnote reference or definition.' },
-      { id: 'insert-project-link', title: 'Insert link from project', detail: 'Editor', icon: Link2, editorOnly: true,
+      { id: 'insert-project-link', title: t("Insert link from project"), detail: t("Editor"), icon: Link2, editorOnly: true,
         keywords: 'choose note heading block link picker markdown wiki embed alias display text', run: () => openProjectLinkPicker() },
-      { id: 'insert-existing-attachment', title: 'Insert existing attachment', detail: 'Editor', icon: Paperclip, editorOnly: true,
+      { id: 'insert-existing-attachment', title: t("Insert existing attachment"), detail: t("Editor"), icon: Paperclip, editorOnly: true,
         keywords: 'choose pick project attachment image embed link file', run: () => openProjectLinkPicker(true),
         unavailable: model.entries.some(({ kind }) => kind === 'attachment') ? undefined : 'Add an attachment to the project first.' },
     );
-    add(project ?? editor, { id: 'attach-local-file', title: 'Attach local file', detail: 'Editor', icon: Paperclip, editorOnly: true,
+    add(project ?? editor, { id: 'attach-local-file', title: t("Attach local file"), detail: t("Editor"), icon: Paperclip, editorOnly: true,
       keywords: 'add import upload local files attachments images', run: openLocalAttachmentPicker });
     add(desktop ? undefined : 'Available in the installed app.',
-      { id: 'quick-capture', title: 'Quick capture', detail: quickCapturePath, category: 'Journal', icon: Inbox, run: () => openCapture(), keywords: 'inbox jot timestamp journal' });
-    entries.push({ id: 'plugins', title: 'Manage plugins', detail: 'Official plugins', icon: Settings, run: () => showModal('plugins'), keywords: 'official dictionary install extensions updates' });
+      { id: 'quick-capture', title: t("Quick capture"), detail: quickCapturePath, category: t("Journal"), icon: Inbox, run: () => openCapture(), keywords: 'inbox jot timestamp journal' });
+    entries.push({ id: 'plugins', title: t("Manage plugins"), detail: t("Official plugins"), icon: Settings, run: () => showModal('plugins'), keywords: 'official dictionary install extensions updates' });
     addNameable(!activeItem || activeItem.startsWith(pluginTabPrefix) ? 'Open a project file first.' : undefined,
-      { id: 'project-icon', title: 'Customize current file icon', detail: 'Project Icons', icon: Palette,
+      { id: 'project-icon', title: t("Customize current file icon"), detail: t("Project Icons"), icon: Palette,
         run: () => openProjectIcon(activeItem), keywords: 'emoji symbol color appearance' });
     addNameable(project,
-      { id: 'frontmatter-migrations', title: 'Migrate project frontmatter', detail: 'Frontmatter Migrations', icon: List,
+      { id: 'frontmatter-migrations', title: t("Migrate project frontmatter"), detail: t("Frontmatter Migrations"), icon: List,
         run: () => showModal('vault-properties'), keywords: 'yaml migrate migration bulk rename convert property metadata preview undo' });
     addNameable(markdown,
-      { id: 'note-relationships', title: 'Show note relationships', detail: 'Note sidebar', icon: ListTree,
+      { id: 'note-relationships', title: t("Show note relationships"), detail: t("Note sidebar"), icon: ListTree,
         run: () => showSidebar('relationships'), keywords: 'hierarchy ancestors descendants parents children typed links previous next' });
     addNameable(markdown ?? project,
-      { id: 'note-attachments', title: 'Show note attachments', detail: 'Note sidebar', icon: Paperclip,
+      { id: 'note-attachments', title: t("Show note attachments"), detail: t("Note sidebar"), icon: Paperclip,
         run: () => showSidebar('attachments'), keywords: 'attachment browser linked files images thumbnails templates' });
     addNameable(markdown ?? (view === 'read' ? 'Switch to an editing view first.' : undefined),
-      { id: 'inline-property-example', title: 'Insert inline property example', detail: 'Inline Properties', icon: List,
+      { id: 'inline-property-example', title: t("Insert inline property example"), detail: t("Inline Properties"), icon: List,
         run: insertInlinePropertyExample, keywords: 'frontmatter properties controls select input value button' });
-    add(mobileApp ? undefined : desktopOnly, { id: 'community-plugins', title: 'Open community plugins', detail: 'Settings', icon: Compass, run: () => showModal('community-plugins'), keywords: 'browse install catalog extensions marketplace' });
+    add(mobileApp ? undefined : desktopOnly, { id: 'community-plugins', title: t("Open community plugins"), detail: t("Settings"), icon: Compass, run: () => showModal('community-plugins'), keywords: 'browse install catalog extensions marketplace' });
     add(showSync ? undefined : 'Available in a Lode app workspace.',
-      { id: 'open-sync-status', title: 'Open Sync status', detail: 'Lode Sync', icon: Cloud,
+      { id: 'open-sync-status', title: t("Open Sync status"), detail: t("Lode Sync"), icon: Cloud,
         keywords: 'project cloud sync status paused sign in sign up account', run: () => showModal('lode-sync') });
     if (trustedPlugins.canvasViewers.length) {
       for (const { path, kind } of model.entries) {
         if (kind !== 'attachment' || !isCanvas(path)) continue;
         const name = fileName(path).replace(/\.canvas$/i, '');
-        add(project, { id: `open-canvas:${path}`, title: `Open Canvas · ${name}`, detail: path, category: 'Visual Workspace',
+        add(project, { id: `open-canvas:${path}`, title: t('Open Canvas · {name}', { name }), detail: path, category: t("Visual Workspace"),
           icon: Layers, searchPath: path, run: async () => { await openFileTab(path); } });
       }
     }
     for (const { path } of projectBases) {
       const name = fileName(path).replace(/\.base$/i, '');
-      add(project, { id: `open-base:${path}`, title: `Open Base · ${name}`, detail: path, category: 'Bases',
+      add(project, { id: `open-base:${path}`, title: t('Open Base · {name}', { name }), detail: path, category: t("Bases"),
         icon: List, searchPath: path, run: async () => { await openFileTab(path); } });
       for (const viewName of paletteBaseViews.get(path) ?? []) {
-        add(project, { id: `open-base-view:${JSON.stringify([path, viewName])}`, title: `Open Base view · ${viewName}`,
-          detail: path, category: 'Bases', icon: List, searchPath: path, keywords: name,
+        add(project, { id: `open-base-view:${JSON.stringify([path, viewName])}`, title: t('Open Base view · {name}', { name: viewName }),
+          detail: path, category: t("Bases"), icon: List, searchPath: path, keywords: name,
           run: async () => { await openFileAtFragment(path, viewName); } });
       }
     }
     add(windowsDesktop ? undefined : 'Available in Lode for Windows.',
-      { id: 'capture-shortcut', title: 'Save Quick Capture shortcut', detail: 'Windows', category: 'Journal', icon: Inbox,
+      { id: 'capture-shortcut', title: t("Save Quick Capture shortcut"), detail: t("Windows"), category: t("Journal"), icon: Inbox,
         run: saveCaptureShortcut, keywords: 'desktop launcher inbox capture' });
     add(busy ?? (panes.length === 2 ? undefined : 'Split the note workspace first.'),
-      { id: 'swap-note-panes', title: 'Swap note panes', detail: 'Workspace', icon: ArrowLeftRight,
+      { id: 'swap-note-panes', title: t("Swap note panes"), detail: t("Workspace"), icon: ArrowLeftRight,
         run: swapNotePanes, keywords: 'move exchange split positions' });
     add(busy ?? (panes.length > 1 || view === 'split' && note ? undefined : 'Split the workspace or use Split view.'),
-      { id: 'focus-other-pane', title: 'Focus other note pane', detail: 'Workspace', icon: Columns2,
+      { id: 'focus-other-pane', title: t("Focus other note pane"), detail: t("Workspace"), icon: Columns2,
         run: focusOtherPane, keywords: 'switch focus split source preview tabs' });
     const bounds = trustedGrid?.bounds ?? pluginLayoutGrid(getTrustedLayout()).bounds;
     for (const { id, title, direction } of paneArrowShortcuts) {
       const index = adjacentPane(bounds, focusedPane, direction);
       add(busy ?? (index === undefined ? 'There is no note pane in that direction.' : undefined),
-        { id, title, detail: 'Workspace', icon: Columns2, run: () => index !== undefined && focusWorkspacePane(index) });
+        { id, title: commandLabel(title), aliases: [title], detail: t("Workspace"), icon: Columns2, run: () => index !== undefined && focusWorkspacePane(index) });
     }
     for (const { id, title, paneIndex } of paneNumberShortcuts) {
       add(busy ?? (panes[paneIndex] ? undefined : 'There is no note pane with that number.'),
-        { id, title, detail: 'Workspace', icon: Columns2, run: () => focusWorkspacePane(paneIndex) });
+        { id, title: commandLabel(title), aliases: [title], detail: t("Workspace"), icon: Columns2, run: () => focusWorkspacePane(paneIndex) });
     }
     add(busy ?? (pane.tabs.length > 1 ? undefined : 'Open at least two tabs in the active pane.'),
-      { id: 'switch-tab', title: 'Switch note tab', detail: 'Tabs', icon: ArrowLeftRight, run: () => switchNoteTab(), keywords: 'recent toggle cycle' },
-      { id: 'next-tab', title: 'Next note tab', detail: 'Tabs', icon: ArrowRight, run: () => switchNoteTab(1) },
-      { id: 'previous-tab', title: 'Previous note tab', detail: 'Tabs', icon: ArrowLeftRight, run: () => switchNoteTab(-1) },
+      { id: 'switch-tab', title: t("Switch note tab"), detail: t("Tabs"), icon: ArrowLeftRight, run: () => switchNoteTab(), keywords: 'recent toggle cycle' },
+      { id: 'next-tab', title: t("Next note tab"), detail: t("Tabs"), icon: ArrowRight, run: () => switchNoteTab(1) },
+      { id: 'previous-tab', title: t("Previous note tab"), detail: t("Tabs"), icon: ArrowLeftRight, run: () => switchNoteTab(-1) },
     );
     add(busy ?? (pane.closed.length ? undefined : 'No closed tabs in the active pane.'),
-      { id: 'reopen-tab', title: 'Reopen closed tab', detail: 'Tabs', icon: History, run: () => reopenTab() });
+      { id: 'reopen-tab', title: t("Reopen closed tab"), detail: t("Tabs"), icon: History, run: () => reopenTab() });
     add(busy,
-      { id: 'new-tab', title: 'New tab', detail: 'Tabs', icon: Plus,
+      { id: 'new-tab', title: t("New tab"), detail: t("Tabs"), icon: Plus,
         keywords: 'create tab open file note attachment', run: () => openPalette('new-tab') },
-      { id: 'search-open-tabs', title: 'Search open tabs', detail: 'Tabs', icon: Search,
+      { id: 'search-open-tabs', title: t("Search open tabs"), detail: t("Tabs"), icon: Search,
         keywords: 'switch find tabs across panes', run: () => openPalette('open-tabs') },
-      { id: 'browse-closed-tabs', title: 'Browse recently closed tabs', detail: 'Tabs', icon: History,
+      { id: 'browse-closed-tabs', title: t("Browse recently closed tabs"), detail: t("Tabs"), icon: History,
         keywords: 'search restore reopen closed tabs', run: () => openPalette('closed-tabs') },
-      { id: 'browse-recent-files', title: 'Open recently opened files', detail: 'Project', icon: History,
+      { id: 'browse-recent-files', title: t("Open recently opened files"), detail: t("Project"), icon: History,
         keywords: 'browse recent file history', run: () => openPalette('recent-files') },
-      { id: 'browse-recent-edits', title: 'Open recently edited files', detail: 'Project', icon: History,
+      { id: 'browse-recent-edits', title: t("Open recently edited files"), detail: t("Project"), icon: History,
         keywords: 'browse recent saved modified files', run: () => openPalette('recent-edits') },
       ...Array.from({ length: openTabLimit }, (_, index): PaletteEntry => ({
-        id: `go-to-tab-${index + 1}`, title: `Go to tab ${index + 1}`, category: 'Tabs',
+        id: `go-to-tab-${index + 1}`, title: t('Go to tab {number}', { number: index + 1 }), category: t("Tabs"),
         detail: pane.tabs[index]?.path ?? 'Tabs', icon: ArrowRight, keywords: 'jump switch tab by number',
         unavailable: pane.tabs[index] ? undefined : 'There is no tab at that position in the active pane.',
         run: () => goToTab(index + 1),
@@ -7473,135 +7488,136 @@
     );
     for (const [direction, label, icon] of [[-1, 'left', ChevronLeft], [1, 'right', ChevronRight]] as const) {
       add(busy ?? (reorderTab(pane, direction) === pane ? `The active tab cannot move ${label} within its pin group.` : undefined),
-        { id: `move-tab-${label}`, title: `Move tab ${label}`, detail: 'Tabs', icon,
+        { id: `move-tab-${label}`, title: direction < 0 ? t('Move tab left') : t('Move tab right'), detail: t("Tabs"), icon,
           keywords: 'reorder current tab', run: () => setPane(focusedPane, reorderTab(pane, direction)) });
     }
-    for (const [mode, title] of [['other', 'Close other tabs'], ['right', 'Close tabs to the right'], ['unpinned', 'Close unpinned tabs']] as const) {
+    for (const [mode, title] of [['other', t('Close other tabs')], ['right', t('Close tabs to the right')], ['unpinned', t('Close unpinned tabs')]] as const) {
       add(busy ?? (closeTabs(pane, mode) === pane ? 'No matching unpinned tabs in the active pane.' : undefined),
-        { id: `close-tabs-${mode}`, title, detail: 'Tabs', icon: X, keywords: 'close multiple tabs active pane',
+        { id: `close-tabs-${mode}`, title, detail: t("Tabs"), icon: X, keywords: 'close multiple tabs active pane',
           run: async () => { await activateTabs(closeTabs(pane, mode)); } });
     }
     add(file ?? (!containingFolderNote ? 'There is no containing folder note.' : undefined),
-      { id: 'open-containing-folder-note', title: 'Open containing folder note', detail: 'Files', icon: FolderOpen,
+      { id: 'open-containing-folder-note', title: t("Open containing folder note"), detail: t("Files"), icon: FolderOpen,
         keywords: 'parent directory overview index', run: () => containingFolderNote && selectFromTree(containingFolderNote) });
     add(file,
-      { id: 'close-tab', title: 'Close current tab', detail: 'Tabs', icon: X, run: async () => { await activateTabs(closeTab(pane, activeItem)); } },
-      { id: 'move-tab-other-pane', title: 'Move current tab to other pane', detail: 'Tabs', icon: ArrowLeftRight,
+      { id: 'close-tab', title: t("Close current tab"), detail: t("Tabs"), icon: X, run: async () => { await activateTabs(closeTab(pane, activeItem)); } },
+      { id: 'move-tab-other-pane', title: t("Move current tab to other pane"), detail: t("Tabs"), icon: ArrowLeftRight,
         keywords: 'transfer tab to another split', run: () => moveNoteTab() },
-      { id: 'reveal-active-file', title: 'Reveal active file in project tree', detail: 'Files', icon: ListTree,
+      { id: 'reveal-active-file', title: t("Reveal active file in project tree"), detail: t("Files"), icon: ListTree,
         keywords: 'show current note attachment reveal in files sidebar file explorer', run: () => revealActiveFile(false) },
-      { id: 'go-to-parent-folder', title: 'Go to parent folder', detail: 'Files', icon: FolderOpen,
+      { id: 'go-to-parent-folder', title: t("Go to parent folder"), detail: t("Files"), icon: FolderOpen,
         keywords: 'containing directory project root', run: () => revealActiveFile(true) },
-      { id: 'bookmark-file', title: activeBookmarked ? 'Remove current file bookmark' : 'Bookmark current file',
-        detail: 'Project', icon: BookmarkIcon, run: toggleActiveBookmark, keywords: 'pin favorite note attachment' },
-      { id: 'copy-project-path', title: 'Copy project-relative path', detail: 'File', icon: Copy,
+      { id: 'bookmark-file', title: activeBookmarked ? t('Remove current file bookmark') : t('Bookmark current file'),
+        detail: t("Project"), icon: BookmarkIcon, run: toggleActiveBookmark, keywords: 'pin favorite note attachment' },
+      { id: 'copy-project-path', title: t("Copy project-relative path"), detail: t("File"), icon: Copy,
         run: () => copy(activeItem), keywords: 'clipboard relative filename vault path' },
-      { id: 'open-in-other-pane', title: 'Open current file in other pane', detail: 'Workspace', icon: Columns2,
+      { id: 'open-in-other-pane', title: t("Open current file in other pane"), detail: t("Workspace"), icon: Columns2,
         run: async () => { await openInOtherPane(activeItem); }, keywords: 'side by side duplicate note attachment split' },
     );
     add(desktopOnly ?? project,
-      { id: 'open-project-folder', title: 'Open project folder', detail: 'Files', icon: FolderOpen,
+      { id: 'open-project-folder', title: t("Open project folder"), detail: t("Files"), icon: FolderOpen,
         keywords: 'system file manager explorer finder vault root', run: () => model.vault?.showInFileManager() });
     add(desktopOnly ?? project ?? file,
-      { id: 'reveal-active-file-in-manager', title: 'Reveal active file in system file manager', detail: 'Files', icon: ExternalLink,
+      { id: 'reveal-active-file-in-manager', title: t("Reveal active file in system file manager"), detail: t("Files"), icon: ExternalLink,
         keywords: 'show current note attachment in explorer finder containing folder', run: () => model.vault?.showInFileManager(activeItem) });
     const otherHasFile = panes[nextPaneIndex(focusedPane)]?.tabs.some(({ path }) => path === activeItem);
     add(file ?? (!otherHasFile && panes.reduce((total, current) => total + current.tabs.length, 0) >= openTabLimit
       ? 'Close a tab to make room for the duplicate.' : undefined),
-      { id: 'duplicate-tab-into-split', title: 'Duplicate tab into split', detail: 'Tabs', icon: Columns2,
+      { id: 'duplicate-tab-into-split', title: t("Duplicate tab into split"), detail: t("Tabs"), icon: Columns2,
         keywords: 'copy current tab other pane side by side', run: async () => { await openInOtherPane(activeItem); } });
     add(mobileApp ? 'Available on desktop or in a browser.' : file ?? (recordingPhase ? 'Finish recording first.' : undefined),
-      { id: 'detach-note-tab', title: 'Move current tab to new window', detail: 'Workspace', icon: ExternalLink,
+      { id: 'detach-note-tab', title: t("Move current tab to new window"), detail: t("Workspace"), icon: ExternalLink,
         run: () => detachNoteTab(activeItem), keywords: 'detach pop out tab' });
-    add(editor, { id: 'bookmark-block', title: 'Bookmark block under cursor', detail: 'Note', icon: BookmarkIcon, run: () => bookmarkCurrentBlock() });
+    add(editor, { id: 'bookmark-block', title: t("Bookmark block under cursor"), detail: t("Note"), icon: BookmarkIcon, run: () => bookmarkCurrentBlock() });
     if (currentUI.blockFocus) {
-      add(markdown, { id: 'leave-block-focus', title: 'Back to full note', detail: 'Note', icon: ListTree, run: () => leaveBlockFocus() });
+      add(markdown, { id: 'leave-block-focus', title: t("Back to full note"), detail: t("Note"), icon: ListTree, run: () => leaveBlockFocus() });
     } else {
-      add(editor, { id: 'focus-block', title: 'Focus block under cursor', detail: 'Note', icon: ListTree,
+      add(editor, { id: 'focus-block', title: t("Focus block under cursor"), detail: t("Note"), icon: ListTree,
         run: () => focusMarkdownBlock(currentUI.cursor), keywords: 'outline subtree block backlinks' });
     }
     add(markdown,
-      { id: 'find', title: 'Find in note', detail: 'Note', icon: Search, run: findInActiveNote,
+      { id: 'find', title: t("Find in note"), detail: t("Note"), icon: Search, run: findInActiveNote,
         unavailable: view !== 'read' && !currentUI.blockFocus ? editor : undefined, keywords: 'search text in current note' },
-      { id: 'search-note-symbols', title: 'Search symbols in active note', detail: 'Command palette', icon: ListTree,
+      { id: 'search-note-symbols', title: t("Search symbols in active note"), detail: t("Command palette"), icon: ListTree,
         run: () => openPalette('symbols'), keywords: 'jump heading tag link embed callout' },
-      { id: 'search-linked-notes', title: 'Search linked notes', detail: 'Command palette', icon: Link2,
+      { id: 'search-linked-notes', title: t("Search linked notes"), detail: t("Command palette"), icon: Link2,
         run: () => openPalette('linked-notes'), keywords: 'related incoming outgoing backlinks' },
-      { id: 'copy-note-link', title: 'Copy note link', detail: 'Note', icon: Link2,
+      { id: 'copy-note-link', title: t("Copy note link"), detail: t("Note"), icon: Link2,
         run: () => copyNoteLink(activePath), keywords: 'clipboard internal markdown reference' },
-      { id: 'find-unlinked-mentions', title: 'Find unlinked mentions', detail: 'Note sidebar', icon: Link2,
+      { id: 'find-unlinked-mentions', title: t("Find unlinked mentions"), detail: t("Note sidebar"), icon: Link2,
         unavailable: model.indexing ? 'Wait for the project search index to finish.' : undefined,
         run: findUnlinkedMentions, keywords: 'backlinks unlinked references scan' },
-      ...noteScrollActions.map(({ id, title }) => ({ id, title, detail: 'Note', icon: FileText, run: () => { scrollNote(id); } })),
-      { id: 'local-graph', title: 'Show local graph', detail: 'Note sidebar', icon: Network, run: showLocalGraph,
+      ...noteScrollActions.map(({ id, title }) => ({ id, title: commandLabel(title), aliases: [title], detail: t("Note"), icon: FileText, run: () => { scrollNote(id); } })),
+      { id: 'local-graph', title: t("Show local graph"), detail: t("Note sidebar"), icon: Network, run: showLocalGraph,
         keywords: 'connections neighbors incoming outgoing backlinks linked notes' },
-      { id: 'note-properties', title: 'Edit note properties', detail: 'Note', icon: List,
+      { id: 'note-properties', title: t("Edit note properties"), detail: t("Note"), icon: List,
         run: () => showModal('properties'), keywords: 'yaml frontmatter metadata aliases tags footnote placement' },
-      { id: 'add-note-property', title: 'Add property', detail: 'Note properties', icon: List,
+      { id: 'add-note-property', title: t("Add property"), detail: t("Note properties"), icon: List,
         run: () => showModal('properties'), keywords: 'new yaml frontmatter metadata field' },
-      { id: 'add-yaml', title: 'Add YAML', detail: 'Note properties', icon: List,
+      { id: 'add-yaml', title: t("Add YAML"), detail: t("Note properties"), icon: List,
         unavailable: note?.outsideVersion !== undefined ? 'Resolve the external note change first.' : undefined,
         run: () => openAddYaml(), keywords: 'insert frontmatter common metadata fields' },
-      { id: 'add-note-alias', title: 'Add alias', detail: 'Note properties', icon: List,
+      { id: 'add-note-alias', title: t("Add alias"), detail: t("Note properties"), icon: List,
         run: () => showModal('add-alias'), keywords: 'alternate note title yaml frontmatter aliases' },
-      { id: 'add-note-tag', title: 'Add tag', detail: 'Note properties', icon: Tag,
+      { id: 'add-note-tag', title: t("Add tag"), detail: t("Note properties"), icon: Tag,
         run: () => showModal('add-tag'), keywords: 'label hashtag yaml frontmatter tags' },
-      { id: 'copy-note-properties', title: 'Copy properties from another note', detail: 'Note properties', icon: Copy,
+      { id: 'copy-note-properties', title: t("Copy properties from another note"), detail: t("Note properties"), icon: Copy,
         run: openPropertyCopy, keywords: 'import yaml frontmatter metadata fields aliases tags' },
-      { id: 'present-slides', title: 'Present slides', detail: 'Note', icon: Presentation, run: presentSlides,
+      { id: 'present-slides', title: t("Present slides"), detail: t("Note"), icon: Presentation, run: presentSlides,
         keywords: 'presentation fullscreen slideshow markdown' },
-      { id: 'save', title: 'Save note', detail: 'Note', icon: Save, run: async () => { await note?.flush(); } },
+      { id: 'save', title: t("Save note"), detail: t("Note"), icon: Save, run: async () => { await note?.flush(); } },
       ...views.map((mode) => ({ id: mode.id, title: t('Switch to {mode}', { mode: mode.title }), detail: t('Note view'), icon: mode.icon,
         unavailable: view === mode.id ? t('The active pane already uses {mode}.', { mode: mode.title }) : undefined, run: () => setView(mode.id) })),
     );
     add(markdown ?? project ?? (vault?.storageCapabilities.recordAudio === false ? 'Recording audio requires a local project folder.'
       : !audioRecordingAvailable ? 'Audio recording is unavailable on this device.' : recordingPhase ? 'Finish recording first.' : undefined),
-      { id: 'record-audio', title: 'Record audio', detail: 'Note', icon: Mic, run: startRecording, keywords: 'microphone voice attachment' });
+      { id: 'record-audio', title: t("Record audio"), detail: t("Note"), icon: Mic, run: startRecording, keywords: 'microphone voice attachment' });
     add(markdown ?? (exportBusy ? 'Wait for the current export to finish.' : undefined),
-      { id: 'export-note', title: 'Print and export', detail: 'Export', icon: Printer, run: openExport, keywords: 'pdf html slides' },
-      { id: 'export-html', title: 'Export note as HTML', detail: activePath || 'Export', category: 'Export', icon: Globe,
+      { id: 'export-note', title: t("Print and export"), detail: t("Export"), icon: Printer, run: openExport, keywords: 'pdf html slides' },
+      { id: 'export-html', title: t("Export note as HTML"), detail: activePath || t('Export'), category: t("Export"), icon: Globe,
         run: () => exportCurrentNote('html'), keywords: 'save standalone web page' },
-      { id: 'export-pdf', title: 'Export note as PDF', detail: activePath || 'Export', category: 'Export', icon: Printer,
+      { id: 'export-pdf', title: t("Export note as PDF"), detail: activePath || t('Export'), category: t("Export"), icon: Printer,
         unavailable: mobileApp && !mobilePrintAvailable ? 'PDF printing is unavailable on this device.' : undefined,
         run: () => exportCurrentNote('pdf'), keywords: 'save print document' },
     );
     addNameable(wordLookup.installed ? undefined : 'Enable Dictionary & Thesaurus in Settings → Official plugins → Installed.', {
-      id: 'word-lookup', title: 'Open lookup panel', detail: 'Dictionary & Thesaurus', category: 'Official plugins', icon: BookOpen,
+      id: 'word-lookup', title: t("Open lookup panel"), detail: t("Dictionary & Thesaurus"), category: t("Official plugins"), icon: BookOpen,
       run: openLookupPanel, keywords: 'define dictionary lookup thesaurus synonyms panel',
     });
     entries.push(...editorPaletteCommands(editor, project));
     entries.push(...headingEditCommands(editor));
     const task = editor ? undefined : activeEditor?.taskCommandTarget();
     add(editor ?? (!task?.checkbox ? 'Place the cursor on a Markdown task.' : undefined),
-      { id: 'task-toggle-status', title: 'Toggle task status', detail: 'Markdown tasks', icon: ListChecks, editorOnly: true,
+      { id: 'task-toggle-status', title: t("Toggle task status"), detail: t("Markdown tasks"), icon: ListChecks, editorOnly: true,
         keywords: 'check uncheck complete reopen checkbox', run: () => runTaskCommand('toggle') },
-      { id: 'task-cycle-status', title: 'Cycle task status', detail: 'Markdown tasks', icon: ListChecks, editorOnly: true,
+      { id: 'task-cycle-status', title: t("Cycle task status"), detail: t("Markdown tasks"), icon: ListChecks, editorOnly: true,
         keywords: 'checkbox todo doing done in progress', run: () => runTaskCommand('cycle') });
     add(editor ?? (!task || task.checkbox ? 'Place the cursor on a list item without a checkbox.' : undefined),
-      { id: 'task-convert-list-item', title: 'Convert list item to task', detail: 'Markdown tasks', icon: ListChecks, editorOnly: true,
+      { id: 'task-convert-list-item', title: t("Convert list item to task"), detail: t("Markdown tasks"), icon: ListChecks, editorOnly: true,
         keywords: 'bullet ordered list add checkbox', run: () => runTaskCommand('convert') });
 
     const attachmentPath = attachment;
     const attachmentReason = project ?? (model.entries.some(({ kind, path }) => kind === 'attachment' && path === attachmentPath)
       ? undefined : 'Open a project attachment in the active pane.');
-    add(attachmentReason, { id: 'copy-attachment-file', title: 'Save a copy of attachment', detail: attachmentPath || 'Attachment',
-      category: 'Attachments', icon: Save, run: () => vault ? saveAttachmentCopy(vault, attachmentPath) : undefined, keywords: 'export download save as file' });
+    add(attachmentReason, { id: 'copy-attachment-file', title: t("Save a copy of attachment"), detail: attachmentPath || t('Attachment'),
+      category: t("Attachments"), icon: Save, run: () => vault ? saveAttachmentCopy(vault, attachmentPath) : undefined, keywords: 'export download save as file' });
     add(desktopOnly ?? attachmentReason ?? (isPdf(attachmentPath) ? undefined : 'Open a PDF attachment in the active pane.'),
-      { id: 'open-attachment-system-viewer', title: 'Open attachment in system viewer', detail: attachmentPath || 'Attachment', category: 'Attachments',
+      { id: 'open-attachment-system-viewer', title: t("Open attachment in system viewer"), detail: attachmentPath || t('Attachment'), category: t("Attachments"),
         icon: ExternalLink, run: () => vault?.openPdfAttachment(attachmentPath), keywords: 'external default PDF viewer' });
     add(project,
-      { id: 'rename-tag', title: 'Rename tag across project', detail: 'Project tags', icon: Tag,
+      { id: 'rename-tag', title: t("Rename tag across project"), detail: t("Project tags"), icon: Tag,
         unavailable: model.tagBranches.size ? undefined : 'The project has no indexed tags.',
         run: () => openPalette('rename-tag'), keywords: 'rename tag hashtag frontmatter bulk' },
-      { id: 'format-markdown', title: 'Format Markdown', detail: selectedFiles?.size ? 'Selected notes' : 'Current note',
-        category: 'Editor', icon: ListChecks, run: () => openMarkdownFormatting(), keywords: 'bulk format bullet list markers trim trailing spaces whitespace preview',
+      { id: 'format-markdown', title: t("Format Markdown"), detail: selectedFiles?.size ? t('Selected notes') : t('Current note'),
+        category: t("Editor"), icon: ListChecks, run: () => openMarkdownFormatting(), keywords: 'bulk format bullet list markers trim trailing spaces whitespace preview',
         unavailable: selectedFiles?.size ? (selectedMarkdownPaths.length ? undefined : 'Select at least one Markdown file.') : markdown },
-      { id: 'format-project-markdown', title: 'Format project Markdown', detail: 'All project notes', category: 'Editor', icon: ListChecks,
+      { id: 'format-project-markdown', title: t("Format project Markdown"), detail: t("All project notes"), category: t("Editor"), icon: ListChecks,
         run: () => openMarkdownFormatting('project'), keywords: 'bulk lint format all notes whitespace preview',
         unavailable: model.notes.length ? undefined : 'The project has no Markdown notes.' },
     );
     for (const installed of community.plugins) {
-      const category = installed.official ? 'Official plugins' : 'Community plugins';
+      const category = installed.official ? t('Official plugins') : t('Community plugins');
+      const name = localizePluginLabel(installed.manifest.name, !!installed.official);
       const terminal = installed.manifest.permissions.includes('terminal:open');
       const reason = !supportsPluginApi(installed.manifest) ? community.diagnostic(installed, vaultKey)
         : (!supportsPluginPlatform(installed) ? 'Unavailable on this platform.'
@@ -7612,13 +7628,13 @@
           terminal && !community.hasPermission(installed, vaultKey!, 'terminal:open') ? 'Allow terminal access for this project.' : undefined));
       addNameable(reason,
         ...(installed.manifest.commands ?? []).map((command) => ({
-          id: `community:${installed.manifest.id}:${command.id}`, title: command.title, category,
-          detail: `${installed.manifest.name} · ${installed.official ? 'Official' : 'Community'} plugin`, icon: terminal ? TerminalIcon : Command, shortcutEligible: community.active(installed, vaultKey),
+          id: `community:${installed.manifest.id}:${command.id}`, title: localizePluginLabel(command.title, !!installed.official), aliases: [command.title, installed.manifest.name], category,
+          detail: installed.official ? t('{name} · Official plugin', { name }) : t('{name} · Community plugin', { name }), icon: terminal ? TerminalIcon : Command, shortcutEligible: community.active(installed, vaultKey),
           run: () => runCommunityCommand(installed, command.id),
         })),
         ...(installed.manifest.panels ?? []).map((panel) => ({
-          id: `community-panel:${installed.manifest.id}:${panel.id}`, title: panel.title, category,
-          detail: `${installed.manifest.name} · Plugin panel`, icon: PanelsTopLeft, shortcutEligible: community.active(installed, vaultKey),
+          id: `community-panel:${installed.manifest.id}:${panel.id}`, title: localizePluginLabel(panel.title, !!installed.official), aliases: [panel.title, installed.manifest.name], category,
+          detail: t('{name} · Plugin panel', { name }), icon: PanelsTopLeft, shortcutEligible: community.active(installed, vaultKey),
           run: () => openCommunityPanel(installed, panel),
         })),
       );
@@ -7633,8 +7649,9 @@
         if (availability === null) continue;
         const { manifest, official } = command.plugin;
         addNameable(project, {
-          id: command.id, title: command.title, detail: manifest.name, icon: Command, keywords: command.keywords,
-          category: official ? 'Official plugins' : 'Community plugins',
+          id: command.id, title: localizePluginLabel(command.title, !!official), detail: localizePluginLabel(manifest.name, !!official),
+          aliases: [command.title, manifest.name], icon: Command, keywords: command.keywords,
+          category: official ? t('Official plugins') : t('Community plugins'),
           unavailable: availability === true ? undefined : availability || 'Unavailable in this context.',
           run: () => {
             if (model.busy || !model.vault) return;
@@ -7647,105 +7664,105 @@
       }
     }
     add(project,
-      { id: 'new', title: 'New note', detail: 'Project', icon: Plus, run: () => openNewNoteDialog(), keywords: 'create markdown file' },
-      { id: 'new-base', title: 'Create base', detail: 'Project', icon: List, run: () => showModal('new-base'), keywords: 'database saved view table properties',
+      { id: 'new', title: t("New note"), detail: t("Project"), icon: Plus, run: () => openNewNoteDialog(), keywords: 'create markdown file' },
+      { id: 'new-base', title: t("Create base"), detail: t("Project"), icon: List, run: () => showModal('new-base'), keywords: 'database saved view table properties',
         unavailable: vault?.storageCapabilities.writeBases === false ? 'Creating bases requires a local project folder.' : undefined },
-      { id: 'undo-vault-change', title: 'Undo last project change', detail: 'Project', icon: History, run: undoVaultChange, keywords: 'undo bulk merge normalization links attachments restore' },
-      { id: 'redo-vault-change', title: 'Redo project change', detail: 'Project', icon: History, run: () => undoVaultChange(true), keywords: 'redo bulk merge normalization links attachments' },
-      { id: 'repair-vault-links', title: 'Repair broken links', detail: 'Project', icon: Link2,
+      { id: 'undo-vault-change', title: t("Undo last project change"), detail: t("Project"), icon: History, run: undoVaultChange, keywords: 'undo bulk merge normalization links attachments restore' },
+      { id: 'redo-vault-change', title: t("Redo project change"), detail: t("Project"), icon: History, run: () => undoVaultChange(true), keywords: 'redo bulk merge normalization links attachments' },
+      { id: 'repair-vault-links', title: t("Repair broken links"), detail: t("Project"), icon: Link2,
         run: () => openVaultMaintenance('repair-vault-links'), keywords: 'fix broken embeds Markdown Canvas replace destination' },
-      { id: 'consolidate-attachments', title: 'Consolidate duplicate attachments', detail: 'Project', icon: Paperclip,
+      { id: 'consolidate-attachments', title: t("Consolidate duplicate attachments"), detail: t("Project"), icon: Paperclip,
         run: () => openVaultMaintenance('consolidate-attachments'), keywords: 'deduplicate identical files images audio attachments',
         unavailable: vault?.storageCapabilities.fingerprintAttachments === false ? 'Consolidating attachments requires a local project folder.' : undefined },
-      { id: 'project-health', title: 'Run project health check', detail: 'Project', icon: ListChecks,
+      { id: 'project-health', title: t("Run project health check"), detail: t("Project"), icon: ListChecks,
         run: () => showModal('project-health'), keywords: 'audit broken links unused orphan duplicate attachments repair scan' },
-      { id: 'import-pdf', title: 'Import PDF', detail: 'Create a Markdown note', category: 'Import', icon: FileText,
+      { id: 'import-pdf', title: t("Import PDF"), detail: t("Create a Markdown note"), category: t("Import"), icon: FileText,
         run: () => showModal('import-pdf'), keywords: 'extract scanned document OCR re-OCR' },
-      { id: 'attachment-settings', title: 'Attachment settings', detail: 'Attachments', icon: Paperclip, run: openAttachmentSettings, keywords: 'folder location screenshots files media' },
-      { id: 'attachment-inspector', title: 'Attachment inspector', detail: 'Attachments', icon: Paperclip,
+      { id: 'attachment-settings', title: t("Attachment settings"), detail: t("Attachments"), icon: Paperclip, run: openAttachmentSettings, keywords: 'folder location screenshots files media' },
+      { id: 'attachment-inspector', title: t("Attachment inspector"), detail: t("Attachments"), icon: Paperclip,
         run: () => showModal('attachment-inspector'), keywords: 'scan check broken embeds duplicate images unused orphan files' },
-      { id: 'timestamped-note', title: 'New timestamped note', detail: 'Project', icon: Plus, run: createTimestampedNote, keywords: 'create markdown timestamp scratch note' },
-      { id: 'new-folder', title: 'New folder', detail: 'Project', icon: FolderPlus, run: () => openNewFolderDialog() },
-      { id: 'create-missing-folder-notes', title: 'Create missing folder notes', detail: 'Project', icon: FolderPlus,
+      { id: 'timestamped-note', title: t("New timestamped note"), detail: t("Project"), icon: Plus, run: createTimestampedNote, keywords: 'create markdown timestamp scratch note' },
+      { id: 'new-folder', title: t("New folder"), detail: t("Project"), icon: FolderPlus, run: () => openNewFolderDialog() },
+      { id: 'create-missing-folder-notes', title: t("Create missing folder notes"), detail: t("Project"), icon: FolderPlus,
         run: createMissingFolderNotes, keywords: 'create folder note blank markdown all folders nested project wide' },
-      { id: 'new-template', title: 'Create template', detail: 'Templates', icon: Plus, run: () => showModal('new-template') },
-      { id: 'note-from-template', title: 'New note from template', detail: 'Templates', icon: FileText, run: () => openNoteFromTemplate() },
-      { id: 'refresh', title: 'Refresh project', detail: 'Project', icon: RefreshCw, run: refresh, keywords: 'rescan reload files' },
-      { id: 'recovery', title: 'File Recovery', detail: 'Project', icon: History, run: openRecovery, keywords: 'restore snapshots backups outside edits unsaved drafts' },
-      { id: 'project-trash', title: 'Browse project Trash', detail: 'Project', icon: Trash2,
+      { id: 'new-template', title: t("Create template"), detail: t("Templates"), icon: Plus, run: () => showModal('new-template') },
+      { id: 'note-from-template', title: t("New note from template"), detail: t("Templates"), icon: FileText, run: () => openNoteFromTemplate() },
+      { id: 'refresh', title: t("Refresh project"), detail: t("Project"), icon: RefreshCw, run: refresh, keywords: 'rescan reload files' },
+      { id: 'recovery', title: t("File Recovery"), detail: t("Project"), icon: History, run: openRecovery, keywords: 'restore snapshots backups outside edits unsaved drafts' },
+      { id: 'project-trash', title: t("Browse project Trash"), detail: t("Project"), icon: Trash2,
         run: () => showModal('project-trash'), keywords: 'Lode Trash deleted files restore recover destination' },
     );
     add(journal,
       ...journalKinds.map((kind): PaletteEntry => ({
-        id: kind, title: `Open ${currentJournalLabels[kind]}`, detail: 'Journal', icon: CalendarDays,
+        id: kind, title: t('Open {note}', { note: currentJournalLabels[kind] }), detail: t("Journal"), icon: CalendarDays,
         run: () => runJournalNote(kind), keywords: `journal ${kind} note template`,
       })),
-      { id: 'journal-calendar', title: 'Open journal calendar', detail: 'Journal', icon: CalendarDays, run: openJournalCalendar, keywords: 'month date picker daily weekly monthly yearly' },
-      { id: 'journal-date', title: 'Open journal note by date', detail: 'Journal', icon: CalendarDays,
+      { id: 'journal-calendar', title: t("Open journal calendar"), detail: t("Journal"), icon: CalendarDays, run: openJournalCalendar, keywords: 'month date picker daily weekly monthly yearly' },
+      { id: 'journal-date', title: t("Open journal note by date"), detail: t("Journal"), icon: CalendarDays,
         run: openJournalDate, keywords: 'type date relative yesterday tomorrow next last week daily weekly monthly yearly' },
       ...journalKinds.map((kind): PaletteEntry => ({
-        id: `append-${kind}`, title: `Append to ${currentJournalLabels[kind]}`, detail: 'Journal', icon: CalendarDays,
+        id: `append-${kind}`, title: t('Append to {note}', { note: currentJournalLabels[kind] }), detail: t("Journal"), icon: CalendarDays,
         run: () => openAppendNote(kind), keywords: `capture add ${kind} journal text selection`,
       })),
     );
     add(project ?? (model.notes.length ? undefined : 'Create a note in this project first.'),
-      { id: 'append-note', title: 'Append to a note', detail: 'Note composer', icon: PenLine,
+      { id: 'append-note', title: t("Append to a note"), detail: t("Note composer"), icon: PenLine,
         run: () => openAppendNote(), keywords: 'append to heading capture add chosen destination Markdown text selection' });
     for (const kind of journalKinds) {
       add(journal ?? (journalDates.get(kind) ? undefined : `Open a ${kind} note in the active pane.`),
-        { id: `previous-${kind}`, title: `Previous ${kind} note`, detail: 'Journal', icon: ChevronLeft, run: () => stepJournalNote(kind, -1) },
-        { id: `next-${kind}`, title: `Next ${kind} note`, detail: 'Journal', icon: ChevronRight, run: () => stepJournalNote(kind, 1) },
+        { id: `previous-${kind}`, title: t('Previous {kind} note', { kind: journalKindLabels[kind] }), detail: t("Journal"), icon: ChevronLeft, run: () => stepJournalNote(kind, -1) },
+        { id: `next-${kind}`, title: t('Next {kind} note', { kind: journalKindLabels[kind] }), detail: t("Journal"), icon: ChevronRight, run: () => stepJournalNote(kind, 1) },
       );
     }
     const batchUnavailable = project ?? (!batchFilePaths.length ? 'Select files or open a file in the active pane.' : undefined);
-    add(batchUnavailable, { id: 'move-selected-files', title: 'Move selected files', detail: 'Project', icon: FolderOpen,
+    add(batchUnavailable, { id: 'move-selected-files', title: t("Move selected files"), detail: t("Project"), icon: FolderOpen,
       run: () => openMoveDialog(batchFilePaths), keywords: 'bulk relocate folder destination collision preview' });
     add(batchUnavailable ?? (batchFilePaths.some((path) => !paletteFiles.get(path)?.file) ? 'Select files only.' : undefined),
-      { id: 'rename-pattern', title: 'Rename files by pattern', detail: 'Project', icon: Pencil,
+      { id: 'rename-pattern', title: t("Rename files by pattern"), detail: t("Project"), icon: Pencil,
         run: () => openMoveDialog(batchFilePaths, 'rename-pattern'), keywords: 'bulk filename prefix suffix numbering preview' },
-      { id: 'archive-files', title: 'Archive files', detail: 'Project', icon: FolderOpen,
+      { id: 'archive-files', title: t("Archive files"), detail: t("Project"), icon: FolderOpen,
         run: () => openMoveDialog(batchFilePaths, 'archive-files'), keywords: 'bulk move Archive folder selected files preview' });
     add(busy ?? (model.notes.length < 2 ? 'Open a project with at least two notes.' : undefined),
-      { id: 'compare-notes', title: 'Compare two notes', detail: 'Project', icon: Columns2,
+      { id: 'compare-notes', title: t("Compare two notes"), detail: t("Project"), icon: Columns2,
         run: () => showModal('compare-notes'), keywords: 'diff compare side by side Markdown' });
     add(project ?? markdown, ...fileCommands(activePath),
-      { id: 'compare-recovery', title: 'Compare current note with recovery snapshot', detail: activePath || 'Note', category: 'Note', icon: Columns2,
+      { id: 'compare-recovery', title: t("Compare current note with recovery snapshot"), detail: activePath || 'Note', category: t("Note"), icon: Columns2,
         run: () => showModal('compare-recovery'), keywords: 'diff versions compare backup history' },
-      { id: 'recovery-current-note', title: 'File Recovery for current note', detail: activePath || 'Note', category: 'Note', icon: History,
+      { id: 'recovery-current-note', title: t("File Recovery for current note"), detail: activePath || 'Note', category: t("Note"), icon: History,
         run: () => openRecovery(activePath), keywords: 'restore snapshots backups draft versions' },
-      { id: 'reload-note', title: 'Reload note from disk', detail: activePath || 'Note', category: 'Note', icon: RefreshCw,
+      { id: 'reload-note', title: t("Reload note from disk"), detail: activePath || 'Note', category: t("Note"), icon: RefreshCw,
         run: () => note && reload(note), keywords: 'refresh reread revert discard edits' },
     );
     // Selection counts are reactive. Read the actual range again when executing.
     const selection = currentUI.editorSelection ? activeEditor?.selectedRange() : undefined;
     const selectedMarkdown = selection && draft.slice(selection.from, selection.to).trim();
     add(editor ?? (selection ? undefined : 'Select text in the active editor.'),
-      ...selectionEditCommands.map(({ edit, ...entry }) => ({ ...entry, icon: Type, editorOnly: true,
+      ...selectionEditCommands.map(({ edit, ...entry }) => ({ ...entry, title: commandLabel(entry.title), aliases: [entry.title], icon: Type, editorOnly: true,
         run: () => activeEditor?.transformSelection(edit) })));
     add(editor ?? (selectedMarkdown ? undefined : 'Select Markdown text in the active editor.'),
-      { id: 'move-note-selection', title: 'Move selection to another note', detail: 'Note composer', icon: Scissors,
+      { id: 'move-note-selection', title: t("Move selection to another note"), detail: t("Note composer"), icon: Scissors,
         keywords: 'move selected text existing note destination append leave link', run: () => openSelectionTransfer('move') },
-      { id: 'copy-note-selection', title: 'Copy selection to another note', detail: 'Note composer', icon: Copy,
+      { id: 'copy-note-selection', title: t("Copy selection to another note"), detail: t("Note composer"), icon: Copy,
         keywords: 'send selected text existing note destination append prepend', run: () => openSelectionTransfer('copy') },
-      { id: 'append-note-selection', title: 'Append selection to another note', detail: 'Note composer', icon: Copy,
+      { id: 'append-note-selection', title: t("Append selection to another note"), detail: t("Note composer"), icon: Copy,
         keywords: 'copy selected text existing note destination end bottom', run: () => openSelectionTransfer('copy', 'append') },
-      { id: 'prepend-note-selection', title: 'Prepend selection to another note', detail: 'Note composer', icon: Copy,
+      { id: 'prepend-note-selection', title: t("Prepend selection to another note"), detail: t("Note composer"), icon: Copy,
         keywords: 'copy selected text existing note destination start top', run: () => openSelectionTransfer('copy', 'prepend') });
     add(project ?? editor ?? (selectedMarkdown ? undefined : 'Select Markdown text in the active editor.'),
-      { id: 'extract-selection', title: 'Extract selection to a new note', detail: 'Note composer', icon: Scissors,
+      { id: 'extract-selection', title: t("Extract selection to a new note"), detail: t("Note composer"), icon: Scissors,
         keywords: 'split selected text separate', run: () => openExtraction(activeEditor?.selectedRange()) },
-      { id: 'save-selection-template', title: 'Save selection as template', detail: 'Templates', icon: FileText, editorOnly: true,
+      { id: 'save-selection-template', title: t("Save selection as template"), detail: t("Templates"), icon: FileText, editorOnly: true,
         keywords: 'create reusable Markdown snippet from selected text', run: openSelectionTemplate });
     add(project ?? editor, ...availableTemplates.map((path): PaletteEntry => ({
-      id: `insert-template:${path}`, title: `Insert template · ${path.slice(templateFolder.length + 1).replace(/\.md$/i, '')}`,
-      detail: 'Templates', icon: FileText, keywords: path, editorOnly: true, run: () => openNamedTemplate(path), nameable: 'project',
+      id: `insert-template:${path}`, title: t('Insert template · {name}', { name: path.slice(templateFolder.length + 1).replace(/\.md$/i, '') }),
+      detail: t("Templates"), icon: FileText, keywords: path, editorOnly: true, run: () => openNamedTemplate(path), nameable: 'project',
     })));
     add(project, ...availableTemplates.map((path): PaletteEntry => ({
-      id: `create-from-template:${path}`, title: `New note from template · ${path.slice(templateFolder.length + 1).replace(/\.md$/i, '')}`,
-      detail: 'Templates', icon: FileText, keywords: path, run: () => openNamedNoteFromTemplate(path), nameable: 'project',
+      id: `create-from-template:${path}`, title: t('New note from template · {name}', { name: path.slice(templateFolder.length + 1).replace(/\.md$/i, '') }),
+      detail: t("Templates"), icon: FileText, keywords: path, run: () => openNamedNoteFromTemplate(path), nameable: 'project',
     })));
     add(project ?? markdown ?? (sections[currentHeading] ? undefined : 'Place the cursor in a heading section.'),
-      { id: 'extract-section', title: 'Extract current heading section', detail: 'Note composer', icon: Scissors,
+      { id: 'extract-section', title: t("Extract current heading section"), detail: t("Note composer"), icon: Scissors,
         keywords: 'split heading outline separate', run: () => extractSection(sections[currentHeading]) });
     const visibleNames = namedCommands.filter(({ project }) => project === undefined || project === vaultKey);
     if (visibleNames.length) {
@@ -7754,14 +7771,14 @@
       for (const { id, title, source } of visibleNames) {
         const entry = sources.get(source.id);
         add(busy ?? (entry ? entry.unavailable : 'The original action is unavailable.'),
-          { id, title, detail: entry?.title ?? source.title, category: 'Named commands', icon: entry?.icon ?? Command,
+          { id, title, detail: entry?.title ?? source.title, category: t("Named commands"), icon: entry?.icon ?? Command,
             editorOnly: entry?.editorOnly, keywords: entry?.keywords, run: () => entry?.run() });
       }
     }
     const last = commandActivity.recent[0];
     const repeat = last && entries.find(({ id }) => id === last.id);
-    entries.push({ id: 'repeat-last-command', title: 'Repeat last command', detail: repeat?.title ?? last?.title ?? 'Command palette',
-      category: 'Command palette', icon: History, keywords: 'again rerun recent history',
+    entries.push({ id: 'repeat-last-command', title: t("Repeat last command"), detail: repeat?.title ?? last?.title ?? t('Command palette'),
+      category: t("Command palette"), icon: History, keywords: 'again rerun recent history',
       unavailable: repeat?.unavailable ?? (!last ? 'Run a command first.' : !repeat ? 'The last command is unavailable here.' : undefined),
       run: () => repeat && executePaletteCommand(repeat),
     });
@@ -7789,7 +7806,7 @@
 
   function togglePaneLayoutMenu(trigger?: HTMLButtonElement) {
     if (workspaceBusy || distractionFree) return;
-    if (menuRequest?.label === 'Pane layout') {
+    if (menuRequest?.label === t('Pane layout')) {
       const { restoreFocus } = menuRequest;
       menuRequest = undefined;
       restoreFocus();
@@ -7802,7 +7819,7 @@
     const anchor = document.getElementById('pane-layout-button') ?? document.getElementById('toggle-note-sidebar');
     const bounds = anchor?.getBoundingClientRect();
     menuRequest = {
-      label: 'Pane layout', trigger: anchor?.id === 'pane-layout-button' ? anchor : undefined,
+      label: t('Pane layout'), trigger: anchor?.id === 'pane-layout-button' ? anchor : undefined,
       x: bounds?.right ?? window.innerWidth, y: bounds?.bottom ?? 0,
       restoreFocus: () => origin?.focus({ preventScroll: true }),
       groups: [paneLayouts.map(({ id, label, icon }, index) => ({
@@ -7821,12 +7838,12 @@
   function toggleInsertMenu(trigger: HTMLButtonElement, index: number) {
     if (model.busy) return;
     focusedPane = index;
-    toggleButtonMenu(trigger, 'Insert', [[
-      panelCommandItem('insert-project-link', 'Link to a note', index),
-      panelCommandItem('attach-local-file', 'Attach file', index),
-      panelCommandItem('insert-template', 'Insert template', index),
-      panelCommandItem('table-insert', 'Insert table', index),
-      panelCommandItem('insert-block-query', 'Insert block query', index),
+    toggleButtonMenu(trigger, t('Insert'), [[
+      panelCommandItem('insert-project-link', t('Link to a note'), index),
+      panelCommandItem('attach-local-file', t('Attach file'), index),
+      panelCommandItem('insert-template', t('Insert template'), index),
+      panelCommandItem('table-insert', t('Insert table'), index),
+      panelCommandItem('insert-block-query', t('Insert block query'), index),
     ]], 'formatting', paneUI[index].id);
   }
 
@@ -8117,11 +8134,11 @@
   function paletteResultActions(entry: PaletteEntry, search: PaletteSearch): ContextAction[] {
     const named = namedCommands.find(({ id }) => id === entry.id && entry.category === 'Named commands');
     if (named) return [
-      { label: 'Rename command', run: () => editNamedCommand(named, search) },
-      { label: 'Remove named command', run: () => removeNamedCommand(named) },
+      { label: t('Rename command'), run: () => editNamedCommand(named, search) },
+      { label: t('Remove named command'), run: () => removeNamedCommand(named) },
     ];
     if (entry.unavailable) return [];
-    if (entry.nameable) return [{ label: 'Create named command', run: () => editNamedCommand({
+    if (entry.nameable) return [{ label: t('Create named command'), run: () => editNamedCommand({
       id: `named-${crypto.randomUUID()}`, title: entry.title, source: { id: entry.id, title: entry.title },
       project: entry.nameable === 'project' ? vaultKey : undefined,
     }, search) }];
@@ -8129,13 +8146,13 @@
     if (!path) return [];
     const kind = model.entries.find((item) => item.path === path)?.kind;
     if (!kind) return [];
-    if (entry.file?.location?.kind === 'symbol') return [{ label: 'Reveal in Files', run: () => revealInFiles(path, kind) }];
+    if (entry.file?.location?.kind === 'symbol') return [{ label: t('Reveal in Files'), run: () => revealInFiles(path, kind) }];
     const actions: ContextAction[] = search.scope === 'symbols' ? [] : [
-      { label: 'Rename', disabled: model.busy, run: () => {
+      { label: t('Rename'), disabled: model.busy, run: () => {
         resumePalette = search;
         return openRenameDialog(kind === 'folder' ? 'rename-folder' : kind === 'note' ? 'rename' : 'rename-attachment', path);
       } },
-      { label: 'Move', disabled: model.busy, run: () => {
+      { label: t('Move'), disabled: model.busy, run: () => {
         resumePalette = search;
         return openMoveDialog([path]);
       } },
@@ -8144,10 +8161,10 @@
       const location = entry.file.location;
       const target: BookmarkTarget = location?.kind === 'heading' ? { kind: 'heading', path, section: location.id, title: entry.title }
         : location?.kind === 'block' ? { kind: 'block', path, block: location.id, title: entry.title } : { kind: 'file', path };
-      actions.push({ label: bookmarkIds.has(bookmarkId(target)) ? 'Remove bookmark' : 'Bookmark', run: () => toggleBookmark(target) },
-        { label: 'Copy link', run: async () => copy(await paletteLink(entry), false) });
+      actions.push({ label: bookmarkIds.has(bookmarkId(target)) ? t("Remove bookmark") : t("Bookmark"), run: () => toggleBookmark(target) },
+        { label: t('Copy link'), run: async () => copy(await paletteLink(entry), false) });
     }
-    actions.push({ label: 'Reveal in Files', run: () => revealInFiles(path, kind) });
+    actions.push({ label: t('Reveal in Files'), run: () => revealInFiles(path, kind) });
     return actions;
   }
 
@@ -8159,17 +8176,17 @@
     const paths = [...files.keys()];
     const unavailable = model.busy || paths.some((path) => !paletteFiles.get(path)?.file);
     return [
-      { label: 'Open selected', disabled: unavailable, run: () => openPaletteSelection([...files.values()]) },
-      { label: 'Copy links', disabled: unavailable, run: async () => copy((await Promise.all(entries.map(paletteLink))).join('\n'), false) },
-      { label: 'Move selected', disabled: unavailable, run: () => {
+      { label: t('Open selected'), disabled: unavailable, run: () => openPaletteSelection([...files.values()]) },
+      { label: t('Copy links'), disabled: unavailable, run: async () => copy((await Promise.all(entries.map(paletteLink))).join('\n'), false) },
+      { label: t('Move selected'), disabled: unavailable, run: () => {
         resumePalette = search;
         return openMoveDialog(paths);
       } },
-      { label: 'Rename by pattern', disabled: unavailable || !model.vault, run: () => {
+      { label: t('Rename by pattern'), disabled: unavailable || !model.vault, run: () => {
         resumePalette = search;
         return openMoveDialog(paths, 'rename-pattern');
       } },
-      { label: 'Archive selected', disabled: unavailable || !model.vault, run: () => {
+      { label: t('Archive selected'), disabled: unavailable || !model.vault, run: () => {
         resumePalette = search;
         return openMoveDialog(paths, 'archive-files');
       } },
@@ -8431,9 +8448,9 @@
 
 {#snippet noteTabBar(current: NotePane, index: number)}
   <NoteTabs pane={current} id={paneUI[index].id} disabled={workspaceBusy} customTitle={pluginViewTitle} iconFor={projectIconFor}
-    label={panes.length === 1 ? 'Open files' : `Open files in note pane ${index + 1}`}
+    label={panes.length === 1 ? t('Open files') : t('Open files in note pane {number}', { number: index + 1 })}
     paneNumber={showPaneTabBars ? index + 1 : undefined}
-    emptyLabel={showPaneTabBars ? 'No open tabs' : model.vault?.name ?? 'Workspace'}
+    emptyLabel={showPaneTabBars ? t('No open tabs') : model.vault?.name ?? t('Workspace')}
     focused={showPaneTabBars && index === focusedPane}
     onnew={!desktop || model.vault ? () => { focusedPane = index; void openPalette('new-tab'); } : undefined}
     onopen={(path) => openFileTab(path, index)}
@@ -8502,7 +8519,7 @@
               <TrustedPluginMount mount={widget.mount} path={activeItem} />
             {/each}
             {#each toolbarPlugins.filter(({ location }) => location === 'workspace') as { plugin, kind, contribution } (`${plugin.manifest.id}:${kind}:${contribution.id}`)}
-              <button class="icon-button" data-tooltip={`${plugin.manifest.name}: ${contribution.title}`} aria-label={`${plugin.manifest.name}: ${contribution.title}`}
+              <button class="icon-button" data-tooltip={`${localizePluginLabel(plugin.manifest.name, !!plugin.official)}: ${localizePluginLabel(contribution.title, !!plugin.official)}`} aria-label={`${localizePluginLabel(plugin.manifest.name, !!plugin.official)}: ${localizePluginLabel(contribution.title, !!plugin.official)}`}
                 disabled={workspaceBusy || settingsTransferBusy}
                 onclick={() => kind === 'panel' ? openCommunityPanel(plugin, contribution)
                   : runCommunityCommand(plugin, contribution.id, undefined, true).catch((error) => uiError = message(error))}>
@@ -8548,8 +8565,8 @@
     {@render customCommandButtons('rail')}
     <div class="rail-spacer"></div>
     {#if showSync}
-      <button class="icon-button sync-indicator" data-tooltip={desktopSyncLabel ? `Lode Sync · ${desktopSyncLabel}` : 'Lode Sync'}
-        aria-label="Lode Sync" aria-describedby={desktopSyncLabel ? 'project-sync-status' : undefined} aria-haspopup="dialog" data-tour="sync"
+      <button class="icon-button sync-indicator" data-tooltip={desktopSyncLabel ? t('Lode Sync · {status}', { status: desktopSyncLabel }) : t('Lode Sync') }
+        aria-label={t("Lode Sync")} aria-describedby={desktopSyncLabel ? 'project-sync-status' : undefined} aria-haspopup="dialog" data-tour="sync"
         onclick={() => showModal('lode-sync')}><Cloud size={18} />
         {#if desktopSyncLabel}<span class="visually-hidden" id="project-sync-status">{desktopSyncLabel}</span>{/if}
         {#if desktopSyncRound?.signInRequired}
@@ -8570,7 +8587,7 @@
   {/if}
 
   {#if !singlePane && compact && drawer}
-    <button class="drawer-scrim" aria-label="Close sidebar" onclick={() => drawer = undefined}></button>
+    <button class="drawer-scrim" aria-label={t('Close sidebar')} onclick={() => drawer = undefined}></button>
   {/if}
 
   {#if explorer || autoExplorer}
@@ -8583,24 +8600,24 @@
       oncontextmenu={(event) => sidebarContextMenu(event, 'explorer')}>
       {@render dockHandle('explorer')}
       {#if !desktop || model.vault}
-        <div class="file-tree-options" role="group" aria-label="Project sidebar actions">
-          <button type="button" class="icon-button small" aria-label="Go to note" aria-haspopup="dialog"
-            data-tooltip={toolbarTooltip('Go to note', 'search-notes')} onclick={() => openPalette('notes')}><Search size={16} /></button>
+        <div class="file-tree-options" role="group" aria-label={t("Project sidebar actions")}>
+          <button type="button" class="icon-button small" aria-label={t("Go to note")} aria-haspopup="dialog"
+            data-tooltip={toolbarTooltip(t('Go to note'), 'search-notes')} onclick={() => openPalette('notes')}><Search size={16} /></button>
           {#if layout.explorerTab === 'files'}
             {#if model.vault}
-              <button type="button" class="icon-button small" aria-label="New note" data-tooltip={toolbarTooltip('New note', 'new')} disabled={workspaceBusy} onclick={() => openNewNoteDialog()}><FilePlus size={16} /></button>
-              <button type="button" class="icon-button small" aria-label="New folder" data-tooltip={toolbarTooltip('New folder', 'new-folder')} disabled={workspaceBusy} onclick={() => openNewFolderDialog()}><FolderPlus size={16} /></button>
+              <button type="button" class="icon-button small" aria-label={t('New note')} data-tooltip={toolbarTooltip(t('New note'), 'new')} disabled={workspaceBusy} onclick={() => openNewNoteDialog()}><FilePlus size={16} /></button>
+              <button type="button" class="icon-button small" aria-label={t('New folder')} data-tooltip={toolbarTooltip(t('New folder'), 'new-folder')} disabled={workspaceBusy} onclick={() => openNewFolderDialog()}><FolderPlus size={16} /></button>
             {/if}
-            <button id="file-sort-button" type="button" class="icon-button small" aria-label="Sort files and folders"
-              data-tooltip={`Sort files and folders (${treeSortLabels[treePreferences.sort]})`}
+            <button id="file-sort-button" type="button" class="icon-button small" aria-label={t("Sort files and folders")}
+              data-tooltip={t('Sort files and folders ({sort})', { sort: treeSortLabels[treePreferences.sort] })}
               aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'file-sort-button'}
               onclick={(event) => toggleTreeSortMenu(event.currentTarget)}><ArrowDownWideNarrow size={16} /></button>
             {#if model.vault}
-              <button type="button" class="icon-button small" aria-label="Select files" data-tooltip="Select files" aria-pressed={!!selectedFiles}
+              <button type="button" class="icon-button small" aria-label={t("Select files")} data-tooltip={t("Select files")} aria-pressed={!!selectedFiles}
                 disabled={workspaceBusy} onclick={() => selectedFiles = selectedFiles ? undefined : new Set()}><ListChecks size={16} /></button>
             {/if}
             {#if hiddenFolders.size}
-              <button type="button" class="icon-button small" data-tooltip={showHiddenFolders ? 'Hide hidden folders' : 'Show hidden folders'} aria-label="Show hidden folders"
+              <button type="button" class="icon-button small" data-tooltip={showHiddenFolders ? t('Hide hidden folders') : t('Show hidden folders')} aria-label={t("Show hidden folders")}
                 aria-pressed={showHiddenFolders} onclick={toggleShowHidden}><EyeOff size={16} /></button>
             {/if}
           {/if}
@@ -8609,10 +8626,10 @@
           aria-labelledby={explorer ? 'tab-files' : undefined} aria-label={explorer ? undefined : explorerLabels.files} hidden={layout.explorerTab !== 'files'}>
           {#if selectedFiles}
             <div class="file-selection">
-              <button class="secondary" disabled={!selectedFiles.size || workspaceBusy} onclick={() => openMoveDialog([...selectedFiles ?? []])}>Move selected ({selectedFiles.size})</button>
-              <button class="secondary" disabled={!selectedMarkdownPaths.length || workspaceBusy} onclick={() => openMarkdownFormatting()}>Format selected</button>
-              {#if desktopWindow}<button class="secondary" disabled={!selectedMarkdownPaths.length || workspaceBusy || exportBusy} onclick={() => openGroupExport(selectedMarkdownPaths)}>Export PDF</button>{/if}
-              <button class="icon-button small" title="Clear selection" aria-label="Clear selection" disabled={workspaceBusy} onclick={() => selectedFiles = undefined}><X size={15} /></button>
+              <button class="secondary" disabled={!selectedFiles.size || workspaceBusy} onclick={() => openMoveDialog([...selectedFiles ?? []])}>{t("Move selected (")}{selectedFiles.size})</button>
+              <button class="secondary" disabled={!selectedMarkdownPaths.length || workspaceBusy} onclick={() => openMarkdownFormatting()}>{t('Format selected')}</button>
+              {#if desktopWindow}<button class="secondary" disabled={!selectedMarkdownPaths.length || workspaceBusy || exportBusy} onclick={() => openGroupExport(selectedMarkdownPaths)}>{t('Export PDF')}</button>{/if}
+              <button class="icon-button small" title={t('Clear selection')} aria-label={t('Clear selection')} disabled={workspaceBusy} onclick={() => selectedFiles = undefined}><X size={15} /></button>
             </div>
           {/if}
           {#key vaultKey}
@@ -8673,21 +8690,21 @@
     {#if showSync && desktopSyncRound?.signInRequired}
       <div class="notice">
         <span role="status">{syncSignInLabel}</span>
-        <button type="button" class="sync-sign-in-button" aria-haspopup="dialog" onclick={(event) => showModal('lode-sync', event.currentTarget)}>Sign in again</button>
+        <button type="button" class="sync-sign-in-button" aria-haspopup="dialog" onclick={(event) => showModal('lode-sync', event.currentTarget)}>{t('Sign in again')}</button>
       </div>
     {/if}
-    {#if importingAttachments}<div class="notice" role="status">Saving attachments…</div>{/if}
+    {#if importingAttachments}<div class="notice" role="status">{t('Saving attachments…')}</div>{/if}
     {#if recordingPhase}
       <div class="notice">
         <span role="status">{recordingPhase === 'permission' ? 'Requesting microphone access…' : recordingPhase === 'saving' ? 'Saving audio recording…' : `Recording audio for ${noteTitle(recordingNote)}…`}</span>
-        {#if recordingPhase === 'recording'}<button onclick={() => recording?.stop()}>Stop recording</button>{/if}
+        {#if recordingPhase === 'recording'}<button onclick={() => recording?.stop()}>{t('Stop recording')}</button>{/if}
       </div>
     {/if}
 
     {#if uiError || model.error || model.recoveryError}
       <div class="notice" role="alert">
         <span>{uiError || model.error || model.recoveryError}</span>
-        <button class="icon-button small" aria-label="Dismiss message" onclick={() => { uiError = ''; model.error = ''; model.recoveryError = ''; }}><X size={16} /></button>
+        <button class="icon-button small" aria-label={t("Dismiss message")} onclick={() => { uiError = ''; model.error = ''; model.recoveryError = ''; }}><X size={16} /></button>
       </div>
     {/if}
 
@@ -8711,7 +8728,7 @@
         {@const activeTab = current.tabs.findIndex((tab) => tab.path === current.active)}
         {@const leftSidebar = current.sidebars?.left}
         {@const rightSidebar = current.sidebars?.right}
-        <section class="document-pane" data-lode-part="note-pane" data-active={index === focusedPane ? '' : undefined} aria-label={`Note pane ${index + 1}`} tabindex="-1"
+        <section class="document-pane" data-lode-part="note-pane" data-active={index === focusedPane ? '' : undefined} aria-label={t('Note pane {number}', { number: index + 1 })} tabindex="-1"
           style:grid-area={singlePane ? undefined : trustedGrid?.areas[index]}
           onfocusin={(event) => trackNotePaneFocus(event, index)}
           onpointerdown={(event) => trackNotePaneFocus(event, index)}>
@@ -8727,8 +8744,8 @@
             oncontextmenu={(event) => customViewContextMenu(event, current.active, index)}>
              {#if leftSidebar}
                <aside class="pane-sidebar pane-sidebar-left" class:auto-hide={leftSidebar === 'auto'}
-                 hidden={singlePane || leftSidebar === 'hidden'} aria-label={`Files in note pane ${index + 1}`}>
-                 <h2>Files</h2>
+                 hidden={singlePane || leftSidebar === 'hidden'} aria-label={t('Files in note pane {number}', { number: index + 1 })}>
+                 <h2>{t('Files')}</h2>
                  {#if !desktop || model.vault}
                    {#key vaultKey}
                      <VaultTree entries={treeEntries} active={current.active} disabled={workspaceBusy} sort={treePreferences.sort}
@@ -8736,7 +8753,7 @@
                        iconFor={projectIconFor} onselect={(entry) => openFileTab(entry.path, index, panes, 'pane')} />
                    {/key}
                  {:else}
-                   <p class="panel-empty">Open a project to see its files.</p>
+                   <p class="panel-empty">{t('Open a project to see its files.')}</p>
                  {/if}
                </aside>
              {/if}
@@ -8750,39 +8767,39 @@
              {:else if document}
               {#if document.outsideVersion === null}
                 <div class="notice" role="status">
-                  <span>This note was moved or deleted outside Lode.</span>
-                  <button disabled={workspaceBusy} onclick={() => resolveMissingNote('copy', document, index)}>Save as copy</button>
-                  <button disabled={workspaceBusy} onclick={() => resolveMissingNote('discard', document, index)}>Discard</button>
+                  <span>{t('This note was moved or deleted outside Lode.')}</span>
+                  <button disabled={workspaceBusy} onclick={() => resolveMissingNote('copy', document, index)}>{t('Save as copy')}</button>
+                  <button disabled={workspaceBusy} onclick={() => resolveMissingNote('discard', document, index)}>{t('Discard')}</button>
                 </div>
               {:else if document.outsideVersion !== undefined}
                 <div class="notice" role="status">
-                  <span>This note also changed outside Lode.</span>
-                  <button disabled={workspaceBusy} onclick={() => resolveConflict('mine', document)}>Keep my edits</button>
-                  <button disabled={workspaceBusy} onclick={() => resolveConflict('outside', document)}>Use the other version</button>
-                  <button disabled={workspaceBusy} onclick={() => { focusedPane = index; void showModal('compare'); }}>Compare</button>
+                  <span>{t('This note also changed outside Lode.')}</span>
+                  <button disabled={workspaceBusy} onclick={() => resolveConflict('mine', document)}>{t('Keep my edits')}</button>
+                  <button disabled={workspaceBusy} onclick={() => resolveConflict('outside', document)}>{t('Use the other version')}</button>
+                  <button disabled={workspaceBusy} onclick={() => { focusedPane = index; void showModal('compare'); }}>{t("Compare")}</button>
                 </div>
               {:else if document.recoveredDraft && !document.recoveryError}
                 <div class="notice" role="status">
-                  <span>An unsaved draft is available.</span>
-                  <button onclick={() => { focusedPane = index; void openRecovery(document.active); }}>File Recovery</button>
-                  <button class="icon-button small" aria-label="Dismiss draft message" onclick={() => document.recoveredDraft = false}><X size={16} /></button>
+                  <span>{t('An unsaved draft is available.')}</span>
+                  <button onclick={() => { focusedPane = index; void openRecovery(document.active); }}>{t("File Recovery")}</button>
+                  <button class="icon-button small" aria-label={t("Dismiss draft message")} onclick={() => document.recoveredDraft = false}><X size={16} /></button>
                 </div>
               {/if}
               {#if document.exceedsSyncLimit}
                 <div class="notice" role="status">
-                  <span>{syncedNoteLimit} Shorten this draft before saving.</span>
-                  <button onclick={() => copy(document.draft)}>Copy draft</button>
+                  <span>{syncedNoteLimit} {t("Shorten this draft before saving.")}</span>
+                  <button onclick={() => copy(document.draft)}>{t('Copy draft')}</button>
                 </div>
               {/if}
               {#if document.saveError || (document.recoveryError && currentModal !== 'compare')}
                 <div class="notice" role="alert">
                   <span>{document.saveError || document.recoveryError}</span>
                   {#if document.saveError}
-                    <button onclick={() => document.flush()}>Retry save</button>
-                    <button onclick={() => copy(document.draft)}>Copy draft</button>
-                    <button onclick={() => reload(document).catch((error) => uiError = message(error))}>Reload</button>
+                    <button onclick={() => document.flush()}>{t('Retry save')}</button>
+                    <button onclick={() => copy(document.draft)}>{t('Copy draft')}</button>
+                    <button onclick={() => reload(document).catch((error) => uiError = message(error))}>{t('Reload')}</button>
                   {:else}
-                    <button class="icon-button small" aria-label="Dismiss message" onclick={() => document.recoveryError = ''}><X size={16} /></button>
+                    <button class="icon-button small" aria-label={t("Dismiss message")} onclick={() => document.recoveryError = ''}><X size={16} /></button>
                   {/if}
                 </div>
               {/if}
@@ -8799,12 +8816,12 @@
                  trustedMarkdown, listPattern,
                }}
                {#if !singlePane && (toolbarPlugins.some(({ location }) => location === 'note') || trustedPlugins.widgets.some(({ location }) => location === 'note'))}
-                 <div class="workspace-plugin-actions note-plugin-actions" role="group" aria-label="Note plugin actions">
+                 <div class="workspace-plugin-actions note-plugin-actions" role="group" aria-label={t("Note plugin actions")}>
                    {#each trustedPlugins.widgets.filter(({ location }) => location === 'note') as widget (widget.key)}
                      <TrustedPluginMount mount={widget.mount} path={document.active} />
                    {/each}
                    {#each toolbarPlugins.filter(({ location }) => location === 'note') as { plugin, kind, contribution } (`${plugin.manifest.id}:${kind}:${contribution.id}`)}
-                     <button type="button" class="icon-button" title={contribution.title} aria-label={contribution.title}
+                     <button type="button" class="icon-button" title={localizePluginLabel(contribution.title, !!plugin.official)} aria-label={localizePluginLabel(contribution.title, !!plugin.official)}
                        disabled={workspaceBusy || settingsTransferBusy}
                        onclick={() => {
                          focusedPane = index;
@@ -8821,25 +8838,25 @@
                {/if}
                {#if blockFocus}
                  {@const block = resolveBlockFocus(blockFocus)}
-                 <section class="block-focus-pane" aria-label="Focused block" data-lode-part="block-focus">
+                 <section class="block-focus-pane" aria-label={t("Focused block")} data-lode-part="block-focus">
                    <div class="block-focus-toolbar">
-                     <button class="secondary" onclick={() => leaveBlockFocus(index)}>Back to full note</button>
+                     <button class="secondary" onclick={() => leaveBlockFocus(index)}>{t("Back to full note")}</button>
                      {#if block}
-                       <button class="secondary" disabled={workspaceBusy} onclick={() => leaveBlockFocus(index, true)}>Edit in note</button>
-                       <button class="secondary" disabled={workspaceBusy} onclick={() => copyFocusedBlock(index, blockFocus)}>Copy block link</button>
+                       <button class="secondary" disabled={workspaceBusy} onclick={() => leaveBlockFocus(index, true)}>{t("Edit in note")}</button>
+                       <button class="secondary" disabled={workspaceBusy} onclick={() => copyFocusedBlock(index, blockFocus)}>{t("Copy block link")}</button>
                      {/if}
                    </div>
                    {#if block}
                       <Preview {...previewOptions} readNote={readPreviewNote} source={document.draft} sanitizedMarkup={withMarkdownSerializers(pluginSerializers, block.render)}
                        onclosefind={readingFind?.ui === ui && readingFind.path === document.active ? () => closeReadingFind(index) : undefined}
                        onnavigate={(link) => navigate(link, index)} oncontextmenu={(event, target) => previewContextMenu(event, index, target)}>
-                       <section class="block-backlinks" aria-label="Block backlinks">
-                         <h2 class="link-group-title">Block backlinks</h2>
+                       <section class="block-backlinks" aria-label={t("Block backlinks")}>
+                         <h2 class="link-group-title">{t("Block backlinks")}</h2>
                          {#if block.id === undefined}
-                           <p class="panel-empty">Copy a block link to make this block linkable.</p>
+                           <p class="panel-empty">{t("Copy a block link to make this block linkable.")}</p>
                          {:else}
                            {#await loadNoteLinks()}
-                             <p class="panel-empty" role="status">Loading links…</p>
+                             <p class="panel-empty" role="status">{t("Loading links…")}</p>
                            {:then { default: NoteLinks }}
                              {#key block.id}
                                <NoteLinks {model} disabled={workspaceBusy} path={document.active} mode="backlinks" block={block.id} onjump={(entry) => {
@@ -8853,14 +8870,14 @@
                        </section>
                      </Preview>
                    {:else}
-                     <p class="panel-empty" role="status">The focused block changed or was removed. Reopen it from the note.</p>
+                     <p class="panel-empty" role="status">{t("The focused block changed or was removed. Reopen it from the note.")}</p>
                    {/if}
                  </section>
                {/if}
                {#if !blockFocus && document.draftDocument.length === 0}
                  <div class="add-yaml-prompt">
                    <button class="secondary" type="button" disabled={workspaceBusy || document.outsideVersion !== undefined}
-                     onclick={() => openAddYaml(index)}><Plus size={15} /> Add YAML</button>
+                     onclick={() => openAddYaml(index)}><Plus size={15} /> {t("Add YAML")}</button>
                  </div>
                {/if}
                <div class="note-panes" role="presentation" data-lode-part="note" data-note-view={mode} data-note-path={document.active} hidden={!!blockFocus} class:split={mode === 'split'} class:stacked={stacked || (panes.length > 1 && viewportWidth < 1200)}
@@ -8870,7 +8887,7 @@
                   <div id={id + '-editor'} class="editor-pane" data-lode-part="editor-pane" role="presentation" inert={model.busy}
                     oncontextmenu={(event) => editorContextMenu(event, index)}>
                     {#await loadEditor()}
-                      <p class="pane-placeholder">Opening editor…</p>
+                      <p class="pane-placeholder">{t("Opening editor…")}</p>
                     {:then { default: Editor }}
                       {#key editorKey}
                           <Editor bind:this={ui.editor} value={document.draftDocument} {title} {titleIcon} {onrename} live={mode === 'live'} fileChangePending={model.managingFiles}
@@ -8907,7 +8924,7 @@
                   </div>
                 {/if}
                 {#if mode === 'split'}
-                  <ResizeHandle label="Resize source pane" controls={id + '-editor'}
+                  <ResizeHandle label={t("Resize source pane")} controls={id + '-editor'}
                     orientation={stacked || (panes.length > 1 && viewportWidth < 1200) ? 'horizontal' : 'vertical'}
                     value={layout.splitShare} {...splitLimits} proportional onresize={(splitShare) => layout = { ...layout, splitShare }}
                     oncommit={() => saveLayout(layout)} />
@@ -8932,13 +8949,13 @@
               {#key JSON.stringify([vaultKey, current.active])}
                 {#if isBase(current.active)}
                   {#await loadBaseFile()}
-                    <p class="pane-placeholder" role="status">Opening base…</p>
+                    <p class="pane-placeholder" role="status">{t("Opening base…")}</p>
                   {:then { default: BaseFile }}
                     <BaseFile {model} path={current.active} viewRequest={ui.baseView} pluginPanel={basePluginPanel} pluginViews={pluginBaseViews}
                       liveViews={trustedPlugins.baseViews} functions={trustedPlugins.baseFunctions}
                       onopen={(path) => openFileTab(path, index)} oncopy={copy} />
                   {:catch}
-                    <p class="pane-placeholder" role="alert">Could not load Bases.</p>
+                    <p class="pane-placeholder" role="alert">{t("Could not load Bases.")}</p>
                   {/await}
                 {:else if isCanvas(current.active) && canvasViewer}
                   <TrustedPluginMount path={current.active} content mount={(root, { path, signal }) =>
@@ -8948,37 +8965,37 @@
                 {:else}
                   <NoteAttachment path={current.active} vault={model.vault} match={ui.attachmentMatch} pdfLink={ui.pdfLink}
                     oncopy={(markdown) => copy(markdown, false)}
-                    oncontextmenu={(event, actions) => openContextMenu(event, [actions, [{ label: 'Copy project path', run: () => copy(current.active) }]])} />
+                    oncontextmenu={(event, actions) => openContextMenu(event, [actions, [{ label: t('Copy project path'), run: () => copy(current.active) }]])} />
                 {/if}
               {/key}
             {:else}
               <div class="empty-state full" class:empty-note-pane={!current.active && (!desktop || !!model.vault)}>
                 {#if desktop && !model.vault}
-                  <h1>Open a project</h1>
-                  <p>A project is a folder of Markdown notes and attachments.</p>
+                  <h1>{t("Open a project")}</h1>
+                  <p>{t("A project is a folder of Markdown notes and attachments.")}</p>
                   <div class="empty-state-actions">
-                    <button class="primary" disabled={workspaceBusy || mobileProjectBusy} onclick={openFolder}>Choose project</button>
-                    <button class="secondary" disabled={workspaceBusy || mobileProjectBusy} onclick={openSampleProject}>Open sample project</button>
+                    <button class="primary" disabled={workspaceBusy || mobileProjectBusy} onclick={openFolder}>{t("Choose project")}</button>
+                    <button class="secondary" disabled={workspaceBusy || mobileProjectBusy} onclick={openSampleProject}>{t("Open sample project")}</button>
                   </div>
                 {:else if !current.active}
                   <h1>{model.vault && !model.notes.length ? 'No notes in this project' : 'Open a note'}</h1>
                   <div class="empty-state-actions">
                     {#if model.vault}
-                      <button class="primary" disabled={workspaceBusy} onclick={() => { focusedPane = index; void openNewNoteDialog(); }}>New note</button>
+                      <button class="primary" disabled={workspaceBusy} onclick={() => { focusedPane = index; void openNewNoteDialog(); }}>{t("New note")}</button>
                     {/if}
-                    <button class={model.vault ? 'secondary' : 'primary'} disabled={workspaceBusy} onclick={() => { focusedPane = index; void openPalette('notes'); }}>Find a note</button>
+                    <button class={model.vault ? 'secondary' : 'primary'} disabled={workspaceBusy} onclick={() => { focusedPane = index; void openPalette('notes'); }}>{t("Find a note")}</button>
                   </div>
                 {:else}
-                  <h1>Note unavailable</h1>
-                  <p>Try another tab or open a note from Files.</p>
-                  <button class="primary" disabled={workspaceBusy} onclick={() => { focusedPane = index; void openPalette('notes'); }}>Find a note</button>
+                  <h1>{t("Note unavailable")}</h1>
+                  <p>{t("Try another tab or open a note from Files.")}</p>
+                  <button class="primary" disabled={workspaceBusy} onclick={() => { focusedPane = index; void openPalette('notes'); }}>{t("Find a note")}</button>
                 {/if}
               </div>
             {/if}
             {#if rightSidebar}
               <aside class="pane-sidebar pane-sidebar-right" class:auto-hide={rightSidebar === 'auto'}
-                hidden={singlePane || rightSidebar === 'hidden'} aria-label={`Outline in note pane ${index + 1}`}>
-                <h2>Outline</h2>
+                hidden={singlePane || rightSidebar === 'hidden'} aria-label={t('Outline in note pane {number}', { number: index + 1 })}>
+                <h2>{t("Outline")}</h2>
                 <div class="sidebar-content">
                   {#if document}
                     {@const paneSections = document.outline ?? []}
@@ -8986,7 +9003,7 @@
                       updating={document.outlineUpdating} selected={headingAtCursor(paneSections, ui.cursor)}
                       onjump={(section, headingIndex) => { if (!model.busy) jumpFromDocumentOutline(section, headingIndex, document, ui); }} />
                   {:else}
-                    <p class="panel-empty">Open a note to see its outline.</p>
+                    <p class="panel-empty">{t("Open a note to see its outline.")}</p>
                   {/if}
                 </div>
               </aside>
@@ -9010,14 +9027,14 @@
       {@render dockHandle('details')}
       {#if localGraphOpen}
         <div class="local-graph-header">
-          <h2>Local graph</h2>
-          <button class="icon-button small" aria-label="Close local graph" title="Close local graph" bind:this={closeGraphButton}
+          <h2>{t("Local graph")}</h2>
+          <button class="icon-button small" aria-label={t("Close local graph")} title={t("Close local graph")} bind:this={closeGraphButton}
             onclick={closeLocalGraph}><X size={16} /></button>
         </div>
         <div class="sidebar-content backlinks">
           {#if activePath}
             {#await loadLocalGraph()}
-              <p class="panel-empty" role="status">Loading local graph…</p>
+              <p class="panel-empty" role="status">{t("Loading local graph…")}</p>
             {:then { default: LocalGraph }}
               {#key JSON.stringify([vaultKey, activePath])}
                 <LocalGraph {model} path={activePath} onopen={openGraphNeighbor} />
@@ -9027,17 +9044,17 @@
                       {@const panel = plugin.manifest.panels?.find((panel) => panel.id === id)}
                       {#if panel}
                         {@const session = makeCommunityPanel(plugin, panel, () => localGraphOpen, activePath)}
-                        {#if session}<section aria-label={panel.title}><h3>{panel.title}</h3><CommunityPanel run={session.run} /></section>{/if}
+                        {#if session}<section aria-label={session.title}><h3>{session.title}</h3><CommunityPanel run={session.run} /></section>{/if}
                       {/if}
                     {/each}
                   {/if}
                 {/each}
               {/key}
             {:catch error}<p class="panel-empty" role="alert">{message(error)}</p>{/await}
-          {:else}<p class="panel-empty">Open a note to see its direct links.</p>{/if}
+          {:else}<p class="panel-empty">{t("Open a note to see its direct links.")}</p>{/if}
         </div>
       {:else if sidebarTabs.length}
-        <div class="section-tabs sidebar-tabs" role="tablist" aria-label="Note sidebar views">
+        <div class="section-tabs sidebar-tabs" role="tablist" aria-label={t("Note sidebar views")}>
           {#each sidebarTabs as tab (tab)}
             {@const { label, icon: Icon, command } = detailsViews[tab]}
             <button id={`tab-${tab}`} type="button" role="tab" aria-label={label} data-tooltip={toolbarTooltip(label, command)}
@@ -9061,18 +9078,18 @@
                       onbookmark={(section) => toggleBookmark(headingBookmark(section))}
                       oncolor={(section) => { colorHeading = section; void showModal('heading-color'); }} />
                   {/key}
-                {:else}<p class="panel-empty">Open a note to see its outline.</p>{/if}
+                {:else}<p class="panel-empty">{t("Open a note to see its outline.")}</p>{/if}
               {:else if tab === 'relationships'}
                 {#if !note || !activePath}
-                  <p class="panel-empty">Open a note to see its relationships.</p>
+                  <p class="panel-empty">{t("Open a note to see its relationships.")}</p>
                 {:else if !relationshipGraph}
-                  <p class="panel-empty" role="status">Indexing project…</p>
+                  <p class="panel-empty" role="status">{t("Indexing project…")}</p>
                 {:else}
                   {#key JSON.stringify([vaultKey, activePath])}
                     <NoteRelationships graph={relationshipGraph} path={activePath} sidebar disabled={workspaceBusy}
                       onopen={(path) => openRelationship(path, focusedPane, true)} />
                   {/key}
-                  {#if model.indexMisses}<p class="panel-empty">Some project items could not be indexed.</p>{/if}
+                  {#if model.indexMisses}<p class="panel-empty">{t("Some project items could not be indexed.")}</p>{/if}
                 {/if}
               {:else if tab === 'lookup'}
                 {#if linksPanel}
@@ -9081,7 +9098,7 @@
               {:else if tab === 'attachments'}
                 {#if note && activePath && model.vault}
                   {#await loadNoteAttachments()}
-                    <p class="panel-empty" role="status">Loading attachments…</p>
+                    <p class="panel-empty" role="status">{t("Loading attachments…")}</p>
                   {:then { default: NoteAttachments }}
                     {#key note}
                       <NoteAttachments path={activePath} source={draft} vault={model.vault} resolver={model.resolver}
@@ -9090,10 +9107,10 @@
                         onopen={(path) => openFileTab(path)} oninsert={insertNoteAttachment} oncreate={createAttachmentFromTemplate} />
                     {/key}
                   {:catch error}<p class="panel-empty" role="alert">{message(error)}</p>{/await}
-                {:else}<p class="panel-empty">Open a note to see its attachments.</p>{/if}
+                {:else}<p class="panel-empty">{t("Open a note to see its attachments.")}</p>{/if}
               {:else if activePath}
                 {#await loadNoteLinks()}
-                  <p class="panel-empty" role="status">Loading links…</p>
+                  <p class="panel-empty" role="status">{t("Loading links…")}</p>
                 {:then { default: NoteLinks }}
                   {#key JSON.stringify([vaultKey, activePath])}
                     <NoteLinks {model} disabled={workspaceBusy} path={activePath} mode={tab} onjump={jumpToOccurrence} onnavigate={navigate} onlocalgraph={showLocalGraph}
@@ -9102,14 +9119,14 @@
                       contextRow={menuRequest?.surface === 'details' ? menuRequest.row : undefined} oncontextmenu={noteLinksContextMenu} />
                   {/key}
                 {:catch error}<p class="panel-empty" role="alert">{message(error)}</p>{/await}
-              {:else}<p class="panel-empty">Open a note to see its links.</p>{/if}
+              {:else}<p class="panel-empty">{t("Open a note to see its links.")}</p>{/if}
             {/if}
           </div>
         {/each}
       {:else}
         <div class="panel-empty">
           <button id="choose-sidebar-views" class="secondary" aria-haspopup="menu" aria-expanded={menuRequest?.trigger?.id === 'choose-sidebar-views'}
-            onclick={(event) => toggleButtonMenu(event.currentTarget, 'Note sidebar views', [sidebarViewActions()], 'details')}>Choose sidebar views</button>
+            onclick={(event) => toggleButtonMenu(event.currentTarget, t('Note sidebar views'), [sidebarViewActions()], 'details')}>{t("Choose sidebar views")}</button>
         </div>
       {/if}
     </aside>
@@ -9118,29 +9135,29 @@
   {#if statusBar !== 'off'}
     {@const detailed = statusBar === 'detailed'}
     <footer class="status-bar" class:auto-hide={layout.statusBarAutoHide} class:revealed={menuRequest?.surface === 'status'}
-      data-lode-part="status-bar" aria-label="Status bar" oncontextmenu={statusContextMenu}>
+      data-lode-part="status-bar" aria-label={t("Status bar")} oncontextmenu={statusContextMenu}>
       <div class="status-left">
         <span class="status-feedback" role={layout.statusBarAutoHide ? undefined : 'status'} title={feedback || undefined}>{feedback}</span>
         {#if !feedback && (!explorer || layout.explorerTab !== 'files' || vaultStatus !== projectName)}<span title={vaultStatus}>{vaultStatus}</span>{/if}
       </div>
       {#if mcpProject && mcpSharingProject === mcpProject}
         <button type="button" class="plugin-status-button" aria-haspopup="dialog"
-          onclick={() => showModal('local-mcp')}>MCP sharing</button>
+          onclick={() => showModal('local-mcp')}>{t("MCP sharing")}</button>
       {/if}
       {#if layout.panelButtons.custom.some((button) => button.location === 'status' && button.visible)}
-        <div class="workspace-plugin-actions" role="group" aria-label="Status bar custom buttons">
+        <div class="workspace-plugin-actions" role="group" aria-label={t("Status bar custom buttons")}>
           {@render customCommandButtons('status')}
         </div>
       {/if}
       {#if toolbarPlugins.some(({ location }) => location === 'status') || trustedPlugins.widgets.some(({ location }) => location === 'status')}
-        <div class="workspace-plugin-actions" role="group" aria-label="Plugin status actions">
+        <div class="workspace-plugin-actions" role="group" aria-label={t("Plugin status actions")}>
         {#each trustedPlugins.widgets.filter(({ location }) => location === 'status') as widget (widget.key)}
           <TrustedPluginMount mount={widget.mount} path={activeItem} />
         {/each}
         {#each toolbarPlugins.filter(({ location }) => location === 'status') as { plugin, kind, contribution } (`${plugin.manifest.id}:${kind}:${contribution.id}`)}
           <button type="button" class="plugin-status-button" disabled={workspaceBusy || settingsTransferBusy}
             onclick={() => kind === 'panel' ? openCommunityPanel(plugin, contribution)
-              : runCommunityCommand(plugin, contribution.id, undefined, true).catch((error) => uiError = message(error))}>{contribution.title}</button>
+              : runCommunityCommand(plugin, contribution.id, undefined, true).catch((error) => uiError = message(error))}>{localizePluginLabel(contribution.title, !!plugin.official)}</button>
         {/each}
         </div>
       {/if}
@@ -9148,39 +9165,39 @@
         {@const cursorLine = view === 'read' ? undefined : activeEditor?.cursorLine()}
         <div class="status-right">
           {#if cursorLine !== undefined}
-            <button type="button" class="status-cursor-line" title="Go to line"
-              disabled={workspaceBusy} onclick={() => activeEditor?.goToLine()}>Line {cursorLine}</button>
+            <button type="button" class="status-cursor-line" title={t("Go to line")}
+              disabled={workspaceBusy} onclick={() => activeEditor?.goToLine()}>{t("Line")} {cursorLine}</button>
           {/if}
           {#if view !== 'read' && (detailed || caretPreferences.overwrite)}
             <span class="status-typing" class:status-warning={caretPreferences.overwrite}
-              title={shortcutLabel(keyboard, 'overwrite') ? `Toggle overwrite (${shortcutLabel(keyboard, 'overwrite')})` : 'Typing mode'}>{caretPreferences.overwrite ? 'Overwrite' : 'Insert'}</span>
+              title={shortcutLabel(keyboard, 'overwrite') ? t('Toggle overwrite ({shortcut})', { shortcut: shortcutLabel(keyboard, 'overwrite') }) : t('Typing mode')}>{caretPreferences.overwrite ? 'Overwrite' : 'Insert'}</span>
           {/if}
           {#if statusWords !== undefined}
             <button type="button" class="status-word-count" class:status-selection={selectionSize !== undefined}
-              title={selectionSize ? 'Words and characters in the selection. Open project writing statistics.' : 'Words in the Markdown source. Open project writing statistics.'}
+              title={selectionSize ? t('Words and characters in the selection. Open project writing statistics.') : t('Words in the Markdown source. Open project writing statistics.')}
               aria-haspopup="dialog" onclick={() => showModal('project-writing-stats')}>
               {countFormat.format(statusWords)} {statusWords === 1 ? 'word' : 'words'}{selectionSize
                 ? ` · ${countFormat.format(selectionSize.characters)} ${selectionSize.characters === 1 ? 'char' : 'chars'} selected` : ''}
             </button>
             {#if statusWords > 0 && layout.statusWritingStats.includes('readingTime')}
-              <span class="status-reading" title={`Estimated ${selectionSize ? 'selection ' : ''}reading time at ${readingWordsPerMinute} words per minute`}>{statusWords < readingWordsPerMinute ? '<1' : countFormat.format(Math.ceil(statusWords / readingWordsPerMinute))} min read</span>
+              <span class="status-reading" title={`Estimated ${selectionSize ? 'selection ' : ''}reading time at ${readingWordsPerMinute} words per minute`}>{statusWords < readingWordsPerMinute ? '<1' : countFormat.format(Math.ceil(statusWords / readingWordsPerMinute))} {t("min read")}</span>
             {/if}
           {/if}
           {#if detailed}
             {#if !selectionSize && metrics?.size}
               {#if layout.statusWritingStats.includes('characters')}
-                <span class="status-characters" title="Characters in the Markdown source, including spaces and line breaks">{countFormat.format(metrics.size.characters)} {metrics.size.characters === 1 ? 'character' : 'characters'}</span>
+                <span class="status-characters" title={t("Characters in the Markdown source, including spaces and line breaks")}>{countFormat.format(metrics.size.characters)} {metrics.size.characters === 1 ? 'character' : 'characters'}</span>
               {/if}
               {#if layout.statusWritingStats.includes('lines')}
-                <span class="status-lines" title="Lines in the Markdown source">{countFormat.format(metrics.size.lines)} {metrics.size.lines === 1 ? 'line' : 'lines'}</span>
+                <span class="status-lines" title={t("Lines in the Markdown source")}>{countFormat.format(metrics.size.lines)} {metrics.size.lines === 1 ? 'line' : 'lines'}</span>
               {/if}
               {#if layout.statusWritingStats.includes('sentences')}
-                <span class="status-sentences" title="Estimated sentences in the Markdown source">{countFormat.format(metrics.size.sentences)} {metrics.size.sentences === 1 ? 'sentence' : 'sentences'}</span>
+                <span class="status-sentences" title={t("Estimated sentences in the Markdown source")}>{countFormat.format(metrics.size.sentences)} {metrics.size.sentences === 1 ? 'sentence' : 'sentences'}</span>
               {/if}
             {/if}
             {#if note.lastSavedAt !== undefined}
               <time class="status-save-time" datetime={new Date(note.lastSavedAt).toISOString()} title={'Last saved ' + fullSaveTime.format(note.lastSavedAt)}>
-                Last saved {shortSaveTime.format(note.lastSavedAt)}
+                {t("Last saved")} {shortSaveTime.format(note.lastSavedAt)}
               </time>
             {/if}
           {/if}
@@ -9216,13 +9233,13 @@
 {#if wordLookup.installed && lookupAnchor && !currentModal}
   {#key lookupAnchor}
     {#if lookupAnchor.wikipedia}
-      <LookupPopover anchor={lookupAnchor} title="Wikipedia" label="Wikipedia lookup" onclose={closeLookup}>
+      <LookupPopover anchor={lookupAnchor} title={t("Wikipedia")} label={t("Wikipedia lookup")} onclose={closeLookup}>
         <WikipediaLookup term={lookupAnchor.wikipedia.term} />
       </LookupPopover>
     {:else}
-      <LookupPopover anchor={lookupAnchor} title={lookupQuery.word} label="Word lookup" onclose={closeLookup}>
+      <LookupPopover anchor={lookupAnchor} title={lookupQuery.word} label={t("Word lookup")} onclose={closeLookup}>
         {#snippet actions()}
-          <button class="icon-button small" type="button" aria-label="Open lookup panel" title="Open lookup panel"
+          <button class="icon-button small" type="button" aria-label={t("Open lookup panel")} title={t("Open lookup panel")}
             onclick={() => openLookupPanel().catch((error) => uiError = message(error))}><PanelRight size={16} /></button>
         {/snippet}
         <WordLookup library={dictionaryLibrary} query={lookupQuery} onquery={(query) => lookupQuery = query} showSearch={false} />
@@ -9289,7 +9306,7 @@
     bind:this={pluginDialog} use:dismissOnBackdrop onclose={() => request.finish()}>
     <header class="modal-heading">
       <h2 id="trusted-modal-title">{request.title}</h2>
-      <button class="icon-button" type="button" aria-label="Close dialog" onclick={() => request.finish()}><X size={19} /></button>
+      <button class="icon-button" type="button" aria-label={t('Close dialog')} onclick={() => request.finish()}><X size={19} /></button>
     </header>
     {#if isSettingsPage(currentModal)}
       <div class="modal-back">
@@ -9316,7 +9333,7 @@
       {#if panel && community.canRun(plugin, vaultKey)}
         {@const session = makeCommunityPanel(plugin, panel, () => true)}
         {#if session}
-          <PluginSettingsPage title={panel.title} run={session.run} />
+          <PluginSettingsPage title={localizePluginLabel(panel.title, !!plugin.official)} run={session.run} />
         {/if}
       {/if}
     {/each}
@@ -9325,7 +9342,7 @@
   {#snippet trustedSettingsPages(plugin: InstalledPlugin)}
     {#each trustedPlugins.settingsPages.filter(({ owner }) => owner === plugin.manifest.id) as page (page.id)}
       <fieldset class="palette-group">
-        <legend>{page.title}</legend>
+        <legend>{localizePluginLabel(page.title, !!plugin.official)}</legend>
         <TrustedPluginMount mount={page.mount} path="" />
       </fieldset>
     {/each}
@@ -9353,7 +9370,7 @@
    {#if !isSettingsPage(currentModal)}
    <header class="modal-heading">
     <h2 id="modal-title">{currentModalTitle}</h2>
-    <button class="icon-button" aria-label="Close dialog" disabled={mobileProjectBusy || model.managingFiles || exportBusy || settingsTransferBusy} onclick={closeModal}><X size={19} /></button>
+    <button class="icon-button" aria-label={t("Close dialog")} disabled={mobileProjectBusy || model.managingFiles || exportBusy || settingsTransferBusy} onclick={closeModal}><X size={19} /></button>
    </header>
    {#if settingsReturn}
      <div class="modal-back">
@@ -9385,111 +9402,111 @@
   {:else if currentModal === 'name-command' && commandNameDraft}
     <form class="modal-form" onsubmit={submitNamedCommand}>
       <p>{commandNameDraft.source.title}</p>
-      <label for="palette-command-name">Command name</label>
+      <label for="palette-command-name">{t('Command name')}</label>
       <input id="palette-command-name" bind:this={field} bind:value={newTitle} maxlength="120" required autocomplete="off" />
-      <label><input type="checkbox" bind:checked={pinNamedCommand} /> Pin command</label>
-      <button class="primary" type="submit">Save named command</button>
+      <label><input type="checkbox" bind:checked={pinNamedCommand} /> {t('Pin command')}</label>
+      <button class="primary" type="submit">{t('Save named command')}</button>
     </form>
   {:else if currentModal === 'insertion-date-formats'}
     <form class="modal-form" onsubmit={saveDateFormats}>
-      <p>Use YYYY, MM, DD, HH, mm, ss, and Z for the local UTC offset. Put literal text in brackets.</p>
-      <label for="insertion-date-format">Date format</label>
+      <p>{t('Use YYYY, MM, DD, HH, mm, ss, and Z for the local UTC offset. Put literal text in brackets.')}</p>
+      <label for="insertion-date-format">{t('Date format')}</label>
       <input id="insertion-date-format" bind:this={field} bind:value={dateFormatDraft.date} placeholder={defaultDateFormats.date} />
-      <label for="insertion-time-format">Time format</label>
+      <label for="insertion-time-format">{t('Time format')}</label>
       <input id="insertion-time-format" bind:value={dateFormatDraft.time} placeholder={defaultDateFormats.time} />
-      <label for="insertion-timestamp-format">Timestamp format</label>
+      <label for="insertion-timestamp-format">{t('Timestamp format')}</label>
       <input id="insertion-timestamp-format" bind:value={dateFormatDraft.timestamp} placeholder={defaultDateFormats.timestamp} />
-      <button class="primary" type="submit">Save formats</button>
+      <button class="primary" type="submit">{t('Save formats')}</button>
     </form>
   {:else if currentModal === 'insert-footnote'}
     <form class="modal-form" onsubmit={insertNamedFootnote}>
-      <label for="named-footnote-label">Footnote name</label>
+      <label for="named-footnote-label">{t('Footnote name')}</label>
       <input id="named-footnote-label" bind:this={field} bind:value={footnoteName} required autocomplete="off" />
-      <label for="named-footnote-definition">Definition</label>
+      <label for="named-footnote-definition">{t('Definition')}</label>
       <textarea id="named-footnote-definition" bind:value={footnoteBody} rows="4" aria-describedby="named-footnote-help"></textarea>
-      <p class="muted" id="named-footnote-help">Leave the definition empty to reuse an existing footnote.</p>
-      <button class="primary" type="submit">Insert footnote</button>
+      <p class="muted" id="named-footnote-help">{t('Leave the definition empty to reuse an existing footnote.')}</p>
+      <button class="primary" type="submit">{t('Insert footnote')}</button>
     </form>
   {:else if currentModal === 'insert-block-query'}
     <form class="modal-form" onsubmit={insertBlockQuery}>
-      <label for="block-query-tag">Tag</label>
-      <input id="block-query-tag" bind:this={field} bind:value={blockQueryDraft.tag} placeholder="#decision" maxlength="200" autocomplete="off" />
-      <label for="block-query-text">Contains text</label>
+      <label for="block-query-tag">{t('Tag')}</label>
+      <input id="block-query-tag" bind:this={field} bind:value={blockQueryDraft.tag} placeholder={t("#decision")} maxlength="200" autocomplete="off" />
+      <label for="block-query-text">{t('Contains text')}</label>
       <input id="block-query-text" bind:value={blockQueryDraft.text} maxlength="250" />
-      <label for="block-query-folder">Source folder</label>
-      <input id="block-query-folder" bind:value={blockQueryDraft.folder} placeholder="Meetings" maxlength="250" autocomplete="off" />
-      <button class="primary" type="submit">Insert query</button>
+      <label for="block-query-folder">{t('Source folder')}</label>
+      <input id="block-query-folder" bind:value={blockQueryDraft.folder} placeholder={t("Meetings")} maxlength="250" autocomplete="off" />
+      <button class="primary" type="submit">{t('Insert query')}</button>
     </form>
   {:else if currentModal === 'new-base'}
     <form class="modal-form" onsubmit={submitBase}>
-      <label for="base-name">Base name</label>
+      <label for="base-name">{t("Base name")}</label>
       <input id="base-name" bind:this={field} bind:value={newTitle} maxlength="160" required disabled={model.busy} />
-      <p class="muted">Create in {parentPath(activeItem) || 'the project root'}.</p>
-      <button class="primary" type="submit" disabled={model.busy || !newTitle.trim()}>Create base</button>
+      <p class="muted">{t("Create in")} {parentPath(activeItem) || 'the project root'}.</p>
+      <button class="primary" type="submit" disabled={model.busy || !newTitle.trim()}>{t("Create base")}</button>
     </form>
   {:else if currentModal === 'community-panel' && communityPanel}
     {#key communityPanel}<CommunityPanel run={communityPanel.run} />{/key}
   {:else if currentModal === 'compare-notes' || currentModal === 'compare-recovery'}
     {#await import('./components/NoteComparison.svelte')}
-      <p class="modal-form muted" role="status">Opening note comparison…</p>
+      <p class="modal-form muted" role="status">{t("Opening note comparison…")}</p>
     {:then { default: NoteComparison }}
       {#key currentModal}<NoteComparison {model} active={activePath} recovery={currentModal === 'compare-recovery'} labels={recoveryLabels} />{/key}
     {:catch}
-      <p class="modal-error" role="alert">Could not open note comparison.</p>
+      <p class="modal-error" role="alert">{t("Could not open note comparison.")}</p>
     {/await}
   {:else if currentModal === 'project-writing-stats'}
     {#await import('./components/ProjectWritingStats.svelte')}
-      <p class="modal-form muted" role="status">Opening project writing statistics…</p>
+      <p class="modal-form muted" role="status">{t("Opening project writing statistics…")}</p>
     {:then { default: ProjectWritingStats }}
       {#key vaultKey}<ProjectWritingStats {model} />{/key}
     {:catch}
-      <p class="modal-error" role="alert">Could not open project writing statistics.</p>
+      <p class="modal-error" role="alert">{t("Could not open project writing statistics.")}</p>
     {/await}
   {:else if currentModal === 'project-trash' && model.vault}
     {#await import('./components/ProjectTrash.svelte')}
-      <p class="modal-form muted" role="status">Opening Lode Trash…</p>
+      <p class="modal-form muted" role="status">{t("Opening Lode Trash…")}</p>
     {:then { default: ProjectTrash }}
       {#key model.vault}<ProjectTrash {model} vault={model.vault} />{/key}
     {:catch}
-      <p class="modal-error" role="alert">Could not open Lode Trash.</p>
+      <p class="modal-error" role="alert">{t("Could not open Lode Trash.")}</p>
     {/await}
   {:else if currentModal === 'find-replace' && findReplaceTarget}
     {@const target = findReplaceTarget}
     {#await import('./components/FindAndReplace.svelte')}
-      <p class="modal-form muted" role="status">Opening Find and Replace…</p>
+      <p class="modal-form muted" role="status">{t("Opening Find and Replace…")}</p>
     {:then { default: FindAndReplace }}
       {#key target}
         <FindAndReplace {model} note={target.note} initialText={target.text} startAt={target.startAt} onapply={maintenanceApplied}
           onopen={(path, match) => openFindMatch(target, path, match)} onreplace={(source, matches, replacement) => replaceInCurrentNote(target, source, matches, replacement)} />
       {/key}
     {:catch}
-      <p class="modal-error" role="alert">Could not open Find and Replace.</p>
+      <p class="modal-error" role="alert">{t("Could not open Find and Replace.")}</p>
     {/await}
   {:else if currentModal === 'format-markdown' && formatTarget}
     {#if formatTarget.vault === model.vault}
       {#await loadMarkdownFormatting()}
-        <p class="modal-form muted" role="status">Opening Markdown formatting…</p>
+        <p class="modal-form muted" role="status">{t("Opening Markdown formatting…")}</p>
       {:then { default: MarkdownFormatting }}
         <MarkdownFormatting {model} paths={formatTarget.paths} options={markdownFormatOptions} onOptions={setMarkdownFormatOptions} />
       {:catch}
-        <p class="modal-error" role="alert">Could not open Markdown formatting.</p>
+        <p class="modal-error" role="alert">{t("Could not open Markdown formatting.")}</p>
       {/await}
     {:else}
-        <p class="modal-error" role="alert">Project changed. Reopen Markdown formatting.</p>
+        <p class="modal-error" role="alert">{t("Project changed. Reopen Markdown formatting.")}</p>
     {/if}
   {:else if currentModal === 'terminal' && terminalTarget}
     {#await import('./plugins/terminal/ProjectTerminal.svelte')}
-      <p class="modal-form muted" role="status">Opening Project Terminal…</p>
+      <p class="modal-form muted" role="status">{t("Opening Project Terminal…")}</p>
     {:then { default: ProjectTerminal }}
       {#key terminalTarget}
         <ProjectTerminal root={terminalTarget.root} sha256={terminalTarget.sha256} oncancel={closeModal} />
       {/key}
     {:catch}
-      <p class="modal-error" role="alert">Could not open Project Terminal.</p>
+      <p class="modal-error" role="alert">{t("Could not open Project Terminal.")}</p>
     {/await}
   {:else if currentModal === 'project-health' && model.vault}
     {#await import('./components/ProjectHealth.svelte')}
-      <p class="modal-form muted" role="status">Opening project health check…</p>
+      <p class="modal-form muted" role="status">{t("Opening project health check…")}</p>
     {:then { default: ProjectHealth }}
       {#key model.vault}
         <ProjectHealth {model} onopen={openInspectionFile}
@@ -9498,26 +9515,26 @@
           onarchive={(path) => openMoveDialog([path], 'archive-files')} />
       {/key}
     {:catch}
-      <p class="modal-error" role="alert">Could not open project health check.</p>
+      <p class="modal-error" role="alert">{t("Could not open project health check.")}</p>
     {/await}
   {:else if currentModal === 'repair-vault-links' || currentModal === 'consolidate-attachments'}
     {#key currentModal}
       {#await import('./components/VaultMaintenance.svelte')}
-        <p class="modal-form muted" role="status">Opening project changes…</p>
+        <p class="modal-form muted" role="status">{t("Opening project changes…")}</p>
       {:then { default: VaultMaintenance }}
         <VaultMaintenance {model} mode={currentModal === 'repair-vault-links' ? 'repair' : 'consolidate'} initial={maintenanceSelection} onapply={maintenanceApplied} />
       {:catch}
-        <p class="modal-error" role="alert">Could not open project changes.</p>
+        <p class="modal-error" role="alert">{t("Could not open project changes.")}</p>
       {/await}
     {/key}
   {:else if currentModal === 'vault-properties'}
     {#key model.vault}
       {#await import('./components/VaultProperties.svelte')}
-        <p class="modal-form muted" role="status">Opening properties…</p>
+        <p class="modal-form muted" role="status">{t("Opening properties…")}</p>
       {:then { default: VaultProperties }}
         <VaultProperties {model} onopen={async (path) => { if (await openFileTab(path)) closeModal(); }} />
       {:catch}
-        <p class="modal-error" role="alert">Could not open project properties.</p>
+        <p class="modal-error" role="alert">{t("Could not open project properties.")}</p>
       {/await}
     {/key}
   {:else if currentModal === 'properties' && note}
@@ -9531,31 +9548,31 @@
     {@const kind = currentModal === 'add-alias' ? 'alias' : 'tag'}
     <form class="modal-form" onsubmit={(event) => submitNoteMetadata(event, kind)}>
       <label>{kind === 'alias' ? 'Alias' : 'Tag'}<input bind:this={field} bind:value={newTitle} required disabled={model.busy} autocomplete="off" /></label>
-      <button class="primary" type="submit" disabled={model.busy || !newTitle.trim()}>Add {kind}</button>
+      <button class="primary" type="submit" disabled={model.busy || !newTitle.trim()}>{t("Add")} {kind}</button>
     </form>
   {:else if currentModal === 'project-link-alias' && model.vault}
     <form class="modal-form" onsubmit={submitProjectLinkAlias}>
-      <label>Project link alias<input bind:this={field} bind:value={newTitle} placeholder={model.vault.name} disabled={model.busy} autocomplete="off" /></label>
-      <p class="muted">Use this name in links to this project. Clear the field to remove its alias.</p>
-      <button class="primary" type="submit" disabled={model.busy}>Save alias</button>
+      <label>{t("Project link alias")}<input bind:this={field} bind:value={newTitle} placeholder={model.vault.name} disabled={model.busy} autocomplete="off" /></label>
+      <p class="muted">{t("Use this name in links to this project. Clear the field to remove its alias.")}</p>
+      <button class="primary" type="submit" disabled={model.busy}>{t("Save alias")}</button>
     </form>
   {:else if currentModal === 'attachment-inspector' && model.vault}
     {#if attachmentScanError}<p class="modal-error" role="alert">{attachmentScanError}</p>{/if}
     {#await import('./components/AttachmentInspector.svelte')}
-      <p class="modal-form muted" role="status">Loading attachment inspector…</p>
+      <p class="modal-form muted" role="status">{t("Loading attachment inspector…")}</p>
     {:then { default: AttachmentInspector }}
       <AttachmentInspector project={model.vault.name} report={attachmentReport} interval={attachmentCheckMinutes}
         scanning={!!attachmentJob} busy={model.busy} oncheck={checkAttachments} oninterval={changeAttachmentCheckInterval} onopen={openInspectionFile} />
     {:catch}
-      <p class="modal-error" role="alert">Could not load the attachment inspector.</p>
+      <p class="modal-error" role="alert">{t("Could not load the attachment inspector.")}</p>
     {/await}
   {:else if currentModal === 'rename-tag'}
     <form class="modal-form" onsubmit={submitTagRename}>
-      <label for="tag-new-name">New name for #{renameTagFrom}</label>
+      <label for="tag-new-name">{t("New name for #")}{renameTagFrom}</label>
       <input id="tag-new-name" bind:value={newTitle} oninput={() => tagMerge = []} disabled={model.busy} required />
-      <p class="muted">Updates this tag and its subtags in Markdown, YAML tags, and tag page aliases across the project.</p>
+      <p class="muted">{t("Updates this tag and its subtags in Markdown, YAML tags, and tag page aliases across the project.")}</p>
       {#if tagMerge.length}
-        <p role="alert">This will merge into {tagMerge.slice(0, 5).map((tag) => `#${tag}`).join(', ')}{tagMerge.length > 5 ? ` and ${tagMerge.length - 5} more` : ''}. To undo a merge, restore the affected notes from File Recovery.</p>
+        <p role="alert">{t("This will merge into")} {tagMerge.slice(0, 5).map((tag) => `#${tag}`).join(', ')}{tagMerge.length > 5 ? ` and ${tagMerge.length - 5} more` : ''}{t(". To undo a merge, restore the affected notes from File Recovery.")}</p>
       {/if}
       <button class="primary" type="submit" disabled={model.busy || !tagName(newTitle) || tagName(newTitle) === renameTagFrom}>
         {tagMerge.length ? 'Merge tags' : 'Rename tag'}
@@ -9567,19 +9584,19 @@
       {#if exportGroup}
         <p>{exportGroup.name} · {exportGroup.sources.length} {exportGroup.sources.length === 1 ? 'note' : 'notes'}</p>
         {#if windowsDesktop && exportGroup.sources.length > 1}
-          <label for="export-group-mode">PDF output</label>
+          <label for="export-group-mode">{t("PDF output")}</label>
           <select id="export-group-mode" bind:value={exportSeparately} disabled={exportBusy}>
-            <option value={false}>Combine into one PDF</option>
-            <option value={true}>One PDF per note</option>
+            <option value={false}>{t("Combine into one PDF")}</option>
+            <option value={true}>{t("One PDF per note")}</option>
           </select>
         {/if}
       {:else}
         <label for="export-layout">{mobileApp && !mobilePrintAvailable ? 'HTML layout' : 'Print, PDF, and HTML layout'}</label>
         <select id="export-layout" bind:value={exportLayout} disabled={exportBusy}>
-          <option value="note">Note</option>
-          <option value="slides">Slides</option>
+          <option value="note">{t("Note")}</option>
+          <option value="slides">{t("Slides")}</option>
         </select>
-        {#if exportLayout === 'slides'}<p class="muted">To start a new slide, add a blank line, then <code>---</code> on its own line.</p>{/if}
+        {#if exportLayout === 'slides'}<p class="muted">{t("To start a new slide, add a blank line, then")} <code>---</code> {t("on its own line.")}</p>{/if}
       {/if}
       {#if !mobileApp}
         <PrintOptions bind:settings={printSettings} sources={exportGroup?.sources ?? [exportSource]} layout={exportLayout}
@@ -9587,14 +9604,14 @@
       {/if}
       <div class="recovery-actions" aria-busy={exportBusy}>
         {#if mobilePrintAvailable}
-          <button class="primary" disabled={exportBusy} onclick={() => exportDocument('print')}><Printer size={15} /> Print or save as PDF</button>
+          <button class="primary" disabled={exportBusy} onclick={() => exportDocument('print')}><Printer size={15} /> {t("Print or save as PDF")}</button>
         {:else if !mobileApp}
           {#if !exportGroup || !exportSeparately}
-            <button class="primary" disabled={exportBusy || invalidPage} onclick={() => exportDocument('print')}><Printer size={15} /> Print</button>
+            <button class="primary" disabled={exportBusy || invalidPage} onclick={() => exportDocument('print')}><Printer size={15} /> {t("Print")}</button>
           {/if}
           <button class="secondary" disabled={exportBusy || invalidPage} onclick={() => exportDocument('pdf')}>{windowsDesktop ? exportGroup && exportSeparately ? 'Save PDFs to folder…' : 'Save as PDF' : 'Print to PDF'}</button>
         {/if}
-        {#if !exportGroup}<button class="secondary" disabled={exportBusy} onclick={() => exportDocument('html')}>Export HTML</button>{/if}
+        {#if !exportGroup}<button class="secondary" disabled={exportBusy} onclick={() => exportDocument('html')}>{t("Export HTML")}</button>{/if}
       </div>
       {#if !exportGroup}
         {#each trustedPlugins.exportPanels as panel (panel.owner)}
@@ -9614,9 +9631,9 @@
     <LayoutSettings layout={{ ...layout, view }} onchange={updateLayoutSettings} onpreset={applyPreset} />
   {:else if currentModal === 'recent-vaults' && mobileApp}
     <div class="modal-form mobile-projects" aria-busy={mobileProjectBusy}>
-      <p class="muted">Projects are saved on this device. To bring one over from desktop, ZIP its contents and import a copy.</p>
+      <p class="muted">{t("Projects are saved on this device. To bring one over from desktop, ZIP its contents and import a copy.")}</p>
       {#if mobileProjects.length}
-        <ul class="saved-workspaces" aria-label="Projects on this device">
+        <ul class="saved-workspaces" aria-label={t("Projects on this device")}>
           {#each mobileProjects as name (name)}
             {@const active = model.vault?.name === name}
             <li><button class="backlink" disabled={model.busy || mobileProjectBusy || active} onclick={() => manageMobileProject('open', name)}>
@@ -9627,31 +9644,31 @@
         </ul>
       {/if}
       {#if syncBeta}
-        <ul class="saved-workspaces" aria-label="Synced projects">
+        <ul class="saved-workspaces" aria-label={t("Synced projects")}>
           {#each mobileSyncedProjects as { id, name } (id)}
             <li><button class="backlink" disabled={model.busy || mobileProjectBusy} onclick={() => openMobileSyncWorkspace({ id, name }).catch((error) => { modalError = message(error); })}>
               <Cloud size={16} /><span><strong>{mobileSyncProjectName(id, name)}</strong></span><ArrowRight size={15} />
             </button></li>
           {/each}
         </ul>
-        <button class="secondary" disabled={model.busy || mobileProjectBusy} onclick={() => showModal('lode-sync')}><Cloud size={16} /> Lode Sync</button>
+        <button class="secondary" disabled={model.busy || mobileProjectBusy} onclick={() => showModal('lode-sync')}><Cloud size={16} /> {t("Lode Sync")}</button>
       {/if}
       <form class="mobile-project-form" onsubmit={(event) => { event.preventDefault(); void manageMobileProject('create', mobileProjectName); }}>
-        <label for="mobile-project-name">New project name</label>
+        <label for="mobile-project-name">{t("New project name")}</label>
         <input id="mobile-project-name" bind:value={mobileProjectName} maxlength="160" disabled={mobileProjectBusy || model.busy} required />
         <div class="recovery-actions">
-          <button class="primary" disabled={mobileProjectBusy || model.busy || !mobileProjectName.trim()}>Create project</button>
+          <button class="primary" disabled={mobileProjectBusy || model.busy || !mobileProjectName.trim()}>{t("Create project")}</button>
           <button type="button" class="secondary" disabled={mobileProjectBusy || model.busy || !mobileProjectName.trim()}
-            onclick={() => manageMobileProject('import', mobileProjectName)}>Import ZIP</button>
+            onclick={() => manageMobileProject('import', mobileProjectName)}>{t("Import ZIP")}</button>
         </div>
       </form>
       {#if !sampleProjectRoot}
-        <button class="secondary" disabled={model.busy || mobileProjectBusy} onclick={openSampleProject}><FolderOpen size={16} /> Open sample project</button>
+        <button class="secondary" disabled={model.busy || mobileProjectBusy} onclick={openSampleProject}><FolderOpen size={16} /> {t("Open sample project")}</button>
       {/if}
       {#if model.vault instanceof MobileSyncVault}
         <button class="secondary" disabled={mobileProjectBusy || model.busy || exportBusy}
-          onclick={() => exportProjectArchive()}>Export notes saved on this device</button>
-        <p class="muted">Works offline and includes queued edits and saved conflict drafts.</p>
+          onclick={() => exportProjectArchive()}>{t("Export notes saved on this device")}</button>
+        <p class="muted">{t("Works offline and includes queued edits and saved conflict drafts.")}</p>
         {#key model.vault.project.id}
           {@const projectId = model.vault.project.id}
           <LodeSyncCloudExport mobile {projectId} name={model.vault.name}
@@ -9666,7 +9683,7 @@
         {/key}
       {:else if model.vault}
         <button class="secondary" disabled={mobileProjectBusy || model.busy || exportBusy}
-          onclick={() => exportProjectArchive()}>Export current project as ZIP</button>
+          onclick={() => exportProjectArchive()}>{t("Export current project as ZIP")}</button>
       {/if}
       {#if mobileProjectBusy || exportBusy || mobileProjectStatus}<p class="muted" role="status">{mobileProjectBusy || exportBusy ? 'Working…' : mobileProjectStatus}</p>{/if}
       {#if mobileDeviceExport}
@@ -9674,8 +9691,8 @@
           <p class="muted">{warning}</p>
         {/each}
         {#if mobileDeviceExport.unavailableAttachments.length}
-          <p class="muted">Attachments not included in the device ZIP:</p>
-          <ul aria-label="Unavailable attachments">
+          <p class="muted">{t("Attachments not included in the device ZIP:")}</p>
+          <ul aria-label={t("Unavailable attachments")}>
             {#each mobileDeviceExport.unavailableAttachments as path (path)}<li>{path}</li>{/each}
           </ul>
         {/if}
@@ -9683,7 +9700,7 @@
     </div>
   {:else if currentModal === 'workspaces'}
     <div class="workspace-list">
-      <h3 id="saved-workspaces-label">Saved workspaces</h3>
+      <h3 id="saved-workspaces-label">{t("Saved workspaces")}</h3>
       {#if vaultWorkspaces.length}
         <ul class="saved-workspaces" aria-labelledby="saved-workspaces-label">
           {#each vaultWorkspaces as workspace (workspace)}
@@ -9696,31 +9713,31 @@
               <button class="backlink" disabled={model.busy} onclick={() => loadWorkspace(workspace)} oncontextmenu={(event) => workspaceContextMenu(event, workspace)}>
                 <Layers size={16} /><span><strong>{workspace.name}</strong><small>{count} {count === 1 ? 'tab' : 'tabs'}{workspace.panes.length > 1 ? ` · ${workspace.panes.length} panes` : ''}{panels ? ' · ' + sidebars : ''}</small></span><ArrowRight size={15} />
               </button>
-              <button class="icon-button workspace-delete" type="button" disabled={model.busy} title="Delete workspace"
+              <button class="icon-button workspace-delete" type="button" disabled={model.busy} title={t("Delete workspace")}
                 aria-label={`Delete workspace ${workspace.name}`} onclick={() => requestWorkspaceDeletion(workspace)}><Trash2 size={17} /></button>
             </li>
           {/each}
         </ul>
       {:else}
-        <p class="muted">No saved workspaces in this project.</p>
+        <p class="muted">{t("No saved workspaces in this project.")}</p>
       {/if}
     </div>
     <form class="modal-form" onsubmit={saveWorkspace}>
-      <h3>Save current layout</h3>
-      <p class="muted">Includes open tabs, note views, and sidebars.</p>
-      <label for="workspace-name">Workspace name</label>
+      <h3>{t("Save current layout")}</h3>
+      <p class="muted">{t("Includes open tabs, note views, and sidebars.")}</p>
+      <label for="workspace-name">{t("Workspace name")}</label>
       <input id="workspace-name" bind:this={field} bind:value={workspaceName} maxlength="80" required autocomplete="off" disabled={model.busy} />
       <button class="primary" type="submit" disabled={model.busy || !workspaceName.trim()}><Save size={16} />{existingWorkspace ? 'Update workspace' : 'Save workspace'}</button>
     </form>
     <dialog class="workspace-delete-dialog" data-lode-part="dialog" data-dialog="delete-workspace" bind:this={workspaceDeleteDialog}
       use:dismissOnBackdrop aria-labelledby="workspace-delete-title" aria-describedby="workspace-delete-description"
       onclose={(event) => { if (!event.currentTarget.open) workspaceToDelete = undefined; }}>
-      <header class="modal-heading"><h2 id="workspace-delete-title">Delete workspace</h2></header>
+      <header class="modal-heading"><h2 id="workspace-delete-title">{t("Delete workspace")}</h2></header>
       <div class="modal-form">
-        <p id="workspace-delete-description">Delete the saved workspace “{workspaceToDelete?.name}”?</p>
+        <p id="workspace-delete-description">{t("Delete the saved workspace “")}{workspaceToDelete?.name}”?</p>
         <div class="recovery-actions">
-          <button class="secondary" bind:this={cancelWorkspaceDelete} onclick={() => workspaceDeleteDialog?.close()}>Cancel</button>
-          <button class="primary" disabled={model.busy} onclick={deleteWorkspace}><Trash2 size={16} />Delete</button>
+          <button class="secondary" bind:this={cancelWorkspaceDelete} onclick={() => workspaceDeleteDialog?.close()}>{t("Cancel")}</button>
+          <button class="primary" disabled={model.busy} onclick={deleteWorkspace}><Trash2 size={16} />{t("Delete")}</button>
         </div>
       </div>
     </dialog>
@@ -9728,11 +9745,15 @@
     <KeyboardSettingsPanel settings={keyboard} additional={additionalShortcuts} contextual={contextualPluginShortcuts}
       commandTitles={new Map(paletteCommands.map(({ id, title }) => [id, title]))} onchange={updateKeyboard} />
   {:else if currentModal === 'settings'}
+    {@const systemOption = systemLanguageOption()}
     <div class="layout-settings">
       <div class="settings-row settings-group-row">
-        <label for="interface-language">{t('Interface language')}</label>
+        <label for="interface-language">
+          {t('Interface language')}
+          {#if language.current !== 'en'}<small class="muted" lang="en" dir="ltr">Language</small>{/if}
+        </label>
         <select id="interface-language" value={language.preference} onchange={(event) => setInterfaceLanguage(event.currentTarget.value)}>
-          <option value="system">{t('System')}</option>
+          <option value="system" lang={systemOption.code} dir={systemOption.direction}>{systemOption.label}</option>
           {#each interfaceLanguages as { code, name, direction } (code)}
             <option value={code} lang={code} dir={direction}>{name}</option>
           {/each}
@@ -9751,7 +9772,7 @@
                 {:else if !appUpdateResult}{t('Check for a new Lode release.')}
                 {:else if appUpdateResult.downloaded && appUpdateResult.tag}{t('Lode {version} is ready to install.', { version: appUpdateResult.tag })}
                 {:else if appUpdateResult.tag}{t('Lode {version} is available.', { version: appUpdateResult.tag })}
-                {:else}Lode is up to date.{/if}
+                {:else}{t("Lode is up to date.")}{/if}
               </p>
             </div>
             <button class="secondary" disabled={checkingAppUpdates || downloadingAppUpdate} onclick={() => checkForAppUpdates()}>{t('Check for updates')}</button>
@@ -9977,13 +9998,13 @@
               </select></label>
             {/if}
           </div>
-          {#if activePath}<p class="muted setting-description">{t('Save new attachments')} to <strong>{attachmentFolder(activePath, location) || 'the project root'}</strong>.</p>{/if}
+          {#if activePath}<p class="muted setting-description">{t('Save new attachments')} {t("to")} <strong>{attachmentFolder(activePath, location) || 'the project root'}</strong>.</p>{/if}
           <button id="open-attachment-inspector" class="secondary" disabled={model.busy}
-            onclick={(event) => showModal('attachment-inspector', event.currentTarget)}><Paperclip size={15} /> Attachment inspector</button>
+            onclick={(event) => showModal('attachment-inspector', event.currentTarget)}><Paperclip size={15} /> {t("Attachment inspector")}</button>
         </fieldset>
       {/if}
       <fieldset class="palette-group">
-        <legend>{t('Editor')} caret</legend>
+        <legend>{t('Editor')} {t("caret")}</legend>
         <div class="layout-controls">
           <label>{t('Insert caret')}<select value={caretPreferences.shape}
             onchange={(event) => updateCaret({ shape: event.currentTarget.value as CaretPreferences['shape'] })}>
@@ -9997,9 +10018,9 @@
             <option value="overwrite">{t('Overwrite')}</option>
           </select></label>
           <label class="check-label"><input type="checkbox" class="settings-switch" checked={caretPreferences.blink}
-            onchange={(event) => updateCaret({ blink: event.currentTarget.checked })} /> Blink caret</label>
+            onchange={(event) => updateCaret({ blink: event.currentTarget.checked })} /> {t("Blink caret")}</label>
         </div>
-        <p class="muted setting-description">{t('Overwrite')} uses a block caret. Blinking also requires Interface animations to be active.</p>
+        <p class="muted setting-description">{t('Overwrite')} {t("uses a block caret. Blinking also requires Interface animations to be active.")}</p>
       </fieldset>
       <fieldset class="palette-group">
         <legend>{t('Menus')}</legend>
@@ -10013,7 +10034,7 @@
             <option value="advanced">{t('Advanced')}</option>
           </select></label>
         </div>
-        <p class="muted setting-description">{t('Advanced')} adds formatting, note search, and link and file actions.</p>
+        <p class="muted setting-description">{t('Advanced')} {t("adds formatting, note search, and link and file actions.")}</p>
       </fieldset>
       <div class="settings-row">
          <div><strong>{t('Guided tour')}</strong><p class="muted setting-description">{t('Open a project, write in Markdown, and get to know the workspace.')} <DocsLink path="/start/quick-start/">{t('Quick start guide')}</DocsLink></p></div>
@@ -10033,8 +10054,8 @@
    {:else if currentModal === 'plugins'}
     {#snippet bundledDetails(id: string)}
       {#if id === 'dictionary'}
-        {@const action = wordLookup.installed ? 'Disable' : 'Enable'}
-        <div><button type="button" class="secondary" aria-label={action + ' Dictionary & Thesaurus'} onclick={toggleWordLookup}>{action}</button></div>
+        {@const action = wordLookup.installed ? t('Disable') : t('Enable')}
+        <div><button type="button" class="secondary" aria-label={wordLookup.installed ? t('Disable Dictionary & Thesaurus') : t('Enable Dictionary & Thesaurus')} onclick={toggleWordLookup}>{action}</button></div>
         {#if modalError}<p class="modal-error" role="alert">{modalError}</p>{/if}
         <WordLookupSettings library={dictionaryLibrary} settings={wordLookup}
           onchange={updateWordLookupSettings} openExternal={openDictionarySource} />
@@ -10042,7 +10063,7 @@
         {@const plugin = appPlugins.find((item) => item.id === id)}
         {#if plugin}
           {#if 'requiresProject' in plugin && !vaultKey}
-            <p>Open a local project to edit these settings.</p>
+            <p>{t("Open a local project to edit these settings.")}</p>
           {:else}
             {#key vaultKey}
               <BuiltInPluginSettings kind={plugin.id} project={vaultKey} onsave={() => builtInSettingsRevision++} />
@@ -10068,7 +10089,7 @@
         <div use:mountLodeMcp={mcpView(mcpProject, mcpPlugin)}></div>
       {/key}
     {:else}
-      <p class="muted">Open a local project and enable Lode AI with trusted app access to share its notes.</p>
+      <p class="muted">{t("Open a local project and enable Lode AI with trusted app access to share its notes.")}</p>
     {/if}
   {:else if currentModal === 'lode-sync'}
     {#if syncBeta && mobileApp}
@@ -10100,63 +10121,63 @@
         closeModal();
       }} />
     {:else if desktop && syncBeta === undefined}
-      <div class="modal-form"><p role="status">Checking Sync availability…</p></div>
+      <div class="modal-form"><p role="status">{t("Checking Sync availability…")}</p></div>
     {:else}
-      <div class="modal-form"><p class="muted">Sign-in is available in Windows, macOS, Linux, Android, and iPhone builds configured for the Lode Sync service.</p></div>
+      <div class="modal-form"><p class="muted">{t("Sign-in is available in Windows, macOS, Linux, Android, and iPhone builds configured for the Lode Sync service.")}</p></div>
     {/if}
   {:else if currentModal === 'heading-color' && colorHeading}
     <div class="modal-form">
       <label class="palette-color">
-        <input type="color" aria-label="Heading color" value={noteColors?.[colorHeading.id] ?? colorValue(activeStyle ? theme : { ...theme, styles: {} }, headingColorKey(colorHeading.level), theme.mode, themeDefaults)}
+        <input type="color" aria-label={t("Heading color")} value={noteColors?.[colorHeading.id] ?? colorValue(activeStyle ? theme : { ...theme, styles: {} }, headingColorKey(colorHeading.level), theme.mode, themeDefaults)}
           oninput={(event) => updateHeadingColor(event.currentTarget.value)} />
-        <span>{colorHeading.title}<small>H{colorHeading.level} · {theme.mode} mode</small></span>
+        <span>{colorHeading.title}<small>{t("H")}{colorHeading.level} · {theme.mode} {t("mode")}</small></span>
       </label>
-      <button class="secondary" disabled={!noteColors?.[colorHeading.id]} onclick={() => updateHeadingColor()}>Use heading level color</button>
+      <button class="secondary" disabled={!noteColors?.[colorHeading.id]} onclick={() => updateHeadingColor()}>{t("Use heading level color")}</button>
     </div>
   {:else if currentModal === 'compare'}
     {#if note?.outsideVersion === null}
       {#if note.recoveryError}<p class="modal-error" role="alert">{note.recoveryError}</p>{/if}
       <div class="modal-form">
-        <p>This note was moved or deleted outside Lode.</p>
+        <p>{t("This note was moved or deleted outside Lode.")}</p>
         <div class="recovery-actions">
-          <button class="primary" disabled={model.busy} onclick={() => note && resolveMissingNote('copy', note)}>Save as copy</button>
-          <button class="secondary" disabled={model.busy} onclick={() => note && resolveMissingNote('discard', note)}>Discard</button>
+          <button class="primary" disabled={model.busy} onclick={() => note && resolveMissingNote('copy', note)}>{t("Save as copy")}</button>
+          <button class="secondary" disabled={model.busy} onclick={() => note && resolveMissingNote('discard', note)}>{t("Discard")}</button>
         </div>
       </div>
     {:else if note?.outsideVersion !== undefined}
       {#if note.recoveryError}<p class="modal-error" role="alert">{note.recoveryError}</p>{/if}
       <div class="modal-form">
         <div class="recovery-compare">
-          <label>Your edits<textarea rows="14" readonly value={draft}></textarea></label>
-          <label>Other version<textarea rows="14" readonly value={note?.outsideVersion}></textarea></label>
+          <label>{t("Your edits")}<textarea rows="14" readonly value={draft}></textarea></label>
+          <label>{t("Other version")}<textarea rows="14" readonly value={note?.outsideVersion}></textarea></label>
         </div>
         <div class="recovery-actions">
-          <button class="primary" disabled={model.busy} onclick={() => resolveConflict('mine')}>Keep my edits</button>
-          <button class="secondary" disabled={model.busy} onclick={() => resolveConflict('outside')}>Use the other version</button>
+          <button class="primary" disabled={model.busy} onclick={() => resolveConflict('mine')}>{t("Keep my edits")}</button>
+          <button class="secondary" disabled={model.busy} onclick={() => resolveConflict('outside')}>{t("Use the other version")}</button>
         </div>
       </div>
-     {:else}<p class="modal-form muted">No conflicting version.</p>{/if}
+     {:else}<p class="modal-form muted">{t("No conflicting version.")}</p>{/if}
   {:else if currentModal === 'recovery'}
     <div class="modal-form">
       {#if recoveryPath}
-        <p class="muted">Versions for {recoveryPath}</p>
-        <button class="secondary" disabled={loadingRecovery || model.busy} onclick={() => openRecovery()}>Show all project versions</button>
+        <p class="muted">{t("Versions for")} {recoveryPath}</p>
+        <button class="secondary" disabled={loadingRecovery || model.busy} onclick={() => openRecovery()}>{t("Show all project versions")}</button>
       {/if}
       {#if loadingRecovery}
-        <p class="muted">Opening File Recovery…</p>
+        <p class="muted">{t("Opening File Recovery…")}</p>
       {:else if recoveryItems.length}
-        <label>Saved version<select bind:value={selectedRecovery}>
+        <label>{t("Saved version")}<select bind:value={selectedRecovery}>
           {#each recoveryItems as item (item.id)}
             <option value={item}>{item.path} · {recoveryLabels[item.kind]} · {new Date(item.time).toLocaleString()}</option>
           {/each}
         </select></label>
         {#if selectedRecovery}
           {@const item = selectedRecovery}
-          <textarea aria-label="Saved version preview" rows="14" readonly value={selectedRecovery.text}></textarea>
+          <textarea aria-label={t("Saved version preview")} rows="14" readonly value={selectedRecovery.text}></textarea>
           <div class="recovery-actions">
-            <button class="primary" disabled={model.busy} onclick={() => recover(item, false)}>Recover as copy</button>
+            <button class="primary" disabled={model.busy} onclick={() => recover(item, false)}>{t("Recover as copy")}</button>
             {#if model.notes.some(({ path }) => path === item.path)}
-              <button class="secondary" disabled={model.busy || model.documents.get(item.path)?.outsideVersion !== undefined} onclick={() => recover(item, true)}>Restore version</button>
+              <button class="secondary" disabled={model.busy || model.documents.get(item.path)?.outsideVersion !== undefined} onclick={() => recover(item, true)}>{t("Restore version")}</button>
             {/if}
           </div>
         {/if}
@@ -10166,30 +10187,30 @@
     </div>
   {:else if currentModal === 'extract-note' && extraction}
     <form class="modal-form" onsubmit={createExtractedNote}>
-      <label for="extract-name">New note name</label>
+      <label for="extract-name">{t("New note name")}</label>
       <input id="extract-name" bind:this={field} bind:value={newTitle} required disabled={model.busy} autocomplete="off" />
-      <label for="extract-folder">Destination folder</label>
+      <label for="extract-folder">{t("Destination folder")}</label>
       <select id="extract-folder" bind:value={extractionFolder} disabled={model.busy}>
-        <option value="">Project root</option>
+        <option value="">{t("Project root")}</option>
         {#each model.entries.filter(({ kind }) => kind === 'folder').map(({ path }) => path).sort((a, b) => a.localeCompare(b)) as path (path)}
           <option value={path}>{path}</option>
         {/each}
       </select>
-      <p class="muted">Leaves a link in {noteTitle(extraction.path)}.</p>
-      <button class="primary" type="submit" disabled={model.busy}>Extract to new note</button>
+      <p class="muted">{t("Leaves a link in")} {noteTitle(extraction.path)}.</p>
+      <button class="primary" type="submit" disabled={model.busy}>{t("Extract to new note")}</button>
     </form>
   {:else if currentModal === 'transfer-note-selection' && selectionTransfer}
     <form class="modal-form" onsubmit={submitSelectionTransfer}>
-      <p class="muted">Destination: {selectionTransfer.destination}</p>
+      <p class="muted">{t("Destination:")} {selectionTransfer.destination}</p>
       {#if selectionTransfer.mode === 'move'}
         <label class="check-label">
           <input type="checkbox" bind:checked={selectionLeaveLink} disabled={model.busy} data-selection-transfer-focus />
-          Leave a link in the source note
+          {t("Leave a link in the source note")}
         </label>
       {:else if !selectionTransfer.placement}
-        <label>Placement<select bind:value={selectionPlacement} disabled={model.busy} data-selection-transfer-focus>
-          <option value="append">Append to destination</option>
-          <option value="prepend">Prepend to destination</option>
+        <label>{t("Placement")}<select bind:value={selectionPlacement} disabled={model.busy} data-selection-transfer-focus>
+          <option value="append">{t("Append to destination")}</option>
+          <option value="prepend">{t("Prepend to destination")}</option>
         </select></label>
       {/if}
       <button class="primary" type="submit" disabled={model.busy} data-selection-transfer-focus>{selectionTransfer.mode === 'move' ? 'Move selection'
@@ -10197,36 +10218,36 @@
     </form>
   {:else if currentModal === 'merge-notes'}
     <form class="modal-form" onsubmit={submitMerge}>
-      <p class="muted">Merge {mergeSource} into an existing note.</p>
-      <label>Destination note<select value={mergeDestination} disabled={model.busy} required onchange={(event) => {
+      <p class="muted">{t("Merge")} {mergeSource} {t("into an existing note.")}</p>
+      <label>{t("Destination note")}<select value={mergeDestination} disabled={model.busy} required onchange={(event) => {
         mergeDestination = event.currentTarget.value;
         void loadMergePreview();
       }}>
-        <option value="">Choose a note</option>
+        <option value="">{t("Choose a note")}</option>
         {#each model.notes.map(({ path }) => path).filter((path) => path !== mergeSource).sort((a, b) => a.localeCompare(b)) as path (path)}
           <option value={path}>{path}</option>
         {/each}
       </select></label>
-      <label>Placement<select value={mergePlacement} disabled={model.busy} onchange={(event) => {
+      <label>{t("Placement")}<select value={mergePlacement} disabled={model.busy} onchange={(event) => {
         mergePlacement = event.currentTarget.value === 'prepend' ? 'prepend' : 'append';
         void loadMergePreview();
       }}>
-        <option value="append">Append to destination</option>
-        <option value="prepend">Prepend to destination</option>
+        <option value="append">{t("Append to destination")}</option>
+        <option value="prepend">{t("Prepend to destination")}</option>
       </select></label>
-      {#if mergeLoading}<p class="muted" role="status">Loading preview…</p>{/if}
+      {#if mergeLoading}<p class="muted" role="status">{t("Loading preview…")}</p>{/if}
       {#if mergePreview}
         <VaultChangeReview change={mergePreview} />
       {:else if mergeDestination && !mergeLoading}
-        <button type="button" class="secondary" disabled={model.busy} onclick={loadMergePreview}>Refresh preview</button>
+        <button type="button" class="secondary" disabled={model.busy} onclick={loadMergePreview}>{t("Refresh preview")}</button>
       {/if}
-      <button class="primary" type="submit" disabled={!mergePreview || model.busy || mergeLoading}>Merge notes</button>
+      <button class="primary" type="submit" disabled={!mergePreview || model.busy || mergeLoading}>{t("Merge notes")}</button>
     </form>
   {:else if currentModal === 'new-folder' || currentModal === 'duplicate'}
     <form class="modal-form" onsubmit={createVaultItem}>
       <label for="vault-item-name">{currentModal === 'new-folder' ? 'Folder name' : 'File name'}</label>
       <input id="vault-item-name" bind:this={field} bind:value={newTitle} required disabled={model.busy} autocomplete="off" />
-      <p class="muted">Create in {(currentModal === 'new-folder' ? managedPath : parentPath(managedPath)) || 'the project root'}.</p>
+      <p class="muted">{t("Create in")} {(currentModal === 'new-folder' ? managedPath : parentPath(managedPath)) || 'the project root'}.</p>
       <button class="primary" type="submit" disabled={model.busy}>{currentModal === 'new-folder' ? 'Create folder' : 'Duplicate note'}</button>
     </form>
   {:else if currentModal === 'rename' || currentModal === 'rename-folder' || currentModal === 'rename-attachment' || currentModal === 'move' || currentModal === 'rename-pattern' || currentModal === 'archive-files'}
@@ -10237,24 +10258,24 @@
         <input id="rename-title" bind:this={field} bind:value={newTitle} disabled={model.busy} required autocomplete="off" />
       {:else if currentModal === 'move'}
         <p class="muted">{movePaths.length === 1 ? fileName(movePaths[0]) : `${movePaths.length} files selected`}</p>
-        <label for="move-folder">Destination folder</label>
+        <label for="move-folder">{t("Destination folder")}</label>
         <select id="move-folder" bind:value={moveFolder} disabled={model.busy}>
-          <option value="">Project root</option>
+          <option value="">{t("Project root")}</option>
           {#each moveDestinations as path (path)}
             <option value={path}>{path}</option>
           {/each}
         </select>
       {:else if currentModal === 'rename-pattern'}
-        <label for="rename-pattern">Filename pattern</label>
+        <label for="rename-pattern">{t("Filename pattern")}</label>
         <input id="rename-pattern" bind:this={field} bind:value={renamePattern} placeholder={'{n} - {name}'}
           aria-describedby="rename-pattern-help" disabled={model.busy} required autocomplete="off" />
         <p id="rename-pattern-help" class="muted">{'Use {name} for the original name and {n} for its number in path order. Lode keeps the extension.'}</p>
       {:else}
-        <p class="muted">Move these files into the project’s Archive folder.{movePreview?.createArchive ? ' Lode will create the folder.' : ''}</p>
+        <p class="muted">{t("Move these files into the project’s Archive folder.")}{movePreview?.createArchive ? ' Lode will create the folder.' : ''}</p>
       {/if}
       {#if batch && movePreview}
         {#if movePreview.requested.size}
-          <ul class="relocation-preview" aria-label="Destination paths">
+          <ul class="relocation-preview" aria-label={t("Destination paths")}>
             {#each movePreview.requested as [from, to] (from)}
               <li><span>{from}</span> → <strong>{to}</strong>{from === to ? ' (already there)' : ''}</li>
             {/each}
@@ -10265,7 +10286,7 @@
       <button class="primary" disabled={model.busy || (batch && !movePreview?.count)} type="submit">
         {currentModal === 'move' ? 'Move' : currentModal === 'archive-files' ? 'Archive' : 'Rename'}
       </button>
-      {#if resumePalette}<button class="secondary" disabled={model.busy} type="button" onclick={closeModal}>Back to palette</button>{/if}
+      {#if resumePalette}<button class="secondary" disabled={model.busy} type="button" onclick={closeModal}>{t("Back to palette")}</button>{/if}
     </form>
   {:else if currentModal === 'insert-template'}
     <TemplateForm paths={availableTemplates} read={readTemplate} busy={model.busy} apply={insertTemplate} />
@@ -10273,10 +10294,10 @@
     <TemplateForm fixedSource={namedTemplate.markdown} busy={model.busy} apply={submitNamedTemplate} />
   {:else if currentModal === 'selection-template'}
     <form class="modal-form" onsubmit={saveSelectionTemplate}>
-      <label for="selection-template-title">File name</label>
+      <label for="selection-template-title">{t("File name")}</label>
       <input id="selection-template-title" bind:this={field} bind:value={newTitle} required autocomplete="off" />
-      <p class="muted">Create in {templateFolder}.</p>
-      <button class="primary" disabled={model.busy} type="submit">Save template</button>
+      <p class="muted">{t("Create in")} {templateFolder}.</p>
+      <button class="primary" disabled={model.busy} type="submit">{t("Save template")}</button>
     </form>
   {:else if currentModal === 'note-from-template'}
     <TemplateForm paths={availableTemplates} read={readTemplate} busy={model.busy} folder={templateNoteFolder} bind:name={templateNoteName}
@@ -10288,73 +10309,73 @@
     <JournalCalendar initial={journalMonth} settings={builtInSettings.journal} paths={new Set(model.notes.map(({ path }) => path))} onopen={openCalendarNote} />
   {:else if currentModal === 'journal-date'}
     <form class="modal-form" onsubmit={submitJournalDate}>
-      <label for="journal-date">Date</label>
+      <label for="journal-date">{t("Date")}</label>
       <input id="journal-date" bind:this={field} bind:value={newTitle} required autocomplete="off" placeholder={`${journalDateExamples[journalDateKind]} or yesterday`} />
-      <label for="journal-date-kind">Note type</label>
+      <label for="journal-date-kind">{t("Note type")}</label>
       <select id="journal-date-kind" bind:value={journalDateKind}>
         {#each journalKinds as kind (kind)}
-          <option value={kind}>{journalLabels[kind]} note</option>
+          <option value={kind}>{journalLabels[kind]} {t("note")}</option>
         {/each}
       </select>
-      <button class="primary" disabled={model.busy || journalRunning} type="submit">Open note</button>
+      <button class="primary" disabled={model.busy || journalRunning} type="submit">{t("Open note")}</button>
     </form>
   {:else if currentModal === 'append-note' && appendTarget}
     {@const destination = appendTarget.destination}
     <form class="modal-form" onsubmit={submitAppendNote}>
       {#if typeof destination === 'object'}
         <p class="muted">{destination.path}</p>
-        <label for="append-heading">Append to</label>
+        <label for="append-heading">{t("Append to")}</label>
         <select id="append-heading" bind:value={appendHeading} disabled={appendHeadingsLoading || model.busy}>
-          <option value={-1}>End of note</option>
+          <option value={-1}>{t("End of note")}</option>
           {#each appendHeadings as heading, index (heading.id)}
             <option value={index}>{' '.repeat(heading.indent)}{heading.title}</option>
           {/each}
         </select>
-        {#if appendHeadingsLoading}<p class="muted" role="status">Reading headings…</p>{/if}
-        {#if modalError}<button type="button" class="secondary" disabled={model.busy || appendHeadingsLoading} onclick={refreshAppendHeadings}>Refresh headings</button>{/if}
+        {#if appendHeadingsLoading}<p class="muted" role="status">{t("Reading headings…")}</p>{/if}
+        {#if modalError}<button type="button" class="secondary" disabled={model.busy || appendHeadingsLoading} onclick={refreshAppendHeadings}>{t("Refresh headings")}</button>{/if}
       {:else}
         {@const label = currentJournalLabels[destination]}
         <p class="muted">{label[0].toUpperCase() + label.slice(1)}</p>
       {/if}
-      <label for="append-text">Markdown to append</label>
+      <label for="append-text">{t("Markdown to append")}</label>
       <textarea id="append-text" bind:this={appendField} bind:value={appendText} rows="5" required disabled={model.busy}></textarea>
-      <button class="primary" disabled={model.busy || !appendText.trim() || appendHeadingsLoading || (typeof destination === 'string' && journalRunning)} type="submit">Append</button>
+      <button class="primary" disabled={model.busy || !appendText.trim() || appendHeadingsLoading || (typeof destination === 'string' && journalRunning)} type="submit">{t("Append")}</button>
     </form>
   {:else if currentModal === 'linked-note'}
     <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void createLinkedNote(linkedNotePath, focusedPane); }}>
-      <p>Create <strong>{linkedNotePath}</strong>?</p>
-      <button class="primary" disabled={model.busy} type="submit"><Plus size={16} /> Create note</button>
+      <p>{t("Create")} <strong>{linkedNotePath}</strong>?</p>
+      <button class="primary" disabled={model.busy} type="submit"><Plus size={16} /> {t("Create note")}</button>
     </form>
   {:else if currentModal === 'new' || currentModal === 'new-folder-note' || currentModal === 'new-template'}
     <form class="modal-form" onsubmit={createNote}>
-      <label for="new-title">File name</label>
+      <label for="new-title">{t("File name")}</label>
       <input id="new-title" bind:this={field} bind:value={newTitle} required readonly={currentModal === 'new-folder-note'}
-        autocomplete="off" placeholder="Untitled" disabled={!!defaultTemplateRequest} />
-      <p class="muted">Create in {(currentModal === 'new-template' ? templateFolder : newNoteFolder) || 'the project root'}.</p>
+        autocomplete="off" placeholder={t("Untitled")} disabled={!!defaultTemplateRequest} />
+      <p class="muted">{t("Create in")} {(currentModal === 'new-template' ? templateFolder : newNoteFolder) || 'the project root'}.</p>
       {#if currentModal === 'new-template'}
-        <label for="template-markdown">Template Markdown</label>
+        <label for="template-markdown">{t("Template Markdown")}</label>
         <textarea id="template-markdown" bind:value={templateDraft} rows="8" spellcheck="false" disabled={model.busy}></textarea>
       {/if}
       <button class="primary" disabled={model.busy || !!defaultTemplateRequest} type="submit"><Plus size={16} /> {currentModal === 'new-template' ? 'Create template' : 'Create note'}</button>
       {#if currentModal === 'new-template' && creatingTemplateFromPicker}
-        <button class="secondary" type="button" disabled={model.busy} onclick={() => showModal('note-from-template')}>Back to templates</button>
+        <button class="secondary" type="button" disabled={model.busy} onclick={() => showModal('note-from-template')}>{t("Back to templates")}</button>
       {/if}
       {#if creatingNote}
         {#if newNoteDefaultTemplate}
-          <p class="muted">Default template · {newNoteDefaultTemplate}</p>
-          <button class="secondary" type="submit" value="plain" disabled={model.busy || !!defaultTemplateRequest}>Create without template</button>
+          <p class="muted">{t("Default template ·")} {newNoteDefaultTemplate}</p>
+          <button class="secondary" type="submit" value="plain" disabled={model.busy || !!defaultTemplateRequest}>{t("Create without template")}</button>
         {/if}
-        <button class="secondary" type="button" disabled={model.busy || !!defaultTemplateRequest} onclick={() => openNoteFromTemplate()}>Use template</button>
+        <button class="secondary" type="button" disabled={model.busy || !!defaultTemplateRequest} onclick={() => openNoteFromTemplate()}>{t("Use template")}</button>
       {/if}
     </form>
   {:else if currentModal === 'capture'}
     <form class="modal-form" onsubmit={saveCapture}>
       {#if capture.path !== undefined}
-        <label for="capture-path">Destination note</label>
-        <input id="capture-path" bind:value={capture.path} placeholder="Folder/Note.md" readonly={model.managingFiles} required />
+        <label for="capture-path">{t("Destination note")}</label>
+        <input id="capture-path" bind:value={capture.path} placeholder={t("Folder/Note.md")} readonly={model.managingFiles} required />
       {/if}
-      <label for="capture-text">Capture text</label>
-      <textarea id="capture-text" bind:this={field} bind:value={capture.text} rows="7" placeholder="Capture a thought…" readonly={model.managingFiles} required
+      <label for="capture-text">{t("Capture text")}</label>
+      <textarea id="capture-text" bind:this={field} bind:value={capture.text} rows="7" placeholder={t("Capture a thought…")} readonly={model.managingFiles} required
         onkeydown={(event) => {
           if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.isComposing) return;
           event.preventDefault();
@@ -10362,11 +10383,11 @@
         }}></textarea>
       {#if model.vault}
         <div class="recovery-actions">
-          <button class="primary" type="submit" disabled={model.busy || !capture.text.trim()}><Inbox size={16} /> Save capture</button>
+          <button class="primary" type="submit" disabled={model.busy || !capture.text.trim()}><Inbox size={16} /> {t("Save capture")}</button>
           <span class="muted">{model.vault.name}{capture.path === undefined ? ` / ${quickCapturePath}` : ''}</span>
         </div>
       {:else}
-         <button class="secondary" type="button" disabled={model.busy} onclick={chooseCaptureProject}><FolderOpen size={16} /> Choose project</button>
+         <button class="secondary" type="button" disabled={model.busy} onclick={chooseCaptureProject}><FolderOpen size={16} /> {t("Choose project")}</button>
       {/if}
     </form>
   {:else if currentModal === 'import-pdf' && model.vault}
@@ -10376,51 +10397,51 @@
     {/key}
   {:else if currentModal === 'paste'}
     <div class="modal-form">
-      <p class="muted">Convert rich text or a PDF to Markdown. Files stay on this device.</p>
+      <p class="muted">{t("Convert rich text or a PDF to Markdown. Files stay on this device.")}</p>
       <input type="file" accept=".pdf,application/pdf" hidden bind:this={pdfPicker} onchange={(event) => {
         const input = event.currentTarget;
         if (input.files?.length) void importPdf(Array.from(input.files));
         input.value = '';
       }} />
       <div class="recovery-actions">
-        <button class="secondary" type="button" onclick={() => pdfPicker?.click()}><FileText size={16} /> Choose PDF</button>
-        {#if pdfProgress}<button class="secondary" type="button" onclick={cancelPdfImport}>Cancel import</button>{/if}
+        <button class="secondary" type="button" onclick={() => pdfPicker?.click()}><FileText size={16} /> {t("Choose PDF")}</button>
+        {#if pdfProgress}<button class="secondary" type="button" onclick={cancelPdfImport}>{t("Cancel import")}</button>{/if}
       </div>
       <p class="muted" role="status" hidden={!pdfStatus}>{pdfStatus}</p>
       {#if pdfProgress}<PdfProgressIndicator progress={pdfProgress} />{/if}
-      <label class="check-label"><input type="checkbox" bind:checked={pastePlain} /> Keep plain text</label>
+      <label class="check-label"><input type="checkbox" bind:checked={pastePlain} /> {t("Keep plain text")}</label>
       {#if desktop}
         <fieldset class="palette-group" aria-busy={ocrSetupBusy}>
-          <legend>Scanned PDFs and screenshots (OCR)</legend>
-          <p class="muted">Download a language once to use OCR offline. See <DocsLink path="/import-export/pdf-and-ocr/#recognize-text-with-ocr">OCR setup</DocsLink>.</p>
-          <label>Recognition language
+          <legend>{t("Scanned PDFs and screenshots (OCR)")}</legend>
+          <p class="muted">{t("Download a language once to use OCR offline. See")} <DocsLink path="/import-export/pdf-and-ocr/#recognize-text-with-ocr">{t("OCR setup")}</DocsLink>.</p>
+          <label>{t("Recognition language")}
             <select bind:value={ocrLanguage} disabled={ocrSetupBusy || !!pdfProgress}>
               {#each Object.entries(ocrLanguages) as [code, name] (code)}<option value={code}>{name}</option>{/each}
             </select>
           </label>
           <div class="recovery-actions">
             {#if pdfOcr?.mode !== 'best' || pdfOcr.language !== ocrLanguage}
-              <button class="secondary" type="button" disabled={ocrSetupBusy || !!pdfProgress} onclick={enableOcr}>Enable OCR · up to {ocrSize} MiB</button>
+              <button class="secondary" type="button" disabled={ocrSetupBusy || !!pdfProgress} onclick={enableOcr}>{t("Enable OCR · up to")} {ocrSize} {t("MiB")}</button>
             {/if}
-            {#if pdfOcr}<button class="secondary" type="button" disabled={ocrSetupBusy || !!pdfProgress} onclick={() => { setPdfOcr(); ocrSetupStatus = ''; }}>Turn OCR off</button>{/if}
+            {#if pdfOcr}<button class="secondary" type="button" disabled={ocrSetupBusy || !!pdfProgress} onclick={() => { setPdfOcr(); ocrSetupStatus = ''; }}>{t("Turn OCR off")}</button>{/if}
           </div>
           <p class="muted">{pdfOcr ? `OCR is on (${pdfOcr.mode === 'native' ? `local Tesseract: ${pdfOcr.language}` : ocrLanguages[pdfOcr.language]}).` : 'OCR is off.'}</p>
           {#if ocrSetupStatus}<p role="status">{ocrSetupStatus}</p>{/if}
            <details>
-             <summary>Advanced OCR options</summary>
+             <summary>{t("Advanced OCR options")}</summary>
              {#if desktopWindow}
-               <label>Local Tesseract language codes
-                 <input type="text" bind:value={nativeOcrLanguage} disabled={ocrSetupBusy || !!pdfProgress} maxlength="80" placeholder="eng or eng+deu" spellcheck="false" />
+               <label>{t("Local Tesseract language codes")}
+                 <input type="text" bind:value={nativeOcrLanguage} disabled={ocrSetupBusy || !!pdfProgress} maxlength="80" placeholder={t("eng or eng+deu")} spellcheck="false" />
                </label>
              {/if}
             <div class="recovery-actions">
-              {#if desktopWindow}<button class="secondary" type="button" disabled={ocrSetupBusy || !!pdfProgress || !nativeOcrLanguage.trim()} onclick={() => { setPdfOcr({ mode: 'native', language: nativeOcrLanguage.trim() }); ocrSetupStatus = ''; }}>Use installed Tesseract</button>{/if}
-              <button class="secondary" type="button" disabled={ocrSetupBusy || !!pdfProgress} onclick={clearOcr}>Remove OCR downloads</button>
+              {#if desktopWindow}<button class="secondary" type="button" disabled={ocrSetupBusy || !!pdfProgress || !nativeOcrLanguage.trim()} onclick={() => { setPdfOcr({ mode: 'native', language: nativeOcrLanguage.trim() }); ocrSetupStatus = ''; }}>{t("Use installed Tesseract")}</button>{/if}
+              <button class="secondary" type="button" disabled={ocrSetupBusy || !!pdfProgress} onclick={clearOcr}>{t("Remove OCR downloads")}</button>
             </div>
           </details>
         </fieldset>
       {/if}
-      <textarea bind:this={field} bind:value={pasteResult} readonly={!!pdfProgress} aria-label="Paste or edit Markdown" placeholder="Paste rich text or a PDF file here" rows="9"></textarea>
+      <textarea bind:this={field} bind:value={pasteResult} readonly={!!pdfProgress} aria-label={t("Paste or edit Markdown")} placeholder={t("Paste rich text or a PDF file here")} rows="9"></textarea>
       <button class="primary" disabled={!pasteResult} onclick={() => copy(pasteResult)}><ClipboardPaste size={16} /> {feedback === 'Copied to clipboard' ? 'Copied' : 'Copy Markdown'}</button>
     </div>
   {/if}

@@ -15,6 +15,7 @@
   import { fileName, parentPath } from '../lib/paths';
   import DocsLink from './DocsLink.svelte';
   import { mobileApp } from '../lib/mobile';
+  import { t } from '../lib/i18n.svelte';
 
   let { model, client, vaultKey, hiddenFolders, bookmarkIds, query = $bindable(), matchCase = $bindable(), onopen, oncontextmenu, onbookmark, oncopy, onrefresh, onocrsetup }: {
     model: Workspace;
@@ -242,73 +243,73 @@
 
 <div class="vault-search">
   <div class="search-input">
-    <input id="vault-search-query" type="text" inputmode="search" placeholder="Search project" aria-label="Search project"
+    <input id="vault-search-query" type="text" inputmode="search" placeholder={t('Search project')} aria-label={t('Search project')}
       maxlength="2000" spellcheck="false" autocomplete="off" bind:this={input} bind:value={query}
       aria-invalid={Boolean(search.error)} aria-describedby={search.error ? 'vault-search-error' : undefined} onkeydown={inputKeys} />
-    <button class="icon-button small" type="button" aria-label="Match case" title="Match case" aria-pressed={matchCase}
-      disabled={Boolean(meaningSearch)} onclick={() => matchCase = !matchCase}>Aa</button>
-    <button class="icon-button small" type="button" aria-label={bookmarked ? 'Remove search bookmark' : 'Bookmark search'}
-      title={bookmarked ? 'Remove search bookmark' : 'Bookmark search'} aria-pressed={bookmarked}
+    <button class="icon-button small" type="button" aria-label={t('Match case')} title={t('Match case')} aria-pressed={matchCase}
+      disabled={Boolean(meaningSearch)} onclick={() => matchCase = !matchCase}>{t("Aa")}</button>
+    <button class="icon-button small" type="button" aria-label={bookmarked ? t('Remove search bookmark') : t('Bookmark search')}
+      title={bookmarked ? t('Remove search bookmark') : t('Bookmark search')} aria-pressed={bookmarked}
       disabled={!target.query || Boolean(meaningSearch) || Boolean(search.error)} onclick={() => { remember(); onbookmark(target); }}>
       {#if bookmarked}<Check size={15} />{:else}<Bookmark size={15} />{/if}
     </button>
   </div>
   <div class="search-options">
-    <select aria-label="Insert search filter" value="" disabled={Boolean(meaningSearch)} onchange={(event) => {
+    <select aria-label={t('Insert search filter')} value="" disabled={Boolean(meaningSearch)} onchange={(event) => {
       void addFilter(event.currentTarget.value);
       event.currentTarget.value = '';
     }}>
-      <option value="">Add filter</option>
-      <option value={'path:""'}>Folder or path</option>
-      <option value={'folder:""'}>Exact folder</option>
-      <option value={'file:""'}>File name</option>
-      <option value={'tag:""'}>Tag</option>
-      <option value={'linksfrom:""'}>Linked from note</option>
-      <option value={'heading:""'}>Heading</option>
-      <option value={'[property:""]'}>Property</option>
-      <option value={'task-todo:""'}>Open task</option>
-      <option value={'ext:""'}>File type</option>
+      <option value="">{t('Add filter')}</option>
+      <option value={'path:""'}>{t('Folder or path')}</option>
+      <option value={'folder:""'}>{t('Exact folder')}</option>
+      <option value={'file:""'}>{t('File name')}</option>
+      <option value={'tag:""'}>{t('Tag')}</option>
+      <option value={'linksfrom:""'}>{t('Linked from note')}</option>
+      <option value={'heading:""'}>{t('Heading')}</option>
+      <option value={'[property:""]'}>{t('Property')}</option>
+      <option value={'task-todo:""'}>{t('Open task')}</option>
+      <option value={'ext:""'}>{t('File type')}</option>
     </select>
-    <select aria-label="Sort search results" bind:value={sort} disabled={Boolean(meaningSearch)}>
-      <option value="relevance">Relevance</option>
-      <option value="name">Name A–Z</option>
-      <option value="name-desc">Name Z–A</option>
-      <option value="path">Path</option>
-      <option value="matches">Most matches</option>
+    <select aria-label={t('Sort search results')} bind:value={sort} disabled={Boolean(meaningSearch)}>
+      <option value="relevance">{t('Relevance')}</option>
+      <option value="name">{t('Name A–Z')}</option>
+      <option value="name-desc">{t('Name Z–A')}</option>
+      <option value="path">{t('Path')}</option>
+      <option value="matches">{t('Most matches')}</option>
       {#if vaultKey}
-        <option value="modified-new">Updated newest</option>
-        <option value="modified-old">Updated oldest</option>
-        <option value="created-new">Created newest</option>
-        <option value="created-old">Created oldest</option>
+        <option value="modified-new">{t('Updated newest')}</option>
+        <option value="modified-old">{t('Updated oldest')}</option>
+        <option value="created-new">{t('Created newest')}</option>
+        <option value="created-old">{t('Created oldest')}</option>
       {/if}
     </select>
   </div>
   <details class="search-help">
-    <summary>Search syntax and options</summary>
+    <summary>{t('Search syntax and options')}</summary>
     <ul>
       <li><code>"exact phrase"</code>, <code>one OR two</code>, <code>-(draft OR old)</code></li>
       <li><code>path:Projects/ tag:#work</code>, <code>section:(due review)</code></li>
-      <li><code>linksto:"Projects/Roadmap.md"</code> finds notes that link to that file.</li>
-      <li><code>linksfrom:"Projects/Roadmap.md"</code> finds files that note links to directly.</li>
-      <li><code>folder:Projects</code> finds files directly in Projects. Use <code>folder:.</code> for the project root.</li>
+      <li><code>linksto:"Projects/Roadmap.md"</code> {t('finds notes that link to that file.')}</li>
+      <li><code>linksfrom:"Projects/Roadmap.md"</code> {t('finds files that note links to directly.')}</li>
+      <li><code>folder:Projects</code> {t('finds files directly in Projects. Use')} <code>folder:.</code> {t('for the project root.')}</li>
       <li><code>line:(/2026-\d+/)</code>, <code>task-todo:call</code>, <code>task-done:review</code></li>
       <li><code>[status:Active OR Draft]</code>, <code>[due:&gt;=2026-01-01]</code></li>
       <li><code>match-case:NASA</code>, <code>ignore-case:nasa</code></li>
     </ul>
-    <p>See <DocsLink path="/notes/search/#search-syntax-by-example">more search examples</DocsLink>.</p>
-    {#if search.explanation}<p class="explanation"><strong>Interpreted as</strong> {search.explanation}</p>{/if}
-    <label><input type="checkbox" bind:checked={collapsed} /> Hide match excerpts</label>
-    <label><input type="checkbox" bind:checked={includeHidden} /> Search hidden folders</label>
-    {#if vaultKey}<button class="secondary" disabled={model.busy} onclick={onrefresh}>Refresh search index</button>{/if}
+    <p>{t('See')} <DocsLink path="/notes/search/#search-syntax-by-example">{t('more search examples')}</DocsLink>.</p>
+    {#if search.explanation}<p class="explanation"><strong>{t('Interpreted as')}</strong> {search.explanation}</p>{/if}
+    <label><input type="checkbox" bind:checked={collapsed} /> {t('Hide match excerpts')}</label>
+    <label><input type="checkbox" bind:checked={includeHidden} /> {t('Search hidden folders')}</label>
+    {#if vaultKey}<button class="secondary" disabled={model.busy} onclick={onrefresh}>{t('Refresh search index')}</button>{/if}
   </details>
    {#if vaultKey && !mobileApp}
      <details class="search-help">
-       <summary>Local semantic search</summary>
-      <label class="embedding-model">Ollama model <input bind:value={embeddingModel} maxlength="120" spellcheck="false" /></label>
+       <summary>{t('Local semantic search')}</summary>
+      <label class="embedding-model">{t('Ollama model')} <input bind:value={embeddingModel} maxlength="120" spellcheck="false" /></label>
       <div class="semantic-actions">
         <button class="secondary" disabled={!query.trim() || !embeddingModel.trim() || Boolean(meaningSearch && pending)}
-          onclick={searchByMeaning}>Search by meaning</button>
-        {#if meaningSearch}<button class="secondary" onclick={() => meaningRequest = undefined}>Return to keywords</button>{/if}
+          onclick={searchByMeaning}>{t('Search by meaning')}</button>
+        {#if meaningSearch}<button class="secondary" onclick={() => meaningRequest = undefined}>{t('Return to keywords')}</button>{/if}
       </div>
     </details>
   {/if}
@@ -320,22 +321,22 @@
   {:else if query.trim()}
     <div class="search-summary">
       <p class="muted summary" role="status">
-        {#if pending && meaningProgress}Embedding {meaningProgress.completed} of {meaningProgress.total} passages…
-        {:else if pending && !page.paths.length}{meaningSearch ? 'Searching by meaning…' : 'Searching…'}
-        {:else}{page.paths.length} {page.paths.length === 1 ? 'file' : 'files'}{#if meaningSearch} by similarity{/if}{/if}
-        {#if loadingIndex} · Indexing…{/if}
+        {#if pending && meaningProgress}{t('Embedding {completed} of {total} passages…', meaningProgress)}
+        {:else if pending && !page.paths.length}{meaningSearch ? t('Searching by meaning…') : t('Searching…')}
+        {:else}{t('{count} {unit}', { count: page.paths.length, unit: page.paths.length === 1 ? t('file') : t('files') })}{#if meaningSearch} {t('by similarity')}{/if}{/if}
+        {#if loadingIndex} · {t('Indexing…')}{/if}
       </p>
       {#if page.paths.length}
-        <button class="icon-button small" aria-label="Copy matching file links" title="Copy matching file links"
+        <button class="icon-button small" aria-label={t('Copy matching file links')} title={t('Copy matching file links')}
           disabled={pending} onclick={copyResults}><Copy size={15} /></button>
       {/if}
     </div>
-    {#if model.searchIndexMisses}<p class="muted summary">Index skipped {model.searchIndexMisses} {model.searchIndexMisses === 1 ? 'path' : 'paths'}.</p>{/if}
+    {#if model.searchIndexMisses}<p class="muted summary">{t('Index skipped {count} {unit}.', { count: model.searchIndexMisses, unit: model.searchIndexMisses === 1 ? t('path') : t('paths') })}</p>{/if}
     {#if model.searchAttachmentsNeedOcr}
-      <p class="muted summary">Scanned pages and screenshots need OCR.</p>
-      <button class="secondary search-ocr" onclick={onocrsetup}>Set up OCR</button>
+      <p class="muted summary">{t('Scanned pages and screenshots need OCR.')}</p>
+      <button class="secondary search-ocr" onclick={onocrsetup}>{t('Set up OCR')}</button>
     {/if}
-    <ul class="results" aria-label="Search results" bind:this={resultsNode}>
+    <ul class="results" aria-label={t('Search results')} bind:this={resultsNode}>
       {#each page.results as { path, matches, moreMatches } (path)}
         {@const fileMatch = matches[0]?.location ? matches[0] : undefined}
         <li>
@@ -353,7 +354,7 @@
             {/each}
             {#if matches.length > 4}
               <button class="more" onclick={() => toggleMatches(path)} onkeydown={resultKeys}>
-                {expanded.has(path) ? 'Show fewer matches' : moreMatches ? 'Show first ' + matches.length + ' matches' : 'Show ' + (matches.length - 4) + ' more'}
+                {expanded.has(path) ? t('Show fewer matches') : moreMatches ? t('Show first {count} matches', { count: matches.length }) : t('Show {count} more', { count: matches.length - 4 })}
               </button>
             {/if}
           {/if}
@@ -361,11 +362,11 @@
       {/each}
     </ul>
     {#if page.results.length < page.paths.length}
-      <button class="secondary show-more" disabled={pending} onclick={showMoreFiles}>Show more files</button>
+      <button class="secondary show-more" disabled={pending} onclick={showMoreFiles}>{t('Show more files')}</button>
     {/if}
   {:else if history.length}
-    <p class="muted summary">Recent searches</p>
-    <ul class="results" aria-label="Recent project searches" bind:this={resultsNode}>
+    <p class="muted summary">{t('Recent searches')}</p>
+    <ul class="results" aria-label={t('Recent project searches')} bind:this={resultsNode}>
       {#each history as text (text)}
         <li><button class="file" onkeydown={resultKeys} onclick={() => { query = text; input.focus(); }}>{text}</button></li>
       {/each}

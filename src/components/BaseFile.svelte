@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { untrack } from 'svelte';
   import { fileName } from '../lib/paths';
   import { editBase, parseBase, updateBaseView } from '../lib/bases/model';
@@ -129,40 +130,40 @@
     {#if source !== undefined}
       <div class="base-toolbar">
         {#if view && parsed?.base}
-          <select aria-label="Base view" value={view.name} disabled={editing || Boolean(configuring) || busy} onchange={(event) => selected = event.currentTarget.value}>
+          <select aria-label={t('Base view')} value={view.name} disabled={editing || Boolean(configuring) || busy} onchange={(event) => selected = event.currentTarget.value}>
             {#each parsed.base.views as item (item.name)}<option value={item.name}>{item.name}</option>{/each}
           </select>
           {#if canEdit}
-            <button class="secondary" disabled={editing || Boolean(configuring)} onclick={() => configuring = 'edit'}>Configure view</button>
-            <button class="secondary" disabled={editing || Boolean(configuring)} onclick={() => configuring = 'new'}>Add view</button>
-            <button class="secondary" disabled={editing || Boolean(configuring) || busy} aria-expanded={managing} onclick={() => managing = !managing}>Manage view</button>
+            <button class="secondary" disabled={editing || Boolean(configuring)} onclick={() => configuring = 'edit'}>{t('Configure view')}</button>
+            <button class="secondary" disabled={editing || Boolean(configuring)} onclick={() => configuring = 'new'}>{t('Add view')}</button>
+            <button class="secondary" disabled={editing || Boolean(configuring) || busy} aria-expanded={managing} onclick={() => managing = !managing}>{t('Manage view')}</button>
           {/if}
         {/if}
         {#if canEdit}
-          <button class="secondary" disabled={editing || Boolean(configuring)} onclick={() => { draft = source ?? ''; editing = true; error = ''; }}>Edit YAML</button>
+          <button class="secondary" disabled={editing || Boolean(configuring)} onclick={() => { draft = source ?? ''; editing = true; error = ''; }}>{t('Edit YAML')}</button>
         {/if}
-        <button class="secondary" onclick={() => reload++} disabled={editing || Boolean(configuring) || busy}>Reload</button>
-        <button class="secondary" onclick={copyEmbed}>Copy embed</button>
+        <button class="secondary" onclick={() => reload++} disabled={editing || Boolean(configuring) || busy}>{t('Reload')}</button>
+        <button class="secondary" onclick={copyEmbed}>{t('Copy embed')}</button>
       </div>
     {/if}
   </header>
   {#if managing && view && parsed?.base && !editing && !configuring}
-    <div class="base-toolbar" aria-label="Manage base view">
-      <button class="secondary" disabled={busy || view === parsed.base.views[0]} onclick={() => manageView('earlier')}>Move earlier</button>
-      <button class="secondary" disabled={busy || view === parsed.base.views.at(-1)} onclick={() => manageView('later')}>Move later</button>
-      <button class="secondary" disabled={busy} onclick={() => manageView('duplicate')}>Duplicate view</button>
+    <div class="base-toolbar" aria-label={t('Manage base view')}>
+      <button class="secondary" disabled={busy || view === parsed.base.views[0]} onclick={() => manageView('earlier')}>{t('Move earlier')}</button>
+      <button class="secondary" disabled={busy || view === parsed.base.views.at(-1)} onclick={() => manageView('later')}>{t('Move later')}</button>
+      <button class="secondary" disabled={busy} onclick={() => manageView('duplicate')}>{t('Duplicate view')}</button>
       {#if parsed.base.views.length > 1}
-        <button class="secondary" disabled={busy} onclick={() => { if (window.confirm('Delete view “' + view?.name + '”?')) void manageView('delete'); }}>Delete view</button>
+        <button class="secondary" disabled={busy} onclick={() => { if (window.confirm('Delete view “' + view?.name + '”?')) void manageView('delete'); }}>{t('Delete view')}</button>
       {/if}
     </div>
   {/if}
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
   {#if editing}
     <form onsubmit={(event) => { event.preventDefault(); void save(draft); }}>
-      <label>Base YAML <textarea rows="12" spellcheck="false" bind:value={draft}></textarea></label>
+      <label>{t('Base YAML')} <textarea rows="12" spellcheck="false" bind:value={draft}></textarea></label>
       <div class="base-toolbar">
-        <button class="primary" type="submit" disabled={busy || model.busy}>Save base</button>
-        <button class="secondary" type="button" disabled={busy} onclick={() => { editing = false; error = ''; }}>Cancel</button>
+        <button class="primary" type="submit" disabled={busy || model.busy}>{t('Save base')}</button>
+        <button class="secondary" type="button" disabled={busy} onclick={() => { editing = false; error = ''; }}>{t('Cancel')}</button>
       </div>
     </form>
   {:else if configuring && parsed?.base}
@@ -179,7 +180,7 @@
       {#key view.name}<BaseResults {model} base={parsed.base} {view} {pluginView} {functions} {path} {onopen} ongroups={canEdit ? saveGroups : undefined} groupBusy={busy} />{/key}
     {/if}
   {:else if !error}
-    <p class="muted" role="status">Loading base…</p>
+    <p class="muted" role="status">{t('Loading base…')}</p>
   {/if}
 </section>
 

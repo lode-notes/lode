@@ -4,6 +4,7 @@
   import type { SearchEmbedContext } from '../lib/search-embed';
   import type { SearchPage, VaultSearchClient } from '../lib/search-client';
   import { searchMatchLabel } from '../lib/vault-search';
+  import { t } from '../lib/i18n.svelte';
 
   let { context, origin, query, blocks, onresize }: {
     context: SearchEmbedContext; origin: string; query: string; blocks: boolean; onresize?: () => void;
@@ -77,41 +78,41 @@
   }
 </script>
 
-<section class="note-query" aria-label={blocks ? 'Block query' : 'Embedded project search'}>
+<section class="note-query" aria-label={blocks ? t('Block query') : t('Embedded project search')}>
   <div class="query-header">
     {#if blocks}
-      <strong title={query}>Block query</strong>
-      {#if page && !error}<span class="muted">{totalBlocks} {totalBlocks === 1 ? 'block' : 'blocks'}</span>{/if}
+      <strong title={query}>{t('Block query')}</strong>
+      {#if page && !error}<span class="muted">{totalBlocks === 1 ? t('1 block') : t('{count} blocks', { count: totalBlocks })}</span>{/if}
     {:else}
-      <button class="secondary" onclick={() => context.showSearch(query)} title={query}>Open in Search</button>
-      {#if page && !error}<span class="muted">{page.paths.length} {page.paths.length === 1 ? 'file' : 'files'}</span>{/if}
+      <button class="secondary" onclick={() => context.showSearch(query)} title={query}>{t('Open in Search')}</button>
+      {#if page && !error}<span class="muted">{page.paths.length === 1 ? t('1 file') : t('{count} files', { count: page.paths.length })}</span>{/if}
     {/if}
   </div>
   {#if !query}
-    <p class="muted" role="status">Enter a search expression in the query block.</p>
+    <p class="muted" role="status">{t('Enter a search expression in the query block.')}</p>
   {:else if error}
     <p class="muted" role="status">{error}</p>
   {:else if !page}
-    <p class="muted" role="status">Searching…</p>
+    <p class="muted" role="status">{t('Searching…')}</p>
   {:else if blocks}
     {#if displayedBlocks}
-      <ul aria-label="Matching blocks">
+      <ul aria-label={t('Matching blocks')}>
         {#each page.results as { path, matches } (path)}
           {#each matches as match (match.from)}
             <li>
               <button class="query-result" onclick={() => context.open(path, match)}>
                 <span class="block-excerpt">{match.text}</span>
-                <small>{path} · Line {match.line}</small>
+                <small>{t('{path} · Line {line}', { path, line: match.line })}</small>
               </button>
             </li>
           {/each}
         {/each}
       </ul>
       {#if displayedBlocks < totalBlocks}
-        <button class="secondary" disabled={pending} onclick={showMoreBlocks}>Show more</button>
+        <button class="secondary" disabled={pending} onclick={showMoreBlocks}>{t('Show more')}</button>
       {/if}
     {:else}
-      <p class="muted" role="status">No matching blocks.</p>
+      <p class="muted" role="status">{t('No matching blocks.')}</p>
     {/if}
   {:else if page.results.length}
     <ul>

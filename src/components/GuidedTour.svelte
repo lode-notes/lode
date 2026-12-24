@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { onMount, tick } from 'svelte';
   import type { Snippet } from 'svelte';
   import { clamp } from '../lib/layout';
@@ -22,24 +23,24 @@
     preferredSides?: Side[];
   };
 
-  const steps: TourStep[] = [
-    { title: 'Open a project', description: openProject, targets: ['[data-tour="open-project"]'] },
-    { title: 'Find your notes', description: findNotes, targets: ['#toggle-project-sidebar[aria-pressed="false"]', '#tab-files'] },
+  const steps: TourStep[] = $derived([
+    { title: t('Open a project'), description: openProject, targets: ['[data-tour="open-project"]'] },
+    { title: t('Find your notes'), description: findNotes, targets: ['#toggle-project-sidebar[aria-pressed="false"]', '#tab-files'] },
     {
-      title: 'Write in Markdown',
+      title: t('Write in Markdown'),
       description: writeMarkdown,
       targets: ['[data-lode-part="note-pane"][data-active] .editor-pane'],
       spotlightHeight: 130,
       preferredSides: ['bottom', 'right', 'left', 'top'],
     },
-    { title: 'Rearrange headings', description: rearrangeHeadings, targets: ['#dock-details.revealed #tab-outline', '#toggle-note-sidebar'] },
-    { title: 'Link your notes', description: linkNotes, targets: ['#dock-details.revealed #tab-backlinks', '#toggle-note-sidebar'] },
-    { title: 'Save your workspace', description: saveWorkspace, targets: ['[data-tour="workspaces"]'] },
-    { title: 'Quick Capture', description: quickCapture, targets: ['[data-tour="quick-capture"]'] },
-    { title: 'Find notes and commands', description: findCommands, targets: ['[data-tour="commands"]'] },
-    { title: 'Settings', description: openSettings, targets: ['[data-tour="settings"]'] },
-    { title: 'Lode Sync', description: sync, targets: ['[data-tour="sync"]'] },
-  ];
+    { title: t('Rearrange headings'), description: rearrangeHeadings, targets: ['#dock-details.revealed #tab-outline', '#toggle-note-sidebar'] },
+    { title: t('Link your notes'), description: linkNotes, targets: ['#dock-details.revealed #tab-backlinks', '#toggle-note-sidebar'] },
+    { title: t('Save your workspace'), description: saveWorkspace, targets: ['[data-tour="workspaces"]'] },
+    { title: t('Quick Capture'), description: quickCapture, targets: ['[data-tour="quick-capture"]'] },
+    { title: t('Find notes and commands'), description: findCommands, targets: ['[data-tour="commands"]'] },
+    { title: t('Settings'), description: openSettings, targets: ['[data-tour="settings"]'] },
+    { title: t('Lode Sync'), description: sync, targets: ['[data-tour="sync"]'] },
+  ]);
 
   const defaultSides: Side[] = ['right', 'left', 'bottom', 'top'];
   const margin = 12;
@@ -127,53 +128,52 @@
 
 {#snippet openProject()}
   {#if platform === 'mobile'}
-    A project holds your Markdown notes and attachments. Open one on this device, create a new one, or import a ZIP.
+    {t("A project holds your Markdown notes and attachments. Open one on this device, create a new one, or import a ZIP.")}
   {:else if platform === 'desktop'}
-    A project is a folder of Markdown notes and attachments. Choose <strong>Open folder…</strong> to use an existing folder or start with an empty one.
+    {t("A project is a folder of Markdown notes and attachments. Choose")} <strong>{t("Open folder…")}</strong> {t("to use an existing folder or start with an empty one.")}
   {:else}
-    You’re in the sample project. In Lode Desktop, <strong>Open project</strong> lets you choose a folder of Markdown notes and attachments.
+    {t("You’re in the sample project. In Lode Desktop,")} <strong>{t("Open project")}</strong> {t("lets you choose a folder of Markdown notes and attachments.")}
   {/if}
 {/snippet}
 
 {#snippet findNotes()}
-  Open the project sidebar and choose a note from <strong>Files</strong>.
+  {t('Open the project sidebar and choose a note from')} <strong>{t('Files')}</strong>.
 {/snippet}
 
 {#snippet writeMarkdown()}
-  Try <code># Heading</code>, <code>**bold**</code>, or <code>- List item</code>.
-  Live Preview formats as you type. Lode saves automatically.
+  {t('Try {heading}, {bold}, or {list}.', { heading: '# ' + t('Heading'), bold: '**' + t('Bold') + '**', list: '- ' + t('List item') })}
+  {t('Live Preview formats as you type. Lode saves automatically.')}
 {/snippet}
 
 {#snippet rearrangeHeadings()}
-  Open <strong>Outline</strong> in the note sidebar. Drag a heading by its level label, such as <strong>H2</strong>,
-  and drop it above or below a sibling heading to move the whole section.
+  {t('Open')} <strong>{t('Outline')}</strong> {t('in the note sidebar. Drag a heading by its level label, such as')} <strong>{t("H2")}</strong>{t(",\n  and drop it above or below a sibling heading to move the whole section.")}
 {/snippet}
 
 {#snippet linkNotes()}
-  Type <code>[[</code> and pick a note. <strong>Backlinks</strong> shows which notes link here.
+  {t('Type')} <code>[[</code> {t('and pick a note.')} <strong>{t('Backlinks')}</strong> {t('shows which notes link here.')}
 {/snippet}
 
 {#snippet saveWorkspace()}
-  Use <strong>Workspaces</strong> to save your open tabs, note views, and sidebars. Restore them when you want to pick up where you left off.
+  {t('Use')} <strong>{t('Workspaces')}</strong> {t('to save your open tabs, note views, and sidebars. Restore them when you want to pick up where you left off.')}
 {/snippet}
 
 {#snippet quickCapture()}
-  Quick Capture {#if platform === 'browser'}in the installed app {/if}adds a timestamped entry to <code>{capturePath}</code>. Jot something down and get back to your note.
+  {t("Quick Capture")} {#if platform === 'browser'}{t("in the installed app")} {/if}{t("adds a timestamped entry to")} <code>{capturePath}</code>{t(". Jot something down and get back to your note.")}
 {/snippet}
 
 {#snippet findCommands()}
-  Use the command palette to open notes or run commands.{#if paletteShortcut} Press <kbd>{paletteShortcut}</kbd> to open it.{/if}
+  {t("Use the command palette to open notes or run commands.")}{#if paletteShortcut} {t("Press")} <kbd>{paletteShortcut}</kbd> {t("to open it.")}{/if}
 {/snippet}
 
 {#snippet openSettings()}
-  Change editor preferences, switch themes, or set your own keyboard shortcuts.
+  {t("Change editor preferences, switch themes, or set your own keyboard shortcuts.")}
 {/snippet}
 
 {#snippet sync()}
-  Sync across devices and save encrypted backups to the cloud.
+  {t("Sync across devices and save encrypted backups to the cloud.")}
 {/snippet}
 
-<dialog class="guided-tour" aria-label="Lode guided tour" aria-describedby="tour-description" bind:this={dialog}
+<dialog class="guided-tour" aria-label={t('Lode guided tour')} aria-describedby="tour-description" bind:this={dialog}
   oncancel={(event) => { event.preventDefault(); dismiss(); }}>
   {#if spotlight}
     <div class="tour-spotlight" aria-hidden="true"
@@ -187,22 +187,22 @@
     style:left={`${position.left}px`} style:top={`${position.top}px`} style:--pointer={`${position.pointer}px`}>
     <div class="tour-content">
       <header>
-        <span class="tour-progress">Quick start · {index + 1}/{steps.length}</span>
+        <span class="tour-progress">{t('Quick start')} · {index + 1}/{steps.length}</span>
         {#if fromSettings}
           <SettingsBackButton onclick={() => dismiss()} />
         {:else}
-          <button class="tour-quiet" type="button" onclick={() => dismiss()}>Skip tour</button>
+          <button class="tour-quiet" type="button" onclick={() => dismiss()}>{t('Skip tour')}</button>
         {/if}
       </header>
       <h2 tabindex="-1" bind:this={heading}>{step.title}</h2>
       <p id="tour-description">{@render step.description()}</p>
       <footer>
-        {#if index > 0}<button class="tour-quiet" type="button" onclick={() => goTo(index - 1)}>Back</button>{/if}
+        {#if index > 0}<button class="tour-quiet" type="button" onclick={() => goTo(index - 1)}>{t('Back')}</button>{/if}
         <div class="tour-actions">
           <button class={last && opensync ? 'secondary' : 'primary'} type="button"
-            onclick={() => last ? dismiss() : goTo(index + 1)}>{last ? 'Done' : 'Next'}</button>
+            onclick={() => last ? dismiss() : goTo(index + 1)}>{last ? t('Done') : t('Next')}</button>
           {#if last && opensync}
-            <button class="primary" type="button" onclick={() => dismiss(opensync)}>Open Sync</button>
+            <button class="primary" type="button" onclick={() => dismiss(opensync)}>{t('Open Sync')}</button>
           {/if}
         </div>
       </footer>

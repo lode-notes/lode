@@ -1,4 +1,5 @@
-<script lang="ts">
+<script lang="ts">import { t } from '../../lib/i18n.svelte';
+
   import { onMount, type Snippet } from 'svelte';
   import X from '@lucide/svelte/icons/x';
 
@@ -35,7 +36,7 @@
   <header>
     <h2>{title}</h2>
     {@render actions?.()}
-    <button class="icon-button small" type="button" aria-label="Close lookup" title="Close lookup"
+    <button class="icon-button small" type="button" aria-label={t("Close lookup")} title={t("Close lookup")}
       bind:this={closeButton} onclick={() => onclose(true)}><X size={16} /></button>
   </header>
   {@render children()}

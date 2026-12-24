@@ -1,4 +1,5 @@
-<script lang="ts">
+<script lang="ts">import { t } from '../lib/i18n.svelte';
+
   import SettingsBackButton from './SettingsBackButton.svelte';
   import LodeDevicePairing from './LodeDevicePairing.svelte';
   import LodeSyncProjectBackups, { type ProjectBackup } from './LodeSyncProjectBackups.svelte';
@@ -559,7 +560,7 @@
 
 {#snippet noteEditor(path: string)}
   {#await loadEditor()}
-    <p role="status">Opening editor…</p>
+    <p role="status">{t('Opening editor…')}</p>
   {:then { default: Editor }}
     <div class="synced-editor">
       <Editor value={edit ?? ''} {path} {resolver} vault={null} {listPattern} {caret} {typography} {keyboard}
@@ -572,53 +573,53 @@
         oninserttemplate={() => {}} oninsertemoji={() => {}} oninsertfootnote={() => {}} />
     </div>
   {:catch}
-    <label>Markdown <textarea bind:value={edit} rows="12" disabled={busy}></textarea></label>
+    <label>{t("Markdown")} <textarea bind:value={edit} rows="12" disabled={busy}></textarea></label>
   {/await}
 {/snippet}
 
 {#snippet noteLimit(tooLarge: boolean)}
-  <p class="muted" role="status">{syncedNoteLimit}{#if tooLarge} Shorten this draft before saving.{/if}</p>
+  <p class="muted" role="status">{syncedNoteLimit}{#if tooLarge} {t("Shorten this draft before saving.")}{/if}</p>
 {/snippet}
 
-<section class="modal-form mobile-sync" aria-label="Synced projects" aria-busy={busy}>
+<section class="modal-form mobile-sync" aria-label={t('Synced projects')} aria-busy={busy}>
   {#if project}
     <div class="sync-actions">
-      <SettingsBackButton label="Back to synced projects" disabled={busy || captureOpen || edit !== undefined || renaming || deleting || renameProjectOpen} onclick={() => select('')} />
+      <SettingsBackButton label={t("Back to synced projects")} disabled={busy || captureOpen || edit !== undefined || renaming || deleting || renameProjectOpen} onclick={() => select('')} />
     </div>
     {#if renameProjectOpen}
       <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void renameProject(); }}>
-        <label>Project name on your synced devices <input bind:value={projectName} maxlength="80" disabled={busy} required /></label>
+        <label>{t("Project name on your synced devices")} <input bind:value={projectName} maxlength="80" disabled={busy} required /></label>
         <div class="sync-actions">
-          <button type="submit" class="primary" disabled={busy}>Save project name</button>
-          <SettingsBackButton label="Cancel rename" disabled={busy} onclick={() => { renameProjectOpen = false; }} />
+          <button type="submit" class="primary" disabled={busy}>{t("Save project name")}</button>
+          <SettingsBackButton label={t("Cancel rename")} disabled={busy} onclick={() => { renameProjectOpen = false; }} />
         </div>
       </form>
     {:else if attachmentView}
       <div class="sync-actions">
-        <SettingsBackButton label="Back from attachment" disabled={busy} onclick={closeAttachment} />
-        <a href={attachmentView.url} download={attachmentView.name}>Download {attachmentView.name}</a>
+        <SettingsBackButton label={t("Back from attachment")} disabled={busy} onclick={closeAttachment} />
+        <a href={attachmentView.url} download={attachmentView.name}>{t("Download")} {attachmentView.name}</a>
       </div>
       {#if attachmentView.image}<img class="synced-image" src={attachmentView.url} alt={attachmentView.name} />{/if}
     {:else if captureOpen}
       <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void saveCapture(); }}>
-        <label>New Inbox capture
+        <label>{t("New Inbox capture")}
           <textarea bind:this={captureInput} bind:value={draft} rows="6" disabled={busy} required></textarea>
         </label>
         {@render noteLimit(captureTooLarge)}
         <div class="sync-actions">
-          <button class="primary" type="submit" disabled={busy || !draft.trim() || captureTooLarge}>Save to Inbox</button>
+          <button class="primary" type="submit" disabled={busy || !draft.trim() || captureTooLarge}>{t("Save to Inbox")}</button>
           <SettingsBackButton label={draft ? 'Discard draft and go back' : 'Back to synced notes'} disabled={busy}
             onclick={() => { draft = ''; captureOpen = false; }} />
         </div>
       </form>
     {:else if newItem}
       <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void createNote(); }}>
-        <label>Note name <input bind:value={noteName} required disabled={busy} /></label>
+        <label>{t("Note name")} <input bind:value={noteName} required disabled={busy} /></label>
         {@render noteEditor(noteName.trim() ? markdownPath(noteName) : 'Untitled.md')}
         {@render noteLimit(editTooLarge)}
         <div class="sync-actions">
-          <button class="primary" type="submit" disabled={busy || !noteName.trim() || editTooLarge}>Create note</button>
-          <SettingsBackButton label="Discard new note" disabled={busy} onclick={finishEdit} />
+          <button class="primary" type="submit" disabled={busy || !noteName.trim() || editTooLarge}>{t("Create note")}</button>
+          <SettingsBackButton label={t("Discard new note")} disabled={busy} onclick={finishEdit} />
         </div>
       </form>
     {:else if openNote}
@@ -629,30 +630,30 @@
           {@render noteEditor(note.path)}
           {@render noteLimit(editTooLarge)}
           <div class="sync-actions">
-            <button class="primary" type="submit" disabled={busy || editTooLarge || edit === normalizeLineEndings(note.text)}>Save note</button>
+            <button class="primary" type="submit" disabled={busy || editTooLarge || edit === normalizeLineEndings(note.text)}>{t("Save note")}</button>
             <SettingsBackButton label={edit === normalizeLineEndings(note.text) ? 'Back to note' : 'Discard changes and go back'}
               disabled={busy} onclick={finishEdit} />
           </div>
         </form>
       {:else if renaming}
         <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void renameNote(note); }}>
-          <label>Note path <input bind:value={noteName} required disabled={busy} /></label>
+          <label>{t("Note path")} <input bind:value={noteName} required disabled={busy} /></label>
           <div class="sync-actions">
-            <button class="primary" type="submit" disabled={busy || !noteName.trim()}>Rename note</button>
-            <SettingsBackButton label="Cancel rename" disabled={busy} onclick={() => { renaming = false; }} />
+            <button class="primary" type="submit" disabled={busy || !noteName.trim()}>{t("Rename note")}</button>
+            <SettingsBackButton label={t("Cancel rename")} disabled={busy} onclick={() => { renaming = false; }} />
           </div>
         </form>
       {:else if deleting}
-        <p>Delete this note from all synced devices?</p>
+        <p>{t('Delete this note from all synced devices?')}</p>
         <div class="sync-actions">
-          <button class="secondary" disabled={busy} onclick={() => deleteNote(note)}>Delete note everywhere</button>
-          <SettingsBackButton label="Cancel deletion" disabled={busy} onclick={() => { deleting = false; }} />
+          <button class="secondary" disabled={busy} onclick={() => deleteNote(note)}>{t("Delete note everywhere")}</button>
+          <SettingsBackButton label={t("Cancel deletion")} disabled={busy} onclick={() => { deleting = false; }} />
         </div>
       {:else if history}
-        <h3>Version history</h3>
-        <SettingsBackButton label="Back to note" disabled={busy} onclick={closeHistory} />
+        <h3>{t('Version history')}</h3>
+        <SettingsBackButton label={t("Back to note")} disabled={busy} onclick={closeHistory} />
         {#if history.versions.length > 1}
-          <label>Compare with <select bind:value={compareWith} disabled={busy} onchange={() => { comparison = undefined; restoreOpen = false; }}>
+          <label>{t("Compare with")} <select bind:value={compareWith} disabled={busy} onchange={() => { comparison = undefined; restoreOpen = false; }}>
             {#each history.versions as version, index (version.revision)}
               <option value={version.revision}>{index === 0 ? 'Current cloud version' : new Date(version.recordedAt).toLocaleString()}</option>
             {/each}
@@ -666,9 +667,9 @@
               </li>
             {/each}
           </ul>
-        {:else}<p class="muted">No earlier versions are available.</p>{/if}
+        {:else}<p class="muted">{t("No earlier versions are available.")}</p>{/if}
         {#if history.before}
-          <button class="secondary" disabled={busy} onclick={() => run(() => loadHistory(note.item, history?.before ?? null))}>Load older versions</button>
+          <button class="secondary" disabled={busy} onclick={() => run(() => loadHistory(note.item, history?.before ?? null))}>{t("Load older versions")}</button>
         {/if}
         {#if comparison}
           {#key comparison}
@@ -678,14 +679,14 @@
             {#if restoreOpen}
               {@const earlier = history.versions.find(({ revision }) => revision === comparison?.older)}
               <section class="modal-form" aria-label={restoreFileVersion}>
-                <p>Use the note text from {earlier ? new Date(earlier.recordedAt).toLocaleString() : 'the earlier version'}.</p>
-                <p>Save to <strong>{note.path}</strong> on this phone. The name and folder stay the same. The restored text waits to sync.</p>
-                <p class="muted">If this note already has a queued edit, sync that edit first.</p>
+                <p>{t("Use the note text from")} {earlier ? new Date(earlier.recordedAt).toLocaleString() : 'the earlier version'}.</p>
+                <p>{t("Save to")} <strong>{note.path}</strong> {t("on this phone. The name and folder stay the same. The restored text waits to sync.")}</p>
+                <p class="muted">{t('If this note already has a queued edit, sync that edit first.')}</p>
                 <SyncQueuedEdits load={() => mobileQueuedEdits(project)}>
                   {#snippet children(checking)}
                     <div class="sync-actions">
                       <button class="primary" disabled={busy || checking} onclick={() => comparison && restoreText(note, comparison.older)}>{restoreFileVersion}</button>
-                      <SettingsBackButton label="Cancel restore" disabled={busy} onclick={() => { restoreOpen = false; }} />
+                      <SettingsBackButton label={t("Cancel restore")} disabled={busy} onclick={() => { restoreOpen = false; }} />
                     </div>
                   {/snippet}
                 </SyncQueuedEdits>
@@ -695,41 +696,41 @@
         {/if}
       {:else}
         <div class="sync-actions">
-          <SettingsBackButton label="Back to synced notes" disabled={busy} onclick={() => { openNote = undefined; }} />
+          <SettingsBackButton label={t("Back to synced notes")} disabled={busy} onclick={() => { openNote = undefined; }} />
           {#if note.conflict}
-            <button class="primary" disabled={busy} onclick={() => recover(note)}>Save as a new Inbox note</button>
+            <button class="primary" disabled={busy} onclick={() => recover(note)}>{t("Save as a new Inbox note")}</button>
           {:else}
-            <button class="primary" disabled={busy} onclick={() => beginEdit(note)}>Edit note</button>
-            <button class="secondary" disabled={busy} onclick={() => run(() => loadHistory(note.item, null))}>Version history</button>
-            <button class="secondary" disabled={busy} onclick={() => { noteName = note.path; renaming = true; }}>Rename</button>
-            <button class="secondary" disabled={busy} onclick={() => { deleting = true; }}>Delete…</button>
+            <button class="primary" disabled={busy} onclick={() => beginEdit(note)}>{t("Edit note")}</button>
+            <button class="secondary" disabled={busy} onclick={() => run(() => loadHistory(note.item, null))}>{t("Version history")}</button>
+            <button class="secondary" disabled={busy} onclick={() => { noteName = note.path; renaming = true; }}>{t("Rename")}</button>
+            <button class="secondary" disabled={busy} onclick={() => { deleting = true; }}>{t("Delete…")}</button>
           {/if}
         </div>
         {#if note.conflict}
           <div class="conflict-versions">
-            <article class="conflict-version" aria-label="Saved draft">
-              <h3>Saved draft</h3>
+            <article class="conflict-version" aria-label={t('Saved draft')}>
+              <h3>{t('Saved draft')}</h3>
               <p class="muted">{note.path}</p>
               <pre>{note.text}</pre>
             </article>
-            <article class="conflict-version" aria-label="Last downloaded version">
-              <h3>Last downloaded version</h3>
+            <article class="conflict-version" aria-label={t('Last downloaded version')}>
+              <h3>{t('Last downloaded version')}</h3>
               {#if conflictSource?.state === 'downloaded'}
                 <p class="muted">{conflictSource.note.path}</p>
                 <pre>{conflictSource.note.text}</pre>
               {:else if conflictSource?.state === 'deleted'}
-                <p class="muted">Sync downloaded a deletion for the original note.</p>
+                <p class="muted">{t('Sync downloaded a deletion for the original note.')}</p>
               {:else if conflictSource?.state === 'unavailable'}
-                <p class="muted">A matching version is unavailable on this device.</p>
+                <p class="muted">{t('A matching version is unavailable on this device.')}</p>
               {:else if conflictSourceError}
                 <p class="modal-error" role="alert">{conflictSourceError}</p>
               {:else}
-                <p class="muted" role="status">Loading the downloaded version…</p>
+                <p class="muted" role="status">{t('Loading the downloaded version…')}</p>
               {/if}
             </article>
           </div>
         {:else}
-          <article class="markdown-body" use:protectPreview aria-label="Markdown note">{@html renderMarkdown(note.text, { listPattern })}</article>
+          <article class="markdown-body" use:protectPreview aria-label={t('Markdown note')}>{@html renderMarkdown(note.text, { listPattern })}</article>
         {/if}
       {/if}
     {:else}
@@ -742,7 +743,7 @@
             if (!activityDetails) return;
             activityDetails.open = true;
             activityDetails.querySelector('summary')?.focus();
-          }}>Review changes</button>
+          }}>{t("Review changes")}</button>
         {:else}
           <button class="secondary" disabled={busy} onclick={onsync}>{status.kind === 'subscription' ? 'Check for downloads'
             : status.kind === 'attention' || status.kind === 'offline' ? 'Try again' : 'Sync now'}</button>
@@ -755,26 +756,26 @@
       {/key}
         {#if queuedNotes.length || noteConflicts.length || notesToRename.length || upload}
           <details bind:this={activityDetails} open={!!upload}>
-            <summary>Sync activity</summary>
+            <summary>{t('Sync activity')}</summary>
             {#if queuedNotes.length}
               <p>{status.kind === 'subscription' ? 'Notes saved on this device' : 'Notes waiting to upload'}</p>
               <ul class="sync-notes">{#each queuedNotes as note (note.item)}<li>{note.path}</li>{/each}</ul>
             {/if}
             {#if upload}
-              <p>Attachment saved on this phone</p>
+              <p>{t('Attachment saved on this phone')}</p>
               <ul class="sync-notes">
                 <li><strong>{upload.path}</strong> <span class="muted">· {uploadStatus}</span></li>
               </ul>
-              <button class="secondary" disabled={busy} onclick={listAttachments}>Manage queued attachment</button>
+              <button class="secondary" disabled={busy} onclick={listAttachments}>{t("Manage queued attachment")}</button>
             {/if}
             {#if notesToRename.length}
-              <p>Open a saved note to shorten its path.</p>
+              <p>{t('Open a saved note to shorten its path.')}</p>
               <ul class="sync-notes">{#each notesToRename as note (note.item)}
                 <li><button class="backlink" disabled={busy} onclick={() => read(note)}>{note.path}</button></li>
               {/each}</ul>
             {/if}
             {#if noteConflicts.length}
-              <p>Saved copies to review</p>
+              <p>{t('Saved copies to review')}</p>
               <ul class="sync-notes">{#each noteConflicts as note (note.item)}
                 <li><button class="backlink" disabled={busy} onclick={() => read(note)}>{note.path}</button></li>
               {/each}</ul>
@@ -785,9 +786,9 @@
         <button class="primary" disabled={busy} onclick={() => run(async () => {
           const saved = localProjects.find(({ id }) => id === project);
           if (saved) await onopen(saved);
-        })}>Open in workspace</button>
-        <button class="secondary" disabled={busy} onclick={beginNewNote}>New note</button>
-        <button class="secondary" disabled={busy} onclick={() => { captureOpen = true; }}>Quick capture to Inbox</button>
+        })}>{t("Open in workspace")}</button>
+        <button class="secondary" disabled={busy} onclick={beginNewNote}>{t("New note")}</button>
+        <button class="secondary" disabled={busy} onclick={() => { captureOpen = true; }}>{t("Quick capture to Inbox")}</button>
         <button class="secondary" disabled={busy} onclick={listAttachments}>{showAttachments ? 'Refresh attachments' : 'Attachments'}</button>
       </div>
       {#key project}
@@ -802,11 +803,11 @@
           }} />
       {/key}
       {#if showAttachments}
-        <h3 bind:this={attachmentHeading} tabindex="-1">Attachments</h3>
-        <p class="muted">Choose Keep offline before going offline. Lode saves the current version on this phone.</p>
+        <h3 bind:this={attachmentHeading} tabindex="-1">{t("Attachments")}</h3>
+        <p class="muted">{t('Choose Keep offline before going offline. Lode saves the current version on this phone.')}</p>
       {/if}
       {#if showAttachments && attachments}
-        <button class="secondary" disabled={busy || !!upload} onclick={() => attachmentPicker?.click()}>Add attachment</button>
+        <button class="secondary" disabled={busy || !!upload} onclick={() => attachmentPicker?.click()}>{t("Add attachment")}</button>
         <input bind:this={attachmentPicker} type="file" hidden accept="image/*,application/pdf,audio/*,video/*" onchange={(event) => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = '';
@@ -814,24 +815,24 @@
         }} />
         {#if upload}
           {#if discardingAttachment}
-            <p>Discard the queued upload? Any note link to an attachment that hasn’t uploaded will stop working.</p>
+            <p>{t('Discard the queued upload? Any note link to an attachment that hasn’t uploaded will stop working.')}</p>
             <div class="sync-actions">
-              <button class="secondary" disabled={busy} onclick={discardAttachment}>Discard upload</button>
-              <SettingsBackButton label="Keep queued upload" disabled={busy} onclick={() => { discardingAttachment = false; }} />
+              <button class="secondary" disabled={busy} onclick={discardAttachment}>{t("Discard upload")}</button>
+              <SettingsBackButton label={t("Keep queued upload")} disabled={busy} onclick={() => { discardingAttachment = false; }} />
             </div>
           {:else if upload.renamePath !== null}
             <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void renameQueuedAttachment(event.currentTarget); }}>
-              <p>This attachment was saved on this device. Shorten its path to continue uploading.</p>
-              <label>Attachment path <input name="path" value={upload.renamePath} required disabled={busy} /></label>
-              <button class="primary" type="submit" disabled={busy}>Rename queued attachment</button>
+              <p>{t('This attachment was saved on this device. Shorten its path to continue uploading.')}</p>
+              <label>{t("Attachment path")} <input name="path" value={upload.renamePath} required disabled={busy} /></label>
+              <button class="primary" type="submit" disabled={busy}>{t("Rename queued attachment")}</button>
             </form>
           {:else}
             <p role="status">{fileName(upload.path)} · {uploadStatus}</p>
-            <button class="secondary" disabled={busy} onclick={() => { discardingAttachment = true; }}>Discard queued upload…</button>
+            <button class="secondary" disabled={busy} onclick={() => { discardingAttachment = true; }}>{t("Discard queued upload…")}</button>
           {/if}
         {/if}
         {#if attachments.length}
-          <ul class="sync-notes" aria-label="Synced attachments">
+          <ul class="sync-notes" aria-label={t('Synced attachments')}>
             {#each attachments as attachment (attachment.item)}
               <li>
                 <button class="backlink" disabled={busy} onclick={() => openAttachment(attachment)}>{attachment.path}{attachment.pending ? ' · Queued' : ''}</button>
@@ -842,31 +843,31 @@
                   </button>
                 </div>
                 {#if !attachment.pending}
-                  <details><summary>Manage {fileName(attachment.path)}</summary>
+                  <details><summary>{t("Manage")} {fileName(attachment.path)}</summary>
                     <div class="sync-actions">
                       <button class="secondary" disabled={busy || !!upload} onclick={() => {
                         attachmentDestination = attachment.path;
                         attachmentAction = { kind: 'rename', file: attachment };
-                      }}>Move or rename</button>
-                      <button class="secondary" disabled={busy || !!upload} onclick={() => { attachmentAction = { kind: 'replace', file: attachment }; }}>Replace file</button>
-                      <button class="secondary" disabled={busy || !!upload} onclick={() => { attachmentAction = { kind: 'delete', file: attachment }; }}>Delete from Sync…</button>
+                      }}>{t("Move or rename")}</button>
+                      <button class="secondary" disabled={busy || !!upload} onclick={() => { attachmentAction = { kind: 'replace', file: attachment }; }}>{t("Replace file")}</button>
+                      <button class="secondary" disabled={busy || !!upload} onclick={() => { attachmentAction = { kind: 'delete', file: attachment }; }}>{t("Delete from Sync…")}</button>
                     </div>
                   </details>
                 {/if}
               </li>
             {/each}
           </ul>
-        {:else}<p class="muted">No attachments available.</p>{/if}
+        {:else}<p class="muted">{t("No attachments available.")}</p>{/if}
         {#if attachmentAction}
           {@const action = attachmentAction}
           <div class="modal-form" role="group" aria-label={`Change ${fileName(action.file.path)}`}>
             {#if action.kind === 'rename'}
               <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void changeAttachment(); }}>
-                <label>New attachment path <input bind:value={attachmentDestination} required disabled={busy} /></label>
-                <button class="primary" type="submit" disabled={busy || !attachmentDestination.trim()}>Queue move</button>
+                <label>{t("New attachment path")} <input bind:value={attachmentDestination} required disabled={busy} /></label>
+                <button class="primary" type="submit" disabled={busy || !attachmentDestination.trim()}>{t("Queue move")}</button>
               </form>
             {:else if action.kind === 'replace'}
-              <label>Replace {fileName(action.file.path)}
+              <label>{t("Replace")} {fileName(action.file.path)}
                 <input disabled={busy} type="file" accept="image/*,application/pdf,audio/*,video/*" onchange={(event) => {
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = '';
@@ -874,14 +875,14 @@
                 }} />
               </label>
             {:else}
-              <p>Delete {action.file.path} from Sync? Existing links may stop working.</p>
-              <button class="secondary" disabled={busy} onclick={changeAttachment}>Queue deletion</button>
+              <p>{t("Delete")} {action.file.path} {t("from Sync? Existing links may stop working.")}</p>
+              <button class="secondary" disabled={busy} onclick={changeAttachment}>{t("Queue deletion")}</button>
             {/if}
-            <SettingsBackButton label="Cancel attachment change" disabled={busy} onclick={() => { attachmentAction = undefined; }} />
+            <SettingsBackButton label={t("Cancel attachment change")} disabled={busy} onclick={() => { attachmentAction = undefined; }} />
           </div>
         {/if}
       {/if}
-      <h3>Synced notes</h3>
+      <h3>{t('Synced notes')}</h3>
       {#if notes.length}
         <ul class="sync-notes">
           {#each notes as note (`${note.item}:${note.state === 'conflict'}`)}
@@ -891,14 +892,14 @@
           {/each}
         </ul>
       {:else if !listError}
-        <p class="muted">No notes saved for offline reading yet.</p>
+        <p class="muted">{t('No notes saved for offline reading yet.')}</p>
       {/if}
-      <details><summary>Project sync settings</summary>
-        <p class="muted">Project ID <code>{project}</code></p>
+      <details><summary>{t('Project sync settings')}</summary>
+        <p class="muted">{t("Project ID")} <code>{project}</code></p>
         <button class="secondary" disabled={busy} onclick={() => {
           projectName = localProjects.find(({ id }) => id === project)?.name ?? '';
           renameProjectOpen = true;
-        }}>Name this project</button>
+        }}>{t("Name this project")}</button>
       </details>
     {/if}
   {:else}
@@ -907,7 +908,7 @@
       <button class="primary" disabled={busy} onclick={listCloud}>{cloudProjects ? 'Refresh cloud projects' : 'Find cloud projects'}</button>
     </SyncStatusCard>
     {#if localProjects.length}
-      <h3>Available offline</h3>
+      <h3>{t('Available offline')}</h3>
       <ul class="sync-notes">
         {#each localProjects as { id, name } (id)}
           <li><button class="backlink" disabled={busy} onclick={() => select(id)}>{mobileSyncProjectName(id, name)}</button></li>
@@ -919,18 +920,18 @@
       {#if locked.length}
         <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void unlock(); }}>
           {#if locked.length > 1}
-            <label>Cloud project
+            <label>{t("Cloud project")}
               <select bind:value={unlockProject} disabled={busy} required onchange={() => {
                 secret = '';
                 showUnlockSecret = useAsPassphrase = false;
               }}>
-                <option value="">Choose the matching project</option>
+                <option value="">{t('Choose the matching project')}</option>
                 {#each locked as id (id)}<option value={id}>{mobileSyncProjectName(id)}</option>{/each}
               </select>
             </label>
           {/if}
-          <p class="muted">You’re signed in. Enter the passphrase you chose for this project or the recovery key you saved during setup. If the project is unlocked on another device, you can also use device approval below.</p>
-          <label>Sync passphrase or recovery key
+          <p class="muted">{t('You’re signed in. Enter the passphrase you chose for this project or the recovery key you saved during setup. If the project is unlocked on another device, you can also use device approval below.')}</p>
+          <label>{t("Sync passphrase or recovery key")}
             <input bind:value={secret} type={showUnlockSecret ? 'text' : 'password'} autocomplete="off"
               autocapitalize="off" spellcheck="false" maxlength="1024" disabled={busy} required />
           </label>
@@ -939,9 +940,9 @@
               {showUnlockSecret ? 'Hide' : 'Show'} {recovery && !useAsPassphrase ? 'recovery key' : 'passphrase'}
             </button>
           </div>
-          {#if recovery}<label class="sync-check"><input type="checkbox" bind:checked={useAsPassphrase} disabled={busy} /> Treat this as a passphrase</label>{/if}
-          <label>Project name on this device <input bind:value={projectName} maxlength="80" disabled={busy} /></label>
-          <button class="primary" type="submit" disabled={busy || !unlockProject || !secret}>Unlock and open project</button>
+          {#if recovery}<label class="sync-check"><input type="checkbox" bind:checked={useAsPassphrase} disabled={busy} /> {t("Treat this as a passphrase")}</label>{/if}
+          <label>{t("Project name on this device")} <input bind:value={projectName} maxlength="80" disabled={busy} /></label>
+          <button class="primary" type="submit" disabled={busy || !unlockProject || !secret}>{t("Unlock and open project")}</button>
         </form>
         {#if unlockProject}
           {@const id = unlockProject}
@@ -957,7 +958,7 @@
           {/key}
         {/if}
       {:else}
-        <p class="muted">No additional cloud projects are available.</p>
+        <p class="muted">{t('No additional cloud projects are available.')}</p>
       {/if}
     {/if}
   {/if}

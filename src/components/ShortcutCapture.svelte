@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { eventChord } from '../lib/keyboard';
 
   let { title, onbinding, oncancel }: {
@@ -21,8 +22,8 @@
 </script>
 
 <input class="shortcut-capture" readonly data-shortcut-capture use:focusInput onkeydown={captureKey}
-  aria-label={`New shortcut for ${title}`} placeholder="Press a shortcut" />
-<button class="secondary" onclick={oncancel}>Cancel</button>
+  aria-label={t('New shortcut for {title}', { title })} placeholder={t('Press a shortcut')} />
+<button class="secondary" onclick={oncancel}>{t('Cancel')}</button>
 {#if feedback}<p class="modal-error shortcut-capture-feedback" role="status">{feedback}</p>{/if}
 
 <script lang="ts" module>

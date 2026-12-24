@@ -5,6 +5,7 @@
   import { externalUrl, isMarkdown, linkFragment, noteTitle } from '../lib/paths';
   import type { VaultLink } from '../lib/paths';
   import type { Workspace } from '../lib/workspace.svelte';
+  import { t } from '../lib/i18n.svelte';
 
   let { root, model }: { root: HTMLElement; model: Workspace } = $props();
 
@@ -44,7 +45,7 @@
     const fragment = linkFragment(link.target);
     const excerpt = source === undefined ? undefined : noteHoverExcerpt(source, fragment);
     info = { title: noteTitle(path), heading: excerpt?.heading,
-      text: excerpt?.text || (excerpt ? 'No text to preview.' : 'Preview unavailable.') };
+      text: excerpt?.text || (excerpt ? t('No text to preview.') : t('Preview unavailable.')) };
     await tick();
     if (signal.aborted || !popup || !anchor.isConnected) return;
 

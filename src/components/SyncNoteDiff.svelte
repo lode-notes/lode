@@ -1,5 +1,6 @@
 <script lang="ts">
   import { diffArrays } from 'diff';
+  import { t } from '../lib/i18n.svelte';
 
   let { before, after, beforeLabel, afterLabel }: {
     before: string | null; after: string | null; beforeLabel: string; afterLabel: string;
@@ -42,24 +43,24 @@
 </script>
 
 {#if before === null || after === null}
-  <p>{before === null ? beforeLabel : afterLabel} has no note text.</p>
+  <p>{t('{label} has no note text.', { label: before === null ? beforeLabel : afterLabel })}</p>
 {/if}
 {#if changes?.every((part) => !part.added && !part.removed)}
-  <p>The note text matches.</p>
+  <p>{t('The note text matches.')}</p>
 {:else if !changes}
-  <p>This change is too large to highlight line by line.</p>
+  <p>{t('This change is too large to highlight line by line.')}</p>
   <div class="recovery-compare">
     <label>{beforeLabel}<textarea readonly rows="10" value={before ?? ''}></textarea></label>
     <label>{afterLabel}<textarea readonly rows="10" value={after ?? ''}></textarea></label>
   </div>
 {:else}
   <div class="labels"><strong>{beforeLabel}</strong><strong>{afterLabel}</strong></div>
-  <div class="legend"><span class="removed">− Removed</span><span class="added">+ Added</span></div>
+  <div class="legend"><span class="removed">− {t('Removed')}</span><span class="added">+ {t('Added')}</span></div>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll the diff.) -->
-  <div class="diff" role="region" aria-label="Changes between the two versions" tabindex="0">
+  <div class="diff" role="region" aria-label={t('Changes between the two versions')} tabindex="0">
     {#each rows.slice(0, visible) as row}
       {#if row.skipped}
-        <p class="skip">{row.skipped} unchanged lines</p>
+        <p class="skip">{t('{count} unchanged lines', { count: row.skipped })}</p>
       {:else}
         <div class="row" class:changed={row.change}>
           <pre class="left" class:removed={row.change && row.left !== undefined} class:empty={row.left === undefined}><span aria-hidden="true">{row.change && row.left !== undefined ? '−' : ' '}</span>{row.left ?? ''}</pre>
@@ -68,7 +69,7 @@
       {/if}
     {/each}
   </div>
-  {#if rows.length > visible}<button class="secondary" onclick={() => { visible += 250; }}>Show more lines</button>{/if}
+  {#if rows.length > visible}<button class="secondary" onclick={() => { visible += 250; }}>{t('Show more lines')}</button>{/if}
 {/if}
 
 <style>

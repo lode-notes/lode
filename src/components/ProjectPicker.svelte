@@ -9,6 +9,7 @@
   import Search from '@lucide/svelte/icons/search';
   import Star from '@lucide/svelte/icons/star';
   import X from '@lucide/svelte/icons/x';
+  import { t } from '../lib/i18n.svelte';
   import { DesktopVault } from '../lib/vault';
 
   interface Props {
@@ -34,8 +35,8 @@
   let results = $state<HTMLDivElement>();
 
   const groups = $derived([
-    { id: 'favorite-projects', title: 'Favorites', roots: favorites, favorite: true },
-    { id: 'recent-projects', title: 'Recent projects', roots: recent.filter((root) => !favorites.includes(root)), favorite: false },
+    { id: 'favorite-projects', title: t('Favorites'), roots: favorites, favorite: true },
+    { id: 'recent-projects', title: t('Recent projects'), roots: recent.filter((root) => !favorites.includes(root)), favorite: false },
   ]);
   const terms = $derived(query.trim().toLowerCase().replaceAll('\\', '/').split(/\s+/).filter(Boolean));
   const visibleGroups = $derived(groups.map((group) => ({ ...group, projects: group.roots
@@ -86,8 +87,8 @@
 
 <header class="picker-titlebar">
   <FolderOpen size={16} />
-  <h2 id="modal-title">Open project</h2>
-  <button type="button" class="icon-button" aria-label="Close dialog" title="Close" disabled={busy} onclick={onclose}><X size={17} /></button>
+  <h2 id="modal-title">{t('Open project')}</h2>
+  <button type="button" class="icon-button" aria-label={t('Close dialog')} title={t('Close')} disabled={busy} onclick={onclose}><X size={17} /></button>
 </header>
 
 <div class="picker-body" class:expanded>
@@ -95,29 +96,29 @@
     {#if current}
       <div class="current-project">
         <CircleCheck size={16} />
-        <div><small>Current project</small><strong title={current.root}>{current.name}</strong></div>
+        <div><small>{t('Current project')}</small><strong title={current.root}>{current.name}</strong></div>
       </div>
     {/if}
 
-    {#if !desktop}<p class="picker-message">Use the Lode desktop app to open a local project.</p>{/if}
+    {#if !desktop}<p class="picker-message">{t('Use the Lode desktop app to open a local project.')}</p>{/if}
     <div class="picker-actions">
       <button type="button" class="picker-action browse" bind:this={browse} disabled={busy || !desktop} onclick={() => onopen()}>
-        <FolderOpen size={17} /> <span>Open folder…</span>
+        <FolderOpen size={17} /> <span>{t('Open folder…')}</span>
       </button>
       <button type="button" class="picker-action recent-toggle" bind:this={disclosure} aria-expanded={expanded}
         aria-controls={expanded ? 'project-picker-recents' : undefined} disabled={busy}
         onclick={() => { if (!dismissRecent()) void showRecent(); }}
         onkeydown={(event) => { if (event.key === 'ArrowRight' && !expanded) { event.preventDefault(); void showRecent(); } }}>
-        <History size={17} /> <span>Recent projects</span> <ChevronRight class="recent-arrow" size={15} />
+        <History size={17} /> <span>{t('Recent projects')}</span> <ChevronRight class="recent-arrow" size={15} />
       </button>
       {#if onnewwindow}
         <button type="button" class="picker-action" disabled={busy} onclick={() => onnewwindow?.()}>
-          <ExternalLink size={17} /> <span>Open in new window…</span>
+          <ExternalLink size={17} /> <span>{t('Open in new window…')}</span>
         </button>
       {/if}
       {#if onsample}
         <button type="button" class="picker-action" disabled={busy} onclick={onsample}>
-          <BookOpen size={17} /> <span>Open sample project</span>
+          <BookOpen size={17} /> <span>{t('Open sample project')}</span>
         </button>
       {/if}
     </div>
@@ -125,10 +126,10 @@
   </div>
 
   {#if expanded}
-    <section id="project-picker-recents" class="recent-pane" aria-label="Recent projects">
+    <section id="project-picker-recents" class="recent-pane" aria-label={t('Recent projects')}>
       <label class="recent-search">
         <Search size={16} />
-        <input type="search" aria-label="Filter recent projects" placeholder="Filter by name or path…" autocomplete="off"
+        <input type="search" aria-label={t('Filter recent projects')} placeholder={t('Filter by name or path…')} autocomplete="off"
           bind:this={search} bind:value={query} onkeydown={navigateRecent} />
       </label>
       <div class="recent-results" bind:this={results}>
@@ -142,22 +143,22 @@
                   aria-current={active ? 'true' : undefined} onclick={() => onopen(root)} onkeydown={navigateRecent}>
                   <FolderOpen size={16} />
                   <span><strong>{name}</strong><small title={root}>{root}</small></span>
-                  {#if active}<CircleCheck size={15} aria-label="Current project" />{/if}
+                  {#if active}<CircleCheck size={15} aria-label={t('Current project')} />{/if}
                 </button>
                 <button type="button" class="icon-button" class:favorite data-project-favorite={root} disabled={busy}
-                  aria-label={`${favorite ? 'Remove from favorites' : 'Add to favorites'}: ${name}`}
-                  title={favorite ? 'Remove from favorites' : 'Add to favorites'} onclick={() => toggleFavorite(root)}>
+                  aria-label={favorite ? t('Remove {name} from favorites', { name }) : t('Add {name} to favorites', { name })}
+                  title={favorite ? t('Remove from favorites') : t('Add to favorites')} onclick={() => toggleFavorite(root)}>
                   <Star size={15} fill={favorite ? 'currentColor' : 'none'} />
                 </button>
                 {#if onnewwindow}
-                  <button type="button" class="icon-button" disabled={busy} aria-label={`Open ${name} in new window`}
-                    title="Open in new window" onclick={() => onnewwindow?.(root)}><ExternalLink size={15} /></button>
+                  <button type="button" class="icon-button" disabled={busy} aria-label={t('Open {name} in new window', { name })}
+                    title={t('Open in new window')} onclick={() => onnewwindow?.(root)}><ExternalLink size={15} /></button>
                 {/if}
               </li>
             {/each}
           </ul>
         {:else}
-          <p class="picker-message" role="status">{terms.length ? 'No matching projects.' : 'No recent projects yet.'}</p>
+          <p class="picker-message" role="status">{terms.length ? t('No matching projects.') : t('No recent projects yet.')}</p>
         {/each}
       </div>
     </section>

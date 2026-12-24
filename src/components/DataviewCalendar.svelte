@@ -4,6 +4,7 @@
   import { calendarDate, monthWeeks } from '../lib/journal';
   import { templateDate } from '../lib/templates';
   import type { EvaluatedGroup, EvaluatedRow } from '../lib/bases/evaluate';
+  import { t } from '../lib/i18n.svelte';
 
   let { groups, indexing, onopen }: {
     groups: readonly EvaluatedGroup[]; indexing: boolean; onopen: (path: string) => void;
@@ -38,20 +39,20 @@
 </script>
 
 {#if dates.length === 0}
-  <p class="muted status" role="status">{indexing ? 'Indexing…' : 'No dated notes match this query.'}</p>
+  <p class="muted status" role="status">{indexing ? t('Indexing…') : t('No dated notes match this query.')}</p>
 {:else}
   <div class="calendar-month">
-    <button type="button" class="icon-button" aria-label="Previous month with results" disabled={!previousMonth}
+    <button type="button" class="icon-button" aria-label={t('Previous month with results')} disabled={!previousMonth}
       onclick={() => chosenMonth = previousMonth ?? monthValue}><ChevronLeft size={18} /></button>
-    <input type="month" aria-label="Calendar month" min="0001-01" max="9999-12" value={monthValue} onchange={(event) => {
+    <input type="month" aria-label={t('Calendar month')} min="0001-01" max="9999-12" value={monthValue} onchange={(event) => {
       const input = event.currentTarget;
       if (/^(?!0000)\d{4}-(?:0[1-9]|1[0-2])$/u.test(input.value)) chosenMonth = input.value;
       else input.value = monthValue;
     }} />
-    <button type="button" class="icon-button" aria-label="Next month with results" disabled={!nextMonth}
+    <button type="button" class="icon-button" aria-label={t('Next month with results')} disabled={!nextMonth}
       onclick={() => chosenMonth = nextMonth ?? monthValue}><ChevronRight size={18} /></button>
   </div>
-  <table class="calendar-grid" aria-label="Dataview calendar">
+  <table class="calendar-grid" aria-label={t('Dataview calendar')}>
     <thead><tr>{#each labels as label}<th scope="col">{label}</th>{/each}</tr></thead>
     <tbody>
       {#each weeks as week (templateDate(week[0]))}
@@ -62,7 +63,7 @@
             <td>
               {#if date.getMonth() === month.getMonth()}
                 {#if count}
-                  <button type="button" aria-label={`${readableDate.format(date)}, ${count} ${count === 1 ? 'note' : 'notes'}`}
+                  <button type="button" aria-label={t('{date}, {count} {notes}', { date: readableDate.format(date), count, notes: count === 1 ? t('note') : t('notes') })}
                     aria-pressed={day === selectedDay} aria-current={day === today ? 'date' : undefined}
                     onclick={() => { chosenMonth = monthValue; chosenDay = day; }}>
                     {date.getDate()} <span class="date-count" aria-hidden="true">{count}</span>
@@ -78,15 +79,15 @@
     </tbody>
   </table>
   {#if selectedDay}
-    <ul class="day-notes" aria-label={`Notes for ${selectedDay}`}>
+    <ul class="day-notes" aria-label={t('Notes for {date}', { date: selectedDay })}>
       {#each days.get(selectedDay) ?? [] as { row } (row.path)}
         <li><button type="button" title={row.path} onclick={() => onopen(row.path)}>{row.name}</button></li>
       {/each}
     </ul>
   {:else}
-    <p class="muted status">No dated notes this month.</p>
+    <p class="muted status">{t('No dated notes this month.')}</p>
   {/if}
-  {#if indexing}<p class="muted status" role="status">Indexing…</p>{/if}
+  {#if indexing}<p class="muted status" role="status">{t('Indexing…')}</p>{/if}
 {/if}
 
 <style>

@@ -1,4 +1,5 @@
-<script lang="ts">
+<script lang="ts">import { t } from '../lib/i18n.svelte';
+
   import { tick } from 'svelte';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
@@ -122,7 +123,7 @@
     if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) menuOpen = false;
   }}>
   {#if paneNumber}
-    <span class="note-pane-number" title={`Pane ${paneNumber}`} aria-hidden="true">{paneNumber}</span>
+    <span class="note-pane-number" title={t('Pane {number}', { number: paneNumber })} aria-hidden="true">{paneNumber}</span>
   {/if}
   <div class="note-tab-strip" role={pane.tabs.length ? 'tablist' : undefined} aria-label={pane.tabs.length ? label : undefined} bind:this={strip}>
     {#each pane.tabs as tab, index (tab.path)}
@@ -133,7 +134,7 @@
           onclick={() => onopen(tab.path)} onkeydown={(event) => tabKeys(event, index)} oncontextmenu={(event) => oncontextmenu(event, tab)}>
           {#if tab.pinned}<Pin size={12} aria-hidden="true" />{/if}{@render tabIcon(tab.path)}<span>{title}</span>
         </button>
-        <button class="icon-button note-tab-close" type="button" aria-label={`Close tab: ${title}`} title="Close tab" {disabled}
+          <button class="icon-button note-tab-close" type="button" aria-label={t('Close tab: {title}', { title })} title={t('Close tab')} {disabled}
           tabindex={pane.active === tab.path ? 0 : -1}
           onclick={(event) => closeFromTab(tab.path, event.currentTarget)}><X size={13} /></button>
       </div>
@@ -142,17 +143,17 @@
     {/each}
   </div>
   {#if onnew}
-    <button class="icon-button small note-tab-add" type="button" aria-label="New tab" title="New tab"
+    <button class="icon-button small note-tab-add" type="button" aria-label={t('New tab')} title={t('New tab')}
       {disabled} onclick={onnew}><Plus size={18} /></button>
   {/if}
-  <button class="icon-button small note-tabs-trigger" aria-label="Open files and tab actions" title="Open files, tab actions, and pane sidebars"
+  <button class="icon-button small note-tabs-trigger" aria-label={t('Open files and tab actions')} title={t('Open files, tab actions, and pane sidebars')}
     aria-expanded={menuOpen} aria-controls={`${id}-tabs-menu`} bind:this={trigger} onclick={toggleMenu}
     {disabled}>
     <ChevronDown size={17} />
   </button>
-  <div class="note-tabs-menu" id={`${id}-tabs-menu`} hidden={!menuOpen} role="group" aria-label="Open files and tab actions" bind:this={menu}>
+  <div class="note-tabs-menu" id={`${id}-tabs-menu`} hidden={!menuOpen} role="group" aria-label={t('Open files and tab actions')} bind:this={menu}>
     {#if pane.tabs.length}
-      <ul class="note-menu-files" aria-label="Open files">
+      <ul class="note-menu-files" aria-label={t('Open files')}>
         {#each pane.tabs as tab (tab.path)}
           {@const title = titleFor(tab.path)}
           <li class="note-menu-row">
@@ -160,27 +161,27 @@
               title={tab.path} {disabled} onclick={() => closeMenu(() => onopen(tab.path))}>
               <Check size={14} aria-hidden="true" />{@render tabIcon(tab.path)}<span>{title}</span>
             </button>
-            <button class="icon-button small" aria-label={`${tab.pinned ? 'Unpin' : 'Pin'} ${title}`} aria-pressed={tab.pinned}
-              title={tab.pinned ? 'Unpin tab' : 'Pin tab'} {disabled} onclick={() => onpin(tab.path)}><Pin size={14} /></button>
+            <button class="icon-button small" aria-label={t('{action} {name}', { action: tab.pinned ? t('Unpin') : t('Pin'), name: title })} aria-pressed={tab.pinned}
+              title={tab.pinned ? t('Unpin tab') : t('Pin tab')} {disabled} onclick={() => onpin(tab.path)}><Pin size={14} /></button>
             {#if ondetach && !customTitle?.(tab.path)}
-              <button class="icon-button small" aria-label={`Move ${title} to new window`} title="Move tab to new window" {disabled}
+              <button class="icon-button small" aria-label={`Move ${title} to new window`} title={t('Move tab to new window')} {disabled}
                 onclick={() => closeMenu(() => ondetach?.(tab.path))}><ExternalLink size={14} /></button>
             {/if}
-            <button class="icon-button small" aria-label={`Close ${title}`} title="Close tab" {disabled}
+            <button class="icon-button small" aria-label={`Close ${title}`} title={t('Close tab')} {disabled}
               onclick={() => closeMenu(() => onclose(tab.path))}><X size={15} /></button>
           </li>
         {/each}
       </ul>
     {/if}
-    <div class="note-menu-history" role="group" aria-label="Tab actions">
+    <div class="note-menu-history" role="group" aria-label={t('Tab actions')}>
       {#if pane.active}
-        <button {disabled} onclick={() => closeMenu(() => onmovetab(trigger, pane.active))}><ArrowLeftRight size={15} /> Move current tab</button>
+        <button {disabled} onclick={() => closeMenu(() => onmovetab(trigger, pane.active))}><ArrowLeftRight size={15} /> {t("Move current tab")}</button>
       {/if}
-      <button disabled={disabled || pane.position <= 0} onclick={() => closeMenu(() => onstep(-1))}><ArrowLeft size={15} /> Previous file</button>
-      <button disabled={disabled || pane.position >= pane.history.length - 1} onclick={() => closeMenu(() => onstep(1))}><ArrowRight size={15} /> Next file</button>
-      <button disabled={disabled || !pane.closed.length} onclick={() => closeMenu(onreopen)}><History size={15} /> Reopen closed file</button>
+      <button disabled={disabled || pane.position <= 0} onclick={() => closeMenu(() => onstep(-1))}><ArrowLeft size={15} /> {t("Previous file")}</button>
+      <button disabled={disabled || pane.position >= pane.history.length - 1} onclick={() => closeMenu(() => onstep(1))}><ArrowRight size={15} /> {t("Next file")}</button>
+      <button disabled={disabled || !pane.closed.length} onclick={() => closeMenu(onreopen)}><History size={15} /> {t("Reopen closed file")}</button>
     </div>
-    <div class="note-menu-sidebars" role="group" aria-label="Pane sidebars">
+    <div class="note-menu-sidebars" role="group" aria-label={t('Pane sidebars')}>
       {#each sides as side}
         <label>{side === 'left' ? 'Left sidebar (Files)' : 'Right sidebar (Outline)'}
           <select value={pane.sidebars?.[side] ?? 'hidden'} {disabled}
@@ -192,7 +193,7 @@
     </div>
   </div>
   {#if onclosepane}
-    <button class="icon-button small note-pane-close" type="button" aria-label="Close pane" title="Close pane and keep its tabs" {disabled}
+    <button class="icon-button small note-pane-close" type="button" aria-label={t('Close pane')} title={t('Close pane and keep its tabs')} {disabled}
       onclick={onclosepane}><X size={16} /></button>
   {/if}
 </div>

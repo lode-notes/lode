@@ -5,6 +5,7 @@
   import type { CatalogEntry, CatalogView, ThemeTier } from '../lib/style-library';
   import type { StyleManager } from '../lib/style-manager.svelte';
   import SettingsBackButton from './SettingsBackButton.svelte';
+  import { t } from '../lib/i18n.svelte';
 
   let { manager, onback }: { manager: StyleManager; onback: () => void } = $props();
   const repoKey = 'lode.theme-catalog';
@@ -52,17 +53,17 @@
 
   function listingAction(repository: string, entry: CatalogEntry) {
     const installed = manager.library.installed.find(({ current }) => current.theme.id === entry.id)?.current;
-    if (!installed) return { label: 'Download theme', disabled: false };
+    if (!installed) return { label: t('Download theme'), disabled: false };
     const origin = installed.origin;
     if (origin?.repository !== repository || origin.source !== entry.repository) {
-      return { label: 'Installed from another source', disabled: true };
+      return { label: t('Installed from another source'), disabled: true };
     }
     const version = compareStyleVersions(entry.version, installed.theme.version);
     if (version > 0) return { label: `Update to ${entry.version}`, disabled: false };
     if (version === 0 && (origin.sha256 !== entry.sha256 || (origin.tier ?? 'advanced') !== entry.tier)) {
       return { label: `Reinstall ${entry.version}`, disabled: false };
     }
-    return { label: 'Installed', disabled: true };
+  return { label: t('Installed'), disabled: true };
   }
 
   async function install(repository: string, entry: CatalogEntry) {
@@ -71,34 +72,34 @@
   }
 </script>
 
-<section class="theme-store" aria-label="Community themes">
-  <SettingsBackButton label="Back to themes" onclick={onback} />
+<section class="theme-store" aria-label={t('Community themes')}>
+  <SettingsBackButton label={t('Back to themes')} onclick={onback} />
   <div class="store-heading">
-    <h3>Community themes</h3>
-    <button class="secondary" disabled={refreshing || manager.busy} onclick={() => refresh(source)}>Refresh catalog</button>
+    <h3>{t('Community themes')}</h3>
+    <button class="secondary" disabled={refreshing || manager.busy} onclick={() => refresh(source)}>{t('Refresh catalog')}</button>
   </div>
   <div class="store-controls">
-    <label>Search themes<input type="search" bind:this={searchInput} bind:value={search} /></label>
-    <div class="store-filters" role="group" aria-label="Theme permissions">
-      <button class="secondary" aria-pressed={tier === 'sanitized'} onclick={() => tier = 'sanitized'}>Sanitized</button>
-      <button class="secondary" aria-pressed={tier === 'advanced'} onclick={() => tier = 'advanced'}>Advanced</button>
+    <label>{t('Search themes')}<input type="search" bind:this={searchInput} bind:value={search} /></label>
+    <div class="store-filters" role="group" aria-label={t('Theme permissions')}>
+      <button class="secondary" aria-pressed={tier === 'sanitized'} onclick={() => tier = 'sanitized'}>{t('Sanitized')}</button>
+      <button class="secondary" aria-pressed={tier === 'advanced'} onclick={() => tier = 'advanced'}>{t('Advanced')}</button>
     </div>
   </div>
-  <p class="muted">{tier === 'sanitized' ? 'Palette themes change Lode’s colors.' : 'Advanced themes can restyle the entire interface. Each release asks for your permission.'}</p>
-  {#if refreshing}<p class="muted" role="status">Loading theme catalog…</p>{/if}
+  <p class="muted">{tier === 'sanitized' ? t('Palette themes change Lode’s colors.') : t('Advanced themes can restyle the entire interface. Each release asks for your permission.')}</p>
+  {#if refreshing}<p class="muted" role="status">{t('Loading theme catalog…')}</p>{/if}
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
   {#if catalog}
-    {#if catalog.stale}<p class="muted" role="status">Showing the saved catalog for {catalog.repository}.</p>{/if}
-    <p class="muted" role="status">{matches.length} {matches.length === 1 ? 'theme' : 'themes'}</p>
+    {#if catalog.stale}<p class="muted" role="status">{t('Showing the saved catalog for {repository}.', { repository: catalog.repository })}</p>{/if}
+    <p class="muted" role="status">{t('{count} {themes}', { count: matches.length, themes: matches.length === 1 ? t('theme') : t('themes') })}</p>
     {#if matches.length}
-      <ul class="store-results" role="list" aria-label={tier === 'advanced' ? 'Advanced themes' : 'Sanitized themes'}>
+      <ul class="store-results" role="list" aria-label={tier === 'advanced' ? t('Advanced themes') : t('Sanitized themes')}>
         {#each matches as entry (entry.id)}
           {@const repository = catalog.repository}
           {@const action = listingAction(repository, entry)}
           <li class="store-card">
             <div>
               <h4>{entry.name}</h4>
-              <p class="muted">{entry.author} · v{entry.version}</p>
+              <p class="muted">{entry.author} {t("· v")}{entry.version}</p>
             </div>
             <p>{entry.description}</p>
             <button class="secondary" disabled={!manager.ready || manager.safe || manager.busy || refreshing || action.disabled}
@@ -106,19 +107,19 @@
           </li>
         {/each}
       </ul>
-    {:else}<p class="muted">{search.trim() ? 'No themes match your search.' : 'No themes in this section yet.'}</p>{/if}
+    {:else}<p class="muted">{search.trim() ? t('No themes match your search.') : t('No themes in this section yet.')}</p>{/if}
   {/if}
   <details>
-    <summary>Catalog source</summary>
+    <summary>{t('Catalog source')}</summary>
     <form class="source-form" onsubmit={(event) => { event.preventDefault(); void refresh(sourceInput.trim()); }}>
-      <label>GitHub repository<input bind:value={sourceInput} maxlength="140" placeholder={catalog?.repository ?? 'owner/repository'} /></label>
+      <label>{t('GitHub repository')}<input bind:value={sourceInput} maxlength="140" placeholder={catalog?.repository ?? 'owner/repository'} /></label>
       <div class="store-filters">
-        <button class="secondary" disabled={refreshing || manager.busy}>Open catalog</button>
-        <button class="secondary" type="button" disabled={refreshing || manager.busy} onclick={() => refresh('')}>Use default catalog</button>
+        <button class="secondary" disabled={refreshing || manager.busy}>{t('Open catalog')}</button>
+        <button class="secondary" type="button" disabled={refreshing || manager.busy} onclick={() => refresh('')}>{t('Use default catalog')}</button>
       </div>
     </form>
   </details>
-  <button class="secondary" onclick={() => manager.action(() => openUrl('https://github.com/lode-notes/community-themes'))}>Submit a theme on GitHub</button>
+  <button class="secondary" onclick={() => manager.action(() => openUrl('https://github.com/lode-notes/community-themes'))}>{t('Submit a theme on GitHub')}</button>
 </section>
 
 <style>

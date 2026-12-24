@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import type { Emoji } from '../lib/emojis';
+  import { t } from '../lib/i18n.svelte';
 
   let { oninsert }: { oninsert: (glyph: string) => boolean } = $props();
 
@@ -60,10 +61,10 @@
 
 <div class="modal-form">
   <input data-emoji-picker-focus bind:value={query} oninput={resetSelection} onkeydown={keys}
-    role="combobox" aria-label="Search emojis" placeholder="Search emojis" aria-autocomplete="list"
+    role="combobox" aria-label={t('Search emojis')} placeholder={t('Search emojis')} aria-autocomplete="list"
     aria-controls="emoji-results" aria-expanded={!!results.length}
     aria-activedescendant={results.length ? `emoji-result-${index}` : undefined} autocomplete="off" spellcheck="false" />
-  <div id="emoji-results" role="listbox" aria-label="Emojis" class="emoji-results" bind:this={list} hidden={!results.length}>
+  <div id="emoji-results" role="listbox" aria-label={t('Emojis')} class="emoji-results" bind:this={list} hidden={!results.length}>
     {#each results as { glyph, title }, position (glyph)}
       <button type="button" role="option" tabindex="-1" aria-selected={position === index} id={`emoji-result-${position}`}
         onclick={() => choose(glyph)}>
@@ -71,9 +72,9 @@
       </button>
     {/each}
   </div>
-  {#if failed}<p role="alert">Could not open the emoji catalog.</p>
-  {:else if !catalog}<p role="status">Loading emojis…</p>
-  {:else if !results.length}<p role="status">No matching emojis.</p>{/if}
+  {#if failed}<p role="alert">{t('Could not open the emoji catalog.')}</p>
+  {:else if !catalog}<p role="status">{t('Loading emojis…')}</p>
+  {:else if !results.length}<p role="status">{t('No matching emojis.')}</p>{/if}
 </div>
 
 <style>

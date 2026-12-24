@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { untrack } from 'svelte';
   import { baseText, compareBase } from '../lib/bases/expression';
   import type { BaseValue } from '../lib/bases/model';
@@ -34,29 +35,29 @@
   }
 </script>
 
-<form class="groups" aria-label="Group visibility and order" onsubmit={(event) => {
+<form class="groups" aria-label={t('Group visibility and order')} onsubmit={(event) => {
   event.preventDefault();
   onapply(groups.filter(({ visible }) => visible).map(({ value }) => $state.snapshot(value)));
 }}>
   <div class="actions">
-    <button type="button" class="secondary" onclick={() => groups.forEach((group) => group.visible = true)}>Show all</button>
-    <button type="button" class="secondary" onclick={() => groups.forEach((group) => group.visible = false)}>Hide all</button>
-    <button type="button" class="secondary" {disabled} onclick={() => onapply(undefined)}>Restore automatic order</button>
+    <button type="button" class="secondary" onclick={() => groups.forEach((group) => group.visible = true)}>{t('Show all')}</button>
+    <button type="button" class="secondary" onclick={() => groups.forEach((group) => group.visible = false)}>{t('Hide all')}</button>
+    <button type="button" class="secondary" {disabled} onclick={() => onapply(undefined)}>{t('Restore automatic order')}</button>
   </div>
   <ul>
     {#each groups as group, index (key(group.value))}
-      {@const label = baseText(group.value) || 'No value'}
+      {@const label = baseText(group.value) || t('No value')}
       <li>
         <label><input type="checkbox" bind:checked={group.visible} /> {label}</label>
-        <button type="button" class="secondary" disabled={index === 0} aria-label={'Move ' + label + ' up'} onclick={() => move(index, -1)}>↑</button>
-        <button type="button" class="secondary" disabled={index === groups.length - 1} aria-label={'Move ' + label + ' down'} onclick={() => move(index, 1)}>↓</button>
+        <button type="button" class="secondary" disabled={index === 0} aria-label={t('Move {label} up', { label })} onclick={() => move(index, -1)}>↑</button>
+        <button type="button" class="secondary" disabled={index === groups.length - 1} aria-label={t('Move {label} down', { label })} onclick={() => move(index, 1)}>↓</button>
       </li>
     {/each}
   </ul>
   <div class="actions">
-    <input aria-label="New text group" placeholder="New text group" bind:value={name} />
-    <button type="button" class="secondary" disabled={!name.trim()} onclick={add}>Add group</button>
-    <button type="submit" class="primary" {disabled}>Save groups</button>
+    <input aria-label={t('New text group')} placeholder={t('New text group')} bind:value={name} />
+    <button type="button" class="secondary" disabled={!name.trim()} onclick={add}>{t('Add group')}</button>
+    <button type="submit" class="primary" {disabled}>{t('Save groups')}</button>
   </div>
 </form>
 

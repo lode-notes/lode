@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import { t } from '../lib/i18n.svelte';
   import type { DecodeQR } from 'qr/decode.js';
 
   let { disabled, onscan }: { disabled: boolean; onscan: (code: string) => void } = $props();
@@ -93,7 +94,7 @@
     } catch {
       if (signal.aborted) return;
       stopCamera();
-      error = 'Could not open the camera. Scan a photo instead, or use Copy and paste.';
+      error = t('Could not open the camera. Scan a photo instead, or use Copy and paste.');
     }
   }
 
@@ -102,7 +103,7 @@
     stopCamera();
     error = '';
     if (file.size > 25 * 1024 * 1024) {
-      error = 'Choose an image no larger than 25 MiB.';
+      error = t('Choose an image no larger than 25 MiB.');
       return;
     }
     readingImage = true;
@@ -119,7 +120,7 @@
         image.close();
       }
     } catch {
-      if (mounted) error = 'No readable QR code found. Choose a clear photo of the whole code, or use Copy and paste.';
+      if (mounted) error = t('No readable QR code found. Choose a clear photo of the whole code, or use Copy and paste.');
     } finally {
       readingImage = false;
     }
@@ -131,22 +132,22 @@
 {#if canUseCamera}
   <div>
     {#if cameraOpen}
-      <p>Hold the other device’s QR code in view until Lode reads it.</p>
-      <button type="button" class="secondary" onclick={stopCamera}>Close camera</button>
+      <p>{t('Hold the other device’s QR code in view until Lode reads it.')}</p>
+      <button type="button" class="secondary" onclick={stopCamera}>{t('Close camera')}</button>
     {:else}
-      <button type="button" class="secondary" disabled={disabled || readingImage} onclick={startCamera}>Scan with camera</button>
+      <button type="button" class="secondary" disabled={disabled || readingImage} onclick={startCamera}>{t('Scan with camera')}</button>
     {/if}
   </div>
-  <video bind:this={player} hidden={!cameraOpen} muted playsinline aria-label="Live camera for QR scanning"></video>
+  <video bind:this={player} hidden={!cameraOpen} muted playsinline aria-label={t('Live camera for QR scanning')}></video>
 {/if}
-<label>Scan a QR code from a photo
+<label>{t('Scan a QR code from a photo')}
   <input type="file" accept="image/*" disabled={disabled || readingImage} onchange={(event) => {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
     if (file) void readImage(file);
   }} />
 </label>
-{#if readingImage}<p role="status">Reading the photo…</p>{/if}
+{#if readingImage}<p role="status">{t('Reading the photo…')}</p>{/if}
 {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
 
 <style>

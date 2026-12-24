@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import type { Snippet } from 'svelte';
   import { baseText } from '../lib/bases/expression';
   import { columnTitle, propertyName } from '../lib/bases/model';

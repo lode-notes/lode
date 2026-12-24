@@ -4,6 +4,7 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import type { ContextAction } from '../lib/context-menu';
+  import { t } from '../lib/i18n.svelte';
   import { noteTitle, parentPath } from '../lib/paths';
   import { dragTag, scopeTagBranches, tagDragType, tagInBranch, tagKey, tagName } from '../lib/note-tags';
   import type { TagBranch, TagScope } from '../lib/note-tags';
@@ -26,7 +27,7 @@
   let query = $state('');
   let collapsed = $state(new Set<string>());
   const tags = $derived(scopeTagBranches(projectTags, scope, activePath));
-  const scopeLabel = $derived(!activePath || scope === 'project' ? 'this project' : scope === 'note' ? 'this note' : 'this folder');
+  const scopeLabel = $derived(!activePath || scope === 'project' ? t('this project') : scope === 'note' ? t('this note') : t('this folder'));
   const current = $derived(tags.get(tagKey(selected)));
   const filter = $derived(tagKey(query.trim().replace(/^#/, '')));
   const sorted = $derived([...tags.entries()].sort(([, a], [, b]) => a.name.localeCompare(b.name)));
@@ -59,8 +60,8 @@
     const siblings = (tag.parent ? tags.get(tag.parent)!.children : sorted.filter(([, item]) => !item.parent).map(([key]) => key))
       .filter((key) => tags.get(key)!.children.length);
     onmenu(event, tag.name, filter || !siblings.length ? [] : [
-      { label: 'Expand branches at this level', disabled: siblings.every((key) => !collapsed.has(key)), run: () => setCollapsed(siblings, false) },
-      { label: 'Collapse branches at this level', disabled: siblings.every((key) => collapsed.has(key)), run: () => setCollapsed(siblings, true) },
+      { label: t('Expand branches at this level'), disabled: siblings.every((key) => !collapsed.has(key)), run: () => setCollapsed(siblings, false) },
+      { label: t('Collapse branches at this level'), disabled: siblings.every((key) => collapsed.has(key)), run: () => setCollapsed(siblings, true) },
     ]);
   }
 
@@ -81,26 +82,26 @@
 </script>
 
 <label class="tag-search-scope">
-  Search in
+  {t('Search in')}
   <select bind:value={() => activePath ? scope : 'project', (value) => scope = value}>
-    <option value="project">Project</option>
-    <option value="note" disabled={!activePath}>Current note</option>
-    <option value="folder" disabled={!activePath}>Note folder and subfolders</option>
+    <option value="project">{t('Project')}</option>
+    <option value="note" disabled={!activePath}>{t('Current note')}</option>
+    <option value="folder" disabled={!activePath}>{t('Note folder and subfolders')}</option>
   </select>
 </label>
 
 {#if selected}
   <div class="tag-browser-header">
-    <button class="icon-button small" aria-label="All tags" title="All tags" onclick={() => onselect('')}><ChevronLeft size={16} /></button>
+    <button class="icon-button small" aria-label={t('All tags')} title={t('All tags')} onclick={() => onselect('')}><ChevronLeft size={16} /></button>
     <strong title={`#${current?.name ?? selected}`}>#{current?.name ?? selected}</strong>
-    <button class="icon-button small" aria-label="Tag actions" title="Tag actions" {disabled}
+    <button class="icon-button small" aria-label={t('Tag actions')} title={t('Tag actions')} {disabled}
       onclick={(event) => onmenu(event, current?.name ?? selected)}><Ellipsis size={16} /></button>
   </div>
   {#if current?.pages.length}
     <div class="backlink-list">
       {#each current.pages as path (path)}
         <button class="backlink" {disabled} onclick={() => onopen(path)} title={path}>
-          <span><strong>{noteTitle(path)}</strong><small>Tag page · {parentPath(path) || 'Project root'}</small></span>
+          <span><strong>{noteTitle(path)}</strong><small>{t('Tag page')} · {parentPath(path) || t('Project root')}</small></span>
         </button>
       {/each}
     </div>
@@ -109,37 +110,37 @@
     <div class="backlink-list">
       {#each current.paths as path (path)}
         <button class="backlink" {disabled} onclick={() => onopen(path)} title={path}>
-          <span><strong>{noteTitle(path)}</strong><small>{parentPath(path) || 'Project root'}</small></span>
+          <span><strong>{noteTitle(path)}</strong><small>{parentPath(path) || t('Project root')}</small></span>
         </button>
       {/each}
     </div>
   {:else}
-    <p class="muted tree-empty">{indexing ? 'Indexing tags…' : 'No notes with this tag in ' + scopeLabel + '.'}</p>
+    <p class="muted tree-empty">{indexing ? t('Indexing tags…') : t('No notes with this tag in {scope}.', { scope: scopeLabel })}</p>
   {/if}
 {:else}
-  <div class="tag-browser-header"><input type="search" placeholder="Filter tags" aria-label="Filter tags" bind:value={query} /></div>
+  <div class="tag-browser-header"><input type="search" placeholder={t('Filter tags')} aria-label={t('Filter tags')} bind:value={query} /></div>
   {#if matches.length}
     <div class="tag-list">
       {#each matches as { key, tag, depth } (key)}
         <div class="tag-branch" style:padding-inline-start={`${Math.min(depth, 8) * 12}px`}>
           {#if !filter && tag.children.length}
             <button class="icon-button small" aria-expanded={!collapsed.has(key)}
-              aria-label={`${collapsed.has(key) ? 'Expand' : 'Collapse'} #${tag.name}`} onclick={() => setCollapsed([key], !collapsed.has(key))}>
+              aria-label={t('{action} #{tag}', { action: collapsed.has(key) ? t('Expand') : t('Collapse'), tag: tag.name })} onclick={() => setCollapsed([key], !collapsed.has(key))}>
               {#if collapsed.has(key)}<ChevronRight size={14} />{:else}<ChevronDown size={14} />{/if}
             </button>
           {/if}
-          <button class="tree-row tag-branch-label" title={`#${tag.name}`} aria-label={`#${tag.name}, ${tag.paths.size} ${tag.paths.size === 1 ? 'note' : 'notes'}`}
+          <button class="tree-row tag-branch-label" title={`#${tag.name}`} aria-label={tag.paths.size === 1 ? t('#{tag}, 1 note', { tag: tag.name }) : t('#{tag}, {count} notes', { tag: tag.name, count: tag.paths.size })}
             onclick={(event) => event.altKey ? onpage(tag.name) : onselect(tag.name)} oncontextmenu={(event) => menu(event, tag)}
             draggable="true" ondragstart={(event) => dragTag(event, tag.name)} ondragover={dragOver} ondrop={(event) => drop(event, tag)}>
             <span>#{depth ? tag.name.slice(tag.name.lastIndexOf('/') + 1) : tag.name}</span><small>{tag.paths.size}</small>
           </button>
-          <button class="icon-button small" aria-label={`Actions for #${tag.name}`} title={`Actions for #${tag.name}`} {disabled}
+          <button class="icon-button small" aria-label={t('Actions for #{tag}', { tag: tag.name })} title={t('Actions for #{tag}', { tag: tag.name })} {disabled}
             onclick={(event) => menu(event, tag)}><Ellipsis size={15} /></button>
         </div>
       {/each}
     </div>
   {:else}
-    <p class="muted tree-empty">{indexing ? 'Indexing tags…' : query ? 'No matching tags.' : 'No tags in ' + scopeLabel + '.'}</p>
+    <p class="muted tree-empty">{indexing ? t('Indexing tags…') : query ? t('No matching tags.') : t('No tags in {scope}.', { scope: scopeLabel })}</p>
   {/if}
 {/if}
 

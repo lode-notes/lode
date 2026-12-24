@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { isTauri } from '@tauri-apps/api/core';
   import { tick } from 'svelte';
   import { mobileApp } from '../lib/mobile';
@@ -35,7 +36,7 @@
   }
 
   async function saveSnippet() {
-    if (!snippet && manager.library.snippets.length >= libraryLimit) throw new Error('Remove a CSS snippet before adding more.');
+    if (!snippet && manager.library.snippets.length >= libraryLimit) throw new Error(t('Remove a CSS snippet before adding more.'));
     const item = makeSnippet(snippetName, snippetCss, snippet);
     await updateSnippets(snippet ? manager.library.snippets.map((old) => old.id === item.id ? item : old) : [...manager.library.snippets, item]);
     editing = false;
@@ -58,7 +59,7 @@
   async function importSnippet() {
     const file = await pickStyleFile('snippet');
     if (!file) return;
-    if (manager.library.snippets.length >= libraryLimit) throw new Error('Remove a CSS snippet before adding more.');
+    if (manager.library.snippets.length >= libraryLimit) throw new Error(t('Remove a CSS snippet before adding more.'));
     await updateSnippets([...manager.library.snippets, makeSnippet(file.name, file.text)]);
   }
 
@@ -72,15 +73,15 @@
     const previous = item.previous;
     if (!previous) return;
     await manager.save({ ...manager.library, installed: manager.library.installed.map((old) => old === item ? { current: previous, previous: item.current } : old) });
-    manager.status = `${previous.theme.name} ${previous.theme.version} restored.`;
+    manager.status = t('{name} {version} restored.', { name: previous.theme.name, version: previous.theme.version });
   }
 </script>
 
-{#if !manager.ready}<p class="muted" role="status">Opening the theme library…</p>{/if}
-{#if manager.safe}<p role="status">CSS themes and snippets are paused in safe mode.</p>
+{#if !manager.ready}<p class="muted" role="status">{t('Opening the theme library…')}</p>{/if}
+{#if manager.safe}<p role="status">{t('CSS themes and snippets are paused in safe mode.')}</p>
 {:else if manager.suspended}
-  <p role="status">CSS themes and snippets paused. Selections saved.</p>
-  <button class="secondary" onclick={() => manager.resume()}>Resume custom styles</button>
+  <p role="status">{t('CSS themes and snippets paused. Selections saved.')}</p>
+  <button class="secondary" onclick={() => manager.resume()}>{t('Resume custom styles')}</button>
 {/if}
 {#if manager.error}<p class="modal-error" role="alert">{manager.error}</p>{/if}
 {#if manager.status}<p class="muted" role="status">{manager.status}</p>{/if}
@@ -89,13 +90,13 @@
   <CommunityThemes {manager} onback={backToThemes} />
 {:else}
 <fieldset class="palette-group">
-  <legend>Installed CSS themes</legend>
+  <legend>{t('Installed CSS themes')}</legend>
   <div class="style-actions">
     {#if desktop}
-      <button class="secondary" bind:this={browseButton} onclick={() => browsing = true}>Browse community themes</button>
+      <button class="secondary" bind:this={browseButton} onclick={() => browsing = true}>{t('Browse community themes')}</button>
     {/if}
-    <button class="secondary" disabled={!manager.ready || manager.busy} onclick={() => manager.action(importTheme)}>Install from file</button>
-    <button class="secondary" disabled={manager.safe || manager.suspended} onclick={() => manager.reset()}>Pause custom styles</button>
+    <button class="secondary" disabled={!manager.ready || manager.busy} onclick={() => manager.action(importTheme)}>{t('Install from file')}</button>
+    <button class="secondary" disabled={manager.safe || manager.suspended} onclick={() => manager.reset()}>{t('Pause custom styles')}</button>
   </div>
   {#each manager.library.installed as item (item.current.theme.id)}
     {@const theme = item.current.theme}
@@ -108,66 +109,66 @@
         <button class="secondary" disabled={manager.safe || manager.busy || active}
           onclick={() => onselect(theme)}>{active ? 'Selected' : 'Use theme'}</button>
         {#if item.previous}
-          <button class="secondary" disabled={manager.busy} onclick={() => manager.action(() => rollback(item))}>Restore {item.previous.theme.version}</button>
+          <button class="secondary" disabled={manager.busy} onclick={() => manager.action(() => rollback(item))}>{t("Restore")} {item.previous.theme.version}</button>
         {/if}
         <button class="secondary" disabled={manager.busy} onclick={() => manager.action(async () => {
           await manager.save({ ...manager.library, installed: manager.library.installed.filter((old) => old !== item) });
-        })}>Remove</button>
+        })}>{t('Remove')}</button>
       </div>
     </div>
   {:else}
-    <p class="muted">Install a <code>.css</code> or <code>.lode-theme</code> file.</p>
+    <p class="muted">{t('Install a')} <code>.css</code> {t('or')} <code>.lode-theme</code> {t('file.')}</p>
   {/each}
 </fieldset>
 
 <fieldset class="palette-group">
-  <legend>CSS snippets</legend>
-  <p class="muted">Snippets apply in this order, before shared Style settings.</p>
+  <legend>{t('CSS snippets')}</legend>
+  <p class="muted">{t('Snippets apply in this order, before shared Style settings.')}</p>
   <div class="style-actions">
-    <button class="secondary" disabled={!manager.ready || manager.busy} onclick={(event) => editSnippet(event.currentTarget)}>New snippet</button>
-    <button class="secondary" disabled={!manager.ready || manager.busy} onclick={() => manager.action(importSnippet)}>Import snippet</button>
+    <button class="secondary" disabled={!manager.ready || manager.busy} onclick={(event) => editSnippet(event.currentTarget)}>{t('New snippet')}</button>
+    <button class="secondary" disabled={!manager.ready || manager.busy} onclick={() => manager.action(importSnippet)}>{t('Import snippet')}</button>
   </div>
   {#each manager.library.snippets as item, index (item.id)}
     <div class="style-entry">
       <label class="check-label"><input type="checkbox" checked={item.enabled} disabled={manager.busy} onchange={() => manager.action(() =>
         updateSnippets(manager.library.snippets.map((old) => old.id === item.id ? { ...item, enabled: !item.enabled } : old)))} /> {item.name}</label>
       <div class="style-actions">
-        <button class="secondary" disabled={manager.busy} onclick={(event) => editSnippet(event.currentTarget, item)}>Edit</button>
-        <button class="secondary" disabled={manager.busy || index === 0} aria-label={`Move ${item.name} earlier`} onclick={() => manager.action(() => moveSnippet(index, -1))}>↑</button>
-        <button class="secondary" disabled={manager.busy || index === manager.library.snippets.length - 1} aria-label={`Move ${item.name} later`} onclick={() => manager.action(() => moveSnippet(index, 1))}>↓</button>
+        <button class="secondary" disabled={manager.busy} onclick={(event) => editSnippet(event.currentTarget, item)}>{t('Edit')}</button>
+        <button class="secondary" disabled={manager.busy || index === 0} aria-label={t('Move {name} earlier', { name: item.name })} onclick={() => manager.action(() => moveSnippet(index, -1))}>↑</button>
+        <button class="secondary" disabled={manager.busy || index === manager.library.snippets.length - 1} aria-label={t('Move {name} later', { name: item.name })} onclick={() => manager.action(() => moveSnippet(index, 1))}>↓</button>
         <button class="secondary" disabled={manager.busy} onclick={() => manager.action(async () => {
           await updateSnippets(manager.library.snippets.filter((old) => old.id !== item.id));
           if (snippet?.id === item.id) editing = false;
-        })}>Remove</button>
+        })}>{t('Remove')}</button>
       </div>
     </div>
   {/each}
   {#if editing}
     <form class="style-editor" onsubmit={(event) => { event.preventDefault(); void manager.action(saveSnippet); }}>
-      <label>Snippet name<input bind:value={snippetName} maxlength="80" required /></label>
-      <label>CSS<textarea spellcheck="false" bind:value={snippetCss} rows="8" placeholder={':root { --accent: #5688cc; }'}></textarea></label>
+      <label>{t('Snippet name')}<input bind:value={snippetName} maxlength="80" required /></label>
+      <label>{t('CSS')}<textarea spellcheck="false" bind:value={snippetCss} rows="8" placeholder={':root { --accent: #5688cc; }'}></textarea></label>
       <div class="style-actions">
-        <button class="secondary" disabled={manager.busy}>Save snippet</button>
-        <SettingsBackButton label="Back to snippets" disabled={manager.busy} onclick={backToSnippets} />
+        <button class="secondary" disabled={manager.busy}>{t('Save snippet')}</button>
+        <SettingsBackButton label={t("Back to snippets")} disabled={manager.busy} onclick={backToSnippets} />
       </div>
     </form>
   {/if}
 </fieldset>
 
 <fieldset class="palette-group">
-  <legend>Theme development</legend>
-  <p class="muted">Watch a local stylesheet for live updates. Press <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>F12</kbd> to pause custom styles.</p>
+  <legend>{t('Theme development')}</legend>
+  <p class="muted">{t('Watch a local stylesheet for live updates. Press')} <kbd>{t("Ctrl")}</kbd> / <kbd>⌘</kbd> + <kbd>{t("Shift")}</kbd> + <kbd>{t("F12")}</kbd> {t('to pause custom styles.')}</p>
   {#if desktop && !mobileApp}
     <div class="style-actions">
-      <button class="secondary" disabled={!manager.ready || manager.busy || manager.safe} onclick={() => manager.action(() => manager.startWatch())}>Watch CSS or theme package</button>
+      <button class="secondary" disabled={!manager.ready || manager.busy || manager.safe} onclick={() => manager.action(() => manager.startWatch())}>{t('Watch CSS or theme package')}</button>
       {#if manager.watch}
-        <button class="secondary" onclick={() => manager.reloadWatch(true)}>Reload now</button>
-        <button class="secondary" onclick={() => manager.stopWatch()}>Stop watching</button>
+        <button class="secondary" onclick={() => manager.reloadWatch(true)}>{t('Reload now')}</button>
+        <button class="secondary" onclick={() => manager.stopWatch()}>{t('Stop watching')}</button>
       {/if}
     </div>
-    {#if manager.watch}<p role="status">Watching {manager.watch.name}{manager.watch.theme.modes.includes(mode) ? '' : ` · switch to ${manager.watch.theme.modes.join(' or ')} mode to see it.`}</p>{/if}
+    {#if manager.watch}<p role="status">{t("Watching")} {manager.watch.name}{manager.watch.theme.modes.includes(mode) ? '' : ` · switch to ${manager.watch.theme.modes.join(' or ')} mode to see it.`}</p>{/if}
     {#if manager.watchError}<p class="modal-error" role="alert">{manager.watchError}</p>{/if}
-  {:else}<p class="muted">Live updates need the desktop app. Here, reimport the saved file.</p>{/if}
+  {:else}<p class="muted">{t('Live updates need the desktop app. Here, reimport the saved file.')}</p>{/if}
 </fieldset>
 {/if}
 

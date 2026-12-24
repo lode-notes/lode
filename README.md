@@ -129,6 +129,8 @@ See [mobile setup and builds](docs/mobile.md) for prerequisites, device workflow
 
 ## Contributing
 
+Every English string users can see in the interface must be wrapped at the point it is rendered with a literal `t('English text')` call so the translation extractor can find it. This includes buttons, labels, menus, tooltips, accessibility labels, status text, errors, and empty states. For changing values, use named placeholders, such as `t('Open {project}', { project })`. Don’t pass a variable as the message argument; keep user-authored note content, filenames, IDs, and third-party plugin text out of app translation calls. See the [localization guide](docs/localization.md) for catalog checks and translation updates.
+
 - [Contributing guide](CONTRIBUTING.md) and [Windows smoke check](docs/user-guide.md#windows-smoke-check)
 - [Theme authoring](docs/theme-authoring.md) and [documentation site](docs/site/README.md)
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import ArrowDownToLine from '@lucide/svelte/icons/arrow-down-to-line';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Paperclip from '@lucide/svelte/icons/paperclip';
@@ -48,8 +49,8 @@
 
   function attachmentContextMenu(event: MouseEvent) {
     oncontextmenu(event, [
-      ...(canOpenSystemViewer ? [{ label: 'Open in system viewer', run: openSystemViewer }] : []),
-      { label: 'Save a copy', run: saveCopy },
+      ...(canOpenSystemViewer ? [{ label: t('Open in system viewer'), run: openSystemViewer }] : []),
+      { label: t('Save a copy'), run: saveCopy },
     ]);
   }
 
@@ -96,19 +97,19 @@
   {/if}
   {#if pdf}
     {#await import('./PdfViewer.svelte')}
-      <p role="status">Opening PDF…</p>
+      <p role="status">{t('Opening PDF…')}</p>
     {:then { default: PdfViewer }}
       <PdfViewer {vault} {path} destination={pdfTarget} scrollPane={pane} {oncopy} />
     {:catch}
-      <p role="alert">Could not load the PDF viewer.</p>
+      <p role="alert">{t('Could not load the PDF viewer.')}</p>
     {/await}
   {:else if spreadsheet}
     {#await import('./SpreadsheetViewer.svelte')}
-      <p role="status">Opening workbook…</p>
+      <p role="status">{t('Opening workbook…')}</p>
     {:then { default: SpreadsheetViewer }}
       <SpreadsheetViewer {vault} {path} />
     {:catch}
-      <p role="alert">Could not load the spreadsheet viewer.</p>
+      <p role="alert">{t('Could not load the spreadsheet viewer.')}</p>
     {/await}
   {:else if url && media}
     <div class="empty-state"><h1>{fileName(path)}</h1></div>
@@ -131,9 +132,9 @@
   {#if exportStatus}<p role="status">{exportStatus}</p>{/if}
   <div class="recovery-actions">
     {#if canOpenSystemViewer}
-      <button class="primary" onclick={openSystemViewer}><ExternalLink size={16} /> Open in system viewer</button>
+      <button class="primary" onclick={openSystemViewer}><ExternalLink size={16} /> {t('Open in system viewer')}</button>
     {/if}
-    <button class="secondary" onclick={saveCopy}><ArrowDownToLine size={16} /> Save a copy</button>
+    <button class="secondary" onclick={saveCopy}><ArrowDownToLine size={16} /> {t('Save a copy')}</button>
   </div>
 </div>
 

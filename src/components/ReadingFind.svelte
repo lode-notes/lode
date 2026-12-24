@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { t } from '../lib/i18n.svelte';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import X from '@lucide/svelte/icons/x';
   import { textMatches } from '../lib/find-replace';
@@ -101,17 +102,17 @@
   }
 </script>
 
-<form class="reading-find" role="search" aria-label="Find in note"
+<form class="reading-find" role="search" aria-label={t('Find in note')}
   onsubmit={(event) => { event.preventDefault(); step(1); }}>
-  <input type="search" aria-label="Find in note" placeholder="Find in note" autocomplete="off"
+  <input type="search" aria-label={t('Find in note')} placeholder={t('Find in note')} autocomplete="off"
     bind:this={field} bind:value={query} onkeydown={(event) => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onclose(); }
       if (event.key === 'Enter' && event.shiftKey) { event.preventDefault(); step(-1); }
     }} />
-  <span role="status">{query ? matches.length ? `${current + 1} of ${matches.length}` : 'No matches' : ''}</span>
-  <button type="button" class="icon-button small" aria-label="Previous match" disabled={!matches.length} onclick={() => step(-1)}><ChevronDown size={16} style="transform: rotate(180deg)" /></button>
-  <button type="submit" class="icon-button small" aria-label="Next match" disabled={!matches.length}><ChevronDown size={16} /></button>
-  <button type="button" class="icon-button small" aria-label="Close find" onclick={onclose}><X size={16} /></button>
+  <span role="status">{query ? matches.length ? t('{current} of {total}', { current: current + 1, total: matches.length }) : t('No matches') : ''}</span>
+  <button type="button" class="icon-button small" aria-label={t('Previous match')} disabled={!matches.length} onclick={() => step(-1)}><ChevronDown size={16} style="transform: rotate(180deg)" /></button>
+  <button type="submit" class="icon-button small" aria-label={t('Next match')} disabled={!matches.length}><ChevronDown size={16} /></button>
+  <button type="button" class="icon-button small" aria-label={t('Close find')} onclick={onclose}><X size={16} /></button>
 </form>
 
 <style>

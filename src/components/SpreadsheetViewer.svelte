@@ -2,6 +2,7 @@
   import { fileName } from '../lib/paths';
   import type { DesktopVault } from '../lib/vault';
   import { message } from '../lib/workspace.svelte';
+  import { t } from '../lib/i18n.svelte';
   import type { WorkbookPreview, WorkbookPreviewReply } from '../lib/xlsx-preview-worker';
 
   let { vault, path }: { vault: DesktopVault; path: string } = $props();
@@ -96,18 +97,18 @@
 <section class="spreadsheet-viewer" aria-label={fileName(path)}>
   {#if sheetNames.length > 1}
     <div class="sheet-picker">
-      <label for={sheetPickerId}>Sheet</label>
+      <label for={sheetPickerId}>{t('Sheet')}</label>
       <select id={sheetPickerId} value={selected} disabled={loading} onchange={(event) => selectSheet(Number(event.currentTarget.value))}>
         {#each sheetNames as name, index (name)}<option value={index}>{name}</option>{/each}
       </select>
     </div>
   {/if}
   {#if loading}
-    <p role="status">Reading workbook…</p>
+    <p role="status">{t('Reading workbook…')}</p>
   {:else if error}
     <p role="alert">{error}</p>
   {:else if sheet && !sheet.rowCount}
-    <p>This worksheet is empty.</p>
+    <p>{t('This worksheet is empty.')}</p>
   {:else if sheet}
     {@const hasLeft = columnStart > 0}
     {@const hasRight = columnEnd < sheet.columnCount}
@@ -129,7 +130,7 @@
         </colgroup>
         <thead>
           <tr aria-rowindex="1">
-            <th class="row-heading" scope="col" aria-colindex="1">Row</th>
+            <th class="row-heading" scope="col" aria-colindex="1">{t('Row')}</th>
             {#if hasLeft}<td class="space" aria-hidden="true"></td>{/if}
             {#each columnIndexes as column (column)}<th scope="col" aria-colindex={column + 2}>{columnLabel(column)}</th>{/each}
             {#if hasRight}<td class="space" aria-hidden="true"></td>{/if}

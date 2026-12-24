@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte';
 import type { VaultLink } from './paths';
 import type Square from '@lucide/svelte/icons/square';
 
@@ -41,16 +42,16 @@ export function textFieldContextActions(field: HTMLInputElement | HTMLTextAreaEl
   const selection = field instanceof HTMLInputElement && field.type === 'password'
     ? '' : field.value.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0);
   return [
-    { label: 'Cut', shortcut: `${modKey}X`, disabled: !editable || !selection, run: () => document.execCommand('cut') },
-    { label: 'Copy', shortcut: `${modKey}C`, disabled: !selection, run: () => navigator.clipboard.writeText(selection) },
-    { label: 'Paste', shortcut: `${modKey}V`, disabled: !editable, run: async () => {
+    { label: t('Cut'), shortcut: `${modKey}X`, disabled: !editable || !selection, run: () => document.execCommand('cut') },
+    { label: t('Copy'), shortcut: `${modKey}C`, disabled: !selection, run: () => navigator.clipboard.writeText(selection) },
+    { label: t('Paste'), shortcut: `${modKey}V`, disabled: !editable, run: async () => {
       const text = await navigator.clipboard.readText();
       if (text && document.activeElement === field && !field.disabled && !field.readOnly) {
         // Use the browser's edit history and notify the field's normal input handlers.
         document.execCommand('insertText', false, text);
       }
     } },
-    { label: 'Select all', shortcut: `${modKey}A`, disabled: !field.value, run: () => field.select() },
+    { label: t('Select all'), shortcut: `${modKey}A`, disabled: !field.value, run: () => field.select() },
   ];
 }
 

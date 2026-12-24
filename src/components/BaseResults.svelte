@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { fileName, isMarkdown, newNotePath, parentPath } from '../lib/paths';
   import { noteProperties, propertyTypes, setNoteProperty } from '../lib/frontmatter';
   import type { PropertyType, PropertyValue } from '../lib/frontmatter';
@@ -84,7 +85,9 @@
   let saving = $state(false);
   let error = $state('');
   let notice = $state('');
-  const labels: Record<PropertyType, string> = { text: 'Text', number: 'Number', checkbox: 'Checkbox', date: 'Date', list: 'List' };
+  function propertyTypeLabel(type: PropertyType) {
+    return type === 'text' ? t('Text') : type === 'number' ? t('Number') : type === 'checkbox' ? t('Checkbox') : type === 'date' ? t('Date') : t('List');
+  }
   const defined = $derived(editing && resolveTagFields(editing.tags, model.tagSchemas).fields.get(editing.name));
   const fieldType = $derived(defined?.type ?? type);
 
@@ -201,7 +204,7 @@
   {:else if item.errors.has(column)}
     <span class="cell-error" title={item.errors.get(column)}>{item.errors.get(column)}</span>
   {:else if name && isMarkdown(row.path) && row.document.source !== undefined && !row.properties.error && (field ? field.value : !row.data.has(name))}
-    <button type="button" class="base-cell" aria-label={'Edit ' + name + ' in ' + row.name}
+    <button type="button" class="base-cell" aria-label={t('Edit {property} in {note}', { property: name, note: row.name })}
       disabled={model.busy} onclick={() => edit(row, name, field ? field.value : undefined)}>
       {baseText(value) || '—'}
     </button>
@@ -213,12 +216,12 @@
 <div class="base-results">
   {#if result?.value && base.config.language !== 'dataview'}
     <div class="base-actions">
-      <input type="search" aria-label="Search base results" placeholder="Search results" bind:value={search} />
-      <button class="secondary" onclick={() => exportRows(false)}>Copy results</button>
-      <button class="secondary" onclick={() => exportRows(true)}>Export CSV</button>
-      {#if model.vault}<button class="secondary" disabled={saving || model.busy} onclick={() => beginNote()}>New note</button>{/if}
+      <input type="search" aria-label={t('Search base results')} placeholder={t('Search results')} bind:value={search} />
+      <button class="secondary" onclick={() => exportRows(false)}>{t('Copy results')}</button>
+      <button class="secondary" onclick={() => exportRows(true)}>{t('Export CSV')}</button>
+      {#if model.vault}<button class="secondary" disabled={saving || model.busy} onclick={() => beginNote()}>{t('New note')}</button>{/if}
       {#if result.value.grouped && ongroups}
-        <button class="secondary" aria-expanded={managingGroups} disabled={groupBusy} onclick={() => managingGroups = !managingGroups}>Manage groups</button>
+        <button class="secondary" aria-expanded={managingGroups} disabled={groupBusy} onclick={() => managingGroups = !managingGroups}>{t('Manage groups')}</button>
       {/if}
       {#if notice}<span class="muted" role="status">{notice}</span>{/if}
     </div>
@@ -231,33 +234,33 @@
   {/if}
   {#if creating}
     <form class="property-form" onsubmit={createNote}>
-      <label>Note name <input required bind:value={noteName} /></label>
-      <button class="primary" type="submit" disabled={saving || model.busy}>Create note</button>
-      <button class="secondary" type="button" disabled={saving} onclick={() => creating = undefined}>Cancel</button>
+      <label>{t('Note name')} <input required bind:value={noteName} /></label>
+      <button class="primary" type="submit" disabled={saving || model.busy}>{t('Create note')}</button>
+      <button class="secondary" type="button" disabled={saving} onclick={() => creating = undefined}>{t('Cancel')}</button>
     </form>
   {/if}
   {#if editing}
     <form class="property-form" onsubmit={(event) => { event.preventDefault(); void save({ type: fieldType, input }); }}>
       <strong>{editing.name} · {editing.path}</strong>
-      <label>Type <select value={fieldType} disabled={!!defined} onchange={(event) => type = event.currentTarget.value as PropertyType}>
-        {#each propertyTypes as kind}<option value={kind}>{kind === 'text' && defined?.choices ? 'Choice' : labels[kind]}</option>{/each}
+      <label>{t('Type')} <select value={fieldType} disabled={!!defined} onchange={(event) => type = event.currentTarget.value as PropertyType}>
+        {#each propertyTypes as kind}<option value={kind}>{kind === 'text' && defined?.choices ? t('Choice') : propertyTypeLabel(kind)}</option>{/each}
       </select></label>
       {#if defined?.choices}
-        <label>Value <select bind:value={input} required>
-          {#if !defined.choices.includes(input)}<option value={input} disabled>{input || 'Choose a value'}</option>{/if}
+        <label>{t('Value')} <select bind:value={input} required>
+          {#if !defined.choices.includes(input)}<option value={input} disabled>{input || t('Choose a value')}</option>{/if}
           {#each defined.choices as choice (choice)}<option value={choice}>{choice}</option>{/each}
         </select></label>
       {:else if fieldType === 'checkbox'}
-        <label><input type="checkbox" checked={input === 'true'} onchange={(event) => input = String(event.currentTarget.checked)} /> Checked</label>
+        <label><input type="checkbox" checked={input === 'true'} onchange={(event) => input = String(event.currentTarget.checked)} />{t('Checked')}</label>
       {:else if fieldType === 'list'}
-        <label>Values (one per line) <textarea rows="3" bind:value={input}></textarea></label>
+        <label>{t('Values (one per line)')} <textarea rows="3" bind:value={input}></textarea></label>
       {:else}
-        <label>Value <input type={fieldType === 'date' ? 'date' : 'text'} inputmode={fieldType === 'number' ? 'decimal' : undefined} bind:value={input} /></label>
+        <label>{t('Value')} <input type={fieldType === 'date' ? 'date' : 'text'} inputmode={fieldType === 'number' ? 'decimal' : undefined} bind:value={input} /></label>
       {/if}
       <div class="base-actions">
-        <button class="primary" type="submit" disabled={saving || model.busy}>Save property</button>
-        {#if editing.exists}<button class="secondary" type="button" disabled={saving || model.busy} onclick={() => save()}>Remove property</button>{/if}
-        <button class="secondary" type="button" disabled={saving} onclick={() => { editing = undefined; error = ''; }}>Cancel</button>
+        <button class="primary" type="submit" disabled={saving || model.busy}>{t('Save property')}</button>
+        {#if editing.exists}<button class="secondary" type="button" disabled={saving || model.busy} onclick={() => save()}>{t('Remove property')}</button>{/if}
+        <button class="secondary" type="button" disabled={saving} onclick={() => { editing = undefined; error = ''; }}>{t('Cancel')}</button>
       </div>
     </form>
   {/if}
@@ -272,12 +275,12 @@
   {:else if calendar && result?.value}
     <DataviewCalendar groups={result.value.groups} indexing={model.indexing} {onopen} />
   {:else if result?.value}
-    <p class="muted base-count" role="status">{result.value.count} {tasks ? (result.value.count === 1 ? 'task' : 'tasks') : (result.value.count === 1 ? 'file' : 'files')}{model.indexing ? ' · Indexing…' : ''}</p>
-    {#if board && !result.value.grouped}<p class="muted">Choose a grouping property in Configure view to add board columns.</p>{/if}
+    <p class="muted base-count" role="status">{t('{count} {unit}', { count: result.value.count, unit: tasks ? result.value.count === 1 ? t('task') : t('tasks') : result.value.count === 1 ? t('file') : t('files') })}{model.indexing ? ` · ${t('Indexing…')}` : ''}</p>
+    {#if board && !result.value.grouped}<p class="muted">{t('Choose a grouping property in Configure view to add board columns.')}</p>{/if}
     <div class:board style:--column-width={(Number(view.config.columnWidth) || 240) + 'px'}>
     {#each visibleGroups as { group, items } (JSON.stringify(group.value))}
       {@const key = JSON.stringify(group.value)}
-      {@const label = baseText(group.value) || 'No value'}
+      {@const label = baseText(group.value) || t('No value')}
       <section class="base-group" aria-label={result.value.grouped ? label : view.name}
         ondragover={(event) => { if (board && dragging && movableGroup) event.preventDefault(); }}
         ondrop={(event) => {
@@ -290,7 +293,7 @@
         {#if result.value.grouped}
           <h3><button aria-expanded={board || !collapsed[key]} disabled={board} onclick={() => collapsed[key] = !collapsed[key]}>{label} <small class="muted">{group.rows.length}</small></button></h3>
           {#if board && model.vault && (groupProperty || groupColumn === 'file.folder')}
-            <button class="secondary group-new" disabled={saving || model.busy} onclick={() => beginNote(group.value, true)}>New note in {label}</button>
+            <button class="secondary group-new" disabled={saving || model.busy} onclick={() => beginNote(group.value, true)}>{t('New note in {label}', { label })}</button>
           {/if}
         {/if}
         {#if board || !collapsed[key]}
@@ -345,7 +348,7 @@
                   <div class="base-detail"><span class="muted">{columnTitle(base, column)}</span>{@render cell(item, column)}</div>
                 {/each}
                 {#if movable && result.value.groups.length > 1}
-                  <select class="card-move" aria-label={'Move ' + item.row.name} value={key} disabled={saving || model.busy}
+                  <select class="card-move" aria-label={t('Move {note}', { note: item.row.name })} value={key} disabled={saving || model.busy}
                     onchange={(event) => { const target = result?.value?.groups.find(({ value }) => JSON.stringify(value) === event.currentTarget.value); event.currentTarget.value = key; if (target) void moveCard(item.row, target.value); }}>
                     {#each result.value.groups as target (JSON.stringify(target.value))}
                       <option value={JSON.stringify(target.value)}>{target === group ? 'Move card…' : baseText(target.value) || 'No value'}</option>
@@ -369,9 +372,9 @@
       {/each}
     {/if}
     {#if board ? visibleGroups.some(({ group, items }) => items.length < group.rows.length) : result.value.count > shown}
-      <button type="button" class="secondary" onclick={() => shown += 40}>Show more rows</button>
+      <button type="button" class="secondary" onclick={() => shown += 40}>{t('Show more rows')}</button>
     {/if}
-  {:else if !result?.error}<p class="muted" role="status">Reading file dates…</p>{/if}
+  {:else if !result?.error}<p class="muted" role="status">{t('Reading file dates…')}</p>{/if}
 </div>
 
 <style>

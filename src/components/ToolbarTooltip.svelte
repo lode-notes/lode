@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { t } from '../lib/i18n.svelte';
 
   const id = 'workspace-toolbar-tooltip';
   const margin = 6;

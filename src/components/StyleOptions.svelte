@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import { t } from '../lib/i18n.svelte';
   import { exportSettingsFile, importSettingsFile } from '../lib/settings-transfer';
   import { acceptsStyleValue, decodeStylePreset, encodeStylePreset, maxStylePresetBytes, styleValue, styleValueKey } from '../lib/style-settings';
   import type { StyleOption, StyleSettingsSource, StyleValues } from '../lib/style-settings';
@@ -27,7 +28,7 @@
     }
     if (!acceptsStyleValue(option, value)) {
       if (input) input.value = String(shared ? values[key] ?? '' : styleValue(option, values, mode));
-      error = `Enter a valid value for ${option.label}.`;
+      error = t('Enter a valid value for {label}.', { label: option.label });
       return;
     }
     const next = { ...values, [key]: value };
@@ -40,12 +41,12 @@
     error = status = '';
     try {
       if (action === 'export') {
-        if (await exportSettingsFile('style-preset', encodeStylePreset(source, values))) status = 'Style preset exported.';
+        if (await exportSettingsFile('style-preset', encodeStylePreset(source, values))) status = t('Style preset exported.');
       } else {
         const text = await importSettingsFile('style-preset', maxStylePresetBytes);
         if (text === undefined || disposed) return;
         onchange(decodeStylePreset(source, text));
-        status = 'Style preset imported.';
+        status = t('Style preset imported.');
       }
     } catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
     finally { busy = false; }
@@ -53,7 +54,7 @@
 </script>
 
 <fieldset class="palette-group style-options">
-  <legend>{source.name}{#if !shared} <span class="muted">· {source.key.startsWith('theme:') ? 'Theme' : 'Snippet'}</span>{/if}</legend>
+  <legend>{source.name}{#if !shared} <span class="muted">· {source.key.startsWith('theme:') ? t('Theme') : t('Snippet')}</span>{/if}</legend>
   {#each source.groups as group, index (index)}
     <details open={!group.collapsed}>
       <summary>{group.title}</summary>
@@ -65,7 +66,7 @@
         <div class="option-row">
           <div class="option-label">
             <label for={field}>{option.label}</label>
-            {#if typeof option.default === 'object'}<small class="mode muted">{mode === 'dark' ? 'Dark' : 'Light'}</small>{/if}
+            {#if typeof option.default === 'object'}<small class="mode muted">{mode === 'dark' ? t('Dark') : t('Light')}</small>{/if}
             {#if option.description}<small class="muted" id={description}>{option.description}</small>{/if}
           </div>
           <div class="option-input">
@@ -74,7 +75,7 @@
                 onchange={(event) => change(option, event.currentTarget.checked)} />
             {:else if option.type === 'select' || option.type === 'variant'}
               <select id={field} aria-describedby={description} value={String(value)} onchange={(event) => change(option, event.currentTarget.value)}>
-                {#if shared}<option value="">Theme default</option>{/if}
+                {#if shared}<option value="">{t('Theme default')}</option>{/if}
                 {#each option.options as choice (choice.value)}<option value={choice.value}>{choice.label}</option>{/each}
               </select>
             {:else if option.type === 'range'}
@@ -83,33 +84,33 @@
               <output for={field}>{value}{option.unit}</output>
             {:else if option.type === 'number'}
               <input id={field} aria-describedby={description} type="number" min={option.min} max={option.max} step={option.step} value={value === '' ? '' : Number(value)}
-                placeholder={shared ? 'Theme default' : undefined}
+                placeholder={shared ? t('Theme default') : undefined}
                 onchange={(event) => change(option, shared && !event.currentTarget.value && !event.currentTarget.validity.badInput ? '' : event.currentTarget.valueAsNumber, event.currentTarget)} />
               {#if option.unit}<span class="muted">{option.unit}</span>{/if}
             {:else if option.type === 'color'}
-              <input type="color" aria-label={`Pick ${option.label}`} value={String(value).slice(0, 7) || '#808080'}
+              <input type="color" aria-label={t('Pick {label}', { label: option.label })} value={String(value).slice(0, 7) || '#808080'}
                 oninput={(event) => change(option, event.currentTarget.value + String(value).slice(7))} />
-              <input id={field} aria-describedby={description} type="text" value={String(value)} maxlength="9" spellcheck="false" placeholder={shared ? 'Theme default' : undefined}
+              <input id={field} aria-describedby={description} type="text" value={String(value)} maxlength="9" spellcheck="false" placeholder={shared ? t('Theme default') : undefined}
                 onchange={(event) => change(option, event.currentTarget.value.trim(), event.currentTarget)} />
             {:else}
-              <input id={field} aria-describedby={description} type="text" value={String(value)} maxlength="200" spellcheck="false" placeholder={shared ? 'Theme default' : undefined}
+              <input id={field} aria-describedby={description} type="text" value={String(value)} maxlength="200" spellcheck="false" placeholder={shared ? t('Theme default') : undefined}
                 onchange={(event) => change(option, event.currentTarget.value.trim(), event.currentTarget)} />
             {/if}
           </div>
-          <button class="icon-button small" aria-label={`Reset ${option.label}`} title={`Reset ${option.label}`}
+          <button class="icon-button small" aria-label={t('Reset {label}', { label: option.label })} title={t('Reset {label}', { label: option.label })}
             disabled={!hasOverride} onclick={() => change(option, shared ? '' : styleValue(option, {}, mode))}>↶</button>
         </div>
       {/each}
     </details>
   {/each}
-  {#if source.invalid}<p class="muted">Some controls could not be loaded. Check the stylesheet’s <code>@lode-settings</code> blocks.</p>{/if}
+  {#if source.invalid}<p class="muted">{t('Some controls could not be loaded. Check the stylesheet’s')} <code>@lode-settings</code> {t('blocks.')}</p>{/if}
   {#if source.groups.length}
     <div class="option-actions">
       {#if !shared}
-        <button class="secondary" disabled={busy} onclick={() => transfer('import')}>Import preset</button>
-        <button class="secondary" disabled={busy} onclick={() => transfer('export')}>Export preset</button>
+        <button class="secondary" disabled={busy} onclick={() => transfer('import')}>{t('Import preset')}</button>
+        <button class="secondary" disabled={busy} onclick={() => transfer('export')}>{t('Export preset')}</button>
       {/if}
-      <button class="secondary" disabled={busy || !Object.keys(values).length} onclick={() => { error = status = ''; onchange({}); }}>{shared ? 'Use theme defaults' : 'Reset all'}</button>
+      <button class="secondary" disabled={busy || !Object.keys(values).length} onclick={() => { error = status = ''; onchange({}); }}>{shared ? t('Use theme defaults') : t('Reset all')}</button>
     </div>
   {/if}
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import ListTree from '@lucide/svelte/icons/list-tree';
+  import { t } from '../lib/i18n.svelte';
   import { rankPaletteEntries } from '../lib/commands';
   import type { PaletteEntry } from '../lib/commands';
   import { headingLinkFragments, noteBlocks, noteOutline } from '../lib/markdown';
@@ -41,17 +42,17 @@
     void Promise.resolve().then(() => readNote(path)).then((markdown) => {
       if (!stale) {
         source = markdown;
-        if (markdown === undefined) loadError = 'This note is unavailable.';
+        if (markdown === undefined) loadError = t('This note is unavailable.');
       }
-    }).catch(() => { if (!stale) loadError = 'Could not read this note.'; })
+    }).catch(() => { if (!stale) loadError = t('Could not read this note.'); })
       .finally(() => { if (!stale) loading = false; });
     return () => { stale = true; };
   });
 
   const showSearch = $derived(!file || (target !== 'note' && !location));
   const labelPlaceholder = $derived(location?.title || file?.title || '');
-  const searchLabel = $derived(!file ? attachments ? 'Search project attachments' : 'Search project notes'
-    : target === 'heading' ? 'Search headings in this note' : 'Search blocks in this note');
+  const searchLabel = $derived(!file ? attachments ? t('Search project attachments') : t('Search project notes')
+    : target === 'heading' ? t('Search headings in this note') : t('Search blocks in this note'));
   const entries = $derived.by((): PaletteEntry[] => {
     if (!file) return files;
     if (source === undefined) return [];
@@ -122,18 +123,18 @@
   {#if file}
     <div class="target-file">
       <span>{file.id}</span>
-      <button type="button" class="secondary" onclick={changeFile}>Change note</button>
+      <button type="button" class="secondary" onclick={changeFile}>{t('Change note')}</button>
     </div>
-    <label for="project-link-target">Link target</label>
+    <label for="project-link-target">{t('Link target')}</label>
     <select id="project-link-target" bind:this={targetSelect} value={target} onchange={changeTarget}>
-      <option value="note">Whole note</option>
-      <option value="heading">Heading</option>
-      <option value="block">Block</option>
+      <option value="note">{t('Whole note')}</option>
+      <option value="heading">{t('Heading')}</option>
+      <option value="block">{t('Block')}</option>
     </select>
     {#if location}
       <div class="target-file">
         <span>{location.title} <span class="muted">{location.detail}</span></span>
-        <button type="button" class="secondary" onclick={async () => { location = undefined; await tick(); input?.focus(); }}>Change {target}</button>
+        <button type="button" class="secondary" onclick={async () => { location = undefined; await tick(); input?.focus(); }}>{target === 'heading' ? t('Change heading') : t('Change block')}</button>
       </div>
     {/if}
   {/if}
@@ -149,20 +150,20 @@
       {/each}
     </div>
     {#if loadError}<p class="modal-error" role="alert">{loadError}</p>
-    {:else if loading}<p role="status">Reading note…</p>
+    {:else if loading}<p role="status">{t('Reading note…')}</p>
     {:else if !results.length && file && target === 'block' && !query}
-      <p role="status">This note has no named blocks. Add a block ID such as <code>^summary</code> to link to it.</p>
-    {:else if !results.length}<p role="status">No matches.</p>{/if}
+      <p role="status">{t('This note has no named blocks. Add a block ID such as')} <code>^summary</code> {t('to link to it.')}</p>
+    {:else if !results.length}<p role="status">{t('No matches.')}</p>{/if}
   {:else}
-    <label for="project-link-format">Format</label>
+    <label for="project-link-format">{t('Format')}</label>
     <select id="project-link-format" bind:this={formatSelect} bind:value={format}>
-      <option value="markdown">Markdown link</option>
-      <option value="wiki">Wiki link</option>
-      <option value="embed">Wiki embed</option>
+      <option value="markdown">{t('Markdown link')}</option>
+      <option value="wiki">{t('Wiki link')}</option>
+      <option value="embed">{t('Wiki embed')}</option>
     </select>
-    <label for="project-link-label">Display text</label>
+    <label for="project-link-label">{t('Display text')}</label>
     <input id="project-link-label" bind:value={label} placeholder={labelPlaceholder} autocomplete="off" />
-    <button type="submit" class="primary">Insert {format === 'embed' ? 'embed' : 'link'}</button>
+    <button type="submit" class="primary">{format === 'embed' ? t('Insert embed') : t('Insert link')}</button>
   {/if}
 </form>
 

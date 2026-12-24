@@ -1,56 +1,68 @@
 import { safeRelative } from './paths';
+import { t } from './i18n.svelte';
 
 export const firstSampleNote = 'Start here.md';
-const sampleNotes: Record<string, string> = {
-  'Start here.md': `This is an editable sample project. Each note is a Markdown file.
+const sampleNotePaths = [firstSampleNote, 'Writing/Paste to Markdown.md', 'Writing/Wiki links.md', 'Daily notes.md'] as const;
 
-## Try the workspace
+function sampleNotes(): Record<(typeof sampleNotePaths)[number], string> {
+  const pasteTitle = t('Paste to Markdown');
+  const pasteLink = `[[Writing/Paste to Markdown|${pasteTitle}]]`;
+  const clipboardLink = `[[Writing/Paste to Markdown|${t('Clipboard guide')}]]`;
+  const startLink = `[[Start here|${t('Start here')}]]`;
+  const back = t('Back to {startLink}.', { startLink });
+  return {
+    'Start here.md': `# ${t('Start here')}
 
-- Follow a wiki link like [[Writing/Paste to Markdown|Paste to Markdown]] to jump between notes.
-- Use **Go to note** to open a note by name, or **Search** to find text across the project.
-- Use **Backlinks** to see which notes link here.
-- Hover at the top of the editor for formatting tools like **Text color** and **Underline**. You can also type \`[example]{green,u}\` in Markdown.
+${t('This is an editable sample project. Each note is a Markdown file.')}
 
-## Open your own notes
+## ${t('Try the workspace')}
 
-In the desktop app, choose **Open project** and select a folder. Your notes can still be opened in any text editor.
+- ${t('Follow a wiki link like {pasteLink} to jump between notes.', { pasteLink })}
+- ${t('Use {go} to open a note by name, or {search} to find text across the project.', { go: `**${t('Go to note')}**`, search: `**${t('Search')}**` })}
+- ${t('Use {backlinks} to see which notes link here.', { backlinks: `**${t('Backlinks')}**` })}
+- ${t('Hover at the top of the editor for formatting tools like {color} and {underline}. You can also type {example} in Markdown.', { color: `**${t('Text color')}**`, underline: `**${t('Underline')}**`, example: '`[example]{green,u}`' })}
+
+## ${t('Open your own notes')}
+
+${t('In the desktop app, choose {openProject} and select a folder. Your notes can still be opened in any text editor.', { openProject: `**${t('Open project')}**` })}
 `,
-  'Writing/Paste to Markdown.md': `# Paste to Markdown
+    'Writing/Paste to Markdown.md': `# ${pasteTitle}
 
-Paste from a web page or rich-text editor with **Ctrl+V** (Windows/Linux) or **⌘V** (Mac). Lode converts the HTML to Markdown on your device.
+${t('Paste from a web page or rich-text editor with {windowsShortcut} (Windows/Linux) or {macShortcut} (Mac). Lode converts the HTML to Markdown on your device.', { windowsShortcut: '**Ctrl+V**', macShortcut: '**⌘V**' })}
 
-| Rich text | Markdown |
+| ${t('Rich text')} | Markdown |
 | --- | --- |
-| Headings and lists | Ready to edit |
-| Links and inline code | Kept as Markdown |
-| Tables and strikethrough | GitHub-flavored Markdown |
+| ${t('Headings and lists')} | ${t('Ready to edit')} |
+| ${t('Links and inline code')} | ${t('Kept as Markdown')} |
+| ${t('Tables and strikethrough')} | ${t('GitHub-flavored Markdown')} |
 
-Paste a URL over selected text to make a link. Smart Paste also handles spreadsheet cells and images.
+${t('Paste a URL over selected text to make a link. Smart Paste also handles spreadsheet cells and images.')}
 
-Use **Ctrl+Shift+V** (Windows/Linux) or **⌘⇧V** (Mac) to paste plain text. The right-click menu and Command palette also offer paste as table, code block, quote, or attachment.
+${t('Use {windowsShortcut} (Windows/Linux) or {macShortcut} (Mac) to paste plain text. The right-click menu and Command palette also offer paste as table, code block, quote, or attachment.', { windowsShortcut: '**Ctrl+Shift+V**', macShortcut: '**⌘⇧V**' })}
 
-Back to [[Start here]].
+${back}
 `,
-  'Writing/Wiki links.md': `# Wiki links
+    'Writing/Wiki links.md': `# ${t('Wiki links')}
 
-Type \`[[Note title]]\` to link to a note. If names repeat, include the path from the project root. Use \`|\` to set the link label.
+${t('Type {example} to link to a note. If names repeat, include the path from the project root. Use {separator} to set the link label.', { example: '`[[' + t('Note title') + ']]`', separator: '`|`' })}
 
-\`[[Writing/Paste to Markdown|Clipboard guide]]\`
+\`${clipboardLink}\`
 
-Open [[Writing/Paste to Markdown|Clipboard guide]] or return to [[Start here]].
+${t('Open {clipboardLink} or return to {startLink}.', { clipboardLink, startLink })}
 `,
-  'Daily notes.md': `# Daily notes
+    'Daily notes.md': `# ${t('Daily notes')}
 
-Run **Open today’s note** in a writable project. Daily Notes creates or reopens the note in **Daily**.
+${t('Run {command} in a writable project. {feature} creates or reopens the note in {folder}.', { feature: t('Daily Notes'), command: `**${t('Open today’s note')}**`, folder: '**Daily**' })}
 
-## A starting point
+## ${t('A starting point')}
 
-- What needs your attention today?
-- What do you want to remember?
+- ${t('What needs your attention today?')}
+- ${t('What do you want to remember?')}
 
-Back to [[Start here]].
+${back}
 `,
-};
+  };
+}
 
 export const sampleNoteStoragePrefix = 'lode.sample-notes.v1.';
 export const sampleProjectStorageKey = 'lode.sample-project.v1';
@@ -64,7 +76,7 @@ export type SampleEntry = { id: string; path: string } & (
 export function loadSampleProject(useSavedNotes = true): SampleEntry[] {
   const defaults: SampleEntry[] = [
     ...['Writing', 'Archive'].map((path): SampleEntry => ({ id: path, path, kind: 'folder' })),
-    ...Object.entries(sampleNotes).map(([path, markdown]): SampleEntry => ({ id: path, path, kind: 'note', markdown })),
+    ...Object.entries(sampleNotes()).map(([path, markdown]): SampleEntry => ({ id: path, path, kind: 'note', markdown })),
   ];
   if (!useSavedNotes) return defaults;
   try {
@@ -93,7 +105,7 @@ export function loadSampleProject(useSavedNotes = true): SampleEntry[] {
 
 export function hasSavedSampleNotes() {
   return localStorage.getItem(sampleProjectStorageKey) !== null ||
-    Object.keys(sampleNotes).some((path) => localStorage.getItem(sampleNoteStoragePrefix + path) !== null);
+    sampleNotePaths.some((path) => localStorage.getItem(sampleNoteStoragePrefix + path) !== null);
 }
 
 export function loadSampleProjectRoot() {

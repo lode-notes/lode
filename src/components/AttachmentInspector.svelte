@@ -4,6 +4,7 @@
   import type { AttachmentReport } from '../lib/attachment-inspector';
   import { attachmentCheckIntervals } from '../lib/vault-organization';
   import type { AttachmentCheckInterval } from '../lib/vault-organization';
+  import { t } from '../lib/i18n.svelte';
 
   let { project, report, interval, scanning, busy, oninterval, oncheck, onopen }: {
     project: string;
@@ -16,8 +17,8 @@
     onopen: (path: string) => void;
   } = $props();
 
-  const categories = { broken: 'Broken embeds', duplicates: 'Duplicate image groups', unused: 'Potentially unused files' };
-  const empty = { broken: 'No broken embeds.', duplicates: 'No identical images.', unused: 'No unlinked attachments.' };
+  const categories = { broken: t('Broken embeds'), duplicates: t('Duplicate image groups'), unused: t('Potentially unused files') };
+  const empty = { broken: t('No broken embeds.'), duplicates: t('No identical images.'), unused: t('No unlinked attachments.') };
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const count = new Intl.NumberFormat();
   const bytes = new Intl.NumberFormat(undefined, { style: 'unit', unit: 'byte' });
@@ -27,37 +28,37 @@
 </script>
 
 <div class="modal-form inspector">
-  <p class="muted">Check attachments in <strong>{project}</strong> and how they’re linked from notes.</p>
+  <p class="muted">{t('Check attachments in {project} and how they’re linked from notes.', { project })}</p>
   <div class="controls">
-    <label>Scan schedule
+    <label>{t('Scan schedule')}
       <select value={interval} disabled={busy} onchange={(event) => {
         const minutes = attachmentCheckIntervals.find((value) => String(value) === event.currentTarget.value);
         if (minutes !== undefined) oninterval(minutes);
       }}>
         {#each attachmentCheckIntervals as minutes (minutes)}
-          <option value={minutes}>{minutes === 0 ? 'Manual only' : minutes === 60 ? 'Every hour' : `Every ${minutes} minute${minutes === 1 ? '' : 's'}`}</option>
+          <option value={minutes}>{minutes === 0 ? t('Manual only') : minutes === 60 ? t('Every hour') : t('Every {count} minutes', { count: minutes })}</option>
         {/each}
       </select>
     </label>
-    <button class="primary" disabled={busy || scanning} onclick={oncheck}><RefreshCw size={15} /> Check now</button>
+    <button class="primary" disabled={busy || scanning} onclick={oncheck}><RefreshCw size={15} /> {t('Check now')}</button>
   </div>
   <p class="muted" role="status">
-    {#if scanning}Checking attachments…
-    {:else if report}Last checked {date.format(report.checkedAt)} · {count.format(report.notes)} notes · {count.format(report.attachments)} attachments
-    {:else}No scan results yet.
+    {#if scanning}{t('Checking attachments…')}
+    {:else if report}{t('Last checked {date} · {notes} notes · {attachments} attachments', { date: date.format(report.checkedAt), notes: count.format(report.notes), attachments: count.format(report.attachments) })}
+    {:else}{t('No scan results yet.')}
     {/if}
   </p>
 
   {#if report}
     {@const skipped = report.skipped}
     {#if skipped.folders || skipped.notes || skipped.images}
-      <p class="incomplete">Partial results: could not check {[
-        skipped.folders && `${skipped.folders} folder${skipped.folders === 1 ? '' : 's'}`,
-        skipped.notes && `${skipped.notes} note${skipped.notes === 1 ? '' : 's'}`,
-        skipped.images && `${skipped.images} image${skipped.images === 1 ? '' : 's'}`,
-      ].filter(Boolean).join(', ')}.</p>
+      <p class="incomplete">{t('Partial results: could not check {items}.', { items: [
+        skipped.folders && t('{count} folders', { count: skipped.folders }),
+        skipped.notes && t('{count} notes', { count: skipped.notes }),
+        skipped.images && t('{count} images', { count: skipped.images }),
+      ].filter(Boolean).join(', ') })}</p>
     {/if}
-    <div class="filters" role="group" aria-label="Attachment findings">
+    <div class="filters" role="group" aria-label={t('Attachment findings')}>
       {#each ['broken', 'duplicates', 'unused'] as key (key)}
         {@const id = key as keyof typeof categories}
         <button class="secondary" aria-pressed={id === category} onclick={() => { category = id; limit = pageSize; }}>
@@ -66,9 +67,9 @@
         </button>
       {/each}
     </div>
-    {#if category === 'unused'}<p class="muted">No scanned notes link to these files. They may be used elsewhere.</p>{/if}
+    {#if category === 'unused'}<p class="muted">{t('No scanned notes link to these files. They may be used elsewhere.')}</p>{/if}
     {#if category === 'duplicates' && !report.duplicatesChecked}
-      <p class="muted">Checking for identical images requires a local project folder.</p>
+      <p class="muted">{t('Checking for identical images requires a local project folder.')}</p>
     {:else if !report[category].length}
       <p class="muted">{empty[category]}</p>
     {:else if category === 'broken'}
@@ -76,7 +77,7 @@
         {#each report.broken.slice(0, limit) as item (item)}
           <li>
             <button class="backlink" disabled={busy} onclick={() => onopen(item.path)}>
-              <span><strong>{item.target}</strong><small>{item.path} · {item.reason}{item.count > 1 ? ` · ${item.count} occurrences` : ''}</small></span>
+              <span><strong>{item.target}</strong><small>{item.path} · {item.reason}{item.count > 1 ? ` · ${t('{count} occurrences', { count: item.count })}` : ''}</small></span>
             </button>
           </li>
         {/each}
@@ -85,7 +86,7 @@
       <ul aria-label={categories.duplicates}>
         {#each report.duplicates.slice(0, limit) as group (group.paths[0])}
           <li class="duplicate-group">
-            <p>{count.format(group.paths.length)} identical files · {bytes.format(group.size)} each</p>
+            <p>{t('{count} identical files · {size} each', { count: count.format(group.paths.length), size: bytes.format(group.size) })}</p>
             <ul>{#each group.paths as path (path)}<li>{@render file(path)}</li>{/each}</ul>
           </li>
         {/each}
@@ -96,7 +97,7 @@
       </ul>
     {/if}
     {#if limit < report[category].length}
-      <button class="secondary" onclick={() => { limit += pageSize; }}>Show more</button>
+      <button class="secondary" onclick={() => { limit += pageSize; }}>{t('Show more')}</button>
     {/if}
   {/if}
 </div>

@@ -8,6 +8,7 @@
   import type { NoteDocument, Workspace } from '../lib/workspace.svelte';
   import type { VaultChange } from '../lib/vault-change';
   import VaultChangeReview from './VaultChangeReview.svelte';
+  import { t } from '../lib/i18n.svelte';
 
   let { model, note, initialText, startAt, onopen, onreplace, onapply }: {
     model: Workspace;
@@ -87,13 +88,13 @@
   async function replaceNote(all: boolean) {
     if (!note || !activeMatch || disabled) return;
     const matches = (all ? localMatches : [activeMatch]).filter(({ from, to }) => note.draft.slice(from, to) !== replacement);
-    if (!matches.length) { status = 'No text would change.'; return; }
+    if (!matches.length) { status = t('No text would change.'); return; }
     invalidate();
     working = true;
     try {
       await onreplace(note.draft, matches, replacement);
       activeFrom = matches[0].from + replacement.length;
-      status = `Replaced ${matches.length} ${matches.length === 1 ? 'match' : 'matches'}.`;
+      status = t('Replaced {count} {matches}.', { count: matches.length, matches: matches.length === 1 ? t('match') : t('matches') });
     } catch (failure) { error = message(failure); }
     finally { working = false; }
   }
@@ -115,57 +116,57 @@
 <div class="modal-form">
   <form onsubmit={(event) => { event.preventDefault(); if (scope === 'note') step(1); else void search(false); }}>
     <div class="find-fields">
-      <label>Find text<input bind:this={findField} data-find-replace-query bind:value={find} oninput={invalidate} autocomplete="off" disabled={disabled} /></label>
-      <label>Replace with<input bind:value={replacement} oninput={invalidate} autocomplete="off" disabled={disabled} /></label>
-      <label>Look in<select aria-label="Look in" bind:value={scope} onchange={invalidate} disabled={disabled}>
-        <option value="note" disabled={!note}>Current note</option>
-        <option value="project">Entire project</option>
-        <option value="folder" disabled={!folders.length}>Folder</option>
+      <label>{t('Find text')}<input bind:this={findField} data-find-replace-query bind:value={find} oninput={invalidate} autocomplete="off" disabled={disabled} /></label>
+      <label>{t('Replace with')}<input bind:value={replacement} oninput={invalidate} autocomplete="off" disabled={disabled} /></label>
+      <label>{t('Look in')}<select aria-label={t('Look in')} bind:value={scope} onchange={invalidate} disabled={disabled}>
+        <option value="note" disabled={!note}>{t('Current note')}</option>
+        <option value="project">{t('Entire project')}</option>
+        <option value="folder" disabled={!folders.length}>{t('Folder')}</option>
       </select></label>
       {#if scope === 'folder'}
-        <label>Folder<select aria-label="Folder" bind:value={folder} onchange={invalidate} disabled={disabled}>
+        <label>{t('Folder')}<select aria-label={t('Folder')} bind:value={folder} onchange={invalidate} disabled={disabled}>
           {#each folders as path (path)}<option value={path}>{path}</option>{/each}
         </select></label>
       {/if}
     </div>
     <div class="find-options">
-      <label><input type="checkbox" bind:checked={matchCase} onchange={invalidate} disabled={disabled} /> Match case</label>
-      <label><input type="checkbox" bind:checked={wholeWord} onchange={invalidate} disabled={disabled} /> Whole words</label>
+      <label><input type="checkbox" bind:checked={matchCase} onchange={invalidate} disabled={disabled} /> {t('Match case')}</label>
+      <label><input type="checkbox" bind:checked={wholeWord} onchange={invalidate} disabled={disabled} /> {t('Whole words')}</label>
       {#if scope === 'folder'}
-        <label><input type="checkbox" bind:checked={subfolders} onchange={invalidate} disabled={disabled} /> Include subfolders</label>
+        <label><input type="checkbox" bind:checked={subfolders} onchange={invalidate} disabled={disabled} /> {t('Include subfolders')}</label>
       {/if}
     </div>
     <div class="find-actions">
       {#if scope === 'note'}
-        <button type="submit" class="secondary" disabled={disabled || !activeMatch}>Find next</button>
-        <button type="button" class="secondary" disabled={disabled || !activeMatch} onclick={() => step(-1)}>Find previous</button>
-        <button type="button" class="secondary" disabled={disabled || !activeMatch} onclick={() => replaceNote(false)}>Replace</button>
-        <button type="button" class="primary" disabled={disabled || !activeMatch} onclick={() => replaceNote(true)}>Replace all in note</button>
+        <button type="submit" class="secondary" disabled={disabled || !activeMatch}>{t('Find next')}</button>
+        <button type="button" class="secondary" disabled={disabled || !activeMatch} onclick={() => step(-1)}>{t('Find previous')}</button>
+        <button type="button" class="secondary" disabled={disabled || !activeMatch} onclick={() => replaceNote(false)}>{t('Replace')}</button>
+        <button type="button" class="primary" disabled={disabled || !activeMatch} onclick={() => replaceNote(true)}>{t('Replace all in note')}</button>
       {:else}
-        <button type="submit" class="secondary" disabled={!canSearch}>Find all</button>
-        {#if model.vault}<button type="button" class="primary" disabled={!canSearch} onclick={() => search(true)}>Preview changes</button>{/if}
+        <button type="submit" class="secondary" disabled={!canSearch}>{t('Find all')}</button>
+        {#if model.vault}<button type="button" class="primary" disabled={!canSearch} onclick={() => search(true)}>{t('Preview changes')}</button>{/if}
       {/if}
     </div>
   </form>
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
   {#if status}<p role="status">{status}</p>{/if}
-  {#if working && scope !== 'note' && !result}<p role="status">Searching notes…</p>{/if}
+  {#if working && scope !== 'note' && !result}<p role="status">{t('Searching notes…')}</p>{/if}
   {#if scope === 'note' && find}
     {#if note && activeMatch}
-      <p class="muted" role="status">Match {activeIndex + 1} of {localMatches.length} · Line {activeMatch.line}</p>
-      <button type="button" class="match" aria-label="Go to match" disabled={disabled} onclick={() => onopen(note.active, activeMatch)}>
+      <p class="muted" role="status">{t("Match")} {activeIndex + 1} {t("of")} {localMatches.length} {t("· Line")} {activeMatch.line}</p>
+      <button type="button" class="match" aria-label={t('Go to match')} disabled={disabled} onclick={() => onopen(note.active, activeMatch)}>
         <span>{activeMatch.before}<mark>{activeMatch.text}</mark>{activeMatch.after}</span>
-        <small class="muted">Go to match</small>
+        <small class="muted">{t('Go to match')}</small>
       </button>
-    {:else}<p role="status">No matches in this note.</p>{/if}
+    {:else}<p role="status">{t("No matches in this note.")}</p>{/if}
   {:else if plan}
     {#if plan.updates.length}
       <VaultChangeReview change={plan} />
       <fieldset disabled={disabled}>
-        <legend>Notes to change</legend>
+        <legend>{t('Notes to change')}</legend>
         <div class="find-actions">
-          <button class="secondary" onclick={() => excluded = new Set()}>Select all</button>
-          <button class="secondary" onclick={() => excluded = new Set(plan.updates.map(({ path }) => path))}>Clear selection</button>
+          <button class="secondary" onclick={() => excluded = new Set()}>{t('Select all')}</button>
+          <button class="secondary" onclick={() => excluded = new Set(plan.updates.map(({ path }) => path))}>{t('Clear selection')}</button>
         </div>
         {#each plan.updates as { path } (path)}
           <label class="choice"><input type="checkbox" checked={!excluded.has(path)} onchange={(event) => {
@@ -176,13 +177,13 @@
           }} />{path}</label>
         {/each}
       </fieldset>
-      <button class="primary" disabled={!chosen.length || disabled} onclick={apply}>Apply to {chosen.length} {chosen.length === 1 ? 'note' : 'notes'}</button>
-    {:else}<p role="status">No notes would change.</p>{/if}
+      <button class="primary" disabled={!chosen.length || disabled} onclick={apply}>{t("Apply to")} {chosen.length} {chosen.length === 1 ? 'note' : 'notes'}</button>
+    {:else}<p role="status">{t('No notes would change.')}</p>{/if}
   {:else if result}
-    <p role="status">{total} {total === 1 ? 'match' : 'matches'} in {result.matches.length} {result.matches.length === 1 ? 'note' : 'notes'}.</p>
-    {#if result.skipped}<p class="muted">{result.skipped} unreadable {result.skipped === 1 ? 'folder skipped' : 'folders skipped'}.</p>{/if}
+    <p role="status">{total} {total === 1 ? 'match' : 'matches'} {t("in")} {result.matches.length} {result.matches.length === 1 ? 'note' : 'notes'}.</p>
+    {#if result.skipped}<p class="muted">{result.skipped} {t("unreadable")} {result.skipped === 1 ? 'folder skipped' : 'folders skipped'}.</p>{/if}
     {#if result.matches.length}
-      <ul class="match-list" aria-label="Matching notes">
+      <ul class="match-list" aria-label={t("Matching notes")}>
         {#each result.matches as { path, first, count } (path)}
           <li><button type="button" class="match" disabled={disabled} onclick={() => onopen(path, first)}>
             <strong>{path} <small class="muted">{count} {count === 1 ? 'match' : 'matches'}</small></strong>

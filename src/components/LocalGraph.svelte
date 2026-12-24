@@ -1,4 +1,5 @@
-<script lang="ts">
+<script lang="ts">import { t } from '../lib/i18n.svelte';
+
   import { untrack } from 'svelte';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import { noteTitle, parentPath } from '../lib/paths';
@@ -38,7 +39,7 @@
 
 <div class="note-links-toolbar">
   <h3 title={path}>{noteTitle(path)}</h3>
-  <button class="icon-button small" aria-label="Refresh local graph" title="Refresh local graph" disabled={model.busy || loading}
+  <button class="icon-button small" aria-label={t("Refresh local graph")} title={t("Refresh local graph")} disabled={model.busy || loading}
     onclick={() => refresh++}><RefreshCw size={15} /></button>
 </div>
 
@@ -48,7 +49,7 @@
   <p class="panel-empty" role="alert">{error}</p>
 {:else if snapshot}
   {#if snapshot.neighbors.length}
-    <ul class="backlink-list" aria-label="Directly linked notes">
+    <ul class="backlink-list" aria-label={t("Directly linked notes")}>
       {#each snapshot.neighbors as neighbor (neighbor.path)}
         <li>
           <button class="backlink" disabled={model.busy} title={neighbor.path} onclick={() => onopen(neighbor.path)}>
@@ -61,11 +62,11 @@
         </li>
       {/each}
     </ul>
-    {#if snapshot.truncated}<p class="panel-empty">Showing the first {snapshot.neighbors.length} linked notes.</p>{/if}
+    {#if snapshot.truncated}<p class="panel-empty">{t("Showing the first")} {snapshot.neighbors.length} {t("linked notes.")}</p>{/if}
   {:else}
-    <p class="panel-empty">No directly linked notes.</p>
+    <p class="panel-empty">{t("No directly linked notes.")}</p>
   {/if}
-  {#if snapshot.skipped}<p class="panel-empty">Some project items could not be indexed.</p>{/if}
+  {#if snapshot.skipped}<p class="panel-empty">{t("Some project items could not be indexed.")}</p>{/if}
 {/if}
 
 <style>

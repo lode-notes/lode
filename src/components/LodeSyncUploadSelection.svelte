@@ -3,6 +3,7 @@
 </script>
 
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   let { entries, disabled, query = $bindable(''), folders = $bindable(), excludedNotes = $bindable(),
     attachments = $bindable(), automaticAttachments = $bindable(), followAttachmentChanges = $bindable() }: {
     entries: SyncEntry[]; disabled: boolean; query: string; folders: string[]; excludedNotes: string[];
@@ -110,7 +111,7 @@
         <div class="folder-row">
           {#if hasContents && !term}
             <button class="disclosure" type="button" aria-expanded={open}
-              aria-label={`${open ? 'Collapse' : 'Expand'} ${folder.path}`}
+              aria-label={t('{action} {name}', { action: open ? t('Collapse') : t('Expand'), name: folder.path })}
               onclick={() => { expanded = open ? expanded.filter((path) => path !== folder.path) : [...expanded, folder.path]; }}>
               <span aria-hidden="true">{open ? '▾' : '▸'}</span>
             </button>
@@ -130,7 +131,7 @@
         {#if file.kind === 'note' && inherited}
           <label class="check">
             <input type="checkbox" checked={excluded.has(file.path)} onchange={(event) => toggleExclusion(file.path, event.currentTarget.checked)} />
-            <span>{file.path.split('/').at(-1)} <span class="muted">· Keep on this device</span></span>
+            <span>{file.path.split('/').at(-1)} <span class="muted">· {t('Keep on this device')}</span></span>
           </label>
         {:else}
           {file.path.split('/').at(-1)}
@@ -141,46 +142,46 @@
   </ul>
 {/snippet}
 
-<label>Search folders and files
-  <input type="search" placeholder="Search by name or path" bind:value={query} {disabled}
+<label>{t("Search folders and files")}
+  <input type="search" placeholder={t('Search by name or path')} bind:value={query} {disabled}
     onkeydown={(event) => { if (event.key === 'Enter') event.preventDefault(); }} />
 </label>
 <fieldset {disabled}>
-  <legend>Folders to sync</legend>
-  <p class="muted">Selecting a folder includes its subfolders. Choose Entire project to include files outside folders. Counts include all files Lode found in each folder.</p>
+  <legend>{t('Folders to sync')}</legend>
+  <p class="muted">{t('Selecting a folder includes its subfolders. Choose Entire project to include files outside folders. Counts include all files Lode found in each folder.')}</p>
   <label class="check">
     <input type="checkbox" checked={selected.has('.')} onchange={(event) => toggleFolder('.', event.currentTarget.checked)} />
-    <span>Entire project {@render folderCounts(tree.root)}</span>
+    <span>{t("Entire project")} {@render folderCounts(tree.root)}</span>
   </label>
   <div class="folder-scroll">
     {#if visible && (visible.children.length || visible.files.length)}
       {@render contents(visible, selected.has('.'))}
     {:else if term}
-      <p class="muted" role="status">No folders or files match your search.</p>
+      <p class="muted" role="status">{t('No folders or files match your search.')}</p>
     {/if}
   </div>
   {#each missingFolders as path (path)}
-    <label class="check"><input type="checkbox" checked onchange={() => toggleFolder(path, false)} /> {path}/ (not found)</label>
+    <label class="check"><input type="checkbox" checked onchange={() => toggleFolder(path, false)} /> {path}{t("/ (not found)")}</label>
   {/each}
 </fieldset>
 
 <fieldset {disabled}>
-  <legend>Excluded notes ({excludedNotes.length})</legend>
+  <legend>{t("Excluded notes (")}{excludedNotes.length})</legend>
   {#if excludedNotes.length}
-    <ul class="exclusions" aria-label="Excluded notes">
+    <ul class="exclusions" aria-label={t('Excluded notes')}>
       {#each excludedNotes as path (path)}
         <li>
           <span>{path}{!notePaths.has(path) ? ' (not found)' : includesFile(path) ? '' : ' (outside selected folders)'}</span>
-          <button class="secondary" type="button" aria-label={`Remove exclusion for ${path}`} onclick={() => toggleExclusion(path, false)}>Remove exclusion</button>
+          <button class="secondary" type="button" aria-label={t('Remove exclusion for {path}', { path })} onclick={() => toggleExclusion(path, false)}>{t('Remove exclusion')}</button>
         </li>
       {/each}
     </ul>
   {:else}
-    <p class="muted">No notes excluded. To keep a note out of Sync, find it above and check “Keep on this device.”</p>
+    <p class="muted">{t('No notes excluded. To keep a note out of Sync, find it above and check “Keep on this device.”')}</p>
   {/if}
 </fieldset>
 
-<label>Attachment preset
+<label>{t("Attachment preset")}
   <select value={preset.id} {disabled} onchange={(event) => {
     const option = presets.find((option) => option.id === event.currentTarget.value);
     if (!option) return;

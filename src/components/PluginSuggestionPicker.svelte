@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { tick } from 'svelte';
   import type { PluginSuggestionOptions } from '@lode/plugin-sdk';
 
@@ -30,12 +31,12 @@
   }
 </script>
 
-<input class="plugin-suggestion-search" data-plugin-suggestion-search type="text" role="combobox" aria-label="Search suggestions"
+<input class="plugin-suggestion-search" data-plugin-suggestion-search type="text" role="combobox" aria-label={t('Search suggestions')}
   aria-autocomplete="list" aria-expanded={results.length > 0} aria-controls="plugin-suggestions"
   aria-activedescendant={results.length ? `plugin-suggestion-${index}` : undefined}
-  placeholder={options.placeholder ?? 'Search suggestions…'} autocomplete="off" value={query}
+  placeholder={options.placeholder ?? t('Search suggestions…')} autocomplete="off" value={query}
   oninput={(event) => { query = event.currentTarget.value; index = 0; }} onkeydown={keys} />
-<div class="plugin-suggestion-results" role="listbox" aria-label="Suggestions" id="plugin-suggestions" bind:this={list}>
+<div class="plugin-suggestion-results" role="listbox" aria-label={t('Suggestions')} id="plugin-suggestions" bind:this={list}>
   {#each results as { item }, row (item.id)}
     <button type="button" role="option" tabindex="-1" id={`plugin-suggestion-${row}`} aria-selected={index === row}
       onpointermove={() => index = row} onclick={() => onchoose(item.id)}>
@@ -44,7 +45,7 @@
     </button>
   {/each}
 </div>
-{#if !results.length}<p class="muted" role="status">No matching suggestions.</p>{/if}
+{#if !results.length}<p class="muted" role="status">{t('No matching suggestions.')}</p>{/if}
 
 <style>
   .plugin-suggestion-search { width: 100%; }

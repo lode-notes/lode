@@ -5,6 +5,7 @@
   import type { MaintenanceChange, MaintenanceRequest, Workspace } from '../lib/workspace.svelte';
   import { message } from '../lib/workspace.svelte';
   import VaultChangeReview from './VaultChangeReview.svelte';
+  import { t } from '../lib/i18n.svelte';
 
   let { model, mode, initial, onapply }: { model: Workspace; mode: MaintenanceRequest['kind']; initial?: string; onapply: (change: MaintenanceChange) => void } = $props();
   let links = $state.raw<Awaited<ReturnType<Workspace['findBrokenVaultLinks']>>>();
@@ -80,47 +81,47 @@
 </script>
 
 <div class="modal-form">
-  {#if loading}<p class="muted" role="status">Checking project files…</p>{/if}
+  {#if loading}<p class="muted" role="status">{t('Checking project files…')}</p>{/if}
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
   <form onsubmit={preview}>
     {#if mode === 'repair' && links}
       {#if links.targets.length}
-        <label>Broken link <select bind:value={sourceKey} onchange={invalidate} disabled={loading || model.busy} required>
-          <option value="">Choose a broken link</option>
+        <label>{t('Broken link')} <select bind:value={sourceKey} onchange={invalidate} disabled={loading || model.busy} required>
+          <option value="">{t('Choose a broken link')}</option>
           {#each links.targets as link (repairTargetKey(link))}
-            <option value={repairTargetKey(link)}>{link.wiki ? `[[${link.target}]]` : link.target} ({link.count} {link.count === 1 ? 'file' : 'files'})</option>
+            <option value={repairTargetKey(link)}>{link.wiki ? `[[${link.target}]]` : link.target} ({link.count + ' ' + link.count === 1 ? t('file') : t('files')})</option>
           {/each}
         </select></label>
-        <label>Replacement file <select bind:value={destination} onchange={invalidate} disabled={loading || model.busy} required>
-          <option value="">Choose a project file</option>
+        <label>{t('Replacement file')} <select bind:value={destination} onchange={invalidate} disabled={loading || model.busy} required>
+          <option value="">{t('Choose a project file')}</option>
           {#each links.files as path (path)}<option value={path}>{path}</option>{/each}
         </select></label>
-        <label>Replacement heading or block (optional) <input bind:value={fragment} oninput={invalidate} disabled={loading || model.busy} /></label>
-      {:else if !loading}<p role="status">No broken project links.</p>{/if}
+        <label>{t('Replacement heading or block (optional)')} <input bind:value={fragment} oninput={invalidate} disabled={loading || model.busy} /></label>
+      {:else if !loading}<p role="status">{t('No broken project links.')}</p>{/if}
     {:else if mode === 'consolidate' && groups}
       {#if groups.length}
-        <label>Attachment to keep <select bind:value={keep} onchange={invalidate} disabled={loading || model.busy} required>
-          <option value="">Choose the copy to keep</option>
+        <label>{t('Attachment to keep')} <select bind:value={keep} onchange={invalidate} disabled={loading || model.busy} required>
+          <option value="">{t('Choose the copy to keep')}</option>
           {#each groups as { paths } (paths[0])}
-            <optgroup label={`${paths[0]} (${paths.length} identical copies)`}>
+            <optgroup label={t('{path} ({count} identical copies)', { path: paths[0], count: paths.length })}>
               {#each paths as path (path)}<option value={path}>{path}</option>{/each}
             </optgroup>
           {/each}
         </select></label>
-      {:else if !loading}<p role="status">No duplicates eligible for consolidation.</p>{/if}
+      {:else if !loading}<p role="status">{t('No duplicates eligible for consolidation.')}</p>{/if}
     {/if}
     <div class="recovery-actions">
-      <button class="secondary" type="button" disabled={loading || model.busy} onclick={scan}>Scan project</button>
+      <button class="secondary" type="button" disabled={loading || model.busy} onclick={scan}>{t('Scan project')}</button>
       <button class="secondary" type="submit" disabled={loading || model.busy || !(mode === 'repair' ? selectedLink && destination : selectedGroup)}>
-        Preview changes
+        {t('Preview changes')}
       </button>
     </div>
   </form>
   {#if plan}
     {#if plan.updates.length || plan.archives?.length}
       <VaultChangeReview change={plan} />
-      <button class="primary" disabled={loading || model.busy} onclick={apply}>Apply project change</button>
-    {:else}<p role="status">No files would change.</p>{/if}
+      <button class="primary" disabled={loading || model.busy} onclick={apply}>{t('Apply project change')}</button>
+    {:else}<p role="status">{t('No files would change.')}</p>{/if}
   {/if}
 </div>
 

@@ -3,6 +3,7 @@
   import { parentPath, projectFileDestination } from '../lib/paths';
   import type { DesktopVault, TrashEntry } from '../lib/vault';
   import { message } from '../lib/workspace.svelte';
+  import { t } from '../lib/i18n.svelte';
   import type { Workspace } from '../lib/workspace.svelte';
 
   let { model, vault }: { model: Workspace; vault: DesktopVault } = $props();
@@ -21,8 +22,8 @@
     try {
       const path = projectFileDestination(selected.name, name, folder);
       const key = path.normalize('NFC').toLowerCase();
-      const reason = folder && !folders.includes(folder) ? 'Choose an existing destination folder.'
-        : model.entries.some(({ path }) => path.normalize('NFC').toLowerCase() === key) ? 'That path is already in use.' : '';
+      const reason = folder && !folders.includes(folder) ? t('Choose an existing destination folder.')
+        : model.entries.some(({ path }) => path.normalize('NFC').toLowerCase() === key) ? t('That path is already in use.') : '';
       return { path, reason };
     } catch (failure) { return { path: '', reason: message(failure) }; }
   });
@@ -48,37 +49,37 @@
       await model.restoreFromTrash(vault, stored, destination);
       entries = entries?.filter((item) => item.stored !== stored);
       choose(undefined);
-      status = `Restored to ${destination}.`;
+      status = t('Restored to {destination}.', { destination });
     } catch (failure) { error = message(failure); }
   }
 </script>
 
 <div class="modal-form">
-  {#if !entries && !error}<p role="status">Reading Lode Trash…</p>{/if}
+  {#if !entries && !error}<p role="status">{t('Reading Lode Trash…')}</p>{/if}
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
   {#if status}<p role="status">{status}</p>{/if}
   {#if entries?.length}
-    <label>Filter Trash<input bind:value={filter} disabled={model.busy} /></label>
-    <label>Trashed file<select value={selected?.stored ?? ''} disabled={model.busy} onchange={(event) => choose(entries?.find(({ stored }) => stored === event.currentTarget.value))}>
-      <option value="">Choose a file</option>
+    <label>{t('Filter Trash')}<input bind:value={filter} disabled={model.busy} /></label>
+    <label>{t('Trashed file')}<select value={selected?.stored ?? ''} disabled={model.busy} onchange={(event) => choose(entries?.find(({ stored }) => stored === event.currentTarget.value))}>
+      <option value="">{t('Choose a file')}</option>
       {#each visible ?? [] as item (item.stored)}
-        <option value={item.stored}>{item.original ?? `${item.name} · original folder unavailable`} · {item.stored.split('/')[1].slice(0, 8)}</option>
+        <option value={item.stored}>{item.original ?? t('Original folder unavailable for {name}', { name: item.name })} · {item.stored.split('/')[1].slice(0, 8)}</option>
       {/each}
     </select></label>
     {#if selected}
       <form onsubmit={restore}>
-        <label>Restore to folder<select bind:value={folder} disabled={model.busy}>
-          {#if folder && !folders.includes(folder)}<option value={folder}>{folder} (missing)</option>{/if}
-          <option value="">Project root</option>
+        <label>{t('Restore to folder')}<select bind:value={folder} disabled={model.busy}>
+          {#if folder && !folders.includes(folder)}<option value={folder}>{t('{folder} (missing)', { folder })}</option>{/if}
+          <option value="">{t('Project root')}</option>
           {#each folders as path (path)}<option value={path}>{path}</option>{/each}
         </select></label>
-        <label>Restore as<input bind:value={name} required disabled={model.busy} /></label>
-        {#if preview?.path}<p>Destination <strong>{preview.path}</strong></p>{/if}
+        <label>{t('Restore as')}<input bind:value={name} required disabled={model.busy} /></label>
+        {#if preview?.path}<p>{t('Destination')} <strong>{preview.path}</strong></p>{/if}
         {#if preview?.reason}<p class="muted" role="status">{preview.reason}</p>{/if}
-        <button class="primary" disabled={!preview?.path || !!preview.reason || model.busy}>Restore file</button>
+        <button class="primary" disabled={!preview?.path || !!preview.reason || model.busy}>{t('Restore file')}</button>
       </form>
     {/if}
-  {:else if entries}<p>Lode Trash is empty.</p>{/if}
+  {:else if entries}<p>{t('Lode Trash is empty.')}</p>{/if}
 </div>
 
 <style>

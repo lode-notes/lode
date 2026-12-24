@@ -1,4 +1,5 @@
-<script lang="ts">
+<script lang="ts">import { t } from '../../lib/i18n.svelte';
+
   import { onMount } from 'svelte';
   import type { WordLookupSettings } from '../word-lookup';
   import type { DictionaryLibrary } from './library.svelte';
@@ -40,37 +41,37 @@
 
 <div class="dictionary-settings">
   <label class="lookup-option">
-    Right-click lookup results
+    {t("Right-click lookup results")}
     <select value={settings.contextMenuDestination} onchange={(event) => {
       onchange({ ...settings, contextMenuDestination: event.currentTarget.value === 'sidebar' ? 'sidebar' : 'popup' });
     }}>
-      <option value="popup">Popup</option>
-      <option value="sidebar">Lookup sidebar</option>
+      <option value="popup">{t("Popup")}</option>
+      <option value="sidebar">{t("Lookup sidebar")}</option>
     </select>
   </label>
   <label class="lookup-option"><input type="checkbox" checked={settings.panel}
-    onchange={(event) => onchange({ ...settings, panel: event.currentTarget.checked })} /> Show Lookup tab in the note sidebar</label>
-  <h5>Installed dictionaries</h5>
-  <ul aria-label="Installed dictionaries">
+    onchange={(event) => onchange({ ...settings, panel: event.currentTarget.checked })} /> {t("Show Lookup tab in the note sidebar")}</label>
+  <h5>{t("Installed dictionaries")}</h5>
+  <ul aria-label={t("Installed dictionaries")}>
     {#each library.packs as pack (pack.id)}
       <li>
         <div>
           <strong>{pack.label}</strong>
           {#if pack.id === bundledDictionary.id}
-            <p>Open English WordNet 2025 · CC BY 4.0</p>
+            <p>{t("Open English WordNet 2025 · CC BY 4.0")}</p>
           {:else if pack.version || pack.license}
             <p>{[pack.version, pack.license].filter(Boolean).join(' · ')}</p>
           {/if}
         </div>
         {#if pack.id !== bundledDictionary.id}
           <button type="button" class="secondary" disabled={busy} aria-label={`Remove ${pack.label}`}
-            onclick={() => change(async () => { await library.remove(pack.id); return `Removed ${pack.label}.`; })}>Remove</button>
+            onclick={() => change(async () => { await library.remove(pack.id); return `Removed ${pack.label}.`; })}>{t("Remove")}</button>
         {/if}
       </li>
     {/each}
   </ul>
-  <h5>Add a dictionary</h5>
-  <p>Install a WordNet WN-LMF .xml or .xml.gz file for offline lookup. For archives, extract the XML file first.</p>
+  <h5>{t("Add a dictionary")}</h5>
+  <p>{t("Install a WordNet WN-LMF .xml or .xml.gz file for offline lookup. For archives, extract the XML file first.")}</p>
   <div class="sources">
     {#each sources as source (source.url)}
       <button type="button" class="secondary" onclick={() => openExternal(source.url)}>{source.name}</button>

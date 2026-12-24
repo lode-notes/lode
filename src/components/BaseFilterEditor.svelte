@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { stringify } from 'yaml';
   import { record } from '../lib/bases/model';
 
@@ -32,22 +33,22 @@
 <div class="filter-editor">
   <label>{label} <textarea rows="3" spellcheck="false" {placeholder} bind:value={text}></textarea></label>
   <details>
-    <summary>Add a condition</summary>
+    <summary>{t('Add a condition')}</summary>
     <div class="fields">
-      <label>Match <select bind:value={conjunction}><option value="and">All</option><option value="or">Any</option><option value="not">None</option></select></label>
-      <label>Property <select bind:value={property}>
-        <option value="">Choose a property</option>
+      <label>{t("Match")} <select bind:value={conjunction}><option value="and">{t('All')}</option><option value="or">{t('Any')}</option><option value="not">{t('None')}</option></select></label>
+      <label>{t("Property")} <select bind:value={property}>
+        <option value="">{t('Choose a property')}</option>
         {#each choices as column (column)}<option value={column}>{column}</option>{/each}
       </select></label>
-      <label>Operator <select bind:value={operator}>
-        <option value="==">Equals</option><option value="!=">Does not equal</option>
-        <option value=">">Greater than</option><option value="<">Less than</option>
-        <option value=">=">At least</option><option value="<=">At most</option>
-        <option value="contains">Contains</option><option value="isEmpty">Is empty</option>
+      <label>{t("Operator")} <select bind:value={operator}>
+        <option value="==">{t('Equals')}</option><option value="!=">{t('Does not equal')}</option>
+        <option value=">">{t('Greater than')}</option><option value="<">{t('Less than')}</option>
+        <option value=">=">{t('At least')}</option><option value="<=">{t('At most')}</option>
+        <option value="contains">{t('Contains')}</option><option value="isEmpty">{t('Is empty')}</option>
       </select></label>
-      {#if operator !== 'isEmpty'}<label>Value <input bind:value /></label>{/if}
+      {#if operator !== 'isEmpty'}<label>{t("Value")} <input bind:value /></label>{/if}
     </div>
-    <button type="button" class="secondary" disabled={!property} onclick={add}>Add condition</button>
+    <button type="button" class="secondary" disabled={!property} onclick={add}>{t('Add condition')}</button>
     {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
   </details>
 </div>

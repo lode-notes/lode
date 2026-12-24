@@ -1,4 +1,5 @@
-<script lang="ts">
+<script lang="ts">import { t } from '../../lib/i18n.svelte';
+
   import { onMount } from 'svelte';
   import { searchWikipedia } from './wikipedia';
 
@@ -24,14 +25,14 @@
 
 <div class="wikipedia-result">
   {#await articles}
-    <p role="status">Looking up “{term}” on Wikipedia…</p>
+    <p role="status">{t("Looking up “")}{term}{t("” on Wikipedia…")}</p>
   {:then matches}
     {#if !articles}
-      <p role="status">Looking up “{term}” on Wikipedia…</p>
+      <p role="status">{t("Looking up “")}{term}{t("” on Wikipedia…")}</p>
     {:else if matches?.length}
       {@const article = matches[selected]}
       {#if matches.length > 1}
-        <select aria-label="Wikipedia article" bind:value={selected}>
+        <select aria-label={t("Wikipedia article")} bind:value={selected}>
           {#each matches as match, index (match.id)}
             <option value={index}>{match.title}</option>
           {/each}
@@ -42,14 +43,14 @@
       <p class="extract">{article.extract}</p>
       <footer>
         <span class="source">{article.source}</span>
-        <span title="https://creativecommons.org/licenses/by-sa/4.0/">Shortened excerpt · CC BY-SA 4.0</span>
+        <span title={t("https://creativecommons.org/licenses/by-sa/4.0/")}>{t("Shortened excerpt · CC BY-SA 4.0")}</span>
       </footer>
     {:else}
-      <p role="status">No Wikipedia preview found for “{term}”.</p>
+      <p role="status">{t("No Wikipedia preview found for “")}{term}”.</p>
     {/if}
   {:catch error}
     <p role="alert">{error instanceof Error ? error.message : 'Could not load the Wikipedia preview.'}</p>
-    <button class="secondary" type="button" onclick={load}>Try again</button>
+    <button class="secondary" type="button" onclick={load}>{t("Try again")}</button>
   {/await}
 </div>
 

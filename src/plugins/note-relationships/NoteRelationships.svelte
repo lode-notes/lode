@@ -1,4 +1,5 @@
-<script lang="ts">
+<script lang="ts">import { t } from '../../lib/i18n.svelte';
+
   import { SvelteSet } from 'svelte/reactivity';
   import { noteTitle } from '../../lib/paths';
   import type { RelationshipGraph } from './graph';
@@ -49,11 +50,11 @@
       <li>
         <div class="tree-row">
           {#if descendants.size && !cycle}
-            <button type="button" class="disclosure" aria-expanded={open} title={`${open ? 'Collapse' : 'Expand'} ${child}`}
-              aria-label={`${open ? 'Collapse' : 'Expand'} ${noteTitle(child)}`} onclick={() => toggle(key)}>{open ? '▾' : '▸'}</button>
+            <button type="button" class="disclosure" aria-expanded={open} title={t('{action} {name}', { action: open ? t('Collapse') : t('Expand'), name: child })}
+              aria-label={t('{action} {name}', { action: open ? t('Collapse') : t('Expand'), name: noteTitle(child) })} onclick={() => toggle(key)}>{open ? '▾' : '▸'}</button>
           {/if}
           {@render noteButton(child)}
-          {#if cycle}<small>Cycle</small>{/if}
+          {#if cycle}<small>{t("Cycle")}</small>{/if}
         </div>
         {#if open && descendants.size && !cycle}
           {@render tree(descendants, nextBranch)}
@@ -80,8 +81,8 @@
         {/if}
       {/each}
       {#if unresolved.size}
-        <section aria-label="Unresolved relationships">
-          <h3>Unresolved relationships</h3>
+        <section aria-label={t("Unresolved relationships")}>
+          <h3>{t("Unresolved relationships")}</h3>
           <ul>
             {#each unresolved as [field, targets] (field)}
               {#each targets as target (target)}<li><small>{groupName(field)}</small> {target}</li>{/each}
@@ -91,13 +92,13 @@
       {/if}
     </div>
   {:else}
-    <p class="panel-empty">No note relationships. Add an <code>up</code>, <code>down</code>, <code>prev</code>, <code>next</code>, or <code>same</code> property with a note link.</p>
+    <p class="panel-empty">{t("No note relationships. Add an")} <code>up</code>, <code>down</code>, <code>prev</code>, <code>next</code>{t(", or")} <code>same</code> {t("property with a note link.")}</p>
   {/if}
 {:else}
   {#if ancestors.length || sequence.length}
-    <nav class="relationship-navigation" aria-label="Note relationships">
+    <nav class="relationship-navigation" aria-label={t("Note relationships")}>
       {#if ancestors.length}
-        <ol aria-label="Ancestor trail">
+        <ol aria-label={t("Ancestor trail")}>
           {#each ancestors as ancestor (ancestor)}
             <li>{@render noteButton(ancestor)}<span aria-hidden="true">›</span></li>
           {/each}

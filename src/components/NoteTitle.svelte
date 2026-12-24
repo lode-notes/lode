@@ -43,7 +43,7 @@
 <h1 class="note-title" data-lode-part="note-title" dir="auto">
   {#if titleIcon && !editing}<ProjectIcon icon={titleIcon} size={24} /> {/if}
   {#if editing}
-    <input class="note-title-input" aria-label="Note title" type="text" bind:this={input} bind:value={draft}
+    <input class="note-title-input" aria-label={t('Note title')} type="text" bind:this={input} bind:value={draft}
       dir="auto" autocomplete="off" {disabled} onkeydown={titleKeys} onblur={() => finish(true)} />
   {:else if onrename}
     <button class="note-title-button" type="button" bind:this={button} {disabled} aria-label={`Rename note: ${title}`}

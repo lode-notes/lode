@@ -13,6 +13,7 @@
   import type { VaultEntry } from '../lib/vault';
   import { folderContains } from '../lib/vault-organization';
   import type { TreeSort } from '../lib/vault-organization';
+  import { t } from '../lib/i18n.svelte';
   import type { PluginFileTreeBadge, PluginFileTreeDropTarget, PluginFileTreeItem } from '@lode/plugin-sdk';
   import ProjectIcon from './ProjectIcon.svelte';
   import type { ProjectIcon as Icon } from '../lib/project-icons';
@@ -197,7 +198,7 @@
   {@const icon = iconFor?.(path, 'folder') ?? (notePath ? iconFor?.(notePath, 'note') : undefined)}
   {#if icon}<ProjectIcon {icon} />{:else if open}<FolderOpen size={16} />{:else}<Folder size={16} />{/if}
   <span>{fileName(path)}</span>
-  {#if hiddenFolders.has(path)}<EyeOff size={13} aria-label="Hidden folder" />{/if}
+  {#if hiddenFolders.has(path)}<EyeOff size={13} aria-label={t('Hidden folder')} />{/if}
   {@render rowBadges(path)}
 {/snippet}
 
@@ -217,7 +218,7 @@
   {#if touch && !selectedFiles && oncontextmenu}
     <div class="touch-tree-row">
       {@render row()}
-      <button class="icon-button" aria-label={`Actions for ${fileName(path)}`} aria-haspopup="menu" {disabled} onclick={menu}><Ellipsis size={18} /></button>
+      <button class="icon-button" aria-label={t('Actions for {name}', { name: fileName(path) })} aria-haspopup="menu" {disabled} onclick={menu}><Ellipsis size={18} /></button>
     </div>
   {:else}
     {@render row()}
@@ -241,7 +242,7 @@
         <div class="tree-row tree-folder-note" data-lode-part="tree-row" data-kind="folder" data-tree-path={entry.path} data-context-target={contextTarget}
           data-drag-source={dragSource} data-drop-target={dropTarget} data-revealed={revealed}
           data-active={current ? '' : undefined} class:current style:--depth={depth}>
-          <button class="tree-folder-toggle" aria-expanded={open} aria-label={`${open ? 'Collapse' : 'Expand'} ${fileName(entry.path)}`}
+          <button class="tree-folder-toggle" aria-expanded={open} aria-label={t('{action} {name}', { action: open ? t('Collapse') : t('Expand'), name: fileName(entry.path) })}
             {disabled} onclick={toggle} oncontextmenu={menu}>
             {#if open}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
           </button>
@@ -295,7 +296,7 @@
   {/each}
 {/snippet}
 
-<nav class="vault-tree" data-lode-part="file-tree" aria-label="Project files" bind:this={tree} data-dragging={dragging ? '' : undefined}
+<nav class="vault-tree" data-lode-part="file-tree" aria-label={t('Project files')} bind:this={tree} data-dragging={dragging ? '' : undefined}
   oncontextmenu={(event) => {
     if (event.target instanceof Element && !event.target.closest('.tree-row')) onrootmenu?.(event);
   }}>
@@ -306,7 +307,7 @@
     </button>
   {/if}
   {@render level('', 0)}
-  {#if !entries.length}<p class="muted tree-empty">Empty folder.</p>{/if}
+  {#if !entries.length}<p class="muted tree-empty">{t('Empty folder.')}</p>{/if}
 </nav>
 
 {#if dragging}

@@ -1,4 +1,5 @@
-<script lang="ts">
+<script lang="ts">import { t } from '../lib/i18n.svelte';
+
   import SettingsBackButton from './SettingsBackButton.svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { onDestroy, tick, type Snippet } from 'svelte';
@@ -898,15 +899,15 @@
 </script>
 
 {#snippet filenameIssues(files: { path: string; kind: Entry['kind']; originalPath?: string | null }[])}
-  <h4>Names to shorten</h4>
-  <p>Use at most 255 UTF-8 bytes per name, including the extension.</p>
+  <h4>{t('Names to shorten')}</h4>
+  <p>{t('Use at most 255 UTF-8 bytes per name, including the extension.')}</p>
   <ul class="preview">
     {#each files as file (file.path)}
       <li>
         <strong>{file.path}</strong>
-        {#if file.originalPath}<span>Recovered from {file.originalPath}</span>{/if}
+        {#if file.originalPath}<span>{t("Recovered from")} {file.originalPath}</span>{/if}
         {#if onrename}
-          <button class="secondary" disabled={blocked} onclick={() => onrename?.(file.path, file.kind)}>Rename</button>
+          <button class="secondary" disabled={blocked} onclick={() => onrename?.(file.path, file.kind)}>{t("Rename")}</button>
         {/if}
       </li>
     {/each}
@@ -932,50 +933,50 @@
 
 {#snippet repairActions(projectId: string, current: boolean, canLocate: boolean, canCopy: boolean)}
   <details>
-    <summary>Repair Sync</summary>
+    <summary>{t('Repair Sync')}</summary>
     {#if canLocate}
-      <p class="muted">If you moved or renamed the project folder, reconnect it to the same cloud project and keep its pending changes.</p>
+      <p class="muted">{t('If you moved or renamed the project folder, reconnect it to the same cloud project and keep its pending changes.')}</p>
       {#if movedFolder?.projectId === projectId}
-        <p class="muted">Reconnect <code>{movedFolder.root}</code> to this cloud project. The repair updates the connection. Sync resumes using the same folder selection.</p>
+        <p class="muted">{t("Reconnect")} <code>{movedFolder.root}</code> {t("to this cloud project. The repair updates the connection. Sync resumes using the same folder selection.")}</p>
         <div class="actions">
-          <button class="primary" disabled={blocked} onclick={locateMovedProject}>Reconnect this folder</button>
-          <SettingsBackButton label="Choose a different folder" disabled={blocked} onclick={() => { movedFolder = undefined; }} />
+          <button class="primary" disabled={blocked} onclick={locateMovedProject}>{t("Reconnect this folder")}</button>
+          <SettingsBackButton label={t("Choose a different folder")} disabled={blocked} onclick={() => { movedFolder = undefined; }} />
         </div>
       {:else}
-        <button class="secondary" disabled={blocked} onclick={() => chooseMovedFolder(projectId)}>Locate moved folder</button>
+        <button class="secondary" disabled={blocked} onclick={() => chooseMovedFolder(projectId)}>{t("Locate moved folder")}</button>
       {/if}
     {/if}
     {#if current}
-      <p class="muted">Recheck the cloud if downloads are stuck. Lode keeps the local edit journal and its pending changes.</p>
+      <p class="muted">{t('Recheck the cloud if downloads are stuck. Lode keeps the local edit journal and its pending changes.')}</p>
       {#if confirmingRebuild}
-        <p class="muted">The rebuild resets where downloads resume. The next sync checks for cloud changes and applies them using the usual conflict handling.</p>
+        <p class="muted">{t('The rebuild resets where downloads resume. The next sync checks for cloud changes and applies them using the usual conflict handling.')}</p>
         <div class="actions">
-          <button class="primary" disabled={blocked} onclick={rebuildSync}>Rebuild download state</button>
-          <SettingsBackButton label="Cancel rebuild" disabled={blocked} onclick={() => { confirmingRebuild = false; }} />
+          <button class="primary" disabled={blocked} onclick={rebuildSync}>{t("Rebuild download state")}</button>
+          <SettingsBackButton label={t("Cancel rebuild")} disabled={blocked} onclick={() => { confirmingRebuild = false; }} />
         </div>
       {:else}
-        <button class="secondary" disabled={blocked} onclick={() => { confirmingRebuild = true; }}>Review rebuild</button>
+        <button class="secondary" disabled={blocked} onclick={() => { confirmingRebuild = true; }}>{t("Review rebuild")}</button>
       {/if}
     {/if}
     {#if canCopy}
-      <p class="muted">Download cloud notes into a separate folder and retrieve attachments as needed. Edits in the recovery copy stay on this device.</p>
+      <p class="muted">{t('Download cloud notes into a separate folder and retrieve attachments as needed. Edits in the recovery copy stay on this device.')}</p>
       {#if repairCopyId === projectId}
         <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void openRecoveryCopy(projectId); }}>
-          <label>Recovery folder name <input bind:value={recoveryFolderName} required disabled={blocked} /></label>
+          <label>{t("Recovery folder name")} <input bind:value={recoveryFolderName} required disabled={blocked} /></label>
           <div class="actions">
-            <button class="primary" type="submit" disabled={blocked || !recoveryFolderName.trim()}>Choose location and open</button>
-            <SettingsBackButton label="Cancel recovery copy" disabled={blocked} onclick={() => { repairCopyId = ''; }} />
+            <button class="primary" type="submit" disabled={blocked || !recoveryFolderName.trim()}>{t("Choose location and open")}</button>
+            <SettingsBackButton label={t("Cancel recovery copy")} disabled={blocked} onclick={() => { repairCopyId = ''; }} />
           </div>
         </form>
       {:else}
-        <button class="secondary" disabled={blocked} onclick={() => nameRecoveryCopy(projectId)}>Open a fresh copy</button>
+        <button class="secondary" disabled={blocked} onclick={() => nameRecoveryCopy(projectId)}>{t("Open a fresh copy")}</button>
       {/if}
     {/if}
   </details>
 {/snippet}
 
 {#snippet uploadReview(entries: ReviewedEntry[])}
-  <ul class="preview" aria-label="Upload review">
+  <ul class="preview" aria-label={t('Upload review')}>
     {#each entries as entry (entry.path)}
       {@const reason = entry.blockedReason ?? (entry.kind === 'attachment' && !automaticAttachments
         ? 'Queue it in Attachment uploads to sync it.' : null)}
@@ -991,23 +992,23 @@
 {#snippet cloudPicker()}
   {#if cloud?.length}
     <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void unlock(); }}>
-      <label>Synced project
+      <label>{t("Synced project")}
         <select value={selectedProject} onchange={(event) => selectCloud(event.currentTarget.value)} required disabled={blocked}>
-          <option value="">Choose a project</option>
+          <option value="">{t('Choose a project')}</option>
           {#each cloud as project (project.projectId)}
             <option value={project.projectId}>{project.name || `Synced project ${project.projectId.slice(0, 8)}`}</option>
           {/each}
         </select>
       </label>
       {#if selectedCloud && !selectedCloud.unlocked}
-        <p class="muted">You’re signed in. Use the passphrase you chose for this project, the recovery key you saved, or approve this device from another device that already has the project unlocked.</p>
-        <label class="check"><input type="checkbox" bind:checked={recovery} onchange={() => { secret = ''; showUnlockPassphrase = false; }} disabled={blocked} /> Use recovery key instead</label>
+        <p class="muted">{t('You’re signed in. Use the passphrase you chose for this project, the recovery key you saved, or approve this device from another device that already has the project unlocked.')}</p>
+        <label class="check"><input type="checkbox" bind:checked={recovery} onchange={() => { secret = ''; showUnlockPassphrase = false; }} disabled={blocked} /> {t("Use recovery key instead")}</label>
         <label>{recovery ? 'Recovery key' : 'Sync passphrase'}
           <input type={showUnlockPassphrase ? 'text' : 'password'} bind:value={secret} maxlength="1024" autocomplete="off"
             autocapitalize="off" spellcheck="false" required disabled={blocked} />
         </label>
         <div class="actions">
-          <button class="primary" type="submit" disabled={blocked}>Unlock project</button>
+          <button class="primary" type="submit" disabled={blocked}>{t("Unlock project")}</button>
           {#if !recovery}
             <button class="secondary" type="button" disabled={blocked} onclick={() => { showUnlockPassphrase = !showUnlockPassphrase; }}>
               {showUnlockPassphrase ? 'Hide passphrase' : 'Show passphrase'}
@@ -1017,50 +1018,50 @@
       {/if}
     </form>
   {:else if loadingCloud}
-    <p role="status">Looking for synced projects…</p>
+    <p role="status">{t('Looking for synced projects…')}</p>
   {:else if cloud}
-    <p class="muted">No synced projects in this account.</p>
+    <p class="muted">{t('No synced projects in this account.')}</p>
   {/if}
   <div class="actions"><button class="secondary" disabled={blocked || loadingCloud} onclick={listCloudProjects}>{cloud ? 'Refresh cloud projects' : 'Find cloud projects'}</button></div>
 {/snippet}
 
-<section bind:this={projectSection} tabindex="-1" class="modal-form project-sync" aria-label="Project sync" aria-busy={busy}>
+<section bind:this={projectSection} tabindex="-1" class="modal-form project-sync" aria-label={t('Project sync')} aria-busy={busy}>
   <SyncStatusCard label={status.label} project={projectName} detail={statusDetail} lastSync={statusActivity?.lastSuccess}>
     {#if missingProject}
-      <button class="primary" disabled={blocked} onclick={disconnectMissingProject}>Disconnect this project on this device</button>
+      <button class="primary" disabled={blocked} onclick={disconnectMissingProject}>{t("Disconnect this project on this device")}</button>
     {:else if catalog?.state === 'pending'}
-      <button class="primary" disabled={blocked} onclick={retry}>Retry enrollment</button>
+      <button class="primary" disabled={blocked} onclick={retry}>{t("Retry enrollment")}</button>
     {:else if binding && !setup && !uploadDraft && !uploadCatalog && !attachmentUploadReview}
       {#if status.kind === 'paused'}
-        <button class="primary" disabled={blocked} onclick={togglePaused}>Resume sync</button>
+        <button class="primary" disabled={blocked} onclick={togglePaused}>{t("Resume sync")}</button>
       {:else if status.kind === 'payment' || status.kind === 'subscription'}
         {@render billingAction()}
       {:else if status.kind === 'offline'}
-        <button class="primary" disabled={blocked} onclick={onsync}>Try again</button>
+        <button class="primary" disabled={blocked} onclick={onsync}>{t("Try again")}</button>
       {:else if status.kind === 'attention' || status.kind === 'review'}
         {#if activity?.noteReviews.length}
-          <button class="primary" onclick={() => reveal(activityDetails)}>Review saved {activity.noteReviews.length === 1 ? 'copy' : 'copies'} ({activity.noteReviews.length})</button>
+          <button class="primary" onclick={() => reveal(activityDetails)}>{t("Review saved")} {activity.noteReviews.length === 1 ? 'copy' : 'copies'} ({activity.noteReviews.length})</button>
         {:else if activity?.renamePaths?.length}
-          <button class="primary" onclick={() => reveal(activityDetails)}>Review filenames ({activity.renamePaths.length})</button>
+          <button class="primary" onclick={() => reveal(activityDetails)}>{t("Review filenames (")}{activity.renamePaths.length})</button>
         {:else if binding.uploadApproved && activity?.attachmentUploadReview && !attachmentUploads?.queued?.resumeApprovalId}
           {@const queued = activity.attachmentUploadReview}
-          <button class="primary" disabled={blocked} onclick={() => { attachmentUploadReview = queued; }}>Review and resume this upload</button>
+          <button class="primary" disabled={blocked} onclick={() => { attachmentUploadReview = queued; }}>{t("Review and resume this upload")}</button>
         {:else if activity?.attachmentReviews}
-          <button class="primary" disabled={blocked} onclick={showAttachmentReviews}>Review attachments ({activity.attachmentReviews})</button>
+          <button class="primary" disabled={blocked} onclick={showAttachmentReviews}>{t("Review attachments (")}{activity.attachmentReviews})</button>
         {:else}
-          <button class="primary" onclick={() => reveal(activityDetails)}>View sync activity</button>
+          <button class="primary" onclick={() => reveal(activityDetails)}>{t("View sync activity")}</button>
         {/if}
       {:else if !binding.uploadApproved && !binding.recoveryCopy && canEnroll}
-        <button class="primary" disabled={blocked} onclick={editUploadSelection}>Review upload selection</button>
+        <button class="primary" disabled={blocked} onclick={editUploadSelection}>{t("Review upload selection")}</button>
       {:else}
         <button class="secondary" disabled={blocked} onclick={onsync}>{status.kind === 'read-only' ? 'Check for downloads' : 'Sync now'}</button>
       {/if}
     {:else if !binding && !setup}
       {#if access && catalog?.state === 'available'}
         {@render billingAction()}
-        <button class="secondary" disabled={blocked} onclick={() => showSetup('choose')}>Set up Sync</button>
+        <button class="secondary" disabled={blocked} onclick={() => showSetup('choose')}>{t("Set up Sync")}</button>
       {:else}
-        <button class="primary" disabled={blocked} onclick={() => showSetup('choose')}>Set up Sync</button>
+        <button class="primary" disabled={blocked} onclick={() => showSetup('choose')}>{t("Set up Sync")}</button>
       {/if}
     {/if}
   </SyncStatusCard>
@@ -1070,32 +1071,32 @@
   {/if}
 
   {#if setup === 'choose'}
-    <h3 tabindex="-1" bind:this={setupHeading}>What would you like to do?</h3>
+    <h3 tabindex="-1" bind:this={setupHeading}>{t("What would you like to do?")}</h3>
     <div class="setup-options">
       <div>
-        <button class="secondary" disabled={blocked || !vault || catalog?.state === 'other_account' || !!binding} onclick={() => showSetup('enroll')}>Sync this folder</button>
+        <button class="secondary" disabled={blocked || !vault || catalog?.state === 'other_account' || !!binding} onclick={() => showSetup('enroll')}>{t("Sync this folder")}</button>
         <p class="muted">{binding ? 'This folder is already connected to Sync.' : vault ? `Save a cloud copy of ${vault.name} and sync it across devices.` : 'Open a local folder to start syncing it.'}</p>
       </div>
       <div>
-        <button class="secondary" disabled={blocked} onclick={() => showSetup('open')}>Open my project on this device</button>
-        <p class="muted">Download a synced project into a new folder.</p>
+        <button class="secondary" disabled={blocked} onclick={() => showSetup('open')}>{t("Open my project on this device")}</button>
+        <p class="muted">{t('Download a synced project into a new folder.')}</p>
       </div>
       <div>
-        <button class="secondary" disabled={blocked} onclick={() => showSetup('connect')}>Connect a folder that already has notes</button>
-        <p class="muted">Compare your local notes with a synced project before connecting them.</p>
+        <button class="secondary" disabled={blocked} onclick={() => showSetup('connect')}>{t("Connect a folder that already has notes")}</button>
+        <p class="muted">{t('Compare your local notes with a synced project before connecting them.')}</p>
       </div>
     </div>
-    <SettingsBackButton label="Back to project sync" disabled={blocked} onclick={() => showSetup()} />
+    <SettingsBackButton label={t("Back to project sync")} disabled={blocked} onclick={() => showSetup()} />
   {:else if setup === 'open' || setup === 'connect'}
-    <SettingsBackButton label="Back to setup options" disabled={blocked} onclick={() => showSetup('choose')} />
+    <SettingsBackButton label={t("Back to setup options")} disabled={blocked} onclick={() => showSetup('choose')} />
     <h3 tabindex="-1" bind:this={setupHeading}>{setup === 'open' ? 'Open my project on this device' : 'Connect a folder that already has notes'}</h3>
     {#if setup === 'connect'}
-      {#if linkFolder}<p class="setup-folder"><strong>Local folder</strong> {linkFolder.root}</p>{/if}
+      {#if linkFolder}<p class="setup-folder"><strong>{t("Local folder")}</strong> {linkFolder.root}</p>{/if}
       <button class="secondary" disabled={blocked} onclick={chooseLinkFolder}>{linkFolder ? 'Choose another folder' : 'Choose a folder'}</button>
     {/if}
     {@render cloudPicker()}
     {#if selectedCloud && selectedCloud.projectId === boundProjectId}
-      <p class="muted">This project is already open on this device. Choose another synced project to continue.</p>
+      <p class="muted">{t('This project is already open on this device. Choose another synced project to continue.')}</p>
     {:else if selectedCloud?.repairable}
       {#key selectedCloud.projectId}
         {@render repairActions(selectedCloud.projectId, false, true, selectedCloud.unlocked)}
@@ -1103,123 +1104,123 @@
     {:else if selectedCloud?.unlocked}
       {#if setup === 'open'}
         <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void openCloudProject(); }}>
-          <label>New folder name <input bind:value={folderName} required disabled={blocked} /></label>
-          <div class="actions"><button class="primary" type="submit" disabled={blocked || !folderName.trim()}>Choose location and open</button></div>
+          <label>{t("New folder name")} <input bind:value={folderName} required disabled={blocked} /></label>
+          <div class="actions"><button class="primary" type="submit" disabled={blocked || !folderName.trim()}>{t("Choose location and open")}</button></div>
         </form>
       {:else if linkFolder}
         {#if linkPreview}
-          <section class="modal-form link-preview" aria-label="Connection preview">
-            <h4 tabindex="-1" bind:this={linkPreviewHeading}>Connection preview</h4>
+          <section class="modal-form link-preview" aria-label={t('Connection preview')}>
+            <h4 tabindex="-1" bind:this={linkPreviewHeading}>{t("Connection preview")}</h4>
             <dl>
-              <div><dt>Matching notes</dt><dd>{linkPreview.matches}</dd></div>
-              <div><dt>Notes to download</dt><dd>{linkPreview.downloads}</dd></div>
-              <div><dt>Notes to review</dt><dd>{linkPreview.needsReview}</dd></div>
+              <div><dt>{t("Matching notes")}</dt><dd>{linkPreview.matches}</dd></div>
+              <div><dt>{t("Notes to download")}</dt><dd>{linkPreview.downloads}</dd></div>
+              <div><dt>{t("Notes to review")}</dt><dd>{linkPreview.needsReview}</dd></div>
             </dl>
-            <p>Matching notes share one file. When notes differ at the same path, Lode keeps the local note and saves the cloud version as a separate copy.</p>
+            <p>{t('Matching notes share one file. When notes differ at the same path, Lode keeps the local note and saves the cloud version as a separate copy.')}</p>
             {#if linkPreview.attachments}
-              <p class="muted">{linkPreview.attachments} cloud {linkPreview.attachments === 1 ? 'attachment is' : 'attachments are'} available to download separately.</p>
+              <p class="muted">{linkPreview.attachments} {t("cloud")} {linkPreview.attachments === 1 ? 'attachment is' : 'attachments are'} {t("available to download separately.")}</p>
             {/if}
-            <p class="muted">Your other notes stay in this folder. You can choose what to upload after the first download finishes.</p>
-            <label class="check"><input type="checkbox" bind:checked={linkExclusive} disabled={blocked} /> This folder is outside Git and other sync services.</label>
+            <p class="muted">{t('Your other notes stay in this folder. You can choose what to upload after the first download finishes.')}</p>
+            <label class="check"><input type="checkbox" bind:checked={linkExclusive} disabled={blocked} /> {t("This folder is outside Git and other sync services.")}</label>
             <div class="actions">
-              <button class="primary" disabled={blocked || !linkExclusive} onclick={link}>Connect folder</button>
-              <button class="secondary" disabled={blocked} onclick={previewLink}>Refresh preview</button>
+              <button class="primary" disabled={blocked || !linkExclusive} onclick={link}>{t("Connect folder")}</button>
+              <button class="secondary" disabled={blocked} onclick={previewLink}>{t("Refresh preview")}</button>
             </div>
           </section>
         {:else}
-          <button class="primary" disabled={blocked} onclick={previewLink}>Preview connection</button>
+          <button class="primary" disabled={blocked} onclick={previewLink}>{t("Preview connection")}</button>
         {/if}
       {/if}
     {:else if selectedCloud}
       {@render devicePairing(selectedCloud.projectId, false)}
     {/if}
   {:else if draft}
-    <h4>Enrollment preview: {vault?.name}</h4>
-    <p class="muted">Review what will sync from this selection before turning on Sync.</p>
+    <h4>{t("Enrollment preview:")} {vault?.name}</h4>
+    <p class="muted">{t('Review what will sync from this selection before turning on Sync.')}</p>
     {@render uploadReview(draft.entries)}
-    <section class="modal-form recovery-setup" aria-label="Save and verify your recovery key">
-      <h4>Save your recovery key</h4>
-      <p class="muted">This key unlocks the project if you forget its passphrase or lose access to your other devices. Lode shows it only during setup. Save it somewhere you can reach without this project, such as a password manager.</p>
-      <label>Recovery key
+    <section class="modal-form recovery-setup" aria-label={t('Save and verify your recovery key')}>
+      <h4>{t('Save your recovery key')}</h4>
+      <p class="muted">{t('This key unlocks the project if you forget its passphrase or lose access to your other devices. Lode shows it only during setup. Save it somewhere you can reach without this project, such as a password manager.')}</p>
+      <label>{t("Recovery key")}
         <input readonly value={draft.recoveryKey} spellcheck="false" autocomplete="off" />
       </label>
-      <div class="actions"><button class="secondary" type="button" disabled={blocked} onclick={copyRecoveryKey}>Copy recovery key</button></div>
+      <div class="actions"><button class="secondary" type="button" disabled={blocked} onclick={copyRecoveryKey}>{t("Copy recovery key")}</button></div>
       {#if recoveryFeedback}<p role="status">{recoveryFeedback}</p>{/if}
       {#if recoveryVerified}
-        <p role="status">Recovery key verified.</p>
+        <p role="status">{t('Recovery key verified.')}</p>
       {:else}
         <form class="modal-form" onsubmit={(event) => { event.preventDefault(); verifyRecoveryKey(); }}>
-          <label>Paste the recovery key from where you saved it
+          <label>{t("Paste the recovery key from where you saved it")}
             <input type="password" bind:value={savedRecoveryKey} maxlength="1024" spellcheck="false" autocomplete="off"
               autocapitalize="off" disabled={blocked} oninput={() => { recoveryMismatch = false; }} />
           </label>
-          {#if recoveryMismatch}<p role="alert" class="modal-error">That key doesn’t match. Check the copy you saved and try again.</p>{/if}
-          <div class="actions"><button class="secondary" type="submit" disabled={blocked || !savedRecoveryKey.trim()}>Verify recovery key</button></div>
+          {#if recoveryMismatch}<p role="alert" class="modal-error">{t("That key doesn’t match. Check the copy you saved and try again.")}</p>{/if}
+          <div class="actions"><button class="secondary" type="submit" disabled={blocked || !savedRecoveryKey.trim()}>{t("Verify recovery key")}</button></div>
         </form>
       {/if}
     </section>
-    <label class="check"><input type="checkbox" bind:checked={uploadApproved} disabled={blocked || !recoveryVerified} /> I approve this upload selection.</label>
-    {#if !canEnroll}<p class="muted">Enrollment requires active Sync access.</p>{/if}
+    <label class="check"><input type="checkbox" bind:checked={uploadApproved} disabled={blocked || !recoveryVerified} /> {t("I approve this upload selection.")}</label>
+    {#if !canEnroll}<p class="muted">{t("Enrollment requires active Sync access.")}</p>{/if}
     <div class="actions">
-      <button class="primary" disabled={blocked || !canEnroll || !recoveryVerified || !uploadApproved} onclick={enroll}>Turn on Sync</button>
-      <SettingsBackButton label="Back to selection" disabled={blocked} onclick={() => { resetDraft(); error = notice = ''; }} />
+      <button class="primary" disabled={blocked || !canEnroll || !recoveryVerified || !uploadApproved} onclick={enroll}>{t("Turn on Sync")}</button>
+      <SettingsBackButton label={t("Back to selection")} disabled={blocked} onclick={() => { resetDraft(); error = notice = ''; }} />
     </div>
   {:else if uploadDraft}
-    <h4>First-upload preview: {vault?.name}</h4>
-    <p class="muted">Review what will sync from this selection. Approval stays on this device.</p>
+    <h4>{t("First-upload preview:")} {vault?.name}</h4>
+    <p class="muted">{t('Review what will sync from this selection. Approval stays on this device.')}</p>
     {@render uploadReview(uploadDraft.entries)}
     <div class="actions">
-      <button class="primary" disabled={blocked} onclick={confirmUpload}>Approve this upload selection</button>
-      <SettingsBackButton label="Back to selection" disabled={blocked} onclick={() => {
+      <button class="primary" disabled={blocked} onclick={confirmUpload}>{t("Approve this upload selection")}</button>
+      <SettingsBackButton label={t("Back to selection")} disabled={blocked} onclick={() => {
         if (uploadDraft) void discard(uploadDraft.draftId);
         uploadDraft = undefined;
       }} />
     </div>
   {:else if attachmentUploadReview}
-    <h4>Review queued attachment</h4>
+    <h4>{t('Review queued attachment')}</h4>
     <p><strong>{attachmentUploadReview.path}</strong> · {size(attachmentUploadReview.bytes)}</p>
-    <p>Lode checks that the local file still matches the queued version before resuming the upload.</p>
+    <p>{t('Lode checks that the local file still matches the queued version before resuming the upload.')}</p>
     <div class="actions">
-      <button class="primary" disabled={blocked} onclick={resumeAttachmentUpload}>Resume this upload</button>
-      <SettingsBackButton label="Back to project sync" disabled={blocked} onclick={() => { attachmentUploadReview = undefined; error = ''; }} />
+      <button class="primary" disabled={blocked} onclick={resumeAttachmentUpload}>{t("Resume this upload")}</button>
+      <SettingsBackButton label={t("Back to project sync")} disabled={blocked} onclick={() => { attachmentUploadReview = undefined; error = ''; }} />
     </div>
   {:else if uploadCatalog || (setup === 'enroll' && catalog?.state === 'available')}
     <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void (uploadCatalog ? previewUpload() : prepare()); }}>
-      <h3 tabindex="-1" bind:this={setupHeading}>Choose what to sync</h3>
+      <h3 tabindex="-1" bind:this={setupHeading}>{t("Choose what to sync")}</h3>
       {#if !uploadCatalog}
-        <p class="muted">Sync encrypts the cloud copy. Local files stay readable on this device.</p>
+        <p class="muted">{t('Sync encrypts the cloud copy. Local files stay readable on this device.')}</p>
       {/if}
       {#if uploadCatalog?.exclusionReviewNeeded}
-        <p>An excluded note could not be found. If it moved, search for its new name and keep it on this device before removing the old exclusion.</p>
+        <p>{t('An excluded note could not be found. If it moved, search for its new name and keep it on this device before removing the old exclusion.')}</p>
       {/if}
       {#if staleChanges}
         <div class="stale-review">
-          <p role="status"><strong>The upload review is out of date.</strong> Your choices are still here. Preview the upload again before approving it.</p>
+          <p role="status"><strong>{t('The upload review is out of date.')}</strong> {t('Your choices are still here. Preview the upload again before approving it.')}</p>
           {#if Object.keys(staleChanges).length}
-            <h4>What changed</h4>
-            <ul class="preview" aria-label="Changes since the upload review">
+            <h4>{t('What changed')}</h4>
+            <ul class="preview" aria-label={t('Changes since the upload review')}>
               {#each Object.entries(staleChanges) as [path, change] (path)}
                 <li><strong>{path}</strong> · {changeLabels[change]}</li>
               {/each}
             </ul>
           {/if}
-          {#if !uploadCatalog}<p>Enter your passphrase again to create a new recovery key for this setup.</p>{/if}
+          {#if !uploadCatalog}<p>{t("Enter your passphrase again to create a new recovery key for this setup.")}</p>{/if}
         </div>
       {/if}
       {#if missingChoices}
-        <p class="muted">Check the paths marked “not found.” If a note you excluded moved, exclude its new path before removing the old one. Clear missing choices to continue.</p>
+        <p class="muted">{t('Check the paths marked “not found.” If a note you excluded moved, exclude its new path before removing the old one. Clear missing choices to continue.')}</p>
       {/if}
       <LodeSyncUploadSelection {entries} disabled={blocked} bind:query={uploadSearch} bind:folders bind:excludedNotes
         bind:attachments bind:automaticAttachments bind:followAttachmentChanges />
-      <label class="check"><input type="checkbox" bind:checked={exclusive} disabled={blocked} /> This project is not synced through Git, a cloud folder, or another service.</label>
+      <label class="check"><input type="checkbox" bind:checked={exclusive} disabled={blocked} /> {t("This project is not synced through Git, a cloud folder, or another service.")}</label>
       {#if !uploadCatalog}
-        <h4>Choose a project passphrase</h4>
-        <p class="muted">The email code signs you in to your Sync account. The passphrase you choose here unlocks this project. Next, Lode creates a recovery key you can save in case you forget the passphrase.</p>
-        <label>Sync passphrase
+        <h4>{t('Choose a project passphrase')}</h4>
+        <p class="muted">{t('The email code signs you in to your Sync account. The passphrase you choose here unlocks this project. Next, Lode creates a recovery key you can save in case you forget the passphrase.')}</p>
+        <label>{t("Sync passphrase")}
           <input type={showSetupPassphrase ? 'text' : 'password'} bind:value={passphrase} minlength="12" maxlength="1024"
             autocomplete="new-password" autocapitalize="off" spellcheck="false" required disabled={blocked} />
         </label>
-        <label>Confirm sync passphrase
+        <label>{t("Confirm sync passphrase")}
           <input type={showSetupPassphrase ? 'text' : 'password'} bind:value={repeated} minlength="12" maxlength="1024"
             autocomplete="new-password" autocapitalize="off" spellcheck="false" required disabled={blocked} />
         </label>
@@ -1232,21 +1233,21 @@
       <div class="actions">
         <button class="primary" type="submit" disabled={blocked || !folders.length || !exclusive || missingChoices}>{uploadCatalog ? 'Preview first upload' : 'Preview upload and create recovery key'}</button>
         {#if uploadCatalog}
-          <SettingsBackButton label="Back to project sync" disabled={blocked} onclick={() => { uploadCatalog = undefined; }} />
+          <SettingsBackButton label={t("Back to project sync")} disabled={blocked} onclick={() => { uploadCatalog = undefined; }} />
         {:else}
-          <SettingsBackButton label="Back to setup options" disabled={blocked} onclick={() => showSetup('choose')} />
+          <SettingsBackButton label={t("Back to setup options")} disabled={blocked} onclick={() => showSetup('choose')} />
         {/if}
       </div>
     </form>
   {:else if !missingProject && (catalog?.state === 'enrolled' || catalog?.state === 'linked')}
     {#if !catalog.paused && (catalog.state === 'linked' || catalog.uploadApproved)}
-      <button class="secondary" disabled={blocked} onclick={listHistoryItems}>Version history</button>
+      <button class="secondary" disabled={blocked} onclick={listHistoryItems}>{t("Version history")}</button>
     {/if}
     <details bind:this={activityDetails} class="activity-details">
-      <summary>Sync activity</summary>
+      <summary>{t('Sync activity')}</summary>
       {#if issue && !catalog.paused}<p>{issue}</p>{/if}
       {#if status.kind === 'attention'}
-        <button class="secondary" disabled={blocked} onclick={onsync}>Try sync again</button>
+        <button class="secondary" disabled={blocked} onclick={onsync}>{t("Try sync again")}</button>
       {/if}
       {#if activity}
         {#if activity.renamePaths?.length}
@@ -1261,51 +1262,51 @@
         {#each [{ label: access || !catalog.uploadApproved || status.kind === 'subscription' ? 'Saved on this device' : 'Waiting to upload', paths: activity.uploads }, { label: 'Waiting to download', paths: activity.downloads }, { label: 'Needs attention', paths: activity.blocked }] as group (group.label)}
           {#if group.paths.length}
             <h4>{group.label} ({group.paths.length})</h4>
-            {#if group.label === 'Needs attention'}<p>Check that these files are accessible and included in this device’s upload selection.</p>{/if}
+            {#if group.label === 'Needs attention'}<p>{t("Check that these files are accessible and included in this device’s upload selection.")}</p>{/if}
             <ul class="preview">{#each group.paths as path (path)}<li>{path}</li>{/each}</ul>
           {/if}
         {/each}
         {#if activity.noteReviews.length}
-          <h4>Saved copies</h4>
-          <p>Lode saved copies when edits overlapped or the original location was unavailable. Review a copy to see what was kept.</p>
+          <h4>{t('Saved copies')}</h4>
+          <p>{t('Lode saved copies when edits overlapped or the original location was unavailable. Review a copy to see what was kept.')}</p>
           <ul class="preview">
             {#each activity.noteReviews as path (path)}
               <li><button class="secondary" disabled={blocked} onclick={() => reviewNote(path)}>{path}</button></li>
             {/each}
           </ul>
         {:else if !activity.uploads.length && !activity.downloads.length && !activity.blocked.length && !activity.localOnly?.length && !activity.failedUploads?.length && !activity.failedDownloads?.length && !activity.attachmentReviews && !activity.renamePaths?.length && !issue}
-          <p class="muted">No files are waiting or need review.</p>
+          <p class="muted">{t('No files are waiting or need review.')}</p>
         {/if}
-      {:else}<p class="muted">Activity will appear after Lode checks this project.</p>{/if}
+      {:else}<p class="muted">{t("Activity will appear after Lode checks this project.")}</p>{/if}
       {#if reviewing}
-        <div class="modal-form" aria-label="Review saved copy">
-          <h4 tabindex="-1" bind:this={noteReviewElement}>Review saved copy</h4>
+        <div class="modal-form" aria-label={t('Review saved copy')}>
+          <h4 tabindex="-1" bind:this={noteReviewElement}>{t("Review saved copy")}</h4>
           <SyncNoteDiff before={reviewing.other} after={reviewing.saved} beforeLabel={reviewing.otherPath ?? 'Original note'} afterLabel={reviewing.collision ? reviewing.path : 'Saved copy'} />
           {#if reviewing.collision}
-            <p>The cloud copy will sync as <strong>{reviewing.path}</strong>. Once that rename is confirmed, any local note at <strong>{reviewing.otherPath}</strong> can sync under its original name.</p>
+            <p>{t("The cloud copy will sync as")} <strong>{reviewing.path}</strong>{t(". Once that rename is confirmed, any local note at")} <strong>{reviewing.otherPath}</strong> {t("can sync under its original name.")}</p>
             {#if reviewing.resolutionBlocked}<p>{reviewing.resolutionBlocked}</p>{/if}
           {/if}
           <div class="actions">
             <button class="primary" disabled={blocked || !!reviewing.resolutionBlocked} onclick={keepReviewedNotes}>{reviewing.collision ? 'Sync at separate paths' : reviewing.other === null ? 'Keep saved copy' : 'Keep both'}</button>
-            <SettingsBackButton label="Back to saved copies" disabled={blocked} onclick={() => { reviewing = undefined; }} />
+            <SettingsBackButton label={t("Back to saved copies")} disabled={blocked} onclick={() => { reviewing = undefined; }} />
           </div>
         </div>
       {/if}
     </details>
     <details class="activity-details">
-      <summary>Project sync settings</summary>
+      <summary>{t('Project sync settings')}</summary>
       <p class="muted">{catalog.paused ? 'Sync is paused on this device.' : catalog.recoveryCopy ? 'This recovery copy downloads from Sync. Edits stay on this device.' : access || status.kind === 'subscription' ? 'This device can still download cloud files while your project has read-only access.' : catalog.uploadApproved ? 'Changes sync automatically while this project is open.' : 'Downloads are on. Review the upload selection to sync edits from this device.'}</p>
-      <p class="muted">Cloud project ID <code>{catalog.projectId}</code></p>
+      <p class="muted">{t("Cloud project ID")} <code>{catalog.projectId}</code></p>
     <div class="actions">
       {#if boundProjectId}
-        <button class="secondary" disabled={blocked || !canEnroll} onclick={() => editProjectName(boundProjectId!, vault?.name)}>Share project name</button>
+        <button class="secondary" disabled={blocked || !canEnroll} onclick={() => editProjectName(boundProjectId!, vault?.name)}>{t("Share project name")}</button>
       {/if}
       {#if !catalog.paused}
         {#if status.kind === 'payment' || status.kind === 'subscription'}
-          <button class="secondary" disabled={blocked} onclick={onsync}>Check for downloads</button>
+          <button class="secondary" disabled={blocked} onclick={onsync}>{t("Check for downloads")}</button>
         {/if}
         {#if !catalog.recoveryCopy && (catalog.uploadApproved || !canEnroll || status.kind !== 'read-only')}
-          <button class="secondary" disabled={blocked} onclick={editUploadSelection}>Review upload selection</button>
+          <button class="secondary" disabled={blocked} onclick={editUploadSelection}>{t("Review upload selection")}</button>
         {/if}
         {#if catalog.state === 'linked' || catalog.uploadApproved}
           <button class="secondary" disabled={blocked} onclick={listAttachments}>{cloudAttachments ? 'Refresh attachments' : 'List cloud attachments'}</button>
@@ -1317,103 +1318,103 @@
       <button class="secondary" disabled={blocked} onclick={listAttachmentReviews}>{attachmentReviews ? 'Refresh attachment reviews' : 'Review attachment changes'}</button>
     </div>
     {#if !catalog.paused}
-      <p class="muted">Pause stops uploads and downloads for this project on this device. Your saved notes and attachments stay here. Cloud access and Sync on other devices continue.{#if !catalog.recoveryCopy} Review uploads again when you resume.{/if}</p>
-      <div class="actions"><button class="secondary" disabled={blocked} onclick={togglePaused}>Pause sync on this device</button></div>
+      <p class="muted">{t("Pause stops uploads and downloads for this project on this device. Your saved notes and attachments stay here. Cloud access and Sync on other devices continue.")}{#if !catalog.recoveryCopy} {t("Review uploads again when you resume.")}{/if}</p>
+      <div class="actions"><button class="secondary" disabled={blocked} onclick={togglePaused}>{t("Pause sync on this device")}</button></div>
     {/if}
     {@render repairActions(catalog.projectId, true, !catalog.recoveryCopy, !catalog.recoveryCopy)}
     </details>
     {#if attachmentReviews}
-      <h4 tabindex="-1" bind:this={reviewsElement}>Attachment changes</h4>
+      <h4 tabindex="-1" bind:this={reviewsElement}>{t("Attachment changes")}</h4>
       {#if attachmentReviews.length}
-        <ul class="preview" aria-label="Attachment changes to review">
+        <ul class="preview" aria-label={t('Attachment changes to review')}>
           {#each attachmentReviews as review (review.itemId)}
             <li>
               <strong>{review.path}</strong>{#if review.destination} → {review.destination}{/if}
               <p>{reviewReasons[review.reason]}</p>
               <div class="actions">
-                <button class="secondary" disabled={blocked} onclick={() => resolveAttachmentReview(review, false)}>Keep files</button>
+                <button class="secondary" disabled={blocked} onclick={() => resolveAttachmentReview(review, false)}>{t("Keep files")}</button>
                 {#if review.reason === 'externalRemoval' || review.reason === 'outsideUploadScope'}
-                  <button class="secondary" disabled={blocked || catalog.paused} onclick={() => resolveAttachmentReview(review, true)}>Delete cloud copy</button>
+                  <button class="secondary" disabled={blocked || catalog.paused} onclick={() => resolveAttachmentReview(review, true)}>{t("Delete cloud copy")}</button>
                 {/if}
               </div>
             </li>
           {/each}
         </ul>
       {:else}
-        <p class="muted">No attachment changes to review.</p>
+        <p class="muted">{t('No attachment changes to review.')}</p>
       {/if}
     {/if}
     {#if !catalog.paused && cloudAttachments}
       {#if cloudAttachments.length}
-        <ul class="preview" aria-label="Cloud attachments in the current selection">
+        <ul class="preview" aria-label={t('Cloud attachments in the current selection')}>
           {#each cloudAttachments as attachment (attachment.itemId)}
             <li>
-              <button class="secondary" disabled={blocked} onclick={() => downloadAttachment(attachment)} aria-label={`Download ${attachment.path}`}>Download</button>
+              <button class="secondary" disabled={blocked} onclick={() => downloadAttachment(attachment)} aria-label={`Download ${attachment.path}`}>{t("Download")}</button>
               {#if attachment.originalPath && recoveredAttachment === attachment.path && onrename}
-                <button class="secondary" disabled={blocked} onclick={() => onrename?.(attachment.path, 'attachment')}>Rename recovered copy</button>
+                <button class="secondary" disabled={blocked} onclick={() => onrename?.(attachment.path, 'attachment')}>{t("Rename recovered copy")}</button>
               {/if}
               {attachment.path} · {size(attachment.bytes)}
             </li>
           {/each}
         </ul>
       {:else}
-        <p class="muted">No cloud attachments yet.</p>
+        <p class="muted">{t('No cloud attachments yet.')}</p>
       {/if}
     {/if}
     {#if attachmentUploads}
       {#if attachmentUploads.queued}
         {@const queued = attachmentUploads.queued}
-        <p class="muted">Queued: {queued.path}. Clearing the queue keeps local files and uploads the server already accepted.</p>
+        <p class="muted">{t("Queued:")} {queued.path}{t(". Clearing the queue keeps local files and uploads the server already accepted.")}</p>
         {#if queued.needsReview && !queued.resumeApprovalId && !catalog.paused}
-          <p class="muted">Approve an upload selection that includes this attachment to resume it.</p>
+          <p class="muted">{t('Approve an upload selection that includes this attachment to resume it.')}</p>
         {/if}
         <div class="actions">
           {#if queued.resumeApprovalId && catalog.uploadApproved && !catalog.paused}
-            <button class="secondary" disabled={blocked} onclick={() => { attachmentUploadReview = queued; }}>Review and resume this upload</button>
+            <button class="secondary" disabled={blocked} onclick={() => { attachmentUploadReview = queued; }}>{t("Review and resume this upload")}</button>
           {/if}
-          <button class="secondary" disabled={blocked} onclick={() => cancelAttachmentUpload(queued.operationId)}>Clear queued upload</button>
+          <button class="secondary" disabled={blocked} onclick={() => cancelAttachmentUpload(queued.operationId)}>{t("Clear queued upload")}</button>
         </div>
       {:else if attachmentUploads.entries.length}
         <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void queueAttachment(); }}>
-          <label>Local attachment
+          <label>{t("Local attachment")}
             <select bind:value={attachmentPath} required disabled={blocked}>
-              <option value="">Choose a file</option>
+              <option value="">{t('Choose a file')}</option>
               {#each attachmentUploads.entries as entry (entry.path)}
                 <option value={entry.path}>{entry.path} · {size(entry.bytes)}</option>
               {/each}
             </select>
           </label>
-          <p class="muted">If one cloud attachment already uses this path, this adds a new version. Local files stay unchanged.</p>
-          <div class="actions"><button class="secondary" type="submit" disabled={blocked || !attachmentPath}>Queue upload</button></div>
+          <p class="muted">{t('If one cloud attachment already uses this path, this adds a new version. Local files stay unchanged.')}</p>
+          <div class="actions"><button class="secondary" type="submit" disabled={blocked || !attachmentPath}>{t("Queue upload")}</button></div>
         </form>
       {:else}
-        <p class="muted">No local attachments approved for upload.</p>
+        <p class="muted">{t('No local attachments approved for upload.')}</p>
       {/if}
     {/if}
     {#if !catalog.paused && historyItems}
-      <h4 tabindex="-1" bind:this={historyElement}>Version history</h4>
+      <h4 tabindex="-1" bind:this={historyElement}>{t("Version history")}</h4>
       {#if historyItems.length}
         <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void loadHistory(); }}>
-          <label>File history
+          <label>{t("File history")}
             <select bind:value={historyItemId} onchange={resetHistory} required disabled={blocked}>
-              <option value="">Choose a synced file</option>
+              <option value="">{t('Choose a synced file')}</option>
               {#each historyItems as file (file.itemId)}
                 <option value={file.itemId}>{file.path}{file.deleted ? ' (deleted)' : ''}</option>
               {/each}
             </select>
           </label>
-          <div class="actions"><button type="submit" class="secondary" disabled={blocked || !historyItemId}>Show versions</button></div>
+          <div class="actions"><button type="submit" class="secondary" disabled={blocked || !historyItemId}>{t("Show versions")}</button></div>
         </form>
         {#if historyPage}
-          {#if !historyPage.versions.length}<p class="muted">No versions for this selection on this page.</p>{/if}
-          <ul class="preview" aria-label="Saved versions">
+          {#if !historyPage.versions.length}<p class="muted">{t("No versions for this selection on this page.")}</p>{/if}
+          <ul class="preview" aria-label={t('Saved versions')}>
             {#each historyPage.versions as version (version.revision)}
               {@const current = historyPage.versions[0]?.revision}
               <li>
                 <strong>{versionLabel(version)}</strong>{#if version.path && version.path !== historyFile?.path} · {version.path}{/if}
                 {#if version.preview}<pre>{version.preview}</pre>{/if}
                 {#if historyFile?.kind === 'note' && current && version.revision !== current}
-                  <button type="button" class="secondary" disabled={blocked} onclick={() => compareHistory(version.revision, current)}>Compare version</button>
+                  <button type="button" class="secondary" disabled={blocked} onclick={() => compareHistory(version.revision, current)}>{t("Compare version")}</button>
                 {/if}
                 {#if historyFile?.kind === 'attachment' && !version.deleted && version.revision !== historyPage.currentRevision && catalog.uploadApproved && canEnroll}
                    <button type="button" class="secondary" disabled={blocked} onclick={() => { restoreChoice = version.revision; }}>{restoreFileVersion}…</button>
@@ -1422,33 +1423,33 @@
             {/each}
           </ul>
           {#if historyPage.before}
-            <button class="secondary" disabled={blocked} onclick={() => loadHistory(historyPage?.before ?? null)}>Load older versions</button>
+            <button class="secondary" disabled={blocked} onclick={() => loadHistory(historyPage?.before ?? null)}>{t("Load older versions")}</button>
           {/if}
           {#if historyFile?.kind === 'note' && historyPage.versions.length > 1}
             <details class="activity-details">
-              <summary>Choose two versions to compare</summary>
+              <summary>{t('Choose two versions to compare')}</summary>
               <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void compareHistory(older, newer); }}>
-                <label>First version <select bind:value={older} onchange={() => { comparison = undefined; restoreChoice = ''; }} required disabled={blocked}>
-                  <option value="">Choose a version</option>
+                <label>{t("First version")} <select bind:value={older} onchange={() => { comparison = undefined; restoreChoice = ''; }} required disabled={blocked}>
+                  <option value="">{t('Choose a version')}</option>
                   {#each historyPage.versions as version (version.revision)}<option value={version.revision}>{versionLabel(version)}</option>{/each}
                 </select></label>
-                <label>Second version <select bind:value={newer} onchange={() => { comparison = undefined; restoreChoice = ''; }} required disabled={blocked}>
+                <label>{t("Second version")} <select bind:value={newer} onchange={() => { comparison = undefined; restoreChoice = ''; }} required disabled={blocked}>
                   {#each historyPage.versions as version (version.revision)}<option value={version.revision}>{versionLabel(version)}</option>{/each}
                 </select></label>
-                <button class="secondary" disabled={blocked || !older || !newer || older === newer}>Compare versions</button>
+                <button class="secondary" disabled={blocked || !older || !newer || older === newer}>{t("Compare versions")}</button>
               </form>
             </details>
           {/if}
           {#if comparison}
-            <div class="modal-form" aria-label="Version comparison">
-              <h4 tabindex="-1" bind:this={comparisonElement}>Version comparison</h4>
+            <div class="modal-form" aria-label={t('Version comparison')}>
+              <h4 tabindex="-1" bind:this={comparisonElement}>{t("Version comparison")}</h4>
               {#key comparison}
                 <SyncNoteDiff {...comparison} beforeLabel="Earlier version" afterLabel={newer === historyPage.currentRevision ? 'Current cloud version' : 'Later version'} />
               {/key}
               {#if catalog.uploadApproved && canEnroll}
                 <div class="actions">
                    {#if comparison.before !== null}<button class="secondary" disabled={blocked} onclick={() => { restoreChoice = older; }}>{restoreFileVersion}…{comparison.after !== null && newer !== historyPage.currentRevision ? ' (earlier)' : ''}</button>{/if}
-                   {#if comparison.after !== null && newer !== historyPage.currentRevision}<button class="secondary" disabled={blocked} onclick={() => { restoreChoice = newer; }}>{restoreFileVersion}… (later)</button>{/if}
+                   {#if comparison.after !== null && newer !== historyPage.currentRevision}<button class="secondary" disabled={blocked} onclick={() => { restoreChoice = newer; }}>{restoreFileVersion}{t("… (later)")}</button>{/if}
                 </div>
               {/if}
             </div>
@@ -1458,14 +1459,14 @@
             {#if selected}
                {#key selected.revision}
                  <section class="modal-form" aria-label={restoreFileVersion}>
-                   <p>Use the {historyFile?.kind === 'attachment' ? 'attachment contents' : 'note text'} and path from {versionLabel(selected)}.</p>
-                   <p>This becomes the latest cloud version at <strong>{selected.path ?? historyFile?.path}</strong>. The current cloud version stays in history.</p>
-                   <p class="muted">Restoring the file doesn’t upload your queued local edits.</p>
+                   <p>{t("Use the")} {historyFile?.kind === 'attachment' ? 'attachment contents' : 'note text'} {t("and path from")} {versionLabel(selected)}.</p>
+                   <p>{t("This becomes the latest cloud version at")} <strong>{selected.path ?? historyFile?.path}</strong>{t(". The current cloud version stays in history.")}</p>
+                   <p class="muted">{t('Restoring the file doesn’t upload your queued local edits.')}</p>
                    <SyncQueuedEdits load={() => queuedEdits(boundProjectId)}>
                      {#snippet children(checking)}
                        <div class="actions">
                          <button class="primary" disabled={blocked || checking} onclick={() => restoreRevision(selected.revision)}>{restoreFileVersion}</button>
-                         <SettingsBackButton label="Cancel restore" disabled={blocked} onclick={() => { restoreChoice = ''; }} />
+                         <SettingsBackButton label={t("Cancel restore")} disabled={blocked} onclick={() => { restoreChoice = ''; }} />
                        </div>
                      {/snippet}
                    </SyncQueuedEdits>
@@ -1475,7 +1476,7 @@
           {/if}
         {/if}
       {:else}
-        <p class="muted">No version history for the selected files.</p>
+        <p class="muted">{t('No version history for the selected files.')}</p>
       {/if}
     {/if}
   {/if}
@@ -1485,9 +1486,9 @@
       {@render projectBackups(boundProjectId, vault?.name ?? 'Lode project')}
     {/if}
     <details class="activity-details">
-    <summary>Cloud projects</summary>
+    <summary>{t('Cloud projects')}</summary>
     {#if binding}
-      <div class="actions"><button class="secondary" disabled={blocked} onclick={() => showSetup('choose')}>Set up another project</button></div>
+      <div class="actions"><button class="secondary" disabled={blocked} onclick={() => showSetup('choose')}>{t("Set up another project")}</button></div>
     {/if}
     {@render cloudPicker()}
     {#if cloud?.length}
@@ -1502,11 +1503,11 @@
           {@render repairActions(selectedCloud.projectId, false, !!selectedCloud.repairable, selectedCloud.unlocked)}
         {/key}
       {:else if selectedCloud?.unlocked && selectedCloud.projectId !== boundProjectId}
-        <button class="secondary" disabled={blocked || !canEnroll} onclick={() => editProjectName(selectedCloud!.projectId)}>Share project name</button>
+        <button class="secondary" disabled={blocked || !canEnroll} onclick={() => editProjectName(selectedCloud!.projectId)}>{t("Share project name")}</button>
       {/if}
       {#if selectedCloud}
         <div class="modal-form">
-          <p class="muted">Download the current cloud copy before deleting this project.</p>
+          <p class="muted">{t('Download the current cloud copy before deleting this project.')}</p>
           {#if selectedCloud.unlocked}
             {#key selectedCloud.projectId}
               <LodeSyncCloudExport projectId={selectedCloud.projectId} name={selectedCloud.name ?? 'Lode project'}
@@ -1514,21 +1515,21 @@
                  queuedEdits={() => queuedEdits(selectedCloud?.projectId ?? null)} />
             {/key}
           {:else}
-            <p class="muted">Unlock the project above to download the cloud copy.</p>
+            <p class="muted">{t('Unlock the project above to download the cloud copy.')}</p>
           {/if}
-          <p>Deleting this cloud project ends access immediately on every device. Notes and attachments already saved on each device stay there. Cloud-only files, version history, and backups become unavailable. To sync this folder again, set it up and approve a fresh upload review.</p>
+          <p>{t('Deleting this cloud project ends access immediately on every device. Notes and attachments already saved on each device stay there. Cloud-only files, version history, and backups become unavailable. To sync this folder again, set it up and approve a fresh upload review.')}</p>
           {#if deleteProjectId === selectedCloud.projectId}
             <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void deleteCloudProject(); }}>
-              <label>Type <code>{deleteProjectId}</code> to confirm deletion
+              <label>{t("Type")} <code>{deleteProjectId}</code> {t("to confirm deletion")}
                 <input bind:value={deletionConfirmation} spellcheck="false" autocomplete="off" required disabled={blocked} />
               </label>
               <div class="actions">
-                <button class="secondary" type="submit" disabled={blocked || deletionConfirmation.trim() !== deleteProjectId}>Permanently delete cloud project</button>
-                <SettingsBackButton label="Back to cloud project" disabled={blocked} onclick={cancelDeletion} />
+                <button class="secondary" type="submit" disabled={blocked || deletionConfirmation.trim() !== deleteProjectId}>{t("Permanently delete cloud project")}</button>
+                <SettingsBackButton label={t("Back to cloud project")} disabled={blocked} onclick={cancelDeletion} />
               </div>
             </form>
           {:else}
-            <div class="actions"><button class="secondary" disabled={blocked} onclick={() => { deleteProjectId = selectedProject; }}>Delete cloud project…</button></div>
+            <div class="actions"><button class="secondary" disabled={blocked} onclick={() => { deleteProjectId = selectedProject; }}>{t("Delete cloud project…")}</button></div>
           {/if}
         </div>
       {/if}
@@ -1548,10 +1549,10 @@
 
 {#if renameProjectId}
     <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void shareProjectName(renameProjectId); }}>
-      <label>Project name on your synced devices <input bind:value={sharedName} maxlength="80" required disabled={blocked} /></label>
+      <label>{t("Project name on your synced devices")} <input bind:value={sharedName} maxlength="80" required disabled={blocked} /></label>
       <div class="actions">
-        <button class="primary" type="submit" disabled={blocked || !sharedName.trim()}>Save project name</button>
-        <SettingsBackButton label="Cancel rename" disabled={blocked} onclick={() => { renameProjectId = ''; }} />
+        <button class="primary" type="submit" disabled={blocked || !sharedName.trim()}>{t("Save project name")}</button>
+        <SettingsBackButton label={t("Cancel rename")} disabled={blocked} onclick={() => { renameProjectId = ''; }} />
       </div>
     </form>
   {/if}

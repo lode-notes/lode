@@ -70,3 +70,23 @@ Add an optional `settings` array to `manifest.json`. Lode renders it in the plug
 ```
 
 Each command, paste transform, and panel receives a read-only `settings` snapshot keyed by field ID. The snapshot uses the saved value or manifest default. Settings are shared across projects in the same app profile and removed when you uninstall the plugin.
+
+### Localize your plugin interface
+
+Ship dictionaries for the fixed text your plugin displays. API v15 does not pass Lode’s selected interface language into plugin hooks. To let users choose a language for your plugin, add a setting to the manifest’s `settings` array:
+
+```json
+{ "id": "language", "type": "select", "label": "Plugin language", "options": ["en", "ar"], "default": "en" }
+```
+
+Read `settings.language` in your panel or command and choose a dictionary. For example, a panel can return a localized heading:
+
+```ts
+const messages = { en: { heading: 'Reading list' }, ar: { heading: 'قائمة القراءة' } };
+const copy = settings.language === 'ar' ? messages.ar : messages.en;
+return { blocks: [{ type: 'heading', text: copy.heading }] };
+```
+
+Keep a default dictionary for missing translations. For HTML panels or trusted views, set the content’s `lang` and `dir` when you render it and test Arabic with mixed-direction filenames. Keep action IDs, setting keys, and stored option values stable. Lode displays the single name, description, and declared titles in a community package’s manifest as published. The language selector controls the text your plugin renders.
+
+If you use Google Cloud Translation, run it during development on fixed interface strings and ship the reviewed dictionaries in the package. Keep the API key in your build environment and project content on the user’s device.

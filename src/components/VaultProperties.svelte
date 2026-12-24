@@ -7,6 +7,7 @@
   import type { PropertyChangeRequest, PropertyType } from '../lib/frontmatter';
   import { noteTitle } from '../lib/paths';
   import VaultChangeReview from './VaultChangeReview.svelte';
+  import { t } from '../lib/i18n.svelte';
 
   interface MigrationStep {
     id: number;
@@ -106,8 +107,10 @@
         selected = pending.steps.reduce((name, step) => 'to' in step && step.name === name ? step.to : name, selected);
         steps = selected ? [newStep(selected)] : [];
       } else select(rename ? request.to : request.name);
-      feedback = (migrated ? 'Migrated frontmatter in ' : rename ? 'Renamed the property in ' : 'Converted the property in ')
-        + changed + (changed === 1 ? ' note.' : ' notes.');
+      const unit = changed === 1 ? t('note') : t('notes');
+      feedback = migrated ? t('Migrated frontmatter in {count} {unit}.', { count: changed, unit })
+        : rename ? t('Renamed the property in {count} {unit}.', { count: changed, unit })
+          : t('Converted the property in {count} {unit}.', { count: changed, unit });
     } catch (failure) {
       plan = undefined;
       error = failure instanceof Error ? failure.message : String(failure);
@@ -116,10 +119,10 @@
 </script>
 
 <div class="property-inventory">
-  <label>Find a property <input type="search" bind:value={filter} oninput={() => more = 60} /></label>
-  <p class="muted" role="status">{matching.length} {matching.length === 1 ? 'property' : 'properties'}{model.indexing ? ' · Indexing…' : ''}</p>
+  <label>{t('Find a property')} <input type="search" bind:value={filter} oninput={() => more = 60} /></label>
+  <p class="muted" role="status">{t('{count} {unit}', { count: matching.length, unit: matching.length === 1 ? t('property') : t('properties') })}{model.indexing ? ` · ${t('Indexing…')}` : ''}</p>
   <div class="inventory-columns">
-    <ul aria-label="Project properties">
+    <ul aria-label={t('Project properties')}>
       {#each matching.slice(0, more) as entry (entry.name)}
         <li>
           <button class="property-select" aria-pressed={entry.name === selected} disabled={checking || model.busy} onclick={() => select(entry.name)}>
@@ -128,76 +131,76 @@
           </button>
         </li>
       {/each}
-      {#if more < matching.length}<li><button class="secondary" onclick={() => more += 60}>Show more properties</button></li>{/if}
+      {#if more < matching.length}<li><button class="secondary" onclick={() => more += 60}>{t('Show more properties')}</button></li>{/if}
     </ul>
-    <section aria-label="Property details">
+    <section aria-label={t('Property details')}>
       {#if active}<h3>{active.name}</h3>{/if}
       {#if model.vault && steps.length}
         <form onsubmit={preview}>
           {#if suggestions}
-            <p class="muted">Steps run from top to bottom.</p>
+            <p class="muted">{t('Steps run from top to bottom.')}</p>
             <datalist id={propertyOptionsId}>
               {#each suggestions as name (name)}<option value={name}></option>{/each}
             </datalist>
           {/if}
           {#each steps as step, index (step.id)}
             <fieldset disabled={checking || model.busy}>
-              {#if multiple}<legend>Step {index + 1}</legend>{/if}
-              <label>Property name <input bind:value={step.name} oninput={resetPreview} list={multiple ? propertyOptionsId : undefined} required /></label>
-              <label>Property change <select bind:value={step.mode} onchange={resetPreview}>
-                <option value="rename">Rename property</option><option value="convert">Convert type</option>
+              {#if multiple}<legend>{t('Step {step}', { step: index + 1 })}</legend>{/if}
+              <label>{t('Property name')} <input bind:value={step.name} oninput={resetPreview} list={multiple ? propertyOptionsId : undefined} required /></label>
+              <label>{t('Property change')} <select bind:value={step.mode} onchange={resetPreview}>
+                <option value="rename">{t('Rename property')}</option><option value="convert">{t('Convert type')}</option>
               </select></label>
               {#if step.mode === 'rename'}
-                <label>New property name <input bind:value={step.newName} oninput={resetPreview} maxlength="180" required /></label>
+                <label>{t('New property name')} <input bind:value={step.newName} oninput={resetPreview} maxlength="180" required /></label>
               {:else}
-                <label>New property type <select bind:value={step.type} onchange={resetPreview}>
+                <label>{t('New property type')} <select bind:value={step.type} onchange={resetPreview}>
                   {#each propertyTypes as option (option)}<option value={option}>{option}</option>{/each}
                 </select></label>
               {/if}
-              {#if multiple}<button class="secondary" type="button" onclick={() => removeStep(step.id)}>Remove step {index + 1}</button>{/if}
+              {#if multiple}<button class="secondary" type="button" onclick={() => removeStep(step.id)}>{t('Remove step {step}', { step: index + 1 })}</button>{/if}
             </fieldset>
           {/each}
           <div class="migration-actions">
-            <button class="secondary" type="button" disabled={checking || model.busy} onclick={addStep}>Add step</button>
+            <button class="secondary" type="button" disabled={checking || model.busy} onclick={addStep}>{t('Add step')}</button>
             <button class="secondary" type="submit" disabled={checking || model.busy || !canPreview}>
-              {checking ? 'Checking notes…' : multiple ? 'Preview migration' : steps[0].mode === 'rename' ? 'Preview rename' : 'Preview conversion'}
+              {checking ? t('Checking notes…') : multiple ? t('Preview migration') : steps[0].mode === 'rename' ? t('Preview rename') : t('Preview conversion')}
             </button>
           </div>
         </form>
       {:else if model.vault}
-        <button class="secondary" type="button" disabled={model.busy} onclick={addStep}>Add step</button>
+        <button class="secondary" type="button" disabled={model.busy} onclick={addStep}>{t('Add step')}</button>
       {/if}
       {#if plan}
         <div class="migration-preview">
-          <p role="status">{plan.updates.length} {plan.updates.length === 1 ? 'note' : 'notes'} would change.</p>
+          <p role="status">{t('{count} {unit} would change.', { count: plan.updates.length, unit: plan.updates.length === 1 ? t('note') : t('notes') })}</p>
           {#if plan.conflicts.length}
-            <p class="modal-error" role="alert">Resolve the conflicts in {plan.conflicts.length} {plan.conflicts.length === 1 ? 'note' : 'notes'} before applying.</p>
+            <p class="modal-error" role="alert">{t('Resolve the conflicts in {count} {unit} before applying.', { count: plan.conflicts.length, unit: plan.conflicts.length === 1 ? t('note') : t('notes') })}</p>
             <ul>
               {#each plan.conflicts as { path, step } (path)}
                 {@const request = plan.steps[step]}
-                <li>{path} · {#if multiple}Step {step + 1} · {/if}
+                <li>{path} · {#if multiple}{t("Step")} {step + 1} · {/if}
                   {'to' in request ? `“${request.to}” already exists.` : `“${request.name}” cannot be converted to ${request.type}.`}
                 </li>
               {/each}
             </ul>
           {/if}
-          {#if plan.invalid.length}<details><summary>{plan.invalid.length} {plan.invalid.length === 1 ? 'note has' : 'notes have'} invalid YAML and will be skipped.</summary>
+          {#if plan.invalid.length}<details><summary>{t('{count} {unit} invalid YAML and will be skipped.', { count: plan.invalid.length, unit: plan.invalid.length === 1 ? t('note has') : t('notes have') })}</summary>
             <ul>{#each plan.invalid as path (path)}<li>{path}</li>{/each}</ul></details>{/if}
           {#if plan.updates.length}<VaultChangeReview change={plan} />{/if}
           {#if plan.updates.length && !plan.conflicts.length}
-            {#if plan.steps.some((step) => 'to' in step)}<p class="muted">Saved queries that use renamed properties need updating.</p>{/if}
-            <button class="primary" disabled={model.busy} onclick={apply}>{multiple ? 'Migrate frontmatter' : 'to' in plan.steps[0] ? 'Rename' : 'Convert'} in {plan.updates.length} {plan.updates.length === 1 ? 'note' : 'notes'}</button>
+            {#if plan.steps.some((step) => 'to' in step)}<p class="muted">{t('Saved queries that use renamed properties need updating.')}</p>{/if}
+            <button class="primary" disabled={model.busy} onclick={apply}>{multiple ? t('Migrate frontmatter') : 'to' in plan.steps[0] ? t('Rename') : t('Convert')} {t('in {count} {unit}', { count: plan.updates.length, unit: plan.updates.length === 1 ? t('note') : t('notes') })}</button>
           {/if}
         </div>
       {/if}
       {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
       {#if feedback}
         <p role="status">{feedback}</p>
-        <p class="muted">Use <strong>Undo last project change</strong> to revert.</p>
+        <p class="muted">{t('Use')} <strong>{t('Undo last project change')}</strong> {t('to revert.')}</p>
       {/if}
       {#if active}
         <details>
-          <summary>Notes using this property ({active.paths.length})</summary>
+          <summary>{t('Notes using this property ({count})', { count: active.paths.length })}</summary>
           <ul>
             {#each active.paths.slice(0, 50) as path (path)}
               <li><button class="note-link" title={path} disabled={model.busy || checking} onclick={() => onopen(path)}>{noteTitle(path)}</button></li>

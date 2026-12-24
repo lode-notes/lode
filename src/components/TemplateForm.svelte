@@ -2,9 +2,10 @@
   import { onMount } from 'svelte';
   import { templateFields, templatesFolder } from '../lib/templates';
   import { message } from '../lib/workspace.svelte';
+  import { t } from '../lib/i18n.svelte';
 
   let { paths = [], read, busy, folder, name = $bindable(''), fixedName = false, fixedSource, initialPath, oncreate,
-    submitLabel = folder === undefined ? 'Insert template' : 'Create note', apply }: {
+    submitLabel = folder === undefined ? t('Insert template') : t('Create note'), apply }: {
     paths?: readonly string[];
     read?: (path: string) => Promise<string>;
     busy: boolean;
@@ -60,27 +61,27 @@
   <form class="modal-form" onsubmit={submit}>
     {#if fixedSource === undefined}
       {#if paths.length}
-        <label for="template-path">Template</label>
+        <label for="template-path">{t('Template')}</label>
         <select id="template-path" data-template-focus value={selected} onchange={(event) => choose(event.currentTarget.value)} disabled={busy} required>
-          <option value="">Choose a template</option>
+          <option value="">{t('Choose a template')}</option>
           {#each paths as path (path)}
             <option value={path}>{path.slice(templatesFolder.length + 1)}</option>
           {/each}
         </select>
       {:else}
-        <p class="muted">No templates yet.</p>
+        <p class="muted">{t('No templates yet.')}</p>
       {/if}
       {#if oncreate}
-        <button class="secondary" type="button" disabled={busy} data-template-focus={!paths.length ? '' : undefined} onclick={oncreate}>Create template</button>
+        <button class="secondary" type="button" disabled={busy} data-template-focus={!paths.length ? '' : undefined} onclick={oncreate}>{t('Create template')}</button>
       {/if}
     {/if}
     {#if folder !== undefined}
-      <label for="template-note-name">File name</label>
-      <input id="template-note-name" name="name" bind:value={name} placeholder="Untitled" autocomplete="off" required readonly={fixedName} disabled={busy}
+      <label for="template-note-name">{t('File name')}</label>
+      <input id="template-note-name" name="name" bind:value={name} placeholder={t('Untitled')} autocomplete="off" required readonly={fixedName} disabled={busy}
         data-template-focus={fixedSource !== undefined && (!name || !fields.length) ? '' : undefined} />
-      <p class="muted">Create in {folder || 'the project root'}.</p>
+      <p class="muted">{t('Create in {folder}.', { folder: folder || t('the project root') })}</p>
     {/if}
-    {#if loading}<p class="muted" role="status">Loading template…</p>{/if}
+    {#if loading}<p class="muted" role="status">{t('Loading template…')}</p>{/if}
     {#if readError}<p class="modal-error" role="alert">{readError}</p>{/if}
     {#each fields as { label, defaultValue }, index (label)}
       <label for={'template-field-' + index}>{label}</label>
@@ -90,5 +91,5 @@
     <button class="primary" type="submit" disabled={markdown === undefined || busy}>{submitLabel}</button>
   </form>
 {:else}
-  <p class="modal-form muted">Run <strong>Create template</strong> or add a Markdown file to {templatesFolder}/.</p>
+  <p class="modal-form muted">{t('Run')} <strong>{t('Create template')}</strong> {t('or add a Markdown file to')} {templatesFolder}/.</p>
 {/if}

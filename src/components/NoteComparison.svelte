@@ -1,4 +1,5 @@
-<script lang="ts">
+<script lang="ts">import { t } from '../lib/i18n.svelte';
+
   import { onDestroy, onMount } from 'svelte';
   import type { RecoveryItem } from '../lib/recovery';
   import { message } from '../lib/workspace.svelte';
@@ -63,24 +64,24 @@
 <div class="modal-form">
   <form onsubmit={compare}>
     {#if recovery}
-      <p>Current note <strong>{active}</strong></p>
+      <p>{t("Current note")} <strong>{active}</strong></p>
       {#if versions?.length}
-        <label>Recovery snapshot<select bind:value={version} onchange={clear} disabled={loading}>
+        <label>{t("Recovery snapshot")}<select bind:value={version} onchange={clear} disabled={loading}>
           {#each versions as item (item.id)}<option value={item}>{labels[item.kind]} · {new Date(item.time).toLocaleString()}</option>{/each}
         </select></label>
-      {:else if versions}<p role="status">No recovery snapshots for this note.</p>
-      {:else if !error}<p role="status">Loading recovery snapshots…</p>{/if}
+      {:else if versions}<p role="status">{t("No recovery snapshots for this note.")}</p>
+      {:else if !error}<p role="status">{t("Loading recovery snapshots…")}</p>{/if}
     {:else}
-      <label>First note<select bind:value={left} onchange={clear} disabled={loading} required>
-        <option value="">Choose a note</option>
+      <label>{t("First note")}<select bind:value={left} onchange={clear} disabled={loading} required>
+        <option value="">{t('Choose a note')}</option>
         {#each paths as path (path)}<option value={path}>{path}</option>{/each}
       </select></label>
-      <label>Second note<select bind:value={right} onchange={clear} disabled={loading} required>
-        <option value="">Choose a note</option>
+      <label>{t("Second note")}<select bind:value={right} onchange={clear} disabled={loading} required>
+        <option value="">{t('Choose a note')}</option>
         {#each paths as path (path)}<option value={path}>{path}</option>{/each}
       </select></label>
     {/if}
-    <button class="primary" disabled={loading || (recovery ? !version : !left || !right || left === right)}>Compare</button>
+    <button class="primary" disabled={loading || (recovery ? !version : !left || !right || left === right)}>{t("Compare")}</button>
   </form>
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
   {#if result}

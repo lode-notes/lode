@@ -2,6 +2,7 @@
   import { backgroundNoteLength } from '../lib/note-analysis-client';
   import type { Workspace } from '../lib/workspace.svelte';
   import { writingMetrics } from '../lib/writing-metrics';
+  import { t } from '../lib/i18n.svelte';
 
   let { model }: { model: Workspace } = $props();
 
@@ -51,20 +52,20 @@
 
 <div class="modal-form">
   {#if totals}
-    <p>Totals for Markdown notes, including unsaved edits.</p>
+    <p>{t('Totals for Markdown notes, including unsaved edits.')}</p>
     <dl>
-      <dt>Notes</dt><dd>{numberFormat.format(totals.notes)}</dd>
-      <dt>Words</dt><dd>{numberFormat.format(totals.words)}</dd>
-      <dt>Characters</dt><dd>{numberFormat.format(totals.characters)}</dd>
-      <dt>Sentences</dt><dd>{numberFormat.format(totals.sentences)}</dd>
+      <dt>{t('Notes')}</dt><dd>{numberFormat.format(totals.notes)}</dd>
+      <dt>{t('Words')}</dt><dd>{numberFormat.format(totals.words)}</dd>
+      <dt>{t('Characters')}</dt><dd>{numberFormat.format(totals.characters)}</dd>
+      <dt>{t('Sentences')}</dt><dd>{numberFormat.format(totals.sentences)}</dd>
     </dl>
     {#if totals.notes < model.notes.length || model.indexMisses}
-      <p class="muted" role="status">Some project items could not be included. Totals may be incomplete.</p>
+      <p class="muted" role="status">{t('Some project items could not be included. Totals may be incomplete.')}</p>
     {/if}
   {:else if failed}
-    <p class="modal-error" role="alert">Could not count project writing statistics.</p>
+    <p class="modal-error" role="alert">{t('Could not count project writing statistics.')}</p>
   {:else}
-    <p class="muted" role="status">{model.indexing ? 'Waiting for project indexing…' : 'Counting project notes…'}</p>
+    <p class="muted" role="status">{model.indexing ? t('Waiting for project indexing…') : t('Counting project notes…')}</p>
   {/if}
 </div>
 

@@ -15,7 +15,7 @@ function extractMessages() {
     if (!entry.isFile() || !/\.(svelte|ts)$/.test(entry.name)) continue;
     const file = join(entry.parentPath, entry.name);
     const source = readFileSync(file, 'utf8');
-    if (!source.includes('/i18n.svelte')) continue;
+    if (entry.name !== 'i18n.svelte.ts' && !source.includes('/i18n.svelte')) continue;
 
     function add(message, position) {
       if (message?.trim()) messages.add(message);

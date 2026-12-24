@@ -2,6 +2,7 @@
   import { noteProperties, setNoteProperty } from '../lib/frontmatter';
   import type { PropertyType } from '../lib/frontmatter';
   import { message } from '../lib/workspace.svelte';
+  import { t } from '../lib/i18n.svelte';
 
   let { source, disabled, apply }: {
     source: string;
@@ -10,14 +11,14 @@
   } = $props();
 
   const commonFields: Array<{ name: string; label: string; type: PropertyType }> = [
-    { name: 'title', label: 'Title', type: 'text' },
-    { name: 'description', label: 'Description', type: 'text' },
-    { name: 'tags', label: 'Tags', type: 'list' },
-    { name: 'aliases', label: 'Aliases', type: 'list' },
-    { name: 'author', label: 'Author', type: 'text' },
-    { name: 'status', label: 'Status', type: 'text' },
-    { name: 'created', label: 'Created', type: 'date' },
-    { name: 'updated', label: 'Updated', type: 'date' },
+    { name: 'title', label: t('Title'), type: 'text' },
+    { name: 'description', label: t('Description'), type: 'text' },
+    { name: 'tags', label: t('Tags'), type: 'list' },
+    { name: 'aliases', label: t('Aliases'), type: 'list' },
+    { name: 'author', label: t('Author'), type: 'text' },
+    { name: 'status', label: t('Status'), type: 'text' },
+    { name: 'created', label: t('Created'), type: 'date' },
+    { name: 'updated', label: t('Updated'), type: 'date' },
   ];
   const properties = $derived(noteProperties(source));
   const existing = $derived(new Map(properties.fields.map((field) => [field.name, field])));
@@ -35,7 +36,7 @@
         const input = String(values.get(name) ?? '').trim();
         if (input && (!field || field.value?.input === '')) next = setNoteProperty(next, name, { type, input }, !!field);
       }
-      if (next === source) throw new Error('Enter at least one value to insert.');
+      if (next === source) throw new Error(t('Enter at least one value to insert.'));
       apply(next);
     } catch (failure) { error = message(failure); }
   }
@@ -49,18 +50,18 @@
       {#each commonFields as { name, label, type } (name)}
         {@const field = existing.get(name)}
         {@const filled = field !== undefined && field.value?.input !== ''}
-        <label>{label}{#if type === 'list'} <small class="muted">One per line</small>{/if}
+        <label>{label}{#if type === 'list'} <small class="muted">{t('One per line')}</small>{/if}
           {#if type === 'list' || name === 'description'}
-            <textarea {name} rows="2" readonly={filled} value={field?.value?.input ?? ''} placeholder={filled ? 'Existing property' : undefined}></textarea>
+            <textarea {name} rows="2" readonly={filled} value={field?.value?.input ?? ''} placeholder={filled ? t('Existing property') : undefined}></textarea>
           {:else}
             <input {name} type={type === 'date' && !filled ? 'date' : 'text'} readonly={filled} value={field?.value?.input ?? ''}
-              placeholder={filled ? 'Existing property' : undefined} autocomplete="off" />
+              placeholder={filled ? t('Existing property') : undefined} autocomplete="off" />
           {/if}
         </label>
       {/each}
     </fieldset>
     {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
-    <button class="primary" type="submit" {disabled}>Insert YAML</button>
+    <button class="primary" type="submit" {disabled}>{t('Insert YAML')}</button>
   </form>
 {/if}
 

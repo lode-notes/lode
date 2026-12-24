@@ -7,14 +7,15 @@
   import { openUrl } from '@tauri-apps/plugin-opener';
   import { license, version } from '../../package.json';
   import appIcon from '../../src-tauri/icons/128x128.png';
+  import { t } from '../lib/i18n.svelte';
 
   const desktop = isTauri();
   const repository = 'https://github.com/lode-notes/lode';
-  const links = [
-    { label: 'Lode on GitHub', description: 'Browse the source code.', href: repository, icon: Code },
-    { label: 'Open an issue', description: 'Report a bug or request a feature.', href: `${repository}/issues/new`, icon: MessageSquarePlus },
-    { label: 'Release notes', description: 'See what changed in each version.', href: `${repository}/releases`, icon: History },
-  ];
+  const links = $derived([
+    { label: t('Lode on GitHub'), description: t('Browse the source code.'), href: repository, icon: Code },
+    { label: t('Open an issue'), description: t('Report a bug or request a feature.'), href: `${repository}/issues/new`, icon: MessageSquarePlus },
+    { label: t('Release notes'), description: t('See what changed in each version.'), href: `${repository}/releases`, icon: History },
+  ]);
   let linkError = $state('');
 
   async function openExternal(event: MouseEvent & { currentTarget: HTMLAnchorElement }) {
@@ -24,7 +25,7 @@
     try { await openUrl(event.currentTarget.href); }
     catch (error) {
       console.error('Could not open the About link.', error);
-      linkError = 'Could not open the link in your browser.';
+      linkError = t('Could not open the link in your browser.');
     }
   }
 </script>
@@ -32,9 +33,9 @@
 <div class="product">
   <img src={appIcon} alt="" width="64" height="64" />
   <div>
-    <h3>Lode</h3>
-    <p class="version">Version {version}</p>
-    <p>An offline-first Markdown editor for notes and projects.</p>
+    <h3>{t("Lode")}</h3>
+    <p class="version">{t('Version {version}', { version })}</p>
+    <p>{t('An offline-first Markdown editor for notes and projects.')}</p>
   </div>
 </div>
 
@@ -54,9 +55,9 @@
 </ul>
 
 <footer>
-  <span>© 2026 Lode contributors</span>
+  <span>{t('© 2026 Lode contributors')}</span>
   <a href={`${repository}/blob/main/LICENSE`} target="_blank" rel="noopener noreferrer"
-    onclick={openExternal} onauxclick={openExternal}>{license} license <ExternalLink size={13} aria-hidden="true" /></a>
+    onclick={openExternal} onauxclick={openExternal}>{t('{license} license', { license })} <ExternalLink size={13} aria-hidden="true" /></a>
 </footer>
 {#if linkError}<p class="modal-error" role="alert">{linkError}</p>{/if}
 

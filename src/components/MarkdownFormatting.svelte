@@ -1,4 +1,5 @@
-<script lang="ts">
+<script lang="ts">import { t } from '../lib/i18n.svelte';
+
   import { onDestroy } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { message } from '../lib/workspace.svelte';
@@ -63,54 +64,54 @@
 </script>
 
 <div class="modal-form markdown-formatting">
-  <p class="muted">{paths.length} Markdown {paths.length === 1 ? 'note' : 'notes'} selected.</p>
+  <p class="muted">{paths.length} {t("Markdown")} {paths.length === 1 ? 'note' : 'notes'} {t("selected.")}</p>
   <form onsubmit={loadPreview}>
     <fieldset disabled={unavailable}>
-      <legend>Formatting</legend>
-      <label>Bullet marker
+      <legend>{t('Formatting')}</legend>
+      <label>{t("Bullet marker")}
         <select value={options.bullet} onchange={(event) => clearPreview({
           ...options, bullet: event.currentTarget.value as MarkdownFormatOptions['bullet'],
         })}>
-          <option value="-">Dash (-)</option>
-          <option value="*">Asterisk (*)</option>
-          <option value="+">Plus (+)</option>
-          <option value="">Keep current markers</option>
+          <option value="-">{t('Dash (-)')}</option>
+          <option value="*">{t('Asterisk (*)')}</option>
+          <option value="+">{t('Plus (+)')}</option>
+          <option value="">{t('Keep current markers')}</option>
         </select>
       </label>
       {#each markdownFormatRules as [rule, label] (rule)}
         <label class="rule"><input type="checkbox" checked={!!options[rule]}
           onchange={(event) => clearPreview({ ...options, [rule]: event.currentTarget.checked })} /> {label}</label>
       {/each}
-      <label>Default code fence language
-        <input type="text" value={options.fenceLanguage ?? ''} placeholder="Keep unlabeled fences" maxlength="32"
+      <label>{t("Default code fence language")}
+        <input type="text" value={options.fenceLanguage ?? ''} placeholder={t('Keep unlabeled fences')} maxlength="32"
           aria-invalid={invalidLanguage} oninput={(event) => clearPreview({ ...options, fenceLanguage: event.currentTarget.value })} />
       </label>
-      {#if invalidLanguage}<p class="format-error">Use letters, numbers, or the symbols _ + . # - and start with a letter or number.</p>{/if}
+      {#if invalidLanguage}<p class="format-error">{t("Use letters, numbers, or the symbols _ + . # - and start with a letter or number.")}</p>{/if}
     </fieldset>
-    <button type="submit" class="secondary" disabled={unavailable || !hasRules || invalidLanguage}>Preview changes</button>
+    <button type="submit" class="secondary" disabled={unavailable || !hasRules || invalidLanguage}>{t("Preview changes")}</button>
   </form>
-  {#if reading}<p class="muted" role="status">Checking selected notes…</p>{/if}
+  {#if reading}<p class="muted" role="status">{t("Checking selected notes…")}</p>{/if}
   {#if error}<p class="format-error" role="alert">{error}</p>{/if}
   {#if status}<p role="status">{status}</p>{/if}
   {#if preview}
     {@const count = preview.updates.length}
     <p role="status">{count ? `${count} ${count === 1 ? 'note would' : 'notes would'} change.` : 'No formatting changes found.'}</p>
     {#if count}
-      <p class="muted">Dots mark trailing spaces and arrows mark trailing tabs.</p>
+      <p class="muted">{t('Dots mark trailing spaces and arrows mark trailing tabs.')}</p>
       <div class="format-diffs">
         {#each preview.updates as update, index (update.path)}
           <details open={index === 0}>
             <summary><strong>{update.path}</strong> <span class="muted">· {update.lines.length} {update.lines.length === 1 ? 'change' : 'changes'}</span></summary>
             {#if count > 1}
               <label class="rule include"><input type="checkbox" checked={!excluded.has(update.path)} disabled={unavailable}
-                onchange={(event) => event.currentTarget.checked ? excluded.delete(update.path) : excluded.add(update.path)} /> Apply to {update.path}</label>
+                onchange={(event) => event.currentTarget.checked ? excluded.delete(update.path) : excluded.add(update.path)} /> {t("Apply to")} {update.path}</label>
             {/if}
             <ol>
               {#each update.lines as change}
                 <li>
-                  <span class="muted">Line {change.line}</span>
+                  <span class="muted">{t("Line")} {change.line}</span>
                   {#if change.finalNewline}
-                    <code class="after">Add final newline</code>
+                    <code class="after">{t('Add final newline')}</code>
                   {:else}
                     {#if change.before !== undefined}
                       <code class="before"><span aria-hidden="true">− </span><span class="visually-hidden">Before </span>{showWhitespace(change.before) || '(blank line)'}</code>

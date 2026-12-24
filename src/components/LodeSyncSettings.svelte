@@ -1,4 +1,5 @@
-<script lang="ts">
+<script lang="ts">import { t } from '../lib/i18n.svelte';
+
   import SettingsBackButton from './SettingsBackButton.svelte';
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import { openUrl } from '@tauri-apps/plugin-opener';
@@ -423,14 +424,14 @@
 <svelte:document onvisibilitychange={returnedFromBrowser} />
 
 {#snippet cancellationDetails()}
-  <p class="muted">Canceling stops renewal for every device on this account. Sync continues through your current trial or paid period. Cloud copies then become read-only until the export deadline. Notes and attachments already saved on your devices stay there.</p>
-  <p class="muted">If you resubscribe before the deadline, approved folders can upload again. After the deadline, set up Sync and review uploads again.</p>
+  <p class="muted">{t('Canceling stops renewal for every device on this account. Sync continues through your current trial or paid period. Cloud copies then become read-only until the export deadline. Notes and attachments already saved on your devices stay there.')}</p>
+  <p class="muted">{t('If you resubscribe before the deadline, approved folders can upload again. After the deadline, set up Sync and review uploads again.')}</p>
 {/snippet}
 
 {#snippet nextBillingAction()}
   {#if billingReturn === null}
     {#if subscription?.state === 'payment_due'}
-      <button class="primary" disabled={busy} onclick={() => billing('update_payment_method')}>Update payment method</button>
+      <button class="primary" disabled={busy} onclick={() => billing('update_payment_method')}>{t("Update payment method")}</button>
     {:else if subscription?.checkout}
       <button class="primary" disabled={busy} onclick={() => billing('checkout')}>{subscription.checkout === 'trial' ? 'Start trial' : 'Resubscribe'}</button>
     {:else if subscription && subscription.state !== 'none'}
@@ -439,7 +440,7 @@
         <div class="sync-actions"><button class="primary" disabled={busy} onclick={() => billing('portal')}>{portalLabel}</button></div>
       </div>
     {:else}
-      <button class="primary" disabled={busy} onclick={checkBilling}>Refresh subscription status</button>
+      <button class="primary" disabled={busy} onclick={checkBilling}>{t("Refresh subscription status")}</button>
     {/if}
   {/if}
 {/snippet}
@@ -451,66 +452,66 @@
       {#if account && !showCode}
         <button class="primary" disabled={busy} onclick={() => emailInput?.focus()}>{signInRequired ? 'Sign in again' : 'Sign in'}</button>
       {:else if !account && error}
-        <button class="primary" onclick={openAccount}>Retry</button>
+        <button class="primary" onclick={openAccount}>{t("Retry")}</button>
       {/if}
     </SyncStatusCard>
   {/if}
 
   {#if signOutReview}
-    <h3 bind:this={signOutHeading} tabindex="-1">Before you sign out</h3>
+    <h3 bind:this={signOutHeading} tabindex="-1">{t("Before you sign out")}</h3>
     {#if localChanges !== undefined}
-      <p><strong>{localChanges} {localChanges === 1 ? 'change exists' : 'changes exist'} only on this phone.</strong></p>
+      <p><strong>{localChanges} {localChanges === 1 ? 'change exists' : 'changes exist'} {t("only on this phone.")}</strong></p>
     {:else}
-      <p role="alert">Lode couldn’t count the changes only on this phone. {signOutReview.issue}</p>
+      <p role="alert">{t("Lode couldn’t count the changes only on this phone.")} {signOutReview.issue}</p>
     {/if}
-    <p class="muted">Signing out hides this account’s offline projects. Sign in with the same account to see them again. Clearing app storage or uninstalling removes anything that hasn’t synced.</p>
+    <p class="muted">{t('Signing out hides this account’s offline projects. Sign in with the same account to see them again. Clearing app storage or uninstalling removes anything that hasn’t synced.')}</p>
     {#if signOutReview.projects?.length}
-      <p class="muted">Save a local ZIP to keep a copy you can open after signing out. You can do this without internet.</p>
+      <p class="muted">{t('Save a local ZIP to keep a copy you can open after signing out. You can do this without internet.')}</p>
       <ul class="sign-out-exports">
         {#each signOutReview.projects as project (project.id)}
           {@const name = mobileSyncProjectName(project.id, project.name)}
           <li>
             <span>{name} · {project.changes} {project.changes === 1 ? 'local change' : 'local changes'}</span>
-            <button class="secondary" disabled={busy} aria-label={`Export local ZIP for ${name}`} onclick={() => exportBeforeSignOut(project)}>Export local ZIP</button>
+            <button class="secondary" disabled={busy} aria-label={`Export local ZIP for ${name}`} onclick={() => exportBeforeSignOut(project)}>{t("Export local ZIP")}</button>
           </li>
         {/each}
       </ul>
     {/if}
     <div class="sync-actions">
-      <button class="primary" disabled={busy} onclick={signOut}>Sign out</button>
-      <SettingsBackButton label="Cancel sign-out" disabled={busy} onclick={() => { signOutReview = undefined; error = notice = ''; }} />
+      <button class="primary" disabled={busy} onclick={signOut}>{t("Sign out")}</button>
+      <SettingsBackButton label={t("Cancel sign-out")} disabled={busy} onclick={() => { signOutReview = undefined; error = notice = ''; }} />
     </div>
   {:else if account?.signedIn}
     {#if mobile}
       {@render children?.()}
-      <p class="muted">Set up synced projects and manage your subscription on desktop.</p>
+      <p class="muted">{t('Set up synced projects and manage your subscription on desktop.')}</p>
       <p class="muted">{account.email ? `Signed in as ${account.email}` : 'Account saved on this device.'}</p>
       <div class="sync-actions">
-        <button class="secondary" disabled={busy || editing} onclick={reviewSignOut}>Sign out on this device</button>
+        <button class="secondary" disabled={busy || editing} onclick={reviewSignOut}>{t("Sign out on this device")}</button>
       </div>
     {:else}
       <p class="sync-email">{account.email ? `Signed in as ${account.email}` : 'Account saved on this device.'}</p>
       {#if nextCharge || cancellation || exportDeadline}
         <dl class="sync-dates">
-          {#if nextCharge}<dt>Next charge</dt><dd><time datetime={subscription?.next_charge_at}>{nextCharge}</time></dd>{/if}
-          {#if cancellation}<dt>Cancellation date</dt><dd><time datetime={subscription?.cancellation_at}>{cancellation}</time></dd>{/if}
-          {#if exportDeadline}<dt>Cloud export deadline</dt><dd><time datetime={account.usage?.retain_until}>{exportDeadline}</time></dd>{/if}
+          {#if nextCharge}<dt>{t("Next charge")}</dt><dd><time datetime={subscription?.next_charge_at}>{nextCharge}</time></dd>{/if}
+          {#if cancellation}<dt>{t("Cancellation date")}</dt><dd><time datetime={subscription?.cancellation_at}>{cancellation}</time></dd>{/if}
+          {#if exportDeadline}<dt>{t("Cloud export deadline")}</dt><dd><time datetime={account.usage?.retain_until}>{exportDeadline}</time></dd>{/if}
         </dl>
       {/if}
       {#if billingReturn}
         <div class="sync-billing-return">
           <p role="status">
-            {#if billingReturn === 'waiting'}Waiting for payment confirmation
-            {:else if billingReturn === 'ready'}Sync access is ready.
-            {:else}Finish in your browser, then return to Lode.
+            {#if billingReturn === 'waiting'}{t("Waiting for payment confirmation")}
+            {:else if billingReturn === 'ready'}{t("Sync access is ready.")}
+            {:else}{t("Finish in your browser, then return to Lode.")}
             {/if}
           </p>
           <div class="sync-actions">
             {#if billingReturn === 'ready'}
-              {#if onopen}<button class="primary" disabled={busy || !projects} onclick={continueSetup}>Continue setup</button>{/if}
+              {#if onopen}<button class="primary" disabled={busy || !projects} onclick={continueSetup}>{t("Continue setup")}</button>{/if}
             {:else}
-              <button class="secondary" disabled={busy} onclick={checkBilling}>Check status now</button>
-              <button class="secondary" disabled={busy} onclick={returnToBillingOptions}>Back to billing options</button>
+              <button class="secondary" disabled={busy} onclick={checkBilling}>{t("Check status now")}</button>
+              <button class="secondary" disabled={busy} onclick={returnToBillingOptions}>{t("Back to billing options")}</button>
             {/if}
           </div>
         </div>
@@ -519,86 +520,86 @@
         {#if onopen}<LodeSyncProjects bind:this={projects} {vault} disabled={busy} canEnroll={account.usage?.can_write ?? false} {access} billingAction={nextBillingAction} {inspectProject} {onopen} {onrename} {onsync} {round} {issue} {historyPath} />{/if}
       {/key}
       <details bind:this={accountDetails} class="sync-account">
-      <summary>Account and subscription</summary>
-      {#if subscription?.state === 'payment_due'}<p>Payment needs attention.</p>{/if}
+      <summary>{t('Account and subscription')}</summary>
+      {#if subscription?.state === 'payment_due'}<p>{t("Payment needs attention.")}</p>{/if}
       {#if account.usage || subscription?.state === 'canceled' || subscription?.state === 'canceling'}
         <p>{subscription?.state === 'canceling' ? 'Cancellation scheduled. ' : subscription?.state === 'canceled' ? 'Canceled. ' : ''}{account.usage ? accessSummary(account.usage) : ''}</p>
       {/if}
-      {#if subscription === null}<p class="muted">Billing status is unavailable. Refresh subscription status to try again.</p>{/if}
+      {#if subscription === null}<p class="muted">{t("Billing status is unavailable. Refresh subscription status to try again.")}</p>{/if}
       {#if subscription?.checkout === null && (subscription.state === 'none' || subscription.state === 'canceled')}
-        <p class="muted">Checkout isn’t open for this account right now.</p>
+        <p class="muted">{t('Checkout isn’t open for this account right now.')}</p>
       {/if}
       {#if account.usage}
         {@const storage = account.usage.storage_breakdown}
-        <p class="muted">Cloud usage: {size(account.usage.bytes_used)} of {size(account.usage.bytes_limit)}. Encrypted attachment limit: {size(account.usage.attachment_bytes_limit)}.</p>
+        <p class="muted">{t("Cloud usage:")} {size(account.usage.bytes_used)} {t("of")} {size(account.usage.bytes_limit)}{t(". Encrypted attachment limit:")} {size(account.usage.attachment_bytes_limit)}.</p>
         {#if storage}
-          <dl class="sync-storage" aria-label="Cloud storage breakdown">
-            <dt>Current files</dt><dd>{size(storage.current_bytes)}</dd>
-            <dt>File history</dt><dd>{size(storage.history_bytes)}</dd>
-            <dt>Project backups</dt><dd>{size(storage.backup_bytes)}</dd>
-            <dt>Pending uploads</dt><dd>{size(storage.pending_upload_bytes)}</dd>
+          <dl class="sync-storage" aria-label={t('Cloud storage breakdown')}>
+            <dt>{t("Current files")}</dt><dd>{size(storage.current_bytes)}</dd>
+            <dt>{t("File history")}</dt><dd>{size(storage.history_bytes)}</dd>
+            <dt>{t("Project backups")}</dt><dd>{size(storage.backup_bytes)}</dd>
+            <dt>{t("Pending uploads")}</dt><dd>{size(storage.pending_upload_bytes)}</dd>
             {#if storage.cleanup_bytes > 0}
-              <dt>Awaiting cleanup</dt><dd>{size(storage.cleanup_bytes)}</dd>
+              <dt>{t("Awaiting cleanup")}</dt><dd>{size(storage.cleanup_bytes)}</dd>
             {/if}
           </dl>
-          <p class="muted">Deleting a file moves its cloud copy into history. History can keep it for up to 30 days and a daily project backup can keep it for up to 7 days from capture. Space becomes available after cleanup removes data that no current file, history entry, or backup still uses.</p>
-          <p class="muted">A pending attachment reserves {size(account.usage.attachment_bytes_limit)} until it finishes uploading or its reservation expires after 24 hours and is cleaned up.</p>
+          <p class="muted">{t('Deleting a file moves its cloud copy into history. History can keep it for up to 30 days and a daily project backup can keep it for up to 7 days from capture. Space becomes available after cleanup removes data that no current file, history entry, or backup still uses.')}</p>
+          <p class="muted">{t("A pending attachment reserves")} {size(account.usage.attachment_bytes_limit)} {t("until it finishes uploading or its reservation expires after 24 hours and is cleaned up.")}</p>
         {/if}
       {/if}
       {#if subscription && subscription.state !== 'none'}{@render cancellationDetails()}{/if}
-      <DocsLink path="/settings/sync/#understand-encryption-pausing-and-cancellation">Cloud retention policy</DocsLink>
+      <DocsLink path="/settings/sync/#understand-encryption-pausing-and-cancellation">{t('Cloud retention policy')}</DocsLink>
       <div class="sync-actions">
         {#if subscription?.state === 'payment_due'}
-          <button class="secondary" disabled={busy} onclick={() => billing('update_payment_method')}>Update payment method</button>
+          <button class="secondary" disabled={busy} onclick={() => billing('update_payment_method')}>{t("Update payment method")}</button>
         {:else if subscription?.checkout}
           <button class="secondary" disabled={busy} onclick={() => billing('checkout')}>{subscription.checkout === 'trial' ? 'Start trial' : 'Resubscribe'}</button>
         {/if}
         {#if subscription && subscription.state !== 'none'}
           <button class="secondary" disabled={busy} onclick={() => billing('portal')}>{portalLabel}</button>
         {/if}
-        <button class="secondary" disabled={busy} onclick={checkBilling}>Refresh subscription status</button>
-        <button class="secondary" disabled={busy} onclick={signOut}>Sign out on this device</button>
+        <button class="secondary" disabled={busy} onclick={checkBilling}>{t("Refresh subscription status")}</button>
+        <button class="secondary" disabled={busy} onclick={signOut}>{t("Sign out on this device")}</button>
       </div>
       </details>
     {/if}
   {:else if account && showCode}
     <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void verifyCode(); }}>
-      <p id="lode-sync-code-destination" class="muted sync-email">Enter the code sent to <strong>{sentTo}</strong>. You’ll unlock each project separately.</p>
-      <label>Six-digit code
+      <p id="lode-sync-code-destination" class="muted sync-email">{t("Enter the code sent to")} <strong>{sentTo}</strong>{t(". You’ll unlock each project separately.")}</p>
+      <label>{t("Six-digit code")}
         <input bind:this={codeInput} bind:value={code} type="text" inputmode="numeric" autocomplete="one-time-code" pattern={'[0-9]{6}'} maxlength="6" required disabled={busy} aria-describedby="lode-sync-code-destination" onpaste={pasteCode} />
       </label>
       <div class="sync-actions">
-        <button type="submit" class="primary" disabled={busy}>Verify and continue</button>
+        <button type="submit" class="primary" disabled={busy}>{t("Verify and continue")}</button>
         <button type="button" class="secondary" disabled={busy || resendSeconds > 0} onclick={sendCode}>{resendSeconds ? `Resend in ${resendSeconds}s` : 'Resend code'}</button>
-        <SettingsBackButton label="Use another email" disabled={busy} onclick={changeEmail} />
+        <SettingsBackButton label={t("Use another email")} disabled={busy} onclick={changeEmail} />
       </div>
     </form>
   {:else if account}
     <form class="modal-form" onsubmit={(event) => { event.preventDefault(); void sendCode(); }}>
-      <p class="muted">Lode emails you a one-time code to sign in to Sync.</p>
-      <label>Email address
+      <p class="muted">{t('Lode emails you a one-time code to sign in to Sync.')}</p>
+      <label>{t("Email address")}
         <input bind:this={emailInput} bind:value={email} type="email" autocomplete="email" maxlength="254" required disabled={busy} />
       </label>
       <div class="sync-actions">
         <button type="submit" class="primary" disabled={busy || resendSeconds > 0}>{resendSeconds ? `Send again in ${resendSeconds}s` : 'Email me a code'}</button>
-        {#if sentTo}<button type="button" class="secondary" disabled={busy} onclick={backToCode}>Back to code</button>{/if}
+        {#if sentTo}<button type="button" class="secondary" disabled={busy} onclick={backToCode}>{t("Back to code")}</button>{/if}
       </div>
     </form>
   {:else if error}
     <div class="sync-actions">
-      <button class="secondary" disabled={busy} onclick={mobile ? reviewSignOut : signOut}>Clear sign-in on this device</button>
+      <button class="secondary" disabled={busy} onclick={mobile ? reviewSignOut : signOut}>{t("Clear sign-in on this device")}</button>
     </div>
   {/if}
 
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
   {#if notice}<p class="muted" role="status">{notice}</p>{/if}
   <details class="sync-support" ontoggle={previewReport}>
-    <summary>Preview support report</summary>
-    <p class="muted">Review the report before sharing it with Lode Support. It contains only version, platform, queue counts, and error categories.</p>
-    <textarea aria-label="Sync support report" bind:this={reportInput} value={report} readonly rows="7"></textarea>
+    <summary>{t('Preview support report')}</summary>
+    <p class="muted">{t('Review the report before sharing it with Lode Support. It contains only version, platform, queue counts, and error categories.')}</p>
+    <textarea aria-label={t('Sync support report')} bind:this={reportInput} value={report} readonly rows="7"></textarea>
     <div class="sync-actions">
-      <button type="button" class="secondary" disabled={!report} onclick={copyReport}>Copy report</button>
-      <a href="mailto:support@lodenotes.com" onclick={emailSupport}>Email Lode Support</a>
+      <button type="button" class="secondary" disabled={!report} onclick={copyReport}>{t("Copy report")}</button>
+      <a href="mailto:support@lodenotes.com" onclick={emailSupport}>{t("Email Lode Support")}</a>
     </div>
     {#if reportNotice}<p class="muted" role="status">{reportNotice}</p>{/if}
   </details>

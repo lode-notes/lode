@@ -9,6 +9,7 @@
   import type { PdfImportDetails, PdfProgress } from '../lib/pdf-file';
   import { newNotePath, noteTitle } from '../lib/paths';
   import { message } from '../lib/workspace.svelte';
+  import { t } from '../lib/i18n.svelte';
 
   let { folder, taken, configuredOcr, busy, onsave }: {
     folder: string;
@@ -41,7 +42,7 @@
     if (!isPdfFile(selected)) {
       file = undefined;
       title = '';
-      error = 'Choose a PDF.';
+      error = t('Choose a PDF.');
       return;
     }
     file = selected;
@@ -61,13 +62,13 @@
     const engine: PdfOcrOptions = configuredOcr?.mode === 'native' ? configuredOcr : { mode: 'best', language };
     try {
       const path = newNotePath(title, folder);
-      if (taken.has(path.toLowerCase())) throw new Error('A file with this name already exists. Choose another note name.');
+      if (taken.has(path.toLowerCase())) throw new Error(t('A file with this name already exists. Choose another note name.'));
       progress = { phase: 'open' };
       const { text, ...details } = await importPdfFile(file, run.signal, (value) => { progress = value; }, {
         forceOcr,
         ocr: engine.mode === 'native' ? engine : async (signal) => {
           try { await installOcr(engine.language, signal); }
-          catch (failure) { throw new Error(`Could not prepare OCR. Check your connection and try again. ${message(failure)}`); }
+          catch (failure) { throw new Error(t('Could not prepare OCR. Check your connection and try again. {error}', { error: message(failure) })); }
           return engine;
         },
       });
@@ -77,8 +78,8 @@
       saving = true;
       await onsave(path, text + '\n', details);
     } catch (failure) {
-      if (run.signal.aborted) status = 'PDF import cancelled.';
-      else error = saving ? `Could not save Markdown. ${message(failure)}` : message(failure);
+      if (run.signal.aborted) status = t('PDF import cancelled.');
+      else error = saving ? t('Could not save Markdown. {error}', { error: message(failure) }) : message(failure);
     } finally {
       job = undefined;
       progress = undefined;
@@ -88,30 +89,30 @@
 </script>
 
 <form class="modal-form" onsubmit={submit}>
-  <p class="muted">Save Markdown in {folder || 'the project root'}. OCR reads pages without selectable text. The PDF stays on this device.</p>
+  <p class="muted">{t('Save Markdown in {folder}. OCR reads pages without selectable text. The PDF stays on this device.', { folder: folder || t('the project root') })}</p>
   <input type="file" accept=".pdf,application/pdf" hidden bind:this={picker} onchange={chooseFile} />
   <div class="recovery-actions">
-    <button class="secondary" type="button" data-pdf-focus disabled={locked} onclick={() => picker.click()}><FileText size={16} /> Choose PDF</button>
+    <button class="secondary" type="button" data-pdf-focus disabled={locked} onclick={() => picker.click()}><FileText size={16} /> {t('Choose PDF')}</button>
     {#if file}<span class="muted">{file.name}</span>{/if}
   </div>
-  <label for="pdf-note-name">Note name</label>
+  <label for="pdf-note-name">{t('Note name')}</label>
   <input id="pdf-note-name" bind:value={title} disabled={locked || !file} required autocomplete="off" />
-  <label class="check-label"><input type="checkbox" bind:checked={forceOcr} disabled={locked} /> Re-OCR all pages (ignore embedded text)</label>
+  <label class="check-label"><input type="checkbox" bind:checked={forceOcr} disabled={locked} /> {t('Re-OCR all pages (ignore embedded text)')}</label>
   {#if configuredOcr?.mode === 'native'}
-    <p class="muted">Using installed Tesseract ({configuredOcr.language}).</p>
+    <p class="muted">{t('Using installed Tesseract ({language}).', { language: configuredOcr.language })}</p>
   {:else}
-    <label for="pdf-ocr-language">OCR language</label>
+    <label for="pdf-ocr-language">{t('OCR language')}</label>
     <select id="pdf-ocr-language" bind:value={language} disabled={locked}>
       {#each Object.entries(ocrLanguages) as [code, name] (code)}<option value={code}>{name}</option>{/each}
     </select>
-    <p class="muted">OCR may need a one-time download. It then works offline.</p>
+    <p class="muted">{t('OCR may need a one-time download. It then works offline.')}</p>
   {/if}
   {#if progress}<PdfProgressIndicator {progress} />{/if}
-  {#if saving || status}<p class="muted" role="status">{saving ? 'Saving Markdown…' : status}</p>{/if}
+  {#if saving || status}<p class="muted" role="status">{saving ? t('Saving Markdown…') : status}</p>{/if}
   {#if error}<p class="modal-error" role="alert">{error}</p>{/if}
   {#if progress}
-    <button class="secondary" type="button" onclick={() => job?.abort()}>Cancel import</button>
+    <button class="secondary" type="button" onclick={() => job?.abort()}>{t('Cancel import')}</button>
   {:else}
-    <button class="primary" type="submit" disabled={!file || !title.trim() || locked}>Import as Markdown</button>
+    <button class="primary" type="submit" disabled={!file || !title.trim() || locked}>{t('Import as Markdown')}</button>
   {/if}
 </form>

@@ -6,6 +6,7 @@
   import { journalLabels } from '../lib/built-in-settings';
   import type { JournalSettings } from '../lib/built-in-settings';
   import { templateDate } from '../lib/templates';
+  import { t } from '../lib/i18n.svelte';
 
   let { initial, paths, settings, onopen }: {
     initial: Date;
@@ -39,9 +40,9 @@
 
 <div class="modal-form">
   <div class="calendar-month">
-    <button class="icon-button" aria-label="Previous month" disabled={monthValue === '0001-01'} onclick={() => moveMonth(-1)}><ChevronLeft size={18} /></button>
-    <input type="month" min="0001-01" max="9999-12" aria-label="Journal month" value={monthValue} onchange={pickMonth} data-journal-focus />
-    <button class="icon-button" aria-label="Next month" disabled={monthValue === '9999-12'} onclick={() => moveMonth(1)}><ChevronRight size={18} /></button>
+    <button class="icon-button" aria-label={t('Previous month')} disabled={monthValue === '0001-01'} onclick={() => moveMonth(-1)}><ChevronLeft size={18} /></button>
+    <input type="month" min="0001-01" max="9999-12" aria-label={t('Journal month')} value={monthValue} onchange={pickMonth} data-journal-focus />
+    <button class="icon-button" aria-label={t('Next month')} disabled={monthValue === '9999-12'} onclick={() => moveMonth(1)}><ChevronRight size={18} /></button>
   </div>
 
   <div class="calendar-periods">
@@ -49,18 +50,18 @@
       {@const entry = journalNote(kind, month, settings[kind])}
       {@const written = existingPaths.has(entry.path.toLowerCase())}
       <button class="secondary" class:written aria-label={`${journalLabels[kind]} note ${entry.title}${written ? ', existing note' : ''}`}
-        onclick={() => onopen(kind, month)}>{journalLabels[kind]} note</button>
+        onclick={() => onopen(kind, month)}>{journalLabels[kind]} {t("note")}</button>
     {/each}
   </div>
 
   <div class="calendar-days">
-    <span>Week</span>
+    <span>{t('Week')}</span>
     {#each weekdays as day}<span>{day}</span>{/each}
     {#each weeks as days (templateDate(days[0]))}
       {@const week = journalNote('weekly', days[0], settings.weekly)}
       {@const writtenWeek = existingPaths.has(week.path.toLowerCase())}
       <button class="calendar-week" class:written={writtenWeek} aria-label={`Open week ${week.title}${writtenWeek ? ', existing note' : ''}`}
-        onclick={() => onopen('weekly', days[0])}>W{week.weekNumber}</button>
+        onclick={() => onopen('weekly', days[0])}>{t("W")}{week.weekNumber}</button>
       {#each days as day (templateDate(day))}
         {#if day.getMonth() === month.getMonth()}
           {@const entry = journalNote('daily', day, settings.daily)}

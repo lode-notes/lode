@@ -1,4 +1,5 @@
-<script lang="ts">
+<script lang="ts">import { t } from '../../lib/i18n.svelte';
+
   import { onMount } from 'svelte';
   import type { LookupQuery } from '../word-lookup';
   import { findSenses, type DictionaryInfo } from './dictionary';
@@ -37,19 +38,19 @@
 <div class="lookup">
   {#if showSearch}
     <form onsubmit={submit}>
-      <input id="word-lookup-term" type="search" aria-label="Word or phrase" placeholder="Word or phrase"
+      <input id="word-lookup-term" type="search" aria-label={t("Word or phrase")} placeholder={t("Word or phrase")}
         maxlength="120" bind:value={term} autocomplete="off" spellcheck="false" />
-      <button type="submit" class="secondary" disabled={!term.trim()}>Look up</button>
+      <button type="submit" class="secondary" disabled={!term.trim()}>{t("Look up")}</button>
     </form>
   {/if}
   <div class="lookup-options">
-    <div class="section-tabs" role="group" aria-label="Lookup type">
+    <div class="section-tabs" role="group" aria-label={t("Lookup type")}>
       {#each modes as { id, title } (id)}
         <button type="button" aria-pressed={query.mode === id} onclick={() => onquery({ ...query, mode: id })}>{title}</button>
       {/each}
     </div>
     {#if library.packs.length > 1}
-      <select aria-label="Lookup dictionary" value={library.selected.id}
+      <select aria-label={t("Lookup dictionary")} value={library.selected.id}
         onchange={(event) => library.select(event.currentTarget.value)}>
         {#each library.packs as pack (pack.id)}
           <option value={pack.id}>{pack.label}</option>
@@ -58,18 +59,18 @@
     {/if}
   </div>
   {#if query.word && !ready}
-    <p class="status" role="status">Looking up {query.word}…</p>
+    <p class="status" role="status">{t("Looking up")} {query.word}…</p>
   {:else if query.word}
     {#await results}
-      <p class="status" role="status">Looking up {query.word}…</p>
+      <p class="status" role="status">{t("Looking up")} {query.word}…</p>
     {:then senses}
       {#if !senses?.length}
-        <p class="status" role="status">No entry for “{query.word}” in {library.selected.label}.</p>
+        <p class="status" role="status">{t("No entry for “")}{query.word}{t("” in")} {library.selected.label}.</p>
       {:else}
         {@const showDictionary = query.mode === 'dictionary'}
         {@const entries = senses.filter((sense) => showDictionary ? sense.definition : sense.synonyms.length)}
         {#if entries.length}
-          <ol class="lookup-senses" aria-label={showDictionary ? 'Definitions' : 'Synonyms by meaning'}>
+          <ol class="lookup-senses" aria-label={showDictionary ? t('Definitions') : t('Synonyms by meaning')}>
             {#each entries as { part, definition, synonyms }}
               <li>
                 {#if parts[part]}<span class="part">{parts[part]}</span>{/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { tick } from 'svelte';
   import ArrowLeft from '@lucide/svelte/icons/corner-down-left';
   import BookmarkIcon from '@lucide/svelte/icons/bookmark';
@@ -51,14 +52,16 @@
     onclose: () => void;
   } = $props();
 
-  const placeholders: Record<PaletteScope, string> = { all: 'Search the project or run a command…', commands: 'Type a command…',
-    notes: 'Search notes…', headings: 'Jump to a heading…', bookmarks: 'Search bookmarks…', tags: 'Search tags…',
-    'project-headings': 'Search headings across the project…', symbols: 'Search headings, tags, links, embeds, and callouts…',
-    'linked-notes': 'Search notes linked to the active note…',
-    'new-tab': 'Choose a file for the new tab…', 'open-tabs': 'Search open tabs…', 'closed-tabs': 'Search recently closed tabs…',
-    'recent-files': 'Search recently opened files…', 'recent-edits': 'Search recently edited files…', folders: 'Search folders…',
-    attachments: 'Search attachments…', 'saved-searches': 'Find a saved search…', projects: 'Search projects and saved workspaces…',
-    'rename-tag': 'Search tags to rename…', 'note-results': 'Filter notes…' };
+  const placeholders: Record<PaletteScope, string> = $derived({ all: t("Search the project or run a command…"), commands: t("Type a command…"),
+    notes: t("Search notes…"), headings: t("Jump to a heading…"), bookmarks: t("Search bookmarks…"), tags: t("Search tags…"),
+    'project-headings': t("Search headings across the project…"), symbols: t("Search headings, tags, links, embeds, and callouts…"),
+    'linked-notes': t("Search notes linked to the active note…"),
+    'new-tab': t("Choose a file for the new tab…"), 'open-tabs': t("Search open tabs…"), 'closed-tabs': t("Search recently closed tabs…"),
+    'recent-files': t("Search recently opened files…"), 'recent-edits': t("Search recently edited files…"), folders: t("Search folders…"),
+    attachments: t("Search attachments…"), 'saved-searches': t("Find a saved search…"), projects: t("Search projects and saved workspaces…"),
+    'rename-tag': t("Search tags to rename…"), 'note-results': t("Filter notes…") });
+  const scopeLabels = $derived({ "all": t("All"), "commands": t("Commands"), "notes": t("Notes"), "headings": t("Headings"), "project-headings": t("Project headings"), "bookmarks": t("Bookmarks"), "open-tabs": t("Open tabs"), "closed-tabs": t("Recently closed tabs"), "recent-files": t("Recent files"), "recent-edits": t("Recently edited"), "folders": t("Folders"), "attachments": t("Attachments"), "tags": t("Tags"), "linked-notes": t("Linked notes"), "saved-searches": t("Saved searches"), "projects": t("Projects") });
+  const destinationLabels = $derived({ "current": t("Current tab"), "new-tab": t("New tab"), "background": t("Background tab"), "other-pane": t("Other pane"), "new-window": t("New window") });
   let mode = $state<PaletteScope>('all');
   let query = $state('');
   let index = $state(0);
@@ -128,18 +131,18 @@
   const pinnedIds = $derived(new Set(pinned.map(({ id }) => id)));
   function commandReference(reference: CommandReference): PaletteEntry {
     return commandsById.get(reference.id) ?? {
-      ...reference, detail: 'Command palette', category: 'Command palette', icon: Command,
-      unavailable: 'This command is unavailable in the current project or context.', run: () => {},
+      ...reference, detail: t('Command palette'), category: t('Command palette'), icon: Command,
+      unavailable: t('This command is unavailable in the current project or context.'), run: () => {},
     };
   }
   const rankedGroups = $derived.by(() => {
     if (scope === 'symbols' || scope === 'project-headings') {
       const entries = rankPaletteEntries(scope === 'symbols' ? symbols : projectHeadings, term).slice(0, 50);
-      return entries.length ? [{ title: scope === 'symbols' ? 'Symbols' : 'Project headings', entries }] : [];
+      return entries.length ? [{ title: scope === 'symbols' ? t('Symbols') : t('Project headings'), entries }] : [];
     }
     if (scope === 'note-results') {
       const entries = rankPaletteEntries(noteResults?.entries ?? [], term);
-      return entries.length ? [{ title: noteResults?.title ?? 'Notes', entries }] : [];
+      return entries.length ? [{ title: noteResults?.title ?? t('Notes'), entries }] : [];
     }
     if (scope === 'new-tab') {
       const entries = rankPaletteEntries(projectEntries['new-tab'], term).slice(0, 40);
@@ -147,7 +150,7 @@
     }
     if (scope === 'rename-tag') {
       const entries = rankPaletteEntries(tagRenames, term).slice(0, 40);
-      return entries.length ? [{ title: 'Tags', entries }] : [];
+      return entries.length ? [{ title: t("Tags"), entries }] : [];
     }
     const all = scope === 'all';
     const showCommands = all || scope === 'commands';
@@ -160,7 +163,7 @@
       !featured.has(entry.id) && (!browse || entry.category === browse)
     ).map((entry) => ({ ...entry, recency: term ? commandRecency.get(entry.id) : undefined })), term) : [];
     if (all && !term) {
-      const lessUseful = (entry: PaletteEntry) => Number(Boolean(entry.unavailable || entry.category === 'Command palette'));
+      const lessUseful = (entry: PaletteEntry) => Number(Boolean(entry.unavailable || entry.category === t('Command palette')));
       matchingCommands.sort((a, b) => lessUseful(a) - lessUseful(b));
     }
     const matchingNotes = all || scope === 'notes' ? notes(term) : [];
@@ -168,19 +171,19 @@
     const matchingBookmarks = all || scope === 'bookmarks'
       ? rankPaletteEntries(all ? bookmarks.filter(({ file }) => file) : bookmarks, term) : [];
     const result = [
-      { title: 'Commands', entries: matchingCommands },
-      { title: 'Notes', entries: all ? matchingNotes : matchingNotes.slice(0, 30) },
-      { title: 'Tag pages', entries: scope === 'headings' && query.startsWith('#') ? tagPages(term).slice(0, 40) : [] },
-      { title: 'Headings', entries: all ? matchingHeadings : matchingHeadings.slice(0, 40) },
-      { title: 'Bookmarks', entries: all ? matchingBookmarks : matchingBookmarks.slice(0, 40) },
+      { title: t("Commands"), entries: matchingCommands },
+      { title: t("Notes"), entries: all ? matchingNotes : matchingNotes.slice(0, 30) },
+      { title: t("Tag pages"), entries: scope === 'headings' && query.startsWith('#') ? tagPages(term).slice(0, 40) : [] },
+      { title: t("Headings"), entries: all ? matchingHeadings : matchingHeadings.slice(0, 40) },
+      { title: t("Bookmarks"), entries: all ? matchingBookmarks : matchingBookmarks.slice(0, 40) },
     ];
-    for (const [value, title] of paletteScopes) {
+    for (const [value] of paletteScopes) {
       if (all && value === 'project-headings') {
         const currentHeadings = new Set(matchingHeadings.map(({ id }) => id));
-        result.push({ title, entries: rankPaletteEntries(projectHeadings.filter(({ id }) => !currentHeadings.has(id)), term) });
+        result.push({ title: scopeLabels[value], entries: rankPaletteEntries(projectHeadings.filter(({ id }) => !currentHeadings.has(id)), term) });
       } else if ((all || scope === value) && value in projectEntries) {
         const entries = rankPaletteEntries(projectEntries[value as ProjectPaletteScope], term);
-        result.push({ title, entries: all ? entries : entries.slice(0, 40) });
+        result.push({ title: scopeLabels[value], entries: all ? entries : entries.slice(0, 40) });
       }
     }
     if (all && term) {
@@ -188,13 +191,13 @@
       result.sort((a, b) => best(b.entries) - best(a.entries));
     }
     if (scope === 'commands') {
-      const commandGroups = term && !browse ? [{ title: 'Commands', entries: matchingCommands }]
+      const commandGroups = term && !browse ? [{ title: t("Commands"), entries: matchingCommands }]
         : (browse ? [browse] : categories).map((title) => ({
           title, entries: matchingCommands.filter(({ category }) => category === title),
         }));
       result.splice(0, 1, ...commandGroups);
     }
-    result.unshift({ title: 'Pinned commands', entries: favorites }, { title: 'Recent commands', entries: usedRecently });
+    result.unshift({ title: t("Pinned commands"), entries: favorites }, { title: t("Recent commands"), entries: usedRecently });
     return result.filter(({ entries }) => entries.length);
   });
   const allLimit = $derived((term ? 20 : 5) + moreResults);
@@ -299,10 +302,11 @@
   }
 
   async function showMoreResults() {
-    const group = groups.find(({ start, entries }) => active >= start && active < start + entries.length);
+    const groupIndex = groups.findIndex(({ start, entries }) => active >= start && active < start + entries.length);
+    const group = groups[groupIndex];
     const position = active - (group?.start ?? 0);
     moreResults += 30;
-    index = (groups.find(({ title }) => title === group?.title)?.start ?? 0) + position;
+    index = (groups[groupIndex]?.start ?? 0) + position;
     input.focus();
     await tick();
     list.querySelector('[data-highlighted]')?.scrollIntoView({ block: 'nearest' });
@@ -354,37 +358,37 @@
   }
 </script>
 
-<h2 id="modal-title" class="visually-hidden">{scope === 'note-results' ? noteResults?.title : scope === 'rename-tag' ? 'Choose a tag to rename' : 'Command palette'}</h2>
+<h2 id="modal-title" class="visually-hidden">{scope === 'note-results' ? noteResults?.title : scope === 'rename-tag' ? t('Choose a tag to rename') : t('Command palette')}</h2>
 <div class="palette-input-row">
   {#if scope === 'commands'}<Command size={20} />{:else}<Search size={20} />{/if}
   <input data-palette-input bind:this={input} bind:value={query} oninput={() => { index = 0; moreResults = 0; actionError = ''; }} onkeydown={keys}
-    role="combobox" aria-label="Search the command palette" aria-controls="palette-results" aria-expanded="true"
+    role="combobox" aria-label={t('Search the command palette')} aria-controls="palette-results" aria-expanded="true"
     aria-autocomplete="list" aria-activedescendant={results.length ? `palette-choice-${active}` : undefined}
     placeholder={placeholders[scope]}
     autocomplete="off" spellcheck="false" />
-  <button class="icon-button small" aria-label="Close command palette" onclick={onclose}><X size={17} /></button>
+  <button class="icon-button small" aria-label={t('Close command palette')} onclick={onclose}><X size={17} /></button>
 </div>
 
 {#if drill}
-  <div class="palette-filters" aria-label="Symbol search">
-    <button title="Alt+Left" onclick={backToResults}>Back to results</button>
+  <div class="palette-filters" aria-label={t('Symbol search')}>
+    <button title={t('Alt+Left')} onclick={backToResults}>{t('Back to results')}</button>
     <span class="palette-symbol-target" title={drill.path}>{drill.path}</span>
   </div>
 {:else if scope !== 'rename-tag' && scope !== 'new-tab' && scope !== 'note-results'}
-<div class="palette-filters" aria-label="Search scope">
-  {#each paletteScopes as [value, label] (value)}
-    <button aria-pressed={scope === value} onclick={() => selectScope(value)}>{label}</button>
+<div class="palette-filters" aria-label={t('Search scope')}>
+  {#each paletteScopes as [value] (value)}
+    <button aria-pressed={scope === value} onclick={() => selectScope(value)}>{scopeLabels[value]}</button>
   {/each}
   {#if scope === 'commands'}
-    <select class="secondary palette-category" aria-label="Command category" value={categories.includes(category) ? category : ''}
+    <select class="secondary palette-category" aria-label={t('Command category')} value={categories.includes(category) ? category : ''}
       onchange={(event) => { category = event.currentTarget.value; index = 0; }}>
-      <option value="">All categories</option>
+      <option value="">{t('All categories')}</option>
       {#each categories as name (name)}<option value={name}>{name}</option>{/each}
     </select>
   {/if}
   {#if canBookmark}
-    <button class="palette-bookmark" aria-pressed={searchBookmarked} aria-label="Bookmark note search"
-      title={searchBookmarked ? 'Remove search bookmark' : 'Bookmark note search'} onclick={() => ontogglebookmark(term)}>
+    <button class="palette-bookmark" aria-pressed={searchBookmarked} aria-label={t('Bookmark note search')}
+      title={searchBookmarked ? t('Remove search bookmark') : t('Bookmark note search')} onclick={() => ontogglebookmark(term)}>
       <BookmarkIcon size={15} fill={searchBookmarked ? 'currentColor' : 'none'} />
     </button>
   {/if}
@@ -392,8 +396,8 @@
 {/if}
 
 <div class="palette-content" class:with-preview={selected?.file && !selected.unavailable}>
-<div id="palette-results" class="palette-results" role="listbox" aria-label="Search results" aria-multiselectable={selecting || undefined} bind:this={list}>
-  {#each groups as group (group.title)}
+<div id="palette-results" class="palette-results" role="listbox" aria-label={t('Search results')} aria-multiselectable={selecting || undefined} bind:this={list}>
+  {#each groups as group}
     <div role="group" aria-label={group.title}>
       <div class="palette-group-title" aria-hidden="true">{group.title}</div>
       {#each group.entries as entry, i (entry.id)}
@@ -421,7 +425,7 @@
           {#if selecting && entry.file && !entry.unavailable}
             {#if checked}<Check size={16} />{:else}<Square size={16} />{/if}
           {:else if entry.file || entry.folder || entry.category || entry.nameable}
-            <span class="palette-result-options" title="Result options" aria-hidden="true"><Ellipsis size={17} /></span>
+            <span class="palette-result-options" title={t('Result options')} aria-hidden="true"><Ellipsis size={17} /></span>
           {:else if active === option && !entry.shortcut}
             <ArrowLeft size={15} />
           {/if}
@@ -442,12 +446,12 @@
   {#if scope === 'note-results' && noteResults?.notice}<span role="status">{noteResults.notice}</span>{/if}
   {#if scope === 'linked-notes' && linkedNotesStatus && results.length}<span role="status">{linkedNotesStatus}</span>{/if}
   {#if selecting}
-    <div class="palette-actions" role="group" aria-label="Selected result actions">
-      <span>{chosen.size} selected</span>
+    <div class="palette-actions" role="group" aria-label={t('Selected result actions')}>
+      <span>{chosen.size} {t("selected")}</span>
       {#each selectionActions as action (action.label)}
         <button class="secondary" disabled={actionPending || action.disabled} onclick={() => runAction(action)}>{action.label}</button>
       {/each}
-      <button class="secondary" disabled={actionPending} onclick={stopSelecting}>Clear selection</button>
+      <button class="secondary" disabled={actionPending} onclick={stopSelecting}>{t('Clear selection')}</button>
     </div>
   {:else if shortcutEntry}
     <div class="palette-actions">
@@ -458,34 +462,34 @@
       }} />
     </div>
   {:else if selected?.category}
-    <div class="palette-actions" role="group" aria-label={`Actions for ${selected.title}`}>
-      <button class="secondary" onclick={() => changePins(selected)}>{pinIndex < 0 ? 'Pin command' : 'Unpin command'}</button>
+    <div class="palette-actions" role="group" aria-label={t('Actions for {title}', { title: selected.title })}>
+      <button class="secondary" onclick={() => changePins(selected)}>{pinIndex < 0 ? t('Pin command') : t('Unpin command')}</button>
       {#if pinIndex >= 0 && pinned.length > 1}
-        <button class="secondary" disabled={pinIndex === 0} onclick={() => changePins(selected, -1)}>Move up</button>
-        <button class="secondary" disabled={pinIndex === pinned.length - 1} onclick={() => changePins(selected, 1)}>Move down</button>
+        <button class="secondary" disabled={pinIndex === 0} onclick={() => changePins(selected, -1)}>{t('Move up')}</button>
+        <button class="secondary" disabled={pinIndex === pinned.length - 1} onclick={() => changePins(selected, 1)}>{t('Move down')}</button>
       {/if}
       {#if cansetshortcut(selected)}
-        <button class="secondary" onclick={() => recording = selected.id}>{selected.shortcut ? 'Change shortcut' : 'Assign shortcut'}</button>
+        <button class="secondary" onclick={() => recording = selected.id}>{selected.shortcut ? t('Change shortcut') : t('Assign shortcut')}</button>
       {/if}
       {#each actions as action (action.label)}
         <button class="secondary" disabled={actionPending || action.disabled} onclick={() => runAction(action)}>{action.label}</button>
       {/each}
     </div>
   {:else if selected && !selected.unavailable && (selected.file || actions.length)}
-    <div class="palette-actions" role="group" aria-label={`Actions for ${selected.title}`}>
+    <div class="palette-actions" role="group" aria-label={t('Actions for {title}', { title: selected.title })}>
       {#if selected.file}
       {@const file = selected.file}
-      <label for="palette-destination">Open in</label>
+      <label for="palette-destination">{t('Open in')}</label>
       <select class="secondary" id="palette-destination" value={openDestination}
         onchange={(event) => destination = event.currentTarget.value as ResultDestination}>
-        {#each resultDestinations as [value, label] (value)}
+        {#each resultDestinations as [value] (value)}
           {@const reason = destinationReason(file, value)}
-          <option {value} disabled={!!reason}>{reason ? `${label} · ${reason}` : label}</option>
+          <option {value} disabled={!!reason}>{reason ? t('{destination} · {reason}', { destination: destinationLabels[value], reason }) : destinationLabels[value]}</option>
         {/each}
       </select>
-      <button class="secondary" disabled={!!destinationReason(file, openDestination)} onclick={() => choose(selected)}>Open</button>
+      <button class="secondary" disabled={!!destinationReason(file, openDestination)} onclick={() => choose(selected)}>{t('Open')}</button>
       {#if canDrill}
-        <button class="secondary" title="Alt+Right" onclick={drillIntoNote}>Search note symbols</button>
+        <button class="secondary" title={t('Alt+Right')} onclick={drillIntoNote}>{t('Search note symbols')}</button>
       {/if}
       {/if}
       {#each actions as action (action.label)}
@@ -495,10 +499,10 @@
   {/if}
   {#if actionError}<span role="alert">{actionError}</span>{:else if feedback}<span role="status">{feedback}</span>{/if}
   <div class="palette-keys">
-    <span><kbd>↑</kbd><kbd>↓</kbd> highlight</span><span><kbd>Enter</kbd> {selecting ? 'toggle selection' : scope === 'rename-tag' ? 'choose tag' : scope === 'note-results' && !selected?.file ? 'choose note' : 'open'}</span><span><kbd>Esc</kbd> close</span>
-    {#if hasMoreResults}<button class="secondary" disabled={actionPending} onclick={showMoreResults}>Show more results</button>{/if}
+    <span><kbd>↑</kbd><kbd>↓</kbd>{t('highlight')}</span><span><kbd>{t("Enter")}</kbd> {selecting ? t('toggle selection') : scope === 'rename-tag' ? t('choose tag') : scope === 'note-results' && !selected?.file ? t('choose note') : t('open')}</span><span><kbd>{t("Esc")}</kbd>{t('close')}</span>
+    {#if hasMoreResults}<button class="secondary" disabled={actionPending} onclick={showMoreResults}>{t('Show more results')}</button>{/if}
     {#if canSelect && !selecting && !shortcutEntry}
-      <button class="secondary" disabled={actionPending} title="Shift+Enter selects the highlighted file" onclick={() => { selecting = true; input.focus(); }}>Select results</button>
+      <button class="secondary" disabled={actionPending} title={t('Shift+Enter selects the highlighted file')} onclick={() => { selecting = true; input.focus(); }}>{t('Select results')}</button>
     {/if}
   </div>
 </footer>

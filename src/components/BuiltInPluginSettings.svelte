@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { untrack } from 'svelte';
   import { journalFields, journalKinds, journalLabels, loadBuiltInSettings, saveBuiltInSettings } from '../lib/built-in-settings';
   import type { SettingsKind } from '../lib/built-in-settings';
@@ -42,21 +43,21 @@
   {#if kind === 'journal'}
     {#each journalKinds as key (key)}
       <fieldset class="plugin-fields">
-        <legend>{journalLabels[key]} notes</legend>
-        <label>Folder <input bind:value={journal[key].folder} maxlength="240" placeholder="Project root" /></label>
-        <label>Filename pattern <input bind:value={journal[key].pattern} maxlength="120" required /></label>
-        <small>Use {journalFields[key].map((field) => `{${field}}`).join(', ')}.</small>
-        <label>Template path <input bind:value={journal[key].template} maxlength="240" placeholder="Use the default template" /></label>
+        <legend>{journalLabels[key]} {t("notes")}</legend>
+        <label>{t("Folder")} <input bind:value={journal[key].folder} maxlength="240" placeholder={t('Project root')} /></label>
+        <label>{t("Filename pattern")} <input bind:value={journal[key].pattern} maxlength="120" required /></label>
+        <small>{t("Use")} {journalFields[key].map((field) => `{${field}}`).join(', ')}.</small>
+        <label>{t("Template path")} <input bind:value={journal[key].template} maxlength="240" placeholder={t('Use the default template')} /></label>
       </fieldset>
     {/each}
   {:else if kind === 'relationships'}
-    <label>Parent property <input bind:value={relationships.up} maxlength="120" required /></label>
-    <label>Child property <input bind:value={relationships.down} maxlength="120" required /></label>
-    <label>Previous note property <input bind:value={relationships.prev} maxlength="120" required /></label>
-    <label>Next note property <input bind:value={relationships.next} maxlength="120" required /></label>
-    <label>Peer property <input bind:value={relationships.same} maxlength="120" required /></label>
+    <label>{t("Parent property")} <input bind:value={relationships.up} maxlength="120" required /></label>
+    <label>{t("Child property")} <input bind:value={relationships.down} maxlength="120" required /></label>
+    <label>{t("Previous note property")} <input bind:value={relationships.prev} maxlength="120" required /></label>
+    <label>{t("Next note property")} <input bind:value={relationships.next} maxlength="120" required /></label>
+    <label>{t("Peer property")} <input bind:value={relationships.same} maxlength="120" required /></label>
   {/if}
-  <button type="submit" class="primary">Save settings</button>
+  <button type="submit" class="primary">{t('Save settings')}</button>
 </form>
 
 {#if error}<p class="modal-error" role="alert">{error}</p>{/if}

@@ -6,6 +6,8 @@
   import type { StylePackage } from '../lib/style-library';
   import type { StyleSettingsSource, StyleValues } from '../lib/style-settings';
   import { themeFamilies, themeFamily, themeFamilyIds, themeFamilyLayouts, themePresets } from '../lib/theme-presets';
+  import { t } from '../lib/i18n.svelte';
+  import { localizedThemeLabel } from '../lib/theme-labels.svelte';
   import TypographySettings from './TypographySettings.svelte';
   import StyleLibrary from './StyleLibrary.svelte';
   import StyleOptions from './StyleOptions.svelte';
@@ -30,8 +32,8 @@
   } = $props();
 
   const id = $props.id();
-  const sections = [{ key: 'colors', label: 'Colors' }, { key: 'typography', label: 'Typography' },
-    { key: 'themes', label: 'Themes' }, { key: 'styles', label: 'Style settings' }] as const;
+  const sections = $derived([{ key: 'colors', label: t("Colors") }, { key: 'typography', label: t("Typography") },
+    { key: 'themes', label: t("Themes") }, { key: 'styles', label: t("Style settings") }] as const);
   const watching = $derived(!!styleManager.watch);
   const editingStyle = $derived(!!activeStyle && theme.styles[theme.mode] === activeStyle.id);
   const selectedFamily = $derived(themeFamily(theme.presets[theme.mode]));
@@ -47,7 +49,7 @@
 
   function variantName(family: (typeof themeFamilyIds)[number], mode: ThemeMode, custom: boolean) {
     const id = themeFamilies[family][mode];
-    return id ? themePresets[id].name : custom ? 'Custom' : mode === 'dark' ? 'Graphite' : 'Paper';
+    return id ? themePresets[id].name : custom ? t('Custom') : mode === 'dark' ? t('Graphite') : t('Paper');
   }
 
   function sectionKeys(event: KeyboardEvent) {
@@ -87,38 +89,38 @@
 
 {#snippet colorMode()}
   <fieldset class="palette-group">
-    <legend>Color mode</legend>
+    <legend>{t('Color mode')}</legend>
     <div class="theme-switch">
-      <button class="secondary" aria-pressed={theme.mode === 'dark'} onclick={() => onchange(switchThemeMode(theme, 'dark', activeStyle))}>Dark</button>
-      <button class="secondary" aria-pressed={theme.mode === 'light'} onclick={() => onchange(switchThemeMode(theme, 'light', activeStyle))}>Light</button>
+      <button class="secondary" aria-pressed={theme.mode === 'dark'} onclick={() => onchange(switchThemeMode(theme, 'dark', activeStyle))}>{t('Dark')}</button>
+      <button class="secondary" aria-pressed={theme.mode === 'light'} onclick={() => onchange(switchThemeMode(theme, 'light', activeStyle))}>{t('Light')}</button>
     </div>
   </fieldset>
 {/snippet}
 
 <div class="appearance">
-  <div class="section-tabs appearance-tabs" role="tablist" aria-label="Appearance sections">
+  <div class="section-tabs appearance-tabs" role="tablist" aria-label={t('Appearance sections')}>
     {#each sections as { key, label } (key)}
       <button role="tab" id={`${id}-tab-${key}`} aria-controls={`${id}-panel-${key}`} aria-selected={section === key}
-        tabindex={section === key ? 0 : -1} onclick={() => onsection(key)} onkeydown={sectionKeys}>{label}</button>
+        tabindex={section === key ? 0 : -1} onclick={() => onsection(key)} onkeydown={sectionKeys}>{localizedThemeLabel(label)}</button>
     {/each}
   </div>
 
   <div class="appearance-panel" id={`${id}-panel-colors`} role="tabpanel" aria-labelledby={`${id}-tab-colors`} hidden={section !== 'colors'}>
     {#if section === 'colors'}{@render colorMode()}{/if}
-    {#if activeStyle}<p class="muted">{activeStyle.name}{watching ? ' · watching CSS; color edits paused' : ' · custom colors saved per theme'}</p>{/if}
+    {#if activeStyle}<p class="muted">{activeStyle.name}{watching ? ` · ${t('watching CSS; color edits paused')}` : ` · ${t('custom colors saved per theme')}`}</p>{/if}
     <button class="secondary" disabled={watching || !Object.keys(overrides ?? {}).length}
-      onclick={() => changePalette({})}>Reset colors to theme defaults</button>
+      onclick={() => changePalette({})}>{t('Reset colors to theme defaults')}</button>
     {#each palette as group (group.label)}
       <fieldset class="palette-group">
-        <legend>{group.label}</legend>
+        <legend>{localizedThemeLabel(group.label)}</legend>
         <div class="palette-colors">
           {#each group.colors as [key, label] (key)}
             {@const value = colorValue(effective, key, theme.mode, defaults)}
             <div class="palette-color">
-              <input type="color" {value} aria-label={label} disabled={watching}
+              <input type="color" {value} aria-label={localizedThemeLabel(label)} disabled={watching}
                 oninput={(event) => changePalette({ ...overrides, [key]: event.currentTarget.value })} />
-              <span>{label}<small>{overrides?.[key]?.toUpperCase() ?? defaults?.rawColors[key] ?? value.toUpperCase()}</small></span>
-              {#if overrides?.[key]}<button class="icon-button small" aria-label={`Reset ${label}`} title={`Reset ${label}`} disabled={watching} onclick={() => resetColor(key)}>↶</button>{/if}
+      <span>{localizedThemeLabel(label)}<small>{overrides?.[key]?.toUpperCase() ?? defaults?.rawColors[key] ?? value.toUpperCase()}</small></span>
+              {#if overrides?.[key]}<button class="icon-button small" aria-label={t('Reset {label}', { label: localizedThemeLabel(label) })} title={t('Reset {label}', { label: localizedThemeLabel(label) })} disabled={watching} onclick={() => resetColor(key)}>↶</button>{/if}
             </div>
           {/each}
         </div>
@@ -142,14 +144,14 @@
     {#if section === 'themes'}
       {@render colorMode()}
       <fieldset class="palette-group">
-        <legend>Built-in themes</legend>
-        <p class="theme-preset-hint muted">Themes apply immediately. Apply a layout to change your sidebars and note view.</p>
+        <legend>{t('Built-in themes')}</legend>
+        <p class="theme-preset-hint muted">{t('Themes apply immediately. Apply a layout to change your sidebars and note view.')}</p>
         {#if !activeStyle}
           <div class="layout-actions">
             {#if suggestedLayout && suggestedLayout !== 'Balanced'}
-              <button class="secondary" onclick={() => onlayout(suggestedLayout)}>Apply {suggestedLayout} layout</button>
+              <button class="secondary" onclick={() => onlayout(suggestedLayout)}>{t('Apply {layout} layout', { layout: suggestedLayout })}</button>
             {/if}
-            <button class="secondary" onclick={() => onlayout('Balanced')}>Default layout</button>
+            <button class="secondary" onclick={() => onlayout('Balanced')}>{t('Default layout')}</button>
           </div>
         {/if}
         <div class="theme-presets">
@@ -168,8 +170,8 @@
       </fieldset>
       {#if activeStyle && suggestedLayout}
         <div class="layout-actions">
-          <button class="secondary" onclick={() => onlayout(suggestedLayout)}>Apply {suggestedLayout} layout</button>
-          <button class="secondary" onclick={() => onlayout('Balanced')}>Default layout</button>
+          <button class="secondary" onclick={() => onlayout(suggestedLayout)}>{t('Apply {layout} layout', { layout: suggestedLayout })}</button>
+          <button class="secondary" onclick={() => onlayout('Balanced')}>{t('Default layout')}</button>
         </div>
       {/if}
       <StyleLibrary manager={styleManager} mode={theme.mode} selected={theme.styles[theme.mode]} onselect={selectStyle} />
@@ -184,7 +186,7 @@
           <StyleOptions {source} mode={theme.mode} values={theme.styleSettings[source.key] ?? {}} onchange={(values) => changeStyleSettings(source.key, values)} />
         {/each}
       {:else if styleManager.safe || styleManager.suspended}
-        <p class="muted" role="status">Custom styles are paused.</p>
+        <p class="muted" role="status">{t('Custom styles are paused.')}</p>
       {/if}
     {/if}
   </div>

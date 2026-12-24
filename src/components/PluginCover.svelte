@@ -2,6 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import Puzzle from '@lucide/svelte/icons/puzzle';
   import type { CatalogPlugin } from '../plugins/community.svelte';
+  import { t } from '../lib/i18n.svelte';
 
   let { item, catalog }: { item: CatalogPlugin; catalog: string } = $props();
   let box: HTMLDivElement;
@@ -33,7 +34,7 @@
 
 <div class="cover" bind:this={box}>
   {#if url}
-    <img src={url} alt={`Preview of ${item.name}`} decoding="async" onerror={() => { url = ''; }} />
+    <img src={url} alt={t('Preview of {name}', { name: item.name })} decoding="async" onerror={() => { url = ''; }} />
   {:else}
     <Puzzle size={32} aria-hidden="true" />
   {/if}

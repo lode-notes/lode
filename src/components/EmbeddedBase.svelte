@@ -5,6 +5,7 @@
   import { parseDataview } from '../lib/bases/dataview';
   import type { BaseEmbedContext } from '../lib/base-embed';
   import BaseResults from './BaseResults.svelte';
+  import { t } from '../lib/i18n.svelte';
 
   let { context, source, dataview, file, embedPath, viewName, onLayout }: {
     context: BaseEmbedContext; source?: string; dataview: boolean; file?: string; embedPath?: string; viewName: string; onLayout?: () => void;
@@ -44,13 +45,13 @@
   const view = $derived(parsed?.base?.views.find(({ name }) => name === selection) ?? (!selection ? parsed?.base?.views[0] : undefined));
 </script>
 
-<section class="embedded-base" aria-label={dataview ? 'Embedded Dataview' : 'Embedded base'} bind:this={root}>
+<section class="embedded-base" aria-label={dataview ? t('Embedded Dataview') : t('Embedded base')} bind:this={root}>
   {#if file || (parsed?.base && parsed.base.views.length > 1)}
     <div class="embed-base-toolbar">
       {#if file}<button class="secondary" onclick={() => context.open(file!, view?.name)}>{fileName(file)}</button>{/if}
       {#if parsed?.base && parsed.base.views.length > 1}
-        <select aria-label="Embedded base view" value={view?.name ?? ''} onchange={(event) => chosen = event.currentTarget.value}>
-          {#if !view}<option value="" disabled>Choose a view</option>{/if}
+        <select aria-label={t('Embedded base view')} value={view?.name ?? ''} onchange={(event) => chosen = event.currentTarget.value}>
+          {#if !view}<option value="" disabled>{t('Choose a view')}</option>{/if}
           {#each parsed.base.views as item (item.name)}<option value={item.name}>{item.name}</option>{/each}
         </select>
       {/if}
@@ -63,8 +64,8 @@
       <BaseResults model={context.model} base={parsed.base} {view} {pluginView} functions={context.functions}
         path={file} {embedPath} onopen={(path) => context.open(path)} />
     {/key}
-  {:else if parsed?.base && selection}<p class="muted">View “{selection}” unavailable.</p>
-  {:else}<p class="muted" role="status">Loading base…</p>{/if}
+  {:else if parsed?.base && selection}<p class="muted">{t('View “{view}” unavailable.', { view: selection })}</p>
+  {:else}<p class="muted" role="status">{t('Loading base…')}</p>{/if}
 </section>
 
 <style>
