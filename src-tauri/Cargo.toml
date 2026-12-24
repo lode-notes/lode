@@ -62,6 +62,7 @@ icu_normalizer = { version = "2", default-features = false, features = ["compile
 [target.'cfg(target_os = "ios")'.dependencies]
 lode-plugin-folders-ios = { path = "mobile/ios-folders" }
 rustix = { version = "1", features = ["fs"] }
+tokio = { version = "1", features = ["sync"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 rustix = { version = "1", features = ["fs"] }

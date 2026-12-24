@@ -3,6 +3,7 @@ name: iOS simulator build
 on:
   push:
     branches: [cross-platform-beta]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
