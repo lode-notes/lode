@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   simulator:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -25,17 +25,13 @@ jobs:
       - run: npm ci
       - name: Build for the iOS simulator
         run: |
-          case "$(uname -m)" in
-            arm64) target=aarch64-sim ;;
-            x86_64) target=x86_64 ;;
-            *) exit 1 ;;
-          esac
-          npm run build:ios -- --debug --target "$target" --ci
+          npm run build:ios -- --debug --target aarch64-sim --ci
       - name: Archive simulator build
         run: |
-          app=$(find src-tauri/gen/apple -type d -iname 'lode.app' -print -quit)
-          test -n "$app"
+          app=src-tauri/gen/apple/build/arm64-sim/Lode.app
+          test -d "$app"
           binary=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")
+          lipo "$app/$binary" -verify_arch arm64
           xcrun vtool -show-build "$app/$binary" | grep -q IOSSIMULATOR
           ditto -c -k --sequesterRsrc --keepParent "$app" "$RUNNER_TEMP/Lode-iOS-simulator.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

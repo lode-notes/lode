@@ -20,7 +20,7 @@ For common questions about using Lode, try Copilot Chat from this repository on 
 
 > How do I open an existing Obsidian vault in Lode? Use the guides in `docs/site/src/content/docs/` and link to the pages that support your answer.
 
-You can also browse the [Lode documentation](https://docs.lodenotes.com/) and read [what’s new since v1.4.4](docs/site/src/content/docs/start/whats-new.md).
+You can also browse the [Lode documentation](https://docs.lodenotes.com/) and read [what’s new in v1.5.1](docs/site/src/content/docs/start/whats-new.md).
 
 ## Plugins
 
@@ -30,7 +30,7 @@ You can also browse the [Lode documentation](https://docs.lodenotes.com/) and re
 
 Current packages declare Plugin API v15 and list their capabilities in `manifest.json`. Enable plugins per project and approve the grants they use. The SDK supports sandboxed QuickJS hooks and trusted WebView extensions. Mobile packages must explicitly opt in to mobile support.
 
-## In development since v1.4.4
+## New in v1.5.1
 
 - **Offline mode and remote media controls.** Pause Lode’s network activity while continuing to edit and search local Markdown. External media embeds are opt-in. [Network settings](docs/site/src/content/docs/settings/general.md#offline-mode-and-remote-media)
 - **Multilingual interface.** Choose from English, Arabic with a right-to-left layout, and 18 other interface languages. Windows setup can set the initial language for a fresh profile. [Interface language](docs/site/src/content/docs/settings/general.md#interface-language)
@@ -38,7 +38,7 @@ Current packages declare Plugin API v15 and list their capabilities in `manifest
 - **Vim editing and community themes.** Use mode-specific mappings and optional system clipboard integration. Browse color themes and approve full-interface themes separately. [Vim settings](docs/site/src/content/docs/settings/keyboard-shortcuts.md#enable-vim-style-editing) · [Appearance and layout](docs/site/src/content/docs/settings/appearance-and-layout.md)
 - **Local MCP sharing.** Connect an approved desktop client to a selected folder through Lode AI. Start with read-only search and citations, then optionally review drafts and edits before they are applied. [Local MCP sharing](docs/site/src/content/docs/settings/plugins.md#connect-external-mcp-tools)
 
-See the [development notes](docs/site/src/content/docs/start/whats-new.md) for workspace changes and Linux packaging.
+See the [release notes](docs/site/src/content/docs/start/whats-new.md) for workspace changes and Linux packaging.
 
 ## Features
 
@@ -123,7 +123,7 @@ See the [install guide](https://docs.lodenotes.com/start/install/) for setup and
 Install Node.js 22.13+, Rust 1.93+, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
 
 ```sh
-git clone --branch v1.4.4 https://github.com/lode-notes/lode.git
+git clone --branch v1.5.1 https://github.com/lode-notes/lode.git
 cd lode
 npm ci
 npm run tauri -- dev

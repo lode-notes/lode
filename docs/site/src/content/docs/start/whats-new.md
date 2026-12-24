@@ -1,11 +1,11 @@
 ---
-title: What’s new in Lode since v1.4.4
-description: Explore upcoming Lode features for offline Markdown notes, including Vim mappings, YAML defaults, community themes, local MCP sharing, and Linux ARM64 packages.
+title: What’s new in Lode v1.5.1
+description: Lode v1.5.1 adds 20 interface languages, Vim mappings, YAML defaults, community themes, local MCP sharing, and Linux ARM64 packages.
 sidebar:
   label: What’s new
 ---
 
-These changes are in development for Lode v1.5.0. Use [GitHub Releases](https://github.com/lode-notes/lode/releases) to check what’s available for your platform or [compare the source with v1.4.4](https://github.com/lode-notes/lode/compare/v1.4.4...main).
+Get the [v1.5.1 downloads](https://github.com/lode-notes/lode/releases/tag/v1.5.1) or [compare the source with v1.4.4](https://github.com/lode-notes/lode/compare/v1.4.4...v1.5.1).
 
 ## Markdown notes and workspace
 
@@ -25,10 +25,10 @@ With a compatible desktop build and Lode AI package, approve an external MCP cli
 
 ## Windows, Linux, and iPhone builds
 
-- **Windows setup.** The installer uses the Lode icon and graphite artwork on its welcome and setup screens. Windows still uses its standard installer controls and localized text.
+- **Windows setup.** All 20 app languages are available in setup. The welcome and setup screens use the Lode icon and graphite artwork.
 
 - **Linux x64 and ARM64.** The release workflow builds Debian packages, AppImages, Fedora RPMs with OpenSSL 3 dependencies, and Flatpak bundles. A Nix flake supports both architectures. Check release assets for availability. [Install Lode on Linux](install.md#install-on-linux-beta)
-- **Release downloads.** GitHub release descriptions can include a platform download guide generated from the files attached to each release. iPhone simulator builds use a macOS 26 runner and remain Xcode Simulator previews. [Install Lode](install.md)
+- **Release downloads.** The GitHub release includes a download guide for each platform. The iPhone preview runs in Xcode Simulator on Apple silicon. [Install Lode](install.md)
 
 ## Lode v1.4.4
 
