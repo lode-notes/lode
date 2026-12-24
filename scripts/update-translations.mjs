@@ -94,20 +94,35 @@ async function translate(messages, locale, key) {
   return data.translations.map(({ translatedText }) => translatedText);
 }
 
+const catalogFiles = readdirSync(catalogDir).filter((name) => name.endsWith('.json'));
+const missingOption = process.argv.indexOf('--missing');
+const missingFile = missingOption === -1 ? undefined : `${process.argv[missingOption + 1]}.json`;
+if (missingFile && !catalogFiles.includes(missingFile)) {
+  console.error('Usage: node scripts/update-translations.mjs --missing <locale> (for example, es)');
+  process.exit(1);
+}
+
+const messages = extractMessages();
+if (!messages.length) throw new Error('No interface messages were extracted.');
+if (missingFile || process.argv.includes('--messages')) {
+  let output = messages;
+  if (missingFile) {
+    const catalog = JSON.parse(readFileSync(join(catalogDir, missingFile), 'utf8'));
+    const missing = messages.filter((source) => !Object.hasOwn(catalog, source));
+    output = Object.fromEntries(missing.map((source) => [source, '']));
+  }
+  await new Promise((resolve) => process.stdout.write(JSON.stringify(output, null, 2) + '\n', resolve));
+  process.exit(0);
+}
+
 const check = process.argv.includes('--check');
 const cacheRef = process.env.LODE_TRANSLATION_CACHE_REF;
 const cachedFiles = !check && cacheRef ? new Set(execFileSync('git', [
   'ls-tree', '-r', '--name-only', cacheRef, '--', 'src/lib/locales/',
 ], { cwd: root, encoding: 'utf8' }).trim().split('\n')) : new Set();
-const messages = extractMessages();
-if (!messages.length) throw new Error('No interface messages were extracted.');
-if (process.argv.includes('--messages')) {
-  process.stdout.write(JSON.stringify(messages, null, 2) + '\n');
-  process.exit(0);
-}
 let failed = false;
 
-for (const file of readdirSync(catalogDir).filter((name) => name.endsWith('.json'))) {
+for (const file of catalogFiles) {
   const locale = file.slice(0, -5);
   const path = join(catalogDir, file);
   const original = readFileSync(path, 'utf8');
