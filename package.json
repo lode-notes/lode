@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "svelte": "5.60.2",
+    "typescript": "5.9.3"
+  }
+}
