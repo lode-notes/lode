@@ -88,6 +88,14 @@ Store the bucket credentials as `LODE_FLATPAK_ACCESS_KEY_ID` and `LODE_FLATPAK_S
 
 For local signed packaging, import the signing key into your GPG keyring and set `FLATPAK_REPO_DIR` to a persistent OSTree directory, `FLATPAK_REPO_URL` to its public HTTPS URL, and `FLATPAK_GPG_KEY` to the signing key fingerprint before running `package-flatpak.sh`. The script adds the signed commit to that directory and writes the bundle and `lode.flatpakref` to the output directory.
 
+## Windows installer artwork
+
+The direct-download Windows setup uses Tauri's NSIS wizard. Set its artwork in `bundle.windows.nsis` in [tauri.conf.json](../src-tauri/tauri.conf.json). Keep the native wizard controls and localized text, and reuse [Lode's icon](../src-tauri/icons/icon.ico) for the setup executable.
+
+To refresh the artwork, crop the transparent margins from [the source icon](../src-tauri/icons/source.png) and center it on a solid graphite (`#262624`) background. Export 24-bit RGB BMPs in `src-tauri/windows/`. Use a 34 px mark in `installer-header.bmp` (150 × 57 px) and a 76 px mark in `installer-sidebar.bmp` (164 × 314 px). Keep the artwork text-free so it can be shared across installer languages. The bitmaps are checked in and used automatically by the existing Windows build.
+
+To check an artwork change on Windows with an existing release executable, run `npm run tauri -- bundle --bundles nsis --ci --no-sign --no-binary-patching`. Open the local setup and check the welcome panel and the header on the destination page. Check the finish panel in a disposable Windows environment.
+
 ## Windows package managers
 
 For stable releases with desktop updater signing enabled, the release workflow attaches the Windows installer and portable executable and then generates the Windows package manifests. For other releases, attach `Lode_<version>_x64-setup.exe` and `Lode-portable.exe` to the draft before publishing. The **Windows package manifests** workflow uploads a `windows-package-manifests-v<version>` Actions artifact using the published URLs and SHA-256 digests from GitHub. If the assets were added afterward, run the workflow manually with the published tag.

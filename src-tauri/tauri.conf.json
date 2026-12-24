@@ -42,6 +42,9 @@
     },
     "windows": {
       "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "windows/installer-header.bmp",
+        "sidebarImage": "windows/installer-sidebar.bmp",
         "languages": [
           "English", "Arabic", "German", "Spanish", "French", "Hindi", "Indonesian",
           "Italian", "Japanese", "Korean", "Dutch", "Polish", "Portuguese", "PortugueseBR",
