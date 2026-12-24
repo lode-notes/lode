@@ -36,7 +36,10 @@
     "active": true,
     "targets": "all",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.icns", "icons/icon.ico"],
-    "linux": { "appimage": { "bundleMediaFramework": true } },
+    "linux": {
+      "appimage": { "bundleMediaFramework": true },
+      "rpm": { "depends": ["libssl.so.3()(64bit)", "libcrypto.so.3()(64bit)"] }
+    },
     "windows": {
       "nsis": {
         "languages": ["English", "Arabic"],
