@@ -1,6 +1,7 @@
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { writeTextFile } from '@tauri-apps/plugin-fs';
 import { parseDocument } from 'yaml';
+import { downloadBlob } from './browser-download';
 import { frontmatter } from './frontmatter';
 import { mobileApp, saveMobileExport } from './mobile';
 import { headingId, renderMarkdown, renderMarkdownSlides } from './markdown';
@@ -258,13 +259,6 @@ export async function saveStandaloneHtml(source: ExportSource, layout: ExportLay
   const html = await standaloneHtml(source, layout);
   if (mobileApp) return saveMobileExport({ type: 'text', name, text: html });
   if (destination) await writeTextFile(destination, html);
-  else {
-    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
+  else downloadBlob(new Blob([html], { type: 'text/html' }), name);
   return true;
 }

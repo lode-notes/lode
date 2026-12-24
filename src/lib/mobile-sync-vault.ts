@@ -1,3 +1,4 @@
+import { downloadBlob } from './browser-download';
 import { attachmentBase64, mobileSync, mobileSyncProjectName, setMobileAttachmentOffline, type MobileAttachmentList, type MobileDeviceExport, type MobileSyncAttachment, type MobileSyncProject, type SyncedBatch, type SyncedNoteChange } from './mobile-sync';
 import { fileName, isMarkdown, isReservedFileName, noteTitle, parentPath, safeRelative } from './paths';
 import { DesktopVault, imageType, mediaMimeType, OutsideEdit, type StorageCapabilities, type VaultEntry } from './vault';
@@ -284,12 +285,7 @@ export class MobileSyncVault extends DesktopVault {
 
   override async exportAttachment(path: string) {
     const bytes = await this.readAttachmentWithin(path, 25 * 1024 * 1024);
-    const url = URL.createObjectURL(new Blob([bytes]));
-    const link = document.createElement('a');
-    link.download = fileName(path);
-    link.href = url;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadBlob(new Blob([bytes]), fileName(path));
     return undefined;
   }
 }

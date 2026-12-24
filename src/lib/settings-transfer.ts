@@ -6,6 +6,7 @@ import { backupStorageKey, normalizeBackupSettings } from './backup-settings';
 import type { BackupSettings } from './backup-settings';
 import { bookmarksStorageKey, normalizeBookmarks } from './bookmarks';
 import type { BookmarkEntry } from './bookmarks';
+import { downloadBlob } from './browser-download';
 import { contextMenuStorageKey } from './context-menu';
 import type { ContextMenuMode } from './context-menu';
 import { caretStorageKey, normalizeCaretPreferences } from './editor-caret';
@@ -203,14 +204,7 @@ export async function exportSettingsFile(kind: TransferFileKind, text: string) {
     const path = await save({ title: `Export ${kind.replace('-', ' ')}`, defaultPath: name, filters });
     if (!path) return false;
     await writeTextFile(path, text);
-  } else {
-    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
+  } else downloadBlob(new Blob([text], { type: 'application/json' }), name);
   return true;
 }
 

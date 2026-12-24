@@ -1,6 +1,7 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeTextFile } from '@tauri-apps/plugin-fs';
+import { downloadBlob } from '../browser-download';
 import { mobileApp, saveMobileExport } from '../mobile';
 import { baseText } from './expression';
 import type { EvaluatedGroup } from './evaluate';
@@ -28,10 +29,5 @@ export async function downloadBaseCsv(viewName: string, text: string) {
     if (target) await writeTextFile(target, content);
     return;
   }
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlob(new Blob([content], { type: 'text/csv;charset=utf-8' }), name);
 }

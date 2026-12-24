@@ -2037,11 +2037,7 @@ export class Workspace {
     this.entries = [...this.entries, ...folders, { path, kind: 'note',
       syncItem: vault instanceof MobileSyncVault ? vault.itemAt(path) : undefined }];
     this.indexNote(path, markdown);
-    for (const { path, previous, markdown } of updates) {
-      this.documents.get(path)?.applyFileChange(path, markdown);
-      this.indexNote(path, markdown);
-      this.reportPluginNoteChange(vault, path, previous, markdown);
-    }
+    this.publishNoteUpdates(vault, updates);
     for (const folder of folders.reverse()) this.onPluginEvent?.(vault, { type: 'file-create', ...folder, kind: 'folder' });
     this.onPluginEvent?.(vault, { type: 'file-create', path, kind: 'note' });
     return { path, title: noteTitle(path) };
@@ -2300,6 +2296,27 @@ export class Workspace {
     return { vault, updates };
   }
 
+  private async writeExistingNoteUpdates(vault: DesktopVault, updates: LinkUpdate[]) {
+    const originals = new Map(updates.map(({ path, previous }) => [path, previous]));
+    try {
+      await writeNoteComposition(vault, { destination: updates[0], updates, originals }, (path, previous) =>
+        this.saveRecovery(vault, path, [{ kind: 'previous', text: previous }]));
+    } catch (error) {
+      await this.refreshDocuments(vault).catch(() => undefined);
+      this.clearNoteIndex();
+      this.startIndex(vault, 0);
+      throw error;
+    }
+  }
+
+  private publishNoteUpdates(vault: DesktopVault, updates: readonly LinkUpdate[]) {
+    for (const { path, previous, markdown } of updates) {
+      this.documents.get(path)?.applyFileChange(path, markdown);
+      this.indexNote(path, markdown);
+      this.reportPluginNoteChange(vault, path, previous, markdown);
+    }
+  }
+
   async applyMarkdownFormatting({ vault: expectedVault, updates }: MarkdownFormatPreview) {
     return this.manageFiles(async (vault) => {
       if (vault !== expectedVault) throw new Error('The active project changed. Preview formatting again.');
@@ -2310,21 +2327,8 @@ export class Workspace {
           throw new Error(`“${path}” changed after the preview. Preview formatting again.`);
         }
       }
-      const originals = new Map(updates.map(({ path, previous }) => [path, previous]));
-      try {
-        await writeNoteComposition(vault, { destination: updates[0], updates, originals }, (path, previous) =>
-          this.saveRecovery(vault, path, [{ kind: 'previous', text: previous }]));
-      } catch (error) {
-        await this.refreshDocuments(vault).catch(() => undefined);
-        this.clearNoteIndex();
-        this.startIndex(vault, 0);
-        throw error;
-      }
-      for (const { path, previous, markdown } of updates) {
-        this.documents.get(path)?.applyFileChange(path, markdown);
-        this.indexNote(path, markdown);
-        this.reportPluginNoteChange(vault, path, previous, markdown);
-      }
+      await this.writeExistingNoteUpdates(vault, updates);
+      this.publishNoteUpdates(vault, updates);
       return updates.length;
     });
   }
@@ -3371,26 +3375,10 @@ export class Workspace {
       const collisions = rename.collisions();
       if (collisions.some((name) => !confirmed.includes(name))) return { kind: 'merge' as const, collisions };
 
-      if (updates.length) {
-        const originals = new Map(updates.map(({ path, previous }) => [path, previous]));
-        try {
-          await writeNoteComposition(vault, { destination: updates[0], updates, originals }, (path, previous) =>
-            this.saveRecovery(vault, path, [{ kind: 'previous', text: previous }]));
-        } catch (error) {
-          await this.refreshDocuments(vault).catch(() => undefined);
-          this.clearNoteIndex();
-          this.startIndex(vault, 0);
-          throw error;
-        }
-      }
-
+      if (updates.length) await this.writeExistingNoteUpdates(vault, updates);
       this.entries = entries;
       for (const { path, source } of stale) this.indexNote(path, source);
-      for (const { path, previous, markdown } of updates) {
-        this.documents.get(path)?.applyFileChange(path, markdown);
-        this.indexNote(path, markdown);
-        this.reportPluginNoteChange(vault, path, previous, markdown);
-      }
+      this.publishNoteUpdates(vault, updates);
       const files = new Set(notes.map(({ path }) => path));
       for (const path of this.index.keys()) if (!files.has(path)) this.removeIndexedNote(path);
       this.startIndex(vault, 0);
