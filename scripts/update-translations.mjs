@@ -57,6 +57,24 @@ function validTranslation(source, translation) {
   return typeof translation === 'string' && Boolean(translation.trim()) && placeholders(source) === placeholders(translation);
 }
 
+function maskPlaceholders(message) {
+  let prefix = 'ZXQLODE';
+  while (message.toUpperCase().includes(prefix)) prefix += 'Q';
+  const values = [];
+  const masked = message.replace(/\{[a-zA-Z]\w*\}/g, (placeholder) => {
+    values.push(placeholder);
+    return `${prefix}${values.length - 1}QXZ`;
+  });
+  const token = new RegExp(`${prefix}(\\d+)QXZ`, 'gi');
+  return {
+    masked,
+    restore(translation) {
+      const restored = translation?.replace(token, (match, index) => values[Number(index)] ?? match);
+      return restored?.toUpperCase().includes(prefix) ? undefined : restored;
+    },
+  };
+}
+
 async function translate(messages, locale, key) {
   const response = await fetch('https://translation.googleapis.com/language/translate/v2', {
     method: 'POST',
@@ -77,6 +95,10 @@ const cachedFiles = !check && cacheRef ? new Set(execFileSync('git', [
 ], { cwd: root, encoding: 'utf8' }).trim().split('\n')) : new Set();
 const messages = extractMessages();
 if (!messages.length) throw new Error('No interface messages were extracted.');
+if (process.argv.includes('--messages')) {
+  process.stdout.write(JSON.stringify(messages, null, 2) + '\n');
+  process.exit(0);
+}
 let failed = false;
 
 for (const file of readdirSync(catalogDir).filter((name) => name.endsWith('.json'))) {
@@ -105,8 +127,16 @@ for (const file of readdirSync(catalogDir).filter((name) => name.endsWith('.json
   for (let start = 0; start < pending.length; start += 32) {
     const batch = pending.slice(start, start + 32);
     const translated = await translate(batch, locale, key);
+    const retry = [];
     for (const [index, source] of batch.entries()) {
       const translation = translated[index];
+      if (validTranslation(source, translation)) accepted.set(source, translation);
+      else retry.push({ source, ...maskPlaceholders(source) });
+    }
+    if (!retry.length) continue;
+    const retried = await translate(retry.map(({ masked }) => masked), locale, key);
+    for (const [index, { source, restore }] of retry.entries()) {
+      const translation = restore(retried[index]);
       if (validTranslation(source, translation)) accepted.set(source, translation);
       else {
         failed = true;
@@ -114,10 +144,13 @@ for (const file of readdirSync(catalogDir).filter((name) => name.endsWith('.json
       }
     }
   }
-  const updated = Object.fromEntries(messages.flatMap((source) => {
-    const translation = Object.hasOwn(catalog, source) ? catalog[source] : accepted.get(source);
-    return translation === undefined ? [] : [[source, translation]];
-  }));
+  // Keep translations for temporarily unused source strings to avoid paying for them again.
+  const retained = new Map([
+    ...Object.entries(cached).filter(([source, translation]) => validTranslation(source, translation)),
+    ...Object.entries(catalog),
+    ...accepted,
+  ]);
+  const updated = Object.fromEntries([...retained].sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0));
   const contents = JSON.stringify(updated, null, 2) + '\n';
   if (contents !== original) {
     writeFileSync(`${path}.tmp`, contents);

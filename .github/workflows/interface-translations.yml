@@ -46,6 +46,12 @@ jobs:
           if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
             git fetch --no-tags origin "$branch"
             export LODE_TRANSLATION_CACHE_REF=FETCH_HEAD
+          else
+            lookup_result=$?
+            if [[ "$lookup_result" != 2 ]]; then
+              echo "::error::Could not look up the translation cache. Stop before making paid API requests."
+              exit "$lookup_result"
+            fi
           fi
           result=0
           npm run i18n:update || result=$?
