@@ -1,6 +1,6 @@
 # Lode user guide
 
-The [Lode documentation](site/src/content/docs/index.md) covers current app behavior. See [changes since v1.4.2](site/src/content/docs/start/whats-new.md) or use the [Windows smoke check](#windows-smoke-check) to verify a build.
+The [Lode documentation](site/src/content/docs/index.md) covers current app behavior. See [what’s new since v1.4.4](site/src/content/docs/start/whats-new.md) or use the [Windows smoke check](#windows-smoke-check) to verify a build.
 
 ## Lode Web Clipper
 
@@ -14,6 +14,8 @@ The [Lode documentation](site/src/content/docs/index.md) covers current app beha
 - [Insert templates and open daily through yearly journal notes](site/src/content/docs/notes/templates-and-journal.md)
 - [Browse, template, embed, or preview attachments](site/src/content/docs/notes/attachments.md)
 - [Change the layout, typography, or theme](site/src/content/docs/settings/appearance-and-layout.md)
+- [Change the interface language or control network activity](site/src/content/docs/settings/general.md)
+- [Connect an external MCP client](site/src/content/docs/settings/plugins.md#connect-external-mcp-tools)
 - [Use the command palette and keyboard shortcuts](site/src/content/docs/settings/keyboard-shortcuts.md)
 
 ## Project search

@@ -20,7 +20,7 @@ For common questions about using Lode, try Copilot Chat from this repository on 
 
 > How do I open an existing Obsidian vault in Lode? Use the guides in `docs/site/src/content/docs/` and link to the pages that support your answer.
 
-You can also browse the [Lode documentation](https://docs.lodenotes.com/) and read [what’s new in v1.4.4](docs/site/src/content/docs/start/whats-new.md).
+You can also browse the [Lode documentation](https://docs.lodenotes.com/) and read [what’s new since v1.4.4](docs/site/src/content/docs/start/whats-new.md).
 
 ## Plugins
 
@@ -29,6 +29,16 @@ You can also browse the [Lode documentation](https://docs.lodenotes.com/) and re
 - [Build a plugin](https://docs.lodenotes.com/settings/build-a-plugin/) walks through creating, testing, packaging, and publishing a plugin with the [TypeScript starter](templates/github-plugin/README.md) and [Plugin SDK](packages/plugin-sdk/README.md). See the [API compatibility matrix](docs/site/src/content/docs/settings/plugin-compatibility.md) for supported hooks and platform requirements or the [Obsidian plugin migration guide](docs/site/src/content/docs/settings/migrate-obsidian-plugin.md) for source ports.
 
 Current packages declare Plugin API v15 and list their capabilities in `manifest.json`. Enable plugins per project and approve the grants they use. The SDK supports sandboxed QuickJS hooks and trusted WebView extensions. Mobile packages must explicitly opt in to mobile support.
+
+## In development since v1.4.4
+
+- **Offline mode and remote media controls.** Pause Lode’s network activity while continuing to edit and search local Markdown. External media embeds are opt-in. [Network settings](docs/site/src/content/docs/settings/general.md#offline-mode-and-remote-media)
+- **Multilingual interface.** Choose from English, Arabic with a right-to-left layout, and 18 other interface languages. Windows setup can set the initial language for a fresh profile. [Interface language](docs/site/src/content/docs/settings/general.md#interface-language)
+- **Markdown note creation.** New folders can start with a matching folder note. Set default YAML properties, add frontmatter to a blank note, or save a new template from the note picker. [Templates and journals](docs/site/src/content/docs/notes/templates-and-journal.md)
+- **Vim editing and community themes.** Use mode-specific mappings and optional system clipboard integration. Browse color themes and approve full-interface themes separately. [Vim settings](docs/site/src/content/docs/settings/keyboard-shortcuts.md#enable-vim-style-editing) · [Appearance and layout](docs/site/src/content/docs/settings/appearance-and-layout.md)
+- **Local MCP sharing.** Connect an approved desktop client to a selected folder through Lode AI. Start with read-only search and citations, then optionally review drafts and edits before they are applied. [Local MCP sharing](docs/site/src/content/docs/settings/plugins.md#connect-external-mcp-tools)
+
+See the [development notes](docs/site/src/content/docs/start/whats-new.md) for workspace changes and Linux packaging.
 
 ## Features
 
@@ -88,6 +98,7 @@ Install these packages in **Settings → Official plugins**. See the [plugin gui
 - **Project Git** reviews diffs and history, stages and commits offline, and resolves Markdown conflicts on compatible desktop builds with Git installed. Free scheduled backups push committed changes to a remote you choose while the project is open. [Project Git](docs/site/src/content/docs/workflows/git.md)
 - **IronCalc Spreadsheets** edits XLSX, CSV, and TSV offline on desktop. **Excalidraw** creates and embeds drawings, opens Obsidian drawing notes, and exports PNGs. [IronCalc Spreadsheets](https://github.com/lode-notes/official-plugins/tree/main/lode-ironcalc-spreadsheets) · [Excalidraw](https://github.com/lode-notes/official-plugins/tree/main/lode-excalidraw)
 - **Lode AI** previews note context, drafts Markdown, and lets you review proposed edits using a local Ollama or LM Studio server or a hosted provider. **Zotero Citations** autocompletes citation keys and exports Markdown or CSL JSON bibliographies. [Lode AI](docs/site/src/content/docs/settings/plugins.md#use-lode-ai) · [Zotero Citations](https://github.com/lode-notes/official-plugins/tree/main/lode-zotero)
+- **Code Block Navigation** adds offline Vim motions, text objects, a code outline, and folding for supported Markdown code fences on compatible desktop development builds. [Vim settings](docs/site/src/content/docs/settings/keyboard-shortcuts.md#enable-vim-style-editing)
 - **Linked Glossaries** renders definitions from linked Markdown notes. **Spell Check** uses offline dictionaries and a personal word list. **Auto-scroll Reading** adjusts scroll speed and mirrors text for teleprompter use. **Recipe Cards** renders recipes and scales ingredient quantities. [Official plugin catalog](https://github.com/lode-notes/official-plugins#readme)
 
 | Tasks and Planning | Flashcard Review |
@@ -99,8 +110,8 @@ Install these packages in **Settings → Official plugins**. See the [plugin gui
 | Platform | Availability |
 | --- | --- |
 | Windows x64 | Installer and portable executable. Both require Edge WebView2. |
-| Linux x86-64 (beta) | AppImage, Debian/Ubuntu `.deb`, Fedora `.rpm`, Flatpak, and Nix flake. |
-| Linux ARM64 (beta) | AppImage, Debian/Ubuntu `.deb`, Fedora `.rpm`, standalone Flatpak, and Nix flake. |
+| Linux x86-64 (beta) | AppImage, Debian/Ubuntu `.deb`, and Flatpak when listed. Fedora RPM and Nix packages are configured for upcoming builds. |
+| Linux ARM64 (beta) | Upcoming build targets include AppImage, Debian/Ubuntu `.deb`, Fedora `.rpm`, standalone Flatpak, and Nix. |
 | Android 8.0+ (beta) | Signed APK for ARM64 and x86-64. |
 | macOS 13.3+ (preview) | Use the signed, notarized universal DMG when listed. Apple silicon and Intel development ZIPs may also be available. |
 | iPhone (preview) | Xcode Simulator build when listed. Contributors wanted for physical-device testing and distribution. |

@@ -2,6 +2,10 @@
 
 See [GitHub Releases](https://github.com/lode-notes/lode/releases) for packages, checksums, and release-specific CI results. Report device results with your OS, WebView version, package, and reproduction steps. [Contribute test results](../CONTRIBUTING.md)
 
+## Linux packages
+
+The release workflow targets x64 and ARM64 with AppImage, Debian, Fedora, and Flatpak packages, plus a Nix flake for both architectures. Use the [Linux install guide](site/src/content/docs/start/install.md#install-on-linux-beta) for architecture-specific filenames and the release assets to check availability.
+
 ## Linux verification
 
 - Debian 12 with WebKitGTK 2.50.6 passed offline project I/O under Xvfb. Coverage included case-sensitive links, exact save and rename bytes, conflicts, split panes, rich paste, image and PDF handling, and GTK **Print to File**. The custom quote paste action fell back to system paste.

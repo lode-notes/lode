@@ -16,11 +16,15 @@ Both builds require Microsoft Edge WebView2. If it's missing when you launch the
 
 To move notes and attachments, [copy the project folder](projects.md#move-a-project-to-another-computer).
 
+Windows setup lets you choose the initial interface language for a fresh profile. The portable build offers a language picker on first launch. Change your choice any time in [General settings](../settings/general.md#interface-language).
+
 ## Linux, macOS, and mobile
 
 ### Install on Linux (beta)
 
-On Debian or Ubuntu (x86-64), download the `.deb`. In a terminal in the download folder, run the following, replacing `VERSION` with the version in the filename:
+Choose a package from the [download page](https://lodenotes.com/download/) or the [GitHub release assets](https://github.com/lode-notes/lode/releases). Package availability depends on the release.
+
+On Debian or Ubuntu, download the `.deb` for your architecture. Use `amd64` on x64 or `arm64` on ARM64. In a terminal in the download folder, run the following, replacing `VERSION` with the version in the filename:
 
 ```sh
 sudo apt install ./Lode_VERSION_amd64.deb
@@ -28,7 +32,7 @@ sudo apt install ./Lode_VERSION_amd64.deb
 
 Open **Lode** from your app menu. The `.deb` requires WebKitGTK 4.1, and media playback depends on your installed codecs.
 
-When the download page lists an x86-64 **AppImage**, download it and run the following from a folder you can write to. Replace `VERSION` with the version in the filename.
+For an **AppImage**, use the file ending in `_amd64.AppImage` on x64 or `_aarch64.AppImage` on ARM64. Run the following from a writable folder using your package’s filename.
 
 ```sh
 chmod +x Lode_VERSION_amd64.AppImage
@@ -37,14 +41,24 @@ chmod +x Lode_VERSION_amd64.AppImage
 
 If FUSE is unavailable, run `./Lode_VERSION_amd64.AppImage --appimage-extract-and-run`.
 
-For the x86-64 Flatpak, install [Flatpak and enable Flathub](https://flatpak.org/setup/) for the GNOME runtime. Download the Flatpak bundle from the Lode download page and run these commands from the download folder. Replace `VERSION` with the version in the filename.
+On **Fedora**, download the `.rpm` ending in `.x86_64.rpm` or `.aarch64.rpm` for your machine. From the download folder, run `sudo dnf install ./Lode-VERSION-1.x86_64.rpm` with the actual filename. DNF installs the required runtime dependencies, including OpenSSL 3.
+
+On **Nix or NixOS**, use the release’s `lode-nix-flake.tar.gz` on x64 or ARM64. Replace `VERSION` with the release version.
+
+```sh
+nix profile add tarball+https://github.com/lode-notes/lode/releases/download/vVERSION/lode-nix-flake.tar.gz
+```
+
+Use `nix run` with the same URL for a one-time launch.
+
+For **Flatpak**, install [Flatpak and enable Flathub](https://flatpak.org/setup/) for the GNOME runtime. Download the Flatpak bundle from the Lode download page and run these commands from the download folder. Use the file ending in `_x86_64.flatpak` on x64 or `_aarch64.flatpak` on ARM64.
 
 ```sh
 flatpak install --user ./Lode_VERSION_x86_64.flatpak
 flatpak run app.lode.desktop
 ```
 
-The Flatpak can open projects in your home folder. If the download page offers `lode.flatpakref`, you can open it in your software center or run `flatpak install --user ./lode.flatpakref`. The signed bundle and the reference file can configure the update remote for new installs.
+The Flatpak can open projects in your home folder. On x64, if the download page offers `lode.flatpakref`, you can open it in your software center or run `flatpak install --user ./lode.flatpakref`. The signed bundle and the reference file can configure the update remote for new installs.
 
 If Lode has an update remote, get later releases through your software center or with `flatpak update app.lode.desktop`. To update a bundle without an update remote, download and install the newer bundle.
 

@@ -9,7 +9,7 @@ Switch views from the note view button, **Layout**, or the command palette. Lode
 
 | View | Use it to |
 | --- | --- |
-| **Live Preview** | Edit formatted Markdown. The active line shows its source. Click a formatted block to edit it. |
+| **Live Preview** | Edit formatted Markdown. The active line shows its source, and links reveal their syntax at the caret. Click a formatted block to edit it. |
 | **Source** | Edit raw Markdown, including frontmatter and comments. |
 | **Split** | See source and preview side by side or stacked. |
 | **Read** | Read the rendered note. Task checkboxes still work. |

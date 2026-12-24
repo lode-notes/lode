@@ -11,6 +11,8 @@ While editing, run **Attach local file** to copy one or more selected files into
 
 Open an attachment in the focused pane and run **Save a copy of attachment** from the command palette. On desktop, use **Open attachment in system viewer** to open a PDF in the default viewer.
 
+To show externally hosted images, audio, and video embedded in Markdown, enable **Allow remote media** in [Network settings](../settings/general.md#offline-mode-and-remote-media).
+
 ## Browse a note’s attachments
 
 Run **Show note attachments** or select **Attachments** in the note sidebar. The pane lists files linked or embedded in the active note, including links you just typed. Select a file to open it. While editing, drag a file into the editor or use its **Insert into note** button. Lode inserts a relative link and embeds images.

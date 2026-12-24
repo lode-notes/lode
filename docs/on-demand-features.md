@@ -7,6 +7,8 @@
 | OCR | Managed OCR downloads a shared Tesseract.js runtime and selected language packs. Desktop can also use an installed Tesseract executable. | Uses the local runtime and language files once available. |
 | Math, Bases, and attachment inspection | Bundled. Math uses Temml and Noto Sans Math. | Available from first use. |
 
+In [Offline mode](site/src/content/docs/settings/general.md#offline-mode-and-remote-media), use engines and language files already installed. Turn Offline mode off to download missing Mermaid or OCR assets.
+
 ## Update the pinned engines
 
 - **PDF.js:** Update `pdfjs-dist` and [the PDF engine pins](../src-tauri/pdf-engine.json) with the version, sizes, and SHA-256 digests of `legacy/build/pdf.min.mjs` and `legacy/build/pdf.worker.min.mjs`. Run `npm run check:pdf-engine`. The native loader checks the bundled assets.

@@ -24,13 +24,14 @@ Dictionary & Thesaurus settings apply to the app profile and include the Lookup 
 
 Open **Settings → Official plugins** and select **Refresh catalog** to see releases from the [official catalog](https://github.com/lode-notes/official-plugins/blob/main/catalog.json). These packages use Plugin API v15. Some downloads also need the app integration noted below. When you install with a project open, the confirmation lets you enable the plugin for that project. Choose **Settings** in the same pane when the plugin offers configuration.
 
-The downloadable Project Git and Pandoc Export packages require Lode 1.4.2 or later to load their native helpers. Features such as automatic Git sync, live browser publishing previews, and in-place attachment saving need builds with the corresponding host integration. See [changes since v1.4.2](../start/whats-new.md).
+The downloadable Project Git and Pandoc Export packages require Lode 1.4.2 or later to load their native helpers. Features such as automatic Git sync, live browser publishing previews, and in-place attachment saving need builds with the corresponding host integration. See [what’s new since v1.4.4](../start/whats-new.md).
 
 | Plugin | Where to use it | Package requirements |
 | --- | --- | --- |
 | [Linked Glossaries](https://github.com/lode-notes/official-plugins/tree/main/lode-glossaries) | Click the information button beside a glossary term in Live Preview or Reading view on desktop. Definitions come from the linked Markdown note and work offline. | Desktop |
 | [Bases Map](../notes/properties-and-bases.md#plot-places-on-a-map) | Choose **Map** and configure the coordinate and marker properties in a desktop Base view. | Desktop |
-| [Lode AI](#use-lode-ai) | Ask a model about note context, draft Markdown, or review a proposed rewrite on desktop. | Desktop |
+| [Lode AI](#use-lode-ai) | Ask a model about note context, draft Markdown, or review a proposed rewrite. Compatible development builds also support [local MCP sharing](#connect-external-mcp-tools). | Desktop |
+| [Code Block Navigation](keyboard-shortcuts.md#enable-vim-style-editing) | Navigate functions, syntax blocks, and Markdown sections offline with Vim motions, an outline, and breadcrumbs. | Compatible desktop development build and plugin package |
 | [Tasks and Planning](../workflows/tasks.md) | Open the planner, calendar, agenda, or Kanban. Edit existing Markdown Kanban boards. | Desktop and mobile |
 | [Flashcard Review](../workflows/flashcards.md) | Review Markdown flashcards offline. Set daily limits and the scheduling preset in the plugin’s settings. | Desktop and mobile |
 | [Offline Charts](../workflows/charts.md) | Create bar, line, and scatter charts from Markdown tables and project CSV or TSV files. | Desktop and mobile |
@@ -72,13 +73,15 @@ With an updated desktop build and Lode AI package, open a local project and enab
 
 To keep a client configured across sharing sessions, click **Remember** next to the connected client. Copy the remembered configuration and replace that client's Lode entry. Start sharing the approved folder with matching proposal and PDF permissions when you want to reconnect. Use **Revoke access** in **Remembered clients** to invalidate its configuration.
 
-Clients can browse saved notes, follow indexed backlinks, and find excerpts with heading citations. Enable **Include local semantic search** and select an installed Ollama embedding model to combine keyword and semantic results. Lode builds embeddings in the background and updates the index as saved notes change.
+Sharing starts with read-only access to saved notes in the selected folder. Clients can browse saved notes, follow indexed backlinks, and find excerpts with heading citations. Enable **Include local semantic search** and select an installed Ollama embedding model to combine keyword and semantic results. Lode builds embeddings in the background and updates the index as saved notes change.
 
 Use `query_properties` and `query_tasks` to filter by owner, project, status, or an inclusive date range. Use `what_changed` to review updated notes with citations to decision and commitment sections and checkbox tasks. Follow `nextCursor` with the same filters. After the final page of a complete change review, save its `checkpoint` for the next run.
 
 `search_attachments` finds imported highlights with Markdown citations and page labels. Enable **Include PDF attachments** to search the text layer of scoped PDFs and open citations at the matching page.
 
 Enable **Allow draft proposals** to receive new notes and template-aware daily note requests. Also enable **Allow edits to existing notes** to review task completion changes and batches of up to eight notes. Each note in a batch can have one replacement. Select the edits you want and apply them together. **Undo latest MCP batch** uses the project's undo history and checks the saved text before restoring it. Pending proposals expire when their client disconnects or sharing ends.
+
+See the [Lode AI plugin guide](https://github.com/lode-notes/official-plugins/tree/code-block-navigation/lode-ai#connect-external-mcp-tools) for client-specific configuration and the full tool and workflow reference.
 
 ## Project Terminal
 

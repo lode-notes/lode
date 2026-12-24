@@ -10,7 +10,7 @@ Lode opens folders of Markdown notes and attachments. Editing, linking, and sear
 - [Install Lode](start/install.md)
 - [Write your first note in Lode](start/quick-start.md)
 - [Open an existing Obsidian vault](start/obsidian.md)
-- [What changed since v1.4.2](start/whats-new.md)
+- [What’s new since v1.4.4](start/whats-new.md)
 
 ## Common tasks
 
@@ -24,6 +24,7 @@ Lode opens folders of Markdown notes and attachments. Editing, linking, and sear
 | Convert a document to Markdown | [PDF import](import-export/pdf-and-ocr.md) or [rich text paste](import-export/paste.md) |
 | Share a note or publish a site | [Print and export](import-export/export.md) or [Project Publish](import-export/publish.md) |
 | Restore a draft or deleted note | [File Recovery](notes/file-recovery.md) |
+| Change the interface language or pause network activity | [Language and network controls](settings/general.md#interface-language) |
 | Find a setting or change a key binding | [General settings](settings/general.md) or [Keyboard shortcuts](settings/keyboard-shortcuts.md) |
 | Enable a bundled or downloadable plugin | [Official and community plugins](settings/plugins.md) |
 | Browse every listed plugin | [Plugin catalog](plugins.mdx) |

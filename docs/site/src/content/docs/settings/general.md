@@ -1,6 +1,6 @@
 ---
 title: General settings in Lode
-description: Find Markdown linting, date and time formats, file tree preferences, attachment folders, and performance controls.
+description: Change Lode’s interface language, pause network requests with Offline mode, control remote embeds, and configure Markdown note defaults.
 sidebar:
   label: General settings
 ---
@@ -12,6 +12,18 @@ At the top of **General**, choose **Updates → Check for updates**. Updater-ena
 Turn on **Automatically install updates** to check once a day, download updates in the background, and install a ready update when you quit Lode. **Automatically check for updates** can also notify you without installing an update. Both options are off by default. If you installed via a store or package manager, use that channel for updates. Other desktop builds can open the GitHub release from Settings.
 
 In **Desktop**, **Close to tray** and **Minimize to tray** are both off by default. When the system tray is available, **Close to tray** shows the tray icon while Lode runs and hides the last window when you close it. **Minimize to tray** hides a window when you minimize it. Use **Open Lode** in the tray menu to restore hidden windows or **Quit Lode** to exit while a window is open or hidden.
+
+## Interface language
+
+In **Settings → General → Interface language**, choose a language or select **System** to follow your device’s language preferences. The interface catalogs work offline. Labels with missing translations appear in English.
+
+Available languages include Arabic, Bengali, Dutch, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese, Russian, Simplified Chinese, Spanish, Thai, Traditional Chinese, Ukrainian, and Vietnamese. Arabic uses a right-to-left interface. Note text follows its own direction.
+
+## Offline mode and remote media
+
+In **Settings → General → Network**, turn on **Offline mode** to pause Lode’s network activity, including Sync transfers, update checks, catalog refreshes, and plugin requests handled by Lode. The setting applies across app windows and persists across restarts. Local editing, search, and attachment previews remain available. Turn it off when you want to use network features again.
+
+Turn on **Allow remote media** to load supported HTTPS images, audio, and video embedded in your notes while online. This option is off by default. Lode fetches media without cookies or a referrer. The host must allow the request, serve a matching media type, and return no more than 32 MiB. Offline mode pauses these embeds even when remote media is allowed.
 
 ## Editor and menus
 
@@ -30,9 +42,9 @@ In **Desktop**, **Close to tray** and **Minimize to tray** are both off by defau
 
 ## Performance and preferences
 
-Under **Performance**, set **Interface animations** to **System** to follow your device’s reduced-motion preference, or choose **On** or **Off** to override it. **Smooth navigation scrolling** is off by default and works whenever you turn it on.
+Under **Performance**, set **Interface animations** to **System** to follow your device’s reduced-motion preference, or choose **On** or **Off** to override it. **Smooth navigation scrolling** is on by default for navigation in Reading view and sidebars.
 
-You can also toggle dialog blur, hover previews, graph rendering, and Canvas preview acceleration. Windows has a separate **Hardware acceleration** switch that takes effect after restart. [GPU acceleration](appearance-and-layout.md#gpu-acceleration)
+**Dialog blur** and **Hover previews** are on by default. You can also configure graph rendering and Canvas preview acceleration. Windows has a separate **Hardware acceleration** switch that takes effect after restart. [GPU acceleration](appearance-and-layout.md#gpu-acceleration)
 
 Use **Settings backup → Export settings** or **Import settings** to transfer supported preferences as JSON. The **Backups** page controls automatic note copies. [Projects and backups](../start/projects.md#back-up-notes-and-preferences-separately) · [File Recovery](../notes/file-recovery.md)
 

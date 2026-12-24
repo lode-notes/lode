@@ -1,13 +1,17 @@
 ---
 title: Themes, typography, and layout
-description: Change themes and fonts, arrange editor panes and sidebars, and save project workspaces.
+description: Install Lode community themes, customize Markdown typography and CSS, arrange split panes, and save project workspaces.
 sidebar:
   label: Appearance and layout
 ---
 
 Choose a theme in **Appearance → Themes**. Use **Colors** for per-theme adjustments or the palette button beside a heading for a local override per color mode. **Typography** controls interface, note, heading, and source fonts and line spacing.
 
-Open **Browse community themes** to search the catalog. **Sanitized** themes change Lode’s colors. **Advanced** themes can restyle the full interface and ask for approval for each release you download. Choose **Use theme** under **Installed CSS themes** to apply a downloaded theme. Return to the catalog to check for updates. Installed themes work offline.
+## Browse community themes
+
+In **Appearance → Themes**, open **Browse community themes** to search the catalog. **Sanitized** themes change Lode’s colors. **Advanced** themes can restyle the full interface and ask for approval for each release you download. Choose **Use theme** under **Installed CSS themes** to apply a downloaded theme. Return to the catalog to check for updates. Installed themes work offline.
+
+## Customize typography
 
 In **Appearance → Typography**, use **Interface size** to scale interface labels, icons, and controls. Use **Note text size** for Live Preview and Read, and **Code and source size** for Source view.
 
@@ -35,7 +39,7 @@ On desktop, open **Layout** in the top right to dock or hide sidebars, set readi
 
 Select text in the editor or Read view to see the selection’s word count, character count, and reading time in the status bar. Choose **Detailed** under **Layout → Status bar** to customize note-level character, line, and sentence counts. Turn on **Word counts in Outline** under **Layout → Sidebars** for section totals, including subheadings. Click the status bar’s word count or run **Project writing statistics** to count all Markdown notes in the project, including unsaved edits.
 
-Use **Panes** in the top right to show one pane, two side by side, two top and bottom, or a four-pane grid. Each split pane has its own numbered tab bar. Open its tab menu and choose **Move current tab** to move the selected note. Closing a pane keeps its tabs open in a remaining pane.
+Use **Panes** in the top right to show one pane, two side by side, two top and bottom, or a four-pane grid. Each pane keeps its open notes in a single tab row. Split panes have numbered tab bars. Open its tab menu and choose **Move current tab** to move the selected note. Closing a pane keeps its tabs open in a remaining pane.
 
 In the command palette, highlight a note, heading, or file bookmark and use **Open in → Other pane** to compare it with the current note. Choose **Open in → Background tab** to keep reading while you queue up another file, or **Open in → New window** to open the result separately on desktop. **Split right**, **Split down**, and **Duplicate tab into split** can also create a second pane.
 
