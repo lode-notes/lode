@@ -11,6 +11,8 @@ export type BookmarkGroup = { kind: 'group'; id: string; title: string; vault: s
 export type BookmarkEntry = Bookmark | BookmarkGroup;
 
 export const bookmarksStorageKey = 'lode.bookmarks.v1';
+export const obsidianBookmarksPath = '.obsidian/bookmarks.json';
+export const maxObsidianBookmarksBytes = 4 * 1024 * 1024;
 
 export function bookmarkId(target: BookmarkTarget | BookmarkGroup) {
   if (target.kind === 'group') return JSON.stringify(['group', target.id]);
@@ -64,4 +66,50 @@ export function loadBookmarks(): BookmarkEntry[] {
 export function saveBookmarks(bookmarks: BookmarkEntry[]) {
   try { localStorage.setItem(bookmarksStorageKey, JSON.stringify(bookmarks)); }
   catch { /* Keep bookmarks available for the current session. */ }
+}
+
+export function importObsidianBookmarks(text: string, vault: string, existing: BookmarkEntry[]) {
+  let file: { items?: unknown };
+  try { file = JSON.parse(text); }
+  catch { throw new Error('Choose a valid Obsidian bookmarks.json file.'); }
+  if (!Array.isArray(file?.items)) throw new Error('Choose an Obsidian bookmarks.json file with a list of bookmarks.');
+
+  const entries = [...existing];
+  const ids = new Set(existing.filter((entry) => entry.vault === vault).map(bookmarkId));
+  let imported = 0;
+  let duplicates = 0;
+  let skipped = 0;
+
+  function add(item: unknown, group?: string) {
+    const bookmark = item as { type?: unknown; path?: unknown; subpath?: unknown } | null;
+    if (bookmark?.type !== 'file' || typeof bookmark.path !== 'string' ||
+      !safeRelative(bookmark.path) || !isMarkdown(bookmark.path) || bookmark.subpath) {
+      skipped++;
+      return;
+    }
+    const entry: Bookmark = { kind: 'file', path: bookmark.path, vault, group };
+    const id = bookmarkId(entry);
+    if (ids.has(id)) {
+      duplicates++;
+      return;
+    }
+    ids.add(id);
+    entries.push(entry);
+    imported++;
+  }
+
+  for (const item of file.items) {
+    if (item?.type !== 'group' || typeof item.title !== 'string' || !item.title.trim() || !Array.isArray(item.items)) {
+      add(item);
+      continue;
+    }
+    const title = item.title.trim();
+    const group = entries.find((entry): entry is BookmarkGroup =>
+      entry.kind === 'group' && entry.vault === vault && entry.title === title);
+    const id = group?.id ?? crypto.randomUUID();
+    const start = entries.length;
+    for (const child of item.items) add(child, id);
+    if (!group && entries.length > start) entries.splice(start, 0, { kind: 'group', id, title, vault });
+  }
+  return { entries, imported, duplicates, skipped };
 }

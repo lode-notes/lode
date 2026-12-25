@@ -1,11 +1,17 @@
 ---
 title: Open an Obsidian vault in Lode
-description: Open your Obsidian Markdown files in Lode and check support for wiki links, Bases, Dataview, Canvas, and tasks.
+description: Open your Obsidian vault in Lode, import note bookmarks, and check support for wiki links, Bases, Dataview, Canvas, and tasks.
 sidebar:
   label: Move from Obsidian
 ---
 
 Copy your Obsidian vault, including attachments and subfolders. In Lode, choose **Open project** and select the copy. Ordinary Markdown files don't need conversion.
+
+## Import bookmarks
+
+Open the **Bookmarks** panel and click **Import…** next to **New group**. Lode tries to read `.obsidian/bookmarks.json` from the open project. If a file picker opens, select that file from your original vault or your copy. You may need to show hidden files to see the `.obsidian` folder.
+
+Lode imports bookmarked Markdown notes and their top-level groups. It keeps existing bookmarks and skips duplicate notes, nested groups, and other targets such as headings, blocks, and searches. An import summary shows what was added or skipped.
 
 ## What to check first
 

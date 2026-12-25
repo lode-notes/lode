@@ -13,7 +13,7 @@ import { caretStorageKey, normalizeCaretPreferences } from './editor-caret';
 import type { CaretPreferences } from './editor-caret';
 import { footnotePromptKey, newFootnotePlacementKey, normalizeNewFootnotePlacement } from './footnote-placement';
 import type { NewFootnotePlacement } from './footnote-placement';
-import { isLanguagePreference, languagePreferenceKey } from './i18n.svelte';
+import { isLanguagePreference, languagePreferenceKey, t } from './i18n.svelte';
 import type { LanguagePreference } from './i18n.svelte';
 import { layoutStorageKey, normalizeLayout } from './layout';
 import type { Layout } from './layout';
@@ -65,6 +65,7 @@ export const autoCloseMarkdownKey = 'lode.auto-close-markdown.v1';
 
 export type SettingsFileKind = 'settings' | 'theme';
 type TransferFileKind = SettingsFileKind | 'style-preset';
+type ImportFileKind = TransferFileKind | 'Obsidian bookmarks';
 type ShareableTheme = Pick<ThemePreferences, 'mode' | 'colors' | 'typography'>;
 const version = 1;
 const filters = [{ name: 'JSON', extensions: ['json'] }];
@@ -212,9 +213,9 @@ export async function exportSettingsFile(kind: TransferFileKind, text: string) {
   return true;
 }
 
-export async function importSettingsFile(kind: TransferFileKind, limit?: number) {
+export async function importSettingsFile(kind: ImportFileKind, limit?: number, defaultPath?: string) {
   if (isTauri() && !mobileApp) {
-    const path = await open({ title: `Import ${kind.replace('-', ' ')}`, filters });
+    const path = await open({ title: kind === 'Obsidian bookmarks' ? t('Import Obsidian bookmarks') : `Import ${kind.replace('-', ' ')}`, filters, defaultPath });
     if (path && limit !== undefined) return readStyleFile(path, limit);
     if (path) return new TextDecoder('utf-8', { fatal: true }).decode(await readFile(path));
     return;

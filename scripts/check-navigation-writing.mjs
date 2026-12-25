@@ -18,7 +18,7 @@ const server = await createServer({
 });
 after(() => server.close());
 
-const { bookmarkId, normalizeBookmarks } = await server.ssrLoadModule('/src/lib/bookmarks.ts');
+const { bookmarkId, importObsidianBookmarks, normalizeBookmarks } = await server.ssrLoadModule('/src/lib/bookmarks.ts');
 const { analyzeNote, findHeading, focusedMarkdownBlock, noteBlockAt, noteFootnotes, noteFragment, noteOutline, prepareMarkdownNote, renderMarkdownMarkup, replaceEmbeddedBlock, wikiSyntax } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { outlinePattern, orderedListLabel, parseOrderedListPattern } = await server.ssrLoadModule('/src/lib/ordered-list-style.ts');
 const { linkMention, mentionOccurrences, mentionPattern } = await server.ssrLoadModule('/src/lib/note-links.ts');
@@ -862,6 +862,31 @@ test('bookmarks keep legacy entries, block IDs, and vault-scoped groups', () => 
   assert.deepEqual(normalizeBookmarks(JSON.parse(JSON.stringify([legacy, group, block]))), [legacy, group, block]);
   assert.equal(normalizeBookmarks([group, { ...block, vault: 'Vault B' }])[1].group, undefined);
   assert.notEqual(bookmarkId(block), bookmarkId(legacy));
+});
+
+test('Obsidian bookmark import merges note bookmarks and groups within one project', () => {
+  const existing = [
+    { kind: 'file', vault: 'current', path: 'Existing.md' },
+    { kind: 'file', vault: 'other', path: 'New.md' },
+  ];
+  const source = JSON.stringify({ items: [
+    { type: 'group', title: 'Reading', items: [
+      { type: 'file', path: 'Existing.md' },
+      { type: 'file', path: 'New.md' },
+      { type: 'file', path: 'New.md', subpath: '#Heading' },
+    ] },
+    { type: 'file', path: '../Outside.md' },
+    { type: 'search', query: 'tag:#reading' },
+  ] });
+  const { entries, imported, duplicates, skipped } = importObsidianBookmarks(source, 'current', existing);
+  assert.deepEqual({ imported, duplicates, skipped }, { imported: 1, duplicates: 1, skipped: 3 });
+  assert.deepEqual(entries.slice(0, 2), existing);
+  const [group, note] = entries.slice(2);
+  assert.equal(group.title, 'Reading');
+  assert.equal(note.group, group.id);
+  assert.equal(note.vault, 'current');
+  assert.deepEqual(importObsidianBookmarks(source, 'current', entries).entries, entries);
+  assert.throws(() => importObsidianBookmarks('{}', 'current', entries), /bookmarks.json/);
 });
 
 test('block bookmarks reuse anchors and can add one to list items and code blocks', () => {

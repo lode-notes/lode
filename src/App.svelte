@@ -143,7 +143,7 @@
   import { defaultPrintSettings, printPageStyle, printSettingsError } from './lib/print-settings';
   import { loadCaretPreferences, saveCaretPreferences } from './lib/editor-caret';
   import type { CaretPreferences } from './lib/editor-caret';
-  import { bookmarkId, bookmarkLabel, bookmarksStorageKey, loadBookmarks, normalizeBookmarks, saveBookmarks } from './lib/bookmarks';
+  import { bookmarkId, bookmarkLabel, bookmarksStorageKey, importObsidianBookmarks, loadBookmarks, maxObsidianBookmarksBytes, normalizeBookmarks, obsidianBookmarksPath, saveBookmarks } from './lib/bookmarks';
   import type { Bookmark, BookmarkGroup, BookmarkTarget } from './lib/bookmarks';
   import { launchDetachedNote, launchProjectWindow, readWindowTransfer, reportWindowTransfer, windowTransferToken } from './lib/detached-note';
   import { detailsTabs, dockOrder, dockWidths, editorWidths, explorerTabs, layoutPresets, layoutWithPreset, loadLayout, noteViews, readingWidths, saveLayout, sideLimits, splitLimits } from './lib/layout';
@@ -551,6 +551,7 @@
   let localGraphOpen = $state(false);
   let closeGraphButton = $state<HTMLButtonElement>();
   let bookmarks = $state.raw(loadBookmarks());
+  let bookmarkImportBusy = $state(false);
   let vaultQuery = $state('');
   let vaultSearchMatchCase = $state(false);
   let findReplaceTarget = $state.raw<{ pane: number; note?: NoteDocument; text: string; startAt: number; vault: typeof model.vault }>();
@@ -1792,6 +1793,30 @@
 
   function resizePanel(id: Panel, width: number) {
     layout = { ...layout, panels: { ...layout.panels, [id]: { ...layout.panels[id], width } } };
+  }
+
+  async function importProjectBookmarks() {
+    const vault = model.vault;
+    if (!vault || workspaceBusy || bookmarkImportBusy) return;
+    bookmarkImportBusy = true;
+    try {
+      const bytes = vault.synced ? undefined : await vault.readAttachmentWithin(obsidianBookmarksPath, maxObsidianBookmarksBytes).catch(() => undefined);
+      if (model.vault !== vault || workspaceBusy) return;
+      const text = bytes
+        ? new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+        : await importSettingsFile('Obsidian bookmarks', maxObsidianBookmarksBytes, vault.synced ? undefined : vault.root);
+      if (text === undefined || model.vault !== vault || workspaceBusy) return;
+      const { entries, imported, duplicates, skipped } = importObsidianBookmarks(text, vault.root, bookmarks);
+      if (imported) {
+        saveBookmarks(entries);
+        bookmarks = entries;
+      }
+      notify(t('{imported} bookmarks imported · {duplicates} already existed · {skipped} unsupported', { imported, duplicates, skipped }));
+    } catch (error) {
+      if (model.vault === vault) notify(t('Could not import Obsidian bookmarks. {reason}', { reason: message(error) }));
+    } finally {
+      bookmarkImportBusy = false;
+    }
   }
 
   function toggleBookmark(target: BookmarkTarget) {
@@ -8725,6 +8750,7 @@
           aria-labelledby={explorer ? 'tab-bookmarks' : undefined} aria-label={explorer ? undefined : explorerLabels.bookmarks} hidden={layout.explorerTab !== 'bookmarks'}>
           {#if layout.explorerTab === 'bookmarks'}
             <BookmarksPanel bookmarks={currentBookmarks} groups={bookmarkGroups} disabled={workspaceBusy} onopen={openBookmark}
+              importDisabled={!model.vault || bookmarkImportBusy} onimport={importProjectBookmarks}
               onremove={toggleBookmark} ongroup={updateBookmarkGroup} onremovegroup={removeBookmarkGroup} onmove={moveBookmark}
               oncontextmenu={bookmarkContextMenu} />
           {/if}

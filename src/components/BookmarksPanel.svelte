@@ -11,10 +11,12 @@
   import type { Bookmark, BookmarkGroup } from '../lib/bookmarks';
   import { t } from '../lib/i18n.svelte';
 
-  let { bookmarks, groups, disabled, onopen, onremove, ongroup, onremovegroup, onmove, oncontextmenu }: {
+  let { bookmarks, groups, disabled, importDisabled, onimport, onopen, onremove, ongroup, onremovegroup, onmove, oncontextmenu }: {
     bookmarks: Bookmark[];
     groups: BookmarkGroup[];
     disabled: boolean;
+    importDisabled: boolean;
+    onimport: () => void;
     onopen: (bookmark: Bookmark) => void;
     onremove: (bookmark: Bookmark) => void;
     ongroup: (title: string, group?: BookmarkGroup) => void;
@@ -66,6 +68,8 @@
 
 <div class="bookmark-toolbar">
   <button class="secondary" {disabled} onclick={() => edit()}><FolderPlus size={15} /> {t('New group')}</button>
+  <button class="secondary" disabled={disabled || importDisabled} onclick={onimport}
+    title={t('Import Obsidian bookmarks')} aria-label={t('Import Obsidian bookmarks')}>{t('Import…')}</button>
 </div>
 {#if editing}
   <form class="bookmark-toolbar" onsubmit={save}>
