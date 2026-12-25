@@ -483,7 +483,7 @@
     { id: 'read', title: t('Read'), icon: BookOpen },
   ] as const);
 
-  const modalTitles = { new: 'New note', 'linked-note': 'Create linked note', rename: 'Rename note', 'rename-attachment': 'Rename attachment', move: 'Move files', 'format-markdown': 'Format Markdown', 'new-folder': 'New folder', 'rename-folder': 'Rename folder', duplicate: 'Duplicate note', 'recent-vaults': 'Open project', paste: 'Paste Lab', 'import-pdf': 'Import PDF', appearance: 'Appearance', 'heading-color': 'Heading color', layout: 'Layout', settings: 'Settings', advanced: 'Advanced settings', recovery: 'File Recovery', compare: 'Compare versions', workspaces: 'Workspaces', export: 'Print and export', properties: 'Note properties', 'add-alias': 'Add alias', 'add-tag': 'Add tag', 'rename-tag': 'Rename tag', 'insert-template': 'Insert template', 'new-template': 'Create template', 'note-from-template': 'New note from template', 'daily-template': 'Create today’s note', 'extract-note': 'Extract to a new note', 'merge-notes': 'Merge notes' };
+  const modalTitles = { new: 'New note', 'linked-note': 'Create linked note', rename: 'Rename note', 'rename-attachment': 'Rename attachment', move: 'Move files', 'format-markdown': 'Format Markdown', 'new-folder': 'New folder', 'rename-folder': 'Rename folder', duplicate: 'Duplicate note', 'recent-vaults': 'Open project', paste: 'Paste Lab', 'import-pdf': 'Import PDF', 'heading-color': 'Heading color', recovery: 'File Recovery', compare: 'Compare versions', workspaces: 'Workspaces', export: 'Print and export', properties: 'Note properties', 'add-alias': 'Add alias', 'add-tag': 'Add tag', 'rename-tag': 'Rename tag', 'insert-template': 'Insert template', 'new-template': 'Create template', 'note-from-template': 'New note from template', 'daily-template': 'Create today’s note', 'extract-note': 'Extract to a new note', 'merge-notes': 'Merge notes' };
   const explorerLabels = $derived({ files: t('Files'), search: t('Search'), bookmarks: t('Bookmarks'), tags: t('Tags') });
   const explorerIcons = { files: FolderOpen, search: Search, bookmarks: BookmarkIcon, tags: Tag };
   const treeSortLabels = $derived({
@@ -674,7 +674,8 @@
   let yamlTarget = $state.raw<{ document: NoteDocument; path: string; source: string }>();
   type TemplateAnswers = ReadonlyMap<string, string>;
   let journalTemplate = $state.raw<{ kind: JournalKind; markdown: string; resolve: (answers?: TemplateAnswers) => void }>();
-  const currentModalTitle = $derived(currentModal === 'add-yaml' ? 'Add YAML'
+  const currentModalTitle = $derived(!currentModal || currentModal === 'palette' || isSettingsPage(currentModal) ? ''
+    : currentModal === 'add-yaml' ? 'Add YAML'
     : currentModal === 'insertion-date-formats' ? 'Configure date and time formats'
     : currentModal === 'insert-footnote' ? 'Insert named footnote'
     : currentModal === 'insert-project-link' ? 'Insert link from project'
@@ -683,13 +684,10 @@
     : currentModal === 'new-base' ? 'Create base'
     : currentModal === 'command-buttons' ? 'Custom buttons'
     : currentModal === 'terminal' ? 'Project Terminal'
-    : currentModal === 'lode-sync' ? 'Lode Sync'
     : currentModal === 'local-mcp' ? 'Local MCP'
-    : currentModal === 'vault-properties' ? 'Project properties' : currentModal === 'keyboard' ? 'Keyboard shortcuts'
+    : currentModal === 'vault-properties' ? 'Project properties'
     : currentModal === 'transfer-note-selection' ? selectionTransfer?.mode === 'move' ? 'Move selection to another note' : 'Copy selection to another note'
     : currentModal === 'project-icon' ? 'Customize file icon'
-    : currentModal === 'plugins' ? 'Official plugins'
-    : currentModal === 'community-plugins' ? 'Community plugins'
     : currentModal === 'community-panel' ? communityPanel?.title ?? 'Plugin panel'
     : currentModal === 'plugin-suggestion' ? pluginSuggestion?.options.title ?? 'Choose an item'
     : currentModal === 'attachment-inspector' ? 'Attachment inspector'
@@ -701,8 +699,7 @@
     : currentModal === 'named-template' && namedTemplate ? `Insert template · ${noteTitle(namedTemplate.path)}`
     : currentModal === 'recent-vaults' && mobileApp ? 'Projects on this device'
     : currentModal === 'export' && mobileApp ? 'Export note'
-    : currentModal === 'about' ? t('About')
-    : currentModal && currentModal !== 'palette' ? { ...modalTitles, ...projectModalTitles }[currentModal] : '');
+    : { ...modalTitles, ...projectModalTitles }[currentModal]);
   let journalRunning = $state(false);
   let journalMonth = $state.raw(new Date());
   let journalDateKind = $state<JournalKind>('daily');
@@ -3858,7 +3855,7 @@
   }
 
   async function openAttachmentSettings() {
-    await showModal('settings');
+    await showModal('project-files');
     dialog.querySelector<HTMLSelectElement>('#attachment-location')?.focus();
   }
 
@@ -9762,10 +9759,27 @@
   {:else if currentModal === 'keyboard'}
     <KeyboardSettingsPanel settings={keyboard} additional={additionalShortcuts} contextual={contextualPluginShortcuts}
       commandTitles={new Map(paletteCommands.map(({ id, title }) => [id, title]))} onchange={updateKeyboard} />
+  {:else if currentModal === 'editor-settings'}
+    <div class="layout-settings">
+      <EditorSettings {showPasteOptions} {orderedLists} {newFootnotePlacement} {showFootnotePrompt} {markdownLint}
+        onpasteoptions={setShowPasteOptions} onmarkdownlint={toggleMarkdownLint} ondateformats={openDateFormats}
+        onorderedlists={(settings) => {
+          orderedLists = settings;
+          saveOrderedListSettings(settings);
+        }}
+        onfootnoteplacement={(placement) => {
+          newFootnotePlacement = placement;
+          try { localStorage.setItem(newFootnotePlacementKey, newFootnotePlacement); } catch { /* Storage unavailable */ }
+        }}
+        onfootnoteprompt={(checked) => {
+          showFootnotePrompt = checked;
+          saveEnabledPreference(footnotePromptKey, showFootnotePrompt);
+        }} />
+      <EditorCaretSettings settings={caretPreferences} onchange={updateCaret} />
+    </div>
   {:else if currentModal === 'settings'}
     {@const systemOption = systemLanguageOption()}
     <div class="layout-settings">
-      <NetworkSettings />
       <div class="settings-row settings-group-row">
         <label for="interface-language">
           {t('Interface language')}
@@ -9778,6 +9792,7 @@
           {/each}
         </select>
       </div>
+      <NetworkSettings />
       {#if desktopWindow}
         <AppUpdateSettings offline={networkSettings.offline} {checkingAppUpdates} {downloadingAppUpdate}
           {appUpdateError} {appUpdateResult} appUpdaterAvailable={appUpdaterAvailable ?? false} {autoInstallAppUpdates} {autoCheckAppUpdates}
@@ -9802,32 +9817,8 @@
             saveEnabledPreference(minimizeToTrayStorageKey, minimizeToTray);
           }} />
       {/if}
-      <EditorSettings {showPasteOptions} {orderedLists} {newFootnotePlacement} {showFootnotePrompt} {markdownLint}
-        onpasteoptions={setShowPasteOptions} onmarkdownlint={toggleMarkdownLint} ondateformats={openDateFormats}
-        onorderedlists={(settings) => {
-          orderedLists = settings;
-          saveOrderedListSettings(settings);
-        }}
-        onfootnoteplacement={(placement) => {
-          newFootnotePlacement = placement;
-          try { localStorage.setItem(newFootnotePlacementKey, newFootnotePlacement); } catch { /* Storage unavailable */ }
-        }}
-        onfootnoteprompt={(checked) => {
-          showFootnotePrompt = checked;
-          saveEnabledPreference(footnotePromptKey, showFootnotePrompt);
-        }} />
       <PerformanceSettingsPanel settings={performanceSettings} {windowsDesktop} {graphics} {graphicsPending} {graphicsError}
         onchange={updatePerformance} ongraphics={updateGraphics} />
-      {@render settingsTransfer('settings')}
-      <NewNoteSettings settings={model.newNoteFrontmatter} onchange={(settings) => model.updateNewNoteFrontmatter(settings)} />
-      <LinkSettings settings={model.linkSettings} onchange={(settings) => model.updateLinkSettings(settings)} />
-      <FileTreeSettings {projectName} settings={treePreferences} onchange={setTreePreferences} />
-      {#if model.vault}
-        <AttachmentLocationSettings projectName={model.vault.name} location={treePreferences.attachments}
-          {defaultSharedFolder} {attachmentFolders} {activePath} busy={model.busy}
-          onchange={setAttachmentLocation} oninspect={(trigger) => showModal('attachment-inspector', trigger)} />
-      {/if}
-      <EditorCaretSettings settings={caretPreferences} onchange={updateCaret} />
       <MenuSettings mode={contextMenuMode} onchange={(mode) => {
         contextMenuMode = mode;
         saveContextMenuMode(mode);
@@ -9845,6 +9836,17 @@
           </div>
           <DocsLink path={webClipperGuide}>{t('Install and use Lode Web Clipper')}</DocsLink>
         </div>
+      {/if}
+    </div>
+  {:else if currentModal === 'project-files'}
+    <div class="layout-settings">
+      <NewNoteSettings settings={model.newNoteFrontmatter} onchange={(settings) => model.updateNewNoteFrontmatter(settings)} />
+      <LinkSettings settings={model.linkSettings} onchange={(settings) => model.updateLinkSettings(settings)} />
+      <FileTreeSettings {projectName} settings={treePreferences} onchange={setTreePreferences} />
+      {#if model.vault}
+        <AttachmentLocationSettings projectName={model.vault.name} location={treePreferences.attachments}
+          {defaultSharedFolder} {attachmentFolders} {activePath} busy={model.busy}
+          onchange={setAttachmentLocation} oninspect={(trigger) => showModal('attachment-inspector', trigger)} />
       {/if}
     </div>
    {:else if currentModal === 'plugins'}
@@ -9876,7 +9878,9 @@
     <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} settingsPages={pluginSettingsPages}
       {trustedSettingsPages} hasTrustedSettings={(id) => trustedPlugins.settingsPages.some(({ owner }) => owner === id)} />
   {:else if currentModal === 'advanced'}
-    <BackupSettings settings={model.backupSettings} onchange={(settings) => model.updateBackupSettings(settings)} />
+    <BackupSettings settings={model.backupSettings} onchange={(settings) => model.updateBackupSettings(settings)}>
+      {@render settingsTransfer('settings')}
+    </BackupSettings>
   {:else if currentModal === 'about'}
     <AboutSettings />
   {:else if currentModal === 'local-mcp' && desktopWindow}

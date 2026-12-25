@@ -722,7 +722,8 @@ test('footnote clicks jump to definitions and return to the chosen reference', {
 
 test('Live Preview creates, edits, and removes a typed footnote as part of the note', { timeout: 60000 }, () => withApp(async (page) => {
   await runPaletteCommand(page, 'Open settings');
-  const settings = page.getByRole('dialog', { name: 'General', exact: true });
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Editor', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Editor', exact: true });
   const placement = settings.getByLabel('New footnote placement');
   assert.equal(await placement.inputValue(), 'document');
   assert.deepEqual(await placement.locator('option').evaluateAll((options) => options.map(({ value }) => value)), ['document', 'h1', 'heading']);
@@ -1308,9 +1309,10 @@ test('Ctrl+K switches to named projects and cross-project workspaces', { timeout
   assert.deepEqual(await page.evaluate(() => window.projectDialogRequests), ['/Projects/Fieldnotes', '/Projects/Studio']);
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const general = page.getByRole('dialog', { name: 'General', exact: true });
-  const openInspector = general.getByRole('button', { name: 'Attachment inspector', exact: true });
-  const scroll = general.locator('.settings-scroll');
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Project files', exact: true }).click();
+  const projectFiles = page.getByRole('dialog', { name: 'Project files', exact: true });
+  const openInspector = projectFiles.getByRole('button', { name: 'Attachment inspector', exact: true });
+  const scroll = projectFiles.locator('.settings-scroll');
   await openInspector.scrollIntoViewIfNeeded();
   const scrollTop = await scroll.evaluate((element) => element.scrollTop);
   assert.ok(scrollTop > 0);
@@ -1320,6 +1322,9 @@ test('Ctrl+K switches to named projects and cross-project workspaces', { timeout
   await inspector.getByRole('button', { name: 'Back to settings' }).click();
   await openInspector.and(page.locator(':focus')).waitFor();
   assert.equal(await scroll.evaluate((element) => element.scrollTop), scrollTop);
+  await projectFiles.getByRole('button', { name: 'Close dialog' }).click();
+  await runPaletteCommand(page, 'Attachment settings');
+  await projectFiles.getByLabel('Save new attachments').and(page.locator(':focus')).waitFor();
 }));
 
 test('cross-project wiki links open the requested note in a separate project window', { timeout: 60000 }, () => withApp(async (page) => {

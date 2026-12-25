@@ -20,8 +20,11 @@ test('caret colors apply to regular and Vim cursors, persist, and reset', { time
     await page.goto(url.href, { timeout: 30000 });
 
     const editor = page.getByRole('textbox', { name: 'Markdown editor', exact: true });
-    const general = page.getByRole('dialog', { name: 'General', exact: true });
-    const openSettings = () => page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const editorSettings = page.getByRole('dialog', { name: 'Editor', exact: true });
+    const openSettings = async () => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Editor', exact: true }).click();
+    };
     const closeSettings = async () => {
       await page.getByRole('button', { name: 'Close dialog' }).click();
       await editor.click();
@@ -40,18 +43,18 @@ test('caret colors apply to regular and Vim cursors, persist, and reset', { time
     await editor.click();
     const themeColor = await page.locator(bar).evaluate((el) => getComputedStyle(el).borderLeftColor);
     await openSettings();
-    await general.getByLabel('Caret color', { exact: true }).fill('#12ab34');
+    await editorSettings.getByLabel('Caret color', { exact: true }).fill('#12ab34');
     await closeSettings();
     await expectColor(bar, 'borderLeftColor', custom);
 
     await openSettings();
-    await general.getByRole('button', { name: 'Keyboard shortcuts', exact: true }).click();
+    await editorSettings.getByRole('button', { name: 'Keyboard shortcuts', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Vim-style editing' }).check();
     await closeSettings();
     await expectColor(block, 'backgroundColor', custom);
 
     await openSettings();
-    await general.getByLabel('Vim caret color', { exact: true }).fill('#ed6b2f');
+    await editorSettings.getByLabel('Vim caret color', { exact: true }).fill('#ed6b2f');
     await closeSettings();
     await expectColor(block, 'backgroundColor', vim);
     await page.keyboard.press('i');
@@ -61,11 +64,11 @@ test('caret colors apply to regular and Vim cursors, persist, and reset', { time
     await editor.click();
     await expectColor(block, 'backgroundColor', vim);
     await openSettings();
-    await general.getByRole('button', { name: 'Reset Vim caret color' }).click();
+    await editorSettings.getByRole('button', { name: 'Reset Vim caret color' }).click();
     await closeSettings();
     await expectColor(block, 'backgroundColor', custom);
     await openSettings();
-    await general.getByRole('button', { name: 'Reset caret color', exact: true }).click();
+    await editorSettings.getByRole('button', { name: 'Reset caret color', exact: true }).click();
     await closeSettings();
     await expectColor(block, 'backgroundColor', themeColor);
   } finally {
@@ -333,10 +336,11 @@ test('normal paste offers basic and advanced formats, remembers choices, and sup
     };
 
     const openSettings = page.getByRole('button', { name: 'Settings', exact: true });
-    const general = page.getByRole('dialog', { name: 'General', exact: true });
-    const setting = general.getByRole('switch', { name: 'Show paste options' });
-    const toggleSettings = general.getByRole('button', { name: 'Close dialog', exact: true });
+    const editorSettings = page.getByRole('dialog', { name: 'Editor', exact: true });
+    const setting = editorSettings.getByRole('switch', { name: 'Show paste options' });
+    const toggleSettings = editorSettings.getByRole('button', { name: 'Close dialog', exact: true });
     await openSettings.click();
+    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Editor', exact: true }).click();
     assert.equal(await setting.isChecked(), true);
     await toggleSettings.click();
     await reset('Outside ');
@@ -424,6 +428,7 @@ test('normal paste offers basic and advanced formats, remembers choices, and sup
     await menu.waitFor({ state: 'hidden' });
     await page.reload();
     await openSettings.click();
+    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Editor', exact: true }).click();
     assert.equal(await setting.isChecked(), false);
     await toggleSettings.click();
 
@@ -895,12 +900,14 @@ test('settings expose editor preferences, built-in commands, and contextual keys
     await page.goto(url.href);
     const openSettings = () => page.getByRole('button', { name: 'Settings', exact: true }).click();
     const general = page.getByRole('dialog', { name: 'General', exact: true });
-    const configureFormats = general.getByRole('button', { name: 'Configure date and time formats' });
+    const editorSettings = page.getByRole('dialog', { name: 'Editor', exact: true });
+    const configureFormats = editorSettings.getByRole('button', { name: 'Configure date and time formats' });
     const formats = page.getByRole('dialog', { name: 'Configure date and time formats' });
     const dateFormat = formats.getByLabel('Date format', { exact: true });
     await openSettings();
     assert.equal(await general.getByRole('link', { name: 'General guide' }).getAttribute('href'), 'https://docs.lodenotes.com/settings/general/');
-    await general.getByRole('switch', { name: 'Markdown linting' }).check();
+    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Editor', exact: true }).click();
+    await editorSettings.getByRole('switch', { name: 'Markdown linting' }).check();
     await configureFormats.click();
     const originalFormat = await dateFormat.inputValue();
     await dateFormat.fill('DD/MM/YYYY');
@@ -921,7 +928,7 @@ test('settings expose editor preferences, built-in commands, and contextual keys
 
     await openSettings();
     const sections = general.getByRole('navigation', { name: 'Settings sections' });
-    for (const name of ['Appearance', 'Layout', 'Keyboard shortcuts', 'Backups', 'Official plugins', 'About']) {
+    for (const name of ['Editor', 'Appearance', 'Layout', 'Keyboard shortcuts', 'Project files', 'Backups', 'Official plugins', 'About']) {
       await sections.getByRole('button', { name, exact: true }).click();
       await page.getByRole('dialog', { name, exact: true }).getByRole('button', { name: 'Back to settings' }).click();
       await general.waitFor();
@@ -949,7 +956,8 @@ test('settings expose editor preferences, built-in commands, and contextual keys
     await (await findCommand('Enable Clean Paste')).waitFor();
     await page.keyboard.press('Escape');
     await openSettings();
-    await general.getByRole('switch', { name: 'Markdown linting', checked: true }).waitFor();
+    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Editor', exact: true }).click();
+    await editorSettings.getByRole('switch', { name: 'Markdown linting', checked: true }).waitFor();
     await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Keyboard shortcuts' }).click();
     const search = page.getByRole('searchbox', { name: 'Search keyboard shortcuts' });
     await search.fill('F12');
@@ -1252,7 +1260,10 @@ test('numbered outlines repeat by level and remember custom and classic styles',
       if (await option.isEnabled()) await option.click();
       else await page.keyboard.press('Escape');
     };
-    const openSettings = () => page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const openSettings = async () => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Editor', exact: true }).click();
+    };
     const closeSettings = () => page.getByRole('button', { name: 'Close dialog', exact: true }).click();
     const mode = page.getByLabel('Numbered list style');
     const editor = page.getByRole('textbox', { name: 'Markdown editor' });

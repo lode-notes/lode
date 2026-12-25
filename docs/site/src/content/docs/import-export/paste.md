@@ -11,7 +11,7 @@ Normal paste converts supported clipboard content to Markdown immediately and th
 
 Use **Paste as HTML** to insert HTML markup when it’s available, or choose plain text, a quote, or a code block. Open **Advanced** for HTML source as a fenced code block, inline code, source citations, tracking-free links, JSON tables, task lists, and text cleanup. You can remember a format for that clipboard type and still choose a different format on a later paste.
 
-Choose **Keep current format** or press **Esc** to keep what was inserted. To disable the automatic popup, use **Turn off paste popup** at the bottom of **Advanced** or change **Settings → General → Editor → Show paste options**. Dedicated commands such as **Paste as plain text** skip the popup.
+Choose **Keep current format** or press **Esc** to keep what was inserted. To disable the automatic popup, use **Turn off paste popup** at the bottom of **Advanced** or change **Settings → Editor → Show paste options**. Dedicated commands such as **Paste as plain text** skip the popup.
 
 In **Settings → Keyboard shortcuts**, assign **Normal paste** or **Show paste options**. The latter reopens the choices for the latest normal paste while its text and cursor position are still current, even if the automatic popup is off.
 

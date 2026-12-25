@@ -7,7 +7,7 @@ sidebar:
 
 **Create template** makes a Markdown file in `Templates/`. **Insert template** adds it to the current note. **New note from template** creates a separate note. The picker includes subfolders.
 
-New notes created without a template start without an automatic title heading. To add a creation date and reusable YAML fields to new notes, configure [New notes in General settings](../settings/general.md#links-and-project-files).
+New notes created without a template start without an automatic title heading. To add a creation date and reusable YAML fields to new notes, configure [New notes under Project files](../settings/general.md#links-and-project-files).
 
 In **New note → Use template**, choose an existing template or select **Create template**. Enter a file name and edit the template Markdown. When you save, the picker selects your new template and keeps the note's original name and folder.
 

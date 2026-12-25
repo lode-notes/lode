@@ -5,9 +5,9 @@ sidebar:
   label: General settings
 ---
 
-Open **Settings** from the tool rail or run **Open settings** from the command palette. The **General** page groups editor preferences and options for the open project.
+Open **Settings** from the tool rail or run **Open settings** from the command palette. Use **General** for app preferences, **Editor** for writing controls, and **Project files** for note defaults, links, folders, and attachments.
 
-At the top of **General**, choose **Updates → Check for updates**. Updater-enabled Linux AppImage, Windows installer, and universal macOS builds can update in place. Choose **Download and update** or **Restart and update** when an update is already downloaded. [Install the first updater-enabled build](../start/install.md#update-lode) if needed.
+In **General**, choose **Updates → Check for updates**. Updater-enabled Linux AppImage, Windows installer, and universal macOS builds can update in place. Choose **Download and update** or **Restart and update** when an update is already downloaded. [Install the first updater-enabled build](../start/install.md#update-lode) if needed.
 
 **Automatically check for updates** is on by default. Lode checks once a day and notifies you when an update is available. To also download updates in the background and install them quietly when you quit Lode, turn on **Automatically install updates**. If you installed via a store or package manager, use that channel for updates. Other desktop builds can open the GitHub release from Settings.
 
@@ -27,14 +27,18 @@ Turn on **Allow remote media** to load supported HTTPS images, audio, and video 
 
 ## Editor and menus
 
+Open **Settings → Editor** for writing and caret preferences.
+
 - Set **Editor → Numbered list style** to choose list markers in Live Preview and Read. [Edit nested lists](../notes/editing.md#edit-nested-lists)
 - Turn on **Editor → Markdown linting** to show diagnostics as you write. The formatter controls optional checks and can preview changes across the project. [Lint and format Markdown](../notes/editing.md#lint-and-format-markdown)
 - Choose **Editor → Configure date and time formats** to set how Lode inserts the local date, time, and timestamp. Clear a field and save to restore its default. [Date and time tokens](../notes/editing.md#edit-text-headings-and-tasks-from-the-palette)
 - Under **Editor caret**, choose a bar, block, or underline for the insert caret. **Typing mode → Overwrite** uses a block caret and replaces characters as you type. The **Insert** key toggles modes by default. **Blink caret** requires **Interface animations** to be active.
 - **Caret color** applies to the Markdown editor, including Vim mode. Set **Vim caret color** to use a separate color while Vim-style editing is enabled. Reset the Vim color to inherit the editor color, or reset the editor color to follow your theme.
-- Under **Menus**, choose **Simple** or **Advanced** for the right-click menu. Advanced adds formatting, note search, and link and file actions.
+- In **Settings → General → Menus**, choose **Simple** or **Advanced** for the right-click menu. Advanced adds formatting, note search, and link and file actions.
 
 ## Links and project files
+
+Open **Settings → Project files** for these controls.
 
 - Under **New notes**, turn on **Add YAML frontmatter** to start new Markdown notes with a `created` field containing the local date. Enter additional field names one per line under **Frontmatter fields**. Their values start blank. A folder default or a template you choose supplies the entire note instead. [Templates and journals](../notes/templates-and-journal.md)
 - **Links → New wiki link paths** sets how the link picker and suggestions write new wiki links. Choose **Shortest unique path** or **Full project path**. **Update links after file changes** preserves existing targets when you move a file, rename it, or create a conflicting name. [Wiki links and backlinks](../notes/links.md)
@@ -47,10 +51,13 @@ Under **Performance**, set **Interface animations** to **System** to follow your
 
 **Dialog blur** and **Hover previews** are on by default. You can also configure graph rendering and Canvas preview acceleration. Windows has a separate **Hardware acceleration** switch that takes effect after restart. [GPU acceleration](appearance-and-layout.md#gpu-acceleration)
 
-Use **Settings backup → Export settings** or **Import settings** to transfer supported preferences as JSON. The **Backups** page controls automatic note copies. [Projects and backups](../start/projects.md#back-up-notes-and-preferences-separately) · [File Recovery](../notes/file-recovery.md)
+Use **Settings → Backups → Settings backup** to export or import supported preferences as JSON. The same page controls automatic note copies. [Projects and backups](../start/projects.md#back-up-notes-and-preferences-separately) · [File Recovery](../notes/file-recovery.md)
 
 | Settings page | Controls |
 | --- | --- |
+| [Editor](#editor-and-menus) | Paste, Markdown linting, numbered lists, footnotes, date and time formats, and caret behavior |
+| [Project files](#links-and-project-files) | New note defaults, links, folder notes, and attachments |
+| [Backups](../notes/file-recovery.md#set-an-automatic-backup-schedule) | Automatic note copies and settings import or export |
 | [Appearance and Layout](appearance-and-layout.md) | Themes, CSS snippets, typography, editor panes, toolbars, sidebars, and writing statistics |
 | [Keyboard shortcuts](keyboard-shortcuts.md) | Command bindings, contextual keys, tab switching, and Vim-style editing |
 | [Lode Sync](sync.md) | Account, project links, and upload controls in supported builds |

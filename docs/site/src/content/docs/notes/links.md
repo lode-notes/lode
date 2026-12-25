@@ -17,7 +17,7 @@ While editing, run **Insert link from project** from **Ctrl+K** (**⌘K** on mac
 | Link to a block | `[[Roadmap#^first-release]]` |
 | Use a relative Markdown link | `[Roadmap](Planning/Roadmap.md)` |
 
-Wiki links can use any unique ending of a project path. For example, `[[Planning/Roadmap]]` can open `Archive/Planning/Roadmap.md` even when another folder also contains a `Roadmap.md`. If the ending matches more than one file, add another folder to identify the target. In **Settings → General → Links**, choose **Shortest unique path** or **Full project path** for new wiki links inserted through suggestions or the project link picker.
+Wiki links can use any unique ending of a project path. For example, `[[Planning/Roadmap]]` can open `Archive/Planning/Roadmap.md` even when another folder also contains a `Roadmap.md`. If the ending matches more than one file, add another folder to identify the target. In **Settings → Project files → Links**, choose **Shortest unique path** or **Full project path** for new wiki links inserted through suggestions or the project link picker.
 
 For wiki links with folder paths, Lode checks the project root before the current note's folder. Use a leading slash (`[[/Planning/Roadmap]]`) to require a project-root match. Markdown links are relative to the current note unless they start with a slash.
 
@@ -70,6 +70,6 @@ Select an ancestor or a sequence link above the note to open it. When there are 
 
 ## Repair broken links
 
-Lode updates wiki links and relative Markdown links when you rename or move files in **Files**. Creating a note with a matching name can also add folders to existing wiki links so they keep pointing to their original targets. Use **Update links after file changes** in **Settings → General → Links** to control these edits.
+Lode updates wiki links and relative Markdown links when you rename or move files in **Files**. Creating a note with a matching name can also add folders to existing wiki links so they keep pointing to their original targets. Use **Update links after file changes** in **Settings → Project files → Links** to control these edits.
 
 Search for **Run project health check** to list broken links and open each source file. Choose **Repair link** on a finding, or run **Repair broken links** to pick a target yourself. Choose the replacement file and, if needed, a heading or block, then use **Review affected files** before applying. [Undo a project-wide change](file-recovery.md#undo-a-project-wide-change)

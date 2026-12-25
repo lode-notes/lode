@@ -23,7 +23,7 @@ Use [Lode Web Clipper](../import-export/web-clipper.md) to save a page or select
 
 ## Folder notes
 
-When you use **New folder**, Lode adds a blank Markdown note with the same name, such as `Projects/Projects.md`. Turn off **Automatically create folder notes** in **Settings → General** to skip this step for new folders.
+When you use **New folder**, Lode adds a blank Markdown note with the same name, such as `Projects/Projects.md`. Turn off **Automatically create folder notes** in **Settings → Project files** to skip this step for new folders.
 
 Click a folder name to open its note. Click the arrow or double-click the name to expand or collapse the folder. If the folder has no note, a single click on the name expands or collapses it.
 
@@ -49,7 +49,7 @@ Run **Merge note into another note** from the palette or Files menu. Choose a de
 
 1. Let Lode finish saving, then copy the entire folder or run **Export project archive** in the installed app to save it as a ZIP. Both preserve relative paths.
 2. Unzip the archive if you made one. On the new computer, select the project folder with **Open project**.
-3. To transfer preferences, run **Export settings** from Ctrl+K or Settings, then **Import settings** on the new computer. Import replaces settings after confirmation. Check saved project paths afterward.
+3. To transfer preferences, run **Export settings** from Ctrl+K or **Settings → Backups**, then **Import settings** on the new computer. Import replaces settings after confirmation. Check saved project paths afterward.
 
 ## Back up notes and preferences separately
 

@@ -25,7 +25,7 @@ Switch views from the note view button, **Layout**, or the command palette. Lode
 - Press **Ctrl+A** (**⌘A** on macOS) in a list item to select its text. Press again to select the containing list, then the entire note.
 - In a list item, **Home** moves to the start of its text. Press it again to reach the Markdown marker. Live Preview shows indentation guides beside nested items.
 
-In **Settings → General → Editor → Numbered list style**, choose **Outline** (`I. → A. → 1. → a. → i.`), **Classic Markdown** (`1.` at every level), or **Custom outline**. Enter custom levels as comma-separated markers, for example `1, a, i`. The pattern repeats at deeper levels.
+In **Settings → Editor → Numbered list style**, choose **Outline** (`I. → A. → 1. → a. → i.`), **Classic Markdown** (`1.` at every level), or **Custom outline**. Enter custom levels as comma-separated markers, for example `1, a, i`. The pattern repeats at deeper levels.
 
 In Live Preview, type a marker such as `A.` followed by a space to start a list in that style. Lode saves the style in a comment such as `<!-- lode-list:A -->` above the Markdown list.
 
@@ -133,7 +133,7 @@ To move the selection, run **Move selection to another note** from the command p
 
 ## Lint and format Markdown
 
-Turn on **Settings → General → Editor → Markdown linting** or run **Enable Markdown linting** from the command palette. It flags skipped heading levels, inconsistent bullet markers, trailing whitespace, and any spacing, final newline, or code fence language rules you enable in the formatter. Click a finding to jump to it.
+Turn on **Settings → Editor → Markdown linting** or run **Enable Markdown linting** from the command palette. It flags skipped heading levels, inconsistent bullet markers, trailing whitespace, and any spacing, final newline, or code fence language rules you enable in the formatter. Click a finding to jump to it.
 
 In a local project, run **Format Markdown** for the current note, use **Files → Select files → Format selected** for several notes, or run **Format project Markdown** to review changes across the project and choose which notes to update.
 

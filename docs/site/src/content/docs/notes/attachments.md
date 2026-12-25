@@ -34,7 +34,7 @@ Paths are relative to the note. `|400` requests a width of 400 pixels. To attach
 
 ## Choose where attachments are saved
 
-In **Settings → Attachments**, choose **Beside the note**, **In an Attachments subfolder beside the note**, or **In one shared project folder**. This changes where new files go in the current project. Existing files stay put.
+In **Settings → Project files → Attachments**, choose **Beside the note**, **In an Attachments subfolder beside the note**, or **In one shared project folder**. This changes where new files go in the current project. Existing files stay put.
 
 ## Find missing or duplicate attachments
 

@@ -3,9 +3,11 @@
 
   const pages = {
     settings: { title: () => t('General'), guide: '/settings/general/' },
+    'editor-settings': { title: () => t('Editor'), guide: '/settings/general/#editor-and-menus' },
     appearance: { title: () => t('Appearance'), guide: '/settings/appearance-and-layout/' },
     layout: { title: () => t('Layout'), guide: '/settings/appearance-and-layout/#arrange-the-editor-and-sidebars' },
     keyboard: { title: () => t('Keyboard shortcuts'), guide: '/settings/keyboard-shortcuts/' },
+    'project-files': { title: () => t('Project files'), guide: '/settings/general/#links-and-project-files' },
     advanced: { title: () => t('Backups'), guide: '/notes/file-recovery/' },
     'lode-sync': { title: () => t('Lode Sync'), guide: '/settings/sync/' },
     plugins: { title: () => t('Official plugins'), guide: '/settings/plugins/' },
@@ -36,7 +38,7 @@
     onclose: () => void;
   } = $props();
 
-  const workspace = ['settings', 'appearance', 'layout', 'keyboard', 'advanced'] as const;
+  const preferences = ['settings', 'editor-settings', 'appearance', 'layout', 'keyboard'] as const;
   const extensions = $derived<SettingsPage[]>(showCommunity ? ['plugins', 'community-plugins'] : ['plugins']);
   const active = $derived(pages[page]);
 </script>
@@ -59,7 +61,12 @@
   <nav class="settings-nav" aria-label={t('Settings sections')}>
     <div class="settings-nav-group" role="group" aria-label={t('Preferences')}>
       <span class="settings-nav-label" aria-hidden="true">{t('Preferences')}</span>
-      {#each workspace as id (id)}{@render navItem(id)}{/each}
+      {#each preferences as id (id)}{@render navItem(id)}{/each}
+    </div>
+    <div class="settings-nav-group" role="group" aria-label={t('Projects')}>
+      <span class="settings-nav-label" aria-hidden="true">{t('Projects')}</span>
+      {@render navItem('project-files')}
+      {@render navItem('advanced')}
       {#if showSync}{@render navItem('lode-sync')}{/if}
     </div>
     <div class="settings-nav-group" role="group" aria-label={t('Extensions')}>

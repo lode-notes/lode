@@ -723,6 +723,7 @@ test('automatically creates blank folder notes and respects the project setting'
     await page.keyboard.press('Control+k');
     await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Open settings');
     await page.keyboard.press('Enter');
+    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Project files', exact: true }).click();
     const setting = page.getByRole('switch', { name: 'Automatically create folder notes' });
     assert.equal(await setting.isChecked(), true);
     await setting.uncheck();
@@ -813,7 +814,8 @@ test('opens wiki path suffixes and keeps links intact when creating a same-name 
     assert.match(await read('00 Home.md'), /\[Copy note\]\(images\/Planning\/Copy\.md\)/u);
 
     await run('Open settings');
-    const settings = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'General', exact: true }) });
+    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Project files', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: 'Project files', exact: true });
     await settings.getByLabel('New wiki link paths').selectOption('project');
     await settings.getByRole('switch', { name: 'Update links after file changes' }).uncheck();
     await settings.getByRole('button', { name: 'Close dialog' }).click();

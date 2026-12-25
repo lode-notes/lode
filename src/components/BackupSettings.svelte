@@ -1,10 +1,11 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { backupIntervals } from '../lib/backup-settings';
   import type { BackupRule, BackupSettings, BackupTier } from '../lib/backup-settings';
   import DocsLink from './DocsLink.svelte';
   import { t } from '../lib/i18n.svelte';
 
-  let { settings, onchange }: { settings: BackupSettings; onchange: (settings: BackupSettings) => void } = $props();
+  let { settings, onchange, children }: { settings: BackupSettings; onchange: (settings: BackupSettings) => void; children: Snippet } = $props();
 
   const groups = $derived([
     { tier: 'small', label: t('Notes smaller than 1 MB') },
@@ -64,4 +65,5 @@
     </fieldset>
   {/each}
   <p class="muted setting-description">{t('Set the limit to 0 to turn off automatic backups for that group. Lower limits delete the oldest backups first. See')} <DocsLink path="/notes/file-recovery/#set-an-automatic-backup-schedule">{t('backup and recovery details')}</DocsLink>.</p>
+  {@render children()}
 </div>

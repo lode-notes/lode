@@ -72,7 +72,7 @@ Prefix these paths with the public docs URL. Use the built page or heading ancho
 | Open project | Where Lode stores your notes | `start/projects/` |
 | Layout | Compare editor views | `notes/editing/` |
 | Project Search syntax | Search syntax examples | `notes/search/#search-syntax-by-example` |
-| Settings → Attachments | Choose where attachments are saved | `notes/attachments/#choose-where-attachments-are-saved` |
+| Settings → Project files → Attachments | Choose where attachments are saved | `notes/attachments/#choose-where-attachments-are-saved` |
 | Settings → Backups | How automatic backups work | `notes/file-recovery/#set-an-automatic-backup-schedule` |
 | File Recovery or conflict prompt | Recover an earlier version | `notes/file-recovery/` |
 | Import PDF / Paste Lab OCR | How OCR works | `import-export/pdf-and-ocr/#recognize-text-with-ocr` |
