@@ -9265,6 +9265,27 @@
   </div>
 {/if}
 
+{#snippet settingsSwitch({ id, label, description, checked, onchange, disabled, groupRow, descriptionId }: {
+  id: string;
+  label: string;
+  description: string;
+  checked: boolean;
+  onchange: (checked: boolean) => void;
+  disabled?: boolean;
+  groupRow?: boolean;
+  descriptionId?: string;
+})}
+  {@const helpId = descriptionId ?? `${id}-description`}
+  <div class="settings-row" class:settings-group-row={groupRow}>
+    <div>
+      <label for={id}>{label}</label>
+      <p id={helpId} class="muted setting-description">{description}</p>
+    </div>
+    <input {id} type="checkbox" class="settings-switch" role="switch" {checked} {disabled}
+      aria-describedby={helpId} onchange={(event) => onchange(event.currentTarget.checked)} />
+  </div>
+{/snippet}
+
 {#snippet settingsTransfer(kind: SettingsFileKind)}
   <fieldset class="palette-group settings-transfer" aria-busy={settingsTransferBusy}>
     <legend>{kind === 'theme' ? t('Theme sharing') : t('Settings backup')}</legend>
@@ -9799,68 +9820,55 @@
             {/if}
           {/if}
           {#if appUpdaterAvailable}
-            <div class="settings-row">
-              <div>
-                <label for="auto-install-app-updates">{t('Automatically install updates')}</label>
-                <p id="auto-install-app-updates-description" class="muted setting-description">{t('Check daily, download in the background, and install when you quit Lode.')}</p>
-              </div>
-              <input id="auto-install-app-updates" type="checkbox" class="settings-switch" role="switch" checked={autoInstallAppUpdates}
-                aria-describedby="auto-install-app-updates-description" onchange={(event) => {
-                  autoInstallAppUpdates = event.currentTarget.checked;
-                  saveEnabledPreference(autoInstallAppUpdatesKey, autoInstallAppUpdates);
-                  if (autoInstallAppUpdates) void checkForAppUpdates();
-                }} />
-            </div>
+            {@render settingsSwitch({
+              id: 'auto-install-app-updates', label: t('Automatically install updates'), checked: autoInstallAppUpdates,
+              description: t('Check daily, download in the background, and install when you quit Lode.'),
+              onchange: (checked) => {
+                autoInstallAppUpdates = checked;
+                saveEnabledPreference(autoInstallAppUpdatesKey, autoInstallAppUpdates);
+                if (autoInstallAppUpdates) void checkForAppUpdates();
+              },
+            })}
           {/if}
-          <div class="settings-row">
-            <div>
-              <label for="auto-check-app-updates">{t('Automatically check for updates')}</label>
-              <p id="auto-check-app-updates-description" class="muted setting-description">{t('Check once a day while Lode is running.')}</p>
-            </div>
-            <input id="auto-check-app-updates" type="checkbox" class="settings-switch" role="switch" checked={autoCheckAppUpdates || (appUpdaterAvailable && autoInstallAppUpdates)}
-              disabled={appUpdaterAvailable && autoInstallAppUpdates} aria-describedby="auto-check-app-updates-description" onchange={(event) => {
-                autoCheckAppUpdates = event.currentTarget.checked;
-                saveEnabledPreference(autoCheckAppUpdatesKey, autoCheckAppUpdates);
-                checkDailyAppUpdate();
-              }} />
-          </div>
+          {@render settingsSwitch({
+            id: 'auto-check-app-updates', label: t('Automatically check for updates'),
+            description: t('Check once a day while Lode is running.'),
+            checked: autoCheckAppUpdates || (appUpdaterAvailable && autoInstallAppUpdates),
+            disabled: appUpdaterAvailable && autoInstallAppUpdates,
+            onchange: (checked) => {
+              autoCheckAppUpdates = checked;
+              saveEnabledPreference(autoCheckAppUpdatesKey, autoCheckAppUpdates);
+              checkDailyAppUpdate();
+            },
+          })}
         </fieldset>
         <fieldset class="palette-group">
           <legend>{t('Desktop')}</legend>
-          <div class="settings-row">
-            <div>
-              <label for="close-to-tray">{t('Close to tray')}</label>
-              <p id="close-to-tray-description" class="muted setting-description">{t('Show the tray icon while Lode is running and hide the last window when you close it. Choose Quit Lode from the tray to exit.')}</p>
-            </div>
-            <input id="close-to-tray" type="checkbox" class="settings-switch" role="switch" checked={closeToTray}
-              aria-describedby="close-to-tray-description" onchange={(event) => {
-                closeToTray = event.currentTarget.checked;
-                saveEnabledPreference(closeToTrayStorageKey, closeToTray);
-              }} />
-          </div>
-          <div class="settings-row">
-            <div>
-              <label for="minimize-to-tray">{t('Minimize to tray')}</label>
-              <p id="minimize-to-tray-description" class="muted setting-description">{t('Hide minimized windows in the system tray. Choose Open Lode from the tray to restore them.')}</p>
-            </div>
-            <input id="minimize-to-tray" type="checkbox" class="settings-switch" role="switch" checked={minimizeToTray}
-              aria-describedby="minimize-to-tray-description" onchange={(event) => {
-                minimizeToTray = event.currentTarget.checked;
-                saveEnabledPreference(minimizeToTrayStorageKey, minimizeToTray);
-              }} />
-          </div>
+          {@render settingsSwitch({
+            id: 'close-to-tray', label: t('Close to tray'), checked: closeToTray,
+            description: t('Show the tray icon while Lode is running and hide the last window when you close it. Choose Quit Lode from the tray to exit.'),
+            onchange: (checked) => {
+              closeToTray = checked;
+              saveEnabledPreference(closeToTrayStorageKey, closeToTray);
+            },
+          })}
+          {@render settingsSwitch({
+            id: 'minimize-to-tray', label: t('Minimize to tray'), checked: minimizeToTray,
+            description: t('Hide minimized windows in the system tray. Choose Open Lode from the tray to restore them.'),
+            onchange: (checked) => {
+              minimizeToTray = checked;
+              saveEnabledPreference(minimizeToTrayStorageKey, minimizeToTray);
+            },
+          })}
         </fieldset>
       {/if}
       <fieldset class="palette-group">
         <legend>{t('Editor')}</legend>
-        <div class="settings-row">
-          <div>
-            <label for="paste-options-setting">{t('Show paste options')}</label>
-            <p id="paste-options-description" class="muted setting-description">{t('Offer alternate formats next to what you just pasted.')}</p>
-          </div>
-          <input id="paste-options-setting" type="checkbox" class="settings-switch" role="switch" checked={showPasteOptions}
-            aria-describedby="paste-options-description" onchange={(event) => setShowPasteOptions(event.currentTarget.checked)} />
-        </div>
+        {@render settingsSwitch({
+          id: 'paste-options-setting', label: t('Show paste options'), checked: showPasteOptions,
+          descriptionId: 'paste-options-description', description: t('Offer alternate formats next to what you just pasted.'),
+          onchange: setShowPasteOptions,
+        })}
         <OrderedListSettings settings={orderedLists} onchange={(settings) => {
           orderedLists = settings;
           saveOrderedListSettings(settings);
@@ -9879,25 +9887,19 @@
             {/each}
           </select>
         </div>
-        <div class="settings-row">
-          <div>
-            <label for="footnote-prompt">{t('Show footnote editing prompt')}</label>
-            <p id="footnote-prompt-description" class="muted setting-description">{t('Offer to jump to the definition after typing a new footnote reference in Live Preview.')}</p>
-          </div>
-          <input id="footnote-prompt" type="checkbox" class="settings-switch" role="switch" checked={showFootnotePrompt}
-            aria-describedby="footnote-prompt-description" onchange={(event) => {
-              showFootnotePrompt = event.currentTarget.checked;
-              saveEnabledPreference(footnotePromptKey, showFootnotePrompt);
-            }} />
-        </div>
-        <div class="settings-row">
-          <div>
-            <label for="markdown-lint">{t('Markdown linting')}</label>
-            <p id="markdown-lint-description" class="muted setting-description">{t('Off by default. Flags skipped heading levels, mixed bullet markers, and trailing whitespace as you write.')}</p>
-          </div>
-          <input id="markdown-lint" type="checkbox" class="settings-switch" role="switch" checked={markdownLint}
-            aria-describedby="markdown-lint-description" onchange={toggleMarkdownLint} />
-        </div>
+        {@render settingsSwitch({
+          id: 'footnote-prompt', label: t('Show footnote editing prompt'), checked: showFootnotePrompt,
+          description: t('Offer to jump to the definition after typing a new footnote reference in Live Preview.'),
+          onchange: (checked) => {
+            showFootnotePrompt = checked;
+            saveEnabledPreference(footnotePromptKey, showFootnotePrompt);
+          },
+        })}
+        {@render settingsSwitch({
+          id: 'markdown-lint', label: t('Markdown linting'), checked: markdownLint,
+          description: t('Off by default. Flags skipped heading levels, mixed bullet markers, and trailing whitespace as you write.'),
+          onchange: toggleMarkdownLint,
+        })}
         <div class="settings-row settings-group-row">
           <div><strong>{t('Date and time formats')}</strong><p class="muted setting-description">{t('Set the formats used by the editor’s date and time insertion commands.')}</p></div>
           <button id="configure-date-formats" class="secondary"
@@ -9908,17 +9910,11 @@
         <legend>{t('Performance')}</legend>
         <div class="performance-options">
           {#if windowsDesktop}
-            <div class="settings-row">
-              <div>
-                <label for="setting-hardware-acceleration">{t('Hardware acceleration')}</label>
-                <p id="performance-hardware-acceleration" class="muted setting-description">
-                  {t('Let Windows use the GPU for the app interface and scrolling when available. Changes take effect after restarting Lode.')}
-                </p>
-              </div>
-              <input id="setting-hardware-acceleration" type="checkbox" class="settings-switch" role="switch"
-                checked={graphics?.enabled ?? true} disabled={!graphics || graphicsPending} aria-describedby="performance-hardware-acceleration"
-                onchange={(event) => updateGraphics(event.currentTarget.checked)} />
-            </div>
+            {@render settingsSwitch({
+              id: 'setting-hardware-acceleration', label: t('Hardware acceleration'), descriptionId: 'performance-hardware-acceleration',
+              description: t('Let Windows use the GPU for the app interface and scrolling when available. Changes take effect after restarting Lode.'),
+              checked: graphics?.enabled ?? true, disabled: !graphics || graphicsPending, onchange: updateGraphics,
+            })}
             {#if graphicsError}<p class="settings-error" role="alert">{graphicsError}</p>
             {:else if graphics && graphics.enabled !== graphics.enabledAtLaunch}
               <p class="muted setting-description" role="status">{t('Restart Lode to apply hardware acceleration changes.')}</p>
@@ -9942,29 +9938,21 @@
             </select>
           </div>
           {#each performanceOptions as [setting, label, description]}
-            <div class="settings-row">
-              <div>
-                <label for={`setting-${setting}`}>{label}</label>
-                <p id={`performance-${setting}`} class="muted setting-description">{description}</p>
-              </div>
-              <input id={`setting-${setting}`} type="checkbox" class="settings-switch" role="switch" checked={performanceSettings[setting]}
-                aria-describedby={`performance-${setting}`} onchange={(event) => updatePerformance(setting, event.currentTarget.checked)} />
-            </div>
+            {@render settingsSwitch({
+              id: `setting-${setting}`, label, description, descriptionId: `performance-${setting}`,
+              checked: performanceSettings[setting], onchange: (checked) => updatePerformance(setting, checked),
+            })}
           {/each}
         </div>
       </fieldset>
       {@render settingsTransfer('settings')}
       <fieldset class="palette-group">
         <legend>{t('New notes')}</legend>
-        <div class="settings-row settings-group-row">
-          <div>
-            <label for="new-note-frontmatter">{t('Add YAML frontmatter')}</label>
-            <p id="new-note-frontmatter-description" class="muted setting-description">{t('Add the creation date and blank fields to new Markdown notes. Templates override these defaults.')}</p>
-          </div>
-          <input id="new-note-frontmatter" type="checkbox" class="settings-switch" role="switch"
-            checked={model.newNoteFrontmatter.enabled} aria-describedby="new-note-frontmatter-description"
-            onchange={(event) => model.updateNewNoteFrontmatter({ ...model.newNoteFrontmatter, enabled: event.currentTarget.checked })} />
-        </div>
+        {@render settingsSwitch({
+          id: 'new-note-frontmatter', label: t('Add YAML frontmatter'), groupRow: true, checked: model.newNoteFrontmatter.enabled,
+          description: t('Add the creation date and blank fields to new Markdown notes. Templates override these defaults.'),
+          onchange: (enabled) => model.updateNewNoteFrontmatter({ ...model.newNoteFrontmatter, enabled }),
+        })}
         {#if model.newNoteFrontmatter.enabled}
           <div class="layout-controls">
             <label for="new-note-fields">{t('Frontmatter fields')}
@@ -9987,32 +9975,24 @@
           </select></label>
         </div>
         <p id="wiki-path-description" class="muted setting-description">{t('Applies to wiki link suggestions and the project link picker.')}</p>
-        <div class="settings-row settings-group-row">
-          <div>
-            <label for="update-file-links">{t('Update links after file changes')}</label>
-            <p id="update-file-links-description" class="muted setting-description">{t('Keep links in notes pointing to the same files when you move or rename a file, or create a note with a matching name.')}</p>
-          </div>
-          <input id="update-file-links" type="checkbox" class="settings-switch" role="switch"
-            checked={model.linkSettings.updateLinks} aria-describedby="update-file-links-description"
-            onchange={(event) => model.updateLinkSettings({ ...model.linkSettings, updateLinks: event.currentTarget.checked })} />
-        </div>
+        {@render settingsSwitch({
+          id: 'update-file-links', label: t('Update links after file changes'), groupRow: true, checked: model.linkSettings.updateLinks,
+          description: t('Keep links in notes pointing to the same files when you move or rename a file, or create a note with a matching name.'),
+          onchange: (updateLinks) => model.updateLinkSettings({ ...model.linkSettings, updateLinks }),
+        })}
       </fieldset>
       <fieldset class="palette-group">
         <legend>{t('File tree in {project}', { project: projectName })}</legend>
-        <div class="settings-row settings-group-row">
-          <div><label for="folder-notes">{t('Folder notes')}</label>
-            <p id="folder-notes-description" class="muted setting-description">{t('Click a folder name to open its matching note. Use the arrow or double-click the name to expand or collapse the folder.')}</p>
-          </div>
-          <input id="folder-notes" type="checkbox" class="settings-switch" role="switch" checked={treePreferences.folderNotes} aria-describedby="folder-notes-description"
-            onchange={(event) => setTreePreferences({ ...treePreferences, folderNotes: event.currentTarget.checked })} />
-        </div>
-        <div class="settings-row settings-group-row">
-          <div><label for="create-folder-notes">{t('Automatically create folder notes')}</label>
-            <p id="create-folder-notes-description" class="muted setting-description">{t('Add a blank Markdown note with the same name when you create a folder.')}</p>
-          </div>
-          <input id="create-folder-notes" type="checkbox" class="settings-switch" role="switch" checked={treePreferences.createFolderNotes} aria-describedby="create-folder-notes-description"
-            onchange={(event) => setTreePreferences({ ...treePreferences, createFolderNotes: event.currentTarget.checked })} />
-        </div>
+        {@render settingsSwitch({
+          id: 'folder-notes', label: t('Folder notes'), groupRow: true, checked: treePreferences.folderNotes,
+          description: t('Click a folder name to open its matching note. Use the arrow or double-click the name to expand or collapse the folder.'),
+          onchange: (folderNotes) => setTreePreferences({ ...treePreferences, folderNotes }),
+        })}
+        {@render settingsSwitch({
+          id: 'create-folder-notes', label: t('Automatically create folder notes'), groupRow: true, checked: treePreferences.createFolderNotes,
+          description: t('Add a blank Markdown note with the same name when you create a folder.'),
+          onchange: (createFolderNotes) => setTreePreferences({ ...treePreferences, createFolderNotes }),
+        })}
       </fieldset>
       {#if model.vault}
         {@const location = treePreferences.attachments}
