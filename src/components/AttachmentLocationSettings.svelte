@@ -1,0 +1,39 @@
+<script lang="ts">
+  import Paperclip from '@lucide/svelte/icons/paperclip';
+  import { t } from '../lib/i18n.svelte';
+  import { attachmentFolder, type AttachmentLocation } from '../lib/attachments';
+
+  let { projectName, location, defaultSharedFolder, attachmentFolders, activePath, busy, onchange, oninspect }: {
+    projectName: string;
+    location: AttachmentLocation;
+    defaultSharedFolder: string;
+    attachmentFolders: string[];
+    activePath: string | undefined;
+    busy: boolean;
+    onchange: (location: AttachmentLocation) => void;
+    oninspect: (trigger: HTMLButtonElement) => void;
+  } = $props();
+</script>
+
+<fieldset class="palette-group">
+  <legend>{t('Attachments in {project}', { project: projectName })}</legend>
+  <div class="layout-controls">
+    <label for="attachment-location">{t('Save new attachments')}<select id="attachment-location" value={location.mode} onchange={(event) => {
+      const mode = event.currentTarget.value;
+      if (mode === 'shared') onchange({ mode, folder: defaultSharedFolder });
+      else if (mode === 'note' || mode === 'subfolder') onchange({ mode });
+    }}>
+      <option value="note">{t('Beside the note')}</option>
+      <option value="subfolder">{t('In an Attachments subfolder beside the note')}</option>
+      <option value="shared">{t('In one shared project folder')}</option>
+    </select></label>
+    {#if location.mode === 'shared'}
+      <label>{t('Shared folder')}<select value={location.folder} onchange={(event) => onchange({ mode: 'shared', folder: event.currentTarget.value })}>
+        {#each attachmentFolders as folder (folder)}<option value={folder}>{folder}</option>{/each}
+      </select></label>
+    {/if}
+  </div>
+  {#if activePath}<p class="muted setting-description">{t('Save new attachments')} {t("to")} <strong>{attachmentFolder(activePath, location) || 'the project root'}</strong>.</p>{/if}
+  <button id="open-attachment-inspector" class="secondary" disabled={busy}
+    onclick={(event) => oninspect(event.currentTarget)}><Paperclip size={15} /> {t("Attachment inspector")}</button>
+</fieldset>

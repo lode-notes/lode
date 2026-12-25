@@ -89,9 +89,17 @@
   import VaultChangeReview from './components/VaultChangeReview.svelte';
   import type { VaultChange } from './lib/vault-change';
   import AboutSettings from './components/AboutSettings.svelte';
+  import AppUpdateSettings from './components/AppUpdateSettings.svelte';
+  import AttachmentLocationSettings from './components/AttachmentLocationSettings.svelte';
+  import DesktopTraySettings from './components/DesktopTraySettings.svelte';
+  import EditorCaretSettings from './components/EditorCaretSettings.svelte';
+  import EditorSettings from './components/EditorSettings.svelte';
+  import FileTreeSettings from './components/FileTreeSettings.svelte';
+  import LinkSettings from './components/LinkSettings.svelte';
+  import MenuSettings from './components/MenuSettings.svelte';
   import NetworkSettings from './components/NetworkSettings.svelte';
   import NewNoteSettings from './components/NewNoteSettings.svelte';
-  import { settingsSwitch } from './components/SettingsSwitch.svelte';
+  import PerformanceSettingsPanel from './components/PerformanceSettingsPanel.svelte';
   import { networkSettings } from './lib/network-settings.svelte';
   import BackupSettings from './components/BackupSettings.svelte';
   import LodeSyncSettings from './components/LodeSyncSettings.svelte';
@@ -99,7 +107,6 @@
   import LayoutSettings from './components/LayoutSettings.svelte';
   import KeyboardSettingsPanel from './components/KeyboardSettings.svelte';
   import SettingsWindow, { isSettingsPage, type SettingsPage } from './components/SettingsWindow.svelte';
-  import OrderedListSettings from './components/OrderedListSettings.svelte';
   import SettingsBackButton from './components/SettingsBackButton.svelte';
   import BuiltInPluginSettings from './components/BuiltInPluginSettings.svelte';
   import { builtInSettingsPrefix, journalKinds, journalLabels, loadBuiltInSettings } from './lib/built-in-settings';
@@ -125,7 +132,7 @@
   import { dismissOnBackdrop } from './lib/dialog-backdrop';
   import { loadPerformanceSettings, normalizePerformanceSettings, savePerformanceSetting } from './lib/performance-settings';
   import type { PerformanceSetting, PerformanceSettings } from './lib/performance-settings';
-  import type { ContextAction, ContextMenuItem, ContextMenuMode, ContextMenuRequest } from './lib/context-menu';
+  import type { ContextAction, ContextMenuItem, ContextMenuRequest } from './lib/context-menu';
   import type { ExportLayout, ExportSource } from './lib/document-export';
   import { commandLabel } from './lib/command-labels.svelte';
   import { localizePluginLabel } from './lib/plugin-labels.svelte';
@@ -239,7 +246,7 @@
   import { focusedMarkdownBlock, headingId, noteBlockAt, noteFragment, noteOutline, shiftSectionHeadingLevels } from './lib/markdown';
   import { taskMarkerChange } from './lib/markdown-tasks';
   import { contentsChange, dateFormatsKey, defaultDateFormats, footnoteDestination, loadDateFormats, namedFootnoteEdits, projectLinkMarkdown } from './lib/note-insertions';
-  import { footnotePromptKey, loadNewFootnotePlacement, newFootnotePlacementKey, newFootnotePlacements, normalizeNewFootnotePlacement } from './lib/footnote-placement';
+  import { footnotePromptKey, loadNewFootnotePlacement, newFootnotePlacementKey } from './lib/footnote-placement';
   import { formatLocalDate } from './lib/local-date';
   import type { DateInsertion, ProjectLinkChoice } from './lib/note-insertions';
   import { moveSection } from './lib/outline';
@@ -474,13 +481,6 @@
     { id: 'source', title: t('Source'), icon: CodeXml },
     { id: 'split', title: t('Split'), icon: SquareSplitHorizontal },
     { id: 'read', title: t('Read'), icon: BookOpen },
-  ] as const);
-  const performanceOptions = $derived([
-    ['popupBlur', t('Blur behind dialogs'), t('Blur the workspace behind dialogs and sidebar drawers.')],
-    ['hoverPreviews', t('Hover previews'), t('Preview linked notes on hover.')],
-    ['smoothScrolling', t('Smooth navigation scrolling'), t('Animate jumps in Reading view and sidebars.')],
-    ['graphAcceleration', t('Accelerate graph rendering'), t('On by default. Use WebGL for graph lines and distant nodes when supported, with a Canvas 2D fallback.')],
-    ['canvasAcceleration', t('Accelerate Canvas pan and zoom'), t('On by default. Let the webview composite Canvas cards and connections as one layer while panning and zooming.')],
   ] as const);
 
   const modalTitles = { new: 'New note', 'linked-note': 'Create linked note', rename: 'Rename note', 'rename-attachment': 'Rename attachment', move: 'Move files', 'format-markdown': 'Format Markdown', 'new-folder': 'New folder', 'rename-folder': 'Rename folder', duplicate: 'Duplicate note', 'recent-vaults': 'Open project', paste: 'Paste Lab', 'import-pdf': 'Import PDF', appearance: 'Appearance', 'heading-color': 'Heading color', layout: 'Layout', settings: 'Settings', advanced: 'Advanced settings', recovery: 'File Recovery', compare: 'Compare versions', workspaces: 'Workspaces', export: 'Print and export', properties: 'Note properties', 'add-alias': 'Add alias', 'add-tag': 'Add tag', 'rename-tag': 'Rename tag', 'insert-template': 'Insert template', 'new-template': 'Create template', 'note-from-template': 'New note from template', 'daily-template': 'Create today’s note', 'extract-note': 'Extract to a new note', 'merge-notes': 'Merge notes' };
@@ -9772,249 +9772,59 @@
         </select>
       </div>
       {#if desktopWindow}
-        <fieldset class="palette-group">
-          <legend>{t('Updates')}</legend>
-          <div class="settings-row settings-group-row">
-            <div>
-              <strong>{t('Lode updates')}</strong>
-              <p class="muted setting-description" role="status">
-                {#if downloadingAppUpdate}{t('Downloading or installing the update…')}
-                {:else if checkingAppUpdates}{t('Checking for updates…')}
-                {:else if appUpdateError}{appUpdateError}
-                {:else if !appUpdateResult}{t('Check for a new Lode release.')}
-                {:else if appUpdateResult.downloaded && appUpdateResult.tag}{t('Lode {version} is ready to install.', { version: appUpdateResult.tag })}
-                {:else if appUpdateResult.tag}{t('Lode {version} is available.', { version: appUpdateResult.tag })}
-                {:else}{t("Lode is up to date.")}{/if}
-              </p>
-            </div>
-            <button class="secondary" disabled={networkSettings.offline || checkingAppUpdates || downloadingAppUpdate} onclick={() => checkForAppUpdates()}>{t('Check for updates')}</button>
-          </div>
-          {#if !checkingAppUpdates && appUpdateResult?.tag}
-            {@const tag = appUpdateResult.tag}
-            {#if appUpdaterAvailable}
-              <button class="primary" disabled={downloadingAppUpdate || (networkSettings.offline && !appUpdateResult.downloaded)} onclick={() => downloadAppUpdate(true)}>
-                {appUpdateResult.downloaded ? t('Restart and update') : t('Download and update')}
-              </button>
-            {:else}
-              <button class="secondary" onclick={() => openAppRelease(tag)}>{t('View release on GitHub')}</button>
-            {/if}
-          {/if}
-          {#if appUpdaterAvailable}
-            {@render settingsSwitch({
-              id: 'auto-install-app-updates', label: t('Automatically install updates'), checked: autoInstallAppUpdates,
-              description: t('Check daily, download in the background, and install when you quit Lode.'),
-              onchange: (checked) => {
-                autoInstallAppUpdates = checked;
-                saveEnabledPreference(autoInstallAppUpdatesKey, autoInstallAppUpdates);
-                if (autoInstallAppUpdates) void checkForAppUpdates();
-              },
-            })}
-          {/if}
-          {@render settingsSwitch({
-            id: 'auto-check-app-updates', label: t('Automatically check for updates'),
-            description: t('Check once a day while Lode is running.'),
-            checked: autoCheckAppUpdates || (appUpdaterAvailable && autoInstallAppUpdates),
-            disabled: appUpdaterAvailable && autoInstallAppUpdates,
-            onchange: (checked) => {
-              autoCheckAppUpdates = checked;
-              saveEnabledPreference(autoCheckAppUpdatesKey, autoCheckAppUpdates);
-              checkDailyAppUpdate();
-            },
-          })}
-        </fieldset>
-        <fieldset class="palette-group">
-          <legend>{t('Desktop')}</legend>
-          {@render settingsSwitch({
-            id: 'close-to-tray', label: t('Close to tray'), checked: closeToTray,
-            description: t('Show the tray icon while Lode is running and hide the last window when you close it. Choose Quit Lode from the tray to exit.'),
-            onchange: (checked) => {
-              closeToTray = checked;
-              saveEnabledPreference(closeToTrayStorageKey, closeToTray);
-            },
-          })}
-          {@render settingsSwitch({
-            id: 'minimize-to-tray', label: t('Minimize to tray'), checked: minimizeToTray,
-            description: t('Hide minimized windows in the system tray. Choose Open Lode from the tray to restore them.'),
-            onchange: (checked) => {
-              minimizeToTray = checked;
-              saveEnabledPreference(minimizeToTrayStorageKey, minimizeToTray);
-            },
-          })}
-        </fieldset>
+        <AppUpdateSettings offline={networkSettings.offline} {checkingAppUpdates} {downloadingAppUpdate}
+          {appUpdateError} {appUpdateResult} {appUpdaterAvailable} {autoInstallAppUpdates} {autoCheckAppUpdates}
+          oncheck={() => checkForAppUpdates()} oninstall={() => downloadAppUpdate(true)} onrelease={openAppRelease}
+          onautoinstall={(checked) => {
+            autoInstallAppUpdates = checked;
+            saveEnabledPreference(autoInstallAppUpdatesKey, autoInstallAppUpdates);
+            if (autoInstallAppUpdates) void checkForAppUpdates();
+          }}
+          onautocheck={(checked) => {
+            autoCheckAppUpdates = checked;
+            saveEnabledPreference(autoCheckAppUpdatesKey, autoCheckAppUpdates);
+            checkDailyAppUpdate();
+          }} />
+        <DesktopTraySettings {closeToTray} {minimizeToTray}
+          onclosechange={(checked) => {
+            closeToTray = checked;
+            saveEnabledPreference(closeToTrayStorageKey, closeToTray);
+          }}
+          onminimizechange={(checked) => {
+            minimizeToTray = checked;
+            saveEnabledPreference(minimizeToTrayStorageKey, minimizeToTray);
+          }} />
       {/if}
-      <fieldset class="palette-group">
-        <legend>{t('Editor')}</legend>
-        {@render settingsSwitch({
-          id: 'paste-options-setting', label: t('Show paste options'), checked: showPasteOptions,
-          descriptionId: 'paste-options-description', description: t('Offer alternate formats next to what you just pasted.'),
-          onchange: setShowPasteOptions,
-        })}
-        <OrderedListSettings settings={orderedLists} onchange={(settings) => {
+      <EditorSettings {showPasteOptions} {orderedLists} {newFootnotePlacement} {showFootnotePrompt} {markdownLint}
+        onpasteoptions={setShowPasteOptions} onmarkdownlint={toggleMarkdownLint} ondateformats={openDateFormats}
+        onorderedlists={(settings) => {
           orderedLists = settings;
           saveOrderedListSettings(settings);
+        }}
+        onfootnoteplacement={(placement) => {
+          newFootnotePlacement = placement;
+          try { localStorage.setItem(newFootnotePlacementKey, newFootnotePlacement); } catch { /* Storage unavailable */ }
+        }}
+        onfootnoteprompt={(checked) => {
+          showFootnotePrompt = checked;
+          saveEnabledPreference(footnotePromptKey, showFootnotePrompt);
         }} />
-        <div class="settings-row">
-          <div>
-            <label for="new-footnote-placement">{t('New footnote placement')}</label>
-            <p id="new-footnote-placement-description" class="muted setting-description">{t('Where to put new definitions when the note has no footnote placement of its own.')}</p>
-          </div>
-          <select id="new-footnote-placement" value={newFootnotePlacement} aria-describedby="new-footnote-placement-description" onchange={(event) => {
-            newFootnotePlacement = normalizeNewFootnotePlacement(event.currentTarget.value);
-            try { localStorage.setItem(newFootnotePlacementKey, newFootnotePlacement); } catch { /* Storage unavailable */ }
-          }}>
-            {#each newFootnotePlacements as placement (placement)}
-              <option value={placement}>{placement === 'document' ? t('End of note') : placement === 'h1' ? t('End of Heading 1 section') : t('End of current heading section')}</option>
-            {/each}
-          </select>
-        </div>
-        {@render settingsSwitch({
-          id: 'footnote-prompt', label: t('Show footnote editing prompt'), checked: showFootnotePrompt,
-          description: t('Offer to jump to the definition after typing a new footnote reference in Live Preview.'),
-          onchange: (checked) => {
-            showFootnotePrompt = checked;
-            saveEnabledPreference(footnotePromptKey, showFootnotePrompt);
-          },
-        })}
-        {@render settingsSwitch({
-          id: 'markdown-lint', label: t('Markdown linting'), checked: markdownLint,
-          description: t('Off by default. Flags skipped heading levels, mixed bullet markers, and trailing whitespace as you write.'),
-          onchange: toggleMarkdownLint,
-        })}
-        <div class="settings-row settings-group-row">
-          <div><strong>{t('Date and time formats')}</strong><p class="muted setting-description">{t('Set the formats used by the editor’s date and time insertion commands.')}</p></div>
-          <button id="configure-date-formats" class="secondary"
-            onclick={(event) => openDateFormats(event.currentTarget)}>{t('Configure date and time formats')}</button>
-        </div>
-      </fieldset>
-      <fieldset class="palette-group">
-        <legend>{t('Performance')}</legend>
-        <div class="performance-options">
-          {#if windowsDesktop}
-            {@render settingsSwitch({
-              id: 'setting-hardware-acceleration', label: t('Hardware acceleration'), descriptionId: 'performance-hardware-acceleration',
-              description: t('Let Windows use the GPU for the app interface and scrolling when available. Changes take effect after restarting Lode.'),
-              checked: graphics?.enabled ?? true, disabled: !graphics || graphicsPending, onchange: updateGraphics,
-            })}
-            {#if graphicsError}<p class="settings-error" role="alert">{graphicsError}</p>
-            {:else if graphics && graphics.enabled !== graphics.enabledAtLaunch}
-              <p class="muted setting-description" role="status">{t('Restart Lode to apply hardware acceleration changes.')}</p>
-            {/if}
-          {/if}
-          <div class="settings-row">
-            <div>
-              <label for="setting-animations">{t('Interface animations')}</label>
-              <p id="performance-animations" class="muted setting-description">
-                {t('Animate sidebars and allow the editor caret to blink. System follows your device’s reduced-motion preference.')}
-              </p>
-            </div>
-            <select id="setting-animations" value={String(performanceSettings.animations)} aria-describedby="performance-animations"
-              onchange={(event) => {
-                const { value } = event.currentTarget;
-                updatePerformance('animations', value === 'system' ? 'system' : value === 'true');
-              }}>
-              <option value="system">{t('System')}</option>
-              <option value="true">{t('On')}</option>
-              <option value="false">{t('Off')}</option>
-            </select>
-          </div>
-          {#each performanceOptions as [setting, label, description]}
-            {@render settingsSwitch({
-              id: `setting-${setting}`, label, description, descriptionId: `performance-${setting}`,
-              checked: performanceSettings[setting], onchange: (checked) => updatePerformance(setting, checked),
-            })}
-          {/each}
-        </div>
-      </fieldset>
+      <PerformanceSettingsPanel settings={performanceSettings} {windowsDesktop} {graphics} {graphicsPending} {graphicsError}
+        onchange={updatePerformance} ongraphics={updateGraphics} />
       {@render settingsTransfer('settings')}
       <NewNoteSettings settings={model.newNoteFrontmatter} onchange={(settings) => model.updateNewNoteFrontmatter(settings)} />
-      <fieldset class="palette-group">
-        <legend>{t('Links')}</legend>
-        <div class="layout-controls">
-          <label>{t('New wiki link paths')}<select value={model.linkSettings.wikiPathStyle} aria-describedby="wiki-path-description"
-            onchange={(event) => model.updateLinkSettings({ ...model.linkSettings,
-              wikiPathStyle: event.currentTarget.value === 'project' ? 'project' : 'shortest' })}>
-            <option value="shortest">{t('Shortest unique path')}</option>
-            <option value="project">{t('Full project path')}</option>
-          </select></label>
-        </div>
-        <p id="wiki-path-description" class="muted setting-description">{t('Applies to wiki link suggestions and the project link picker.')}</p>
-        {@render settingsSwitch({
-          id: 'update-file-links', label: t('Update links after file changes'), groupRow: true, checked: model.linkSettings.updateLinks,
-          description: t('Keep links in notes pointing to the same files when you move or rename a file, or create a note with a matching name.'),
-          onchange: (updateLinks) => model.updateLinkSettings({ ...model.linkSettings, updateLinks }),
-        })}
-      </fieldset>
-      <fieldset class="palette-group">
-        <legend>{t('File tree in {project}', { project: projectName })}</legend>
-        {@render settingsSwitch({
-          id: 'folder-notes', label: t('Folder notes'), groupRow: true, checked: treePreferences.folderNotes,
-          description: t('Click a folder name to open its matching note. Use the arrow or double-click the name to expand or collapse the folder.'),
-          onchange: (folderNotes) => setTreePreferences({ ...treePreferences, folderNotes }),
-        })}
-        {@render settingsSwitch({
-          id: 'create-folder-notes', label: t('Automatically create folder notes'), groupRow: true, checked: treePreferences.createFolderNotes,
-          description: t('Add a blank Markdown note with the same name when you create a folder.'),
-          onchange: (createFolderNotes) => setTreePreferences({ ...treePreferences, createFolderNotes }),
-        })}
-      </fieldset>
+      <LinkSettings settings={model.linkSettings} onchange={(settings) => model.updateLinkSettings(settings)} />
+      <FileTreeSettings {projectName} settings={treePreferences} onchange={setTreePreferences} />
       {#if model.vault}
-        {@const location = treePreferences.attachments}
-        <fieldset class="palette-group">
-          <legend>{t('Attachments in {project}', { project: model.vault.name })}</legend>
-          <div class="layout-controls">
-            <label for="attachment-location">{t('Save new attachments')}<select id="attachment-location" value={location.mode} onchange={(event) => {
-              const mode = event.currentTarget.value;
-              if (mode === 'shared') setAttachmentLocation({ mode, folder: defaultSharedFolder });
-              else if (mode === 'note' || mode === 'subfolder') setAttachmentLocation({ mode });
-            }}>
-              <option value="note">{t('Beside the note')}</option>
-              <option value="subfolder">{t('In an Attachments subfolder beside the note')}</option>
-              <option value="shared">{t('In one shared project folder')}</option>
-            </select></label>
-            {#if location.mode === 'shared'}
-              <label>{t('Shared folder')}<select value={location.folder} onchange={(event) => setAttachmentLocation({ mode: 'shared', folder: event.currentTarget.value })}>
-                {#each attachmentFolders as folder (folder)}<option value={folder}>{folder}</option>{/each}
-              </select></label>
-            {/if}
-          </div>
-          {#if activePath}<p class="muted setting-description">{t('Save new attachments')} {t("to")} <strong>{attachmentFolder(activePath, location) || 'the project root'}</strong>.</p>{/if}
-          <button id="open-attachment-inspector" class="secondary" disabled={model.busy}
-            onclick={(event) => showModal('attachment-inspector', event.currentTarget)}><Paperclip size={15} /> {t("Attachment inspector")}</button>
-        </fieldset>
+        <AttachmentLocationSettings projectName={model.vault.name} location={treePreferences.attachments}
+          {defaultSharedFolder} {attachmentFolders} {activePath} busy={model.busy}
+          onchange={setAttachmentLocation} oninspect={(trigger) => showModal('attachment-inspector', trigger)} />
       {/if}
-      <fieldset class="palette-group">
-        <legend>{t('Editor')} {t("caret")}</legend>
-        <div class="layout-controls">
-          <label>{t('Insert caret')}<select value={caretPreferences.shape}
-            onchange={(event) => updateCaret({ shape: event.currentTarget.value as CaretPreferences['shape'] })}>
-            <option value="bar">{t('Bar')}</option>
-            <option value="block">{t('Block')}</option>
-            <option value="underline">{t('Underline')}</option>
-          </select></label>
-          <label>{t('Typing mode')}<select value={caretPreferences.overwrite ? 'overwrite' : 'insert'}
-            onchange={(event) => updateCaret({ overwrite: event.currentTarget.value === 'overwrite' })}>
-            <option value="insert">{t('Insert')}</option>
-            <option value="overwrite">{t('Overwrite')}</option>
-          </select></label>
-          <label class="check-label"><input type="checkbox" class="settings-switch" checked={caretPreferences.blink}
-            onchange={(event) => updateCaret({ blink: event.currentTarget.checked })} /> {t("Blink caret")}</label>
-        </div>
-        <p class="muted setting-description">{t('Overwrite')} {t("uses a block caret. Blinking also requires Interface animations to be active.")}</p>
-      </fieldset>
-      <fieldset class="palette-group">
-        <legend>{t('Menus')}</legend>
-        <div class="layout-controls">
-          <label>{t('Right-click menu')}<select value={contextMenuMode} onchange={(event) => {
-            const mode: ContextMenuMode = event.currentTarget.value === 'advanced' ? 'advanced' : 'simple';
-            contextMenuMode = mode;
-            saveContextMenuMode(mode);
-          }}>
-            <option value="simple">{t('Simple')}</option>
-            <option value="advanced">{t('Advanced')}</option>
-          </select></label>
-        </div>
-        <p class="muted setting-description">{t('Advanced')} {t("adds formatting, note search, and link and file actions.")}</p>
-      </fieldset>
+      <EditorCaretSettings settings={caretPreferences} onchange={updateCaret} />
+      <MenuSettings mode={contextMenuMode} onchange={(mode) => {
+        contextMenuMode = mode;
+        saveContextMenuMode(mode);
+      }} />
       <div class="settings-row">
          <div><strong>{t('Guided tour')}</strong><p class="muted setting-description">{t('Open a project, write in Markdown, and get to know the workspace.')} <DocsLink path="/start/quick-start/">{t('Quick start guide')}</DocsLink></p></div>
          <button id="start-settings-tour" class="secondary" disabled={model.managingFiles || settingsTransferBusy}
