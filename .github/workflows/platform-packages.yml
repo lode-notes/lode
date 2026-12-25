@@ -24,9 +24,13 @@ jobs:
         include:
           - runner: ubuntu-22.04
             arch: amd64
+            appimage-arch: x86_64
+            appimage-suffix: amd64
             checksums: SHA256SUMS-linux.txt
           - runner: ubuntu-22.04-arm
             arch: arm64
+            appimage-arch: aarch64
+            appimage-suffix: aarch64
             checksums: SHA256SUMS-linux-arm64.txt
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -36,6 +40,8 @@ jobs:
       FLATPAK_REPO_URL: ${{ matrix.arch == 'amd64' && github.event_name == 'release' && !github.event.release.prerelease && vars.LODE_FLATPAK_REPO_URL || '' }}
       BUILD_UPDATER: ${{ matrix.arch == 'amd64' && github.repository == 'lode-notes/lode' && github.event_name == 'release' && !github.event.release.prerelease && vars.LODE_UPDATER_PUBLIC_KEY != '' }}
       PACKAGE_ARCH: ${{ matrix.arch }}
+      APPIMAGE_ARCH: ${{ matrix.appimage-arch }}
+      APPIMAGE_SUFFIX: ${{ matrix.appimage-suffix }}
       LINUX_CHECKSUMS: ${{ matrix.checksums }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -59,7 +65,7 @@ jobs:
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-            flatpak ostree desktop-file-utils xvfb xdotool dbus
+            flatpak ostree desktop-file-utils xvfb xdotool dbus zsync
       - run: rustup update stable --no-self-update
       - run: npm ci
       - name: Build the Linux packages
@@ -68,12 +74,61 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ env.BUILD_UPDATER == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ env.BUILD_UPDATER == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: |
+          version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
+          repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          export LDAI_UPDATE_INFORMATION="gh-releases-zsync|${GITHUB_REPOSITORY%/*}|${GITHUB_REPOSITORY#*/}|latest|Lode_*_${APPIMAGE_SUFFIX}.AppImage.zsync"
+          # Tauri shares its Debian desktop entry template with the AppImage.
+          export LODE_DESKTOP_TEMPLATE="$RUNNER_TEMP/lode.desktop"
+          cat > "$LODE_DESKTOP_TEMPLATE" <<EOF
+          [Desktop Entry]
+          Categories={{categories}}
+          {{#if comment}}
+          Comment={{comment}}
+          {{/if}}
+          Exec={{exec}}{{exec_arg}}
+          StartupWMClass={{exec}}
+          Icon={{icon}}
+          Name={{name}}
+          Terminal=false
+          Type=Application
+          {{#if mime_type}}
+          MimeType={{mime_type}}
+          {{/if}}
+          X-AppImage-Homepage=$repo_url
+          X-AppImage-Name={{name}}
+          X-AppImage-Version=$version
+          X-AppImage-Arch=$APPIMAGE_ARCH
+          X-AppImage-UpdateURL=$repo_url
+          EOF
+          desktop_config=$(node -p 'JSON.stringify({bundle:{linux:{deb:{desktopTemplate:process.env.LODE_DESKTOP_TEMPLATE}}}})')
           updater_config=()
           if [[ "$BUILD_UPDATER" == true ]]; then
             node scripts/updater-config.mjs "$RUNNER_TEMP/lode-updater.json"
             updater_config=(--config "$RUNNER_TEMP/lode-updater.json")
           fi
-          npm run tauri -- build "${updater_config[@]}" --bundles deb,appimage,rpm -- --locked
+          npm run tauri -- build --config "$desktop_config" "${updater_config[@]}" --bundles deb,appimage,rpm -- --locked
+      - name: Generate and verify AppImage update metadata
+        run: |
+          version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
+          repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          filename="Lode_${version}_${APPIMAGE_SUFFIX}.AppImage"
+          appimage="$PWD/src-tauri/target/release/bundle/appimage/$filename"
+          expected="gh-releases-zsync|${GITHUB_REPOSITORY%/*}|${GITHUB_REPOSITORY#*/}|latest|Lode_*_${APPIMAGE_SUFFIX}.AppImage.zsync"
+          test "$("$appimage" --appimage-updateinformation)" = "$expected"
+          # Generate from the final AppImage and put the sidecar alongside it.
+          zsyncmake -u "$filename" -o "$appimage.zsync" "$appimage"
+          test -s "$appimage.zsync"
+          LC_ALL=C grep -aFxq "URL: $filename" "$appimage.zsync"
+          LC_ALL=C grep -aFxq "Length: $(stat -c %s "$appimage")" "$appimage.zsync"
+          cd "$(mktemp -d)"
+          "$appimage" --appimage-extract Lode.desktop >/dev/null
+          "$appimage" --appimage-extract usr/share/applications/Lode.desktop >/dev/null
+          desktop=squashfs-root/Lode.desktop
+          grep -Fx "X-AppImage-Homepage=$repo_url" "$desktop"
+          grep -Fx 'X-AppImage-Name=Lode' "$desktop"
+          grep -Fx "X-AppImage-Version=$version" "$desktop"
+          grep -Fx "X-AppImage-Arch=$APPIMAGE_ARCH" "$desktop"
+          grep -Fx "X-AppImage-UpdateURL=$repo_url" "$desktop"
       - name: Launch the AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
@@ -159,13 +214,14 @@ jobs:
           mkdir -p "$packages"
           cp src-tauri/target/release/bundle/deb/*.deb "$packages/"
           cp src-tauri/target/release/bundle/appimage/*.AppImage "$packages/"
+          cp src-tauri/target/release/bundle/appimage/*.AppImage.zsync "$packages/"
           cp src-tauri/target/release/bundle/rpm/*.rpm "$packages/"
           if [[ "$BUILD_UPDATER" == true ]]; then
             cp src-tauri/target/release/bundle/appimage/*.AppImage.sig "$packages/"
           fi
           cd "$packages"
           shopt -s nullglob
-          sha256sum *.deb *.AppImage *.AppImage.sig *.rpm *.flatpak *.flatpakref > "$LINUX_CHECKSUMS"
+          sha256sum *.deb *.AppImage *.AppImage.zsync *.AppImage.sig *.rpm *.flatpak *.flatpakref > "$LINUX_CHECKSUMS"
       - name: Install and launch the Flatpak
         run: |
           sudo systemctl start dbus.service
@@ -255,7 +311,7 @@ jobs:
           pending=()
           checksums=()
           shopt -s nullglob
-          for asset in *.deb *.AppImage *.AppImage.sig *.rpm *.flatpak *.flatpakref SHA256SUMS-linux*.txt; do
+          for asset in *.deb *.AppImage *.AppImage.zsync *.AppImage.sig *.rpm *.flatpak *.flatpakref SHA256SUMS-linux*.txt; do
             published=$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | (.digest // "unknown")' <<< "$release")
             digest=$(sha256sum "$asset" | cut -d ' ' -f1)
             if [[ -z "$published" ]]; then
