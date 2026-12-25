@@ -434,6 +434,16 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .source-editor[data-caret-shape='underline'] .cm-cursor { width: max(7px, 1ch); border-left: 0; margin-left: 0; }
 .source-editor[data-caret-shape='block'] .cm-cursor { border: 2px solid var(--editor-caret); background: var(--editor-caret-fill); }
 .source-editor[data-caret-shape='underline'] .cm-cursor { border-bottom: 3px solid var(--editor-caret); }
+@supports (color: color-mix(in srgb, black, white)) {
+  .source-editor[data-custom-caret-color] {
+    --editor-caret-fill: color-mix(in srgb, var(--editor-caret) 30%, transparent);
+  }
+}
+.source-editor .cm-editor.cm-focused .cm-fat-cursor {
+  background: var(--editor-caret);
+  color: var(--paper) !important;
+}
+.source-editor .cm-editor:not(.cm-focused) .cm-fat-cursor { outline-color: var(--editor-caret); }
 .source-editor.steady-caret .cm-cursorLayer,
 :root[data-no-animations] .source-editor .cm-cursorLayer { animation: none !important; }
 .source-editor .cm-line { padding: 0; }

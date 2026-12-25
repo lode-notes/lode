@@ -226,6 +226,7 @@
   const colors = new Compartment();
   const vim = new Compartment();
   const vimEnabled = $derived(keyboard.vim && !readonly);
+  const caretColor = $derived((vimEnabled ? caret.vimColor : undefined) ?? caret.color);
   let vimMode = $state<VimMode>();
   const vimBlocksTyping = $derived(vimMode !== undefined && vimMode !== 'Insert');
 
@@ -1951,6 +1952,7 @@
 {/if}
 <div class="source-editor" data-lode-part={live ? 'live-editor' : 'source-editor'} class:live-editor={live} class:steady-caret={!caret.blink}
   class:typewriter class:writing-context={!!scrollContext}
+  style:--editor-caret={caretColor} data-custom-caret-color={caretColor ? '' : undefined}
   data-caret-shape={!vimEnabled && caret.overwrite ? 'block' : caret.shape} bind:this={parent}></div>
 {#if hasPluginFixes && !readonly && !distractionFree}
   <div class="markdown-lint">

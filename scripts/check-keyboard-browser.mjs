@@ -6,6 +6,74 @@ import { createServer, preview } from 'vite';
 const serverOptions = { port: 0, strictPort: false };
 const testServer = () => process.env.LODE_TEST_PRODUCTION ? preview({ preview: serverOptions }) : createServer({ server: serverOptions });
 
+test('caret colors apply to regular and Vim cursors, persist, and reset', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.setDefaultTimeout(8000);
+    const url = new URL(server.resolvedUrls.local[0]);
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
+    await page.addInitScript(() => localStorage.setItem('lode.guided-tour.v1', 'seen'));
+    await page.goto(url.href, { timeout: 30000 });
+
+    const editor = page.getByRole('textbox', { name: 'Markdown editor', exact: true });
+    const general = page.getByRole('dialog', { name: 'General', exact: true });
+    const openSettings = () => page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const closeSettings = async () => {
+      await page.getByRole('button', { name: 'Close dialog' }).click();
+      await editor.click();
+    };
+    const bar = '.cm-focused .cm-cursor.cm-cursor-primary';
+    const block = '.cm-focused .cm-fat-cursor.cm-cursor-primary';
+    const expectColor = (selector, property, color) => page.waitForFunction(
+      ([selector, property, color]) => {
+        const cursor = document.querySelector(selector);
+        return cursor && getComputedStyle(cursor)[property] === color;
+      }, [selector, property, color], { timeout: 8000 },
+    );
+    const custom = 'rgb(18, 171, 52)';
+    const vim = 'rgb(237, 107, 47)';
+
+    await editor.click();
+    const themeColor = await page.locator(bar).evaluate((el) => getComputedStyle(el).borderLeftColor);
+    await openSettings();
+    await general.getByLabel('Caret color', { exact: true }).fill('#12ab34');
+    await closeSettings();
+    await expectColor(bar, 'borderLeftColor', custom);
+
+    await openSettings();
+    await general.getByRole('button', { name: 'Keyboard shortcuts', exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Vim-style editing' }).check();
+    await closeSettings();
+    await expectColor(block, 'backgroundColor', custom);
+
+    await openSettings();
+    await general.getByLabel('Vim caret color', { exact: true }).fill('#ed6b2f');
+    await closeSettings();
+    await expectColor(block, 'backgroundColor', vim);
+    await page.keyboard.press('i');
+    await expectColor(bar, 'borderLeftColor', vim);
+
+    await page.reload({ timeout: 30000 });
+    await editor.click();
+    await expectColor(block, 'backgroundColor', vim);
+    await openSettings();
+    await general.getByRole('button', { name: 'Reset Vim caret color' }).click();
+    await closeSettings();
+    await expectColor(block, 'backgroundColor', custom);
+    await openSettings();
+    await general.getByRole('button', { name: 'Reset caret color', exact: true }).click();
+    await closeSettings();
+    await expectColor(block, 'backgroundColor', themeColor);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test('Vim mode is opt-in and supports motions, visual selections, and saved mappings', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;

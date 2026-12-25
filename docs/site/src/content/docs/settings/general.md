@@ -31,6 +31,7 @@ Turn on **Allow remote media** to load supported HTTPS images, audio, and video 
 - Turn on **Editor → Markdown linting** to show diagnostics as you write. The formatter controls optional checks and can preview changes across the project. [Lint and format Markdown](../notes/editing.md#lint-and-format-markdown)
 - Choose **Editor → Configure date and time formats** to set how Lode inserts the local date, time, and timestamp. Clear a field and save to restore its default. [Date and time tokens](../notes/editing.md#edit-text-headings-and-tasks-from-the-palette)
 - Under **Editor caret**, choose a bar, block, or underline for the insert caret. **Typing mode → Overwrite** uses a block caret and replaces characters as you type. The **Insert** key toggles modes by default. **Blink caret** requires **Interface animations** to be active.
+- **Caret color** applies to the Markdown editor, including Vim mode. Set **Vim caret color** to use a separate color while Vim-style editing is enabled. Reset the Vim color to inherit the editor color, or reset the editor color to follow your theme.
 - Under **Menus**, choose **Simple** or **Advanced** for the right-click menu. Advanced adds formatting, note search, and link and file actions.
 
 ## Links and project files
