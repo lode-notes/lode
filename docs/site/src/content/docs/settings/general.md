@@ -9,7 +9,7 @@ Open **Settings** from the tool rail or run **Open settings** from the command p
 
 At the top of **General**, choose **Updates → Check for updates**. Updater-enabled Linux AppImage, Windows installer, and universal macOS builds can update in place. Choose **Download and update** or **Restart and update** when an update is already downloaded. [Install the first updater-enabled build](../start/install.md#update-lode) if needed.
 
-Turn on **Automatically install updates** to check once a day, download updates in the background, and install a ready update when you quit Lode. **Automatically check for updates** can also notify you without installing an update. Both options are off by default. If you installed via a store or package manager, use that channel for updates. Other desktop builds can open the GitHub release from Settings.
+**Automatically check for updates** is on by default. Lode checks once a day and notifies you when an update is available. To also download updates in the background and install them quietly when you quit Lode, turn on **Automatically install updates**. If you installed via a store or package manager, use that channel for updates. Other desktop builds can open the GitHub release from Settings.
 
 In **Desktop**, **Close to tray** and **Minimize to tray** are both off by default. When the system tray is available, **Close to tray** shows the tray icon while Lode runs and hides the last window when you close it. **Minimize to tray** hides a window when you minimize it. Use **Open Lode** in the tray menu to restore hidden windows or **Quit Lode** to exit while a window is open or hidden.
 

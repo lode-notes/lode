@@ -314,10 +314,10 @@
   const autoInstallAppUpdatesKey = 'lode.auto-install-app-updates.v1';
   const lastAppUpdateCheckKey = 'lode.last-app-update-check.v1';
   const appUpdateCheckInterval = 24 * 60 * 60 * 1000;
-  let autoCheckAppUpdates = $state(loadEnabledPreference(autoCheckAppUpdatesKey));
+  let autoCheckAppUpdates = $state(loadEnabledPreference(autoCheckAppUpdatesKey, true));
   let autoInstallAppUpdates = $state(loadEnabledPreference(autoInstallAppUpdatesKey));
   type AppUpdateStatus = { supported: boolean; tag: string | null; downloaded: boolean; canRestart: boolean };
-  let appUpdaterAvailable = $state(false);
+  let appUpdaterAvailable = $state<boolean | undefined>(undefined);
   let lastAppUpdateCheck = 0;
   let checkingAppUpdates = $state(false);
   let downloadingAppUpdate = $state(false);
@@ -2266,7 +2266,9 @@
     if (desktopWindow) {
       void invoke<AppUpdateStatus>('app_update', { action: 'status' }).then(({ supported }) => {
         if (!disposed) appUpdaterAvailable = supported;
-      }).catch(() => undefined).finally(() => { if (!disposed) checkDailyAppUpdate(); });
+      }).catch(() => {
+        if (!disposed) appUpdaterAvailable = false;
+      }).finally(() => { if (!disposed) checkDailyAppUpdate(); });
     }
     if (desktop) {
       void removeLegacyFastOcr().catch(() => {});
@@ -2449,7 +2451,7 @@
 
   function checkDailyAppUpdate() {
     const enabled = () => autoCheckAppUpdates || (appUpdaterAvailable && autoInstallAppUpdates);
-    if (!desktopWindow || networkSettings.offline || !enabled()) return;
+    if (!desktopWindow || appUpdaterAvailable === undefined || networkSettings.offline || !enabled()) return;
     if (!navigator.locks) {
       void checkForAppUpdates(true);
       return;
@@ -2479,7 +2481,6 @@
       if (appUpdateResult.tag && appUpdaterAvailable && autoInstallAppUpdates) {
         checkingAppUpdates = false;
         await downloadAppUpdate(false);
-        if (automatic && appUpdateResult.downloaded) notify('A Lode update is ready and will install when you quit.');
       } else if (automatic && appUpdateResult.tag && autoCheckAppUpdates) {
         notify(`Lode ${appUpdateResult.tag} is available. See Settings → General.`);
       }
@@ -2495,7 +2496,7 @@
     downloadingAppUpdate = true;
     appUpdateError = '';
     try {
-      appUpdateResult = await invoke<AppUpdateStatus>('app_update', { action: 'download' });
+      appUpdateResult = await invoke<AppUpdateStatus>('app_update', { action: restart ? 'download' : 'downloadAutomatically' });
       if (appUpdateResult.downloaded) {
         autoInstallFailed = false;
         if (restart) await closeDesktopWindow(false, true);
@@ -8408,7 +8409,7 @@
       minimizeToTray = loadEnabledPreference(minimizeToTrayStorageKey);
     }
     if (event.key === autoCheckAppUpdatesKey || event.key === autoInstallAppUpdatesKey || event.key === null) {
-      autoCheckAppUpdates = loadEnabledPreference(autoCheckAppUpdatesKey);
+      autoCheckAppUpdates = loadEnabledPreference(autoCheckAppUpdatesKey, true);
       autoInstallAppUpdates = loadEnabledPreference(autoInstallAppUpdatesKey);
       checkDailyAppUpdate();
     }
@@ -9773,7 +9774,7 @@
       </div>
       {#if desktopWindow}
         <AppUpdateSettings offline={networkSettings.offline} {checkingAppUpdates} {downloadingAppUpdate}
-          {appUpdateError} {appUpdateResult} {appUpdaterAvailable} {autoInstallAppUpdates} {autoCheckAppUpdates}
+          {appUpdateError} {appUpdateResult} appUpdaterAvailable={appUpdaterAvailable ?? false} {autoInstallAppUpdates} {autoCheckAppUpdates}
           oncheck={() => checkForAppUpdates()} oninstall={() => downloadAppUpdate(true)} onrelease={openAppRelease}
           onautoinstall={(checked) => {
             autoInstallAppUpdates = checked;

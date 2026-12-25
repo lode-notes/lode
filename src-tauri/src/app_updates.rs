@@ -21,6 +21,16 @@ impl AppUpdates {
 struct PendingUpdate {
     update: Update,
     bytes: Option<Vec<u8>>,
+    #[cfg(windows)]
+    quiet_update: Option<Update>,
+}
+
+impl PendingUpdate {
+    fn matches(&self, update: &Update) -> bool {
+        self.update.version == update.version
+            && self.update.signature == update.signature
+            && self.update.download_url == update.download_url
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -29,6 +39,7 @@ pub enum UpdateAction {
     Status,
     Check,
     Download,
+    DownloadAutomatically,
     Install,
     InstallAndRestart,
 }
@@ -100,25 +111,27 @@ pub async fn app_update(
                 Ok(status)
             };
         };
-        if let Some(PendingUpdate {
-            update,
-            bytes: Some(bytes),
-        }) = pending.take_if(|pending| pending.bytes.is_some())
-        {
-            let (update, bytes, result) = tauri::async_runtime::spawn_blocking(move || {
-                let result = update
-                    .clone()
-                    .restart_after_install(restart)
-                    .install(&bytes);
-                (update, bytes, result)
+        if let Some(ready) = pending.take_if(|pending| pending.bytes.is_some()) {
+            #[cfg(windows)]
+            let update = if restart {
+                &ready.update
+            } else if let Some(update) = &ready.quiet_update {
+                update
+            } else {
+                *pending = Some(ready);
+                return Ok(status);
+            };
+            #[cfg(not(windows))]
+            let update = &ready.update;
+            let update = update.clone().restart_after_install(restart);
+            let (ready, result) = tauri::async_runtime::spawn_blocking(move || {
+                let result = update.install(ready.bytes.as_deref().expect("downloaded update"));
+                (ready, result)
             })
             .await
             .map_err(|error| error.to_string())?;
             if let Err(error) = result {
-                *pending = Some(PendingUpdate {
-                    update,
-                    bytes: Some(bytes),
-                });
+                *pending = Some(ready);
                 return Err(format!("Could not install the update. {error}"));
             }
             if restart {
@@ -132,44 +145,67 @@ pub async fn app_update(
 
     let mut pending = state.0.lock().await;
     if matches!(action, UpdateAction::Check) || pending.is_none() {
-        let updater = app
-            .updater_builder()
-            .timeout(Duration::from_secs(15))
-            .build()
-            .map_err(|error| error.to_string())?;
-        let update = crate::offline::online(updater.check())
-            .await?
-            .map_err(|error| format!("Could not check for updates. {error}"))?;
+        let update = check_update(&app, false).await?;
         let same_download = pending
             .as_ref()
             .zip(update.as_ref())
-            .is_some_and(|(old, new)| {
-                old.bytes.is_some()
-                    && old.update.version == new.version
-                    && old.update.signature == new.signature
-                    && old.update.download_url == new.download_url
-            });
+            .is_some_and(|(old, new)| old.bytes.is_some() && old.matches(new));
         if !same_download {
             *pending = update.map(|update| PendingUpdate {
                 update,
                 bytes: None,
+                #[cfg(windows)]
+                quiet_update: None,
             });
         }
     }
     if let Some(pending) = pending.as_mut() {
         status.tag = Some(format!("v{}", pending.update.version));
-        if matches!(action, UpdateAction::Download) && pending.bytes.is_none() {
+        #[cfg(windows)]
+        if matches!(action, UpdateAction::DownloadAutomatically) && pending.quiet_update.is_none() {
+            // The plugin fixes installer arguments at check time. Keep the passive
+            // update for manual restarts and use /S only on automatic quit.
+            pending.quiet_update = check_update(&app, true).await?;
+            if !pending
+                .quiet_update
+                .as_ref()
+                .is_some_and(|update| pending.matches(update))
+            {
+                pending.quiet_update = None;
+                return Err("The available update changed. Check for updates again.".into());
+            }
+        }
+        if matches!(
+            action,
+            UpdateAction::Download | UpdateAction::DownloadAutomatically
+        ) && pending.bytes.is_none()
+        {
             let mut update = pending.update.clone();
             update.timeout = Some(Duration::from_secs(300));
             pending.bytes = Some(
                 crate::offline::online(update.download(|_, _| {}, || {}))
                     .await?
-                    .map_err(|error| format!("Could not download and verify the update. {error}"))?,
+                    .map_err(|error| {
+                        format!("Could not download and verify the update. {error}")
+                    })?,
             );
         }
         status.downloaded = pending.bytes.is_some();
     }
     Ok(status)
+}
+
+async fn check_update(app: &tauri::AppHandle, quiet: bool) -> Result<Option<Update>, String> {
+    let builder = app.updater_builder().timeout(Duration::from_secs(15));
+    let builder = if quiet {
+        builder.installer_arg("/S")
+    } else {
+        builder
+    };
+    let updater = builder.build().map_err(|error| error.to_string())?;
+    crate::offline::online(updater.check())
+        .await?
+        .map_err(|error| format!("Could not check for updates. {error}"))
 }
 
 #[derive(serde::Deserialize)]
