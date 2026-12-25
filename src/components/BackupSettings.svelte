@@ -43,7 +43,7 @@
     <fieldset class="palette-group">
       <legend>{label}</legend>
       <div class="layout-controls">
-        <label>{t('Copies to keep')}<input type="number" min="0" step="1" value={rule.copies}
+        <label>{t('Copies to keep')}<input id={`settings-backup-copies-${tier}`} type="number" min="0" step="1" value={rule.copies}
           onchange={(event) => setNumber(tier, 'copies', event.currentTarget)} /></label>
         <label>{t('Back up')}<select value={rule.trigger}
           onchange={(event) => setRule(tier, { trigger: event.currentTarget.value === 'changes' ? 'changes' : 'interval' })}>

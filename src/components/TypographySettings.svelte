@@ -103,7 +103,7 @@
   <legend>{t('As you type')}</legend>
   {#each typingOptions as [key, label, enabled] (key)}
     <label class="check-label">
-      <input type="checkbox" class="settings-switch" checked={typing[key] ?? enabled}
+      <input id={`typography-${key}`} type="checkbox" class="settings-switch" checked={typing[key] ?? enabled}
         onchange={(event) => ontyping(key, event.currentTarget.checked)} /> {localizedThemeLabel(label)}
     </label>
   {/each}
@@ -120,7 +120,7 @@
       {@const defaultFont = defaults?.typography[key] ?? (key === 'bodyFont' ? typography.interfaceFont ?? defaults?.typography.interfaceFont ?? fallback : fallback)}
       <div class="font-field">
         <label for={`${id}-${key}`}>{localizedThemeLabel(label)}</label>
-        <select id={`${id}-${key}`} title={defaultFont ? t('Theme default: {font}', { font: defaultFont }) : undefined}
+        <select id={`${id}-${key}`} data-setting-target={`typography-${key}`} title={defaultFont ? t('Theme default: {font}', { font: defaultFont }) : undefined}
           bind:value={() => enteringCustom[key] ? null : match ?? named, (value) => chooseFont(key, value)}>
           {#each pinnedFonts as font (font)}<option value={font}>{font}</option>{/each}
           <option value="">{defaultFont === primaryFont ? t('Theme default (Calibri)') : t('Theme default')}</option>

@@ -107,6 +107,8 @@
   import LayoutSettings from './components/LayoutSettings.svelte';
   import KeyboardSettingsPanel from './components/KeyboardSettings.svelte';
   import SettingsWindow, { isSettingsPage, type SettingsPage } from './components/SettingsWindow.svelte';
+  import { revealSetting, type SettingsSearchResult } from './lib/settings-search';
+  import { builtInSettingsSearch } from './lib/built-in-settings-search';
   import SettingsBackButton from './components/SettingsBackButton.svelte';
   import BuiltInPluginSettings from './components/BuiltInPluginSettings.svelte';
   import { builtInSettingsPrefix, journalKinds, journalLabels, loadBuiltInSettings } from './lib/built-in-settings';
@@ -2508,6 +2510,66 @@
   async function openAppRelease(tag: string) {
     try { await openUrl(`https://github.com/lode-notes/lode/releases/tag/${encodeURIComponent(tag)}`); }
     catch (error) { uiError = message(error); }
+  }
+
+  let officialSettingsBrowser = $state<CommunityPluginsPanel>();
+  let communitySettingsBrowser = $state<CommunityPluginsPanel>();
+
+  const pluginSearchEntries = $derived.by(() => {
+    const entries: SettingsSearchResult[] = bundledPluginList.map(({ id, name, description }) => ({
+      page: 'plugins', label: localizePluginLabel(name, true), description: localizePluginLabel(description, true),
+      plugin: { id: `bundled:${id}` },
+    }));
+    if (!desktopWindow && !mobileApp) return entries;
+    for (const plugin of community.plugins) {
+      const { id, name, settings, settingsPages, panels } = plugin.manifest;
+      const official = !!plugin.official;
+      const page = official ? 'plugins' : 'community-plugins';
+      const group = localizePluginLabel(name, official);
+      entries.push({ page, label: group, plugin: { id } });
+      for (const field of settings ?? []) {
+        entries.push({ page, label: field.label, description: field.description, group, plugin: { id, field: field.id } });
+      }
+      if (model.vault && community.canRun(plugin, vaultKey)) {
+        for (const panel of panels ?? []) {
+          if (settingsPages?.includes(panel.id)) {
+            entries.push({ page, label: localizePluginLabel(panel.title, official), group, plugin: { id, panel: panel.id } });
+          }
+        }
+      }
+      for (const panel of trustedPlugins.settingsPages) {
+        if (panel.owner === id) {
+          entries.push({ page, label: localizePluginLabel(panel.title, official), group, plugin: { id, trustedPanel: panel.id } });
+        }
+      }
+    }
+    return entries;
+  });
+
+  const settingsSearchEntries = $derived<SettingsSearchResult[]>([
+    ...builtInSettingsSearch({
+      desktop: desktopWindow, windows: windowsDesktop, updater: appUpdaterAvailable ?? false,
+      project: !!model.vault, vim: keyboard.vim, frontmatter: model.newNoteFrontmatter.enabled,
+      customLists: orderedLists.mode === 'custom', split: view === 'split',
+    }),
+    ...pluginSearchEntries,
+  ]);
+
+  async function openSettingsResult(result: SettingsSearchResult) {
+    if (result.appearance) appearanceSection = result.appearance;
+    if (currentModal !== result.page) await showModal(result.page);
+    else await tick();
+    if (currentModal !== result.page) return;
+    if (result.plugin) {
+      const browser = result.page === 'plugins' ? officialSettingsBrowser : communitySettingsBrowser;
+      await browser?.revealPluginSetting(result.plugin);
+      return;
+    }
+    const target = result.target && dialog.querySelector<HTMLElement>(
+      `#${CSS.escape(result.target)}, [data-setting-target="${CSS.escape(result.target)}"]`,
+    );
+    if (target) revealSetting(target);
+    else dialog.querySelector<HTMLElement>('#modal-title')?.focus();
   }
 
   function settingsLocation(trigger = document.activeElement): SettingsLocation | undefined {
@@ -9277,8 +9339,8 @@
       ? t('Use JSON for colors and fonts. Use .lode-theme for CSS and assets.')
       : t('Includes app preferences and project details like paths and bookmarks. Excludes installed CSS themes and snippets.')}</p>
     <div class="recovery-actions">
-      <button class="secondary" disabled={settingsTransferBusy} onclick={() => transferSettings(kind, 'export')}>{kind === 'theme' ? t('Export palette') : t('Export settings')}</button>
-      <button class="secondary" disabled={settingsTransferBusy} onclick={() => transferSettings(kind, 'import')}>{kind === 'theme' ? t('Import palette') : t('Import settings')}</button>
+      <button id={`settings-export-${kind}`} class="secondary" disabled={settingsTransferBusy} onclick={() => transferSettings(kind, 'export')}>{kind === 'theme' ? t('Export palette') : t('Export settings')}</button>
+      <button id={`settings-import-${kind}`} class="secondary" disabled={settingsTransferBusy} onclick={() => transferSettings(kind, 'import')}>{kind === 'theme' ? t('Import palette') : t('Import settings')}</button>
     </div>
     {#if settingsTransferStatus}<p class="setting-description" role="status">{settingsTransferStatus}</p>{/if}
   </fieldset>
@@ -9306,7 +9368,9 @@
   }}
   onpaste={convertPaste} ondragover={dragPdfOver} ondrop={dropPdf} aria-labelledby="modal-title">
   {#if isSettingsPage(currentModal)}
-    <SettingsWindow page={currentModal} showCommunity={desktopWindow || mobileApp} {showSync} disabled={model.managingFiles || exportBusy || settingsTransferBusy || mobileSyncEditing} onpage={showModal} onclose={closeModal}>
+    <SettingsWindow page={currentModal} showCommunity={desktopWindow || mobileApp} {showSync}
+      disabled={model.managingFiles || exportBusy || settingsTransferBusy || mobileSyncEditing}
+      entries={settingsSearchEntries} onresult={openSettingsResult} onpage={showModal} onclose={closeModal}>
       {@render dialogContent()}
     </SettingsWindow>
   {:else}
@@ -9348,7 +9412,7 @@
       {#if panel && community.canRun(plugin, vaultKey)}
         {@const session = makeCommunityPanel(plugin, panel, () => true)}
         {#if session}
-          <PluginSettingsPage title={localizePluginLabel(panel.title, !!plugin.official)} run={session.run} />
+          <PluginSettingsPage id={id} title={localizePluginLabel(panel.title, !!plugin.official)} run={session.run} />
         {/if}
       {/if}
     {/each}
@@ -9356,7 +9420,7 @@
 
   {#snippet trustedSettingsPages(plugin: InstalledPlugin)}
     {#each trustedPlugins.settingsPages.filter(({ owner }) => owner === plugin.manifest.id) as page (page.id)}
-      <fieldset class="palette-group">
+      <fieldset class="palette-group" data-trusted-settings-panel={page.id} tabindex="-1">
         <legend>{localizePluginLabel(page.title, !!plugin.official)}</legend>
         <TrustedPluginMount mount={page.mount} path="" />
       </fieldset>
@@ -9870,12 +9934,12 @@
         {/if}
       {/if}
     {/snippet}
-    <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} official showDownloads={desktopWindow || mobileApp}
+    <CommunityPluginsPanel bind:this={officialSettingsBrowser} manager={community} project={vaultKey} projectName={model.vault?.name} official showDownloads={desktopWindow || mobileApp}
       bundledPlugins={bundledPluginList} {bundledDetails} settingsPages={pluginSettingsPages} {trustedSettingsPages}
       onopenmcp={desktopWindow ? () => void showModal('local-mcp') : undefined}
       hasTrustedSettings={(id) => trustedPlugins.settingsPages.some(({ owner }) => owner === id)} />
    {:else if currentModal === 'community-plugins' && (desktopWindow || mobileApp)}
-    <CommunityPluginsPanel manager={community} project={vaultKey} projectName={model.vault?.name} settingsPages={pluginSettingsPages}
+    <CommunityPluginsPanel bind:this={communitySettingsBrowser} manager={community} project={vaultKey} projectName={model.vault?.name} settingsPages={pluginSettingsPages}
       {trustedSettingsPages} hasTrustedSettings={(id) => trustedPlugins.settingsPages.some(({ owner }) => owner === id)} />
   {:else if currentModal === 'advanced'}
     <BackupSettings settings={model.backupSettings} onchange={(settings) => model.updateBackupSettings(settings)}>

@@ -8,7 +8,7 @@
 <fieldset class="palette-group">
   <legend>{t('Menus')}</legend>
   <div class="layout-controls">
-    <label>{t('Right-click menu')}<select value={mode} onchange={(event) => onchange(event.currentTarget.value === 'advanced' ? 'advanced' : 'simple')}>
+    <label>{t('Right-click menu')}<select id="settings-context-menu" value={mode} onchange={(event) => onchange(event.currentTarget.value === 'advanced' ? 'advanced' : 'simple')}>
       <option value="simple">{t('Simple')}</option>
       <option value="advanced">{t('Advanced')}</option>
     </select></label>

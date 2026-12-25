@@ -28,6 +28,43 @@ dialog.plugin-browser-dialog {
   font-weight: 650;
 }
 .settings-nav { overflow: auto; padding: 16px 8px; border-inline-end: 1px solid var(--line); background: var(--sidebar); }
+.settings-search { flex: 1; max-width: 26rem; min-width: 0; }
+.settings-search-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--lode-control-radius);
+  color: var(--muted);
+  background: var(--paper);
+}
+.settings-search-field:focus-within { outline: 2px solid var(--accent); }
+.settings-search-field input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+}
+.settings-search-results { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.settings-search-results button {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: var(--lode-control-radius);
+  text-align: start;
+}
+.settings-search-results button:hover { background: var(--highlight); }
+.settings-search-results small { color: var(--muted); }
+.settings-page [data-settings-highlight]:focus-within,
+.settings-page [data-settings-highlight]:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
 .settings-nav-group { display: grid; gap: 2px; }
 .settings-nav-group + .settings-nav-group { margin-top: 16px; }
 .settings-nav-label {

@@ -88,7 +88,7 @@
 </script>
 
 {#snippet colorMode()}
-  <fieldset class="palette-group">
+  <fieldset id="settings-color-mode" class="palette-group">
     <legend>{t('Color mode')}</legend>
     <div class="theme-switch">
       <button class="secondary" aria-pressed={theme.mode === 'dark'} onclick={() => onchange(switchThemeMode(theme, 'dark', activeStyle))}>{t('Dark')}</button>
@@ -117,7 +117,7 @@
           {#each group.colors as [key, label] (key)}
             {@const value = colorValue(effective, key, theme.mode, defaults)}
             <div class="palette-color">
-              <input type="color" {value} aria-label={localizedThemeLabel(label)} disabled={watching}
+              <input id={`settings-color-${key}`} type="color" {value} aria-label={localizedThemeLabel(label)} disabled={watching}
                 oninput={(event) => changePalette({ ...overrides, [key]: event.currentTarget.value })} />
       <span>{localizedThemeLabel(label)}<small>{overrides?.[key]?.toUpperCase() ?? defaults?.rawColors[key] ?? value.toUpperCase()}</small></span>
               {#if overrides?.[key]}<button class="icon-button small" aria-label={t('Reset {label}', { label: localizedThemeLabel(label) })} title={t('Reset {label}', { label: localizedThemeLabel(label) })} disabled={watching} onclick={() => resetColor(key)}>↶</button>{/if}
@@ -143,7 +143,7 @@
   <div class="appearance-panel" id={`${id}-panel-themes`} role="tabpanel" aria-labelledby={`${id}-tab-themes`} hidden={section !== 'themes'}>
     {#if section === 'themes'}
       {@render colorMode()}
-      <fieldset class="palette-group">
+      <fieldset id="settings-built-in-themes" class="palette-group">
         <legend>{t('Built-in themes')}</legend>
         <p class="theme-preset-hint muted">{t('Themes apply immediately. Apply a layout to change your sidebars and note view.')}</p>
         {#if !activeStyle}

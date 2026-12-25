@@ -76,7 +76,7 @@
 {/snippet}
 
 <div class="layout-settings">
-  <fieldset class="palette-group">
+  <fieldset id="settings-layout-presets" class="palette-group">
     <legend>{t('Layout presets')}</legend>
     {@render presetButtons(layoutPresets.slice(0, 6))}
     <details class="layout-more-presets">
@@ -85,10 +85,10 @@
     </details>
   </fieldset>
 
-  <fieldset class="palette-group">
+  <fieldset id="settings-layout-sidebars" class="palette-group">
     <legend>{t('Sidebars')}</legend>
     <div class="layout-controls">
-      <label class="check-label"><input type="checkbox" class="settings-switch" checked={layout.outlineWordCounts}
+      <label class="check-label"><input id="settings-outline-counts" type="checkbox" class="settings-switch" checked={layout.outlineWordCounts}
         onchange={(event) => onchange({ ...layout, outlineWordCounts: event.currentTarget.checked })} /> {t('Word counts in Outline')}</label>
     </div>
     <div class="layout-controls">
@@ -111,7 +111,7 @@
     {/if}
   </fieldset>
 
-  <fieldset class="palette-group">
+  <fieldset id="settings-layout-toolbars" class="palette-group">
     <legend>{t('Toolbars')}</legend>
     <div class="layout-controls">
       {@render visibilityControl(t('Left tool bar'), layout.toolRail, (toolRail) => onchange({ ...layout, toolRail }))}
@@ -128,20 +128,20 @@
   <fieldset class="palette-group">
     <legend>{t('Note display')}</legend>
     <div class="layout-controls">
-      <label>{t('Note view')}<select aria-label={t('Note view')} value={layout.view}
+      <label>{t('Note view')}<select id="settings-note-view" aria-label={t('Note view')} value={layout.view}
         onchange={(event) => onchange({ ...layout, view: event.currentTarget.value as NoteView })}>
         {#each Object.entries(viewOptions) as [id, name] (id)}<option value={id}>{name}</option>{/each}
       </select></label>
-      <label>{t('Reading width')}<select value={layout.readingWidth}
+      <label>{t('Reading width')}<select id="settings-reading-width" value={layout.readingWidth}
         onchange={(event) => onchange({ ...layout, readingWidth: event.currentTarget.value as ReadingWidth })}>
         <option value="narrow">{t('Narrow')}</option><option value="standard">{t('Standard')}</option><option value="wide">{t('Wide')}</option>
       </select></label>
       {#if layout.view === 'split'}
-        <label>{t('Source and preview arrangement')}<select aria-label={t('Source and preview arrangement')} value={layout.splitDirection}
+        <label>{t('Source and preview arrangement')}<select id="settings-split-arrangement" aria-label={t('Source and preview arrangement')} value={layout.splitDirection}
           onchange={(event) => onchange({ ...layout, splitDirection: event.currentTarget.value as SplitDirection })}>
           <option value="columns">{t('Side by side')}</option><option value="rows">{t('Top and bottom')}</option>
         </select></label>
-        <label><span>{t('Source size')} <output>{layout.splitShare}%</output></span><input type="range" aria-label={t('Source size')}
+        <label><span>{t('Source size')} <output>{layout.splitShare}%</output></span><input id="settings-source-size" type="range" aria-label={t('Source size')}
           min={splitLimits.min} max={splitLimits.max} value={layout.splitShare}
           oninput={(event) => onchange({ ...layout, splitShare: event.currentTarget.valueAsNumber })} /></label>
       {/if}
@@ -151,23 +151,23 @@
   <fieldset class="palette-group">
     <legend>{t('Writing controls')}</legend>
     <div class="layout-controls">
-      <label>{t('Editor width')}<select value={layout.editorWidth} aria-describedby="editor-width-description"
+      <label>{t('Editor width')}<select id="settings-editor-width" value={layout.editorWidth} aria-describedby="editor-width-description"
         onchange={(event) => onchange({ ...layout, editorWidth: event.currentTarget.value as EditorWidth })}>
         <option value="default">{t('Default')}</option><option value="narrow">{t('Narrow')}</option><option value="standard">{t('Standard')}</option>
         <option value="wide">{t('Wide')}</option><option value="full">{t('Full width')}</option>
       </select></label>
-      <label class="check-label"><input type="checkbox" class="settings-switch" checked={layout.lineNumbers}
+      <label class="check-label"><input id="settings-line-numbers" type="checkbox" class="settings-switch" checked={layout.lineNumbers}
         onchange={(event) => onchange({ ...layout, lineNumbers: event.currentTarget.checked })} /> {t('Line numbers')}</label>
-      <label class="check-label"><input type="checkbox" class="settings-switch" checked={layout.foldArrows}
+      <label class="check-label"><input id="settings-fold-arrows" type="checkbox" class="settings-switch" checked={layout.foldArrows}
         onchange={(event) => onchange({ ...layout, foldArrows: event.currentTarget.checked })} /> {t('Fold arrows')}</label>
-      <label class="check-label"><input type="checkbox" class="settings-switch" checked={layout.typewriter}
+      <label class="check-label"><input id="settings-typewriter" type="checkbox" class="settings-switch" checked={layout.typewriter}
         onchange={(event) => onchange({ ...layout, typewriter: event.currentTarget.checked })} /> {t('Typewriter mode')}</label>
     </div>
     <p id="editor-width-description" class="muted setting-description">{t('Default follows Reading width in Live Preview and fills the pane in Source.')}</p>
     <p class="muted setting-description">{t('Typewriter mode keeps the cursor near the middle as you write. In distraction-free mode, it limits visible lines around the middle as you scroll.')}</p>
   </fieldset>
 
-  <fieldset class="palette-group">
+  <fieldset id="settings-distraction-free" class="palette-group">
     <legend>{t('Distraction-free mode')}</legend>
     <div class="layout-controls">
       <label>{t('Lines above center')}<input type="number" {...writingContextLimits} value={layout.writingContext.linesAbove} disabled={!layout.typewriter}
@@ -181,13 +181,13 @@
   <fieldset class="palette-group">
     <legend>{t('Status bar')}</legend>
     <div class="layout-controls">
-      <label>{t('Display')}<select aria-label={t('Status bar display')} value={layout.statusBar}
+      <label>{t('Display')}<select id="settings-status-bar" aria-label={t('Status bar display')} value={layout.statusBar}
         onchange={(event) => onchange({ ...layout, statusBar: event.currentTarget.value as StatusBarMode })}>
         <option value="off">{t('Off')}</option>
         <option value="simple">{t('Simple')}</option>
         <option value="detailed">{t('Detailed')}</option>
       </select></label>
-      <label class="check-label"><input type="checkbox" class="settings-switch" disabled={layout.statusBar === 'off'} checked={layout.statusBarAutoHide}
+      <label class="check-label"><input id="settings-status-auto-hide" type="checkbox" class="settings-switch" disabled={layout.statusBar === 'off'} checked={layout.statusBarAutoHide}
         onchange={(event) => onchange({ ...layout, statusBarAutoHide: event.currentTarget.checked })} /> {t('Auto-hide status bar')}</label>
     </div>
     {#if layout.statusBar !== 'off' && layout.statusBarAutoHide}

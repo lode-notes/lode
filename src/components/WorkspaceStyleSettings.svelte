@@ -36,7 +36,7 @@
 </script>
 
 <fieldset class="palette-group">
-  <legend>{t('Saved styles')}</legend>
+  <legend id="settings-saved-styles" tabindex="-1">{t('Saved styles')}</legend>
   <p class="muted">{t('These settings apply across themes and color modes. Save combinations to reuse them later.')}</p>
   <form class="preset-actions" onsubmit={(event) => { event.preventDefault(); save(); }}>
     <label>{t('Preset name')}<input bind:value={name} maxlength="80" /></label>

@@ -26,6 +26,7 @@
   import { supportsPluginApi, pluginPermissionDefault, supportsPluginPlatform } from '../plugins/community.svelte';
   import { mobileApp } from '../lib/mobile';
   import { isOfficialLodeAi, mountLodeAiSettings } from '../lib/plugin-ai';
+  import { revealSetting, type SettingsSearchResult } from '../lib/settings-search';
 
   type BundledPlugin = { id: string; name: string; description: string; icon: typeof Puzzle };
   type PluginCard = {
@@ -48,6 +49,7 @@
   let fileInput = $state<HTMLInputElement>();
   let searchInput = $state<HTMLInputElement>();
   let panel = $state<HTMLDivElement>();
+  let initialization: Promise<void> | undefined;
   let browserScrollTop = 0;
   let repository = $state('');
   let query = $state('');
@@ -124,8 +126,38 @@
     return !mobileApp && isOfficialLodeAi(plugin);
   }
 
+  function hasSettings(plugin: InstalledPlugin) {
+    return !!(plugin.manifest.settings?.length || hasAiSettings(plugin) || hasTrustedSettings?.(plugin.manifest.id) ||
+      (plugin.manifest.settingsPages?.length && manager.canRun(plugin, project)));
+  }
+
+  export async function revealPluginSetting(result: NonNullable<SettingsSearchResult['plugin']>) {
+    await initialization;
+    const plugin = plugins.find((item) => item.id === result.id);
+    if (!panel || !plugin || busy) return;
+    if (selection !== plugin.id) await openPlugin(plugin.id, '', false);
+    if (selection !== plugin.id) return;
+    const installed = plugin.installed;
+    if (installed && hasSettings(installed) && settingsId !== plugin.id) await openSettings(installed);
+    if (selection !== plugin.id) return;
+    const area = settingsId === plugin.id ? panel?.querySelector<HTMLElement>('.plugin-detail') : undefined;
+    const target = result.field ? area?.querySelector<HTMLElement>(`[data-plugin-setting="${CSS.escape(result.field)}"]`)
+      : result.panel ? area?.querySelector<HTMLDetailsElement>(`[data-plugin-panel="${CSS.escape(result.panel)}"]`)
+      : result.trustedPanel ? area?.querySelector<HTMLElement>(`[data-trusted-settings-panel="${CSS.escape(result.trustedPanel)}"]`)
+      : undefined;
+    if (target instanceof HTMLDetailsElement) {
+      target.open = true;
+      revealSetting(target.querySelector('summary'));
+    } else {
+      revealSetting(target ?? settingsHeading ?? panel?.querySelector<HTMLElement>(`#${CSS.escape(`${panelId}-plugin-${plugin.id}`)}`));
+    }
+  }
+
   onMount(() => {
-    if (showDownloads) void initialize();
+    if (showDownloads) {
+      initialization = initialize();
+      void initialization.then(() => { if (!error) void loadCatalog(); });
+    }
   });
 
   async function initialize() {
@@ -134,7 +166,6 @@
       await manager.reload();
       repository = manager.repository;
     });
-    if (!error) await loadCatalog();
   }
 
   async function act(work: () => Promise<void>) {
@@ -394,8 +425,7 @@
       }} />
       <span>{project ? active ? t('On for this project') : t('Off for this project') : t('Open a project to enable')}</span>
     </label>
-    {#if plugin.manifest.settings?.length || hasAiSettings(plugin) || hasTrustedSettings?.(plugin.manifest.id) ||
-      (plugin.manifest.settingsPages?.length && manager.canRun(plugin, project))}
+    {#if hasSettings(plugin)}
       <button class="secondary" disabled={busy || refreshing} aria-expanded={settingsId === plugin.manifest.id}
         aria-label={t('Settings for {name}', { name: displayLabel(plugin.manifest.name) })} onclick={() => openSettings(plugin)}><Settings size={15} aria-hidden="true" /> {t('Settings')}</button>
     {/if}
@@ -439,7 +469,7 @@
         <p class="muted">{t('Applies to all projects using this plugin in this profile.')}</p>
         {#each fields as field (field.id)}
           {@const value = draft[field.id] ?? plugin.settings[field.id] ?? field.default}
-          <label class="setting-field settings-row">
+          <label class="setting-field settings-row" data-plugin-setting={field.id}>
             <span>{field.label}{#if field.description}<small class="muted">{field.description}</small>{/if}</span>
             {#if field.type === 'toggle'}
               <input type="checkbox" class="settings-switch" role="switch" checked={value === true} onchange={(event) => { draft[field.id] = event.currentTarget.checked; }} />

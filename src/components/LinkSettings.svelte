@@ -9,7 +9,7 @@
 <fieldset class="palette-group">
   <legend>{t('Links')}</legend>
   <div class="layout-controls">
-    <label>{t('New wiki link paths')}<select value={settings.wikiPathStyle} aria-describedby="wiki-path-description"
+    <label>{t('New wiki link paths')}<select id="settings-wiki-link-paths" value={settings.wikiPathStyle} aria-describedby="wiki-path-description"
       onchange={(event) => onchange({ ...settings,
         wikiPathStyle: event.currentTarget.value === 'project' ? 'project' : 'shortest' })}>
       <option value="shortest">{t('Shortest unique path')}</option>

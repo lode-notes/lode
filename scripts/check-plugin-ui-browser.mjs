@@ -14,6 +14,39 @@ const [aiPackage, chartsPackage, spreadsheetPackage] = await Promise.all([
   readPackage(process.env.LODE_TEST_AI_PACKAGE), readPackage(process.env.LODE_TEST_CHARTS_PACKAGE),
   readPackage(process.env.LODE_TEST_IRONCALC_PACKAGE),
 ]);
+
+async function testSettingsSearch(page) {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const search = page.getByRole('searchbox', { name: 'Search settings', exact: true });
+  const results = page.getByRole('dialog', { name: 'Search results', exact: true });
+  for (const [query, heading, target] of [
+    ['footnote placement', 'Editor', '#new-footnote-placement'],
+    ['folder notes', 'Project files', '#folder-notes'],
+    ['note text size', 'Appearance', '#typography-bodySize'],
+  ]) {
+    await search.fill(query);
+    await search.press('Enter');
+    await page.getByRole('dialog', { name: heading, exact: true }).waitFor();
+    await page.locator(`${target}:focus`).waitFor();
+  }
+  await search.fill('review label');
+  await results.getByRole('button', { name: 'Review label Review fixture', exact: true }).click();
+  const community = page.getByRole('dialog', { name: 'Community plugins', exact: true });
+  await community.locator('[data-plugin-setting="label"] input:focus').waitFor();
+  await search.fill('review options');
+  await results.getByRole('button', { name: 'Review options Review fixture', exact: true }).click();
+  await community.locator('[data-plugin-panel="review-options"][open] summary:focus').waitFor();
+  await community.getByText('Review options panel loaded').waitFor();
+  await search.fill('review labels');
+  await results.getByRole('button', { name: 'Review labels Review fixture', exact: true }).click();
+  await community.locator('[data-trusted-settings-panel="example.review/review"]:focus').waitFor();
+  await search.fill('unmatched setting');
+  await results.getByText('No matching settings').waitFor();
+  await search.press('Escape');
+  await community.waitFor();
+  await community.getByRole('button', { name: 'Close dialog' }).click();
+}
+
 let workbookBytes;
 if (spreadsheetPackage) {
   const { utils, write } = await import('xlsx');
@@ -79,6 +112,7 @@ for (const mobile of [false, true]) {
             permissions: ['app:trusted', 'editor:read', 'editor:write', 'vault:read'],
             commands: [{ id: 'select-line', title: 'Select current line' }],
             settings: [{ id: 'label', label: 'Review label', type: 'text', default: 'Review' }],
+            panels: [{ id: 'review-options', title: 'Review options' }], settingsPages: ['review-options'],
           },
           sha256: 'a'.repeat(64), repository: 'example/review', catalog: 'example/catalog', previousVersion: null, blocked: false, settings: { label: 'Review' },
         };
@@ -285,6 +319,9 @@ for (const mobile of [false, true]) {
                   sha256: (manifest.version === '1.0.0' ? 'b' : 'd').repeat(64), settings: {} };
               }
               case 'community_run': {
+                if (args.invocation.kind === 'panel' && args.invocation.panel === 'review-options') {
+                  return { blocks: [{ type: 'text', text: 'Review options panel loaded' }] };
+                }
                 const request = async (operation, permission, ...values) => {
                   const id = ++call;
                   await args.requests.onmessage({ run: 1, call: id, operation, args: values, permissions: [permission] });
@@ -401,6 +438,8 @@ for (const mobile of [false, true]) {
       await page.getByRole('button', { name: mobile ? 'Review fixture' : 'Open folder…', exact: true }).click();
       await page.waitForFunction(() => window.fixture.api);
       assert.equal(await page.evaluate(() => window.fixture.api.platform), mobile ? 'mobile' : 'desktop');
+
+      await testSettingsSearch(page);
 
       const findCommand = async (title) => {
         await page.getByRole('button', { name: 'Command palette', exact: true }).click();
