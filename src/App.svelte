@@ -90,6 +90,8 @@
   import type { VaultChange } from './lib/vault-change';
   import AboutSettings from './components/AboutSettings.svelte';
   import NetworkSettings from './components/NetworkSettings.svelte';
+  import NewNoteSettings from './components/NewNoteSettings.svelte';
+  import { settingsSwitch } from './components/SettingsSwitch.svelte';
   import { networkSettings } from './lib/network-settings.svelte';
   import BackupSettings from './components/BackupSettings.svelte';
   import LodeSyncSettings from './components/LodeSyncSettings.svelte';
@@ -152,7 +154,6 @@
   import type { SavedWorkspace } from './lib/saved-workspaces';
   import { closeToTrayStorageKey, decodeSettings, decodeTheme, encodeSettings, encodeTheme, exportSettingsFile, importSettingsFile, minimizeToTrayStorageKey, pasteOptionsStorageKey, storeImportedTheme, storeSettings } from './lib/settings-transfer';
   import type { SettingsFileKind, SettingsSnapshot } from './lib/settings-transfer';
-  import { parseNewNoteFields } from './lib/new-note-frontmatter';
   import VaultTree from './components/VaultTree.svelte';
   import ProjectIconPicker from './components/ProjectIconPicker.svelte';
   import EmojiPicker from './components/EmojiPicker.svelte';
@@ -9265,27 +9266,6 @@
   </div>
 {/if}
 
-{#snippet settingsSwitch({ id, label, description, checked, onchange, disabled, groupRow, descriptionId }: {
-  id: string;
-  label: string;
-  description: string;
-  checked: boolean;
-  onchange: (checked: boolean) => void;
-  disabled?: boolean;
-  groupRow?: boolean;
-  descriptionId?: string;
-})}
-  {@const helpId = descriptionId ?? `${id}-description`}
-  <div class="settings-row" class:settings-group-row={groupRow}>
-    <div>
-      <label for={id}>{label}</label>
-      <p id={helpId} class="muted setting-description">{description}</p>
-    </div>
-    <input {id} type="checkbox" class="settings-switch" role="switch" {checked} {disabled}
-      aria-describedby={helpId} onchange={(event) => onchange(event.currentTarget.checked)} />
-  </div>
-{/snippet}
-
 {#snippet settingsTransfer(kind: SettingsFileKind)}
   <fieldset class="palette-group settings-transfer" aria-busy={settingsTransferBusy}>
     <legend>{kind === 'theme' ? t('Theme sharing') : t('Settings backup')}</legend>
@@ -9946,24 +9926,7 @@
         </div>
       </fieldset>
       {@render settingsTransfer('settings')}
-      <fieldset class="palette-group">
-        <legend>{t('New notes')}</legend>
-        {@render settingsSwitch({
-          id: 'new-note-frontmatter', label: t('Add YAML frontmatter'), groupRow: true, checked: model.newNoteFrontmatter.enabled,
-          description: t('Add the creation date and blank fields to new Markdown notes. Templates override these defaults.'),
-          onchange: (enabled) => model.updateNewNoteFrontmatter({ ...model.newNoteFrontmatter, enabled }),
-        })}
-        {#if model.newNoteFrontmatter.enabled}
-          <div class="layout-controls">
-            <label for="new-note-fields">{t('Frontmatter fields')}
-              <textarea id="new-note-fields" rows="3" value={model.newNoteFrontmatter.fields.join('\n')}
-                aria-describedby="new-note-fields-description" spellcheck="false"
-                onchange={(event) => model.updateNewNoteFrontmatter({ ...model.newNoteFrontmatter, fields: parseNewNoteFields(event.currentTarget.value) })}></textarea>
-            </label>
-          </div>
-          <p id="new-note-fields-description" class="muted setting-description">{t('Enter one field name per line.')} {t('The {field} field is included automatically.', { field: 'created' })}</p>
-        {/if}
-      </fieldset>
+      <NewNoteSettings settings={model.newNoteFrontmatter} onchange={(settings) => model.updateNewNoteFrontmatter(settings)} />
       <fieldset class="palette-group">
         <legend>{t('Links')}</legend>
         <div class="layout-controls">
