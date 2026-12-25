@@ -40,6 +40,7 @@ export interface SettingsSnapshot extends PerformanceSettings {
   closeToTray: boolean;
   minimizeToTray: boolean;
   showPasteOptions: boolean;
+  autoCloseMarkdown: boolean;
   newFootnotePlacement: NewFootnotePlacement;
   showFootnotePrompt: boolean;
   appearance: ThemePreferences;
@@ -60,6 +61,7 @@ export interface SettingsSnapshot extends PerformanceSettings {
 export const closeToTrayStorageKey = 'lode.close-to-tray.v1';
 export const minimizeToTrayStorageKey = 'lode.minimize-to-tray.v1';
 export const pasteOptionsStorageKey = 'lode.paste-options.v1';
+export const autoCloseMarkdownKey = 'lode.auto-close-markdown.v1';
 
 export type SettingsFileKind = 'settings' | 'theme';
 type TransferFileKind = SettingsFileKind | 'style-preset';
@@ -143,6 +145,7 @@ export function decodeSettings(text: string): SettingsSnapshot {
     closeToTray: payload.closeToTray === true,
     minimizeToTray: payload.minimizeToTray === true,
     showPasteOptions: payload.showPasteOptions !== false,
+    autoCloseMarkdown: payload.autoCloseMarkdown !== false,
     newFootnotePlacement: normalizeNewFootnotePlacement(payload.newFootnotePlacement),
     showFootnotePrompt: payload.showFootnotePrompt !== false,
     appearance: normalizeTheme(appearance), layout: normalizeLayout(layout), caret: normalizeCaretPreferences(caret),
@@ -169,6 +172,7 @@ export function storeSettings(settings: SettingsSnapshot) {
   writes.set(closeToTrayStorageKey, String(settings.closeToTray));
   writes.set(minimizeToTrayStorageKey, String(settings.minimizeToTray));
   writes.set(pasteOptionsStorageKey, String(settings.showPasteOptions));
+  writes.set(autoCloseMarkdownKey, String(settings.autoCloseMarkdown));
   writes.set(newFootnotePlacementKey, settings.newFootnotePlacement);
   writes.set(footnotePromptKey, String(settings.showFootnotePrompt));
   if (settings.interfaceLanguage !== undefined) writes.set(languagePreferenceKey, settings.interfaceLanguage);

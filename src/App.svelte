@@ -161,7 +161,7 @@
   import type { NotePane, NoteTab } from './lib/note-tabs';
   import { loadSavedWorkspaces, restoreWorkspace, writeSavedWorkspaces } from './lib/saved-workspaces';
   import type { SavedWorkspace } from './lib/saved-workspaces';
-  import { closeToTrayStorageKey, decodeSettings, decodeTheme, encodeSettings, encodeTheme, exportSettingsFile, importSettingsFile, minimizeToTrayStorageKey, pasteOptionsStorageKey, storeImportedTheme, storeSettings } from './lib/settings-transfer';
+  import { autoCloseMarkdownKey, closeToTrayStorageKey, decodeSettings, decodeTheme, encodeSettings, encodeTheme, exportSettingsFile, importSettingsFile, minimizeToTrayStorageKey, pasteOptionsStorageKey, storeImportedTheme, storeSettings } from './lib/settings-transfer';
   import type { SettingsFileKind, SettingsSnapshot } from './lib/settings-transfer';
   import VaultTree from './components/VaultTree.svelte';
   import ProjectIconPicker from './components/ProjectIconPicker.svelte';
@@ -795,6 +795,7 @@
   let ocrSetupStatus = $state('');
   let cleanPasteEnabled = $state(loadEnabledPreference(cleanPasteKey, true));
   let showPasteOptions = $state(loadEnabledPreference(pasteOptionsStorageKey, true));
+  let autoCloseMarkdown = $state(loadEnabledPreference(autoCloseMarkdownKey, true));
   let newFootnotePlacement = $state(loadNewFootnotePlacement());
   let showFootnotePrompt = $state(loadEnabledPreference(footnotePromptKey, true));
   let modalError = $state('');
@@ -1946,7 +1947,7 @@
     return {
       interfaceLanguage: language.preference,
       appearance: theme, layout, caret: caretPreferences, keyboard, links: model.linkSettings, orderedLists, contextMenu: contextMenuMode,
-      ...performanceSettings, closeToTray, minimizeToTray, showPasteOptions, newFootnotePlacement, showFootnotePrompt, backups: model.backupSettings,
+      ...performanceSettings, closeToTray, minimizeToTray, showPasteOptions, autoCloseMarkdown, newFootnotePlacement, showFootnotePrompt, backups: model.backupSettings,
       newNoteFrontmatter: model.newNoteFrontmatter,
       fileTrees: [...vaults].map((vault) => ({ vault, preferences: vault === vaultKey ? treePreferences : loadTreePreferences(vault) })),
       bookmarks, workspaces: savedWorkspaces, recentVaults,
@@ -1970,6 +1971,7 @@
     closeToTray = settings.closeToTray;
     minimizeToTray = settings.minimizeToTray;
     showPasteOptions = settings.showPasteOptions;
+    autoCloseMarkdown = settings.autoCloseMarkdown;
     newFootnotePlacement = settings.newFootnotePlacement;
     showFootnotePrompt = settings.showFootnotePrompt;
     model.updateBackupSettings(settings.backups, false);
@@ -8474,6 +8476,7 @@
     }
     if (event.key === cleanPasteKey || event.key === null) cleanPasteEnabled = loadEnabledPreference(cleanPasteKey, true);
     if (event.key === pasteOptionsStorageKey || event.key === null) showPasteOptions = loadEnabledPreference(pasteOptionsStorageKey, true);
+    if (event.key === autoCloseMarkdownKey || event.key === null) autoCloseMarkdown = loadEnabledPreference(autoCloseMarkdownKey, true);
     if (event.key === newFootnotePlacementKey || event.key === null) newFootnotePlacement = loadNewFootnotePlacement();
     if (event.key === footnotePromptKey || event.key === null) showFootnotePrompt = loadEnabledPreference(footnotePromptKey, true);
     if (event.key === null || event.key.startsWith(builtInSettingsPrefix)) builtInSettingsRevision++;
@@ -8976,7 +8979,7 @@
                           ontoolbarmenu={(event) => panelButtonContextMenu(event, 'formatting', id)}
                           typewriter={layout.typewriter} distractionFree={distractionFree && index === focusedPane} writingContext={layout.writingContext}
                              {...previewOptions} readNote={readLivePreviewNote} noteSource={livePreviewNoteSource}
-                             pluginEditor={communityEditor} heading={ui.heading} {markdownLint} {markdownFormatOptions} {showPasteOptions} taskEdit={trustedPlugins.editTask}
+                             pluginEditor={communityEditor} heading={ui.heading} {markdownLint} {markdownFormatOptions} {showPasteOptions} {autoCloseMarkdown} taskEdit={trustedPlugins.editTask}
                              onpasteoptionschange={setShowPasteOptions}
                            headingColors={colors && new Map(coloredSections.flatMap((section) => colors[section.id] ? [[section.from, colors[section.id]]] : []))}
                            caret={caretPreferences} typography={theme.typography} {keyboard} {pdfOcr} ontoggleoverwrite={() => updateCaret({ overwrite: !caretPreferences.overwrite })}
@@ -9825,8 +9828,12 @@
       commandTitles={new Map(paletteCommands.map(({ id, title }) => [id, title]))} onchange={updateKeyboard} />
   {:else if currentModal === 'editor-settings'}
     <div class="layout-settings">
-      <EditorSettings {showPasteOptions} {orderedLists} {newFootnotePlacement} {showFootnotePrompt} {markdownLint}
+      <EditorSettings {showPasteOptions} {autoCloseMarkdown} {orderedLists} {newFootnotePlacement} {showFootnotePrompt} {markdownLint}
         onpasteoptions={setShowPasteOptions} onmarkdownlint={toggleMarkdownLint} ondateformats={openDateFormats}
+        onautoclosemarkdown={(checked) => {
+          autoCloseMarkdown = checked;
+          saveEnabledPreference(autoCloseMarkdownKey, checked);
+        }}
         onorderedlists={(settings) => {
           orderedLists = settings;
           saveOrderedListSettings(settings);

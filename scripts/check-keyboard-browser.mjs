@@ -494,6 +494,74 @@ test('normal paste offers basic and advanced formats, remembers choices, and sup
   } finally { await browser?.close(); await server.close(); }
 });
 
+test('Markdown pairs and fences complete by default and respect the saved toggle', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.setDefaultTimeout(8000);
+    const url = new URL(server.resolvedUrls.local[0]);
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
+    await page.addInitScript(() => localStorage.setItem('lode.guided-tour.v1', 'seen'));
+    await page.goto(url.href);
+    const editor = page.getByRole('textbox', { name: 'Markdown editor', exact: true });
+    const content = async () => (await editor.locator('.cm-line').allTextContents()).join('\n');
+    const reset = async () => {
+      await editor.focus();
+      await page.keyboard.press('Control+Home');
+      await page.keyboard.press('Control+Shift+End');
+      await page.keyboard.press('Backspace');
+    };
+
+    await reset();
+    await page.keyboard.type('(live');
+    assert.equal(await content(), '(live)');
+    await page.keyboard.type(').');
+    assert.equal(await content(), '(live).');
+    await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+    await page.getByRole('button', { name: 'Commands', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Search the command palette' }).fill('Switch to Source');
+    const source = page.getByRole('option').filter({ hasText: 'Switch to Source' });
+    if (await source.isEnabled()) await source.click();
+    else await page.keyboard.press('Escape');
+
+    for (const [opening, closing] of [['(', ')'], ['[', ']'], ['{', '}'], ['<', '>'], ['"', '”'], ["'", '’'], ['`', '`']]) {
+      await reset();
+      await page.keyboard.type(opening);
+      assert.equal(await content(), (({ '"': '“', "'": '‘' })[opening] ?? opening) + closing, opening);
+      await page.keyboard.press('Backspace');
+      assert.equal(await content(), '');
+    }
+    await page.keyboard.type('Use **bold** and ~~strike~~ and "quotes"');
+    assert.equal(await content(), 'Use **bold** and ~~strike~~ and “quotes”');
+    await reset();
+    await page.keyboard.type('```');
+    assert.equal(await content(), '```\n\n```');
+    await page.keyboard.type('const x = (');
+    assert.equal(await content(), '```\nconst x = (\n```');
+    await reset();
+    await page.keyboard.insertText('```');
+    await page.keyboard.type('single input');
+    assert.equal(await content(), '```\nsingle input\n```');
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Editor', exact: true }).click();
+    const toggle = page.getByRole('switch', { name: 'Auto-close Markdown pairs' });
+    assert.equal(await toggle.isChecked(), true);
+    await toggle.uncheck();
+    await page.getByRole('dialog', { name: 'Editor', exact: true }).getByRole('button', { name: 'Close dialog' }).click();
+    await reset();
+    await page.keyboard.type('(');
+    assert.equal(await content(), '(');
+    await page.reload();
+    await reset();
+    await page.keyboard.type('```');
+    assert.equal(await content(), '```');
+  } finally { await browser?.close(); await server.close(); }
+});
+
 test('wiki suggestions follow the latest query and insert a heading with Tab', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;

@@ -84,7 +84,7 @@ export function editorMenu(commands: (state: EditorState) => EditorPaletteEntry[
         let started = false;
         transaction.changes.iterChanges((_from, _to, from, _end, inserted) => {
           const text = inserted.toString();
-          if (wiki ? (from === next.from + 1 && text === '[') || (from === next.from && text === '[[') : from === next.from && text === '/') {
+          if (wiki ? (from === next.from + 1 && /^\[\]?$/.test(text)) || (from === next.from && text === '[[') : from === next.from && text === '/') {
             started = true;
           }
         });

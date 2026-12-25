@@ -77,6 +77,7 @@
   import type { ListSubtreeAction } from '../lib/list-subtree';
   import type { Visibility, WritingContext } from '../lib/layout';
   import { limitWritingContext, typewriterScrolling } from '../lib/editor-writing';
+  import { completeMarkdown, deleteMarkdownPair, markdownArrowEnd, markdownCompletionState } from '../lib/markdown-completion';
   import { blockStyleActive, changeHeadingStyle, formatMarkdownLines, headingStyle, inlineFootnoteAction, inlineStyleRange, insertCommandTable, insertMarkdownAction, markdownActions, textStyleSelection } from '../lib/editor-commands';
   import type { MarkdownAction } from '../lib/editor-commands';
   import { maxTextAttributeSize, textAttributeColor, textAttributeSource } from '../lib/markdown-text-attributes';
@@ -117,7 +118,7 @@
     value, title, titleIcon, readonly = false, fileChangePending, quietFileChange = false, live, showLineNumbers, showFoldArrows = false, toolbar, typewriter, distractionFree = false, writingContext,
     showInsert, insertMenuOpen, toolbarMenuOpen, oninsertmenu, ontoolbarmenu,
     path, resolver, vault, readNote, noteSource, saveBlockEmbed, heading, headingColors, caret, typography, keyboard, pdfOcr,
-    markdownLint = false, showPasteOptions = true, onpasteoptionschange, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
+    markdownLint = false, autoCloseMarkdown = true, showPasteOptions = true, onpasteoptionschange, markdownFormatOptions, listPattern, pluginSyntax = emptyMarkdownSyntax, pluginSerializers = emptyMarkdownSerializers, searchEmbeds, baseEmbeds, canvasEmbeds, pluginRenderer, pluginEditor, taskEdit, trustedMarkdown,
     onchange, onrename, onselection, onnavigate, onwikisuggestions, oncreatelink, onpaste, onattach, allowAttachments = false, attachmentLink, ontoggleoverwrite,
     oncommanderror, oncopy, oninserttemplate, oninsertemoji, oninsertfootnote, onfindreplace, transform, analyzeFootnotes,
     newFootnotePlacement = 'document', showFootnotePrompt = true,
@@ -149,6 +150,7 @@
     pdfOcr?: PdfOcrOptions;
     markdownLint?: boolean;
     showPasteOptions?: boolean;
+    autoCloseMarkdown?: boolean;
     onpasteoptionschange: (enabled: boolean) => void;
     markdownFormatOptions?: MarkdownFormatOptions;
     pluginEditor?: PluginEditorHooks;
@@ -1579,9 +1581,15 @@
       end = line.from + offset;
     }
     const replacement = from === main.from && to === main.to ? smartReplacement(state, from, end, text, typography) : undefined;
+    if (autoCloseMarkdown && !vimBlocksTyping && (vimEnabled || !caret.overwrite) && from === main.from && to === main.to
+      && /^(?:[()[\]{}<>"'`*_~]|```)$/.test(text)) {
+      const input = insert();
+      if (input.isUserEvent('input.type') && !input.isUserEvent('input.type.compose')
+        && completeMarkdown(view, text, text === '"' || text === "'" ? replacement?.insert : undefined)) return true;
+    }
     if ((!replacement && end === to) || insert().isUserEvent('input.type.compose')) return false;
     if (replacement) {
-      applySmartReplacement(view, replacement, end);
+      applySmartReplacement(view, replacement, autoCloseMarkdown && replacement.insert === '←' ? markdownArrowEnd(state, end) : end);
       return true;
     }
     view.dispatch({
@@ -1683,14 +1691,15 @@
         analyzeFootnotes ? editorFootnotes(analyzeFootnotes) : [],
         EditorState.transactionExtender.of((transaction) => transaction.docChanged && transaction.isUserEvent('input.paste')
           ? { annotations: isolateHistory.of('full') } : null),
-        display.of([]), colors.of([]), gutters.of(gutterExtensions), vim.of([]), writing.of([]), codeFolding(), typingInput, smartTypography,
+        display.of([]), colors.of([]), gutters.of(gutterExtensions), vim.of([]), writing.of([]), codeFolding(), typingInput, smartTypography, markdownCompletionState,
         pasteMenu.extension, editorMenu(editorCommands, linkSuggestions, (error) => oncommanderror(error)),
         Prec.highest(keymap.of([
           { key: 'Tab', run: (view) => tableNavigation('next')(view) || editListSubtree(view, 'indent'),
             shift: (view) => tableNavigation('previous')(view) || editListSubtree(view, 'outdent') },
           { key: 'Enter', run: (view) => tableNavigation('row')(view) || continueList(view),
             shift: (view) => tableNavigation('leave')(view) || continueList(view, true) },
-          { key: 'Backspace', run: detachListItem },
+          { key: 'Backspace', run: (view) => detachListItem(view) || (autoCloseMarkdown && !readonly && !fileChangePending
+            && !vimBlocksTyping && !view.compositionStarted && deleteMarkdownPair(view)) },
           { key: 'Delete', run: (view) => detachListItem(view, true) },
           { key: 'Mod-a', run: selectList },
           { key: 'Home', run: goToListContent, shift: (view) => goToListContent(view, true) },

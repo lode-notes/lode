@@ -37,6 +37,7 @@ export function builtInSettingsSearch(options: Availability): SettingsSearchResu
     { page: 'editor-settings', label: t('New footnote placement'), target: 'new-footnote-placement' },
     { page: 'editor-settings', label: t('Show footnote editing prompt'), target: 'footnote-prompt' },
     { page: 'editor-settings', label: t('Show paste options'), target: 'paste-options-setting' },
+    { page: 'editor-settings', label: t('Auto-close Markdown pairs'), target: 'auto-close-markdown' },
     { page: 'editor-settings', label: t('Markdown linting'), target: 'markdown-lint' },
     { page: 'editor-settings', label: t('Numbered list style'), target: 'ordered-list-style' },
     ...(options.customLists ? [{ page: 'editor-settings', label: t('Custom level order'), target: 'ordered-list-pattern' }] as const : []),

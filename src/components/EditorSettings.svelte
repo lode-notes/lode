@@ -6,15 +6,17 @@
   import { settingsSwitch } from './SettingsSwitch.svelte';
 
   let {
-    showPasteOptions, orderedLists, newFootnotePlacement, showFootnotePrompt, markdownLint,
-    onpasteoptions, onorderedlists, onfootnoteplacement, onfootnoteprompt, onmarkdownlint, ondateformats,
+    showPasteOptions, autoCloseMarkdown, orderedLists, newFootnotePlacement, showFootnotePrompt, markdownLint,
+    onpasteoptions, onautoclosemarkdown, onorderedlists, onfootnoteplacement, onfootnoteprompt, onmarkdownlint, ondateformats,
   }: {
     showPasteOptions: boolean;
+    autoCloseMarkdown: boolean;
     orderedLists: OrderedListPreferences;
     newFootnotePlacement: NewFootnotePlacement;
     showFootnotePrompt: boolean;
     markdownLint: boolean;
     onpasteoptions: (checked: boolean) => void;
+    onautoclosemarkdown: (checked: boolean) => void;
     onorderedlists: (settings: OrderedListPreferences) => void;
     onfootnoteplacement: (placement: NewFootnotePlacement) => void;
     onfootnoteprompt: (checked: boolean) => void;
@@ -25,6 +27,11 @@
 
 <fieldset class="palette-group">
   <legend>{t('Editor')}</legend>
+  {@render settingsSwitch({
+    id: 'auto-close-markdown', label: t('Auto-close Markdown pairs'), checked: autoCloseMarkdown,
+    description: t('Insert matching brackets, quotes, Markdown formatting markers, and code fences as you type.'),
+    onchange: onautoclosemarkdown,
+  })}
   {@render settingsSwitch({
     id: 'paste-options-setting', label: t('Show paste options'), checked: showPasteOptions,
     descriptionId: 'paste-options-description', description: t('Offer alternate formats next to what you just pasted.'),
