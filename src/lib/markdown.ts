@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify';
+import hljs from 'highlight.js/lib/common';
 import { Marked, Renderer, Tokenizer } from 'marked';
 import type { MarkedExtension, Token, Tokens } from 'marked';
 import { externalUrl } from './paths';
@@ -276,11 +277,16 @@ const markdown = new Marked(wiki, tags, obsidianFormatting, obsidianFootnotes, o
     html: ({ text }) => isOrderedListDirective(text) || isTableMetadataComment(text) || taskPlanningComment.test(text.trim()) || tocMarkers.includes(text.trim())
       ? '' : escape(text),
     code({ lang, text }) {
-      const language = lang?.trim().toLowerCase();
       const plugin = lang && pluginRendererReference(lang.trim());
       if (plugin && !plugin.argument) return `<div data-plugin-renderer="${escape(plugin.id)}" data-plugin-kind="block"><pre><code>${escape(text)}</code></pre></div>\n`;
-      if (language !== 'mermaid') return false;
-      return `<div class="mermaid-block"><pre><code class="language-mermaid">${escape(text)}</code></pre></div>\n`;
+      if (lang?.trim().toLowerCase() === 'mermaid') return `<div class="mermaid-block"><pre><code class="language-mermaid">${escape(text)}</code></pre></div>\n`;
+      const label = lang?.trim().split(/\s+/, 1)[0];
+      const language = label?.toLowerCase();
+      const content = language && hljs.getLanguage(language)
+        ? hljs.highlight(text, { language, ignoreIllegals: true }).value
+        : escape(text);
+      const className = label ? ` class="language-${escape(label)}"` : '';
+      return `<div class="markdown-code-block"><pre><code${className}>${content}</code></pre></div>\n`;
     },
     checkbox(token) {
       if (!('taskOffset' in token) || typeof token.taskOffset !== 'number') return false;

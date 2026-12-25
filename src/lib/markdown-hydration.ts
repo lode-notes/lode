@@ -8,6 +8,7 @@ import type { MarkdownAttachments } from './markdown-attachments';
 import { hydrateRemoteMedia } from './remote-media';
 import { MarkdownEmbeds } from './markdown-embeds';
 import type { ReadMarkdownNote, WatchMarkdownNote } from './markdown-embeds';
+import { t } from './i18n.svelte';
 import { hydrateMermaid } from './mermaid';
 import type { LinkResolver } from './paths';
 import { destroySearchEmbeds, hydrateSearchEmbeds } from './search-embed';
@@ -17,6 +18,47 @@ import { pluginMarkdownHydrator } from './plugin-render';
 import type { PluginMarkdownRenderer, TrustedMarkdownHooks } from './plugin-render';
 import type { MarkdownSerializer, MarkdownSyntaxRule } from './plugin-markdown';
 import type { OrderedListMarker } from './ordered-list-style';
+
+function addCodeCopyButtons(root: HTMLElement, signal: AbortSignal) {
+  for (const block of root.querySelectorAll<HTMLElement>('.markdown-code-block')) {
+    const code = block.querySelector(':scope > pre > code');
+    if (!code || block.querySelector(':scope > .markdown-code-copy')) continue;
+    const button = document.createElement('button');
+    const status = document.createElement('span');
+    const label = t('Copy code');
+    button.type = 'button';
+    button.className = 'markdown-code-copy';
+    button.textContent = label;
+    button.setAttribute('aria-label', label);
+    status.className = 'visually-hidden';
+    status.setAttribute('role', 'status');
+    block.append(button, status);
+
+    let reset: ReturnType<typeof setTimeout> | undefined;
+    button.addEventListener('click', async () => {
+      let message: string;
+      try {
+        await navigator.clipboard.writeText(code.textContent ?? '');
+        message = t('Copied');
+      } catch {
+        message = t('Copy failed');
+      }
+      if (signal.aborted) return;
+      button.textContent = message;
+      status.textContent = message;
+      clearTimeout(reset);
+      reset = setTimeout(() => {
+        button.textContent = label;
+        status.textContent = '';
+      }, 2000);
+    }, { signal });
+    signal.addEventListener('abort', () => {
+      clearTimeout(reset);
+      button.remove();
+      status.remove();
+    }, { once: true });
+  }
+}
 
 export interface MarkdownPreviewOptions {
   path: string;
@@ -50,6 +92,7 @@ export function createMarkdownHydrator(attachments: MarkdownAttachments, {
         else if (!block.closest('pre')) block.dir = 'auto';
       }
     }
+    addCodeCopyButtons(root, lifetime);
     attachments.hydrate(root, origin, resolver, vault, onLayout);
     hydrateRemoteMedia(root, lifetime, onLayout);
     hydrateMermaid(root, onLayout);

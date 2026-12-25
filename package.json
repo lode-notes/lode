@@ -72,6 +72,7 @@
     "css-tree": "^3.2.1",
     "diff": "^8.0.4",
     "dompurify": "^3.4.14",
+    "highlight.js": "^11.13.0",
     "marked": "^17.0.3",
     "pdfjs-dist": "6.5.438",
     "postcss": "^8.5.34",
