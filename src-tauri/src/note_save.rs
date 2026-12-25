@@ -10,6 +10,33 @@ use tauri_plugin_fs::FsExt;
 
 static SAVES: Mutex<()> = Mutex::new(());
 
+#[derive(Debug, serde::Serialize)]
+#[serde(untagged)]
+pub enum NoteSaveError {
+    Message(String),
+    Unavailable { unavailable: String },
+}
+
+impl From<String> for NoteSaveError {
+    fn from(message: String) -> Self {
+        Self::Message(message)
+    }
+}
+
+fn unavailable(error: io::Error) -> NoteSaveError {
+    NoteSaveError::Unavailable {
+        unavailable: error.to_string(),
+    }
+}
+
+fn unavailable_if_missing(error: io::Error) -> NoteSaveError {
+    if error.kind() == io::ErrorKind::NotFound {
+        unavailable(error)
+    } else {
+        error.to_string().into()
+    }
+}
+
 #[tauri::command]
 pub async fn save_project_text(
     window: tauri::WebviewWindow,
@@ -17,10 +44,10 @@ pub async fn save_project_text(
     path: PathBuf,
     previous: String,
     markdown: String,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, NoteSaveError> {
     let scope = window.fs_scope();
     tauri::async_runtime::spawn_blocking(move || {
-        let denied = "Select a file inside the open project.";
+        let denied = "Select a file inside the open project.".to_owned();
         if !root.is_absolute()
             || !path.is_absolute()
             || !scope.is_allowed(&root)
@@ -28,10 +55,10 @@ pub async fn save_project_text(
         {
             return Err(denied.into());
         }
-        let root = dunce::canonicalize(root).map_err(|error| error.to_string())?;
-        let parent =
-            dunce::canonicalize(path.parent().ok_or(denied)?).map_err(|error| error.to_string())?;
-        let path = parent.join(path.file_name().ok_or(denied)?);
+        let root = dunce::canonicalize(root).map_err(unavailable_if_missing)?;
+        let parent = dunce::canonicalize(path.parent().ok_or_else(|| denied.clone())?)
+            .map_err(unavailable_if_missing)?;
+        let path = parent.join(path.file_name().ok_or_else(|| denied.clone())?);
         if !parent.starts_with(&root)
             || !scope.is_allowed(&root)
             || !scope.is_allowed(&parent)
@@ -89,7 +116,7 @@ fn save(
     previous: &str,
     markdown: &str,
     before_replace: impl FnOnce(),
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, NoteSaveError> {
     let error = |error: io::Error| error.to_string();
     // Project listing, Sync, and archive export skip this temporary directory.
     let mut scratch_options = tempfile::Builder::new();
@@ -98,7 +125,7 @@ fn save(
     let scratch = scratch_options
         .prefix("._lode-save-")
         .tempdir_in(path.parent().expect("note has a parent"))
-        .map_err(error)?;
+        .map_err(unavailable_if_missing)?;
     let draft = scratch.path().join("draft.md");
     let outside = scratch.path().join("outside.md");
     let replaced = scratch.path().join("replaced.md");
@@ -115,8 +142,8 @@ fn save(
     // the actual file displaced by the replacement because other editors do not.
     let _guard = SAVES
         .lock()
-        .map_err(|_| "Could not lock the note for saving.")?;
-    let (current, _) = read_note(path).map_err(error)?;
+        .map_err(|_| "Could not lock the note for saving.".to_owned())?;
+    let (current, _) = read_note(path).map_err(unavailable)?;
     if current != previous {
         return Ok(Some(current));
     }
@@ -154,7 +181,8 @@ fn save(
         Err(error) => Err(format!(
             "Could not finish saving the note. {error} Recovery files: {}",
             scratch.keep().display()
-        )),
+        )
+        .into()),
     }
 }
 
@@ -305,6 +333,16 @@ mod tests {
         assert_eq!(result.as_deref(), Some("external"));
         assert_eq!(fs::read_to_string(&note).unwrap(), "external");
         assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn missing_note_reports_unavailability_without_creating_a_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let note = directory.path().join("Note.md");
+        let result = save(&note, "original", "draft", || {});
+
+        assert!(matches!(result, Err(NoteSaveError::Unavailable { .. })));
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
     }
 
     #[test]

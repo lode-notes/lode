@@ -30,7 +30,7 @@ import { resolveLinkedProjectNote } from './project-links';
 import { FileRecovery } from './recovery';
 import type { DraftContent, RecoveryItem, RecoveryVersion } from './recovery';
 import { firstSampleNote, loadSampleNotes, loadSampleProject, saveSampleNote, saveSampleProject } from './sample';
-import { DesktopVault, imageType, OutsideEdit, trashFolder } from './vault';
+import { DesktopVault, imageType, NoteUnavailable, OutsideEdit, trashFolder } from './vault';
 import type { VaultEntry } from './vault';
 import { folderNoteFilePath, missingFolderNotePaths, planRelocation, projectArchiveFolder, RelocationError } from './vault-organization';
 import type { VaultMove } from './vault-organization';
@@ -139,6 +139,7 @@ export class NoteDocument {
   documentRevision = $state(0);
   saveError = $state('');
   recoveryError = $state('');
+  fileUnavailable = $state(false);
   // Null means the original path is missing. Undefined means there is no conflict.
   outsideVersion = $state<string | null>();
   recoveredDraft = $state(false);
@@ -210,6 +211,7 @@ export class NoteDocument {
     this.dirty = false;
     this.saveError = '';
     this.recoveryError = '';
+    this.fileUnavailable = false;
     this.outsideVersion = undefined;
     this.recoveredDraft = false;
     this.diskStamp = undefined;
@@ -294,12 +296,20 @@ export class NoteDocument {
   }
 
   async receiveOutsideEdit(vault: DesktopVault, path: string, incoming: string | null) {
-    if (incoming === this.raw) {
-      if (this.outsideVersion !== undefined) {
+    if (this.disposed || this.vault !== vault || this.active !== path) return;
+    const wasUnavailable = this.fileUnavailable;
+    this.fileUnavailable = false;
+    if (incoming === this.raw || (!vault.synced && incoming !== null && editorText(incoming) === this.saved)) {
+      if (incoming !== this.raw) {
+        this.raw = incoming;
+        this.diskStamp = undefined;
+      }
+      const hadConflict = this.outsideVersion !== undefined;
+      if (hadConflict) {
         this.outsideVersion = undefined;
         this.backedOutside = undefined;
-        this.change(this.draft);
       }
+      if ((wasUnavailable || hadConflict) && !this.saving) this.scheduleAutosave();
       return;
     }
     if (incoming === null) {
@@ -336,6 +346,19 @@ export class NoteDocument {
     }
   }
 
+  private async markUnavailable(vault: DesktopVault, path: string) {
+    if (this.disposed || this.vault !== vault || this.active !== path) return;
+    this.fileUnavailable = true;
+    this.diskStamp = undefined;
+    clearTimeout(this.timer);
+    if (!this.dirty || this.checkpointed) return;
+    try { await this.backupDraft(vault, path); }
+    catch (error) {
+      this.recoveryError = `Could not save a recovery copy. ${message(error)}`;
+      this.scheduleCheckpoint();
+    }
+  }
+
   async checkOutsideEdit(force = false) {
     const vault = this.vault;
     const path = this.active;
@@ -344,9 +367,12 @@ export class NoteDocument {
     this.pendingCheck = (async () => {
       try {
         const stamp = await vault.noteStamp(path).catch(() => undefined);
-        if (!force && stamp && this.diskStamp === stamp.key && this.outsideVersion !== null && (this.outsideVersion === undefined || this.dirty)) return;
-        const incoming = await vault.readOutsideVersion(path).catch(() => undefined);
-        if (incoming === undefined || this.disposed) return;
+        if (!force && !this.fileUnavailable && stamp && this.diskStamp === stamp.key && this.outsideVersion !== null && (this.outsideVersion === undefined || this.dirty)) return;
+        const incoming = await vault.readOutsideVersion(path).catch(async (error) => {
+          if (error instanceof NoteUnavailable) await this.markUnavailable(vault, path);
+          return undefined;
+        });
+        if (incoming === undefined || this.disposed || this.vault !== vault || this.active !== path) return;
         await this.receiveOutsideEdit(vault, path, incoming);
         this.diskStamp = stamp?.key;
         if (stamp) this.lastSavedAt = stamp.modifiedAt;
@@ -384,11 +410,15 @@ export class NoteDocument {
     this.scheduleDraftAnalysis();
     if (!this.dirty && !this.saving) this.backupChanges = 0;
     if (!this.vault && !this.dirty) this.saveError = '';
+    this.scheduleAutosave();
+    this.scheduleCheckpoint();
+  }
+
+  private scheduleAutosave() {
     clearTimeout(this.timer);
-    if (this.dirty && !this.saveError && this.outsideVersion === undefined) {
+    if (!this.disposed && this.dirty && !this.saveError && !this.fileUnavailable && this.outsideVersion === undefined) {
       this.timer = setTimeout(() => void this.flush(), 550);
     }
-    this.scheduleCheckpoint();
   }
 
   scheduleDraftAnalysis() {
@@ -467,6 +497,7 @@ export class NoteDocument {
       this.saveError = '';
       this.pendingSave = (async () => {
         try {
+          let retrySave = true;
           while (this.draft !== this.saved) {
             const doc = this.draftDocument;
             const value = markdownSnapshot(doc);
@@ -474,7 +505,29 @@ export class NoteDocument {
             const previous = this.raw;
             const raw = vault.synced ? this.syncedText(value) : diskText(value, previous);
             if (vault.synced && syncedNoteTooLarge(raw)) return;
-            await vault.save(path, previous, raw);
+            try {
+              await vault.save(path, previous, raw);
+            } catch (error) {
+              if (vault.synced || !(error instanceof OutsideEdit || error instanceof NoteUnavailable)) throw error;
+              const incoming = error instanceof OutsideEdit ? error.text : await vault.readOutsideVersion(path).catch(() => undefined);
+              if (this.disposed || this.vault !== vault || this.active !== path) return;
+              if (incoming === undefined) {
+                await this.markUnavailable(vault, path);
+                return;
+              }
+              await this.receiveOutsideEdit(vault, path, incoming).catch((failure) => {
+                this.recoveryError = `Could not save a recovery copy. ${message(failure)}`;
+              });
+              if (this.outsideVersion !== undefined || this.draft === this.saved) return;
+              if (!retrySave) {
+                if (error instanceof NoteUnavailable) throw error;
+                return;
+              }
+              retrySave = false;
+              continue;
+            }
+            retrySave = true;
+            this.fileUnavailable = false;
             this.lastSavedAt = Date.now();
             this.backupChanges = Math.max(0, this.backupChanges - changes);
             this.raw = raw;
@@ -490,10 +543,8 @@ export class NoteDocument {
             });
           }
         } catch (error) {
-          const outside = error instanceof OutsideEdit ? error.text
-            : !vault.synced && await vault.noteMissing(path).catch(() => false) ? null : undefined;
-          if (outside !== undefined) {
-            await this.receiveOutsideEdit(vault, path, outside).catch((failure) => {
+          if (error instanceof OutsideEdit) {
+            await this.receiveOutsideEdit(vault, path, error.text).catch((failure) => {
               this.recoveryError = `Could not save a recovery copy. ${message(failure)}`;
             });
           } else this.saveError = message(error);
@@ -501,10 +552,7 @@ export class NoteDocument {
           this.dirty = this.draft !== this.saved;
           this.saving = false;
           this.pendingSave = undefined;
-          if (this.dirty && !this.saveError && !this.exceedsSyncLimit && this.outsideVersion === undefined) {
-            clearTimeout(this.timer);
-            this.timer = setTimeout(() => void this.flush(), 550);
-          }
+          if (!this.exceedsSyncLimit) this.scheduleAutosave();
         }
       })();
     }
@@ -516,12 +564,12 @@ export class NoteDocument {
     if (await this.flush()) return true;
     const vault = this.vault;
     const path = this.active;
-    if (!vault || vault.synced || this.outsideVersion === undefined) return false;
+    if (!vault || vault.synced) return false;
     try {
-      while (this.vault === vault && this.active === path && this.outsideVersion !== undefined) {
+      while (this.vault === vault && this.active === path && (this.outsideVersion !== undefined || this.fileUnavailable)) {
         const draft = this.draft;
-        const outside: string | null = this.outsideVersion;
-        await this.backupDraft(vault, path, outside === null ? [] : [{ kind: 'outside', text: outside }]);
+        const outside: string | null | undefined = this.outsideVersion;
+        await this.backupDraft(vault, path, typeof outside === 'string' ? [{ kind: 'outside', text: outside }] : []);
         if (draft === this.draft && outside === this.outsideVersion) {
           this.backedOutside = outside ?? undefined;
           this.recoveryError = '';
@@ -573,10 +621,10 @@ export class NoteDocument {
       }
       return true;
     } catch (error) {
-      const outside = error instanceof OutsideEdit ? error.text
-        : !vault.synced && await vault.noteMissing(path).catch(() => false) ? null : undefined;
-      if (outside !== undefined) {
-        await this.receiveOutsideEdit(vault, path, outside).catch((failure) => { this.recoveryError = message(failure); });
+      if (error instanceof OutsideEdit) {
+        await this.receiveOutsideEdit(vault, path, error.text).catch((failure) => { this.recoveryError = message(failure); });
+      } else if (error instanceof NoteUnavailable) {
+        await this.markUnavailable(vault, path);
       } else this.recoveryError = message(error);
       return false;
     } finally {
@@ -1138,24 +1186,32 @@ export class Workspace {
       if (signal?.aborted || this.vault !== vault || this.busy || this.entries !== previous) return;
       const entries = this.withUnreadableEntries(listed.entries, listed.unreadableFolders);
       const paths = new Map(entries.map(({ path, kind }) => [path, kind]));
+      const missingDocuments = [...this.documents].filter(([path, document]) =>
+        paths.get(path) !== 'note' && !document.dirty && !document.saving);
+      const confirmedMissing = vault.synced || !missingDocuments.length ? missingDocuments : (await Promise.all(
+        missingDocuments.map(async (entry) => await vault.recheckMissingNote(entry[0]).catch(() => false) ? entry : undefined),
+      )).filter((entry) => entry !== undefined);
+      if (signal?.aborted || this.vault !== vault || this.busy || this.entries !== previous) return;
       if (!watch || watch.reconcile) void this.checkPluginDisk(vault, entries).catch(() => {});
-      if (previous.length === entries.length && previous.every(({ path, kind }) => paths.get(path) === kind)) {
-        if (!(vault instanceof MobileSyncVault)) return false;
-        const offlineByPath = new Map(entries.map(({ path, availableOffline }) => [path, availableOffline]));
-        if (previous.every(({ path, availableOffline }) => offlineByPath.get(path) === availableOffline)) return false;
+      const pathsChanged = previous.length !== entries.length || previous.some(({ path, kind }) => paths.get(path) !== kind);
+      if (pathsChanged) {
         this.entries = entries;
-        return true;
+        const before = new Set(previous.map(({ path }) => path));
+        for (const { path, kind } of entries) if (kind !== 'folder' && !before.has(path)) this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'created' });
+        for (const { path, kind } of previous) if (kind !== 'folder' && !paths.has(path)) this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'deleted' });
+        this.pruneFileCaches(paths);
+      } else if (vault instanceof MobileSyncVault) {
+        const offlineByPath = new Map(entries.map(({ path, availableOffline }) => [path, availableOffline]));
+        if (previous.some(({ path, availableOffline }) => offlineByPath.get(path) !== availableOffline)) this.entries = entries;
       }
-      this.entries = entries;
-      const before = new Map(previous.map(({ path, kind }) => [path, kind]));
-      for (const { path, kind } of entries) if (kind !== 'folder' && !before.has(path)) this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'created' });
-      for (const { path, kind } of previous) if (kind !== 'folder' && !paths.has(path)) this.onPluginEvent?.(vault, { type: 'external-edit', path, change: 'deleted' });
-      this.pruneFileCaches(paths);
-      for (const document of this.documents.values()) {
-        if (paths.get(document.active) !== 'note' && !document.dirty && !document.saving) this.removeDocument(document.active);
+      let closedNote = false;
+      for (const [path, document] of confirmedMissing) {
+        if (this.documents.get(path) !== document || document.dirty || document.saving) continue;
+        this.removeDocument(path);
+        closedNote = true;
       }
-      this.startIndex(vault, listed.skippedFolders);
-      return true;
+      if (pathsChanged) this.startIndex(vault, listed.skippedFolders);
+      return closedNote || this.entries !== previous;
     } catch {
       // A disconnected or temporarily unreadable vault keeps its last known tree.
       return false;

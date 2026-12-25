@@ -340,6 +340,7 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
             case 'plugin:fs|stat': case 'plugin:fs|lstat': return info(path);
             case 'plugin:fs|fstat': return info(handles.get(rid).path);
             case 'plugin:fs|read_file':
+              await window.fixtureBeforeRead?.(path);
               if (!files.has(path)) throw new Error('Fixture file is missing');
               return [...encoder.encode(files.get(path))];
             case 'plugin:fs|open':
@@ -364,7 +365,7 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
             case 'save_project_text': {
               await window.fixtureBeforeSave?.(path);
               const current = files.get(path);
-              if (current === undefined) throw new Error('Fixture file is missing');
+              if (current === undefined) throw { unavailable: 'Fixture file is missing' };
               if (current !== previous) return current;
               files.set(path, markdown);
               persist();
@@ -417,6 +418,24 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
   }
 }
 
+test('autosave accepts an outside rewrite of the note line endings and BOM', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const path = '00 Home.md';
+    const original = await read(path);
+    const rewritten = '\ufeff' + original.replaceAll('\n', '\r\n');
+    await page.evaluate(({ path, rewritten }) => {
+      window.fixtureBeforeSave = (absolute) => {
+        if (!absolute.endsWith('/' + path)) return;
+        delete window.fixtureBeforeSave;
+        window.fixture.write(path, rewritten);
+      };
+    }, { path, rewritten });
+    await page.locator('.document-pane[data-active] .cm-content').press('Control+End');
+    await page.keyboard.insertText('My edit');
+    await page.waitForFunction(({ path, rewritten }) => window.fixture.read(path) === rewritten + 'My edit', { path, rewritten });
+    assert.equal(await page.getByText('This note also changed outside Lode.').count(), 0);
+  }));
+
 test('autosave presents both versions when another writer saves the same note', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {
     const path = '00 Home.md';
@@ -442,6 +461,77 @@ test('autosave presents both versions when another writer saves the same note', 
     await comparison.getByRole('button', { name: 'Keep my edits' }).click();
     await comparison.waitFor({ state: 'hidden' });
     assert.match(await read(path), /My edit/u);
+  }));
+
+test('autosave waits for a briefly missing note and saves the draft without a conflict', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const path = '00 Home.md';
+    const original = await read(path);
+    await page.evaluate(({ path, original }) => {
+      window.missingNoteNoticeShown = false;
+      new MutationObserver(() => {
+        if (document.body.textContent.includes('This note was moved or deleted outside Lode.')) window.missingNoteNoticeShown = true;
+      }).observe(document.body, { subtree: true, childList: true });
+      window.fixtureBeforeSave = (absolute) => {
+        if (!absolute.endsWith('/' + path)) return;
+        delete window.fixtureBeforeSave;
+        window.fixture.remove(path);
+        window.emitFileEvent({ paths: [absolute], type: { remove: {} } });
+        setTimeout(() => window.fixture.write(path, original), 350);
+      };
+    }, { path, original });
+    await page.locator('.document-pane[data-active] .cm-content').press('Control+End');
+    await page.keyboard.insertText('My edit');
+    await page.waitForFunction(({ path, original }) => window.fixture.read(path) === original + 'My edit', { path, original });
+    assert.equal(await page.evaluate(() => window.missingNoteNoticeShown), false);
+  }));
+
+test('an unreadable note keeps its draft and resumes autosave when it is readable', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const path = '00 Home.md';
+    const original = await read(path);
+    await page.evaluate((path) => {
+      const unavailable = (absolute) => {
+        if (absolute.endsWith('/' + path)) throw { unavailable: 'Fixture file is unreadable' };
+      };
+      window.fixtureBeforeSave = unavailable;
+      window.fixtureBeforeRead = unavailable;
+    }, path);
+    const editor = page.locator('.document-pane[data-active] .cm-content');
+    await editor.press('Control+End');
+    await page.keyboard.insertText('My edit');
+    const unavailable = page.getByText('This note is currently unavailable on disk.', { exact: true });
+    await unavailable.waitFor();
+    assert.equal(await page.getByText('This note was moved or deleted outside Lode.').count(), 0);
+    assert.equal(await read(path), original);
+    assert.match(await editor.textContent(), /My edit/u);
+    await page.evaluate(() => { delete window.fixtureBeforeSave; delete window.fixtureBeforeRead; });
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await unavailable.waitFor({ state: 'hidden' });
+    await page.waitForFunction(({ path, original }) => window.fixture.read(path) === original + 'My edit', { path, original });
+  }));
+
+test('a clean note tab stays open through a brief disappearance', { timeout: 60_000 }, () =>
+  withProject(async ({ page, read }) => {
+    const path = '00 Home.md';
+    const original = await read(path);
+    const tab = page.locator('[role="tab"][title="00 Home.md"]');
+    await tab.waitFor();
+    await page.evaluate(async ({ path, original }) => {
+      const absolute = 'C:/Vault changes fixture/' + path;
+      window.fixture.remove(path);
+      window.emitFileEvent({ paths: [absolute], type: { remove: {} } });
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      window.fixture.write(path, original);
+      window.emitFileEvent({ paths: [absolute], type: { create: {} } });
+    }, { path, original });
+    assert.equal(await tab.isVisible(), true);
+
+    await page.evaluate((path) => {
+      window.fixture.remove(path);
+      window.emitFileEvent({ paths: ['C:/Vault changes fixture/' + path], type: { remove: {} } });
+    }, path);
+    await tab.waitFor({ state: 'detached' });
   }));
 
 test('a watched note moved outside Lode can be saved as a copy', { timeout: 60_000 }, () =>
@@ -489,7 +579,7 @@ test('a note deleted before autosave can be recovered and discarded', { timeout:
     await recovery.getByRole('button', { name: 'Recover as copy' }).click();
     await recovery.waitFor({ state: 'hidden' });
     await page.getByText('Recovered as a new note', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Close 00 Home', exact: true }).waitFor({ state: 'detached' });
+    await page.locator('[role="tab"][title="00 Home.md"]').waitFor({ state: 'detached' });
     assert.equal(await read('00 Home (recovered).md'), original + 'Recover this draft');
     assert.equal(await read(path), null);
 

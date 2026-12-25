@@ -18,12 +18,14 @@ export type StorageCapabilities = Readonly<{
 }>;
 
 const markdownDecoder = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true });
+const noteReadRetryDelay = 750;
 const saveTemporary = /^lode-save-[\da-f-]{36}\.tmp$/i;
 const linuxMediaLimit = 32 * 1024 * 1024;
 export const trashFolder = 'Lode Trash';
 const trashMarker = 'lode-trash-marker.v1';
 const trashId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const trashOrigin = (id: string) => `${trashFolder}/${id}.json`;
+const waitForNoteReadRetry = () => new Promise<void>((resolve) => setTimeout(resolve, noteReadRetryDelay));
 let syncAvailable: Promise<boolean> | undefined;
 
 export function visibleVaultPath(path: string) {
@@ -47,6 +49,8 @@ export class OutsideEdit extends Error {
     super('This note also changed outside Lode.');
   }
 }
+
+export class NoteUnavailable extends Error {}
 
 export class DesktopVault {
   readonly name: string;
@@ -196,11 +200,22 @@ export class DesktopVault {
     return !directory?.entries.some(({ name }) => name === fileName(path));
   }
 
+  async recheckMissingNote(path: string) {
+    await waitForNoteReadRetry();
+    return this.noteMissing(path);
+  }
+
   async readOutsideVersion(path: string) {
     try { return await this.readNote(path); }
     catch (error) {
-      if (!this.synced && await this.noteMissing(path).catch(() => false)) return null;
-      throw error;
+      if (this.synced) throw error;
+      const missing = await this.noteMissing(path).catch(() => false);
+      await waitForNoteReadRetry();
+      try { return await this.readNote(path); }
+      catch (retryError) {
+        if (missing && await this.noteMissing(path).catch(() => false)) return null;
+        throw new NoteUnavailable(retryError instanceof Error ? retryError.message : String(retryError));
+      }
     }
   }
 
@@ -568,6 +583,11 @@ export class DesktopVault {
     const outside = await invoke<string | null>('save_project_text', {
       // Match UTF-8 encoding of lone surrogates without copying well-formed text.
       root: this.root, path: absolute, previous, markdown: markdown.replace(/[\uD800-\uDFFF]/gu, '\uFFFD'),
+    }).catch((error: unknown) => {
+      if (error && typeof error === 'object' && 'unavailable' in error && typeof error.unavailable === 'string') {
+        throw new NoteUnavailable(error.unavailable);
+      }
+      throw error;
     });
     if (outside !== null) throw new OutsideEdit(outside);
     this.wrote();

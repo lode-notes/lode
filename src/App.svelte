@@ -1586,7 +1586,7 @@
   const selectionSize = $derived((view === 'read' || view === 'split' ? currentUI.previewSelection : undefined)
     ?? (view !== 'read' && activeEditor ? currentUI.editorSelection : undefined));
   const statusWords = $derived(selectionSize?.words ?? metrics?.words);
-  const saveStatus = $derived(note?.outsideVersion !== undefined ? 'Review changes' : note?.exceedsSyncLimit ? 'Note over sync limit' : note?.saveError ? 'Save failed'
+  const saveStatus = $derived(note?.fileUnavailable ? 'File unavailable' : note?.outsideVersion !== undefined ? 'Review changes' : note?.exceedsSyncLimit ? 'Note over sync limit' : note?.saveError ? 'Save failed'
     : note?.saving ? 'Saving…' : note?.dirty ? 'Unsaved changes' : 'Saved');
   const projectName = $derived(model.vault?.name ?? (desktop ? 'No project open' : 'Sample project'));
   const vaultStatus = $derived(model.indexing ? 'Indexing project…' : model.indexMisses ? `${model.indexMisses} items could not be indexed` : projectName);
@@ -8776,7 +8776,13 @@
                {@const panel = pluginTab ?? fileView!}
                {#key panel}<CommunityPanel run={panel.run} />{/key}
              {:else if document}
-              {#if document.outsideVersion === null}
+              {#if document.fileUnavailable}
+                <div class="notice" role="status">
+                  <span>{t('This note is currently unavailable on disk.')}</span>
+                  <button disabled={workspaceBusy} onclick={() => document.checkOutsideEdit(true)}>{t('Retry')}</button>
+                  {#if document.dirty}<button onclick={() => copy(document.draft)}>{t('Copy draft')}</button>{/if}
+                </div>
+              {:else if document.outsideVersion === null}
                 <div class="notice" role="status">
                   <span>{t('This note was moved or deleted outside Lode.')}</span>
                   <button disabled={workspaceBusy} onclick={() => resolveMissingNote('copy', document, index)}>{t('Save as copy')}</button>
@@ -9213,7 +9219,7 @@
               </time>
             {/if}
           {/if}
-          <span class="status-save" class:status-warning={note.exceedsSyncLimit || Boolean(note.saveError) || note.outsideVersion !== undefined}>
+          <span class="status-save" class:status-warning={note.fileUnavailable || note.exceedsSyncLimit || Boolean(note.saveError) || note.outsideVersion !== undefined}>
             {saveStatus}
           </span>
         </div>
