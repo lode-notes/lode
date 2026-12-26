@@ -211,7 +211,7 @@
   import { frontmatterIcon, loadProjectIcons, projectIconKey, resolveProjectIcon, saveProjectIcons } from './lib/project-icons';
   import type { IconAssignment } from './lib/project-icons';
   import { expandTemplate, folderTemplatePath, renderTemplate, templateFields, templateFolderPath, templatePaths, type RenderedTemplate } from './lib/templates';
-  import { journalNote, journalNoteDate, parseJournalDate, shiftJournalDate } from './lib/journal';
+  import { journalNote, journalNoteDate, parseJournalDate, shiftDay, shiftJournalDate } from './lib/journal';
   import type { JournalKind } from './lib/journal';
   import { cleanPaste, dailyNote } from './plugins';
   import { CommunityPlugins, communityAfterHook, communityGrantCheck, communityProjectStorage, platformPluginPermissions, supportsPluginApi, supportsPluginPlatform } from './plugins/community.svelte';
@@ -505,6 +505,7 @@
     relationships: { label: t("Relations"), icon: Network, command: 'note-relationships' },
     attachments: { label: t("Attachments"), icon: Paperclip, command: 'note-attachments' },
     lookup: { label: t("Lookup"), icon: BookOpen, command: 'word-lookup' },
+    calendar: { label: t("Journal calendar"), icon: CalendarDays, command: 'journal-calendar-sidebar' },
   });
   const projectModalTitles = { 'find-replace': 'Find and Replace', 'insert-block-query': 'Insert block query', 'compare-notes': 'Compare notes', 'compare-recovery': 'Compare with recovery snapshot',
     'project-trash': 'Lode Trash', 'rename-pattern': 'Rename files by pattern', 'archive-files': 'Archive files', 'project-health': 'Project health check',
@@ -705,6 +706,7 @@
     : { ...modalTitles, ...projectModalTitles }[currentModal]);
   let journalRunning = $state(false);
   let journalMonth = $state.raw(new Date());
+  let dockJournalMonth = $state.raw<{ project: string | null; date: Date }>();
   let journalDateKind = $state<JournalKind>('daily');
   const journalDateExamples: Record<JournalKind, string> = {
     daily: '2026-01-31', weekly: '2026-01-31', monthly: '2026-01', yearly: '2026',
@@ -869,7 +871,7 @@
     if ((!singlePane && !linksPanel) || (temporaryDetailsTab === 'lookup' && !showLookupTab)) temporaryDetailsTab = undefined;
   });
   const availableDetailsTabs = $derived(detailsTabs.filter((tab) =>
-    (tab !== 'lookup' || showLookupTab) && (tab !== 'attachments' || model.vault)));
+    (tab !== 'lookup' || showLookupTab) && ((tab !== 'attachments' && tab !== 'calendar') || model.vault)));
   const sidebarTabs = $derived(availableDetailsTabs.filter((tab) => tab === temporaryDetailsTab || !layout.hiddenDetailsTabs.includes(tab)));
   const sidebarTab = $derived(temporaryDetailsTab && sidebarTabs.includes(temporaryDetailsTab) ? temporaryDetailsTab
     : sidebarTabs.includes(layout.detailsTab) ? layout.detailsTab : sidebarTabs.at(0));
@@ -919,11 +921,18 @@
     ...(treePreferences.attachments.mode === 'shared' ? [treePreferences.attachments.folder] : [])])].sort((a, b) => a.localeCompare(b)));
   const journalDates = $derived(new Map(journalKinds.map((kind) => [kind, journalNoteDate(kind, activePath, builtInSettings.journal[kind])])));
   const currentJournalKind = $derived(journalKinds.find((kind) => journalDates.get(kind)));
+  const activeJournalDate = $derived.by(() => {
+    const date = currentJournalKind && journalDates.get(currentJournalKind);
+    return date && currentJournalKind === 'weekly' ? shiftDay(date, 3) : date;
+  });
+  const journalPaths = $derived(new Map(model.notes.map(({ path }) => [path.toLowerCase(), path])));
+  const journalSource = (path: string) => model.noteSourceSnapshot(path);
   const activeTitle = $derived(activePath ? noteTitle(activePath) : '');
   const draft = $derived(note?.draft ?? '');
   const draftSnapshot = $derived(note?.draftSnapshot ?? '');
   const attachment = $derived.by(() => activeItem && !activeItem.startsWith(pluginTabPrefix) && !isMarkdown(activeItem) ? activeItem : '');
   const vaultKey = $derived(model.vault?.root ?? null);
+  const sidebarJournalMonth = $derived(dockJournalMonth?.project === vaultKey ? dockJournalMonth.date : activeJournalDate ?? new Date());
   const linkableProjects = $derived([...recentVaults, ...favoriteVaults, ...(vaultKey ? [vaultKey] : [])]);
   $effect(() => {
     const lookup = lookupAnchor?.wikipedia;
@@ -5902,8 +5911,32 @@
 
   function openJournalCalendar() {
     if (!model.vault || model.busy || journalRunning) return;
-    journalMonth = (currentJournalKind && journalDates.get(currentJournalKind)) || new Date();
+    journalMonth = activeJournalDate ?? new Date();
     return showModal('journal-calendar');
+  }
+
+  function setSidebarJournalMonth(date: Date) {
+    dockJournalMonth = { project: vaultKey, date };
+  }
+
+  async function showJournalSidebar(date?: Date) {
+    const vault = model.vault;
+    if (!vault || model.busy) return;
+    if (distractionFree) await leaveDistractionFree();
+    if (model.vault !== vault || distractionFree) return;
+    if (date) setSidebarJournalMonth(date);
+    showSidebar('calendar');
+    await tick();
+    focusSidebarTab();
+  }
+
+  function dockJournalCalendar() {
+    closeModal();
+    return showJournalSidebar(journalMonth);
+  }
+
+  function openSidebarJournalNote(kind: JournalKind, date: Date) {
+    return runJournalNote(kind, date, true);
   }
 
   function openCalendarNote(kind: JournalKind, date: Date) {
@@ -5938,8 +5971,16 @@
     return runJournalNote(kind, target);
   }
 
-  async function runJournalNote(kind: JournalKind, day = new Date()) {
-    try { await performJournalAction(kind, day); }
+  async function runJournalNote(kind: JournalKind, day = new Date(), fromSidebar = false) {
+    try {
+      const vault = model.vault;
+      const index = focusedPane;
+      const path = await performJournalAction(kind, day);
+      if (!fromSidebar || !path || model.vault !== vault || focusedPane !== index || activePath !== path) return;
+      if (drawer === 'details') drawer = undefined;
+      await tick();
+      if (!currentModal && focusedPane === index && activePath === path) focusNotePane(index);
+    }
     catch (error) { uiError = message(error); }
   }
 
@@ -7858,6 +7899,11 @@
         run: () => runJournalNote(kind), keywords: `journal ${kind} note template`,
       })),
       { id: 'journal-calendar', title: t("Open journal calendar"), detail: t("Journal"), icon: CalendarDays, run: openJournalCalendar, keywords: 'month date picker daily weekly monthly yearly' },
+      { id: 'journal-calendar-sidebar', title: t("Show journal calendar in sidebar"), detail: t("Journal"), icon: CalendarDays,
+        run: () => showJournalSidebar(), keywords: 'dock pin month date daily weekly monthly yearly' },
+      { id: 'journal-calendar-reveal', title: t("Reveal active journal note in calendar"), detail: t("Journal"), icon: CalendarDays,
+        unavailable: activeJournalDate ? undefined : t('Open a journal note first.'),
+        run: () => showJournalSidebar(activeJournalDate), keywords: 'locate month date daily weekly monthly yearly' },
       { id: 'journal-date', title: t("Open journal note by date"), detail: t("Journal"), icon: CalendarDays,
         run: openJournalDate, keywords: 'type date relative yesterday tomorrow next last week daily weekly monthly yearly' },
       ...journalKinds.map((kind): PaletteEntry => ({
@@ -9294,6 +9340,10 @@
                 {#if linksPanel}
                   <WordLookup library={dictionaryLibrary} query={lookupQuery} onquery={(query) => lookupQuery = query} />
                 {/if}
+              {:else if tab === 'calendar'}
+                <JournalCalendar month={sidebarJournalMonth} settings={builtInSettings.journal} paths={journalPaths}
+                  {activePath} sourceFor={journalSource} disabled={workspaceBusy || journalRunning}
+                  onmonthchange={setSidebarJournalMonth} onopen={openSidebarJournalNote} />
               {:else if tab === 'attachments'}
                 {#if note && activePath && model.vault}
                   {#await loadNoteAttachments()}
@@ -10297,7 +10347,9 @@
   {:else if currentModal === 'daily-template' && journalTemplate}
     <TemplateForm fixedSource={journalTemplate.markdown} submitLabel="Create note" busy={model.busy} apply={(_, answers) => { finishJournalTemplate(answers); closeModal(); }} />
   {:else if currentModal === 'journal-calendar'}
-    <JournalCalendar initial={journalMonth} settings={builtInSettings.journal} paths={new Set(model.notes.map(({ path }) => path))} onopen={openCalendarNote} />
+    <JournalCalendar month={journalMonth} settings={builtInSettings.journal} paths={journalPaths}
+      {activePath} sourceFor={journalSource} disabled={workspaceBusy || journalRunning}
+      onmonthchange={(month) => journalMonth = month} onopen={openCalendarNote} ondock={dockJournalCalendar} />
   {:else if currentModal === 'journal-date'}
     <form class="modal-form" onsubmit={submitJournalDate}>
       <label for="journal-date">{t("Date")}</label>

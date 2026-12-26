@@ -58,6 +58,9 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
           const { path, rid, oldPath, newPath } = args;
           switch (command) {
             case 'export_project_archive': window.archivedProject = args.root; return true;
+            case 'project_backups':
+              if (args.action.kind === 'list') return [];
+              throw new Error(`Unexpected project backup action: ${args.action.kind}`);
             case 'select_project_folder': return root;
             case 'plugin:dialog|open': return settingsPath;
             case 'plugin:dialog|save': return settingsPath;
@@ -148,6 +151,26 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
     await standalone.getByRole('button', { name: /January 1, 2021, existing note/ }).click();
     await page.getByRole('dialog', { name: 'Grant project access' }).getByRole('button', { name: 'Allow', exact: true }).click();
     await noteOpen('A saved daily note');
+
+    await run('Show journal calendar in sidebar');
+    const calendar = page.getByRole('tabpanel', { name: 'Journal calendar', exact: true });
+    const calendarMonth = calendar.getByLabel('Journal month');
+    assert.equal(await calendarMonth.inputValue(), '2021-01');
+    await calendar.getByRole('button', { name: 'Next month' }).click();
+    assert.equal(await calendarMonth.inputValue(), '2021-02');
+    await run('Reveal active journal note in calendar');
+    const januaryFirst = calendar.getByRole('button', { name: /January 1, 2021, existing note/ });
+    assert.equal(await januaryFirst.getAttribute('aria-current'), 'true');
+    assert.equal(await januaryFirst.locator('.word-dot').count(), 1);
+    await januaryFirst.click();
+    await page.locator('[data-note-path="Daily/2021-01-01.md"] .cm-content:focus').waitFor();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.insertText(`\n\n- [ ] Plan\n\n${'word '.repeat(510)}`);
+    await calendar.getByRole('button', { name: /January 1, 2021.*unfinished tasks/ }).waitFor();
+    assert.equal(await januaryFirst.locator('.word-dot').count(), 2);
+    await page.getByRole('button', { name: 'Toggle note sidebar' }).click();
+    await calendar.waitFor({ state: 'hidden' });
+
     await run('Next daily note');
     await noteOpen('2021-01-02');
     assert.equal(await page.evaluate(() => window.readFixture('Daily/2021-01-02.md')), '# 2021-01-02\n\nTomorrow: 2021/01/03\n\nStartEnd');
@@ -291,6 +314,9 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
     await official.getByRole('button', { name: /^Installed/ }).click();
     await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Daily Notes/ }).click();
     const journalSettings = official.getByRole('article', { name: 'Daily Notes' });
+    const firstDay = journalSettings.getByLabel('First day of the week');
+    assert.equal(await firstDay.inputValue(), '1');
+    await firstDay.selectOption('0');
     const dailySettings = journalSettings.getByRole('group', { name: 'Daily notes', exact: true });
     assert.equal(await dailySettings.getByLabel('Template path').inputValue(), 'Templates/Legacy daily.md');
     assert.equal(await journalSettings.getByRole('group', { name: 'Yearly notes', exact: true }).getByLabel('Folder').inputValue(), 'Yearly');
@@ -320,6 +346,7 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
     await noteOpen('Month starts 2024-12-01');
     await run('Open journal calendar');
     assert.equal(await standalone.getByLabel('Journal month').inputValue(), '2024-12');
+    assert.equal(await standalone.locator('.calendar-days > span').nth(1).getAttribute('title'), 'Sunday');
     await standalone.getByRole('button', { name: 'Monthly note 12-2024 review, existing note', exact: true }).waitFor();
     await standalone.getByRole('button', { name: 'Yearly note 2024', exact: true }).click();
     const yearlyTemplate = page.getByRole('dialog', { name: 'Create yearly note' });
@@ -327,6 +354,15 @@ test('journal opens notes by calendar, date, and template', { timeout: 90_000 },
     await yearlyTemplate.getByRole('button', { name: 'Create note', exact: true }).click();
     await noteOpen('Year starts 2024-01-01');
     assert.match(await page.evaluate(() => window.readFixture('Yearly/2024.md')), /Make time to review/u);
+
+    await run('Open journal calendar');
+    await standalone.getByLabel('Journal month').fill('2021-01');
+    await standalone.getByRole('button', { name: 'Open calendar in sidebar' }).click();
+    assert.equal(await calendarMonth.inputValue(), '2021-01');
+    await calendar.getByRole('button', { name: 'Open week 2020-W53, existing note', exact: true }).waitFor();
+    await run('Reveal active journal note in calendar');
+    assert.equal(await calendarMonth.inputValue(), '2024-01');
+    assert.equal(await calendar.getByRole('button', { name: 'Yearly note 2024, existing note', exact: true }).getAttribute('aria-current'), 'true');
 
     await run('Open journal note by date');
     assert.equal(await datePicker.getByLabel('Note type').inputValue(), 'yearly');

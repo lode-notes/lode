@@ -3,6 +3,7 @@
   import { untrack } from 'svelte';
   import { journalFields, journalKinds, journalLabels, loadBuiltInSettings, saveBuiltInSettings } from '../lib/built-in-settings';
   import type { SettingsKind } from '../lib/built-in-settings';
+  import { calendarDate } from '../lib/journal';
 
   let { kind, project, onsave }: {
     kind: SettingsKind; project: string | null; onsave: () => void;
@@ -12,6 +13,8 @@
   let relationships = $state(loadBuiltInSettings(initial, 'relationships'));
   let status = $state('');
   let error = $state('');
+  const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
+  const weekdays = Array.from({ length: 7 }, (_, day) => weekdayFormat.format(calendarDate(2024, 0, day + 7)));
 
   function run(action: () => void) {
     status = error = '';
@@ -41,6 +44,16 @@
 
 <form class="plugin-fields" onsubmit={save}>
   {#if kind === 'journal'}
+    <fieldset class="plugin-fields">
+      <legend>{t('Journal calendar')}</legend>
+      <label>{t('First day of the week')}
+        <select bind:value={journal.firstDay}>
+          {#each weekdays as weekday, day (day)}
+            <option value={day}>{weekday}</option>
+          {/each}
+        </select>
+      </label>
+    </fieldset>
     {#each journalKinds as key (key)}
       <fieldset class="plugin-fields">
         <legend>{journalLabels[key]} {t("notes")}</legend>

@@ -4,7 +4,7 @@ import { newNotePath, parentPath, portableFolder } from './paths';
 export interface JournalLocation { folder: string; pattern: string; template: string }
 export const journalKinds = ['daily', 'weekly', 'monthly', 'yearly'] as const;
 export type JournalKind = typeof journalKinds[number];
-export type JournalSettings = Record<JournalKind, JournalLocation>;
+export type JournalSettings = Record<JournalKind, JournalLocation> & { firstDay: number };
 export type RelationshipFields = Record<'up' | 'down' | 'prev' | 'next' | 'same', string>;
 
 export const journalLabels: Record<JournalKind, string> = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' };
@@ -13,6 +13,7 @@ export const defaultJournal: JournalSettings = {
   weekly: { folder: 'Weekly', pattern: '{year}-W{week}', template: '' },
   monthly: { folder: 'Monthly', pattern: '{year}-{month}', template: '' },
   yearly: { folder: 'Yearly', pattern: '{year}', template: '' },
+  firstDay: 1,
 };
 export const defaultRelations: RelationshipFields = { up: 'up', down: 'down', prev: 'prev', next: 'next', same: 'same' };
 const defaults = {
@@ -55,7 +56,9 @@ function shapedLike(value: unknown, example: unknown): boolean {
 function validate(kind: SettingsKind, settings: BuiltInSettings[SettingsKind]) {
   if (kind === 'journal') {
     const journal = settings as JournalSettings;
-    return Object.fromEntries(journalKinds.map((period) => [period, validateJournalLocation(period, journal[period])])) as JournalSettings;
+    const locations = Object.fromEntries(journalKinds.map((period) => [period, validateJournalLocation(period, journal[period])]));
+    const { firstDay } = journal;
+    return { ...locations, firstDay: Number.isInteger(firstDay) && firstDay >= 0 && firstDay <= 6 ? firstDay : defaultJournal.firstDay } as JournalSettings;
   }
   return settings;
 }

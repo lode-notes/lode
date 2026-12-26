@@ -105,8 +105,8 @@ export function monthWeeks(month: Date, firstDay = 1) {
   const start = shiftDay(first, -((first.getDay() + 7 - firstDay) % 7));
   const last = calendarDate(first.getFullYear(), first.getMonth() + 1, 0);
   const rows: Date[][] = [];
-  for (let monday = start; monday <= last; monday = shiftDay(monday, 7)) {
-    rows.push(Array.from({ length: 7 }, (_, day) => shiftDay(monday, day)));
+  for (let row = start; row <= last; row = shiftDay(row, 7)) {
+    rows.push(Array.from({ length: 7 }, (_, day) => shiftDay(row, day)));
   }
   return rows;
 }

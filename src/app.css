@@ -762,7 +762,7 @@ input.lode-property-control[type='range'] { width: 7em; margin-inline-end: .35em
 .section-tabs > button:focus-visible { outline-offset: -3px; }
 :is(.vault-tabs, .sidebar-tabs) { flex: none; gap: 2px; }
 :is(.vault-tabs, .sidebar-tabs) > button { width: calc(30 * var(--lode-ui-unit)); padding: 0; }
-.sidebar-tabs { padding-inline: 4px; border-bottom: 1px solid var(--lode-divider); }
+.sidebar-tabs { flex-wrap: wrap; padding-inline: 4px; border-bottom: 1px solid var(--lode-divider); }
 .workspace :is(.vault-tabs, .sidebar-tabs) > button { border: 0; border-radius: var(--lode-control-radius) var(--lode-control-radius) 0 0; }
 .workspace :is(.vault-tabs, .sidebar-tabs) > button[aria-selected='true'] { color: var(--text); background: var(--lode-section-active, transparent); box-shadow: var(--lode-section-indicator, inset 0 -1px var(--accent)); }
 .sidebar-content { flex: 1; min-height: 0; overflow: auto; }
