@@ -61,6 +61,12 @@ tag:#work task-todo:invoice
 ```
 ````
 
+## Open a search in its own tab
+
+Choose **Open in Search Tab** from Project Search or from a `query` or `query-blocks` block. Opening a Project Search bookmark also opens a tab. Select any result to jump to its source.
+
+Results update as the project changes. If the edited query is invalid, the tab shows the error and keeps the last successful results visible. Edits in the tab are temporary; they leave the original bookmark or query block unchanged.
+
 ## Collect matching blocks in a note
 
 Choose **Insert → Insert block query** in an editing view, or run **Insert block query** from the command palette. Fill in any combination of **Tag**, **Contains text**, and **Source folder**. A block must match every field you fill in.

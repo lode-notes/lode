@@ -88,6 +88,7 @@
   import ContextMenu from './components/ContextMenu.svelte';
   import BookmarksPanel from './components/BookmarksPanel.svelte';
   import VaultSearch from './components/VaultSearch.svelte';
+  import SearchEmbed from './components/SearchEmbed.svelte';
   import VaultChangeReview from './components/VaultChangeReview.svelte';
   import type { VaultChange } from './lib/vault-change';
   import AboutSettings from './components/AboutSettings.svelte';
@@ -203,7 +204,7 @@
   import type { MatchRange } from './lib/find-replace';
   import { VaultSearchClient } from './lib/search-client';
   import { literalPattern, quoteSearchTerm } from './lib/search-query';
-  import type { SearchEmbedContext } from './lib/search-embed';
+  import type { SearchEmbedContext, SearchTab } from './lib/search-embed';
   import type { BaseEmbedContext } from './lib/base-embed';
   import { DesktopVault, imageType, isPdf, trashFolder } from './lib/vault';
   import { watchProject } from './lib/project-watch';
@@ -354,6 +355,7 @@
     excludedFolders: () => treePreferences.hidden,
     open: (path, match) => openSearchResult(path, match, pane),
     showSearch: (query) => { vaultSearchMatchCase = false; void showVaultSearch(query); },
+    openTab: (query, blocks, origin) => { void openSearchTab({ query, blocks, origin, matchCase: false }, pane); },
   }));
   const baseEmbeds: BaseEmbedContext[] = paneIndices.map((pane) => ({
     model, open: (path, view) => openFileAtFragment(path, view ?? '', pane),
@@ -1198,6 +1200,20 @@
   community.onTimer = (plugin, id, active) => model.vault
     ? runLifecycle(plugin, model.vault, { type: 'timer', id }, active) : Promise.resolve(false);
   const pluginTabPrefix = 'plugin-view:';
+  // The empty plugin ID reserves these workspace-only tabs for Lode.
+  const searchTabPrefix = `${pluginTabPrefix}/search-`;
+  const searchTabs = $state<Record<string, SearchTab>>({});
+  $effect(() => {
+    const open = new Set(panes.flatMap(({ tabs }) => tabs.map(({ path }) => path)));
+    const closed = new Set(panes.flatMap((pane) => pane.closed.map(({ path }) => path)));
+    untrack(() => {
+      for (const path of Object.keys(searchTabs)) {
+        if (open.has(path)) continue;
+        if (closed.has(path)) searchTabs[path].page = undefined;
+        else delete searchTabs[path];
+      }
+    });
+  });
   function isManagedPluginTab(path: string) {
     return path.startsWith(pluginTabPrefix) && path.split('/').length === 3;
   }
@@ -1258,6 +1274,10 @@
     return tabs;
   });
   function pluginViewTitle(path: string) {
+    if (path.startsWith(searchTabPrefix) && searchTabs[path]) {
+      const query = searchTabs[path].query.trim();
+      return query ? t('Search: {query}', { query }) : t('Search tab');
+    }
     return trustedPlugins.views.find((view) => view.path === path)?.title ?? communityTabs.get(path)?.title;
   }
   $effect(() => {
@@ -1949,8 +1969,7 @@
     if (bookmark.vault !== vaultKey || model.busy) return;
     if (bookmark.kind === 'search') {
       if (bookmark.mode === 'vault') {
-        vaultSearchMatchCase = Boolean(bookmark.matchCase);
-        await showVaultSearch(bookmark.query);
+        await openSearchTab({ query: bookmark.query, blocks: false, matchCase: Boolean(bookmark.matchCase) });
       } else await openPalette('notes', bookmark.query);
       return;
     }
@@ -5707,7 +5726,7 @@
 
   function availableTabs() {
     return new Set([...model.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path), ...model.documents.keys(),
-      ...communityTabs.keys(), ...trustedPlugins.views.map(({ path }) => path)]);
+      ...communityTabs.keys(), ...trustedPlugins.views.map(({ path }) => path), ...Object.keys(searchTabs)]);
   }
 
   async function reconcileTabs() {
@@ -7044,6 +7063,23 @@
     showExplorer('search');
     await tick();
     vaultSearch?.focusQuery(edit);
+  }
+
+  async function openSearchTab(search: SearchTab, index = focusedPane) {
+    if (model.busy || !panes[index] || !search.query.trim()) return;
+    const existing = panes[index].tabs.find(({ path }) => {
+      if (!path.startsWith(searchTabPrefix)) return false;
+      const tab = searchTabs[path];
+      return tab && tab.query === search.query && tab.matchCase === search.matchCase
+        && tab.blocks === search.blocks && tab.origin === search.origin;
+    });
+    const path = existing?.path ?? searchTabPrefix + crypto.randomUUID();
+    if (!existing) searchTabs[path] = search;
+    if (await openFileTab(path, index)) {
+      if (compact) drawer = undefined;
+      await tick();
+      if (!currentModal && focusedPane === index && activeItem === path) focusNotePane(index);
+    } else if (!existing) delete searchTabs[path];
   }
 
   function selectedSearchText(target: EventTarget | null) {
@@ -8952,6 +8988,7 @@
           {#if layout.explorerTab === 'search'}
             <VaultSearch bind:this={vaultSearch} {model} client={searchClient} {vaultKey} hiddenFolders={treePreferences.hidden} {bookmarkIds}
               bind:query={vaultQuery} bind:matchCase={vaultSearchMatchCase}
+              onopentab={(query, matchCase) => openSearchTab({ query, matchCase, blocks: false })}
               onopen={openSearchResult} oncontextmenu={searchResultContextMenu} onbookmark={toggleBookmark} oncopy={copy} onrefresh={refresh} onocrsetup={() => showModal('paste')} />
           {/if}
         </div>
@@ -9028,6 +9065,7 @@
         {@const id = ui.id}
         {@const document = model.documents.get(current.active)}
         {@const pluginTab = communityTabs.get(current.active)}
+        {@const searchTab = current.active.startsWith(searchTabPrefix) ? searchTabs[current.active] : undefined}
         {@const trustedView = trustedPlugins.views.find(({ path }) => path === current.active)}
          {@const viewer = trustedFileViewer(current.active)}
         {@const fileView = !trustedView && !viewer ? attachmentPluginPanel(current.active) : undefined}
@@ -9066,7 +9104,11 @@
                  {/if}
                </aside>
              {/if}
-             {#if trustedView || viewer}
+              {#if searchTab}
+                {#key searchTab}
+                  <SearchEmbed context={searchEmbeds[index]} tab={searchTab} blocks={searchTab.blocks} origin={searchTab.origin} />
+                {/key}
+              {:else if trustedView || viewer}
                {#if !trustedView?.managed || !singlePane || index === focusedPane}
                    <TrustedPluginMount mount={trustedView?.mount ?? viewer!.mount} path={current.active}
                      destination={viewer ? ui.pluginDestination : undefined} content />

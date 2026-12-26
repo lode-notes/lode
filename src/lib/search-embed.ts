@@ -1,6 +1,6 @@
 import { mount, unmount } from 'svelte';
 import SearchEmbed from '../components/SearchEmbed.svelte';
-import type { VaultSearchClient } from './search-client';
+import type { SearchPage, VaultSearchClient } from './search-client';
 import type { SearchDocument, SearchMatch } from './vault-search';
 
 export interface SearchEmbedContext {
@@ -10,6 +10,15 @@ export interface SearchEmbedContext {
   excludedFolders: () => readonly string[];
   open: (path: string, match?: SearchMatch) => void;
   showSearch: (query: string) => void;
+  openTab: (query: string, blocks: boolean, origin: string) => void;
+}
+
+export interface SearchTab {
+  query: string;
+  matchCase: boolean;
+  blocks: boolean;
+  origin?: string;
+  page?: SearchPage;
 }
 
 const hydrated = new WeakMap<HTMLElement, () => void>();
