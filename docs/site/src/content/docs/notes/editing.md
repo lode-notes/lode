@@ -33,6 +33,8 @@ In Live Preview, type a marker such as `A.` followed by a space to start a list 
 
 Select text or a Markdown link on one line and use the **Font** controls in the toolbar. Bold, italic, strikethrough, underline, small caps, superscript, and subscript show when they’re active. Use **Text color** and **Highlight color** to set or reset colors. The highlight button toggles the default highlight, and its arrow opens the color presets. To set or reset a font size, right-click the selection and choose **Font size…**. You can also type the syntax in Source or Live Preview.
 
+In either editing view, select text and press **Ctrl+B** (**⌘B** on macOS) for bold or **Ctrl+I** (**⌘I**) for italic. Extra spaces at the edges stay outside the formatting. See [Format selected text](../settings/keyboard-shortcuts.md#format-selected-text) for the shortcuts for strikethrough, highlight, inline code, comments, and links.
+
 Use **Paragraph style** to choose Normal or Heading 1–6. **Increase level** changes Heading 1 to Heading 2 or nests a list item under the previous item. **Decrease level** raises a heading or moves a nested list item and its children out one level.
 
 ![Split view showing the Markdown for colored text, a highlighted instruction, subscripts, superscripts, and small caps alongside the rendered note.](../../../assets/screenshots/inline-formatting.webp)

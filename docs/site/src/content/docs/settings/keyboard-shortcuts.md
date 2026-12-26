@@ -65,6 +65,23 @@ Use **Go to tab 1**, **Go to tab 2**, and so on to jump within the focused pane.
 | Paste without formatting | Ctrl+Shift+V | ⌘⇧V |
 | Toggle overwrite | Insert | Insert |
 
+### Format selected text
+
+In **Source** or **Live Preview**, select text and press a formatting shortcut. Leading and trailing whitespace stays outside the Markdown markers. For example, pressing **Ctrl+B** (**⌘B** on macOS) with `word ` selected gives `**word** `. Press the same formatting shortcut again to remove the markers.
+
+| Action | Windows / Linux | macOS |
+| --- | --- | --- |
+| Bold | Ctrl+B | ⌘B |
+| Italic | Ctrl+I | ⌘I |
+| Strikethrough | Ctrl+Shift+X | ⌘⇧X |
+| Highlight | Ctrl+Shift+H | ⌘⇧H |
+| Inline code | Ctrl+Shift+Backtick | ⌘⇧Backtick |
+| Markdown comment | Ctrl+/ | ⌘/ |
+| Markdown link | Ctrl+Alt+K | ⌘⌥K |
+| Wiki link | Ctrl+Alt+L | ⌘⌥L |
+
+The link shortcuts use the selection as the Markdown link label or wiki link target. For a Markdown link, type the destination after `https://`. Search for any action in **Settings → Keyboard shortcuts** to change its binding.
+
 ## Change a binding
 
 With the **Panes** menu open, press **1** for one pane, **2** for side by side, **3** for top and bottom, or **4** for a grid. You can also use the arrow keys and **Enter**. Assign keys to **Use one note pane**, **Split right**, **Split down**, **Use four note panes**, or **Close focused pane** to run them directly.

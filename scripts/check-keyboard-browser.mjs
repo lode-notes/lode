@@ -1599,6 +1599,32 @@ test('formatting shortcuts toggle selected Markdown without wrapping edge whites
     await page.keyboard.press(`${mod}+b`);
     await choose('Switch to Source');
     assert.equal(await first.textContent(), '**Word** ');
+    await selectWordAndSpace();
+    await page.keyboard.press(`${mod}+b`);
+    assert.equal(await first.textContent(), 'Word ');
+
+    await choose('Open keyboard shortcuts');
+    const search = page.getByRole('searchbox', { name: 'Search keyboard shortcuts' });
+    const settingsMod = mod === 'Meta' ? 'Cmd' : 'Ctrl';
+    const alt = mod === 'Meta' ? 'Option' : 'Alt';
+    for (const [name, key] of [
+      ['Bold', 'B'], ['Italic', 'I'], ['Strikethrough', 'Shift+X'], ['Highlight', 'Shift+H'],
+      ['Inline code', 'Shift+`'], ['Markdown comment', '/'], ['Markdown link', `${alt}+K`], ['Wiki link', `${alt}+L`],
+    ]) {
+      await search.fill(name);
+      const row = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: `Change shortcut for ${name}`, exact: true }) });
+      await row.getByText(`${settingsMod}+${key}`, { exact: true }).waitFor();
+    }
+    await search.fill('Bold');
+    await page.getByRole('button', { name: 'Change shortcut for Bold', exact: true }).click();
+    await page.keyboard.press(`${mod}+Alt+b`);
+    await page.getByRole('button', { name: 'Reset shortcut for Bold', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await selectWordAndSpace();
+    await page.keyboard.press(`${mod}+b`);
+    assert.equal(await first.textContent(), 'Word ');
+    await page.keyboard.press(`${mod}+Alt+b`);
+    assert.equal(await first.textContent(), '**Word** ');
 
     await page.evaluate(() => localStorage.setItem('lode.keyboard.v1', JSON.stringify({ overrides: { 'insert-italic': 'Mod+b' } })));
     await page.reload();
