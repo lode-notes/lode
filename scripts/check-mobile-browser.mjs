@@ -148,6 +148,7 @@ async function withMobile(check, syncEnabled = false, pluginEnabled = false, off
                   files.set(`${root}/Imported.md`, '---\nstatus: Ready\n---\n\n# Imported\n\n![[Map.canvas]]');
                   files.set(`${root}/Map.canvas`, JSON.stringify({ nodes: [
                     { id: 'intro', type: 'text', x: 0, y: 0, width: 250, height: 120, text: '# Mobile map' },
+                    { id: 'note', type: 'file', x: 0, y: 150, width: 250, height: 170, file: 'Imported.md', subpath: '#Imported' },
                   ] }));
                 }
                 save();
@@ -695,6 +696,9 @@ test('installed Visual Workspace opens its board, graph, and Canvas embed on mob
     await command('Switch to Read');
     const inline = page.locator('.lode-canvas-embed[data-embed-path="Map.canvas"]');
     await inline.getByRole('heading', { name: 'Mobile map', exact: true }).waitFor();
+    if (bundle.manifest.permissions.includes('vault:modify')) {
+      await inline.getByRole('heading', { name: 'Imported', exact: true }).waitFor();
+    }
     await inline.getByRole('button', { name: 'Open canvas', exact: true }).tap();
     await page.getByRole('region', { name: /Map\.canvas preview/ }).getByRole('heading', { name: 'Mobile map' }).waitFor();
     if (bundle.manifest.permissions.includes('attachments:write')) {

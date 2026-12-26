@@ -161,3 +161,50 @@ export async function checkCanvasEditing(page, run) {
   await fresh.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.waitForFunction(() => JSON.parse(window.fixture.read('Fresh board.canvas')).nodes.length === 0);
 }
+
+export async function checkCanvasFileCards(page, run, readOnly) {
+  await run('Open Canvas · Card content');
+  const pane = page.locator('.document-pane[data-active]');
+  const card = pane.locator('.note-content');
+  await card.getByRole('heading', { name: 'Plan', exact: true }).waitFor();
+  assert.equal(await card.getByText('Outside the target.').count(), 0);
+  await pane.getByRole('img', { name: 'Card image.svg' }).waitFor();
+  assert.ok(await pane.getByRole('img', { name: 'Card image.svg' }).evaluate((img) => img.decode().then(() => img.naturalWidth)));
+  await pane.getByRole('button', { name: 'Load audio' }).click();
+  const audio = pane.locator('audio[controls]');
+  await audio.waitFor({ state: 'attached' });
+  await page.waitForFunction(() => document.querySelector('.document-pane[data-active] audio')?.duration > 0);
+
+  await pane.getByRole('button', { name: 'Edit canvas', exact: true }).click();
+  const note = pane.locator('.svelte-flow__node[data-id="card-0"]');
+  await note.locator('.lode-canvas-card-header').click();
+  const target = pane.getByRole('combobox', { name: 'Heading or block' });
+  await target.selectOption('#^focus');
+  await note.locator('.note-content strong').getByText('focused', { exact: true }).waitFor();
+  assert.equal(await note.getByRole('heading', { name: 'Plan', exact: true }).count(), 0);
+  const edit = note.getByRole('button', { name: 'Edit note', exact: true });
+  if (readOnly) {
+    assert.equal(await edit.count(), 0);
+    return;
+  }
+  await edit.click();
+  const markdown = note.getByRole('textbox', { name: 'Note Markdown' });
+  await markdown.fill('An **updated** paragraph.');
+  await note.getByRole('button', { name: 'Save note', exact: true }).click();
+  await note.getByRole('alert').getByText(/preserve \^focus/).waitFor();
+  await markdown.fill('An **updated** paragraph. ^focus');
+  await note.getByRole('button', { name: 'Save note', exact: true }).click();
+  await note.locator('.note-content strong').getByText('updated', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.fixture.read('Canvas card note.md')),
+    '---\r\nstatus: Draft # keep\r\n---\r\n# Plan\r\n\r\nAn **updated** paragraph. ^focus\r\n\r\n# Elsewhere\r\n\r\nOutside the target.\r\n');
+
+  await target.selectOption('');
+  await note.getByText('Outside the target.', { exact: true }).waitFor();
+  await edit.click();
+  await markdown.fill('Unsaved card draft');
+  await page.evaluate(() => window.fixture.write('Canvas card note.md', '# External change\n'));
+  await note.getByRole('button', { name: 'Save note', exact: true }).click();
+  await note.getByRole('alert').getByText(/changed/).waitFor();
+  assert.equal(await markdown.inputValue(), 'Unsaved card draft');
+  assert.equal(await page.evaluate(() => window.fixture.read('Canvas card note.md')), '# External change\n');
+}

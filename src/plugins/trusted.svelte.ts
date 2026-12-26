@@ -703,6 +703,7 @@ export class TrustedPlugins {
       })() : undefined;
       const visualWorkspace = officialProjectRead && officialVisualWorkspace ? {
         ...host.visualWorkspace(),
+        updateCanvasNote: grants.includes('vault:modify') ? host.notes?.update : undefined,
         registerCanvas: (mount: CanvasMount) => {
           registration('canvas-viewer', mount, this.canvasViewers.some((viewer) => viewer.owner === owner));
           return add('canvasViewers', { owner, mount: wrap(mount) });

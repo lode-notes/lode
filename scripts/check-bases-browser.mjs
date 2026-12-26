@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { checkCanvasEditing, checkGraphAndBoard, trackWebGL } from './visual-workspace-browser.mjs';
+import { checkCanvasEditing, checkCanvasFileCards, checkGraphAndBoard, trackWebGL } from './visual-workspace-browser.mjs';
 import { checkProjectGit } from './project-git-browser.mjs';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
@@ -38,10 +38,16 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
     });
     const page = await browser.newPage({ viewport: { width: 1320, height: 880 } });
     page.setDefaultTimeout(15_000);
+    const noteCards = canvasOnly && visual.manifest.permissions.includes('vault:modify');
+    const noteCardsReadOnly = process.env.LODE_TEST_CANVAS_READ_ONLY === '1';
+    // A tenth of a second of silent 8 kHz mono PCM.
+    const wave = Buffer.alloc(844, 128);
+    Buffer.from('524946464403000057415645666d74201000000001000100401f0000401f0000010008006461746120030000', 'hex').copy(wave);
+    if (noteCards) await page.route('**/__media/**', (route) => route.fulfill({ contentType: 'audio/wav', body: wave }));
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     if (visual) await page.addInitScript(trackWebGL);
-    await page.addInitScript(({ visual, git, gitReadOnly }) => {
+    await page.addInitScript(({ visual, git, gitReadOnly, noteCards, noteCardsReadOnly, wave }) => {
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       const fence = String.fromCharCode(96).repeat(3);
       const root = 'C:/Bases smoke';
@@ -66,7 +72,8 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
         ...official.map(({ manifest, sha256 }) => ({ project: root, id: manifest.id, fingerprint: sha256,
           permissions: gitReadOnly && manifest.id === git?.manifest.id
             ? manifest.permissions.filter((permission) => ['app:trusted', 'vault:read', 'attachments:read'].includes(permission))
-            : manifest.permissions })),
+            : noteCardsReadOnly && manifest.id === visual?.manifest.id
+              ? manifest.permissions.filter((permission) => permission !== 'vault:modify') : manifest.permissions })),
       ]));
       const data = new Map(Object.entries({
         '00 Dashboard.md': '# Dashboard\n\n![[Budget.base#Budget]]\n\n' + fence + 'dataview\nLIST price WHERE price > 0 SORT price DESC\n' + fence
@@ -87,6 +94,20 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
         'Templates/Standup.md': 'Standup for {{title}}\n',
         'Budget.base': 'filters: price > 0\nformulas:\n  total: price * qty\nviews:\n  - type: table\n    name: Budget\n    order: [file.name, note.price, formula.total]\n    groupBy: {property: note.status}\n    summaries: {formula.total: Sum}\n',
       }).map(([path, text]) => [root + '/' + path, encoder.encode(text)]));
+      if (noteCards) {
+        const files = ['Canvas card note.md', 'Card image.svg', 'Card audio.wav'];
+        const nodes = files.map((file, index) => ({
+          id: `card-${index}`, type: 'file', file, x: index * 340, y: 0, width: 320, height: 280,
+          ...(index === 0 ? { subpath: '#Plan' } : {}),
+        }));
+        const fixtures = {
+          'Card content.canvas': JSON.stringify({ nodes, edges: [] }),
+          'Canvas card note.md': '---\r\nstatus: Draft # keep\r\n---\r\n# Plan\r\n\r\nA **focused** paragraph. ^focus\r\n\r\n# Elsewhere\r\n\r\nOutside the target.\r\n',
+          'Card image.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="teal"/></svg>',
+        };
+        for (const [name, text] of Object.entries(fixtures)) data.set(root + '/' + name, encoder.encode(text));
+        data.set(root + '/Card audio.wav', new Uint8Array(wave));
+      }
       const opened = new Map();
       let handle = 0;
       const metadata = (path) => {
@@ -116,6 +137,7 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
       };
       window.isTauri = true;
       window.__TAURI_INTERNALS__ = {
+        convertFileSrc: (path, scheme) => `${location.origin}/__media/${scheme}/${encodeURIComponent(path)}`,
         metadata: { currentWindow: { label: 'main' } },
         transformCallback: () => 1,
         invoke: async (command, args = {}) => {
@@ -293,7 +315,7 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
           }
         },
       };
-    }, { visual, git, gitReadOnly });
+    }, { visual, git, gitReadOnly, noteCards, noteCardsReadOnly, wave: [...wave] });
     await page.goto(server.resolvedUrls.local[0]);
     await page.getByRole('button', { name: 'Open project', exact: true }).click();
     await page.getByRole('dialog', { name: 'Open project' }).getByRole('button', { name: 'Open folder…' }).click();
@@ -313,6 +335,7 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
         assert.deepEqual(errors, [], `Canvas browser errors before ${error.message}`);
         throw error;
       });
+      if (noteCards) await checkCanvasFileCards(page, run, noteCardsReadOnly);
       assert.deepEqual(errors, []);
       return;
     }
@@ -475,7 +498,7 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
       await canvas.getByRole('button', { name: 'Zoom in' }).click();
       assert.notEqual(await canvasScene.evaluate((scene) => getComputedStyle(scene).transform), fitted);
       await canvas.getByRole('button', { name: 'Fit', exact: true }).click();
-      const textCard = canvasFrame.locator('[data-spatial-scroll]');
+      const textCard = canvasFrame.locator('[data-spatial-scroll]').filter({ hasText: 'Milestones' });
       await textCard.hover();
       await page.mouse.wheel(0, 120);
       await page.waitForFunction(() => document.querySelector('.document-pane[data-active] [data-spatial-scroll]')?.scrollTop > 0);

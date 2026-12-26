@@ -1,8 +1,11 @@
 import type { PluginCleanup, PluginPermission } from '@lode/plugin-sdk';
-import { noteProperties } from './frontmatter';
+import { mediaKind } from './attachments';
+import { frontmatter, noteProperties } from './frontmatter';
+import { t } from './i18n.svelte';
 import { canvasByteLimit, parseCanvas } from './json-canvas';
-import { renderMarkdown } from './markdown';
-import { canvasEmbedLink, fileName, isMarkdown, noteTitle, parentPath, safeRelative } from './paths';
+import { findHeading, headingLinkFragments, noteBlocks, noteOutline, prepareMarkdownNote, renderMarkdown, replaceEmbeddedBlock } from './markdown';
+import { canvasEmbedLink, fileName, isMarkdown, linkFragment, noteTitle, parentPath, safeRelative } from './paths';
+import { withMarkdownSyntax } from './plugin-markdown';
 import type { VaultLink } from './paths';
 import { withPluginSignal } from './plugin-signal';
 import { buildProjectGraph } from './project-graph';
@@ -11,7 +14,7 @@ import { VaultSearchClient } from './search-client';
 import { parseSearch } from './search-query';
 import { imageType } from './vault';
 import type { DesktopVault } from './vault';
-import type { Workspace } from './workspace.svelte';
+import { editorText, type Workspace } from './workspace.svelte';
 
 export type CanvasMount = (root: HTMLElement, context: {
   path: string;
@@ -82,6 +85,61 @@ export function visualWorkspaceAccess(model: Workspace, vault: DesktopVault, sig
         return parseCanvas(source);
       });
     },
+    watchCanvasNote(path: string, operation: AbortSignal, listen: (source: string | undefined) => void) {
+      check('vault:read');
+      if (!safeRelative(path) || !isMarkdown(path)) return () => {};
+      let revision = 0;
+      return watch(() => model.previewNote(path, vault, operation), (read) => {
+        const current = ++revision;
+        void Promise.resolve(read).catch(() => undefined).then((source) => {
+          if (!signal.aborted && !operation.aborted && current === revision) {
+            listen(source !== undefined && source.length <= 512 * 1024 ? editorText(source) : undefined);
+          }
+        });
+      });
+    },
+    canvasNote(source: string, subpath: string) {
+      return withMarkdownSyntax(model.pluginMarkdownSyntax, () => {
+        const fragment = linkFragment(subpath);
+        const prepared = prepareMarkdownNote(source);
+        const html = prepared.render(fragment);
+        if (html === undefined) return;
+        if (fragment.startsWith('^')) {
+          const id = fragment.slice(1);
+          const markdown = prepared.blockSource(id)!;
+          return { html, markdown, replace: (value: string) => withMarkdownSyntax(model.pluginMarkdownSyntax,
+            () => replaceEmbeddedBlock(source, id, markdown, value)) };
+        }
+        const outline = fragment ? noteOutline(source) : [];
+        const section = outline[findHeading(outline, fragment)];
+        const header = section ? undefined : frontmatter(source);
+        const from = section?.from ?? header?.end ?? 0;
+        const to = section && section.to < source.length
+          ? from + source.slice(from, section.to).trimEnd().length : source.length;
+        const separator = header?.end === source.length && !source.endsWith('\n') ? '\n' : '';
+        return { html, markdown: source.slice(from, to), replace: (value: string) =>
+          source.slice(0, from) + (value ? separator + value : '') + source.slice(to) };
+      });
+    },
+    canvasTargets(source: string) {
+      return withMarkdownSyntax(model.pluginMarkdownSyntax, () => {
+        const outline = noteOutline(source);
+        const fragments = headingLinkFragments(outline);
+        return {
+          headings: outline.map(({ title }, index) => ({ label: title, value: `#${fragments[index]}` })),
+          blocks: noteBlocks(source).map(({ id, text }) => ({ label: text ? `^${id} — ${text}` : `^${id}`, value: `#^${id}` })),
+        };
+      });
+    },
+    async canvasMedia(path: string, operation: AbortSignal) {
+      check('attachments:read');
+      if (!safeRelative(path) || !mediaKind(path)) throw new Error(t('This file type cannot be played in Lode.'));
+      const url = await vault.media(path);
+      if ((signal.aborted || operation.aborted) && url?.startsWith('blob:')) URL.revokeObjectURL(url);
+      signal.throwIfAborted();
+      operation.throwIfAborted();
+      return url;
+    },
     canvasImage(path: string, operation: AbortSignal) {
       check('attachments:read');
       const type = imageType(path);
@@ -103,7 +161,7 @@ export function visualWorkspaceAccess(model: Workspace, vault: DesktopVault, sig
       return openFile(path);
     },
     openTag(tag: string) { check('vault:read'); openTag(tag); },
-    canvasEmbedLink, fileName, imageType, isMarkdown, noteTitle, parentPath, renderMarkdown, safeRelative,
+    canvasEmbedLink, fileName, imageType, isMarkdown, mediaKind, noteTitle, parentPath, renderMarkdown, safeRelative, t,
   };
 }
 
