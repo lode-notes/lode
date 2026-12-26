@@ -51,6 +51,50 @@ Run **Merge note into another note** from the palette or Files menu. Choose a de
 2. Unzip the archive if you made one. On the new computer, select the project folder with **Open project**.
 3. To transfer preferences, run **Export settings** from Ctrl+K or **Settings → Backups**, then **Import settings** on the new computer. Import replaces settings after confirmation. Check saved project paths afterward.
 
+## Sync a project with Syncthing
+
+Use the Syncthing installation you already run on each desktop. Open its web interface, usually at [localhost:8384](http://localhost:8384). No Lode plugin or account is needed.
+
+1. On the desktop with the current project, finish saving and run **Export project archive** in Lode to save a ZIP outside the project. Run **Open project folder** from the command palette to find the folder to share. Use one sync service per project: keep this folder outside other synced folders and leave Lode Sync off for it.
+2. In Syncthing on each desktop, choose **Actions → Show ID**. On each, choose **Add Remote Device**, paste the other desktop’s ID, and save. Check that both devices show as **Connected**.
+3. On the first desktop, choose **Add Folder** and set **Folder Path** to the project folder. Leave the folder type at **Send & Receive**. Under **Ignore Patterns**, tick **Add ignore patterns**, then save and paste the block below when prompted. Set up file versioning as described below. Then open **Edit → Sharing** for the folder, select the second desktop, and save.
+4. On the second desktop, accept the folder offer. Keep the same **Folder ID** and choose a new or empty local folder for **Folder Path**. Apply the same ignore and versioning settings. Let Syncthing download the project instead of copying an existing project into that folder.
+5. When Syncthing shows the folder as **Up to Date** on both desktops, choose **Open project → Open folder…** in Lode on the second desktop and select the downloaded folder. To check both directions, create a disposable note on the first desktop, then edit it on the second and wait for the edit to arrive on the first.
+
+### Ignore patterns to copy
+
+Paste these into the project folder’s **Ignore Patterns** in Syncthing on every peer. Syncthing saves the rules in a local `.stignore` file and does not send that file to other peers. If you already have rules, keep them and check for earlier rules that would override these.
+
+```text
+.git
+/Lode Trash
+._lode-save-*
+lode-save-*.tmp
+(?d)(?i).DS_Store
+(?d)(?i)Thumbs.db
+(?d)(?i)desktop.ini
+```
+
+These rules keep Git metadata, Lode’s project trash and temporary saves, and desktop-generated files local. Notes and attachments still sync. Trashing a note in Lode removes it from the shared folder on other peers; the Lode Trash copy stays on the desktop that trashed it. Syncthing manages its own `.stfolder` and `.stversions` directories.
+
+### Keep and restore earlier versions
+
+On each peer, open the folder’s **Edit → File Versioning**. Choose **Simple File Versioning**, set **Keep Versions** to `5` and **Clean out after** to `30` days, and leave **Versions Path** blank. Syncthing keeps up to five previous copies per file in that peer’s `.stversions` folder and cleans out versions older than 30 days.
+
+Versioning archives files when an incoming change replaces or deletes them. To try it, delete the disposable note on the first desktop after it has synced to both. Wait for the deletion to arrive, then open the folder on the second desktop in Syncthing, choose **Versions**, and restore the note. The restored note syncs back to the first desktop. Keep dated ZIP backups outside the shared folder for an independent copy.
+
+The ignore rules and version recovery were tested with Syncthing 2.2.0 on Windows.
+
+### Use a NAS as an always-on peer
+
+If the desktops are rarely online together, pair your NAS’s Syncthing installation with both desktops. From the first desktop, share the existing project folder with the NAS and accept it into a dedicated empty folder on NAS storage. On the NAS and the second desktop, open **Edit → Sharing** for the project and select each other. Reuse the same **Folder ID** on all three devices. Use **Send & Receive** on the NAS so it can pass changes between desktops, and apply the same ignore patterns and versioning settings there. Use a NAS you trust with readable copies of your notes and attachments.
+
+Before switching desktops, let the first finish syncing to the NAS. Wait for the second to catch up before editing. Without an always-on peer, both desktops need to be online together long enough to exchange changes.
+
+### Handle simultaneous edits
+
+Check transfer status and errors in Syncthing. If both desktops edit the same note before syncing, Syncthing can create a `sync-conflict` copy. Compare it with the current note, merge the changes you want, then remove the conflict copy. If Lode flags an outside edit while you have an unsaved draft, compare the versions before choosing what to keep. Use **Refresh project** from Lode’s command palette if the file list hasn’t caught up after Syncthing finishes.
+
 ## Back up notes and preferences separately
 
 | Data | Backup |

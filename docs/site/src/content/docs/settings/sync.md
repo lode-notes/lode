@@ -7,7 +7,7 @@ sidebar:
 
 Lode Sync is now in production on Windows, Linux, and Android as of Lode 1.4.3. It’s an optional paid service. App settings and plugin data stay local. Visit the [Lode Sync account page](https://lodenotes.com/sync/) to start a trial or manage your subscription.
 
-For free scheduled backups of committed changes from your desktop to a Git remote you choose, see [Project Git](../workflows/git.md#schedule-free-git-backups). Use one sync method per project.
+If you already run [Syncthing](../start/projects.md#sync-a-project-with-syncthing), you can use it to sync a local project folder between desktops. For free scheduled backups of committed changes from your desktop to a Git remote you choose, see [Project Git](../workflows/git.md#schedule-free-git-backups). Use one sync method per project.
 
 | Platform | Sync support |
 | --- | --- |
