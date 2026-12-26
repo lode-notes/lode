@@ -105,6 +105,9 @@ export async function checkCanvasEditing(page, run) {
   await page.waitForFunction(() => JSON.parse(window.fixture.read('Planning.canvas')).nodes.find(({ id }) => id === 'text').text === '# Revised milestones');
 
   const header = text.locator('.lode-canvas-card-header');
+  const groupTools = planning.getByRole('group', { name: 'Canvas arrangement' });
+  const arrangeCards = await groupTools.count() > 0;
+  if (arrangeCards) await groupTools.getByRole('button', { name: 'Snap to grid' }).click();
   const box = await header.boundingBox();
   assert.ok(box);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -112,6 +115,11 @@ export async function checkCanvasEditing(page, run) {
   await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 35, { steps: 8 });
   await page.mouse.up();
   await page.waitForFunction(() => JSON.parse(window.fixture.read('Planning.canvas')).nodes.find(({ id }) => id === 'text').x !== -220);
+  if (arrangeCards) {
+    const { x, y } = (await readCanvas('Planning.canvas')).nodes.find(({ id }) => id === 'text');
+    assert.ok(Number.isInteger(x / 24) && Number.isInteger(y / 24));
+    await groupTools.getByRole('button', { name: 'Snap to grid' }).click();
+  }
   await header.click();
   const resize = text.locator('.svelte-flow__resize-control.bottom.right.handle');
   await resize.waitFor();
@@ -127,6 +135,36 @@ export async function checkCanvasEditing(page, run) {
   await handle('text', 'bottom').click();
   await handle('file', 'bottom').click();
   await page.waitForFunction(() => JSON.parse(window.fixture.read('Planning.canvas')).edges.length === 2);
+  if (arrangeCards) {
+    const boxes = await Promise.all(['text', 'file'].map((id) => planning.locator(`.svelte-flow__node[data-id="${id}"]`).boundingBox()));
+    assert.ok(boxes.every(Boolean));
+    const left = Math.min(...boxes.map(({ x }) => x));
+    const top = Math.min(...boxes.map(({ y }) => y));
+    const right = Math.max(...boxes.map(({ x, width }) => x + width));
+    const bottom = Math.max(...boxes.map(({ y, height }) => y + height));
+    const boxSelect = groupTools.getByRole('button', { name: 'Box select' });
+    await boxSelect.click();
+    await page.mouse.move(left - 6, top - 6);
+    await page.mouse.down();
+    await page.mouse.move(right + 6, bottom + 6, { steps: 8 });
+    await page.mouse.up();
+    await boxSelect.click();
+    await groupTools.getByRole('combobox', { name: 'Arrangement' }).selectOption('top');
+    await groupTools.getByRole('button', { name: 'Arrange', exact: true }).click();
+    await page.waitForFunction(() => {
+      const nodes = JSON.parse(window.fixture.read('Planning.canvas')).nodes;
+      return nodes.find(({ id }) => id === 'text').y === nodes.find(({ id }) => id === 'file').y;
+    });
+    await groupTools.getByRole('button', { name: 'Group selection' }).click();
+    if (await page.evaluate(() => Boolean(window.fixture.read('Card image.svg')))) {
+      const background = planning.getByRole('combobox', { name: 'Background image' });
+      await background.fill('Card image.svg');
+      await background.press('Tab');
+      await planning.locator('.lode-canvas-group-node img').waitFor();
+    }
+    await groupTools.getByRole('button', { name: 'Copy selected cards' }).press('ControlOrMeta+c');
+    await page.waitForFunction(() => JSON.parse(window.fixture.read('Planning.canvas')).nodes.length === 4);
+  }
   const saved = await readCanvas('Planning.canvas');
   assert.deepEqual(saved.metadata, { vendor: 'fixtures' });
   assert.deepEqual(saved.nodes.find(({ id }) => id === 'file').metadata, { keep: true });
@@ -144,6 +182,7 @@ export async function checkCanvasEditing(page, run) {
     throw new Error(`Canvas copy did not open. ${JSON.stringify(await pane.allTextContents())}`, { cause: error });
   });
   assert.equal((await readCanvas('Planning copy.canvas')).nodes.length, saved.nodes.length + 1);
+  if (saved.nodes.some(({ background }) => background)) await pane.locator('.canvas-card.group img').waitFor();
 
   await run('New Canvas');
   const create = page.getByRole('dialog', { name: 'New Canvas', exact: true });
@@ -153,6 +192,19 @@ export async function checkCanvasEditing(page, run) {
   assert.deepEqual(await readCanvas('Fresh board.canvas'), { nodes: [], edges: [] });
   await edit();
   const fresh = pane.getByRole('region', { name: 'Fresh board.canvas editor', exact: true });
+  if (arrangeCards) {
+    await fresh.getByRole('button', { name: 'Paste cards', exact: true }).click();
+    await page.waitForFunction(() => JSON.parse(window.fixture.read('Fresh board.canvas')).edges.length === 2);
+    const pasted = await readCanvas('Fresh board.canvas');
+    assert.equal(pasted.nodes.length, 3, JSON.stringify(pasted.nodes.map(({ type, label, x, y, width, height }) =>
+      ({ type, label, x, y, width, height }))));
+    assert.ok(pasted.nodes.every(({ id }) => !saved.nodes.some((node) => node.id === id)));
+    assert.equal(pasted.edges[0].label, 'Review');
+    assert.equal(pasted.nodes.find(({ id }) => id === pasted.edges[0].fromNode).type, 'text');
+    assert.equal(pasted.nodes.find(({ id }) => id === pasted.edges[0].toNode).type, 'file');
+    await fresh.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.waitForFunction(() => JSON.parse(window.fixture.read('Fresh board.canvas')).nodes.length === 0);
+  }
   await fresh.getByRole('button', { name: 'Add text card', exact: true }).click();
   const freshText = fresh.getByRole('textbox', { name: 'Card text' });
   await freshText.fill('A new board');
