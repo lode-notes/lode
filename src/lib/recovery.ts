@@ -52,7 +52,7 @@ export class FileRecovery {
 
   private database() {
     this.opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('lode-file-recovery', 5);
+      const request = indexedDB.open('lode-file-recovery', 6);
       request.onupgradeneeded = (event) => {
         if (event.oldVersion < 1) {
           request.result.createObjectStore('versions', { keyPath: 'id' }).createIndex('vault', 'vault');
@@ -80,6 +80,7 @@ export class FileRecovery {
             };
           }
         }
+        if (event.oldVersion < 6) request.transaction!.objectStore('versions').createIndex('vault-time', ['vault', 'time']);
       };
       request.onsuccess = () => {
         const db = request.result;
@@ -196,7 +197,7 @@ export class FileRecovery {
     return readResult(db.transaction('backup-notes').objectStore('backup-notes').index('vault').getAll(vault));
   }
 
-  async saveBackup(note: BackupNote, text: string, bytes: number, copies: number, time: number) {
+  async saveBackup(note: BackupNote, text: string, bytes: number, copies: number, time: number, cutoff: number) {
     const hash = await contentHash(text);
     const db = await this.database();
     const transaction = db.transaction(['backup-notes', 'versions'], 'readwrite', { durability: 'strict' });
@@ -205,7 +206,9 @@ export class FileRecovery {
     const latest: BackupNote | undefined = await readResult(notes.get([note.vault, note.path]));
     if (latest && latest.since === note.since) {
       const versions = transaction.objectStore('versions');
-      if (latest.lastHash !== hash) {
+      const hasCopy = latest.lastHash === hash &&
+        await readResult(versions.index('note-kind-time').getKey(backupRange(note.vault, note.path, cutoff)));
+      if (!hasCopy) {
         const version: AutomaticBackup = { id: crypto.randomUUID(), vault: note.vault, path: note.path, kind: 'backup', text, time };
         versions.put(version);
       }
@@ -253,7 +256,25 @@ export class FileRecovery {
     await done;
   }
 
-  async list(vault: string): Promise<RecoveryItem[]> {
+  async expireSnapshots(vault: string, cutoff: number) {
+    if (cutoff === -Infinity) return;
+    const db = await this.database();
+    const transaction = db.transaction('versions', 'readwrite');
+    const done = committed(transaction);
+    const versions = transaction.objectStore('versions');
+    const range = IDBKeyRange.bound([vault, -Infinity], [vault, cutoff], false, true);
+    const request = versions.index('vault-time').openKeyCursor(range);
+    request.onsuccess = () => {
+      const entry = request.result;
+      if (!entry) return;
+      versions.delete(entry.primaryKey);
+      entry.continue();
+    };
+    await done;
+  }
+
+  async list(vault: string, cutoff = -Infinity): Promise<RecoveryItem[]> {
+    await this.expireSnapshots(vault, cutoff);
     const db = await this.database();
     const transaction = db.transaction(['versions', 'draft-checkpoints']);
     const [versions, drafts] = await Promise.all([
@@ -270,8 +291,8 @@ async function contentHash(text: string) {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-function backupRange(vault: string, path: string) {
-  return IDBKeyRange.bound([vault, path, 'backup', 0], [vault, path, 'backup', Number.MAX_SAFE_INTEGER]);
+function backupRange(vault: string, path: string, from = 0) {
+  return IDBKeyRange.bound([vault, path, 'backup', from], [vault, path, 'backup', Infinity]);
 }
 
 function trimBackups(store: IDBObjectStore, vault: string, path: string, copies: number) {

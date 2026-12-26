@@ -3,7 +3,7 @@ import type { CommandContext, CommunityNoteOperations, NoteInfo, NoteOperations,
 import { SvelteMap } from 'svelte/reactivity';
 import { Text } from '@codemirror/state';
 import { markdownSnapshot, markdownText } from './editor-text';
-import { backupDue, backupTier, charactersChanged, loadBackupSettings, saveBackupSettings } from './backup-settings';
+import { backupDue, backupTier, charactersChanged, loadBackupSettings, saveBackupSettings, snapshotCutoff } from './backup-settings';
 import type { BackupSettings } from './backup-settings';
 import { attachmentBlock } from './attachments';
 import type { AttachmentInput } from './attachments';
@@ -871,20 +871,23 @@ export class Workspace {
       await this.queueRecovery(async () => {
         const { note, previousBytes } = await this.recovery.recordBackupEdit(vault.root, path, bytes, changes, time);
         const rule = this.backupSettings[backupTier(bytes)];
-        if (backupDue(rule, note.since, note.changes, time)) await this.recovery.saveBackup(note, raw, bytes, rule.copies, time);
-        else if (previousBytes !== undefined && backupTier(previousBytes) !== backupTier(bytes)) {
+        if (backupDue(rule, note.since, note.changes, time)) {
+          await this.recovery.saveBackup(note, raw, bytes, rule.copies, time, snapshotCutoff(this.backupSettings.retentionDays));
+        } else if (previousBytes !== undefined && backupTier(previousBytes) !== backupTier(bytes)) {
           await this.recovery.trimBackups(vault.root, path, rule.copies);
         }
       });
     } catch (error) { document.recoveryError = `Could not make an automatic backup. ${message(error)}`; }
   }
 
-  async runScheduledBackups(trim = false) {
-    if (this.backupSweep && !trim) return this.backupSweep;
+  async runScheduledBackups({ trim = false, refresh = false } = {}) {
+    if (this.backupSweep && !trim && !refresh) return this.backupSweep;
     if (this.backupSweep) await this.backupSweep;
     const vault = this.vault;
     if (!vault || vault.synced) return;
     const sweep = this.queueRecovery(async () => {
+      if (this.vault !== vault) return;
+      await this.recovery.expireSnapshots(vault.root, snapshotCutoff(this.backupSettings.retentionDays));
       for (const note of await this.recovery.backupNotes(vault.root)) {
         if (this.vault !== vault) return;
         let rule = this.backupSettings[backupTier(note.bytes)];
@@ -895,7 +898,9 @@ export class Workspace {
         const bytes = new TextEncoder().encode(raw).byteLength;
         rule = this.backupSettings[backupTier(bytes)];
         const time = Date.now();
-        if (backupDue(rule, note.since, note.changes, time)) await this.recovery.saveBackup(note, raw, bytes, rule.copies, time);
+        if (backupDue(rule, note.since, note.changes, time)) {
+          await this.recovery.saveBackup(note, raw, bytes, rule.copies, time, snapshotCutoff(this.backupSettings.retentionDays));
+        }
       }
     }).catch((error) => {
       if (this.vault === vault) this.recoveryError = `Could not update automatic backups. ${message(error)}`;
@@ -907,15 +912,16 @@ export class Workspace {
 
   updateBackupSettings(settings: BackupSettings, persist = true) {
     const trim = settings.small.copies < this.backupSettings.small.copies || settings.large.copies < this.backupSettings.large.copies;
+    const refresh = settings.retentionDays !== this.backupSettings.retentionDays;
     this.backupSettings = settings;
     if (persist) saveBackupSettings(settings);
-    void this.runScheduledBackups(trim);
+    void this.runScheduledBackups({ trim, refresh });
   }
 
   async recoveryItems(): Promise<RecoveryItem[]> {
     const vault = this.vault;
     await this.recoveryWrites;
-    return vault ? this.recovery.list(vault.root) : [];
+    return vault ? this.recovery.list(vault.root, snapshotCutoff(this.backupSettings.retentionDays)) : [];
   }
 
   async restoreRecovery(item: RecoveryItem) {
@@ -1043,7 +1049,7 @@ export class Workspace {
       const document = requestedPath ? (isMarkdown(requestedPath) ? await this.readDocument(requestedPath) : undefined) : await this.openFirstNote(preferredNote);
       if (document) this.documents.set(document.active, document);
       this.startIndex(vault, skippedFolders);
-      void this.runScheduledBackups(true);
+      void this.runScheduledBackups({ trim: true });
     } catch (error) {
       this.error = message(error);
     } finally {

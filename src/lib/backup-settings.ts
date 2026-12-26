@@ -12,9 +12,10 @@ export interface BackupRule {
   characters: number;
 }
 
-export type BackupSettings = Record<BackupTier, BackupRule>;
+export type BackupSettings = Record<BackupTier, BackupRule> & { retentionDays: number };
 
 const defaults: BackupSettings = {
+  retentionDays: 0,
   small: { copies: 3, trigger: 'interval', minutes: 1440, characters: 1000 },
   large: { copies: 1, trigger: 'interval', minutes: 10080, characters: 1000 },
 };
@@ -32,7 +33,19 @@ function readRule(value: Partial<BackupRule> | undefined, fallback: BackupRule):
 
 export function normalizeBackupSettings(value: unknown): BackupSettings {
   const saved = value as Partial<BackupSettings> | null;
-  return { small: readRule(saved?.small, defaults.small), large: readRule(saved?.large, defaults.large) };
+  const retentionDays = saved?.retentionDays ?? 0;
+  return {
+    small: readRule(saved?.small, defaults.small), large: readRule(saved?.large, defaults.large),
+    retentionDays: Number.isSafeInteger(retentionDays) && retentionDays > 0 ? retentionDays : 0,
+  };
+}
+
+export function shortensSnapshotRetention(next: number, previous: number) {
+  return next > 0 && (previous === 0 || next < previous);
+}
+
+export function snapshotCutoff(days: number) {
+  return days ? Date.now() - days * 86_400_000 : -Infinity;
 }
 
 export function loadBackupSettings(): BackupSettings {

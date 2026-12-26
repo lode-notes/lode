@@ -5,6 +5,7 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { listen } from '@tauri-apps/api/event';
   import { confirm } from './lib/confirm-dialog';
+  import { backupStorageKey, loadBackupSettings, shortensSnapshotRetention } from './lib/backup-settings';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import ArrowDownLeft from '@lucide/svelte/icons/arrow-down-left';
@@ -2047,8 +2048,10 @@
   async function confirmSettingsImport(settings: SettingsSnapshot) {
     const lowerRetention = settings.backups.small.copies < model.backupSettings.small.copies ||
       settings.backups.large.copies < model.backupSettings.large.copies;
+    const shorterAge = shortensSnapshotRetention(settings.backups.retentionDays, model.backupSettings.retentionDays);
     const warning = 'Replace settings, bookmarks, saved workspaces, and recent projects?' +
-      (model.vault && lowerRetention ? ' Lower copy limits delete older automatic backups in this project.' : '');
+      (model.vault && lowerRetention ? ' Lower copy limits delete older automatic backups in this project.' : '') +
+      (shorterAge ? ' ' + t('Older local recovery snapshots will be permanently deleted as you use each project.') : '');
     return confirm(warning, { title: 'Import settings', kind: 'warning', okLabel: 'Import',
       cancelLabel: isSettingsPage(currentModal) ? 'Back to settings' : undefined });
   }
@@ -8616,6 +8619,7 @@
   onafterprint={() => { if (!savingPrintPdf) releasePrintSurface(); }}
   onstorage={(event) => {
     if (event.key === languagePreferenceKey || event.key === null) loadInterfaceLanguage();
+    if (event.key === backupStorageKey || event.key === null) model.updateBackupSettings(loadBackupSettings(), false);
     community.syncGrantStorage(event.key);
     if (event.key === projectIconKey(vaultKey) || event.key === null) iconStorageRevision++;
     if (event.key === themeStorageKey) displayTheme(loadTheme());

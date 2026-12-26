@@ -91,6 +91,7 @@ export function builtInSettingsSearch(options: Availability): SettingsSearchResu
       { page: 'project-files', label: t('Save new attachments'), target: 'attachment-location' },
       { page: 'project-files', label: t('Attachment inspector'), target: 'open-attachment-inspector' },
     ] as const : []),
+    { page: 'advanced', label: t('Keep snapshots for (days)'), target: 'settings-snapshot-retention', description: t('Backups') },
     ...(['small', 'large'] as const).map((tier) => ({
       page: 'advanced' as const, label: t('Copies to keep'), target: `settings-backup-copies-${tier}`,
       group: tier === 'small' ? t('Notes smaller than 1 MB') : t('Notes 1 MB or larger'),

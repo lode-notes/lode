@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { backupIntervals } from '../lib/backup-settings';
+  import { backupIntervals, shortensSnapshotRetention } from '../lib/backup-settings';
   import type { BackupRule, BackupSettings, BackupTier } from '../lib/backup-settings';
+  import { confirm } from '../lib/confirm-dialog';
   import DocsLink from './DocsLink.svelte';
   import { t } from '../lib/i18n.svelte';
 
@@ -35,9 +36,25 @@
     if (Number.isSafeInteger(value) && value >= minimum) setRule(tier, { [key]: value });
     else input.value = String(settings[tier][key]);
   }
+
+  async function setRetention(input: HTMLInputElement) {
+    const retentionDays = input.valueAsNumber;
+    input.value = String(settings.retentionDays);
+    if (!Number.isSafeInteger(retentionDays) || retentionDays < 0 || retentionDays === settings.retentionDays) return;
+    if (shortensSnapshotRetention(retentionDays, settings.retentionDays) && !await confirm(
+      t('Older local recovery snapshots will be permanently deleted as you use each project.'),
+      { title: t('Change snapshot retention'), kind: 'warning', okLabel: t('Apply') },
+    )) return;
+    onchange({ ...settings, retentionDays });
+  }
 </script>
 
 <div class="layout-settings">
+  <div class="layout-controls">
+    <label>{t('Keep snapshots for (days)')}<input id="settings-snapshot-retention" type="number" min="0" step="1"
+      value={settings.retentionDays} onchange={(event) => setRetention(event.currentTarget)} /></label>
+  </div>
+  <p class="muted setting-description">{t('Snapshots older than this are permanently deleted. Use 0 for no age limit. Unsaved drafts are kept separately.')}</p>
   {#each groups as { tier, label } (tier)}
     {@const rule = settings[tier]}
     <fieldset class="palette-group">

@@ -33,6 +33,8 @@ Under **Settings → Backups**, set a schedule and copy limit for saved notes. D
 
 The schedule starts with the first saved change while the project is open. Drafts and external edits have separate recovery entries.
 
+Under **Settings → Backups → Keep snapshots for (days)**, you can also set an age limit. The default, **0**, means no age limit. A positive number of days permanently removes older local per-note snapshots, including automatic copies and saved versions from external edits. Lode checks the open project when you change the setting, open the project or File Recovery, and during its regular backup checks. Copy limits still apply to automatic backups. The age limit leaves unsaved drafts, Trash, project ZIPs, and Lode Sync history intact.
+
 For attachments or disk failure, keep a [separate copy of the project folder](../start/projects.md#back-up-notes-and-preferences-separately).
 
 ## Copy project backups off-device with rclone
