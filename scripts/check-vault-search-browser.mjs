@@ -20,10 +20,12 @@ test('vault search links the sidebar, editor, saved searches, and query blocks',
       localStorage.setItem('lode.guided-tour.v1', 'seen');
       localStorage.setItem('lode.sample-notes.v1.Start here.md', '# Search dashboard\n\n' +
         '[[Atlas launch]] · [Guide](Writing/Paste%20to%20Markdown.md) · [[#Search dashboard]] · [[Missing]]\n\n' +
-        '```query\nlinksfrom:"Start here.md" [status:ready] tag:#work\n```');
+        '```query\nlinksfrom:"Start here.md" [status:ready] tag:#work\n```\n\n' +
+        '- [1:23](<https://example.com/lecture.webm#t=83> "Lode caption") Circumpolar constellations\n');
       localStorage.setItem('lode.sample-notes.v1.Writing/Wiki links.md',
         '---\r\nstatus: Ready\r\ntags: [work/atlas]\r\naliases: [Atlas launch]\r\n---\r\n# Atlas\r\n\r\n- [ ] Confirm NASA launch\r\n\r\n[[Daily notes]]');
       localStorage.setItem('lode.sample-notes.v1.Daily notes.md', 'a'.repeat(85));
+      window.open = (url) => { window.captionDestination = url; return null; };
     });
     await page.goto(server.resolvedUrls.local[0]);
     const embedded = page.getByRole('region', { name: 'Embedded project search' });
@@ -90,6 +92,9 @@ test('vault search links the sidebar, editor, saved searches, and query blocks',
     await page.keyboard.press('Control+Shift+F');
     await search.fill('task-todo:ORBIT');
     await results.locator('mark').getByText('ORBIT', { exact: true }).waitFor();
+    await search.fill('circumpolar');
+    await results.getByRole('button', { name: /1:23.*Circumpolar/ }).click();
+    await page.waitForFunction(() => window.captionDestination === 'https://example.com/lecture.webm#t=83');
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

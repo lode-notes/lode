@@ -34,6 +34,12 @@ For a manual installation, download the ZIP for your browser from [GitHub Releas
 
 If the browser downloads the note without opening a save dialog, as on Safari or Firefox for Android, move the `.md` file into the project folder yourself. **Download .md** also lets you keep a standalone copy.
 
+## Save and search video captions
+
+Open the clipper on a video page. If it finds captions, choose **Captions** and select a video or track if prompted. On YouTube, try opening **Show transcript** on the video page first if **Captions** is missing. The clipper saves one Markdown note with the video title, a source link, and linked timestamps.
+
+Search for a phrase in **Project Search** and click its timestamped match to open the video in your browser. YouTube watch links and direct video files can seek to the timestamp; some other players open only the source page. Caption text stays searchable offline.
+
 ## Keep images or customize your clips
 
 - **Images:** Choose **More save options → ZIP with images** and allow access to the image hosts when prompted. Extract the ZIP at the project root to preserve relative links. Images that couldn't be downloaded keep their original URLs.

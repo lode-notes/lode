@@ -7,6 +7,7 @@ import type { LinkResolver, VaultLink } from './paths';
 import { noteTagSyntax, tagInBranch, tagKey, tagName } from './note-tags';
 import { literalPattern } from './search-query';
 import type { SearchExpression, SearchScope, SearchTerm } from './search-query';
+import { clippedCaptionAt } from './search-transcripts';
 import { pluginMarkdownConfig } from './plugin-markdown';
 import type { MarkdownSyntaxRule } from './plugin-markdown';
 import { trimSplitSurrogates } from './text-cleanup';
@@ -34,7 +35,7 @@ export interface ScoredMatch { score: number; ranges: Range[]; limited?: boolean
 
 export type SearchLocation = { kind: 'pdf'; page: number } | { kind: 'image' }
   | { kind: 'plugin'; owner: string; label: string; locator: string; from?: number; to?: number }
-  | { kind: 'transcript'; seconds: number };
+  | { kind: 'transcript'; seconds: number; web?: true };
 export type SearchPassage = { text: string; location: SearchLocation };
 
 export interface SearchMatch extends Range {
@@ -283,17 +284,21 @@ export class IndexedSearchDocument {
     const location = this.passages?.[floorIndex(this.passages, from, (passage) => passage.from)];
     const starts = this.starts();
     const low = floorIndex(starts, from, (start) => start);
+    const caption = !this.passages && !this.document.canvas
+      ? clippedCaptionAt(source, starts[low], from, to) : undefined;
     const anchorOffset = Math.min(32, from);
-    const start = Math.max(starts[low], from - 96);
+    const lineStart = caption?.textStart ?? starts[low];
+    const start = Math.max(lineStart, from - 96);
     const tail = source.slice(to, Math.min(to + 97, location?.to ?? source.length)).split(/[\r\n]/u, 1)[0];
     const text = source.slice(from, Math.min(to, from + 160));
     const endAnchor = to - from > 160 ? source.slice(to - 32, to + 32) : undefined;
     return {
-      from, to, line: low + 1, before: (start > starts[low] ? '…' : '') + trimSplitSurrogates(source.slice(start, from)),
+      from, to, line: low + 1, before: (start > lineStart ? '…' : '') + trimSplitSurrogates(source.slice(start, from)),
       text: trimSplitSurrogates(text) + (text.length < to - from ? '…' : ''),
       after: trimSplitSurrogates(tail.slice(0, 96)) + (tail.length > 96 ? '…' : ''),
       anchor: source.slice(from - anchorOffset, Math.min(to + 32, from + 192)), anchorOffset, endAnchor,
-      ...(location && { location: location.location.kind === 'plugin'
+      ...(caption ? { location: { kind: 'transcript', seconds: caption.seconds, web: true } as const }
+        : location && { location: location.location.kind === 'plugin'
         ? { ...location.location, from: from - location.from, to: Math.min(to, location.to) - location.from }
         : location.location }),
     };

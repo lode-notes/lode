@@ -16,7 +16,7 @@ const { VaultSearchClient } = await server.ssrLoadModule('/src/lib/search-client
 const { LinkResolver } = await server.ssrLoadModule('/src/lib/paths.ts');
 const { noteAttachmentReferences } = await server.ssrLoadModule('/src/lib/markdown.ts');
 const { bookmarkId, normalizeBookmarks } = await server.ssrLoadModule('/src/lib/bookmarks.ts');
-const { transcriptPassages, transcriptMedia } = await server.ssrLoadModule('/src/lib/search-transcripts.ts');
+const { clippedCaptionAt, transcriptPassages, transcriptMedia } = await server.ssrLoadModule('/src/lib/search-transcripts.ts');
 const { SemanticVaultSearch } = await server.ssrLoadModule('/src/lib/search-semantic.ts');
 const { runNoteJob } = await server.ssrLoadModule('/src/lib/note-analysis-jobs.ts');
 const { NoteAnalysisClient } = await server.ssrLoadModule('/src/lib/note-analysis-client.ts');
@@ -29,6 +29,21 @@ function search(query, documents, matchCase = false) {
     return hit ? [doc.result(hit)] : [];
   });
 }
+
+test('clipped caption matches keep note offsets and link to the cue for that video', () => {
+  const url = 'https://www.youtube.com/watch?v=abcdefghijk&t=83s';
+  const source = `# Lecture\r\n\r\n- [1:23](<${url}> "Lode caption") A red dwarf star\r\n` +
+    '- [1:27](<https://example.com/talk.webm#t=87> "Lode caption") Another dwarf star\r\n';
+  const [{ matches: [first, second] }] = search('dwarf', [{ path: 'Lecture.md', source }]);
+  assert.deepEqual([searchMatchLabel(first), searchMatchLabel(second)], ['1:23', '1:27']);
+  assert.equal(first.before, 'A red ');
+  assert.equal(source.slice(first.from, first.to), 'dwarf');
+  assert.equal(clippedCaptionAt(source, source.indexOf('- ['), first.from, first.to).url, url);
+  const [links] = search('abcdefghijk', [{ path: 'Lecture.md', source }]);
+  assert.equal(links.matches[0].location, undefined);
+  const blocked = '- [0:15](<file:///private> "Lode caption") dwarf';
+  assert.equal(clippedCaptionAt(blocked, 0, blocked.indexOf('dwarf'), blocked.length), undefined);
+});
 
 test('line searches inside a task use only the part of the line in the task', () => {
   const fixture = [{ path: 'Tasks.md', source: '- [ ] Send invoice\n\n- [x] Save receipt' }];

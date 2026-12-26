@@ -4845,7 +4845,7 @@
   async function openSearchResult(path: string, match?: SearchMatch, index = focusedPane) {
     const vault = model.vault;
     if (!model.entries.some((entry) => entry.path === path && entry.kind !== 'folder')) return;
-    if (match?.location?.kind === 'transcript') {
+    if (match?.location?.kind === 'transcript' && !match.location.web) {
       const { transcriptMedia } = await import('./lib/search-transcripts');
       if (vault !== model.vault) return;
       path = transcriptMedia(path, model.entries.filter(({ kind }) => kind === 'attachment').map(({ path }) => path)) ?? path;
@@ -4864,8 +4864,16 @@
     if (!match) return;
     const { locateSearchMatch } = await import('./lib/vault-search');
     if (model.vault !== vault || panes[index]?.active !== path) return;
-    const jump = locateSearchMatch(note.draft, match);
+    const source = note.draft;
+    const jump = locateSearchMatch(source, match);
     if (!jump) { notify('Match changed. Search again.'); return; }
+    if (match.location?.kind === 'transcript' && match.location.web) {
+      const { clippedCaptionAt } = await import('./lib/search-transcripts');
+      if (model.vault !== vault || panes[index]?.active !== path || source !== note.draft) return;
+      const lineStart = Math.max(source.lastIndexOf('\n', jump.from - 1), source.lastIndexOf('\r', jump.from - 1)) + 1;
+      const caption = clippedCaptionAt(source, lineStart, jump.from, jump.to);
+      if (caption) return navigate({ target: caption.url, wiki: false }, index);
+    }
     paneUI[index].blockFocus = undefined;
     const target = panes[index];
     if ((target.view ?? layout.view) === 'read') setPane(index, { ...target, view: 'source' });

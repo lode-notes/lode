@@ -3,6 +3,20 @@ import type { SearchPassage } from './vault-search';
 
 export const isSearchTranscript = (path: string) => /\.(?:vtt|srt)$/iu.test(path);
 
+// Web Clipper saves caption cues as ordinary Markdown links, so the whole clip is one file.
+export function clippedCaptionAt(source: string, lineStart: number, from: number, to: number) {
+  if (!source.startsWith('- [', lineStart)) return;
+  const prefix = /^- \[(\d+):([0-5]\d)\]\(<(https?:\/\/[^\s<>]+)> "Lode caption"\) /u
+    .exec(source.slice(lineStart, from));
+  if (!prefix || /[\r\n]/u.test(source.slice(lineStart + prefix[0].length, to))) return;
+  const seconds = Number(prefix[1]) * 60 + Number(prefix[2]);
+  if (!Number.isSafeInteger(seconds)) return;
+  try {
+    const url = new URL(prefix[3]);
+    if (!url.username && !url.password) return { seconds, url: url.href, textStart: lineStart + prefix[0].length };
+  } catch { /* Leave invalid links as regular search matches. */ }
+}
+
 const timestamp = /^(?:(\d{2,}):)?([0-5]\d):([0-5]\d)[.,](\d{3})$/u;
 const cueMarkup = /<\/?(?:b|i|u|s|c|v|lang|ruby|rt|font|br)(?=[\t .>]|\/>)[^<>\n]*>|<(?:(?:\d{2,}):)?[0-5]\d:[0-5]\d\.\d{3}>/giu;
 
