@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { createServer } from 'vite';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
 
 const server = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true, include: [] },
+  plugins: [svelte({ configFile: false })],
   server: { middlewareMode: true, ws: false, watch: null } });
 after(() => server.close());
 const { RelationshipIndex } = await server.ssrLoadModule('/src/plugins/note-relationships/graph.ts');
+const { addRelationship } = await server.ssrLoadModule('/src/plugins/note-relationships/edit.ts');
+const { defaultRelations } = await server.ssrLoadModule('/src/lib/built-in-settings.ts');
 const { LinkResolver } = await server.ssrLoadModule('/src/lib/paths.ts');
 const { noteLinkRewriter } = await server.ssrLoadModule('/src/lib/note-relocation.ts');
 
@@ -77,4 +81,24 @@ test('existing rename handling preserves YAML relationship links', () => {
     (path) => path === 'Chapter.md' ? updated : '', after);
   assert.deepEqual([...graph.links('Chapter.md', 'up')], ['Manual.md']);
   assert.deepEqual([...graph.links('Chapter.md', 'relationship.cites')], ['Docs/Summary.md']);
+});
+
+test('graph edits append to the configured field and a new child declares its parent', () => {
+  const fields = { ...defaultRelations, up: 'parent' };
+  const files = new Map([
+    ['Root.md', 'Root'],
+    ['Second (root).md', 'Second'],
+    ['Topics/Child.md', note(`Parent: '[[Root]]'\nstatus: Draft # keep`, '\nChild body\n')],
+  ]);
+  const child = 'Topics/Child.md';
+  const updated = addRelationship(files.get(child), child, 'Second (root).md', 'up', fields);
+  assert.match(updated, /^---\nParent: /u);
+  assert.match(updated, /status: Draft # keep\n---\n\nChild body\n$/u);
+  assert.equal(addRelationship(updated, child, 'Second (root).md', 'up', fields), updated);
+  files.set(child, updated);
+  files.set('Topics/Grandchild.md', addRelationship('', 'Topics/Grandchild.md', child, 'up', fields));
+  const graph = new RelationshipIndex().update(paths(files), (path) => files.get(path), new LinkResolver([...files.keys()]), fields);
+  assert.deepEqual([...graph.links(child, 'up')], ['Root.md', 'Second (root).md']);
+  assert.deepEqual([...graph.links(child, 'down')], ['Topics/Grandchild.md']);
+  assert.throws(() => addRelationship(note('parent: {custom: data}'), child, 'Root.md', 'up', fields), /Source view/u);
 });

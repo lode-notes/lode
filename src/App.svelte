@@ -78,6 +78,7 @@
   import DocsLink from './components/DocsLink.svelte';
   import Outline from './components/Outline.svelte';
   import NoteRelationships from './plugins/note-relationships/NoteRelationships.svelte';
+  import RelationshipGraph from './plugins/note-relationships/RelationshipGraph.svelte';
   import ThemeSettings from './components/ThemeSettings.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
   import ToolbarTooltip from './components/ToolbarTooltip.svelte';
@@ -245,6 +246,7 @@
   import { mountInlineProperties } from './plugins/inline-properties/render';
   import type { InlinePropertyHost } from './plugins/inline-properties/render';
   import { RelationshipIndex } from './plugins/note-relationships/graph';
+  import { addRelationship, type EditableRelationship } from './plugins/note-relationships/edit';
   import { projectGitAccess, type ProjectGitAccess } from './lib/plugin-project-git';
   import { focusedMarkdownBlock, headingId, noteBlockAt, noteFragment, noteOutline, shiftSectionHeadingLevels } from './lib/markdown';
   import { taskMarkerChange } from './lib/markdown-tasks';
@@ -591,6 +593,7 @@
   });
   const dictionaryLibrary = new DictionaryLibrary();
   const relationshipIndex = new RelationshipIndex();
+  let showRelationshipGraph = $state(false);
   let terminalTarget = $state.raw<{ root: string; sha256: string; active: () => boolean }>();
   type CommunityPanelSession = {
     title: string;
@@ -6967,6 +6970,32 @@
     else focusNotePane(index);
   }
 
+  function connectRelationship(field: EditableRelationship) {
+    const target = note;
+    const vault = model.vault;
+    if (!target || model.busy || target.outsideVersion !== undefined) return;
+    const origin = target.active;
+    return chooseProjectNote(t('Choose a note to connect'), (path) => {
+      if (model.vault !== vault || model.busy || model.indexing || note !== target || target.active !== origin ||
+          target.outsideVersion !== undefined || !model.notes.some((entry) => entry.path === path)) {
+        throw new Error(t('The note or project changed. Choose a note to connect again.'));
+      }
+      if (relationshipGraph?.links(origin, field).has(path)) return notify(t('This relationship already exists.'));
+      const source = target.draft;
+      const next = addRelationship(source, origin, path, field, builtInSettings.relationships);
+      if (next !== source) applyNoteFrontmatter(target, source, next);
+    }, origin);
+  }
+
+  async function createRelationshipChild(title: string) {
+    if (!note || !model.vault || model.busy || model.indexing || note.outsideVersion !== undefined) {
+      throw new Error(t('The active note is unavailable.'));
+    }
+    const parent = note.active;
+    const path = newNotePath(title, parentPath(parent));
+    await model.createNote(path, addRelationship(model.newNoteMarkdown(), path, parent, 'up', builtInSettings.relationships));
+  }
+
   function showExplorer(tab: Layout['explorerTab']) {
     showPanel('explorer', { ...layout, explorerTab: tab });
   }
@@ -9350,9 +9379,21 @@
                 {:else if !relationshipGraph}
                   <p class="panel-empty" role="status">{t("Indexing project…")}</p>
                 {:else}
+                  <div class="local-graph-header">
+                    <button type="button" onclick={() => showRelationshipGraph = !showRelationshipGraph}>
+                      {showRelationshipGraph ? t('Show relationship list') : t('Show relationship graph')}
+                    </button>
+                  </div>
                   {#key JSON.stringify([vaultKey, activePath])}
-                    <NoteRelationships graph={relationshipGraph} path={activePath} sidebar disabled={workspaceBusy}
-                      onopen={(path) => openRelationship(path, focusedPane, true)} />
+                    {#if showRelationshipGraph}
+                      <RelationshipGraph graph={relationshipGraph} path={activePath} disabled={workspaceBusy}
+                        editable={!model.busy && note.outsideVersion === undefined}
+                        onopen={(path) => openRelationship(path, focusedPane, true)}
+                        onconnect={connectRelationship} oncreate={model.vault ? createRelationshipChild : undefined} />
+                    {:else}
+                      <NoteRelationships graph={relationshipGraph} path={activePath} sidebar disabled={workspaceBusy}
+                        onopen={(path) => openRelationship(path, focusedPane, true)} />
+                    {/if}
                   {/key}
                   {#if model.indexMisses}<p class="panel-empty">{t("Some project items could not be indexed.")}</p>{/if}
                 {/if}

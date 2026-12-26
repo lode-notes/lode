@@ -418,6 +418,44 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
   }
 }
 
+test('relationship graph arranges notes, connects a reference, and creates a linked child', { timeout: 90_000 }, () =>
+  withProject(async ({ page, read }) => {
+    await page.evaluate(() => window.fixture.write('00 Home.md',
+      '---\nup: "[[Copy]]"\ndown: "[[Kept]]"\nrelationship.cites: "[[Copy]]"\n---\n\n# Home\n'));
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    const run = async (title) => {
+      await page.keyboard.press('Control+k');
+      await palette.getByRole('combobox').fill('>' + title);
+      await palette.getByRole('option').filter({ has: page.getByText(title, { exact: true }) }).click();
+    };
+    await run('Refresh project');
+    await run('Show note relationships');
+    await page.getByRole('button', { name: 'Show relationship graph' }).click();
+    const graph = page.getByRole('group', { name: 'Relationship graph' });
+    const active = graph.getByText('00 Home', { exact: true });
+    const parents = graph.getByRole('region', { name: 'Parents' });
+    const children = graph.getByRole('region', { name: 'Children' });
+    const references = graph.getByRole('region', { name: 'cites', exact: true });
+    assert.ok((await parents.boundingBox()).y < (await active.boundingBox()).y);
+    assert.ok((await children.boundingBox()).y > (await active.boundingBox()).y);
+    assert.ok((await references.boundingBox()).x > (await active.boundingBox()).x);
+
+    await graph.getByRole('combobox', { name: 'Relationship type' }).selectOption('relationship.references');
+    await graph.getByRole('button', { name: 'Connect note…' }).click();
+    await page.getByRole('dialog', { name: 'Choose a note to connect' }).getByRole('option').filter({ hasText: 'Kept' }).click();
+    await graph.getByRole('region', { name: 'References', exact: true }).getByRole('button', { name: 'Kept' }).waitFor();
+
+    await graph.getByText('Create linked child').click();
+    await graph.getByRole('textbox', { name: 'Child note title' }).fill('New child');
+    await graph.getByRole('button', { name: 'Create', exact: true }).click();
+    await children.getByRole('button', { name: 'New child' }).click();
+    await parents.getByRole('button', { name: '00 Home' }).waitFor();
+    assert.match(await read('00 Home.md'), /relationship\.references.*\[Kept\]\(Kept\.md\)/u);
+    assert.match(await read('New child.md'), /up.*\[00 Home\]\(00%20Home\.md\)/u);
+    await page.getByRole('button', { name: 'Show relationship list' }).click();
+    await graph.waitFor({ state: 'hidden' });
+  }));
+
 test('autosave accepts an outside rewrite of the note line endings and BOM', { timeout: 60_000 }, () =>
   withProject(async ({ page, read }) => {
     const path = '00 Home.md';

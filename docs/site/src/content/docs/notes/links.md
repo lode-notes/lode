@@ -68,6 +68,8 @@ Quote links in YAML. Use a list for multiple links and the `relationship.` prefi
 
 Select an ancestor or a sequence link above the note to open it. When there are several parents, the trail shows one route to a root. Run **Show note relationships** from the command palette or select **Relations** in the note sidebar to see all parents, expand the children tree, and find unresolved links. Relationships work offline and stay in your Markdown files.
 
+In **Relations**, select **Show relationship graph** to put parents above the active note, children below, and references, peers, and sequence links to the side. Select a node to open its note. To add a relationship, choose its type and select **Connect note…**. **Create linked child** makes a note in the current note’s folder and writes the parent link into the new note. Both actions use the project’s configured relationship properties; **Reference** uses `relationship.references`.
+
 ## Repair broken links
 
 Lode updates wiki links and relative Markdown links when you rename or move files in **Files**. Creating a note with a matching name can also add folders to existing wiki links so they keep pointing to their original targets. Use **Update links after file changes** in **Settings → Project files → Links** to control these edits.
