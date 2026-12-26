@@ -216,7 +216,7 @@ async function withProject(run, startInSample = false, pluginFixture = null, tru
             };
             case 'community_native_export':
               if (action.type !== 'status') throw new Error('Unexpected native export request');
-              return { version: 'pandoc fixture', formats: [
+              return { version: 'pandoc fixture', ebookConversion: true, ebookReaders: ['epub'], formats: [
                 { writer: 'docx', label: 'Word', extension: 'docx', tableOfContents: true },
                 { writer: 'html5', label: 'Pandoc HTML', extension: 'html', templateExtension: 'html', tableOfContents: true },
               ] };
@@ -1628,10 +1628,11 @@ function checkDesktopExport(exportPackages = []) {
           case 'plugin:fs|write_text_file': calls.push(['html', new TextDecoder().decode(args)]); return;
           case 'save_print_pdf': calls.push(['pdf', printed()]); return true;
           case 'community_native_export':
-            if (args.action.type === 'status') return { version: 'pandoc fixture', formats: [
-              { writer: 'docx', label: 'Word', extension: 'docx', tableOfContents: true },
-              { writer: 'html5', label: 'Pandoc HTML', extension: 'html', templateExtension: 'html', tableOfContents: true },
-            ] };
+            if (args.action.type === 'status') return invoke(command, args, options);
+            if (args.action.type === 'ebook') {
+              calls.push(['ebook', args.action]);
+              return calls.filter(([kind]) => kind === 'ebook').length === 1 ? null : { warning: '' };
+            }
             calls.push(['pandoc', args.action]);
             return { warning: '' };
           case 'open_pdf_attachment': calls.push(['viewer', args.path]); return;
@@ -1768,6 +1769,21 @@ function checkDesktopExport(exportPackages = []) {
       await exportDialog.getByLabel('Choose a custom template').uncheck();
       await page.keyboard.press('Escape');
 
+      await run('Convert ebook with Pandoc');
+      const ebook = page.getByRole('dialog', { name: 'Convert ebook with Pandoc' });
+      await ebook.getByLabel('Format', { exact: true }).selectOption('html5');
+      assert.equal(await ebook.getByLabel('Choose a custom template').count(), 0);
+      const chooseEbook = ebook.getByRole('button', { name: 'Choose ebook…', exact: true });
+      await chooseEbook.click();
+      await page.waitForFunction(() => window.paletteCalls.some(([kind]) => kind === 'ebook'));
+      assert.equal(await ebook.getByText('Ebook converted to Pandoc HTML', { exact: true }).count(), 0);
+      await chooseEbook.click();
+      await ebook.getByText('Ebook converted to Pandoc HTML', { exact: true }).waitFor();
+      assert.deepEqual((await calls('ebook'))[1][1], {
+        type: 'ebook', writer: 'html5', label: 'Pandoc HTML', extension: 'html', readers: ['epub'],
+      });
+      await page.keyboard.press('Escape');
+
     } else {
       await run('Print and export');
       const exportDialog = page.getByRole('dialog', { name: 'Print and export' });
@@ -1802,7 +1818,9 @@ function checkDesktopExport(exportPackages = []) {
       const official = page.getByRole('dialog', { name: 'Official plugins' });
       await official.getByRole('button', { name: /^Installed/ }).click();
       await official.getByRole('list', { name: 'Official plugins' }).getByRole('button', { name: /Pandoc Export/ }).click();
-      await official.getByRole('checkbox', { name: 'Grant permission to read and search attachments' }).uncheck();
+      const attachmentGrant = { name: 'Grant permission to read and search attachments' };
+      await official.getByRole('checkbox', { ...attachmentGrant, checked: true }).click();
+      await official.getByRole('checkbox', { ...attachmentGrant, checked: false }).waitFor();
       await official.getByRole('button', { name: 'Close dialog' }).click();
       await run('Print and export');
       await exportDialog.waitFor();
@@ -1813,7 +1831,7 @@ function checkDesktopExport(exportPackages = []) {
 
 test('Ctrl+K scopes tag rename, recovery, reload, export, and attachment actions', { timeout: 90_000 }, () => checkDesktopExport());
 
-test('installed Pandoc Export registers its panel and format shortcuts', {
+test('installed Pandoc Export registers note export and ebook conversion commands', {
   timeout: 90_000, skip: !process.env.LODE_TEST_PANDOC_PACKAGE,
 }, async () => {
   const bytes = await readFile(process.env.LODE_TEST_PANDOC_PACKAGE);

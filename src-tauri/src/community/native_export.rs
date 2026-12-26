@@ -10,6 +10,12 @@ use tauri_plugin_dialog::DialogExt;
 pub enum Action {
     Status,
     Locate,
+    Ebook {
+        writer: String,
+        label: String,
+        extension: String,
+        readers: Vec<EbookReader>,
+    },
     Export {
         writer: String,
         source: String,
@@ -25,6 +31,30 @@ pub enum Action {
     },
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EbookReader {
+    Epub,
+    Fb2,
+}
+
+impl EbookReader {
+    fn extension(&self) -> &'static str {
+        match self {
+            Self::Epub => "epub",
+            Self::Fb2 => "fb2",
+        }
+    }
+}
+
+fn valid_extension(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 12 && value.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+fn valid_label(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 80 && !value.chars().any(char::is_control)
+}
+
 fn pick_input(
     window: &WebviewWindow,
     title: &str,
@@ -38,6 +68,25 @@ fn pick_input(
         .set_title(title)
         .add_filter(label, extensions)
         .blocking_pick_file()
+        .map(|file| file.into_path().map_err(error))
+        .transpose()
+}
+
+fn pick_destination(
+    window: &WebviewWindow,
+    title: String,
+    name: &str,
+    label: &str,
+    extension: &str,
+) -> Result<Option<PathBuf>> {
+    window
+        .dialog()
+        .file()
+        .set_parent(window)
+        .set_title(title)
+        .set_file_name(format!("{name}.{extension}"))
+        .add_filter(label, &[extension])
+        .blocking_save_file()
         .map(|file| file.into_path().map_err(error))
         .transpose()
 }
@@ -58,6 +107,43 @@ fn request(window: &WebviewWindow, action: Action) -> Result<Option<Value>> {
             };
             json!({ "type": "locate", "path": file.into_path().map_err(error)? })
         }
+        Action::Ebook {
+            writer,
+            label,
+            extension,
+            readers,
+        } => {
+            if !valid_label(&label) || !valid_extension(&extension) || readers.is_empty() {
+                return Err("Invalid ebook conversion options.".into());
+            }
+            let extensions: Vec<_> = readers.iter().map(EbookReader::extension).collect();
+            let Some(input) = pick_input(window, "Choose a DRM-free ebook", "Ebook", &extensions)?
+            else {
+                return Ok(None);
+            };
+            if !input.extension().is_some_and(|extension| {
+                extensions
+                    .iter()
+                    .any(|allowed| extension.eq_ignore_ascii_case(allowed))
+            }) {
+                return Err("Choose an ebook in one of the supported input formats.".into());
+            }
+            let name = input
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .unwrap_or("ebook");
+            let Some(destination) = pick_destination(
+                window,
+                format!("Convert to {label}"),
+                name,
+                &label,
+                &extension,
+            )?
+            else {
+                return Ok(None);
+            };
+            json!({ "type": "ebook", "writer": writer, "input": input, "destination": destination })
+        }
         Action::Export {
             writer,
             source,
@@ -70,11 +156,6 @@ fn request(window: &WebviewWindow, action: Action) -> Result<Option<Value>> {
             metadata,
             table_of_contents,
         } => {
-            let valid_extension = |value: &str| {
-                !value.is_empty()
-                    && value.len() <= 12
-                    && value.bytes().all(|byte| byte.is_ascii_alphanumeric())
-            };
             if source.len() > 256 * 1024 * 1024
                 || name.is_empty()
                 || name.len() > 640
@@ -82,9 +163,7 @@ fn request(window: &WebviewWindow, action: Action) -> Result<Option<Value>> {
                     .chars()
                     .any(|ch| ch.is_control() || "<>:\"/\\|?*".contains(ch))
                 || name.trim_matches(['.', ' ']) != name
-                || label.is_empty()
-                || label.len() > 80
-                || label.chars().any(char::is_control)
+                || !valid_label(&label)
                 || !valid_extension(&extension)
                 || template.as_deref().is_some_and(|ext| !valid_extension(ext))
             {
@@ -128,14 +207,8 @@ fn request(window: &WebviewWindow, action: Action) -> Result<Option<Value>> {
             } else {
                 None
             };
-            let Some(file) = window
-                .dialog()
-                .file()
-                .set_parent(window)
-                .set_title(format!("Export {label}"))
-                .set_file_name(format!("{name}.{extension}"))
-                .add_filter(&label, &[&extension])
-                .blocking_save_file()
+            let Some(destination) =
+                pick_destination(window, format!("Export {label}"), &name, &label, &extension)?
             else {
                 return Ok(None);
             };
@@ -143,7 +216,7 @@ fn request(window: &WebviewWindow, action: Action) -> Result<Option<Value>> {
                 "type": "export", "writer": writer, "source": source,
                 "options": { "metadata": metadata, "tableOfContents": table_of_contents },
                 "files": { "reference": reference, "template": template, "bibliography": bibliography },
-                "destination": file.into_path().map_err(error)?
+                "destination": destination
             })
         }
     }))
@@ -167,7 +240,7 @@ pub async fn community_native_export(
             .app_config_dir()
             .map_err(error)?
             .join("pandoc-path.json");
-        run(
+        let mut reply = run(
             app,
             &identity,
             Helper {
@@ -178,7 +251,14 @@ pub async fn community_native_export(
             },
             &setting,
             &request,
-        )
+        )?;
+        // Only expose ebook conversion when this Lode build can pick the input and destination.
+        if matches!(request["type"].as_str(), Some("status" | "locate")) {
+            if let Some(info) = reply.as_object_mut() {
+                info.insert("ebookConversion".into(), Value::Bool(true));
+            }
+        }
+        Ok(reply)
     })
     .await
     .map_err(error)?
