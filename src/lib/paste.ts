@@ -6,7 +6,7 @@ import type { PasteContext } from '@lode/plugin-sdk';
 import { attachmentInput, attachmentMediaType, transferAttachments } from './attachments';
 import type { AttachmentInput } from './attachments';
 import { normalizeClipboardHtml, simpleClipboardTable } from './clipboard-html';
-import { readClipboardGrid } from './markdown-tables';
+import { escapeTablePipes, readClipboardGrid } from './markdown-tables';
 import { clipboardTextTable, clipboardUrl, fencedClipboardText, pasteLink, quotedClipboardText } from './paste-text';
 import { clipboardJson, clipboardLink, textPasteChoices, urlPasteChoices } from './paste-formats';
 import type { PasteKind } from './paste-formats';
@@ -170,6 +170,29 @@ export function clipboardTableGrid({ html, text }: ClipboardContent, explicit = 
   if (!explicit && !text.includes('\t')) return;
   const delimited = clipboardTextTable(text, true);
   return delimited ? readClipboardGrid(delimited) : undefined;
+}
+
+const tableCellsType = 'application/x-lode-table-cells';
+
+export function writeTableCells(clipboard: DataTransfer, cells: string[][]) {
+  // TSV is portable; the app format also preserves Markdown and the shape of empty blocks.
+  const tsv = cells.map((row) => row.map((value) =>
+    /["\t\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value).join('\t')).join('\n');
+  clipboard.setData('text/plain', cells.length === 1 && cells[0].length === 1 ? cells[0][0] : tsv);
+  clipboard.setData(tableCellsType, JSON.stringify(cells));
+}
+
+export function readTableCells(clipboard: DataTransfer): string[][] | undefined {
+  const data = clipboard.getData(tableCellsType);
+  if (!data) return;
+  try {
+    const rows: unknown = JSON.parse(data);
+    if (!Array.isArray(rows) || !Array.isArray(rows[0]) || !rows[0].length) return;
+    if (rows.every((row) => Array.isArray(row) && row.length === rows[0].length &&
+        row.every((value) => typeof value === 'string' && !/[\r\n]/.test(value)))) {
+      return rows.map((row) => row.map(escapeTablePipes));
+    }
+  } catch { /* Fall back to the standard clipboard formats. */ }
 }
 
 export function isStandaloneImage(markdown: string) {

@@ -60,7 +60,7 @@
   import type { AttachmentInput } from '../lib/attachments';
   import { characterCount } from '../lib/backup-settings';
   import type { PaletteEntry } from '../lib/commands';
-  import { clipboardChoices, clipboardTableGrid, isStandaloneImage, preparePaste, readClipboard, transferClipboard } from '../lib/paste';
+  import { clipboardChoices, clipboardTableGrid, isStandaloneImage, preparePaste, readClipboard, readTableCells, transferClipboard } from '../lib/paste';
   import type { ClipboardChoice, ClipboardContent, ClipboardFormats, PasteMode } from '../lib/paste';
   import { preferredPasteFormat } from '../lib/paste-formats';
   import { pasteOptionsMenu } from '../lib/paste-options';
@@ -93,8 +93,8 @@
   import type { MarkdownFormatOptions } from '../lib/markdown-format-options';
   import type { MarkdownIssue } from '../lib/markdown-quality';
   import { editBasicTaskStatus, editorTaskTarget, nextTaskStatus } from '../lib/markdown-tasks';
-  import { defaultTableColumns, enterTable, leaveTable, navigateTable, planTablePaste, runTableCommand, tableAt, tableCommands, tablePasteTarget } from '../lib/markdown-tables';
-  import type { Table, TableCommand } from '../lib/markdown-tables';
+  import { defaultTableColumns, editTableCell, enterTable, leaveTable, navigateTable, planTablePaste, readClipboardTableRow, runTableCommand, tableAt, tableCommands, tablePasteTarget } from '../lib/markdown-tables';
+  import type { Table, TableCellRange, TableCommand } from '../lib/markdown-tables';
   import { wikiSyntax } from '../lib/markdown';
   import { MarkdownAttachments } from '../lib/markdown-attachments';
   import type { WatchMarkdownNote } from '../lib/markdown-embeds';
@@ -903,9 +903,8 @@
     return editor === view && view.dom.isConnected && !readonly && !fileChangePending && (!range || pending.has(range));
   }
 
-  function previewTablePaste(view: EditorView, table: Table, grid: string[][], row = table.row, column = table.column) {
+  function previewTablePaste(view: EditorView, plan: ReturnType<typeof planTablePaste>) {
     if (tablePasteDialog.open) return;
-    const plan = planTablePaste(view.state, table, grid, row, column);
     flushSync(() => {
       tablePaste = { view, doc: view.state.doc, path, plan };
       tablePasteLimit = 40;
@@ -914,12 +913,24 @@
     tablePasteDialog.querySelector<HTMLButtonElement>('button[value="cancel"]')?.focus();
   }
 
-  function pasteLiveTable(view: EditorView, event: ClipboardEvent, table: Table, row: number, column: number) {
-    if (!canPaste(view) || !event.clipboardData) return;
-    const grid = clipboardTableGrid(transferClipboard(event.clipboardData));
-    if (!grid) return;
+  function pasteLiveTable(view: EditorView, event: ClipboardEvent, table: Table, row: number, column: number, range?: TableCellRange) {
+    if (event.defaultPrevented || !canPaste(view) || !event.clipboardData) return;
+    const contents = transferClipboard(event.clipboardData);
+    const grid = readTableCells(event.clipboardData) ?? clipboardTableGrid(contents) ??
+      (range && readClipboardTableRow(contents.text));
+    if (!grid) {
+      if (!range || !contents.text) return;
+      event.preventDefault();
+      const change = editTableCell(view.state, table, row, column, contents.text.replace(/\r\n?|\n/g, ' '));
+      if (change) view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'input.paste' });
+      return;
+    }
     event.preventDefault();
-    previewTablePaste(view, table, grid, row, column);
+    const plan = planTablePaste(view.state, table, grid, row, column);
+    if (range && row + grid.length - 1 <= range.bottom && column + grid[0].length - 1 <= range.right &&
+        !plan.addedRows && !plan.addedColumns) {
+      view.dispatch({ ...plan.change, annotations: isolateHistory.of('full'), userEvent: 'input.paste' });
+    } else previewTablePaste(view, plan);
   }
 
   function applyTablePaste() {
@@ -1051,7 +1062,7 @@
         const grid = clipboardTableGrid(clipboard, mode === 'table');
         if (grid) {
           if (doc !== view.state.doc) throw new Error('The note changed. Paste again to preview the current table.');
-          previewTablePaste(view, table, grid);
+          previewTablePaste(view, planTablePaste(view.state, table, grid));
           return;
         }
         if (mode === 'table') throw new Error('No rectangular table on the clipboard.');

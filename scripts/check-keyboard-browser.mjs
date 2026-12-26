@@ -955,6 +955,77 @@ test('Live Preview tables stay rendered while editing, resizing, and leaving the
   }
 });
 
+test('Live Preview table selections copy, paste, and cut through the system clipboard', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] });
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', [
+        '| A | B | C | D | E |', '| --- | :---: | --- | --- | --- |',
+        '| **Alpha** \\| tag | | "quoted" | Omega | Keep source |',
+        '| Old 1 | Old 2 | Old 3 | Old 4 | Keep target |', '', 'After the table',
+      ].join('\n'));
+    });
+    await page.goto(server.resolvedUrls.local[0]);
+    const table = page.locator('.cm-live-table table');
+    const source = table.getByRole('row').nth(1).getByRole('cell');
+    const target = table.getByRole('row').nth(2).getByRole('cell');
+    const selected = table.locator('.cm-live-table-selected');
+    const cellText = (cells) => cells.allTextContents();
+
+    await source.nth(3).click();
+    await source.nth(0).click({ modifiers: ['Shift'] });
+    assert.equal(await selected.count(), 4);
+    await page.keyboard.press('ControlOrMeta+c');
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '**Alpha** \\| tag\t\t"""quoted"""\tOmega');
+
+    const start = await target.nth(3).boundingBox();
+    const end = await target.nth(0).boundingBox();
+    await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 10 });
+    await page.mouse.up();
+    assert.deepEqual(await cellText(selected), ['Old 1', 'Old 2', 'Old 3', 'Old 4']);
+    await page.keyboard.press('ControlOrMeta+v');
+    await target.locator('strong').getByText('Alpha', { exact: true }).waitFor();
+    assert.deepEqual(await cellText(target), ['Alpha | tag', '', '"quoted"', 'Omega', 'Keep target']);
+
+    await page.keyboard.press('ControlOrMeta+a');
+    assert.equal(await selected.count(), 15);
+    await page.keyboard.press('ControlOrMeta+x');
+    assert.ok((await cellText(table.locator('th, td'))).every((value) => !value));
+    assert.equal(await table.getByRole('row').count(), 3);
+    await page.keyboard.press('ControlOrMeta+z');
+    assert.deepEqual(await cellText(target), ['Alpha | tag', '', '"quoted"', 'Omega', 'Keep target']);
+    assert.equal(await table.getByRole('columnheader').nth(1).getAttribute('align'), 'center');
+
+    await target.nth(4).click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('ControlOrMeta+x');
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Keep target');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Shift+ArrowLeft');
+    await page.evaluate(() => navigator.clipboard.writeText('| Replacement | **Last** |'));
+    await page.keyboard.press('ControlOrMeta+v');
+    assert.deepEqual(await cellText(target), ['Alpha | tag', '', '"quoted"', 'Replacement', 'Last']);
+
+    await page.evaluate(() => navigator.clipboard.writeText('One\tTwo\tThree'));
+    await page.keyboard.press('ControlOrMeta+v');
+    const preview = page.getByRole('dialog', { name: 'Paste into table', exact: true });
+    await preview.getByText(/1 new column/).waitFor();
+    assert.deepEqual(await cellText(target), ['Alpha | tag', '', '"quoted"', 'Replacement', 'Last']);
+    await preview.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.equal(await table.getByRole('columnheader').count(), 5);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test('settings expose editor preferences, built-in commands, and contextual keys offline', { timeout: 90000 }, async () => {
   const server = await testServer();
   let browser;

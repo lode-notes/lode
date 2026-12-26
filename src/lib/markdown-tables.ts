@@ -33,6 +33,13 @@ export interface Table {
   end: number;
 }
 
+export interface TableCellRange {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
 function readRow(text: string, from: number, includeOpenCell = false): Row {
   const cells: Cell[] = [];
   let start = 0;
@@ -82,6 +89,14 @@ export function readClipboardGrid(markdown: string) {
   const rows = [header, ...table.getChildren('TableRow')].map(readCells);
   if (rows[0].length !== width || rows.some((cells) => cells.length > width)) return;
   return rows.map((cells) => Array.from({ length: width }, (_, column) => cells[column]?.value ?? ''));
+}
+
+export function readClipboardTableRow(text: string) {
+  const source = text.trim();
+  // Only treat a standalone pipe-delimited row as a grid if it has both outer pipes.
+  if (!/^\|[^\r\n]*?(?<!\\)(?:\\\\)*\|$/.test(source)) return;
+  const cells = readRow(source, 0).cells;
+  if (cells.length > 1) return [cells.map(({ value }) => value)];
 }
 
 function tableNodeAt(state: EditorState, position: number) {
@@ -341,10 +356,14 @@ export function enterTable(state: EditorState): TransactionSpec | undefined {
   return navigateTable(state, 'row');
 }
 
+export function escapeTablePipes(value: string) {
+  return value.replace(/(\\*)\|/g, (match, slashes: string) => slashes.length % 2 ? match : '\\' + match);
+}
+
 export function editTableCell(state: EditorState, table: Table, row: number, column: number, value: string): TransactionSpec | undefined {
   const line = table.rows[row];
   const cell = line.cells[column];
-  const escaped = value.trim().replace(/(\\*)\|/g, (match, slashes: string) => slashes.length % 2 ? match : '\\' + match);
+  const escaped = escapeTablePipes(value.trim());
   if (escaped === (cell?.value ?? '')) return;
   const original = state.sliceDoc(line.from, line.to);
   if (cell && original.startsWith('| ') && original.endsWith(' |')) {
@@ -363,6 +382,12 @@ export function editTableCell(state: EditorState, table: Table, row: number, col
     changes: tableTextChange(original, insert, line.from),
     selection: { anchor: readRow(insert, line.from).cells[column].to },
   };
+}
+
+export function clearTableCells(state: EditorState, table: Table, { top, bottom, left, right }: TableCellRange) {
+  const rows = tableValues(table);
+  for (let row = top; row <= bottom; row++) rows[row].fill('', left, right + 1);
+  return replaceTable(state, table, rows, table.alignments, top, left);
 }
 
 export type TableResize = 'add-row' | 'add-column' | 'remove-row' | 'remove-column';

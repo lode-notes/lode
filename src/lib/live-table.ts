@@ -1,9 +1,10 @@
 import { isolateHistory } from '@codemirror/commands';
 import { EditorView, WidgetType } from '@codemirror/view';
 import { contextLink, tagPageGesture } from './context-menu';
-import { editTableCell, leaveTable, resizeTable, tableAt } from './markdown-tables';
-import type { Table, TableResize } from './markdown-tables';
+import { clearTableCells, editTableCell, leaveTable, resizeTable, tableAt } from './markdown-tables';
+import type { Table, TableCellRange, TableResize } from './markdown-tables';
 import { dragTag } from './note-tags';
+import { writeTableCells } from './paste';
 import type { VaultLink } from './paths';
 
 export interface TableRendering {
@@ -12,7 +13,7 @@ export interface TableRendering {
   cleanup: (element: HTMLElement) => void;
   navigate: (link: VaultLink) => void;
   canEdit: () => boolean;
-  pasteCells: (view: EditorView, event: ClipboardEvent, table: Table, row: number, column: number) => void;
+  pasteCells: (view: EditorView, event: ClipboardEvent, table: Table, row: number, column: number, range?: TableCellRange) => void;
 }
 
 const tables = new WeakMap<HTMLElement, LiveTable>();
@@ -57,6 +58,8 @@ interface LiveCell {
   source?: string;
 }
 
+interface CellPosition { row: number; column: number }
+
 const actions = [
   ['add-row', 'Add row'], ['add-column', 'Add column'],
   ['remove-row', 'Remove row'], ['remove-column', 'Remove column'],
@@ -70,6 +73,10 @@ class LiveTable {
   private readonly panel: HTMLDivElement;
   private active?: { row: number; column: number; input: HTMLInputElement };
   private writing = false;
+  private anchor?: CellPosition;
+  private range?: TableCellRange;
+  private drag?: { start: CellPosition; events: AbortController };
+  private dragged = false;
 
   constructor(private readonly view: EditorView, private widget: LiveTableWidget) {
     const doc = view.dom.ownerDocument;
@@ -89,21 +96,66 @@ class LiveTable {
         content.className = 'cm-live-table-value';
         if (!widget.readOnly) {
           element.tabIndex = row || column ? -1 : 0;
+          const position = { row, column };
+          element.addEventListener('pointerdown', (event) => {
+            this.endDrag();
+            this.dragged = false;
+            if (event.pointerType !== 'mouse' || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey ||
+                !this.widget.rendering.canEdit() ||
+                (event.target as Element).closest('input, button, summary, a, .note-embed-content')) return;
+            const events = new AbortController();
+            this.drag = { start: position, events };
+            const finish = () => this.endDrag();
+            doc.addEventListener('pointerup', finish, { capture: true, signal: events.signal });
+            doc.addEventListener('pointercancel', finish, { capture: true, signal: events.signal });
+            // A drag across the grid selects cells rather than starting a native text selection.
+            event.preventDefault();
+          });
+          element.addEventListener('pointerover', (event) => {
+            const start = this.drag?.start;
+            if (!(event.buttons & 1) || !start || (start === position && !this.dragged)) return;
+            if ((event.target as Element).closest('.note-embed-content')) return;
+            this.dragged = true;
+            this.selectCells(start, position);
+          });
           element.addEventListener('click', (event) => {
             const target = event.target as Element;
             if (event.defaultPrevented || target.closest('input, button, summary, .note-embed-content')) return;
+            if (this.dragged && event.detail) {
+              event.preventDefault();
+              return;
+            }
             const link = contextLink(target);
             if (link && (target.closest('.note-embed-title') || event.ctrlKey || event.metaKey || (link.tag && tagPageGesture(event)))) return;
             if (link) event.preventDefault();
+            if (event.shiftKey && this.widget.rendering.canEdit()) {
+              event.preventDefault();
+              this.selectCells(this.anchor ?? this.active ?? position, position);
+              return;
+            }
             this.edit(row, column);
           });
           element.addEventListener('keydown', (event) => {
-            if (event.target !== element || !['Enter', 'F2'].includes(event.key)) return;
-            if (this.edit(row, column)) event.preventDefault();
+            if (event.target === element) this.cellKeydown(event, position);
+          });
+          element.addEventListener('copy', (event) => {
+            if (event.target === element) this.copyCells(event, position);
+          });
+          element.addEventListener('cut', (event) => {
+            if (event.target === element && this.widget.rendering.canEdit()) this.copyCells(event, position, true);
+          });
+          element.addEventListener('paste', (event) => {
+            if (event.target !== element) return;
+            const range = this.range ?? this.bounds(position, position);
+            this.widget.rendering.pasteCells(this.view, event, this.widget.table, range.top, range.left, range);
           });
         }
         return { element, content };
       });
+    });
+
+    table.addEventListener('focusout', (event) => {
+      if (!(event.relatedTarget instanceof HTMLTableCellElement) || event.relatedTarget.closest('table') !== table) this.clearSelection();
     });
 
     this.controls = doc.createElement('div');
@@ -169,11 +221,86 @@ class LiveTable {
   }
 
   destroy() {
+    this.endDrag();
     for (const row of this.cells) for (const cell of row) this.widget.rendering.cleanup(cell.content);
+  }
+
+  private endDrag() {
+    this.drag?.events.abort();
+    this.drag = undefined;
   }
 
   private value(row: number, column: number) {
     return this.widget.table.rows[row].cells[column]?.value ?? '';
+  }
+
+  private bounds(anchor: CellPosition, end: CellPosition): TableCellRange {
+    return {
+      top: Math.min(anchor.row, end.row), bottom: Math.max(anchor.row, end.row),
+      left: Math.min(anchor.column, end.column), right: Math.max(anchor.column, end.column),
+    };
+  }
+
+  private clearSelection() {
+    const range = this.range;
+    this.range = this.anchor = undefined;
+    if (!range) return;
+    for (let row = range.top; row <= range.bottom; row++) {
+      for (let column = range.left; column <= range.right; column++) {
+        this.cells[row][column].element.classList.remove('cm-live-table-selected');
+      }
+    }
+  }
+
+  private selectCells(anchor: CellPosition, end: CellPosition) {
+    this.cells[end.row][end.column].element.focus();
+    this.syncPosition(end.row, end.column);
+    this.anchor = { row: anchor.row, column: anchor.column };
+    const range = this.range = this.bounds(anchor, end);
+    this.cells.forEach((cells, row) => cells.forEach(({ element }, column) => {
+      element.classList.toggle('cm-live-table-selected', row >= range.top && row <= range.bottom &&
+        column >= range.left && column <= range.right);
+    }));
+  }
+
+  private cellKeydown(event: KeyboardEvent, position: CellPosition) {
+    if (event.isComposing || !this.widget.rendering.canEdit()) return;
+    const { row, column } = position;
+    const lastRow = this.cells.length - 1;
+    const lastColumn = this.cells[row].length - 1;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+      if (event.key.toLowerCase() !== 'a' || event.shiftKey) return;
+      this.selectCells({ row: 0, column: 0 }, { row: lastRow, column: lastColumn });
+    } else if (event.altKey) return;
+    else if (event.key === 'Enter' || event.key === 'F2') this.edit(row, column);
+    else if (event.key === 'Escape' && this.range) this.clearSelection();
+    else {
+      const right = getComputedStyle(this.root).direction === 'rtl' ? -1 : 1;
+      const moves: Record<string, CellPosition> = {
+        ArrowUp: { row: row - 1, column }, ArrowDown: { row: row + 1, column },
+        ArrowLeft: { row, column: column - right }, ArrowRight: { row, column: column + right },
+      };
+      if (!Object.hasOwn(moves, event.key)) return;
+      const next = moves[event.key];
+      const end = { row: Math.max(0, Math.min(lastRow, next.row)), column: Math.max(0, Math.min(lastColumn, next.column)) };
+      this.selectCells(event.shiftKey ? this.anchor ?? position : end, end);
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  private copyCells(event: ClipboardEvent, position: CellPosition, cut = false) {
+    if (!event.clipboardData || event.defaultPrevented) return;
+    const range = this.range ?? this.bounds(position, position);
+    const { top, bottom, left, right } = range;
+    const grid = this.cells.slice(top, bottom + 1).map((cells, row) =>
+      cells.slice(left, right + 1).map((_, column) => this.value(top + row, left + column)));
+    writeTableCells(event.clipboardData, grid);
+    event.preventDefault();
+    if (cut && grid.some((row) => row.some(Boolean))) {
+      const change = clearTableCells(this.view.state, this.widget.table, range);
+      this.view.dispatch({ ...change, annotations: isolateHistory.of('full'), userEvent: 'delete.cut' });
+    }
   }
 
   private render(cell: LiveCell, value: string, force = false) {
@@ -190,6 +317,7 @@ class LiveTable {
     if (!cell || this.widget.readOnly || !this.widget.rendering.canEdit()) return false;
     if (this.active?.row === row && this.active.column === column) return true;
     this.active?.input.blur();
+    this.clearSelection();
     this.closeOptions();
     const input = this.root.ownerDocument.createElement('input');
     input.type = 'text';
@@ -236,11 +364,15 @@ class LiveTable {
     cell.element.append(input);
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
+    this.syncPosition(row, column);
+    return true;
+  }
+
+  private syncPosition(row: number, column: number) {
     const position = this.widget.table.rows[row].cells[column]?.to ?? this.widget.table.rows[row].to;
     if (this.view.state.selection.main.head !== position || this.view.state.selection.ranges.length !== 1) {
       this.view.dispatch({ selection: { anchor: position } });
     }
-    return true;
   }
 
   private leave() {
