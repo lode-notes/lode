@@ -17,6 +17,10 @@ Search the palette for **Review flashcards** and a tag to start a review for not
 
 Run **Review flashcards**, reveal the answer, and rate your recall. **Again** queues it for ten minutes later. **Hard**, **Good**, and **Easy** schedule progressively longer intervals. An empty queue shows the next due time. Set daily limits and the scheduling preset in the plugin’s settings.
 
+In Flashcard Review 0.3.0 and later, set **Daily time budget (minutes)** to limit scheduled review across all tags in the project. Use `0` for unlimited time. Time counts when you rate a card, including time spent thinking before revealing the answer. You can finish the current card before the time limit takes effect. **Practice by tag** is still available and does not spend the budget.
+
+If you choose the wrong rating, select **Undo last rating** before closing the review dialog. It restores the previous schedule and refunds that rating’s time and daily count.
+
 ## Where cards and review progress live
 
 Cards and their IDs live in Markdown. Review history stays in the local app profile per project. Renaming a note preserves its schedule.
