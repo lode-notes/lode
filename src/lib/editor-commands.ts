@@ -73,6 +73,11 @@ export const markdownActions: readonly MarkdownAction[] = [
 export function insertMarkdownAction(state: EditorState, action: MarkdownAction, parser: Parser, slash?: SlashQuery): TransactionSpec | undefined {
   if (state.readOnly || state.selection.ranges.length !== 1 || (slash && !matchesSlashQuery(state, slash))) return;
   let { from, to } = slash ?? state.selection.main;
+  if (!slash && from !== to && (action.id === 'insert-link' || action.id === 'insert-wiki-link')) {
+    const trimmed = trimmedMarkdownSelection(state);
+    if (!trimmed.text || state.doc.lineAt(trimmed.from).number !== state.doc.lineAt(trimmed.to).number) return;
+    ({ from, to } = trimmed);
+  }
   const selected = slash || action.standalone ? '' : state.sliceDoc(from, to);
   if (action.block && !slash && !selected) {
     const line = state.doc.lineAt(to);
@@ -137,14 +142,25 @@ const inlineStyles: Record<string, string> = {
   '**': 'StrongEmphasis', '*': 'Emphasis', '~~': 'Strikethrough', '==': 'ObsidianHighlight', '`': 'InlineCode',
 };
 
-export function inlineStyleRange(state: EditorState, marker: string) {
+function matchesInlineStyle(state: EditorState, node: SyntaxNode, marker: string) {
+  if (marker !== '%%') return node.name === inlineStyles[marker];
+  return node.name === 'ObsidianInlineComment' || (node.name === 'ObsidianBlockComment' &&
+    node.to - node.from >= 4 && state.doc.sliceString(node.to - 2, node.to) === '%%');
+}
+
+export function trimmedMarkdownSelection(state: EditorState) {
   const { from, to } = state.selection.main;
-  const text = state.sliceDoc(from, to);
-  const start = to - text.trimStart().length;
-  const end = from + text.trimEnd().length;
-  if (end < start) return;
+  const selected = state.doc.sliceString(from, to);
+  const text = selected.trim();
+  const start = to - selected.trimStart().length;
+  return { from: start, to: start + text.length, text };
+}
+
+export function inlineStyleRange(state: EditorState, marker: string) {
+  const { from: start, to: end, text } = trimmedMarkdownSelection(state);
+  if (!text && !state.selection.main.empty) return;
   let node: SyntaxNode | null = syntaxTree(state).resolveInner(start, 1);
-  while (node && (node.name !== inlineStyles[marker] || node.to < end)) node = node.parent;
+  while (node && (node.to < end || !matchesInlineStyle(state, node, marker))) node = node.parent;
   if (!node) return;
   const first = node.firstChild;
   const last = node.lastChild;

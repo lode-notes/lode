@@ -1531,6 +1531,85 @@ test('heading shortcuts set Markdown heading levels in the focused editor', { ti
   } finally { await browser?.close(); await server.close(); }
 });
 
+test('formatting shortcuts toggle selected Markdown without wrapping edge whitespace', { timeout: 90000 }, async () => {
+  const server = await testServer();
+  let browser;
+  try {
+    if ('listen' in server) await server.listen();
+    browser = await chromium.launch(process.env.LODE_TEST_BROWSER ? { executablePath: process.env.LODE_TEST_BROWSER } : { channel: 'msedge' });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.addInitScript(() => {
+      localStorage.setItem('lode.guided-tour.v1', 'seen');
+      localStorage.setItem('lode.sample-notes.v1.Start here.md', 'Word \nNext line');
+    });
+    await page.goto(server.resolvedUrls.local[0]);
+    const choose = async (name) => {
+      await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Search the command palette' }).fill(name);
+      await page.getByRole('option').filter({ has: page.getByText(name, { exact: true }) }).click();
+    };
+    await choose('Switch to Source');
+    const editor = page.getByRole('textbox', { name: 'Markdown editor' });
+    const first = editor.locator('.cm-line').first();
+    const mod = await page.evaluate(() => /Mac/.test(navigator.platform) ? 'Meta' : 'Control');
+    const selectWordAndSpace = async () => {
+      await first.click();
+      await page.keyboard.press('End');
+      await page.keyboard.press('Shift+Home');
+    };
+    for (const [key, marker] of [['b', '**'], ['i', '*'], ['Shift+x', '~~'], ['Shift+h', '=='], ['Shift+Backquote', '`'], ['/', '%%']]) {
+      await selectWordAndSpace();
+      await page.keyboard.press(`${mod}+${key}`);
+      assert.equal(await first.textContent(), `${marker}Word${marker} `);
+      assert.equal(await page.evaluate(() => window.getSelection().toString()), 'Word');
+      await page.keyboard.press(`${mod}+${key}`);
+      assert.equal(await first.textContent(), 'Word ');
+    }
+
+    await first.click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Shift+ArrowLeft');
+    await page.keyboard.press(`${mod}+b`);
+    assert.equal(await first.textContent(), 'Word ');
+
+    await first.click();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Shift+End');
+    await page.keyboard.press('Shift+ArrowRight');
+    await page.keyboard.press(`${mod}+Shift+Backquote`);
+    assert.equal(await first.textContent(), '`Word` ');
+    await page.keyboard.press(`${mod}+z`);
+    assert.equal(await first.textContent(), 'Word ');
+
+    await selectWordAndSpace();
+    await page.keyboard.press(`${mod}+Alt+k`);
+    assert.equal(await first.textContent(), '[Word](https://) ');
+    await page.keyboard.insertText('example.com');
+    assert.equal(await first.textContent(), '[Word](https://example.com) ');
+    await page.keyboard.press(`${mod}+z`);
+    await page.keyboard.press(`${mod}+z`);
+
+    await selectWordAndSpace();
+    await page.keyboard.press(`${mod}+Alt+l`);
+    assert.equal(await first.textContent(), '[[Word]] ');
+    await page.keyboard.press(`${mod}+z`);
+
+    await choose('Switch to Live Preview');
+    await selectWordAndSpace();
+    await page.keyboard.press(`${mod}+b`);
+    await choose('Switch to Source');
+    assert.equal(await first.textContent(), '**Word** ');
+
+    await page.evaluate(() => localStorage.setItem('lode.keyboard.v1', JSON.stringify({ overrides: { 'insert-italic': 'Mod+b' } })));
+    await page.reload();
+    await selectWordAndSpace();
+    await page.keyboard.press(`${mod}+b`);
+    assert.equal(await first.textContent(), '*Word* ');
+    await page.keyboard.press(`${mod}+i`);
+    assert.equal(await first.textContent(), '*Word* ');
+  } finally { await browser?.close(); await server.close(); }
+});
+
 test('keyboard navigation switches tabs and panes and scrolls the focused note', { timeout: 90000 }, async () => {
   const server = await testServer();
   if ('listen' in server) await server.listen();

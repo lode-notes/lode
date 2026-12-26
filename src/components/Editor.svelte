@@ -78,7 +78,7 @@
   import type { Visibility, WritingContext } from '../lib/layout';
   import { limitWritingContext, typewriterScrolling } from '../lib/editor-writing';
   import { completeMarkdown, deleteMarkdownPair, markdownArrowEnd, markdownCompletionState } from '../lib/markdown-completion';
-  import { blockStyleActive, changeHeadingStyle, formatMarkdownLines, headingStyle, inlineFootnoteAction, inlineStyleRange, insertCommandTable, insertMarkdownAction, markdownActions, textStyleSelection } from '../lib/editor-commands';
+  import { blockStyleActive, changeHeadingStyle, formatMarkdownLines, headingStyle, inlineFootnoteAction, inlineStyleRange, insertCommandTable, insertMarkdownAction, markdownActions, textStyleSelection, trimmedMarkdownSelection } from '../lib/editor-commands';
   import type { MarkdownAction } from '../lib/editor-commands';
   import { maxTextAttributeSize, textAttributeColor, textAttributeSource } from '../lib/markdown-text-attributes';
   import type { TextAttributes } from '../lib/markdown-text-attributes';
@@ -651,9 +651,16 @@
         break;
       case 'insert-bold':
       case 'insert-italic':
-      case 'insert-highlight': {
-        const item = id === 'insert-highlight' ? highlightTool : inlineTools.find((item) => item.id === id);
-        if (item) useToolbar(item);
+      case 'insert-highlight':
+      case 'insert-strikethrough':
+      case 'insert-inline-code':
+      case 'insert-markdown-comment':
+        if (!repeat) useToolbar({ id, action: markdownActions.find((action) => action.id === id) });
+        break;
+      case 'insert-link':
+      case 'insert-wiki-link': {
+        const action = markdownActions.find((action) => action.id === id);
+        if (!repeat && action) insertAction(action);
         break;
       }
       case 'paste-normal':
@@ -1167,20 +1174,22 @@
   }
 
   function formatSelection(view: EditorView, marker: string, placeholder: string) {
-    const { from, to } = view.state.selection.main;
+    if (editableView() !== view) return;
+    const { anchor, head, empty } = view.state.selection.main;
+    const { from, to, text: selected } = trimmedMarkdownSelection(view.state);
+    if (!empty && !selected) return;
+    if ((marker === '`' || marker === '%%') && view.state.doc.lineAt(from).number !== view.state.doc.lineAt(to).number) return;
+    const backwards = head < anchor;
     const active = inlineStyleRange(view.state, marker);
     if (active) {
       const { from: start, to: end, bodyFrom, bodyTo } = active;
       const inside = (position: number) => start + Math.max(0, Math.min(position, bodyTo) - bodyFrom);
       view.dispatch({ changes: [{ from: start, to: bodyFrom }, { from: bodyTo, to: end }],
-        selection: { anchor: inside(view.state.selection.main.anchor), head: inside(view.state.selection.main.head) },
+        selection: { anchor: inside(anchor), head: inside(head) },
         annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.format' });
       return;
     }
-    const selected = view.state.sliceDoc(from, to);
-    const text = selected.trim() || placeholder;
-    const leading = selected.length - selected.trimStart().length;
-    const start = from + leading;
+    const text = selected || placeholder;
     let delimiter = marker;
     if (marker === '`') {
       const length = [...text.matchAll(/`+/g)].reduce((max, [run]) => Math.max(max, run.length + 1), 1);
@@ -1189,8 +1198,10 @@
     const padding = marker === '`' && /^`|`$/.test(text) ? ' ' : '';
     const prefix = delimiter + padding;
     view.dispatch({
-      changes: { from: start, to: Math.max(start, from + selected.trimEnd().length), insert: prefix + text + padding + delimiter },
-      selection: { anchor: start + prefix.length, head: start + prefix.length + text.length },
+    const start = from + prefix.length;
+    const end = start + text.length;
+      changes: { from, to, insert: prefix + text + padding + delimiter },
+      selection: backwards ? { anchor: end, head: start } : { anchor: start, head: end },
       annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.format',
     });
   }
@@ -1211,14 +1222,12 @@
     return Boolean(inlineStyleRange(state, action.prefix));
   }
 
-  function useToolbar({ id, action }: ToolbarItem) {
+  function useToolbar({ id, action }: Pick<ToolbarItem, 'id' | 'action'>) {
     const view = editableView();
     if (!view) return;
     if (id === 'table-insert') return editTable('insert');
     if (!action) return;
     if (action.detail === 'Formatting') {
-      const { from, to } = view.state.selection.main;
-      if (id === 'insert-inline-code' && view.state.doc.lineAt(from).number !== view.state.doc.lineAt(to).number) return;
       const attribute = id === 'insert-bold' ? 'bold' : id === 'insert-italic' ? 'italic' : id === 'insert-highlight' ? 'backgroundColor' : undefined;
       const target = attribute && textStyleSelection(view.state);
       if (attribute && target && target.attributes?.[attribute]) {
@@ -1540,7 +1549,7 @@
     if (mode === 'advanced') groups.push([
       { label: t("Bold"), shortcut: shortcutLabel(keyboard, 'insert-bold'), disabled: readonly, run: () => formatSelection(view, '**', 'bold') },
       { label: t("Italic"), shortcut: shortcutLabel(keyboard, 'insert-italic'), disabled: readonly, run: () => formatSelection(view, '*', 'italic') },
-      { label: t("Inline code"), disabled: readonly || selection.includes('\n'), run: () => formatSelection(view, '`', 'code') },
+      { label: t("Inline code"), shortcut: shortcutLabel(keyboard, 'insert-inline-code'), disabled: readonly || selection.trim().includes('\n'), run: () => formatSelection(view, '`', 'code') },
       { label: t("Find in note"), shortcut: shortcutLabel(keyboard, 'find'), run: () => openSearchPanel(view) },
     ]);
     const subtree = listSubtreeActions.map(([action, label]) => ({ label: commandLabel(label),
@@ -1787,8 +1796,9 @@
 </script>
 
 {#snippet formatButton(item: ToolbarItem)}
-  {@const label = item.action?.title ?? 'Insert table'}
-  <button class="icon-button small" type="button" title={label} aria-label={label} aria-pressed={toolbarPressed(item)}
+  {@const label = item.action ? commandLabel(item.action.title) : t('Insert table')}
+  {@const shortcut = shortcutLabel(keyboard, item.id)}
+  <button class="icon-button small" type="button" title={shortcut ? `${label} (${shortcut})` : label} aria-label={label} aria-pressed={toolbarPressed(item)}
     disabled={toolbarDisabled} onclick={() => useToolbar(item)}><item.icon size={16} /></button>
 {/snippet}
 

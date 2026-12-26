@@ -21,6 +21,17 @@ export const headingShortcuts = ([1, 2, 3, 4, 5, 6] as const).map((level) => ({
 
 const footnoteShortcut = { id: 'insert-inline-footnote', title: 'Inline footnote', group: 'Editor', keys: ['Mod+Alt+Shift+f'] } as const;
 
+const formattingShortcuts = [
+  { id: 'insert-bold', title: 'Bold', group: 'Editor', keys: ['Mod+b'] },
+  { id: 'insert-italic', title: 'Italic', group: 'Editor', keys: ['Mod+i'] },
+  { id: 'insert-strikethrough', title: 'Strikethrough', group: 'Editor', keys: ['Mod+Shift+x'] },
+  { id: 'insert-highlight', title: 'Highlight', group: 'Editor', keys: ['Mod+Shift+h'] },
+  { id: 'insert-inline-code', title: 'Inline code', group: 'Editor', keys: ['Mod+Shift+`'] },
+  { id: 'insert-markdown-comment', title: 'Markdown comment', group: 'Editor', keys: ['Mod+/'] },
+  { id: 'insert-link', title: 'Markdown link', group: 'Editor', keys: ['Mod+Alt+k'] },
+  { id: 'insert-wiki-link', title: 'Wiki link', group: 'Editor', keys: ['Mod+Alt+l'] },
+] as const;
+
 export const paneArrowShortcuts = ([['left', 'Left'], ['right', 'Right'], ['up', 'Up'], ['down', 'Down']] as const)
   .map(([direction, arrow]) => ({
     id: `focus-pane-${direction}`, title: `Focus note pane ${direction}`, group: 'App', direction, keys: [`Alt+Arrow${arrow}`],
@@ -80,9 +91,7 @@ export const shortcutCatalog = [
   ...pasteShortcuts,
   { id: 'show-paste-options', title: 'Show paste options', group: 'Editor' },
   { id: 'overwrite', title: 'Toggle overwrite', group: 'Editor', keys: ['Insert'] },
-  { id: 'insert-bold', title: 'Bold', group: 'Editor' },
-  { id: 'insert-italic', title: 'Italic', group: 'Editor' },
-  { id: 'insert-highlight', title: 'Highlight', group: 'Editor' },
+  ...formattingShortcuts,
   ...headingShortcuts,
 ] as const;
 
@@ -247,7 +256,9 @@ export function normalizeKeyboard(value: unknown, platform = keyboardPlatform): 
   }
   // Keep custom bindings that predate these defaults.
   const assigned = new Set(Object.values(settings.overrides));
-  for (const { id, keys: [key] } of [...headingShortcuts, footnoteShortcut, ...paneArrowShortcuts, ...paneNumberShortcuts, paneLayoutShortcut]) {
+  for (const { id, keys: [key] } of [
+    ...headingShortcuts, ...formattingShortcuts, footnoteShortcut, ...paneArrowShortcuts, ...paneNumberShortcuts, paneLayoutShortcut,
+  ]) {
     if (!Object.hasOwn(settings.overrides, id) && assigned.has(key)) settings.overrides[id] = null;
   }
   let changed: boolean;
