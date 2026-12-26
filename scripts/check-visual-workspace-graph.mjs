@@ -63,3 +63,22 @@ test('Canvas cards create backlinks and graph edges with the same path and fragm
   const graph = await buildProjectGraph(paths, docs, (path) => path === board ? links : [], signal);
   assert.deepEqual(graph.edges.map(({ from, to }) => [from, to]), [[board, fileNote], [board, textNote]]);
 });
+
+test('optionally groups missing local wikilinks and replaces them when the target exists', async () => {
+  const note = 'Work/Plan.md';
+  const links = [
+    ...['Draft', 'draft.md#Section', '/Draft#^block', './Draft', '#Heading', 'Other project::Draft',
+      'https://example.org', '../../Outside'].map((target) => ({ target, wiki: true })),
+    { target: 'missing.md', wiki: false },
+  ];
+  const build = (paths, includeUnresolved) =>
+    buildProjectGraph(paths, [], (path) => path === note ? links : [], signal, includeUnresolved);
+  assert.equal((await build([note])).nodes.size, 1);
+  const graph = await build([note], true);
+  assert.deepEqual([...graph.neighbors.get(note)], ['unresolved:draft', 'unresolved:work/draft']);
+  assert.equal(graph.nodes.get('unresolved:work/draft').target, 'Work/Draft');
+  const resolved = await build([note, 'Draft.md', 'Work/Draft.md'], true);
+  assert.equal([...resolved.nodes.values()].filter(({ kind }) => kind === 'unresolved').length, 0);
+  assert.ok(resolved.neighbors.get(note).has('Work/Draft.md'));
+  assert.ok(resolved.neighbors.get(note).has('Draft.md'));
+});

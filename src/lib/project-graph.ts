@@ -1,12 +1,12 @@
 import { tagKey } from './note-tags';
-import { fileName, isCanvas, isMarkdown, LinkResolver, noteTitle } from './paths';
+import { fileName, isCanvas, isMarkdown, LinkResolver, noteTitle, unresolvedWikiTarget } from './paths';
 import type { VaultLink } from './paths';
 import type { SearchDocument } from './vault-search';
 import type { PluginGraphExtensions } from '@lode/plugin-sdk';
 
 export interface GraphEdge { id: string; from: string; to: string; toArrow: boolean }
 export type GraphNode = { id: string; label: string } & (
-  { kind: 'note' | 'attachment'; path: string } | { kind: 'tag'; tag: string });
+  { kind: 'note' | 'attachment'; path: string } | { kind: 'tag'; tag: string } | { kind: 'unresolved'; target: string });
 
 export interface ProjectGraph {
   nodes: ReadonlyMap<string, GraphNode>;
@@ -18,7 +18,7 @@ export type GraphColorContribution = { id: string; color: Parameters<PluginGraph
 export type GraphLayoutContribution = { id: string; title: string; layout: Parameters<PluginGraphExtensions['registerLayout']>[2] };
 
 export async function buildProjectGraph(paths: readonly string[], documents: readonly SearchDocument[],
-  links: (path: string) => Iterable<VaultLink>, signal: AbortSignal): Promise<ProjectGraph> {
+  links: (path: string) => Iterable<VaultLink>, signal: AbortSignal, includeUnresolved = false): Promise<ProjectGraph> {
   signal.throwIfAborted();
   const metadata = new Map(documents.map(({ path, tags, aliases }) => [path, { tags, aliases }]));
   const resolver = new LinkResolver(paths, documents.flatMap(({ path, aliases }) => aliases?.length ? [[path, aliases] as const] : []));
@@ -43,7 +43,18 @@ export async function buildProjectGraph(paths: readonly string[], documents: rea
       const targets = new Set<string>();
       for (const link of links(path)) {
         const target = resolver.resolve(path, link);
-        if (target && target !== path && nodes.has(target)) targets.add(target);
+        if (target) {
+          if (target !== path && nodes.has(target)) targets.add(target);
+        } else if (includeUnresolved) {
+          const missing = unresolvedWikiTarget(path, link);
+          if (!missing) continue;
+          const id = 'unresolved:' + missing.key;
+          if (!nodes.has(id)) {
+            nodes.set(id, { id, kind: 'unresolved', target: missing.path, label: fileName(missing.path) });
+            neighbors.set(id, new Set());
+          }
+          targets.add(id);
+        }
       }
       for (const target of targets) connect(path, target, true);
     }

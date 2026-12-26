@@ -42,12 +42,21 @@ export async function checkGraphAndBoard(page, checkBoard = true) {
   await visual.getByRole('button', { name: 'Save settings' }).click();
   await visual.getByLabel('View name').fill('With tags');
   await visual.getByRole('checkbox', { name: 'Show tags' }).last().check();
+  const unresolvedSetting = visual.getByRole('checkbox', { name: 'Show unresolved links', exact: true });
+  const hasUnresolved = await unresolvedSetting.count() > 0;
+  if (hasUnresolved) {
+    await unresolvedSetting.last().check();
+    await visual.getByText('Display and forces', { exact: true }).last().click();
+    await visual.getByRole('checkbox', { name: 'Show arrowheads', exact: true }).uncheck();
+  }
   await visual.getByRole('button', { name: 'Save view' }).click();
   await visual.getByText('Settings saved.', { exact: true }).waitFor();
   await close();
 
   await run('Open project graph');
   await graph.getByText('Color groups (1)', { exact: true }).waitFor();
+  const missing = graph.getByRole('button', { name: 'Select Missing plan', exact: true });
+  assert.equal(await missing.count(), 0);
   await graph.getByRole('button', { name: 'Bookmark project graph', exact: true }).click();
   await graph.getByLabel('Saved graph view').selectOption('With tags');
   await graph.getByRole('button', { name: 'Select #project', exact: true }).waitFor();
@@ -59,6 +68,31 @@ export async function checkGraphAndBoard(page, checkBoard = true) {
     const node = document.querySelector('button[aria-label="Select Cedar.md"]');
     return node && getComputedStyle(node).borderTopColor === 'rgb(89, 137, 216)';
   }).catch(async (error) => { throw new Error(await graph.innerText(), { cause: error }); });
+  if (hasUnresolved) {
+    await missing.click();
+    await graph.getByText('Unresolved wikilink: Missing plan', { exact: true }).waitFor();
+    assert.equal(await graph.getByRole('button', { name: 'Open note', exact: true }).count(), 0);
+    await graph.getByText('Display and forces', { exact: true }).click();
+    assert.equal(await graph.getByRole('checkbox', { name: 'Show arrowheads', exact: true }).isChecked(), false);
+    await graph.getByRole('checkbox', { name: 'Show arrowheads', exact: true }).check();
+    const edgeThickness = graph.getByRole('slider', { name: 'Edge thickness', exact: true });
+    await edgeThickness.press('ArrowRight');
+    assert.equal(await edgeThickness.inputValue(), '1.25');
+    const nodeSize = graph.getByRole('slider', { name: 'Node size', exact: true });
+    await nodeSize.press('ArrowLeft');
+    assert.equal(await nodeSize.inputValue(), '0.95');
+    const nodeBox = () => cedar.evaluate((node) => {
+      const { width, left, top } = node.parentElement.style;
+      return { width, left, top };
+    });
+    const beforeForce = await nodeBox();
+    assert.equal(beforeForce.width, '152px');
+    await graph.getByRole('checkbox', { name: 'Force-directed layout', exact: true }).check();
+    const linkDistance = graph.getByRole('slider', { name: 'Link distance', exact: true });
+    await linkDistance.press('ArrowRight');
+    assert.equal(await linkDistance.inputValue(), '230');
+    assert.notDeepEqual(await nodeBox(), beforeForce);
+  }
   const gpu = graph.locator('[data-graph-renderer="webgl"]');
   await gpu.evaluate((canvas) => canvas.getContext('webgl').getExtension('WEBGL_lose_context').loseContext());
   await graph.locator('[data-graph-renderer="canvas"]').waitFor();
@@ -72,6 +106,11 @@ export async function checkGraphAndBoard(page, checkBoard = true) {
   await graph.getByRole('checkbox', { name: 'Tags', exact: true }).waitFor();
   assert.equal(await graph.getByRole('checkbox', { name: 'Tags', exact: true }).isChecked(), true);
   await graph.getByRole('button', { name: 'Select #project', exact: true }).waitFor();
+  if (hasUnresolved) {
+    await missing.waitFor();
+    await graph.getByText('Display and forces', { exact: true }).click();
+    assert.equal(await graph.getByRole('checkbox', { name: 'Show arrowheads', exact: true }).isChecked(), false);
+  }
   await close();
   await bookmark('Project graph').click();
   await graph.getByRole('checkbox', { name: 'Tags', exact: true }).waitFor();
@@ -92,6 +131,12 @@ export async function checkGraphAndBoard(page, checkBoard = true) {
   await graph.locator('[data-graph-renderer="canvas"]').waitFor();
   await graph.getByRole('button', { name: 'Bookmark local graph', exact: true }).click();
   assert.equal(await graph.locator('[data-graph-renderer="webgl"]').count(), 0);
+  if (hasUnresolved) {
+    await graph.getByRole('checkbox', { name: 'Unresolved links', exact: true }).check();
+    await missing.waitFor();
+    await graph.getByRole('checkbox', { name: 'Unresolved links', exact: true }).uncheck();
+    await missing.waitFor({ state: 'detached' });
+  }
   await graph.getByRole('button', { name: 'Select Atlas.md', exact: true }).click();
   await graph.getByRole('button', { name: 'Open note', exact: true }).click();
   await graph.waitFor({ state: 'hidden' });

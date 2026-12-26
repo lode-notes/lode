@@ -32,7 +32,8 @@ export type CanvasMount = (root: HTMLElement, context: {
 
 type Watch = <T>(read: () => T, listen: (value: T) => void) => PluginCleanup;
 type GraphAppearance = { colors: readonly GraphColorContribution[]; layouts: readonly GraphLayoutContribution[]; hardwareAcceleration: boolean };
-type GraphIndex = { indexing: boolean; busy: boolean; missed: number; build(operation: AbortSignal): ReturnType<typeof buildProjectGraph> };
+type GraphIndex = { indexing: boolean; busy: boolean; missed: number;
+  build(operation: AbortSignal, includeUnresolved?: boolean): ReturnType<typeof buildProjectGraph> };
 type SearchMatches = (query: string, operation: AbortSignal) => Promise<string[]>;
 type CanvasFiles = { files: readonly string[]; revision: number };
 
@@ -43,6 +44,7 @@ export function visualWorkspaceAccess(model: Workspace, vault: DesktopVault, sig
   openFile: (path: string) => Promise<boolean>, openTag: (tag: string) => void,
   bookmarkGraph: (graph: GraphBookmark) => void) {
   return {
+    supportsUnresolvedLinks: true,
     watchGraph: (listen: (snapshot: GraphIndex) => void) => watch(() => {
       const indexing = model.indexing;
       const paths = indexing ? [] : model.entries.filter(({ kind }) => kind !== 'folder').map(({ path }) => path);
@@ -50,8 +52,8 @@ export function visualWorkspaceAccess(model: Workspace, vault: DesktopVault, sig
       const links = new Map(documents.map(({ path, links }) => [path, links]));
       return {
         indexing, busy: model.busy, missed: model.indexMisses,
-        build: (operation: AbortSignal) => withPluginSignal(signal, operation, (live) =>
-          buildProjectGraph(paths, documents, (path) => links.get(path) ?? [], live)),
+        build: (operation: AbortSignal, includeUnresolved?: boolean) => withPluginSignal(signal, operation, (live) =>
+          buildProjectGraph(paths, documents, (path) => links.get(path) ?? [], live, includeUnresolved)),
       };
     }, listen),
     watchAppearance: (listen: (value: GraphAppearance) => void) => watch(appearance, listen),

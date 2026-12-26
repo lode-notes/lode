@@ -87,7 +87,7 @@ test(canvasOnly ? 'Visual Workspace creates and edits project Canvas files'
           + '\n\n![[Budget.base#Live]]\n\n' + fence + 'base\nfilters: price > 0\nviews:\n  - type: fixture.data:report\n    name: Inline report\n    order: [note.price]\n' + fence
           + '\n\n![[Planning.canvas]]\n',
         'Atlas.md': '---\r\nstatus: Active # preserve\r\nprice: 4\r\nqty: 3\r\ndue: 2026-12-21\r\n---\r\n# Atlas\r\n\r\n- [ ] Review draft\r\n',
-        'Cedar.md': '---\nstatus: Active\nprice: 5\nqty: 2\ntags: [project]\ndue: 2026-12-21\n---\n# Cedar\n\n[[Atlas]]\n',
+        'Cedar.md': '---\nstatus: Active\nprice: 5\nqty: 2\ntags: [project]\ndue: 2026-12-21\n---\n# Cedar\n\n[[Atlas]] [[Missing plan#Outline|Plan]]\n',
         'Calendar follow-up.md': 'due:: 2027-04-10\n',
         'Tag - project.md': '---\naliases: ["#project"]\nlode-tag-schema:\n  extends: [collection]\n  fields:\n    Review Status: [Planned, In review, Done]\n---\n',
         'Tag - collection.md': '---\naliases: ["#collection"]\nlode-tag-schema:\n  fields: {Review Date: date}\n---\n',

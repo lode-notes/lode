@@ -137,6 +137,16 @@ export type WikiPathStyle = 'shortest' | 'project';
 const pathKey = (path: string) => path.normalize('NFC').toLowerCase();
 const withoutMarkdownExtension = (path: string) => isMarkdown(path) ? path.slice(0, -3) : path;
 
+/** Identifies a missing local wikilink independently of its alias, section or block. */
+export function unresolvedWikiTarget(from: string, { target, wiki, tag }: VaultLink) {
+  if (!wiki || tag) return;
+  const name = target.split('#', 1)[0].trim();
+  if (!name || name.startsWith('//') || /[\\:\0]/.test(name)) return;
+  const folder = /^\.{1,2}\//.test(name) ? parentPath(from) : '';
+  const path = withoutMarkdownExtension(relativeTo(folder, name));
+  if (safeRelative(path)) return { path, key: pathKey(path) };
+}
+
 function* pathSuffixes(path: string) {
   for (let end = path.length; end > 0;) {
     const slash = path.lastIndexOf('/', end - 1);
