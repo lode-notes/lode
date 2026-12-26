@@ -54,6 +54,8 @@
     "allow-community-activate-webview",
     "allow-community-platform",
     "allow-community-native-export",
+    "allow-community-calibre-books",
+    "allow-community-calibre-epub",
     "allow-community-native-git",
     "allow-community-publish-preview",
     "allow-community-mount",

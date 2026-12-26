@@ -2229,6 +2229,18 @@
           "markdownDescription": "Enables the community_install command without any pre-configured scope."
         },
         {
+          "description": "Enables the community_calibre_books command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-community-calibre-books",
+          "markdownDescription": "Enables the community_calibre_books command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the community_calibre_epub command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-community-calibre-epub",
+          "markdownDescription": "Enables the community_calibre_epub command without any pre-configured scope."
+        },
+        {
           "description": "Enables the community_manage command without any pre-configured scope.",
           "type": "string",
           "const": "allow-community-manage",
@@ -2635,6 +2647,18 @@
           "type": "string",
           "const": "deny-community-opt-in",
           "markdownDescription": "Denies the community_opt_in command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the community_calibre_books command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-community-calibre-books",
+          "markdownDescription": "Denies the community_calibre_books command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the community_calibre_epub command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-community-calibre-epub",
+          "markdownDescription": "Denies the community_calibre_epub command without any pre-configured scope."
         },
         {
           "description": "Denies the community_platform command without any pre-configured scope.",

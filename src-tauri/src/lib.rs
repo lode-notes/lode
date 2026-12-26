@@ -320,6 +320,10 @@ pub fn run() {
             #[cfg(desktop)]
             community::native_export::community_native_export,
             #[cfg(desktop)]
+            community::calibre::community_calibre_books,
+            #[cfg(desktop)]
+            community::calibre::community_calibre_epub,
+            #[cfg(desktop)]
             community::native_git::community_native_git,
             #[cfg(desktop)]
             community::publish_preview::community_publish_preview,

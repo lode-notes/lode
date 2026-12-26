@@ -2,6 +2,8 @@
 
 #[cfg(desktop)]
 pub(crate) mod ai;
+#[cfg(desktop)]
+pub(crate) mod calibre;
 pub(crate) mod catalog;
 mod dependencies;
 #[cfg(desktop)]

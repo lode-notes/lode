@@ -85,6 +85,8 @@ fn main() {
                 "community_activate_webview",
                 "community_platform",
                 "community_native_export",
+                "community_calibre_books",
+                "community_calibre_epub",
                 "community_native_git",
                 "community_publish_preview",
                 "community_mount",

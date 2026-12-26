@@ -87,6 +87,14 @@ impl Grant {
     fn description(&self) -> Value {
         json!({ "id": self.id, "name": self.folder.file_name().and_then(|name| name.to_str()).unwrap_or("External folder"), "access": self.access })
     }
+
+    fn open(&self) -> Result<Dir> {
+        let dir = open_root(&self.folder)?;
+        if stamp(&dir)? != self.folder_stamp {
+            return Err("The saved folder was replaced. Choose it again to give access.".into());
+        }
+        Ok(dir)
+    }
 }
 
 #[derive(Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
@@ -229,7 +237,32 @@ fn open_subdir(mut dir: Dir, components: &[&str]) -> Result<Dir> {
     Ok(dir)
 }
 
-fn read(dir: &Dir, name: &str) -> Result<Vec<u8>> {
+pub(super) fn open_read_mount(
+    window: &tauri::WebviewWindow,
+    token: &str,
+    id: Uuid,
+) -> Result<(PathBuf, Dir)> {
+    let app = window.app_handle();
+    let state = app.state::<Community>();
+    let _guard = state.store.lock().map_err(error)?;
+    let (identity, file) = session(app, &state, window.label(), token)?;
+    let grant = grants(&file)?
+        .into_iter()
+        .find(|entry| entry.id == id && entry.belongs_to(&identity) && entry.access == Access::Read)
+        .ok_or("Choose a read-only folder for the Calibre library.")?;
+    let dir = grant.open()?;
+    Ok((grant.folder, dir))
+}
+
+pub(super) fn read_relative(root: Dir, path: &str, limit: usize) -> Result<Vec<u8>> {
+    let parts = split(path)?;
+    let (name, parents) = parts
+        .split_last()
+        .ok_or("Choose a file inside the mount.")?;
+    read(&open_subdir(root, parents)?, name, limit)
+}
+
+fn read(dir: &Dir, name: &str, limit: usize) -> Result<Vec<u8>> {
     if !dir.symlink_metadata(name).map_err(error)?.is_file() {
         return Err("Select a regular mounted file.".into());
     }
@@ -244,7 +277,7 @@ fn read(dir: &Dir, name: &str) -> Result<Vec<u8>> {
     if !file.metadata().map_err(error)?.is_file() {
         return Err("Select a regular mounted file.".into());
     }
-    read_limited(file, FILE_LIMIT)
+    read_limited(file, limit)
 }
 
 fn write(dir: &Dir, name: &str, data: &[u8]) -> Result<()> {
@@ -387,11 +420,7 @@ pub async fn community_mount(
             .iter()
             .find(|entry| entry.id == id && entry.belongs_to(&identity))
             .ok_or("This mount grant is unavailable.")?;
-        let dir = open_root(&grant.folder)?;
-        if stamp(&dir)? != grant.folder_stamp {
-            return Err("The saved folder was replaced. Choose it again to give access.".into());
-        }
-        Ok((grant, dir))
+        Ok((grant, grant.open()?))
     };
     match action {
         Action::Grants => Ok(Value::Array(
@@ -440,12 +469,8 @@ pub async fn community_mount(
         }
         Action::Read { id, path } => {
             let (_, root) = open(id)?;
-            let parts = split(&path)?;
-            let (name, parents) = parts
-                .split_last()
-                .ok_or("Choose a file inside the mount.")?;
             Ok(json!(
-                STANDARD.encode(read(&open_subdir(root, parents)?, name)?)
+                STANDARD.encode(read_relative(root, &path, FILE_LIMIT)?)
             ))
         }
         Action::Write { id, path, data } => {
@@ -539,9 +564,12 @@ mod tests {
         }));
         let dir = open_root(&folder).unwrap();
         write(&dir, "example.txt", b"content").unwrap();
-        assert_eq!(read(&dir, "example.txt").unwrap(), b"content");
+        assert_eq!(read(&dir, "example.txt", FILE_LIMIT).unwrap(), b"content");
         write(&dir, "example.txt", b"replacement").unwrap();
-        assert_eq!(read(&dir, "example.txt").unwrap(), b"replacement");
+        assert_eq!(
+            read(&dir, "example.txt", FILE_LIMIT).unwrap(),
+            b"replacement"
+        );
         drop(dir);
         fs::rename(&folder, base.join("previous mount")).unwrap();
         fs::create_dir(&folder).unwrap();
@@ -577,7 +605,7 @@ mod tests {
         std::os::unix::fs::symlink(base.join("mount"), base.join("alias")).unwrap();
         assert!(open_root(&base.join("alias")).is_err());
         let dir = open_root(&base.join("mount")).unwrap();
-        assert!(read(&dir, "alias.txt").is_err());
+        assert!(read(&dir, "alias.txt", FILE_LIMIT).is_err());
         assert!(write(&dir, "alias.txt", b"new text").is_err());
     }
 }

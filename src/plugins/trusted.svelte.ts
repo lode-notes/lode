@@ -747,7 +747,22 @@ export class TrustedPlugins {
         },
         openDialog: openWideDialog,
       } : undefined;
-      const shared = { ...common, ...platformApi, ...ui, markdown, bases, graph,
+      const calibreLibrary = desktop && officialEbookReader && grants.includes('attachments:read') ? {
+        canImport: grants.includes('attachments:write') && grants.includes('folders:write'),
+        async books(mount: string) {
+          check();
+          const result: unknown = await invoke('community_calibre_books', { token, mount });
+          check();
+          return result;
+        },
+        async epub(mount: string, id: number, uuid: string | null) {
+          check();
+          const result = await invoke<ArrayBuffer | number[]>('community_calibre_epub', { token, mount, id, uuid });
+          check();
+          return new Uint8Array(result);
+        },
+      } : undefined;
+      const shared = { ...common, ...platformApi, ...ui, markdown, bases, graph, calibreLibrary,
         onSettingsChange: (callback: (settings: PluginSettings) => void) => onSettingsChange(callback),
         notes: host.notes, journal: host.journal, projectFiles: host.projectFiles, conversion: host.conversion, projectPublish, documentExport, visualWorkspace, projectGit };
       const api: TrustedPluginContextV15 = desktop
