@@ -148,6 +148,45 @@ export async function checkGraphAndBoard(page, checkBoard = true) {
   await close();
   await page.getByRole('tab', { name: 'Files', exact: true }).click();
 
+  if (process.env.LODE_TEST_VISUAL_WORKSPACE_LINKED_GRAPH === '1') {
+    const atlas = page.getByRole('tab', { name: 'Atlas', exact: true });
+    const cedar = page.getByRole('tab', { name: 'Cedar', exact: true });
+    const graphTab = page.getByRole('tab', { name: 'Local graph', exact: true });
+    const graphPane = page.getByRole('tabpanel', { name: 'Local graph', exact: true });
+    const menu = page.getByRole('menu', { name: 'Context menu' });
+    const badge = (tab) => tab.locator('.tab-badge');
+    await run('Open local graph beside');
+    await graphPane.getByText('Near Atlas', { exact: true }).waitFor();
+    await badge(atlas).waitFor();
+    assert.equal(await badge(atlas).textContent(), await badge(graphTab).textContent());
+
+    await tree.getByRole('button', { name: 'Cedar', exact: true }).click();
+    await graphPane.getByText('Near Cedar', { exact: true }).waitFor();
+    await badge(cedar).waitFor();
+    await badge(atlas).waitFor({ state: 'detached' });
+
+    await run('Swap note panes');
+    await graphPane.getByRole('button', { name: 'Select Atlas.md', exact: true }).click();
+    await graphPane.getByText('Near Atlas', { exact: true }).waitFor();
+    await page.getByRole('tab', { name: 'Atlas', exact: true, selected: true }).waitFor();
+    await page.locator('.document-pane[data-active]').getByRole('tabpanel', { name: 'Local graph', exact: true }).waitFor();
+
+    await atlas.click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: 'Unlink graph and editor', exact: true }).click();
+    await badge(graphTab).waitFor({ state: 'detached' });
+    await tree.getByRole('button', { name: 'Cedar', exact: true }).click();
+    await page.getByRole('tab', { name: 'Cedar', exact: true, selected: true }).waitFor();
+    await graphPane.getByText('Near Atlas', { exact: true }).waitFor();
+
+    await graphTab.click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: 'Link to pane 2', exact: true }).click();
+    await graphPane.getByText('Near Cedar', { exact: true }).waitFor();
+    await page.getByRole('region', { name: 'Note pane 2', exact: true }).getByRole('button', { name: 'Close pane', exact: true }).click();
+    await badge(graphTab).waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Close tab: Local graph', exact: true }).click();
+    await atlas.click();
+  }
+
   if (!checkBoard) return;
   await page.locator('.document-pane[data-active] .cm-content').filter({ hasText: 'Atlas' }).focus();
   await page.keyboard.press('Control+Alt+F8');

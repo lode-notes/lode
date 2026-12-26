@@ -646,6 +646,8 @@ export interface PluginResumableTransfers {
 export interface PluginPaneState extends Pick<PluginWorkspaceLayout, 'focusedPane' | 'panes'> {
   /** Pane indices can change when a pane closes. Read the state again after changing the layout. */
   tree: PluginWorkspaceTree;
+  /** Window-local IDs in pane order. An ID follows its pane when indices change and expires when the pane closes. */
+  paneIds?: readonly string[];
 }
 
 export interface PluginWindowInfo {
@@ -1105,7 +1107,10 @@ export interface TrustedPluginDesktop extends TrustedPluginWindow {
     setLayout(layout: PluginWorkspaceTree | null): Promise<boolean>;
     registerView(id: string, title: string, mount: PluginMount): PluginCleanup;
     openView(id: string, pane?: number): Promise<boolean>;
-    openFile(path: string, pane?: number): Promise<boolean>;
+    /** Activate a file in a pane without focusing that pane when preserveFocus is set. */
+    openFile(path: string, pane?: number, options?: { preserveFocus?: boolean }): Promise<boolean>;
+    /** Display a plain-text badge on a tab in a specific pane. Dispose it when it no longer applies. */
+    registerTabBadge?(paneId: string, path: string, badge: PluginFileTreeBadge): PluginCleanup;
     registerFileViewer(extension: string, mount: PluginMount): PluginCleanup;
     registerWidget(location: 'workspace' | 'note' | 'status', mount: PluginMount): PluginCleanup;
     splitPane(pane: number, direction: 'horizontal' | 'vertical', ratio?: number): Promise<number | null>;

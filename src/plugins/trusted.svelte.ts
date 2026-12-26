@@ -59,6 +59,7 @@ type Markdown = Mounted & { surface: PluginMarkdownSurface };
 type MarkdownHook = { surface: PluginMarkdownSurface; mount(root: HTMLElement, context: PluginMarkdownRenderContext): void };
 type FileViewer = Mounted & { extension: string };
 type FileTreeBadge = PluginFileTreeBadge & { path: string };
+type TabBadge = FileTreeBadge & { paneId: string };
 type BaseFormula = { id: string; calculate: BaseFunction };
 const prefix = 'plugin-view:';
 const visualWorkspaceCommandIds = new Set(['vault-graph', 'local-graph-map', 'property-board']);
@@ -103,6 +104,7 @@ export class TrustedPlugins {
   editors = $state.raw<Extension[]>([]);
   fileViewers = $state.raw<FileViewer[]>([]);
   badges = $state.raw<FileTreeBadge[]>([]);
+  tabBadges = $state.raw<TabBadge[]>([]);
   baseViews = $state.raw<LiveBaseView[]>([]);
   baseFormulas = $state.raw<BaseFormula[]>([]);
   graphColors = $state.raw<GraphColorContribution[]>([]);
@@ -221,7 +223,7 @@ export class TrustedPlugins {
       return () => { context.signal.removeEventListener('abort', cleanup); cleanup(); };
     };
     const add = <K extends 'views' | 'widgets' | 'editors' | 'markdown' | 'markdownHooks' | 'serializers' | 'fileViewers'
-      | 'badges' | 'dropTargets' | 'hotkeys' | 'baseViews' | 'baseFormulas' | 'graphColors' | 'graphLayouts'
+      | 'badges' | 'tabBadges' | 'dropTargets' | 'hotkeys' | 'baseViews' | 'baseFormulas' | 'graphColors' | 'graphLayouts'
       | 'commands' | 'menus' | 'settingsPages' | 'suggestions' | 'exportPanels' | 'canvasViewers' | 'graphBookmarkViewers'>(key: K, value: TrustedPlugins[K][number]) => {
       check();
       (this[key] as unknown[]) = untrack(() => [...this[key], value]);
@@ -394,6 +396,14 @@ export class TrustedPlugins {
         workspace: {
           ...host.workspace,
           ...host.panes,
+          registerTabBadge: (paneId, path, { text, tooltip, tone }) => {
+            const state = host.panes.getPanes();
+            const index = state.paneIds?.indexOf(paneId) ?? -1;
+            if (!state.panes[index]?.tabs.some((tab) => tab.path === path) || !text?.trim()) {
+              throw new Error('Choose an open tab and badge text.');
+            }
+            return add('tabBadges', { paneId, path, text: text.trim().slice(0, 32), tooltip: tooltip?.slice(0, 240), tone });
+          },
           registerView: (id, title, mount) => {
             const path = `${prefix}${owner}/${id}`;
             if (!validId.test(id) || !title.trim() || this.views.some((entry) => entry.path === path)) throw new Error('Use a unique view ID and a title.');

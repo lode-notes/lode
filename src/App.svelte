@@ -456,8 +456,10 @@
   type Editor = ReturnType<typeof import('./components/Editor.svelte').default>;
   type BlockFocus = { document: NoteDocument; from: number; id?: string; source: string };
   type NoteInsertionTarget = NonNullable<ReturnType<Editor['sourceSelection']>> & { editor: Editor; path: string; vault: typeof model.vault };
+  let nextPaneId = 0;
   class PaneUI {
     readonly id: string;
+    readonly workspaceId = String(nextPaneId++);
     heading = $state<HeadingJump>();
     attachmentMatch = $state.raw<SearchMatch>();
     pdfLink = $state.raw<PdfDestination>();
@@ -1119,8 +1121,9 @@
           getLayout: () => { if (!active()) throw new Error('The workspace is unavailable.'); return getTrustedLayout(); },
           setLayout: (tree) => changeTrustedLayout(tree, active),
           openView: (path, index = focusedPane) => active() && panes[index] ? openFileTab(path, index) : Promise.resolve(false),
-          openFile: (path, index = focusedPane) => active() && panes[index] && model.entries.some((entry) => entry.path === path && entry.kind !== 'folder')
-            ? openFileTab(path, index) : Promise.resolve(false),
+          openFile: (path, index = focusedPane, { preserveFocus = false } = {}) =>
+            active() && panes[index] && model.entries.some((entry) => entry.path === path && entry.kind !== 'folder')
+              ? openFileTab(path, index, panes, 'workspace', preserveFocus ? null : index) : Promise.resolve(false),
         },
         panes: {
           getPanes: () => { if (!active()) throw new Error('The workspace is unavailable.'); return trustedPaneState(); },
@@ -4118,7 +4121,7 @@
     panes = panes.map((current, position) => index === position ? discardClosedPluginViews(next) : current);
   }
 
-  async function changePanes(next: NotePane[], focus = focusedPane,
+  async function changePanes(next: NotePane[], focus: number | null = focusedPane,
     tree: PluginWorkspaceTree | null | undefined = next.length === panes.length ? trustedLayout : undefined, nextUI = paneUI) {
     if (model.busy) return false;
     uiError = '';
@@ -4132,10 +4135,15 @@
         const available = availableTabs();
         next = next.map((pane) => pruneTabs(pane, available));
       }
-      nextUI.forEach((ui, index) => { if (previous[previousUI.indexOf(ui)]?.active !== next[index]?.active) ui.reset(); });
+      nextUI = nextUI.map((ui, index) => {
+        const old = previous[previousUI.indexOf(ui)];
+        if (!old && next[index]) return new PaneUI(ui.id);
+        if (old?.active !== next[index]?.active) ui.reset();
+        return ui;
+      });
       paneUI = nextUI;
       panes = next.map(discardClosedPluginViews);
-      focusedPane = focus;
+      if (focus !== null) focusedPane = focus;
       trustedLayout = tree ?? undefined;
     });
     if (!shown) return false;
@@ -4149,23 +4157,23 @@
     return true;
   }
 
-  async function activateTabs(next: NotePane, index = focusedPane) {
+  async function activateTabs(next: NotePane, index = focusedPane, focus: number | null = index) {
     if (model.busy || !panes[index]) return false;
     if (next.active === panes[index].active) {
       setPane(index, next);
-      focusedPane = index;
+      if (focus !== null) focusedPane = focus;
       return true;
     }
-    return changePanes(panes.map((current, position) => position === index ? next : current), index);
+    return changePanes(panes.map((current, position) => position === index ? next : current), focus);
   }
 
-  async function openFileTab(path: string, index = focusedPane, next = panes, replacementScope: 'workspace' | 'pane' = 'workspace') {
+  async function openFileTab(path: string, index = focusedPane, next = panes, replacementScope: 'workspace' | 'pane' = 'workspace', focus: number | null = index) {
     if (model.busy || !next[index] || (path.startsWith(pluginTabPrefix) && !pluginViewTitle(path))) return false;
     if (isManagedPluginTab(path)) {
       const from = next.findIndex(({ tabs }) => tabs.some((tab) => tab.path === path));
       if (from >= 0 && from !== index) {
         const moved = transferTab(next[from], next[index], path);
-        if (moved) return changePanes(next.map((pane, position) => position === from ? moved[0] : position === index ? moved[1] : pane), index);
+        if (moved) return changePanes(next.map((pane, position) => position === from ? moved[0] : position === index ? moved[1] : pane), focus);
       }
     }
     const opened = openTabInPanes(next, index, path, false, replacementScope);
@@ -4174,9 +4182,9 @@
       return false;
     }
     if (opened.length === panes.length && opened.every((current, position) => position === index || current === panes[position])) {
-      return activateTabs(opened[index], index);
+      return activateTabs(opened[index], index, focus);
     }
-    return changePanes(opened, index);
+    return changePanes(opened, focus);
   }
 
   async function reopenTab(index = focusedPane) {
@@ -4363,7 +4371,7 @@
   }
 
   function trustedPaneState(): PluginPaneState {
-    return { tree: getTrustedLayout(), focusedPane, panes: panes.map((pane) => ({
+    return { tree: getTrustedLayout(), focusedPane, paneIds: panes.map((_, index) => paneUI[index].workspaceId), panes: panes.map((pane) => ({
       active: pane.active || null, view: pane.view ?? layout.view,
       tabs: pane.tabs.map(({ path, pinned }) => ({ path, pinned })),
     })) };
@@ -8718,6 +8726,7 @@
 
 {#snippet noteTabBar(current: NotePane, index: number)}
   <NoteTabs pane={current} id={paneUI[index].id} disabled={workspaceBusy} customTitle={pluginViewTitle} iconFor={projectIconFor}
+    badges={trustedPlugins.tabBadges.filter(({ paneId }) => paneId === paneUI[index].workspaceId)}
     label={panes.length === 1 ? t('Open files') : t('Open files in note pane {number}', { number: index + 1 })}
     paneNumber={showPaneTabBars ? index + 1 : undefined}
     emptyLabel={showPaneTabBars ? t('No open tabs') : model.vault?.name ?? t('Workspace')}

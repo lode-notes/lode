@@ -17,8 +17,9 @@
   import type { NotePane, NoteTab } from '../lib/note-tabs';
   import ProjectIcon from './ProjectIcon.svelte';
   import type { ProjectIcon as Icon } from '../lib/project-icons';
+  import type { PluginFileTreeBadge } from '@lode/plugin-sdk';
 
-  let { pane, id, label, paneNumber, emptyLabel, focused, disabled, customTitle, iconFor, onnew, onopen, onclose, onpin, onstep, onreopen, ondetach, oncontextmenu, onsidebar, onmovetab, onclosepane }: {
+  let { pane, id, label, paneNumber, emptyLabel, focused, disabled, customTitle, iconFor, badges = [], onnew, onopen, onclose, onpin, onstep, onreopen, ondetach, oncontextmenu, onsidebar, onmovetab, onclosepane }: {
     pane: NotePane;
     id: string;
     label: string;
@@ -28,6 +29,7 @@
     disabled: boolean;
     customTitle?: (path: string) => string | undefined;
     iconFor?: (path: string) => Icon | undefined;
+    badges?: readonly (PluginFileTreeBadge & { path: string })[];
     onnew?: () => void;
     onopen: (path: string) => void;
     onclose: (path: string) => Promise<boolean>;
@@ -129,12 +131,20 @@
   <div class="note-tab-strip" role={pane.tabs.length ? 'tablist' : undefined} aria-label={pane.tabs.length ? label : undefined} bind:this={strip}>
     {#each pane.tabs as tab, index (tab.path)}
       {@const title = titleFor(tab.path)}
+      {@const tabBadges = badges.filter(({ path }) => path === tab.path)}
       <div class="note-tab-item" role="presentation">
         <button class="note-tab" data-lode-part="note-tab" data-pinned={tab.pinned ? '' : undefined} role="tab" aria-selected={pane.active === tab.path} aria-controls={`${id}-content`}
+          aria-describedby={tabBadges.length ? `${id}-tab-${index}-badges` : undefined}
           id={`${id}-tab-${index}`} tabindex={pane.active === tab.path || (!pane.active && index === 0) ? 0 : -1} title={tab.path} {disabled}
           onclick={() => onopen(tab.path)} onkeydown={(event) => tabKeys(event, index)} oncontextmenu={(event) => oncontextmenu(event, tab)}>
           {#if tab.pinned}<Pin size={12} aria-hidden="true" />{/if}{@render tabIcon(tab.path)}<span>{title}</span>
+          {#each tabBadges as badge (badge)}
+            <span class="tab-badge" class:accent={badge.tone === 'accent'} title={badge.tooltip} aria-hidden="true">{badge.text}</span>
+          {/each}
         </button>
+        {#if tabBadges.length}
+          <span hidden id={`${id}-tab-${index}-badges`}>{tabBadges.map(({ text, tooltip }) => tooltip ?? text).join(' · ')}</span>
+        {/if}
           <button class="icon-button note-tab-close" type="button" aria-label={t('Close tab: {title}', { title })} title={t('Close tab')} {disabled}
           tabindex={pane.active === tab.path ? 0 : -1}
           onclick={(event) => closeFromTab(tab.path, event.currentTarget)}><X size={13} /></button>
@@ -200,6 +210,8 @@
 </div>
 
 <style>
+  .note-tab > .tab-badge { flex: 0 0 auto; max-width: 6em; padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; font-size: .75em; }
+  .tab-badge.accent { color: var(--accent); }
   .note-menu-sidebars { display: grid; gap: 4px; margin-top: 4px; padding: 4px 7px; border-top: 1px solid var(--line); font-size: .86rem; }
   .note-menu-sidebars label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 </style>

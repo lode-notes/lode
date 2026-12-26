@@ -45,6 +45,7 @@ Lode runs plugin packages that declare `"apiVersion": 15`. Catalog entries must 
 | Custom settings controls with profile setting updates, custom dialogs with JSON results, and searchable pickers on mobile | `app:trusted` |
 | Asynchronous editor suggestions with custom triggers and replacement ranges | `app:trusted` |
 | Multiple custom view instances, mount and close lifecycles, and pane change subscriptions | `app:trusted`. Pane and window mutations require desktop. |
+| Stable pane IDs, tab badges, and opening a file while preserving workspace focus | Tab badges and file opening require desktop with `app:trusted`. Feature-detect `workspace.registerTabBadge` on older API v15 builds. |
 | Project link resolution with or without a source note, positions for headings, blocks, links and embeds, and detailed file and note cache events | Sandbox with `vault:read`, including mobile opt-in |
 | Structured frontmatter transforms with conflict checking and project undo | Sandbox with `vault:read` and `vault:modify`, plus `vault:background-write` for lifecycle writes |
 | Inline Markdown bodies inside namespaced directives | `editor:extensions`, including mobile opt-in |

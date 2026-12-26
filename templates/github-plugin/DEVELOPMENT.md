@@ -385,6 +385,9 @@ Use `CommunityPluginManifestV15` with `"apiVersion": 15`. For the UI APIs below,
 | API | Behavior |
 | --- | --- |
 | `workspace.getPanes()` | Read the current split tree, focused pane, tabs, and Markdown modes. Pane indices are zero-based and can change after a pane closes. |
+| `workspace.getPanes().paneIds` | When present, these window-local IDs follow their panes through index changes. Resolve an ID to its current index before using index-based methods. IDs expire when panes close. |
+| `workspace.openFile(path, pane, { preserveFocus: true })` | Activate a file in another pane while leaving workspace focus where it is. |
+| `workspace.registerTabBadge?.(paneId, path, { text, tooltip?, tone? })` | Decorate an open tab with a plain-text badge of up to 32 characters. Dispose the registration when it no longer applies. |
 | `workspace.splitPane(pane, direction, ratio?)` | Split an existing pane and focus the new one. Returns its index, or `null` when unavailable. The limit is eight panes. A horizontal split places the panes side by side. A vertical split stacks them. The ratio is the original pane’s share from 0.1 to 0.9. |
 | `workspace.closePane(pane)` | Merge its tabs into the previous pane, or into the next pane when closing pane zero. A workspace always has at least one pane. |
 | `workspace.focusPane`, `setPaneView`, `moveTab`, `closeTab` | Focus a pane, switch its Markdown mode, and move or close tabs by path. Use the paths from `getPanes()` for existing scripted tabs. |
